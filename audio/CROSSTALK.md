@@ -1,11 +1,11 @@
 # Crosstalk gate
 
-Two people, two mics, one room: each mic records its own speaker and, 20 to 30 dB down, the other one. `crosstalk_gate.py` mutes that bleed, so each track holds only its own speaker and is silent while the other talks. It runs on the raw mics, before any speech enhancement or levelling.
+Two people, two mics, one room: each mic records its own speaker and, 20 to 30 dB down, the other one. `studio crosstalk-gate` mutes that bleed, so each track holds only its own speaker and is silent while the other talks. It runs on the raw mics, before any speech enhancement or levelling.
 
-Both tools here are uv scripts that name their own packages. Run the file; there is nothing to install.
+Both tools here are uv scripts that name their own packages, so there is nothing to install but uv. `studio crosstalk-gate` runs `audio/crosstalk_gate.py` and `studio normalize-pair` runs `audio/normalize_pair.py`, from any directory; the files also run directly. The other audio tools are in [README.md](README.md).
 
 ```bash
-audio/crosstalk_gate.py --a host.wav --b guest.wav --a-label host --b-label guest --out-dir cleaned/
+studio crosstalk-gate --a host.wav --b guest.wav --a-label host --b-label guest --out-dir cleaned/
 # -> cleaned/host_cleaned.wav, cleaned/guest_cleaned.wav
 ```
 
@@ -24,7 +24,7 @@ Each file becomes one speaker's track in the Descript project, and Descript name
 The detector wants the two mics as recorded. What you want muted and written may be a different copy of a track, say one with its level brought up. Pass that as `--a-render` or `--b-render`:
 
 ```bash
-audio/crosstalk_gate.py --a host.wav --b guest.wav --b-render guest-levelled.wav --out-dir cleaned/
+studio crosstalk-gate --a host.wav --b guest.wav --b-render guest-levelled.wav --out-dir cleaned/
 ```
 
 Detection then reads `--a`/`--b`; the loudness comparison that decides each section, and the output, use the render pair. All the files must share one sample rate and timeline.
@@ -37,10 +37,10 @@ Each speaker's own track then gets `--keep-lean-db` (5 dB) in their favour. A pl
 
 `--balance fixed` uses a constant 5 dB instead, with no lean.
 
-## normalize_pair.py
+## normalize-pair
 
 ```bash
-audio/normalize_pair.py --in-a host.wav --in-b guest.wav \
+studio normalize-pair --in-a host.wav --in-b guest.wav \
     --out-a host.norm.wav --out-b guest.norm.wav --label-a host --label-b guest
 ```
 
@@ -61,8 +61,8 @@ Two things to know before using it:
 The flags (`--section-drop-db`, `--dom-margin-db`, `--dom-keep-db`, `--section-gap-ms`, `--partner-turn-ms`, `--weight`, `--release-*`, `--pad-*-ms`) are rarely needed. To try settings without detecting again, save the state track once and gate from it:
 
 ```bash
-audio/crosstalk_gate.py --a host.wav --b guest.wav --out-dir try1/ --save-states states.npy
-audio/crosstalk_gate.py --a host.wav --b guest.wav --out-dir try2/ --load-states states.npy --pad-pre-ms 0
+studio crosstalk-gate --a host.wav --b guest.wav --out-dir try1/ --save-states states.npy
+studio crosstalk-gate --a host.wav --b guest.wav --out-dir try2/ --load-states states.npy --pad-pre-ms 0
 ```
 
 The state track is a NumPy `uint8` array, one value per 10 ms: 0 neither, 1 A, 2 B, 3 both.

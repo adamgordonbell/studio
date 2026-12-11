@@ -1,15 +1,23 @@
 # audio
 
-Tools for a finished episode's sound: what happens between the edit's exported WAV and the MP3 that gets published. Each one is a standalone [uv](https://docs.astral.sh/uv/) script. It names its own packages at the top, and uv fetches them the first time it runs, so there is nothing to install but uv (and ffmpeg for `master`).
+Tools for an episode's sound at the two ends of the edit. Before it: the crosstalk gate, for two people recorded on two mics in one room. After it: the master, which takes the edit's exported WAV to the MP3 that gets published. Each one is a standalone [uv](https://docs.astral.sh/uv/) script. It names its own packages at the top, and uv fetches them the first time it runs, so there is nothing to install but uv (and ffmpeg for `master`).
 
-| Tool | What it does |
-|------|--------------|
-| `master.py` | An exported WAV → the MP3 to publish: declick, one constant gain to −18 LUFS, a peak limiter, mono 48 kHz MP3, then a check of the MP3. |
-| `declick.py` | Removes mouth clicks and other short impulsive clicks from speech. `master.py` runs it first; it also runs by itself. |
+Speech clean-up of a single track (denoise, levelling) is not here: that is `scripts/auphonic-enhance`, which `studio audio` runs on a take ([scripts/README.md](../scripts/README.md)).
+
+| Command | File | When | What it does |
+|---------|------|------|--------------|
+| `studio crosstalk-gate` | `crosstalk_gate.py` | raw mics, before clean-up and the edit | Two mics in one room → one track per speaker with the other speaker's bleed muted. Details in [CROSSTALK.md](CROSSTALK.md). |
+| `studio normalize-pair` | `normalize_pair.py` | before the gate, rarely | Brings both mics' speech to one level, as input for the gate's detector only. |
+| `studio master` | `master.py` | the edit's exported WAV | → the MP3 to publish: declick, one constant gain to −18 LUFS, a peak limiter, mono 48 kHz MP3, then a check of the MP3. |
+| `studio declick` | `declick.py` | by itself, when needed | Removes mouth clicks and other short impulsive clicks from speech. `master` runs it first. |
+
+`crosstalk_detector.py` is the gate's detector, imported by it and not a command.
 
 ## Running them
 
 ```bash
+studio crosstalk-gate --a host.wav --b guest.wav --a-label host --b-label guest --out-dir cleaned/
+                                             # → cleaned/host_cleaned.wav, cleaned/guest_cleaned.wav
 studio master episode.wav                    # → episode.mp3 beside it
 studio master episode.wav final.mp3 --title "Episode title" --artist "Show name"
 studio master episode.wav --dry-run          # declick and measure; print the gain and the encode; write nothing
@@ -17,9 +25,15 @@ studio declick in.wav out.wav                # only the declick
 studio master --help                         # every option
 ```
 
-`studio master` and `studio declick` work on files, so they run anywhere, with or without a project. Each script also runs directly (`audio/master.py episode.wav`).
+All four work on files, so they run anywhere, with or without a project, and relative paths are read from where the command was typed. Each script also runs directly (`audio/master.py episode.wav`), and each takes `--help`.
 
-**How a tool here gets its command.** `studio audio` was already taken: it enhances a take's sound inside a video project (`src/commands/audio.ts`). So the tools in this folder are not subcommands of it. Each gets its own verb, `studio <verb>` runs `audio/<verb>.py`, and the arguments pass straight through. To add a tool: put `audio/<verb>.py` here with a uv header and `--help`, add the verb to the `declick | master` list in `bin/studio` with a line in its help, and add a row to the table above. Anything two tools share is imported from the sibling file (`master.py` imports `declick`); there is no package.
+**How a tool here gets its command.** `studio audio` was already taken: it enhances a take's sound inside a video project (`src/commands/audio.ts`). So the tools in this folder are not subcommands of it. Each gets its own verb, `studio <verb>` runs `audio/<verb>.py` (a hyphen in the verb is an underscore in the file name), and the arguments pass straight through. To add a tool: put `audio/<verb>.py` here with a uv header and `--help`, add the verb to the `declick | master | …` list in `bin/studio` with a line in its help, and add a row to the table above. Anything two tools share is imported from the sibling file (`master.py` imports `declick`); there is no package.
+
+## The crosstalk gate
+
+Each mic in a shared room records its own speaker and, 20 to 30 dB down, the other one. `studio crosstalk-gate` mutes that bleed: each output is the input's own samples where its speaker talks and digital silence where the other does, 16-bit mono at the input's rate, in sync with the raw mics. It runs on the raw pair, before any speech clean-up or levelling, and a two-hour recording takes about six minutes.
+
+It writes `<label>_cleaned.wav` per speaker into `--out-dir` (or to `--a-out` and `--b-out`), prints the mic balance it measured and the share of each track it kept. [CROSSTALK.md](CROSSTALK.md) has the rest: detecting on one pair and rendering another, the mic balance, when `normalize-pair` is and is not needed, how a section is kept or muted, the tuning flags and the limits.
 
 ## The master recipe
 
@@ -72,4 +86,6 @@ just test-audio          # pytest through uv, about 10 s; `just test` runs it af
 just test-audio -k gate  # extra arguments go to pytest
 ```
 
-Without uv the tier is skipped with a line saying so, and the tests that encode skip without ffmpeg. `tests/fixtures/speech.flac` is five seconds of one levelled voice track from a published episode. The tests add synthetic clicks to it and check that the declicker takes them down and touches nothing outside its band, then master it and check the MP3's format, tags, loudness and peak, the exit codes and `--dry-run`.
+This tier covers `declick` and `master`. Without uv it is skipped with a line saying so, and the tests that encode skip without ffmpeg. `tests/fixtures/speech.flac` is five seconds of one levelled voice track from a published episode. The tests add synthetic clicks to it and check that the declicker takes them down and touches nothing outside its band, then master it and check the MP3's format, tags, loudness and peak, the exit codes and `--dry-run`.
+
+The crosstalk gate's test is `tests/crosstalk-gate.test.ts` at the repository root, in the unit tier (`just test`). It runs the gate and `normalize-pair` on `fixtures/crosstalk/`, 24 s of two mics from a published episode, both through the scripts and through `studio crosstalk-gate`.

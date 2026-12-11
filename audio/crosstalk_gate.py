@@ -17,10 +17,10 @@ inputs' timing (same sample rate, same start, whole 10 ms frames), so the pair s
              kept or muted by dominance (is this mic the louder one?) plus the detector's vote.
              Bleed is partner-dominant, so it never enters an own section.
 
-  ./crosstalk_gate.py --a host.wav --b guest.wav --a-label host --b-label guest --out-dir cleaned/
+  studio crosstalk-gate --a host.wav --b guest.wav --a-label host --b-label guest --out-dir cleaned/
       -> cleaned/host_cleaned.wav, cleaned/guest_cleaned.wav   (16-bit PCM)
 
-  ./crosstalk_gate.py --a a.wav --b b.wav --a-out a-clean.wav --b-out b-clean.wav
+  studio crosstalk-gate --a a.wav --b b.wav --a-out a-clean.wav --b-out b-clean.wav
 
 Detect track and render track can differ. Detection wants the level relationship of the raw
 mics; what you ship may be a levelled copy. Pass it as --a-render / --b-render: the dominance
@@ -309,6 +309,7 @@ def gate(state, render_a, render_b, sr, args):
 
 def main():
     ap = argparse.ArgumentParser(
+        prog="crosstalk-gate",
         description="Crosstalk gate for two mics in one room: mute each mic where the other speaker talks.")
     ap.add_argument("--a", required=True, type=Path, help="mic A, the detect input (raw)")
     ap.add_argument("--b", required=True, type=Path, help="mic B, the detect input (raw)")

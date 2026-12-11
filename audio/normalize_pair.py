@@ -16,7 +16,7 @@ mic can need +15 dB), which float carries intact and 16-bit would clip, so they 
 when played and must not be rendered: give the gate the originals as --a-render / --b-render.
 A manifest records what was measured and the gain applied to each track.
 
-    ./normalize_pair.py --in-a host.wav --in-b guest.wav \\
+    studio normalize-pair --in-a host.wav --in-b guest.wav \\
         --out-a host.norm.wav --out-b guest.norm.wav --label-a host --label-b guest
 
 Whether to use this at all: the gate measures the mic balance from the audio on each run, so the
@@ -111,7 +111,10 @@ def normalize_track(in_path: Path, out_path: Path, target_db: float,
 
 
 def main() -> int:
-    p = argparse.ArgumentParser()
+    p = argparse.ArgumentParser(
+        prog="normalize-pair",
+        description="Bring each mic's speech to one level (detector input for crosstalk-gate) and write a manifest of the gains.",
+    )
     p.add_argument("--in-a", required=True, type=Path)
     p.add_argument("--in-b", required=True, type=Path)
     p.add_argument("--out-a", required=True, type=Path)

@@ -161,4 +161,15 @@ describe.skipIf(!hasUv)("crosstalk gate", () => {
     // the guest's mic is the quieter one in this recording, so it takes more gain
     expect(manifest.tracks.guest.gain_db_applied).toBeGreaterThan(manifest.tracks.host.gain_db_applied);
   }, 120_000);
+
+  it("runs as `studio crosstalk-gate` and `studio normalize-pair`, outside a project, with relative paths", () => {
+    // the launcher maps the verb to audio/<verb with underscores>.py and keeps the directory the command was typed in
+    const studio = path.join(ROOT, "bin/studio");
+    const args = ["--a", MIC_A, "--b", MIC_B, "--load-states", "states.npy", "--out-dir", "via-studio"];
+    execFileSync(studio, ["crosstalk-gate", ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+    expect(maxDiff(pcm(path.join(dir, "via-studio/a_cleaned.wav")), outA)).toBe(0);
+    expect(maxDiff(pcm(path.join(dir, "via-studio/b_cleaned.wav")), outB)).toBe(0);
+    const help = execFileSync(studio, ["normalize-pair", "--help"], { cwd: dir, encoding: "utf8" });
+    expect(help).toMatch(/usage: normalize-pair/);
+  }, 120_000);
 });

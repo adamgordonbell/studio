@@ -21,7 +21,7 @@ just typecheck                     # tsc --noEmit (both projects)
 just test                          # unit tests (see Tests)
 ```
 
-`studio master <wav>` and `studio declick <in> <out>` are the audio tools: uv scripts in `audio/` that finish an episode's sound (declick, constant gain to -18 LUFS, peak limiter, MP3, loudness check). They work on files and need no project. A new audio tool goes in `audio/<verb>.py` and gets its own `studio <verb>`, not a subcommand of `studio audio` ([audio/README.md](audio/README.md)).
+`studio master <wav>`, `studio declick <in> <out>`, `studio crosstalk-gate` and `studio normalize-pair` are the audio tools: uv scripts in `audio/`. `master` finishes an episode's sound (declick, constant gain to -18 LUFS, peak limiter, MP3, loudness check); `crosstalk-gate` mutes the other speaker's bleed on two mics recorded in one room. They work on files and need no project. A new audio tool goes in `audio/<verb>.py` and gets its own `studio <verb>`, not a subcommand of `studio audio` ([audio/README.md](audio/README.md)).
 
 ### Motion Script (`just motion`)
 

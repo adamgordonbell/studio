@@ -1,0 +1,5 @@
+# media and renders stay out of git; DVC holds the media (the .dvc pointers are committed)
+media/**/*.mp4
+out/*
+!out/*.dvc
+.studio

@@ -1,0 +1,11 @@
+#!/bin/bash
+# cap <script.ts> [args…]  — run a clip script (see README.md). Scripts live with their video, e.g.
+# <project>/captures/c05-run-fail.ts, and import "studio-capture".
+# NODE_OPTIONS is unset: the harness preload breaks Playwright's driver.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+script="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; shift
+[[ -f "$script" ]] || { echo "cap: no script $script" >&2; exit 2; }
+export CAPTURE_SCRIPT="$script"
+# tsx resolves its loader from Studio's node_modules; the alias makes "studio-capture" importable anywhere
+exec env -u NODE_OPTIONS node --import "$here/../node_modules/tsx/dist/esm/index.mjs" --import "$here/alias.mjs" "$script" "$@"

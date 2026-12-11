@@ -1,0 +1,146 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>bounds review</title>
+<style>
+  body { background:#0d1117; color:#c9d1d9; font:14px/1.5 -apple-system,system-ui,sans-serif; margin:0; padding:18px 22px; }
+  h1 { font-size:15px; margin:0 0 10px; }
+  .bar { display:flex; gap:14px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  select, button { background:#161b22; color:#c9d1d9; border:1px solid #30363d; border-radius:6px; padding:6px 10px; font-size:13px; cursor:pointer; }
+  button:hover, select:hover { border-color:#539bf5; }
+  label.tog { display:inline-flex; align-items:center; gap:6px; cursor:pointer; user-select:none; padding:6px 10px; border:1px solid #30363d; border-radius:6px; }
+  label.tog.on { border-color:#ffd24e; color:#ffd24e; }
+  #wave ::part(region) { border-left:1px solid rgba(255,255,255,.55); border-right:1px solid rgba(255,255,255,.55); }
+  #wave ::part(region-content) { font-size:11px; }
+  .legend { color:#7d8590; font-size:11px; margin:6px 0 0; display:flex; gap:14px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  .meta { color:#7d8590; font-size:12px; margin:6px 0 2px; }
+  .src { font-weight:600; }
+  .src.golden { color:#ffd24e; } .src.best { color:#3bd07f; }
+  .wave { background:#0a0e14; border:1px solid #21262d; border-radius:6px; margin-top:8px; }
+  .tl { height:18px; }
+  .words { margin-top:4px; color:#9da7b1; font-size:13px; }
+  .words s { color:#5b636d; }
+  kbd { background:#21262d; border-radius:4px; padding:1px 6px; font-size:11px; }
+</style>
+</head>
+<body>
+<h1>word-bounds review — worst clips first</h1>
+<div class="bar">
+  <button id="prev">‹ prev</button>
+  <select id="clip"></select>
+  <button id="next">next ›</button>
+  <label class="tog" id="gtog"><input type="checkbox" id="golden"> show golden (vs our best)</label>
+  <label class="tog on" id="ftog"><input type="checkbox" id="freedom" checked> edge freedom</label>
+  <label class="tog" style="border:none"><span style="color:#7d8590">free ≤</span>
+    <input type="range" id="thr" min="-6" max="24" step="1" value="6" style="width:90px">
+    <span id="thrv" style="color:#ffd24e;width:46px;display:inline-block">+6 dB</span></label>
+  <button id="play">▶ play <kbd>space</kbd></button>
+</div>
+<div class="meta" id="meta"></div>
+<div class="legend" id="legend">
+  <span><i style="background:rgba(59,208,127,.35)"></i>word</span>
+  <span><i style="background:rgba(125,133,144,.30)"></i>silence</span>
+  <span><i style="background:rgba(230,170,60,.30)"></i>noise</span>
+  <span>· white ticks = cut points</span>
+  <span style="margin-left:10px"><i style="background:rgba(56,139,253,.5)"></i>✓ free gap</span>
+  <span><i style="background:rgba(240,140,40,.6)"></i>✕ blocked gap <span style="color:#5b636d">(number = gap level dB above floor)</span></span>
+</div>
+<div class="wave" id="wave"></div>
+<div class="tl" id="tl"></div>
+<div class="words" id="wlist"></div>
+
+<script type="module">
+import WaveSurfer from 'https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.esm.js'
+import RegionsPlugin from 'https://unpkg.com/wavesurfer.js@7/dist/plugins/regions.esm.js'
+import TimelinePlugin from 'https://unpkg.com/wavesurfer.js@7/dist/plugins/timeline.esm.js'
+
+const $ = s => document.querySelector(s)
+const data = await (await fetch('/points')).json()
+const { best, order, clips } = data
+let idx = 0, ws, regions
+
+const sel = $('#clip')
+order.forEach(c => {
+  const o = document.createElement('option')
+  o.value = c; o.textContent = `${c}   —   ${clips[c].gross} gross / ${clips[c].worst_ms}ms worst`
+  sel.appendChild(o)
+})
+
+function makeWS() {
+  if (ws) ws.destroy()
+  regions = RegionsPlugin.create()
+  ws = WaveSurfer.create({ container:'#wave', height:150, waveColor:'#3a4658', progressColor:'#8a97aa',
+    cursorColor:'#ffd24e', minPxPerSec:0, fillParent:true,
+    plugins:[regions, TimelinePlugin.create({ container:'#tl', height:16 })] })
+  // paint regions whenever the waveform is up — don't depend solely on ws.load()'s await,
+  // whose 'ready' can lag first-decode and leave the lane bare.
+  ws.on('decode', draw); ws.on('ready', draw)
+}
+
+async function load() {
+  const clip = order[idx]
+  sel.value = clip
+  makeWS()
+  await ws.load('/wav/' + encodeURIComponent(clip) + '.wav')
+  draw()
+  const c = clips[clip]
+  $('#meta').innerHTML = `clip ${idx+1}/${order.length} · <b>${c.gross}</b> gross edge(s), worst <b>${c.worst_ms}ms</b>`
+  $('#wlist').innerHTML = c.golden.map(w => w.skip ? `<s>${w.w}</s>` : w.w).join(' ')
+}
+
+function draw() {
+  regions.clearRegions()
+  const clip = order[idx], showGolden = $('#golden').checked
+  $('#gtog').classList.toggle('on', showGolden)
+  if (showGolden) {
+    for (const w of clips[clip].golden) {
+      if (w.start == null) continue
+      regions.addRegion({ start:w.start, end:w.end, drag:false, resize:false,
+        color: w.skip ? 'rgba(125,133,144,0.10)' : 'rgba(255,210,78,0.16)', content: w.skip ? '' : w.w })
+    }
+  } else {
+    const TC = { word:'rgba(59,208,127,0.20)', silence:'rgba(125,133,144,0.16)', noise:'rgba(230,170,60,0.18)' }
+    const tiles = clips[clip].tiles
+    const freedom = $('#freedom').checked, THR = +$('#thr').value
+    $('#ftog').classList.toggle('on', freedom)
+    if (tiles && tiles.length) {
+      for (const t of tiles) {
+        let color = TC[t.kind] || TC.word, content = t.kind === 'word' ? t.w : ''
+        // edge freedom: recolour each silence gap by its median level vs the threshold.
+        // green = real pause (free edge), red = run-together / loose label (blocked).
+        if (freedom && t.kind === 'silence' && t.level != null) {
+          const free = t.level <= THR
+          // blue = free, orange = blocked (colourblind-safe pair); the dB number is a
+          // redundant, colour-free cue (low/negative = free, high = blocked).
+          color = free ? 'rgba(56,139,253,0.22)' : 'rgba(240,140,40,0.26)'
+          content = (free ? '✓ ' : '✕ ') + (t.level > 0 ? '+' : '') + t.level
+        }
+        regions.addRegion({ start:t.start, end:t.end, drag:false, resize:false, color, content })
+      }
+    } else {                                   // fallback: word tiles only
+      for (const w of (clips[clip].tools[best] || []))
+        regions.addRegion({ start:w.start, end:w.end, drag:false, resize:false,
+          color:TC.word, content:w.w })
+    }
+  }
+}
+
+$('#clip').onchange = () => { idx = order.indexOf(sel.value); load() }
+$('#prev').onclick = () => { idx = (idx - 1 + order.length) % order.length; load() }
+$('#next').onclick = () => { idx = (idx + 1) % order.length; load() }
+$('#golden').onchange = draw
+$('#freedom').onchange = draw
+$('#thr').oninput = () => { $('#thrv').textContent = (+$('#thr').value > 0 ? '+' : '') + $('#thr').value + ' dB'; draw() }
+$('#play').onclick = () => ws && ws.playPause()
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); ws && ws.playPause() }
+  if (e.key === 'ArrowRight') $('#next').click()
+  if (e.key === 'ArrowLeft') $('#prev').click()
+  if (e.key === 'g') { $('#golden').checked = !$('#golden').checked; draw() }
+})
+load()
+</script>
+</body>
+</html>

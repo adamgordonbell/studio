@@ -1,0 +1,151 @@
+#!/usr/bin/env tsx
+/**
+ * markers.ts — list a composition's heading markers with their playback times, and
+ * rewrite their labels in place.
+ *
+ * WHY THIS EXISTS. Chapter times for the published episode are recovered today by running
+ * the exported audio back through Whisper (align_episode.py) and text-matching each heading
+ * into the resulting word stream (generate_toc.py). The composition already knows: build
+ * writes a marker per draft heading, anchored to a TAU, so the position survives every
+ * ripple the edit pipeline does. `--list` prints exactly that, on the composition clock.
+ *
+ * What the markers carry is the DRAFT's working section names, not the published headings,
+ * which is the one thing standing between "the project knows" and "the TOC can use it".
+ * `--from` closes that: it rewrites the labels and touches nothing else, so section
+ * positions stay where editing put them.
+ *
+ * Usage:
+ *   descript markers <project> --comp <name>                  # list, with times + spacing
+ *   descript markers <project> --comp <name> --from heads.md  # relabel from the ## lines
+ *   descript markers <project> --comp <name> --set-from transcript.md
+ *                                     # REPLACE the heading set from a dumped transcript
+ *                                     # carrying ## lines — adds, moves and removes
+ *   descript markers <project> --comp <name> --from heads.md --dry-run
+ */
+
+import { readFileSync } from "fs";
+import { parseArgs, resolveProjectId } from "./shared.js";
+import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMarkdown, markerTime } from "../lib/markers.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
+import { ProjectStore } from "../lib/store/project-store.js";
+
+/** Published headings are Title Case and capped by the TOC preprocessor. */
+const MAX_HEADING_LEN = 51;
+
+async function main(): Promise<void> {
+  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "composition", "from", "set-from"]);
+  const compName = options.comp ?? options.composition;
+  const fromPath = options.from;
+  const setFromPath = options["set-from"];
+  const dryRun = options["dry-run"] === "true";
+  const force = options.force === "true";
+
+  if (positional.length === 0) {
+    console.error("Usage: descript markers <project> --comp <name> [--from headings.md | --set-from transcript.md] [--dry-run]");
+    process.exit(1);
+  }
+
+  const { jwt, projectId } = await resolveProjectId(positional[0]);
+  const store = new ProjectStore(jwt);
+  const { project, projectInfo } = await store.load(projectId, { force, share: true });
+
+  // ── replace the whole heading set from an edited transcript ───────────────
+  if (setFromPath) {
+    const resolvedComp = compName ?? project.compositions[0].composition.name;
+    const md = readFileSync(setFromPath, "utf-8");
+    const long = headingsFromMarkdown(md).filter((h) => h.length > MAX_HEADING_LEN);
+    if (long.length > 0) {
+      console.error(`${long.length} heading(s) over ${MAX_HEADING_LEN} chars — the TOC preprocessor enforces this:`);
+      for (const h of long) console.error(`  ${h.length}  ${h}`);
+      process.exit(1);
+    }
+    const { edits, stats } = computeSetMarkersEdits(project, resolvedComp, md);
+    console.log(`\n"${projectInfo.name}" — "${resolvedComp}": ${stats.before} marker(s) → ${stats.headings}`);
+    console.log(`  ${stats.added} added · ${stats.dropped} dropped · ${stats.unchanged} unchanged`);
+    for (const t of stats.droppedTitles) console.log(`    dropped: ${t}`);
+    console.log("");
+
+    const updated = edits.length > 0 ? applyEdits(project, edits) : project;
+    for (const m of listMarkers(updated, resolvedComp)) {
+      const span = m.spanS < 90 ? `${m.spanS.toFixed(0)}s ⚠ tight` : m.spanS > 360 ? `${(m.spanS / 60).toFixed(1)}m ⚠ gap` : `${(m.spanS / 60).toFixed(1)}m`;
+      console.log(`  ${markerTime(m.compTime).padStart(6)}  ${span.padEnd(12)} ${m.text.replace(/^#+\s*/, "")}`);
+    }
+    if (edits.length === 0) {
+      console.log(`\nNothing to change — the composition already carries exactly these headings.`);
+      return;
+    }
+    if (dryRun) {
+      console.log(`\n--dry-run: no changes applied`);
+      return;
+    }
+    await store.save(projectId, updated, { force });
+    console.log(`\nSaved.`);
+    return;
+  }
+
+  const markers = listMarkers(project, compName);
+  if (markers.length === 0) {
+    console.error(`No markers in composition ${compName ? `"${compName}"` : "(first)"} of "${projectInfo.name}"`);
+    process.exit(2);
+  }
+
+  if (!fromPath) {
+    console.log(`\n"${projectInfo.name}" — ${markers.length} marker(s) in "${compName ?? project.compositions[0].composition.name}"\n`);
+    for (const m of markers) {
+      const span = m.spanS < 90 ? `${m.spanS.toFixed(0)}s ⚠ tight` : m.spanS > 360 ? `${(m.spanS / 60).toFixed(1)}m ⚠ gap` : `${(m.spanS / 60).toFixed(1)}m`;
+      console.log(`  ${markerTime(m.compTime).padStart(6)}  ${span.padEnd(12)} ${m.text}`);
+    }
+    console.log(`\nSpacing flags follow the transcript-headings-clean rule: <90s too cramped, >6m leaves a gap.`);
+    return;
+  }
+
+  // ── relabel ───────────────────────────────────────────────────────────────
+  const headings = headingsFromMarkdown(readFileSync(fromPath, "utf-8"));
+  if (headings.length !== markers.length) {
+    // Positional pairing is the only sane mapping (the new text shares no words with the
+    // old by design), so a count mismatch cannot be reconciled here — off by one and every
+    // subsequent chapter gets the wrong title. Fail loudly instead.
+    console.error(
+      `Count mismatch: ${headings.length} heading(s) in ${fromPath} vs ${markers.length} marker(s) in the composition.\n` +
+        `Markers are positions the edit pipeline preserved; headings added or merged since then have no marker to land on.\n` +
+        `Fix the file to one heading per marker (list them with --comp ${compName} and no --from).`,
+    );
+    process.exit(1);
+  }
+  const long = headings.filter((h) => h.length > MAX_HEADING_LEN);
+  if (long.length > 0) {
+    console.error(`${long.length} heading(s) over ${MAX_HEADING_LEN} chars — the TOC preprocessor enforces this:`);
+    for (const h of long) console.error(`  ${h.length}  ${h}`);
+    process.exit(1);
+  }
+
+  // Stored bare — see the note in computeSetMarkersEdits. Hashes would render literally
+  // in Descript's marker UI and would be the only markers in the project carrying them.
+  const texts = markers.map((m, i) => ({ id: m.id, text: headings[i] }));
+  const edits = setMarkerTextEdits(project, compName ?? project.compositions[0].composition.name, texts);
+
+  console.log(`\n"${projectInfo.name}" — relabelling ${edits.length === 0 ? 0 : texts.length} marker(s)\n`);
+  for (let i = 0; i < markers.length; i++) {
+    const changed = markers[i].text.replace(/^#+\s*/, "") !== headings[i];
+    console.log(`  ${markerTime(markers[i].compTime).padStart(6)}  ${changed ? "→" : "="} ${headings[i]}`);
+    if (changed) console.log(`          was  ${markers[i].text.replace(/^#+\s*/, "")}`);
+  }
+
+  if (edits.length === 0) {
+    console.log(`\nNothing to change — every label already matches.`);
+    return;
+  }
+  if (dryRun) {
+    console.log(`\n--dry-run: no changes applied`);
+    return;
+  }
+
+  const updated = applyEdits(project, edits);
+  await store.save(projectId, updated, { force });
+  console.log(`\nSaved. Anchors untouched — only labels changed.`);
+}
+
+main().catch((err: Error) => {
+  console.error(`Fatal: ${err.message}`);
+  process.exit(1);
+});

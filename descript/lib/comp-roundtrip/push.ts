@@ -1,0 +1,643 @@
+/**
+ * comp-roundtrip/push.ts — compile an edited pull (markdown) into edits on the live composition.
+ *
+ * The pull's word map says where every word plays from. The push:
+ *
+ *   1. MATCH   each edited line's words to pulled words (exact lines in order, then moved lines,
+ *              then word-level LCS for trimmed / split / joined lines).
+ *   2. RESTORE words with no pulled match: first inside the source gap between their matched
+ *              neighbours (a filler the auto-ops cut), then anywhere in the recording for a run of
+ *              3+ words (a dropped line). Anything still unmatched is REFUSED — text that isn't on
+ *              tape is never guessed.
+ *   3. COMPILE the target word order into clip edits:
+ *              A. each touched clip → its kept pieces (`replaceTau`; cut point = gap midpoint),
+ *              B. restored spans → new clips (`replaceTau` on a clean anchor, then moved),
+ *              C. clip order → `moveTaus` for every run not on the longest already-ordered chain.
+ *   4. VERIFY  in memory: the result's word stream equals the edited markdown's (minus refusals),
+ *              and every clip the edit didn't reach is unchanged.
+ *
+ * Clips are never re-specified unless their kept span changes, so FST micro-edits, blocked spans
+ * and auto-ops cuts outside the edit survive. Pure: no I/O; the CLI owns load/gate/save.
+ */
+
+import type { FormattedWord, ResolvedProject, Tau } from "../types.js";
+import type { Edit, TauSpec } from "../store/types.js";
+import { applyEdits } from "../store/apply-edits.js";
+import { normalizeWord } from "../text/formatted-word.js";
+import { MIN_TRIM_DUR } from "../fst/edits.js";
+import { findComp } from "../comp-edits.js";
+import { refWordsFor, speakerOf, compWordStream, pullComp, tauWords, wordLocations, type PullMap } from "./pull.js";
+
+// ─── Parse ────────────────────────────────────────────────────────────────────
+
+export interface EdTok { t: string; n: string }
+export type EdLine = { kind: "h"; text: string; ln: number } | { kind: "l"; sp: string; toks: EdTok[]; ln: number };
+
+export function parseEdited(md: string): EdLine[] {
+  const out: EdLine[] = [];
+  md.split("\n").forEach((raw, i) => {
+    const line = raw.trimEnd();
+    const h = /^#{1,6}\s+(.*)$/.exec(line);
+    if (h) {
+      out.push({ kind: "h", text: h[1].trim(), ln: i + 1 });
+      return;
+    }
+    const q = /^>\s*([^:]+):\s?(.*)$/.exec(line);
+    if (!q) return;
+    const toks = q[2].split(/\s+/).filter(Boolean).map((t) => ({ t, n: normalizeWord(t) })).filter((x) => x.n);
+    out.push({ kind: "l", sp: q[1].trim(), toks, ln: i + 1 });
+  });
+  return out;
+}
+
+// ─── Match ────────────────────────────────────────────────────────────────────
+
+/** Indices of an LCS between a and b (pairs [i, j]), via DP. Fine for line-sized inputs. */
+function lcsPairs<A, B>(a: A[], b: B[], eq: (x: A, y: B) => boolean): [number, number][] {
+  const n = a.length, m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = eq(a[i], b[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out: [number, number][] = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (eq(a[i], b[j])) { out.push([i, j]); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
+    else j++;
+  }
+  return out;
+}
+
+interface PLine { idx: number; sp: string; g0: number; g1: number; key: string }
+
+/** For each edited speech line, the pulled word index each token maps to (or null). */
+export function matchWords(map: PullMap, ed: EdLine[]): { assign: (number | null)[][]; used: Uint8Array } {
+  const W = map.words;
+  const plines: PLine[] = [];
+  for (const l of map.lines) if ("sp" in l) plines.push({ idx: plines.length, sp: l.sp, g0: l.w[0], g1: l.w[1], key: l.sp + "|" + W.slice(l.w[0], l.w[1]).map((w) => w.n).join(" ") });
+  const elines = ed.filter((l): l is Extract<EdLine, { kind: "l" }> => l.kind === "l");
+  const ekeys = elines.map((l) => l.sp + "|" + l.toks.map((t) => t.n).join(" "));
+  const assign: (number | null)[][] = elines.map((l) => l.toks.map(() => null));
+  const used = new Uint8Array(W.length);
+  const eToP = new Array<number>(elines.length).fill(-1); // edited line → the pulled line it mostly came from (for proximity)
+
+  const take = (ei: number, ti: number, g: number) => { assign[ei][ti] = g; used[g] = 1; };
+
+  // 1. exact lines, in order
+  for (const [i, j] of lcsPairs(plines, ekeys.map((k, i) => ({ k, i })), (p, e) => p.key === e.k)) {
+    eToP[j] = i;
+    for (let k = 0; k < elines[j].toks.length; k++) take(j, k, plines[i].g0 + k);
+  }
+
+  // expected pulled-line position for an edited line: interpolate from matched neighbours
+  const expectAt = (ei: number): number => {
+    let a = ei - 1; while (a >= 0 && eToP[a] < 0) a--;
+    let b = ei + 1; while (b < elines.length && eToP[b] < 0) b++;
+    if (a >= 0 && b < elines.length) return (eToP[a] + eToP[b]) / 2;
+    if (a >= 0) return eToP[a] + 1;
+    if (b < elines.length) return eToP[b] - 1;
+    return 0;
+  };
+  const lineFree = (p: PLine) => { for (let g = p.g0; g < p.g1; g++) if (used[g]) return false; return true; };
+
+  // 2. exact lines out of order (moved), nearest free copy
+  for (let ei = 0; ei < elines.length; ei++) {
+    if (eToP[ei] >= 0 || elines[ei].toks.length === 0) continue;
+    const want = expectAt(ei);
+    let best: PLine | null = null;
+    for (const p of plines) if (p.key === ekeys[ei] && lineFree(p) && (!best || Math.abs(p.idx - want) < Math.abs(best.idx - want))) best = p;
+    if (best) {
+      eToP[ei] = best.idx;
+      for (let k = 0; k < elines[ei].toks.length; k++) take(ei, k, best.g0 + k);
+    }
+  }
+
+  // 3. word-level: trimmed, split, joined lines. Repeatedly match the longest unmatched chunk.
+  const byNorm = new Map<string, number[]>(); // norm → pulled line idxs containing it
+  for (const p of plines) for (let g = p.g0; g < p.g1; g++) { const l = byNorm.get(W[g].n) ?? []; if (l[l.length - 1] !== p.idx) l.push(p.idx); byNorm.set(W[g].n, l); }
+  for (let pass = 0; pass < 4; pass++) {
+    let progress = false;
+    for (let ei = 0; ei < elines.length; ei++) {
+      const el = elines[ei];
+      // unmatched chunks of this line
+      let k = 0;
+      while (k < el.toks.length) {
+        if (assign[ei][k] !== null) { k++; continue; }
+        let k2 = k; while (k2 < el.toks.length && assign[ei][k2] === null) k2++;
+        const chunk = el.toks.slice(k, k2);
+        const want = eToP[ei] >= 0 ? eToP[ei] : expectAt(ei);
+        // candidate lines: same speaker, sharing words, scored by shared count then proximity
+        const score = new Map<number, number>();
+        for (const t of chunk) for (const pi of byNorm.get(t.n) ?? []) if (plines[pi].sp === el.sp) score.set(pi, (score.get(pi) ?? 0) + 1);
+        const cands = [...score.entries()].sort((x, y) => y[1] - x[1] || Math.abs(x[0] - want) - Math.abs(y[0] - want)).slice(0, 8);
+        let bestPairs: [number, number][] = [], bestP: PLine | null = null;
+        for (const [pi] of cands) {
+          const p = plines[pi];
+          const free: number[] = [];
+          for (let g = p.g0; g < p.g1; g++) if (!used[g]) free.push(g);
+          // the whole line, then tight windows starting at the chunk's first words: an LCS over the
+          // whole line can pick scattered common words ("and", "so") where a tight run exists
+          const spreadOf = (ps: [number, number][]) => (ps.length ? ps[ps.length - 1][1] - ps[0][1] + 1 : 0);
+          const tries: [number, number][][] = [lcsPairs(chunk, free.map((g) => W[g]), (t, w) => t.n === w.n).map(([a, b]) => [a, free[b]] as [number, number])];
+          const heads = new Set(chunk.slice(0, 2).map((t) => t.n));
+          for (let st = 0; st < free.length; st++) {
+            if (!heads.has(W[free[st]].n)) continue;
+            const win = free.slice(st, st + chunk.length * 2 + 2);
+            tries.push(lcsPairs(chunk, win.map((g) => W[g]), (t, w) => t.n === w.n).map(([a, b]) => [a, win[b]] as [number, number]));
+          }
+          const dense = (ps: [number, number][]) => spreadOf(ps) <= ps.length * 2 + 2;
+          const pairs = tries.sort((x, y) => Number(dense(y)) - Number(dense(x)) || y.length - x.length || spreadOf(x) - spreadOf(y))[0];
+          const better = pairs.length > bestPairs.length || (pairs.length === bestPairs.length && bestP && Math.abs(pi - want) < Math.abs(bestP.idx - want));
+          if (better && pairs.length > 0) { bestPairs = pairs; bestP = p; }
+        }
+        // Accept only a dense match: most of the chunk, from words close together in the pull — a
+        // word or two scattered across a neighbouring line is a coincidence, and taking it would
+        // splice audio from the wrong place.
+        const need = chunk.length <= 2 ? chunk.length : Math.max(2, Math.ceil(chunk.length * 0.6));
+        const spread = bestPairs.length ? bestPairs[bestPairs.length - 1][1] - bestPairs[0][1] + 1 : 0;
+        if (bestP && bestPairs.length >= need && spread <= bestPairs.length * 2 + 2) {
+          for (const [a, g] of bestPairs) take(ei, k + a, g);
+          if (eToP[ei] < 0) eToP[ei] = bestP.idx;
+          progress = true;
+        }
+        k = k2;
+      }
+    }
+    if (!progress) break;
+  }
+
+  // 4. A short run (≤ SNAP_RUN words) matched away from its neighbours is usually common words
+  //    ("they have", "are") taken from another sentence, which would splice in audio from there.
+  //    Move it to the free copy right beside a neighbour; or, for a lone word whose neighbours sit
+  //    side by side in the pull, unmatch it so the restore searches the source gap between them.
+  const SNAP_RUN = 3;
+  elines.forEach((l, ei) => {
+    const a = assign[ei];
+    let k = 0;
+    while (k < a.length) {
+      if (a[k] === null) { k++; continue; }
+      let e = k;
+      while (e + 1 < a.length && a[e + 1] !== null && a[e + 1] === a[e]! + 1) e++;
+      const len = e - k + 1;
+      const g0 = a[k]!, g1 = a[e]!;
+      const prev = k > 0 ? a[k - 1] : null, next = e + 1 < a.length ? a[e + 1] : null;
+      const joinedPrev = prev !== null && prev === g0 - 1, joinedNext = next !== null && next === g1 + 1;
+      if (len <= SNAP_RUN && !joinedPrev && !joinedNext) {
+        const fits = (h0: number) => {
+          for (let q = 0; q < len; q++) {
+            const h = h0 + q, g = g0 + q;
+            if (h < 0 || h >= W.length || (used[h] && (h < g0 || h > g1)) || W[h].n !== W[g].n || W[h].sp !== W[g].sp) return false;
+          }
+          return true;
+        };
+        const to = next !== null && fits(next - len) ? next - len : prev !== null && fits(prev + 1) ? prev + 1 : null;
+        if (to !== null && to !== g0) {
+          for (let q = 0; q < len; q++) used[g0 + q] = 0;
+          for (let q = 0; q < len; q++) take(ei, k + q, to + q);
+        } else if (to === null && len === 1 && prev !== null && next !== null && next === prev + 1) {
+          used[g0] = 0; a[k] = null;
+        }
+      }
+      k = e + 1;
+    }
+  });
+  return { assign, used };
+}
+
+// ─── Restore ──────────────────────────────────────────────────────────────────
+
+export interface Restored { ref: string; s: number; e: number; sp: string; words: string[]; inGap: boolean }
+export interface Refusal { ln: number; sp: string; words: string[]; why: string }
+
+const mid = (a: number, b: number) => (a + b) / 2;
+const RESTORE_PAD = 0.25;
+
+/** Max source words skipped between two consecutive restored words (fillers the auto-ops cut). */
+const MAX_SKIP = 3;
+
+/** Places in `src` (time-sorted words) where `norms` occur in order, speaker-matched, with at most
+ *  MAX_SKIP other words between consecutive ones. Each hit is the src index of every token. */
+function findSeq(project: ResolvedProject, src: FormattedWord[], norms: string[], sp: string, lo = 0, hi = src.length): number[][] {
+  const out: number[][] = [];
+  const is = (i: number, n: string) => normalizeWord(src[i].formatted) === n && speakerOf(project, src[i]) === sp;
+  for (let i = Math.max(0, lo); i < hi; i++) {
+    if (!is(i, norms[0])) continue;
+    const pos = [i];
+    let ok = true;
+    for (let k = 1; k < norms.length && ok; k++) {
+      let j = pos[k - 1] + 1;
+      while (j < hi && j - pos[k - 1] - 1 <= MAX_SKIP && !is(j, norms[k])) j++;
+      if (j < hi && j - pos[k - 1] - 1 <= MAX_SKIP) pos.push(j);
+      else ok = false;
+    }
+    if (ok) out.push(pos);
+  }
+  return out;
+}
+
+// ─── Plan ─────────────────────────────────────────────────────────────────────
+
+type Item = { k: "w"; g: number } | { k: "r"; r: Restored };
+
+export interface PushPlan {
+  comp: string;
+  items: Item[];
+  refusals: Refusal[];
+  restored: Restored[];
+  deleted: number;
+  /** Expected (speaker, norm) stream after the push. */
+  expect: { sp: string; n: string }[];
+  headingChanges: string[];
+  /** Matched headings: the marker, and the item / expected-word index it must sit before. */
+  heads: { markerId: string; text: string; at: number; wordAt: number }[];
+}
+
+export function planPush(project: ResolvedProject, map: PullMap, editedMd: string): PushPlan {
+  const rc = findComp(project, map.comp);
+  const cur = rc.taus.map((t) => t.id);
+  if (cur.length !== map.taus.length || cur.some((id, i) => id !== map.taus[i])) {
+    throw new Error(`stale map: composition "${map.comp}" changed since the pull (${map.taus.length} → ${cur.length} taus, or reordered) — pull again`);
+  }
+  const W = map.words;
+  const ed = parseEdited(editedMd);
+  const { assign, used } = matchWords(map, ed);
+  const lineOf = new Int32Array(W.length).fill(-1);
+  map.lines.forEach((l, li) => { if ("sp" in l) for (let g = l.w[0]; g < l.w[1]; g++) lineOf[g] = li; });
+  const elines = ed.filter((l): l is Extract<EdLine, { kind: "l" }> => l.kind === "l");
+  const refToWords = refWordsFor(project);
+  const tauById = new Map(rc.taus.map((t) => [t.id, t]));
+  const compRef = rc.taus.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId ?? "";
+
+  const items: Item[] = [];
+  const refusals: Refusal[] = [];
+  const restored: Restored[] = [];
+  let lastSrc: { ref: string; t: number } | null = null;
+
+  // heading lines → the item index they sit before
+  const edHeadAt: { text: string; at: number }[] = [];
+  const speechIdx = new Map<EdLine, number>();
+  elines.forEach((l, i) => speechIdx.set(l, i));
+  const ordered: (Extract<EdLine, { kind: "l" }> | Extract<EdLine, { kind: "h" }>)[] = ed;
+  const walk = (fn: (el: Extract<EdLine, { kind: "l" }>, ei: number) => void) => {
+    for (const l of ordered) {
+      if (l.kind === "h") edHeadAt.push({ text: l.text, at: items.length });
+      else fn(l, speechIdx.get(l)!);
+    }
+  };
+  walk((el, ei) => {
+    let k = 0;
+    while (k < el.toks.length) {
+      const g = assign[ei][k];
+      if (g !== null) {
+        items.push({ k: "w", g });
+        lastSrc = { ref: tauById.get(W[g].tau)?.audioSegment?.mediaRefId ?? compRef, t: W[g].e };
+        k++;
+        continue;
+      }
+      let k2 = k; while (k2 < el.toks.length && assign[ei][k2] === null) k2++;
+      const chunk = el.toks.slice(k, k2);
+      const norms = chunk.map((t) => t.n);
+      const gp = k > 0 ? assign[ei][k - 1] : null;
+      const gn = k2 < el.toks.length ? assign[ei][k2] : null;
+      const ref = gp !== null ? tauById.get(W[gp].tau)!.audioSegment!.mediaRefId! : gn !== null ? tauById.get(W[gn].tau)!.audioSegment!.mediaRefId! : (lastSrc as { ref: string } | null)?.ref ?? compRef;
+      const src = refToWords.get(ref) ?? [];
+      let hit: { pos: number[]; inGap: boolean } | null = null;
+      const near = (lastSrc as { t: number } | null)?.t ?? null;
+      const windowIdx = (t0: number, t1: number): [number, number] => {
+        const lo = src.findIndex((w) => w.startTime >= t0);
+        if (lo < 0) return [0, 0];
+        let hi = lo; while (hi < src.length && src[hi].endTime <= t1) hi++;
+        return [lo, hi];
+      };
+      // a) inside the source gap between matched neighbours
+      if (gp !== null || gn !== null) {
+        const t0 = gp !== null ? W[gp].e - 1e-3 : W[gn!].s - 30;
+        const t1 = gn !== null ? W[gn].s + 1e-3 : W[gp!].e + 30;
+        const [lo, hi] = windowIdx(t0, t1);
+        const hits = findSeq(project, src, norms, el.sp, lo, hi);
+        if (hits.length) hit = { pos: gp !== null ? hits[0] : hits[hits.length - 1], inGap: true };
+      }
+      // b) a short line with no neighbours: just after the previous kept word
+      if (!hit && norms.length < 3 && gp === null && gn === null && near !== null) {
+        const [lo, hi] = windowIdx(near - 2, near + 60);
+        const hits = findSeq(project, src, norms, el.sp, lo, hi);
+        if (hits.length) hit = { pos: hits[0], inGap: false };
+      }
+      // c) anywhere in the recording, for 3+ words, nearest the previous kept word
+      if (!hit && norms.length >= 3) {
+        const hits = findSeq(project, src, norms, el.sp);
+        if (hits.length) hit = { pos: hits.sort((a, b) => Math.abs(src[a[0]].startTime - (near ?? 0)) - Math.abs(src[b[0]].startTime - (near ?? 0)))[0], inGap: false };
+      }
+      if (!hit) {
+        // A refused change is a no-op: the pulled words it replaced (unmatched, between the same
+        // neighbours, from the same pulled line) stay where they were.
+        const back: number[] = [];
+        if (gp !== null && gn !== null) { for (let g = gp + 1; g < gn; g++) back.push(g); }
+        else if (gn !== null) { for (let g = gn - 1; g >= 0 && lineOf[g] === lineOf[gn]; g--) back.unshift(g); }
+        else if (gp !== null) { for (let g = gp + 1; g < W.length && lineOf[g] === lineOf[gp]; g++) back.push(g); }
+        const keepBack = back.length > 0 && back.every((g) => !used[g]) ? back : [];
+        refusals.push({ ln: el.ln, sp: el.sp, words: chunk.map((t) => t.t), why: (norms.length < 3 && gp === null && gn === null ? "too short to place without neighbours" : "not in the recording at this point") + (keepBack.length ? ` — kept the original "${keepBack.map((g) => W[g].t).join(" ")}"` : "") });
+        for (const g of keepBack) { used[g] = 1; items.push({ k: "w", g }); }
+        k = k2;
+        continue;
+      }
+      // contiguous runs of the hit → one restored span each (skipped source words stay out)
+      const runsOf: [number, number][] = [];
+      for (let q = 0; q < hit.pos.length; q++) {
+        if (q > 0 && hit.pos[q] === hit.pos[q - 1] + 1) runsOf[runsOf.length - 1][1] = q;
+        else runsOf.push([q, q]);
+      }
+      runsOf.forEach(([qa, qb], ri) => {
+        const first = src[hit.pos[qa]], last = src[hit.pos[qb]];
+        const prevW = src[hit.pos[qa] - 1], nextW = src[hit.pos[qb] + 1];
+        let s0 = Math.max(first.startTime - RESTORE_PAD, prevW ? mid(prevW.endTime, first.startTime) : 0);
+        let e0 = Math.min(last.endTime + RESTORE_PAD, nextW ? mid(last.endTime, nextW.startTime) : last.endTime + RESTORE_PAD);
+        // never re-play audio a neighbouring kept clip already plays
+        if (ri === 0 && gp !== null) { const a = tauById.get(W[gp].tau)!.audioSegment!; if (a.mediaRefId === ref) { const aEnd = a.offset + a.duration; if (aEnd > s0 && aEnd <= first.startTime) s0 = aEnd; } }
+        if (ri === runsOf.length - 1 && gn !== null) { const b = tauById.get(W[gn].tau)!.audioSegment!; if (b.mediaRefId === ref && b.offset < e0 && b.offset >= last.endTime) e0 = b.offset; }
+        const r: Restored = { ref, s: s0, e: e0, sp: el.sp, words: chunk.slice(qa, qb + 1).map((t) => t.t), inGap: hit.inGap };
+        restored.push(r);
+        items.push({ k: "r", r });
+      });
+      lastSrc = { ref, t: src[hit.pos[hit.pos.length - 1]].endTime };
+      k = k2;
+    }
+  });
+
+  const kept = new Set(items.filter((x): x is { k: "w"; g: number } => x.k === "w").map((x) => x.g));
+  // expected stream: what the compiled items play
+  const expect: { sp: string; n: string }[] = [];
+  for (const it of items) {
+    if (it.k === "w") expect.push({ sp: W[it.g].sp, n: W[it.g].n });
+    else for (const t of it.r.words) { const n = normalizeWord(t); if (n) expect.push({ sp: it.r.sp, n }); }
+  }
+
+  // headings: match edited headings to pulled markers by text, in order. Moving a heading (or a
+  // line across one) re-anchors its marker; adding, renaming or deleting one is not applied.
+  const pulledHeads = map.lines.filter((l): l is { h: string; m: string } => "h" in l);
+  const headingChanges: string[] = [];
+  const heads: PushPlan["heads"] = [];
+  const hp = lcsPairs(pulledHeads, edHeadAt, (a, b) => a.h === b.text);
+  const usedP = new Set(hp.map(([i]) => i)), usedE = new Set(hp.map(([, j]) => j));
+  edHeadAt.forEach((e, j) => {
+    let i = hp.find(([, jj]) => jj === j)?.[0];
+    if (i === undefined) { i = pulledHeads.findIndex((p, k) => !usedP.has(k) && p.h === e.text); if (i >= 0) { usedP.add(i); usedE.add(j); } else i = undefined; }
+    if (i === undefined) { headingChanges.push(`new or renamed heading "${e.text}" — not applied (markers are only moved, never added)`); return; }
+    // item index → word-stream index
+    let wi = 0; for (let q = 0; q < e.at; q++) { const it = items[q]; wi += it.k === "w" ? 1 : it.r.words.filter((t) => normalizeWord(t)).length; }
+    heads.push({ markerId: pulledHeads[i].m, text: e.text, at: e.at, wordAt: wi });
+  });
+  pulledHeads.forEach((p, i) => { if (!usedP.has(i)) headingChanges.push(`heading "${p.h}" missing from the md — its marker is left where its words take it`); });
+
+  return { comp: map.comp, items, refusals, restored, deleted: W.length - kept.size, expect, headingChanges, heads };
+}
+
+// ─── Compile + apply ──────────────────────────────────────────────────────────
+
+export interface PushResult {
+  project: ResolvedProject;
+  /** Ids of clips whose span changed or that were created/removed. */
+  touched: Set<string>;
+  removed: string[];
+  created: string[];
+  moves: number;
+  /** Indices into map.words of the words in moved runs (a backward step into or out of one is expected). */
+  moved: Set<number>;
+  /** Where to listen: each new adjacency in the result, as comp time + the words either side. */
+  listenAt: { at: number; before: string; after: string }[];
+  markerMoves: number;
+  /** The result pulled back (what the pushed comp reads as). */
+  pulled: PullMap;
+  verify: { streamEqual: boolean; firstDiff: number; ctxGot: string; ctxWant: string; preservedOk: boolean; preservedBad: string[]; headingsOk: boolean; headingsBad: string[] };
+}
+
+const DEL = -1;
+
+/** markerId → index of the first word after the heading (words.length when none follows). */
+function headingWordIndex(m: PullMap): Map<string, number> {
+  const at = new Map<string, number>();
+  m.lines.forEach((l, li) => {
+    if (!("h" in l)) return;
+    let n = li + 1; while (n < m.lines.length && "h" in m.lines[n]) n++;
+    const nl = m.lines[n];
+    at.set(l.m, nl && "sp" in nl ? nl.w[0] : m.words.length);
+  });
+  return at;
+}
+
+/** Length of the common prefix of two word streams (same normalized word, same speaker). */
+export function firstDiff(a: { n: string; sp: string }[], b: { n: string; sp: string }[]): number {
+  let i = 0; while (i < a.length && i < b.length && a[i].n === b[i].n && a[i].sp === b[i].sp) i++;
+  return i;
+}
+
+export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan, opts?: { share?: boolean }): PushResult {
+  const rc = findComp(project, map.comp);
+  const W = map.words;
+  const taus = rc.taus;
+
+  // run ids in target order
+  const runOf = new Int32Array(W.length).fill(DEL);
+  const runs: { kind: "w" | "r"; r?: Restored }[] = [];
+  let prevG = -2;
+  for (const it of plan.items) {
+    if (it.k === "r") { runs.push({ kind: "r", r: it.r }); prevG = -2; continue; }
+    if (it.g !== prevG + 1 || runs.length === 0 || runs[runs.length - 1].kind !== "w") runs.push({ kind: "w" });
+    runOf[it.g] = runs.length - 1;
+    prevG = it.g;
+  }
+
+  // per-tau word lists
+  const wordsByTi = new Map<number, number[]>();
+  W.forEach((w, g) => { const l = wordsByTi.get(w.ti) ?? []; l.push(g); wordsByTi.set(w.ti, l); });
+
+  // state of a wordless tau: preceding word's run, else following
+  const prevWordAt: number[] = [], nextWordAt: number[] = [];
+  { let last = -1; for (let ti = 0; ti < taus.length; ti++) { const ws = wordsByTi.get(ti); prevWordAt[ti] = last; if (ws) last = ws[ws.length - 1]; } }
+  { let nxt = -1; for (let ti = taus.length - 1; ti >= 0; ti--) { const ws = wordsByTi.get(ti); nextWordAt[ti] = nxt; if (ws) nxt = ws[0]; } }
+
+  // A. pieces per tau
+  type Piece = { s0: number; s1: number; run: number };
+  const piecesByTi: Piece[][] = [];
+  const changed = new Set<number>();
+  taus.forEach((tau, ti) => {
+    const a = tau.audioSegment;
+    if (!a) { piecesByTi.push([]); return; }
+    const lo = a.offset, hi = a.offset + a.duration;
+    const ws = wordsByTi.get(ti);
+    if (!ws) {
+      const p = prevWordAt[ti], n = nextWordAt[ti];
+      const run = p >= 0 && runOf[p] !== DEL ? runOf[p] : n >= 0 ? runOf[n] : p >= 0 ? runOf[p] : DEL;
+      if (run === DEL) changed.add(ti);
+      piecesByTi.push(run === DEL ? [] : [{ s0: lo, s1: hi, run }]);
+      return;
+    }
+    const ps: Piece[] = [];
+    let start: number = lo, run = runOf[ws[0]];
+    for (let k = 1; k < ws.length; k++) {
+      const r = runOf[ws[k]];
+      if (r !== run) {
+        const m = Math.min(hi, Math.max(lo, mid(W[ws[k - 1]].e, W[ws[k]].s)));
+        ps.push({ s0: start, s1: m, run });
+        start = m; run = r;
+      }
+    }
+    ps.push({ s0: start, s1: hi, run });
+    const keptPs = ps.filter((p) => p.run !== DEL && p.s1 - p.s0 >= MIN_TRIM_DUR);
+    if (!(keptPs.length === 1 && keptPs[0].s0 === lo && keptPs[0].s1 === hi)) changed.add(ti);
+    piecesByTi.push(keptPs);
+  });
+
+  const edits: Edit[] = [];
+  const spec = (a: NonNullable<Tau["audioSegment"]>, s0: number, s1: number): TauSpec => ({
+    mediaRefId: a.mediaRefId, offset: s0, duration: s1 - s0, speed: a.speed ?? 1, gain: a.gain ?? 1, suppressAutoMerge: true,
+  });
+  const removed: string[] = [];
+  for (const ti of changed) {
+    const tau = taus[ti];
+    const ps = piecesByTi[ti];
+    if (ps.length === 0) removed.push(tau.id);
+    edits.push({ type: "replaceTau", tauId: tau.id, newTaus: ps.map((p) => spec(tau.audioSegment!, p.s0, p.s1)) });
+  }
+  let p1 = edits.length ? applyEdits(project, edits, opts) : project;
+
+  // map pieces → ids by walking the new tau list in order
+  const after = findComp(p1, map.comp).taus;
+  const runTaus: string[][] = runs.map(() => []);
+  {
+    let j = 0;
+    taus.forEach((tau, ti) => {
+      const ps = piecesByTi[ti];
+      for (const p of ps) {
+        const t = after[j++];
+        if (!t) throw new Error("piece walk overran the edited composition");
+        runTaus[p.run].push(t.id);
+      }
+    });
+    if (j !== after.length) throw new Error(`piece walk mismatch: ${j} pieces vs ${after.length} taus`);
+  }
+
+  // B. restored spans → new clips on a clean anchor
+  const created: string[] = [];
+  if (plan.restored.length) {
+    // Each restored span goes in right after the clip that precedes it in the target (so nothing
+    // near an unrelated marker is disturbed), falling back to the first clean clip.
+    const isClean = (t: Tau | undefined) => !!t && !!t.audioSegment?.mediaRefId && !t.isBlocked && !(t.audioSegment as { audioFades?: unknown }).audioFades && !(t.audioSegment as { channels?: unknown }).channels && !t.audioSegment.effects?.length;
+    for (let ri = 0; ri < runs.length; ri++) {
+      const r = runs[ri];
+      if (r.kind !== "r") continue;
+      const curTaus = findComp(p1, map.comp).taus;
+      const byId = new Map(curTaus.map((t) => [t.id, t]));
+      let pi = ri - 1; while (pi >= 0 && !runTaus[pi].length) pi--;
+      const pred = pi >= 0 ? [...runTaus[pi]].reverse().map((id) => byId.get(id)).find((t) => isClean(t) && t!.audioSegment!.mediaRefId === r.r!.ref) : undefined;
+      const anchor = pred ?? curTaus.find((t) => isClean(t) && t.audioSegment!.mediaRefId === r.r!.ref);
+      if (!anchor) throw new Error("no clean clip to insert restored audio next to");
+      p1 = applyEdits(p1, [{ type: "insertTaus", afterTauId: anchor.id, newTaus: [{ ...spec(anchor.audioSegment!, r.r!.s, r.r!.e), mediaRefId: r.r!.ref }] }], opts);
+      const t2 = findComp(p1, map.comp).taus;
+      const id = t2[t2.findIndex((t) => t.id === anchor.id) + 1].id;
+      runTaus[ri].push(id);
+      created.push(id);
+    }
+  }
+
+  // C. order: target = runs in order; move runs off the longest increasing chain
+  const curOrder = findComp(p1, map.comp).taus.map((t) => t.id);
+  const pos = new Map(curOrder.map((id, i) => [id, i]));
+  const target = runTaus.flat();
+  if (target.length !== curOrder.length || new Set(target).size !== target.length) throw new Error(`order cover mismatch: target ${target.length} vs comp ${curOrder.length}`);
+  const runPos = runTaus.map((ids) => (ids.length ? pos.get(ids[0])! : -1));
+  // runs whose taus are contiguous and in place relative to each other: LIS over runPos
+  const lisKeep = new Set<number>();
+  {
+    const idx = runTaus.map((_, i) => i).filter((i) => runTaus[i].length && runTaus[i].every((id, k) => pos.get(id) === runPos[i] + k));
+    const tails: number[] = [], prev = new Map<number, number>();
+    for (const i of idx) {
+      let lo = 0, hi = tails.length;
+      while (lo < hi) { const m2 = (lo + hi) >> 1; if (runPos[tails[m2]] < runPos[i]) lo = m2 + 1; else hi = m2; }
+      if (lo > 0) prev.set(i, tails[lo - 1]);
+      tails[lo] = i;
+    }
+    let c: number | undefined = tails[tails.length - 1];
+    while (c !== undefined) { lisKeep.add(c); c = prev.get(c); }
+  }
+  const moveEdits: Edit[] = [];
+  const movedRuns = new Set<number>();
+  for (let i = runTaus.length - 1; i >= 0; i--) {
+    if (!runTaus[i].length || lisKeep.has(i)) continue;
+    movedRuns.add(i);
+    let n = i + 1; while (n < runTaus.length && !runTaus[n].length) n++;
+    moveEdits.push({ type: "moveTaus", tauIds: runTaus[i], beforeTauId: n < runTaus.length ? runTaus[n][0] : null });
+  }
+  if (moveEdits.length) p1 = applyEdits(p1, moveEdits, opts);
+  const moved = new Set<number>();
+  runOf.forEach((r, g) => { if (movedRuns.has(r)) moved.add(g); });
+
+  // D. markers: a heading whose following word changed is re-anchored to the word it now precedes
+  let markerMoves = 0;
+  {
+    const after2 = pullComp(p1, map.comp).map;
+    const nextWord = headingWordIndex(after2);
+    const refW = refWordsFor(p1);
+    const fc = findComp(p1, map.comp);
+    const tauOf = new Map(fc.taus.map((t) => [t.id, t]));
+    const anchors: { markerId: string; tauId: string; location: number }[] = [];
+    for (const h of plan.heads) {
+      if (nextWord.get(h.markerId) === h.wordAt || h.wordAt >= after2.words.length) continue;
+      const w = after2.words[h.wordAt];
+      const tau = tauOf.get(w.tau)!;
+      const tw = tauWords(tau, refW);
+      const k = tw.findIndex((x) => Math.abs(x.startTime - w.s) < 1e-6);
+      anchors.push({ markerId: h.markerId, tauId: tau.id, location: k >= 0 ? wordLocations(tau, tw)[k] : 0 });
+    }
+    if (anchors.length) { p1 = applyEdits(p1, [{ type: "setMarkerAnchors", compositionId: fc.composition.id, anchors }], opts); markerMoves = anchors.length; }
+  }
+
+  // verify
+  const final = findComp(p1, map.comp).taus;
+  const got = compWordStream(p1, map.comp);
+  const fd = firstDiff(got, plan.expect);
+  const streamEqual = fd === got.length && fd === plan.expect.length;
+  const ctx = (s: { sp: string; n: string }[]) => s.slice(Math.max(0, fd - 6), fd + 6).map((x) => `${x.sp[0]}:${x.n}`).join(" ");
+  const touched = new Set<string>([...[...changed].map((ti) => taus[ti].id), ...created]);
+  const before = new Map(taus.map((t) => [t.id, t]));
+  const preservedBad: string[] = [];
+  for (const t of final) {
+    const b = before.get(t.id);
+    if (!b || touched.has(t.id)) continue;
+    if (JSON.stringify({ ...b }) !== JSON.stringify({ ...t })) preservedBad.push(t.id);
+  }
+  for (const id of map.taus) if (!touched.has(id) && !final.some((t) => t.id === id)) preservedBad.push(`${id} (missing)`);
+
+  // headings: every matched marker now sits before the word the edited md put it before
+  const after3 = pullComp(p1, map.comp).map;
+  const headBad: string[] = [];
+  {
+    const at = headingWordIndex(after3);
+    for (const h of plan.heads) if (at.get(h.markerId) !== Math.min(h.wordAt, after3.words.length)) headBad.push(`"${h.text}" at word ${at.get(h.markerId)}, want ${h.wordAt}`);
+  }
+
+  // where to listen: adjacencies in the result that weren't adjacent before
+  const wasNext = new Map(taus.map((t, i) => [t.id, taus[i + 1]?.id]));
+  const listenAt: PushResult["listenAt"] = [];
+  const refToWords = refWordsFor(p1);
+  const wordsOf = (t: Tau) => {
+    const a = t.audioSegment; if (!a?.mediaRefId) return [] as FormattedWord[];
+    return (refToWords.get(a.mediaRefId) ?? []).filter((w) => w.startTime >= a.offset - 1e-3 && w.endTime <= a.offset + a.duration + 1e-3);
+  };
+  let clock = 0;
+  for (let i = 0; i < final.length; i++) {
+    const t = final[i], n = final[i + 1];
+    clock += (t.audioSegment?.duration ?? 0) / (t.audioSegment?.speed || 1);
+    if (!n || wasNext.get(t.id) === n.id) continue;
+    let bi = i; while (bi >= 0 && !wordsOf(final[bi]).length) bi--;
+    let ai = i + 1; while (ai < final.length && !wordsOf(final[ai]).length) ai++;
+    const bw = bi >= 0 ? wordsOf(final[bi]).slice(-4).map((w) => w.formatted).join(" ") : "";
+    const aw = ai < final.length ? wordsOf(final[ai]).slice(0, 4).map((w) => w.formatted).join(" ") : "";
+    listenAt.push({ at: clock, before: bw, after: aw });
+  }
+
+  return {
+    project: p1, touched, removed, created, moves: moveEdits.length, moved, listenAt, markerMoves, pulled: after3,
+    verify: { streamEqual, firstDiff: fd, ctxGot: ctx(got), ctxWant: ctx(plan.expect), preservedOk: preservedBad.length === 0, preservedBad, headingsOk: headBad.length === 0, headingsBad: headBad },
+  };
+}
+

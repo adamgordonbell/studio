@@ -1,0 +1,240 @@
+/**
+ * lint/index.ts — Rule registry and runner.
+ */
+
+import type { Rule, Issue } from "./types.js";
+import type { RuleName } from "./rule-names.js";
+import type { DescriptDocument, ResolvedProject } from "../types.js";
+import type { Edit } from "../store/types.js";
+import { layersOf } from "./types.js";
+import { lintInputs, checkWith, runRule, type LayerName, type LintSources } from "./inputs.js";
+import { alignmentWordOverlongRule } from "./rules/alignment-word-overlong.js";
+import { tauOverhangRule } from "./rules/tau-overhang.js";
+import { alignmentSuspectGapRule } from "./rules/alignment-suspect-gap.js";
+import { anchorLocationFractionalRule } from "./rules/anchor-location-fractional.js";
+import { tauTextDriftRule } from "./rules/tau-text-drift.js";
+import { tauPertrackSourceRule } from "./rules/tau-pertrack-source.js";
+import { tauSuspectGapRule } from "./rules/tau-suspect-gap.js";
+import { tauEnergyCutRule } from "./rules/tau-energy-cut.js";
+import { tauSuspectSeamRule } from "./rules/tau-suspect-seam.js";
+import { tauCrosstalkRule, tauContinuerRule } from "./rules/tau-crosstalk.js";
+import { tauTightSeamRule } from "./rules/tau-tight-seam.js";
+import { tauFillerRule } from "./rules/tau-filler.js";
+import { tauStrikeRule } from "./rules/tau-strike.js";
+import { tauTrimCandidateRule } from "./rules/tau-trim-candidate.js";
+import { compShortenGapsFlagRule } from "./rules/comp-shorten-gaps-flag.js";
+import { docDuplicateEffectIdRule } from "./rules/doc-duplicate-effect-id.js";
+import { docDuplicateCardLayerIdRule } from "./rules/doc-duplicate-card-layer-id.js";
+import { seqAlignmentSourceSchemaRule } from "./rules/seq-alignment-source-schema.js";
+import { seqStoredVsRebuiltRule } from "./rules/seq-stored-vs-rebuilt.js";
+import { seqTextUnpairableRule } from "./rules/seq-text-unpairable.js";
+import { compComponentsUnorderedRule } from "./rules/comp-components-unordered.js";
+import { trackSyncRule } from "./rules/track-sync.js";
+import { tauIdUniqueRule } from "./rules/tau-id-unique.js";
+import { tauContiguousSplitRule } from "./rules/tau-contiguous-split.js";
+import { tauSuspectSliverRule } from "./rules/tau-suspect-sliver.js";
+import { tauSilenceRule } from "./rules/tau-silence.js";
+import { compVideoCardNoSourceRule } from "./rules/comp-video-card-no-source.js";
+import { docDuplicateSceneIdRule } from "./rules/doc-duplicate-scene-id.js";
+import { compDraftMissingRule } from "./rules/comp-draft-missing.js";
+import { seqTranscriptDriftRule } from "./rules/seq-transcript-drift.js";
+import { seqSoloWordDroppedRule } from "./rules/seq-solo-word-dropped.js";
+
+// The two audible-cut rules are COMPLEMENTARY, not duplicates, so both register:
+//   - tau-energy-cut: an edge sliced mid-word (per-face, both tracks, top-third).
+//   - tau-suspect-seam: a clean-edged join that removed the breath (same speaker
+//     loud both sides). On a label-driven build the cuts are clean, so this is
+//     the dominant residual — energy-cut can't see it. Both per-track; on a real episode
+//     they overlap < 10%.
+// tau-midword-cut (per-track, kept-speaker-only mid-word) was fully subsumed by
+// tau-energy-cut and has been removed.
+export const allRules: Rule[] = [
+  alignmentWordOverlongRule,
+  tauOverhangRule,
+  alignmentSuspectGapRule,
+  anchorLocationFractionalRule,
+  tauTextDriftRule,
+  tauPertrackSourceRule,
+  tauSuspectGapRule,
+  tauEnergyCutRule,
+  tauSuspectSeamRule,
+  tauCrosstalkRule,
+  tauContinuerRule,
+  tauTightSeamRule,
+  tauFillerRule,
+  tauStrikeRule,
+  tauTrimCandidateRule,
+  compShortenGapsFlagRule,
+  docDuplicateEffectIdRule,
+  docDuplicateCardLayerIdRule,
+  seqAlignmentSourceSchemaRule,
+  seqStoredVsRebuiltRule,
+  seqTextUnpairableRule,
+  compComponentsUnorderedRule,
+  trackSyncRule,
+  tauIdUniqueRule,
+  tauContiguousSplitRule,
+  tauSuspectSliverRule,
+  tauSilenceRule,
+  compVideoCardNoSourceRule,
+  docDuplicateSceneIdRule,
+  compDraftMissingRule,
+  seqTranscriptDriftRule,
+  seqSoloWordDroppedRule,
+];
+
+/**
+ * The save gate: the assertion rules whose finding means the STORED document is one Descript
+ * rejects outright (DocumentInvalidError at load or on every edit — duplicate effect / card-layer
+ * ids, unordered components) or misroutes silently (duplicate tau / scene ids, a video card with
+ * no picture source). Pure structure, no audio, milliseconds on a full episode. `ProjectStore.save`
+ * refuses to commit while any of them fires (`--force` downgrades to a warning) and `descript
+ * validate` reports them — until 2026-09-26 these rules only ran under `descript lint`, and a
+ * copy-composition that duplicated 22 card-layer ids sailed through the save gate and locked
+ * a real video project and every clone of it.
+ */
+export const saveGateRules: Rule[] = [
+  docDuplicateEffectIdRule,
+  docDuplicateCardLayerIdRule,
+  docDuplicateSceneIdRule,
+  tauIdUniqueRule,
+  compComponentsUnorderedRule,
+  compVideoCardNoSourceRule,
+];
+
+/**
+ * The save gate's NO-NEW rules: a finding here makes Descript refuse edits ("Document has corrupt
+ * text/audio alignment data", at load and on every edit — whatever `validity.isAlignmentValid`
+ * says), but a project may already carry some, so the gate blocks only findings the save
+ * INTRODUCES, keyed per scene + tau. That keeps a repair save possible on a drifted project while
+ * making it impossible to add drift. Added 2026-09-27: an FST trim that extended a tau kept its
+ * old text, a take swap left 8 taus wordless, and 12 drifted taus bricked a real video project.
+ */
+export const saveGateNoNewRules: Rule<"tau-text-drift">[] = [tauTextDriftRule];
+
+const issueKey = (rule: Rule<"tau-text-drift">, issue: Issue<"tau-text-drift">) => {
+  const d = issue.data;
+  return d.tauId ? `${rule.name}:${d.sceneId ?? ""}:${d.tauId}` : `${rule.name}:${issue.message}`;
+};
+
+/** Run the save gate against a raw document. Returns one line per finding ("rule: message"),
+ *  empty when the document is clean. With `baseline` (the document as loaded), the no-new rules
+ *  report only findings absent from it; without one (`descript validate`) they report everything. */
+export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument): string[] {
+  const out: string[] = [];
+  for (const rule of saveGateRules) {
+    for (const issue of runRule(rule, doc)) out.push(`${rule.name}: ${issue.message}`);
+  }
+  for (const rule of saveGateNoNewRules) {
+    const before = baseline ? new Set(runRule(rule, baseline).map((i) => issueKey(rule, i))) : new Set<string>();
+    for (const issue of runRule(rule, doc)) {
+      if (!before.has(issueKey(rule, issue))) out.push(`${rule.name}: ${issue.message}`);
+    }
+  }
+  return out;
+}
+
+/** What a run may be given besides the document (lint/inputs.ts). */
+export type LintSupplied = Omit<LintSources, "doc">;
+
+export interface LintResult {
+  issuesByRule: Map<RuleName, Issue[]>;
+  total: number;
+  fixable: number;
+  /** Rules that did NOT run, with the layers they need that this run could not supply (no
+   *  source audio). They have an empty entry in `issuesByRule`; this is how to tell that
+   *  empty from "ran and found nothing". */
+  skipped: Map<RuleName, LayerName[]>;
+  /** Per-rule wall ms (runLintYielding only) — the server logs the slow ones per relint. */
+  msByRule?: Map<RuleName, number>;
+  /** ms spent inside rule.check, summed — vs the caller's wall clock, the difference is
+   *  time the yields handed to other requests (the client's post-edit refresh). */
+  ruleMs?: number;
+}
+
+/** Run all rules' check phase against the raw document. The inputs are built once and shared
+ *  by every rule; supply `tracks` / `mix` only when a selected rule reads them (see
+ *  `anyRuleReads`), since resolving them means decoding or downloading audio. */
+export function runLint(doc: DescriptDocument, rules: Rule[] = allRules, supplied: LintSupplied = {}): LintResult {
+  const src = { doc, ...supplied };
+  const inp = lintInputs(src);
+  const issuesByRule = new Map<RuleName, Issue[]>();
+  const skipped = new Map<RuleName, LayerName[]>();
+  let total = 0;
+  let fixable = 0;
+  for (const rule of rules) {
+    const r = checkWith(rule, src, inp);
+    if ("missing" in r) skipped.set(rule.name, r.missing);
+    const issues = "issues" in r ? r.issues : [];
+    issuesByRule.set(rule.name, issues);
+    total += issues.length;
+    fixable += issues.filter((i) => i.fixable).length;
+  }
+  return { issuesByRule, total, fixable, skipped };
+}
+
+/** runLint, yielding the event loop between rules. For servers (fst-serve runs a
+ *  full pass after every edit on the write chain): the sync pass is a ~1s solid
+ *  block during which every in-flight request — /segments, /audio playback —
+ *  stalls; yielded, the worst stall is the single slowest rule (~250ms). */
+export async function runLintYielding(doc: DescriptDocument, rules: Rule[] = allRules, supplied: LintSupplied = {}): Promise<LintResult> {
+  const src = { doc, ...supplied };
+  const inp = lintInputs(src);
+  const issuesByRule = new Map<RuleName, Issue[]>();
+  const skipped = new Map<RuleName, LayerName[]>();
+  const msByRule = new Map<RuleName, number>();
+  let total = 0;
+  let fixable = 0;
+  let ruleMs = 0;
+  for (const rule of rules) {
+    await new Promise((r) => setImmediate(r));
+    const t0 = performance.now();
+    const r = checkWith(rule, src, inp);
+    const ms = performance.now() - t0;
+    if ("missing" in r) skipped.set(rule.name, r.missing);
+    const issues = "issues" in r ? r.issues : [];
+    msByRule.set(rule.name, ms);
+    ruleMs += ms;
+    issuesByRule.set(rule.name, issues);
+    total += issues.length;
+    fixable += issues.filter((i) => i.fixable).length;
+  }
+  return { issuesByRule, total, fixable, skipped, msByRule, ruleMs };
+}
+
+/** Build the union of fix Edits from rules eligible for auto-fix. The class
+ *  taxonomy is *enforced* here, not just documented: only `assertion` rules
+ *  contribute Edits, and an assertion that opts out with `autoFix: false`
+ *  (its remediation is lossy) is skipped too. `suspicion` rules never auto-fix
+ *  even when they define a `fix()`. Rules with `fixViaSave: true` contribute
+ *  zero Edits (their fix runs through the load+save cycle on its own). */
+export function collectFixEdits(
+  result: LintResult,
+  project: ResolvedProject,
+  rules: Rule[] = allRules,
+): Edit[] {
+  const edits: Edit[] = [];
+  for (const rule of rules) {
+    const issues = result.issuesByRule.get(rule.name) ?? [];
+    if (issues.length === 0) continue;
+    if (rule.class !== "assertion") continue; // suspicions are listen-first — never auto-fix
+    if (rule.autoFix === false) continue; // assertion whose fix is lossy (fix upstream instead)
+    if (rule.fix) edits.push(...rule.fix(project, issues));
+  }
+  return edits;
+}
+
+/** True if any selected rule reads this layer, required or not — the caller uses it to skip
+ *  resolving source audio (a download or file decode) for runs that never look at it. */
+export function anyRuleReads(layer: LayerName, rules: Rule[] = allRules): boolean {
+  return rules.some((r) => layersOf(r).includes(layer));
+}
+
+/** A rule that reads only the document and what is derived from it — safe to re-run on an
+ *  edited document without re-resolving audio. */
+export const isDocOnly = (rule: Rule): boolean => !layersOf(rule).some((l) => l === "tracks" || l === "mix" || l === "labels" || l === "drafts" || l === "transcripts");
+
+export type { Rule, Issue, IssueData, Severity } from "./types.js";
+export { issuesOf, defineRule, layersOf } from "./types.js";
+export { lintInputs, runRule } from "./inputs.js";
+export type { LintInputs, LintSources, LayerName } from "./inputs.js";

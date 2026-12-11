@@ -1,0 +1,4 @@
+# drop ranges (ms) on host.mp4 (03-whitened-nomic: mic removed, Coffee Break LUT 50%, whiten 0.6/6)
+# The pause after "race." held a Descript jump cut at frame 904 (30.163 s); drop from it to just
+# before "Come" (audio onset ~30.70 s), so the expression change and the punch-in land on the word.
+30163-30630

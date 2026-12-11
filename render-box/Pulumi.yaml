@@ -1,0 +1,3 @@
+name: render-box
+runtime: nodejs
+description: One big EC2 box for Remotion renders of studio projects, in your own AWS account

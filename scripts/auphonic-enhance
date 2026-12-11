@@ -1,0 +1,366 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["requests", "soundfile"]
+# ///
+"""
+auphonic-enhance: clean up speech recordings with Auphonic (https://auphonic.com), one production per file.
+
+Each input gets noise and reverb reduction (speech isolation), optional Studio Voice, a leveler, a speech
+compressor and loudness normalisation. The result is written as <out-dir>/<input name>_enhanced.auph.wav,
+padded or trimmed to the input's exact sample count, so it can replace the input's sound anywhere.
+
+`studio audio` runs this on a take's sound (src/commands/audio.ts). On its own:
+
+    auphonic-enhance voice.wav                               # → voice_enhanced.auph.wav beside it
+    auphonic-enhance a.wav b.wav --out-dir cleaned
+    auphonic-enhance a.wav --dry-run                         # what it would send; no upload, nothing billed
+    auphonic-enhance a.wav --no-studiovoice --denoise-amount 12 --compressor soft --loudness-target -16
+    auphonic-enhance a.wav --config auphonic.toml            # an [auphonic] table with the keys of DEFAULTS
+    auphonic-enhance a.wav --rerun --leveler-strength 30     # same upload, new settings
+
+Safe to run again after anything:
+  the output exists    → that input is skipped (unless --rerun)
+  a production exists  → it is polled and downloaded; nothing new is billed
+  otherwise            → created, uploaded and started (Auphonic bills the input's minutes)
+--rerun re-processes the production already uploaded with the settings given now and replaces the output.
+
+Settings: flags, then --config's [auphonic] table, then DEFAULTS below.
+
+Auth: AUPHONIC_API_KEY, from the environment, else $STUDIO_ENV_FILE or ~/.config/studio/.env, else the .env
+of the Studio project the first input is in (the same order as src/env.ts; .env.example).
+
+State and downloads are kept in --work-dir, default $STUDIO_CACHE/auphonic/<a hash of the out dir> (or
+~/.studio-cache/…).
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+API = "https://auphonic.com/api"
+OUT_TAG = "auph"
+
+DEFAULTS = {
+    "studiovoice": True,     # the generative Studio Voice filter (else Auphonic's automatic EQ)
+    "denoise_amount": 24,    # dB, the most noise reduction allowed; 0 = full/automatic, -1 = off
+    "deverb_amount": 24,     # dB, the most reverb reduction allowed; 0 = full, -1 = off
+    "leveler": True,
+    "leveler_strength": 50,  # 0..120
+    "compressor": "hard",    # the speech compressor: off | soft | medium | hard | auto
+    "loudness_target": -19,  # LUFS; one of -13 -14 -15 -16 -18 -19 -20 -23 -24 -26 -27 -31
+    "max_peak": -1,          # dBTP ceiling (99 = automatic)
+}
+
+
+# ----------------------------------------------------------------------------- keys
+def parse_env(text: str) -> list[tuple[str, str]]:
+    """KEY=VALUE lines, as src/env.ts reads them."""
+    out = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$", line)
+        if not m:
+            continue
+        value = m.group(2)
+        q = re.match(r"""^(["'])(.*)\1$""", value)
+        value = q.group(2) if q else re.sub(r"\s+#.*$", "", value).strip()
+        out.append((m.group(1), value))
+    return out
+
+
+def load_env(near: Path | None) -> None:
+    """Fill os.environ with what it lacks: the machine's key file, then the .env of the project `near` is in."""
+    files = [Path(os.environ.get("STUDIO_ENV_FILE") or Path.home() / ".config/studio/.env")]
+    d = near.resolve() if near else None
+    while d and d != d.parent:
+        if (d / "studio.yaml").exists():
+            files.append(d / ".env")
+            break
+        d = d.parent
+    for f in files:
+        try:
+            text = f.read_text()
+        except OSError:
+            continue
+        for k, v in parse_env(text):
+            if v and not os.environ.get(k):
+                os.environ[k] = v
+
+
+# ----------------------------------------------------------------------------- settings
+def resolve_settings(cli) -> dict:
+    s = dict(DEFAULTS)
+    if cli.config:
+        with open(Path(cli.config).expanduser(), "rb") as f:
+            table = tomllib.load(f).get("auphonic", {}) or {}
+        unknown = sorted(set(table) - set(DEFAULTS))
+        if unknown:
+            sys.exit(f"{cli.config}: [auphonic] has keys this tool does not know: {', '.join(unknown)}")
+        s.update(table)
+    for k in DEFAULTS:
+        v = getattr(cli, k, None)
+        if v is not None:
+            s[k] = v
+    return s
+
+
+def algorithms(s: dict) -> dict:
+    return {
+        "filtering": True,
+        "filtermethod": "studiovoice" if s["studiovoice"] else "autoeq",
+        "denoise": True,
+        "denoisemethod": "speech_isolation",
+        "denoiseamount": int(s["denoise_amount"]),
+        "deverbamount": int(s["deverb_amount"]),
+        "leveler": bool(s["leveler"]),
+        "levelerstrength": int(s["leveler_strength"]),
+        "compressor_speech": str(s["compressor"]),
+        "normloudness": True,
+        "loudnesstarget": int(s["loudness_target"]),
+        "maxpeak": float(s["max_peak"]),
+        "cutter": False, "silence_cutter": False, "filler_cutter": False,
+        "cough_cutter": False, "music_cutter": False,
+    }
+
+
+# ----------------------------------------------------------------------------- auphonic
+def headers() -> dict:
+    key = os.environ.get("AUPHONIC_API_KEY")
+    if not key:
+        sys.exit("AUPHONIC_API_KEY is not set (the environment, or ~/.config/studio/.env; see .env.example)")
+    return {"Authorization": f"bearer {key}"}
+
+
+def api(method: str, path: str, **kw) -> dict:
+    import requests
+
+    timeout = kw.pop("timeout", 120)
+    for attempt in range(6):
+        try:
+            r = requests.request(method, f"{API}{path}", headers=headers(), timeout=timeout, **kw)
+            if r.status_code >= 500 or r.status_code == 429:
+                raise requests.HTTPError(f"{r.status_code} {r.text[:200]}")
+            r.raise_for_status()
+            return r.json()["data"]
+        except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as e:
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            if status is not None and status < 500 and status != 429:
+                # a 4xx (a bad key, a bad setting) does not get better by waiting
+                sys.exit(f"Auphonic refused {method} {path}: {e}" + (" (check AUPHONIC_API_KEY)" if status in (401, 403) else ""))
+            if attempt == 5:
+                raise
+            wait = 10 * 2 ** attempt
+            print(f"    api {method} {path}: {e}; retry in {wait}s", file=sys.stderr)
+            time.sleep(wait)
+    raise RuntimeError("unreachable")
+
+
+def create_and_upload(title: str, src: Path, algs: dict) -> str:
+    import requests
+
+    d = api("POST", "/productions.json",
+            json={"metadata": {"title": title}, "output_files": [{"format": "wav"}], "algorithms": algs})
+    uuid = d["uuid"]
+    print(f"    production {uuid}: uploading {src.name} ({src.stat().st_size / 1e6:.0f} MB)")
+    mime = "audio/flac" if src.suffix.lower() == ".flac" else "audio/wav"
+    with open(src, "rb") as f:
+        r = requests.post(f"{API}/production/{uuid}/upload.json", headers=headers(),
+                          files={"input_file": (src.name, f, mime)}, timeout=3600)
+        r.raise_for_status()
+    api("POST", f"/production/{uuid}/start.json")
+    return uuid
+
+
+def wait_done(uuid: str) -> dict:
+    t0 = time.time()
+    last = None
+    while True:
+        d = api("GET", f"/production/{uuid}.json")
+        st = d["status"]
+        if st == 3:
+            return d
+        if st in (2, 11, 13):  # error / incomplete / outdated
+            sys.exit(f"production {uuid} failed: status {st} {d.get('status_string')}: {d.get('error_message')}")
+        if d.get("status_string") != last:
+            last = d.get("status_string")
+            print(f"    {time.strftime('%H:%M:%S')} {last}")
+        if time.time() - t0 > 4 * 3600:
+            sys.exit(f"production {uuid} still not done after 4h ({last})")
+        time.sleep(30)
+
+
+def download(d: dict, dest: Path) -> None:
+    import requests
+
+    of = next((o for o in d["output_files"] if o["format"] == "wav"), None)
+    if not of or not of.get("download_url"):
+        sys.exit(f"production {d['uuid']}: no wav output to download")
+    part = dest.with_suffix(".part")
+    with requests.get(of["download_url"], headers=headers(), stream=True, timeout=600) as g:
+        g.raise_for_status()
+        want = int(g.headers.get("Content-Length") or 0)
+        with open(part, "wb") as fh:
+            for chunk in g.iter_content(1 << 20):
+                fh.write(chunk)
+    have = part.stat().st_size
+    if want and have != want:
+        part.unlink()
+        sys.exit(f"download of {dest.name} truncated ({have} of {want} bytes): run again to retry")
+    part.rename(dest)
+
+
+# ----------------------------------------------------------------------------- audio util
+def samples(p: Path) -> tuple[int, int]:
+    import soundfile as sf
+
+    with sf.SoundFile(str(p)) as f:
+        return f.frames, f.samplerate
+
+
+def align_to_source(src: Path, enh: Path) -> Path:
+    """Pad or trim `enh` to `src`'s exact sample count."""
+    (want, sr_w), (have, sr_h) = samples(src), samples(enh)
+    if sr_w != sr_h:
+        sys.exit(f"    {enh.name} is {sr_h} Hz but {src.name} is {sr_w} Hz: cannot make it sample-exact")
+    if want == have:
+        return enh
+    delta = want - have
+    if abs(delta) / sr_w > 0.5:
+        # Auphonic drifts by a few ms at most; anything bigger is the wrong file, not drift
+        sys.exit(f"    {enh.name} is {abs(delta) / sr_w:.1f}s off {src.name}: the wrong download? not padding or trimming")
+    print(f"    aligning {enh.name}: {delta:+d} samples ({abs(delta) / sr_w * 1000:.2f} ms)")
+    fixed = enh.with_name(enh.stem + ".aligned.wav")
+    af = f"apad=pad_len={delta}" if delta > 0 else f"atrim=end_sample={want}"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(enh),
+                    "-af", af, "-c:a", "pcm_s24le", str(fixed)], check=True)
+    return fixed
+
+
+def output_for(src: Path, out_dir: Path) -> Path:
+    return out_dir / f"{src.stem}_enhanced.{OUT_TAG}.wav"
+
+
+# ----------------------------------------------------------------------------- main
+def process(src: Path, out_dir: Path, s: dict, state: dict, state_p: Path, work: Path,
+            dry: bool, rerun: bool, title: str | None) -> None:
+    name = src.stem
+    final = output_for(src, out_dir)
+    print(f"\n[{name}] {src} → {final}")
+    if final.exists() and not rerun:
+        print("    the output exists: skipped (--rerun to do it again)")
+        return
+    st = state.get(name, {})
+    src_sig = f"{src.resolve()}:{src.stat().st_size}:{int(src.stat().st_mtime)}"
+    if st and st.get("src") != src_sig:
+        print(f"    the production on record is for another {src.name}: starting a new one")
+        st = {}
+    algs = algorithms(s)
+    if dry:
+        print(f"    would {'poll ' + st['uuid'] if st else 'create, upload and start'} with {json.dumps(algs)}")
+        return
+    work.mkdir(parents=True, exist_ok=True)
+    save = lambda: state_p.write_text(json.dumps(state, indent=1))  # noqa: E731
+    raw_dl = work / f"{name}.auphonic.wav"
+    if not st:
+        # a new production: every download kept here belongs to an older input, and would be taken for this one's
+        for stale in work.glob(f"{name}.auphonic*.wav"):
+            stale.unlink()
+        uuid = create_and_upload(f"{title + ': ' if title else ''}{src.name}", src, algs)
+        st = {"uuid": uuid, "src": src_sig, "algorithms": algs, "created": time.strftime("%Y-%m-%d %H:%M")}
+        state[name] = st
+        save()
+    uuid = st["uuid"]
+    if rerun and st.get("algorithms") != algs:
+        print(f"    running production {uuid} again with the new settings (no new upload)")
+        api("POST", f"/production/{uuid}.json", json={"algorithms": algs})
+        api("POST", f"/production/{uuid}/start.json")
+        st["algorithms"] = algs
+        save()
+        raw_dl.unlink(missing_ok=True)
+    elif rerun:
+        print("    same settings as the production on record: using its result")
+    if not raw_dl.exists():
+        print(f"    waiting on production {uuid}")
+        d = wait_done(uuid)
+        credits = d.get("used_credits", {})
+        print(f"    done (credits used: {credits.get('combined', credits)}); downloading")
+        download(d, raw_dl)
+        st["used_credits"] = credits
+        save()
+    staged = align_to_source(src, raw_dl)
+    (want, sr), (have, _) = samples(src), samples(staged)
+    if want != have:
+        sys.exit(f"    {staged.name}: {have} samples against the input's {want}: not written")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if final.exists():
+        bak = work / f"{final.stem}.prev-{time.strftime('%Y%m%d-%H%M%S')}.wav"
+        shutil.move(str(final), str(bak))
+        print(f"    the previous output is kept as {bak}")
+    tmp = final.with_suffix(".part")
+    shutil.copyfile(staged, tmp)
+    tmp.rename(final)
+    print(f"    ✓ {final} ({have / sr / 60:.1f} min, sample-exact)")
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("inputs", nargs="+", help="audio files (wav or flac), one production each")
+    p.add_argument("--out-dir", help="where the outputs go (default: beside each input)")
+    p.add_argument("--work-dir", help="state and downloads (default: under $STUDIO_CACHE/auphonic)")
+    p.add_argument("--config", help="a TOML file with an [auphonic] table of settings")
+    p.add_argument("--title", help="a label put in front of each production's title in Auphonic")
+    p.add_argument("--dry-run", action="store_true", help="say what would be sent; no upload, nothing billed")
+    p.add_argument("--rerun", action="store_true",
+                   help="process the productions already uploaded again with the settings given now, "
+                        "and replace the outputs (the previous one is kept in the work dir)")
+    p.add_argument("--studiovoice", dest="studiovoice", action="store_true", default=None)
+    p.add_argument("--no-studiovoice", dest="studiovoice", action="store_false")
+    p.add_argument("--denoise-amount", dest="denoise_amount", type=int)
+    p.add_argument("--deverb-amount", dest="deverb_amount", type=int)
+    p.add_argument("--leveler", dest="leveler", action="store_true", default=None)
+    p.add_argument("--no-leveler", dest="leveler", action="store_false")
+    p.add_argument("--leveler-strength", dest="leveler_strength", type=int)
+    p.add_argument("--compressor", dest="compressor", choices=["off", "soft", "medium", "hard", "auto"])
+    p.add_argument("--loudness-target", dest="loudness_target", type=int)
+    p.add_argument("--max-peak", dest="max_peak", type=float)
+    a = p.parse_args()
+    sys.stdout.reconfigure(line_buffering=True)
+
+    files = [Path(x).expanduser() for x in a.inputs]
+    for f in files:
+        if not f.is_file():
+            sys.exit(f"input not found: {f}")
+    stems = [f.stem for f in files]
+    if a.out_dir and len(set(stems)) != len(stems):
+        sys.exit("two inputs have the same name: their outputs would collide in --out-dir")
+    load_env(files[0].parent)
+    s = resolve_settings(a)
+    if not a.dry_run:
+        headers()  # no key: stop before anything else
+
+    print("settings: " + " ".join(f"{k}={v}" for k, v in s.items()))
+    cache = Path(os.environ.get("STUDIO_CACHE") or Path.home() / ".studio-cache")
+    for src in files:
+        out_dir = Path(a.out_dir).expanduser() if a.out_dir else src.parent
+        tag = hashlib.sha1(str(out_dir.resolve()).encode()).hexdigest()[:12]
+        work = Path(a.work_dir).expanduser() if a.work_dir else cache / "auphonic" / tag
+        state_p = work / "state.json"
+        state = json.loads(state_p.read_text()) if state_p.exists() else {}
+        process(src, out_dir, s, state, state_p, work, a.dry_run, a.rerun, a.title)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

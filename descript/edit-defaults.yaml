@@ -1,0 +1,9 @@
+# Per-operation default options for `just descript edit <op>` — an explicit CLI
+# flag always overrides. Values are plain named options (same names as flags).
+#
+# remove-fillers pool "default" = auto + seam-safe + word-safe, union — graduated
+# 2026-07-14 after a seam-safe review tuned on one speaker's recordings (adjust
+# per voice); safety now carried by the
+# boundary-confidence gate (conf=low is never batch-cut) + FST ignores.
+remove-fillers:
+  pool: default

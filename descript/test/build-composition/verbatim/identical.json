@@ -1,0 +1,4556 @@
+{
+ "lines": [
+  {
+   "text": "And so that was",
+   "start_idx": 240,
+   "end_idx": 243,
+   "start": 74.43,
+   "end": 74.85,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     240,
+     243
+    ],
+    [
+     1963,
+     1966
+    ]
+   ]
+  },
+  {
+   "text": "to pay me to",
+   "start_idx": 387,
+   "end_idx": 390,
+   "start": 126.63,
+   "end": 127.44,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     387,
+     390
+    ],
+    [
+     17901,
+     17904
+    ]
+   ]
+  },
+  {
+   "text": "explorer which is where",
+   "start_idx": 476,
+   "end_idx": 479,
+   "start": 155.88,
+   "end": 157.23,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     476,
+     479
+    ],
+    [
+     632,
+     635
+    ]
+   ]
+  },
+  {
+   "text": "and that kind of",
+   "start_idx": 554,
+   "end_idx": 557,
+   "start": 178.92000000000002,
+   "end": 179.37,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     554,
+     557
+    ],
+    [
+     5878,
+     5881
+    ]
+   ]
+  },
+  {
+   "text": "people calling it God",
+   "start_idx": 591,
+   "end_idx": 594,
+   "start": 190.575,
+   "end": 191.77499999999998,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     591,
+     594
+    ],
+    [
+     751,
+     754
+    ]
+   ]
+  },
+  {
+   "text": "c plus plus and",
+   "start_idx": 650,
+   "end_idx": 653,
+   "start": 208.77,
+   "end": 209.67000000000002,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     650,
+     653
+    ],
+    [
+     3037,
+     3040
+    ]
+   ]
+  },
+  {
+   "text": "the top left hand",
+   "start_idx": 725,
+   "end_idx": 728,
+   "start": 233.22000000000003,
+   "end": 233.94,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     725,
+     728
+    ],
+    [
+     5078,
+     5081
+    ]
+   ]
+  },
+  {
+   "text": "it's called Compiler Explorer",
+   "start_idx": 786,
+   "end_idx": 789,
+   "start": 248.49,
+   "end": 249.72000000000003,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     519,
+     522
+    ],
+    [
+     786,
+     789
+    ]
+   ]
+  },
+  {
+   "text": "You can go to",
+   "start_idx": 800,
+   "end_idx": 803,
+   "start": 252.99,
+   "end": 253.41000000000003,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     800,
+     803
+    ],
+    [
+     23987,
+     23990
+    ]
+   ]
+  },
+  {
+   "text": "and you can see",
+   "start_idx": 806,
+   "end_idx": 809,
+   "start": 254.28000000000003,
+   "end": 254.76000000000002,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     806,
+     809
+    ],
+    [
+     16980,
+     16983
+    ]
+   ]
+  },
+  {
+   "text": "me to one side and",
+   "start_idx": 822,
+   "end_idx": 826,
+   "start": 259.71,
+   "end": 260.46,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     822,
+     826
+    ],
+    [
+     26290,
+     26294
+    ]
+   ]
+  },
+  {
+   "text": "that kind of stuff",
+   "start_idx": 891,
+   "end_idx": 894,
+   "start": 280.44,
+   "end": 281.03999999999996,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     891,
+     894
+    ],
+    [
+     2417,
+     2420
+    ]
+   ]
+  },
+  {
+   "text": "I'm like oh gosh",
+   "start_idx": 1093,
+   "end_idx": 1096,
+   "start": 338.34,
+   "end": 339.09,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     1093,
+     1096
+    ],
+    [
+     4451,
+     4454
+    ]
+   ]
+  },
+  {
+   "text": "I don't know if",
+   "start_idx": 1173,
+   "end_idx": 1176,
+   "start": 368.175,
+   "end": 369.40500000000003,
+   "tag": "identical-2of3",
+   "takes": [
+    [
+     981,
+     984
+    ],
+    [
+     1173,
+     1176
+    ],
+    [
+     13625,
+     13628
+    ]
+   ]
+  },
+  {
+   "text": "What was it like",
+   "start_idx": 1195,
+   "end_idx": 1198,
+   "start": 373.005,
+   "end": 373.815,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     1195,
+     1198
+    ],
+    [
+     3948,
+     3951
+    ]
+   ]
+  },
+  {
+   "text": "There wasn't really any",
+   "start_idx": 1396,
+   "end_idx": 1399,
+   "start": 431.7,
+   "end": 432.66,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     1396,
+     1399
+    ],
+    [
+     1720,
+     1723
+    ]
+   ]
+  },
+  {
+   "text": "And so it was",
+   "start_idx": 1696,
+   "end_idx": 1699,
+   "start": 518.6999999999999,
+   "end": 520.05,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     1696,
+     1699
+    ],
+    [
+     5130,
+     5133
+    ]
+   ]
+  },
+  {
+   "text": "or you know you",
+   "start_idx": 1868,
+   "end_idx": 1871,
+   "start": 582.8100000000001,
+   "end": 584.01,
+   "tag": "identical-1of3",
+   "takes": [
+    [
+     1868,
+     1871
+    ],
+    [
+     14548,
+     14551
+    ],
+    [
+     25766,
+     25769
+    ]
+   ]
+  },
+  {
+   "text": "it was you know",
+   "start_idx": 1875,
+   "end_idx": 1878,
+   "start": 585.99,
+   "end": 586.62,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     1875,
+     1878
+    ],
+    [
+     23171,
+     23174
+    ]
+   ]
+  },
+  {
+   "text": "And and it was",
+   "start_idx": 1894,
+   "end_idx": 1897,
+   "start": 590.19,
+   "end": 590.58,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     1894,
+     1897
+    ],
+    [
+     26319,
+     26322
+    ]
+   ]
+  },
+  {
+   "text": "you know it was",
+   "start_idx": 2089,
+   "end_idx": 2092,
+   "start": 653.8199999999999,
+   "end": 654.3299999999999,
+   "tag": "identical-1of4",
+   "takes": [
+    [
+     2089,
+     2092
+    ],
+    [
+     4220,
+     4223
+    ],
+    [
+     9913,
+     9916
+    ],
+    [
+     24292,
+     24295
+    ]
+   ]
+  },
+  {
+   "text": "and it was very",
+   "start_idx": 2096,
+   "end_idx": 2099,
+   "start": 656.9399999999999,
+   "end": 657.78,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     2096,
+     2099
+    ],
+    [
+     7616,
+     7619
+    ]
+   ]
+  },
+  {
+   "text": "I think you know",
+   "start_idx": 2175,
+   "end_idx": 2178,
+   "start": 677.4599999999999,
+   "end": 678.4499999999999,
+   "tag": "identical-1of4",
+   "takes": [
+    [
+     2175,
+     2178
+    ],
+    [
+     12046,
+     12049
+    ],
+    [
+     12725,
+     12728
+    ],
+    [
+     25807,
+     25810
+    ]
+   ]
+  },
+  {
+   "text": "Um but yeah so",
+   "start_idx": 2191,
+   "end_idx": 2194,
+   "start": 684.63,
+   "end": 685.3499999999999,
+   "tag": "identical-2of3",
+   "takes": [
+    [
+     568,
+     571
+    ],
+    [
+     2191,
+     2194
+    ],
+    [
+     2878,
+     2881
+    ]
+   ]
+  },
+  {
+   "text": "so by this point",
+   "start_idx": 2517,
+   "end_idx": 2520,
+   "start": 768.7950000000001,
+   "end": 769.695,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     2517,
+     2520
+    ],
+    [
+     3098,
+     3101
+    ]
+   ]
+  },
+  {
+   "text": "I was working on",
+   "start_idx": 2528,
+   "end_idx": 2531,
+   "start": 772.725,
+   "end": 773.5050000000001,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     1440,
+     1443
+    ],
+    [
+     2528,
+     2531
+    ]
+   ]
+  },
+  {
+   "text": "of which you know",
+   "start_idx": 2695,
+   "end_idx": 2698,
+   "start": 818.1450000000001,
+   "end": 818.865,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     2695,
+     2698
+    ],
+    [
+     5169,
+     5172
+    ]
+   ]
+  },
+  {
+   "text": "And so I I",
+   "start_idx": 2845,
+   "end_idx": 2848,
+   "start": 858.555,
+   "end": 859.2149999999999,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     2845,
+     2848
+    ],
+    [
+     3014,
+     3017
+    ]
+   ]
+  },
+  {
+   "text": "in Visual Studio and",
+   "start_idx": 2934,
+   "end_idx": 2937,
+   "start": 888.5849999999999,
+   "end": 889.905,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     2934,
+     2937
+    ],
+    [
+     2939,
+     2942
+    ]
+   ]
+  },
+  {
+   "text": "in a sort of",
+   "start_idx": 3162,
+   "end_idx": 3165,
+   "start": 962.94,
+   "end": 963.36,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     3162,
+     3165
+    ],
+    [
+     18002,
+     18005
+    ]
+   ]
+  },
+  {
+   "text": "at the time And",
+   "start_idx": 3348,
+   "end_idx": 3351,
+   "start": 1019.565,
+   "end": 1020.945,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     1736,
+     1739
+    ],
+    [
+     3348,
+     3351
+    ]
+   ]
+  },
+  {
+   "text": "it was an interesting",
+   "start_idx": 3425,
+   "end_idx": 3428,
+   "start": 1045.815,
+   "end": 1046.355,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     3425,
+     3428
+    ],
+    [
+     18887,
+     18890
+    ]
+   ]
+  },
+  {
+   "text": "and things like that",
+   "start_idx": 3575,
+   "end_idx": 3578,
+   "start": 1089.96,
+   "end": 1090.59,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     3575,
+     3578
+    ],
+    [
+     8206,
+     8209
+    ]
+   ]
+  },
+  {
+   "text": "it was used in",
+   "start_idx": 3746,
+   "end_idx": 3749,
+   "start": 1137.1950000000002,
+   "end": 1137.7050000000002,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     3737,
+     3740
+    ],
+    [
+     3746,
+     3749
+    ]
+   ]
+  },
+  {
+   "text": "And you're like oh yeah",
+   "start_idx": 3860,
+   "end_idx": 3864,
+   "start": 1167.585,
+   "end": 1168.2450000000001,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     3860,
+     3864
+    ],
+    [
+     15297,
+     15301
+    ]
+   ]
+  },
+  {
+   "text": "like I don't know",
+   "start_idx": 3967,
+   "end_idx": 3970,
+   "start": 1207.125,
+   "end": 1207.575,
+   "tag": "identical-2of3",
+   "takes": [
+    [
+     2449,
+     2452
+    ],
+    [
+     3967,
+     3970
+    ],
+    [
+     12029,
+     12032
+    ]
+   ]
+  },
+  {
+   "text": "I don't know What what",
+   "start_idx": 3982,
+   "end_idx": 3986,
+   "start": 1210.545,
+   "end": 1212.075,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     3982,
+     3986
+    ],
+    [
+     15515,
+     15519
+    ]
+   ]
+  },
+  {
+   "text": "which was you know",
+   "start_idx": 4003,
+   "end_idx": 4006,
+   "start": 1215.6299999999999,
+   "end": 1216.05,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     4003,
+     4006
+    ],
+    [
+     10624,
+     10627
+    ]
+   ]
+  },
+  {
+   "text": "that was like the",
+   "start_idx": 4324,
+   "end_idx": 4327,
+   "start": 1314.3600000000001,
+   "end": 1315.1100000000001,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     4324,
+     4327
+    ],
+    [
+     9003,
+     9006
+    ]
+   ]
+  },
+  {
+   "text": "at the time was",
+   "start_idx": 4423,
+   "end_idx": 4426,
+   "start": 1344.66,
+   "end": 1345.3500000000001,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     4423,
+     4426
+    ],
+    [
+     6101,
+     6104
+    ]
+   ]
+  },
+  {
+   "text": "I you know I",
+   "start_idx": 4440,
+   "end_idx": 4443,
+   "start": 1348.3500000000001,
+   "end": 1348.8,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     105,
+     108
+    ],
+    [
+     4440,
+     4443
+    ]
+   ]
+  },
+  {
+   "text": "at a time And",
+   "start_idx": 4677,
+   "end_idx": 4680,
+   "start": 1408.5149999999999,
+   "end": 1409.145,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     4677,
+     4680
+    ],
+    [
+     4970,
+     4973
+    ]
+   ]
+  },
+  {
+   "text": "And there may be",
+   "start_idx": 4707,
+   "end_idx": 4710,
+   "start": 1416.585,
+   "end": 1417.095,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     4707,
+     4710
+    ],
+    [
+     4712,
+     4715
+    ]
+   ]
+  },
+  {
+   "text": "the power VR chip",
+   "start_idx": 4777,
+   "end_idx": 4780,
+   "start": 1433.205,
+   "end": 1434.375,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     4777,
+     4780
+    ],
+    [
+     19405,
+     19408
+    ]
+   ]
+  },
+  {
+   "text": "Every time you gave",
+   "start_idx": 4789,
+   "end_idx": 4792,
+   "start": 1439.325,
+   "end": 1440.015,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     4789,
+     4792
+    ],
+    [
+     4889,
+     4892
+    ]
+   ]
+  },
+  {
+   "text": "There are lots of",
+   "start_idx": 5291,
+   "end_idx": 5294,
+   "start": 1578.84,
+   "end": 1579.26,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     5291,
+     5294
+    ],
+    [
+     20312,
+     20315
+    ]
+   ]
+  },
+  {
+   "text": "I've never stopped to think",
+   "start_idx": 5415,
+   "end_idx": 5419,
+   "start": 1623.345,
+   "end": 1624.5449999999998,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     5415,
+     5419
+    ],
+    [
+     12255,
+     12259
+    ]
+   ]
+  },
+  {
+   "text": "and I think it's",
+   "start_idx": 5571,
+   "end_idx": 5574,
+   "start": 1668.465,
+   "end": 1668.945,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     3413,
+     3416
+    ],
+    [
+     5571,
+     5574
+    ]
+   ]
+  },
+  {
+   "text": "the R two register",
+   "start_idx": 5734,
+   "end_idx": 5737,
+   "start": 1708.44,
+   "end": 1709.37,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     5734,
+     5737
+    ],
+    [
+     5740,
+     5743
+    ]
+   ]
+  },
+  {
+   "text": "the beginning you know",
+   "start_idx": 5830,
+   "end_idx": 5833,
+   "start": 1732.8,
+   "end": 1733.46,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     5830,
+     5833
+    ],
+    [
+     9048,
+     9051
+    ]
+   ]
+  },
+  {
+   "text": "and so there were",
+   "start_idx": 6011,
+   "end_idx": 6014,
+   "start": 1791.45,
+   "end": 1791.96,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     3177,
+     3180
+    ],
+    [
+     6011,
+     6014
+    ]
+   ]
+  },
+  {
+   "text": "I set up a",
+   "start_idx": 6036,
+   "end_idx": 6039,
+   "start": 1796.25,
+   "end": 1796.88,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6036,
+     6039
+    ],
+    [
+     18813,
+     18816
+    ]
+   ]
+  },
+  {
+   "text": "a lot of people",
+   "start_idx": 6068,
+   "end_idx": 6071,
+   "start": 1803.8700000000001,
+   "end": 1804.47,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6068,
+     6071
+    ],
+    [
+     18655,
+     18658
+    ]
+   ]
+  },
+  {
+   "text": "talk about it because",
+   "start_idx": 6114,
+   "end_idx": 6117,
+   "start": 1814.25,
+   "end": 1815.0600000000002,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6114,
+     6117
+    ],
+    [
+     6140,
+     6143
+    ]
+   ]
+  },
+  {
+   "text": "and were able to",
+   "start_idx": 6266,
+   "end_idx": 6269,
+   "start": 1855.575,
+   "end": 1856.175,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6266,
+     6269
+    ],
+    [
+     10644,
+     10647
+    ]
+   ]
+  },
+  {
+   "text": "But you know it's",
+   "start_idx": 6361,
+   "end_idx": 6364,
+   "start": 1877.685,
+   "end": 1878.825,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6361,
+     6364
+    ],
+    [
+     18370,
+     18373
+    ]
+   ]
+  },
+  {
+   "text": "version of the console",
+   "start_idx": 6450,
+   "end_idx": 6453,
+   "start": 1908.675,
+   "end": 1909.455,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     6413,
+     6416
+    ],
+    [
+     6450,
+     6453
+    ]
+   ]
+  },
+  {
+   "text": "like that And so",
+   "start_idx": 6465,
+   "end_idx": 6468,
+   "start": 1913.535,
+   "end": 1915.185,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6465,
+     6468
+    ],
+    [
+     14799,
+     14802
+    ]
+   ]
+  },
+  {
+   "text": "And so you would",
+   "start_idx": 6584,
+   "end_idx": 6587,
+   "start": 1949.76,
+   "end": 1950.5700000000002,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6584,
+     6587
+    ],
+    [
+     7496,
+     7499
+    ]
+   ]
+  },
+  {
+   "text": "put a CD in",
+   "start_idx": 6645,
+   "end_idx": 6648,
+   "start": 1965.9,
+   "end": 1967.0400000000002,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6645,
+     6648
+    ],
+    [
+     6672,
+     6675
+    ]
+   ]
+  },
+  {
+   "text": "you know we could",
+   "start_idx": 6723,
+   "end_idx": 6726,
+   "start": 1984.0800000000002,
+   "end": 1984.47,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6723,
+     6726
+    ],
+    [
+     10861,
+     10864
+    ]
+   ]
+  },
+  {
+   "text": "to it as well",
+   "start_idx": 6729,
+   "end_idx": 6732,
+   "start": 1985.01,
+   "end": 1985.46,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6729,
+     6732
+    ],
+    [
+     6735,
+     6738
+    ]
+   ]
+  },
+  {
+   "text": "it was like a",
+   "start_idx": 6790,
+   "end_idx": 6793,
+   "start": 2002.11,
+   "end": 2002.62,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6790,
+     6793
+    ],
+    [
+     24600,
+     24603
+    ]
+   ]
+  },
+  {
+   "text": "or anything like that",
+   "start_idx": 6872,
+   "end_idx": 6875,
+   "start": 2025.48,
+   "end": 2026.11,
+   "tag": "identical-1of3",
+   "takes": [
+    [
+     6872,
+     6875
+    ],
+    [
+     8229,
+     8232
+    ],
+    [
+     21784,
+     21787
+    ]
+   ]
+  },
+  {
+   "text": "So you put it",
+   "start_idx": 6934,
+   "end_idx": 6937,
+   "start": 2048.4,
+   "end": 2048.85,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     6934,
+     6937
+    ],
+    [
+     6984,
+     6987
+    ]
+   ]
+  },
+  {
+   "text": "built on your pc",
+   "start_idx": 7065,
+   "end_idx": 7068,
+   "start": 2089.0499999999997,
+   "end": 2089.92,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     6561,
+     6564
+    ],
+    [
+     7065,
+     7068
+    ]
+   ]
+  },
+  {
+   "text": "on a real Dreamcast",
+   "start_idx": 7074,
+   "end_idx": 7077,
+   "start": 2091.2999999999997,
+   "end": 2092.62,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     7048,
+     7051
+    ],
+    [
+     7074,
+     7077
+    ]
+   ]
+  },
+  {
+   "text": "What the heck is",
+   "start_idx": 7078,
+   "end_idx": 7081,
+   "start": 2092.62,
+   "end": 2093.3399999999997,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     7078,
+     7081
+    ],
+    [
+     14250,
+     14253
+    ]
+   ]
+  },
+  {
+   "text": "you need to know",
+   "start_idx": 7119,
+   "end_idx": 7122,
+   "start": 2107.7999999999997,
+   "end": 2108.2799999999997,
+   "tag": "identical-2of3",
+   "takes": [
+    [
+     578,
+     581
+    ],
+    [
+     7119,
+     7122
+    ],
+    [
+     20966,
+     20969
+    ]
+   ]
+  },
+  {
+   "text": "was meant to be",
+   "start_idx": 7265,
+   "end_idx": 7268,
+   "start": 2153.7,
+   "end": 2154.0899999999997,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     7265,
+     7268
+    ],
+    [
+     11623,
+     11626
+    ]
+   ]
+  },
+  {
+   "text": "for the longest time",
+   "start_idx": 7299,
+   "end_idx": 7302,
+   "start": 2162.6400000000003,
+   "end": 2164.02,
+   "tag": "identical-1of3",
+   "takes": [
+    [
+     7299,
+     7302
+    ],
+    [
+     22034,
+     22037
+    ],
+    [
+     24227,
+     24230
+    ]
+   ]
+  },
+  {
+   "text": "then you would do the transformation",
+   "start_idx": 7372,
+   "end_idx": 7377,
+   "start": 2184.2400000000002,
+   "end": 2185.11,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     7353,
+     7358
+    ],
+    [
+     7372,
+     7377
+    ]
+   ]
+  },
+  {
+   "text": "You know that was",
+   "start_idx": 7544,
+   "end_idx": 7547,
+   "start": 2231.67,
+   "end": 2232.21,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     7544,
+     7547
+    ],
+    [
+     17510,
+     17513
+    ]
+   ]
+  },
+  {
+   "text": "And it would be",
+   "start_idx": 7552,
+   "end_idx": 7555,
+   "start": 2232.6,
+   "end": 2232.96,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     7552,
+     7555
+    ],
+    [
+     12639,
+     12642
+    ]
+   ]
+  },
+  {
+   "text": "as well And that",
+   "start_idx": 7926,
+   "end_idx": 7929,
+   "start": 2339.34,
+   "end": 2340.06,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     7926,
+     7929
+    ],
+    [
+     13329,
+     13332
+    ]
+   ]
+  },
+  {
+   "text": "remember what color it was",
+   "start_idx": 8122,
+   "end_idx": 8126,
+   "start": 2394.2850000000003,
+   "end": 2395.395,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     8115,
+     8119
+    ],
+    [
+     8122,
+     8126
+    ]
+   ]
+  },
+  {
+   "text": "one of the many",
+   "start_idx": 8272,
+   "end_idx": 8275,
+   "start": 2435.295,
+   "end": 2435.895,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     1268,
+     1271
+    ],
+    [
+     8272,
+     8275
+    ]
+   ]
+  },
+  {
+   "text": "the wrong way round",
+   "start_idx": 8423,
+   "end_idx": 8426,
+   "start": 2478.5550000000003,
+   "end": 2479.695,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     8423,
+     8426
+    ],
+    [
+     9594,
+     9597
+    ]
+   ]
+  },
+  {
+   "text": "of this sort of",
+   "start_idx": 8440,
+   "end_idx": 8443,
+   "start": 2484.525,
+   "end": 2485.125,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     8440,
+     8443
+    ],
+    [
+     12136,
+     12139
+    ]
+   ]
+  },
+  {
+   "text": "it goes into the",
+   "start_idx": 8492,
+   "end_idx": 8495,
+   "start": 2498.985,
+   "end": 2500.0350000000003,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     8492,
+     8495
+    ],
+    [
+     19321,
+     19324
+    ]
+   ]
+  },
+  {
+   "text": "You were allowed to",
+   "start_idx": 8544,
+   "end_idx": 8547,
+   "start": 2518.7400000000002,
+   "end": 2519.25,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     6311,
+     6314
+    ],
+    [
+     8544,
+     8547
+    ]
+   ]
+  },
+  {
+   "text": "more impressive than it",
+   "start_idx": 8876,
+   "end_idx": 8879,
+   "start": 2624.085,
+   "end": 2624.835,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     8876,
+     8879
+    ],
+    [
+     8886,
+     8889
+    ]
+   ]
+  },
+  {
+   "text": "all the time But",
+   "start_idx": 8942,
+   "end_idx": 8945,
+   "start": 2640.075,
+   "end": 2640.765,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     8942,
+     8945
+    ],
+    [
+     19828,
+     19831
+    ]
+   ]
+  },
+  {
+   "text": "you know like if you",
+   "start_idx": 9269,
+   "end_idx": 9273,
+   "start": 2742.87,
+   "end": 2743.6499999999996,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     9269,
+     9273
+    ],
+    [
+     15669,
+     15673
+    ]
+   ]
+  },
+  {
+   "text": "you have to set up",
+   "start_idx": 9354,
+   "end_idx": 9358,
+   "start": 2768.4900000000002,
+   "end": 2769.09,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     9354,
+     9358
+    ],
+    [
+     9389,
+     9393
+    ]
+   ]
+  },
+  {
+   "text": "the the graphics unit",
+   "start_idx": 9431,
+   "end_idx": 9434,
+   "start": 2787.8100000000004,
+   "end": 2789.1000000000004,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     8282,
+     8285
+    ],
+    [
+     9431,
+     9434
+    ]
+   ]
+  },
+  {
+   "text": "these things And then",
+   "start_idx": 9618,
+   "end_idx": 9621,
+   "start": 2840.67,
+   "end": 2841.48,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     9618,
+     9621
+    ],
+    [
+     17490,
+     17493
+    ]
+   ]
+  },
+  {
+   "text": "and you're like oh I",
+   "start_idx": 9654,
+   "end_idx": 9658,
+   "start": 2848.11,
+   "end": 2848.6800000000003,
+   "tag": "identical-2of3",
+   "takes": [
+    [
+     2251,
+     2255
+    ],
+    [
+     9654,
+     9658
+    ],
+    [
+     24593,
+     24597
+    ]
+   ]
+  },
+  {
+   "text": "Uh so we were",
+   "start_idx": 9737,
+   "end_idx": 9740,
+   "start": 2868.1200000000003,
+   "end": 2868.63,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     9737,
+     9740
+    ],
+    [
+     10186,
+     10189
+    ]
+   ]
+  },
+  {
+   "text": "them and it was",
+   "start_idx": 9790,
+   "end_idx": 9793,
+   "start": 2881.98,
+   "end": 2883.6600000000003,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     5160,
+     5163
+    ],
+    [
+     9790,
+     9793
+    ]
+   ]
+  },
+  {
+   "text": "come up with a",
+   "start_idx": 9813,
+   "end_idx": 9816,
+   "start": 2889.81,
+   "end": 2890.2000000000003,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     9813,
+     9816
+    ],
+    [
+     11372,
+     11375
+    ]
+   ]
+  },
+  {
+   "text": "and they were like",
+   "start_idx": 9951,
+   "end_idx": 9954,
+   "start": 2926.23,
+   "end": 2927.7,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     1309,
+     1312
+    ],
+    [
+     9951,
+     9954
+    ]
+   ]
+  },
+  {
+   "text": "all the quake games",
+   "start_idx": 10093,
+   "end_idx": 10096,
+   "start": 2966.88,
+   "end": 2967.75,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     10093,
+     10096
+    ],
+    [
+     10099,
+     10102
+    ]
+   ]
+  },
+  {
+   "text": "the lighting in it And",
+   "start_idx": 10122,
+   "end_idx": 10126,
+   "start": 2973.87,
+   "end": 2975.31,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     10122,
+     10126
+    ],
+    [
+     10157,
+     10161
+    ]
+   ]
+  },
+  {
+   "text": "And so we had this",
+   "start_idx": 10268,
+   "end_idx": 10272,
+   "start": 3012,
+   "end": 3012.75,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     10268,
+     10272
+    ],
+    [
+     10456,
+     10460
+    ]
+   ]
+  },
+  {
+   "text": "but it was definitely",
+   "start_idx": 10297,
+   "end_idx": 10300,
+   "start": 3020.94,
+   "end": 3021.69,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     8153,
+     8156
+    ],
+    [
+     10297,
+     10300
+    ]
+   ]
+  },
+  {
+   "text": "so what we did is",
+   "start_idx": 10312,
+   "end_idx": 10316,
+   "start": 3026.0099999999998,
+   "end": 3026.79,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     10312,
+     10316
+    ],
+    [
+     19897,
+     19901
+    ]
+   ]
+  },
+  {
+   "text": "thousands and thousands of",
+   "start_idx": 10408,
+   "end_idx": 10411,
+   "start": 3057.09,
+   "end": 3057.96,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     10408,
+     10411
+    ],
+    [
+     11657,
+     11660
+    ]
+   ]
+  },
+  {
+   "text": "it meant that we could",
+   "start_idx": 10447,
+   "end_idx": 10451,
+   "start": 3068.25,
+   "end": 3068.88,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     10447,
+     10451
+    ],
+    [
+     20383,
+     20387
+    ]
+   ]
+  },
+  {
+   "text": "to do that but I",
+   "start_idx": 10582,
+   "end_idx": 10586,
+   "start": 3104.61,
+   "end": 3105.39,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     10582,
+     10586
+    ],
+    [
+     18780,
+     18784
+    ]
+   ]
+  },
+  {
+   "text": "uh one of the",
+   "start_idx": 10595,
+   "end_idx": 10598,
+   "start": 3107.37,
+   "end": 3108.48,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     10595,
+     10598
+    ],
+    [
+     22571,
+     22574
+    ]
+   ]
+  },
+  {
+   "text": "a 64 by 64",
+   "start_idx": 10814,
+   "end_idx": 10817,
+   "start": 3175.1400000000003,
+   "end": 3176.07,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     10150,
+     10153
+    ],
+    [
+     10814,
+     10817
+    ]
+   ]
+  },
+  {
+   "text": "we were able to",
+   "start_idx": 10828,
+   "end_idx": 10831,
+   "start": 3179.1,
+   "end": 3179.67,
+   "tag": "identical-1of3",
+   "takes": [
+    [
+     10828,
+     10831
+    ],
+    [
+     11351,
+     11354
+    ],
+    [
+     11368,
+     11371
+    ]
+   ]
+  },
+  {
+   "text": "that was very very",
+   "start_idx": 10937,
+   "end_idx": 10940,
+   "start": 3210.2400000000002,
+   "end": 3212.04,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     1548,
+     1551
+    ],
+    [
+     10937,
+     10940
+    ]
+   ]
+  },
+  {
+   "text": "a ton of stuff",
+   "start_idx": 10975,
+   "end_idx": 10978,
+   "start": 3222.6,
+   "end": 3223.4100000000003,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     10975,
+     10978
+    ],
+    [
+     22316,
+     22319
+    ]
+   ]
+  },
+  {
+   "text": "the memory that it",
+   "start_idx": 11029,
+   "end_idx": 11032,
+   "start": 3237,
+   "end": 3237.63,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     11029,
+     11032
+    ],
+    [
+     22639,
+     22642
+    ]
+   ]
+  },
+  {
+   "text": "we're like well we",
+   "start_idx": 11251,
+   "end_idx": 11254,
+   "start": 3298.68,
+   "end": 3299.25,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     8911,
+     8914
+    ],
+    [
+     11251,
+     11254
+    ]
+   ]
+  },
+  {
+   "text": "And so we did",
+   "start_idx": 11286,
+   "end_idx": 11289,
+   "start": 3312.93,
+   "end": 3313.65,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     11286,
+     11289
+    ],
+    [
+     22908,
+     22911
+    ]
+   ]
+  },
+  {
+   "text": "then you do it again for",
+   "start_idx": 11748,
+   "end_idx": 11753,
+   "start": 3454.53,
+   "end": 3455.34,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     11739,
+     11744
+    ],
+    [
+     11748,
+     11753
+    ]
+   ]
+  },
+  {
+   "text": "it was one of those",
+   "start_idx": 11833,
+   "end_idx": 11837,
+   "start": 3476.2200000000003,
+   "end": 3477.09,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     8701,
+     8705
+    ],
+    [
+     11833,
+     11837
+    ]
+   ]
+  },
+  {
+   "text": "one of the things that",
+   "start_idx": 11856,
+   "end_idx": 11860,
+   "start": 3481.38,
+   "end": 3481.8300000000004,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     2606,
+     2610
+    ],
+    [
+     11856,
+     11860
+    ]
+   ]
+  },
+  {
+   "text": "I don't have to understand",
+   "start_idx": 12166,
+   "end_idx": 12170,
+   "start": 3579.045,
+   "end": 3579.735,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     12166,
+     12170
+    ],
+    [
+     12236,
+     12240
+    ]
+   ]
+  },
+  {
+   "text": "how the operating system",
+   "start_idx": 12362,
+   "end_idx": 12365,
+   "start": 3627.195,
+   "end": 3628.455,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     12362,
+     12365
+    ],
+    [
+     12462,
+     12465
+    ]
+   ]
+  },
+  {
+   "text": "don't have to know",
+   "start_idx": 12369,
+   "end_idx": 12372,
+   "start": 3629.6549999999997,
+   "end": 3630.345,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     12369,
+     12372
+    ],
+    [
+     21328,
+     21331
+    ]
+   ]
+  },
+  {
+   "text": "be aware of the",
+   "start_idx": 12447,
+   "end_idx": 12450,
+   "start": 3650.295,
+   "end": 3651.285,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     12447,
+     12450
+    ],
+    [
+     12716,
+     12719
+    ]
+   ]
+  },
+  {
+   "text": "of the layer beneath",
+   "start_idx": 12452,
+   "end_idx": 12455,
+   "start": 3651.615,
+   "end": 3652.425,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     12336,
+     12339
+    ],
+    [
+     12452,
+     12455
+    ]
+   ]
+  },
+  {
+   "text": "that it's there and",
+   "start_idx": 12810,
+   "end_idx": 12813,
+   "start": 3743.5350000000003,
+   "end": 3744.315,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     12528,
+     12531
+    ],
+    [
+     12810,
+     12813
+    ]
+   ]
+  },
+  {
+   "text": "but I know that",
+   "start_idx": 12857,
+   "end_idx": 12860,
+   "start": 3756.2250000000004,
+   "end": 3756.7650000000003,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     12857,
+     12860
+    ],
+    [
+     20912,
+     20915
+    ]
+   ]
+  },
+  {
+   "text": "you know like you",
+   "start_idx": 12978,
+   "end_idx": 12981,
+   "start": 3794.85,
+   "end": 3795.3599999999997,
+   "tag": "identical-2of3",
+   "takes": [
+    [
+     10224,
+     10227
+    ],
+    [
+     12978,
+     12981
+    ],
+    [
+     15849,
+     15852
+    ]
+   ]
+  },
+  {
+   "text": "I have been in",
+   "start_idx": 13082,
+   "end_idx": 13085,
+   "start": 3820.7999999999997,
+   "end": 3821.25,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     13082,
+     13085
+    ],
+    [
+     13091,
+     13094
+    ]
+   ]
+  },
+  {
+   "text": "the other side of",
+   "start_idx": 13242,
+   "end_idx": 13245,
+   "start": 3870.03,
+   "end": 3870.63,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     13242,
+     13245
+    ],
+    [
+     13800,
+     13803
+    ]
+   ]
+  },
+  {
+   "text": "it works in this",
+   "start_idx": 13301,
+   "end_idx": 13304,
+   "start": 3884.13,
+   "end": 3884.61,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     13252,
+     13255
+    ],
+    [
+     13301,
+     13304
+    ]
+   ]
+  },
+  {
+   "text": "and you'd be like",
+   "start_idx": 13374,
+   "end_idx": 13377,
+   "start": 3906.6600000000003,
+   "end": 3907.02,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     13374,
+     13377
+    ],
+    [
+     14523,
+     14526
+    ]
+   ]
+  },
+  {
+   "text": "know what it is",
+   "start_idx": 13467,
+   "end_idx": 13470,
+   "start": 3928.6200000000003,
+   "end": 3928.98,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     13459,
+     13462
+    ],
+    [
+     13467,
+     13470
+    ]
+   ]
+  },
+  {
+   "text": "in a machine that",
+   "start_idx": 13522,
+   "end_idx": 13525,
+   "start": 3941.13,
+   "end": 3941.76,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     13522,
+     13525
+    ],
+    [
+     14590,
+     14593
+    ]
+   ]
+  },
+  {
+   "text": "a whole bunch of things",
+   "start_idx": 13595,
+   "end_idx": 13599,
+   "start": 3959.265,
+   "end": 3960.195,
+   "tag": "identical-3of3",
+   "takes": [
+    [
+     4483,
+     4487
+    ],
+    [
+     9359,
+     9363
+    ],
+    [
+     13595,
+     13599
+    ]
+   ]
+  },
+  {
+   "text": "and you have to",
+   "start_idx": 13600,
+   "end_idx": 13603,
+   "start": 3960.255,
+   "end": 3961.155,
+   "tag": "identical-1of3",
+   "takes": [
+    [
+     13600,
+     13603
+    ],
+    [
+     16311,
+     16314
+    ],
+    [
+     24621,
+     24624
+    ]
+   ]
+  },
+  {
+   "text": "for the most part",
+   "start_idx": 13642,
+   "end_idx": 13645,
+   "start": 3970.035,
+   "end": 3970.935,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     13642,
+     13645
+    ],
+    [
+     19082,
+     19085
+    ]
+   ]
+  },
+  {
+   "text": "have to think about",
+   "start_idx": 13709,
+   "end_idx": 13712,
+   "start": 3990.585,
+   "end": 3991.215,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     13709,
+     13712
+    ],
+    [
+     20797,
+     20800
+    ]
+   ]
+  },
+  {
+   "text": "or if it's a",
+   "start_idx": 13736,
+   "end_idx": 13739,
+   "start": 3996.285,
+   "end": 3996.735,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     13736,
+     13739
+    ],
+    [
+     13741,
+     13744
+    ]
+   ]
+  },
+  {
+   "text": "that you are trying to",
+   "start_idx": 13903,
+   "end_idx": 13907,
+   "start": 4034.5499999999997,
+   "end": 4035.06,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     13781,
+     13785
+    ],
+    [
+     13903,
+     13907
+    ]
+   ]
+  },
+  {
+   "text": "to be able to",
+   "start_idx": 13979,
+   "end_idx": 13982,
+   "start": 4052.94,
+   "end": 4053.48,
+   "tag": "identical-2of5",
+   "takes": [
+    [
+     12198,
+     12201
+    ],
+    [
+     13979,
+     13982
+    ],
+    [
+     21164,
+     21167
+    ],
+    [
+     25671,
+     25674
+    ],
+    [
+     25776,
+     25779
+    ]
+   ]
+  },
+  {
+   "text": "I have got the",
+   "start_idx": 14041,
+   "end_idx": 14044,
+   "start": 4068.18,
+   "end": 4068.69,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     8045,
+     8048
+    ],
+    [
+     14041,
+     14044
+    ]
+   ]
+  },
+  {
+   "text": "the way that you",
+   "start_idx": 14146,
+   "end_idx": 14149,
+   "start": 4103.969999999999,
+   "end": 4104.42,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     4531,
+     4534
+    ],
+    [
+     14146,
+     14149
+    ]
+   ]
+  },
+  {
+   "text": "um you know like",
+   "start_idx": 14159,
+   "end_idx": 14162,
+   "start": 4106.7,
+   "end": 4107.99,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     14159,
+     14162
+    ],
+    [
+     24425,
+     24428
+    ]
+   ]
+  },
+  {
+   "text": "the vast majority of",
+   "start_idx": 14269,
+   "end_idx": 14272,
+   "start": 4141.1849999999995,
+   "end": 4142.37,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     6293,
+     6296
+    ],
+    [
+     14269,
+     14272
+    ]
+   ]
+  },
+  {
+   "text": "me when I was",
+   "start_idx": 14515,
+   "end_idx": 14518,
+   "start": 4213.365,
+   "end": 4213.845,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     14319,
+     14322
+    ],
+    [
+     14515,
+     14518
+    ]
+   ]
+  },
+  {
+   "text": "and then you know",
+   "start_idx": 14649,
+   "end_idx": 14652,
+   "start": 4249.135,
+   "end": 4249.8150000000005,
+   "tag": "identical-1of5",
+   "takes": [
+    [
+     14649,
+     14652
+    ],
+    [
+     14808,
+     14811
+    ],
+    [
+     23205,
+     23208
+    ],
+    [
+     24576,
+     24579
+    ],
+    [
+     24806,
+     24809
+    ]
+   ]
+  },
+  {
+   "text": "the disc controller Oh yeah",
+   "start_idx": 14857,
+   "end_idx": 14861,
+   "start": 4302.165,
+   "end": 4303.125,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     14857,
+     14861
+    ],
+    [
+     14866,
+     14870
+    ]
+   ]
+  },
+  {
+   "text": "I was gonna say",
+   "start_idx": 14979,
+   "end_idx": 14982,
+   "start": 4331.055,
+   "end": 4331.415,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     7881,
+     7884
+    ],
+    [
+     14979,
+     14982
+    ]
+   ]
+  },
+  {
+   "text": "out of order execution and",
+   "start_idx": 15035,
+   "end_idx": 15039,
+   "start": 4347.075000000001,
+   "end": 4348.545,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     12771,
+     12775
+    ],
+    [
+     15035,
+     15039
+    ]
+   ]
+  },
+  {
+   "text": "oh wait a second",
+   "start_idx": 15051,
+   "end_idx": 15054,
+   "start": 4352.265,
+   "end": 4353.045,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     15051,
+     15054
+    ],
+    [
+     22336,
+     22339
+    ]
+   ]
+  },
+  {
+   "text": "how do we get",
+   "start_idx": 15331,
+   "end_idx": 15334,
+   "start": 4434.66,
+   "end": 4435.11,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     15331,
+     15334
+    ],
+    [
+     17816,
+     17819
+    ]
+   ]
+  },
+  {
+   "text": "And they're like yeah",
+   "start_idx": 15354,
+   "end_idx": 15357,
+   "start": 4440.63,
+   "end": 4441.11,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     13430,
+     13433
+    ],
+    [
+     15354,
+     15357
+    ]
+   ]
+  },
+  {
+   "text": "But I think it's",
+   "start_idx": 15556,
+   "end_idx": 15559,
+   "start": 4504.5,
+   "end": 4505.04,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     15496,
+     15499
+    ],
+    [
+     15556,
+     15559
+    ]
+   ]
+  },
+  {
+   "text": "So if you are",
+   "start_idx": 15584,
+   "end_idx": 15587,
+   "start": 4515.06,
+   "end": 4516.62,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     15584,
+     15587
+    ],
+    [
+     16180,
+     16183
+    ]
+   ]
+  },
+  {
+   "text": "between those two places",
+   "start_idx": 15607,
+   "end_idx": 15610,
+   "start": 4524.4800000000005,
+   "end": 4525.4400000000005,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     15607,
+     15610
+    ],
+    [
+     15775,
+     15778
+    ]
+   ]
+  },
+  {
+   "text": "so that you can",
+   "start_idx": 15611,
+   "end_idx": 15614,
+   "start": 4525.4400000000005,
+   "end": 4525.83,
+   "tag": "identical-1of3",
+   "takes": [
+    [
+     15611,
+     15614
+    ],
+    [
+     16092,
+     16095
+    ],
+    [
+     25385,
+     25388
+    ]
+   ]
+  },
+  {
+   "text": "That kind of thing",
+   "start_idx": 15648,
+   "end_idx": 15651,
+   "start": 4532.64,
+   "end": 4533.900000000001,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     6711,
+     6714
+    ],
+    [
+     15648,
+     15651
+    ]
+   ]
+  },
+  {
+   "text": "You know we're talking",
+   "start_idx": 15658,
+   "end_idx": 15661,
+   "start": 4535.85,
+   "end": 4536.27,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     15658,
+     15661
+    ],
+    [
+     15736,
+     15739
+    ]
+   ]
+  },
+  {
+   "text": "you know if you are",
+   "start_idx": 15797,
+   "end_idx": 15801,
+   "start": 4578.224999999999,
+   "end": 4578.855,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     13787,
+     13791
+    ],
+    [
+     15797,
+     15801
+    ]
+   ]
+  },
+  {
+   "text": "point to point you",
+   "start_idx": 15819,
+   "end_idx": 15822,
+   "start": 4585.065,
+   "end": 4585.785,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     15819,
+     15822
+    ],
+    [
+     16139,
+     16142
+    ]
+   ]
+  },
+  {
+   "text": "the speed of light",
+   "start_idx": 15969,
+   "end_idx": 15972,
+   "start": 4621.575,
+   "end": 4622.175,
+   "tag": "identical-3of3",
+   "takes": [
+    [
+     15730,
+     15733
+    ],
+    [
+     15951,
+     15954
+    ],
+    [
+     15969,
+     15972
+    ]
+   ]
+  },
+  {
+   "text": "if you know this",
+   "start_idx": 16047,
+   "end_idx": 16050,
+   "start": 4644.375,
+   "end": 4644.885,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     15946,
+     15949
+    ],
+    [
+     16047,
+     16050
+    ]
+   ]
+  },
+  {
+   "text": "zigzagging as it's bouncing",
+   "start_idx": 16058,
+   "end_idx": 16061,
+   "start": 4647.224999999999,
+   "end": 4648.665,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     16036,
+     16039
+    ],
+    [
+     16058,
+     16061
+    ]
+   ]
+  },
+  {
+   "text": "parts of the company",
+   "start_idx": 16210,
+   "end_idx": 16213,
+   "start": 4687.875,
+   "end": 4688.565,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     16192,
+     16195
+    ],
+    [
+     16210,
+     16213
+    ]
+   ]
+  },
+  {
+   "text": "if you have a",
+   "start_idx": 16243,
+   "end_idx": 16246,
+   "start": 4697.865,
+   "end": 4698.12,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     8405,
+     8408
+    ],
+    [
+     16243,
+     16246
+    ]
+   ]
+  },
+  {
+   "text": "in a straight line",
+   "start_idx": 16261,
+   "end_idx": 16264,
+   "start": 4702.815,
+   "end": 4703.805,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     16030,
+     16033
+    ],
+    [
+     16261,
+     16264
+    ]
+   ]
+  },
+  {
+   "text": "a straight line path",
+   "start_idx": 16307,
+   "end_idx": 16310,
+   "start": 4718.955,
+   "end": 4719.885,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     16288,
+     16291
+    ],
+    [
+     16307,
+     16310
+    ]
+   ]
+  },
+  {
+   "text": "there's a lot of",
+   "start_idx": 16571,
+   "end_idx": 16574,
+   "start": 4802.07,
+   "end": 4803.0599999999995,
+   "tag": "identical-3of5",
+   "takes": [
+    [
+     12572,
+     12575
+    ],
+    [
+     16561,
+     16564
+    ],
+    [
+     16571,
+     16574
+    ],
+    [
+     24706,
+     24709
+    ],
+    [
+     25301,
+     25304
+    ]
+   ]
+  },
+  {
+   "text": "So there's a bit of",
+   "start_idx": 16654,
+   "end_idx": 16658,
+   "start": 4832.19,
+   "end": 4832.76,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     16654,
+     16658
+    ],
+    [
+     24028,
+     24032
+    ]
+   ]
+  },
+  {
+   "text": "this is the end of the",
+   "start_idx": 16829,
+   "end_idx": 16834,
+   "start": 4882.11,
+   "end": 4882.889999999999,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     16777,
+     16782
+    ],
+    [
+     16829,
+     16834
+    ]
+   ]
+  },
+  {
+   "text": "at the hardware level",
+   "start_idx": 16840,
+   "end_idx": 16843,
+   "start": 4885.889999999999,
+   "end": 4886.97,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     16840,
+     16843
+    ],
+    [
+     16999,
+     17002
+    ]
+   ]
+  },
+  {
+   "text": "The rest of the",
+   "start_idx": 16868,
+   "end_idx": 16871,
+   "start": 4897.125,
+   "end": 4897.695000000001,
+   "tag": "identical-2of3",
+   "takes": [
+    [
+     10304,
+     10307
+    ],
+    [
+     16868,
+     16871
+    ],
+    [
+     17875,
+     17878
+    ]
+   ]
+  },
+  {
+   "text": "And then it gets to the",
+   "start_idx": 16886,
+   "end_idx": 16891,
+   "start": 4900.575,
+   "end": 4902.495,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     16886,
+     16891
+    ],
+    [
+     24109,
+     24114
+    ]
+   ]
+  },
+  {
+   "text": "the end of packet",
+   "start_idx": 16897,
+   "end_idx": 16900,
+   "start": 4904.115,
+   "end": 4905.075,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     16897,
+     16900
+    ],
+    [
+     17279,
+     17282
+    ]
+   ]
+  },
+  {
+   "text": "if the CRC doesn't check",
+   "start_idx": 16954,
+   "end_idx": 16958,
+   "start": 4920.375,
+   "end": 4921.695000000001,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     16940,
+     16944
+    ],
+    [
+     16954,
+     16958
+    ]
+   ]
+  },
+  {
+   "text": "most of the time",
+   "start_idx": 17128,
+   "end_idx": 17131,
+   "start": 4965.945000000001,
+   "end": 4966.515,
+   "tag": "identical-2of3",
+   "takes": [
+    [
+     17123,
+     17126
+    ],
+    [
+     17128,
+     17131
+    ],
+    [
+     21332,
+     21335
+    ]
+   ]
+  },
+  {
+   "text": "I would like to",
+   "start_idx": 17188,
+   "end_idx": 17191,
+   "start": 4986.78,
+   "end": 4987.17,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     12298,
+     12301
+    ],
+    [
+     17188,
+     17191
+    ]
+   ]
+  },
+  {
+   "text": "not seen CRC error",
+   "start_idx": 17302,
+   "end_idx": 17305,
+   "start": 5021.34,
+   "end": 5023.32,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     17302,
+     17305
+    ],
+    [
+     17317,
+     17320
+    ]
+   ]
+  },
+  {
+   "text": "at the end of the",
+   "start_idx": 17322,
+   "end_idx": 17326,
+   "start": 5029.965,
+   "end": 5030.625,
+   "tag": "identical-2of3",
+   "takes": [
+    [
+     17268,
+     17272
+    ],
+    [
+     17322,
+     17326
+    ],
+    [
+     21134,
+     21138
+    ]
+   ]
+  },
+  {
+   "text": "one of the interesting things about",
+   "start_idx": 17343,
+   "end_idx": 17348,
+   "start": 5036.505,
+   "end": 5037.495,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     17343,
+     17348
+    ],
+    [
+     19144,
+     19149
+    ]
+   ]
+  },
+  {
+   "text": "And so I was",
+   "start_idx": 17373,
+   "end_idx": 17376,
+   "start": 5043.075000000001,
+   "end": 5044.095,
+   "tag": "identical-4of4",
+   "takes": [
+    [
+     1024,
+     1027
+    ],
+    [
+     2809,
+     2812
+    ],
+    [
+     4062,
+     4065
+    ],
+    [
+     17373,
+     17376
+    ]
+   ]
+  },
+  {
+   "text": "And so I learned a lot",
+   "start_idx": 17429,
+   "end_idx": 17434,
+   "start": 5060.475,
+   "end": 5061.285000000001,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     17420,
+     17425
+    ],
+    [
+     17429,
+     17434
+    ]
+   ]
+  },
+  {
+   "text": "it's like oh yeah",
+   "start_idx": 17622,
+   "end_idx": 17625,
+   "start": 5111.775000000001,
+   "end": 5112.195000000001,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     13836,
+     13839
+    ],
+    [
+     17622,
+     17625
+    ]
+   ]
+  },
+  {
+   "text": "one of the cool things",
+   "start_idx": 17664,
+   "end_idx": 17668,
+   "start": 5121.3150000000005,
+   "end": 5122.185,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     17664,
+     17668
+    ],
+    [
+     19056,
+     19060
+    ]
+   ]
+  },
+  {
+   "text": "have the time to do",
+   "start_idx": 17776,
+   "end_idx": 17780,
+   "start": 5152.185,
+   "end": 5153.055,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     17776,
+     17780
+    ],
+    [
+     24138,
+     24142
+    ]
+   ]
+  },
+  {
+   "text": "the things that are",
+   "start_idx": 18009,
+   "end_idx": 18012,
+   "start": 5213.07,
+   "end": 5213.885,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     18009,
+     18012
+    ],
+    [
+     25784,
+     25787
+    ]
+   ]
+  },
+  {
+   "text": "the same kind of",
+   "start_idx": 18102,
+   "end_idx": 18105,
+   "start": 5240.16,
+   "end": 5240.7300000000005,
+   "tag": "identical-3of3",
+   "takes": [
+    [
+     6075,
+     6078
+    ],
+    [
+     11391,
+     11394
+    ],
+    [
+     18102,
+     18105
+    ]
+   ]
+  },
+  {
+   "text": "at all but you",
+   "start_idx": 18107,
+   "end_idx": 18110,
+   "start": 5240.9400000000005,
+   "end": 5241.96,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     5643,
+     5646
+    ],
+    [
+     18107,
+     18110
+    ]
+   ]
+  },
+  {
+   "text": "so we can talk",
+   "start_idx": 18570,
+   "end_idx": 18573,
+   "start": 5374.395,
+   "end": 5375.145,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     15528,
+     15531
+    ],
+    [
+     18570,
+     18573
+    ]
+   ]
+  },
+  {
+   "text": "so we had a",
+   "start_idx": 18951,
+   "end_idx": 18954,
+   "start": 5474.115,
+   "end": 5474.445,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     7935,
+     7938
+    ],
+    [
+     18951,
+     18954
+    ]
+   ]
+  },
+  {
+   "text": "so we did some",
+   "start_idx": 19004,
+   "end_idx": 19007,
+   "start": 5487.855,
+   "end": 5488.425,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     19004,
+     19007
+    ],
+    [
+     19015,
+     19018
+    ]
+   ]
+  },
+  {
+   "text": "you that you know",
+   "start_idx": 19093,
+   "end_idx": 19096,
+   "start": 5510.22,
+   "end": 5511.12,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     19093,
+     19096
+    ],
+    [
+     23954,
+     23957
+    ]
+   ]
+  },
+  {
+   "text": "It can pick up memory",
+   "start_idx": 19215,
+   "end_idx": 19219,
+   "start": 5550.3,
+   "end": 5551.26,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     19193,
+     19197
+    ],
+    [
+     19215,
+     19219
+    ]
+   ]
+  },
+  {
+   "text": "it to somewhere else And",
+   "start_idx": 19224,
+   "end_idx": 19228,
+   "start": 5552.61,
+   "end": 5554.29,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     19224,
+     19228
+    ],
+    [
+     24336,
+     24340
+    ]
+   ]
+  },
+  {
+   "text": "other bits and pieces",
+   "start_idx": 19260,
+   "end_idx": 19263,
+   "start": 5568.18,
+   "end": 5569.17,
+   "tag": "identical-3of3",
+   "takes": [
+    [
+     3001,
+     3004
+    ],
+    [
+     4718,
+     4721
+    ],
+    [
+     19260,
+     19263
+    ]
+   ]
+  },
+  {
+   "text": "and put it into",
+   "start_idx": 19278,
+   "end_idx": 19281,
+   "start": 5572.92,
+   "end": 5573.639999999999,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     1048,
+     1051
+    ],
+    [
+     19278,
+     19281
+    ]
+   ]
+  },
+  {
+   "text": "the texture cache and",
+   "start_idx": 19327,
+   "end_idx": 19330,
+   "start": 5584.47,
+   "end": 5586.0599999999995,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     19256,
+     19259
+    ],
+    [
+     19327,
+     19330
+    ]
+   ]
+  },
+  {
+   "text": "So this is a",
+   "start_idx": 19387,
+   "end_idx": 19390,
+   "start": 5601.93,
+   "end": 5602.53,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     13650,
+     13653
+    ],
+    [
+     19387,
+     19390
+    ]
+   ]
+  },
+  {
+   "text": "we were talking about",
+   "start_idx": 19400,
+   "end_idx": 19403,
+   "start": 5606.28,
+   "end": 5607,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     11020,
+     11023
+    ],
+    [
+     19400,
+     19403
+    ]
+   ]
+  },
+  {
+   "text": "to the GPU and",
+   "start_idx": 19437,
+   "end_idx": 19440,
+   "start": 5614.83,
+   "end": 5616.24,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     19437,
+     19440
+    ],
+    [
+     19660,
+     19663
+    ]
+   ]
+  },
+  {
+   "text": "and now you can",
+   "start_idx": 19642,
+   "end_idx": 19645,
+   "start": 5679.24,
+   "end": 5679.84,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     6945,
+     6948
+    ],
+    [
+     19642,
+     19645
+    ]
+   ]
+  },
+  {
+   "text": "you kick it off",
+   "start_idx": 19656,
+   "end_idx": 19659,
+   "start": 5683.335,
+   "end": 5683.995,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     19527,
+     19530
+    ],
+    [
+     19656,
+     19659
+    ]
+   ]
+  },
+  {
+   "text": "reduce this latency and",
+   "start_idx": 19843,
+   "end_idx": 19846,
+   "start": 5730.165,
+   "end": 5731.514999999999,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     19836,
+     19839
+    ],
+    [
+     19843,
+     19846
+    ]
+   ]
+  },
+  {
+   "text": "and then we would",
+   "start_idx": 19919,
+   "end_idx": 19922,
+   "start": 5753.535,
+   "end": 5754.045,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     19919,
+     19922
+    ],
+    [
+     19942,
+     19945
+    ]
+   ]
+  },
+  {
+   "text": "at the end of that",
+   "start_idx": 19990,
+   "end_idx": 19994,
+   "start": 5774.595,
+   "end": 5775.555,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     19675,
+     19679
+    ],
+    [
+     19990,
+     19994
+    ]
+   ]
+  },
+  {
+   "text": "to look at the",
+   "start_idx": 20341,
+   "end_idx": 20344,
+   "start": 5878.5,
+   "end": 5879.9400000000005,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     20341,
+     20344
+    ],
+    [
+     25000,
+     25003
+    ]
+   ]
+  },
+  {
+   "text": "that's one of the reasons it",
+   "start_idx": 20361,
+   "end_idx": 20366,
+   "start": 5886.42,
+   "end": 5887.17,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     20361,
+     20366
+    ],
+    [
+     20371,
+     20376
+    ]
+   ]
+  },
+  {
+   "text": "was a link list",
+   "start_idx": 20367,
+   "end_idx": 20370,
+   "start": 5887.195,
+   "end": 5887.89,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     20367,
+     20370
+    ],
+    [
+     20377,
+     20380
+    ]
+   ]
+  },
+  {
+   "text": "into the link list",
+   "start_idx": 20481,
+   "end_idx": 20484,
+   "start": 5922.78,
+   "end": 5923.53,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     4908,
+     4911
+    ],
+    [
+     20481,
+     20484
+    ]
+   ]
+  },
+  {
+   "text": "a little bit of",
+   "start_idx": 20730,
+   "end_idx": 20733,
+   "start": 5985.405000000001,
+   "end": 5985.975,
+   "tag": "identical-3of3",
+   "takes": [
+    [
+     6393,
+     6396
+    ],
+    [
+     7917,
+     7920
+    ],
+    [
+     20730,
+     20733
+    ]
+   ]
+  },
+  {
+   "text": "the GPU and the",
+   "start_idx": 20779,
+   "end_idx": 20782,
+   "start": 6008.415,
+   "end": 6009.345,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     19249,
+     19252
+    ],
+    [
+     20779,
+     20782
+    ]
+   ]
+  },
+  {
+   "text": "when you know you",
+   "start_idx": 20847,
+   "end_idx": 20850,
+   "start": 6023.82,
+   "end": 6025.23,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     20583,
+     20586
+    ],
+    [
+     20847,
+     20850
+    ]
+   ]
+  },
+  {
+   "text": "those kinds of things",
+   "start_idx": 20857,
+   "end_idx": 20860,
+   "start": 6027.63,
+   "end": 6028.44,
+   "tag": "identical-1of3",
+   "takes": [
+    [
+     20857,
+     20860
+    ],
+    [
+     21745,
+     21748
+    ],
+    [
+     23583,
+     23586
+    ]
+   ]
+  },
+  {
+   "text": "which is you know",
+   "start_idx": 21208,
+   "end_idx": 21211,
+   "start": 6134.235000000001,
+   "end": 6134.865000000001,
+   "tag": "identical-2of3",
+   "takes": [
+    [
+     16704,
+     16707
+    ],
+    [
+     21208,
+     21211
+    ],
+    [
+     25199,
+     25202
+    ]
+   ]
+  },
+  {
+   "text": "like yeah and I",
+   "start_idx": 21250,
+   "end_idx": 21253,
+   "start": 6145.215,
+   "end": 6145.725,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     1069,
+     1072
+    ],
+    [
+     21250,
+     21253
+    ]
+   ]
+  },
+  {
+   "text": "this kind of stuff",
+   "start_idx": 21375,
+   "end_idx": 21378,
+   "start": 6181.215,
+   "end": 6181.845,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     6346,
+     6349
+    ],
+    [
+     21375,
+     21378
+    ]
+   ]
+  },
+  {
+   "text": "it And you know",
+   "start_idx": 21403,
+   "end_idx": 21406,
+   "start": 6189.405000000001,
+   "end": 6189.825000000001,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     5436,
+     5439
+    ],
+    [
+     21403,
+     21406
+    ]
+   ]
+  },
+  {
+   "text": "a 65 0 2",
+   "start_idx": 21588,
+   "end_idx": 21591,
+   "start": 6241.44,
+   "end": 6242.58,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     21485,
+     21488
+    ],
+    [
+     21588,
+     21591
+    ]
+   ]
+  },
+  {
+   "text": "all you need to",
+   "start_idx": 21692,
+   "end_idx": 21695,
+   "start": 6268.32,
+   "end": 6268.83,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     12700,
+     12703
+    ],
+    [
+     21692,
+     21695
+    ]
+   ]
+  },
+  {
+   "text": "with all of the",
+   "start_idx": 21874,
+   "end_idx": 21877,
+   "start": 6322.2,
+   "end": 6322.89,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     2979,
+     2982
+    ],
+    [
+     21874,
+     21877
+    ]
+   ]
+  },
+  {
+   "text": "if you don't know",
+   "start_idx": 22045,
+   "end_idx": 22048,
+   "start": 6377.16,
+   "end": 6378.06,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     9300,
+     9303
+    ],
+    [
+     22045,
+     22048
+    ]
+   ]
+  },
+  {
+   "text": "every now and then",
+   "start_idx": 22196,
+   "end_idx": 22199,
+   "start": 6427.59,
+   "end": 6428.52,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     16069,
+     16072
+    ],
+    [
+     22196,
+     22199
+    ]
+   ]
+  },
+  {
+   "text": "one of those things It's",
+   "start_idx": 22254,
+   "end_idx": 22258,
+   "start": 6440.19,
+   "end": 6441,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     22248,
+     22252
+    ],
+    [
+     22254,
+     22258
+    ]
+   ]
+  },
+  {
+   "text": "that you can use",
+   "start_idx": 22470,
+   "end_idx": 22473,
+   "start": 6498.78,
+   "end": 6499.7699999999995,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     15088,
+     15091
+    ],
+    [
+     22470,
+     22473
+    ]
+   ]
+  },
+  {
+   "text": "reading and writing to",
+   "start_idx": 22695,
+   "end_idx": 22698,
+   "start": 6566.1,
+   "end": 6566.91,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     11025,
+     11028
+    ],
+    [
+     22695,
+     22698
+    ]
+   ]
+  },
+  {
+   "text": "in the middle of",
+   "start_idx": 22869,
+   "end_idx": 22872,
+   "start": 6612.6900000000005,
+   "end": 6613.05,
+   "tag": "identical-4of4",
+   "takes": [
+    [
+     7239,
+     7242
+    ],
+    [
+     10172,
+     10175
+    ],
+    [
+     14486,
+     14489
+    ],
+    [
+     22869,
+     22872
+    ]
+   ]
+  },
+  {
+   "text": "the hell is this",
+   "start_idx": 23082,
+   "end_idx": 23085,
+   "start": 6671.79,
+   "end": 6672.3,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     23082,
+     23085
+    ],
+    [
+     26276,
+     26279
+    ]
+   ]
+  },
+  {
+   "text": "faulting in the memory",
+   "start_idx": 23411,
+   "end_idx": 23414,
+   "start": 6766.455,
+   "end": 6767.175,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     23231,
+     23234
+    ],
+    [
+     23411,
+     23414
+    ]
+   ]
+  },
+  {
+   "text": "and we dug and",
+   "start_idx": 23436,
+   "end_idx": 23439,
+   "start": 6771.435,
+   "end": 6771.915,
+   "tag": "identical-3of3",
+   "takes": [
+    [
+     23198,
+     23201
+    ],
+    [
+     23433,
+     23436
+    ],
+    [
+     23436,
+     23439
+    ]
+   ]
+  },
+  {
+   "text": "but it was just",
+   "start_idx": 23649,
+   "end_idx": 23652,
+   "start": 6825.974999999999,
+   "end": 6826.514999999999,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     20673,
+     20676
+    ],
+    [
+     23649,
+     23652
+    ]
+   ]
+  },
+  {
+   "text": "and I learned how",
+   "start_idx": 23688,
+   "end_idx": 23691,
+   "start": 6835.004999999999,
+   "end": 6835.575,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     23688,
+     23691
+    ],
+    [
+     23695,
+     23698
+    ]
+   ]
+  },
+  {
+   "text": "and I learned a",
+   "start_idx": 23705,
+   "end_idx": 23708,
+   "start": 6839.924999999999,
+   "end": 6840.554999999999,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     3901,
+     3904
+    ],
+    [
+     23705,
+     23708
+    ]
+   ]
+  },
+  {
+   "text": "trying to get to",
+   "start_idx": 23891,
+   "end_idx": 23894,
+   "start": 6892.875,
+   "end": 6893.655000000001,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     13792,
+     13795
+    ],
+    [
+     23891,
+     23894
+    ]
+   ]
+  },
+  {
+   "text": "that you have this",
+   "start_idx": 23907,
+   "end_idx": 23910,
+   "start": 6900.075000000001,
+   "end": 6900.8550000000005,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     19424,
+     19427
+    ],
+    [
+     23907,
+     23910
+    ]
+   ]
+  },
+  {
+   "text": "I'd like to think",
+   "start_idx": 23942,
+   "end_idx": 23945,
+   "start": 6911.49,
+   "end": 6912.3,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     22136,
+     22139
+    ],
+    [
+     23942,
+     23945
+    ]
+   ]
+  },
+  {
+   "text": "And I've learned a thing",
+   "start_idx": 24327,
+   "end_idx": 24331,
+   "start": 7008.405,
+   "end": 7009.275000000001,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     24327,
+     24331
+    ],
+    [
+     26101,
+     26105
+    ]
+   ]
+  },
+  {
+   "text": "or whatever they were",
+   "start_idx": 24385,
+   "end_idx": 24388,
+   "start": 7023.795,
+   "end": 7024.365,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     22384,
+     22387
+    ],
+    [
+     24385,
+     24388
+    ]
+   ]
+  },
+  {
+   "text": "back in the day",
+   "start_idx": 24389,
+   "end_idx": 24392,
+   "start": 7024.365,
+   "end": 7024.935,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     20616,
+     20619
+    ],
+    [
+     24389,
+     24392
+    ]
+   ]
+  },
+  {
+   "text": "right You know you",
+   "start_idx": 24678,
+   "end_idx": 24681,
+   "start": 7108.515,
+   "end": 7108.995,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     13675,
+     13678
+    ],
+    [
+     24678,
+     24681
+    ]
+   ]
+  },
+  {
+   "text": "you go back to",
+   "start_idx": 24902,
+   "end_idx": 24905,
+   "start": 7177.14,
+   "end": 7177.56,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     24902,
+     24905
+    ],
+    [
+     25015,
+     25018
+    ]
+   ]
+  },
+  {
+   "text": "we are trying to",
+   "start_idx": 25116,
+   "end_idx": 25119,
+   "start": 7236.285000000001,
+   "end": 7236.765,
+   "tag": "identical-1of2",
+   "takes": [
+    [
+     25116,
+     25119
+    ],
+    [
+     25132,
+     25135
+    ]
+   ]
+  },
+  {
+   "text": "there's a number of things",
+   "start_idx": 25219,
+   "end_idx": 25223,
+   "start": 7263.285000000001,
+   "end": 7264.155000000001,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     18376,
+     18380
+    ],
+    [
+     25219,
+     25223
+    ]
+   ]
+  },
+  {
+   "text": "it's just a pointer",
+   "start_idx": 25309,
+   "end_idx": 25312,
+   "start": 7291.86,
+   "end": 7293.2699999999995,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     25024,
+     25027
+    ],
+    [
+     25309,
+     25312
+    ]
+   ]
+  },
+  {
+   "text": "was going on and",
+   "start_idx": 25518,
+   "end_idx": 25521,
+   "start": 7351.725,
+   "end": 7352.3550000000005,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     2309,
+     2312
+    ],
+    [
+     25518,
+     25521
+    ]
+   ]
+  },
+  {
+   "text": "very lucky to be",
+   "start_idx": 25696,
+   "end_idx": 25699,
+   "start": 7411.455,
+   "end": 7412.475,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     2736,
+     2739
+    ],
+    [
+     25696,
+     25699
+    ]
+   ]
+  },
+  {
+   "text": "to the extent you",
+   "start_idx": 25813,
+   "end_idx": 25816,
+   "start": 7445.955,
+   "end": 7446.585,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     17925,
+     17928
+    ],
+    [
+     25813,
+     25816
+    ]
+   ]
+  },
+  {
+   "text": "And one of the things",
+   "start_idx": 25858,
+   "end_idx": 25862,
+   "start": 7460.205,
+   "end": 7461.495,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     19184,
+     19188
+    ],
+    [
+     25858,
+     25862
+    ]
+   ]
+  },
+  {
+   "text": "of the new features",
+   "start_idx": 25939,
+   "end_idx": 25942,
+   "start": 7481.73,
+   "end": 7482.6,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     3043,
+     3046
+    ],
+    [
+     25939,
+     25942
+    ]
+   ]
+  },
+  {
+   "text": "and whatever And then",
+   "start_idx": 25968,
+   "end_idx": 25971,
+   "start": 7488.69,
+   "end": 7489.44,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     15044,
+     15047
+    ],
+    [
+     25968,
+     25971
+    ]
+   ]
+  },
+  {
+   "text": "I'm like this is",
+   "start_idx": 26234,
+   "end_idx": 26237,
+   "start": 7564.2300000000005,
+   "end": 7564.62,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     12056,
+     12059
+    ],
+    [
+     26234,
+     26237
+    ]
+   ]
+  },
+  {
+   "text": "It's great to be",
+   "start_idx": 26353,
+   "end_idx": 26356,
+   "start": 7589.46,
+   "end": 7589.9400000000005,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     26348,
+     26351
+    ],
+    [
+     26353,
+     26356
+    ]
+   ]
+  },
+  {
+   "text": "come out of it",
+   "start_idx": 26383,
+   "end_idx": 26386,
+   "start": 7596.6900000000005,
+   "end": 7597.2300000000005,
+   "tag": "identical-2of2",
+   "takes": [
+    [
+     5664,
+     5667
+    ],
+    [
+     26383,
+     26386
+    ]
+   ]
+  }
+ ]
+}

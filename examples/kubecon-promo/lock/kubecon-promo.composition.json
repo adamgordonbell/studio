@@ -1,0 +1,140 @@
+{
+  "durationMs": 33066,
+  "width": 1920,
+  "height": 1080,
+  "theme": {
+    "fg": "#ffffff",
+    "bg": "#3D2B5F",
+    "accent": "#A78BFA",
+    "secondary": "#7B8CFF",
+    "primary": "#7B5FB5",
+    "panelBg": "rgba(20, 30, 50, 0.92)",
+    "titleBg": "white",
+    "titleText": "#1a1a1a",
+    "font": "Montserrat"
+  },
+  "layers": [
+    {
+      "name": "audio",
+      "zIndex": -1,
+      "entries": [
+        {
+          "startMs": 0,
+          "endMs": 33066,
+          "component": "audio",
+          "props": {
+            "src": ".studio/audio/cut-ca9b5b687d342242c12126cc0c013534.wav",
+            "channels": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "video",
+      "zIndex": 0,
+      "entries": [
+        {
+          "startMs": 0,
+          "endMs": 19360,
+          "component": "video",
+          "props": {
+            "src": "media/host.mp4",
+            "layout": "full",
+            "faceBounds": {
+              "x": 0.45935000000000004,
+              "y": 0.33190000000000003,
+              "width": 0.2,
+              "height": 0.3556
+            },
+            "sourceStartMs": 0,
+            "camera": {
+              "preset": "slowZoom",
+              "amount": 0.15,
+              "breathe": false
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 0,
+                "endMs": 19360,
+                "amount": 0.15,
+                "periodMs": 12000,
+                "initialPhase": 0,
+                "push": {
+                  "startMs": 0,
+                  "endMs": 19360
+                }
+              }
+            ],
+            "seamsMs": []
+          }
+        },
+        {
+          "startMs": 19360,
+          "endMs": 30163,
+          "component": "video",
+          "props": {
+            "src": "media/host.mp4",
+            "layout": "full",
+            "faceBounds": {
+              "x": 0.44454999999999995,
+              "y": 0.33340000000000003,
+              "width": 0.2109,
+              "height": 0.375
+            },
+            "sourceStartMs": 19360,
+            "camera": {
+              "preset": "static"
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 19360,
+                "endMs": 33066,
+                "amount": 0,
+                "periodMs": 12000,
+                "initialPhase": 0.6133333333333333
+              }
+            ],
+            "seamsMs": []
+          }
+        },
+        {
+          "startMs": 30163,
+          "endMs": 33066,
+          "component": "video",
+          "props": {
+            "src": "media/host.mp4",
+            "layout": "full",
+            "faceBounds": {
+              "x": 0.44455000000000006,
+              "y": 0.34030000000000005,
+              "width": 0.2109,
+              "height": 0.375
+            },
+            "sourceStartMs": 30630,
+            "camera": {
+              "preset": "static",
+              "zoom": 1.15,
+              "origin": "50% 35%"
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 19360,
+                "endMs": 33066,
+                "amount": 0,
+                "periodMs": 12000,
+                "initialPhase": 0.6133333333333333
+              }
+            ],
+            "seamsMs": []
+          }
+        }
+      ],
+      "continuous": true
+    }
+  ],
+  "name": "kubecon-promo",
+  "renderScale": 2
+}

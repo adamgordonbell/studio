@@ -1,0 +1,5 @@
+node_modules/
+.known_hosts
+# Stack config is yours (account, region, address range), not the repo's. Pulumi.example.yaml is the template.
+Pulumi.*.yaml
+!Pulumi.example.yaml

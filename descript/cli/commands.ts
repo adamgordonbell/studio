@@ -1,0 +1,119 @@
+/**
+ * The authoritative command index for the descript CLI — single source of truth
+ * for `descript help` AND the drift guard (test/cli-surface.test.ts).
+ *
+ * Every dispatch case in cli.sh MUST appear here (matched by `name`, aliases in
+ * `aliases`), and vice-versa — the test fails CI otherwise. `file` records WHERE
+ * the command lives (so `ls cli/` is no longer the discovery surface — this is);
+ * "inline" means it's implemented directly in cli.sh. `descript help <cmd>` reads
+ * the file's leading docstring for detail; `summary` is the one-liner in the index.
+ */
+
+export interface Command {
+  name: string;
+  aliases?: string[];
+  group: string;
+  file: string; // repo-relative path, or "inline" (implemented in cli.sh)
+  summary: string;
+}
+
+export const GROUP_ORDER = [
+  "Build & edit",
+  "Create & media",
+  "Backup & restore",
+  "Transcript round-trip",
+  "Dump & export",
+  "Compositions",
+  "Labeling & view",
+  "Motion",
+  "Management",
+  "Compare & test",
+] as const;
+
+export const COMMANDS: Command[] = [
+  // Build & edit
+  { name: "build", group: "Build & edit", file: "cli/build-project.ts", summary: "Construct a composition from a draft (validates draft, labels tracks first)" },
+  { name: "pin", group: "Build & edit", file: "cli/pin.ts", summary: "Write/replace/clear one draft line's {@t} take anchor (a time, or take<N> read from the project; --takes lists them) — edits only the draft" },
+  { name: "swap", group: "Build & edit", file: "cli/swap.ts", summary: "Re-match ONE draft line and replace just its clip(s) in an existing comp (build's plan, neighbours found by source span; other clips + hand edits untouched) — dry run + save gate; --apply saves" },
+  { name: "edit", group: "Build & edit", file: "cli/edit-project.ts", summary: "Apply live edit ops (silence, remove-continuers/fillers, redact-bleeds, apply-strikes/effects, create-composition)" },
+  { name: "edit-comp", group: "Build & edit", file: "cli/edit-comp.ts", summary: "Clip edits by index from edits.json (trim/remove/merge/cut/set) — dry run + save-gate report; --apply saves. Also `edit comp …`" },
+  { name: "comp-pull", group: "Build & edit", file: "cli/comp-roundtrip.ts", summary: "Composition → editable `> Speaker:` markdown + word map (the post-freeze draft) — read-only" },
+  { name: "comp-push", group: "Build & edit", file: "cli/comp-roundtrip.ts", summary: "Edited pull → clip edits on the live comp (deletes, trims, reorders, restores; refuses text not on tape) — dry run replays + verifies; --apply saves" },
+  { name: "comp-seams", group: "Build & edit", file: "cli/comp-roundtrip.ts", summary: "Older + newer pull → a splice-ledger draft (a block break at every cut made since) + its transcript, so /splice-judge scores rework seams. Offline" },
+  { name: "comp-times", group: "Build & edit", file: "cli/comp-roundtrip.ts", summary: "Older pull → its lines with [then → now] comp times: where ear notes from an earlier export play in the current cut. Offline" },
+  { name: "patch-word", group: "Build & edit", file: "cli/patch-word.ts", summary: "Patch a misspoken word in place: mute its span (picture keeps playing) + donor take on its own audio layer — dry run + save gate; --apply saves" },
+  { name: "add-narration", group: "Build & edit", file: "cli/add-narration.ts", summary: "Voice text-only narration taus with Descript's AI speaker (overdub jobs; native regenerable clips) — live edit through the save gate; --dry-run lists" },
+  { name: "beds", group: "Build & edit", file: "cli/beds.ts", summary: "Music beds from plan.json or --score score.md (cue markup compiled to a plan): music WAVs as pinned audio layers (gain, fades, volume keyframes, loop repeats), optional silence opened at a word — dry run + save gate; --apply uploads + saves" },
+  { name: "full-pipeline", group: "Build & edit", file: "inline", summary: "remove-continuers → create-composition → silence, then prints the build step (no apply-effects: dynamics live in the auphonic-enhance masters)" },
+
+  // Create & media
+  { name: "create", group: "Create & media", file: "cli/create-project.ts", summary: "Create a new project from media files (upload, transcribe, build sequence + composition)" },
+  { name: "add-media", group: "Create & media", file: "cli/add-media.ts", summary: "Add media files to an EXISTING project (upload, transcribe, own sequence + composition)" },
+  { name: "rename-voices", group: "Create & media", file: "cli/rename-voices.ts", summary: "Rename voices/speaker labels in a live project" },
+  { name: "set-video", group: "Create & media", file: "cli/set-video.ts", summary: "Flip a project between audio and video (canvas size/fps from a file or flags; --scene picks the camera; --off reverts)" },
+  { name: "replace-media", group: "Create & media", file: "cli/replace-media.ts", summary: "Swap a track's underlying media (same-length guard); keeps transcript + timings aligned" },
+
+  // Backup & restore
+  { name: "backup", group: "Backup & restore", file: "cli/create-backup.ts", summary: "Create a .debackup snapshot from a live project" },
+  { name: "restore-alignment", aliases: ["restore"], group: "Backup & restore", file: "cli/restore-alignment.ts", summary: "Restore raw word-alignment from a backup at the mediaRef layer, preserving comp edits (recovery)" },
+  { name: "import", group: "Backup & restore", file: "cli/import-with-commits.ts", summary: "Import a .debackup file as a new project (replays CRDT commits)" },
+  { name: "clone", group: "Backup & restore", file: "cli/clone-project.ts", summary: "Clone a live project (copies doc + media)" },
+  { name: "pull-sources", group: "Backup & restore", file: "cli/pull-sources.ts", summary: "Download a backup's audio sources for a test fixture" },
+  { name: "pull-asset", group: "Backup & restore", file: "scripts/pull-asset.ts", summary: "Download a single media asset by GUID" },
+  { name: "validate", group: "Backup & restore", file: "cli/validate-project.ts", summary: "Validate a project (live id or .debackup)" },
+  { name: "lint", group: "Backup & restore", file: "cli/lint-project.ts", summary: "Check a project for known issues; --fix to repair" },
+
+  // Transcript round-trip
+  { name: "replace-sequence-transcript", group: "Transcript round-trip", file: "cli/replace-sequence-transcript.ts", summary: "Write a cleaned combined transcript back to the track level (the clean-into-Descript round-trip)" },
+  { name: "carry-transcript", group: "Transcript round-trip", file: "cli/carry-transcript.ts", summary: "Copy another project's track transcripts onto this project's tracks (same audio, started over)" },
+  { name: "repair-timings", group: "Transcript round-trip", file: "cli/repair-timings.ts", summary: "Re-spread degenerate PACKED word runs across neighbor windows, per track" },
+
+  // Dump & export
+  { name: "dump", group: "Dump & export", file: "cli/dump.ts", summary: "Reverse a project to `> speaker:` markdown — composition, sequence, or track" },
+  { name: "export-edits", group: "Dump & export", file: "cli/export-edits.ts", summary: "Export keep ranges to .edits.msm + project.yaml" },
+  { name: "pull-take", group: "Dump & export", file: "cli/pull-take.ts", summary: "`studio pull`: a recording, its cut and project.yaml into a new-layout project's media/<script>/" },
+  { name: "sync-edits", group: "Dump & export", file: "cli/sync-edits.ts", summary: "Refresh a Studio project's .edits.msm from its Descript composition, only if the cut changed (compile runs it)" },
+  { name: "export", group: "Dump & export", file: "cli/export.ts", summary: "Render a composition with Descript's own renderer (official API publish, always private) and download the mp4/m4a; --dry-run shows the request" },
+  { name: "export-wav", group: "Dump & export", file: "cli/export-wav.ts", summary: "Master WAV with the app's Export → Audio → WAV mixing (crossfades, gain, rounding), from the ORIGINAL uploads; --source app-proxy reproduces the app's AAC-proxy export exactly; read-only, --range for a piece" },
+
+  // Compositions
+  { name: "copy-composition", group: "Compositions", file: "cli/copy-composition.ts", summary: "Copy a composition within the same project" },
+  { name: "markers", group: "Compositions", file: "cli/markers.ts", summary: "List heading markers with playback times; --from relabels them in place" },
+  { name: "seams", group: "Compositions", file: "cli/seams.ts", summary: "List every seam (where kept source pieces meet) with its source jump; --comp defaults to the only composition, --json for the video engine, --video scores visibility" },
+  { name: "delete-composition", group: "Compositions", file: "cli/delete-composition.ts", summary: "Remove a composition from the project" },
+
+  // Labeling & view
+  { name: "label", group: "Labeling & view", file: "cli/label-project.ts", summary: "Produce per-track labeling files (.labels/) that FST, lints, and build read" },
+  { name: "tile", group: "Labeling & view", file: "python/tile.py", summary: "Anchor-correct a transcript + add silence/noise ranges (energy+VAD tiler)" },
+  { name: "view", group: "Labeling & view", file: "cli/view-waveform.ts", summary: "Interactive waveform viewer with continuer regions" },
+  { name: "fst", aliases: ["fst-ts"], group: "Labeling & view", file: "cli/fst-serve.ts", summary: "Folded Source Timeline cutting UI for a live composition (served from lib/fst)" },
+  { name: "reset-fixture", group: "Labeling & view", file: "cli/reset-fixture.ts", summary: "Restore the FST UI-edit Playwright fixture to its canonical snapshot" },
+
+  // Motion
+  { name: "sync-motion", group: "Motion", file: "cli/sync-motion.ts", summary: "Re-sync edits from a live Descript project into a Motion project" },
+
+  // Management
+  { name: "info", group: "Management", file: "cli/info-project.ts", summary: "Show project details (media, tracks, compositions)" },
+  { name: "history", group: "Management", file: "cli/project-history.ts", summary: "Edit-history timeline from the CRDT commit log (CLI vs desktop vs import provenance)" },
+  { name: "list", group: "Management", file: "inline", summary: "List recent projects (--limit N, --all)" },
+  { name: "rename", group: "Management", file: "cli/rename-project.ts", summary: "Rename a live project (id/URL unchanged, only display name)" },
+  { name: "delete", group: "Management", file: "inline", summary: "Delete project(s) by id" },
+  { name: "clean", group: "Management", file: "cli/clean-projects.ts", summary: "Interactive project cleanup (opens $EDITOR)" },
+  { name: "prune-cache", group: "Management", file: "cli/prune-cache.ts", summary: "Show/prune embeddings + LLM cache" },
+  { name: "prune-audio", group: "Management", file: "cli/prune-audio.ts", summary: "Show/prune the audio cache (downloads + PCM + RMS)" },
+
+  // Compare & test
+  { name: "compare", group: "Compare & test", file: "cli/compare-composition.ts", summary: "Compare a draft against a round-tripped composition" },
+  { name: "compare-live", group: "Compare & test", file: "cli/compare-composition.ts", summary: "Compare a draft against a live project's composition" },
+  { name: "roundtrip", group: "Compare & test", file: "cli/roundtrip-test.ts", summary: "Export→import→re-export→diff (single, --all, or --fixtures)" },
+];
+
+/** All names + aliases a user can type. */
+export function allInvocableNames(): string[] {
+  return COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]);
+}
+
+/** Resolve a typed name (or alias) to its command. */
+export function findCommand(name: string): Command | undefined {
+  return COMMANDS.find((c) => c.name === name || (c.aliases ?? []).includes(name));
+}

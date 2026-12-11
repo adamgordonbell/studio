@@ -1,0 +1,204 @@
+/**
+ * fst/finding-id.ts — the durable identity of a lint finding.
+ *
+ * A finding's `srcStart/srcEnd` span is its identity for ignores, the resolved
+ * log, and the viewer's cursor — but the sequence-clock rules (tau-crosstalk,
+ * tau-suspect-seam) report spans on the SEQUENCE clock, and edits that insert
+ * time (spread) shift every downstream sequence instant, so a plain-span match
+ * breaks for everything after the edit point. The RAW track clock never shifts
+ * (raw WAVs are immutable), so the durable identity is the span mapped onto each
+ * track's raw clock at detection time.
+ *
+ * Matching accepts the word-RUN span (see `run` below), the plain span (raw-clock
+ * rules like tau-filler, and entries recorded before raw spans existed), OR any
+ * shared track's raw span. The tolerance absorbs detector re-gridding: the
+ * crosstalk scan samples on a 0.02s grid anchored at each clip's offset, so a comp
+ * cut that re-anchors the grid can move a re-detected span by up to one step per
+ * edge — MATCH_EPS must sit above that but far below HOLE (0.25s), the rule's
+ * minimum separation between distinct findings.
+ */
+
+import { sceneClocks, seqToTrack, trackToSeq } from "../audio/track-clock.js";
+import { asSeq, asTrack, plus, earlier, later, type RefT, type SeqT, type TrackT } from "../clock-types.js";
+import type { Seg } from "../coordinate-clock.js";
+import type { ResolvedProject } from "../types.js";
+import { asTrackName, type TrackName } from "../id-types.js";
+import { spanClockOfRule } from "../lint/finding-span.js";
+import type { RuleName } from "../lint/rule-names.js";
+import type { PayloadFields } from "../lint/payloads.js";
+
+/** trackName → [rawStart, rawEnd] — the finding's span on each track's raw clock. */
+export type RawSpans = Record<TrackName, [TrackT, TrackT]>;
+
+/** A RawSpans' entries with their keys still typed as track names (`Object.entries` widens
+ *  record keys to string). */
+export const rawEntries = (raw: RawSpans): [TrackName, [TrackT, TrackT]][] => Object.entries(raw) as [TrackName, [TrackT, TrackT]][];
+
+export interface FindingId {
+  rule: RuleName;
+  speaker?: string;
+  /** The span, on the clock the RULE files it on (lint/finding-span.ts `spanClockOfRule`):
+   *  track time on `speaker`'s track for tau-filler / tau-energy-cut, sequence time as of
+   *  the moment it was recorded for the rest. Never read these as a position without asking
+   *  which — `durableSpans` below is the way to a place that survives edits. */
+  s0: RefT;
+  s1: RefT;
+  /** Stable word-run span (same clock as s0/s1) for rules whose CUT span can shift
+   *  under re-labeling: tau-filler's two-signal seam upgrade moves cutStart up to
+   *  ~120ms and re-labeling moves the tail (cutEnd), so a veto keyed on the cut span
+   *  (s0/s1) slips when the row is rescored. The run anchors don't move. Absent on
+   *  entries recorded before this field, and on rules with no separate run/cut span. */
+  run?: [RefT, RefT];
+  raw?: RawSpans;
+}
+
+/** A finding as a QUESTION — "is this the same finding as that stored one?" — built from a
+ *  lint row or a request, whose spans are still bare numbers. Only identity is compared, so
+ *  nothing here is read as a position; a stored FindingId (typed spans) is one too. */
+export type FindingProbe = Omit<FindingId, "s0" | "s1" | "run"> & { s0: number; s1: number; run?: [number, number] };
+
+/** Span match tolerance (s). Above detector re-grid jitter (one 0.02s scan step
+ *  per edge), far below the 0.25s hole-merge that separates distinct findings. */
+export const MATCH_EPS = 0.045;
+
+/** Map endpoints just inside the span — a span edge can sit exactly on a scene-seg
+ *  edge, where the half-open point map would miss. */
+const NUDGE = 0.002;
+
+/** The span [s0,s1] (sequence clock) on each track's raw clock — only tracks where
+ *  both nudged endpoints land in played material. Undefined when no track maps
+ *  (span entirely inside cut/silenced material — the plain span stays the identity). */
+export function rawSpansOf(clocks: Map<TrackName, Seg[]>, s0: SeqT, s1: SeqT): RawSpans | undefined {
+  const mid = asSeq((s0 + s1) / 2);
+  const out: RawSpans = {};
+  let any = false;
+  for (const [name, segs] of clocks) {
+    const r0 = seqToTrack(segs, earlier(plus(s0, NUDGE), mid));
+    const r1 = seqToTrack(segs, later(plus(s1, -NUDGE), mid));
+    if (r0 == null || r1 == null || r1 <= r0) continue;
+    out[name] = [r0, r1];
+    any = true;
+  }
+  return any ? out : undefined;
+}
+
+/** A finding's payload after the two stamps below have run on it. A rule's `check` produces the
+ *  payload its type declares; the server then adds, in place, the places that only make sense
+ *  against the document it was linted on: `raw`, `spanSeq`, and `seq` on each mute. */
+export type StampedFields = Omit<PayloadFields, "mutes"> & {
+  raw?: RawSpans;
+  spanSeq?: [SeqT, SeqT];
+  mutes?: (NonNullable<PayloadFields["mutes"]>[number] & { seq?: [SeqT, SeqT] })[];
+};
+
+/** Read a finding of any rule after stamping. The one place the stamped shape is asserted:
+ *  the stamps mutate `data`, which the rule's own type knows nothing about. */
+export const stamped = (i: { data?: unknown }): StampedFields => (i.data ?? {}) as StampedFields;
+
+/** Stamp a spanned finding's durable identity (`raw`) at detection time, by the clock the
+ *  rule declared (lint/finding-span.ts). A SEQUENCE span shifts under every upstream spacer,
+ *  so it gets its per-track spans. A TRACK span is already the durable thing — it gets none:
+ *  mapping it sequence→track (what happened to every row before `spanClock` existed) hands
+ *  back a different, wrong time on any project with spacers, and two unrelated findings a
+ *  spacer's width apart could then match on it. Untagged rows keep the old sequence reading. */
+export function stampRaw(data: unknown, clocks: Map<TrackName, Seg[]>): void {
+  const d = data as { srcStart?: unknown; srcEnd?: unknown; spanClock?: unknown; raw?: RawSpans } | undefined;
+  if (!d || typeof d.srcStart !== "number" || typeof d.srcEnd !== "number") return;
+  if (d.spanClock === "track") return;
+  d.raw = rawSpansOf(clocks, asSeq(d.srcStart), asSeq(d.srcEnd)); // tagged "seq", or untagged and read as it
+}
+
+/** Stamp, beside every TRACK-time span a finding offers to redact, where that span plays on
+ *  the sequence clock in the document it was linted on: `spanSeq` for a track-clock row's
+ *  own span, `seq` on each entry of `mutes`. The redact itself takes the track time; anything
+ *  that has to line the span up with the other speakers — the A/B preview mixes every lane
+ *  over one window — needs the sequence time, and the two differ by every spacer upstream.
+ *  Left off when the span's edges are not in played material: no place is better than a
+ *  guessed one. */
+export function stampSeq(data: unknown, clocks: Map<TrackName, Seg[]>): void {
+  const d = data as
+    | { srcStart?: unknown; srcEnd?: unknown; spanClock?: unknown; speaker?: unknown; spanSeq?: [SeqT, SeqT]; mutes?: unknown }
+    | undefined;
+  if (!d) return;
+  const seqOf = (name: TrackName, t0: TrackT, t1: TrackT): [SeqT, SeqT] | undefined => {
+    const segs = clocks.get(name);
+    if (!segs) return undefined;
+    const a = trackToSeq(segs, t0);
+    const b = trackToSeq(segs, later(t0, plus(t1, -NUDGE))); // the end is exclusive: map a point just inside
+    return a != null && b != null && b > a ? [a, plus(b, NUDGE)] : undefined;
+  };
+  if (d.spanClock === "track" && typeof d.speaker === "string" && typeof d.srcStart === "number" && typeof d.srcEnd === "number") {
+    d.spanSeq = seqOf(asTrackName(d.speaker), asTrack(d.srcStart), asTrack(d.srcEnd)); // a track-clock row's speaker is its track
+  }
+  if (Array.isArray(d.mutes)) {
+    for (const m of d.mutes as { speaker: string; s0: number; s1: number; seq?: [SeqT, SeqT] }[]) m.seq = seqOf(asTrackName(m.speaker), asTrack(m.s0), asTrack(m.s1)); // a mute is a per-speaker track span
+  }
+}
+
+/** The `raw` to record for a finding given only its rule and span (an ignore posted by the
+ *  client, a dismissal written by a batch step). A sequence-clock rule's span is mapped onto
+ *  the tracks; a track-clock rule gets none — its span already is the durable place, and
+ *  mapping it as if it were sequence time is how stored filler ignores came to carry a
+ *  `raw` that points somewhere else. */
+export function rawForFinding(project: ResolvedProject, rule: RuleName, s0: number, s1: number): RawSpans | undefined {
+  return spanClockOfRule(rule) === "seq" ? rawSpansFor(project, asSeq(s0), asSeq(s1)) : undefined;
+}
+
+/** Convenience: rawSpansOf against a project's current scene clocks. */
+export function rawSpansFor(project: ResolvedProject, s0: SeqT, s1: SeqT): RawSpans | undefined {
+  return rawSpansOf(sceneClocks(project), s0, s1);
+}
+
+/** Where a finding sits on the clocks that never move: track name → [start, end] in that
+ *  track's own time. A track-clock rule's span IS that (on `speaker`'s track); a
+ *  sequence-clock rule's is the `raw` stamped at detection. Undefined when there is none
+ *  (a sequence span inside cut material, an entry older than `raw`) — then only the recorded
+ *  sequence time is left, which is stale after any upstream spacer.
+ *
+ *  A track-clock entry's own `raw` is deliberately not read: until `stampRaw` learned the
+ *  clocks, those were produced by converting the track time as if it were a sequence time,
+ *  and the stored ignores / resolved rows from then still carry the wrong numbers. */
+export function durableSpans(f: FindingProbe): RawSpans | undefined {
+  if (spanClockOfRule(f.rule) === "track") return f.speaker ? { [asTrackName(f.speaker)]: [asTrack(f.s0), asTrack(f.s1)] } : undefined; // a track-clock finding's speaker is its track
+  return f.raw;
+}
+
+/** A recorded finding's span as sequence time: only a rule that files on the sequence clock
+ *  has one. It is the time as recorded, stale after any spacer inserted upstream since — ask
+ *  `durableSpans` first and fall back to this. With durableSpans, the one place a stored
+ *  span is given its clock; everything else reads it through one of the two. */
+export function recordedSeqSpan(f: FindingProbe): [SeqT, SeqT] | null {
+  return spanClockOfRule(f.rule) === "seq" ? [asSeq(f.s0), asSeq(f.s1)] : null;
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= MATCH_EPS;
+
+/** Same finding? rule + speaker must match; then the word-run span (cut-span-drift
+ *  proof), the plain span (shift-fragile but exact for raw-clock rules), or any
+ *  shared track's raw span (shift-stable). */
+export function sameFinding(a: FindingProbe, b: FindingProbe): boolean {
+  if (a.rule !== b.rule || (a.speaker ?? "") !== (b.speaker ?? "")) return false;
+  if (a.run && b.run) {
+    if (near(a.run[0], b.run[0]) && near(a.run[1], b.run[1])) return true;
+  } else if (a.run || b.run) {
+    // One side predates `run` (a legacy ignore entry). Those stored s0 = the run
+    // start (cutStart == run start before any upgrade), so bridge on that stable
+    // endpoint — the cut end (s1) isn't a run coordinate. Distinct filler runs for
+    // one speaker start >0.1s apart, well outside MATCH_EPS, so start alone is safe.
+    const run = (a.run ?? b.run)!;
+    const legacyS0 = a.run ? b.s0 : a.s0;
+    if (near(run[0], legacyS0)) return true;
+  }
+  const plain = near(a.s0, b.s0) && near(a.s1, b.s1);
+  // A track-clock rule's plain span is already the durable one; any `raw` it carries is the
+  // mis-converted kind (see durableSpans).
+  if (spanClockOfRule(a.rule) === "track") return plain;
+  // A sequence-clock rule: where both sides know their place on a shared track, that
+  // decides. Their sequence times were read at two different moments, and a spacer inserted
+  // in between slides one finding onto the numbers another used to have.
+  if (a.raw && b.raw) {
+    const shared = rawEntries(a.raw).map(([name]) => name).filter((name) => b.raw![name]);
+    if (shared.length > 0) return shared.some((name) => near(a.raw![name][0], b.raw![name][0]) && near(a.raw![name][1], b.raw![name][1]));
+  }
+  return plain;
+}

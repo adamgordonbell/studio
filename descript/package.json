@@ -1,0 +1,42 @@
+{
+  "name": "studio-descript",
+  "version": "1.0.0",
+  "private": true,
+  "description": "",
+  "main": "lib/descript-api.ts",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "check:client": "tsc -p client/tsconfig.check.json",
+    "check:clocks": "tsx cli/clock-audit.ts",
+    "build:client": "tsx scripts/build-client.ts",
+    "lint": "eslint lib/ cli/ test/ client/",
+    "lint:strict": "eslint --max-warnings 0 lib/ cli/ test/ client/",
+    "test": "npx vitest run",
+    "test:evals": "RUN_EVALS=1 npx vitest run",
+    "test:heavy": "RUN_HEAVY=1 npx vitest run"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "commonjs",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.74.0",
+    "better-sqlite3": "^12.6.2",
+    "immer": "^11.1.8",
+    "jsondiffpatch": "^0.7.3",
+    "jszip": "^3.10.1",
+    "smol-toml": "^1.7.1",
+    "yaml": "^2.8.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^25.3.3",
+    "esbuild": "^0.27.7",
+    "eslint": "^10.0.2",
+    "jiti": "^2.6.1",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.56.1",
+    "vitest": "^3.1.3"
+  }
+}

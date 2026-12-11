@@ -1,0 +1,444 @@
+/**
+ * resolve-formatted-words.ts — Compute FormattedWord[] for tracks and sequences.
+ *
+ * Track level: composes resolvedAlignmentForTrack + pairTextWithAlignment.
+ * Sequence level: remaps per-track words from source→sequence time via taus, then merges.
+ *
+ * Lives in lib/ (not lib/text/) because it imports from both text/ and
+ * refresh-composition.
+ */
+
+import type { SeqT } from "./clock-types.js";
+import type { AlignmentWord, AudioEnergies, FormattedWord, Tau } from "./types.js";
+import { resolvedAlignmentForTrack, activeWordsInRange } from "./refresh-composition.js";
+import { pairTextWithAlignment, mergeFormattedWords } from "./text/formatted-word.js";
+import { resolve, resolveAll, toSource, clip, outEnd, type Seg } from "./coordinate-clock.js";
+import { appRollup, type RollWord } from "./text/app-rollup.js";
+
+/**
+ * Compute FormattedWord[] for a track by pairing each audio tau's text
+ * against the alignment words in its time range.
+ *
+ * 1. Resolve alignment to active words (exclude spacer gaps)
+ * 2. For each audio tau, slice the resolved alignment to [offset, offset+duration]
+ * 3. Pair the tau's text against those alignment words
+ * 4. Concatenate results from all audio taus
+ */
+/** Once per clip per process: the resolver runs on every load and relint, so a drifted clip
+ *  would otherwise log on each. Silent under vitest (fixtures drift on purpose). */
+const warnedUnpaired = new Set<string>();
+/** An env var, or undefined in the browser: the FST client bundles this file and has no `process`. */
+const env = (name: string): string | undefined => (typeof process === "undefined" ? undefined : process.env[name]);
+function warnUnpairedOnce(tauId: string | undefined, wordCount: number, err: unknown): void {
+  const key = tauId ?? "?";
+  if (warnedUnpaired.has(key) || env("VITEST")) return;
+  warnedUnpaired.add(key);
+  const msg = err instanceof Error ? err.message : String(err);
+  console.warn(`formattedWordsForTrack: clip ${key.slice(0, 8)} text does not pair; using its ${wordCount} raw alignment words — ${msg}`);
+}
+
+export function formattedWordsForTrack(
+  taus: Tau[],
+  alignment: AlignmentWord[],
+): FormattedWord[] {
+  const resolved = resolvedAlignmentForTrack(taus, alignment);
+  if (resolved.length === 0) return [];
+
+  const result: FormattedWord[] = [];
+
+  for (const tau of taus) {
+    if (!tau.audioSegment?.mediaRefId) continue;
+    if (tau.isScriptClip) continue;
+    if (tau.isBlocked) continue;
+
+    const { offset, duration } = tau.audioSegment;
+    const words = activeWordsInRange(resolved, offset, offset + duration);
+    if (words.length === 0) continue;
+
+    let paired: FormattedWord[];
+    try {
+      paired = pairTextWithAlignment(tau.text.string, words);
+    } catch (err) {
+      // Drift: the clip's text does not pair with the words its audio span holds. The
+      // words are still real — the recording says them — so keep them with the raw
+      // alignment spelling (no punctuation, no paragraph break) rather than drop them.
+      // This is what Descript's own `tq` auto-correction does when it rewrites a drifted
+      // clip from the slice. Dropping them was how a spread's split of an unpairable
+      // clip carved "\n" text pieces and lost ~13k words from the combined alignment
+      // (observed 2026-10-23): every consumer saw a clip with no words, and nothing said so.
+      // The tau-text-drift lint still flags the clip; this just stops the loss cascading.
+      paired = words.map((w) => ({ bare: w.word, formatted: w.word, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker, trailing: " " }));
+      paired[paired.length - 1].trailing = "\n"; // a clip's text ends its paragraph
+      warnUnpairedOnce(tau.id, words.length, err);
+    }
+    // The last word of a tau's text may have empty `trailing` (no whitespace
+    // after the final token). When that tau is followed by another audio tau
+    // (separated by a spacer or just adjacent), concatenating without a
+    // separator produces text like "worldgoodbye". Ensure cross-tau boundaries
+    // always have a separator before pushing.
+    if (paired.length > 0 && result.length > 0) {
+      const prev = result[result.length - 1];
+      if (prev.trailing === "") prev.trailing = " ";
+    }
+    result.push(...paired);
+  }
+
+  // Clear trailing on the last word (match renderFormattedWords convention)
+  if (result.length > 0) {
+    result[result.length - 1].trailing = "";
+  }
+
+  return result;
+}
+
+/**
+ * Remap formattedWords from source time to track timeline position.
+ *
+ * Walk taus sequentially to build cumulative positions. For each word,
+ * find the audio tau that covers it (by source time range) and compute:
+ *
+ *   sequenceTime = P + (S - O) / speed
+ *
+ * where P = cumulative position, O = audioSegment.offset, S = source time.
+ *
+ * For the common case (one tau, offset=0, position=0, speed=1), this is
+ * identity — no allocation, returns the input array.
+ */
+// The tau position map lives in coordinate-clock.ts as `resolve(taus): Seg[]`
+// (Seg.outStart = position, srcStart = offset, srcEnd = end, plus speed; posEnd =
+// outEnd(seg)). The three transforms below are thin folds over it.
+
+/**
+ * Convert a sequence-time value to source time using the given track's tau list.
+ * Inverse of the forward remap: `sourceTime = offset + (seqTime - position) * speed`.
+ * Returns null if seqTime falls in a spacer (no audio tau covers it).
+ */
+export function seqTimeToSourceTime(seqTime: number, taus: Tau[]): number | null {
+  const EPS = 0.001;
+  const segs = resolve(taus);
+  // Half-open [outStart, outEnd) — mirror the forward remap's `< end - EPS` so a
+  // point sitting exactly on tau N+1's start belongs to N+1, not N. (A `+EPS` on
+  // the high end here let boundary points fall into the *previous* tau, landing
+  // playback up to ~0.9s early at trimmed-cut boundaries on non-co-timed tracks.)
+  const s = segs.find(s => seqTime >= s.outStart - EPS && seqTime < outEnd(s))
+    ?? segs.find(s => Math.abs(seqTime - s.outStart) < EPS);
+  if (!s) return null;
+  return s.srcStart + (seqTime - s.outStart) * s.speed;
+}
+
+/** A source slice to read for a sequence-time window, placed `outStart` seconds
+ * from the window start. */
+export type SeqWindowSlice = { outStart: number; srcStart: number; srcEnd: number };
+
+/**
+ * Decompose a sequence-time window [s0,s1] into the source slices to read, each
+ * positioned within the output window. Audio taus contribute slices; spacers and
+ * inter-tau gaps (cuts) contribute nothing, so those regions stay silent. An empty
+ * tau list is identity (source time == sequence time), matching the standalone-ref
+ * convention.
+ *
+ * This is the *windowed* analogue of seqTimeToSourceTime. Mapping a single endpoint
+ * is undefined inside a spacer (returns null), and the old `?? s0` fallback then read
+ * an inverted/empty source range — blanking the fold lane wherever a window straddled
+ * a spacer→audio edge. Mapping the whole span instead yields a correctly-placed,
+ * silence-padded slice for exactly the audio sub-range.
+ */
+export function seqWindowSlices(s0: number, s1: number, taus: Tau[]): SeqWindowSlice[] {
+  if (s1 <= s0) return [];
+  const segs = resolve(taus);
+  if (segs.length === 0) return [{ outStart: 0, srcStart: s0, srcEnd: s1 }]; // identity
+  // clip re-bases outStart to (a - s0) and scales source by speed — same as the old
+  // inline fold; drop refId/speed to match the SeqWindowSlice shape.
+  return clip(segs, s0, s1).map(s => ({ outStart: s.outStart, srcStart: s.srcStart, srcEnd: s.srcEnd }));
+}
+
+/** A word after remapToSequenceTime: the same word, its times now on the sequence clock. */
+export type Sequenced<T> = Omit<T, "startTime" | "endTime"> & { startTime: SeqT; endTime: SeqT };
+
+export function remapToSequenceTime<T extends { startTime: number; endTime: number }>(words: T[], taus: Tau[]): Sequenced<T>[] {
+  return remapWordsThroughScene(words, taus) as unknown as Sequenced<T>[];
+}
+
+function remapWordsThroughScene<T extends { startTime: number; endTime: number }>(
+  words: T[],
+  taus: Tau[],
+): T[] {
+  if (words.length === 0) return words;
+
+  const segs = resolve(taus);
+  const EPS = 0.001;
+
+  // Identity: every clip plays at its own source time, at speed 1 — a co-timed track whose audio
+  // was never moved (or was split, or cut with length-matching spacers). Return the words untouched.
+  //
+  // A track's clips play back to back from 0, so a first clip taken from partway into the
+  // recording plays at 0, not at its source time — as the app's roll-up places it. (This used to
+  // be called identity too — "a lone offset>0 tau is still identity" — which only our synthetic
+  // fixtures relied on: every real track starts at source 0.) Any spacer that doesn't match the
+  // source gap, pure cut, reorder or speed change breaks identity the same way (the guest-displacement
+  // bug was a pure cut left at source time).
+  if (segs.every(s => s.speed === 1 && Math.abs(s.outStart - s.srcStart) <= EPS)) {
+    return words;
+  }
+  return words.map(w => {
+    // Match word to the seg whose source range contains it.
+    // Prefer exact start match (word at boundary belongs to the tau starting there,
+    // not the one ending there).
+    const s = segs.find(s => w.startTime >= s.srcStart - EPS && w.startTime < s.srcEnd - EPS)
+      || segs.find(s => Math.abs(w.startTime - s.srcStart) < EPS);
+    if (!s) {
+      // A clip whose head trims into the word (it starts a few ms after the word does) still
+      // plays it — formattedWordsForTrack keeps any word a clip overlaps. Place it at the
+      // clip's start, as the app does; left at source time it lands wherever the track's shift
+      // puts it (observed: "frustrating" 10 s early, inside a spacer).
+      const h = segs.find(s => w.startTime < s.srcStart && w.endTime > s.srcStart + EPS);
+      if (!h) return w;
+      return { ...w, startTime: h.outStart, endTime: h.outStart + (w.endTime - h.srcStart) / h.speed };
+    }
+
+    const shift = s.outStart - s.srcStart;
+    if (shift === 0 && s.speed === 1) return w;
+
+    return {
+      ...w,
+      startTime: s.outStart + (w.startTime - s.srcStart) / s.speed,
+      endTime: s.outStart + (w.endTime - s.srcStart) / s.speed,
+    };
+  });
+}
+
+/**
+ * Compute FormattedWord[] for a sequence by merging per-track formattedWords.
+ *
+ * Each track's formattedWords are in source time. This function:
+ *
+ * 1. Remaps per-track times from source → sequence using the track's taus
+ * 2. Merges all tracks via mergeFormattedWords (interleave by time, speaker breaks)
+ *
+ * The taus define the source→sequence mapping: each tau's cumulative position
+ * in the track timeline determines where its source audio sits in the sequence.
+ *
+ * For co-timed simultaneous recordings (all tracks recorded at the same time),
+ * source time already IS sequence time. remapToSequenceTime detects this
+ * automatically when every audio tau has position === offset and speed === 1.
+ */
+/**
+ * Compute FormattedWord[] for a sequence by merging per-track formattedWords.
+ *
+ * Each track's formattedWords are in source time. This function:
+ *   1. Remaps per-track times from source → sequence time using track taus
+ *   2. Annotates each word with audio energy from stored RMS data (when available)
+ *   3. Merges all tracks via mergeFormattedWords (sort, dedup, speaker breaks)
+ *
+ * Energy annotation enables the overlap dedup in mergeFormattedWords.
+ * Each word gets three fields:
+ *   - energy:           mean RMS of this word's own track in [startTime, endTime]
+ *   - otherTrackEnergy: max mean RMS of all other tracks in the same range
+ *   - trackIndex:       position in the tracks array (tie-break for equal energy)
+ *
+ * When energies are absent (no AudioEnergies on mediaRef), words are merged
+ * without dedup. The energies come from mediaRef.audio.energies — Descript
+ * stores Uint16 RMS chunks at 10hz on each track's mediaRef.
+ */
+export function formattedWordsForSequence(
+  tracks: { formattedWords: FormattedWord[]; taus: Tau[]; energies?: AudioEnergies; alignment?: AlignmentWord[] }[],
+): FormattedWord[] {
+  if (tracks.length === 0) return [];
+  if (useAppRollup() && tracks.every((t) => t.alignment)) {
+    return appRollupForSequence(tracks.map((t) => ({ taus: t.taus, alignment: t.alignment!, energies: t.energies })));
+  }
+
+  const decodedRms = tracks.map(t => t.energies ? decodeRms(t.energies) : null);
+
+  // The stored RMS arrays index each track's RAW source clock, but after
+  // remapToSequenceTime the word times are SEQUENCE times — the two coincide
+  // only for identity scenes. Map every energy read back through the owning
+  // track's scene (audio taus, gain > 0); a sequence instant a track doesn't
+  // play reads as zero energy.
+  const sceneSegs = tracks.map(t => {
+    const segs: Seg[] = [];
+    for (const slot of resolveAll(t.taus)) {
+      if (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0) segs.push(slot.seg);
+    }
+    return segs;
+  });
+  const energyAtSeq = (trackIdx: number, seqT0: number, seqT1: number): number => {
+    const rms = decodedRms[trackIdx];
+    if (!rms) return 0;
+    const s0 = toSource(sceneSegs[trackIdx], seqT0);
+    const s1 = toSource(sceneSegs[trackIdx], seqT1);
+    if (!s0 || !s1) return 0;
+    return meanEnergy(rms, s0.t, s1.t);
+  };
+
+  const remapped = tracks.map((t, trackIdx) => {
+    const words = remapToSequenceTime(t.formattedWords, t.taus);
+    if (!decodedRms[trackIdx]) return words;
+
+    const otherIdx = tracks.map((_, i) => i).filter(i => i !== trackIdx && decodedRms[i]);
+
+    return words.map(w => {
+      const ownEnergy = energyAtSeq(trackIdx, w.startTime, w.endTime);
+      const otherEnergy = Math.max(0, ...otherIdx.map(i => energyAtSeq(i, w.startTime, w.endTime)));
+      return { ...w, energy: ownEnergy, otherTrackEnergy: otherEnergy, trackIndex: trackIdx };
+    });
+  });
+
+  return mergeFormattedWords(...remapped);
+}
+
+// ─── Energy helpers ────────────────────────────────────────────────────────
+//
+// Decodes Descript's stored RMS energy data (mediaRef.audio.energies) and
+// computes mean energy over a time range. Matches Descript's Wx function
+// from module 91744 (chunk 9937, hash 378512d4, captured Feb 2025).
+//
+// Energy format: Uint16Array chunks, base64-encoded, at `hz` samples/second
+// (typically 10hz = 100ms windows). Values range 0–65535.
+
+interface DecodedRms {
+  rms: Float64Array;
+  hz: number;
+}
+
+/** Decode AudioEnergies into a flat RMS array. */
+export function decodeRms(energies: AudioEnergies): DecodedRms | null {
+  const { hz, rmsValuesEncoded: chunks } = energies;
+  if (!chunks?.length || !hz) return null;
+
+  const last = chunks[chunks.length - 1];
+  const totalSamples = last.offset + last.length;
+  const rms = new Float64Array(totalSamples);
+  for (const chunk of chunks) {
+    const buf = Buffer.from(chunk.rmsValuesEncoded, "base64");
+    const u16 = new Uint16Array(buf.buffer, buf.byteOffset, buf.byteLength / 2);
+    for (let i = 0; i < u16.length && i < chunk.length; i++) {
+      rms[chunk.offset + i] = u16[i];
+    }
+  }
+  return { rms, hz };
+}
+
+/**
+ * Compute mean RMS energy over a time range.
+ *
+ * Matches Descript's Wx function (module 91744):
+ *   start = Math.round(startTime * hz)
+ *   end   = max(Math.round(endTime * hz), start + 1)
+ *   return sum(rms[start..end]) / (end - start)
+ */
+function meanEnergy(decoded: DecodedRms, startTime: number, endTime: number): number {
+  const { rms, hz } = decoded;
+  const s = Math.round(startTime * hz);
+  const e = Math.max(Math.round(endTime * hz), s + 1);
+  const clampedS = Math.max(0, s);
+  const clampedE = Math.min(rms.length, e);
+  if (clampedE <= clampedS) return 0;
+  let sum = 0;
+  for (let i = clampedS; i < clampedE; i++) sum += rms[i];
+  return sum / (clampedE - clampedS);
+}
+
+// ─── The app's roll-up (behind a flag) ─────────────────────────────────────
+//
+// Every sequence roll-up uses the Descript app's own merge (lib/text/app-rollup.ts): it reproduces
+// the app's stored roll-ups exactly (docs/app-rollup.md). `DESCRIPT_ROLLUP=ours` falls back to
+// mergeFormattedWords' energy dedup — the rollback, and a comparison point.
+
+let rollupOverride: "app" | "ours" | "keep" | undefined;
+
+/** Force the roll-up for this process (tests, the compare script); undefined = follow the env. */
+export function setRollup(mode: "app" | "ours" | "keep" | undefined): void {
+  rollupOverride = mode;
+}
+
+const rollupMode = (): "app" | "ours" | "keep" => {
+  const e = env("DESCRIPT_ROLLUP");
+  return rollupOverride ?? (e === "ours" || e === "keep" ? e : "app");
+};
+/** True for the app's merge and for `keep`, its variant that never lets a placeholder swallow a
+ *  real word (an experiment: `DESCRIPT_ROLLUP=keep`). */
+export function useAppRollup(): boolean {
+  return rollupMode() !== "ours";
+}
+
+/** Descript's energy rate for sequence roll-ups (module 119104 `gV`). */
+export const ROLLUP_HZ = 10;
+/** Gap filler the app lays between a clip's words (module 157283 `te`). */
+const PLACEHOLDER_STEP = 0.25;
+
+export type SeqRollWord = RollWord & { fw?: FormattedWord };
+
+/**
+ * The app's input builder (module 157283 `de`) and merge, for one sequence. Per track, clip by
+ * clip along its timeline: the clip's words (paired with its text, as formattedWordsForTrack
+ * does) with 0.25 s placeholders in the gaps, clamped to the clip, in sequence time; and the
+ * clip's RMS copied end to end at 10 Hz with its gain applied. Two app quirks kept on purpose:
+ * a blocked clip takes no time at all, and each clip's energy span is truncated to whole
+ * samples, so the energy array drifts against sequence time over many clips.
+ */
+export function appRollupForSequence(
+  tracks: { taus: Tau[]; alignment: AlignmentWord[]; energies?: AudioEnergies }[],
+): FormattedWord[] {
+  const picks = appRollup(appRollupInputs(tracks), { hz: ROLLUP_HZ, keepSoloWords: rollupMode() === "keep" });
+  const out: FormattedWord[] = picks.map(({ word }) => ({ ...word.fw!, startTime: word.startTime, endTime: word.endTime }));
+  for (let i = 0; i < out.length; i++) {
+    const next = out[i + 1];
+    if (!next) { out[i].trailing = ""; break; }
+    if (out[i].speaker?.speakerId && next.speaker?.speakerId && out[i].speaker!.speakerId !== next.speaker.speakerId) out[i].trailing = "\n";
+    else if (out[i].trailing === "") out[i].trailing = " ";
+  }
+  return out;
+}
+
+/** The merge's per-track input (module 157283 `de`): words + placeholders and energies, in sequence time. */
+export function appRollupInputs(
+  tracks: { taus: Tau[]; alignment: AlignmentWord[]; energies?: AudioEnergies }[],
+): { alignment: SeqRollWord[]; energies?: Uint16Array }[] {
+  return tracks.map((t) => {
+    const resolved = resolvedAlignmentForTrack(t.taus, t.alignment);
+    const rms = t.energies ? decodeRms(t.energies) : null;
+    const lens = t.taus.map((tau) => Math.trunc((tau.audioSegment?.duration ?? 0) * ROLLUP_HZ));
+    const energies = rms && rms.hz === ROLLUP_HZ ? new Uint16Array(lens.reduce((a, b) => a + b, 0)) : undefined;
+    const words: SeqRollWord[] = [];
+    let m = 0, v = 0;
+    t.taus.forEach((tau, i) => {
+      if (tau.isBlocked) return;
+      const seg = tau.audioSegment;
+      const dur = seg?.duration ?? 0;
+      const end = m + dur;
+      if (seg?.mediaRefId && !tau.isScriptClip) {
+        let paired: FormattedWord[] = [];
+        const raw = activeWordsInRange(resolved, seg.offset, seg.offset + dur);
+        try {
+          paired = pairTextWithAlignment(tau.text.string, raw);
+        } catch {
+          // drift: the clip's text doesn't pair — roll up its RAW alignment words, as
+          // formattedWordsForTrack does. Placeholders only (the old fallback) dropped every
+          // word of the clip from the combined transcript: a drifted 96-word clip on one project
+          // took ~70 words out of the sequence on each re-roll (2026-10-29).
+          paired = raw.map((w) => ({ bare: w.word, formatted: w.word, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker, trailing: " " }));
+        }
+        const toSeq = (w: SeqRollWord): SeqRollWord => ({ ...w, startTime: Math.max(w.startTime - seg.offset + m, m), endTime: Math.min(w.endTime - seg.offset + m, end) });
+        const ph = (s: number): SeqRollWord => toSeq({ word: "<PLACEHOLDER>", startTime: s, endTime: s + PLACEHOLDER_STEP, placeholder: true });
+        let at: number = seg.offset;
+        for (const fw of paired) {
+          for (let e: number = at; e + PLACEHOLDER_STEP < fw.startTime; e += PLACEHOLDER_STEP) words.push(ph(e));
+          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw }));
+          at = fw.endTime;
+        }
+        for (; at + PLACEHOLDER_STEP < seg.offset + dur; at += PLACEHOLDER_STEP) words.push(ph(at));
+        if (energies && rms) {
+          const n = Math.trunc(seg.offset * ROLLUP_HZ);
+          const o = Math.trunc((seg.offset + dur) * ROLLUP_HZ) + 1;
+          const a = Math.min(n + lens[i], n + (energies.length - v), o, rms.rms.length);
+          const gain = seg.gain ?? 1;
+          for (let k = n; k < a; k++) energies[v + k - n] = rms.rms[k] * gain;
+        }
+      }
+      m = end;
+      v += lens[i];
+    });
+    return { alignment: words, energies };
+  });
+}

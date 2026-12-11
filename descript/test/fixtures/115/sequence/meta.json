@@ -1,0 +1,155 @@
+{
+  "project": {
+    "name": "115 - scott darlington"
+  },
+  "snapshot": null,
+  "sequence": {
+    "mediaRefId": "90b559fa-dec6-467f-a58d-0dfa2753e5dc",
+    "name": null,
+    "words": 7227,
+    "file": "combined.jsonl"
+  },
+  "tracks": [
+    {
+      "file": "track-scott.jsonl",
+      "mediaRefId": "b8d39115-b8dc-44d4-91d6-d2c8af8ea3b7",
+      "name": null,
+      "sceneName": "Scott",
+      "speaker": "19debfbe-6a14-49bb-b0d0-3ee49fd1fe07",
+      "words": 6039,
+      "taus": [
+        {
+          "id": "66c9ab66-81c2-4646-9b4d-7d6de2a1f21f",
+          "offset": 0,
+          "duration": 2353.408,
+          "mediaRefId": "b8d39115-b8dc-44d4-91d6-d2c8af8ea3b7"
+        }
+      ]
+    },
+    {
+      "file": "track-adam.jsonl",
+      "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db",
+      "name": null,
+      "sceneName": "Adam",
+      "speaker": "7620beb6-b94f-4fa9-a42d-5bfa960580f2",
+      "words": 1247,
+      "taus": [
+        {
+          "id": "4efa545e-d889-40a0-8b9b-967ea4313581",
+          "offset": 0,
+          "duration": 267.5598051209104,
+          "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db"
+        },
+        {
+          "id": "36b58667-4feb-4848-95ae-1b27847c0463",
+          "offset": 0,
+          "duration": 0.9036038406827629,
+          "mediaRefId": null
+        },
+        {
+          "id": "411355e4-7898-4e7c-96af-611a8668a595",
+          "offset": 268.4634089615932,
+          "duration": 39.693365358075425,
+          "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db"
+        },
+        {
+          "id": "8606345f-be09-4dc7-9b57-874894889854",
+          "offset": 0,
+          "duration": 0.7189293220528157,
+          "mediaRefId": null
+        },
+        {
+          "id": "bf1d475c-785e-4b0f-bd64-23f3565f25a6",
+          "offset": 308.87570364172143,
+          "duration": 201.31981253577794,
+          "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db"
+        },
+        {
+          "id": "fdee1030-3736-46a3-b106-0e38314007ba",
+          "offset": 0,
+          "duration": 0.9433723958333644,
+          "mediaRefId": null
+        },
+        {
+          "id": "c5e27bff-8f3a-430c-96d2-4ead5eb85c4f",
+          "offset": 511.13888857333274,
+          "duration": 498.99415016253937,
+          "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db"
+        },
+        {
+          "id": "7b251cc9-682e-4adb-825f-540b41cd55e8",
+          "offset": 0,
+          "duration": 0.9366666666666106,
+          "mediaRefId": null
+        },
+        {
+          "id": "f747df94-33ea-4222-93a9-42703781ad52",
+          "offset": 1011.0697054025387,
+          "duration": 19.53368168889972,
+          "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db"
+        },
+        {
+          "id": "3b6d2e8d-6891-4558-a384-46eae86e570d",
+          "offset": 0,
+          "duration": 0.5499999999999545,
+          "mediaRefId": null
+        },
+        {
+          "id": "6288de52-b378-4f5a-a81a-b324bc5d03f1",
+          "offset": 1031.1533870914384,
+          "duration": 127.23801915856143,
+          "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db"
+        },
+        {
+          "id": "c41425cd-e0f8-4159-9efa-f44e51d5a089",
+          "offset": 0,
+          "duration": 1.1599999999998545,
+          "mediaRefId": null
+        },
+        {
+          "id": "f3a7bf7e-74b9-47c9-b50b-aed34c40b00e",
+          "offset": 1159.5514062499997,
+          "duration": 102.14359375000049,
+          "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db"
+        },
+        {
+          "id": "8241b8da-27fb-443b-a18b-077a0af54838",
+          "offset": 0,
+          "duration": 1.2633333333335486,
+          "mediaRefId": null
+        },
+        {
+          "id": "7300fc2d-ebc5-4fbc-8b8d-7aa6c31a93cc",
+          "offset": 1262.9583333333337,
+          "duration": 871.615063057385,
+          "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db"
+        },
+        {
+          "id": "54460e86-8695-405d-ada6-001097473ac4",
+          "offset": 0,
+          "duration": 1.7278475100752075,
+          "mediaRefId": null
+        },
+        {
+          "id": "2482558a-e6ea-46a7-807d-f39015225b89",
+          "offset": 2136.301243900794,
+          "duration": 4.603380337443468,
+          "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db"
+        },
+        {
+          "id": "739c5205-2d0c-4bea-bc1d-65113642f921",
+          "offset": 0,
+          "duration": 1.150000000000091,
+          "mediaRefId": null
+        },
+        {
+          "id": "9d157105-c6c1-437f-8bf7-a871dfaaea3c",
+          "offset": 2142.0546242382375,
+          "duration": 211.3533757617622,
+          "mediaRefId": "8412eeb9-563f-469d-bb00-944552a2d0db"
+        }
+      ]
+    }
+  ],
+  "pulledNote": "Fresh live dump. To re-pull or run live e2e: clone this project and run replace-sequence-transcript on the clone."
+}

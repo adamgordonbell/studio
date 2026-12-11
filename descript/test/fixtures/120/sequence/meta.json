@@ -1,0 +1,47 @@
+{
+  "project": {
+    "name": "120"
+  },
+  "snapshot": null,
+  "sequence": {
+    "mediaRefId": "c20917af-9db3-421f-a293-4dd7e00a54c6",
+    "name": null,
+    "words": 19017,
+    "file": "combined.jsonl"
+  },
+  "tracks": [
+    {
+      "file": "track-kate.jsonl",
+      "mediaRefId": "a517748e-4066-49ea-a1f6-d58b268995ff",
+      "name": null,
+      "sceneName": "Kate",
+      "speaker": "09444288-831f-4f6a-a59e-3f4644bc7895",
+      "words": 14741,
+      "taus": [
+        {
+          "id": "e70dbf78-d3f2-4c04-9540-d14cd48f3962",
+          "offset": 0,
+          "duration": 6229.638042,
+          "mediaRefId": "a517748e-4066-49ea-a1f6-d58b268995ff"
+        }
+      ]
+    },
+    {
+      "file": "track-adam.jsonl",
+      "mediaRefId": "77b3518b-38fd-46c1-a52a-4d10306045fd",
+      "name": null,
+      "sceneName": "Adam",
+      "speaker": "f3c2a57e-a335-413e-af77-1ecb4c65be46",
+      "words": 4486,
+      "taus": [
+        {
+          "id": "dd32d02c-0ef4-403f-a406-a09fdceb0c30",
+          "offset": 0,
+          "duration": 6229.636354,
+          "mediaRefId": "77b3518b-38fd-46c1-a52a-4d10306045fd"
+        }
+      ]
+    }
+  ],
+  "pulledNote": "Fresh live dump. To re-pull or run live e2e: clone this project and run replace-sequence-transcript on the clone."
+}

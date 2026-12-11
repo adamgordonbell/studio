@@ -1,0 +1,108 @@
+# The labels file — `.labels/<projectId>/<trackSlug>.labels.json`
+
+One file per track, produced ahead of time by the Python label passes
+(`cli/ensure-labels.ts` orchestrates them), read at app time by the TS consumers
+(`detectFillers`, the lint rules, FST). TS type: `TileLabel` in `lib/labels.ts`.
+Shared constants (lexicon, dB tiers, conf thresholds) live in
+`labels-contract.json` at the repo root — both sides load that file.
+
+## Top level
+
+```json
+{
+  "windowStart": 0.0,
+  "labels":   [ ...tiles, the source of truth... ],
+  "words":    [ ...derived: the word tiles only... ],
+  "silences": [ [s,e], ... ],
+  "noise":    [ [s,e], ... ],
+  "imprintVersion": "imp-v4",
+  "imprintCal": { "like": { "thr": 0.0882, "thrStrict": 0.0712, "seedMedian": 0.0513,
+                            "seeds": 94, "exemplars": 40, "negatives": 259,
+                            "scored": 465, "pass": 147 }, ... }
+}
+```
+
+`labels` is a complete `word | silence | noise` cover of the track (every boundary
+shared, overlap impossible); `words`/`silences`/`noise` are convenience views of it.
+All times are track-source seconds. Two producers, two freshness keys:
+
+| Producer | Writes | Freshness key |
+|---|---|---|
+| `python/tile.py` | the tiles + edge fields + `sttOk` | `ALGO_VERSION` (cache hash, currently `tile-v9`) |
+| `python/imprint_fill.py` | `imprint*`, `startR/endR` refinements, `imprintCal` | `imprintVersion` (currently `imp-v4`, pinned again in `cli/ensure-labels.ts`) |
+
+## A word label — the tile vs the diagnostics
+
+```json
+{
+  "kind": "word", "w": "right",
+  "start": 1624.151, "end": 1624.496,
+
+  "startKind": "word", "endKind": "silence",
+  "startDb": 21.5, "endDb": 0.0,
+
+  "sttOk": true,
+  "imprint": 0.0624, "imprintOk": true,
+  "startR": 1624.175, "startDbR": 20.3
+}
+```
+
+**The tile** (first two blocks) is what everything cuts on:
+
+- `start`/`end` — the corrected word anchors.
+- `startKind`/`endKind` — the neighbour tile's kind on each side
+  (`silence`/`noise`/`clip` ⇒ that face is structurally free; `word` ⇒ embedded).
+- `startDb`/`endDb` — edge freedom as a number: the quietest fine-RMS within
+  ±20ms of the boundary, in dB above the track's noise floor (~0 = dips to real
+  silence; formulas in `python/finelib.py`). One value per boundary, so a word's
+  `endDb` equals the next word's `startDb`.
+
+**The diagnostics** (rest) are independent second opinions ABOUT the tile —
+verdicts on whether its anchors can be trusted, never corrections applied to it:
+
+- `sttOk` / `sttWhy` — does the input Descript mark structure corroborate this
+  tile 1-to-1 (long enough to be spoken, exactly one overlapping mark, same
+  text, mark mostly inside the tile)? Computed at label time by `tile.py
+  _stt_ok`; the single-word case of `wordConfidence` in `lib/filler-detect.ts`.
+  `sttWhy` present only when false. Absent entirely on pre-v9 labels.
+- `imprint` / `imprintOk` — filler-lexicon words only: DTW log-mel match
+  distance against the episode's own free+trusted exemplars of the same word
+  (lower = more like a real freestanding instance), and whether it clears the
+  word's calibrated threshold (`imprintCal[word].thr`). The acoustic opinion
+  behind `conf=rescued`.
+- `startR`/`startDbR`, `endR`/`endDbR` — wide-dip seam refinement: the true
+  silence dip near a boundary when a wider search (±120ms, bounded by neighbour
+  words, same finelib math) beats the raw ±20ms edge. Present only when it wins
+  by ≥1dB. Consumers act on these ONLY two-signal style (`imprintOk` must also
+  hold), and the result presents as `conf=rescued`.
+
+## Why the diagnostics stay sidecar (never folded into the tile)
+
+Every diagnostic exists because tile anchors are sometimes off by 30–120ms. It
+is tempting to "fix" the tile in place — overwrite `start` with `startR`, drop
+the evidence — but each of these fields is a *measurement of tiler error*, and
+folding them in would hide exactly the signal the long-term fix needs
+(direction, 2026-07-15: make the tiler more accurate, not the compensations
+smarter). Sidecar means:
+
+1. Every rescue/upgrade surfaces in FST with its reasoning (`⚑ rescued: …`), so
+   a bad one stays catchable by ear.
+2. The counts are the tiler-accuracy KPI: rescues + seam-refinements per episode
+   should trend toward zero as tiling improves. Folded in, the tiler looks
+   perfect and the trend is unmeasurable.
+3. Consumers stay honest about provenance: a snapped cut face is presented as
+   `rescued` (review-tier), never as native tiler confidence.
+
+## Consumers
+
+- `lib/filler-detect.ts` — reads edge fields for category (free/near/embedded),
+  `sttOk` for conf, `imprintOk` + `startR/endR` for the rescue and the
+  two-signal upgrade.
+- `lib/lint/rules/tau-filler.ts` → FST rows (conf chip, `⚑ resc`/`⚠ low-conf`).
+- `lib/remove-fillers-edits.ts` — batch cut; `conf=low` never cuts.
+- `python/imprint_fill.py` — reads `startDb`/`endDb` + `sttOk` to pick its own
+  seed exemplars (self-bootstrap).
+
+Optional extras not covered here: `logicalSegments` (LLM thought-groups,
+`docs/logical-segments.md`). The test rig and golden set for the tiling itself:
+`docs/word-boundary-tiling.md`.

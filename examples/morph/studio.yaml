@@ -1,0 +1,4 @@
+# Studio project (docs/architecture.md § Video project structure)
+# Camera boxes that morph between slides: Slidev's `transition: view-transition`, the head in each slide's hole.
+name: morph
+brand: default

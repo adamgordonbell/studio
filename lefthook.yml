@@ -1,0 +1,22 @@
+pre-commit:
+  parallel: true
+  jobs:
+    - name: typecheck
+      run: npx tsc --noEmit
+    - name: compile-check
+      run: npx tsx src/compile-check.ts
+    - name: lint
+      run: npx eslint .
+    - name: format
+      run: npx prettier --check "src/**/*.{ts,tsx}" "tests/**/*.ts"
+    # Descript
+    - name: descript-typecheck
+      run: cd descript && npx tsc --noEmit
+    # the FST browser client has its own tsconfig; the check above does not cover it
+    - name: descript-client-typecheck
+      run: cd descript && npx tsc -p client/tsconfig.check.json
+    # clocks compared or subtracted across each other, and markers that contradict a type
+    - name: descript-clock-audit
+      run: cd descript && npx tsx cli/clock-audit.ts
+    - name: descript-lint
+      run: cd descript && npx eslint --max-warnings 0 lib/ cli/ test/ client/

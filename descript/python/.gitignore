@@ -1,0 +1,13 @@
+# local virtualenv + bytecode
+.venv/
+__pycache__/
+*.pyc
+
+# caches (groq transcribe, tile output, review points) — regenerable
+.cache/
+
+# generated eval output (run `eval_bounds.py --json eval-report.json` to refresh)
+eval-report.json
+
+# generated per-track labeling files (`descript label`, cli/ensure-labels.ts)
+.labels/

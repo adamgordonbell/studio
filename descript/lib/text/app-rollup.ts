@@ -1,0 +1,232 @@
+/**
+ * app-rollup.ts — the Descript app's own tracks → combined-sequence merge, ported.
+ *
+ * Source: web client build 2e27d4e (the one that re-merged a real episode on 2026-10-23), chunk 1212,
+ * module 157283: `se` (the merge loop), `Me` (one pick), `Ie`, `Ae`, `ke`; input builder `de`
+ * is in lib/resolve-formatted-words.ts (`appRollupInputs`). Status and verification: docs/app-rollup.md;
+ * readable source: the prettified chunk, lines 5361–6111.
+ *
+ * This is NOT what lib/text/formatted-word.ts ports. That file's dedup came from the app's
+ * top-down path (script edit → tracks: which track a combined word goes back to), mistaken for
+ * the roll-up. The roll-up walks every track's words in time order at once:
+ *
+ *   - each track's words come with 0.25 s placeholder words filling the gaps inside its clips;
+ *   - each step takes the earliest pending word and every word overlapping it (the previous
+ *     winner's track gets `preferenceTime` of grace), then picks one: a real word over a
+ *     placeholder, a non-filler over a filler, then the louder (mean energy over the word);
+ *   - stickiness: if the previous winner's track is louder over the 0.5 s after the words and its
+ *     next real word starts within `preferenceTime` of the last real word's end, it keeps the floor;
+ *   - every pending word that starts before the pick ends is skipped — on every track. That is
+ *     how a solo word can vanish: a placeholder that wins the step swallows it.
+ *
+ * Pure: words and energy arrays in, picked words out.
+ */
+
+/** A word as the merge sees it: real (from a clip's text) or a placeholder filling a gap. */
+export interface RollWord {
+  word: string;
+  startTime: number;
+  endTime: number;
+  /** "<PLACEHOLDER>" pseudo-word (the app's Placeholder attr + Placeholder word). */
+  placeholder?: boolean;
+  /** The app's Filler attr. Lexicon fillers count without it. */
+  filler?: boolean;
+  /** The app's UserCorrection attr. */
+  userCorrection?: boolean;
+  /** Tagged bleed: never picked. */
+  bleed?: boolean;
+}
+
+export interface RollTrack<W extends RollWord> {
+  /** Sequence-time words, in order, placeholders included. */
+  alignment: W[];
+  /** RMS at `hz`, laid out along the track's timeline (see appRollupForSequence). */
+  energies?: ArrayLike<number>;
+}
+
+export interface RollPick<W extends RollWord> {
+  word: W;
+  track: number;
+  /** Two or more real words competed for this step. */
+  overlap: boolean;
+}
+
+const FILLERS = new Set(["MMM", "UM", "UH", "UHM", "UHH", "UMM"]);
+
+/** The app's RF: upper-case, curly apostrophe straightened, punctuation/symbols out, outer quotes off. */
+function lexical(word: string): string {
+  let t = word.toUpperCase().replace(/’/g, "'").replace(/(?!')[\p{P}\p{S}\p{Cf}]/gu, "");
+  while (t.startsWith("'") || t.startsWith('"')) t = t.slice(1);
+  while (t.endsWith("'") || t.endsWith('"')) t = t.slice(0, -1);
+  return t;
+}
+
+const isPlaceholder = (w: RollWord) => !!w.placeholder;
+const isFiller = (w: RollWord) => !!w.filler || FILLERS.has(lexical(w.word));
+const isReal = (w: RollWord) => !w.placeholder;
+const isCorrection = (w: RollWord) => !!w.userCorrection;
+
+interface Cand<W extends RollWord> {
+  item: W;
+  index: number;
+  energy?: number;
+  nextEnergy?: number;
+  overlap?: boolean;
+  /** Picked because the previous speaker held the floor, over a louder word. */
+  held?: boolean;
+}
+
+/** The app's SD: mean over [trunc(start·hz), trunc(end·hz)+1), at least one sample. */
+function meanOver(e: ArrayLike<number>, hz: number, start: number, end: number): number | undefined {
+  const o = Math.trunc(start * hz);
+  const i = Math.trunc(end * hz) + 1;
+  const a = Math.max(1, Math.min(e.length - o, i - o));
+  if (o < 0 || a <= 0) return undefined;
+  let s = 0;
+  for (let d = o; d < o + a; d++) s += e[d];
+  return s / a;
+}
+
+/** ke: the earliest start; on a tie, the earlier end; else the one already held. */
+function earlier<W extends RollWord>(a: Cand<W> | undefined, b: Cand<W>): Cand<W> {
+  return !a || b.item.startTime < a.item.startTime || (b.item.startTime === a.item.startTime && b.item.endTime < a.item.endTime) ? b : a;
+}
+
+/** Ie: move each pointer past words that start before the last pick ends, and bleeds. */
+function skipCovered<W extends RollWord>(ptr: number[], tracks: RollTrack<W>[], last: Cand<W> | undefined, keepSoloWords = false): number[] {
+  return ptr.map((p, i) => {
+    if (!last) return p;
+    const a = tracks[i].alignment;
+    // keepSoloWords: a placeholder that won the step covers only other placeholders — a real
+    // word that starts inside it stays pending and gets its own step.
+    const covers = (w: W) => w.startTime < last.item.endTime && !(keepSoloWords && isPlaceholder(last.item) && isReal(w));
+    while (p < a.length && (covers(a[p]) || a[p].bleed)) p++;
+    return p;
+  });
+}
+
+/** Ae: the next index (strictly after the pointer) whose word passes `test`, cached while still ahead. */
+function nextMatching<W extends RollWord>(ptr: number[], next: number[], tracks: RollTrack<W>[], test: (w: W) => boolean): void {
+  for (let i = 0; i < tracks.length; i++) {
+    if (next[i] >= ptr[i]) continue;
+    const a = tracks[i].alignment;
+    next[i] = a.length;
+    for (let e = ptr[i] + 1; e < a.length; e++) if (test(a[e])) { next[i] = e; break; }
+  }
+}
+
+/** Me: one step — the word this position of the sequence plays. */
+function pick<W extends RollWord>(
+  ptr: number[], tracks: RollTrack<W>[], hz: number | undefined, pref: number,
+  prev: Cand<W> | undefined, nextReal: number[], nextCorr: number[], lastRealEnd: number,
+): Cand<W> | undefined {
+  if (!tracks.some((t, i) => ptr[i] < t.alignment.length)) return undefined;
+  const u: Cand<W>[] = [];
+  for (let d = 0; d < tracks.length; d++) {
+    const { alignment: o, energies: e } = tracks[d];
+    const a = ptr[d];
+    if (a >= o.length) continue;
+    let energy: number | undefined, nextEnergy: number | undefined;
+    if (hz !== undefined && e) {
+      const st = o[a].startTime, en = o[a].endTime;
+      const r = Math.trunc(st * hz), dd = Math.trunc(en * hz) + 1;
+      const uu = Math.max(1, Math.min(e.length - r, dd - r));
+      energy = meanOver(e, hz, st, en);
+      const l = r + uu;
+      const f = Math.max(1, Math.min(e.length - l, Math.trunc(0.5 * hz)));
+      if (!(l < 0 || f <= 0 || l + f > e.length)) {
+        let s = 0;
+        for (let t = l; t < l + f; t++) s += e[t];
+        nextEnergy = s / f;
+      }
+    }
+    u.push({ item: o[a], index: d, energy, nextEnergy });
+  }
+  const first = u.reduce<Cand<W> | undefined>(earlier, undefined);
+  if (!first) return undefined;
+  let f = u.filter((c) => {
+    const grace = prev && c.index === prev.index ? pref : 0;
+    return c.item.startTime < first.item.endTime + grace && c.item.endTime > first.item.startTime;
+  });
+  if (f.length === 0) return undefined;
+  let overlap = false;
+  let m = 0;
+  for (const c of f) if (!isPlaceholder(c.item) && ++m >= 2) { overlap = true; break; }
+  let h = Infinity;
+  for (let d = 0; d < tracks.length; d++) {
+    const a = tracks[d].alignment, n = nextCorr[d];
+    if (n < a.length) h = Math.min(a[n].startTime, h);
+  }
+  if (h < Infinity) {
+    const g = f.filter((c) => isCorrection(c.item) || c.item.endTime <= h);
+    if (g.length > 0) f = g;
+  }
+  let p: Cand<W> | undefined;
+  for (const c of f) {
+    p ??= c;
+    const e = p.energy, t = c.energy;
+    if (isPlaceholder(p.item) !== isPlaceholder(c.item)) p = isPlaceholder(p.item) ? c : p;
+    else if (isFiller(p.item) !== isFiller(c.item)) p = isFiller(p.item) ? c : p;
+    else if (t !== undefined && (e === undefined || e < t)) p = c;
+  }
+  const v = f.find((c) => !!prev && c.index === prev.index);
+  let keep = true;
+  if (p && p.energy !== undefined) {
+    let e = Infinity;
+    if (v) {
+      const w = tracks[v.index].alignment[nextReal[v.index]];
+      if (w) e = w.startTime;
+    }
+    if (p.nextEnergy !== undefined && v?.nextEnergy !== undefined && p.nextEnergy < v.nextEnergy && lastRealEnd + pref > e) keep = false;
+  }
+  if (keep && p) {
+    p.overlap = overlap;
+    if (isPlaceholder(p.item) && v && isPlaceholder(v.item) && p.item.endTime > v.item.endTime && p.item.startTime < v.item.endTime)
+      p.item = { ...p.item, endTime: v.item.endTime };
+    return p;
+  }
+  p = v ?? f.reduce<Cand<W> | undefined>(earlier, undefined);
+  if (p) { p.overlap = overlap; p.held = !keep; }
+  return p;
+}
+
+/** se: the app's roll-up. Returns the real words it keeps, in order, with the track each came from. */
+export function appRollup<W extends RollWord>(
+  tracks: RollTrack<W>[],
+  { hz, preferenceTime = 1, trace, keepSoloWords = false }: {
+    hz?: number;
+    preferenceTime?: number;
+    /** NOT the app's behaviour: a silent placeholder never swallows a real word. The app's merge
+     *  drops a word that starts while the other track's 0.25 s gap placeholder is still running,
+     *  though nobody is talking over it (docs/app-rollup.md "Swallowed words"). */
+    keepSoloWords?: boolean;
+    /** Every step, placeholders included — for experiments. */
+    trace?: (step: { word: W; track: number; held: boolean }) => void;
+  } = {},
+): RollPick<W>[] {
+  const n = tracks.length;
+  let ptr = new Array<number>(n).fill(0);
+  const nextReal = new Array<number>(n).fill(-1);
+  const nextCorr = new Array<number>(n).fill(-1);
+  const energyHz = tracks.every((t) => t.energies !== undefined) ? hz : undefined;
+  const out: RollPick<W>[] = [];
+  let prev: Cand<W> | undefined;
+  let lastRealEnd = 0;
+  for (;;) {
+    ptr = skipCovered(ptr, tracks, prev, keepSoloWords);
+    nextMatching(ptr, nextReal, tracks, isReal);
+    nextMatching(ptr, nextCorr, tracks, isCorrection);
+    const r = pick(ptr, tracks, energyHz, preferenceTime, prev, nextReal, nextCorr, lastRealEnd);
+    if (!r) break;
+    ptr[r.index] += 1;
+    prev = r;
+    trace?.({ word: r.item, track: r.index, held: !!r.held });
+    // (The app's extra rule for a Placeholder-attr word that isn't the placeholder token — a failed
+    // alignment — is omitted: no word in our documents carries attrs.)
+    if (isReal(r.item)) {
+      out.push({ word: r.item, track: r.index, overlap: !!r.overlap });
+      lastRealEnd = r.item.endTime;
+    }
+  }
+  return out;
+}

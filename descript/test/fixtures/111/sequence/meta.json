@@ -1,0 +1,833 @@
+{
+  "project": {
+    "name": "111 Steve Krouse"
+  },
+  "snapshot": null,
+  "sequence": {
+    "mediaRefId": "4320d6cf-c252-43a9-917d-cee755a5b074",
+    "name": null,
+    "words": 26094,
+    "file": "combined.jsonl"
+  },
+  "tracks": [
+    {
+      "file": "track-steve.jsonl",
+      "mediaRefId": "0f55483b-b5ec-45ab-bfd7-e2d90b6cd206",
+      "name": null,
+      "sceneName": "Steve",
+      "speaker": "cdfbc673-c505-4635-9de3-b0f5e1b66620",
+      "words": 21395,
+      "taus": [
+        {
+          "id": "0bb12e5d-b2d6-4058-81bc-0204566cd5e7",
+          "offset": 0,
+          "duration": 2555.203920605285,
+          "mediaRefId": "0f55483b-b5ec-45ab-bfd7-e2d90b6cd206"
+        },
+        {
+          "id": "08232dab-1bdc-49d5-bcb3-0c3cf817e6b6",
+          "offset": 0,
+          "duration": 1.131171875000291,
+          "mediaRefId": null
+        },
+        {
+          "id": "9941d744-6ab4-4b78-b0b4-dc2ba1cb2128",
+          "offset": 2556.3350924802853,
+          "duration": 969.9925948569571,
+          "mediaRefId": "0f55483b-b5ec-45ab-bfd7-e2d90b6cd206"
+        },
+        {
+          "id": "34ac86a9-c89b-41b4-9fc6-2d624575fb6a",
+          "offset": 0,
+          "duration": 0.9343489583334303,
+          "mediaRefId": null
+        },
+        {
+          "id": "3510bed5-372d-47dd-b00a-28bf7ced94a6",
+          "offset": 3527.262036295576,
+          "duration": 2262.034890787758,
+          "mediaRefId": "0f55483b-b5ec-45ab-bfd7-e2d90b6cd206"
+        },
+        {
+          "id": "49a52571-32ad-475e-9f4e-5791fac5f2e6",
+          "offset": 0,
+          "duration": 0.2982291666667152,
+          "mediaRefId": null
+        },
+        {
+          "id": "f76b357d-ec45-4137-b437-0840808d3839",
+          "offset": 5789.59515625,
+          "duration": 1663.8766026142566,
+          "mediaRefId": "0f55483b-b5ec-45ab-bfd7-e2d90b6cd206"
+        },
+        {
+          "id": "1a730a30-e047-42db-8bb6-f42095086b27",
+          "offset": 0,
+          "duration": 165.11677125632013,
+          "mediaRefId": null
+        },
+        {
+          "id": "f028f18c-f701-4d28-93f2-1620cb55b702",
+          "offset": 7618.588530120577,
+          "duration": 75.18524984316991,
+          "mediaRefId": "0f55483b-b5ec-45ab-bfd7-e2d90b6cd206"
+        },
+        {
+          "id": "d38e9d79-8328-4f69-8cfe-dde0114f1124",
+          "offset": 0,
+          "duration": 34.17445435996888,
+          "mediaRefId": null
+        },
+        {
+          "id": "e0ef01b6-87bc-437e-9bfb-2bc3554d8cc3",
+          "offset": 7727.948234323716,
+          "duration": 93.73371103937916,
+          "mediaRefId": "0f55483b-b5ec-45ab-bfd7-e2d90b6cd206"
+        },
+        {
+          "id": "2387e9ee-2ff5-429f-bc7e-c3a16315e16f",
+          "offset": 0,
+          "duration": 29.15799700611842,
+          "mediaRefId": null
+        },
+        {
+          "id": "9ec42f55-377b-4232-89a1-f00507247f66",
+          "offset": 7850.8399423692135,
+          "duration": 695.649057630786,
+          "mediaRefId": "0f55483b-b5ec-45ab-bfd7-e2d90b6cd206"
+        }
+      ]
+    },
+    {
+      "file": "track-adam.jsonl",
+      "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80",
+      "name": null,
+      "sceneName": "Adam",
+      "speaker": "27641010-a9d9-45c0-8455-6a8ef488eb38",
+      "words": 5194,
+      "taus": [
+        {
+          "id": "09d6a51e-8ee9-4dff-a443-8d7fae76db09",
+          "offset": 0,
+          "duration": 490.197199817469,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "535c7164-d207-4df9-b9d2-d6a7ef8c665d",
+          "offset": 0,
+          "duration": 1.6715080053458564,
+          "mediaRefId": null
+        },
+        {
+          "id": "579f9d0c-8fe6-44b5-aa91-453f52348979",
+          "offset": 491.8687078228149,
+          "duration": 292.21940297263967,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "a4ce2e9d-3781-4f91-9daa-8a70f4452165",
+          "offset": 0,
+          "duration": 3.149467329545473,
+          "mediaRefId": null
+        },
+        {
+          "id": "449f53ec-0eab-453d-9f8e-8d8ce8da797d",
+          "offset": 787.237578125,
+          "duration": 72.90613066853325,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "4b7c985d-4e0e-4861-8034-1513d67b5bfe",
+          "offset": 0,
+          "duration": 4.191891698994596,
+          "mediaRefId": null
+        },
+        {
+          "id": "49dfd8ca-4282-4cf4-b246-73660d72a6c4",
+          "offset": 864.3356004925279,
+          "duration": 15.867115899670239,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "ebc11989-73c5-415b-82c1-127bc3251f43",
+          "offset": 0,
+          "duration": 1.7707682291667197,
+          "mediaRefId": null
+        },
+        {
+          "id": "b231b219-79bd-4f86-b98e-92f16973cad6",
+          "offset": 881.9734846213648,
+          "duration": 45.296583583000825,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "dd722f23-9699-4df9-80d3-e3d31f73613b",
+          "offset": 0,
+          "duration": 0.7775781249999909,
+          "mediaRefId": null
+        },
+        {
+          "id": "8e9fa218-1615-4ed1-acf4-7cac370daea3",
+          "offset": 928.0476463293656,
+          "duration": 28.939674662964194,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "043459e1-767d-4996-a86c-719f249949c0",
+          "offset": 0,
+          "duration": 1.9926041666666379,
+          "mediaRefId": null
+        },
+        {
+          "id": "b78c2e60-de76-4964-b844-5cc031caeaf3",
+          "offset": 958.9799251589965,
+          "duration": 30.532305638025605,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "6ce588a0-f49e-49b9-86c9-ec56fb9c23aa",
+          "offset": 0,
+          "duration": 44.93511683741781,
+          "mediaRefId": null
+        },
+        {
+          "id": "d09317ce-93a6-43fe-b7fa-e13ad4f7caff",
+          "offset": 1034.44734763444,
+          "duration": 41.65879960528355,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "e5f6b1ff-5f7f-40aa-b60f-014a22be4ede",
+          "offset": 0,
+          "duration": 8.633250815290467,
+          "mediaRefId": null
+        },
+        {
+          "id": "a34cba2d-2996-4ffe-94b7-f91aaa6680b4",
+          "offset": 1084.739398055014,
+          "duration": 29.132410862938286,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "f9c9160b-a73d-4585-88fd-e75e91ce983f",
+          "offset": 0,
+          "duration": 68.6229033348011,
+          "mediaRefId": null
+        },
+        {
+          "id": "89d86fa7-ec7e-4dc7-9971-5426f269a5b5",
+          "offset": 1182.4947122527533,
+          "duration": 40.451107425691816,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "49fb42bc-f2db-4e67-b352-2d42f3b6642b",
+          "offset": 0,
+          "duration": 18.568056732747436,
+          "mediaRefId": null
+        },
+        {
+          "id": "e2a5d011-1016-4f63-a240-a267823a931d",
+          "offset": 1241.5138764111925,
+          "duration": 56.09240991753512,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "742d6e59-26ec-4d08-ba5e-4395d61ddb68",
+          "offset": 56.09240991753518,
+          "duration": 160.6076396204469,
+          "mediaRefId": null
+        },
+        {
+          "id": "10cfca57-5ad0-420f-97bf-d2fc96c918bb",
+          "offset": 1458.2139259491746,
+          "duration": 238.26543671580066,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "862ac6aa-315b-4668-9997-e0bcabcf2361",
+          "offset": 0,
+          "duration": 76.73850119103463,
+          "mediaRefId": null
+        },
+        {
+          "id": "8c8299a4-e9ec-4e35-b6eb-ab5deda3809d",
+          "offset": 1773.21786385601,
+          "duration": 45.29491707068382,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "584b2774-9fe7-40fd-924b-da0bef74e322",
+          "offset": 0,
+          "duration": 1.4595182291666333,
+          "mediaRefId": null
+        },
+        {
+          "id": "a5c3ebbf-bfe2-4f6b-8a76-e4f93195f798",
+          "offset": 1819.9722991558604,
+          "duration": 43.302132463037196,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "d3a77d95-9005-415f-9b71-12f0964ab678",
+          "offset": 0,
+          "duration": 104.7779288978445,
+          "mediaRefId": null
+        },
+        {
+          "id": "4454d7ff-6600-409b-9959-b55ec75a2f9e",
+          "offset": 1968.052360516742,
+          "duration": 34.092048220465585,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "c6563fe8-17ad-4996-ae46-4af382a1255d",
+          "offset": 0,
+          "duration": 47.32587314707621,
+          "mediaRefId": null
+        },
+        {
+          "id": "b2ca1b83-5468-437f-9006-940418221b1c",
+          "offset": 2049.470281884284,
+          "duration": 13.141797509773824,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "7faaf021-fc6a-4065-8c45-a7dc55e713eb",
+          "offset": 0,
+          "duration": 199.17809440270275,
+          "mediaRefId": null
+        },
+        {
+          "id": "803db206-3e64-4e5a-a1ba-7f27f3289fdd",
+          "offset": 2261.7901737967604,
+          "duration": 226.16080048816684,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "4a8b4719-a18f-47b8-8d04-6cb06a38ce9b",
+          "offset": 0,
+          "duration": 0.7380989583334667,
+          "mediaRefId": null
+        },
+        {
+          "id": "f28be2ad-7a66-4d06-a2a5-6a6128fe516b",
+          "offset": 2488.6890732432607,
+          "duration": 33.2818449488509,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "2c1f45f4-1edc-4e94-9d0d-96201ced8c62",
+          "offset": 0,
+          "duration": 9.341458333333321,
+          "mediaRefId": null
+        },
+        {
+          "id": "e8ce83e2-0e23-4939-a4f8-cb39d3176312",
+          "offset": 2531.312376525445,
+          "duration": 55.963920694307035,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "9b774db9-b5b4-4662-a52c-6f413f3ed7cb",
+          "offset": 0,
+          "duration": 133.54897708980525,
+          "mediaRefId": null
+        },
+        {
+          "id": "ef016871-7d9f-46e5-b364-de0f9eec6d3d",
+          "offset": 2720.8252743095572,
+          "duration": 20.781232904799253,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "d306fb26-1592-4103-a6ed-4b06615a2fc8",
+          "offset": 0,
+          "duration": 56.40868167556209,
+          "mediaRefId": null
+        },
+        {
+          "id": "cefffd9e-b3ca-453d-85f2-7ad0ca8fd910",
+          "offset": 2798.0151888899186,
+          "duration": 46.55189483719005,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "2f1f59b4-fa4a-4bb1-8e71-69d010f2fb0f",
+          "offset": 0,
+          "duration": 180.55470576344942,
+          "mediaRefId": null
+        },
+        {
+          "id": "703d50f3-e2f2-4045-b93d-d2d4ae510552",
+          "offset": 3025.121789490558,
+          "duration": 86.8183826582117,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "f35daac4-62d6-4268-b6bb-05b67072f487",
+          "offset": 0,
+          "duration": 40.57153475549421,
+          "mediaRefId": null
+        },
+        {
+          "id": "24658825-a7d3-451e-aa86-aa609fb3f476",
+          "offset": 3152.511706904264,
+          "duration": 21.736583386125858,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "29bbdd3b-2650-41cd-ba44-4a4b5fb7bbdd",
+          "offset": 0,
+          "duration": 31.593289542927323,
+          "mediaRefId": null
+        },
+        {
+          "id": "e7ccec6f-8084-4c55-80f9-82ab11790d47",
+          "offset": 3205.841579833317,
+          "duration": 95.97061767847936,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "b2a2aef3-c62c-449b-9c71-669c35dc135c",
+          "offset": 0,
+          "duration": 67.8661101995217,
+          "mediaRefId": null
+        },
+        {
+          "id": "b1c8118a-440c-44e3-bfc6-32d167ae83e8",
+          "offset": 3369.678307711318,
+          "duration": 14.167381298590954,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "c512379a-cd3b-4ffe-81d2-0c68b027dbd1",
+          "offset": 0,
+          "duration": 79.53653807072351,
+          "mediaRefId": null
+        },
+        {
+          "id": "b3fc9f03-7aca-43bd-ae92-122953792ad5",
+          "offset": 3463.3822270806327,
+          "duration": 62.3927389024434,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "0e4c5297-3961-422a-83ee-c0235246dca0",
+          "offset": 3526.414965983076,
+          "duration": 1.679817708333303,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "a707eac4-7939-46b2-bd4b-0e0a3b7f8a51",
+          "offset": 1.0398177083334303,
+          "duration": 0.8989453125000182,
+          "mediaRefId": null
+        },
+        {
+          "id": "6e901c43-9a52-4a49-9a1a-a1e27ea911ab",
+          "offset": 3528.3537290039094,
+          "duration": 5.492827160341676,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "9f8bfef9-28f1-4c3e-a34e-547c346c4014",
+          "offset": 0,
+          "duration": 41.9653895747997,
+          "mediaRefId": null
+        },
+        {
+          "id": "fe576af3-f8f8-4972-885e-903de1d2c0c8",
+          "offset": 3575.8119457390508,
+          "duration": 65.34276381324389,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "aa737f3a-f686-497d-8acc-5ea4d1a3506c",
+          "offset": 0,
+          "duration": 130.3804504364266,
+          "mediaRefId": null
+        },
+        {
+          "id": "9f75aeba-6770-4437-bbb4-b3fde2c226ab",
+          "offset": 3771.5351599887213,
+          "duration": 26.93783179298498,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "9aa9bdaf-2653-49bd-8955-6d65798bda45",
+          "offset": 0,
+          "duration": 81.85306733513107,
+          "mediaRefId": null
+        },
+        {
+          "id": "cb55f075-82b4-49a4-8541-6a23734237de",
+          "offset": 3880.3260591168373,
+          "duration": 17.786423758819637,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "e28ce9e5-160b-43be-b3b6-e1acf46beb61",
+          "offset": 0,
+          "duration": 153.034221920831,
+          "mediaRefId": null
+        },
+        {
+          "id": "60d92fca-bf61-4257-b149-4fb0fedf9a33",
+          "offset": 4051.146704796488,
+          "duration": 17.90571146143293,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "c1aaf3eb-d5c9-481d-b8b1-b0da1dbec57d",
+          "offset": 0,
+          "duration": 113.08264435632691,
+          "mediaRefId": null
+        },
+        {
+          "id": "cc26fe14-107e-475f-87c1-34a10a10e03c",
+          "offset": 4182.135060614248,
+          "duration": 17.957660307912192,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "3ee6b5f2-f064-40b8-af04-8298dcf71da2",
+          "offset": 0,
+          "duration": 64.29708022807063,
+          "mediaRefId": null
+        },
+        {
+          "id": "f7e73deb-4ee4-4b77-941d-91b34574a986",
+          "offset": 4264.389801150231,
+          "duration": 17.90283718046794,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "0c54aad4-6ccf-4d57-a357-b3efa92c09a0",
+          "offset": 0,
+          "duration": 210.0057584055612,
+          "mediaRefId": null
+        },
+        {
+          "id": "532e4c11-cbb2-4a38-819f-d91734de0a20",
+          "offset": 4492.29839673626,
+          "duration": 220.34765327431796,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "0980b77b-ec8b-4b86-b3bd-35c2a8a27b61",
+          "offset": 0,
+          "duration": 104.37839375862313,
+          "mediaRefId": null
+        },
+        {
+          "id": "1a653373-1fad-4d2a-9300-9dde7e76bbb1",
+          "offset": 4817.024443769201,
+          "duration": 49.59903606711032,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "7763148b-dbf2-4e6a-80e9-fec0b8d2c5b8",
+          "offset": 0,
+          "duration": 43.237899311433466,
+          "mediaRefId": null
+        },
+        {
+          "id": "d33ec8d5-1f30-4bbe-9db4-7e6f66b68316",
+          "offset": 4909.861379147745,
+          "duration": 10.358021097746132,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "68f0fe6d-4be3-4bdd-beac-31bb66f006c5",
+          "offset": 0,
+          "duration": 346.57640151926716,
+          "mediaRefId": null
+        },
+        {
+          "id": "e6082f54-cf6d-484a-a532-87f84ebf79a1",
+          "offset": 5266.795801764758,
+          "duration": 18.08828377124064,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "0f50b02b-a405-409a-93ad-124cc7022a29",
+          "offset": 0,
+          "duration": 83.97466992418231,
+          "mediaRefId": null
+        },
+        {
+          "id": "c9fc12d9-49d8-41f7-b410-13c806c7c780",
+          "offset": 5368.858755460181,
+          "duration": 42.20933030449214,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "524f89b8-4509-4552-b4b3-6dce7840be6a",
+          "offset": 0,
+          "duration": 97.0589616442794,
+          "mediaRefId": null
+        },
+        {
+          "id": "7b6594fe-6d49-49b2-b647-abb50c22dde4",
+          "offset": 5508.1270474089515,
+          "duration": 67.65395800877377,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "eefb3f69-f1cb-4f3d-a9e2-41f3c1331d8d",
+          "offset": 0,
+          "duration": 51.91826816414414,
+          "mediaRefId": null
+        },
+        {
+          "id": "2de7ecc8-aae2-45a0-a04e-c94591a9f90e",
+          "offset": 5627.699273581869,
+          "duration": 77.50950436799303,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "dbcf3e48-ac72-40a0-b69a-21d787c7338e",
+          "offset": 0,
+          "duration": 31.15179998682379,
+          "mediaRefId": null
+        },
+        {
+          "id": "5b969495-40fd-4a09-9862-e22f163b1f2f",
+          "offset": 5736.360577936686,
+          "duration": 19.14487953888238,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "025bbc6d-15a8-4333-a042-349b848144fe",
+          "offset": 0,
+          "duration": 130.1164603363586,
+          "mediaRefId": null
+        },
+        {
+          "id": "7dee79f2-516a-4fe7-8ff4-622db12b61e0",
+          "offset": 5885.621917811927,
+          "duration": 13.00024169358585,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "6a7de542-7ffb-4de8-a57f-a3b76f11fc47",
+          "offset": 0,
+          "duration": 74.30579046449475,
+          "mediaRefId": null
+        },
+        {
+          "id": "d14a11e8-dc78-4a89-84ce-25bf688a42a5",
+          "offset": 5972.927949970008,
+          "duration": 4.795628863605998,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "66d2cd82-5076-434b-9939-8c2d0204083b",
+          "offset": 0,
+          "duration": 2.0791276041663878,
+          "mediaRefId": null
+        },
+        {
+          "id": "b3f3b4b2-f8e8-4c7b-b548-b7aefb08e7db",
+          "offset": 5979.80270643778,
+          "duration": 230.1091039198618,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "8418d549-719c-43e9-8eb7-9d193979fc3d",
+          "offset": 0,
+          "duration": 161.58453208121045,
+          "mediaRefId": null
+        },
+        {
+          "id": "be180668-b915-4873-8fc0-b00c7eb680a0",
+          "offset": 6371.4963424388525,
+          "duration": 15.41504111137965,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "5307617b-8a99-46c4-8985-c1f3723e794a",
+          "offset": 0,
+          "duration": 58.062653879531354,
+          "mediaRefId": null
+        },
+        {
+          "id": "9a2d43d1-5343-4d6d-a687-93f9a994672b",
+          "offset": 6444.9740374297635,
+          "duration": 140.34289987712145,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "d235f679-f93f-413c-8423-40cca00c1bf0",
+          "offset": 0,
+          "duration": 36.57844244725948,
+          "mediaRefId": null
+        },
+        {
+          "id": "3c00a056-8fcf-4c72-9621-09ae03665825",
+          "offset": 6621.895379754144,
+          "duration": 21.710694687055366,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "12680372-60fc-432b-8ac5-e846bfea0ae8",
+          "offset": 0,
+          "duration": 63.4647691424052,
+          "mediaRefId": null
+        },
+        {
+          "id": "2be57fbd-dd6b-4a90-89c5-d3197fef0c95",
+          "offset": 6707.070843583605,
+          "duration": 27.568237247409343,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "1ec76994-0d6d-448a-b464-a480211d0421",
+          "offset": 0,
+          "duration": 62.58017639878017,
+          "mediaRefId": null
+        },
+        {
+          "id": "21cbdf05-0491-465e-b7fc-db4c922a0291",
+          "offset": 6797.2192572297945,
+          "duration": 4.664102145204197,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "350e82c5-f738-49f7-9010-46e24bb9c300",
+          "offset": 0,
+          "duration": 4.2037890625006185,
+          "mediaRefId": null
+        },
+        {
+          "id": "84b5012d-f126-4ea5-aa12-685d35bb0c73",
+          "offset": 6806.087148437499,
+          "duration": 2.0813020833329574,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "08d0f0be-9621-4d81-9acf-bb7251ca63fb",
+          "offset": 0,
+          "duration": 1.9991927083337941,
+          "mediaRefId": null
+        },
+        {
+          "id": "b192d609-dc32-43d1-800f-45895b5c4fd0",
+          "offset": 6810.167643229166,
+          "duration": 83.73346998240322,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "db68c021-5aa2-435d-8bb6-6103a615b8a4",
+          "offset": 0,
+          "duration": 80.4421080227894,
+          "mediaRefId": null
+        },
+        {
+          "id": "df505560-ad13-47b7-a5fd-4fceabb8ea76",
+          "offset": 6974.343221234359,
+          "duration": 105.75757461721605,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "44773fa3-b512-40e4-a342-471dc17092fb",
+          "offset": 0,
+          "duration": 48.639691848023176,
+          "mediaRefId": null
+        },
+        {
+          "id": "6ffa96db-a7a0-43fa-98af-7034a48c3d1b",
+          "offset": 7128.740487699598,
+          "duration": 32.52653327382086,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "971ab775-5918-4516-911d-d9502e52e77a",
+          "offset": 0,
+          "duration": 117.59693961273933,
+          "mediaRefId": null
+        },
+        {
+          "id": "98a759c1-cc31-497d-a728-ca1347b408eb",
+          "offset": 7278.863960586158,
+          "duration": 20.24541650708761,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "b816259f-3ccb-4c6b-a095-f59bd747a959",
+          "offset": 0,
+          "duration": 36.82339169658826,
+          "mediaRefId": null
+        },
+        {
+          "id": "2cd11d84-a5cd-418b-b61b-e0cb0cf1b4ab",
+          "offset": 7335.932768789834,
+          "duration": 14.859609006737628,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "ce4bc6a6-df18-4851-8964-cb8344852004",
+          "offset": 0,
+          "duration": 56.95860726298906,
+          "mediaRefId": null
+        },
+        {
+          "id": "a1fb8a32-f8a4-493a-a6cd-112e77393306",
+          "offset": 7407.750985059561,
+          "duration": 227.55834680144653,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "44bc307e-6461-4f37-97b5-a9cdf7bb0e51",
+          "offset": 0,
+          "duration": 52.13384932165627,
+          "mediaRefId": null
+        },
+        {
+          "id": "53dbb3fa-31c6-475d-9bbd-132957177185",
+          "offset": 7687.4431811826635,
+          "duration": 46.317998963078026,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "ae604a96-91da-4d01-bac1-0b03db5c1657",
+          "offset": 0,
+          "duration": 21.386748094593713,
+          "mediaRefId": null
+        },
+        {
+          "id": "6cee7282-50ec-40be-ae0a-49051f79307e",
+          "offset": 7755.147928240335,
+          "duration": 19.985672274689932,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "2b57d745-5b4c-4fb4-b63b-fdec96796b7a",
+          "offset": 0,
+          "duration": 42.979718284472256,
+          "mediaRefId": null
+        },
+        {
+          "id": "0194acb0-e80a-4e6e-b49d-357fa29da74e",
+          "offset": 7818.113318799497,
+          "duration": 161.73676812035046,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        },
+        {
+          "id": "6e6e9f08-f940-4130-8f7a-7f897e22f92a",
+          "offset": 0,
+          "duration": 54.153147678774985,
+          "mediaRefId": null
+        },
+        {
+          "id": "c83a4ea3-31f6-4115-979d-3625e7310136",
+          "offset": 8034.003234598623,
+          "duration": 512.5222654013778,
+          "mediaRefId": "476ed65d-6f49-4a28-a984-75fa252f1a80"
+        }
+      ]
+    }
+  ],
+  "pulledNote": "Fresh live dump. To re-pull or run live e2e: clone this project and run replace-sequence-transcript on the clone."
+}

@@ -1,0 +1,142 @@
+# Music beds
+
+`descript beds` lays music WAVs (a bass loop, a ring-out tail) under a composition's speech as pinned audio layers. Each layer has a gain, fades and optional volume keyframes. It can also open a silence in the speech at a word so the music has room. Code: `lib/music-beds.ts` (plan, anchors, gap), `lib/media-ref.ts` + `lib/register-media.ts` (registering the WAV), the `addMusicLayer` / `addMediaRef` edits in `lib/store/apply-edits.ts`, and the CLI in `cli/beds.ts`.
+
+```bash
+just descript beds <project> --comp <name> plan.json            # dry run: every layer + the save gate
+just descript beds <project> --comp <name> plan.json --apply    # upload new WAVs, gate again, save
+just descript beds <project> --comp <name> --score /abs/score.md   # compile a score to a plan, print it, dry run
+```
+
+The dry run uploads nothing. A music file not yet in the project is registered in memory under placeholder ids, so the plan and the save gate run on the real shapes. `--apply` checks the gate, uploads each new file once, rebuilds the plan with the real refs, gates again and saves. A file already in the project is reused: same `displayName`, and the same size (`assetJson.size`, once the server has filled it) or else the same duration to the millisecond. A second run uploads nothing.
+
+## Plan
+
+```json
+{ "assets": { "loop": "/abs/path/loop.wav", "tail": "/abs/path/tail.wav" },
+  "beds": [ { "at": "37.2", "gapBefore": 4.8, "anchor": "each", "clips": [
+      { "asset": "loop", "repeat": 5, "crossfade": 0.25, "gain": 0.6, "fadeIn": 0, "fadeOut": 1.5,
+        "keyframes": [{"offset": 0, "value": 1}, {"offset": 5, "value": 0.6}] },
+      { "asset": "tail", "gain": 0.6 } ] } ] }
+```
+
+| field | meaning |
+|---|---|
+| `assets` | name → absolute path. Files are probed (ffprobe) and md5'd; two names on one file upload once. |
+| `at` | Where the bed starts. Composition seconds (`37.2`, `"1:17.2"`) or `"word:<w>#<n>"`, the n-th kept occurrence of the word (1-based, default 1, compared normalized). |
+| `clips: []` | A gap-only bed: opens `gapBefore` of silence and lays nothing. Used to open the ring-out silence at the word a bed should end on. |
+| `gapBefore` | Seconds of silence opened right before the start word. A time `at` snaps to the nearest word start (warned when > 0.5 s away). The bed starts at the start of the silence. |
+| `anchor` | `"each"` (default) or `"bed"`; see Anchors below. |
+| `keyframes` | Volume automation for the whole bed, `offset` in seconds from the bed's start. Each layer gets the slice under it, with interpolated edge values. Use this or per-clip keyframes, not both. |
+| `clips[]` | Played back to back. |
+| `clip.repeat` | N layers; each starts `duration - crossfade` after the previous one. |
+| `clip.crossfade` | Inner edges of a repeat fade over this. The next clip starts this much before the group ends. |
+| `clip.fadeIn` / `fadeOut` | The group's outer edges, seconds. |
+| `clip.gain` | `audioSegment.gain`, linear, default 1. |
+| `clip.keyframes` | Volume automation. `offset` is seconds from the start of the clip group and `value` is a linear multiplier. They are spread over the repeats, with values interpolated at each repeat's edges. |
+| `clip.offset` / `duration` | Trim the file, in source seconds. The default is the whole file. |
+| `clip.name` | The layer name in the app. The default is the asset name, plus `i/N` for repeats. |
+
+Beds are applied latest first, so a gap opened by one bed never moves a time given for another: every `at` and every reported time is on the loaded composition's clock. The save gate counts only structural errors this edit adds; findings the project already had are noted and do not block (`ProjectStore.gate`). Layers already laid move with their anchor words, because applyEdits re-anchors pins by source time after every split.
+
+## Score files
+
+`--score <file>` takes a score instead of a plan: the composition's dump with bracketed cues between the lines (the cue vocabulary is in the compile rules below). `lib/score.ts` compiles it against the loaded composition. The dry run prints the plan JSON; save it as `plan.json` to hand-edit and pass it back. Paths are read from the `descript/` directory, so give absolute ones.
+
+The kit is `--kit <kit.json>`, else `kit.json` beside the score, else `$DESCRIPT_MUSIC_KIT` (a kit.json path). The music files are not in this repo, so one of the three is required. A kit.json overrides any subset of the asset paths (relative to the kit.json), lengths and levels in `Kit` (`lib/score.ts`); the defaults are the timings of the kit the compiler was built against. The run refuses a kit file whose probed length disagrees with the kit.
+
+Compile rules:
+
+- **Words.** Speech is the `>` lines, which is all a comp dump writes, with the `speaker:` label stripped. A line starting with `[` is a cue line. Every other line is ignored, so a prose preamble and `#` headings are safe. A `(note)` right after a cue is ignored too. Score word i must be composition word i, compared normalized; punctuation-only words are skipped on both sides. The first mismatch fails, naming its line and both words. A score may stop before the composition does.
+- **Clock.** Cue times come from the loaded composition. A bed's music is rigid (`anchor: "bed"`), but the bed's own lead and every `[space]` inside it push the later words back. So a cue sits at `t(word) − t(start) + the gaps at words start…word` on the bed's clock.
+- **Three cues.** `[music starts]`, `[music stops]` and `[space ~N s]`, plus the optional `[music louder]` / `[music quieter]`.
+- **`[music starts]`** is a bed at the next word. It lays the opener, then the loop from 2.5 s. A `[space]` right after it, on the same word, is the lead: it becomes the bed's `gapBefore`, and the music plays alone in it.
+- **`[music stops]`** is where the music resolves: the ending's ring point (kit `ringAt`, 5.0 s into the ending) lands on the next word. If a `[space]` follows, the resolve is at the start of that silence. So the ending is laid to start `ringAt` earlier, and its fill plays under the words before the stop. A stop after the last word resolves at the composition's end.
+- **Hand-over grid.** The ending was generated as a continuation from loop position 8.0 s, not from a bar line. So the loop hands over to it only at a loop position equal to kit `endingJoin` (8.0) modulo kit `riff` (5.0, the 2-bar riff): 3.0 or 8.0 s into a pass. From the loop's entry at 2.5 s the candidates are 0.5 + 5k s of loop. The compiler picks the one whose resolve is nearest the stop. Full passes become one `repeat` group and the remainder a trimmed last pass of 3.0 or 8.0 s. The grid is 5 s, so a stop can be up to 2.5 s from the nearest resolve. Beyond 1.25 s is a warning that says to move the cue or change a gap.
+- **Joins.** Every join is a 50 ms crossfade: the layers overlap by 50 ms, the earlier one fades out and the later one fades in over it. The bed's first fade-in and the ending's fade-out stay at 0. Each join pulls what follows 50 ms earlier; the arithmetic counts that.
+- **Too short for an ending.** When even the shortest ending can't resolve by the stop (17.9 s with the default kit timings), the bed is a hard stop at the stop word with a 1 s fade. That is a note for a bare `[music stops]` and a warning when a ring-out space follows.
+- **`[space ~N s]`** takes its role from the cue before it. Right after `[music starts]` it is the lead. Right after `[music stops]` it is the ring-out: a gap-only bed, and the report prints where the ring-out falls against the silence. After the composition's last word it opens nothing, because no speech follows; the music runs past the end, the report says how far, and nothing is stretched to match N. Anywhere else it is a pause: a gap-only bed.
+- **Old forms.** `[music starts, plays alone ~N s]`, `[music ending starts]` (the ending starts at that word) and `[space ~N s, music rings out]` still compile, each with a warning. `[music starts, louder]` is a start plus a louder cue on the same word.
+- **Segment length.** A bed whose music runs longer than kit `maxSegment` (default 50 s) from its start to the ending's start, or to a hard stop, is a warning, because the loop gets repetitive. The old sessions ran 15 to 50 s per segment.
+- **Volume** starts hot, then ducks. Every clip has gain 1.0, and the levels are bed `keyframes` from kit `levels`: `lead` 1.0 while the music plays alone, `under` 0.30 under speech and for `[music quieter]`, `louder` 0.50 for `[music louder]`. Each change ramps over 1 s and completes at its word. The music leads until the first word after the opening gap, then goes under, unless the bed's first volume cue is `[music quieter]`; then the lead lasts until that cue. A volume cue after the bed's music has ended is ignored with a warning.
+- `[music builds]` and the old `[loop repeats]` are descriptive. Any other bracket, such as `[speech ends; music runs ~8 s past]`, is read as a description: its words are not transcript words, nothing is compiled for it, and the run warns naming its line.
+
+## Anchors
+
+A layer's position is not stored as a time. It is a `tauAnchor` plus a nudge:
+
+- `tauAnchor.location` is a character index (an integer caret) into the anchor tau's `text.string`.
+- `offsetFromBaseTime` is a signed seconds nudge from that caret's time.
+
+`compTimeToAnchor` maps a composition time to the caret of the last kept word starting at or before it, plus a nudge of 0 or more. `wordToAnchor` maps a word spec to its caret with nudge 0. `anchorToCompTime` reads an anchor back for the report. Carets tile the text as `formatted + trailing` per word, which is the rule `saveSourceAnchors` re-anchors by. A word-start caret is read as that word's start on the composition clock. A caret at 0 is used only when the clip starts on its first word.
+
+- `anchor: "each"` anchors every layer to the word at or before its own start, with a small nudge. This is the app's own convention.
+- `anchor: "bed"` anchors every layer to the bed's start caret, with the nudge equal to its offset in the bed. A later speech edit then cannot pull a loop's repeats apart. Nudges of many seconds are something the app has not been seen writing.
+
+With a gap, the first layer sits on caret 0 of the clip after the gap, nudged back over it (`-gapBefore`).
+
+Not verified: how Descript itself converts a mid-tau caret to a time. The app-made layers sit on word boundaries (location 233 is the end of "but", 452 the start of "And", 1063 the start of "this"). Carets at 0 of a piece split at a word start are exact either way.
+
+## Gap
+
+The gap is one composition `replaceTau` that splits the clip at the word into `[before] [spacer] [after]`. The spacer is `{mediaRefId: undefined, offset: 0, duration, gain: 0, suppressAutoMerge: true}`. When the word starts the clip, the split is `[spacer] [clip]`. A clip's first word that starts more than 5 ms into the clip has no anchorable caret (caret 0 would be ambiguous). A gap at that word still opens, at the clip's start: `[spacer] [clip]`, and the lead-in audio stays with the clip (`compGapPoints`). Word specs for beds with a gap resolve against that list. A mid-clip word without an anchorable caret still fails. Media pieces omit `text`, so applyEdits carves each one's words for its own span. The sequence is not touched.
+
+A spacer's text is `"\n"`. Before 2026-10-23, `carveText` carved spacer pieces like media pieces. A spacer at offset 0 then got the recording's first words, and the first live run wrote "live, we're going to have to do some work" onto a 3 s gap. The save gate does not check spacer text.
+
+## What is written
+
+These shapes were captured from the app on 2026-10-23. A WAV was dropped onto the throwaway clone a41f0de1 as three layers, one with fades, volume keyframes and a nudge. The slimmed capture is `test/fixtures/music-layer/app-made-layer.slim.json`, and `test/music-beds.test.ts` compares our output against it key for key.
+
+**mediaRef** (`addMediaRef`):
+
+```
+{id, assetKey: id, displayName, isBounced: false,
+ audio: {duration, channelCount, appliedDiarizationWizardResult: false, diarizationRequested: false,
+         roomtoneRequested: false, energies: {hz: 10, rmsValuesEncoded}, diarization: {segments: [{speaker: 0,
+         timeRange: {offset: 0, duration}, distance: 0}], speakerCount: 1}},
+ assetJson: {url: "new-asset:///alignment-<hex>.json"}, isGlobalAsset: true, assetGuid,
+ voiceover: {recognitionFailed: false, wasImportedForAlignment: false, wasRecordedInDescript: false,
+             metadata: {voRefMetadataVersion: 1, assetJson: {url}, alignment: []}, regenerateRecognition: false}}
+```
+
+The ref is registered in `rootMediaFileFolder.items` as `{id, type: "media_reference"}`. A `transcripts[]` scene is added too: `transcriptVoiceoverRefId` is the ref, it has one full-length tau of empty text, and its id goes in `rootMediaFolder.items`. We do not write the app's speech-pipeline fields (`transcriptReceiptId`, `transcriptionType`, `transcriptionLanguage`, `fillerWordsDetected`), because we never transcribe music. The server fills `assetJson` (quality, size, guid) later, as it does for `descript create`. `create-project` builds its refs and transcript scenes with the same `lib/media-ref.ts` builders, using its own `style`.
+
+**pinScene**, one per layer:
+
+```
+{type: "pin", id, name, gain: 1, pan: 0, isMuted: false, isSoloed: false, effects: [], suppressRoomtone: false,
+ timeline: {id, superTau: {id, type: "superTau", taus: [ONE tau], effects: [], gain: 1, pan: 0},
+            noAudioTrack, LEGACY_voiceoverMetadataTrack: {id: "temp:vo-meta-track", …}, pins, cards}}   // no cues track
+```
+
+**The clip tau**:
+
+```
+{id, text: {string: "", attributes: []},
+ audioSegment: {mediaRefId, offset, duration, gain, suppressAutoMerge: false, speed: 1,
+                effects: [{id, type: "volume", isDisabled: false, keyframes: [{offset, value}]}],   // optional
+                audioFades: {fadeInDuration, fadeOutDuration}},                                    // optional
+ ignoreAlignment: false, isBlocked: false}
+```
+
+Fades are positive seconds with no shape fields; that is today's app form. `addAudioPin` (patch-word) still writes its single `fade` as negative durations with shape 0, an older observation from an app-made project. Volume keyframe values seen from the app run from 0.58 to 4.0.
+
+**component**, on `composition.timeline.pins.components[]`:
+
+```
+{type: "sceneComponent", id, offsetFromBaseTime, offsetFromAnchor: 0, tauAnchor: {tauId, location},
+ sortTiebreaker, isBlocked: false, baseType: "trackComponent", shortName: "component", sceneId,
+ endAnchor: {type: "endOfComposition"}}
+```
+
+The app writes a wall-clock `sortTiebreaker`. Ours comes from the shared component-order pass, because ids and values in the apply path must be deterministic. Every id is `deterministicId` seeded from the anchor, nudge, ref, span and plan position, so re-applying the same layer is refused.
+
+## First live run (2026-10-23)
+
+The run used the throwaway clone a41f0de1, composition "draft", with `loop-bass-test.wav` copied under a new name so the upload path ran. One bed at 60 s had `gapBefore` 3 and the loop repeated twice with a 0.25 s crossfade. Results:
+
+- The gap opened before "Kevffinn" at 1:00.49. The layers start at 1:00.49 and 1:23.06, and the composition grew by 3.00 s.
+- The uploaded ref, transcript scene, pin scenes and components have the app-made key sets.
+- `validate` reported HEALTHY and `lint` reported no errors.
+- A second dry run found the uploaded ref and did not upload again.
+- Not yet checked: playback and layer display in the Descript app.

@@ -1,0 +1,546 @@
+/**
+ * routes.ts — the HTTP contract between cli/fst-serve.ts and the FST client (client/).
+ *
+ * One map from route path to its method, query, request body and response. The server
+ * builds every JSON reply against `RouteResponse<P>` and reads every request body through
+ * a reader typed by `RouteBody<P>`; the client calls through client/api.ts, which is typed
+ * by the same map. A field renamed on one side is then a compile error on the other.
+ *
+ * Type-only: nothing here exists at run time, so the browser bundle pays nothing for it.
+ * Keep it that way (only `import type`).
+ *
+ * Times on lint rows carry the clock brands (lib/clock-types.ts). Request bodies carry
+ * plain numbers; each body field's comment names the clock the server reads it on.
+ */
+import type { CompT, RefT, SeqT, TrackT } from "../clock-types.js";
+import type { RuleName } from "../lint/rule-names.js";
+import type { Edit } from "../store/types.js";
+import type { DescriptDocument } from "../types.js";
+import type { SeqLabel } from "../labels.js";
+import type { TrackRefId } from "../id-types.js";
+import type { PeakBin, BlendBin } from "../audio/buffer-math.js";
+import type { AbsorbOffer } from "./absorb.js";
+import type { SliverAction } from "./sliver-plan.js";
+import type { Tier } from "./tier.js";
+import type { MarkRow } from "./marks.js";
+import type { Turn, TurnSub } from "../lint/rules/tau-crosstalk.js";
+import type { SilenceKind } from "../audio/silence-plan.js";
+
+// ── shared pieces ─────────────────────────────────────────────
+
+/** A banner line: a server-merge warning or a labeling notice. */
+export interface BannerNote {
+  id: string;
+  message: string;
+}
+
+/** The JSON body of a refused request (4xx/5xx). Which extra fields ride along depends on
+ *  the refusal: the edit routes' 409/422 carry the head, /marks/feedback says ok:false. */
+export interface ApiErrorBody {
+  error: string;
+  ok?: false;
+  /** current head, on a 409 "head moved" / 422 "did not apply" from an edit route */
+  seq?: number;
+  hash?: string;
+  /** the head the client applied against, on a compare-and-set 409 */
+  baseSeq?: number;
+  /** why the server has no project loaded (the degraded 503) */
+  reason?: string;
+}
+
+/** Descript-session health: false freezes writes. */
+export interface Health {
+  ok: boolean;
+  reason?: string;
+}
+
+/** The in-memory undo snapshot depth (diagnostic; not the undo gate). */
+export interface StackDepths {
+  undo: number;
+}
+
+/** What ⌘Z / ⌘⇧Z can do, read off the action log. */
+export interface EditAvail {
+  undo: boolean;
+  redo: boolean;
+  /** The compensating batch ⌘Z / ⌘⇧Z would apply, computed against the head named by
+   *  `planSeq`. Absent when there is nothing to reverse, the plan refused, or it was too
+   *  big to ship — each of which just leaves that key on the round-trip path. */
+  undoPlan?: Edit[];
+  redoPlan?: Edit[];
+  /** The head the two plans were computed against. */
+  planSeq?: number;
+}
+
+/** Outcome of the most recent background write (/edit-state `last`, SSE `applied`). */
+export interface LastWrite {
+  ok: boolean;
+  op: string;
+  did?: boolean;
+  undo?: number;
+  redo?: number;
+  error?: string;
+  /** remove-pool outcome: hits applied + output seconds removed. */
+  removed?: number;
+  seconds?: number;
+  /** resolve-slivers outcome, per verdict. */
+  slivers?: { absorbed: number; deleted: number; kept: number; listen: number };
+  /** trim-silence outcome: gaps cut + output seconds removed. */
+  silence?: { applied: number; saved: number };
+}
+
+/** The server's "code on disk changed" state. */
+export interface StaleInfo {
+  since: number;
+  files: string[];
+}
+
+// ── /lint ─────────────────────────────────────────────────────
+
+/** One row of the Problems panel: a lint finding, a resolved-log entry, or a review mark. */
+/** What every problems-panel row has, whatever it is a row for. */
+interface RowCommon {
+  severity?: string;
+  message?: string;
+  /** "comp" = on a clip of this comp; "global" = doc-wide (always shown) */
+  scope?: "comp" | "global";
+  speaker?: string;
+  text?: string;
+  compTime?: CompT | null;
+  compTimeEnd?: CompT | null;
+  /** the finding's span — on the clock `spanClock` names, so never read without it */
+  srcStart?: RefT | null;
+  srcEnd?: RefT | null;
+  /** which clock srcStart/srcEnd are on: one speaker's track, or the clip's ref (sequence) clock */
+  spanClock?: "track" | "seq" | null;
+  /** fix | check | info — stamped by the server from lib/fst/tier.ts (absent on resolved rows) */
+  tier?: Tier;
+}
+
+/** A lint finding's row. Only a finding can be ignored, resolved or reverted, and only it
+ *  carries its rule's fields. */
+export interface FindingRow extends RowCommon {
+  rule: RuleName;
+  mark?: undefined;
+  category?: string;
+  /** tau-filler: another speaker is talking over it — a cut would take their audio, so only
+   *  silencing the filler speaker's track is offered */
+  otherTalking?: boolean;
+  /** a track-clock span's place on the sequence clock (server stampSeq); absent when it has none */
+  spanSeq?: [SeqT, SeqT] | null;
+  seqStart?: RefT | null;
+  seqEnd?: RefT | null;
+  /** tau-filler: the clip's mediaRefId — the clock seqStart/seqEnd live on */
+  refId?: string;
+  runStart?: RefT | null;
+  runEnd?: RefT | null;
+  ignored?: boolean;
+  ignoredAt?: string;
+  resolved?: boolean;
+  resolvedOp?: string;
+  resolvedAt?: string;
+  entryId?: string;
+  revert?: { ok: boolean; reason?: string };
+  conf?: string;
+  confWhy?: string;
+  redact?: boolean;
+  /** per-speaker redact offers: s0/s1 are track time on `speaker`'s track (what /edit/redact
+   *  takes); `seq` is the same span on the sequence clock (server stampSeq), absent if none */
+  mutes?: { speaker: string; s0: TrackT; s1: TrackT; seq?: [SeqT, SeqT] | null }[];
+  spreads?: { first: string; second: string; d: number }[];
+  /** tau-tight-seam: the collision size and the gap its spread offers were priced with. The
+   *  spread button sends both back, so the applied move is the priced one. */
+  overlap?: number;
+  gap?: number;
+  /** tau-crosstalk / tau-continuer: the overlap's turn shape (also in the message).
+   *  floor-switch | yield | interjection */
+  turn?: Turn;
+  turnSub?: TurnSub;
+  /** The speaker who plays first in the turn direction — the spread the batch applies. */
+  turnFirst?: string;
+  /** tau-contiguous-split: the run's HEAD tau — the merge button's whole payload.
+   *  Intent only; the server re-derives the run's extent from the live document. */
+  headTauId?: string;
+  /** tau-suspect-sliver: the residue clip's rendered length, for the button label. */
+  durationS?: number;
+  /** The finding's own clip. An action must re-resolve this against the LIVE segments to
+   *  get a span to edit — a row's compTime is lint-time geometry. */
+  tauId?: string;
+  /** tau-energy-cut's loudness at the cut (one input to the tier) */
+  cutDb?: number;
+  /** tau-energy-cut, present ONLY when the flagged face sits on a narrow, forward-ordered
+   *  same-ref seam: a ready-made trim that makes the two clips contiguous. seamFrom is the
+   *  edge's current source time (the trim's `orig`), seamTo the neighbour's. */
+  seamGap?: number;
+  seamEdge?: string;
+  seamFrom?: number;
+  seamTo?: number;
+  /** tau-suspect-sliver, present ONLY when the labeling clears both silence gates
+   *  (lib/fst/absorb.ts): the length-PRESERVING resolve. Absent means Remove is the only offer. */
+  absorb?: AbsorbOffer;
+  /** tau-suspect-sliver's verdict (lib/fst/sliver-plan.ts); sliverWhy is the badge's hover. */
+  sliverAction?: SliverAction;
+  sliverWhy?: string;
+  /** tau-silence: output seconds the planned cut removes, and what it does to the clip
+   *  (shrink | split | remove). */
+  savedS?: number;
+  silenceKind?: SilenceKind;
+}
+
+/** A review mark (lib/fst/marks.ts) riding the panel as a row: a question, its answers and
+ *  the one given. It has a place and nothing else of a finding's. */
+export type PanelMarkRow = RowCommon & {
+  rule: `mark-${string}`;
+  mark: { set: string; id: string; title: string; verdicts: string[]; verdict?: string; note?: string };
+} & { [K in Exclude<keyof FindingRow, keyof RowCommon | "rule" | "mark">]?: undefined };
+
+/** A row of the problems panel. `row.mark` tells the two apart. */
+export type LintRow = FindingRow | PanelMarkRow;
+
+export interface LintResponse {
+  comp: string;
+  /** open findings shown (not resolved, not marks, not ignored) */
+  count: number;
+  ignored: number;
+  issues: LintRow[];
+}
+
+// ── /history ──────────────────────────────────────────────────
+
+export interface HistoryRow {
+  at: string;
+  op: string;
+  /** provenance: which store + which entry shape */
+  kind: "resolve" | "manual" | "ignore";
+  message: string;
+  rule?: RuleName;
+  speaker?: string;
+  compTime: number | null;
+  entryId?: string;
+  revert?: { ok: boolean; reason?: string };
+  s0?: number;
+  s1?: number;
+  run?: [number, number];
+  seconds?: number;
+}
+
+// ── project load / status ─────────────────────────────────────
+
+export interface LoadResponse {
+  project: string;
+  projectId: string;
+  comps: string[];
+  srcNames: string[];
+  defaultComp: string;
+  warnings: BannerNote[];
+  notices: BannerNote[];
+}
+
+export interface StatusResponse {
+  ok: true;
+  pid: number;
+  port: number;
+  serverSession: string;
+  bootedAt: number;
+  uptimeMs: number;
+  projectId: string;
+  allowWrite: boolean;
+  inflightWrites: number;
+  restarting: boolean;
+  stale: StaleInfo | null;
+  lastActivityAt: number;
+  idleMs: number;
+  sseClients: number;
+  recentActivity: { path: string; at: number }[];
+}
+
+export interface EditStateResponse extends StackDepths {
+  avail: EditAvail;
+  last: LastWrite | null;
+  health: Health;
+}
+
+// ── edit routes ───────────────────────────────────────────────
+
+/** Fields every write body may carry. `comp` is the comp the user was working in (History
+ *  scopes the row to it); `baseSeq` marks an optimistic write (compare-and-set on the head). */
+export interface EditCommon {
+  comp?: string;
+  baseSeq?: number;
+}
+
+export interface TrimBody extends EditCommon {
+  tauId: string;
+  /** anything but "start" is read as "end" */
+  edge: "start" | "end";
+  /** the new edge on the clip's own ref clock */
+  toSrcTime?: number;
+  /** or the new edge in composition time, mapped through the clip */
+  toCompTime?: number;
+}
+
+export interface CutBody extends EditCommon {
+  /** a hint: the server re-resolves the clip by span at apply time */
+  tauId?: string;
+  /** the span's ref (clip clock) */
+  refId?: string;
+  /** clip-clock span */
+  s0: number;
+  s1: number;
+}
+
+export interface MergeBody extends EditCommon {
+  headTauId: string;
+}
+
+export interface RemoveTausBody extends EditCommon {
+  tauIds: string[];
+}
+
+export interface AbsorbBody extends EditCommon {
+  sliverTauId: string;
+  tauId: string;
+  edge: "start" | "end";
+  /** the neighbour's new edge on its own ref clock */
+  toSrcTime: number;
+}
+
+/** A track named by voice (`speaker`, alias `track`) or by its mediaRef id (`ref`, alias
+ *  `trackMediaRefId`). */
+export interface TrackTarget {
+  speaker?: string;
+  track?: string;
+  ref?: TrackRefId;
+  trackMediaRefId?: TrackRefId;
+}
+
+export interface RedactBody extends EditCommon, TrackTarget {
+  /** track time on that speaker's track, or sequence time with coord:"sequence" */
+  s0: number;
+  s1: number;
+  coord?: "sequence";
+}
+
+export interface RestoreBody extends EditCommon, TrackTarget {
+  /** sequence time */
+  s0: number;
+  s1: number;
+}
+
+export interface RemovePoolBody extends EditCommon {
+  /** default | auto | seam-safe | word-safe | near-word (lib/remove-fillers-edits FillerPool);
+   *  anything else is a 400 */
+  pool: string;
+  /** high | rescued | low restricts the batch to one band; anything else means all */
+  conf?: string;
+}
+
+export interface SpreadBody extends EditCommon {
+  first: string;
+  second: string;
+  /** sequence-clock span */
+  s0: number;
+  s1: number;
+  /** the true collision magnitude (tight-seam); default s1 − s0 */
+  overlap?: number;
+  /** the gap to pad to (tight-seam); default the spread's TURN_GAP */
+  gap?: number;
+}
+
+/** Delete a composition-time range (a fold selection). */
+export interface DeleteRangeCompBody extends EditCommon {
+  t0: number;
+  t1: number;
+}
+
+/** Silence a sequence-time range on one lane (a source-lane selection). */
+export interface DeleteRangeTrackBody extends EditCommon {
+  speaker?: string;
+  ref?: TrackRefId;
+  s0: number;
+  s1: number;
+}
+
+export type DeleteRangeBody = DeleteRangeCompBody | DeleteRangeTrackBody;
+
+export interface RevertBody extends EditCommon {
+  /** an action-log entry id */
+  id: string;
+}
+
+export interface TrimSilenceBody extends EditCommon {
+  /** one planned gap by its row identity; without s0/s1, every un-dismissed gap */
+  s0?: number;
+  s1?: number;
+  run?: [number, number];
+}
+
+/** A round-trip write is answered at enqueue. */
+export interface EditQueued {
+  ok: true;
+  queued: true;
+  op: string;
+}
+
+/** An optimistic write (body carries baseSeq) is answered after apply, with the new head. */
+export interface EditConfirmed extends StackDepths {
+  ok: true;
+  op: string;
+  seq: number;
+  hash: string;
+}
+
+export type EditReply = EditQueued | EditConfirmed;
+
+type Write<B> = { method: "POST"; body: B; response: EditReply };
+
+// ── review state ──────────────────────────────────────────────
+
+export interface IgnoreBody {
+  /** a lint rule; anything that is not one is a 400 (so a review mark cannot be ignored) */
+  rule: RuleName;
+  /** the row's span, on its rule's clock */
+  s0: number;
+  s1: number;
+  speaker?: string;
+  /** raw word-run span (tau-filler) */
+  run?: [number, number];
+  text?: string;
+  /** display scoping only (History lists it under this comp) */
+  comp?: string;
+}
+
+export interface MarkFeedbackBody {
+  set: string;
+  id: string;
+  verdict?: string;
+  note?: string;
+}
+
+// ── offline test hooks ────────────────────────────────────────
+
+export interface InjectBody {
+  rejectPersists?: number;
+  failPersists?: number;
+  persistDelayMs?: number;
+  moveHead?: boolean;
+}
+
+// ── the map ───────────────────────────────────────────────────
+
+/** Tile window query shared by /peaks, /spectro, /blendpeaks (sequence clock unless raw). */
+interface TileQuery {
+  s0?: number;
+  s1?: number;
+  n?: number;
+  ref?: string;
+}
+
+/** Every route the FST editor serves (the /chain/* view is lib/chain/serve.ts's own). */
+export interface Routes {
+  "/doc": { method: "GET"; query: { comp?: string }; response: { seq: number; hash: string; doc: DescriptDocument } };
+  "/load": { method: "POST"; query: { project: string }; response: LoadResponse };
+  "/last-comp": { method: "POST"; query: { comp: string }; response: { ok: true } };
+  "/reload": { method: "POST"; response: { project: string; comps: string[]; reloaded: true } };
+  "/status": { method: "GET"; response: StatusResponse };
+  /** interaction heartbeat: 204, no body */
+  "/activity": { method: "POST"; response: null };
+  "/restart": {
+    method: "POST";
+    query: { by?: string };
+    response: { ok: true; restarting: true; deferred: boolean; inflight: number; pid: number; serverSession: string; stale: boolean };
+  };
+  "/lint": { method: "GET"; query: { comp?: string; marks?: "1" }; response: LintResponse };
+  "/history": { method: "GET"; query: { comp?: string }; response: { comp: string; entries: HistoryRow[] } };
+  "/ack-merges": { method: "POST"; response: { ok: true } };
+  "/ignore": { method: "POST"; body: IgnoreBody; response: { ok: true; ignored: number } };
+  "/unignore": { method: "POST"; body: IgnoreBody; response: { ok: true; ignored: number } };
+  "/marks.json": {
+    method: "GET";
+    query: { comp?: string; set?: string };
+    response: { project: string; comp: string; set: string | null; rows: MarkRow[] };
+  };
+  "/marks/feedback": { method: "POST"; body: MarkFeedbackBody; response: { ok: true; answered: number } };
+  "/vocab": { method: "GET"; response: { kinds: { kind: string; hasText: boolean }[] } };
+  "/labels": {
+    method: "GET";
+    query: { s0?: number; s1?: number; ref?: string; combined?: "1"; track?: number };
+    response:
+      | { combined: true; count: number; labels: SeqLabel[] }
+      | { track: number; name: string | null; count?: number; labels: SeqLabel[] };
+  };
+  "/peaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak"; track?: number; raw?: "1" }; response: PeakBin[] };
+  "/blendpeaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak" }; response: BlendBin[] };
+  "/edit-state": { method: "GET"; query: { settled?: "1" }; response: EditStateResponse };
+  "/edit/trim": Write<TrimBody>;
+  "/edit/cut": Write<CutBody>;
+  "/edit/merge": Write<MergeBody>;
+  "/edit/remove-taus": Write<RemoveTausBody>;
+  "/edit/absorb": Write<AbsorbBody>;
+  "/edit/redact": Write<RedactBody>;
+  "/edit/restore": Write<RestoreBody>;
+  "/edit/remove-pool": Write<RemovePoolBody>;
+  "/edit/spread": Write<SpreadBody>;
+  "/edit/delete-range": Write<DeleteRangeBody>;
+  "/edit/revert": Write<RevertBody>;
+  "/edit/resolve-slivers": Write<EditCommon>;
+  "/edit/trim-silence": Write<TrimSilenceBody>;
+  "/undo": Write<EditCommon>;
+  "/redo": Write<EditCommon>;
+  "/test/reset": { method: "POST"; response: { ok: true; seq: number; ms: number } };
+  "/test/inject": { method: "POST"; body: InjectBody; response: { ok: true } };
+}
+
+/** Routes whose reply is not JSON. Listed so their query names are part of the contract;
+ *  the client reads them as bytes (Blob / ArrayBuffer). */
+export interface BinaryRoutes {
+  "/spectro": { method: "GET"; query: TileQuery & { bands?: number; track?: number; raw?: "1" }; response: "application/octet-stream" };
+  "/audio": { method: "GET"; query: { comp?: string; c0: number; c1: number }; response: "audio/wav" };
+  "/audition": { method: "GET"; query: { s0: number; s1: number; ref?: string; track?: number; raw?: "1" }; response: "audio/wav" };
+  /** the review-marks page */
+  "/marks": { method: "GET"; query: { comp?: string; set?: string }; response: "text/html" };
+}
+
+export type RoutePath = keyof Routes;
+export type RouteResponse<P extends RoutePath> = Routes[P]["response"];
+export type RouteQuery<P extends RoutePath | keyof BinaryRoutes> = P extends RoutePath
+  ? Routes[P] extends { query: infer Q } ? Q : Record<string, never>
+  : P extends keyof BinaryRoutes ? BinaryRoutes[P]["query"] : never;
+export type RouteBody<P extends RoutePath> = Routes[P] extends { body: infer B } ? B : undefined;
+/** Routes that take a JSON body. */
+export type BodyPath = { [P in RoutePath]: Routes[P] extends { body: unknown } ? P : never }[RoutePath];
+/** The write routes (all answer EditReply). */
+export type EditPath = { [P in RoutePath]: Routes[P] extends { response: EditReply } ? P : never }[RoutePath];
+
+// ── /events (Server-Sent Events) ──────────────────────────────
+
+/** Every named event on the /events stream, and its payload. */
+export interface SseEvents {
+  /** on every (re)connect: re-baselines the tab */
+  hello: {
+    serverSession: string;
+    engineVersion: string;
+    seq: number;
+    hash: string;
+    stackDepths: StackDepths;
+    avail: EditAvail;
+    health: Health;
+    stale: StaleInfo | null;
+  };
+  /** the in-memory head advanced (a write applied) */
+  applied: { seq: number; hash: string; op: string; stackDepths: StackDepths; lastWrite: LastWrite | null };
+  /** what ⌘Z/⌘⇧Z can reach, after the write's History row landed */
+  avail: EditAvail;
+  /** a persist landed; failures arrive as persist-failed instead */
+  settled: { seq: number; ok: true };
+  "persist-failed": { seq: number; revertedToSeq: number; hash: string; error: string | undefined; avail: EditAvail };
+  "record-failed": { op: string; seq: number; error: string };
+  "lint-ready": { seq: number; lintGen: number };
+  "server-stale": StaleInfo;
+  restarting: { by: string; inflight: number };
+  "client-changed": { file: string };
+  "head-moved": { seq: number; hash: string; source: "external" | "tab" };
+  health: Health;
+  reload: Record<string, never>;
+}
+export type SseEvent = keyof SseEvents;

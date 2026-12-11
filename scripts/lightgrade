@@ -1,0 +1,67 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# dependencies = ["pillow", "numpy"]
+# ///
+"""lightgrade — automatic white balance + levels for a still, or the ffmpeg filter for a video.
+
+  lightgrade filter IMAGE          print the ffmpeg filter computed from IMAGE
+  lightgrade image IN OUT          grade a still
+
+For a video use `just motion grade` (src/tools/grade.ts: the curve as a render-time filter) or
+`just prep whiten IN OUT` (scripts/grade-whiten.py: it samples a frame, gets this filter from
+`lightgrade filter`, and applies it with the teeth whitening in one hardware-encoded pass;
+--no-whiten for colour only).
+
+Runs by itself with uv (the header below names what it needs), or with any Python that has pillow
+and numpy: `python3 scripts/lightgrade …` (Studio's .venv does).
+
+The grade, computed from one frame:
+  1. white balance: grey-world over low-saturation pixels (walls, shelves, shirt), so the
+     neutral parts of the room come out neutral;
+  2. levels: the 0.5th luma percentile becomes near-black, the 99.5th near-white — this
+     takes the haze/washed-out look off a flat camera image and sets exposure.
+It is one linear per-channel curve, so the video gets exactly what the still preview shows.
+"""
+import sys
+import numpy as np
+from PIL import Image
+
+LUMA = np.array([0.299, 0.587, 0.114])
+
+def compute(img: Image.Image):
+    a = np.asarray(img.convert("RGB").resize((960, 540))).astype(np.float32)
+    mx, mn = a.max(2), a.min(2)
+    neutral = ((mx - mn) < 0.12 * mx + 4) & (mx > 30) & (mx < 245)
+    ref = a[neutral].mean(0) if neutral.sum() > 1000 else a.reshape(-1, 3).mean(0)
+    gain = ref.mean() / ref
+    y = (a * gain) @ LUMA
+    black, white = np.percentile(y, 0.5), np.percentile(y, 99.5)
+    scale = (240 - 6) / max(white - black, 1)
+    return gain, black, scale
+
+def apply_np(img: Image.Image, g):
+    gain, black, scale = g
+    a = np.asarray(img.convert("RGB")).astype(np.float32)
+    a = (a * gain - black) * scale + 6
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+def ffmpeg_filter(g):
+    gain, black, scale = g
+    ch = [f"clip((val*{gn:.4f}-{black:.2f})*{scale:.4f}+6\\,0\\,255)" for gn in gain]
+    return f"lutrgb=r={ch[0]}:g={ch[1]}:b={ch[2]}"
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__); return 2
+    cmd = argv[0]
+    if cmd == "filter":
+        print(ffmpeg_filter(compute(Image.open(argv[1]))))
+    elif cmd == "image":
+        im = Image.open(argv[1]); apply_np(im, compute(im)).save(argv[2], quality=92)
+    elif cmd == "video":
+        sys.exit("lightgrade video is retired: use `just prep whiten IN OUT [--no-whiten]`")
+    else:
+        print(__doc__); return 2
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

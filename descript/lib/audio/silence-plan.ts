@@ -1,0 +1,197 @@
+/**
+ * silence-plan.ts — the silence trim as a PLAN: one item per silent region, each carrying
+ * its own edits, a stable identity, and what it saves. Pure (energy in, edits out), so the
+ * same plan feeds three consumers:
+ *
+ *   - the `silence` CLI op (compute-trim-edits.ts): applies the batch, minus dismissed items
+ *   - the tau-silence lint rule: one Problems row per item, so the trims can be reviewed
+ *     (audition the gap in context) and dismissed before any batch runs
+ *   - FST's /edit/trim-silence: one row's edits, or the batch of every un-dismissed row
+ *
+ * Why per-region planning is separate from the batch: `planEdits` merges every cut that
+ * lands on one clip into a single split, so the batch edits can't be split back out per
+ * region. Each item is therefore planned alone (its edits are what a one-row apply uses),
+ * and the batch is planned again over the un-dismissed regions together (what the CLI op
+ * always did). The two agree on every cut; the batch just expresses several cuts on one
+ * clip as one replaceTau.
+ *
+ * Identity: the energy region's edges move with the local threshold (a neighbouring edit
+ * changes the window), so a dismissal keyed on them would slip. The ALIGNED WORD GAP the
+ * cut sits in — last word end → next word start, on the clip's ref clock — does not move,
+ * so it is the `run` identity (finding-id.ts), with the removed span as s0/s1.
+ */
+import type { Tau, SilentRegion, TauEdit, ResolvedProject, RenderedAudio } from "../types.js";
+import type { Edit } from "../store/types.js";
+import { computeAdaptiveThreshold, computeLocalThreshold, type EnergyMap } from "./audio-energy.js";
+import { renderAudio, buildTauMap, findSilentRegions } from "./render.js";
+import { planEdits, type WordTimingMap } from "./trim-silence.js";
+import { trimEditsToStoreEdits } from "./trim-silence-edits.js";
+
+// --- Constants (shared with trim-silence.ts / compute-trim-edits.ts) ---
+export const MIN_SILENCE = 0.8;
+export const FRONT_PAD = 0.35;
+export const BACK_PAD = 0.15;
+
+export type SilenceKind = "shrink" | "split" | "remove";
+
+export interface SilenceItem {
+  /** The silent region on the comp clock. */
+  region: SilentRegion;
+  /** What the cut does to the clip it lands in (the first clip, if it straddles a seam). */
+  kind: SilenceKind;
+  tauId: string;
+  /** Removed span on the clip's ref clock — the legacy identity (s0/s1). */
+  srcStart: number;
+  srcEnd: number;
+  /** The aligned word gap the cut sits in (ref clock) — the drift-proof identity (`run`).
+   *  Absent when no words bound the gap (then s0/s1 is all there is). */
+  run?: [number, number];
+  /** Output seconds this region's cut removes. */
+  saved: number;
+  /** Output seconds of gap that STAY after the cut (front + back pad). */
+  keep: number;
+  /** This region's edits alone — what a one-row apply posts. */
+  edits: Edit[];
+  ignored: boolean;
+}
+
+export interface SilencePlan {
+  audio: RenderedAudio;
+  regions: SilentRegion[];
+  totalSilence: number;
+  /** One per region that yields a cut (a region the pads consume yields none). */
+  items: SilenceItem[];
+  /** The batch: every un-ignored region planned together. */
+  tauEdits: TauEdit[];
+  edits: Edit[];
+  /** Output seconds the batch removes. */
+  saved: number;
+  ignored: number;
+}
+
+export interface SilencePlanOptions {
+  silenceThreshold?: number;
+  minSilence?: number;
+  frontPad?: number;
+  backPad?: number;
+  /** A dismissed region is listed (ignored: true) but left out of the batch. */
+  isIgnored?: (s0: number, s1: number, run?: [number, number]) => boolean;
+}
+
+/** Per-mediaRefId word timings, from the resolved project's formattedWords. Composition
+ *  taus reference sequence mediaRefIds, so both levels go in (sequence first). */
+export function buildWordTimingMap(project: ResolvedProject): WordTimingMap {
+  const map: WordTimingMap = new Map();
+  for (const seq of project.sequences) {
+    if (seq.formattedWords?.length) map.set(seq.mediaRef.id, seq.formattedWords);
+  }
+  for (const track of project.tracks) {
+    if (track.formattedWords?.length && !map.has(track.mediaRef.id)) map.set(track.mediaRef.id, track.formattedWords);
+  }
+  return map;
+}
+
+/** Threshold: explicit override > local/windowed (default) > global (escape hatch). The
+ *  global p90 cutoff lands near median speech on mixed-loudness material and trims quiet
+ *  speech; the local threshold tracks each passage. SILENCE_FRACTION default 0.3 — tuned
+ *  2026-07-11 against Descript's own "Shorten word gaps" (see compute-trim-edits.ts
+ *  history): 0.2 missed 106 gaps the benchmark cut; 0.3 recovers the recoverable ones
+ *  without the fragmentation a lower minSilence costs. */
+export function silenceThresholdFor(audio: RenderedAudio, override?: number): number | Float64Array {
+  if (override != null) return override;
+  if (process.env.TRIM_THRESHOLD === "global") return computeAdaptiveThreshold(audio.samples);
+  const frac = process.env.SILENCE_FRACTION ? parseFloat(process.env.SILENCE_FRACTION) : 0.3;
+  return computeLocalThreshold(audio.samples, audio.sampleRate, frac);
+}
+
+/** Output seconds a tau edit removes (keeps preserve the tau's speed). */
+function savedBy(edit: TauEdit, tau: Tau): number {
+  const as = tau.audioSegment!;
+  const speed = as.speed || 1;
+  if (edit.type === "remove") return as.duration / speed;
+  if (edit.type === "shrink") return (as.duration - edit.newDuration) / speed;
+  return (as.duration - edit.keeps.reduce((s, k) => s + k.duration, 0)) / speed;
+}
+
+/** The source spans a tau edit removes from its clip, ascending. */
+function removedSpans(edit: TauEdit, tau: Tau): [number, number][] {
+  const as = tau.audioSegment!;
+  const a0 = as.offset;
+  const a1 = as.offset + as.duration;
+  if (edit.type === "remove") return [[a0, a1]];
+  const keeps = edit.type === "shrink" ? [{ offset: edit.newOffset, duration: edit.newDuration }] : edit.keeps;
+  const out: [number, number][] = [];
+  let cursor: number = a0;
+  for (const k of keeps) {
+    if (k.offset > cursor + 0.001) out.push([cursor, k.offset]);
+    cursor = k.offset + k.duration;
+  }
+  if (a1 > cursor + 0.001) out.push([cursor, a1]);
+  return out;
+}
+
+/** The aligned word gap around [s0,s1] on the ref's clock: last word ending at or before
+ *  s0 → first word starting at or after s1. Undefined when either side has no word. */
+function wordGapAround(words: WordTimingMap, refId: string, s0: number, s1: number): [number, number] | undefined {
+  const ws = words.get(refId);
+  if (!ws) return undefined;
+  let lastEnd = -Infinity;
+  let nextStart = Infinity;
+  for (const w of ws) {
+    if (w.endTime <= s0 + 0.001 && w.endTime > lastEnd) lastEnd = w.endTime;
+    if (w.startTime >= s1 - 0.001 && w.startTime < nextStart) nextStart = w.startTime;
+  }
+  return lastEnd > -Infinity && nextStart < Infinity ? [lastEnd, nextStart] : undefined;
+}
+
+export function planSilence(
+  taus: Tau[],
+  energyMap: EnergyMap,
+  words: WordTimingMap,
+  options: SilencePlanOptions = {},
+): SilencePlan {
+  const { minSilence = MIN_SILENCE, frontPad = FRONT_PAD, backPad = BACK_PAD, isIgnored } = options;
+  const audio = renderAudio(taus, energyMap);
+  const mapping = buildTauMap(taus, audio.sampleRate);
+  const threshold = silenceThresholdFor(audio, options.silenceThreshold);
+  const regions = findSilentRegions(audio, threshold, minSilence);
+  const totalSilence = regions.reduce((s, r) => s + r.duration, 0);
+
+  const items: SilenceItem[] = [];
+  const batchRegions: SilentRegion[] = [];
+  for (const region of regions) {
+    const te = planEdits([region], mapping, audio, words, frontPad, backPad);
+    if (te.length === 0) continue; // pads consumed it, or the clamped cut is under MIN_REMOVAL
+    // Identity from the LARGEST removed span of the first (earliest) clip the region cuts —
+    // `planEdits` sorts descending by tau index, so take the last entry.
+    const first = te[te.length - 1];
+    const tau = taus[first.tauIndex];
+    const spans = removedSpans(first, tau);
+    // Word-snapping can leave a split whose keeps touch (nothing removed, nothing saved) —
+    // a no-op edit, not a gap worth a row.
+    if (spans.length === 0) continue;
+    const [srcStart, srcEnd] = spans.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a));
+    const run = wordGapAround(words, tau.audioSegment!.mediaRefId!, srcStart, srcEnd);
+    const saved = te.reduce((s, e) => s + savedBy(e, taus[e.tauIndex]), 0);
+    if (!(saved > 0.001)) continue;
+    const ignored = !!isIgnored?.(srcStart, srcEnd, run);
+    items.push({
+      region,
+      kind: first.type,
+      tauId: tau.id,
+      srcStart,
+      srcEnd,
+      run,
+      saved,
+      keep: Math.max(0, region.duration - saved),
+      edits: trimEditsToStoreEdits(te, taus),
+      ignored,
+    });
+    if (!ignored) batchRegions.push(region);
+  }
+
+  const tauEdits = planEdits(batchRegions, mapping, audio, words, frontPad, backPad);
+  const edits = trimEditsToStoreEdits(tauEdits, taus);
+  const saved = tauEdits.reduce((s, e) => s + savedBy(e, taus[e.tauIndex]), 0);
+  return { audio, regions, totalSilence, items, tauEdits, edits, saved, ignored: items.filter((i) => i.ignored).length };
+}

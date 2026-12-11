@@ -1,0 +1,95 @@
+/**
+ * lint/types.ts — Shared types for the lint framework.
+ *
+ * Rules check for problems and (optionally) produce fixes. Two phases:
+ *   1. check(inputs) → Issue[] — pure read of the raw document and the layers the rule
+ *      declared (lint/inputs.ts).
+ *   2. fix(project, issues) → Edit[] — produced lazily, applied by runner.
+ *
+ * Rules whose fix is implicit in the load+save cycle (e.g. alignment cleanup
+ * happens automatically inside resolveProject) set `fixViaSave: true` and
+ * return no Edits — the runner saves anyway, persisting the in-place mutation.
+ */
+
+import type { ResolvedProject } from "../types.js";
+import type { Edit } from "../store/types.js";
+import type { LayerName, LintInputs } from "./inputs.js";
+import type { RuleName } from "./rule-names.js";
+import type { RulePayloads } from "./payloads.js";
+
+export type Severity = "error" | "warn";
+
+/**
+ * Detection confidence — the load-bearing distinction in this engine, encoded
+ * so the runner can *enforce* it rather than relying on convention:
+ *
+ *   - "assertion": deterministic. The defect is definitely present (a value
+ *     that cannot be valid). Safe to act on — may auto-fix under `--fix`,
+ *     unless the rule sets `autoFix: false` because its remediation is lossy
+ *     (the real fix is upstream). Named plainly: `<subject>-<defect>`.
+ *   - "suspicion": heuristic. The signal is "listen first" — it may be a
+ *     deliberate edit (a carried pause, an intentional crosstalk mute). NEVER
+ *     auto-fixed by `--fix`, even if a `fix()` exists. Named with a `suspect`
+ *     marker: `<subject>-suspect-<defect>`.
+ */
+export type RuleClass = "assertion" | "suspicion";
+
+type PayloadOf<K extends RuleName> = undefined extends RulePayloads[K] ? { data?: RulePayloads[K] } : { data: RulePayloads[K] };
+
+/** A rule's name with its payload. Narrowing on `rule` gives that rule's `data` (RulePayloads);
+ *  a payload that can be absent (or a rule with none) is optional. */
+type DataByRule = { [K in RuleName]: { rule: K } & PayloadOf<K> };
+export type IssueData<N extends RuleName = RuleName> = DataByRule[N];
+
+/** One finding. `data` is the rule-specific payload preserved across check → fix. */
+type IssueByRule = { [K in RuleName]: DataByRule[K] & IssueCommon };
+export type Issue<N extends RuleName = RuleName> = IssueByRule[N];
+
+interface IssueCommon {
+  severity: Severity;
+  message: string;
+  location?: string;
+  fixable: boolean;
+}
+
+/** The findings of one rule, typed as that rule's. */
+export function issuesOf<I extends IssueData, N extends RuleName>(issues: readonly I[], name: N): Extract<I, { rule: N }>[] {
+  return issues.filter((i): i is Extract<I, { rule: N }> => i.rule === name);
+}
+
+export interface Rule<N extends RuleName = RuleName, L extends LayerName = LayerName, O extends LayerName = LayerName> {
+  name: N;
+  description: string;
+  /** Detection confidence — gates auto-fix (see RuleClass). */
+  class: RuleClass;
+  /** For an `assertion` that has a `fix()`: set `false` when the remediation
+   *  is lossy and must not run under `--fix` (the correct fix is upstream).
+   *  Ignored for suspicions (never auto-fixed) and rules with no `fix()`. */
+  autoFix?: boolean;
+  /** The layers `check` cannot run without (lint/inputs.ts). When the caller has no way to
+   *  supply one — no source audio for `tracks` or `mix` — the rule is not run and the runner
+   *  reports it skipped. Omitted = the rule reads only the document. */
+  needs?: readonly L[];
+  /** Layers `check` reads when they are there and manages without when they are not. */
+  wants?: readonly O[];
+  /** Pure read of the inputs it declared. The document is the raw, unmodified one until
+   *  something reads `project` (see lint/inputs.ts on why that order matters). */
+  check(inp: LintInputs<L, O>): Issue<N>[];
+  /** Produce Edits to fix the given issues. Receives the resolved project
+   *  (post-clamp) so fixes can use up-to-date alignment data. */
+  fix?(project: ResolvedProject, issues: Issue<N>[]): Edit[];
+  /** True if this rule's fix is applied implicitly by the load+save cycle
+   *  (e.g. mutations during resolveProject). */
+  fixViaSave?: boolean;
+}
+
+/** Declare a rule. The name and the declared layers are inferred from the literal, so `check`
+ *  is typed to exactly the inputs the rule said it reads. */
+export function defineRule<const N extends RuleName, const L extends LayerName = never, const O extends LayerName = never>(
+  rule: Rule<N, L, O>,
+): Rule<N, L, O> {
+  return rule;
+}
+
+/** Every layer a rule reads, required or not — what a caller must try to supply for it. */
+export const layersOf = (rule: Rule): readonly LayerName[] => [...(rule.needs ?? []), ...(rule.wants ?? [])];

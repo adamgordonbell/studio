@@ -1,0 +1,6 @@
+/experiments/
+/client/dist/
+.scratch/
+
+# Private overlay for CLAUDE.md (a symlink to a file outside the repo)
+/CLAUDE.local.md

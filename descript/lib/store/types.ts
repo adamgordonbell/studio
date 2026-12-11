@@ -1,0 +1,303 @@
+/**
+ * store/types.ts — Edit description types for applyEdits.
+ */
+
+import type { SeqRefId, TrackRefId } from "../id-types.js";
+
+export interface TauSpec {
+  mediaRefId?: string;  // undefined for spacer taus / text-only taus
+  offset?: number;      // omit for text-only taus (no audioSegment)
+  duration?: number;    // omit for text-only taus (no audioSegment)
+  isBlocked?: boolean;
+  speed?: number;
+  gain?: number;
+  text?: string;              // if omitted, applyEdits derives from alignment
+  /**
+   * When `text` is omitted (text derived from alignment), prepend this
+   * string to the derived text. Used by build-composition-edits to attach
+   * the leading "... " continuation marker on ellipsis-split pieces 2..N
+   * so the dump → re-parse round-trip preserves the split.
+   */
+  prependText?: string;
+  /**
+   * When true, the derived/explicit text has any trailing "\n" stripped so
+   * this tau renders contiguously with the next same-speaker tau as one
+   * paragraph in Descript UI. Set on pieces 1..N-1 of an ellipsis-split.
+   */
+  continuesAsParagraph?: boolean;
+  suppressAutoMerge?: boolean; // prevent Descript from auto-merging adjacent taus
+  effects?: import("../types.js").Effect[];  // compressor, limiter, EQ, etc.
+  isScriptClip?: boolean;     // text-only tau (no audioSegment)
+  defaultSpeakerId?: string;  // voice speakerId for script clip taus
+}
+
+/** Marker anchored to a tau (appears on noAudioTrack as a heading label). */
+export interface MarkerSpec {
+  text: string;         // e.g. "## Introduction"
+  tauIndex: number;     // index into the specs array for the anchor tau
+}
+
+/** Card boundary anchored to a tau (scene break in Descript). */
+export interface CardBoundarySpec {
+  tauIndex: number;     // index into the specs array for the anchor tau
+}
+
+export type Edit =
+  | {
+      type: "replaceTau";
+      tauId: string;
+      newTaus: TauSpec[];  // 0 = remove, 1 = update, 2+ = split
+    }
+  | {
+      type: "addComposition";
+      name: string;
+      specs: TauSpec[];
+      registerInFolder?: boolean;    // add to rootCompositionFolder.items
+      addCardBoundary?: boolean;     // add cardBoundaryComponent anchored to first tau
+      markers?: MarkerSpec[];        // heading markers on noAudioTrack
+      cardBoundaries?: CardBoundarySpec[];  // card boundaries at specific taus
+      videoMetadata?: { width: number; height: number; framerateNumerator: number; framerateDenominator: number };
+      /** Track scene whose picture every card shows (video only). Defaults to the doc's
+       *  first sequence scene with videoMetadata. */
+      sequenceSceneId?: string;
+    }
+  | {
+      /** Give every effect object carrying `effectId` AFTER THE FIRST a fresh id.
+       *  Repairs the document-level "Multiple effect objects with the same id"
+       *  rejection, which blocks editing across the entire project. */
+      type: "remintDuplicateEffectIds";
+      effectId: string;
+    }
+  | {
+      /** Give every card layer carrying `layerId` AFTER THE FIRST a fresh id. Repairs the
+       *  document-level "Multiple cardLayer objects with the same id" rejection. */
+      type: "remintDuplicateCardLayerIds";
+      layerId: string;
+    }
+  | {
+      /** Make a VIDEO composition's card show `sequenceSceneId` through a layer sourced from the
+       *  composition itself: a visible layer still naming another composition (a copy made before
+       *  2026-09-26) is re-pointed, one showing a scene with no video is re-targeted, and a card
+       *  with no usable layer gets a fresh full-frame one. Fix for comp-video-card-no-source. */
+      type: "setVideoCardSource";
+      compositionId: string;
+      cardId: string;
+      sequenceSceneId: string;
+    }
+  | {
+      /** Put one anchor track of a composition back into Descript's component order (lib/
+       *  component-order.ts): a stable sort by resolved anchor time, then strictly increasing
+       *  tiebreakers where a tie or decrease remains. Anchors are untouched — only array position
+       *  and sortTiebreaker change. Fix for comp-components-unordered ("Components are in
+       *  incorrect order", which rejects the whole document at load). */
+      type: "sortCompositionComponents";
+      compositionId: string;
+      track: import("../component-order.js").OrderedTrack;
+    }
+  | {
+      /** Replace a composition's ENTIRE heading-marker set. Existing markers are
+       *  dropped and these written in their place, so headings can be added, moved
+       *  and removed — not just relabelled. Card boundaries are untouched. */
+      type: "setMarkers";
+      compositionId: string;
+      markers: { tauId: string; text: string }[];
+    }
+  | {
+      /** Rewrite existing heading-marker labels in place. Anchors are untouched —
+       *  only `text` changes — so section POSITIONS survive exactly as editing left
+       *  them and just the published wording is updated. */
+      type: "setMarkerTexts";
+      compositionId: string;
+      texts: { id: string; text: string }[];
+    }
+  | {
+      /** Replace the text of one tau in a standalone Transcript (doc.transcripts) — the
+       *  per-file transcript replaceTau doesn't reach. Text only: no timing changes. */
+      type: "setTranscriptTauText";
+      tauId: string;
+      text: string;
+    }
+  | {
+      type: "setSceneEffects";
+      sceneId: string;
+      effects: import("../types.js").Effect[];
+    }
+  | {
+      type: "copyComposition";
+      sourceCompositionName: string;
+      newName?: string;
+    }
+  | {
+      type: "deleteComposition";
+      compositionId?: string;   // either id...
+      compositionName?: string; // ...or name (resolved to id at apply time)
+    }
+  | {
+      // FULL-FIDELITY track replace — the T4 primitive of clean-into-descript.md, and the
+      // ONLY track-STT edit (the old count-locked setWord / setTrackTranscript were retired
+      // with the clean-import path). Replaces the whole
+      // track from timed `FormattedWord[]`: it sets `mediaRef…voiceover.metadata.alignment`
+      // wholesale (bare/start/end/speaker), then re-renders every scene tau + the standalone
+      // Transcript from the words whose `startTime` falls in the tau's audio span (formatted +
+      // trailing). Count-FREE and time-placed, so it carries corrections, merges (N→1), splits
+      // (1→N) and paragraph breaks (the `\n` lives in `trailing`) in one pass. Pair with a
+      // trailing rebuildSequenceAlignment to roll up into the combined sequence + compositions.
+      type: "setTrackWords";
+      trackMediaRefId: TrackRefId;
+      newWords: import("../types.js").FormattedWord[];
+    }
+  | {
+      // Remove named feature flags from a composition's `features` map (deleting
+      // the map when it empties). Descript writes e.g. `shorten_word_gaps: true`
+      // when its AI feature is APPLIED to a comp; the flag itself later crashes the
+      // editor when the feature is reopened (see lint rule comp-shorten-gaps-flag).
+      type: "removeCompositionFeatures";
+      compositionId: string;
+      features: string[];
+    }
+  | {
+      // Sequence time stretched by `delta` at sequence point `at` (a spread's paired
+      // silence insert, or its removal with a negative delta): renumber, IN ONE PASS,
+      // every composition clip that pins one of these sequences by value — offsets
+      // at/after `at` move +delta; a span containing `at` grows +delta. Clip ids,
+      // text, attributes and all other fields are untouched; the caller's trailing
+      // rebuildSequenceAlignment re-derives the text. Replaces the one-replaceTau-per-
+      // downstream-clip form (3,700 edits on a full episode, each re-finding its tau
+      // and re-carving text under the immer proxy — ~10s of a spread's wall time).
+      type: "stretchCompReferences";
+      sequenceMediaRefIds: SeqRefId[];
+      at: number;
+      delta: number;
+    }
+  | {
+      // Rebuild a sequence's combined alignment from per-track alignments,
+      // applying cross-talk dedup. Recovers words that Descript's original
+      // merger silently dropped due to upstream overlong alignment words.
+      // Cascades into all compositions referencing the sequence (refreshes tau text).
+      // `preserveCompText: true` skips the comp tau text rewrite — used when
+      // a prior cascade already set comp text from resolved alignment, and
+      // re-rendering from `merged` would clobber comp-level paragraph formatting.
+      // `full: true` re-derives the WHOLE sequence (with the app's roll-up, lib/text/app-rollup.ts).
+      // Default is partial: only spans whose track words changed in this batch are re-merged;
+      // the stored words are kept everywhere else.
+      // `spans` (sequence seconds) are re-merged too even though no track word changed there —
+      // a repair of the stored words at known spots (seq-stored-vs-rebuilt), not a full re-merge.
+      // Never pair `full` with `preserveCompText`: a full re-merge changes words inside comp
+      // taus, so keeping their old text is drift by construction.
+      type: "rebuildSequenceAlignment";
+      sequenceMediaRefId: SeqRefId;
+      preserveCompText?: boolean;
+      full?: boolean;
+      spans?: [number, number][];
+    }
+  | {
+      /**
+       * Lay an AUDIO-ONLY clip of `mediaRefId` [offset, offset+duration) on a composition as a
+       * pinned layer that starts where `anchorTauId` starts — the app's "add media as a layer"
+       * with the video channel off. Writes one `PinScene` (doc.pinScenes) holding the clip and
+       * one `sceneComponent` on the composition's `pins` track anchored to the tau at location 0,
+       * exactly the structure the Descript app writes (see PinComponent / PinScene in lib/types.ts
+       * for the app-made projects this mirrors). The clip's text is carved from the ref's
+       * alignment for the span so it pairs word-for-word whatever scene types Descript's validity
+       * check reaches. Ids are deterministic (seeded off the anchor tau + span), so re-applying the
+       * same pin is refused rather than duplicated. The verb behind `descript patch-word`.
+       */
+      type: "addAudioPin";
+      compositionId: string;
+      anchorTauId: string;
+      mediaRefId: string;
+      /** Source seconds in the ref's own clock (audioSegment.offset space). */
+      offset: number;
+      duration: number;
+      /** Layer name in the app's timeline; defaults to the media's display name. */
+      name?: string;
+      gain?: number;
+      /** Fade in AND out, seconds, written as the app writes a clip fade (negative duration,
+       *  shape 0 — observed on a real video project, 2026-09-26). 0/undefined = none. */
+      fade?: number;
+    }
+  | {
+      /**
+       * A MUSIC LAYER: an audio-only clip of `mediaRefId` (a dropped WAV) pinned on a composition,
+       * anchored by tau + CHARACTER INDEX + a fractional-second nudge — the shape today's Descript
+       * app writes when a WAV is dropped on the timeline as a layer (captured 2026-10-23 on the
+       * throwaway clone a41f0de1; test/fixtures/music-layer/app-made-layer.slim.json). Differs from
+       * `addAudioPin` (patch-word) in: positive, independent `audioFades`; optional volume
+       * automation (`audioSegment.effects[] = {type:"volume", keyframes}`); the component carries
+       * `endAnchor: endOfComposition`, `location` and `offsetFromBaseTime`; the scene has no cues
+       * track and no `channels` flag; the clip text is "" when the ref has no words. Ids are
+       * deterministic (seeded off anchor + nudge + ref + span + `seed`), so re-applying the same
+       * layer is refused. Built by lib/music-beds.ts (`descript beds`).
+       */
+      type: "addMusicLayer";
+      compositionId: string;
+      anchorTauId: string;
+      /** Character index into the anchor tau's `text.string` (an integer caret position). */
+      location: number;
+      /** Seconds added to the anchor's time; signed. */
+      offsetFromBaseTime: number;
+      mediaRefId: string;
+      /** Source seconds of the ref (audioSegment.offset space). */
+      offset: number;
+      duration: number;
+      name?: string;
+      /** audioSegment.gain (linear). Default 1. */
+      gain?: number;
+      /** Seconds, POSITIVE (today's app form). 0/undefined = no fade on that edge. */
+      fadeIn?: number;
+      fadeOut?: number;
+      /** Volume automation: `offset` = seconds into the clip, `value` = linear gain multiplier. */
+      keyframes?: { offset: number; value: number }[];
+      /** Disambiguates two otherwise identical layers in one plan (part of the id seed). */
+      seed?: string;
+    }
+  | {
+      /**
+       * Register a media file in the document: push `mediaRef` into the media library and the root
+       * media-file folder, and (when given) its per-file `transcript` scene into `transcripts` and
+       * the root media folder — what the app writes for a dropped file and what create-project
+       * writes for each recording. Every id is in the payload (minted by the caller, never here).
+       * Refused when a ref with that id already exists. Built by lib/media-ref.ts.
+       */
+      type: "addMediaRef";
+      mediaRef: import("../types.js").MediaRef;
+      transcript?: import("../types.js").Transcript;
+    }
+  | {
+      // Grow (or shrink) a sequence's recorded length metadata after a
+      // length-CHANGING track-scene edit (spread). Redact-style edits are
+      // length-preserving and never needed this; a spread inserts real time, so
+      // the sequence mediaRef's audio.duration and the combined transcript's
+      // timeline tau must stretch by the same delta or Descript shows a ragged
+      // sequence. The track scenes themselves need nothing — their lengths are
+      // the sum of their taus.
+      type: "adjustSequenceDuration";
+      sequenceMediaRefId: SeqRefId;
+      deltaSeconds: number;
+    }
+  | {
+      /** Reorder a composition's clips: lift the `tauIds` (in the order given) out of the
+       *  timeline and reinsert them as one block before `beforeTauId` (null = the end). The
+       *  taus themselves are untouched — same ids, spans and text — so nothing is carved and
+       *  no text can drift; anchors follow their source words via the batch reanchor. All ids
+       *  must sit in the same composition. */
+      type: "moveTaus";
+      tauIds: string[];
+      beforeTauId: string | null;
+    }
+  | {
+      /** Insert new composition clips right after `afterTauId`, leaving that tau untouched. Text
+       *  is carved from the source alignment for each spec's own span (as replaceTau does); ids
+       *  are deterministic off the anchor. Restores audio a cut removed (comp-push). */
+      type: "insertTaus";
+      afterTauId: string;
+      newTaus: TauSpec[];
+    }
+  | {
+      /** Re-anchor existing heading markers (by component id) to a tau + character location,
+       *  keeping every other field, then restore component order. Moves a section boundary
+       *  without touching audio (comp-push). */
+      type: "setMarkerAnchors";
+      compositionId: string;
+      anchors: { markerId: string; tauId: string; location: number }[];
+    };

@@ -1,0 +1,251 @@
+import tseslint from "typescript-eslint";
+
+export default tseslint.config(
+  { ignores: ["reference/**", "client/dist/**"] },   // client/dist holds the built app.js bundle, not source
+  { files: ["lib/**/*.ts", "cli/**/*.ts", "test/**/*.ts", "client/**/*.ts"] },
+  ...tseslint.configs.recommended,
+  {
+    rules: {
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
+    },
+  },
+  // Type information for the type-aware rules below. Two TypeScript programs: the root one covers
+  // lib/, cli/ and test/; client/ has its own (DOM libs) in client/tsconfig.check.json.
+  {
+    files: ["lib/**/*.ts", "cli/**/*.ts", "test/**/*.ts"],
+    languageOptions: { parserOptions: { project: ["./tsconfig.json"], tsconfigRootDir: import.meta.dirname } },
+  },
+  {
+    files: ["client/**/*.ts"],
+    languageOptions: { parserOptions: { project: ["./client/tsconfig.check.json"], tsconfigRootDir: import.meta.dirname } },
+  },
+  {
+    files: ["lib/**/*.ts", "cli/**/*.ts", "client/**/*.ts"],
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-base-to-string": "error",
+      "@typescript-eslint/switch-exhaustiveness-check": "error",
+      "@typescript-eslint/no-unnecessary-type-assertion": "error",
+    },
+  },
+  // An unawaited promise in a test is a test that can pass wrongly.
+  {
+    files: ["test/**/*.ts"],
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+    },
+  },
+  // Audio concern: cannot import transport, text, build, or descript-api
+  {
+    files: ["lib/audio/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["../transport/*", "../text/*", "../build/*", "../descript-api*"],
+          message: "Audio files cannot import transport, text, build, or descript-api modules.",
+        }],
+      }],
+    },
+  },
+  // Text/LLM concern: cannot import transport, audio, build, descript-api, or document model
+  {
+    files: ["lib/text/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["../transport/*", "../audio/*", "../build/*", "../descript-api*",
+                  "../types*", "../doc-helpers*", "../script*"],
+          message: "Text-layer files cannot import transport, audio, build, or document model modules.",
+        }],
+      }],
+    },
+  },
+  // Build concern: cannot import transport or descript-api
+  {
+    files: ["lib/build/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["../transport/*", "../descript-api*", "../audio/*", "../text/*"],
+          message: "Build files cannot import transport, audio, or text modules directly.",
+        }],
+      }],
+    },
+  },
+  // Store layer boundary: operation/bridge files must use ProjectStore, not transport
+  {
+    files: [
+      "lib/remove-continuers*.ts",
+      "lib/remove-fillers*.ts",
+      "lib/redact-bleeds*.ts",
+      "lib/apply-strikes*.ts",
+      "lib/paragraphize*.ts",
+      "lib/clean-transcript*.ts",
+      "lib/remove-retakes*.ts",
+      "lib/apply-effects*.ts",
+      "lib/create-composition*.ts",
+      "lib/copy-composition*.ts",
+    ],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["./transport/*", "./transport"],
+          message: "Operation files must use ProjectStore, not transport directly.",
+        }],
+      }],
+    },
+  },
+  // Store internals: only project-store.ts may import transport
+  {
+    files: ["lib/store/**/*.ts"],
+    ignores: ["lib/store/project-store.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["../transport/*", "../transport"],
+          message: "Only project-store.ts may import transport. Other store files must be pure.",
+        }],
+      }],
+    },
+  },
+  // Sequence alignment writes: only sequence-alignment.ts, create-project.ts, and
+  // restore-alignment.ts may write voiceover.metadata.alignment directly.
+  // restore-alignment deliberately restores a track's raw SOURCE alignment from a
+  // backup (its whole purpose), then rebuilds sequences and gates on
+  // validateDocumentDeep before save. Doc-helpers' clamp mutates endTimes in place
+  // (preserves word count) so it does not match this selector. See
+  // lib/store/sequence-alignment.ts for the invariant. validity-and-drift.md for
+  // full rationale.
+  {
+    files: ["lib/**/*.ts", "cli/**/*.ts"],
+    ignores: [
+      "lib/store/sequence-alignment.ts",
+      "cli/create-project.ts",
+      "cli/restore-alignment.ts",
+    ],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "AssignmentExpression[left.property.name='alignment'][left.object.property.name='metadata']",
+        message: "Direct writes to `metadata.alignment` break the four-structure invariant. Use writeSequenceAlignment / rebuildSequenceFromTracks from lib/store/sequence-alignment.ts. See descript/docs/validity-and-drift.md.",
+      }],
+    },
+  },
+  // ── FST web client (client/) — mechanical enforcement of the module-split architecture ──────
+  // (module-split ground rules). The command registry is the one cross-feature
+  // seam; these blocks make the "widgets never import each other / main is the entry / util is a
+  // pure leaf" rules ERRORS, not conventions. Defense-in-depth with test/widget-boundaries.test.ts.
+  //
+  // no-unused-vars stays warn (inherited) but with caughtErrors off — the verbatim bodies use bare
+  // `catch(e){}` / `catch(_){}` throughout.
+  {
+    files: ["client/**/*.ts"],
+    rules: {
+      // The verbatim-moved bodies lean on the `cond && sideEffectCall()` short-circuit idiom
+      // (e.g. media.audio && media.audio.pause()) throughout — deliberate conditional calls, not
+      // dead expressions. Off for client only, for that verbatim style.
+      "@typescript-eslint/no-unused-expressions": "off",
+      "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", caughtErrors: "none" }],
+    },
+  },
+  // Nobody imports main.ts — it is the boot entry (esbuild's single entryPoint). Applies to every
+  // client file except main.ts itself. (The widgets/util/edits blocks below RESTATE this pattern:
+  // no-restricted-imports does not merge across flat-config blocks — the last matching block wins,
+  // so each more-specific block must carry the full pattern set for the files it targets.)
+  {
+    files: ["client/**/*.ts"],
+    ignores: ["client/main.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["./main.js", "./main", "../main.js", "../main"],
+          message: "Nothing imports main.ts — it is the boot entry. Depend on a leaf/widget module or dispatch through the command table (exec).",
+        }],
+      }],
+    },
+  },
+  // Widgets never import each other, main.ts, or edits-controller. Cross-feature calls go through
+  // commands (exec("problems.next")) or shared store slices — the one sanctioned shared surface
+  // beyond that is the drawSrc Ctx handle passed at mount.
+  {
+    files: ["client/widgets/**/*.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [
+          {
+            group: ["./*", "../widgets/*"],
+            message: "Widgets never import another widget — cross-feature calls go through commands (exec) or shared store slices.",
+          },
+          {
+            group: ["../main.js", "../main", "../edits-controller.js", "../edits-controller"],
+            message: "Widgets never import main.ts (the entry) or edits-controller — dispatch edits through the command table (exec).",
+          },
+        ],
+      }],
+    },
+  },
+  // edits-controller is widget-neutral (no DOM lane of its own). It must not import any widget or
+  // main.ts — any surface invokes an edit through the command table, which is what keeps the table
+  // honest. (It legitimately imports the leaves store/apply/time/peaks/util + lib/.)
+  {
+    files: ["client/edits-controller.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [
+          {
+            group: ["./widgets/*"],
+            message: "edits-controller is widget-neutral — never import a widget; surfaces invoke edits through the command table (exec).",
+          },
+          {
+            group: ["./main.js", "./main"],
+            message: "Nothing imports main.ts — it is the boot entry.",
+          },
+        ],
+      }],
+    },
+  },
+  // util.ts is the pure DOM-free leaf: it imports NOTHING (type-only imports allowed if ever needed).
+  // Keeping it dependency-free is what lets every widget import it without dragging in a graph.
+  {
+    files: ["client/util.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["*"],
+          allowTypeImports: true,
+          message: "util.ts is the pure leaf (DOM-free formatters) — it imports nothing. Keep it dependency-free.",
+        }],
+      }],
+    },
+  },
+  // CLI scripts should use ProjectStore, not transport directly
+  {
+    files: ["cli/**/*.ts"],
+    ignores: [
+      "cli/shared.ts",
+      "cli/clone-project.ts",
+      "cli/create-backup.ts",
+      "cli/import-with-commits.ts",
+      "cli/create-project.ts",
+      "cli/replace-media.ts", // fetch + repoint-mediaRef + editProjectInPlace, same transport pattern as create-project
+      "cli/validate-project.ts",
+      "cli/info-project.ts",
+      "cli/export-edits.ts",
+      "cli/pull-take.ts",
+      "cli/sync-motion.ts",
+      "cli/pull-sources.ts",
+      "cli/lint-project.ts",
+      "cli/fst-serve.ts", // viewer lists projects + mints a fresh JWT — legitimately transport-level
+      "cli/fst-backend.ts", // the one place fst-serve reaches Descript (load, commit, audio, head, list)
+      "cli/export.ts", // official-API publish client (lib/transport/public-api.ts) — a transport, not a doc operation
+    ],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["../lib/transport/*", "../lib/transport"],
+          message: "CLI scripts should use ProjectStore, not transport directly. If this is a transport-level script, add it to the exceptions in eslint.config.ts.",
+        }],
+      }],
+    },
+  },
+);

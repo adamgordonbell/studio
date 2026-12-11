@@ -1,0 +1,117 @@
+// What a deck marks for Studio: regions (holes Studio fills with video) and over content (drawn on top of those
+// videos, captured alone with alpha; render.ts). Found without a browser: from the deck's build when there is
+// one (is the add-on's Region or Over component in the bundle? A component is only bundled when something uses
+// it, however that something is written), plus the bare attributes in the deck's text; from the text alone
+// before a build exists. The capture checks the page against the answer (render.ts).
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Composition, OverlayEntry } from "../types/composition";
+import { deckSources, readDeckDeps } from "./hash";
+
+/** The deck's own files: where its slides are written and its components (hash.ts deckSources). */
+export const deckFiles = (entry: string): string[] => deckSources(entry).filter((f) => fs.statSync(f).isFile());
+
+/** Whether any of the deck's files match `re`. */
+function deckMentions(entry: string, re: RegExp): boolean {
+  return deckFiles(entry).some((f) => re.test(fs.readFileSync(f, "utf8")));
+}
+
+const ADDON_COMPONENTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../deck/addon/components");
+
+/** A pattern for a marker tag, or any add-on component built on it (<Stage> has regions and over content). */
+function marker(tag: string, attr: string): RegExp {
+  const names = [tag];
+  if (fs.existsSync(ADDON_COMPONENTS))
+    for (const f of fs.readdirSync(ADDON_COMPONENTS)) {
+      const name = path.basename(f, ".vue");
+      if (
+        f.endsWith(".vue") &&
+        name !== tag &&
+        new RegExp(`<${tag}\\b`).test(fs.readFileSync(path.join(ADDON_COMPONENTS, f), "utf8"))
+      )
+        names.push(name);
+    }
+  return new RegExp(`<(${names.join("|")})\\b${attr ? `|${attr}` : ""}`);
+}
+
+/** Whether the deck's build has any of these add-on components in it. undefined: no build to ask. */
+function bundles(buildDir: string | undefined, names: string[]): boolean | undefined {
+  const deps = readDeckDeps(buildDir);
+  if (!deps) return undefined;
+  const files = new Set(names.map((n) => path.join(ADDON_COMPONENTS, `${n}.vue`)));
+  return deps.modules.some((m) => files.has(m));
+}
+
+/** Whether a deck marks any regions: a Region or Clip (or a component built on one), or data-studio-region. */
+export const usesRegions = (entry: string, buildDir?: string) =>
+  (bundles(buildDir, ["Region", "Clip"]) ??
+    (deckMentions(entry, marker("Region", "")) || deckMentions(entry, /<Clip\b/))) ||
+  deckMentions(entry, /data-studio-region/);
+
+/** Whether a deck draws anything over Studio's videos: an Over (or a component built on it), or data-studio-over. */
+export const usesOver = (entry: string, buildDir?: string) =>
+  (bundles(buildDir, ["Over"]) ?? deckMentions(entry, marker("Over", ""))) || deckMentions(entry, /data-studio-over/);
+
+/** The over pass's video beside the deck's: deck.mp4 → deck.over.webm */
+export const overFileFor = (video: string) => video.replace(/\.mp4$/, "") + ".over.webm";
+
+/** The over layer sits above region shots (2) and list panels (5), below captions (7) and the PiP (9). */
+export const OVER_Z = 6;
+/** A PiP that fills one of the deck's regions is part of the slide: it sits with the region shots (2), under
+ * Studio's own graphics (img 3, overlays 4, list panels 5) and the over pass (layRegionPips). */
+export const REGION_PIP_Z = 2.5;
+
+/**
+ * Put each deck's over pass on top of the videos that fill its regions: one `deck-over` entry per stretch where
+ * the deck is the base video. The deck runs on the composition clock, so the entry plays the over video from its
+ * own start time. A switch's fade into or out of the deck fades the over layer with it.
+ * `overs`: the deck's video path (as the video entries name it) → its over pass's path.
+ */
+export function attachDeckOver(composition: Composition, overs: Record<string, string>): void {
+  if (!Object.keys(overs).length) return;
+  const video = composition.layers.find((l) => l.name === "video");
+  if (!video) return;
+  const entries: OverlayEntry[] = [];
+  const all = video.entries as OverlayEntry[];
+  for (let i = 0; i < all.length; i++) {
+    const src = all[i].props.src as string;
+    const over = overs[src];
+    if (!over) continue;
+    let j = i;
+    while (j + 1 < all.length && all[j + 1].props.src === src && all[j + 1].startMs <= all[j].endMs + 1) j++;
+    const fadeInMs = (all[i].props.enter as { durationMs?: number } | undefined)?.durationMs ?? 0;
+    const fadeOutMs = (all[j + 1]?.props.enter as { durationMs?: number } | undefined)?.durationMs ?? 0;
+    // a switch away fades the next track in over the deck after the deck's last entry ends: run on through it
+    const endMs = Math.min(composition.durationMs, all[j].endMs + fadeOutMs);
+    entries.push({
+      startMs: all[i].startMs,
+      endMs,
+      component: "deck-over",
+      props: { src: over, fromMs: all[i].startMs, durMs: endMs - all[i].startMs, fadeInMs, fadeOutMs },
+    });
+    i = j;
+  }
+  if (entries.length) composition.layers.push({ name: "deck-over", zIndex: OVER_Z, entries });
+}
+
+/**
+ * Move the PiPs placed in a deck's regions (`active deck pip=head pos=region:<id>`) out of the PiP layer (9, above
+ * everything Studio draws) into the slide's plane: over the region shots, under Studio's graphics and the deck's
+ * over pass. A camera that is the whole frame in a slide's hole would otherwise cover every overlay (a name card,
+ * a kit graphic) and every list. Run after the passes that find the PiPs by the layer's name.
+ */
+export function layRegionPips(composition: Composition): void {
+  const pip = composition.layers.find((l) => l.name === "pip");
+  if (!pip) return;
+  const inRegion = (e: unknown) => {
+    const pos = (e as OverlayEntry).props.pos;
+    return typeof pos === "string" && pos.startsWith("region:");
+  };
+  const region = pip.entries.filter(inRegion);
+  if (!region.length) return;
+  pip.entries = pip.entries.filter((e) => !inRegion(e));
+  if (!pip.entries.length) composition.layers.splice(composition.layers.indexOf(pip), 1);
+  composition.layers.push({ name: "pip-region", zIndex: REGION_PIP_Z, entries: region });
+  composition.layers.sort((a, b) => a.zIndex - b.zIndex);
+}

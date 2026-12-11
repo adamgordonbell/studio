@@ -1,0 +1,5 @@
+outs:
+- md5: 9bf940b7b92c8c08f64783096bf9e504
+  size: 28800078
+  hash: md5
+  path: adam-5min.wav

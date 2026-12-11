@@ -1,0 +1,53 @@
+/**
+ * build/draft-registry.ts — which draft file a composition was built from.
+ *
+ * `descript build` writes the pairing; `descript lint --draft` can declare one for a
+ * composition built before this existed. Kept per project in `.draft-manifests/<projectId>.json`
+ * as `{ "<composition name>": "<absolute path>" }` — local state, like the source-WAV manifest.
+ * (A sequence's transcript file is recorded in the same manifest; see the end of this file.)
+ * The draft is the reference the comp-draft-missing lint holds a composition to.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", ".draft-manifests");
+const fileFor = (projectId: string, dir: string) => path.join(dir, `${projectId}.json`);
+
+export function readDraftManifest(projectId: string, dir: string = DIR): Record<string, string> {
+  try {
+    const m: unknown = JSON.parse(fs.readFileSync(fileFor(projectId, dir), "utf8"));
+    return m && typeof m === "object" ? (m as Record<string, string>) : {};
+  } catch {
+    return {}; // none yet, or unreadable
+  }
+}
+
+/** The draft a composition was built from, or null when none is recorded or the file is gone. */
+export function draftPathFor(projectId: string, compName: string, dir: string = DIR): string | null {
+  const p = readDraftManifest(projectId, dir)[compName];
+  return p && fs.existsSync(p) ? p : null;
+}
+
+export function registerDraft(projectId: string, compName: string, draftPath: string, dir: string = DIR): void {
+  if (!projectId) throw new Error("registerDraft: no project id");
+  fs.mkdirSync(dir, { recursive: true });
+  const m = readDraftManifest(projectId, dir);
+  m[compName] = path.resolve(draftPath);
+  fs.writeFileSync(fileFor(projectId, dir), JSON.stringify(m, null, 2));
+}
+
+// ─── a sequence and its transcript file ──────────────────────────────────────
+// The other pairing: a sequence's text is meant to match the project's transcript.md one to
+// one (seq-transcript-drift). Same manifest, under a key no composition name can take.
+
+const seqKey = (sequenceLabel: string) => `sequence\u0000${sequenceLabel}`;
+
+export function transcriptPathFor(projectId: string, sequenceLabel: string, dir: string = DIR): string | null {
+  return draftPathFor(projectId, seqKey(sequenceLabel), dir);
+}
+
+export function registerTranscript(projectId: string, sequenceLabel: string, transcriptPath: string, dir: string = DIR): void {
+  registerDraft(projectId, seqKey(sequenceLabel), transcriptPath, dir);
+}

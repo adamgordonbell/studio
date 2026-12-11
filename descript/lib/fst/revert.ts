@@ -1,0 +1,719 @@
+/**
+ * fst/revert.ts — per-entry unresolve (edit-history slice 3): compute the compensating
+ * `applyEdits` batch that reverts one recorded action, or the reason it can't.
+ *
+ * Selective revert is a COMPENSATING EDIT, not a history rewind (the git model: revert =
+ * new commit). This module is the design's "one function": the guard IS the compute —
+ * the ↩ button greys on the returned reason, clicking applies the batch it already
+ * computed, so guard-vs-apply drift is impossible by construction.
+ *
+ * Verbs are demand-driven. Today: `silence` lanes (redact-family — replace the recorded
+ * span's slice of the gain:0 spacer with the audio it displaced; length-preserving, so
+ * the group stays aligned exactly as redact left it). All inverses are ordinary
+ * `replaceTau` specs through the normal edit engine — never hand-built taus (post-
+ * incident minting rules). Multi-lane atomicity: EVERY recorded lane must pass, and the
+ * batch restores all of them together, or nothing — a single-lane revert manufactures
+ * exactly the lane-drift corruption class of the 2026-07-17 incident.
+ */
+
+import { asRef, later } from "../clock-types.js";
+import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
+import type { Edit, TauSpec } from "../store/types.js";
+import { activeWordsInRange } from "../refresh-composition.js";
+import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
+import { renderFormattedWords } from "../text/formatted-word.js";
+import { MIN_TRIM_DUR, trackSpeakerName, buildTrackRedactBatchEdits, buildCompCutBatchEdits } from "./edits.js";
+import type { ActionEntry } from "./resolved.js";
+import { type AppliedLane, type Band } from "./action-log.js";
+import { attributableLanes } from "./resolved.js";
+import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
+import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
+import type { Seg } from "../coordinate-clock.js";
+import type { TrackName } from "../id-types.js";
+
+export type RevertPlan = { ok: true; edits: Edit[] } | { ok: false; reason: string };
+
+/** Band-edge tolerance (s): above float noise, far below MIN_TRIM_DUR. */
+const EPS = 5e-3;
+
+/** Every lane kind this module knows how to invert. A kind missing here is a hole in the
+ *  log, so the refusal names it rather than pretending the row is unrecorded. */
+const REVERTIBLE_KINDS = new Set<AppliedLane["kind"]>(["silence", "cut", "restore", "mute", "unmute"]);
+
+/**
+ * Compute the compensating batch for one recorded action against the LIVE project.
+ * Never precomputed/stored — the doc can change through paths the log never sees
+ * (external CRDT commits, merges, a repair CLI); a stale stored inverse applied blind
+ * is a corruption vector.
+ *
+ * THE ONE EXCEPTION is `entry.inverse` (routed below), and it is narrow on purpose. An
+ * inverse may be stored only when it addresses something STABLE and carries NO TAU
+ * GEOMETRY — an effects list keyed by `sceneId`, a composition keyed by name. Those two
+ * properties are what make staleness impossible rather than merely unlikely: there is no
+ * span for a later edit to shift, and the address survives any amount of tau surgery. An
+ * op whose inverse mentions an offset, a duration, a band or a tau id does NOT qualify,
+ * however convenient it looks — it goes through `applied` and is recomputed here against
+ * the live document. Scrutinize the next op that wants this field against both properties.
+ */
+export function computeRevert(project: ResolvedProject, entry: ActionEntry): RevertPlan {
+  // Spread is length-CHANGING (it inserts silence), so it carries no revertible
+  // audio lanes; it records its plan instead and the inverse is recomputed against
+  // the live doc (pull the injected silence, un-renumber comp refs, shrink + rebuild).
+  if (entry.spread) {
+    const r = computeSpreadRevertEdits(project, entry.spread);
+    return "reason" in r ? { ok: false, reason: r.reason } : { ok: true, edits: r.edits };
+  }
+  // Reverting a spread's REVERT is a redo: re-apply the recorded plan verbatim. Must come
+  // before the lane path — a spread revert's lanes describe the comp-clip shift its removal
+  // caused (dozens of cut/restore pairs across every composition), so inverting them re-cuts
+  // composition spans rather than re-inserting the silence.
+  if (entry.spreadRedo) {
+    const r = spreadEditsFromPlan(project, entry.spreadRedo);
+    return "reason" in r ? { ok: false, reason: r.reason } : { ok: true, edits: r.edits };
+  }
+  // A DECLARED hole: the write has no storable inverse and said so at capture time. Answer
+  // with its reason rather than the generic no-applied-data one below, which would send the
+  // reader looking for a missing recording that is in fact a documented limitation.
+  if (entry.uninvertible) {
+    return { ok: false, reason: entry.uninvertible };
+  }
+  // Stored inverse — the ops that touch no tau, so the lane path has nothing to invert (see
+  // the exception note above for when a row is allowed to carry one). These are ordinary
+  // Edits and go through the same appliers as everything else; nothing here hand-builds a
+  // document node. Must come BEFORE the lane path: a batch carrying an inverse produced no
+  // lanes by definition, and falling through would refuse it as unrecorded.
+  if (entry.inverse && entry.inverse.length > 0) {
+    return { ok: true, edits: entry.inverse };
+  }
+  const lanes = attributableLanes(entry);
+  if (!lanes || lanes.length === 0) {
+    return { ok: false, reason: "recorded before revert support (no applied data) — use undo" };
+  }
+  const unsupported = lanes.find((l) => !REVERTIBLE_KINDS.has(l.kind));
+  if (unsupported) {
+    return { ok: false, reason: `revert of ${unsupported.kind} (${entry.op}) not supported yet — use undo` };
+  }
+  const edits: Edit[] = [];
+  const touchedTracks = new Set<string>();
+  // Re-project each source-anchored lane onto the CURRENT sequence before locating it,
+  // so a length-changing edit (a spread) landing before it since it was recorded
+  // doesn't strand its stored sequence coordinates. Clocks built once, only if needed.
+  let clocks: Map<TrackName, Seg[]> | null = null;
+  const refresh = (lane: AppliedLane): AppliedLane => {
+    if (!lane.src) return lane;
+    if (!clocks) clocks = sceneClocks(project);
+    return refreshFromSource(lane, clocks);
+  };
+
+  // PASS 1 — the flag lanes, resolved against the LIVE doc into per-tau requests. They run
+  // first because they are the only lanes that DON'T emit their own edit up front: a mute
+  // band and a collateral gap band from the same strike routinely land on the same live tau
+  // (the gap after a struck run is hosted by the struck clip itself), and two replaceTaus on
+  // one tau cannot both land — the failure that produced blocker 1. So the flip is expressed
+  // as a request, folded into whatever geometry edit the other lanes build for that tau, and
+  // emitted on its own only for taus nobody else touches.
+  const flagPlan = planFlagFlips(project, lanes.filter((l) => l.kind === "mute" || l.kind === "unmute").map(refresh));
+  if ("reason" in flagPlan) return { ok: false, reason: flagPlan.reason };
+
+  for (const rawLane of lanes) {
+    if (rawLane.kind === "mute" || rawLane.kind === "unmute") continue; // pass 1
+    const lane = rawLane.kind === "cut" ? refresh(rawLane) : rawLane;
+    if (lane.kind === "cut") {
+      const r = revertCutLane(project, lane, flagPlan);
+      if ("reason" in r) return { ok: false, reason: r.reason };
+      edits.push(...r.edits);
+      continue; // comp-level: no sequence rebuild (matches buildFillerCutEdit)
+    }
+    if (lane.kind === "restore") {
+      const r = revertRestoreLane(project, lane);
+      if ("reason" in r) return { ok: false, reason: r.reason };
+      edits.push(...r.edits);
+      if (r.trackMediaRefId) touchedTracks.add(r.trackMediaRefId);
+      continue;
+    }
+    const r = revertSilenceLane(project, lane);
+    if ("reason" in r) return { ok: false, reason: r.reason };
+    edits.push(...r.edits);
+    touchedTracks.add(r.trackMediaRefId);
+  }
+  // PASS 3 — stamp the requested flags onto the batch: fold each into the geometry edit that
+  // already addresses its tau, and mint a bare flip for the rest.
+  const stamped = stampFlagFlips(edits, flagPlan);
+  if ("reason" in stamped) return { ok: false, reason: stamped.reason };
+  const out = stamped.edits;
+  // One alignment rebuild per affected sequence, after all lane replaces (the standard
+  // batch assembly — same shape as buildTrackRedactBatchEdits).
+  for (const seq of project.sequences) {
+    if (seq.tracks.some((tr) => touchedTracks.has(tr.mediaRef.id))) {
+      out.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
+    }
+  }
+  return { ok: true, edits: out };
+}
+
+// ─── mute / unmute (apply-strikes) ───────────────────────────────────────────
+
+/**
+ * One live tau whose `isBlocked` must change, and what it must become. The whole flip is
+ * expressed this way — never as an edit of its own until pass 3 — because a strike's mute
+ * band and its collateral gap band land on the same tau often enough that emitting both as
+ * independent `replaceTau`s would put two edits on one tau, where only the first can land.
+ */
+interface FlagFlip {
+  tauId: string;
+  /** the recorded band's slice of that tau, on the lane ref's source clock */
+  span: Band;
+  /** the whole live tau, so the stamp can tell "band covers the tau" from "band covers part" */
+  tauSpan: Band;
+  /** what `isBlocked` must become */
+  blocked: boolean;
+  /** the tau's own audio params, for the bare-flip edit pass 3 may have to mint */
+  seg: { mediaRefId: string; offset: number; duration: number; speed?: number; gain?: number };
+  text: string;
+}
+
+/** The comp or track tau list a lane's bands live in, resolved the same way the other lane
+ *  reverts resolve theirs — by recorded name first, else by any clip on the lane's ref. */
+function laneTaus(project: ResolvedProject, lane: AppliedLane): { taus: Tau[] } | { reason: string } {
+  if (lane.track || !lane.comp) {
+    const track =
+      (lane.track && project.tracks.find((t) => trackSpeakerName(project, t) === lane.track)) ||
+      project.tracks.find((t) => t.scene.timeline.superTau.taus.some((x) => x.audioSegment?.mediaRefId === lane.refId));
+    if (track) return { taus: track.scene.timeline.superTau.taus };
+    if (lane.track) return { reason: `track "${lane.track}" no longer in the project` };
+  }
+  const rc =
+    (lane.comp && project.compositions.find((c) => c.composition.name === lane.comp)) ||
+    project.compositions.find((c) =>
+      c.composition.timeline?.superTau?.taus?.some((t) => t.audioSegment?.mediaRefId === lane.refId),
+    );
+  if (!rc) return { reason: `composition "${lane.comp ?? "?"}" no longer in the project` };
+  return { taus: rc.composition.timeline.superTau.taus };
+}
+
+/**
+ * Turn the flag lanes into per-tau flip requests against the LIVE document.
+ *
+ * Two things are checked here and one is deliberately left to `stampFlagFlips`. Checked: every
+ * covering tau is still in the state the row says it left it in (else someone got there first),
+ * and the covering taus still span the whole band (else part of it was cut away). Left open: a
+ * covering tau that SPILLS past the band. That is not automatically staleness — the ordinary
+ * strike redo produces it, because the undo merged the struck clip with the gap it restored and
+ * the re-cut in this very batch splits them apart again. Whether the spill is resolvable depends
+ * on the edits the other lanes build, which is exactly what the stamp can see and this cannot.
+ */
+function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip[] | { reason: string } {
+  const out: FlagFlip[] = [];
+  for (const lane of lanes) {
+    // A `mute` lane records material that BECAME blocked, so its inverse unblocks — and the
+    // live taus must still be blocked for that to mean anything. `unmute` is the mirror.
+    const wantBlocked = lane.kind === "unmute";
+    const found = laneTaus(project, lane);
+    if ("reason" in found) return { reason: found.reason };
+    const what = wantBlocked ? "restored" : "struck";
+    for (const [b0, b1] of lane.bands) {
+      const hits = found.taus
+        .map((t) => ({ t, a: t.audioSegment }))
+        .filter((x) => x.a?.mediaRefId === lane.refId && x.a.offset != null && x.a.duration != null)
+        .map((x) => ({ tau: x.t, lo: x.a!.offset, hi: x.a!.offset + x.a!.duration, a: x.a! }))
+        .filter((c) => c.lo < b1 - EPS && c.hi > b0 + EPS)
+        .sort((x, y) => x.lo - y.lo);
+      if (hits.length === 0) {
+        return { reason: `the ${what} span is no longer in this ${lane.comp ? "composition" : "track"} — use undo` };
+      }
+      for (const c of hits) {
+        if ((c.tau.isBlocked === true) === wantBlocked) {
+          return { reason: `this span is already ${wantBlocked ? "muted" : "audible"} here (a later edit changed it) — use undo` };
+        }
+      }
+      let cursor = b0;
+      for (const c of hits) {
+        if (c.lo > cursor + EPS) return { reason: `part of the ${what} span is gone (a later edit removed it) — use undo` };
+        cursor = later(cursor, asRef(c.hi));
+      }
+      if (cursor < b1 - EPS) return { reason: `part of the ${what} span is gone (a later edit removed it) — use undo` };
+      for (const c of hits) {
+        out.push({
+          tauId: c.tau.id,
+          // The band's slice of this tau — the flip is only ever asked for over material the
+          // row actually recorded, never the whole tau just because it overlaps.
+          span: [asRef(Math.max(c.lo, b0)), asRef(Math.min(c.hi, b1))],
+          tauSpan: [c.lo, asRef(c.hi)],
+          blocked: wantBlocked,
+          seg: { mediaRefId: lane.refId, offset: c.lo, duration: c.a.duration, speed: c.a.speed, gain: c.a.gain },
+          text: c.tau.text?.string ?? "",
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Apply the flip requests to the assembled batch.
+ *
+ * A request whose tau another lane is already replacing is FOLDED into that edit — the flag
+ * rides on whichever new specs land inside its span — so the tau still gets exactly one
+ * `replaceTau`. A request nobody else touched mints its own: same ref, offset, duration,
+ * speed and gain, same text, one bit different. Geometry-preserving and id-preserving
+ * (replaceTau's first piece reuses the original id), which is what lets it sit in the same
+ * batch as anything else.
+ *
+ * A spec that only PARTLY overlaps a request's span is refused rather than split: the split
+ * would have to re-carve text across the new edge, and a request always addresses one whole
+ * live tau, so an overlap means the two lanes disagree about the document — exactly the
+ * situation where guessing corrupts.
+ */
+function stampFlagFlips(edits: Edit[], plan: FlagFlip[]): { edits: Edit[] } | { reason: string } {
+  if (plan.length === 0) return { edits: [...edits] };
+  const byTau = new Map<string, FlagFlip[]>();
+  for (const f of plan) byTau.set(f.tauId, [...(byTau.get(f.tauId) ?? []), f]);
+  const folded = new Set<string>();
+  for (const ed of edits) {
+    if (ed.type !== "replaceTau") continue;
+    const flips = byTau.get(ed.tauId);
+    if (!flips) continue;
+    for (const spec of ed.newTaus) {
+      if (!spec.mediaRefId || spec.offset == null || spec.duration == null) continue;
+      const s0 = spec.offset;
+      const s1 = spec.offset + spec.duration;
+      const hit = flips.find((f) => s0 < f.span[1] - EPS && s1 > f.span[0] + EPS);
+      if (!hit) continue;
+      if (s0 < hit.span[0] - EPS || s1 > hit.span[1] + EPS) {
+        // The spec reaches outside the material the row asked to flip. CLEARING a flag over a
+        // superset is safe, and is the ordinary strike revert: the only lane that widens a spec
+        // past its tau is `revertCutLane` merging back the gaps it is restoring, and that
+        // material was audible before the mute, so it wants exactly the flag the mute is losing.
+        // SETTING one over a superset would mute material nobody recorded as struck — refuse.
+        if (hit.blocked) return { reason: "this span was re-split by another part of the same revert — use undo" };
+      }
+      if (hit.blocked) spec.isBlocked = true;
+      else delete spec.isBlocked;
+    }
+    folded.add(ed.tauId);
+  }
+  const out = [...edits];
+  for (const [tauId, flips] of byTau) {
+    if (folded.has(tauId)) continue;
+    for (const f of flips) {
+      // Nothing else in this batch is splitting the tau, so the flip has to address it whole.
+      // A band covering only part of one means a later edit merged struck material with
+      // unstruck — splitting it here would have to re-carve text across a new edge, which is
+      // the guessing this module refuses to do.
+      if (f.span[0] > f.tauSpan[0] + EPS || f.span[1] < f.tauSpan[1] - EPS) {
+        return { reason: "the recorded span is now part of a larger clip (a later edit merged it) — use undo" };
+      }
+      out.push({
+        type: "replaceTau",
+        tauId,
+        newTaus: [
+          {
+            mediaRefId: f.seg.mediaRefId,
+            offset: f.seg.offset,
+            duration: f.seg.duration,
+            ...(f.seg.speed != null ? { speed: f.seg.speed } : {}),
+            ...(f.seg.gain != null ? { gain: f.seg.gain } : {}),
+            text: f.text,
+            suppressAutoMerge: true,
+            ...(f.blocked ? { isBlocked: true } : {}),
+          },
+        ],
+      });
+    }
+  }
+  return { edits: out };
+}
+
+// ─── cut (filler Remove / remove-pool rows / delete-range) ───────────────────
+
+/** Re-derive a source-anchored lane's sequence bands from its immutable track-source anchor
+ *  against the LIVE doc. Maps each source band back up through the speaking track's CURRENT
+ *  scene clock (`trackToSeq`), so a spread (or any insert) that shifted the sequence since the
+ *  edit was recorded is absorbed. Falls back to the stored bands when the track clock is gone
+ *  or any endpoint no longer plays (e.g. the source was later redacted) — the lane's own
+ *  revert then guards on the stale bands and greys, never mis-reverts. */
+function refreshFromSource(lane: AppliedLane, clocks: Map<TrackName, Seg[]>): AppliedLane {
+  if (!lane.src) return lane;
+  const segs = clocks.get(lane.src.track);
+  if (!segs) return lane;
+  const bands: Band[] = [];
+  for (const [sa, sb] of lane.src.bands) {
+    const a = trackToSeq(segs, sa);
+    const b = trackToSeq(segs, sb);
+    if (a == null || b == null || b - a < EPS) return lane; // can't re-project — use stored bands
+    bands.push([a, b]);
+  }
+  return { ...lane, bands };
+}
+
+
+/** Revert a comp-level cut: re-open exactly the recorded band inside a live removed
+ *  band, as a trim-out/extend of the neighbouring same-ref clip (or an inserted piece
+ *  when the band is an interior island of the gap). Audio/timing restore exactly; a
+ *  full-gap revert re-merges the split (tau ids differ — nothing user-visible cares).
+ *
+ *  Containment guard, learned the hard way: back-to-back cuts merge into ONE removed
+ *  band, so exact-edge matching would grey exactly the rows you most want to fine-tune.
+ *  The recorded span need only be CONTAINED in a live gap; only grey when part of it is
+ *  now audible (a later edit restored or consumed material inside it).
+ *
+ *  No explicit text needed (unlike the silence revert): a cut was comp-level, the
+ *  sequence still plays the span, so its words are still in the sequence's
+ *  formattedWords — the re-carve brings them back by construction (the trim-out rule). */
+function revertCutLane(
+  project: ResolvedProject,
+  lane: AppliedLane,
+  flagPlan: FlagFlip[],
+): { edits: Edit[] } | { reason: string } {
+  const rc =
+    (lane.comp && project.compositions.find((c) => c.composition.name === lane.comp)) ||
+    project.compositions.find((c) =>
+      c.composition.timeline?.superTau?.taus?.some((t) => t.audioSegment?.mediaRefId === lane.refId),
+    );
+  if (!rc) return { reason: `composition "${lane.comp ?? "?"}" no longer in the project` };
+  const taus: Tau[] = rc.composition.timeline.superTau.taus;
+  // Same-ref kept clips in comp order, with their source coverage.
+  const clips = taus
+    .map((t, i) => ({ t, i, a: t.audioSegment }))
+    .filter((x) => x.a?.mediaRefId === lane.refId && x.a.offset != null && x.a.duration != null)
+    .map((x) => ({ tau: x.t, order: x.i, lo: x.a!.offset, hi: x.a!.offset + x.a!.duration, a: x.a! }));
+  if (clips.length === 0) return { reason: "no clip on this source remains in the composition" };
+
+  // Pieces that grow past the original tau's span need EXPLICIT text: carveText only
+  // splits the ORIGINAL tau's own text across the new specs, so an extension can never
+  // gain back the removed words from it. Render the text from the lane ref's
+  // formattedWords (the sequence still plays the span — a cut was comp-level), the
+  // same source validateText checks against.
+  const refWords = project.sequenceWordsById.get(lane.refId) ?? [];
+  const textFor = (off: number, dur: number): string | undefined =>
+    refWords.length > 0 ? renderFormattedWords(sliceFormattedWords(refWords, off, dur)) : undefined;
+  const spec = (a: (typeof clips)[number]["a"], off: number, dur: number, withText: boolean): TauSpec => ({
+    mediaRefId: lane.refId,
+    offset: off,
+    duration: dur,
+    speed: a.speed ?? 1,
+    gain: a.gain ?? 1,
+    suppressAutoMerge: true,
+    ...(withText ? { text: textFor(off, dur) } : {}), // omitted → carve keeps the old text
+  });
+
+  const edits: Edit[] = [];
+  const targeted = new Map<string, { host: (typeof clips)[number]; bands: Band[] }>();
+  for (let [b0, b1] of lane.bands) {
+    // Absorb SUB-FRAME overhang before judging audibility. `refreshCutFromSource`
+    // re-projects the band through the SPEAKING track's scene clock; the comp is laid out
+    // on the combined-sequence clock, and the two only coincide while both tracks keep the
+    // same length. A spread nudge on the CO-SPEAKER's track breaks that: on 2026-07-29 a
+    // `spread-tight-seam` batch left every re-projection a constant 7.8ms early, so each
+    // band overhung its neighbouring clip by 7.8ms and the guard below greyed 110 rows
+    // that were plainly revertible (the band width and the live gap width still matched
+    // exactly). No edit builder emits a clip shorter than MIN_TRIM_DUR, so an overhang
+    // under one frame CANNOT be restored material — it is projection drift. Clamp it to
+    // the clip edge; anything bigger still falls through to the guard.
+    for (const c of clips) {
+      if (c.hi > b0 + EPS && c.hi - b0 < MIN_TRIM_DUR && c.hi < b1) b0 = asRef(c.hi);
+      if (c.lo < b1 - EPS && b1 - c.lo < MIN_TRIM_DUR && c.lo > b0) b1 = c.lo;
+    }
+    // Guard: audible material inside the recorded span → a later edit restored part
+    // of it (or the span was never fully cut here) — grey, use undo.
+    if (clips.some((c) => c.lo < b1 - EPS && c.hi > b0 + EPS)) {
+      return { reason: "part of the span is audible again (a later edit restored it) — use undo" };
+    }
+    // The live removed band containing the span: between the nearest same-ref clip
+    // ending at/before b0 (L) and the nearest starting at/after b1 (R). They must be
+    // ADJACENT in comp order (nothing between them) for the gap to be one clean band.
+    const L = clips.filter((c) => c.hi <= b0 + EPS).sort((x, y) => y.hi - x.hi)[0] ?? null;
+    const R = clips.filter((c) => c.lo >= b1 - EPS).sort((x, y) => x.lo - y.lo)[0] ?? null;
+    if (!L && !R) return { reason: "the removed band no longer borders any clip — use undo" };
+    if (L && R && clips.some((c) => c.order > L.order && c.order < R.order)) {
+      return { reason: "the composition was rearranged around this span — use undo" };
+    }
+    if (L && R && R.order < L.order) {
+      return { reason: "the composition was reordered here (clips no longer forward-ordered) — use undo" };
+    }
+    // Snap to the gap edges when the sliver left over would be sub-MIN (re-merge case).
+    if (L && b0 - L.hi < MIN_TRIM_DUR) b0 = asRef(L.hi);
+    if (R && R.lo - b1 < MIN_TRIM_DUR) b1 = R.lo;
+    if (b1 - b0 < MIN_TRIM_DUR) return { reason: "recorded span too small to restore" };
+
+    // Assign the band to the clip whose replaceTau will carry it: the one it abuts, else
+    // the left neighbour (interior island), else the right (a cut at comp start).
+    const host = L && b0 <= L.hi + EPS ? L : R && b1 >= R.lo - EPS ? R : (L ?? R);
+    const g = targeted.get(host.tau.id) ?? { host, bands: [] as Band[] };
+    g.bands.push([b0, b1]);
+    targeted.set(host.tau.id, g);
+  }
+
+  // One replaceTau per host clip, covering EVERY band assigned to it. Built as the union
+  // of the host's own span with its restored bands: abutting bands merge into an extension,
+  // disjoint ones stay separate interior pieces, and several bands landing in the same
+  // merged gap — the `silence` batch's normal shape once neighbouring removals coalesce —
+  // are simply more intervals in that union. Emitting them as independent replaceTaus is
+  // what could not work: the second edit would address a tau the first had already split,
+  // which is why this used to refuse with "multiple removed bands share one clip edge" and
+  // greyed 18 of 281 `silence` rows that were perfectly restorable.
+  for (const { host, bands } of targeted.values()) {
+    // A host that STAYS blocked does not absorb its restored bands. The gap after a struck run
+    // is hosted by the struck clip itself, and merging the two would mute the material coming
+    // back — one flag for two spans that need different ones. Kept apart, the host keeps its
+    // own flag and each band comes back audible.
+    //
+    // When the row also carries the `mute` lane for that host (the ordinary strike revert, both
+    // kinds on one row), the flag is about to be CLEARED, so the two spans want the same flag
+    // after all and the merge is both safe and necessary: it restores the clip as one piece, the
+    // shape the redo's re-cut needs — excising a band that is a whole standalone clip is a range
+    // delete, which `buildCompCutBatchEdits` refuses by design.
+    const clearing = flagPlan.some((f) => f.tauId === host.tau.id && !f.blocked);
+    const blockedHost = host.tau.isBlocked === true && !clearing;
+    const merged: Band[] = [];
+    const pieces: Band[] = blockedHost ? [] : [[host.lo, asRef(host.hi)]];
+    for (const [x0, x1] of [...bands, ...pieces].sort((p, q) => p[0] - q[0])) {
+      const last = merged[merged.length - 1];
+      if (last && x0 <= last[1] + EPS) last[1] = later(last[1], x1);
+      else merged.push([x0, x1]);
+    }
+    if (blockedHost) {
+      merged.push([host.lo, asRef(host.hi)]);
+      merged.sort((p, q) => p[0] - q[0]);
+    }
+    // A piece that still exactly covers the host's original span keeps the host's own text
+    // (carveText splits it); any piece that grew or is new needs text rendered explicitly.
+    const newTaus = merged.map(([p0, p1]) => {
+      const isHostSpan = Math.abs(p0 - host.lo) < EPS && Math.abs(p1 - host.hi) < EPS;
+      const s = spec(host.a, p0, p1 - p0, !isHostSpan);
+      // Never silently drop the host's mute: a piece that IS the host keeps its flag, and a
+      // piece that grew past it can't be blocked (the material outside was audible before).
+      if (isHostSpan && blockedHost) s.isBlocked = true;
+      return s;
+    });
+    edits.push({ type: "replaceTau", tauId: host.tau.id, newTaus });
+  }
+  return { edits };
+}
+
+// ─── silence (redact-family) ─────────────────────────────────────────────────
+
+interface SpacerSpan {
+  tau: Tau;
+  /** the spacer's slice of the lane's SOURCE clock (what its gain:0 gap displaced) */
+  src: Band | null; // null = unmappable (neighbour gap disagrees with spacer length)
+}
+
+/** Assign each gain:0 spacer in a track scene its displaced source range, by
+ *  interpolating between the surrounding same-ref audio taus. A run of spacers between
+ *  audio neighbours splits the gap sequentially; a run at the scene edge infers from
+ *  its one audio side; a run whose durations disagree with the neighbour gap (alignment
+ *  broken by a foreign edit) maps to null — the guard treats those as gone. */
+function mapSpacers(taus: Tau[], refId: string): SpacerSpan[] {
+  const out: SpacerSpan[] = [];
+  let run: Tau[] = [];
+  let left: { end: number } | null = null;
+  const flush = (right: { start: number } | null): void => {
+    if (run.length === 0) return;
+    const total = run.reduce((s, t) => s + (t.audioSegment?.duration ?? 0), 0);
+    let cursor: number | null = null;
+    if (left && right) cursor = Math.abs(right.start - left.end - total) <= EPS ? left.end : null;
+    else if (left) cursor = left.end;
+    else if (right) cursor = right.start - total;
+    for (const t of run) {
+      const d = t.audioSegment?.duration ?? 0;
+      out.push({ tau: t, src: cursor == null ? null : [asRef(cursor), asRef(cursor + d)] });
+      if (cursor != null) cursor += d;
+    }
+    run = [];
+  };
+  for (const t of taus) {
+    const a = t.audioSegment;
+    if (a && !a.mediaRefId) {
+      run.push(t);
+    } else if (a?.mediaRefId === refId && a.offset != null && a.duration != null) {
+      flush({ start: a.offset });
+      left = { end: a.offset + a.duration };
+    } else {
+      // foreign-ref clip breaks the interpolation chain
+      flush(null);
+      left = null;
+    }
+  }
+  flush(null);
+  return out;
+}
+
+/**
+ * Invert a `restore` lane — material that BECAME audible (a trim-out extend, the restore
+ * gesture, or the revert of a redact/cut). The inverse is to take it away again, and which
+ * "away" depends on the layer the lane was recorded on:
+ *
+ *   comp lane  → cut the span back out of the composition clip (output shortens, no spacer)
+ *   track lane → silence it back in place (gain:0 spacer holds the length)
+ *
+ * Both go through the ordinary builders (`buildCompCutBatchEdits` / `buildTrackRedactBatchEdits`) rather
+ * than minting taus here — same rule as the rest of this module, and it means the inverse
+ * is exactly the audited forward op.
+ *
+ * The bands live in the ref's source (audioSegment.offset) coordinate, which is what both
+ * builders' source-coordinate paths expect (edits.ts:290) — no conversion.
+ *
+ * MULTI-BAND: a track lane routinely carries several bands — reverting a redact replaces one
+ * spacer with [audio][spacer][audio]…, and the capture groups all that audio into a single
+ * lane — so the track path goes through `buildTrackRedactBatchEdits`, which groups spans by
+ * their covering tau and emits one replaceTau per tau. Calling the single-span builder in a
+ * loop would be wrong: the second call would address a tau the first call's edit had split.
+ * The comp path is multi-band for the same reason, via `buildCompCutBatchEdits` — undoing a
+ * multi-band comp cut restores every band in ONE lane, so its redo has to re-cut them all.
+ */
+function revertRestoreLane(
+  project: ResolvedProject,
+  lane: AppliedLane,
+): { edits: Edit[]; trackMediaRefId?: string } | { reason: string } {
+  const bands = lane.bands.filter(([b0, b1]) => b1 - b0 >= MIN_TRIM_DUR);
+  if (bands.length === 0) return { reason: "recorded span too small to re-remove" };
+
+  if (lane.comp) {
+    // Comp-level: excise every band again. Grouped by covering clip inside the builder, which
+    // resolves clips fresh against the live comp, so a split since the restore is absorbed.
+    // This used to refuse anything but a single band, on the reasoning that a comp restore is
+    // an edge move and so could only be one span. That is true of the restore GESTURE and
+    // false of the case that matters: undoing a multi-band comp cut restores every band it
+    // removed, in one lane. Refusing it made redo of a two-strike `apply-strikes` impossible.
+    let batch;
+    try {
+      batch = buildCompCutBatchEdits(project, lane.comp, bands.map(([s0, s1]) => ({ s0, s1 })), lane.refId);
+    } catch (err) {
+      return { reason: `can't re-cut this span (${(err as Error).message}) — use undo` };
+    }
+    // ALL-OR-NOTHING, like the track path below. A partial re-cut is the failure this whole
+    // change is about: it leaves audio the original edit had removed, silently.
+    if (batch.skipped.length > 0) {
+      return { reason: `can't re-cut this span (${batch.skipped[0].reason}) — use undo` };
+    }
+    return { edits: batch.edits };
+  }
+
+  // Track-level: re-silence. Locate the track the same way revertSilenceLane does.
+  const track =
+    (lane.track && project.tracks.find((t) => trackSpeakerName(project, t) === lane.track)) ||
+    project.tracks.find((t) => t.scene.timeline.superTau.taus.some((x) => x.audioSegment?.mediaRefId === lane.refId));
+  if (!track) return { reason: `track "${lane.track ?? lane.refId}" no longer in the project` };
+
+  // Guard: EVERY band must still be audible. Already silenced (or gone) means a later edit
+  // got there first — re-silencing would be a no-op at best and wrong at worst. All-or-
+  // nothing, matching the module's multi-lane atomicity rule.
+  for (const [b0, b1] of bands) {
+    const audible = track.scene.timeline.superTau.taus.some((t) => {
+      const a = t.audioSegment;
+      return a?.mediaRefId === lane.refId && a.offset != null && a.duration != null && a.offset <= b0 + EPS && a.offset + a.duration >= b1 - EPS;
+    });
+    if (!audible) return { reason: "this span is no longer audible here (a later edit changed it) — use undo" };
+  }
+  const batch = buildTrackRedactBatchEdits(
+    project,
+    bands.map(([s0, s1]) => ({ trackMediaRefId: track.mediaRef.id, s0, s1 })),
+  );
+  if (batch.skipped.length > 0) {
+    return { reason: `can't re-silence this span (${batch.skipped[0].reason}) — use undo` };
+  }
+  return { edits: batch.edits, trackMediaRefId: track.mediaRef.id };
+}
+
+function revertSilenceLane(
+  project: ResolvedProject,
+  lane: AppliedLane,
+): { edits: Edit[]; trackMediaRefId: string } | { reason: string } {
+  // Find the track: by recorded speaker name, else by any scene clip on the lane's ref.
+  const track =
+    (lane.track && project.tracks.find((t) => trackSpeakerName(project, t) === lane.track)) ||
+    project.tracks.find((t) =>
+      t.scene.timeline.superTau.taus.some((x) => x.audioSegment?.mediaRefId === lane.refId),
+    );
+  if (!track) return { reason: `track "${lane.track ?? lane.refId}" no longer in the project` };
+  const taus: Tau[] = track.scene.timeline.superTau.taus;
+
+  // Guard 1: any part of a recorded band audible again (an audio clip covers it) → grey.
+  // Containment is fine (adjacent redacts merged into one silenced gap must not grey
+  // each other); AUDIBLE material inside the band is the only disqualifier.
+  for (const [b0, b1] of lane.bands) {
+    const audible = taus.some((t) => {
+      const a = t.audioSegment;
+      return (
+        a?.mediaRefId === lane.refId &&
+        a.offset != null &&
+        a.duration != null &&
+        a.offset < b1 - EPS &&
+        a.offset + a.duration > b0 + EPS
+      );
+    });
+    if (audible) return { reason: "part of the span is audible again (a later edit restored it) — use undo" };
+  }
+
+  // Map live spacers to source ranges; group this lane's bands by covering spacer.
+  const spacers = mapSpacers(taus, lane.refId);
+  const bySpacer = new Map<string, { sp: SpacerSpan; bands: Band[] }>();
+  for (const band of lane.bands) {
+    const sp = spacers.find((s) => s.src && s.src[0] - EPS <= band[0] && band[1] <= s.src[1] + EPS);
+    if (!sp) {
+      return { reason: "the silenced gap holding this span has changed since — use undo" };
+    }
+    const e = bySpacer.get(sp.tau.id) ?? { sp, bands: [] };
+    e.bands.push(band);
+    bySpacer.set(sp.tau.id, e);
+  }
+
+  // The restored piece's TEXT must be explicit, derived from the RAW alignment (which
+  // is immutable and still holds the redacted word). Omitting text would carve from the
+  // PRE-edit doc's formattedWords — where the word doesn't exist (the redact dropped
+  // it), so the piece would pair empty and the word would never return to the
+  // transcript (and the mute-aware lints would never re-open the finding).
+  const alignment: AlignmentWord[] = project.mediaRefById.get(lane.refId)?.voiceover?.metadata?.alignment ?? [];
+  const textFor = (b0: number, b1: number): string | undefined => {
+    const words = activeWordsInRange(alignment, b0, b1);
+    return words.length > 0 ? words.map((w) => w.word).join(" ") + "\n" : undefined;
+  };
+
+  // Audio piece params from a same-ref neighbour (the redact split preserved them).
+  const neighbourAudio = (spTau: Tau): { gain: number; speed: number } => {
+    const idx = taus.indexOf(spTau);
+    for (const j of [idx - 1, idx + 1, idx - 2, idx + 2]) {
+      const a = taus[j]?.audioSegment;
+      if (a?.mediaRefId === lane.refId) return { gain: a.gain ?? 1, speed: a.speed ?? 1 };
+    }
+    return { gain: 1, speed: 1 };
+  };
+
+  const edits: Edit[] = [];
+  for (const { sp, bands } of bySpacer.values()) {
+    const [sL, sR] = sp.src!;
+    const { gain, speed } = neighbourAudio(sp.tau);
+    const audio = (off: number, dur: number): TauSpec => ({
+      mediaRefId: lane.refId,
+      offset: off,
+      duration: dur,
+      gain,
+      speed,
+      suppressAutoMerge: true,
+      text: textFor(off, off + dur),
+    });
+    const spacer = (dur: number): TauSpec => ({ mediaRefId: undefined, offset: 0, duration: dur, gain: 0, suppressAutoMerge: true });
+    // Walk the spacer's source range emitting kept-silent/restored pieces. A sliver of
+    // spacer under MIN_TRIM_DUR snaps into the restored band (its length folds in), so
+    // the group's total length is EXACTLY preserved either way.
+    const sorted = [...bands].sort((x, y) => x[0] - y[0]);
+    const newTaus: TauSpec[] = [];
+    let cursor = sL;
+    for (let k = 0; k < sorted.length; k++) {
+      let [b0, b1] = sorted[k];
+      b0 = asRef(Math.max(sL, b0));
+      b1 = asRef(Math.min(sR, b1));
+      if (b0 - cursor < MIN_TRIM_DUR) b0 = cursor; // snap to the gap edge / previous piece
+      const restAfter = k === sorted.length - 1 ? sR - b1 : Infinity;
+      if (restAfter < MIN_TRIM_DUR) b1 = sR;
+      if (b1 - b0 < MIN_TRIM_DUR) return { reason: "recorded span too small to restore" };
+      if (b0 - cursor >= MIN_TRIM_DUR) newTaus.push(spacer(b0 - cursor));
+      newTaus.push(audio(b0, b1 - b0));
+      cursor = b1;
+    }
+    if (sR - cursor >= MIN_TRIM_DUR) newTaus.push(spacer(sR - cursor));
+    edits.push({ type: "replaceTau", tauId: sp.tau.id, newTaus });
+  }
+  return { edits, trackMediaRefId: track.mediaRef.id };
+}

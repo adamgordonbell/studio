@@ -1,0 +1,988 @@
+/**
+ * Verb Registry: single source of truth for verb metadata.
+ *
+ * Consumed by compiler (resolve.ts), planner, and renderer.
+ * Pure data — no heavy dependencies.
+ */
+
+import type {
+  Action,
+  AnchorRef,
+  Position,
+  ImgAnimation,
+  InfoCardAction,
+  InfoCardPos,
+  ListStyle,
+  ListSide,
+  ListSize,
+  ListLayout,
+  PipAnimation,
+  SwitchAnim,
+  SwitchDir,
+  SwitchDirective,
+  SwitchType,
+} from "./types/timeline";
+
+/** A cue's parsed arguments, every value as written (`parseCueArgs`). `_target` is the positional part. */
+export type Args = Partial<Record<string, string>>;
+
+/**
+ * Split a cue's or directive's argument string into `key=value` pairs plus the positional `_target`.
+ * Values stay strings, quotes stripped (`origin="59% 53%"` → `59% 53%`); the verb's `toAction`
+ * coerces the fields it knows are numbers (`num()`), so nothing is guessed before the verb is known.
+ * Both `> [n]: active main pip=head` and `> active main pip=head` come through here, so the two
+ * forms of a verb can't parse differently.
+ */
+export function parseCueArgs(rawArgs: string): Args {
+  const args: Args = {};
+  const parts = rawArgs.match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
+  const positional: string[] = [];
+
+  for (const part of parts) {
+    const kvMatch = /^([\w-]+)=(.+)$/.exec(part);
+    if (kvMatch) {
+      args[kvMatch[1]] = kvMatch[2].replace(/^"|"$/g, "");
+    } else {
+      // Asset paths are documented as "./resources/…" but Remotion's staticFile() rejects "./"
+      positional.push(part.replace(/^"|"$/g, "").replace(/^\.\//, ""));
+    }
+  }
+  if (positional.length > 0) {
+    args._target = positional.join(" ");
+  }
+
+  return args;
+}
+
+/** The compiler stamps these itself (see `VerbTiming`); a verb's own parser skips them. */
+const TIMING_KEYS = new Set(["_target", "pad", "dur"]);
+
+/**
+ * A numeric argument (`zoom=1.25`). Undefined when absent; throws on anything that isn't a plain number,
+ * so `zoom=1.5x` and `value=50%` are compile errors rather than silent guesses.
+ */
+export function num(args: Args, key: string, verb: string): number | undefined {
+  const raw = args[key];
+  if (raw === undefined) return undefined;
+  const n = raw.trim() === "" ? NaN : Number(raw);
+  if (Number.isNaN(n)) throw new Error(`${verb} ${key}= needs a number, got "${raw}"`);
+  return n;
+}
+
+/** An object without its undefined values, so an absent argument leaves no key on the action. */
+function definedOnly<T extends Record<string, unknown>>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+// --- Camera-switch transitions ---
+
+const SWITCH_TYPES: readonly SwitchType[] = ["cut", "fade", "push", "slide"];
+const SWITCH_DIRS: readonly SwitchDir[] = ["left", "right", "up", "down"];
+const PIP_ANIMATIONS: readonly PipAnimation[] = ["scale", "fade", "slide", "none"];
+/** Length of a switch transition when `> switch` names none. */
+export const SWITCH_DEFAULT_MS = 300;
+/** The PiP's entrance and exit lengths. */
+export const PIP_ENTER_MS = 300;
+export const PIP_EXIT_MS = 250;
+
+function isSwitchType(s: string): s is SwitchType {
+  return (SWITCH_TYPES as readonly string[]).includes(s);
+}
+export function isPipAnimation(s: string): s is PipAnimation {
+  return (PIP_ANIMATIONS as readonly string[]).includes(s);
+}
+
+/**
+ * A switch's or active's args back into the spec string as written (`push 400 pip=slide dir=vary`),
+ * for error messages. Leaves out the timing keys the compiler handles itself.
+ */
+export function switchSpecFromArgs(args: Args): string {
+  const kv = Object.entries(args)
+    .filter(([k, v]) => !TIMING_KEYS.has(k) && v !== undefined)
+    .map(([k, v]) => `${k}=${String(v)}`);
+  return [args._target ?? "", ...kv].filter((x) => x !== "").join(" ");
+}
+
+/**
+ * `switch <type> [ms] [pip=<anim>] [dir=mirror|vary] [blur=on|off] [pip-ms=] [pip-gap=]` → the standing
+ * switch transition. The one parser for both `> switch …` and `> [n]: switch …` (flatten.ts tokenizes
+ * the directive with `parseCueArgs` and comes through here). Throws on an unknown type or argument.
+ */
+export function switchFromArgs(args: Args): SwitchDirective {
+  const spec = `> switch ${switchSpecFromArgs(args)}`;
+  const positional = (args._target ?? "").split(/\s+/).filter(Boolean);
+  const type = positional[0] ?? "";
+  if (!isSwitchType(type)) {
+    throw new Error(`Unknown switch type "${type}" in "${spec}" (cut | fade | push | slide)`);
+  }
+  let durationMs = SWITCH_DEFAULT_MS;
+  for (const part of positional.slice(1)) {
+    if (!/^\d+(\.\d+)?$/.test(part)) throw new Error(`Unexpected "${part}" in "${spec}"`);
+    durationMs = parseFloat(part);
+  }
+  let pip: PipAnimation | undefined;
+  let dirs: "mirror" | "vary" | undefined;
+  let blur: boolean | undefined;
+  for (const [key, value] of Object.entries(args)) {
+    if (TIMING_KEYS.has(key) || value === undefined) continue;
+    switch (key) {
+      case "blur":
+        if (value !== "on" && value !== "off") throw new Error(`Unknown blur "${value}" in "${spec}" (on | off)`);
+        blur = value === "on";
+        break;
+      case "dir":
+        if (value !== "mirror" && value !== "vary") {
+          throw new Error(`Unknown dir "${value}" in "${spec}" (mirror | vary)`);
+        }
+        dirs = value;
+        break;
+      case "pip":
+        if (!isPipAnimation(value)) {
+          throw new Error(`Unknown pip animation "${value}" in "${spec}" (scale | fade | slide | none)`);
+        }
+        pip = value;
+        break;
+      case "pip-ms":
+      case "pip-gap":
+        break; // numbers, read below
+      default:
+        throw new Error(`Unexpected "${key}=${value}" in "${spec}"`);
+    }
+  }
+  const pipMs = num(args, "pip-ms", "switch");
+  const pipGap = num(args, "pip-gap", "switch");
+  return {
+    type,
+    durationMs,
+    ...(pip ? { pip } : {}),
+    ...(dirs ? { dirs } : {}),
+    ...(blur === false ? { blur } : {}),
+    ...(pipMs != null ? { pipMs } : {}),
+    ...(pipGap != null ? { pipGap } : {}),
+  };
+}
+
+/** The `> switch …` directive string → the standing switch transition (`switchFromArgs` over its tokens). */
+export function parseSwitchSpec(raw: string): SwitchDirective {
+  return switchFromArgs(parseCueArgs(raw));
+}
+
+const PIP_POSITIONS = ["tl", "tr", "bl", "br"] as const;
+
+/**
+ * `active <video> [pip=<video>] [pos=tl|tr|bl|br] [anim=<switch>] [pip-anim=<anim>]` → the active
+ * action's fields. The one parser for both `> active …` and `> [n]: active …`. Throws on an unknown
+ * position, animation or argument.
+ */
+export function activeFromArgs(args: Args): {
+  name: string;
+  pip?: string;
+  pipPos?: string;
+  switchAnim?: string;
+  pipAnim?: PipAnimation;
+} {
+  const spec = `> active ${switchSpecFromArgs(args)}`;
+  for (const [key, value] of Object.entries(args)) {
+    if (TIMING_KEYS.has(key) || value === undefined) continue;
+    if (!["pip", "pos", "anim", "pip-anim"].includes(key)) throw new Error(`Unexpected "${key}=${value}" in "${spec}"`);
+  }
+  const pos = args.pos;
+  // region:<id> puts the PiP in a hole the deck's slide leaves for it (src/regions/regions.ts); region:* is
+  // whichever hole the slide has (else the usual corner), region:*? the same but no PiP without a hole
+  if (
+    pos !== undefined &&
+    !(PIP_POSITIONS as readonly string[]).includes(pos) &&
+    !/^region:([\w-]+|\*\??)$/.test(pos)
+  ) {
+    throw new Error(`Unknown pos "${pos}" in "${spec}" (tl | tr | bl | br | region:<id>)`);
+  }
+  return {
+    name: args._target ?? "",
+    ...(args.pip != null ? { pip: args.pip } : {}),
+    ...(pos != null ? { pipPos: pos } : {}),
+    ...(args.anim != null ? { switchAnim: validSwitchAnim(args.anim) } : {}),
+    ...(args["pip-anim"] != null ? { pipAnim: parsePipAnim(args["pip-anim"]) } : {}),
+  };
+}
+
+/** `anim=<type>[-<dir>][:<ms>]` on `> active` → one switch's override. Throws on an unknown type or direction. */
+export function parseSwitchAnim(spec: string): SwitchAnim {
+  const m = /^([a-z]+)(?:-([a-z]+))?(?::(\d+(?:\.\d+)?))?$/.exec(spec.trim());
+  if (!m || !isSwitchType(m[1])) {
+    throw new Error(`Unknown switch animation "${spec}" (cut | fade | push[-dir] | slide[-dir], optional :ms)`);
+  }
+  const type = m[1];
+  const dir = m[2];
+  if (dir !== undefined && !(SWITCH_DIRS as readonly string[]).includes(dir)) {
+    throw new Error(`Unknown switch direction "${dir}" in "anim=${spec}" (left | right | up | down)`);
+  }
+  return {
+    type,
+    ...(dir ? { dir: dir as SwitchDir } : {}),
+    ...(m[3] ? { durationMs: parseFloat(m[3]) } : {}),
+  };
+}
+
+/** The raw `anim=` spec, kept as written once it parses (the planner resolves it against the standing `> switch`). */
+export function validSwitchAnim(spec: string): string {
+  parseSwitchAnim(spec);
+  return spec.trim();
+}
+
+/** `pip-anim=` value → PipAnimation. Throws on an unknown one. */
+export function parsePipAnim(spec: string): PipAnimation {
+  if (!isPipAnimation(spec)) {
+    throw new Error(`Unknown pip animation "${spec}" (scale | fade | slide | none)`);
+  }
+  return spec;
+}
+
+const INFO_CARD_POSITIONS: readonly InfoCardPos[] = ["left", "right", "center"];
+const IMG_ANIMATIONS: readonly ImgAnimation[] = ["fade", "slide-down", "slide-up"];
+const INFO_CARD_KEYS = new Set(["icon", "title", "sub", "photo", "pos", "anim", "pile"]);
+
+/**
+ * `info-card icon= title="…" sub="…" photo= pos=left|right|center anim=fade|slide-down|slide-up` → the
+ * card's fields. It takes no positional target: the title is `title=`, so a bare word after the verb
+ * is an error rather than a silently dropped caption. Needs a title, a photo or an icon.
+ */
+export function infoCardFromArgs(anchor: AnchorRef, args: Args): InfoCardAction {
+  if (args._target !== undefined) {
+    throw new Error(`info-card takes no positional argument, got "${args._target}" (use title="…")`);
+  }
+  for (const [key, value] of Object.entries(args)) {
+    if (TIMING_KEYS.has(key) || value === undefined) continue;
+    if (!INFO_CARD_KEYS.has(key)) throw new Error(`Unexpected "${key}=${value}" on info-card`);
+  }
+  const pos = args.pos;
+  if (pos !== undefined && !(INFO_CARD_POSITIONS as readonly string[]).includes(pos)) {
+    throw new Error(`Unknown pos "${pos}" on info-card (left | right | center)`);
+  }
+  const anim = args.anim;
+  if (anim !== undefined && !(IMG_ANIMATIONS as readonly string[]).includes(anim)) {
+    throw new Error(`Unknown anim "${anim}" on info-card (fade | slide-down | slide-up)`);
+  }
+  if (!args.title && !args.photo && !args.icon) {
+    throw new Error(`info-card needs title=, photo= or icon=`);
+  }
+  return {
+    anchor,
+    verb: "info-card",
+    ...(args.icon ? { icon: args.icon } : {}),
+    ...(args.title ? { title: args.title } : {}),
+    ...(args.sub ? { sub: args.sub } : {}),
+    ...(args.photo ? { photo: args.photo.replace(/^\.\//, "") } : {}),
+    ...(pos ? { pos: pos as InfoCardPos } : {}),
+    ...(anim ? { anim: anim as ImgAnimation } : {}),
+    // pile=N: the Nth card dropped onto a pile in its slot (0 at the bottom), offset and tilted
+    ...(args.pile !== undefined ? { pile: num(args, "pile", "info-card") } : {}),
+  };
+}
+
+/** Deck verbs fire this far ahead of their word: a slide landing exactly on the word feels late. */
+export const DECK_PAD_MS = -150;
+
+/**
+ * Which of the common timing arguments a verb takes. The compiler (resolve.ts) stamps them onto the
+ * action after `toAction`, so no verb handles `pad=`/`dur=` itself, and warns when a cue passes one
+ * the verb doesn't take.
+ *  - "none": neither (`badge` marks a word, it has no time of its own).
+ *  - "pad": `pad=` shifts when it fires (start-only verbs and the persistent directives; `jump`,
+ *    whose pop length is its own).
+ *  - "pad+dur": `pad=` and `dur=` (the overlays the planner gives a duration).
+ */
+export type VerbTiming = "none" | "pad" | "pad+dur";
+
+interface VerbAlias {
+  /** Target verb to rewrite to. */
+  target: string;
+  /** Only apply if _target matches this pattern (e.g. video extension check). */
+  matchTarget?: RegExp;
+  /** Only apply if any of these args are present. */
+  whenArgs?: string[];
+  /** Default arg values (applied if not already set). */
+  defaults?: Args;
+  /** Directive side effects to apply (e.g. captions → "off"). */
+  directives?: Record<string, string>;
+}
+
+export interface VerbDef {
+  /** How the planner resolves timing: "duration" gets start+duration, "start-only" gets start only. */
+  planning: "duration" | "start-only";
+  /** Which timing arguments (`pad=`, `dur=`) the compiler stamps onto this verb's actions. */
+  timing: VerbTiming;
+  /** `padStart` when the cue gives no `pad=` (deck verbs fire early). Only for timing "pad"/"pad+dur". */
+  defaultPadMs?: number;
+  /** Z-order layer in renderer (-1 = not a visual overlay). */
+  layer: number;
+  /** Max duration (ms) when no explicit dur= is specified. Only used for planning: "duration" verbs. */
+  maxDurationMs?: number;
+  /** Fixed duration (ms) when no dur= is given: the overlay holds this long whatever the next cue's timing (cards). */
+  defaultDurationMs?: number;
+  /** Build a typed Action from anchor + parsed args. Timing (`pad=`, `dur=`) is the compiler's, per `timing`. */
+  toAction: (anchor: AnchorRef, args: Args) => Action;
+  /** Persistent verbs accumulate as state until overridden (directive behavior). Non-persistent verbs emit one-shot actions. */
+  persistent?: boolean;
+  /** Semantic channels this verb occupies (e.g. ["text", "layout"]). Used for conflict detection. */
+  occupies?: string[];
+  /** When active, suppress picture-in-picture overlay. */
+  suppressesPip?: boolean;
+  /** Component name used in composition entries, when it differs from the verb key. */
+  component?: string;
+}
+
+// Matches a leading emoji (Unicode emoji sequences) at the start of text
+const LEADING_EMOJI_RE = /^(\p{Emoji_Presentation}|\p{Extended_Pictographic})\s*/u;
+
+const LIST_STYLE_ALIASES: Record<string, ListStyle> = {
+  bullet: "bullet",
+  blur: "blur",
+  check: "check",
+  "✅": "check",
+  cross: "cross",
+  strike: "cross",
+  "❌": "cross",
+};
+
+/** Script-facing verb names that differ from their registry key. */
+const VERB_NAME_ALIASES: Record<string, string> = { "caption-style": "captionStyle" };
+
+/** The registry key for a verb as written in a script (`caption-style` → `captionStyle`). */
+export function verbKey(verb: string): string {
+  return VERB_NAME_ALIASES[verb] ?? verb;
+}
+
+/**
+ * settle=no on a deck cue: fire it on its word even when the cut to the deck is on the same word. Without it such
+ * a cue fires just before the cut, so the deck opens already on that state (src/deck/materialize.ts).
+ */
+const noSettle = (args: Record<string, string | undefined>) => {
+  if (args.settle !== undefined && args.settle !== "no") throw new Error(`settle= takes no, got "${args.settle}"`);
+  return args.settle === "no" ? { noSettle: true as const } : {};
+};
+
+/** caption-style plate=: a box behind each caption page, dark or light, so captions read over live content. */
+function captionPlate(plate: string | undefined): "dark" | "light" | undefined {
+  if (plate === undefined) return undefined;
+  if (plate !== "dark" && plate !== "light")
+    throw new Error(`caption-style plate= takes dark or light, got "${plate}"`);
+  return plate;
+}
+
+/** caption-style pos=: only region:<id> (a slide region; the captions fall back to y= where the slide has none). */
+function captionPos(pos: string | undefined): string | undefined {
+  if (pos === undefined) return undefined;
+  if (!/^region:[A-Za-z][\w-]*$/.test(pos)) throw new Error(`caption-style pos= takes region:<id>, got "${pos}"`);
+  return pos;
+}
+
+export const VERB_REGISTRY: Record<string, VerbDef> = {
+  shot: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 2,
+    maxDurationMs: 5000,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "shot",
+      src: args._target ?? "",
+      pos: args.pos as Position | undefined,
+      // push in on part of the clip: zoom=2 origin="88% 73%" zoomAt=10.4 (the clip's own seconds),
+      // or zoom=auto for a capture with a cursor log (zooms on each click, like Screen Studio)
+      // in=slide: push the shot before off to the left instead of crossfading (a pan along the same page)
+      ...(args.in === "slide" ? { enter: "slide" as const } : {}),
+      // clock=live: the clip runs on the composition's clock (its second t plays at the video's second t), for a
+      // second camera of the same conversation in a deck region; with no focus= it's cropped to the face, from the
+      // face bounds of the VIDEO with that file. focus="x% y%": crop point by hand.
+      ...(args.clock === "live" ? { live: true as const } : {}),
+      ...(args.clock !== undefined && args.clock !== "live"
+        ? (() => {
+            throw new Error(`shot clock= takes live, got "${args.clock}"`);
+          })()
+        : {}),
+      ...(args.focus !== undefined ? { focus: args.focus } : {}),
+      // shot <deck> slide=<name>: go to that slide as the shot starts (src/pipeline.ts)
+      ...(args.slide !== undefined ? { slide: args.slide } : {}),
+      // zoom=auto: Screen-Studio-style zooms planned from the capture's cursor log (src/screen-zoom/)
+      ...(args.zoom === "auto"
+        ? { autoZoom: true as const }
+        : args.zoom !== undefined
+          ? {
+              zoom: num(args, "zoom", "shot"),
+              origin: args.origin ?? "50% 50%",
+              zoomAtMs: Math.round((num(args, "zoomAt", "shot") ?? 0) * 1000),
+            }
+          : {}),
+    }),
+  },
+  img: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 3,
+    maxDurationMs: 2000,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "img",
+      src: args._target ?? "",
+      pos: args.pos as Position | undefined,
+      anim: args.anim as ImgAnimation | undefined,
+      zoom: num(args, "zoom", "img"),
+    }),
+  },
+  overlay: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 4,
+    maxDurationMs: 5000,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "overlay",
+      src: args._target ?? "",
+      pos: args.pos as Position | undefined,
+    }),
+  },
+  "name-card": {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 5,
+    maxDurationMs: 4000,
+    defaultDurationMs: 3000,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "name-card",
+      name: args.name ?? "",
+      title: args.title ?? "",
+      logo: args.logo,
+      pos: args.pos as "top" | undefined,
+    }),
+  },
+  "lower-third": {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 5,
+    maxDurationMs: 3000,
+    defaultDurationMs: 3000,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "lower-third",
+      text: args._target ?? "",
+      logo: args.logo,
+      pos: args.pos as "top" | undefined,
+    }),
+  },
+  title: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 6,
+    maxDurationMs: 3000,
+    occupies: ["text"],
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "title",
+      text: args._target ?? "",
+      pos: args.pos as "left" | "right" | "center" | "top" | undefined,
+      icon: args.icon as "check" | "cross" | "shield" | "lightning" | "warning" | "rocket" | undefined,
+    }),
+  },
+  confetti: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 6,
+    maxDurationMs: 2000,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "confetti",
+      intensity: num(args, "intensity", "confetti"),
+    }),
+  },
+  speedometer: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 6,
+    maxDurationMs: 4000,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "speedometer",
+      value: num(args, "value", "speedometer"),
+    }),
+  },
+  "title-card": {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 8,
+    maxDurationMs: 10000,
+    occupies: ["text", "layout"],
+    suppressesPip: true,
+    toAction: (anchor, args) => {
+      const fadeMs = num(args, "fade", "title-card");
+      return {
+        anchor,
+        verb: "title-card",
+        text: args._target ?? "",
+        // rings=off: a plain slide-style card (solid theme background, accent rule) instead of the rings
+        ...(args.rings === "off" || args.rings === "false" ? { rings: false } : {}),
+        // fade=<ms>: slow fade-in instead of the slide-up spring (dip out of the video into the card)
+        ...(fadeMs !== undefined && fadeMs > 0 ? { fadeMs } : {}),
+      };
+    },
+  },
+  sequence: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 8,
+    maxDurationMs: 8000,
+    occupies: ["text", "layout"],
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "sequence",
+      text: args._target ?? "",
+    }),
+  },
+  compare: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 8,
+    maxDurationMs: 8000,
+    occupies: ["text", "layout"],
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "compare",
+      left: args.left ?? "",
+      right: args.right ?? "",
+      title: args.title,
+      "left-result": args["left-result"],
+      "right-result": args["right-result"],
+    }),
+  },
+  transition: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 9,
+    maxDurationMs: 800,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "transition",
+      type: (args.type ?? "iris") as "iris" | "gradient" | "dip",
+      colors: args.colors,
+    }),
+  },
+  stack: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 3,
+    maxDurationMs: 8000,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "stack",
+      src: args._target ?? "",
+      bg: args.bg,
+    }),
+  },
+  // A themed side card in the img's slot (icon + title + sub, or a photo with a caption): what
+  // an earlier video hand-built as HTML → PNG → img. Holds a fixed 3 s like the other cards.
+  "info-card": {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 3,
+    maxDurationMs: 8000,
+    defaultDurationMs: 3000,
+    toAction: infoCardFromArgs,
+  },
+  sfx: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "sfx",
+      src: args._target ?? "",
+      vol: num(args, "vol", "sfx"),
+    }),
+  },
+  // Deck verbs: timing-only, like jump. Materialize folds them into clicks and renders the deck
+  // track (src/deck/). They fire DECK_PAD_MS early unless the cue gives its own pad=.
+  slide: {
+    planning: "start-only",
+    timing: "pad",
+    defaultPadMs: DECK_PAD_MS,
+    layer: -1,
+    toAction: (anchor, args) => {
+      // N, N:K, or by name (the slide's `name:` frontmatter, its `steps:` for the click): release, release:approve
+      const [slide, click] = (args._target ?? "").split(":");
+      const word = /^[A-Za-z][\w-]*$/;
+      const num = /^\d+$/;
+      if (!(num.test(slide) || word.test(slide)) || (click !== undefined && !(num.test(click) || word.test(click))))
+        throw new Error(`slide needs N, N:K, name or name:step, got "${args._target ?? ""}"`);
+      return {
+        anchor,
+        verb: "slide",
+        ...(num.test(slide) ? { slide: Number(slide) } : { slideName: slide }),
+        ...(click === undefined || num.test(click) ? { click: Number(click ?? 0) } : { stepName: click }),
+        ...(args.deck ? { deck: args.deck } : {}),
+        ...noSettle(args),
+      };
+    },
+  },
+  // Go to a named step on the current slide (its `steps:` frontmatter): `step approve`. Forward or back.
+  step: {
+    planning: "start-only",
+    timing: "pad",
+    defaultPadMs: DECK_PAD_MS,
+    layer: -1,
+    toAction: (anchor, args) => {
+      const name = args._target;
+      if (!name || !/^[A-Za-z][\w-]*$/.test(name)) throw new Error(`step needs a step name, got "${name ?? ""}"`);
+      return { anchor, verb: "step", stepName: name, ...(args.deck ? { deck: args.deck } : {}), ...noSettle(args) };
+    },
+  },
+  click: {
+    planning: "start-only",
+    timing: "pad",
+    defaultPadMs: DECK_PAD_MS,
+    layer: -1,
+    toAction: (anchor, args) => {
+      const count = args._target === undefined ? 1 : Number(args._target);
+      if (!Number.isInteger(count) || count < 1)
+        throw new Error(`click takes a positive count, got "${String(args._target)}"`);
+      return {
+        anchor,
+        verb: "click",
+        count,
+        ...(args.deck ? { deck: args.deck } : {}),
+        ...noSettle(args),
+      };
+    },
+  },
+  // Word-timed graphics from the KIT (src/graphic/materialize.ts): `graphic <id>` renders the kit's
+  // graphic and plays it as an overlay (alpha), or as a shot with as=shot; `beat <name>` times one of
+  // its moments to a word, `beat end` its length. Both are gone by the time flatten runs.
+  graphic: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 4,
+    maxDurationMs: 5000,
+    toAction: (anchor, args) => {
+      const id = args._target ?? "";
+      if (!/^\S+$/.test(id)) throw new Error(`graphic needs a kit graphic id, got "${id}"`);
+      if (args.as !== undefined && args.as !== "shot" && args.as !== "overlay")
+        throw new Error(`graphic as= is shot or overlay, got "${args.as}"`);
+      return {
+        anchor,
+        verb: "graphic",
+        id,
+        as: args.as === "shot" ? "shot" : "overlay",
+        ...(args.pos ? { pos: args.pos as Position } : {}),
+      };
+    },
+  },
+  beat: {
+    planning: "start-only",
+    timing: "pad",
+    defaultPadMs: DECK_PAD_MS,
+    layer: -1,
+    toAction: (anchor, args) => {
+      const name = args._target ?? "";
+      if (!/^\S+$/.test(name)) throw new Error(`beat needs a name, got "${name}"`);
+      return { anchor, verb: "beat", name };
+    },
+  },
+  // `sync <seconds>`: the shot above's clip moment lands on this word (src/compiler/shot-sync.ts).
+  sync: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    toAction: (anchor, args) => {
+      const secs = Number(args._target);
+      if (args._target === undefined || Number.isNaN(secs) || secs < 0)
+        throw new Error(`sync needs the clip's time in seconds, got "${args._target ?? ""}"`);
+      return { anchor, verb: "sync", srcMs: Math.round(secs * 1000) };
+    },
+  },
+  // `focus <x%> <y%>`: from this word the shot above keeps that part of its clip (src/compiler/shot-sync.ts).
+  focus: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    toAction: (anchor, args) => {
+      const point = (args._target ?? "").trim();
+      if (!/^\d+(\.\d+)?% \d+(\.\d+)?%$/.test(point))
+        throw new Error(`focus needs the point to keep as "x% y%", got "${point}"`);
+      return { anchor, verb: "focus", focus: point };
+    },
+  },
+  // pad= moves the pop; its length is the planner's (maxDurationMs), so dur= is refused.
+  jump: {
+    planning: "duration",
+    timing: "pad",
+    layer: -1,
+    maxDurationMs: 500,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "jump",
+      amount: num(args, "amount", "jump"),
+    }),
+  },
+  "jump-hold": {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: -1,
+    maxDurationMs: 2000,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "jump-hold",
+      amount: num(args, "amount", "jump-hold"),
+    }),
+  },
+  list: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    toAction: (anchor, args) => {
+      let raw = args._target ?? "";
+      const reveal = /\breveal$/.test(raw);
+      if (reveal) raw = raw.replace(/\s*\breveal$/, "").trim();
+      const m = LEADING_EMOJI_RE.exec(raw);
+      const text = m ? raw.slice(m[0].length) : raw;
+      const icon = m ? m[1] : undefined;
+      return { anchor, verb: "list", text, icon, ...(reveal ? { reveal: true } : {}) };
+    },
+  },
+  "list-section-intro": {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    suppressesPip: true,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "list-section-intro",
+      title: args._target ?? "",
+    }),
+  },
+  definition: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    component: "definition-run",
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "definition",
+      heading: args._target,
+      source: args.source,
+      // text="…": fixed body instead of the spoken words (see DefinitionAction.text)
+      text: args.text,
+    }),
+  },
+  gauge: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    component: "gauge-run",
+    toAction: (anchor) => ({
+      anchor,
+      verb: "gauge",
+    }),
+  },
+  LIST: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    component: "list-panel",
+    occupies: ["text", "layout"],
+    toAction: (anchor, args) => {
+      const title = args._target ?? "List";
+      const side = args.side as ListSide | undefined;
+      const size = (args.size as ListSize | undefined) ?? "compact";
+      const rawStyle = args.style;
+      const style = rawStyle ? (LIST_STYLE_ALIASES[rawStyle] ?? (rawStyle as ListStyle)) : undefined;
+      const layout = args.layout as ListLayout | undefined;
+      const active = args.active;
+      // pad= moves the panel (groups.ts takes the earlier of it and the first item's lead)
+      return { anchor, verb: "LIST", title, side, size, style, layout, active };
+    },
+  },
+
+  // A badge marks its anchor word in the captions; it has no time of its own to shift.
+  badge: {
+    planning: "start-only",
+    timing: "none",
+    layer: -1,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "badge",
+      src: args._target ?? "",
+    }),
+  },
+
+  // --- Persistent verbs (directive behavior: state accumulates until overridden) ---
+  // As anchored cues they take pad= like the block directive does (`> active main pad=-0.2`).
+  camera: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    persistent: true,
+    occupies: ["layout"],
+    toAction: (anchor, args) => {
+      // pad= puts a punch-in on the exact frame of a cut between words
+      const zoom = num(args, "zoom", "camera");
+      const amount = num(args, "amount", "camera");
+      const period = num(args, "period", "camera");
+      const breathe = args.breathe;
+      if (breathe != null && breathe !== "on" && breathe !== "off") {
+        throw new Error(`camera breathe= needs on or off, got "${breathe}"`);
+      }
+      return {
+        anchor,
+        verb: "camera",
+        preset: args._target ?? "static",
+        ...(zoom != null ? { zoom } : {}),
+        ...(args.origin != null ? { origin: args.origin } : {}),
+        ...(amount != null ? { amount } : {}),
+        ...(breathe != null ? { breathe: breathe === "on" } : {}),
+        ...(period != null ? { period } : {}),
+      };
+    },
+  },
+  active: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    persistent: true,
+    occupies: ["layout"],
+    toAction: (anchor, args) => ({ anchor, verb: "active", ...activeFromArgs(args) }),
+  },
+  switch: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    persistent: true,
+    toAction: (anchor, args) => ({ anchor, verb: "switch", ...switchFromArgs(args) }),
+  },
+  captions: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    persistent: true,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "captions",
+      state: args._target ?? "on",
+    }),
+  },
+  captionStyle: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    persistent: true,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "captionStyle",
+      style: args._target ?? "tiktok",
+      ...definedOnly({
+        y: num(args, "y", "caption-style"),
+        font: num(args, "font", "caption-style"),
+        width: num(args, "width", "caption-style"),
+        combine: num(args, "combine", "caption-style"),
+        pos: captionPos(args.pos),
+        plate: captionPlate(args.plate),
+      }),
+    }),
+  },
+  theme: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    persistent: true,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "theme",
+      name: args._target ?? "",
+    }),
+  },
+  logo: {
+    planning: "start-only",
+    timing: "pad",
+    layer: -1,
+    persistent: true,
+    toAction: (anchor, args) => ({
+      anchor,
+      verb: "logo",
+      src: args._target ?? "",
+    }),
+  },
+};
+
+/** Reverse lookup: component name → verb key, derived from VerbDef.component fields. */
+export const COMPONENT_TO_VERB: Record<string, string> = Object.fromEntries(
+  Object.entries(VERB_REGISTRY)
+    .filter(([, def]) => def.component)
+    .map(([verb, def]) => [def.component!, verb]),
+);
+
+/**
+ * Verb aliases: rewrite one verb to another with default args and side effects.
+ * Rules are tried in order; first match wins. If no rule matches, the verb passes through unchanged.
+ */
+const VERB_ALIASES: Record<string, VerbAlias[]> = {
+  fullscreen: [
+    {
+      target: "shot",
+      matchTarget: /\.(mp4|mov|webm)$/i,
+      defaults: { pos: "full" },
+      directives: { captions: "off" },
+    },
+    {
+      target: "img",
+      defaults: { pos: "full" },
+      directives: { captions: "off" },
+    },
+  ],
+  card: [
+    {
+      target: "img",
+      defaults: { pos: "center", anim: "slide-down" },
+    },
+  ],
+  "lower-third": [
+    {
+      target: "name-card",
+      whenArgs: ["name", "title"],
+    },
+  ],
+};
+
+/** Verbs whose positional target is a media file (a folder, for `stack`). */
+const MEDIA_VERBS = new Set(["shot", "img", "overlay", "stack", "sfx", "badge", "logo"]);
+
+/** Whether a cue's first argument names media: a media verb, or an alias (`card`, `fullscreen`) of only media verbs. */
+export function takesMedia(verb: string): boolean {
+  if (MEDIA_VERBS.has(verb)) return true;
+  const rules = VERB_ALIASES[verb];
+  return !!rules && rules.every((r) => MEDIA_VERBS.has(r.target));
+}
+
+/** Cue arguments that name media whatever the verb (`name-card logo=…`, `info-card photo=…`); `none` is not a file. */
+export const MEDIA_ARGS = ["logo", "photo"];
+
+/** Apply verb aliases: rewrite verb + args + directives. Returns null if no alias matched. */
+export function applyVerbAlias(
+  verb: string,
+  args: Args,
+): { verb: string; args: Args; directives?: Record<string, string> } | null {
+  const rules = VERB_ALIASES[verb];
+  if (!rules) return null;
+
+  for (const rule of rules) {
+    if (rule.matchTarget) {
+      const target = args._target;
+      if (!target || !rule.matchTarget.test(target)) continue;
+    }
+    if (rule.whenArgs) {
+      if (!rule.whenArgs.some((k) => args[k] != null)) continue;
+    }
+    // Merge defaults with input args (input args take precedence) into a new object
+    const mergedArgs = rule.defaults ? { ...rule.defaults, ...args } : args;
+    return { verb: rule.target, args: mergedArgs, directives: rule.directives };
+  }
+
+  return null;
+}

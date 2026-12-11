@@ -1,0 +1,8 @@
+{
+  "name": "slidev-addon-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "What every Studio deck needs: Region, the renderer's nav hook, Studio's springs, stock components",
+  "keywords": ["slidev-addon", "slidev"],
+  "engines": { "slidev": ">=0.50.0" }
+}

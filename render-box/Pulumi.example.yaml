@@ -1,0 +1,29 @@
+# Example stack config: every key render-box reads, with its default. All of them are optional.
+#
+# Either copy this to Pulumi.<stack>.yaml (git-ignored) after `pulumi stack init <stack>`, or set
+# the same keys with `pulumi config set <key> <value>` (README.md, "Use your own AWS account").
+config:
+  # Where the box runs. Left out, the AWS provider uses AWS_REGION or your profile's region.
+  aws:region: us-west-2
+  # A named profile for this stack. Left out, the standard credential chain applies (AWS_PROFILE,
+  # SSO, environment keys). bin/render-box makes its AWS CLI calls with the same profile.
+  # aws:profile: my-profile
+
+  # The box. 96 vCPU / 192 GB is what the settings in the README were measured on.
+  render-box:instanceType: c7i.24xlarge
+  # false: on-demand; a power-off stops the box and keeps its disk. true: spot, about a fifth of
+  # the price, but AWS can reclaim it mid-render and a power-off terminates it.
+  render-box:spot: "false"
+  # Hours with no render or upload before the box powers itself off.
+  render-box:idleHours: "4"
+
+  # Who may SSH in. Left out, it is the public address of the machine running `pulumi up`, as a
+  # /32, looked up on every `up`. Set it to pin a range instead (a VPN, an office).
+  # render-box:sshCidr: 203.0.113.0/24
+  # The public key installed on the box. bin/render-box connects with the private key beside it.
+  # render-box:sshPublicKeyPath: ~/.ssh/id_ed25519.pub
+  # Extra tags for every resource (cost allocation, an account's tag policy). They are added to
+  # Name and purpose, and win over them.
+  # render-box:tags:
+  #   owner: your-name
+  #   team: video

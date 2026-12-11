@@ -1,0 +1,25 @@
+/**
+ * add-media.ts — add audio/video files to an EXISTING project: upload, transcribe, then build
+ * their own sequence and a composition from it. Existing tracks, sequences and compositions are
+ * untouched. Same code path as `create` (cli/create-project.ts --into).
+ *
+ * Usage:
+ *   descript add-media <project-id> <composition-name> [--speakers name1,name2] <file1> [file2 ...]
+ *   descript add-media c9d50667-... "Narration" --speakers "Host narration" narration_enhanced.auph.wav
+ *
+ * Back up first (`descript backup <project>`): edits are live.
+ */
+
+const [project, compName, ...rest] = process.argv.slice(2);
+if (!project || !compName || rest.filter((a) => !a.startsWith("--")).length === 0) {
+  console.error('Usage: descript add-media <project-id> <composition-name> [--speakers "Name"] <file1> [file2 ...]');
+  process.exit(1);
+}
+// argv[1] stays this file, so create-project's own "run if invoked directly" guard doesn't fire too.
+process.argv = [process.argv[0], process.argv[1], compName, "--into", project, ...rest];
+import("./create-project.js")
+  .then(({ main }) => main())
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });

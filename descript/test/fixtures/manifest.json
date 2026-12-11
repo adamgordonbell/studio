@@ -1,0 +1,64 @@
+{
+  "$comment": "SOURCE OF TRUTH for clean-into-descript fixture roles. Two layers, two substrates (see docs/clean-into-descript.md):  (1) LIFT (the word-to-word algo, T2) is tested OFFLINE on the jsonl fixtures here — that is all these dumps are for. (2) the ROUND-TRIP / write-back (T3-T6) runs LIVE against Descript — clone your own Descript project of the episode, run `replace-sequence-transcript`, verify in the Descript app. It is NOT reconstructed offline: the jsonl dump deliberately omits the full doc + the per-track RMS energies the rollup dedup needs (cli/dump-fixture.ts says so: 'clone this project and run replace-sequence-transcript on the clone'). So a fixture has a `lift` role (offline, tested by real-episodes.test.ts) and a `liveE2E` readiness (the live round-trip).",
+
+  "liftRoles": {
+    "cell-classify": "Drift-free before/after MARKDOWN pair (same source text, one+ /transcript-clean passes apart). Asserts the lift maps every cleaned word from plain text: inserts=0, redistribute=0, >99% mapped. The hypothesis test.",
+    "anchor": "Cleaned md lifted onto the live combined dump (carries baseline drift + maybe discourse). Asserts only anchor density >85% — a real clean stays a dense common subsequence.",
+    "reject": "Drift-free after-inscope -> after-discourse pair. Asserts discourse-repair is a deletion flood (>100, >> in-scope) the pre-flight gate keys on."
+  },
+
+  "liveE2E": {
+    "what": "The back-half round-trip, run LIVE: clone your own Descript project of the episode, dump its sequence, lift the clean onto it, distribute -> setTrackWords -> rebuildSequenceAlignment, commit, then verify a count-changed track loads drift-0 with no underlines in the Descript Electron app (and combined'' == clean for a dump-aligned clean). This is docs/clean-into-descript.md 'To finish' #4 and the home of the future `replace-sequence-transcript` CLI.",
+    "readiness": {
+      "ready": "Has a dump-aligned, discourse-free clean (the clean was produced FROM this project's STT) -> the live verify can assert combined'' == clean exactly.",
+      "needs-regen": "Only has a writing-tools or final-form clean -> baseline drift / discourse. Promote by running /transcript-clean passes 1-3 on a fresh dump of the live project (the production path), then it is `ready`."
+    }
+  },
+
+  "fixtures": [
+    {
+      "id": "120",
+      "kind": "episode",
+      "speakers": ["adam", "kate"],
+      "sequenceDir": "120/sequence",
+      "clean": "clean-runs/120/after-inscope.md",
+      "lift": ["anchor", "cell-classify"],
+      "liveE2E": "ready",
+      "note": "The dump-aligned fixture: clean-runs/120/before.md IS the raw ep120 combined STT dump, so after-inscope is a corrector-only clean produced from this project. The live round-trip can verify combined'' == clean. (Corrector-only — sentence-fix/paragraph-resize deltas not exercised.)"
+    },
+    {
+      "id": "122",
+      "kind": "episode",
+      "speakers": ["adam", "don"],
+      "sequenceDir": "122/sequence",
+      "clean": "122/clean/after-inscope.md",
+      "lift": ["anchor", "reject"],
+      "liveE2E": "needs-regen",
+      "note": "Gold lift fixture (full pass-by-pass stages: before / after-inscope / after-discourse). after-inscope is the writing-tools clean -> baseline drift vs the live dump, so for a clean live verify regenerate via the production path on the live project. Non-identity-time sequence (spacer taus)."
+    },
+    {
+      "id": "121",
+      "kind": "episode",
+      "speakers": ["adam", "don"],
+      "sequenceDir": "121/sequence",
+      "clean": "121/clean/after-inscope.md",
+      "lift": ["anchor"],
+      "liveE2E": "needs-regen",
+      "note": "Small corrector edit. after-inscope from writing-tools -> baseline drift; regenerate for a clean live verify."
+    },
+    { "id": "107", "kind": "episode", "speakers": ["adam", "jon"], "sequenceDir": "107/sequence", "clean": "107/clean/after-final.md", "lift": ["anchor"], "liveE2E": "needs-regen", "note": "after-final carries heavy discourse-repair (del~483). No pass lineage in git." },
+    { "id": "108", "kind": "episode", "speakers": ["adam", "nolen"], "sequenceDir": "108/sequence", "clean": "108/clean/after-final.md", "lift": ["anchor"], "liveE2E": "needs-regen", "note": "Near-raw (punctuation-only clean, ~0 structural edits)." },
+    { "id": "109", "kind": "episode", "speakers": ["adam", "felipe", "david"], "sequenceDir": "109/sequence", "clean": "109/clean/after-final.md", "lift": ["anchor"], "liveE2E": "needs-regen", "note": "3-track multi-guest — the multi-track live-e2e case once regenerated." },
+    { "id": "111", "kind": "episode", "speakers": ["adam", "steve"], "sequenceDir": "111/sequence", "clean": "111/clean/after-final.md", "lift": ["anchor"], "liveE2E": "needs-regen", "note": "after-final has heavy discourse-repair (del~854)." },
+    { "id": "112", "kind": "episode", "speakers": ["adam", "john"], "sequenceDir": "112/sequence", "clean": "112/clean/after-final.md", "lift": ["anchor"], "liveE2E": "needs-regen", "note": "Longest fixture (39244 combined words). Also has a legacy 112.debackup for other tests." },
+    { "id": "115", "kind": "episode", "speakers": ["adam", "scott"], "sequenceDir": "115/sequence", "clean": "115/clean/after-final.md", "lift": ["anchor"], "liveE2E": "needs-regen", "note": "Short (7227 combined words)." },
+    { "id": "116", "kind": "episode", "speakers": ["adam", "matt"], "sequenceDir": "116/sequence", "clean": "116/clean/after-final.md", "lift": ["anchor"], "liveE2E": "needs-regen", "note": "after-final discourse-touched." },
+    { "id": "117", "kind": "episode", "speakers": ["adam", "burke"], "sequenceDir": "117/sequence", "clean": "117/clean/after-final.md", "lift": ["anchor"], "liveE2E": "needs-regen", "note": "after-final discourse-touched. The clean-runs/117a + 117b pairs are a DIFFERENT transcription than this dump (md-only cell-classify, not this project)." },
+
+    { "id": "clean-runs/122", "kind": "clean-run", "speakers": ["adam", "don"], "before": "clean-runs/122/before.md", "clean": "clean-runs/122/after-inscope.md", "afterDiscourse": "clean-runs/122/after-discourse.md", "lift": ["cell-classify", "reject"], "note": "Drift-free writing-tools git lineage. The primary cell-classification + reject fixture." },
+    { "id": "clean-runs/121", "kind": "clean-run", "speakers": ["adam", "don"], "before": "clean-runs/121/before.md", "clean": "clean-runs/121/after-inscope.md", "lift": ["cell-classify"], "note": "Small corrector edit. No discourse stage." },
+    { "id": "clean-runs/120", "kind": "clean-run", "speakers": ["adam", "kate"], "before": "clean-runs/120/before.md", "clean": "clean-runs/120/after-inscope.md", "lift": ["cell-classify"], "note": "before == the raw ep120 dump; corrector-only. The same pair that makes episode 120 liveE2E-ready (dump-aligned)." },
+    { "id": "clean-runs/117a", "kind": "clean-run", "speakers": ["adam", "burke"], "before": "clean-runs/117a/before.md", "clean": "clean-runs/117a/after-inscope.md", "afterDiscourse": "clean-runs/117a/after-discourse.md", "lift": ["cell-classify", "reject"], "note": "ep117 content from ep121's git history; one illegal added-word edit trimmed. A different transcription than 117/sequence." },
+    { "id": "clean-runs/117b", "kind": "clean-run", "speakers": ["adam", "burke"], "before": "clean-runs/117b/before.md", "clean": "clean-runs/117b/after-inscope.md", "lift": ["cell-classify"], "note": "before re-cut to the post-speaker-swap commit so the diff is the corrector pass alone. No discourse stage." }
+  ]
+}

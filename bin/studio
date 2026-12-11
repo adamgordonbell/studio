@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# studio: the one command for a project (docs/architecture.md § Video project structure). Run it from anywhere inside the
+# project: it walks up to studio.yaml, the way git finds its repo.
+#
+#   studio scripts                     list the scripts (every top-level .md but README.md)
+#   studio preview [script]            Remotion preview + the deck's Slidev server, with a link per deck cue
+#   studio deck [script]               just the deck: Slidev dev server + the cue links
+#   studio render [script] [--fast …]  <script>.md → out/<script>.mp4
+#   studio keep [script] [name]        copy out/<script>.mp4 → out/<script>-<name|vN>.mp4
+#   studio cap <capture>               run captures/<capture>.ts → media/captures/
+#   studio new <name> [--brand b]      a new project folder here: studio.yaml, <name>.md, media/, .gitignore
+#   studio pull <script> <descript project> "<composition>" "<track>[:name]" … [--alias main=head]
+#                                      a recording and its cut from Descript → media/<script>/, the VIDEO line in
+#                                      <script>.md, and a take: record (the Descript app has to be running)
+#   studio audio [script] [--dry-run]  enhance the take's sound (Auphonic) and put it into the recording; recorded
+#                                      in its take:, so it is not done twice (--rerun; --enhanced <file> to use one)
+#   studio status                      each take: its Descript cut, the recording, what was done to its picture and
+#                                      sound (the take: record in its project.yaml), and the last renders
+#   studio version                     the Studio commit studio.yaml pins, and the one running
+#   studio upgrade [commit]            pin this project to Studio's current commit (or the one named) and compile
+#   studio follow                      unpin: `studio: latest`, the project runs with the Studio checked out here
+#                                      (while it is being worked on; `studio upgrade` pins it again when it settles)
+#   studio cache [gc|clear]            the project's cache: sizes; gc removes what nothing current uses (old slide
+#                                      captures, unused proxies, day-old stills; a full render ends with one);
+#                                      clear removes the whole deck cache
+#   studio versions [clear [commit…]]  the pinned Studio checkouts kept in the cache: list them with sizes, or
+#                                      remove the ones named (all but this project's pin when none is named)
+#   studio <verb> [script] [args…]     any `motion` verb: compile, cues, still <t>, explain <t>, pacing …
+#
+# [script] is a top-level .md's name (short for short.md); leave it out when the project has one.
+set -euo pipefail
+STUDIO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+
+# new: the one command that runs outside a project
+if [ "${1:-}" = new ]; then
+  [ -n "${2:-}" ] || { echo "studio new <name> [--brand <name>]" >&2; exit 1; }
+  dir="$PWD/$2"; shift 2
+  cd "$STUDIO" && exec env -u NODE_OPTIONS node_modules/.bin/tsx src/cli.ts new "$dir" "$@"
+fi
+
+# Portable across macOS and Linux:
+# clone: a copy-on-write copy where the filesystem has one (APFS; btrfs, xfs), a plain copy elsewhere
+clone() {
+  case "$(uname -s)" in
+    Darwin) cp -c "$@" 2>/dev/null || cp "$@" ;;
+    *) cp --reflink=auto "$@" ;;
+  esac
+}
+# set_pin <value>: rewrite studio.yaml's `studio:` line in place (sed -i takes different arguments on BSD and GNU)
+set_pin() {
+  local tmp; tmp=$(mktemp)
+  sed "s/^studio:.*/studio: $1/" "$root/studio.yaml" >"$tmp" && cat "$tmp" >"$root/studio.yaml"
+  rm -f "$tmp"
+}
+
+root="$PWD"
+while [ ! -f "$root/studio.yaml" ]; do
+  [ "$root" = / ] && { echo "studio: no studio.yaml here or above $PWD" >&2; exit 1; }
+  root="$(dirname "$root")"
+done
+scripts=$(cd "$root" && ls *.md 2>/dev/null | grep -vix 'readme\.md' | sed 's/\.md$//' || true)
+
+# The pin: `studio: <git commit>` in studio.yaml is the Studio this project renders with. When this checkout isn't
+# that commit (or has uncommitted engine changes), the command runs from a checkout of it kept in the cache, so a
+# finished project keeps compiling to its lock/ whatever Studio has become. `studio upgrade` moves the pin;
+# `studio --dev <verb>` (or STUDIO_DEV=1) uses this checkout regardless. Examples in the repo carry no pin.
+ENGINE_PATHS="src bin deck/addon deck/themes deck/package.json deck/package-lock.json package.json package-lock.json"
+VERSIONS="${STUDIO_CACHE:-$HOME/.studio-cache}/versions"
+if [ "${1:-}" = "--dev" ]; then export STUDIO_DEV=1; shift; fi
+pin=$(sed -n 's/^studio:[[:space:]]*\([0-9a-f]\{7,40\}\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' "$root/studio.yaml" | head -1)
+engine_dirty() { [ -n "$(git -C "$STUDIO" status --porcelain -- $ENGINE_PATHS | head -1)" ]; }
+# A checkout of one commit, ready to run: a git worktree, with this checkout's dependencies copied in when the
+# lockfiles match (a copy, not a link: deck/node_modules points at ../addon, which has to be the pinned one).
+version_dir() {
+  local sha="$1" v="$VERSIONS/$1"
+  if [ ! -f "$v/.ready" ]; then
+    echo "studio: preparing Studio ${sha:0:7} in $v (once)" >&2
+    mkdir -p "$VERSIONS"
+    [ -d "$v" ] || git -C "$STUDIO" worktree add --detach "$v" "$sha" >&2
+    for d in . deck; do
+      if [ -d "$STUDIO/$d/node_modules" ] && [ ! -d "$v/$d/node_modules" ] &&
+        git -C "$STUDIO" diff --quiet "$sha" -- "$d/package-lock.json" 2>/dev/null; then
+        clone -R "$STUDIO/$d/node_modules" "$v/$d/node_modules"
+      elif [ ! -d "$v/$d/node_modules" ]; then
+        (cd "$v/$d" && env -u NODE_OPTIONS npm ci >&2)
+      fi
+    done
+    # files DVC holds for the engine itself (a built-in theme's videos): take this checkout's copy
+    (cd "$STUDIO" && git ls-files "deck/themes/*.dvc") | while read -r f; do
+      [ -e "$STUDIO/${f%.dvc}" ] && [ ! -e "$v/${f%.dvc}" ] && clone -R "$STUDIO/${f%.dvc}" "$v/${f%.dvc}" 2>/dev/null || true
+    done
+    touch "$v/.ready"
+  fi
+  echo "$v"
+}
+# elsewhere: the pinned commit, when this checkout can't stand in for it ("" = run from here)
+elsewhere=""
+if [ -n "$pin" ] && [ -z "${STUDIO_DEV:-}" ] && [ -z "${STUDIO_PINNED:-}" ]; then
+  want=$(git -C "$STUDIO" rev-parse --verify -q "$pin^{commit}") ||
+    { echo "studio: studio.yaml pins $pin, which this Studio checkout doesn't have (git fetch?)" >&2; exit 1; }
+  if [ "$want" != "$(git -C "$STUDIO" rev-parse HEAD)" ] || engine_dirty; then elsewhere="$want"; fi
+fi
+case "${1:-help}" in
+  help | -h | --help | scripts | version | versions | upgrade | follow | cache | status | pull | audio) ;; # this launcher's own commands
+  *)
+    if [ -n "$elsewhere" ]; then
+      v=$(version_dir "$elsewhere")
+      # shared/ and brand/ can be links into a Studio checkout: drop one that points at another checkout, so the
+      # version that runs makes its own (older commits fail on a link they would have to re-point). A link to a
+      # theme outside Studio (the project's own, $STUDIO_THEMES_DIR; docs/themes.md) is left alone.
+      for l in shared brand; do
+        if [ -L "$root/$l" ]; then
+          case "$(readlink "$root/$l")" in
+            "$v"/*) ;;
+            */deck/themes/*/public | */examples/_shared) rm "$root/$l" ;;
+          esac
+        fi
+      done
+      STUDIO_PINNED="$elsewhere" exec "$v/bin/studio" "$@"
+    fi ;;
+esac
+
+verb="${1:-help}"; shift || true
+# the script: the next argument if it names one (short or short.md), else the only one
+pick_script() {
+  if [ $# -gt 0 ] && echo "$scripts" | grep -qx -- "${1%.md}"; then echo "${1%.md}"; return 0; fi
+  [ "$(echo "$scripts" | grep -c .)" = 1 ] && { echo "$scripts"; return 0; }
+  # a script named later in the line: say the order is the problem
+  local a; for a in "$@"; do
+    if echo "$scripts" | grep -qx -- "${a%.md}"; then
+      echo "studio: the script goes first: studio $verb ${a%.md} …" >&2; return 1
+    fi
+  done
+  echo "studio: name a script ($(echo $scripts | tr ' ' ','))" >&2; return 1
+}
+# tsx directly: npx spends ~0.25 s finding it, on every command
+# STUDIO_CWD: where the command was typed, so a relative path in its arguments is read from there
+motion() { export STUDIO_CWD="${STUDIO_CWD:-$PWD}"; cd "$STUDIO" && env -u NODE_OPTIONS node_modules/.bin/tsx src/cli.ts "$@"; }
+
+case "$verb" in
+  help|-h|--help) awk 'NR>1 && /^set -euo/ {exit} NR>1' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  scripts) echo "$scripts"; exit 0 ;;
+  version)
+    echo "pin:     ${pin:-none (follows whatever Studio is checked out; studio upgrade pins it)}"
+    here="$(git -C "$STUDIO" rev-parse --short HEAD)$(engine_dirty && echo ' + uncommitted changes' || true)"
+    if [ -n "$elsewhere" ]; then echo "runs:    ${elsewhere:0:7} from $VERSIONS/$elsewhere  (this checkout is $here; --dev uses it)"
+    else echo "runs:    $here  ($STUDIO)"; fi
+    exit 0 ;;
+  versions)
+    # the cache of pinned checkouts ($VERSIONS/<commit>, made on first use, about 1.3 GB each with dependencies).
+    # Clearing one costs nothing but the time to prepare it again the next time a project pinned to it runs.
+    mine=""; [ -n "$pin" ] && mine=$(git -C "$STUDIO" rev-parse --verify -q "$pin^{commit}" || true)
+    if [ "${1:-}" = clear ]; then
+      shift
+      if [ $# -eq 0 ]; then set -- $(ls "$VERSIONS" 2>/dev/null | grep -vx "${mine:-none}" || true); fi
+      for c in "$@"; do
+        v=$(ls -d "$VERSIONS/$c"* 2>/dev/null | head -1); [ -n "$v" ] || { echo "studio: no cached version $c" >&2; continue; }
+        git -C "$STUDIO" worktree remove --force "$v" 2>/dev/null || rm -rf "$v"
+        echo "→ removed ${v##*/}"
+      done
+      git -C "$STUDIO" worktree prune
+      exit 0
+    fi
+    for v in "$VERSIONS"/*/; do
+      [ -d "$v" ] || { echo "no pinned versions cached ($VERSIONS)"; break; }
+      sha=$(basename "$v")
+      printf '%s  %5s  %s%s\n' "${sha:0:7}" "$(du -sh "$v" | cut -f1 | tr -d ' ')" \
+        "$(git -C "$STUDIO" log -1 --format='%cs %s' "$sha" 2>/dev/null | cut -c1-70)" "$([ "$sha" = "$mine" ] && echo '   ← this project' || true)"
+    done
+    exit 0 ;;
+  follow)
+    # no pin: the project runs with whatever Studio is checked out. Nothing recompiles here, and the render caches
+    # are keyed by what they are made from, not by the Studio commit, so they carry over.
+    if grep -q '^studio:' "$root/studio.yaml"; then set_pin latest
+    else printf 'studio: latest\n' >>"$root/studio.yaml"; fi
+    echo "→ studio.yaml follows the Studio checked out at $STUDIO (was ${pin:-unpinned}); studio upgrade pins it again"
+    exit 0 ;;
+  upgrade)
+    # move the pin (to Studio's current commit, or the one named) and compile every script with it: the diff of
+    # lock/ is what the move changed
+    to=$(git -C "$STUDIO" rev-parse --verify -q "${1:-HEAD}^{commit}") || { echo "studio: no commit ${1:-HEAD}" >&2; exit 1; }
+    [ $# -eq 0 ] && engine_dirty &&
+      echo "studio: this Studio has uncommitted changes; pinning its last commit (${to:0:7}), not what's on disk" >&2
+    if grep -q '^studio:' "$root/studio.yaml"; then
+      set_pin "$to"
+    else
+      printf 'studio: %s\n' "$to" >>"$root/studio.yaml"
+    fi
+    echo "→ studio.yaml pins ${to:0:7} (was ${pin:-nothing})"
+    sums() { (cd "$root" && cat lock/*.composition.json 2>/dev/null | git hash-object --stdin; for f in lock/*.composition.json; do [ -f "$f" ] && echo "$f $(git hash-object "$f")"; done; true) ; } # true: a project with no lock yet
+    before=$(sums)
+    failed=""
+    for s in $scripts; do "${BASH_SOURCE[0]}" compile "$s" >/dev/null || failed="$failed $s"; done
+    after=$(sums)
+    if [ "$before" != "$after" ]; then
+      echo "→ lock/ changed (git diff lock/ shows how):"
+      # diff exits 1 when the two differ, which is the case here: not this command's failure
+      { diff <(echo "$before") <(echo "$after") || true; } | sed -n 's/^> \(lock[^ ]*\).*/   \1/p'
+    elif [ -z "$failed" ]; then echo "→ lock/ unchanged: every script compiles to what it did"
+    fi
+    # a script that did not compile says nothing about its lock: the pin has moved, the check has not been made
+    if [ -n "$failed" ]; then
+      echo "studio: did not compile with ${to:0:7}:$failed (studio compile <script> shows why; the pin was ${pin:-nothing})" >&2
+      exit 1
+    fi
+    exit 0 ;;
+  cache) motion cache "$root" "$@"; exit $? ;;
+  status) motion status "$root" "$@"; exit $? ;;
+  activity) motion activity "$@"; exit $? ;; # any video file, not a script
+  pull)
+    [ $# -ge 4 ] || { echo 'studio pull <script> <descript project url|id> "<composition>" "<track>[:name]" ["<track>:name" …] [--alias <video>=<name>]' >&2; exit 1; }
+    script="${1%.md}"; shift
+    cd "$STUDIO/descript" && exec env -u NODE_OPTIONS node_modules/.bin/tsx cli/pull-take.ts "$root" "$script" "$@" ;;
+  cap)
+    s="${1:?studio cap <capture script name>}"; shift
+    CAPTURE_OUT="$root/media/captures" exec "$STUDIO/capture/cap" "$root/captures/$s.ts" "$@" ;;
+esac
+
+script=$(pick_script "$@"); [ $# -gt 0 ] && [ "${1%.md}" = "$script" ] && shift
+export STUDIO_SCRIPT="$script"
+
+case "$verb" in
+  render) motion render "$root" "$@" ;;
+  audio) motion audio "$root" "$@" ;;
+  keep)
+    from="$root/out/$script.mp4"; [ -f "$from" ] || { echo "studio: no $from yet: studio render $script" >&2; exit 1; }
+    name="${1:-}"
+    if [ -z "$name" ]; then n=1; while [ -e "$root/out/$script-v$n.mp4" ]; do n=$((n+1)); done; name="v$n"; fi
+    to="$root/out/$script-$name.mp4"; [ -e "$to" ] && { echo "studio: $to exists" >&2; exit 1; }
+    clone "$from" "$to"; echo "→ $to" ;;
+  deck) cd "$STUDIO" && exec env -u NODE_OPTIONS npx tsx src/deck/serve.ts "$root" "$@" ;;
+  preview)
+    [ -d "$root/deck" ] && (cd "$STUDIO" && env -u NODE_OPTIONS npx tsx src/deck/serve.ts "$root") &
+    motion preview "$root" "$@" ;;
+  # verbs whose time or range comes before the project
+  still|explain|compare|clip) a="${1:?studio $verb needs a time}"; shift; motion "$verb" "$a" "$root" "$@" ;;
+  filmstrip) a="$1"; b="$2"; shift 2; motion filmstrip "$a" "$b" "$root" "$@" ;;
+  *) motion "$verb" "$root" "$@" ;;
+esac

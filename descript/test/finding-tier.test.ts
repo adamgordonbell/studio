@@ -1,0 +1,30 @@
+import { describe, it, expect } from "vitest";
+import { findingTier } from "../lib/fst/tier.js";
+
+describe("findingTier", () => {
+  it("puts audible defects in fix", () => {
+    expect(findingTier({ rule: "tau-crosstalk" })).toBe("fix");
+    expect(findingTier({ rule: "tau-suspect-gap" })).toBe("fix");
+    expect(findingTier({ rule: "tau-energy-cut", redact: true, category: "redact-other" })).toBe("fix");
+    expect(findingTier({ rule: "tau-energy-cut", category: "within-reach", cutDb: -18 })).toBe("fix");
+    expect(findingTier({ rule: "seq-stored-vs-rebuilt", severity: "error" })).toBe("fix");
+  });
+  it("keeps fillers and quiet cuts out of fix", () => {
+    expect(findingTier({ rule: "tau-filler", category: "near", conf: "high" })).toBe("check");
+    expect(findingTier({ rule: "tau-filler", category: "near", conf: "rescued" })).toBe("check");
+    expect(findingTier({ rule: "tau-continuer" })).toBe("check");
+    expect(findingTier({ rule: "tau-energy-cut", category: "within-reach", cutDb: -37 })).toBe("check");
+    expect(findingTier({ rule: "tau-energy-cut", category: "flat-loud", cutDb: -10 })).toBe("check");
+  });
+  it("low confidence drops one tier", () => {
+    expect(findingTier({ rule: "tau-filler", category: "near", conf: "low" })).toBe("info");
+    expect(findingTier({ rule: "tau-crosstalk", conf: "low" })).toBe("check");
+    expect(findingTier({ rule: "track-sync", severity: "error", conf: "low" })).toBe("fix");
+  });
+  it("planned slivers are info, listen slivers are check", () => {
+    expect(findingTier({ rule: "tau-suspect-sliver", sliverAction: "absorb" })).toBe("info");
+    expect(findingTier({ rule: "tau-suspect-sliver", sliverAction: "listen" })).toBe("check");
+    expect(findingTier({ rule: "tau-tight-seam" })).toBe("info");
+    expect(findingTier({ rule: "seq-stored-vs-rebuilt", severity: "warn" })).toBe("info");
+  });
+});

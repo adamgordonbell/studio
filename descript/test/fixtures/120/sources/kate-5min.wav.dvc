@@ -1,0 +1,5 @@
+outs:
+- md5: c1a6b89f38b352b788b6867eb4e8a3ad
+  size: 28800078
+  hash: md5
+  path: kate-5min.wav

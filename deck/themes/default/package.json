@@ -1,0 +1,26 @@
+{
+  "name": "slidev-theme-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Studio's built-in neutral theme for decks: dark and light slate, Inter, one blue accent. A deck uses it with `theme: studio`.",
+  "keywords": [
+    "slidev-theme",
+    "slidev"
+  ],
+  "engines": {
+    "slidev": ">=0.50.0"
+  },
+  "slidev": {
+    "colorSchema": "both",
+    "defaults": {
+      "canvasWidth": 980,
+      "aspectRatio": "16/9",
+      "transition": "fade",
+      "fonts": {
+        "sans": "Inter",
+        "mono": "Fira Code",
+        "local": "Inter"
+      }
+    }
+  }
+}

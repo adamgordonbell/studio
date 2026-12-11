@@ -1,0 +1,276 @@
+/**
+ * trim-silence.ts — Trim silence from compositions using high-res audio energy.
+ *
+ * Three-layer architecture:
+ *   1. Render: stitch tau source ranges into a virtual WAV (shared via ./render.ts)
+ *   2. Identify: find silent regions in the rendered audio (shared via ./render.ts)
+ *   3. Edit: map silent regions back through TauMapping into tau mutations
+ *
+ * All changes are composition-level only — adjusting tau offset/duration,
+ * or splitting taus. No source files are modified.
+ */
+
+/** Per-mediaRefId word timing for snapping cut boundaries to word edges. */
+export type WordTimingMap = Map<string, { startTime: number; endTime: number }[]>;
+export { renderAudio, buildTauMap, findSilentRegions } from "./render.js";
+import type {
+  RenderedAudio,
+  TauMapping,
+  SilentRegion,
+  TauEdit,
+} from "../types.js";
+import { tauCompStarts } from "../coordinate-clock.js";
+
+// --- Constants ---
+const FRONT_PAD = 0.35;          // 350ms after previous sound
+const BACK_PAD = 0.15;           // 150ms before next sound
+
+// --- Layer 3: Edit ---
+
+/**
+ * Snap keep boundaries to alignment word edges so no word straddles a cut.
+ *
+ * For each keep region (in source-time space for a given mediaRefId):
+ * - Snap start backward to before the nearest word whose time range overlaps
+ * - Snap end forward to after the nearest word whose time range overlaps
+ *
+ * Snapped boundaries are clamped to [tauStart, tauEnd] when provided — the
+ * keep can never extend past the original tau's source range. Without that
+ * clamp, a word that straddles the tau's end boundary (i.e. starts inside the
+ * tau but ends outside) would pull the snap past the tau end and bring an
+ * alignment word into the slice that the original tau text never covered →
+ * tau-text-drift.
+ *
+ * Keeps are also clamped against EACH OTHER: `keeps` are the inverse of the
+ * cuts within one tau (already sorted ascending), so a word straddling the cut
+ * between keep i and keep i+1 would otherwise be pulled into BOTH — keep i's
+ * end snaps *forward* over it and keep i+1's start snaps *backward* over it —
+ * and play twice (a stuttered boundary word at every split seam). Processing
+ * left-to-right and never letting a keep's start precede the previous keep's
+ * snapped end assigns the straddling word to exactly one side (the earlier
+ * keep), so a silence pass can only shorten source coverage, never duplicate it.
+ */
+export function snapKeepsToWords(
+  keeps: { offset: number; duration: number }[],
+  alignWords: { startTime: number; endTime: number }[] | undefined,
+  tauStart?: number,
+  tauEnd?: number,
+): { offset: number; duration: number }[] {
+  if (!alignWords || alignWords.length === 0) return keeps;
+
+  const out: { offset: number; duration: number }[] = [];
+  let prevEnd = -Infinity; // previous keep's snapped end (source time)
+
+  for (const k of keeps) {
+    const kStart = k.offset;
+    const kEnd = k.offset + k.duration;
+
+    let snappedStart = kStart;
+    let snappedEnd = kEnd;
+
+    // Find word overlapping the start boundary — snap start to before it
+    for (const w of alignWords) {
+      if (w.startTime < kStart && w.endTime > kStart) {
+        // Word straddles the start — snap start earlier to include it
+        snappedStart = w.startTime;
+        break;
+      }
+    }
+
+    // Find word overlapping the end boundary — snap end to after it
+    for (let i = alignWords.length - 1; i >= 0; i--) {
+      const w = alignWords[i];
+      if (w.startTime < kEnd && w.endTime > kEnd) {
+        // Word straddles the end — snap end later to include it
+        snappedEnd = w.endTime;
+        break;
+      }
+    }
+
+    if (tauStart !== undefined && snappedStart < tauStart) snappedStart = tauStart;
+    if (tauEnd !== undefined && snappedEnd > tauEnd) snappedEnd = tauEnd;
+
+    // Never reclaim source the previous keep already covers: the boundary word
+    // belongs to exactly one keep, not both.
+    if (snappedStart < prevEnd) snappedStart = prevEnd;
+    if (snappedEnd < snappedStart) snappedEnd = snappedStart; // degenerate → 0-length (planEdits drops <50ms)
+
+    out.push({ offset: snappedStart, duration: snappedEnd - snappedStart });
+    prevEnd = Math.max(prevEnd, snappedEnd);
+  }
+
+  return out;
+}
+
+/**
+ * Convert silent regions into tau edits by projecting through the tau map.
+ *
+ * For each silent region (trimmed by asymmetric pad):
+ * - If it spans an entire tau → remove
+ * - If it's at the start/end of a tau → shrink
+ * - If it's in the middle of a tau → split (keep audible parts, cut silent middle)
+ *
+ * Keep boundaries are snapped to alignment word edges to prevent straddling.
+ */
+export function planEdits(
+  regions: SilentRegion[],
+  mapping: TauMapping,
+  audio: RenderedAudio,
+  wordTimingMap: WordTimingMap,
+  frontPad: number = FRONT_PAD,
+  backPad: number = BACK_PAD,
+): TauEdit[] {
+  const { tauIndex, taus } = mapping;
+  const { sampleRate } = audio;
+  const edits: TauEdit[] = [];
+  const editsByTau = new Map<number, { cutStart: number; cutEnd: number }[]>();
+
+  for (const region of regions) {
+    // Asymmetric pad: more pad after previous sound, less before next sound
+    const cutStart = region.start + frontPad;
+    const cutEnd = region.end - backPad;
+    if (cutEnd <= cutStart) continue; // pad consumed the entire region
+
+    // Find which taus this cut overlaps
+    const startSample = Math.floor(cutStart * sampleRate);
+    const endSample = Math.floor(cutEnd * sampleRate);
+
+    // Collect unique tau indices touched by this cut
+    const touchedTaus = new Set<number>();
+    for (let s = Math.max(0, startSample); s < Math.min(tauIndex.length, endSample); s++) {
+      touchedTaus.add(tauIndex[s]);
+    }
+
+    for (const ti of touchedTaus) {
+      if (!editsByTau.has(ti)) editsByTau.set(ti, []);
+      editsByTau.get(ti)!.push({ cutStart, cutEnd });
+    }
+  }
+
+  // Now convert accumulated cuts into edits per tau. Per-tau output-clock
+  // starts come from the coordinate clock (rendered = duration / speed) —
+  // the same space renderAudio/buildTauMap stitched.
+  const tauStarts = tauCompStarts(taus);
+
+  for (const [ti, cuts] of editsByTau) {
+    const tau = taus[ti];
+    const as = tau.audioSegment;
+    if (!as?.mediaRefId) continue; // don't edit spacer / text-only taus
+
+    const speed = as.speed || 1;
+    const renderStart = tauStarts[ti];
+    const renderEnd = renderStart + as.duration / speed;
+
+    // Output clock → source time: srcT = offset + (outT - outStart) * speed
+    // (coordinate-clock `clip`'s formula, applied per tau).
+    const sourceCuts = cuts.map(c => ({
+      start: as.offset + (Math.max(c.cutStart, renderStart) - renderStart) * speed,
+      end: as.offset + (Math.min(c.cutEnd, renderEnd) - renderStart) * speed,
+    })).filter(c => c.end > c.start);
+
+    if (sourceCuts.length === 0) continue;
+
+    // Merge overlapping cuts
+    sourceCuts.sort((a, b) => a.start - b.start);
+    const merged: { start: number; end: number }[] = [sourceCuts[0]];
+    for (let i = 1; i < sourceCuts.length; i++) {
+      const last = merged[merged.length - 1];
+      if (sourceCuts[i].start <= last.end) {
+        last.end = Math.max(last.end, sourceCuts[i].end);
+      } else {
+        merged.push(sourceCuts[i]);
+      }
+    }
+
+    // Re-base the pads on ALIGNMENT word edges, not energy edges. The pads
+    // above were applied to the energy region, but a word spoken quietly at
+    // a gap's edge can fall below the silence floor — the region then starts
+    // inside the word's decay and the front pad is SPENT covering speech,
+    // leaving ~0 audible gap after the word (heard on "way off", 122
+    // roundtrip-lab @39:02: region started 0.33s inside quiet speech; the
+    // kept audio ended 0.02s after the word). Word-snap protects the words
+    // themselves but not the breathing room. Clamp each cut to
+    // [lastWordEnd + frontPad, nextWordStart - backPad] so the guaranteed
+    // residual gap is measured from what the listener hears, matching
+    // Descript's "shorten to 0.5s" semantics; drop cuts too small to be
+    // worth a split afterwards. Pads are output-clock seconds → ×speed for
+    // source time.
+    const wordsForClamp = as.mediaRefId ? wordTimingMap.get(as.mediaRefId) : undefined;
+    // Smaller cuts aren't worth a seam. With the word-edge pads this makes the
+    // effective rule "aligned word gap > frontPad+backPad+MIN_REMOVAL (0.75s)
+    // → shorten to 0.5s" — the same shape as Descript's shorten-word-gaps
+    // defaults (>0.8s → 0.5s).
+    const MIN_REMOVAL = 0.25;
+    const clamped: { start: number; end: number }[] = [];
+    for (const cut of merged) {
+      let start = cut.start;
+      let end = cut.end;
+      if (wordsForClamp) {
+        let lastWordEnd = -Infinity;
+        let nextWordStart = Infinity;
+        for (const w of wordsForClamp) {
+          if (w.startTime < cut.start && w.endTime > lastWordEnd) lastWordEnd = w.endTime;
+          if (w.endTime > cut.end && w.startTime < nextWordStart) nextWordStart = w.startTime;
+        }
+        if (lastWordEnd > -Infinity) start = Math.max(start, lastWordEnd + frontPad * speed);
+        if (nextWordStart < Infinity) end = Math.min(end, nextWordStart - backPad * speed);
+      }
+      if (end - start >= MIN_REMOVAL) clamped.push({ start, end });
+    }
+    if (clamped.length === 0) continue;
+    merged.length = 0;
+    merged.push(...clamped);
+
+    // Build "keep" regions: the inverse of cuts within [as.offset, as.offset + as.duration]
+    let keeps: { offset: number; duration: number }[] = [];
+    let cursor: number = as.offset;
+    for (const cut of merged) {
+      if (cut.start > cursor) {
+        keeps.push({ offset: cursor, duration: cut.start - cursor });
+      }
+      cursor = cut.end;
+    }
+    if (cursor < as.offset + as.duration) {
+      keeps.push({ offset: cursor, duration: (as.offset + as.duration) - cursor });
+    }
+
+    // Snap keep boundaries to alignment word edges, clamped to the tau's
+    // source range so straddling words can't pull a keep past the tau end.
+    const refWords = as.mediaRefId ? wordTimingMap.get(as.mediaRefId) : undefined;
+    keeps = snapKeepsToWords(keeps, refWords, as.offset, as.offset + as.duration);
+
+    // Filter out tiny keeps (< 50ms)
+    const meaningfulKeeps = keeps.filter(k => k.duration >= 0.05);
+
+    if (meaningfulKeeps.length === 0) {
+      edits.push({ type: "remove", tauIndex: ti });
+    } else if (meaningfulKeeps.length === 1) {
+      const k = meaningfulKeeps[0];
+      // Only emit shrink if it actually changes something
+      if (Math.abs(k.offset - as.offset) > 0.01 || Math.abs(k.duration - as.duration) > 0.01) {
+        edits.push({ type: "shrink", tauIndex: ti, newOffset: k.offset, newDuration: k.duration });
+      }
+    } else {
+      edits.push({ type: "split", tauIndex: ti, keeps: meaningfulKeeps });
+    }
+  }
+
+  // Sort by tau index descending so we can apply in reverse without index shifts
+  edits.sort((a, b) => b.tauIndex - a.tauIndex);
+  return edits;
+}
+
+// --- Types ---
+
+export interface TrimStats {
+  compositionName: string;
+  totalTaus: number;
+  audioTaus: number;
+  renderedDuration: number;
+  silentRegions: number;
+  totalSilence: number;
+  edits: { shrinks: number; splits: number; removes: number };
+  tausAfter: number;
+  totalTimeSaved: number;
+  testSpots: { time: string; description: string }[];
+}

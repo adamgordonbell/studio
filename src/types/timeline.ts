@@ -1,0 +1,719 @@
+// Shared types for timeline.json
+// Used by both the compiler (output) and renderer (input).
+
+export type PipShape = "wide" | "square" | "circle";
+
+export interface Theme {
+  fg: string;
+  bg: string;
+  accent: string;
+  secondary: string;
+  primary: string;
+  panelBg: string;
+  titleBg: string;
+  titleText: string;
+  font: string;
+  pipShape?: PipShape;
+  /** PiP zoom about the face (1 = the whole frame, cover-fit); >1 crops in on the head */
+  pipZoom?: number;
+  /** Hide Descript seams: the framing on the host toggles by this much at every seam (0.12 = 1.0x <-> 1.12x). */
+  seamPunch?: number;
+  /** The dark list gradient's colour, as "r, g, b" (default a navy, "14, 20, 36"). */
+  listBg?: string;
+}
+
+export type Position =
+  | "full"
+  | "contain"
+  | "center"
+  | "top"
+  | "bottom"
+  | "right"
+  | "left"
+  | "pip-tl"
+  | "pip-tr"
+  | "pip-bl"
+  | "pip-br";
+
+export interface Token {
+  /** The spoken word (matched against transcript) */
+  text: string;
+  /** Display text if different from spoken (from inline rewrites). Renderer uses this if set, falls back to text. */
+  displayText?: string;
+  /** Start time in milliseconds (from transcript) */
+  startMs: number;
+  /** End time in milliseconds (from transcript) */
+  endMs: number;
+  /** Token is within a **bold** range — emphasized in captions. */
+  emphasis?: boolean;
+  /** Token is within a `backtick` range — code-styled in captions. */
+  code?: boolean;
+  /** Inline badge image filename (from badge verb). */
+  badge?: string;
+}
+
+export interface CaptionPage {
+  tokens: Token[];
+  text: string;
+  startMs: number;
+  endMs: number;
+  /** The longest display word on this page (for font sizing). */
+  longestWordText: string;
+}
+
+export interface ListItem {
+  text: string;
+  revealMs?: number;
+  icon?: string;
+}
+
+export interface ListSegment {
+  title: string;
+  items: ListItem[];
+  startMs: number;
+  listStyle: ListStyle;
+  listLayout: ListLayout;
+  panelSide: ListSide;
+  panelSize: ListSize;
+  panelStartMs: number;
+  panelEndMs: number;
+}
+
+export interface Anchor {
+  /** Anchor index within the phrase line (1-based) */
+  index: number;
+  /** The anchored word(s) */
+  word: string;
+  /** Start time of the anchored word in milliseconds */
+  startMs: number;
+  /** End time in milliseconds (only set for multi-word bold ranges) */
+  endMs?: number;
+  /** From a `[spoken|shown]` rewrite, not from emphasis: it takes a number, but is never an implied deck click */
+  rewrite?: boolean;
+}
+
+// --- Actions: discriminated union on verb ---
+
+/** Anchor reference: a numbered anchor [1], [2], ... or [^] (phrase-start). */
+export type AnchorRef = number | "^";
+
+interface TimingOffsets {
+  padStart?: number; // ms (negative = earlier, positive = later)
+  padEnd?: number; // ms (negative = earlier, positive = later)
+}
+
+export type ImgAnimation = "slide-down" | "slide-up" | "fade";
+
+// --- Camera-switch transitions (`> switch`, `> active … anim=`) and PiP entrance/exit ---
+
+/** How one camera switch shows the incoming shot. `cut` is the default and shows it at the cut. */
+export type SwitchType = "cut" | "fade" | "push" | "slide";
+/** Direction the incoming shot moves for `push` and `slide` (`left` = it enters from the right edge). */
+export type SwitchDir = "left" | "right" | "up" | "down";
+/** How the PiP enters and leaves. `scale` (the default) grows from its corner while fading. */
+export type PipAnimation = "scale" | "fade" | "slide" | "none";
+/** Standing switch transition: how every camera switch after `> switch` behaves. */
+export interface SwitchDirective {
+  type: SwitchType;
+  /** Total length, centred on the cut. */
+  durationMs: number;
+  /** Standing PiP entrance/exit animation. */
+  pip?: PipAnimation;
+  /** How a bare push/slide picks its direction: `mirror` (default) goes out one way and back the
+   *  other every time; `vary` turns each round trip a quarter (left, up, right, down, …). */
+  dirs?: "mirror" | "vary";
+  /** false (`blur=off`): the moving transitions after this — push/slide switches, the PiP's
+   *  entrance and exit, a list panel's slide-in — render without motion blur. */
+  blur?: boolean;
+  /** `pip-ms=`: length of the PiP's entrance and exit (default PIP_ENTER_MS / PIP_EXIT_MS). */
+  pipMs?: number;
+  /** `pip-gap=`: space between the PiP and a non-cut switch next to it. The PiP leaves before the
+   *  switch starts and arrives after it ends, plus this (default 0; negative lets them overlap). */
+  pipGap?: number;
+}
+/** One switch's override, from `anim=<type>[-<dir>][:<ms>]` on `> active`. */
+export interface SwitchAnim {
+  type: SwitchType;
+  dir?: SwitchDir;
+  durationMs?: number;
+}
+
+export interface ShotAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "shot";
+  src: string;
+  pos?: Position;
+  dur?: number; /* ms */
+  /** dur=next: hold until the next shot or camera switch */
+  untilNext?: boolean;
+  /** `sync` cues folded in (src/compiler/shot-sync.ts): clip moments on words, relative to the shot */
+  sync?: { atMs: number; srcMs: number }[];
+  /** the clip's own length (stampShotLengths), so a held shot freezes on its last frame */
+  srcDurationMs?: number;
+  /** clock=live: the clip on the composition's clock (a second camera of the same conversation) */
+  live?: true;
+  /** the crop point, "x% y%": focus= by hand, or the face (stampLiveShots) */
+  focus?: string;
+  /** `focus` cues folded in (src/compiler/shot-sync.ts): the crop point from each word on, relative to the shot */
+  focusKeys?: { atMs: number; focus: string }[];
+  /** `zoom=` push-in: the scale, the point it zooms to ("x% y%"), and when, on the clip's clock */
+  zoom?: number;
+  origin?: string;
+  zoomAtMs?: number;
+  /** `zoom=auto`: plan zooms from the capture's cursor log. The compiler fills in the two below
+   *  (src/screen-zoom/load.ts). The full render reads the capture at its own size, so a 2x zoom stays sharp. */
+  autoZoom?: true;
+  zoomKeys?: { t: number; dur: number; scale: number; x: number; y: number }[];
+  /** Where the clip starts on the capture's clock (a mark clip: the mark's time). */
+  zoomOffsetMs?: number;
+  /** Set by the planner on a shot that follows another directly: it crossfades in over the last one. */
+  fadeInMs?: number;
+  /** `in=slide`: arrive by pushing the shot before off to the left (the planner sets the two below). */
+  enter?: "slide";
+  slideInMs?: number;
+  /** On the shot being pushed out: when (ms into it) and for how long. */
+  slideOutAtMs?: number;
+  slideOutMs?: number;
+}
+interface OverlayAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "overlay";
+  src: string;
+  pos?: Position;
+  dur?: number;
+  /** a kit graphic's beats, ms from its start (materialize.ts), for `motion pacing` */
+  marks?: number[];
+  /** a kit graphic's area left for the host (materialize.ts): the video moves there */
+  host?: { side: "left" | "right"; widthFrac: number };
+}
+interface ImgAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "img";
+  src: string;
+  pos?: Position;
+  dur?: number;
+  anim?: ImgAnimation;
+  zoom?: number;
+}
+interface SfxAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "sfx";
+  src: string;
+  vol?: number;
+}
+interface JumpAction {
+  anchor: AnchorRef;
+  verb: "jump";
+  amount?: number;
+}
+interface JumpHoldAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "jump-hold";
+  amount?: number;
+  dur?: number;
+}
+/** Deck: go to slide N at click K (timing-only; materialized into the deck track's video). */
+export interface SlideAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "slide";
+  /** by number, or by the slide's `name:` (slideName); the click by number, or by one of its `steps:` (stepName) */
+  slide?: number;
+  slideName?: string;
+  click?: number;
+  stepName?: string;
+  deck?: string;
+}
+/** Kit graphic (timing-only until src/graphic/materialize.ts renders it and swaps in an overlay or shot). */
+export interface GraphicAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "graphic";
+  id: string;
+  as: "overlay" | "shot";
+  pos?: Position;
+  dur?: number; /* ms */
+}
+/** Graphic beat: put a kit graphic's named moment on this word (timing-only; folded into the
+ *  graphic's render by src/graphic/materialize.ts and dropped before flatten). */
+/** Shot sync: the shot above's clip moment srcMs lands on this word (timing-only; folded into the
+ *  shot by src/compiler/shot-sync.ts and dropped before flatten). */
+export interface SyncAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "sync";
+  srcMs: number;
+}
+/** Shot focus: from this word the shot above keeps this part of its clip ("x% y%"), sliding there (timing-only;
+ *  folded into the shot by src/compiler/shot-sync.ts and dropped before flatten). */
+export interface FocusAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "focus";
+  focus: string;
+}
+export interface BeatAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "beat";
+  name: string;
+}
+/** Deck: advance `count` clicks from wherever the deck is (timing-only). */
+export interface ClickAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "click";
+  count: number;
+  deck?: string;
+}
+/** Go to a named step of the current slide (its `steps:` frontmatter). */
+export interface StepAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "step";
+  stepName: string;
+  deck?: string;
+}
+interface ListAction {
+  anchor: AnchorRef;
+  verb: "list";
+  text: string;
+  icon?: string;
+  reveal?: boolean;
+}
+interface ListSectionIntroAction {
+  anchor: AnchorRef;
+  verb: "list-section-intro";
+  title: string;
+}
+interface ListOpenAction {
+  anchor: AnchorRef;
+  verb: "LIST";
+  title: string;
+  side?: ListSide;
+  size?: ListSize;
+  style?: ListStyle;
+  layout?: ListLayout;
+  active?: string;
+}
+interface TitleAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "title";
+  text: string;
+  dur?: number;
+  pos?: "left" | "right" | "center" | "top";
+  icon?: "check" | "cross" | "shield" | "lightning" | "warning" | "rocket";
+}
+interface NameCardAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "name-card";
+  name: string;
+  title: string;
+  logo?: string;
+  pos?: "top";
+  dur?: number;
+}
+/** A themed side card: icon + title + sub, or a photo with a caption, in the img's slot. */
+export type InfoCardPos = "left" | "right" | "center";
+export interface InfoCardAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "info-card";
+  /** An emoji, a title-pill icon name (check, cross, …) or an image path. */
+  icon?: string;
+  title?: string;
+  /** `*x*` in it is coloured with the theme's secondary, `_x_` with its accent. */
+  sub?: string;
+  /** Photo variant: the card is this image, cover-cropped, with the icon + title as a caption. */
+  photo?: string;
+  pos?: InfoCardPos;
+  anim?: ImgAnimation;
+  /** Its place in a pile of cards in the same slot (0 = the bottom card). */
+  pile?: number;
+  dur?: number;
+}
+interface LowerThirdAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "lower-third";
+  text: string;
+  logo?: string;
+  pos?: "top";
+  dur?: number;
+}
+interface ConfettiAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "confetti";
+  dur?: number;
+  intensity?: number;
+}
+interface TransitionAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "transition";
+  type: "iris" | "gradient" | "dip";
+  dur?: number;
+  colors?: string;
+}
+interface SpeedometerAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "speedometer";
+  value?: number;
+  dur?: number;
+}
+interface TitleCardAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "title-card";
+  text: string;
+  dur?: number;
+  /** false = no decorative rings: solid theme background with an accent rule under the text. */
+  rings?: boolean;
+  /** Slow fade-in over this many ms (instead of the spring slide-up) — a dip out of the video
+   *  into the card, for an ending. */
+  fadeMs?: number;
+}
+interface SequenceAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "sequence";
+  text: string;
+  dur?: number;
+}
+interface CompareAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "compare";
+  left: string;
+  right: string;
+  dur?: number;
+}
+interface DefinitionAction {
+  anchor: AnchorRef;
+  verb: "definition";
+  heading?: string;
+  source?: string;
+  /** Fixed body text (word-revealed) instead of the words spoken under the card — for when
+   *  the take says the term but not the definition. */
+  text?: string;
+}
+interface GaugeAction {
+  anchor: AnchorRef;
+  verb: "gauge";
+}
+interface BadgeAction {
+  anchor: AnchorRef;
+  verb: "badge";
+  src: string;
+}
+interface StackAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "stack";
+  src: string;
+  bg?: string;
+  dur?: number;
+}
+// --- Persistent verb actions (directive behavior) ---
+interface CameraAction {
+  anchor: AnchorRef;
+  verb: "camera";
+  preset: string;
+  zoom?: number;
+  origin?: string;
+  amount?: number;
+  breathe?: boolean;
+  period?: number;
+}
+interface ActiveAction {
+  anchor: AnchorRef;
+  verb: "active";
+  name: string;
+  /** Video shown picture-in-picture (`pip=`). */
+  pip?: string;
+  /** PIP corner (`pos=tl|tr|bl|br`; default tr). */
+  pipPos?: string;
+  /** This switch's transition (`anim=`), raw spec `<type>[-<dir>][:<ms>]`; else the standing `> switch`. */
+  switchAnim?: string;
+  /** This PiP's entrance/exit (`pip-anim=`); else the standing `> switch pip=`, else scale. */
+  pipAnim?: PipAnimation;
+}
+interface SwitchAction extends SwitchDirective {
+  anchor: AnchorRef;
+  verb: "switch";
+}
+interface CaptionsAction {
+  anchor: AnchorRef;
+  verb: "captions";
+  state: string;
+}
+interface CaptionStyleAction {
+  anchor: AnchorRef;
+  verb: "captionStyle";
+  style: string;
+  /** centre of the caption box, percent of the frame's height from the top (default: the style's own place) */
+  y?: number;
+  /** largest type size, px at the frame's own size (default: the style's) */
+  font?: number;
+  /** widest a caption may run, percent of the frame's width (default: the style's) */
+  width?: number;
+  /** words closer together than this many ms share a page (default 800); smaller = fewer words up at once */
+  combine?: number;
+  /** region:<id>: the captions sit in that region of the deck's slide while it shows one, else at y= */
+  pos?: string;
+  /** a rounded box behind each page, sized to its text: dark (white type) or light (dark type) */
+  plate?: "dark" | "light";
+}
+interface ThemeAction {
+  anchor: AnchorRef;
+  verb: "theme";
+  name: string;
+}
+interface LogoAction {
+  anchor: AnchorRef;
+  verb: "logo";
+  src: string;
+}
+export type Action =
+  | ShotAction
+  | OverlayAction
+  | ImgAction
+  | SfxAction
+  | JumpAction
+  | JumpHoldAction
+  | SlideAction
+  | ClickAction
+  | StepAction
+  | BeatAction
+  | SyncAction
+  | FocusAction
+  | GraphicAction
+  | ListAction
+  | ListSectionIntroAction
+  | ListOpenAction
+  | TitleAction
+  | NameCardAction
+  | InfoCardAction
+  | LowerThirdAction
+  | ConfettiAction
+  | TransitionAction
+  | SpeedometerAction
+  | TitleCardAction
+  | SequenceAction
+  | CompareAction
+  | DefinitionAction
+  | GaugeAction
+  | BadgeAction
+  | StackAction
+  | CameraAction
+  | ActiveAction
+  | SwitchAction
+  | CaptionsAction
+  | CaptionStyleAction
+  | ThemeAction
+  | LogoAction;
+
+// --- Directives: typed interface ---
+
+export type CameraDirective =
+  | {
+      preset: "slowZoom";
+      amount?: number;
+      zoom?: number;
+      origin?: string;
+      /** `breathe=off`: one push in from 1 to 1+amount across the whole window, no cycling. */
+      breathe?: boolean;
+      /** `period=` in seconds: the breathing cycle, instead of the planner's adaptive one. */
+      period?: number;
+    }
+  | { preset: "static"; zoom?: number; origin?: string };
+
+export function cameraEqual(a?: CameraDirective, b?: CameraDirective): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.preset !== b.preset) return false;
+  if (a.zoom !== b.zoom) return false;
+  if (a.origin !== b.origin) return false;
+  if (a.preset === "slowZoom" && b.preset === "slowZoom") {
+    return a.amount === b.amount && a.breathe === b.breathe && a.period === b.period;
+  }
+  return true;
+}
+
+export type ListStyle = "bullet" | "blur" | "check" | "cross";
+export type ListLayout = "vertical" | "grid";
+export type ListSide = "left" | "right" | "center" | "top";
+/** compact = floating card; full = flat panel with the video split off beside it; gradient /
+ *  gradient-light = the video shoved to the other side and a gradient fading over its edge, with
+ *  the list in the faded area (dark text on the light one). */
+export type ListSize = "compact" | "full" | "gradient" | "gradient-light";
+
+export interface Directives {
+  camera?: CameraDirective;
+  captions?: "on" | "off";
+  /** Raw theme name from script (e.g. "corporate"). Used by flatten pass to emit theme changes without resolved values. */
+  themeName?: string;
+  logo?: string;
+  /** the directive as written: the style, then its arguments (`tiktok y=72 font=64`) */
+  captionStyle?: string;
+  /** Name of the active video source (for multi-camera). */
+  active?: string;
+  /** Raw `> switch` spec (`fade 300 pip=scale`): the standing camera-switch transition. */
+  switch?: string;
+}
+
+export interface FaceBounds {
+  x: number; // left edge (0-1)
+  y: number; // top edge (0-1)
+  width: number; // fraction of frame width
+  height: number; // fraction of frame height
+}
+
+export interface Phrase {
+  /** The full phrase text (for display/debugging) */
+  text: string;
+  /** Word-level tokens with timing */
+  tokens: Token[];
+  /** Timing anchors resolved from bold markers / inline rewrites */
+  anchors: Anchor[];
+  /** Visual actions bound to anchors */
+  actions: Action[];
+  /** Block-level directives (camera, layout, etc.) */
+  directives: Directives;
+  /** Per-directive-key pad offsets in ms, keyed by raw directive name (e.g. "camera", "active"). */
+  directivePads?: Record<string, number>;
+  /** Start time of the phrase in milliseconds (first token start) */
+  startMs: number;
+  /** End time of the phrase in milliseconds (last token end) */
+  endMs: number;
+}
+
+/** Compiler-internal phrase-shaped timeline. Not exported past the flatten pass. */
+export interface CompilerTimeline {
+  /** Named video sources (name → path). First entry is the default. */
+  videos: Record<string, string>;
+  /** Total duration in milliseconds */
+  durationMs: number;
+  /** Ordered list of phrase blocks */
+  phrases: Phrase[];
+  /** Path to foreground mask video (VP9+alpha, person silhouette) — legacy single mask */
+  mask?: string;
+  /** Per-video masks (video name → resolved mask). Populated by compiler from rawMasks. */
+  masks?: Record<string, VideoMask>;
+  /** Raw mask paths from VIDEO declarations (video name → path). Compiler resolves these into masks. */
+  rawMasks?: Record<string, string>;
+}
+
+// --- Per-video mask types ---
+
+export interface PipBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  cornerRadius: number;
+}
+
+/** Resolved mask for a video source. */
+export type VideoMask = { type: "video"; src: string } | { type: "clip"; bounds: PipBounds };
+
+// --- Zoom segment types (used by composition and renderer) ---
+
+export interface BreatheSegment {
+  type: "breathe";
+  startMs: number;
+  endMs: number;
+  amount: number; // computed breathing amplitude
+  periodMs: number; // computed cycle period
+  initialPhase: number; // 0-1 cycle fraction, carried from previous
+  /** `breathe=off`: no cycle — scale rises from 1 to 1+amount over this span (the whole camera
+   *  window, so pieces split around a jump keep their place in the push). */
+  push?: { startMs: number; endMs: number };
+}
+
+export interface JumpSegment {
+  type: "jump";
+  startMs: number;
+  endMs: number; // startMs + durationMs
+  amount: number;
+  holdEndMs?: number; // if set, scale decays from holdEndMs to endMs
+}
+
+export type ZoomSegment = BreatheSegment | JumpSegment;
+
+// --- Face detection types ---
+
+export interface FaceBoundsSample {
+  timeMs: number;
+  faces: FaceBounds[];
+}
+
+export interface FaceBoundsFile {
+  sampleIntervalMs: number;
+  samples: FaceBoundsSample[];
+}
+
+// --- Flat Timeline (canonical compiler output) ---
+
+/**
+ * Flat timeline: the compiler's output as flat lists of tokens, actions, and directive changes.
+ * No phrase structure survives — everything is globally timed.
+ */
+export interface Timeline {
+  durationMs: number;
+  /** Named video sources (name → path). First entry is the default. */
+  videos: Record<string, string>;
+  mask?: string;
+  /** Per-video masks (video name → resolved mask). */
+  masks?: Record<string, VideoMask>;
+  tokens: Token[];
+  actions: FlatAction[];
+  /** End-of-phrase timestamps (ms) — captions must not span these boundaries. */
+  phraseBreakMs: number[];
+  /** Composition times of the Descript seams (where one kept piece meets the next). */
+  seamsMs?: number[];
+}
+
+export interface ActionTiming {
+  startMs: number;
+  endMs?: number;
+  dur?: number;
+  padStart?: number;
+  padEnd?: number;
+}
+
+/** Flat action — timing resolved inline, no anchor indirection.
+ *  Explicit optional fields for known verb properties give downstream code
+ *  `string | undefined` instead of `unknown`. The index signature keeps
+ *  extensibility for unknown verbs. */
+export type FlatAction = ActionTiming & {
+  verb: string;
+  // Known verb-specific fields (union of all Action variant fields)
+  src?: string;
+  text?: string;
+  name?: string;
+  title?: string;
+  pos?: string;
+  style?: string;
+  icon?: string;
+  vol?: number;
+  amount?: number;
+  preset?: string;
+  origin?: string;
+  state?: string;
+  pip?: string;
+  /** PIP corner for `active … pip=… pos=…` (tl|tr|bl|br; default tr). */
+  pipPos?: string;
+  /** `active … anim=`: this switch's transition, raw `<type>[-<dir>][:<ms>]`. */
+  switchAnim?: string;
+  /** `active … pip-anim=` / `switch … pip=`: PiP entrance and exit. */
+  pipAnim?: PipAnimation;
+  /** `switch`: total transition length, centred on the cut. */
+  durationMs?: number;
+  zoom?: number;
+  anim?: ImgAnimation;
+  intensity?: number;
+  left?: string;
+  right?: string;
+  heading?: string;
+  source?: string;
+  colors?: string;
+  type?: string;
+  bg?: string;
+  active?: string;
+  reveal?: boolean;
+  images?: string[];
+  value?: number;
+  logo?: string;
+  layout?: ListLayout;
+  side?: ListSide;
+  size?: ListSize;
+  // Extensibility: unknown verb fields still pass through
+  [key: string]: unknown;
+};

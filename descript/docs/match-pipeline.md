@@ -1,0 +1,268 @@
+# Match pipeline — quote-to-audio resolution
+
+When `descript build <project> --draft <path>` runs, every quote in the draft has to find its place in the audio recording. This doc traces what happens between "draft segment text" and a placed tau with `(startTime, endTime)`.
+
+The pipeline is data-driven: a cascade of `(strategy × scope)` Steps, walked in order by `locateOne`. Cheap-fast-imprecise Steps run first, expensive-slow-context-rich Steps run as fallbacks, and a post-pass reconciles overlaps. Each successful match is tagged with which Step produced it, surfaced in the build output's `Match paths:` table.
+
+> Companion doc: [`match-pipeline-design-axes.md`](match-pipeline-design-axes.md) is the lens that motivates the (Strategy × Scope × Step[]) factoring. Read it before adding or removing a Step.
+
+## Cascade flow
+
+```
+draft segment text
+   ↓ build MatchQuery (text, speakerId, preferredTime hint, anchor from {@t})
+   ↓ build MatchContext (alignment, alignmentBySpeaker, priorEnd, compositionText)
+   ↓
+locateOne(query, ctx, TODAY_CASCADE):
+   for each Step in cascade:
+     slice = step.scope.slice(ctx, query)        # null/empty → skip
+     out   = step.strategy.match(query, slice, ctx)
+     if out.kind === "matched" and (no acceptIf | acceptIf(top)):
+        return { kind: "matched", match: top, path: step.path }
+   return { kind: "no-match", reason: <last reported> }
+
+Today's cascade (4 Steps; Step 0 only fires on anchored lines):
+   ┌───────────────────────────────────────────────────────────────────────┐
+   │ Step 0 — nearest-to-anchor  on anchored-window (anchor ±120s)         │
+   │   fuzzy, occurrence nearest the anchor; acceptIf confidence ≥ 0.95    │
+   ├───────────────────────────────────────────────────────────────────────┤
+   │ Tier 0 — fuzzy-substring    on forward-from-priorEnd (60s)            │
+   │   substring → SW fuzzy; acceptIf confidence ≥ 0.95                    │
+   ├───────────────────────────────────────────────────────────────────────┤
+   │ Tier 2a — unique-substring  on speaker-filtered                       │
+   │   verbatim, must be globally unique                                   │
+   ├───────────────────────────────────────────────────────────────────────┤
+   │ Tier 2c+d — llm-extract     on speaker-filtered                       │
+   │   embedding pre-filter + Claude Sonnet (bundled, see refactor doc)    │
+   └───────────────────────────────────────────────────────────────────────┘
+   ↓
+Step B — reconcileOverlaps (post-pass)
+   cross-talk nested  → drop inner
+   cross-talk partial → trim later's start
+   same-speaker partial → trim later's start
+   same-speaker nested → flag for review
+   ↓
+final segmentMatches map → composition assembly
+```
+
+> The 2026-05 deletion (`wide-context` Tier 1 + `short-phrase` Tier 2b) was justified by `--cascade-debug` evidence across four corpora (a long interview, two variants of a short one, and a solo video recording). Both deleted Steps had **0 unique wins** on every corpus — every match was subsumed by another Step at the same timestamp, except for one beneficial case where `wide-context` picked an outlier on `"9:20."` that the consensus tiers correctly resolved to a different time. See `--cascade-debug` flag in the build CLI for the counterfactual instrument.
+
+## Strategy × Scope × Step contract
+
+`lib/build/match-cascade.ts` defines the primitives:
+
+| Type | Shape | Notes |
+|---|---|---|
+| `MatchQuery` | `{ text, speakerId?, preferredTime?, anchor? }` | All info *about the segment*. Snapshot. |
+| `MatchContext` | `{ alignment, alignmentBySpeaker?, priorEnd?, compositionText? }` | All info *about the surroundings*. Read-only snapshot. |
+| `Strategy` | `(query, slice, ctx) => Promise<StrategyResult>` | Pure: no I/O dependent on outer state, no mutation of inputs. |
+| `StrategyResult` | `{ kind: "matched", results } \| { kind: "no-match", reason? }` | Discriminated. `reason` is non-match telemetry, not part of `MatchPath`. |
+| `Scope` | `(ctx, query) => AlignmentWord[] \| null` | `null` means scope unavailable for this query. |
+| `Step` | `{ strategy, scope, acceptIf?, path }` | One cascade entry. `path` is the static `MatchPath` tag. |
+
+`locateOne` returns `{ kind: "matched", match, path }` on success or `{ kind: "no-match", reason? }` if every Step fell through. The orchestrator dispatches `[SCRIPT]` vs `[MISS]` log lines based on `reason`:
+
+| `reason` | Outcome |
+|---|---|
+| `"embedding-none"` | `[SCRIPT]` (embedding pre-filter rejected) — script clip, no audio |
+| `"llm-none"` | `[SCRIPT]` (LLM judged content not in audio) — script clip, no audio |
+| `"miss"` | `[MISS]` (LLM returned passages but couldn't place them) — no segment |
+| `undefined` | `[MISS]` (no Strategy reported a structured reason) |
+
+## Tier-by-tier
+
+### Step 0: time-anchor (opt-in, per line)
+
+A draft line may end in `{@t}` — seconds (`{@754.3}`), `m:ss` (`{@12:34.5}`) or `h:mm:ss` — naming *where in the source* its take is. `parseDraft` lifts it into `segment.anchor` and strips it from the text; only the first piece of an ellipsis split keeps it. The time is on the **source clock** (the mediaRef alignment the matcher searches), not sequence or composition time.
+
+Scope `anchoredWindow` slices the speaker's words to `[anchor − 120s, anchor + 120s]` (`ANCHOR_WINDOW_SECONDS`); strategy `nearestToAnchor` runs the fuzzy passage match there and, among occurrences, takes the one **nearest the anchor** — not the first. That is the point: for word-identical takes (a phrase said verbatim twice), text alone can't choose, and the anchor does. Accepted at the Tier 0 threshold; a miss falls through to the normal cascade. Anchored lines skip the LLM prewarm. Unanchored lines never enter this Step, so drafts without `{@t}` behave exactly as before.
+
+An anchored narration line keeps the take Step 0 chose: the narration retake preference (`preferImmediateRetake`, "a line said twice back-to-back means the second one") still trims a restart inside the match but never hops to a later take when the path is `time-anchor`. Exact beats fuzzy inside the window, though: an anchor on a fuzzy take (one that differs by a word) loses to an exact occurrence within ±120 s — `descript pin … take<N>` warns when that can happen.
+
+`descript pin <draft> <line> <time|take<N>>` writes the anchor without hand-editing (takes = the line's complete occurrences in its speaker's alignment, in time order, at the 0.95 threshold); `descript swap <project> <comp> --draft <draft> <line>` then re-runs the build's plan and replaces only that line's clips in an existing comp (`lib/build/swap-line.ts`).
+
+The intended writer is a take picker: transcript → choose takes → a verbatim draft whose lines carry `{@t}`. Evidence (`test/build-composition/verbatim.test.ts`): verbatim drafts already place lines with distinct wordings on the right take without anchors (different wordings disambiguate themselves); anchors are what gets the word-identical lines right.
+
+### `--one-speaker`
+
+`buildAlignmentBySpeaker(routes, { oneSpeaker: true })` keeps each route's whole alignment instead of filtering to its `speakerId`. For solo recordings: diarization still tags stray words as a phantom second speaker (29 of 5,934 words on one solo recording), and filtering drops them, so any verbatim line containing one can't place (7 misses on that recording's verbatim draft without the flag, 0 with).
+
+### Tier 0: fuzzy-substring on forward window
+
+**Strategy**: `fuzzySubstring()` in `lib/build/match-cascade.ts`.
+**Scope**: `forwardFromPriorEnd` — `[priorEnd, priorEnd + NEXT_LINE_WINDOW_SECONDS]`, speaker-filtered via `alignmentBySpeaker`. Returns null when `priorEnd` is unset.
+**Step**: `acceptIf: r => r.confidence >= NEXT_LINE_FUZZY_THRESHOLD`.
+**Constants**: `NEXT_LINE_WINDOW_SECONDS = 60`, `NEXT_LINE_FUZZY_THRESHOLD = 0.95` (in `match-quote.ts`).
+
+**Premise**: after matching segment N, segment N+1 most often appears in audio just past N's endpoint. Slice the alignment to a forward window from `priorEnd` and look for the draft text there.
+
+**Algorithm**:
+1. Scope slices alignment to `[priorEnd, priorEnd + 60s]`. Window starts strictly at `priorEnd` — no backward slop. Backward content is what made fuzzy SW lock onto an earlier local optimum (Mode A wrong-occurrence, seen three times in one long interview). Excluding it makes that mode structurally impossible.
+2. Strategy runs `passageToTimestamps` over the slice — normalized substring (case + punctuation insensitive, apostrophes preserved).
+3. Exact substring hit → confidence 1.0 (always above 0.95 acceptIf).
+4. Smith-Waterman fuzzy fallback returns confidence — `acceptIf` filters to ≥ 0.95 (lets minor STT noise / contractions / extra fillers through). SW boundaries come from full pointer-matrix traceback.
+5. Below 0.95 → cascade falls through to next Step.
+
+The Strategy intentionally does NOT pass `query.preferredTime` to `passageToTimestamps`: the slice itself is the disambiguation, and within a forward window the legacy behavior was first-occurrence wins.
+
+**Fires when**: well-structured drafts where draft order roughly tracks audio order. Empirically catches 40–65% of all matches.
+
+**Doesn't fire**: first quote in a section (no `priorEnd`), paraphrased text, reordered/callback scripts, large gaps between consecutive draft segments.
+
+### Tier 2: text-search Steps
+
+Both use the `speakerFiltered` Scope: `alignmentBySpeaker.get(query.speakerId) ?? ctx.alignment`. Each builds its search transcript via `ctx.compositionText ?? slice.map(w => w.word).join(" ")` — `compositionText` (cleaned non-blocked tau text) wins when present.
+
+#### Tier 2a — unique-substring
+
+**Strategy**: `uniqueSubstring()`. Wraps `findUniqueSubstringMatch`. If the draft appears verbatim *exactly once* in the speaker's transcript (after normalization), locate it via `passageToTimestamps`. Catches pull-quotes copied verbatim.
+
+#### Tier 2c+d — embedding pre-filter + LLM (bundled)
+
+**Strategy**: `llmExtract()`. Wraps `matchQuoteV2`. Embedding chunks the transcript (30/80/300-word windows sized to draft length), scores against the draft embedding, narrows to top chunks. If top score is below the per-store threshold → `{ kind: "no-match", reason: "embedding-none" }`. Otherwise sends the narrowed transcript to Claude Sonnet, parses passages from the response.
+
+The pre-filter and LLM stay bundled because the LLM's narrowed transcript is *built from the embedding scores*. Splitting into separate Steps would either re-run the embedding API per-segment (10–100× slowdown) or thread embedding scratch state through `MatchContext` as scratch space used by exactly one downstream Step — hidden coupling.
+
+LLM cache is content-addressable SQLite, keyed on `(prompt, model, input)`. Hit/miss is operational telemetry only — counted via `flushLLMCacheStats()` and printed once at end of build (`LLM cache: N/M hits`). Not part of `MatchPath`.
+
+## `MatchPath` enum
+
+The cascade tags each match with a `MatchPath`:
+
+| Tag | Source |
+|---|---|
+| `time-anchor` | Step 0 hit (draft `{@t}`) |
+| `next-line` | Tier 0 fuzzy-substring hit |
+| `unique-substring` | Tier 2a hit |
+| `llm` | Tier 2c+d hit (cache-transparent — same tag for hit and miss) |
+| `skip-narration` | `--skip-narration` mode → script clip, no matching attempted |
+| `no-mapping` | speaker has no route → segment dropped |
+
+`embedding-none` and `llm-none` are *not* in `MatchPath` — they're non-match reasons surfaced via `[SCRIPT]` log lines and `StrategyResult.no-match.reason`, not counters.
+
+## Stage 1b: alignmentBySpeaker precompute
+
+Built once per build by `buildAlignmentBySpeaker(routes, { oneSpeaker })` in `match-cascade.ts`. For each route with a `speakerId`, filters its alignment to that speaker's words (or, with `--one-speaker`, keeps it whole). Per-segment matching does an O(1) `Map<SpeakerId, AlignmentWord[]>.get` instead of re-filtering route.alignment every iteration.
+
+**First-wins semantics**: if multiple routes share a `speakerId` (rare — happens when retake-window filtering produces different alignments for the same speakerId), the first route's filtered alignment wins. Subsequent routes for the same speaker fall back to `ctx.alignment` (their own route's alignment).
+
+## Step B: overlap reconciliation
+
+**Location**: `lib/build/build-composition.ts:reconcileOverlaps`. Called from `locateSegments` Stage 2c, after the per-segment match loop completes.
+
+**Why it exists**: compositions are 1D timelines. When two matched taus reference overlapping audio time ranges, the overlap REPLAYS in the comp output — each tau plays its slice of the combined audio mix in sequence, regardless of who was speaking. So overlapping matches need to be reconciled before composition assembly.
+
+**Pure function**: takes `OverlapInterval[]`, returns `OverlapAction[]` plus stats. Caller applies actions to its own data structures (the `locateSegments` orchestrator mutates `segmentMatches` based on the returned actions).
+
+**Rules**:
+
+| Pattern | Action | Rationale |
+|---|---|---|
+| Cross-talk nested (e.g. Guest's "yeah" inside Host's longer turn) | drop inner | Inner speaker's voice is already in the outer tau's audio mix; the separate tau just causes audio replay |
+| Cross-talk partial | trim later's start to earlier's end | Earlier segment (sorted) is the dominant turn-holder; later's overlap region was already mixed in |
+| Same-speaker partial (boundary slop on continuous turn split mid-phrase) | trim later's start | Both halves belong to the same speaker; trimming gives a clean seam without losing words |
+| Same-speaker nested (echo: script asks for "X" twice, tape only has it once) | flag for human review, do nothing | The matcher can't know which occurrence the script intended; surface for a script-level decision |
+
+### Worked example
+
+Audio (ground truth):
+```
+time:    10.0    10.5    11.0    11.3    11.6    12.0
+         |       |       |       |       |       |
+Host:    I────── think── this──  is────  great──
+Guest:                     yeah──
+```
+
+Combined alignment after cross-talk dedup keeps Host's 5 words; Guest's "yeah" is removed from the word *list* but still present in the audio *mix* (combined audio is both mics layered).
+
+Draft:
+```
+> Host: I think this is great
+> Guest: Yeah
+```
+
+Cascade resolution:
+- Host's quote → Tier 0 hits Host's per-track alignment, returns `10.0 – 12.0`.
+- Guest's quote → Tier 0 hits Guest's per-track alignment, returns `11.0 – 11.3`.
+
+`segmentMatches` has both. They overlap.
+
+Step B reconcile:
+- Host (10.0–12.0) contains Guest (11.0–11.3); different speakers → **drop Guest's match**.
+- `segmentMatches` now has only Host's tau.
+
+Composition assembly:
+- One tau referencing combined audio `10.0 – 12.0`.
+- Plays Host's full sentence; Guest's "yeah" is heard as natural cross-talk in the mix.
+- One tau, one playback, no double audio.
+
+## Output and stats
+
+```
+Match paths:
+  Next-line         332   Tier 0 — localized verbatim, free
+  Unique substring   35   Tier 2a — verbatim pull-quote, free
+  LLM                81   Tier 2c+d — embedding pre-filter + LLM extract
+LLM cache: 253/253 hits
+
+[ELLIPSIS-WARN] 2 ellipsis piece(s) under 3 words — Tier 0 may pick wrong audio occurrence:
+  [Host] piece 1/2 (1 word): "Yeah"
+  [Guest] piece 2/3 (2 words): "... two words"
+
+[SCRIPT] ---       Host: "Some scripted line not in the recording" (embedding pre-filter)
+
+[RECONCILE] dropped 13 cross-talk-nested, trimmed 14 partial, flagged 2 same-speaker-nested
+  [FLAG Host/Host] "Yeah, and that's like the tweet I sent you where i…" ⊃ "that's our secret sauce."…"
+```
+
+| Output | Read it as |
+|---|---|
+| `Match paths:` rows | how many quotes resolved at each tier; lower-numbered tiers should dominate in healthy builds |
+| `LLM cache: N/M hits` | operational telemetry — fully cached steady-state builds make zero API calls |
+| `[ELLIPSIS-WARN] …` lines | ellipsis-split pieces too short to anchor uniquely (`<3` words). Each piece may match a wrong occurrence — verify or rework the split |
+| `[SCRIPT] …` lines | quotes routed to script-clip (text-only tau). Reason in parens — `embedding pre-filter` (Tier 2c rejection) or `matchQuoteV2 → NONE` (LLM judged not-in-audio). Usually intentional but verify each |
+| `[MISS] …` lines | cascade fell through with no usable match (rare — typically LLM returned passages that couldn't be placed, or below-threshold confidence). No segment created. |
+| `[RECONCILE] dropped/trimmed/flagged` | Step B's cleanup numbers; non-zero is normal |
+| `[FLAG …]` lines | same-speaker nested overlaps Step B couldn't auto-fix; need a human decision |
+
+## Where each piece lives
+
+| Component | File |
+|---|---|
+| Cascade primitives (Strategy/Scope/Step/MatchQuery/MatchContext) | `lib/build/match-cascade.ts` |
+| `locateOne` orchestrator | `lib/build/match-cascade.ts` |
+| Strategies (`fuzzySubstring`, `uniqueSubstring`, `llmExtract`) | `lib/build/match-cascade.ts` |
+| Scopes (`forwardFromPriorEnd`, `speakerFiltered`) | `lib/build/match-cascade.ts` |
+| `TODAY_CASCADE: Step[]` | `lib/build/match-cascade.ts` |
+| `buildAlignmentBySpeaker` (Stage 1b precompute) | `lib/build/match-cascade.ts` |
+| Counterfactual debug (`locateOneWithTrace`) + `--cascade-debug` summary | `lib/build/match-cascade.ts`, `lib/build/build-composition.ts` |
+| Tier helpers (`tryNextLineMatch`, `passageToTimestamps`, `findUniqueSubstringMatch`, `matchQuoteV2`) | `lib/build/match-quote.ts` |
+| LLM cache + `flushLLMCacheStats` | `lib/build/match-quote.ts` |
+| `MatchPath` enum + `MATCH_PATHS` table | `lib/build/match-quote.ts` |
+| Step B reconcile | `lib/build/build-composition.ts` (`reconcileOverlaps`) |
+| Orchestrator (`locateSegments`) | `lib/build/build-composition.ts` |
+| Ellipsis short-piece warn | `lib/build/build-composition.ts` (`findShortEllipsisPieces`) |
+| Stats fields (`BuildCompositionStats`) | `lib/types.ts` |
+| Cascade unit tests (Strategy/Scope/`locateOne`/`buildAlignmentBySpeaker`) | `test/build-composition/match-cascade.test.ts` |
+| Pure-function tier tests | `test/build-composition/unit.test.ts` |
+| Apply-side tests | `test/build-composition-edits.test.ts` |
+| Real-LLM tests (`npm run test:evals`, gated on `ANTHROPIC_API_KEY`) | `test/build-composition/match-quote.test.ts` |
+| Take selection on verbatim drafts: anchors, `--one-speaker` (no LLM) | `test/build-composition/verbatim.test.ts`; breakdown via `test/build-composition/verbatim/eval.ts` |
+
+## Tuning knobs
+
+- **`ANCHOR_WINDOW_SECONDS` (120s)** — Step 0's reach either side of a `{@t}` anchor. Width barely matters because Step 0 takes the nearest occurrence; it only has to cover the take plus some anchor slop.
+- **`NEXT_LINE_WINDOW_SECONDS` (60s)** — how far past `priorEnd` the Tier 0 scope looks. 60s on one long interview's draft captured 95% of theoretical max localized matches; further widening has diminishing returns.
+- **`NEXT_LINE_FUZZY_THRESHOLD` (0.95)** — Tier 0's `acceptIf` cutoff. `1.0` = verbatim only. Window-from-priorEnd makes the old "backward-wrap" wrong-occurrence mode impossible, so 0.95 is safe; lower thresholds risk fuzzy locking onto unrelated repeated phrasings inside the window.
+- **`MIN_ELLIPSIS_PIECE_WORDS` (3)** — at parse time, any piece in an ellipsis-split group with fewer words gets surfaced via `[ELLIPSIS-WARN]`. Short pieces (e.g. `"Yeah"` in `"Yeah ... so the burger thing"`) anchor independently in the priorEnd window and may pick the wrong occurrence. Doesn't auto-fix; flagged for human review.
+- **`HIGH_THRESHOLD` (0.55) / `LOW_THRESHOLD` (0.4)** — match confidence cutoffs in `locateSegments` (after `locateOne` returns). Below LOW = miss; between LOW and HIGH = matched-but-flagged.
+
+## Validation
+
+There is no automated end-to-end pipeline test. Layered tests cover:
+- **Cascade machinery** (`match-cascade.test.ts`): each Scope's slice rules, `locateOne` order/fallthrough/`acceptIf`/non-match-reason propagation, `buildAlignmentBySpeaker` precompute.
+- **Tier helpers** (`unit.test.ts`): pure helpers in isolation (`tryNextLineMatch`, `passageToTimestamps`, `findUniqueSubstringMatch`, `reconcileOverlaps`).
+- **Real-LLM** (`match-quote*.test.ts`, `npm run test:evals`): exercise `matchQuoteV2` on cleaned transcripts; gated on `ANTHROPIC_API_KEY`.
+- **Take selection** (`verbatim.test.ts`): verbatim and anchored drafts through `parseDraft` + the cascade, exact ground truth per line.
+
+Integration validation today is manual `descript build … --dry-run` against a known project. The dry-run prints the full `Match paths:` table, `LLM cache: …`, `[SCRIPT]`/`[MISS]` lines, reconcile stats and `[FLAG]` lines, so a human can verify before committing the live edit. Bit-identicality of the pipeline is also validated by diffing dry-run output across branches.

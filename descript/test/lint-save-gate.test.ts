@@ -1,0 +1,212 @@
+/**
+ * The save gate — the structural lint assertions ProjectStore.save (and `descript validate`)
+ * run on top of validateDocumentDeep. Until 2026-09-26 the duplicate-id rules only ran under
+ * `descript lint`, so a copy-composition that duplicated 22 card-layer ids committed cleanly
+ * and locked a real project.
+ *
+ * ProjectStore is exercised with the transport mocked: load() hands back a fixture document,
+ * and a save that passes the gate reaches editProjectInPlace while one that fails never does.
+ */
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { lintForSave, saveGateRules, saveGateNoNewRules, isDocOnly } from "../lib/lint/index.js";
+import { docDuplicateSceneIdRule } from "../lib/lint/rules/doc-duplicate-scene-id.js";
+import { makeTau } from "../lib/doc-helpers.js";
+import type { CardBoundaryComponent, Composition, DescriptDocument } from "../lib/types.js";
+
+vi.mock("../lib/transport/fetch.js", () => ({ createBackup: vi.fn() }));
+vi.mock("../lib/transport/projects.js", () => ({ editProjectInPlace: vi.fn(), listProjects: vi.fn() }));
+
+import { createBackup } from "../lib/transport/fetch.js";
+import { editProjectInPlace } from "../lib/transport/projects.js";
+import { ProjectStore } from "../lib/store/project-store.js";
+import { runRule } from "../lib/lint/inputs.js";
+
+const effect = (id: string) => ({
+  id,
+  type: "com.descript.smartTransition",
+  keyframes: [{ offset: 0, value: [1] }],
+  isDisabled: false,
+});
+
+function comp(id: string, layerIds: string[]): Composition {
+  const tau = makeTau({ text: "hello\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 });
+  return {
+    id,
+    name: id,
+    timeline: {
+      id: `tl-${id}`,
+      superTau: { id: `st-${id}`, taus: [tau] },
+      cards: {
+        id: `cards-${id}`,
+        type: "cardTrack",
+        components: [
+          {
+            type: "cardBoundaryComponent",
+            id: `card-${id}`,
+            tauAnchor: { tauId: tau.id, location: 0 },
+            sortTiebreaker: 0.001,
+            layers: layerIds.map((lid) => ({
+              id: lid,
+              effects: [],
+              isHidden: false,
+              isLocked: false,
+              sourceSceneId: id,
+              sequenceSceneId: "cam",
+            })),
+            effects: [],
+            videoFades: { fadeInDuration: -0.4, headTransitionEffect: effect(`fx-${id}`) },
+          } as CardBoundaryComponent,
+        ],
+      },
+    },
+  } as Composition;
+}
+
+function doc(compositions: Composition[]): DescriptDocument {
+  return {
+    documentVersion: "134.0.0",
+    projectId: "test-project-id",
+    mediaLibrary: { mediaRefs: [{ id: "ref-1", assetGuid: "asset-1" } as never] }, // the taus' media, so validateDocumentDeep is quiet
+    compositions,
+    sequenceScenes: [],
+    transcripts: [],
+  } as DescriptDocument;
+}
+
+/** A doc whose ref-1 alignment says "hello world"; `texts` are the composition taus' text over it. */
+function driftDoc(texts: string[]): DescriptDocument {
+  const d = doc(texts.map((t, i) => {
+    const c = comp(`c${i}`, [`layer-c${i}`]);
+    const tau = c.timeline!.superTau!.taus[0];
+    tau.id = `tau-c${i}`;
+    tau.text = { ...tau.text, string: t };
+    return c;
+  }));
+  (d.mediaLibrary!.mediaRefs[0] as unknown as Record<string, unknown>).voiceover = {
+    metadata: { alignment: [{ word: "hello", startTime: 0, endTime: 0.4 }, { word: "world", startTime: 0.5, endTime: 0.9 }] },
+  };
+  return d;
+}
+
+describe("save gate — no-new text drift", () => {
+  it("tau-text-drift is a no-new rule", () => {
+    expect(saveGateNoNewRules.map((r) => r.name)).toEqual(["tau-text-drift"]);
+  });
+
+  it("without a baseline (validate) every drifted tau is reported", () => {
+    expect(lintForSave(driftDoc(["hello world\n", "hello\n"])).filter((l) => l.startsWith("tau-text-drift"))).toHaveLength(1);
+  });
+
+  it("a save that ADDS drift is blocked; drift already in the loaded doc is not", () => {
+    const loaded = driftDoc(["hello world\n", "hello\n"]); // c1 already drifts
+    expect(lintForSave(driftDoc(["hello world\n", "hello\n"]), loaded)).toEqual([]);
+    const added = lintForSave(driftDoc(["hello\n", "hello\n"]), loaded); // c0 newly drifts
+    expect(added).toHaveLength(1);
+    expect(added[0]).toContain("tau-c0");
+  });
+});
+
+describe("saveGateRules", () => {
+  it("is exactly the document-validity assertions, all audio-free", () => {
+    expect(saveGateRules.map((r) => r.name)).toEqual([
+      "doc-duplicate-effect-id",
+      "doc-duplicate-card-layer-id",
+      "doc-duplicate-scene-id",
+      "tau-id-unique",
+      "comp-components-unordered",
+      "comp-video-card-no-source",
+    ]);
+    for (const r of saveGateRules) {
+      expect(r.class).toBe("assertion");
+      expect(isDocOnly(r)).toBe(true);
+    }
+  });
+});
+
+describe("lintForSave", () => {
+  it("is empty on a clean document", () => {
+    expect(lintForSave(doc([comp("a", ["layer-a"]), comp("b", ["layer-b"])]))).toEqual([]);
+  });
+
+  it("names the rule and the finding for a duplicated card-layer id", () => {
+    const lines = lintForSave(doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^doc-duplicate-card-layer-id: card layer id layer-dup appears 2×/);
+  });
+
+  it("catches a duplicated effect id and a duplicated tau id too", () => {
+    const a = comp("a", ["layer-a"]);
+    const b = comp("b", ["layer-b"]);
+    (b.timeline.cards!.components[0] as CardBoundaryComponent).videoFades!.headTransitionEffect = effect("fx-a");
+    b.timeline.superTau.taus[0].id = a.timeline.superTau.taus[0].id;
+    const rules = lintForSave(doc([a, b])).map((l) => l.split(":")[0]);
+    expect(rules).toEqual(["doc-duplicate-effect-id", "tau-id-unique"]);
+  });
+});
+
+describe("doc-duplicate-scene-id", () => {
+  it("flags two compositions, or a composition and a scene, sharing one id", () => {
+    const d = doc([comp("same", ["l1"]), comp("same", ["l2"])]);
+    d.sequenceScenes = [
+      { id: "same", name: "cam", timeline: { id: "tl-cam", superTau: { id: "st-cam", taus: [] } } } as never,
+    ];
+    const issues = runRule(docDuplicateSceneIdRule, d);
+    expect(issues).toHaveLength(2);
+    expect(issues[0].message).toMatch(/compositions\[0\] "same" and compositions\[1\] "same"/);
+    expect(issues[1].message).toMatch(/compositions\[0\] "same" and sequenceScenes\[0\] "cam"/);
+    expect(issues.every((i) => !i.fixable)).toBe(true);
+  });
+
+  it("is quiet when every composition, scene, transcript and media ref has its own id", () => {
+    const d = doc([comp("a", ["l1"]), comp("b", ["l2"])]);
+    d.mediaLibrary.mediaRefs = [{ id: "ref-1" } as never, { id: "ref-2" } as never];
+    expect(runRule(docDuplicateSceneIdRule, d)).toEqual([]);
+  });
+});
+
+describe("ProjectStore.save runs the gate", () => {
+  const projectInfo = { id: "p1", name: "Fixture" } as never;
+
+  beforeEach(() => {
+    vi.mocked(editProjectInPlace).mockReset();
+    vi.mocked(editProjectInPlace).mockResolvedValue({ newHeadRef: "h2", newServerIndex: 2 });
+    vi.mocked(createBackup).mockReset();
+  });
+
+  async function loadWith(d: DescriptDocument) {
+    vi.mocked(createBackup).mockResolvedValue({ doc: d, project: projectInfo, headRef: "h1", serverIndex: 1 });
+    const store = new ProjectStore("fake-jwt");
+    const { project } = await store.load("p1");
+    return { store, project };
+  }
+
+  it("refuses to commit a document with duplicated card-layer ids", async () => {
+    const { store, project } = await loadWith(doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]));
+    project.doc.compositions[0].name = "renamed"; // some edit, so there is a delta to commit
+    await expect(store.save("p1", project)).rejects.toThrow(
+      /Validation failed: .*doc-duplicate-card-layer-id: card layer id layer-dup/,
+    );
+    expect(editProjectInPlace).not.toHaveBeenCalled();
+  });
+
+  it("commits a clean document", async () => {
+    const { store, project } = await loadWith(doc([comp("a", ["layer-a"]), comp("b", ["layer-b"])]));
+    project.doc.compositions[0].name = "renamed";
+    await store.save("p1", project);
+    expect(editProjectInPlace).toHaveBeenCalledTimes(1);
+  });
+
+  it("downgrades the gate to a warning under force", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { store, project } = await loadWith(doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]));
+      project.doc.compositions[0].name = "renamed";
+      await store.save("p1", project, { force: true });
+      expect(editProjectInPlace).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls.flat().join("\n")).toMatch(/doc-duplicate-card-layer-id/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

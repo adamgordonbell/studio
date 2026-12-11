@@ -1,0 +1,2050 @@
+{
+  "fixture_id": "116",
+  "project_id": "7b95c6bf-c2f4-4c12-9e3b-eb378c17c927",
+  "project_name": "116",
+  "draft_file": "descript/test/fixtures/116/draft4.md",
+  "captured_at": "2026-03-15T03:24:44.373Z",
+  "alignment_word_count": 26415,
+  "stats": {
+    "totalQuotes": 123,
+    "matched": 114,
+    "lowConfidence": 1,
+    "missed": 0,
+    "narrationCount": 45,
+    "narrationMatched": 16,
+    "narrationMissed": 1,
+    "headingCount": 14,
+    "speakerMapping": {
+      "narrator": {
+        "sequence": "fe01efc8",
+        "confidence": 0.49057117195693767,
+        "speakerId": "fe01efc8-31a6-4304-ae05-7ca72eaf7b1e",
+        "mediaRefId": "148df72f-b49d-4c2d-ab64-ece0e673fafc"
+      },
+      "matt": {
+        "sequence": "fe01efc8",
+        "confidence": 0.8122021663891098,
+        "speakerId": "fe01efc8-31a6-4304-ae05-7ca72eaf7b1e",
+        "mediaRefId": "148df72f-b49d-4c2d-ab64-ece0e673fafc"
+      },
+      "adam": {
+        "sequence": "6b98c1f7",
+        "confidence": 0.8733205518906765,
+        "speakerId": "6b98c1f7-37df-4aab-8d52-bab9381380cd",
+        "mediaRefId": "148df72f-b49d-4c2d-ab64-ece0e673fafc"
+      }
+    }
+  },
+  "quotes": [
+    {
+      "quote_id": "q_000",
+      "draft_text": "It is, it's a, it's like a SCSI hard disc where you, where you rip out the SCSI controller and just plug it into the network and say, okay, as long as someone sends a packet, a SCSI looking packet to this, I can read and write a block. It's like bonker stuff. Yeah.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 14415,
+        "end_word_index": 14467,
+        "start_time_sec": 4186.57,
+        "end_time_sec": 4199.48,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "is it's a it's like a scuzzy hard disc where you where you rip out the scuzzy controller and just plug it into the network and say okay as long as someone sends a packet a scuzzy looking packet to this I can read and write a block It's like bonker stuff Yeah"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_001",
+      "draft_text": "Yeah. Because that is often like the bottleneck, unlike so many systems and they just put a network in the middle of it. Right.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 14469,
+        "end_word_index": 14491,
+        "start_time_sec": 4200.6,
+        "end_time_sec": 4207.27,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Because that is often like the bottleneck unlike so many systems and they just put a network in the middle of it I"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_002",
+      "draft_text": "isn't it insane that everybody's using these databases that have a network thing in the middle and oh, it's fast, whatever, everybody does it.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 15202,
+        "end_word_index": 15224,
+        "start_time_sec": 4396.17,
+        "end_time_sec": 4402.02,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "isn't it insane that everybody's using these databases that have a network thing in the middle and oh it's fast whatever everybody does"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_003",
+      "draft_text": "I mean, it's, it's, they're pretty good. But yeah, it's not, it's not the same as having a disk.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 14492,
+        "end_word_index": 14509,
+        "start_time_sec": 4207.27,
+        "end_time_sec": 4212.41,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "mean it's it's they're pretty good it's a fast network it's not the same as having and that's"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_004",
+      "draft_text": "But everything else is virtualized through a file system that's really writing to what it thinks is local storage, but is actually a network blast off an iSCSI packet or whatever.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 14601,
+        "end_word_index": 14632,
+        "start_time_sec": 4232.54,
+        "end_time_sec": 4244.42,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "But everything else is virtualized through a file system that's really writing to what it thinks is local storage but is actually a network blast off an ice scuzzy packet or whatever"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_005",
+      "draft_text": "It's actually using behind the scenes racks and racks and racks of disks. Yeah. So, and, and then, you know, you can take the obstruction even further. Those disks, right? They present somewhere like that. Here's a number of cylinders, sectors, whatever, or maybe there are in NVMe and it's like, it looks like an array of RAM, but it's like, that's not really what's happening either.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 14633,
+        "end_word_index": 14699,
+        "start_time_sec": 4244.42,
+        "end_time_sec": 4262.21,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "It's actually using behind the scenes Racks and racks and racks of discs Yeah So and and then you know you can take the obstruction even further Those discs right They present somewhere like that Here's a number of cylinders sectors whatever or maybe there are in NVME and it's like it looks like an array of ram but it's like that's not really what's happening either"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_006",
+      "draft_text": "If it's SSD backed, then the SSD has a mapping table between where you say to put the data and where it's actually gonna put the data because it has to do wear leveling. It says you only write over and over and over stuff. I don't wanna keep writing to the same place over and over, over again.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 14701,
+        "end_word_index": 14761,
+        "start_time_sec": 4262.72,
+        "end_time_sec": 4277.63,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "if it's if it's SSD backed then the SSD has a mapping table between where you say to put the data and where it's actually gonna put the data because it has to do wear leveling It says you only write over and over and over stuff I don't wanna keep writing to the same place over and over over again"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_007",
+      "draft_text": "I need to keep moving where I'm writing around the physical characteristics of the system in order to not have the boot sector get completely screwed because you keep rewriting whatever you do, you know, some sector like that. And so that's a lie as well. And then, you know, back to your point about how, you know, a traditional database, you write a file and say flush and the operating system says it's good and then you're like, but it isn't, is it?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 14762,
+        "end_word_index": 14846,
+        "start_time_sec": 4277.9,
+        "end_time_sec": 4299.86,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "I need to keep moving where I'm writing around the physical characteristics of the system in order to not have the boot sector get completely screwed because you keep rewriting whatever you do you know some sector like that And so that's a lie as well And then you know back to your point about how you know a traditional databases you write a file and say flush and the and the operating system says it's good and then you're like but it isn't is"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_008",
+      "draft_text": "No, because it's, it's not yet been flushed to the disk controller. Oh yeah, it has been flushed. The disk controller. Oh yeah. But the disk controller has a BA, A, a, A A cache. Oh, that's cool. Alright. But it's been written to the drive. Yes. Yeah. No, because the drive has several CPUs on there that are doing some of this, like scheduling of IO and whatever, and they've stored it for now and they're waiting for the disk head to come back round before they actually put it in disk to be faster, you know, when does it actually get to the disk?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 14848,
+        "end_word_index": 14954,
+        "start_time_sec": 4299.98,
+        "end_time_sec": 4323.38,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "No because it's it's not yet been flushed to the disc controller Oh yeah it has been flushed The disc controller Oh yeah But the the disc controller has a BA A a A A cache Oh that's cool Alright But it's been written to the drive Yes Yeah No because the drive has several CPUs on there that are doing some of this like scheduling of IO and whatever and they've stored it for now and they're waiting for the disc head to come back round before they actually put it in disc to be faster you know when does it actually get to the dish"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_009",
+      "draft_text": "Just tell me. I almost need to know.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 14955,
+        "end_word_index": 14962,
+        "start_time_sec": 4323.38,
+        "end_time_sec": 4325.21,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Just tell me I almost need to know"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_010",
+      "draft_text": "I've never stopped to think about why I love this and why I, you know, everyone knows I get excited about it and, you know, my, my eyes light up and, and, uh, curious thing, my, the inside of my nose gets itchy when I'm excited.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 5415,
+        "end_word_index": 5460,
+        "start_time_sec": 1623.35,
+        "end_time_sec": 1635.55,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "I've never stopped to think about why I love this and why I you know everyone knows I get excited about it and you know my my eyes light up and and uh curious thing my the inside of my nose gets itchy when I'm excited"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_011",
+      "draft_text": "Um, I mean, I guess there is something about what we do as software engineers that is magical. We can make, uh, we can use magic words to make a computer do something that we couldn't do or to make it do something.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 5499,
+        "end_word_index": 5540,
+        "start_time_sec": 1644.17,
+        "end_time_sec": 1658.9,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "I mean I guess there is something about what we do as software engineers that is magical We can make uh we can use magic words to make a computer do something that we couldn't do or to make it do something"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_012",
+      "draft_text": "Uh, really, you know, the, I, I dunno, sort a list of things, thousands of things that would take you forever. Uh, it just feels powerful and it feels exciting .",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 5541,
+        "end_word_index": 5570,
+        "start_time_sec": 1659.89,
+        "end_time_sec": 1667.72,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Uh really you know the I I dunno sort a list of things thousands of things that would take you forever Uh it just feels powerful and it feels exciting"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_013",
+      "draft_text": "And that's cool. But also just like the constraints you have in these systems where it's like, well, it's not really supposed to work this way, or it's, it's hard to get it to work at all, but you kind of fight through those constraints. Well, you use the constraints as a positive and kind of come out of it and go like, oh, this is, and when you're down really deep down in the hardware, there's, there's loads of funny little constraints that you can take advantage of.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 5611,
+        "end_word_index": 5696,
+        "start_time_sec": 1678.44,
+        "end_time_sec": 1699.44,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "But also just like the constraints you have in these systems where it's like well it's not really supposed to work this way or it's it's hard to get it to work at all but you kind of fight through those constraints Well you use the constraints as a positive and kind of come out of it and go like oh this is and when you're down really deep down in the hardware there's there's loads of funny little constraints that you can take advantage of"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_014",
+      "draft_text": "And I think there's just an intellectual, uh, like riddle or solve a puzzle to solve there where you're like, Hey, wait a second, if we use this thing, we can, we've already squared, it's already in the R two register. Don't touch the R two register. We're gonna do something else over here. It feels, I dunno, it feels like you're solving some cool Sudoku puzzle.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 5702,
+        "end_word_index": 5763,
+        "start_time_sec": 1699.95,
+        "end_time_sec": 1717.29,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "an intellectual uh like riddle or solve a puzzle to solve there where you're like Hey wait a second if we use this thing we can we've already squared it's already in the R two register Don't touch the R two register We're gonna do something else over here It feels I dunno it feels like you're solving some cool Sudoku puzzle"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_015",
+      "draft_text": "You get that endorphin rush and it contributes to something that's fun and interesting that you could explain to, I dunno, your mom, and say like, Hey, I've made a game. And she's like, that's nice dear. Right? ... I'm now work in finance and it's definitely very much more, uh, pedestrian in terms of what we're actually doing.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 5764,
+        "end_word_index": 5854,
+        "start_time_sec": 1717.29,
+        "end_time_sec": 1741.11,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "You get that endorphin rush and it contributes to something that's fun and interesting that you could explain to I dunno your mom and say like Hey I've made a game And she's like that's nice dear Right I don't know But it's not just the games because you know as as we might talk about later you know or as I as I explained at the beginning you know I'm I'm now work in finance and it's definitely very much more uh pedestrian in terms of what we're actually doing"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_016",
+      "draft_text": "But I still get the same excitement about going, Ooh, you know, how ethernet works. We can do this clever thing with it. And that kind of feel.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 5855,
+        "end_word_index": 5882,
+        "start_time_sec": 1741.11,
+        "end_time_sec": 1746.63,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "But I still get the same excitement about going Ooh you know how ethernet works We can do this clever thing with it And that kind of feel"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_017",
+      "draft_text": "and I love.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 5930,
+        "end_word_index": 5932,
+        "start_time_sec": 1757.85,
+        "end_time_sec": 1758.18,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "and I love"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_018",
+      "draft_text": "Um, so I was at university in 1994 through to 1997, and it, the end, towards the end of 95, beginnings of 96, I started looking for a job and there was this thing called IRC, which is Internet Relay Chat. And I was in one of the many chat rooms and I happened to mention in passing and somebody said, Hey, you should try, you know, apply to where I work.",
+      "is_placeholder": true,
+      "script_clip": true,
+      "ground_truth": null,
+      "needs_review": "verify_absent"
+    },
+    {
+      "quote_id": "q_019",
+      "draft_text": "It's a, it's a cool game development place. So I, I did got in and they were like, when can you start? I'm like, well, no, I haven't actually finished university yet. Um, so. I don't think I can start until I've graduated. I said, okay, well how about you come in in the summer, do some work for us, and then come back again once you've graduated?",
+      "is_placeholder": true,
+      "script_clip": true,
+      "ground_truth": null,
+      "needs_review": "verify_absent"
+    },
+    {
+      "quote_id": "q_020",
+      "draft_text": "So that was, that was what I did. And so when I joined in 1996, they didn't know what to do with me. Although I had applied for and got a programming job. There wasn't really any intern like work, so I was just a games tester.",
+      "is_placeholder": true,
+      "script_clip": true,
+      "ground_truth": null,
+      "needs_review": "verify_absent"
+    },
+    {
+      "quote_id": "q_021",
+      "draft_text": "So the, the environment I was working in was a converted car dealership. So it was a very weird, very long, thin building that was designed to have, you know, you could walk in and there were cars that would've been parked down the side in inside.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 1484,
+        "end_word_index": 1519,
+        "start_time_sec": 456.51,
+        "end_time_sec": 466.8,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "car dealership So it was a very weird very long thin building that was designed to have you know you could walk in and there were cars that would've been parked down the side in inside"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_022",
+      "draft_text": "Um, and, um. Uh, yeah, it was, it was essentially what you would imagine that you would get if you took a whole bunch of people who had been programming in their bedrooms when, from when they were like teenagers, 12, 13, 14 upwards. And as soon as they had reached the age where you could legally employ them, you had transported them from their bedroom into this building.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 1630,
+        "end_word_index": 1695,
+        "start_time_sec": 496.89,
+        "end_time_sec": 518.52,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Uh yeah it was it was essentially what you would imagine that you would get if you took a whole bunch of people who had been programming in their bedrooms when from when they were like teenagers 12 13 14 upwards And as soon as they had reached the age where you could legally employ them you had transported them from their bedroom into this building"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_023",
+      "draft_text": "And so it was, I mean, and, or, you know, programmers, artists, designers level, uh, uh, creators, um, animators. And so everyone was self-taught. There wasn't really any formal training. There was no software engineer. Various limited software engineering ideas at the time. And it was, yeah, it, it was pretty fast and loose.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 1696,
+        "end_word_index": 1749,
+        "start_time_sec": 518.7,
+        "end_time_sec": 542.73,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And so it was I mean and or you know programmers artists designers level uh uh creators um animators And so everyone was self-taught There wasn't really any formal training There was no software engineer Various limited software engineering ideas at the time And it was yeah it it was pretty fast and loose"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_024",
+      "draft_text": "And so that was a huge, uh, uh, eye-opening experience. ... there was a lot of things going on whose legality were questionable, especially in the evenings once things, once people had gone home once, once the management had gone home.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 1964,
+        "end_word_index": 2045,
+        "start_time_sec": 610.71,
+        "end_time_sec": 641.34,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "so that was a huge uh uh eye-opening experience But yeah there were definitely questionable things going on You know we worked very late The hours were very very very long Um the the pressure from publishers was high and uh as you might imagine in a more liberal chill artsy environment there was a lot of things going on whose legality were questionable especially in the evenings once things once people had gone home once once the management had gone home"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_025",
+      "draft_text": "And a lot of, you know, art things had happened under the influence of, uh, of, of various things, alcohol being one of them. I didn't partake in any of that. I was far too naive and, and, and still am really. But, you know, it was a fun environment and it was very much, um, you know, I don't know how to describe it ad hoc and, and, uh, it was a miracle that things got done right.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 2046,
+        "end_word_index": 2124,
+        "start_time_sec": 641.34,
+        "end_time_sec": 665.7,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And a lot of you know art things had happened under the influence of uh of of various things alcohol being one of them I didn't partake in any of that I was far too naive and and and still am really But you know it was a fun environment and it was very much um you know I don't know how to describe it ad hoc and and uh it was a miracle that things got done right"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_026",
+      "draft_text": "I have no idea how, you know, the management got this ragtag bunch of people. I mean, they were very, very incredibly motivated people. They believed in what they were doing. They knew what they had to do, and they went on and, and, and got it done. And then I think, you know, we, we did pick up software engineering practices as time ticked on.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 2125,
+        "end_word_index": 2190,
+        "start_time_sec": 665.7,
+        "end_time_sec": 683.76,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "I have no idea how you know the management got this ragtag bunch of people I mean they were very very incredibly motivated people They believed in what they were doing They knew what they had to do and they went on and and and got it done And then I think you know we we did pick up software engineering practices as time ticked on"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_027",
+      "draft_text": "So to, to give you some idea, um, yeah, it was like, uh, the Crock Room was a room that had probably 12 people in it, 12, 14 people, something like that. In sort of dotted around there was like the, the animator with the one precious SGI machine that was, that ran the animation software. And so she was like set up with that.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 1764,
+        "end_word_index": 1814,
+        "start_time_sec": 547.29,
+        "end_time_sec": 564.18,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Crock Room was a room that had probably 12 people in it 12 14 people something like that In sort of dotted around there was like the the animator with the one precious SGI machine that was that ran the animation software And so she was like set up with that"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_028",
+      "draft_text": "Everyone else had, you know, some form of like 486 ish era, uh, DOS computer, um, desks were covered with crap, frankly, you know, anything and everything that was around, uh, you could tell where the animators were and where the artists were because they would have every kind of manga doll or, you know, you know, transformer or it was, you know, like a shrine to the things that they found really interesting and, and, and exciting.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 1815,
+        "end_word_index": 1894,
+        "start_time_sec": 564.39,
+        "end_time_sec": 590.19,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Everyone else had you know some form of like 4 86 ish era uh DOS computer um desks were covered with crap frankly you know anything and everything that was around uh you could tell where the animators were and where the artists were because they would have every kind of manga doll or you know you know transformer or it was you know like a shrine to the things that they found really interesting and and and exciting And"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_029",
+      "draft_text": "And, and it was a real eye-opener for me having sort of come from a very boring background. Um, that, you know, wow, there are people out there that are like arty and I'm used to nerds and these are different, these are nerds in a different way. They're a very different kind of nerd, but they are extremely talented and a very non-overlapping with me until that point.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 1894,
+        "end_word_index": 1962,
+        "start_time_sec": 590.19,
+        "end_time_sec": 610.32,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And and it was a real eye-opener for me having sort of come from a very boring background Um that you know wow there are people out there that are like arty and I'm used to nerds and these are different these are nerds in a different way They're a very different kind of nerd but they are extremely talented and a very non-overlapping with me until that point"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_030",
+      "draft_text": "That was my first introduction to Argon games, was playing Crock on a PlayStation, uh, through A-V-V-H-S recorder, which was an amazing transformation in the testing ability. If you imagine, you know, like you're playing a game and it crashes and you tell somebody and they're like.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 2201,
+        "end_word_index": 2226,
+        "start_time_sec": 686.22,
+        "end_time_sec": 696.69,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "was my first introduction to Argon games was playing Crock on a PlayStation uh through A-V-V-H-S recorder which was an amazing transformation in the testing ability"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_031",
+      "draft_text": "What did you do? And you're like, oh, I didn't do anything. It just crashed. And they're like, no, I bet you did something. Oh, no, I didn't do anything. And then so it became an argument and just like you went to the VH, you rewound the tape, right? You went, no, look, you see, I was just standing there, nothing was going on.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 2227,
+        "end_word_index": 2311,
+        "start_time_sec": 696.69,
+        "end_time_sec": 712.52,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "If you imagine you know like you're playing a game and it crashes and you tell somebody and they're like What did you do And you're like oh I didn't do anything It just crashed And they're like no I bet you did something Oh no I didn't do anything And then so it became an argument and just like you went to the VH you rewound the tape right You went no look you see I was just standing there nothing was going on"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_032",
+      "draft_text": "And then it just froze.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 2312,
+        "end_word_index": 2316,
+        "start_time_sec": 712.52,
+        "end_time_sec": 713.72,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And then it just froze"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_033",
+      "draft_text": "One of the things that we had was a tie in deal with Intel. Um, and they wanted to sort of put us in the, uh, ship the game alongside the motherboards for certain of their new chips, upcoming chips, as like a, a, you know, Hey look, it runs great on. And of course back then, you know, PlayStation was like head and shoulders bit above of what most PCs were doing, or at least, you know, without spending a huge amount of money on these newfangled GPUs of which, you know.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 2609,
+        "end_word_index": 2698,
+        "start_time_sec": 793.19,
+        "end_time_sec": 818.87,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "things that we had was a tie in deal with Intel Um and they wanted to sort of put us in the uh ship the game alongside the motherboards for certain of their new chips upcoming chips as like a a you know Hey look it runs great on And of course back then you know PlayStation was like head and shoulders bit above of what most PCs were doing or at least you know without spending a huge amount of money on these newfangled GPUs of which you know"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_034",
+      "draft_text": "How different the world is these days. Um, so they were like, no, no, the CPU is fast enough to do this work being Intel. Um, let's show you them by, by showcasing it. So I was very lucky to be given one of the engineering samples of the then new Pentium two. And so I got to play with this beast, uh, 2, 2 66 megahertz, if I remember right.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 2699,
+        "end_word_index": 2769,
+        "start_time_sec": 819.22,
+        "end_time_sec": 839.83,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "How different the world is these days Um so they were like no no the CPU is fast enough to do this work being Intel Um let's show you them by by showcasing it So I was very lucky to be given one of the engineering samples of the then new Pentium two And so I got to play with this beast uh 2 2 66 megahertz if I remember right"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_035",
+      "draft_text": "And we had, you know, uh, if you put a bunch of game developers in a room and, and connect all their computers up, what's the gonna happen? Every lunchtime you're gonna play quake, right. Or doom or anything. And so I was, I, for a short period of time, I was the best quake player in the entirety of the, of Agonal, but only because my framework was four times quicker than everyone else's.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 2771,
+        "end_word_index": 2844,
+        "start_time_sec": 840.08,
+        "end_time_sec": 858.56,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "we had you know uh if you put a bunch of game developers in a room and and connect all their computers up what's the gonna happen Every lunchtime you're gonna play quake right Or doom or anything And so I was I for a short period of time I was the best quake player in the entirety of the of Agonal but only because my framework was four times quicker than everyone else's"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_036",
+      "draft_text": "And so I, I have no skill. I was, it was just that it was like shooting fish in a barrel, right? They couldn't keep up with me. Uh, that changed pretty quickly. Um, but yeah, so, uh, the, the day in day out was take fairly grotty C code that has been beaten to work in on the PlayStation, along with tons of assembly code that they'd also written for the various, uh, G-P-U-G-P-U like chips that are in there, uh, and port it to, to, um, work in Visual Studio and compile in Visual Studio and then connect it to DirectX, which was this relatively new thing back then.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 2845,
+        "end_word_index": 2955,
+        "start_time_sec": 858.56,
+        "end_time_sec": 895.99,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And so I I have no skill I was it was just that it was like shooting fish in a barrel right They couldn't keep up with me Uh that changed pretty quickly Um but yeah so uh the the day in day out was take fairly grotty C code that has been beaten to work in on the PlayStation along with tons of assembly code that they'd also written for the various uh G-P-U-G-P-U like chips that are in there uh and port it to to um work in Visual Studio and compile in Visual Studio and then connect it to DirectX which was this relatively new thing back then"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_037",
+      "draft_text": "So I, I learned. Far too much about how direct input works. I did the front end. Uh, so I had to deal with all of the keyboard remapping and reading the mouse and the joysticks and all of those things along a bunch of other bits and pieces that were just of bits in between the bits.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 2956,
+        "end_word_index": 3013,
+        "start_time_sec": 896.51,
+        "end_time_sec": 910.62,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "So I I learned Far too much about how direct input works I did the front end Uh so I had to deal with all of the keyboard remapping and reading the mouse and the joysticks and all of those things along a bunch of other bits and pieces that were just of bits in between the bits"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_038",
+      "draft_text": "And so I was like 22, didn't really know what I was doing. I, again, no formal training in this, but then neither did anybody else. And I, my ears pricked up once because by complete coincidence, the producer of that game was, who was pitching the idea to Seger happened to have a spare, it was the only seat spare in the, in the office.",
+      "is_placeholder": true,
+      "script_clip": true,
+      "ground_truth": null,
+      "needs_review": "verify_absent"
+    },
+    {
+      "quote_id": "q_039",
+      "draft_text": "And so he was sat in the same room as the a TL group who were doing technical support for this Brenda product, and then me in the corner doing Crock. Um, and I heard him talking about this new project and I said, oh, I could write an engine. I mean, honestly, the hubris of youth, right? I didn't know what, I didn't know about 3D or Matrix transformations or high performance anything.",
+      "is_placeholder": true,
+      "script_clip": true,
+      "ground_truth": null,
+      "needs_review": "verify_absent"
+    },
+    {
+      "quote_id": "q_040",
+      "draft_text": "Right. I was, I was, uh. I'd done a ton of programming as a kid growing up and, you know, it was all in assembly. Up until that point I've sort of learnt sea kind of as a begrudging, I guess I need to learn this thing. So that's my, my background. So I felt I was well positioned and this guy, Nick Clark, his name, gave me the break and said, yeah, sure.",
+      "is_placeholder": true,
+      "script_clip": true,
+      "ground_truth": null,
+      "needs_review": "verify_absent"
+    },
+    {
+      "quote_id": "q_041",
+      "draft_text": "And then he threw me in with a couple of other programmers who just finished a Sega Saturn Port of Crock. So we all knew, like we'd all suffered through the same pain of porting Crock to a new platform.",
+      "is_placeholder": true,
+      "script_clip": true,
+      "ground_truth": null,
+      "needs_review": "verify_absent"
+    },
+    {
+      "quote_id": "q_042",
+      "draft_text": "which you know, is, has for every pixel. It has what color that pixel is stored in memory. And then a typical graphics accelerator draws triangles into that by being given a triangle one. And this is a huge simplification, giving a triangle one at a time. And as it gets that triangle, it goes, okay, well here's the extent of that triangle.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 4651,
+        "end_word_index": 4739,
+        "start_time_sec": 1400.51,
+        "end_time_sec": 1424.9,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And then a typical graphics accelerator draws triangles into that by being given a triangle one And this is a huge simplification giving a triangle one at a time And as it gets that triangle it goes okay well here's the extent of that triangle I'm just gonna fill in those pixels now Okay next triangle And there may be cues and there may be you know other bits and pieces but broadly that's what's happening Every time a triangle is drawn the frame buffer has been updated And"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_043",
+      "draft_text": "I'm just gonna fill in those pixels now. Okay, next triangle. And there may be cues and there may be, you know, other bits and pieces, but broadly that's what's happening. Every time a triangle is drawn, the frame buffer has been updated. And that frame buffer may be the, the shadow, the, the, the back buffer.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 4696,
+        "end_word_index": 4772,
+        "start_time_sec": 1412.6,
+        "end_time_sec": 1431.53,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "I'm just gonna fill in those pixels now Okay next triangle And there may be cues and there may be you know other bits and pieces but broadly that's what's happening Every time a triangle is drawn the frame buffer has been updated And that frame buffer may be the the shadow the the the back buffer And then you may switch it around to sort of suddenly go haha here's all the things I've just drawn"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_044",
+      "draft_text": "And then you may switch it around to sort of suddenly go, haha, here's all the things I've just drawn. But that's it. The, the power VR chip that lives inside the, uh, Dreamcast was different. Every time you gave it a triangle, it goes, that's lovely, thank you for this. I will note that down. Uh, and you're like, well, did you draw it?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 4776,
+        "end_word_index": 4827,
+        "start_time_sec": 1432.55,
+        "end_time_sec": 1447.31,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "The the power VR chip that lives inside the uh Dreamcast was different Every time you gave it a triangle it goes that's lovely thank you for this I will note that down Uh and you're like well did you draw it It goes Nope but I remember to draw it later"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_045",
+      "draft_text": "It goes, Nope, but I remember to draw it later.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 4819,
+        "end_word_index": 4827,
+        "start_time_sec": 1445.57,
+        "end_time_sec": 1447.31,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "goes Nope but I remember to draw it later"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_046",
+      "draft_text": "and then at the end, provided you didn't run the graphics unit out of its memory for storing all these extra triangles you're storing ... and it would look through the list of triangles that happen to overlap that 16 by 16 grid, and it would only draw them into a tiny 16 by 16 buffer, which could be in like chip cache, right?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 4929,
+        "end_word_index": 5011,
+        "start_time_sec": 1479.38,
+        "end_time_sec": 1505.21,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "the end provided you didn't run the graphics unit out of its memory for storing all these extra triangles you're storing and the link list and everything you would then say go and it would traverse one 16 guy 16 grid at a time and it would look through the list of triangles that happen to overlap that 16 by 16 grid and it would only draw them into a tiny 16 by 16 buffer which could be in like chip cache right"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_047",
+      "draft_text": "Rather than being on the main video memory of the system. It was in a, and it could be done in floating point, because why the heck not, I'm gonna store 32 bits per pixel, or 16 bits per pixel in floating point. I'm gonna render all of them. And when I finished. I've got the perfect 16 by 16 tile that needs to go in the top left hand corner of the frame buffer.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 5012,
+        "end_word_index": 5129,
+        "start_time_sec": 1505.21,
+        "end_time_sec": 1531.8,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Rather than being on the main video memory of the system It was in a and it could be done in floating point because why the heck not I'm gonna store 32 bits per pixel or 16 bits per pixel in floating point I'm gonna render all of them And when I finished I've got the perfect 16 by 16 tile that needs to go in the top left hand corner of the frame buffer And now and only now do I dither it down to the horrible 16 bit That is all we can afford to store our screen in And so then I send it out to screen and I start working on the next one"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_048",
+      "draft_text": "And now, and only now do I dither it down to the horrible 16 bit. That is all we can afford to store our screen in. And so then I send it out to screen and I start working on the next one. And so it was this deferred rendering thing. It was fascinating and it had all sorts of hardware bugs and things. It was, it was, it was fun to discover them.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 5164,
+        "end_word_index": 5271,
+        "start_time_sec": 1538.91,
+        "end_time_sec": 1573.98,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "remarkably different from the style of which you know normal rendering works But it had this really good video quality um where uh like the PlayStation and the the then new-ish Xbox and play you know just PlayStation two by this point they suffered from artifacts where if you needed to blend with what was already on the screen you've just did it to 15 bits per pixel sorry 15 bits So five bit per pixel or whatever color And it's now a murky brown and then you've blended in another color It just everything tends to brown right Because there's not enough bits to store the intermediate"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_049",
+      "draft_text": "So we, when we develop video games for a console, you get a very special version of the console. It may look like a just a tower PC that just happens to have all the components of that console inside of it in some way. It might be look like a retail version of the console with a different color, uh, or, or slightly taller or things like that.",
+      "is_placeholder": true,
+      "script_clip": true,
+      "ground_truth": null,
+      "needs_review": "verify_absent"
+    },
+    {
+      "quote_id": "q_050",
+      "draft_text": "And so the Dreamcast was like a mini tower PC and it connected back to the host through Scuzzy. It looked like a scuzzy device as far as the PC was concerned.",
+      "is_placeholder": true,
+      "script_clip": true,
+      "ground_truth": null,
+      "needs_review": "verify_absent"
+    },
+    {
+      "quote_id": "q_051",
+      "draft_text": "So you put it in the machine, you burn the disc, and now you can take that disc and for the first time you can put it into a nearly retail dreamcast. This Dreamcast has had its copy protection taken out, so it will boot anything you put into it. So you put it into the disc drive, you close the lid, uh, you turn it on and it spins up and nothing happens.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 6936,
+        "end_word_index": 7007,
+        "start_time_sec": 2048.61,
+        "end_time_sec": 2070.48,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "put it in the machine you burn the disc and now you can take that disc and for the first time you can put it into a nearly retail dreamcast This Dreamcast has had its copy protection taken out so it will boot anything you put into it So you put it into the disc drive you close the lid uh you turn it on and it spins up and nothing happens"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_052",
+      "draft_text": "And you're like, mm. But, but I, I have a ga the game works on the emulator. It works fine, it works perfectly well on the emulator over here where I'm emulating this is, sorry, this is the CD emulator on a real Dreamcast reading this, uh, CD that's actually your, your pc, an ISO image you've built on your pc.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7016,
+        "end_word_index": 7068,
+        "start_time_sec": 2075.55,
+        "end_time_sec": 2089.92,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "have a ga the game works on the emulator It works fine it works perfectly well on the emulator over here where I'm emulating this is sorry this is the CD emulator on a real Dreamcast reading this uh CD that's actually your your pc an ISO image you've built on your pc"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_053",
+      "draft_text": "Why does it not work on a real Dreamcast? What the heck is going on here? And so how do you debug that? You know, normally you'd bring out your debugger, you put print Fs in or whatever, but it's a retail dreamcast or near enough a retail dreamcast. And you need to know where it crashed. So the solution I came up with was, so there is a single hardware register inside the Dreamcast that you could just poke to at any time.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7069,
+        "end_word_index": 7152,
+        "start_time_sec": 2090.4,
+        "end_time_sec": 2120.1,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Why does it not work on a real Dreamcast What the heck is going on here And so how do you debug that You know normally you'd bring out your debugger you put print Fs in or whatever but it's a retail dreamcast or near enough a retail dreamcast And you need to know where it crashed So the solution I came up with was so there is a single hardware register inside the Dreamcast that you could just poke to at any time"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_054",
+      "draft_text": "You know, in C star, volatile Charles star blah, or D word star blah equals some number. And that controlled the TV output color when there was no picture. So there is no picture when you haven't configured the screen. There's no picture around the border, the top and the sides of the picture.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7153,
+        "end_word_index": 7206,
+        "start_time_sec": 2120.13,
+        "end_time_sec": 2138.91,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "You know in C star volatile Charles star blah or D word star blah equals some number And that controlled the TV output color when there was no picture So there is no picture when you haven't configured the screen There's no picture around the border the top and the sides of the picture"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_055",
+      "draft_text": "But if you look at old, uh, video game hardware, you know, the six 40 by four 80 screen was actually sort of in the middle of the CRT screen and the bit around the outside was the border, right? And that was out of spec, really. And it was meant to be black and there was color. There's some signal processing stuff, but you could set the color to be whatever you like there.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7217,
+        "end_word_index": 7290,
+        "start_time_sec": 2142.18,
+        "end_time_sec": 2158.35,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "if you look at old uh video game hardware you know the six 40 by four 80 screen was actually sort of in the middle of the CRT screen and the bit around the outside was the border right And that was out of spec really And it was meant to be black and there was color There's some signal processing stuff but you could set the color to be whatever you like there"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_056",
+      "draft_text": "Taking an aside to this, even the story for the longest time profiling on these machines, right? How do you profile your code? You wanna have a really low overhead. How long did this part of the code take? So we would use that register while we, the game was running, we would say, okay, I'm about to do the, uh, transformation.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7291,
+        "end_word_index": 7352,
+        "start_time_sec": 2159.97,
+        "end_time_sec": 2180.4,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Taking an aside to this even the story for the longest time profiling on these machines right How do you profile your code You wanna have a really low overhead How long did this part of the code take So we would use that register while we the game was running we would say okay I'm about to do the uh transformation"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_057",
+      "draft_text": "Then you would do the transformation code and you would set the, the border color to be red. And then you would do the transformation code they say about to the ai, you'd set it to green, you'd do that code. And then because the beam of the CRT is tracing out the whole time and that right into that register takes instantaneous effect, that little border color around the outside, you're using it as a time measurement, right?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7353,
+        "end_word_index": 7431,
+        "start_time_sec": 2180.64,
+        "end_time_sec": 2201.61,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Then you would do the transformation code and you would set the the border color to be red And then you would do the transformation code they say about to the ai you'd set it to green you'd do that code And then because the beam of the CRT is tracing out the whole time and that right into that register takes instantaneous effect that little border color around the outside you're using it as a time measurement right"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_058",
+      "draft_text": "How many scan lines of a 60 hertz TV screen did it take before the next thing happened? And you know as well that it's very visually representative because as you get closer to the bottom of the screen, you're getting closer to dropping a frame and being slower than a frame rate, a frame refresh, right?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7432,
+        "end_word_index": 7488,
+        "start_time_sec": 2201.61,
+        "end_time_sec": 2217.72,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "How many scan lines of a 60 hertz TV screen did it take before the next thing happened And you know as well that it's very visually representative because as you get closer to the bottom of the screen you're getting closer to dropping a frame and being slower than a frame rate a frame refresh right"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_059",
+      "draft_text": "So it's a very visceral, visible thing. And so you would talk, any, any uh, developer of like my vintage, you worked in the game industry would refer to things in scan lines. That was your unit of time currency was, oh, I managed to shave a scan line off of that routine or whatever. You know, that was what you would do.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7489,
+        "end_word_index": 7551,
+        "start_time_sec": 2218.05,
+        "end_time_sec": 2232.6,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "So it's a very visceral visible thing And so you would talk any any uh developer of like my vintage you worked in the game industry would refer to things in scan lines That was your unit of time currency was oh I managed to shave a scan line off of that routine or whatever You know that was what you would do"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_060",
+      "draft_text": "It's awesome, 'cause it's, it's so visual, right? Like it really gives you an intuition.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7571,
+        "end_word_index": 7584,
+        "start_time_sec": 2239.26,
+        "end_time_sec": 2242.26,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "It's awesome cause it's it's so visual right Like it really gives you an"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_061",
+      "draft_text": "It's super low overhead because you're just changing. It's writing a single value somewhere. It's brilliant. Anyway, so we knew that this existed and we'd used it for this purpose, and it was very valuable for that. But that's what we ended up using to debug this issue. So I peppered the code with different colored initialization code with different colors. Then we burnt one of these discs, and now there's a 1x speed, and they're like 850 MB discs because we packed it full to the rafters.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7587,
+        "end_word_index": 7678,
+        "start_time_sec": 2243.52,
+        "end_time_sec": 2269.4,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "super low overhead cause you're just changing It's writing a single value somewhere It's brilliant Anyway so we knew that this existed and we'd used it for this purpose and it was very valuable for for that But that's what we ended up using to debug this issue So I peppered the code with different colored the initialization code with different colors and then we burnt one of these discs and now there's a one x speed and they're like 850 meg discs because we packed it through full of the rafters"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_062",
+      "draft_text": "So you're sat on tenterhooks waiting for the stupid thing to burn. The technology of the time was incredibly sensitive to movement. So if you banged into it, it would go, \"oh fault.\" The lens would lose track of where it was writing. Admittedly, by this time we were in our nice headquarters in North London. There was an area that we kind of marked out like, \"do not walk around here\" because the suspended floor is bouncy enough that it will knock the machine around and we may lose a burn.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7680,
+        "end_word_index": 7781,
+        "start_time_sec": 2269.49,
+        "end_time_sec": 2297.69,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "you're sat on tenter hooks waiting for the stupid thing to to to burn And the technology of the time was incredibly sensitive to movement So if you banged into it it would go oh fault The the lens would lose track of where it was writing And our admittedly by this time we were in our nice headquarters in North London there was like an area that we kind of marked out like do not walk around here because the suspended floor is bouncy enough that it will knock the machine around and we'll maybe lose a uh a a burn"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_063",
+      "draft_text": "So this was sort of behind my desk, and I was frantically changing the code, building a new image, burning the disc, and putting it in the machine. It's yellow. Okay, now I kind of had a chart. What does yellow mean? Yellow means it got to this line of code but clearly didn't get to the thing that changes it to purple.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7783,
+        "end_word_index": 7845,
+        "start_time_sec": 2300.12,
+        "end_time_sec": 2315.78,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "so this was sort of behind my desk and I was like frantically changing the code building a new image burning the disc putting it in the machine It's yellow Okay now I kind of had a chart What does yellow mean Yellow means it got to this line of code but clearly didn't get to the thing that changes it to purple"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_064",
+      "draft_text": "That's afterwards. Okay, so now we do a new build with the colors reset, and wherever that yellow was, we start with red and move through the spectrum. I was gonna say binary search, but you know, however many distinguishable colors there were. Eventually, we found it, and it was the absolute classic of C programs of the era, although there was a little bit of C++ in there as well.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7848,
+        "end_word_index": 7927,
+        "start_time_sec": 2316.62,
+        "end_time_sec": 2339.7,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Okay So now we put we do a new build with the colors reset and wherever that yellow was we start with red and we move through the spectrum and you kind of I was gonna say binary search but you know however many colors were distinguishable search Through and eventually we found it and it was the absolute classic of c programs of the era although there was a little bit of c plus plus in there as well"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_065",
+      "draft_text": "And that is an uninitialized variable. So we had a number in memory that we never assigned a value to. By staggering coincidence, the values that the operating system happened to leave in memory when you went through the developer boot screen were fine. Whatever number was left in memory happened to cause this bit of code to not cause a problem.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7929,
+        "end_word_index": 7997,
+        "start_time_sec": 2339.97,
+        "end_time_sec": 2365.05,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "that is an uni initialized variable So we had a nu a number in memory that we did never we never assigned a value to And by staggering coincidence the values that the operating system happened to leave in memory when you went through the developer boot screen was fine Whatever number was left in the memory happened to cause this bit of code to not cause a problem"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_066",
+      "draft_text": "But from a cold boot, like literally turning the machine off, putting the disc in, and turning it on. Memory is just random numbers, right? You hit this issue, and I don't even remember exactly which line it was. I've even got the source code; we have open-sourced the source code to this, and I can't find where it was for the life of me.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 7999,
+        "end_word_index": 8074,
+        "start_time_sec": 2366.19,
+        "end_time_sec": 2383.65,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "from an empty from a cold boot like literally turning the machine off putting the the disc in and turning it on Memory is just random numbers right Um you hit this issue and I I don't even remember exactly which line it was I've even I have got the source code it we have open source the the source code to this and I can't find where it was uh for the life of me"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_067",
+      "draft_text": "But it was a relatively simple single-line change of like, \"oh yeah, equals zero\" on the end of a line or something like that. And then that fixed everything, and you're like, \"crikey,\" you know?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8075,
+        "end_word_index": 8110,
+        "start_time_sec": 2383.65,
+        "end_time_sec": 2391.24,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "But it was a relatively like single line change of like oh yeah equals zero on the end of a line or something like that And then that fixed everything and you're like crikey you know"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_068",
+      "draft_text": "Do you, do you remember what color it was?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8111,
+        "end_word_index": 8119,
+        "start_time_sec": 2392.11,
+        "end_time_sec": 2393.57,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Do you do you remember what color it was"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_069",
+      "draft_text": "I don't remember what color it was. No, no. Unfortunately not. No, I, I don't, I don't remember which colors we used or how many I could actually distinguish, you know, uh, unambiguously.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8120,
+        "end_word_index": 8152,
+        "start_time_sec": 2393.81,
+        "end_time_sec": 2403.14,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "I don't remember what color it was No no Unfortunately not No I I don't I don't remember which colors we used or how many I could actually distinguish you know uh unambiguously"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_070",
+      "draft_text": "But it was definitely one of those, you know, thinking outside the box for debug, you know, this was my print F was just the color I could make the border, uh, during sort of boot up.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8153,
+        "end_word_index": 8189,
+        "start_time_sec": 2403.14,
+        "end_time_sec": 2411.36,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "But it was definitely one of those you know thinking outside the box for debug you know this was my print F was just the color I could make the border uh during sort of boot up"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_071",
+      "draft_text": "So, and the irony was, um, that a very similar bug had happened on the Croc Saturn version that I alluded to before where a hardware register, so this wasn't uninitialized memory in the CPU's like domain. This was one of the many registers that was inside the Jeep. The, the graphics unit was not being set and exactly the same thing.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8234,
+        "end_word_index": 8295,
+        "start_time_sec": 2421.32,
+        "end_time_sec": 2442.53,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "and the irony was um that a very similar bug had happened on the Croc Saturn version that I alluded to before where a hardware register so this wasn't uninitialized memory in the CPU's like domain This was one of the many registers that was inside the Jeep The the graphics unit was not being set and exactly the same thing If"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_072",
+      "draft_text": "If you booted it through the normal screen, all that a hardware register has been set up. But if you just booted from cold it. It wasn't set correctly. And the, the worry about this or the, the, the, the, the worst part of this is this got to the retail, right? They didn't notice this until they'd already shipped them to stores.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8295,
+        "end_word_index": 8357,
+        "start_time_sec": 2442.32,
+        "end_time_sec": 2459.96,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "If you booted it through the normal screen all that a hardware register has been set up But if you just booted from cold it It wasn't set correctly And the the worry about this or the the the the the worst part of this is this got to the retail right They didn't notice this until they'd already shipped them to stores"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_073",
+      "draft_text": "And then it was only on cold boots with the ones that had come from the factory that the issue. And it, the thing is almost worse. Again, it's not that it didn't work, it's the fact that actually some of the graphics were inside out. Which if you have a cute crocodile with a, a tongue and a tooth, you know, inside his head the wrong way round, that's kind of disturbing A whole generation of children were, were, were terrified of this sort of garish looking, uh, inside out crocodile head, which, you know, whoops.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8358,
+        "end_word_index": 8454,
+        "start_time_sec": 2459.96,
+        "end_time_sec": 2490.23,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And then it was only on cold boots with the ones that had come from the factory that the issue And it the thing is almost worse Again it's not that it didn't work it's the fact that actually some of the graphics were inside out Which if you have a cute crocodile with a a tongue and a tooth you know inside his head the wrong way round that's kind of disturbing A whole generation of children were were were terrified of this sort of garish looking uh inside out crocodile head which you know whoops"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_074",
+      "draft_text": "They, they put it, they actually, for the first set of things, they put it, printed a little slip in saying, you know, Hey, to play crock, turn it on with the lid open first so that it goes into the, Hey, insert a disc thing, which is enough to initialize the registers. Then put the disc in, close the lid.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8455,
+        "end_word_index": 8515,
+        "start_time_sec": 2490.86,
+        "end_time_sec": 2504.06,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "They they put it they actually for the first set of things they put it printed a little slip in saying you know Hey to play crock turn it on with the lid open first so that it goes into the Hey insert a disc thing which is enough to initialize the registers Then put the disc in close the lid"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_075",
+      "draft_text": "Oh, that's awesome.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8671,
+        "end_word_index": 8674,
+        "start_time_sec": 2560.28,
+        "end_time_sec": 2563.89,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Yeah That's awesome Okay"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_076",
+      "draft_text": "So the same thing twice.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8516,
+        "end_word_index": 8520,
+        "start_time_sec": 2506.13,
+        "end_time_sec": 2507.39,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "so the same thing twice"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_077",
+      "draft_text": "PC games, the edge that they had over some of the more simple console games, like ours was like very dynamic lighting. So they said, look, I don't think this game's up to scratch. This is Sega, who are publishing it for us. We need, we need dynamic lighting. And this was on like a Thursday, uh, or, you know, I think we're gonna have to reconsider whether this is okay to go forward or not.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8765,
+        "end_word_index": 8839,
+        "start_time_sec": 2587.76,
+        "end_time_sec": 2611.04,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "games the edge that they had over some of the more simple console games like ours was like very dynamic lighting So they said look I don't think this game's up to scratch This is Seger who are publishing it for us We need we need dynamic lighting And this was on like a Thursday uh or you know I think we're gonna have to reconsider whether this is okay to go forward or not"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_078",
+      "draft_text": "And I didn't get any sleep that weekend, but by Monday morning we had a full lighting system.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8840,
+        "end_word_index": 8857,
+        "start_time_sec": 2611.25,
+        "end_time_sec": 2616.5,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And I didn't get any sleep that weekend but by Monday morning we had a full lighting system"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_079",
+      "draft_text": "I think we were kind of relenting on it 'cause we're like, well, we don't have the, the time budget to spend doing extra lighting, so we wanna put more explosions and things in rather than than light the, the scene all the time.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8902,
+        "end_word_index": 8944,
+        "start_time_sec": 2630,
+        "end_time_sec": 2640.5,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "think we were kind of relenting on it cause we're like well we don't have the the time budget to spend doing extra lighting so we wanna put more explosions and things in rather than than light the the scene all the time"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_080",
+      "draft_text": "But, uh, that was a fun Yeah. Time of being under the gun. But yeah, it, it came out, it was, it was reasonably well received. Uh, and you know, it's, there's something nice about going into a store and seeing something that you made, you know, obviously I'd seen Crock Crock had done really, really well. We, that was like the big, one of the things after Star Fox that, that really had helped Argonaut keep afloat was how well Crock had done.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 8945,
+        "end_word_index": 9028,
+        "start_time_sec": 2640.5,
+        "end_time_sec": 2665.43,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "But uh that was a fun Yeah Time of being under the gun But yeah it it came out it was it was reasonably well received Uh and you know it's there's something nice about going into a store and seeing something that you made you know obviously I'd seen Crock Crock had done really really well We that was like the big one of the things after Star Fox that that really had helped Argonaut keep afloat was how well Crock had done"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_081",
+      "draft_text": "But that wasn't my game. It was a game I worked on. Whereas Red Dog, I was there from the beginning. You know, I felt like I was part of the team that came up with the ideas. We argued about what the arc should look like. I designed the engine, I designed all of the, uh, the tooling for it. I wrote the build system.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 9029,
+        "end_word_index": 9094,
+        "start_time_sec": 2665.88,
+        "end_time_sec": 2684,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "But that wasn't my game It was a game I worked on Whereas Red Dog I was there from the beginning You know I felt like I was part of the team that came up with the ideas We argued about what the arc should look like I designed the engine I designed all of the uh the tooling for it I wrote the build system"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_082",
+      "draft_text": "You know, there was a load of stuff around around it that felt like, oh yeah, this is, this is mine. And it worked out. So very fortunate. And again, that was just because one guy, uh, happened to mention it loud enough and I, and I was, I put my hand up and said, I can do that. And he believed me, so I was endlessly thankful to, to him.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 9095,
+        "end_word_index": 9164,
+        "start_time_sec": 2684.27,
+        "end_time_sec": 2700.95,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "You know there was a load of stuff around around it that felt like oh yeah this is this is mine And it worked out So very fortunate And again that was just because one guy uh happened to mention it loud enough and I and I was I put my hand up and said I can do that And he believed me so I endlessly thankful to to him"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_083",
+      "draft_text": "And you did it too, right? That, like, that's the impressive thing.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 9165,
+        "end_word_index": 9176,
+        "start_time_sec": 2702.15,
+        "end_time_sec": 2705.09,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And you did it too right That like that's the impressive thing"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_084",
+      "draft_text": "It worked out.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 9179,
+        "end_word_index": 9181,
+        "start_time_sec": 2705.54,
+        "end_time_sec": 2706.17,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "it worked out"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_085",
+      "draft_text": "We pro prototyped to sort of, um, real time strategy ish, team-based combat game using the Red Dog engine on the Dreamcast, which was wonderful 'cause we could throw away everything and use all the stuff that we'd learned. And I was able to get something running at 60 frames a second at some beautiful thing, rather than the 30 frames that that red dog was.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 9820,
+        "end_word_index": 9884,
+        "start_time_sec": 2890.89,
+        "end_time_sec": 2908.86,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "pro prototyped to sort of um real time strategy ish team-based combat game using the Red Dog engine on the Dreamcast which was wonderful cause we could throw away everything and use all the stuff that we'd learned And I was able to get something running at 60 frames a second at some beautiful thing rather than the 30 frames that that red dog was"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_086",
+      "draft_text": "So, it was really sweet and it was lovely and whatever, but you know, the Dreamcast was probably dead on arrival when it, when it even, uh, shipped. You know, it was, it, it was not. Well received commercially overall. So unfortunately it was never to be on the dreamcast. So anyway, we showed the, the company, and I'm forgetting who it was now, um, and they were like, yeah, that looks good, but we've got this SWAT license.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 9885,
+        "end_word_index": 9964,
+        "start_time_sec": 2909.01,
+        "end_time_sec": 2930.16,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "So it was really sweet and it was lovely and whatever but you know the Dreamcast was probably dead on arrival when it when it even uh shipped You know it was it it was not Well received commercially overall So unfortunately it was never to be on the dream cars So anyway we showed the the company and I'm forgetting who it was now um and they were like yeah that looks good but we've got this SWAT license"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_087",
+      "draft_text": "Uh, so we were lucky. We got one of the swats, you know, special weapons and tactics US police. Um, we got a license from, uh, to, to make a game for, uh, for, um, I forget who owns the, the, the, the, the DNL.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 9744,
+        "end_word_index": 9781,
+        "start_time_sec": 2869.23,
+        "end_time_sec": 2880.51,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "one of the swats you know special weapons and tactics US police Um we got a license from uh to to make a game for uh for um I forget who owns the the the the the DNL"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_088",
+      "draft_text": "Can we kind of like put them together? And we, we've never done a SWAT game on a console before. So we pitched some ideas, we came and that became swat, global Strike team. And it was originally an Xbox exclusive.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 9965,
+        "end_word_index": 10005,
+        "start_time_sec": 2930.16,
+        "end_time_sec": 2940.45,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Can we kind of like put them together And we we've never done a SWAT game on a console before So we pitched some ideas we came and that became swat global Strike team And it was originally an Xbox exclusive"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_089",
+      "draft_text": "We want really beautiful, sharp shadows and we want lights that are very dynamic so you can shoot out any light. 'cause this is a, it's a game, you know, like you want to be going stealthy, so maybe you wanna take out all the lights and then you go in with your night vision goggles and stuff.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 10197,
+        "end_word_index": 10253,
+        "start_time_sec": 2995.11,
+        "end_time_sec": 3007.17,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "want really beautiful sharp shadows and we want lights that are very dynamic so you can shoot out any light cause this is a it's a game you know like you want to be going stealthy so maybe you wanna take out all the lights and then you go in with your night vision goggles and stuff"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_090",
+      "draft_text": "Well, we learned from our mistakes this time. And so Nick, who, Nick Hemmings, who would ultimately be my business partner years later, and I sat down and we're like, what would our dream engine look like? And we came up with this big laundry list and, uh, of, of things. And one of 'em was like very good shadows, but not the blurry shadows that all the quake games had.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 10028,
+        "end_word_index": 10097,
+        "start_time_sec": 2948.25,
+        "end_time_sec": 2967.93,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "we learned from our mistakes this time And so Nick who Nick Hemmings who would ultimately be my business partner years later and I sat down and we're like what would our dream engine look like And we came up with this big laundry list and uh of of things And one of em was like very good shadows but not the blurry shadows that all the quake games had"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_091",
+      "draft_text": "So ideas we had for the engine would actually become gameplay elements later on. And so we had this really cool and convoluted system for doing our lighting, which I still think is fab. I dunno that anything else has ever done it, but it was definitely not the way the rest of the industry went. Um, and so what we did is, for every light in the scene, we effectively shot out rays and worked out what it could see, right?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 10255,
+        "end_word_index": 10335,
+        "start_time_sec": 3007.8,
+        "end_time_sec": 3035.31,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "ideas we had for the engine would actually become gameplay elements later on And so we had this really cool and convoluted system for doing our lighting which I still think is fab I dunno that anything else has ever done it but it was definitely not the way the rest of the industry went Um and so what we did is for every light in the scene we effectively shot out rays and worked out what it could see right"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_092",
+      "draft_text": "What would be the geometry that it could see. And then we stored a separate mesh of the weird spidery mass of where the light would land on all of the surfaces. So instead of storing it as a texture, we stored it as actual geometry. So you would, uh, have this, uh, this area of lighting. Now that was hugely computationally expensive at the time.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 10336,
+        "end_word_index": 10401,
+        "start_time_sec": 3035.31,
+        "end_time_sec": 3054.36,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "What would be the geometry that it could see And then we stored a separate mesh of the weird spidery mass of where the light would land on all of the surfaces So instead of storing it as a texture we stored it as actual geometry So you would uh have this uh this area of lighting Now that was hugely computationally expensive at the time"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_093",
+      "draft_text": "You're taking scene geometry that's got thousands and thousands of polygons. You're taking every light and you're saying, what, what can, what geometry can this light reach and then cut out the shadows effectively where the light can't be reached? Store that as well. But it meant that we could store each light individually.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 10402,
+        "end_word_index": 10455,
+        "start_time_sec": 3054.66,
+        "end_time_sec": 3070.08,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "You're taking scene geometry that's got thousands and thousands of polygons You're taking every light and you're saying what what can what geometry can this light reach and then cut out the shadows effectively where the light can't be reached Store that as well But it meant that we could store each light individually"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_094",
+      "draft_text": "Anyway, this was fab. We were having a whale of a time. We learned so much about how big, big, big c plus plus projects end up looking because we were writing one, but then a spanner came or a wrench, uh, depending on your side of the Atlantic in, in the works and said, well, this Xbox exclusive title, the Xbox, eh, not doing so well.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 10661,
+        "end_word_index": 10726,
+        "start_time_sec": 3125.43,
+        "end_time_sec": 3148.02,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "this was fab We were having a whale of a time We learned so much about how big big big c plus plus projects end up looking because we were writing one but then a spanner came or a wrench uh depending on your side of the Atlantic in in the works and said well this Xbox exclusive title the Xbox eh not doing so well"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_095",
+      "draft_text": "It's looking like a Dreamcast all over again. We should probably also do this for PlayStation two. And that was when the sort of the bottom fell out of our world, because we're like, but all of these tricks that we're doing aren't really PlayStation E like the, the, the, the. All the things that an Xbox can do natively.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 10727,
+        "end_word_index": 10786,
+        "start_time_sec": 3148.02,
+        "end_time_sec": 3168.6,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "It's looking like a Dreamcast all over again We should probably also do this for PlayStation two And that was when the sort of the bottom fell out of our world because we're like but all of these tricks that we're doing aren't really PlayStation E like the the the the All the things that an Xbox can do natively"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_096",
+      "draft_text": "We were able to come up with a way of remapping the 3D texture into 2D dynamically, uh, so that we could get the same kind of light fall off. And then the blending, oh, so the blending was a real trick. Uh, the, we essentially lie to the hardware and say, Hey, you see this screen over here?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 10844,
+        "end_word_index": 10896,
+        "start_time_sec": 3184.95,
+        "end_time_sec": 3197.13,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "it had bump mapping it had multipass texturing We could have shiny surfaces We had specular maps You know we could have areas that were Matt in some areas and shiny in other areas All this stuff it was fab and these shaders that were using these pixels to do all this blending"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_097",
+      "draft_text": "You think it's the screen, right? We've just drawn all these lights to it, but actually it's not a 32 bit per pixel screen like you thought it was. We're just gonna tell you that it's an eight bit per pixel, um, alpha image. Right? So you're basically telling it, it's the wrong format now because of some really strange hardware characteristics.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 10905,
+        "end_word_index": 10964,
+        "start_time_sec": 3199.26,
+        "end_time_sec": 3219.96,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "beast it could do so much It was an incredibly fary PU well mostly fossy u if you take into account these weird DSPs that it had and this uh A GPU that was very very fill forward That is it had a very fast memory subsystem some very clever hardware tricks that it was doing to do this But"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_098",
+      "draft_text": "but like in principle, it was a massive trick and it was one of those like, oh, that's clever.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 11823,
+        "end_word_index": 11841,
+        "start_time_sec": 3473.85,
+        "end_time_sec": 3478.68,
+        "confidence": 0.556,
+        "refined": true,
+        "refined_by": "word",
+        "transcript_text": "but like in principle it was a massive trick and it was one of those like oh that's clever"
+      },
+      "needs_review": "low_confidence"
+    },
+    {
+      "quote_id": "q_099",
+      "draft_text": "And it had a flag that let us, uh, pre-fill in all of the memory that it was gonna use so that it was never, um, gonna be demand page. So normally when you allocate a big slab of memory, uh, in, uh, in Linux, uh, Linux goes yes, and it hands you back an area of memory that has no memory in it. And then as you start reading and writing to it, it actually starts finding the memory and giving it to you.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 22626,
+        "end_word_index": 22710,
+        "start_time_sec": 6545.7,
+        "end_time_sec": 6569.19,
+        "confidence": 0.86,
+        "refined": true,
+        "refined_by": "word",
+        "transcript_text": "And it had a flag that let us uh pre-fall in all of the memory that it was gonna use so that it was never um gonna be demand page So normally when you allocate a big slab of memory uh in uh in Linux uh Linux goes yes and it hands you back an area of memory that has no memory in it And then as you start reading and writing to it it actually starts finding the memory and giving it to you"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_100",
+      "draft_text": "So that means that if when you allocate, you know, 20 gig, it'll go Yep. And it's like, but I haven't got 20 gigs. It's like, yeah, hopefully you won't look at all 20 of those gigabytes, because if you do, we're in trouble. But if you don't, no harm, no foul. Right. You know? Uh, so, but that's really important because that process of faulting in those.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 22711,
+        "end_word_index": 22778,
+        "start_time_sec": 6569.19,
+        "end_time_sec": 6588.06,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "So that means that if when you allocate you know 20 gig it'll go Yep And it's like but I haven't got 20 gigs It's like yeah hopefully you won't look at all 20 of those gigabytes because if you do we're in trouble But if you don't no harm no foul Right You know Uh so but that's really important because that process of faulting in those"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_101",
+      "draft_text": "Those pages takes time. And it's also magic, invisible time. You know, as far as you are concerned, you just read some bites from the network, but actually, or you wrote some bites in this instance, but actually in this instance that caused the operating system to go, whoops, I lied to you. There's no memory there.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 22779,
+        "end_word_index": 22835,
+        "start_time_sec": 6588.78,
+        "end_time_sec": 6604.23,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Those pages takes time And it's also magic invisible time You know as far as you are concerned you just read some bites from the network but actually or you wrote some bites in this instance but actually in this instance that caused the operating system to go whoops I lied to you There's no memory there"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_102",
+      "draft_text": "I'm gonna come in right now. You know, nobody expects the operating system. It comes in like the Spanish Inquisition and starts like taking up loads of your time. And you're like, I'm in the middle of doing something really time critical and now you are allocating memory for me. This is bonkers.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 22836,
+        "end_word_index": 22888,
+        "start_time_sec": 6604.23,
+        "end_time_sec": 6618.6,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "I'm gonna come in right now You know nobody expects the operating system It comes in like the Spanish Inquisition and starts like taking up loads of your time And you're like I'm in the middle of doing something really time critical and now you are allocating memory for me This is bonkers"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_103",
+      "draft_text": "Why the hell, you know, this network thread is the one that's actually having the problem and it should be doing nothing other than looking at these bits of memory. Very long story. But we discovered a tool called system tap, which allows us to like really hook in the lowest level of the operating system and go, why are you doing this?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 22967,
+        "end_word_index": 23029,
+        "start_time_sec": 6639.48,
+        "end_time_sec": 6656.19,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Why the hell you know this network thread is the one that's actually having the problem and it should be doing nothing other than looking at these bits of memory Very long story But we discovered a tool called system tap which allows us to like really hook in the lowest level of the operating system and go why are you doing this"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_104",
+      "draft_text": "What's going on? And we discovered that the, the, the network process when it was under heavy load was trying to take out a lock and we're like. What are you doing? Network code. You're literally like zero copy network code with zero lock, you know, lock free code and everything. Where the hell is this lock coming from?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 23036,
+        "end_word_index": 23088,
+        "start_time_sec": 6657.84,
+        "end_time_sec": 6673.11,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "that the the the network process when it was under heavy load was trying to take out a lock and we're like What are you doing Network code You're literally like zero copy network code with zero lock you know lock free code and everything Where the hell is this lock coming from"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_105",
+      "draft_text": "Okay? Seems reasonable. That definitely causes it to become faulted in, except that it had been written in c and when you read from memory, there's no side effect for reading to memory. And so a compiler, an optimizing compiler will go, well, you just read that and did nothing with it. We optimized it away, but it worked for years because it had, you know, compilers had been crap.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 23316,
+        "end_word_index": 23371,
+        "start_time_sec": 6741.27,
+        "end_time_sec": 6756.17,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "had been written in c and when you read from memory there's no side effect for reading to memory And so a compiler an optimizing compiler will go well you just read that and did nothing with it We optimized it away but it worked for years because it had you know compilers had been crap"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_106",
+      "draft_text": "Um, luckily there was this website that I could use where I could submit a bug report and the patch to say like, Hey, I think, yeah, exactly. I think you'll find that you are, you are not actually faulting in the memory after all, and there's a much better way to do it anyway. But, you know, but we dug and we dug and we dug and we found that issue.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 23373,
+        "end_word_index": 23443,
+        "start_time_sec": 6757.1,
+        "end_time_sec": 6773.33,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "luckily there was this website that I could use where I could submit a bug report and the patch to say like Hey I think yeah exactly I think you'll find that you are you are not actually faulting in the memory after all and there's a much better way to do it anyway But you know but we dug and we dug and we dug and we found that issue"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_107",
+      "draft_text": "And I learnt what system tap was, and that has been a, you know, regular part of my armory for this kind of like tool, um, going forward. And we solved a problem, which was not just in our code, it was in, I mean, we solved our actual business goal, which was like, don't drop packets during the open. And we made the open source software better.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 23445,
+        "end_word_index": 23511,
+        "start_time_sec": 6773.51,
+        "end_time_sec": 6790.55,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "I learnt what system tap was and that has been a you know regular part of my armory for this kind of like tool um going forward And we solved a problem which was not just in our code it was in I mean we solved our actual business goal which was like don't drop packets during the open And we made the open source software better"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_108",
+      "draft_text": "So, you know, everyone was a winner in this and it took a long time to get here. ... But you know, there's an XKCD that talks about automating your tools and you know, like if it takes you one minute and it takes you two minutes to build a tool, it's not worth it.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 23512,
+        "end_word_index": 23582,
+        "start_time_sec": 6790.55,
+        "end_time_sec": 6806.48,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "So you know everyone was a winner in this and it took a long time to get here And you know there's that there's that famous X kc well there are many famous xkcd right But you know there's an XKCD that talks about automating your tools and you know like if it takes you one minute and it takes you two minutes to build a tool it's not worth it"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_109",
+      "draft_text": "And I fundamentally disagree unfortunately, with that particular thing because it does not take into account the lessons you learn along the way. And so while you could sort of say to me, you know, you know, if this, this, this issue wasn't quite as, you know, business limiting as it was, it was actually causing us trouble, but it was just one of those niggling problems.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 23589,
+        "end_word_index": 23657,
+        "start_time_sec": 6807.56,
+        "end_time_sec": 6827.48,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "makes you and I fundamentally disagree unfortunately with that particular thing because it does not take into account the lessons you learn along the way And so while you could sort of say to me you know you know if this this this issue wasn't quite as you know business limiting as it was it was actually causing us trouble but it was just one of those niggling problems"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_110",
+      "draft_text": "Like, why is that? And I'd left there. Okay. You could have said like, it's equivocal whether it was actually better or not. You sure? But I learnt system tap and I learned how kernel bypass worked and I learned how the, the operating system does this and I learned a compiler thing. You know, all of these things are more important than actually solving the problem.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 23684,
+        "end_word_index": 23724,
+        "start_time_sec": 6833.36,
+        "end_time_sec": 6845.42,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "I learnt system tap and I learned how kernel bypass worked and I learned how the the operating system does this and I learned a compiler thing You know all of these things are more important than actually solving the problem"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_111",
+      "draft_text": "the journey is worth it. Even if the, the thing you get to is not, you don't even, maybe you don't even get that, right. It's just you're learning all the way.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 23736,
+        "end_word_index": 23767,
+        "start_time_sec": 6847.73,
+        "end_time_sec": 6853.88,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "the journey is worth it Even if the the thing you get to is not you don't even maybe you don't even get that right It's just you're learning all the way"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_112",
+      "draft_text": "So maybe you don't know how the operating system itself exactly works, but know that page tables exist because that may be some reason the why your thing doesn't work.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12457,
+        "end_word_index": 12486,
+        "start_time_sec": 3653.27,
+        "end_time_sec": 3661.01,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "So maybe you don't know how the operating system itself exactly works but know that page tables exist because that may be some reason the why your thing doesn't work"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_113",
+      "draft_text": "You don't, again, it's gonna be like somewhere in your head, um, that there's a place, there's a starting point for me to look at, to know that these things exist. Not being familiar with it is fine, but just knowing that it's there. And similarly, like if you're up in the web world, like what layers are between the webpage that I'm writing in this format and the actual HTML that goes to a browser, how does a browser actually understand the HTML?",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12487,
+        "end_word_index": 12570,
+        "start_time_sec": 3661.16,
+        "end_time_sec": 3684.11,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "You don't again it's gonna be like somewhere in your head um that there's a place there's a starting point for me to look at to know that these things exist Not being familiar with it is fine but just knowing that it's there And similarly like if you're up in the web world like what layers are between the webpage that I'm writing in this format and the actual HTML that goes to a browser how does a browser actually understand the HTML"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_114",
+      "draft_text": "Right? There's a lot of subtleties in there. Why does the browser make these stupid decisions sometimes? Well, if you thought about how a browser has to work, well maybe you should think about that. Or, you know, why doesn't my thing work this way? You know, like when I had a friend who'd always say like, oh, this can't be that hard.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12571,
+        "end_word_index": 12633,
+        "start_time_sec": 3684.29,
+        "end_time_sec": 3697.97,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "Right There's a lot of subtleties in there Why does the browser make these stupid decisions sometimes Well if you thought about how a browser has to work well maybe you should think about that Or you know why doesn't my thing work this way You know like when I had a friend who'd always say like oh this can't be that hard"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_115",
+      "draft_text": "How hard can this be? And it would be like package management or build system. And then I'd say. Go give it a go. And he comes back and says, it was really, really hard. I'm glad we used something else. I'm like, yes. You know? But those kinds of experiences I think are part of what makes you understand like where the boundaries are.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12634,
+        "end_word_index": 12698,
+        "start_time_sec": 3697.97,
+        "end_time_sec": 3712.22,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "How hard can this be And it would be like package management or build system And then I'd say Go give it a go And he comes back and says it was really really hard I'm glad we used something else I'm like yes You know But those kinds of experiences I think are part of what makes you understand like where the boundaries are"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_116",
+      "draft_text": "And all you need to do is be able to look, see beyond that boundary, and then be aware of the boundary beyond that.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12699,
+        "end_word_index": 12722,
+        "start_time_sec": 3712.52,
+        "end_time_sec": 3717.68,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And all you need to do is be able to look see beyond that boundary and then be aware of the boundary beyond that"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_117",
+      "draft_text": "So like, we all work on a convenient level of abstraction, right? The, the, like the, the floor will not fall out underneath me.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12144,
+        "end_word_index": 12165,
+        "start_time_sec": 3571.79,
+        "end_time_sec": 3579.05,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "we all work on a convenient level of abstraction right The the like the the floor will not fall out underneath me"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_118",
+      "draft_text": "I don't have to understand exactly why, but I, I take it as red that I'm not gonna fall down, uh, anytime soon. And when you're working in software, it's so convenient to be able to say like, I'm just gonna call this function and it does the thing that it says it's gonna do and nothing more or nothing less.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12166,
+        "end_word_index": 12226,
+        "start_time_sec": 3579.05,
+        "end_time_sec": 3591.14,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "I don't have to understand exactly why but I I take it as red that I'm not gonna fall down uh anytime soon And when you're working in software it's so convenient to be able to say like I'm just gonna call this function and it does the thing that it says it's gonna do and nothing more or nothing less"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_119",
+      "draft_text": "And I don't have to look at it anymore. I don't have to understand any more than like string copy or printf. How does print F work? I've never stopped to think, but it doesn't matter because it works, right? So you live at that abstraction and it gives you so much power because it frees up brain space to do loads of other things that are important.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12227,
+        "end_word_index": 12295,
+        "start_time_sec": 3591.14,
+        "end_time_sec": 3606.23,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And I don't have to look at it anymore I don't have to understand any more than like string copy or print F how does print F work I've never stopped to think but it doesn't matter because it works right So you live at that abstraction and it gives you so much power because it frees up brain space to do loads of other things that are important"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_120",
+      "draft_text": "But what I would like to, this is my thesis now, is that like, while it's, you should have a layer of abstraction you are, you are familiar with and you're comfortable with, you should also have a decent understanding of the layer beneath. If you're a C programmer, you should probably understand how the C runtime works to some level.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12296,
+        "end_word_index": 12356,
+        "start_time_sec": 3606.74,
+        "end_time_sec": 3625.43,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "But what I would like to this is my thesis now is that like while it's you should have a layer of abstraction you are you are familiar with and you're comfortable with you should also have a decent understanding of the layer beneath If you're a C programmer you should probably understand how the C runtime works to some level"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_121",
+      "draft_text": "And you should be understand how the operating system interaction works. You don't have to know exactly, but like have some knowledge because one day print F will not work. And then you'll be like, what? And if it's a complete mystery to you, you won't know how to take the first level off and look at it.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12357,
+        "end_word_index": 12414,
+        "start_time_sec": 3626.03,
+        "end_time_sec": 3640.13,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "And you should be understand how the operating system interaction works You don't have to know exactly but like have some knowledge because one day print F will not work And then you'll be like what And if it's a complete mystery to you you won't know how to take the first level off and look at it"
+      },
+      "needs_review": "ok"
+    },
+    {
+      "quote_id": "q_122",
+      "draft_text": "So I think you should know one level well have a working knowledge of the level beneath you. And then fundamentally, this is like the, probably the, the, the strongest thing is be aware of the shape of the layer beneath that.",
+      "is_placeholder": false,
+      "script_clip": false,
+      "ground_truth": {
+        "start_word_index": 12415,
+        "end_word_index": 12456,
+        "start_time_sec": 3640.31,
+        "end_time_sec": 3652.73,
+        "confidence": 0.7,
+        "refined": true,
+        "refined_by": "batch",
+        "transcript_text": "So I think you should know one level well have a working knowledge of the level beneath you And then fundamentally this is like the probably the the the strongest thing is be aware of the shape of the layer beneath that"
+      },
+      "needs_review": "ok"
+    }
+  ]
+}

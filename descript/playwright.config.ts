@@ -1,0 +1,31 @@
+import { defineConfig } from "@playwright/test";
+
+// FST browser suites, OFFLINE (docs/fst-offline-plan.md). Each worker starts its own
+// `fst-serve --offline` on the saved ep122 UI-edit fixture (test/fst-offline-server.ts), and
+// every test resets it first — so tests are independent, run in parallel, and never touch
+// Descript. The live smoke tests have their own config: playwright.live.config.ts.
+//
+//   fst-edit-ui.spec.ts       — real drag / click / key affordances in the editor
+//   fst-server-api.spec.ts    — the write path through HTTP only (no page, no browser)
+//   fst-reality-audio.spec.ts — the browser's audio matches /audio (read-only)
+//   fst-offline-hooks.spec.ts — failure injection: lost race, slow persist, foreign head
+export default defineConfig({
+  testDir: "test",
+  testMatch: ["fst-edit-ui.spec.ts", "fst-server-api.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts"],
+  fullyParallel: true,
+  // ~750 MB per server (the decoded fixture audio); 4 is comfortable on this machine.
+  workers: process.env.FST_WORKERS ? Number(process.env.FST_WORKERS) : 4,
+  retries: 0,
+  timeout: 120_000,
+  expect: { timeout: 30_000 },
+  // Tall viewport: the source-waveform panel grows with the mic count, so a short window
+  // squeezes the Problems panel under the fixed footer (which would intercept row clicks).
+  use: { actionTimeout: 20_000, viewport: { width: 1500, height: 1400 } },
+  projects: [
+    { name: "fst", grepInvert: /@timing/ },
+    // Tests that measure playback against the wall clock (band length, rate, start latency).
+    // They run one after another in a single worker, so they don't compete with each other for
+    // CPU. They still read high if the machine is busy with something else.
+    { name: "fst-timing", grep: /@timing/, fullyParallel: false },
+  ],
+});

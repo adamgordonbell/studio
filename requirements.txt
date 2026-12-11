@@ -1,0 +1,12 @@
+# Python packages for scripts/*.py (face detection, masks, regrades, lip sync, frame use, background plates).
+# Studio runs them with .venv/bin/python:
+#
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt     (or: just setup-python)
+#
+# scripts/lightgrade and scripts/auphonic-enhance are uv scripts that name their own packages; lightgrade
+# also runs in this venv when uv is not installed.
+mediapipe==0.10.32
+numpy==2.4.3
+opencv-python-headless==4.13.0.92
+pillow==12.1.1
+scipy==1.17.1

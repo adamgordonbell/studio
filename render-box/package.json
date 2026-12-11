@@ -1,0 +1,1 @@
+{ "name": "render-box", "private": true, "main": "index.ts", "dependencies": { "@pulumi/pulumi": "^3", "@pulumi/aws": "^7" }, "devDependencies": { "@types/node": "^22", "typescript": "^5" } }

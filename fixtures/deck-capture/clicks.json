@@ -1,0 +1,8 @@
+[
+  { "atMs": 0, "slide": 1, "click": 0 },
+  { "atMs": 1000, "slide": 1, "click": 1 },
+  { "atMs": 2000, "slide": 2, "click": 0 },
+  { "atMs": 3000, "slide": 3, "click": 0 },
+  { "atMs": 4000, "slide": 3, "click": 1 },
+  { "atMs": 5000, "slide": 4, "click": 0 }
+]

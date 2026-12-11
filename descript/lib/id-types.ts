@@ -1,0 +1,32 @@
+/**
+ * id-types.ts — the two ways a recording track is named, as distinct string types
+ * (docs/coordinate-system.md, "Track names and media ref ids").
+ *
+ *   TrackName   the speaker's display name, lowercased ("host", "guest"). Keys the per-track
+ *               scene clocks, label files, per-speaker energy and a finding's per-track spans.
+ *   TrackRefId  a track's own media ref id (`ResolvedTrack.mediaRef.id`): the edit target of
+ *               redact / restore / setTrackWords (`trackMediaRefId`).
+ *   SeqRefId    a sequence's combined media ref id (`ResolvedSequence.mediaRef.id`): the
+ *               target of rebuildSequenceAlignment and the other sequence-level edits.
+ *
+ * A clip's `audioSegment.mediaRefId` can be either ref kind, so it stays a plain string.
+ *
+ * Plain strings at runtime. An `as*` marker is the only way a bare string becomes one, so
+ * every claim is greppable. Type-only imports keep this safe for the browser bundle.
+ */
+
+declare const idBrand: unique symbol;
+
+export type TrackName = string & { readonly [idBrand]: "track-name" };
+
+/** Claim a string is a track name (resolved from the voice map, read from a label file or a
+ *  request body). */
+export const asTrackName = (s: string): TrackName => s as TrackName;
+
+export type TrackRefId = string & { readonly [idBrand]: "track-ref" };
+export type SeqRefId = string & { readonly [idBrand]: "sequence-ref" };
+
+/** Claim a string is a track's media ref id (a request body, a fixture). */
+export const asTrackRefId = (s: string): TrackRefId => s as TrackRefId;
+/** Claim a string is a sequence's media ref id (a ref found to carry trackSceneIds). */
+export const asSeqRefId = (s: string): SeqRefId => s as SeqRefId;

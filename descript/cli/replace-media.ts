@@ -1,0 +1,275 @@
+#!/usr/bin/env tsx
+/**
+ * Replace a track's underlying media file — the CLI equivalent of the Descript
+ * app's "Replace file" on a track.
+ *
+ * Uploads a new WAV and repoints the track's SOURCE mediaRef at it, keeping the
+ * mediaRef id (so the track's transcript, word timings, sequences, and every
+ * composition built on them stay untouched and aligned). Only the asset pointer
+ * changes — `assetGuid`/`assetLocalId` swing to the new asset; `assetKey`,
+ * `assetJson`, and everything that pins the timeline (`audio.duration`,
+ * `voiceover.metadata.alignment`) are preserved verbatim. NB: `assetJson` is
+ * deliberately NOT re-minted — a `new-asset:///alignment-*.json` value is
+ * Descript's "re-transcribe me" signal and would clobber the alignment on open
+ * This mirrors native "Replace file". See the note at the repoint below.
+ *
+ * A hard guard runs first: the new file must be the SAME AUDIO LENGTH as the
+ * current media (exact sample count at equal sample rates, else duration within
+ * a few ms). A length change would slide every word off its audio, so a
+ * mismatch aborts with both lengths printed and no changes made.
+ *
+ * Usage:
+ *   descript replace-media <project> <track> <new-file.wav|.mp4> [--current <local copy>] [--dry-run] [--tolerance-ms N]
+ *
+ * `--current <file>`: probe the current media's length from a local copy instead
+ * of downloading it (a 3 GB video source can't be downloaded into memory; without
+ * this the guard falls back to the document's audio.duration, duration-only).
+ * The new file may be video: the ext is taken from the file, and a video project's
+ * mediaRef keeps its video metadata — only the asset pointer moves.
+ *     <project> full id / URL, or an id prefix or name fragment (6+ chars; shared resolver)
+ *     <track>  track name (sceneScene name, e.g. "adam_cleaned"), its source
+ *              mediaRef GUID, or the source mediaRef id.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  ensureFreshJwt,
+  downloadMediaArtifact,
+  uploadAsset,
+  editProjectInPlace,
+} from "../lib/descript-api.js";
+import { fetchDocument } from "../lib/transport/fetch.js";
+import { resolveProjectId } from "./shared.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import {
+  probeAudioLength,
+  compareAudioLength,
+  DEFAULT_TOLERANCE_MS,
+  type AudioLength,
+} from "../lib/audio/audio-length.js";
+import type { DescriptDocument, MediaRef, ResolvedTrack } from "../lib/types.js";
+
+function fmtDuration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds - m * 60;
+  return m > 0 ? `${m}m${s.toFixed(3)}s` : `${s.toFixed(3)}s`;
+}
+
+function refAssetGuid(ref: MediaRef): string | undefined {
+  return ref.assetGuid || ref.guid || ref.asset?.guid;
+}
+
+/** Resolve a track selector (scene name | source asset GUID | mediaRef id) to a track. */
+function findTrack(tracks: ResolvedTrack[], selector: string): ResolvedTrack | undefined {
+  const byName = tracks.find((t) => (t.scene.name || "") === selector);
+  if (byName) return byName;
+  const byGuid = tracks.find((t) => refAssetGuid(t.mediaRef) === selector);
+  if (byGuid) return byGuid;
+  return tracks.find((t) => t.mediaRef.id === selector);
+}
+
+function printLength(label: string, a: AudioLength): void {
+  const bits = a.bitDepth ? `${a.bitDepth}-bit ` : "";
+  console.log(
+    `   ${label}: ${fmtDuration(a.durationSec)}  ${a.sampleCount} samples  ` +
+      `${bits}${a.sampleRate}Hz  ${a.channels}ch  ${a.codec || "?"}`,
+  );
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  let dryRun = false;
+  let toleranceMs = DEFAULT_TOLERANCE_MS;
+  let currentFileArg: string | undefined;
+  const positional: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--dry-run") dryRun = true;
+    else if (args[i] === "--tolerance-ms" && args[i + 1]) toleranceMs = parseFloat(args[++i]);
+    else if (args[i] === "--current" && args[i + 1]) currentFileArg = args[++i];
+    else positional.push(args[i]);
+  }
+
+  const [projectSelector, trackSelector, newFileArg] = positional;
+  if (!projectSelector || !trackSelector || !newFileArg) {
+    console.error(
+      "Usage: descript replace-media <project> <track> <new-file.wav|.mp4> [--current <local copy of the current media>] [--dry-run] [--tolerance-ms N]",
+    );
+    process.exit(1);
+  }
+  const currentFile = currentFileArg ? path.resolve(currentFileArg) : undefined;
+  if (currentFile && !fs.existsSync(currentFile)) {
+    console.error(`--current file not found: ${currentFile}`);
+    process.exit(1);
+  }
+
+  const newFile = path.resolve(newFileArg);
+  if (!fs.existsSync(newFile)) {
+    console.error(`New file not found: ${newFile}`);
+    process.exit(1);
+  }
+
+  // Shared resolver: full id/URL, id prefix, or name fragment (one read-only list call).
+  const auth = await resolveProjectId(projectSelector);
+  const projectId = auth.projectId;
+  let jwt = auth.jwt;
+
+  console.log("\n2. Fetching project...");
+  const fetched = await fetchDocument(jwt, projectId);
+  const doc = fetched.doc;
+  const { headRef, serverIndex } = fetched;
+  if (!headRef) {
+    throw new Error("No headRef — read-only access to this project; cannot edit.");
+  }
+
+  const resolved = resolveProject(doc);
+  const track = findTrack(resolved.tracks, trackSelector);
+  if (!track) {
+    const available = resolved.tracks
+      .map((t) => `${t.scene.name || "(unnamed)"} [${refAssetGuid(t.mediaRef)?.substring(0, 8) ?? "?"}]`)
+      .join(", ");
+    throw new Error(`Track "${trackSelector}" not found. Available tracks: ${available}`);
+  }
+
+  const mediaRefId = track.mediaRef.id;
+  const currentGuid = refAssetGuid(track.mediaRef);
+  if (!currentGuid) {
+    throw new Error(`Track "${track.scene.name}" has no current asset GUID — cannot compare length.`);
+  }
+  console.log(
+    `   Track "${track.scene.name}"  mediaRef ${mediaRefId.substring(0, 8)}  ` +
+      `asset ${currentGuid.substring(0, 8)}  ${track.alignment.length} words`,
+  );
+
+  // ── Length guard ──────────────────────────────────────────────────────────
+  // Three ways to learn the current length, best first: a local copy of the
+  // current media (`--current`, no download); the original audio artifact
+  // (download, cached); the document's own `audio.duration` when that download
+  // can't be held in memory (a 49-min 1080p source is 3 GB, past Node's buffer
+  // limit — the same wall the build hits without `--source-audio`). The last
+  // is duration-only, so the guard runs on the ms-tolerance rule.
+  let currentLen: AudioLength;
+  if (currentFile) {
+    console.log(`\n3. Probing lengths (current media from --current ${path.basename(currentFile)})...`);
+    currentLen = probeAudioLength(currentFile);
+  } else {
+    console.log("\n3. Probing lengths (this downloads the current original audio; cached after first run)...");
+    jwt = ensureFreshJwt(jwt);
+    try {
+      const currentAudioPath = await downloadMediaArtifact(jwt, projectId, currentGuid, {
+        type: "audio",
+        quality: "original",
+      });
+      currentLen = probeAudioLength(currentAudioPath);
+    } catch (e) {
+      const docDuration = track.mediaRef.audio?.duration ?? 0;
+      if (!docDuration) throw e;
+      console.log(
+        `   download failed (${(e as Error).message.split("\n")[0]}); ` +
+          `using the document's audio.duration instead (duration-only guard; pass --current <file> for a sample-exact check)`,
+      );
+      currentLen = {
+        path: "(document audio.duration)",
+        sampleRate: 0,
+        bitDepth: 0,
+        sampleCount: 0,
+        durationSec: docDuration,
+        channels: 0,
+        codec: "",
+      };
+    }
+  }
+  const incomingLen = probeAudioLength(newFile);
+  printLength("current ", currentLen);
+  printLength("new     ", incomingLen);
+
+  const verdict = compareAudioLength(currentLen, incomingLen, toleranceMs);
+  if (!verdict.ok) {
+    console.error(`\n   REFUSED: new file is not the same audio length.`);
+    console.error(`   ${verdict.reason}`);
+    console.error(`   No changes made.`);
+    process.exit(1);
+  }
+  console.log(`   OK (${verdict.rule}): ${verdict.reason}`);
+
+  const newStat = fs.statSync(newFile);
+  const newExt = path.extname(newFile).replace(/^\./, "") || "wav";
+  const newFilename = path.basename(newFile);
+
+  if (dryRun) {
+    console.log("\n4. Dry run — would:");
+    console.log(`   - upload ${newFilename} (${(newStat.size / 1e6).toFixed(1)}MB) as a new asset`);
+    console.log(
+      `   - repoint track "${track.scene.name}" (mediaRef ${mediaRefId.substring(0, 8)}) ` +
+        `from asset ${currentGuid.substring(0, 8)} to the new asset`,
+    );
+    console.log(`   - preserve transcript, ${track.alignment.length} word timings, and audio.duration`);
+    console.log("\n   No changes made (dry run).");
+    return;
+  }
+
+  // ── Upload new asset ────────────────────────────────────────────────────────
+  console.log("\n4. Uploading new media...");
+  jwt = ensureFreshJwt(jwt);
+  const { assetGuid: newGuid, artifactGuid } = await uploadAsset(jwt, projectId, {
+    path: newFile,
+    filename: newFilename,
+    ext: newExt,
+    fileSize: newStat.size,
+  });
+  console.log(`   New asset ${newGuid}, artifact ${artifactGuid}`);
+
+  // ── Repoint the source mediaRef ─────────────────────────────────────────────
+  console.log("\n5. Repointing track media...");
+  const originalDoc = JSON.parse(JSON.stringify(doc)) as DescriptDocument;
+  const editedDoc = JSON.parse(JSON.stringify(doc)) as DescriptDocument;
+  const found = editedDoc.mediaLibrary.mediaRefs.find((r) => r.id === mediaRefId);
+  if (!found) {
+    throw new Error(`mediaRef ${mediaRefId} vanished from the fetched document — aborting.`);
+  }
+  // `assetLocalId` is a real Descript field not in our MediaRef model; widen here.
+  const editRef = found as MediaRef & { assetLocalId?: string };
+  // Swap the asset pointer to the new upload. Everything that pins the timeline
+  // (audio.duration, voiceover.metadata.alignment) is left exactly as-is.
+  //
+  // CRITICAL: do NOT re-mint `assetJson` to a `new-asset:///alignment-*.json`
+  // placeholder. That string is Descript's "generate an alignment artifact here"
+  // signal (create-project.ts sets it precisely to trigger transcription); stamping
+  // it on a ref that already has good alignment makes Descript RE-TRANSCRIBE the new
+  // audio on open and clobber the preserved word alignment (observed: one track
+  // went 7968→3371 words). Native "Replace file" (REPLACE_MEDIA_IN_LAYER) builds a fully
+  // RESOLVED assetJson and never touches the transcript — the "needs transcription"
+  // gate reads only audio/voiceover/noTranscript, never assetJson/assetGuid. So we
+  // preserve `assetJson` verbatim (points at the old, same-length artifact — the
+  // length guard guarantees the word-times still fit) and preserve `assetKey` (the
+  // per-tau realign export reads it). Audio still resolves to the new upload because
+  // resolution keys off assetGuid first.
+  editRef.assetGuid = newGuid;
+  editRef.assetLocalId = newGuid;
+  if (editRef.guid !== undefined) editRef.guid = newGuid;
+  if (editRef.asset) editRef.asset.guid = newGuid;
+  editRef.displayName = newFilename;
+
+  jwt = ensureFreshJwt(jwt);
+  await editProjectInPlace(jwt, { projectId, originalDoc, editedDoc, headRef, serverIndex });
+
+  console.log("\n--- Media replaced ---");
+  console.log(`Track:      ${track.scene.name}`);
+  console.log(`mediaRef:   ${mediaRefId}`);
+  console.log(`Old asset:  ${currentGuid}`);
+  console.log(`New asset:  ${newGuid}`);
+  console.log(`New file:   ${newFile}`);
+  console.log(
+    `Preserved:  transcript, ${track.alignment.length} word timings, ${fmtDuration(track.mediaRef.audio?.duration ?? 0)} duration`,
+  );
+  console.log(`\nURL: https://web.descript.com/${projectId}`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err: Error) => {
+    console.error(`Error: ${err.message}`);
+    process.exit(1);
+  });
+}

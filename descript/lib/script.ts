@@ -1,0 +1,266 @@
+/**
+ * script.ts — Script type and markdown parser/serializer.
+ *
+ * A Script is the canonical markdown representation of a composition's content.
+ * It's what LLMs see and edit. Pure content — no timestamps, no tau IDs, no
+ * Descript-specific edit state.
+ *
+ * Markdown format (the episode draft format):
+ *   # Heading           → heading segment (level from # count)
+ *   > Speaker: text     → speech segment with speaker
+ *   > continuation      → appended to previous speech segment
+ *   Plain text          → narration (speech with no speaker)
+ *   (blank line)        → segment boundary
+ */
+
+// ─── Types ──────────────────────────────────────────────────────────────────
+
+export interface ScriptSegment {
+  type: "heading" | "speech";
+  text: string;
+  speaker?: string;   // resolved speaker name (speech segments only)
+  level?: number;      // heading level 1-6 (heading segments only)
+  /**
+   * If true, this speech segment continues into the next as one rendered
+   * paragraph in Descript UI — i.e. the emitted tau should NOT carry a
+   * trailing `\n`. Set by `splitOnEllipsis` for all but the last piece of
+   * a `... `-split quote so the multi-tau result reads as one paragraph.
+   */
+  continuesAsParagraph?: boolean;
+  /**
+   * Source-time anchor from a trailing `{@t}` on a draft line (seconds, the
+   * matcher's alignment clock). Says WHICH take this line is: the matcher tries
+   * the nearest occurrence around it first. Written by take-pickers; optional.
+   */
+  anchor?: number;
+}
+
+export interface Script {
+  segments: ScriptSegment[];
+}
+
+// ─── Parser: markdown → Script ──────────────────────────────────────────────
+
+/**
+ * Parse a markdown string into a typed Script.
+ *
+ * Line-based parser. Accumulates continuation lines into the current segment.
+ * Blank lines flush the current segment. Malformed input degrades gracefully
+ * (unrecognized lines become narration).
+ */
+export function markdownToScript(text: string): Script {
+  const lines = text.split("\n");
+  const segments: ScriptSegment[] = [];
+  let current: ScriptSegment | null = null;
+
+  function flush() {
+    if (current) {
+      current.text = current.text.trim();
+      if (current.text || current.type === "heading") {
+        segments.push(current);
+      }
+      current = null;
+    }
+  }
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    // Blank line → segment boundary
+    if (!trimmed) {
+      flush();
+      continue;
+    }
+
+    // Heading: # text, ## text, etc.
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.*)/);
+    if (headingMatch) {
+      flush();
+      segments.push({
+        type: "heading",
+        level: headingMatch[1].length,
+        text: headingMatch[2].trim(),
+      });
+      continue;
+    }
+
+    // Blockquote with speaker: > Speaker: text
+    const quoteWithSpeaker = trimmed.match(/^>\s+(\w[\w\s]*?):\s+(.*)/);
+    if (quoteWithSpeaker) {
+      flush();
+      current = {
+        type: "speech",
+        speaker: quoteWithSpeaker[1].trim(),
+        text: quoteWithSpeaker[2],
+      };
+      continue;
+    }
+
+    // Blockquote continuation: > text (no speaker label)
+    const quoteContinuation = trimmed.match(/^>\s*(.*)/);
+    if (quoteContinuation) {
+      if (current?.type === "speech" && current.speaker) {
+        // Continuation of current speech segment
+        // Empty continuation (bare ">") becomes blank line within text
+        const contText = quoteContinuation[1];
+        current.text += "\n" + contText;
+      } else {
+        // Orphan blockquote — start new speech segment without speaker
+        flush();
+        current = { type: "speech", text: quoteContinuation[1] };
+      }
+      continue;
+    }
+
+    // Plain text — narration (speech without speaker)
+    if (current?.type === "speech" && !current.speaker) {
+      // Continue narration
+      current.text += "\n" + trimmed;
+    } else {
+      flush();
+      current = { type: "speech", text: trimmed };
+    }
+  }
+
+  flush();
+  return { segments };
+}
+
+// ─── Serializer: Script → markdown ──────────────────────────────────────────
+
+/**
+ * Serialize a Script back to markdown string.
+ *
+ * Round-trip contract: markdownToScript(scriptToMarkdown(script)) ≡ script
+ *
+ * Only normalizations:
+ *   - Single blank line between segments
+ *   - Trailing whitespace stripped from lines
+ *   - Trailing newline at end of file
+ */
+export function scriptToMarkdown(script: Script): string {
+  const blocks: string[] = [];
+
+  for (const seg of script.segments) {
+    if (seg.type === "heading") {
+      const hashes = "#".repeat(seg.level ?? 1);
+      blocks.push(`${hashes} ${seg.text}`);
+    } else if (seg.speaker) {
+      // Speech with speaker: first line gets "> Speaker: ", continuations get "> "
+      const lines = seg.text.split("\n");
+      const formatted = lines.map((line, i) =>
+        i === 0 ? `> ${seg.speaker}: ${line}` : (line ? `> ${line}` : ">")
+      );
+      blocks.push(formatted.join("\n"));
+    } else {
+      // Narration (no speaker, no blockquote prefix)
+      blocks.push(seg.text);
+    }
+  }
+
+  return blocks.join("\n\n") + "\n";
+}
+
+/**
+ * Render a Script as website-publish markdown — the podcast episode-page /
+ * `transcript_with_times.md` format for pair-debug episodes:
+ *
+ *   ## Heading                 (all headings forced to H2)
+ *   **Host:** text…            (bold capitalized label, NO blockquote)
+ *   plain prose…               (narration: speech with no speaker)
+ *
+ * This is the format `transcript_to_website.py` copies verbatim into the
+ * episode page (see writing/<ep>/transcript_with_times.md and
+ * website/content/episodes/<ep>.md). It deliberately differs from
+ * `scriptToMarkdown` (the `> speaker:` draft format used for editing):
+ * publishing wants bold labels and H2s, not blockquotes.
+ *
+ * Speaker ids are mapped to display names via `speakerNames` (keyed by
+ * lowercased id, e.g. {host: "Host"}); the default title-cases each word.
+ * No timestamps are emitted — the heading TOC derives those from a separate
+ * alignment file, and the website strips inline times regardless.
+ */
+export function scriptToPublishMarkdown(
+  script: Script,
+  opts: { speakerNames?: Record<string, string> } = {},
+): string {
+  const names = opts.speakerNames ?? {};
+  const display = (s: string): string =>
+    names[s.toLowerCase()] ?? s.replace(/\b\w/g, (c) => c.toUpperCase());
+
+  const blocks: string[] = [];
+  for (const seg of script.segments) {
+    if (seg.type === "heading") {
+      blocks.push(`## ${seg.text}`);
+    } else if (seg.speaker) {
+      // Bold label, no blockquote. Internal \n already flattened upstream;
+      // collapse any stragglers so each turn is one paragraph.
+      blocks.push(`**${display(seg.speaker)}:** ${seg.text.replace(/\s*\n\s*/g, " ").trim()}`);
+    } else {
+      blocks.push(seg.text.replace(/\s*\n\s*/g, " ").trim());
+    }
+  }
+
+  return blocks.join("\n\n") + "\n";
+}
+
+/**
+ * Split speech segments whose text contains \n into multiple segments —
+ * one per paragraph — preserving the speaker on each.
+ *
+ * Used to render existing in-tau paragraph breaks as blank-line markdown
+ * paragraphs instead of `> ` continuation lines, so an external transcript
+ * cleaner sees the existing structure plainly and doesn't try to "break"
+ * positions that are already broken. The diff layer walks the ORIGINAL
+ * mapped segments per source tau and joins paragraphed segments with \n,
+ * so flattening only affects markdown rendering — never pass the flattened
+ * script back to the diff.
+ *
+ * Word count and order preserved. Headings pass through unchanged.
+ */
+export function flattenInternalParagraphs(script: Script): Script {
+  const segments: ScriptSegment[] = [];
+  for (const seg of script.segments) {
+    if (seg.type !== "speech" || !seg.text.includes("\n")) {
+      segments.push(seg);
+      continue;
+    }
+    const paragraphs = seg.text.split("\n").map((p) => p.trim()).filter(Boolean);
+    for (const para of paragraphs) {
+      const newSeg: ScriptSegment = { type: "speech", text: para };
+      if (seg.speaker) newSeg.speaker = seg.speaker;
+      segments.push(newSeg);
+    }
+  }
+  return { segments };
+}
+
+/**
+ * Merge consecutive same-speaker speech segments into one. Adjacent narration
+ * (no speaker) segments also merge. Headings break runs and pass through.
+ *
+ * Each tau in a Descript composition becomes its own segment in `toScript()`,
+ * which produces fragmented "> Speaker: ..." lines when one speaker turn was
+ * recorded as multiple taus. Coalescing produces "draft-shaped" markdown
+ * suitable for direct text-vs-text diff against an authored script.
+ */
+export function coalesceScript(script: Script): Script {
+  const out: ScriptSegment[] = [];
+  for (const seg of script.segments) {
+    const last = out[out.length - 1];
+    const canMerge =
+      last
+      && last.type === "speech"
+      && seg.type === "speech"
+      && last.speaker === seg.speaker;
+    if (canMerge) {
+      // Join with a space at the tau boundary, but only collapse runs of
+      // spaces/tabs — never newlines. Within-tau \n encodes paragraph breaks;
+      // collapsing /\s+/ would silently destroy them.
+      last.text = `${last.text} ${seg.text}`.replace(/[ \t]+/g, " ").replace(/^[ \t]+|[ \t]+$/g, "");
+    } else {
+      out.push({ ...seg });
+    }
+  }
+  return { segments: out };
+}

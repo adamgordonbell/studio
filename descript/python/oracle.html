@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>boundary oracle</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#0a0d11; color:#cdd3dc; font:15px -apple-system,system-ui,sans-serif; }
+  header { display:flex; gap:10px; align-items:center; padding:8px 12px; background:#11151b; border-bottom:1px solid #222; }
+  select, button { background:#1b2027; color:#cdd3dc; border:1px solid #333; border-radius:6px; padding:5px 9px; font-size:13px; cursor:pointer; }
+  #status { color:#8b93a0; font-size:12px; margin-left:auto; }
+  main { max-width:760px; margin:40px auto; padding:0 16px; }
+  #card { background:#0d1117; border:2px solid #1d242c; border-radius:10px; padding:28px; text-align:center; transition:border-color .1s; }
+  #card.playing { border-color:#e0b34e; }
+  @keyframes switchflash { 0% { background:#2a2440; } 100% { background:#0d1117; } }
+  #card.switch { animation: switchflash .7s ease-out; }
+  #ctxline { font-size:16px; color:#8b93a0; margin:10px 0 2px; }
+  #ctxline b { color:#ffd24e; font-size:20px; }
+  #ctxline .cur { color:#e6ebf2; }
+  #map { width:100%; height:64px; display:block; margin-top:18px; border:1px solid #1d242c; border-radius:6px; background:#0a0d11; }
+  #playdot { display:inline-block; min-width:110px; font-size:13px; color:#6b7280; }
+  #playdot.on { color:#e0b34e; font-weight:600; }
+  #word { font-size:42px; font-weight:700; margin:6px 0; }
+  #side { color:#8b93a0; font-size:14px; }
+  #q { font-size:19px; margin:20px 0 6px; }
+  #win { font-variant-numeric:tabular-nums; color:#8b93a0; font-size:13px; }
+  #win b { color:#cdd3dc; font-size:17px; }
+  .keys button.ack { outline:3px solid #7c5cff; }
+  .keys { display:flex; gap:12px; justify-content:center; margin:22px 0 4px; }
+  .keys button { font-size:16px; padding:12px 22px; border-radius:8px; }
+  .keys .yes { background:#1c3f2b; border-color:#3b6; }
+  .keys .no  { background:#3f1c1c; border-color:#b55; }
+  kbd { background:#222; border-radius:4px; padding:1px 6px; font-size:12px; }
+  #queue { color:#6b7280; font-size:12px; margin-top:18px; }
+  .hint { color:#6b7280; font-size:12px; line-height:1.6; margin-top:22px; }
+  #done { color:#7c9; font-size:16px; margin:16px 0; }
+</style></head>
+<body>
+<header>
+  <select id="clip"></select>
+  <button id="start">Start</button>
+  <span id="status">—</span>
+</header>
+<main>
+  <div id="card">
+    <div id="side">—</div>
+    <div id="word">pick a clip</div>
+    <div id="ctxline">—</div>
+    <div id="q">Did you hear <b>any of this word</b>? (other words may be audible — ignore them)</div>
+    <div id="win">—</div>
+    <div><span id="playdot">·</span></div>
+    <div class="keys">
+      <button class="yes" id="k1">1 · yes — heard this word</button>
+      <button class="no"  id="k2">2 · no — not this word</button>
+      <button id="k3">3 · unsure (widen + replay)</button>
+    </div>
+    <div><kbd>space</kbd> loop on/off (<span id="loopstate">loop: on</span>) · <kbd>r</kbd> replay once · <kbd>s</kbd> skip boundary · answers auto-advance</div>
+    <div id="done"></div>
+    <div id="queue"></div>
+    <canvas id="map"></canvas>
+    <div style="color:#6b7280;font-size:11px;margin-top:4px">
+      <span style="color:#e6ebf2">▢ white box = what just played</span> ·
+      <span style="color:#e0b34e">amber = uncertainty window</span> ·
+      <span style="color:#3b6">green = pinned</span> — a silent probe is normal: it means the word doesn't reach there
+    </div>
+  </div>
+  <div class="hint">
+    Each probe plays a ~350&nbsp;ms snippet at 0.5× (pitch-matched) that <b>ends</b> at the guess (for a
+    word START) or <b>starts</b> at it (for an END). Judge only the <b>shown word</b>: neighbouring words
+    leaking into the snippet are a <b>no</b>. Yes moves the guess away from the word; no moves it closer.
+    The amber border means audio is playing — a silent snippet is still a probe. 4–6 answers pin a
+    boundary to ~10&nbsp;ms. Only run-edge (silence-adjacent) boundaries are asked; word→word transitions are filled
+    from the alignment consensus. Saving writes the same <code>golden/&lt;clip&gt;.json</code> the labeler reads.
+  </div>
+</main>
+
+<script type="module">
+const $ = s => document.querySelector(s)
+const RUN_GAP = 0.08, DONE_W = 0.02, PROBE = 0.35, PAD = 0.04
+// playback uses a server-side WSOLA 0.5x stretch of the clip (pitch-MATCHED slow
+// audio — WebAudio playbackRate would drop the pitch an octave) played at rate 1
+// with doubled offsets: sample-accurate probe edges, natural voice.
+let AC, BUF05, DUR = 0, clip = '', seed = null, queue = [], qi = -1, bounds = null, results = {}
+let probeLen = PROBE                   // per-boundary snippet length; 'unsure' grows it
+
+async function listClips() {
+  const clips = await (await fetch('/clips')).json()
+  $('#clip').innerHTML = clips.map(c => `<option>${c}</option>`).join('')
+}
+
+function consensus(i, key) {          // best available non-oracle opinion for word i
+  // alt word lists differ from the marks — match by nearest time
+  const alts = seed.alts || {}
+  const w = seed.words[i]
+  const t = key === 'start' ? w.t : w.e
+  for (const src of ['elfa05', 'elfa']) {
+    const a = alts[src]
+    if (!a) continue
+    let best = null, bd = 0.4
+    for (const x of a) {
+      const xt = key === 'start' ? x.start : x.end
+      const d = Math.abs(xt - t)
+      if (d < bd) { bd = d; best = xt }
+    }
+    if (best !== null) return best
+  }
+  return t
+}
+
+function initWindow(i, key) {         // uncertainty window = spread of tool opinions ± pad
+  const w = seed.words[i]
+  const t = key === 'start' ? w.t : w.e
+  const cands = [t]
+  for (const src of Object.keys(seed.alts || {})) {
+    const a = seed.alts[src]
+    if (!a) continue
+    let best = null, bd = 0.4
+    for (const x of a) {
+      const xt = key === 'start' ? x.start : x.end
+      const d = Math.abs(xt - t)
+      if (d < bd) { bd = d; best = xt }
+    }
+    if (best !== null) cands.push(best)
+  }
+  let lo = Math.min(...cands) - PAD, hi = Math.max(...cands) + PAD
+  if (hi - lo < 0.12) { const m = (lo + hi) / 2; lo = m - 0.06; hi = m + 0.06 }
+  return [Math.max(0, lo), Math.min(DUR, hi)]
+}
+
+async function start() {
+  clip = $('#clip').value
+  $('#status').textContent = 'loading …'
+  seed = await (await fetch('/seed/' + encodeURIComponent(clip))).json()
+  AC = AC || new AudioContext()
+  BUF05 = await AC.decodeAudioData(await (await fetch('/wav05/' + encodeURIComponent(clip))).arrayBuffer())
+  DUR = BUF05.duration / 2               // real-time clip duration
+  // run-edge boundaries only, from the seed marks
+  const ws = seed.words
+  queue = []
+  ws.forEach((w, i) => {
+    const startEdge = i === 0 || (w.t - ws[i - 1].e) > RUN_GAP
+    const endEdge = i === ws.length - 1 || (ws[i + 1].t - w.e) > RUN_GAP
+    if (startEdge) queue.push({ i, key: 'start', w: w.w })
+    if (endEdge) queue.push({ i, key: 'end', w: w.w })
+  })
+  results = {}; qi = -1
+  $('#status').textContent = `${clip} — ${queue.length} edge boundaries (${ws.length} words)`
+  next()
+}
+
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;') }
+
+function ctxLine() {                   // "…what what ⟨DO you think…" — where we are
+  const b = queue[qi]
+  const lo = Math.max(0, b.i - 5), hi = Math.min(seed.words.length, b.i + 6)
+  return seed.words.slice(lo, hi).map((w, k) => {
+    const i = lo + k
+    if (i !== b.i) return `<span class="cur">${esc(w.w)}</span>`
+    return b.key === 'start' ? `⟨<b>${esc(w.w).toUpperCase()}</b>` : `<b>${esc(w.w).toUpperCase()}</b>⟩`
+  }).join(' ')
+}
+
+function next() {
+  qi++
+  if (qi >= queue.length) return finish()
+  const b = queue[qi]
+  bounds = initWindow(b.i, b.key)
+  probeLen = PROBE
+  lastPlay = null
+  $('#side').textContent = `${b.key === 'start' ? 'START' : 'END'} of word ${b.i + 1}/${seed.words.length}`
+  $('#word').textContent = b.w
+  $('#ctxline').innerHTML = ctxLine()
+  $('#done').textContent = ''
+  // flash so a boundary/word CHANGE is unmissable, and give it a beat before audio
+  const card = $('#card')
+  card.classList.remove('switch'); void card.offsetWidth; card.classList.add('switch')
+  render()
+  stopLoop(); loopTimer = setTimeout(probe, 500)
+}
+
+function render() {
+  const b = queue[qi]
+  const w = (bounds[1] - bounds[0]) * 1000
+  $('#win').innerHTML = `window ${bounds[0].toFixed(3)}–${bounds[1].toFixed(3)} · <b>±${(w / 2).toFixed(0)}ms</b>`
+  $('#queue').textContent = `boundary ${qi + 1}/${queue.length}`
+  drawMap()
+}
+
+function drawMap() {                   // whole-clip envelope + where we are + what's done
+  const cv = $('#map'), dpr = devicePixelRatio || 1
+  cv.width = cv.clientWidth * dpr; cv.height = 64 * dpr
+  const c = cv.getContext('2d'); c.scale(dpr, dpr)
+  const W = cv.clientWidth, H = 64
+  const env = seed.env || [], hz = seed.envHz || 100
+  const x4t = t => t / DUR * W
+  c.fillStyle = '#2e3a52'
+  for (let px = 0; px < W; px++) {
+    const i0 = Math.floor(px / W * DUR * hz), i1 = Math.max(i0 + 1, Math.floor((px + 1) / W * DUR * hz))
+    let m = 0
+    for (let i = i0; i < Math.min(i1, env.length); i++) m = Math.max(m, env[i])
+    const h = Math.max(1, m * (H - 6))
+    c.fillRect(px, (H - h) / 2, 1, h)
+  }
+  // completed oracle boundaries: green ticks
+  c.fillStyle = '#3b6'
+  for (const k of Object.keys(results)) c.fillRect(x4t(results[k]) - 1, 0, 2, H)
+  if (qi >= 0 && qi < queue.length) {
+    // current uncertainty window: amber band
+    c.fillStyle = 'rgba(224,179,78,.25)'
+    c.fillRect(x4t(bounds[0]), 0, Math.max(2, x4t(bounds[1]) - x4t(bounds[0])), H)
+  }
+  // WHAT ACTUALLY SOUNDS: bright outline around the last-played span. The window
+  // band is where the truth lies, NOT what you hear — a probe deliberately plays
+  // to one side of the window's midpoint, often over pure silence.
+  if (lastPlay) {
+    c.strokeStyle = '#e6ebf2'; c.lineWidth = 2
+    c.strokeRect(x4t(lastPlay[0]) + 1, 1, Math.max(3, x4t(lastPlay[1]) - x4t(lastPlay[0]) - 2), H - 2)
+  }
+}
+
+function ack(id) {                     // unmistakable 'your press registered'
+  const el = $(id)
+  el.classList.add('ack')
+  setTimeout(() => el.classList.remove('ack'), 300)
+}
+
+let activeSrc = null, loopTimer = null, lastPlay = null
+function stopLoop() { clearTimeout(loopTimer); loopTimer = null }
+function play(a, b) {                  // a/b in REAL clip time; buffer is 2x long
+  if (activeSrc) { try { activeSrc.stop() } catch {} }
+  const src = AC.createBufferSource()
+  src.buffer = BUF05
+  src.connect(AC.destination)
+  // visual playing state: a silent snippet must be distinguishable from 'not playing'
+  $('#card').classList.add('playing')
+  const dot = $('#playdot'); dot.textContent = '▶ playing…'; dot.classList.add('on')
+  src.onended = () => {
+    if (activeSrc !== src) return
+    $('#card').classList.remove('playing')
+    dot.textContent = '· answer ·'; dot.classList.remove('on')
+  }
+  activeSrc = src
+  lastPlay = [Math.max(0, a), b]
+  drawMap()
+  src.start(0, Math.max(0, a * 2), Math.max(0.02, (b - a) * 2))
+}
+
+function mid() { return (bounds[0] + bounds[1]) / 2 }
+
+let looping = true
+function probe() {
+  stopLoop()
+  const b = queue[qi], m = mid()
+  // START: snippet ENDS at probe — word audible ⇒ true start < probe.
+  // END:   snippet STARTS at probe — word audible ⇒ true end > probe.
+  if (b.key === 'start') play(m - probeLen, m)
+  else play(m, m + probeLen)
+  // auto-loop the probe (snippet + 0.6s gap) until an answer arrives
+  if (looping) loopTimer = setTimeout(probe, probeLen * 2 * 1000 + 600)
+}
+
+function toggleLoop() {
+  looping = !looping
+  $('#loopstate').textContent = looping ? 'loop: on' : 'loop: off'
+  if (!looping) stopLoop()
+  else if (qi >= 0 && qi < queue.length) probe()
+}
+
+function answer(heard) {
+  stopLoop()
+  ack(heard ? '#k1' : '#k2')
+  const b = queue[qi], m = mid()
+  if (b.key === 'start') { if (heard) bounds[1] = m; else bounds[0] = m }
+  else { if (heard) bounds[0] = m; else bounds[1] = m }
+  if (bounds[1] - bounds[0] <= DONE_W) {
+    results[`${b.i}:${b.key}`] = +mid().toFixed(3)
+    $('#done').textContent = `✓ ${b.w} ${b.key} = ${mid().toFixed(3)}`
+    setTimeout(next, 450)
+  } else {
+    render()
+    // brief silence between answer and the next probe — an immediate replay
+    // sounds identical to the loop and reads as 'my press was ignored'
+    loopTimer = setTimeout(probe, 400)
+  }
+}
+
+function unsure() {                    // more context: longer snippet + wider window
+  stopLoop(); ack('#k3')
+  probeLen = Math.min(1.0, probeLen * 1.6)          // the audible change: hear more lead-in
+  const m = mid(), w = (bounds[1] - bounds[0]) * 0.7
+  bounds = [Math.max(0, m - w), Math.min(DUR, m + w)]
+  render()
+  loopTimer = setTimeout(probe, 400)
+}
+
+async function finish() {
+  stopLoop()
+  const env = seed.env || [], envHz = seed.envHz || 100
+  const quiet = (a, b) => {
+    const seg = env.slice(Math.round(a * envHz), Math.round(b * envHz))
+    if (!seg.length) return false
+    const s = [...seg].sort((x, y) => x - y)
+    return s[Math.floor(s.length / 2)] <= 0.12
+  }
+  const valleyAt = (a, b) => {          // quietest instant inside [a,b]
+    const i0 = Math.round(a * envHz), i1 = Math.max(i0 + 1, Math.round(b * envHz))
+    let bi = i0
+    for (let i = i0; i < Math.min(i1, env.length); i++) if (env[i] < env[bi]) bi = i
+    return bi / envHz
+  }
+  // words: oracle edges where answered; consensus for internal/unanswered sides.
+  // Provenance travels with every edge.
+  const words = seed.words.map((w, i) => ({
+    w: w.w,
+    start: results[`${i}:start`] ?? +consensus(i, 'start').toFixed(3),
+    end: results[`${i}:end`] ?? +consensus(i, 'end').toFixed(3),
+    start_src: `${i}:start` in results ? 'oracle' : 'consensus',
+    end_src: `${i}:end` in results ? 'oracle' : 'consensus',
+    status: 'ok',
+  }))
+  // TILING INVARIANT: if the audio between A.end and B.start never reaches the
+  // floor, there IS no silence there — the two edges are one shared cut. Snap
+  // both to the energy-valley minimum of the transition. (Aligner under-spanning
+  // fabricates such gaps constantly.)
+  let shared = 0
+  for (let i = 0; i + 1 < words.length; i++) {
+    const a = words[i], b = words[i + 1]
+    const gap = b.start - a.end
+    if (gap <= 0.005 || !quiet(a.end, b.start)) {
+      const t = +(gap > 0.005 ? valleyAt(a.end, b.start) : (a.end + b.start) / 2).toFixed(3)
+      // an oracle-answered edge outranks the valley snap — keep the ear's number
+      if (a.end_src !== 'oracle') { a.end = t; a.end_src = 'valley-shared' }
+      if (b.start_src !== 'oracle') { b.start = Math.max(t, a.end); b.start_src = 'valley-shared' }
+      shared++
+    }
+  }
+  // silence: only gaps that are actually quiet (median ≤ ~7dB above floor)
+  const sil = []
+  let cur = 0
+  for (const w of [...words].sort((a, b) => a.start - b.start)) {
+    if (w.start - cur > 0.03 && quiet(cur, w.start)) sil.push([+cur.toFixed(3), +w.start.toFixed(3)])
+    cur = Math.max(cur, w.end)
+  }
+  if (DUR - cur > 0.03 && quiet(cur, DUR)) sil.push([+cur.toFixed(3), +DUR.toFixed(3)])
+  const payload = { audio: clip, labeled_by: 'adam', model: 'valley', method: 'oracle',
+                    words, silences: sil, phrases: [] }
+  const res = await (await fetch('/save/' + encodeURIComponent(clip), { method: 'POST', body: JSON.stringify(payload) })).json()
+  $('#word').textContent = 'clip done'
+  $('#side').textContent = ''
+  $('#ctxline').textContent = seed.words.map(w => w.w).join(' ')
+  drawMap()
+  const nOracle = Object.keys(results).length
+  const nCons = words.reduce((n, w) => n + (w.start_src === 'consensus') + (w.end_src === 'consensus'), 0)
+  $('#done').textContent = `saved → ${res.path || '?'} · ${nOracle} edges from YOUR EARS · ${shared} shared valley cuts · ${nCons} consensus fills · ${sil.length} silences (energy-verified)`
+  $('#queue').textContent = 'pick the next clip'
+  $('#status').textContent = clip + ' — saved'
+}
+
+$('#start').onclick = start
+$('#clip').onchange = start
+$('#k1').onclick = () => answer(true)
+$('#k2').onclick = () => answer(false)
+$('#k3').onclick = unsure
+document.addEventListener('keydown', e => {
+  if (!queue.length || qi < 0 || qi >= queue.length) return
+  if (e.code === 'Space') { e.preventDefault(); toggleLoop(); return }
+  if (e.key === '1') answer(true)
+  if (e.key === '2') answer(false)
+  if (e.key === '3') unsure()
+  if (e.key === 'r') probe()
+  if (e.key === 's') { stopLoop(); $('#done').textContent = '(skipped)'; setTimeout(next, 250) }
+})
+
+await listClips()
+</script>
+</body></html>

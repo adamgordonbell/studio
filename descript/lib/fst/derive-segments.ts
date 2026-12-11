@@ -1,0 +1,158 @@
+/**
+ * deriveViewSegments — composition taus → folded view segments.
+ *
+ * Faithful TS port of fst.py's `_load_comp` + `_version` + `derive`, which is
+ * the parity target for the TS-native viewer. Two stages:
+ *
+ *   1. load   — step-0 filter (drop taus with no audio / non-positive duration:
+ *               text-only "script clips" and whitespace anchors), then split
+ *               into audio vs silence (silence = audioSegment present but no
+ *               mediaRefId). Accumulate composition time (outStart/outEnd).
+ *   2. derive  — emit each loaded seg as kept/silence, and between two
+ *               consecutive *kept* clips emit the structural marker implied by
+ *               their source-time relationship (source-change / jump /
+ *               collapsed-skip / visible-cut).
+ *
+ * Pure and offline — no audio, no network. Unit-tested against fixtures.
+ */
+
+import type { ResolvedComposition } from "../types.js";
+import type { ViewSegment } from "./types.js";
+import { resolveAll, outEnd } from "../coordinate-clock.js";
+
+const GAP_BACK = -0.06; // source goes backwards past this → a jump (re-take / reorder)
+const GAP_VISIBLE_MIN = 0.02; // forward source gap above this is a real cut worth showing
+
+type Loaded =
+  | {
+      kind: "audio";
+      tauId: string;
+      sourceId: string;
+      sourceStart: number;
+      sourceEnd: number;
+      dur: number;
+      gain: number;
+      speed: number;
+      text: string;
+      outStart: number;
+      outEnd: number;
+    }
+  | { kind: "silence"; dur: number; outStart: number; outEnd: number };
+
+/**
+ * The composition's per-tau timeline. Exported for tests / the source-context lane.
+ *
+ * Delegates the coordinate math to `resolveAll` (the shared clock), so output time
+ * is speed-correct (`duration/speed`) and a blocked/struck tau is silence, not kept
+ * audio — fixing the two latent bugs the hand-rolled accumulator carried. Audio
+ * slots recover their tau's text/gain/id; gaps become silence bands.
+ */
+export function loadCompSegments(comp: ResolvedComposition): Loaded[] {
+  return (
+    resolveAll(comp.taus)
+      // step-0: a zero-duration audio tau is a structural anchor, not a clip — drop it.
+      // (resolveAll, like resolve, still emits a zero-length seg for it; gaps are already > 0.)
+      .filter((slot) => slot.kind === "gap" || slot.seg.srcEnd > slot.seg.srcStart)
+      .map((slot): Loaded => {
+        if (slot.kind === "gap") {
+          return { kind: "silence", dur: slot.outEnd - slot.outStart, outStart: slot.outStart, outEnd: slot.outEnd };
+        }
+        const { seg, tau } = slot;
+        return {
+          kind: "audio",
+          tauId: tau.id,
+          sourceId: seg.refId,
+          sourceStart: seg.srcStart,
+          sourceEnd: seg.srcEnd,
+          dur: seg.srcEnd - seg.srcStart, // source duration (unchanged semantics)
+          gain: tau.audioSegment?.gain ?? 1,
+          speed: seg.speed,
+          text: (tau.text?.string ?? "").trim(),
+          outStart: seg.outStart,
+          outEnd: outEnd(seg),
+        };
+      })
+  );
+}
+
+export interface DeriveOptions {
+  /** Forward source gap (s) above which a cut collapses to a skip marker instead of grey waveform. */
+  threshold: number;
+  /** Optional mediaRefId → display name, for source-change labels. */
+  refName?: (id: string) => string | undefined;
+}
+
+export function deriveViewSegments(comp: ResolvedComposition, opts: DeriveOptions): ViewSegment[] {
+  const { threshold, refName } = opts;
+  const segs = loadCompSegments(comp);
+  const vs: ViewSegment[] = [];
+
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    if (seg.kind === "silence") {
+      vs.push({ type: "silence", dur: seg.dur, outStart: seg.outStart, outEnd: seg.outEnd, playable: true });
+    } else {
+      vs.push({
+        type: "kept",
+        tauId: seg.tauId,
+        sourceId: seg.sourceId,
+        srcName: refName?.(seg.sourceId),
+        sourceStart: seg.sourceStart,
+        sourceEnd: seg.sourceEnd,
+        outStart: seg.outStart,
+        outEnd: seg.outEnd,
+        dur: seg.dur,
+        gain: seg.gain,
+        speed: seg.speed,
+        text: seg.text,
+        playable: true,
+      });
+    }
+
+    // Markers only sit between two directly-consecutive AUDIO clips
+    // (silence already fills its own time).
+    const next = segs[i + 1];
+    if (!next || seg.kind !== "audio" || next.kind !== "audio") continue;
+
+    if (seg.sourceId !== next.sourceId) {
+      vs.push({
+        type: "source-change",
+        fromSourceId: seg.sourceId,
+        toSourceId: next.sourceId,
+        toName: refName?.(next.sourceId),
+        playable: false,
+      });
+      continue;
+    }
+
+    const gap = next.sourceStart - seg.sourceEnd;
+    if (gap < GAP_BACK) {
+      vs.push({
+        type: "jump",
+        sourceId: seg.sourceId,
+        fromSourceTime: seg.sourceEnd,
+        toSourceTime: next.sourceStart,
+        playable: false,
+      });
+    } else if (gap > threshold) {
+      vs.push({
+        type: "collapsed-skip",
+        sourceId: seg.sourceId,
+        sourceStart: seg.sourceEnd,
+        sourceEnd: next.sourceStart,
+        duration: gap,
+        playable: false,
+      });
+    } else if (gap > GAP_VISIBLE_MIN) {
+      vs.push({
+        type: "visible-cut",
+        sourceId: seg.sourceId,
+        sourceStart: seg.sourceEnd,
+        sourceEnd: next.sourceStart,
+        playable: false,
+      });
+    }
+  }
+
+  return vs;
+}

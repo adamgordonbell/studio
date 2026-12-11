@@ -1,0 +1,121 @@
+# Video files (too large for git)
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+# …except the small committed snap-label fixture clips (real-audio label tests)
+!descript/test/fixtures/snap/*.wav
+
+# Keys (src/env.ts reads a project's .env; .env.example is the list)
+.env
+
+# LLM cache (content-addressable)
+.cache/
+
+# Generated output (pipeline artifacts live in ~/.studio-cache/, not in-tree)
+out
+# …except the examples' finished renders, kept in DVC: out/<script>.mp4.dvc pointers are committed
+!examples/**/out/
+examples/**/out/*
+!examples/**/out/*.dvc
+!examples/**/out/.gitignore
+
+# Reference frames (regenerable from reference.mp4 via ffmpeg)
+examples/**/reference-frames/
+
+# Example resources (images, SFX: copied in per project, not committed)
+examples/**/resources/
+
+# Shared asset symlinks (local convenience links)
+examples/**/shared
+examples/**/brand
+
+# the same for fixtures/ (feature tests in the same project layout)
+!fixtures/**/out/
+fixtures/**/out/*
+!fixtures/**/out/*.dvc
+!fixtures/**/out/.gitignore
+fixtures/**/reference-frames/
+fixtures/**/resources/
+fixtures/**/shared
+fixtures/**/brand
+
+# Whisper.cpp (downloaded on first run)
+whisper.cpp/
+
+# TypeScript build output
+dist/
+
+# Node
+# a dir, or the link a deck gets to the shared Slidev runtime (src/deck/runtime.ts)
+node_modules
+
+# Scratch / working files
+scratch/
+
+# Layout reference screenshots
+docs/layouts/
+
+# OS
+.DS_Store
+
+# Descript
+descript/node_modules/
+render-box/node_modules/
+render-box/.known_hosts
+descript/scratch/
+# reference/ holds huge extracted Descript bundles — but parked specs are tracked
+descript/reference/*
+!descript/reference/remove-retakes/
+descript/backups/
+descript/**/.embedding-cache.db*
+descript/**/.audio-cache/
+descript/test-results/
+descript/playwright-report/
+
+# LLM call logs (timestamped debug output)
+logs/
+
+# Init-motion temp files
+.tmp-init-motion.mts
+
+# Local state of the third-party desloppify scanner (the review-dimension skill runs it)
+.desloppify/
+scorecard.png
+nanobanana-output/
+
+# Claude Code: runtime locks, per-machine settings, and a private overlay for CLAUDE.md
+.claude/*.lock
+.claude/settings.local.json
+CLAUDE.local.md
+
+# generated per-track labeling files (scripts/tile-tracks.ts)
+.labels/
+
+# persisted lint-finding dismissals (FST Ignore button / lib/fst/ignores.ts)
+.fst-ignores/
+.fst-marks/
+# per-project source-WAV declarations (--source/SNAP_WAVS memo / lib/audio/audio-energy.ts)
+.source-manifests/
+# which draft file each composition was built from (lib/build/draft-registry.ts)
+.draft-manifests/
+
+# persisted lint-finding resolutions (FST resolved log / lib/fst/resolved.ts)
+.fst-resolved/
+
+# undo/redo handoff between fst-serve runs (lib-less; cli/fst-serve.ts)
+.fst-session/
+
+# acknowledged server-merge alarms (FST banner dismiss / lib/fst/merge-acks.ts)
+.fst-acks/
+.claude/worktrees/
+__pycache__/
+scripts/face_landmarker.task
+scripts/selfie_segmenter.tflite
+
+# Cache link in a project folder (→ ~/.studio-cache)
+.studio
+
+# Python environment (a worktree links to the main checkout's)
+.venv

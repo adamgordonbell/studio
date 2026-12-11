@@ -1,0 +1,15 @@
+{
+  "version": "contract-v1",
+  "_": "Single source for constants shared by the label-time Python producers (tile.py, imprint_fill.py) and the read-time TS consumers (filler-detect.ts, remove-fillers-edits.ts). Both sides load THIS file — change values here, never in code. Version bumps when a value changes meaning, not on every edit.",
+  "lexicon": {
+    "hesitations": ["um", "uh", "uhh", "uhm", "umm", "hmm", "mm", "mhm", "er", "erm"],
+    "discourse": ["like", "right"]
+  },
+  "freeDb": 10,
+  "candDb": 30,
+  "conf": {
+    "minWordDur": 0.1,
+    "sttMinIou": 0.5,
+    "sttMinOverlap": 0.02
+  }
+}

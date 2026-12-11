@@ -1,0 +1,6 @@
+# media and renders stay out of git (DVC-track media to keep it)
+media/**/*.mp4
+media/**/*.wav
+out/*
+!out/*.dvc
+.studio

@@ -1,0 +1,13 @@
+{
+  "name": "studio-deck",
+  "private": true,
+  "type": "module",
+  "description": "The one Slidev install every Studio deck builds with. Studio links this node_modules into a deck that has none (src/deck/runtime.ts).",
+  "dependencies": {
+    "@slidev/cli": "53.1.0",
+    "@slidev/theme-default": "0.25.0",
+    "slidev-addon-studio": "file:./addon",
+    "slidev-theme-studio": "file:./themes/default",
+    "vue": "3.5.46"
+  }
+}

@@ -1,0 +1,13 @@
+.m-panel { position: absolute; padding: 6% 5%; color: #fff; }
+.m-h { font: 700 2.4rem/1.15 Inter, sans-serif; letter-spacing: -.02em; }
+.m-l { list-style: none; padding: 0; margin: 1.4rem 0 0; }
+.m-l li { font: 500 1.4rem Inter, sans-serif; color: #dfe6f0; margin-bottom: .6rem; display: flex; gap: .8rem; align-items: center; }
+.m-l li::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; border: 2px solid #8f7bf5; flex: none; }
+/* the morph between slides: the browser's view transition, slower than its 0.25 s default */
+::view-transition-group(*) { animation-duration: .6s; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+::view-transition-old(*), ::view-transition-new(*) { animation-duration: .6s; }
+::view-transition-old(host), ::view-transition-new(host) { height: 100%; object-fit: cover; }
+/* swap.md: a capture with the camera in a corner circle */
+.sw-bg { position: absolute; inset: 0; background: linear-gradient(135deg, #2b2350, #112233); }
+.sw-screen { position: absolute; left: 4%; top: 6%; width: 78%; height: 78%; border-radius: 14px; overflow: hidden; }
+.sw-cam { position: absolute; right: 3%; bottom: 5%; width: 19%; aspect-ratio: 1; border-radius: 50%; box-shadow: 0 0 0 4px #fff; }

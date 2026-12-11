@@ -1,0 +1,100 @@
+# Descript
+
+Programmatic editing of Descript projects via CRDT API. All edits are live.
+
+Descript is the **edit layer** of the video pipeline: every cut lives here, never on an exported file, and export is a CLI action rather than something rebuilt downstream. Rule and layers: [../docs/design-principles.md](../docs/design-principles.md#upstream-of-the-script-the-layers).
+
+## Commands
+
+`descript help` is the command index (`cli/commands.ts` is the truth; `descript help <cmd>` prints a command's docstring, and `test/cli-surface.test.ts` keeps index and `cli.sh` dispatch in lockstep). Don't maintain a list here. The essentials:
+
+```bash
+just descript help [<cmd>]                                  # every command, grouped; detail for one
+just descript info <project>                                # orient: media, tracks, compositions
+just descript build <project> --draft <path> [--scene <camera>]   # composition from a draft (live edit)
+just descript pin <draft.md> <line-no|fragment> <time|take<N>|--clear> [--project <p> --speakers …]   # set one line's {@t} take anchor (--takes lists them); edits only the draft
+just descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers … [--apply]   # re-match one line, replace just its clips in an existing comp; DRY RUN + gate
+just descript edit <op> <project> [...]                     # live ops: silence, remove-continuers, remove-fillers, redact-bleeds, apply-strikes (apply-effects = legacy)
+just descript edit-comp <project> --comp <name> <edits.json> [--apply]       # clip edits by index (trim/remove/merge/cut/set); DRY RUN + save gate by default; --list shows the indexes
+just descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word w] [--apply]   # mute one word (picture keeps playing) + donor take on its own audio layer; DRY RUN + gate
+just descript add-narration <project> --comp <name> [--voice <name|id>] [--limit N] [--dry-run]   # voice text-only narration with Descript's AI speaker (server-side overdub jobs → native, regenerable clips); reuses earlier generations of the same text
+just descript beds <project> --comp <name> <plan.json> [--apply]   # music beds: WAVs as pinned audio layers (fades, volume keyframes, loop repeats), optional gap at a word; DRY RUN + gate (docs/music-beds.md)
+just descript seams <project> [--comp <name>] [--json] [--video export.mp4]   # read-only: where kept pieces meet
+just descript export <project> --comp <name> [--audio] [--res 1080p] [--out f] [--dry-run]  # Descript renders it (official API publish, private) → mp4/m4a
+just descript set-video <project> --from <file.mp4> [--scene <camera>]        # audio→video project; --off strips
+just descript clone <project>    ·    just descript backup <project>          # work on a copy; offline snapshot
+```
+
+`<project>` is a full id/URL, or (6+ chars) an id prefix or a name fragment — `resolveProjectId` in `cli/shared.ts` looks it up with one read-only list call and refuses ambiguity by listing the candidates. `--scene` (build, set-video) names the camera track whose picture the cards show; without it every path takes the same `pickVideoScene` default (the first scene carrying video).
+
+`export` is the one command on Descript's **official** API (`https://descriptapi.com/v1`, `lib/transport/public-api.ts`, auth = `DESCRIPT_API_TOKEN` from the environment or the env files (`lib/env.ts`), a Drive-scoped token from Settings → API tokens) — separate from the stytch JWT the rest of `lib/transport` scrapes; the two never mix. It is a *publish* job: Descript renders the composition server-side, makes a **private** share page (always private; no flag), and hands back a time-limited signed download that the command streams to `<comp>.mp4`/`.m4a` (via `.partial`, never overwriting). Publish is a snapshot of the composition now, so run it after the last edit; republishing the same comp reuses its share URL. `--dry-run` shows the exact request without calling the API. Afterwards `seams … --video <out>` is the staleness check.
+
+Hand edits to a cut (an editor's list: "drop clips 21–23, start 24 at 33:29.2, merge 130, swap clip 7 for the other take") go through `edit-comp`, never a scratch script: it writes the ops as JSON addressed by clip index (`--list` prints them), applies them through the FST primitives (`lib/fst/edits.ts`) + `applyEdits`, and prints the plan and the save gate before anything is saved — `--apply` is the only path that writes. Spec and rationale: `lib/comp-edits.ts`. (Scratch scripts that edited a composition directly once carved an extended clip's text from its OLD span and bricked three projects; the gate now refuses new tau-text-drift, and `edit-comp` shows the gate's verdict in the dry run.)
+
+A misspoken word is fixed in the project, not on the export (the pipeline rule): `patch-word` mutes the word's span — the app's blocked tau, so the picture keeps playing — and lays a donor take of the word (another moment of the same recording, `--donor` in source seconds) as an audio-only pinned layer at that point, the way the app's "add as layer" does. Both structures are copied from app-made projects; which ones, and the fields, are in `lib/patch-word-edits.ts` / `lib/types.ts` (PinScene, PinComponent) and [docs/document-format.md → Pins](docs/document-format.md#pins-layers). Never patch the audio of an exported file instead.
+
+Transcript cleaning (fillers, retakes, paragraphs) is external: `dump --sequence` → clean the markdown outside → `replace-sequence-transcript`. See [docs/clean-into-descript.md](docs/clean-into-descript.md); the retake-removal spec lives in `reference/remove-retakes/`.
+
+Per-track labeling (`.labels/<projectId>/<slug>.labels.json`, one folder per project, from `python/tile.py` via `ensureLabels`) carries word anchors + silences; how it is made: [docs/labels-pipeline.md](docs/labels-pipeline.md); format (tile fields vs sidecar diagnostics like `sttOk`/`imprint`) in [docs/labels-format.md](docs/labels-format.md). The optional `--segments` pass adds coarse thought-group `logicalSegments` (an LLM step, `segment_fill.py`, consumed by nothing yet); see [docs/logical-segments.md](docs/logical-segments.md).
+
+## Architecture
+
+Five concern areas with lint-enforced boundaries: `lib/audio/`, `lib/text/`, `lib/build/`, `lib/transport/`, plus foundation at `lib/` root. Operations take `ResolvedProject`, never touch auth or transport. See [docs/architecture.md](docs/architecture.md) for the full picture.
+
+### FST web client (`client/`)
+
+The FST editor UI is a real TypeScript project in `client/`, split into feature modules behind one command table (`registry.ts`): `main.ts` is boot + registration + the SSE sync plane + `loadDoc`/`loadSegs`; the UI features are `widgets/{problems,preview-ab,transport,source-lane,fold}.ts`; edit dispatch is `edits-controller.ts`; and the foundation is `store`/`derive`/`apply`/`peaks`/`preview-*`/`util` (`util.ts` = pure DOM-free formatters). Widgets never import each other — cross-feature calls go through commands (`exec("problems.next")`) or shared store slices; repaints stay explicit via the `drawSrc` Ctx handle (plus fold's own `scheduleDraw`). It's bundled by esbuild and served by `cli/fst-serve.ts` at `/app.js` (rebuilt in-memory per request — editing `client/` needs no server restart; a restart drops the in-memory head). It renders locally from shared `lib/` off `GET /doc` + SSE `/events` pokes, and applies edits optimistically with a hash-confirm tripwire (`lib/hash-doc.ts` — determinism of `applyEdits` is load-bearing; never mint random IDs in the apply path). State lives in typed store slices (`client/store.ts`, CompTime/SeqTime brands at write sites). The whole client — main.ts included — typechecks under one strict program (`client/tsconfig.check.json`; the old relaxed program is gone). `cli/fst-html.ts` is just the page chrome now — the legacy string client and its `/segments` route were deleted 2026-07-17 (`test/no-legacy-remnants.test.ts` guards against regrowth). The source lane can paint a **spectrogram** instead of a waveform on one track at a time (`g` cycles it): a new tile kind riding the same grid/zoom/LRU as peaks, served as quantised-dB cells by `/spectro` so the palette stays client-side and recolours from cache — see [docs/spectro-lane.md](docs/spectro-lane.md). Gates: `npm run check:client`, `npm run build:client`, `just test-fst` (the browser suites, OFFLINE: `fst-serve --offline` on the saved fixture, one server per worker, reset before each test, no Descript calls); `just test-fst-live` is the on-demand Descript smoke. Offline mode, `--state-dir` and the `/test/*` hooks: [docs/fst-offline-plan.md](docs/fst-offline-plan.md). Playback is client-side: the comp transport plays the local doc through Web Audio from raw file audio (`client/reality-*.ts`), and the server's `/audio` is the fallback and the test oracle (`test/reality-schedule.test.ts`, `test/fst-reality-audio.spec.ts`).
+
+### Applying server code changes (idle auto-restart / `POST /restart`)
+
+**The FST server does NOT restart itself the moment you save.** When it runs as a background
+service (README → "Running fst-serve as a background service") it is supervised and runs
+plain `tsx`, deliberately **not** `tsx watch` — auto-restart-on-save meant anyone editing the code
+interrupted whoever was using the app, once killing an in-flight `/edit/spread` mid-POST.
+
+So, editing while someone may be using FST:
+
+- `client/**` — **no restart needed.** The bundle is rebuilt in-memory per request; the user just reloads
+  the tab. (A restart drops the in-memory head, so avoid one.)
+- `cli/**`, `lib/**` — the running server keeps serving the OLD code and flags itself stale: a
+  banner in the page, a warning in the server log, and `"stale"` in
+  `GET /status`. **The stale code then applies itself at the next quiet moment**: after
+  3 min with no FST activity — requests, or the tab's throttled interaction ping (`POST /activity`,
+  fired while a human is actually mousing/typing/listening) — or after ~30 s if no tabs hold an SSE
+  connection at all. Never under an in-flight write; the supervisor respawns it; reconnecting
+  tabs see the new `serverSession` and reload themselves. So: **save and walk away is enough.**
+
+```bash
+curl -s http://127.0.0.1:8772/status            # is the running server stale? (read-only)
+curl -s -X POST http://127.0.0.1:8772/restart   # apply NOW: drain, then exit for the supervisor to restart
+```
+
+`POST /restart` (also the banner's button) is for "I need it now": it defers until `inflightWrites`
+is 0, so it can never kill an edit, then exits. `GET /status` carries `pid`, `serverSession`,
+`inflightWrites`, `stale`, plus the idle inputs — `lastActivityAt`/`idleMs`, `sseClients`, and
+`recentActivity` (ring buffer of what counted; first thing to read when a restart "never fires" —
+a phantom poller resets the clock invisibly otherwise). `/edit-state` and `/status` don't count.
+
+**Don't force a restart out from under a live session** (`POST /restart` while someone is mid-edit
+elsewhere) — the idle path exists precisely so you don't have to pick the moment.
+
+## Orient first
+
+- To understand a project's shape, run `descript info <project>` before hand-deriving it.
+- Before adding a command or renderer, `grep cli/`/`lib/` for an existing one — dump was duplicated twice.
+
+## Testing against projects (rule)
+
+- **Never run `edit` ops against a real project.** All edits are live. To test, `descript clone <project>` and work on the clone.
+- **For a from-scratch feature** (one that acts on freshly-transcribed state — e.g. `spread-crosstalk` acting on un-spread crosstalk), a clone won't simulate it: the clone inherits the real project's post-work state. Instead **`descript create` a throwaway project from the source audio** and run the pipeline on it. See [docs/spread-crosstalk-test.md](docs/spread-crosstalk-test.md) for the canonical fresh-project test recipe.
+- **Treat `.debackup` files as inspection-only, never a trusted stand-in for live state.** A backup can be stale/partial and carries artifacts of how it was made (e.g. a full-sequence composition stored as a single passthrough tau, which the crosstalk lint's `MIN_AUDIO_TAUS` guard skips — this misled a first analysis pass). Confirm findings against a live (cloned or freshly-created) project.
+
+## Key rules
+
+- Operations return `Edit[]` — all mutations flow through `applyEdits()` and `ProjectStore`
+- After mutating taus: `saveAnchorPositions` before, `reanchorPositions` + `cleanDanglingAnchors` after
+- The document is four layers — raw file (source alignment, *the edit target*, shared across sequences) → track (`SequenceScene` cut timeline) → sequence (combined `Transcript`) → composition. Canonical reference: [docs/document-format.md → "The four layers"](docs/document-format.md).
+- Composition taus reference the **combined sequence mediaRefId**, except when duplicate-audio tracks are detected (same recording, different cameras) — then per-track ref is used for clean single-speaker resolution (the one exception to the composition-ref rule; see the canonical section)
+- Audio operations take `AudioFetcher` callback, not jwt/projectId
+- Concern directories cannot import across boundaries (audio ↔ text, anything → transport)
+- `combinedRef.voiceover.metadata.alignmentSource` must be Descript's native schema — contiguous `{offset, duration, sceneId, tauId}` intervals (built by `buildAlignmentSource` in `lib/store/sequence-alignment.ts`). It is NOT advisory: "Shorten word gaps" passes its ids straight to track lookup, and a wrong-schema entry crashes the whole editor when the comp carries `features.shorten_word_gaps` (Descript writes that flag on apply). Lint rules `seq-alignment-source-schema` (the cause) and `comp-shorten-gaps-flag` (the trigger) both guard this; root-cause story in docs/validity-and-drift.md.

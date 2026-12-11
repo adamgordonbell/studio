@@ -1,0 +1,8 @@
+[core]
+    analytics = false
+    autostage = true
+    remote = public
+[cache]
+    type = hardlink
+['remote "public"']
+    url = https://media.corecursive.com

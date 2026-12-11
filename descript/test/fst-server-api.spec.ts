@@ -1,0 +1,141 @@
+/**
+ * fst-server-api.spec.ts — FST write-path behaviour checked through the HTTP API, no browser.
+ *
+ * These were browser tests that clicked a button and then checked what the SERVER did: the row
+ * clears on relint, undo/redo/revert round-trip, the history log's order, the redo branch. The
+ * click proved little; the server check is the test. Here they POST the same requests the
+ * buttons send (client/edits-controller.ts) to the per-worker offline server, so no page is
+ * opened. What the buttons send is checked in the browser suite (fst-edit-ui.spec.ts).
+ *
+ * Plan: docs/fst-offline-plan.md.
+ */
+
+import type { APIRequestContext } from "@playwright/test";
+import { test, expect } from "./fst-offline-server.js";
+import * as INV from "./fst-edit-invariants.js";
+import { COMP, SETTLE, getLintRows, editState, redactOthers, freeFillers, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";
+
+/** A raw /lint row with the fields the edit requests need. */
+type Raw = LintIssue & { srcEnd?: number; seqStart?: number; seqEnd?: number; tauId?: string; refId?: string };
+
+async function openRows(request: APIRequestContext): Promise<Raw[]> {
+  const d = await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json();
+  return (d.issues as Raw[]).filter((i) => !i.resolved);
+}
+async function resolvedRow(request: APIRequestContext, op: string): Promise<LintIssue | undefined> {
+  const d = await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json();
+  return (d.issues as LintIssue[]).find((i) => i.resolved && i.resolvedOp === op && i.entryId);
+}
+
+/** The redact-other row's Redact button: silence that track over the bleed (source time). */
+async function redactFirstBleed(request: APIRequestContext): Promise<void> {
+  const r = (await openRows(request)).find((i) => i.rule === "tau-energy-cut" && i.redact);
+  expect(r, "a redact-other row").toBeTruthy();
+  const res = await request.post("/edit/redact", { data: { speaker: r!.speaker, s0: r!.srcStart, s1: r!.srcEnd } });
+  expect(res.ok(), await res.text()).toBeTruthy();
+}
+
+/** A free filler's Remove button: excise its span from its clip (the clip is a hint; the server
+ *  re-resolves by span on the row's ref). */
+async function cutFirstFreeFiller(request: APIRequestContext): Promise<void> {
+  const r = (await openRows(request)).find((i) => i.rule === "tau-filler" && i.category === "free");
+  expect(r, "a free filler row").toBeTruthy();
+  const res = await request.post("/edit/cut", {
+    data: { comp: COMP, tauId: r!.tauId, refId: r!.refId, s0: r!.seqStart ?? r!.srcStart, s1: r!.seqEnd ?? r!.srcEnd },
+  });
+  expect(res.ok(), await res.text()).toBeTruthy();
+}
+
+const bleeds = async (request: APIRequestContext) => redactOthers(await getLintRows(request)).length;
+const fillers = async (request: APIRequestContext) => freeFillers(await getLintRows(request)).length;
+
+test.describe("FST write path — API only", () => {
+  test("redact a bleed: the row clears, no text-drift", async ({ request }) => {
+    expect(await bleeds(request), "fixture has 2 redact-others").toBe(2);
+    await redactFirstBleed(request);
+    await expect.poll(() => bleeds(request), { timeout: SETTLE }).toBe(1);
+    expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after redact").toBeTruthy();
+  });
+
+  test("cut a free filler: the row clears, no text-drift", async ({ request }) => {
+    expect(await fillers(request), "fixture has 3 free fillers").toBe(3);
+    await cutFirstFreeFiller(request);
+    await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
+    expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after filler removal").toBeTruthy();
+  });
+
+  test("undo then redo re-applies the edit", async ({ request }) => {
+    await redactFirstBleed(request);
+    await expect.poll(() => bleeds(request), { timeout: SETTLE }).toBe(1);
+    expect((await request.post("/undo", { data: {} })).ok()).toBeTruthy();
+    await expect.poll(() => bleeds(request), { timeout: SETTLE }).toBe(2);
+    expect((await editState(request)).avail.redo, "undo makes redo available").toBe(true);
+    expect((await request.post("/redo", { data: {} })).ok()).toBeTruthy();
+    await expect.poll(() => bleeds(request), { timeout: SETTLE }).toBe(1);
+  });
+
+  test("revert a redact: the bleed re-opens, no text-drift, and the revert is itself undoable", async ({ request }) => {
+    await redactFirstBleed(request);
+    await expect.poll(() => bleeds(request), { timeout: SETTLE }).toBe(1);
+    // the resolved entry surfaces on /lint with a live guard verdict + revert handle
+    await expect.poll(async () => (await resolvedRow(request, "redact"))?.revert?.ok === true, { timeout: SETTLE }).toBe(true);
+    const row = await resolvedRow(request, "redact");
+    expect((await request.post("/edit/revert", { data: { id: row!.entryId } })).ok()).toBeTruthy();
+    // relint re-detects the bleed: the finding re-opens, no explicit unresolve state anywhere
+    await expect.poll(() => bleeds(request), { timeout: SETTLE }).toBe(2);
+    expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after revert").toBeTruthy();
+    // the revert is an ordinary forward edit: one undo re-applies the redact
+    await request.post("/undo", { data: {} });
+    await expect.poll(() => bleeds(request), { timeout: SETTLE }).toBe(1);
+  });
+
+  test("revert a filler cut: the filler re-opens; tau-id-unique + track-sync stay at baseline", async ({ request }) => {
+    // the fixture carries pre-existing structural findings; the revert must not add to them
+    const structural = async (): Promise<number> =>
+      (await openRows(request)).filter((i) => i.rule === "tau-id-unique" || i.rule === "track-sync").length;
+    const baseline = await structural();
+    await cutFirstFreeFiller(request);
+    await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
+    await expect.poll(async () => (await resolvedRow(request, "cut"))?.revert?.ok === true, { timeout: SETTLE }).toBe(true);
+    const row = await resolvedRow(request, "cut");
+    expect((await request.post("/edit/revert", { data: { id: row!.entryId } })).ok()).toBeTruthy();
+    await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(3);
+    expect(await structural(), "no NEW tau-id-unique / track-sync findings after cut revert").toBe(baseline);
+    expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after cut revert").toBeTruthy();
+    await request.post("/undo", { data: {} });
+    await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
+  });
+
+  test("history: the action log lists newest first, with provenance and a revert verdict", async ({ request }) => {
+    await redactFirstBleed(request);
+    const hist = async (): Promise<HistEntry[]> => (await (await request.get(`/history?comp=${COMP}`)).json()).entries;
+    await expect.poll(async () => (await hist())[0]?.op, { timeout: SETTLE }).toBe("redact");
+    await cutFirstFreeFiller(request);
+    await expect.poll(async () => (await hist())[0]?.op, { timeout: SETTLE }).toBe("cut");
+    const entries = await hist();
+    expect(entries.map((e) => e.op).slice(0, 2), "newest first").toEqual(["cut", "redact"]);
+    expect(entries[1].kind).toBe("resolve");
+    expect(entries[1].revert?.ok).toBe(true);
+    const stamps = entries.map((e) => e.at ?? "");
+    expect([...stamps].sort().reverse(), "timestamps descend").toEqual(stamps);
+  });
+
+  // Redo means "reverse the newest live row that undo created" — so a fresh unrelated edit does
+  // NOT discard the pending redo branch the way clearing a stack did (the snapshot redo stack and
+  // /clear-redo were deleted in the item-6 consolidation). Pinned on `avail`, the log's answer.
+  test("redo branch: an undo makes redo available, and a later edit does not discard it", async ({ request }) => {
+    await redactFirstBleed(request);
+    await expect.poll(() => bleeds(request), { timeout: SETTLE }).toBe(1);
+    await request.post("/undo", { data: {} });
+    await expect.poll(async () => (await editState(request)).avail.redo, { timeout: SETTLE }).toBe(true);
+    // a DIFFERENT edit leaves that redo target standing
+    await cutFirstFreeFiller(request);
+    await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
+    expect((await editState(request)).avail.redo, "a forward edit does not discard the redo branch").toBe(true);
+    // undo the fresh edit, then redo: it re-applies exactly that edit (the newest live undo row)
+    await request.post("/undo", { data: {} });
+    await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(3);
+    expect((await request.post("/redo", { data: {} })).ok(), "/redo re-applies the undone edit").toBeTruthy();
+    await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
+  });
+});

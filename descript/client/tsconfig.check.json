@@ -1,0 +1,24 @@
+{
+  // Strict typecheck GATE for the WHOLE client (migration-research/12 A6 → module split stage 7).
+  // `npm run check` (the root tsc program) excludes client/. This config now covers every client
+  // file — the hand-typed boundary (time / store / derive / peaks / apply, where the branded time
+  // types live and a cross-frame assignment is a compile error), the leaf util helpers, the registry,
+  // the edits controller, all widgets/, AND main.ts (promoted to strict in stage 7 with honest param
+  // annotations + a handful of non-null narrowings). There is no longer a separate relaxed
+  // whole-client program: this IS check:client. esbuild remains the (type-free) compile path.
+  //
+  // Extends the ROOT config (strict:true) — so the lib/ files pulled in through derive.ts's imports
+  // typecheck exactly as they do under `npm run check`. Adds the DOM lib for the browser globals
+  // (fetch/EventSource/canvas) the client touches, and DOM.Iterable for the querySelectorAll loops.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "noEmit": true
+  },
+  // This config LIVES in client/, so these globs are anchored to client/ — they cover exactly every
+  // client source + declaration (main.ts, the leaves, edits-controller, all widgets/, boot.d.ts) and
+  // nothing else. A new client file joins the gate automatically. dist/ holds only the built app.js +
+  // app.js.map (no .ts), so the glob sweeps in no build output. (lib/ still arrives transitively via
+  // derive.ts's imports, typechecked as under `npm run check`.)
+  "include": ["**/*.ts", "**/*.d.ts"]
+}

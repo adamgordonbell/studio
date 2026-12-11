@@ -1,0 +1,287 @@
+/**
+ * The ONE on-disk audio cache directory, shared by every module that downloads or decodes
+ * source audio (downloads, decoded PCM, RMS energy). Foundation-level so both the `audio` and
+ * `transport` concerns can import it without crossing a boundary.
+ *
+ * Why it lives here: the cache used to be `path.join(<module-dir>, ".audio-cache")`, computed
+ * from each file's own location — so it resolved to three different dirs (lib/, lib/audio/,
+ * lib/transport/). The same asset was then downloaded AND RMS-decoded into caches that couldn't
+ * see each other: redundant work on first touch and ~3× the disk. A single stable path fixes
+ * both. It sits under the Descript cache root (`DESCRIPT_CACHE_DIR`, `~/.cache/studio/descript`,
+ * which also holds download-tracks.ts's video cache).
+ *
+ * Override the root with STUDIO_DESCRIPT_CACHE, or just the audio cache with STUDIO_AUDIO_CACHE
+ * (e.g. a scratch dir in CI).
+ *
+ * It also owns the cache's eviction policy (`trimAudioCache`) for the same reason: every writer
+ * already imports this file, so the GC can't drift out of sync with the directory it collects.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+
+/** Root of everything descript caches on disk: `<guid>.video` downloads here, audio under `audio/`. */
+export const DESCRIPT_CACHE_DIR =
+  process.env.STUDIO_DESCRIPT_CACHE ?? path.join(os.homedir(), ".cache", "studio", "descript");
+
+export const AUDIO_CACHE_DIR = process.env.STUDIO_AUDIO_CACHE ?? path.join(DESCRIPT_CACHE_DIR, "audio");
+
+// ── garbage collection ───────────────────────────────────────────────────────
+// Nothing in here is precious: a `<guid>.audio` re-downloads, a `peaks-*.f32`
+// re-decodes with one ffmpeg run, a `.rms` recomputes. Left alone it reached
+// 25 GB on a 19 GB-free disk, so the cache evicts on two rules:
+//
+//   1. Idle TTL — anything untouched for TTL_DAYS goes, even under the cap.
+//      Work here is project-shaped (weeks on one episode, then move on), so the
+//      residue of a finished episode should leave on its own schedule rather
+//      than waiting for the next disk-pressure event.
+//   2. Size cap — LRU across ALL classes in one pool, the backstop for spikes
+//      within a single project (one episode's forensics added ~10 GB in a week).
+//
+// "Untouched" means unread, not old: the f32 key is md5(path:size:mtimeMs) and therefore
+// irreversible, so "is this entry stale?" can't be answered by inspection — but "has anyone
+// read it this month?" can, and that's the question that actually matters.
+//
+// The filesystem will NOT answer it for us. Measured on this Mac (APFS, /System/Volumes/Data):
+// a read never moves atime — not for a page-cached file, not for an 823 MB file untouched for
+// 5 days, not 110 s later. So atime sits frozen at creation, and a bare atime policy silently
+// degrades into "evict whatever was written longest ago" — which would drop a file you've read
+// every day this month. The cache therefore stamps its own last-used time: readers call
+// `noteCacheUse()`, which writes atime explicitly (throttled to once an hour per file, mtime
+// preserved). `trimAudioCache` still just stats, so the stamp needs no side index.
+
+/** Days without a read before an entry is dropped. Override: STUDIO_AUDIO_CACHE_TTL_DAYS (0 = no TTL). */
+const DEFAULT_TTL_DAYS = 21;
+/** Cap for the whole cache. Override: STUDIO_AUDIO_CACHE_GB (0 = uncapped). */
+const DEFAULT_CAP_GB = 12;
+/** A `tmp-*` older than this is a crashed decode, not an in-flight one (ffmpeg bumps mtime as it writes). */
+const TMP_MAX_AGE_MS = 60 * 60 * 1000;
+/** Never LRU-evict something read this recently — that's the live working set, and re-decoding it is churn. */
+const LIVE_WINDOW_MS = 60 * 60 * 1000;
+/** Opportunistic callers trim at most this often per process. */
+const TRIM_INTERVAL_MS = 10 * 60 * 1000;
+
+export interface TrimVictim {
+  file: string;
+  size: number;
+  /** Which rule selected it. */
+  reason: "tmp" | "ttl" | "cap";
+  /** Days since last read (atime), at trim time. */
+  idleDays: number;
+}
+
+export interface TrimResult {
+  /** Files considered (top-level, non-tmp entries included). */
+  scanned: number;
+  bytesBefore: number;
+  bytesAfter: number;
+  bytesFreed: number;
+  victims: TrimVictim[];
+  /** True when the cap is still exceeded because everything left is in the live window. */
+  capHeldByLiveSet: boolean;
+}
+
+export interface TrimOptions {
+  dir?: string;
+  ttlDays?: number;
+  capBytes?: number;
+  /** Report what would go without unlinking anything. */
+  dryRun?: boolean;
+  /** Paths to protect regardless of age — the entry the caller just wrote. */
+  keep?: readonly string[];
+}
+
+function envNumber(name: string): number | null {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+/** The in-flight shapes writers use: `tmp-<pid>.pcm`, `<final>.tmp-<pid>`, `<final>.tmp`, mts `<i>.mp4.partial`. */
+function isTmpName(name: string): boolean {
+  return name.startsWith("tmp-") || name.includes(".tmp-") || name.endsWith(".tmp") || name.endsWith(".partial");
+}
+
+/**
+ * Evict from the audio cache: crashed tmp files, then idle entries, then LRU down to the cap.
+ *
+ * Safe to run at any moment, including while the server is serving peaks from these files:
+ * readers reopen per call and `cachedPcmIfReady()` already treats a missing file as "needs a
+ * cold decode". The whole tree is scanned, including `mts/`. (Source manifests used to hide in a
+ * `manifests/` subdir here; they're per-project state, not cache, and now live in
+ * `descript/.source-manifests/` — see sourceManifestPath.)
+ */
+export function trimAudioCache(opts: TrimOptions = {}): TrimResult {
+  const dir = opts.dir ?? AUDIO_CACHE_DIR;
+  const ttlDays = opts.ttlDays ?? envNumber("STUDIO_AUDIO_CACHE_TTL_DAYS") ?? DEFAULT_TTL_DAYS;
+  const capGb = envNumber("STUDIO_AUDIO_CACHE_GB");
+  const capBytes = opts.capBytes ?? (capGb === null ? DEFAULT_CAP_GB * 1e9 : capGb * 1e9);
+  const keep = new Set((opts.keep ?? []).map((p) => path.resolve(p)));
+  const now = Date.now();
+
+  interface Entry { file: string; size: number; lastUsedMs: number; mtimeMs: number; tmp: boolean }
+  const entries: Entry[] = [];
+  // Walk the whole tree: `mts/<asset>/<source>/<i>.mp4` (export-wav's AAC proxy fragments) lives
+  // in subdirectories and is cache like everything else. Each file is its own entry.
+  const walk = (d: string): string[] | null => {
+    let names: string[];
+    try {
+      names = fs.readdirSync(d);
+    } catch {
+      return null;
+    }
+    const out: string[] = [];
+    for (const name of names) {
+      const file = path.join(d, name);
+      try {
+        const st = fs.lstatSync(file);
+        if (st.isDirectory()) out.push(...(walk(file) ?? []));
+        else if (st.isFile()) out.push(file);
+      } catch {
+        /* vanished mid-scan */
+      }
+    }
+    return out;
+  };
+  const files = walk(dir);
+  if (files === null) {
+    return { scanned: 0, bytesBefore: 0, bytesAfter: 0, bytesFreed: 0, victims: [], capHeldByLiveSet: false };
+  }
+  for (const file of files) {
+    try {
+      const st = fs.statSync(file);
+      // atime is the signal, but a noatime mount would freeze it at creation and make the TTL
+      // evict live files; mtime as a floor degrades that case to "age since written".
+      entries.push({
+        file,
+        size: st.size,
+        lastUsedMs: Math.max(st.atimeMs, st.mtimeMs),
+        mtimeMs: st.mtimeMs,
+        tmp: isTmpName(path.basename(file)),
+      });
+    } catch {
+      /* vanished mid-scan — someone else's GC or a rename; fine */
+    }
+  }
+
+  const bytesBefore = entries.reduce((s, e) => s + e.size, 0);
+  const idleDays = (e: Entry): number => (now - e.lastUsedMs) / 86_400_000;
+  const victims: TrimVictim[] = [];
+  const doomed = new Set<string>();
+  const condemn = (e: Entry, reason: TrimVictim["reason"]): void => {
+    doomed.add(e.file);
+    victims.push({ file: e.file, size: e.size, reason, idleDays: idleDays(e) });
+  };
+
+  for (const e of entries) {
+    if (keep.has(path.resolve(e.file))) continue;
+    if (e.tmp) {
+      if (now - e.mtimeMs > TMP_MAX_AGE_MS) condemn(e, "tmp");
+    } else if (ttlDays > 0 && idleDays(e) >= ttlDays) {
+      condemn(e, "ttl");
+    }
+  }
+
+  let live = bytesBefore - victims.reduce((s, v) => s + v.size, 0);
+  let capHeldByLiveSet = false;
+  if (capBytes > 0 && live > capBytes) {
+    const survivors = entries
+      .filter((e) => !doomed.has(e.file) && !keep.has(path.resolve(e.file)))
+      .sort((a, b) => a.lastUsedMs - b.lastUsedMs); // coldest first
+    for (const e of survivors) {
+      if (live <= capBytes) break;
+      if (now - e.lastUsedMs < LIVE_WINDOW_MS) continue; // in use right now — leave it
+      condemn(e, "cap");
+      live -= e.size;
+    }
+    capHeldByLiveSet = live > capBytes;
+  }
+
+  let freed = 0;
+  if (!opts.dryRun) {
+    for (const v of victims) {
+      try {
+        fs.unlinkSync(v.file);
+        freed += v.size;
+      } catch {
+        /* already gone */
+      }
+    }
+    // Drop subdirectories the eviction emptied (deepest first); never the cache root.
+    const dirs = new Set<string>();
+    for (const v of victims) {
+      for (let d = path.dirname(v.file); d.startsWith(dir + path.sep); d = path.dirname(d)) dirs.add(d);
+    }
+    for (const d of [...dirs].sort((a, b) => b.length - a.length)) {
+      try {
+        fs.rmdirSync(d); // fails (and is skipped) unless empty
+      } catch {
+        /* not empty */
+      }
+    }
+  } else {
+    freed = victims.reduce((s, v) => s + v.size, 0);
+  }
+
+  return {
+    scanned: entries.length,
+    bytesBefore,
+    bytesAfter: bytesBefore - freed,
+    bytesFreed: freed,
+    victims,
+    capHeldByLiveSet,
+  };
+}
+
+/** Per-path throttle for the last-used stamp — one utimes per file per hour is plenty for a 21-day TTL. */
+const noteThrottleMs = 60 * 60 * 1000;
+const lastNoted = new Map<string, number>();
+
+/**
+ * Mark cache entries as used, so the TTL/LRU can see them. Call from every cache-HIT path
+ * (a hit is exactly the event the filesystem fails to record — see the header).
+ *
+ * Writes atime and preserves mtime; nothing keys off a cache file's own mtime, but leaving it
+ * alone keeps `ls -l` honest and keeps the mtime floor meaningful for noatime-ish volumes.
+ * Silent on failure — a missing stamp costs a re-decode, never a wrong answer.
+ */
+export function noteCacheUse(paths: string | readonly string[]): void {
+  const now = Date.now();
+  for (const p of typeof paths === "string" ? [paths] : paths) {
+    const prev = lastNoted.get(p);
+    if (prev !== undefined && now - prev < noteThrottleMs) continue;
+    lastNoted.set(p, now);
+    try {
+      const st = fs.statSync(p);
+      fs.utimesSync(p, new Date(now), st.mtime);
+    } catch {
+      /* evicted or never existed */
+    }
+  }
+}
+
+/** Test seam: forget the per-path throttle. */
+export function resetCacheUseThrottle(): void {
+  lastNoted.clear();
+}
+
+let lastTrimMs = 0;
+
+/**
+ * Trim from a hot path — after writing a new cache entry. Throttled per process and
+ * never throws, so call sites stay a one-liner that can't break a download or a decode.
+ * `STUDIO_AUDIO_CACHE_NO_GC=1` disables it (leaves the explicit `descript prune-audio` path).
+ */
+export function maybeTrimAudioCache(keep?: readonly string[]): void {
+  if (process.env.STUDIO_AUDIO_CACHE_NO_GC === "1") return;
+  const now = Date.now();
+  if (now - lastTrimMs < TRIM_INTERVAL_MS) return;
+  lastTrimMs = now;
+  try {
+    trimAudioCache({ keep });
+  } catch {
+    /* GC is best-effort; the explicit CLI is the fallback */
+  }
+}

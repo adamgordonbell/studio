@@ -1,0 +1,371 @@
+# Descript Document Format
+
+The internal structure of a Descript project's `document.json`. Reverse-engineered from backups, deobfuscated frontend code, and observation. Reference backups in `descript/test/fixtures/120/` (blank, simple, sequence stages).
+
+Companion docs: [ui-data-mapping.md](ui-data-mapping.md) shows how each field surfaces in the UI; [validity-and-drift.md](validity-and-drift.md) lists the parallel structures that must stay byte-aligned (alignment array, alignmentSource, transcript tau text, comp tau text) and the consequences of breaking the invariant.
+
+## The four layers
+
+**This is the canonical model — everything else in the repo should reason in these terms and link here.** A project is four nested layers. Editing tools and drift checks all operate on them; get them straight before touching anything.
+
+| # | Layer | Doc object | Holds | Key fact |
+|---|-------|-----------|-------|----------|
+| 1 | **Raw file** | a source `MediaRef` (`voiceover.metadata.alignment`; **no** `audio.trackSceneIds`) | the audio asset + its full STT **word list** (alignment) | **the alignment is the edit target** of `clean-into-descript` / `setTrackWords`, and it is **shared** — the same source ref is referenced by track objects in *every* sequence built on that recording. |
+| 2 | **Track** (UI "track") | `SequenceScene` (`doc.sequenceScenes[]`, on-disk `type: "sequence"`) | a `timeline` of taus, each a **range of the raw file** (track time) | the **cut / arrangement** layer. Unedited track = **1 tau** over the whole file; an edited track = **many taus + `no-audio` spacer taus** (→ sequence time ≠ source time). Track objects are **duplicated per sequence**, even when they share one raw-file ref. |
+| 3 | **Sequence** (UI "sequence") | a combined `Transcript` + its combined `MediaRef` (`audio.trackSceneIds` set) | the tracks grouped + an **interleaved combined alignment** | rebuilt from the tracks (energy-based overlap dedup). Compositions reference *this*. |
+| 4 | **Composition** | `Composition` (`doc.compositions[]`) | taus referencing the **sequence's combined mediaRefId** (sequence time) | the editable arrangement. **Many compositions → one sequence.** |
+
+**Sharing (the non-obvious part).** Layer 1 is shared; layer 2 is not. Verified live: creating a second sequence over the same recording makes a **new** `SequenceScene` (new id) whose taus point at the **same** source `MediaRef` as the original track. So the audio + alignment are shared; the arrangement is copied. Consequence: **a `setTrackWords` edit to a source ref's alignment propagates to every sequence built on that source** — the roll-up must rebuild all of them, or the un-rebuilt ones go stale (see [clean-into-descript.md](clean-into-descript.md) → *Known limits*).
+
+**Composition-ref rule (and its one exception).** A composition tau must reference the **sequence's combined** mediaRefId, never a source ref — a source ref makes Descript render the clip "from file", bypassing the sequence. *Exception:* when **duplicate-audio tracks** are detected (same recording, multiple camera angles), per-track refs are used for clean single-speaker resolution. Detection requires **identical opening words across all tracks** (`findPrimaryTrack`, `lib/create-composition-edits.ts:111`); a two-speaker/two-mic recording never qualifies. To verify which ref a project actually uses, check a `report-assembly.json`'s `mediaRefId`s or run the `tau-pertrack-source` lint rule. That is the only case — stated here once so the scattered mentions ([architecture.md](architecture.md), [coordinate-system.md](coordinate-system.md), [ui-data-mapping.md](ui-data-mapping.md), `descript/CLAUDE.md`, `lib/types.ts`) can point here.
+
+`clean-into-descript` edits **layer 1** (the source alignment) and rebuilds **layer 3** (the sequence); it does not touch layer 2 cuts or layer 4 comps — those re-resolve over the corrected words.
+
+## Top-level structure
+
+```
+DescriptDocument {
+  documentVersion: string          // "137.0.0"
+  projectId: UUID
+  mediaLibrary: { mediaRefs }      // all media assets
+  sequenceScenes: SequenceScene[]  // per-track scenes (after sequence creation)
+  transcripts: Transcript[]        // per-track + combined
+  compositions: Composition[]      // user-created edits
+  voices: Voice[]                  // speaker identities
+  rootMediaFileFolder              // mediaRef IDs + optional "Sequences" subfolder
+  rootMediaFolder                  // transcript IDs
+  rootSceneFolder                  // always empty in observed projects
+  rootCompositionFolder            // composition IDs
+  settings                         // { defaultFolders, automaticallyLevelClips, ... }
+  isStoryboard: true
+}
+```
+
+## Project lifecycle
+
+Three stages observed from manual project creation (120-blank → 120-simple → 120-sequence):
+
+| Stage | mediaRefs | transcripts | scenes | voices | compositions |
+|-------|-----------|-------------|--------|--------|--------------|
+| Blank | 0 | 0 | 0 | 0 | 1 (default empty) |
+| Simple (media uploaded) | 2 source | 2 | 0 | 2 | 1 |
+| Sequence (user creates) | 3 (2 source + 1 combined) | 3 | 2 | 2 | 1 |
+
+Sequences are NOT auto-created on upload in Descript's UI. However, when we trigger transcription programmatically via the speech pipeline API, Descript's server auto-posts a `CREATE_SEQUENCE` commit.
+
+## Media refs
+
+Three types, distinguished by presence of `audio.trackSceneIds`:
+
+### Source refs (per-file)
+
+```
+{
+  id, assetKey, displayName, isBounced: false,
+  isGlobalAsset: true,
+  assetLocalId: UUID,             // links to uploaded asset (set by us at creation)
+  assetJson: { ... },             // full metadata, filled by server via MEDIA_LIBRARY_ASSET_UPDATED
+  audio: {
+    duration, channelCount,
+    trackSceneIds: null,           // absent — NOT a sequence ref
+    defaultVoiceId: UUID,          // set by SET_AUDIO_REFERENCE_DEFAULT_SPEAKER_ID
+    appliedDiarizationWizardResult, diarizationRequested, roomtoneRequested,
+    energies: [...],               // waveform data (~8KB), computed client-side
+  },
+  voiceover: {                     // added by ADD_TRANSCRIPT_RECEIPT
+    transcriptReceiptId: UUID,     // triggers transcription
+    recognitionFailed, wasImportedForAlignment, wasRecordedInDescript,
+    transcriptionType, transcriptionLanguage,
+    regenerateRecognition, isReceiptProcessing,
+    metadata: {
+      voRefMetadataVersion: 1,
+      assetJson: { url },
+      alignment: AlignmentWord[],  // filled by TRANSCRIPTION_COMPLETED
+      recognitionChunkBoundaries,
+    },
+  },
+}
+```
+
+### Sequence refs (combined)
+
+Created by `CREATE_SEQUENCE`. Compositions reference these, not source refs.
+
+```
+{
+  id, assetKey, displayName, isBounced: false,
+  // NO isGlobalAsset, NO assetGuid, NO top-level assetJson
+  audio: {
+    trackSceneIds: [sceneId1, sceneId2],  // the defining characteristic
+    duration, localAssetKey,
+    // NO channelCount, NO defaultVoiceId
+  },
+  voiceover: {
+    transcriptReceiptId: null,            // null — transcribed via constituent tracks
+    metadata: {
+      alignment: [...],                   // merged from tracks
+      alignmentSource: [...],             // NOT recognitionChunkBoundaries
+    },
+  },
+}
+```
+
+**Identification**: `ref.audio?.trackSceneIds?.length > 0`
+
+## Sequence scenes
+
+One per track. Type is `"sequence"` (not `"sequenceScene"`). `rootSceneFolder.items` stays empty.
+
+```
+SequenceScene {
+  id, name: "Guest", type: "sequence",
+  includeTranscript: true,
+  timeline: {
+    superTau: { taus: [{ audioSegment: { mediaRefId: sourceRefId, offset: 0, duration } }] },
+    noAudioTrack: { type: "noAudioTrack", components: [] },
+  },
+  effects: [], gain: 1, pan: 0, isMuted: false, isSoloed: false, suppressRoomtone: false,
+}
+```
+
+## Transcripts
+
+One per source track + one for combined sequence. Source transcripts created by `ADD_TRANSCRIPT_RECEIPT`, combined by `CREATE_SEQUENCE`. Tau text filled by `TRANSCRIPTION_COMPLETED`.
+
+```
+Transcript {
+  id, name, type: "transcript",
+  transcriptVoiceoverRefId: UUID,   // points to source or combined mediaRef
+  timeline: { superTau: { taus: [{ audioSegment: { mediaRefId, offset: 0, duration } }] } },
+  effects: [], gain: 1, pan: 0, isMuted: false, isSoloed: false, suppressRoomtone: false,
+}
+```
+
+## Compositions
+
+Default composition has 2 taus (one with 5ms audioSegment, one empty) plus a card boundary component. After sequence creation, gets rebound to the combined mediaRef.
+
+```
+Composition {
+  id, name, type: "composition", isVideo: false,
+  timeline: {
+    superTau: { taus },
+    noAudioTrack, pins, cues, cards,
+    LEGACY_voiceoverMetadataTrack: { type: "voiceoverMetadataTrack", id: "temp:vo-meta-track", components: [] },
+  },
+  effects: [], gain: 1, pan: 0, suppressRoomtone: false,
+}
+```
+
+## Pins (layers)
+
+A clip laid *on top of* the script — B-roll, a caption block, a sound — is a **pin**: a scene of its own in `doc.pinScenes[]` (on-disk `type: "pin"`, the fifth scene type next to composition / transcript / sequence / restorable) plus a component on the composition's `timeline.pins` track that says where it starts. Read off two app-made projects ("neo shorts" 2057b1c2…, "neo shorts unused resources" 69a96c7d…, 2026-09-27) and the app's insert path (chunk-5007/57164.js `sU`):
+
+```
+doc.pinScenes[] = PinScene {
+  id, type: "pin", name,
+  videoMetadata?,                       // copied from the anchor composition (31526.js HG), even for an audio pin
+  gain: 1, pan: 0, isMuted: false, isSoloed: false, effects: [], suppressRoomtone: false,
+  timeline: { superTau: { taus }, noAudioTrack, LEGACY_voiceoverMetadataTrack, pins, cues, cards },
+  headTransition?, tailTransition?, presetAnimations?   // visual pins only
+}
+
+composition.timeline.pins.components[] = {
+  type: "sceneComponent",               // the app's `pinComponent` enum, encoded
+  id, offsetFromBaseTime: 0, offsetFromAnchor: 0,
+  tauAnchor: { tauId, location: 0 },    // where on the script the layer starts
+  sortTiebreaker: 1, isBlocked: false, baseType: "trackComponent", shortName: "component",
+  sceneId,                              // → the PinScene
+  endAnchor?: { type: "endOfComposition" } | { type: "cardBoundary", cardBoundaryId }   // absent = the scene's own length
+}
+```
+
+- The pin scene is **not registered in any folder** (98313.js `je` returns early for a pin), and the app-made compositions carry **no `timeline.layerOrder`** — the default stacking (pins above the script) applies.
+- A pin's media type comes from its clip, not the scene: `ref.video && audioSegment.channels !== "audio"` → video, else audio (3566.js `WF`/`DK`). So **`audioSegment.channels: "audio"` is the audio-only clip of a video file** — how `patch-word` lays a donor word from the camera recording without its picture.
+- Descript's alignment-validity walk (`ow`, 74064.js) iterates pin scenes too, so a pin clip's text is carved from the ref's alignment for its span (the app's sequence-as-pin path copies real taus the same way, 88023.js); the app's own default for a clip with no words is a single space.
+- Component order on the pins track follows the same rule as cards/markers (component-order.ts); `addAudioPin` (apply-edits.ts) inserts then runs `restoreComponentOrder`.
+- `tauAnchor.location` is a CHARACTER INDEX (an integer caret) into the anchor tau's `text.string`, not a time. `offsetFromBaseTime` is a signed seconds nudge from that caret's time. The app's own layers sit on word boundaries with nudges like -0.295 or 0.411, and carry `endAnchor: {type: "endOfComposition"}`. A music layer (a dropped WAV) differs from the shape above: no cues track, no `channels`, text `""`, positive `audioFades` and an optional `volume` effect. See [music-beds.md](music-beds.md).
+
+## Taus
+
+Atomic timeline unit. `text.attributes` must be an array (crashes if undefined).
+
+```
+Tau {
+  id, text: { string, attributes: [] },
+  audioSegment?: { mediaRefId, offset, duration, gain: 1, speed: 1, suppressAutoMerge: false, effects: [] },
+  ignoreAlignment: false, isBlocked: false, isScriptClip: false,
+}
+```
+
+## Voices
+
+```
+Voice { id: UUID, name: "Guest", color: "lime", type: "voice" }
+```
+
+Voice `id` is what alignment data references via `alignment[].speaker.speakerId`.
+
+## Voiceover alignment
+
+```
+AlignmentWord { word, startTime, endTime, speaker: { speakerId: UUID, confidence: 0-1 } }
+```
+
+In `.debackup` files, alignment data may be in columnar sidecar files (`alignmentAssets/`) decoded by `mergeAlignmentAssets()`.
+
+## CRDT commit history
+
+Real Descript projects have 20-30+ commits. Our `generateCommits()` produces synthetic commits (4-7) that reconstruct the document — not the real history. Use `just descript history <id>` to inspect real commits.
+
+### Typical ordering (observed from 120-sequence, 26 commits)
+
+```
+ 0  Initial Commit                             full doc skeleton
+ 1  UPSERT_MEDIA_REFERENCES                    add raw file 1
+ 2  UPSERT_MEDIA_REFERENCES                    add raw file 2
+ 3  INSERT_MEDIA_REFERENCE_TO_RENDERED_LOCATION link to composition
+ 4  MEDIA_LIBRARY_ASSET_UPDATED                server fills in assetJson
+ 5  MEDIA_LIBRARY_ASSET_UPDATED
+ 6  ADD_TRANSCRIPT_RECEIPT                      creates transcript + voiceover receipt
+ 7  ADD_TRANSCRIPT_RECEIPT
+ 8  SET_ENERGIES_FOR_MEDIA_REFS                 waveform data (~8KB each)
+11  ADD_SPEAKER                                 add voice
+12  SET_AUDIO_REFERENCE_DEFAULT_SPEAKER_ID      assign voice to mediaRef
+15  CREATE_SEQUENCE                             atomic: scenes + combined ref + transcript
+16  TRANSCRIPTION_COMPLETED                     alignment data
+```
+
+Server-posted commits: `MEDIA_LIBRARY_ASSET_UPDATED`, `TRANSCRIPTION_COMPLETED`, `CREATE_SEQUENCE` (when triggered by speech pipeline).
+
+## Transcription trigger
+
+Transcription requires three REST API calls before the CRDT commit:
+
+```
+1. POST /users/me/transcript_receipt/pre_authorization
+   { id, audio_filename, audio_duration, transcription_service: "automatic", drive_id }
+
+2. POST /users/me/transcript_receipt
+   { id, audio_filename, audio_duration, transcription_service: "automatic",
+     drive_id, project_id, language: "en" }
+
+3. POST /projects/{projectId}/speech_pipelines
+   { receipt_id, audio_duration, audio_asset_id, audio_artifact_id, resampling_rate: 16000 }
+   NOTE: Do NOT send audio_url — server resolves from asset/artifact IDs.
+         Sending URLs (especially GCS signed URLs) causes 400 errors.
+```
+
+Then post `ADD_TRANSCRIPT_RECEIPT` CRDT commit to record the receipt in the document. Server asynchronously posts `TRANSCRIPTION_COMPLETED` with alignment data and may auto-post `CREATE_SEQUENCE`.
+
+For retry: same three calls with `existing_transcript_receipt_id` on calls 1-2 and `retry: true` on call 3.
+
+Live recording uses a different path (websocket to `transcription-api.descript.com`).
+
+## .debackup format
+
+ZIP containing: `document.json`, `project.json`, `commits.json` (synthetic), `backup.json`, optional `alignmentAssets/` and `assetJsons/` sidecars.
+
+## What we've verified (2026-03-23)
+
+| What | Status |
+|------|--------|
+| Blank project creation | Structurally identical to Descript's, opens in UI |
+| Media ref addition via incremental CRDT edit | Asset linkage works via `assetLocalId` = upload `assetGuid` |
+| Auto-transcription via speech pipeline API | Both tracks transcribe successfully |
+| Server auto-creates sequence after transcription | Observed `CREATE_SEQUENCE` commit |
+
+## Open questions
+
+- **Speaker voice assignment via API**: Can we add voices and assign them to mediaRefs via CRDT commits?
+- **Sequence auto-creation details**: Server posted `CREATE_SEQUENCE` with 1 scene (not 2). When does it create 1 vs 2?
+- **Energies data**: Waveform visualization. Not critical — Descript computes client-side.
+- **`assetJson` population**: Server fills via `MEDIA_LIBRARY_ASSET_UPDATED`. Our projects work without it.
+
+## Alignment validity
+
+Descript's alignment validity check is a two-phase gate that throws `"Document has corrupt text/audio alignment data"` if the document claims alignment is valid but the computed check disagrees.
+
+### Phase 1: The gate (document-parser encode path)
+
+Source: `63782-document-parser.js:298-302`
+
+```
+computedValidity = computeValidity(doc)
+if (doc.validity.isAlignmentValid && !computedValidity.isAlignmentValid)
+  throw DocumentInvalidError("Document has corrupt text/audio alignment data")
+```
+
+This runs every time the document is **encoded** — which happens on any text edit, not just on load. A document can load fine and only throw when you try to change it.
+
+If `validity.isAlignmentValid` is `false` (or version < 3), Descript recomputes and self-heals. The error only fires when the document **claims** validity but **fails** the check. Setting `isAlignmentValid: false` is always safe — Descript will recompute.
+
+### Phase 2: computeValidity → checkAlignmentValidity
+
+Source: `63782-document-parser.js:1123-1149`
+
+Iterates **all scene types** — compositions, transcripts, sequences, pins, restorables — via `sceneIteration.ow(doc)`. For each scene, calls `tausAndDataBasic()` which computes `hasInvalidAlignment` per tau.
+
+If **any tau in any scene** has `hasInvalidAlignment: true`, the whole document is marked invalid.
+
+### Phase 3: Per-tau alignment check (tausAndDataBasic → lJ)
+
+For each tau with an `audioSegment.mediaRefId`:
+
+1. **Look up the mediaRef's alignment** (`voiceover.metadata.alignment`)
+2. **Slice to the tau's time range** using `audioSegment.offset` and `audioSegment.duration`
+3. **Pair alignment words with text** via `lJ()` (`80399.js:432-457`)
+
+The `lJ` function walks the tau's `text.string` through a native `enumerateWords` tokenizer. For each text word, it checks against the corresponding alignment word using `X_`:
+
+```
+X_(alignmentWord, rawTextWord, normalizedTextWord):
+  return alignmentWord.word === rawTextWord
+      || normalize(alignmentWord.word) === normalizedTextWord
+```
+
+`normalize` strips punctuation (except mid-word apostrophes), strips leading/trailing quotes, lowercases. So `"Yeah."` in text matches `"Yeah"` in alignment via the normalized path.
+
+`lJ` fails (returns undefined → `hasInvalidAlignment: true`) when:
+- **Too many text words**: text has words beyond the alignment count
+- **Too few text words**: alignment has words the text doesn't cover
+- **Word mismatch**: neither exact nor normalized match at some position
+
+### What this means for document creation
+
+The critical invariant: **every tau in every scene type must have text that matches its alignment word-for-word (counting, not necessarily exact punctuation)**. This includes transcripts that seem invisible in the UI.
+
+Common violations:
+- **Empty transcript taus with alignment**: Per-source transcripts created before `TRANSCRIPTION_COMPLETED` fills in text. If the alignment gets attached (e.g. we write it) but text stays empty → 0 words vs N alignment words → invalid.
+- **Text with extra formatting**: If text has words the alignment doesn't (e.g. injected labels, speaker names in text).
+- **Stale text after edits**: Composition text edited in Descript but alignment not updated → drift.
+
+Safe patterns:
+- `isAlignmentValid: false` or `validity.version < 3` → Descript recomputes, no crash
+- `ignoreAlignment: true` on a tau → skipped during check
+- `isBlocked: true` on a tau → skipped during check
+- `isScriptClip: true` on a tau → skipped during check
+
+### Our validate-project-lib coverage
+
+`validate-project-lib.ts` checks a subset of this:
+- Voiceover without metadata (line 308-316)
+- Tau text/alignment word drift (validateDocumentDeep, line 516+)
+
+It does **not** currently check:
+- Empty text taus where alignment has words (a bug found on an early from-scratch test project)
+- Whether `validity.isAlignmentValid` is consistent with tau-level checks
+
+## Validation rules
+
+From `validate-project-lib.ts`:
+
+| Rule | Consequence |
+|------|-------------|
+| `voiceover.metadata` must exist if `voiceover` exists | UI crash |
+| `text.attributes` must be array | UI crash |
+| SuperTau must have `taus.length > 0` | UI crash |
+| `transcriptVoiceoverRefId` must reference existing mediaRef | Broken link |
+| Non-sequence refs need `assetGuid` | Missing media |
+| Every tau's text must match its alignment word count | `Document has corrupt text/audio alignment data` |
+| `validity.isAlignmentValid` must agree with computed check | Same error — gate fires on encode |

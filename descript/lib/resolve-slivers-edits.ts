@@ -1,0 +1,138 @@
+/**
+ * resolve-slivers-edits.ts — the batch form of the sliver resolves: one pass over a
+ * composition's tau-suspect-sliver findings, each one handled the way its plan says
+ * (lib/fst/sliver-plan.ts): absorbed, deleted, dismissed as harmless, or left to listen to.
+ *
+ * WHY BATCHING IS SAFE HERE, when it is not for fillers: the plan is the whole judgement and
+ * each verdict is conservative by construction — absorb only under both silence gates, delete
+ * only an orphan stub under 50ms (what the user's trim gesture already meant), keep only
+ * labelled silence, and everything else goes to the ear queue untouched. No conf band, no pool.
+ *
+ * ABSORBS ONE PASS, RE-DERIVED PER SLIVER. Each absorb is (grow a neighbour, drop the sliver),
+ * and two slivers can be adjacent — the second one's neighbour is the first one's grown clip.
+ * So absorbs are built against a document re-derived after each accepted one, not planned up
+ * front against the original geometry (two replaceTaus addressing the same tau is exactly the
+ * failure buildCompCutBatchEdits documents for multi-band strikes). The plan is re-taken on the
+ * live document for the same reason. Deletes go last, by id, in one batch.
+ *
+ * KEEPS ARE NOT EDITS. They come back as `keeps` (rule + source span) for the caller to record
+ * as dismissals in the FST ignore store, so they leave the open list but stay reviewable.
+ */
+
+import type { RefT } from "./clock-types.js";
+import type { ResolvedProject } from "./types.js";
+import type { Edit } from "./store/types.js";
+import type { SilenceTile } from "./fst/absorb.js";
+import { planSliver, type SliverAction } from "./fst/sliver-plan.js";
+import { buildAbsorbSliverEdits, buildRemoveTausEdits } from "./fst/edits.js";
+import { applyEdits } from "./store/apply-edits.js";
+import { computeSlivers } from "./lint/rules/tau-suspect-sliver.js";
+
+export interface ResolveSliversStats {
+  compositionName: string;
+  /** open sliver findings in this composition */
+  slivers: number;
+  /** absorbed into a neighbour (length unchanged) */
+  absorbed: number;
+  bySide: { prev: number; next: number };
+  /** total comp time moved into neighbours (which is also the length NOT lost) */
+  secondsPreserved: number;
+  /** orphan trim stubs removed */
+  deleted: number;
+  secondsDeleted: number;
+  /** silence left in place and dismissed */
+  kept: number;
+  /** left in the lint for an ear */
+  listen: number;
+  sample: { time: string; action: SliverAction; why: string }[];
+}
+
+/** A dismissal to record for a `keep` (the ignore store's identity: rule + source span). */
+export interface SliverKeep {
+  rule: "tau-suspect-sliver";
+  /** The finding's span, on the clock its rule files on (finding-id.ts). */
+  s0: RefT;
+  s1: RefT;
+  text: string;
+}
+
+const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+
+export function computeResolveSliverEdits(
+  project: ResolvedProject,
+  opts: {
+    compositionName?: string;
+    tiles: Readonly<Record<string, readonly SilenceTile[]>>;
+    /** A sliver the editor already dismissed (FST Ignore = "keep this one"): left alone. */
+    isIgnored?: (srcStart: number, srcEnd: number) => boolean;
+  },
+): { edits: Edit[]; stats: ResolveSliversStats; keeps: SliverKeep[] } {
+  const comps = project.compositions;
+  const rc = opts.compositionName
+    ? comps.find((c) => c.composition.name === opts.compositionName)
+    : comps[0];
+  const compositionName = rc?.composition.name ?? opts.compositionName ?? "?";
+  const stats: ResolveSliversStats = {
+    compositionName, slivers: 0, absorbed: 0, bySide: { prev: 0, next: 0 }, secondsPreserved: 0,
+    deleted: 0, secondsDeleted: 0, kept: 0, listen: 0, sample: [],
+  };
+  const keeps: SliverKeep[] = [];
+  if (!rc) return { edits: [], stats, keeps };
+
+  // The rule is the single definition of "sliver" — re-deriving the geometry here would be a
+  // second one, free to drift. Filter its findings to this composition.
+  const findings = computeSlivers(project.doc).filter((i) => {
+    const d = i.data;
+    if (d.compName !== compositionName) return false;
+    return !(opts.isIgnored && d.srcStart != null && d.srcEnd != null && opts.isIgnored(d.srcStart, d.srcEnd));
+  });
+  stats.slivers = findings.length;
+  if (findings.length === 0) return { edits: [], stats, keeps };
+
+  const all: Edit[] = [];
+  const toDelete: string[] = [];
+  let cur = project;
+  const note = (time: number | undefined, action: SliverAction, why: string) => {
+    if (stats.sample.length < 12) stats.sample.push({ time: mss(time ?? 0), action, why });
+  };
+  for (const f of findings) {
+    const d = f.data;
+    const live = cur.compositions.find((c) => c.composition.name === compositionName);
+    if (!live) break;
+    const plan = d.tauId ? planSliver(live.composition.timeline.superTau.taus, d.tauId, opts.tiles) : null;
+    if (!plan) { stats.listen++; continue; }
+    if (plan.action === "absorb" && plan.absorb) {
+      const offer = plan.absorb;
+      try {
+        const edits = buildAbsorbSliverEdits(cur, {
+          op: "absorb", comp: compositionName, sliverTauId: d.tauId, tauId: offer.tauId, edge: offer.edge, toSrcTime: offer.toSrcTime,
+        });
+        cur = applyEdits(cur, edits, { share: true });
+        all.push(...edits);
+      } catch {
+        // A neighbour an earlier absorb in this same pass already consumed, or a bound the
+        // grown geometry no longer permits. Left for the ear rather than guessed at.
+        stats.listen++;
+        continue;
+      }
+      stats.absorbed++;
+      stats.bySide[offer.side]++;
+      stats.secondsPreserved += offer.gainS;
+      note(d.compTime, "absorb", plan.why);
+    } else if (plan.action === "delete") {
+      toDelete.push(d.tauId);
+      stats.deleted++;
+      stats.secondsDeleted += d.durationS ?? 0;
+      note(d.compTime, "delete", plan.why);
+    } else if (plan.action === "keep") {
+      if (d.srcStart != null && d.srcEnd != null) keeps.push({ rule: "tau-suspect-sliver", s0: d.srcStart, s1: d.srcEnd, text: f.message });
+      stats.kept++;
+      note(d.compTime, "keep", plan.why);
+    } else {
+      stats.listen++;
+      note(d.compTime, "listen", plan.why);
+    }
+  }
+  if (toDelete.length > 0) all.push(...buildRemoveTausEdits(cur, { op: "remove-taus", comp: compositionName, tauIds: toDelete }));
+  return { edits: all, stats, keeps };
+}

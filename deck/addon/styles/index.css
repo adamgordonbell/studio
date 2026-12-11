@@ -1,0 +1,30 @@
+/* Slide transitions Studio decks can name in frontmatter (`transition: flash`).
+
+   flash: a light flash between two slides. Light builds over the outgoing slide (purple, pink, near-white) for 0.2 s,
+   the slides swap at the peak, and the incoming slide arrives tinted magenta and clears over 0.4 s. The light is drawn
+   in both of Studio's passes, so it also covers a camera sitting in the slide's region. Cue the slide change 0.2 s
+   before the moment the new picture should land. */
+.flash-leave-active { animation: studio-flash-leave .65s linear both; z-index: 2; }
+.flash-enter-active { animation: studio-flash-enter .65s linear both; z-index: 1; }
+.flash-leave-active::after, .flash-enter-active::after { content: ""; position: absolute; inset: 0; z-index: 1000; pointer-events: none;
+  visibility: visible !important; }
+.flash-leave-active::after { animation: studio-flash-up .2s ease-in both; }
+.flash-enter-active::after { animation: studio-flash-down .38s .2s ease-out both; }
+@keyframes studio-flash-leave { 0%, 30.7% { opacity: 1; } 30.8%, 100% { opacity: 0; } }
+@keyframes studio-flash-enter { 0%, 30.7% { opacity: 0; } 30.8%, 100% { opacity: 1; } }
+@keyframes studio-flash-up {
+  0% { background: rgba(110, 80, 255, 0); }
+  45% { background: rgba(140, 90, 255, .55); }
+  80% { background: rgba(214, 150, 255, .85); }
+  100% { background: rgba(254, 250, 254, .97); }
+}
+@keyframes studio-flash-down {
+  0% { background: rgba(254, 250, 254, .97); }
+  22% { background: rgba(232, 120, 255, .6); }
+  55% { background: rgba(190, 50, 255, .3); }
+  100% { background: rgba(200, 60, 255, 0); }
+}
+
+/* Slidev's go-to list (press g) only tucks its input off the top when closed: the list of slide names stays on
+   screen whenever no slide has a title to filter by. Hide the whole thing until it is opened. */
+#slidev-goto-dialog[class~="-top-20"] { visibility: hidden; }

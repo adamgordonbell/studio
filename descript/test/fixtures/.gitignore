@@ -1,0 +1,7 @@
+# Audio source files: local only, downloaded via `just descript pull-sources`.
+# fixtures/120/sources is the exception: its WAVs are DVC-tracked (the .dvc pointers are committed; the
+# rule below keeps the WAVs themselves out of git). No `!` re-include here: DVC reads one
+# differently from git and then skips the pointers on `dvc pull`.
+*/sources/*.m4a
+*/sources/*.mp3
+*/sources/*.wav

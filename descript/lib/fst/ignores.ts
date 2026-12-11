@@ -1,0 +1,94 @@
+/**
+ * fst/ignores.ts — persisted per-project dismissals for lint findings.
+ *
+ * The problems panel's suspicion rows (tau-filler, tau-energy-cut) are editorial
+ * calls: the editor keeps most of them. "Ignore" records that call so the finding
+ * stops resurfacing on every re-lint. One JSON file per project under
+ * `.fst-ignores/` (gitignored, like `.labels/`), keyed by the finding's stable
+ * identity: rule + speaker + source span. The detectors are deterministic from the
+ * labeling file, so a source span re-identifies the same finding across re-lints.
+ *
+ * Consumers: fst-serve marks /lint rows through `isIgnored` (the problems panel
+ * hides them behind an "ignored" chip, with an Unignore button → `removeIgnore`);
+ * the remove-fillers batch op skips ignored hits (an editor's "keep this one"
+ * beats auto-apply).
+ */
+
+import type { RefT } from "../clock-types.js";
+import fs from "node:fs";
+import path from "node:path";
+import { fstStateDir } from "./state-dir.js";
+import { sameFinding, type FindingProbe, type RawSpans } from "./finding-id.js";
+import type { RuleName } from "../lint/rule-names.js";
+
+export interface IgnoreEntry {
+  rule: RuleName; // lint rule name (tau-filler, tau-energy-cut, …)
+  speaker?: string; // track/speaker name the finding was reported on
+  /** The finding's span on the clock its RULE files on (finding-id.ts `FindingId.s0`). */
+  s0: RefT;
+  s1: RefT;
+  /** stable word-run span (see finding-id.ts) — the drift-proof identity for
+   *  tau-filler, whose cut span (s0/s1) moves under re-labeling; entries recorded
+   *  before this field bridge on s0 (== run start for un-upgraded rows) */
+  run?: [RefT, RefT];
+  /** per-track raw-clock spans (see finding-id.ts) — the shift-stable identity
+   *  for sequence-clock rules; entries recorded before this field match on s0/s1 */
+  raw?: RawSpans;
+  text?: string; // display only — what the ignored finding said
+  at?: string; // ISO date the ignore was recorded (display only)
+  /** comp the user was working in when they ignored (display scoping only — the
+   *  History view lists the row under that comp; MATCHING stays comp-blind, an
+   *  ignore dismisses its finding in every comp). Absent on older entries. */
+  comp?: string;
+}
+
+/** The ignores folder (FST_STATE_DIR-aware; see state-dir.ts). */
+export const ignoresDir = (): string => fstStateDir("ignores");
+
+function fileFor(projectId: string, dir: string): string {
+  return path.join(dir, `${projectId}.json`);
+}
+
+/** Read a project's ignore list ([] if none yet / unreadable). */
+export function readIgnores(projectId: string, dir: string = ignoresDir()): IgnoreEntry[] {
+  try {
+    const raw = fs.readFileSync(fileFor(projectId, dir), "utf8");
+    return (JSON.parse(raw).ignores as IgnoreEntry[]) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** Append an ignore (idempotent — a matching entry is not duplicated) and persist.
+ *  Returns the updated list. */
+export function addIgnore(projectId: string, entry: IgnoreEntry, dir: string = ignoresDir()): IgnoreEntry[] {
+  const list = readIgnores(projectId, dir);
+  if (!isIgnored(list, entry)) {
+    list.push({ ...entry, at: entry.at ?? new Date().toISOString() }); // full ISO — History sorts within the day
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(fileFor(projectId, dir), JSON.stringify({ ignores: list }, null, 2) + "\n");
+  }
+  return list;
+}
+
+/** Remove the entry matching the finding (rule + speaker + span) and persist.
+ *  Returns the updated list. */
+export function removeIgnore(
+  projectId: string,
+  f: { rule: RuleName; speaker?: string; s0: number; s1: number; run?: [number, number]; raw?: RawSpans },
+  dir: string = ignoresDir(),
+): IgnoreEntry[] {
+  const list = readIgnores(projectId, dir).filter((e) => !isIgnored([e], f));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(fileFor(projectId, dir), JSON.stringify({ ignores: list }, null, 2) + "\n");
+  return list;
+}
+
+/** True if the finding matches a recorded ignore — plain span or any shared
+ *  track's raw-clock span (survives sequence shifts; see finding-id.ts). */
+export function isIgnored(
+  list: IgnoreEntry[],
+  f: FindingProbe,
+): boolean {
+  return list.some((e) => sameFinding(e, f));
+}

@@ -1,0 +1,87 @@
+set positional-arguments
+
+# Studio: Motion Script, the Descript toolkit, Prep and the render box, run from this checkout
+
+# === Setup ===
+
+setup:
+    npm install
+    cd descript && npm install
+    cd deck && npm install
+    npx lefthook install
+
+# The Python side (scripts/*.py: face detection, masks, lip sync, frame use): a venv at .venv
+setup-python:
+    python3 -m venv .venv
+    .venv/bin/pip install -q -r requirements.txt
+
+typecheck:
+    npx tsc --noEmit
+    cd descript && npx tsc --noEmit
+
+test:
+    npx vitest run
+
+# The deck capture test: builds and captures fixtures/deck-capture with Slidev and a browser (~30 s). Run it after
+# upgrading Slidev, Vue or Playwright. `just test-deck --update` rewrites its reference frames.
+test-deck *ARGS:
+    DECK_CAPTURE={{ if ARGS == "--update" { "update" } else { "1" } }} env -u NODE_OPTIONS npx vitest run tests/deck-capture.test.ts
+
+# Every example and fixture script, compiled and held to its committed lock/<script>.composition.json (a few seconds
+# when the caches are warm). Skips, by name, the ones whose footage is not pulled. `--update` keeps the new locks.
+test-examples *ARGS:
+    EXAMPLES={{ if ARGS == "--update" { "update" } else { "1" } }} npx vitest run tests/examples.test.ts
+
+# FST editor browser suites, OFFLINE: one `fst-serve --offline` per worker on a saved project fixture, reset before
+# every test (descript/docs/fst-offline-plan.md). ~2 min. No Descript calls. Extra args go to Playwright.
+test-fst *ARGS:
+    cd descript && env -u NODE_OPTIONS npx playwright test "$@"
+
+# The few FST checks that must reach real Descript (commit + undo on the project DESCRIPT_FIXTURE_PROJECT names). On demand.
+# Resets the fixture project itself if it has drifted.
+test-fst-live *ARGS:
+    cd descript && env -u NODE_OPTIONS npx playwright test -c playwright.live.config.ts "$@"
+
+generate-parser:
+    npx peggy --format es -o src/compiler/grammar/msm-parser.js src/compiler/grammar/msm.peggy
+
+compile-check:
+    npx tsx src/compile-check.ts
+
+# === Motion Script ===
+# Run `just motion` for subcommands
+
+# Onboard new video (requires Whisper + Claude API). `example` is a name under examples/
+# or a path to a project folder anywhere (absolute, or ~/...).
+init example video="host.mp4" *EXTRA:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{example}}" in /*|~*) dir="{{example}}" ;; *) dir="examples/{{example}}" ;; esac
+    dir="${dir/#\~/$HOME}"
+    npx tsx src/compiler/init.ts "$dir/{{video}}" {{EXTRA}}
+
+# Pipeline, rendering, visual QA, debug
+motion *ARGS:
+    node_modules/.bin/tsx src/cli.ts "$@"
+
+# Render on the EC2 render box instead of this machine (render-box/README.md):
+#   just box up · just box render <cut> --4k → <cut>/out/<cut>-4k.mp4 · just box status · just box down
+box *ARGS:
+    ./render-box/bin/render-box "$@"
+
+# Not the entry point of deck/ (the Slidev install decks build with: deck/README.md).
+# Render a Slidev deck to video from a click list (virtual clock)
+deck *ARGS:
+    env -u NODE_OPTIONS npx tsx src/deck/render-cli.ts "$@"
+
+# === Prep ===
+# Run `just prep` for subcommands
+
+prep *ARGS:
+    @./scripts/prep-cli.sh "$@"
+
+# === Descript toolkit ===
+# Run `just descript` for subcommands
+
+descript *ARGS:
+    @./descript/cli.sh "$@"

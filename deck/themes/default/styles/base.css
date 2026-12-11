@@ -1,0 +1,27 @@
+/* Studio's neutral theme: slate, Inter, one blue accent. Dark by default for video (`colorSchema: dark` in the
+   deck's headmatter); `colorSchema: light` gives the light colours.
+   The --studio-* colours are what the add-on's components read.
+   Font URLs are relative to this file so the bundler packs them into the build. */
+@font-face { font-family: "Inter"; font-weight: 400; src: url("../public/fonts/inter-regular.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 500; src: url("../public/fonts/inter-medium.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; src: url("../public/fonts/inter-semibold.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 700; src: url("../public/fonts/inter-bold.woff2") format("woff2"); }
+
+:root {
+  --studio-bg: #f6f7f9; --studio-fg: #14171c; --studio-panel: rgba(255, 255, 255, .94);
+  --studio-primary: #d9dee6; --studio-accent: #0b6bcb; --studio-secondary: #5b6472;
+  --studio-ok: #1a7f4b; --studio-warn: #b45309;
+}
+html.dark {
+  --studio-bg: #14171c; --studio-fg: #f4f5f7; --studio-panel: rgba(28, 32, 39, .94);
+  --studio-primary: #2a303a; --studio-accent: #4cc2ff; --studio-secondary: #9aa4b2;
+  --studio-ok: #4ade80; --studio-warn: #fb923c;
+}
+.slidev-layout { background: var(--studio-bg) !important; color: var(--studio-fg); font-family: "Inter", sans-serif;
+  padding: 2.2rem 2.6rem !important; }
+.slidev-layout a { color: var(--studio-accent); }
+.title { font-size: 2.6rem; font-weight: 700; letter-spacing: -0.03em; text-align: center; }
+
+/* a click pops in: overshoots a little and settles */
+.slidev-vclick-target { transition: opacity .35s ease-out, transform .5s cubic-bezier(.34, 1.56, .64, 1) !important; }
+.slidev-vclick-hidden { opacity: 0 !important; transform: scale(.6) translateY(24px); }

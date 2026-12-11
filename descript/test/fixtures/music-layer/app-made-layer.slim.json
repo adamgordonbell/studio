@@ -1,0 +1,630 @@
+{
+ "_about": "Slimmed from two full documents of the throwaway clone a41f0de1 ('zz music-bed-test (throwaway)'), 2026-10-23: before/after dropping loop-bass-test.wav onto composition 'adam and don' as a layer in the Descript app (three layers; the third with fades + volume keyframes, nudged). Only the parts that changed. See docs/music-beds.md.",
+ "mediaRefs": [
+  {
+   "id": "e1c31b6f-0832-47fb-85f7-2795c550c2c9",
+   "assetKey": "e1c31b6f-0832-47fb-85f7-2795c550c2c9",
+   "displayName": "loop-bass-test.wav",
+   "isBounced": false,
+   "audio": {
+    "duration": 22.82,
+    "channelCount": 1,
+    "appliedDiarizationWizardResult": false,
+    "diarizationRequested": false,
+    "roomtoneRequested": false,
+    "energies": {
+     "hz": 10,
+     "rmsValuesEncoded": [
+      {
+       "offset": 0,
+       "length": 229,
+       "rmsValuesEncoded": "aSyIJ+Eq+C6BKdsoEyy7L1MtRxxXHYAvCzSBNO0z8TWsNlI4Sjt/OBEcvgSlKzM2TDRXNtM4UToPOCg5Kyz4J5srsy5JKeoofSjcLaAtwxJeIuwwCzPdMd8ylzO9M/Q0NzbdPO40VhtnCmMGOhB6FgMbFxAmE6MRQzDMKqEtcjMvKi0oLScyLG8ovw+iFiI0qjH/LyIxCDJ2MkM01TSHOvsXAwRiLB8zvTSYNys2qDTYNXo2ni59KLIrpy9mKbgrVSsLLWMp6xakGqU10zUlNIUzOTOMM3o1NjXkNgkToAQRNcQzPTNPM2Iz1jLFNWs3iixFKpIwVTA0Ks4omijkKLkw0RkkIy0xUTTMMxo1Hja8NjM4ozprNhcZuA90LEEzhTTLNAQzMDSNMxs1wCxzJxopDy8CK9oq5jGgMfUs0BqPHzMwCjOuMqgwBzKrMnIznjirNuAdxQX4AykqIxycFR4WtBnSGF0wyTEIM3823TmmMF8yzjZHN8k4kyIGI64s3jN5Ous5Czl8JQQH9B1dNXs1NzhyNwk3HjkYN543uzhfOJA2Ti+tLLANqgquEH8J4Q25LE8xWzTlNM4znjbiNZI2ky2oHckTPxA="
+      }
+     ]
+    },
+    "diarization": {
+     "segments": [
+      {
+       "speaker": 0,
+       "timeRange": {
+        "offset": 0,
+        "duration": 22.82
+       },
+       "distance": 0
+      }
+     ],
+     "speakerCount": 1
+    }
+   },
+   "assetJson": {
+    "quality": {
+     "original": {
+      "url": "https://descript-assets.s3.amazonaws.com/a41f0de1-42b2-479c-83f1-48f1606aaaaa/media_original-8f333fe1278e48258cdc111cb6cfe0ff.wav",
+      "size": 2190838,
+      "audio": {
+       "bitrate": 768000,
+       "channel_count": 1,
+       "codec": "pcm_s16le",
+       "sample_rate": 48000
+      },
+      "original_uploader": "3ed7c407-5b1d-4434-82d6-b85aee2e98a6",
+      "artifact_guid": "8efcd8d2-d176-4504-99a4-68c9d684df6e"
+     }
+    },
+    "default_display_name": "loop-bass-test.wav",
+    "asset_type": "audio",
+    "is_bounced": false,
+    "is_global_asset": true,
+    "url": "https://descript-assets.s3.amazonaws.com/a41f0de1-42b2-479c-83f1-48f1606aaaaa/media_original-8f333fe1278e48258cdc111cb6cfe0ff.wav",
+    "size": 2190838,
+    "audio": {
+     "bitrate": 768000,
+     "channel_count": 1,
+     "codec": "pcm_s16le",
+     "sample_rate": 48000
+    },
+    "original_uploader": "3ed7c407-5b1d-4434-82d6-b85aee2e98a6",
+    "guid": "0fb3b67a-732d-415a-890d-efe189543736",
+    "artifact_guid": "8efcd8d2-d176-4504-99a4-68c9d684df6e"
+   },
+   "isGlobalAsset": true,
+   "assetGuid": "0fb3b67a-732d-415a-890d-efe189543736",
+   "voiceover": {
+    "recognitionFailed": false,
+    "wasImportedForAlignment": false,
+    "wasRecordedInDescript": false,
+    "transcriptReceiptId": "5b199d58-4ea2-48bc-8736-99fd3d620d3c",
+    "transcriptionType": "SpeechRecognition",
+    "transcriptionLanguage": "auto",
+    "metadata": {
+     "voRefMetadataVersion": 1,
+     "assetJson": {
+      "url": "new-asset:///alignment-2d98be6d51c647aeaafb4de8ab774a52.json"
+     },
+     "alignment": []
+    },
+    "regenerateRecognition": false,
+    "fillerWordsDetected": true
+   }
+  },
+  {
+   "id": "13693647-8f56-4566-95c7-a93c2806a687",
+   "assetKey": "13693647-8f56-4566-95c7-a93c2806a687",
+   "displayName": "loop-bass-test-1.wav",
+   "isBounced": false,
+   "audio": {
+    "duration": 22.82,
+    "channelCount": 1,
+    "appliedDiarizationWizardResult": false,
+    "diarizationRequested": false,
+    "roomtoneRequested": false,
+    "energies": {
+     "hz": 10,
+     "rmsValuesEncoded": [
+      {
+       "offset": 0,
+       "length": 229,
+       "rmsValuesEncoded": "aSyIJ+Eq+C6BKdsoEyy7L1MtRxxXHYAvCzSBNO0z8TWsNlI4Sjt/OBEcvgSlKzM2TDRXNtM4UToPOCg5Kyz4J5srsy5JKeoofSjcLaAtwxJeIuwwCzPdMd8ylzO9M/Q0NzbdPO40VhtnCmMGOhB6FgMbFxAmE6MRQzDMKqEtcjMvKi0oLScyLG8ovw+iFiI0qjH/LyIxCDJ2MkM01TSHOvsXAwRiLB8zvTSYNys2qDTYNXo2ni59KLIrpy9mKbgrVSsLLWMp6xakGqU10zUlNIUzOTOMM3o1NjXkNgkToAQRNcQzPTNPM2Iz1jLFNWs3iixFKpIwVTA0Ks4omijkKLkw0RkkIy0xUTTMMxo1Hja8NjM4ozprNhcZuA90LEEzhTTLNAQzMDSNMxs1wCxzJxopDy8CK9oq5jGgMfUs0BqPHzMwCjOuMqgwBzKrMnIznjirNuAdxQX4AykqIxycFR4WtBnSGF0wyTEIM3823TmmMF8yzjZHN8k4kyIGI64s3jN5Ous5Czl8JQQH9B1dNXs1NzhyNwk3HjkYN543uzhfOJA2Ti+tLLANqgquEH8J4Q25LE8xWzTlNM4znjbiNZI2ky2oHckTPxA="
+      }
+     ]
+    },
+    "diarization": {
+     "segments": [
+      {
+       "speaker": 0,
+       "timeRange": {
+        "offset": 0,
+        "duration": 22.82
+       },
+       "distance": 0
+      }
+     ],
+     "speakerCount": 1
+    }
+   },
+   "assetJson": {
+    "quality": {
+     "original": {
+      "url": "https://descript-assets.s3.amazonaws.com/a41f0de1-42b2-479c-83f1-48f1606aaaaa/media_original-9e54c8ec66664ef5a46f1dfdb9cdc360.wav",
+      "size": 2190838,
+      "audio": {
+       "bitrate": 768000,
+       "channel_count": 1,
+       "codec": "pcm_s16le",
+       "sample_rate": 48000
+      },
+      "original_uploader": "3ed7c407-5b1d-4434-82d6-b85aee2e98a6",
+      "artifact_guid": "797bf44b-e1d6-4201-9182-4f6d299d7974"
+     }
+    },
+    "default_display_name": "loop-bass-test.wav",
+    "asset_type": "audio",
+    "is_bounced": false,
+    "is_global_asset": true,
+    "url": "https://descript-assets.s3.amazonaws.com/a41f0de1-42b2-479c-83f1-48f1606aaaaa/media_original-9e54c8ec66664ef5a46f1dfdb9cdc360.wav",
+    "size": 2190838,
+    "audio": {
+     "bitrate": 768000,
+     "channel_count": 1,
+     "codec": "pcm_s16le",
+     "sample_rate": 48000
+    },
+    "original_uploader": "3ed7c407-5b1d-4434-82d6-b85aee2e98a6",
+    "guid": "e8c0bd18-be60-4025-a28c-d117308f4dc2",
+    "artifact_guid": "797bf44b-e1d6-4201-9182-4f6d299d7974"
+   },
+   "isGlobalAsset": true,
+   "assetGuid": "e8c0bd18-be60-4025-a28c-d117308f4dc2",
+   "voiceover": {
+    "recognitionFailed": false,
+    "wasImportedForAlignment": false,
+    "wasRecordedInDescript": false,
+    "transcriptReceiptId": "5ba9eb54-59b4-4d8a-9a4a-89fcc581c9c0",
+    "transcriptionType": "SpeechRecognition",
+    "transcriptionLanguage": "auto",
+    "metadata": {
+     "voRefMetadataVersion": 1,
+     "assetJson": {
+      "url": "new-asset:///alignment-c93b0a6c6d41413892336dd9f5e32ed0.json"
+     },
+     "alignment": []
+    },
+    "regenerateRecognition": false,
+    "fillerWordsDetected": true
+   }
+  }
+ ],
+ "transcripts": [
+  {
+   "name": "loop-bass-test",
+   "gain": 1,
+   "pan": 0,
+   "isMuted": false,
+   "isSoloed": false,
+   "timeline": {
+    "id": "8f79310e-7518-4520-9b53-8f601811fa97",
+    "superTau": {
+     "id": "133bc73b-b6a3-4ad6-a57d-a55b93615814",
+     "type": "superTau",
+     "taus": [
+      {
+       "id": "27f7e475-0db6-4698-821b-7cbe94257065",
+       "text": {
+        "string": "",
+        "attributes": []
+       },
+       "audioSegment": {
+        "mediaRefId": "e1c31b6f-0832-47fb-85f7-2795c550c2c9",
+        "offset": 0,
+        "duration": 22.82,
+        "gain": 1,
+        "suppressAutoMerge": false,
+        "speed": 1,
+        "effects": []
+       },
+       "ignoreAlignment": false,
+       "isBlocked": false
+      }
+     ],
+     "effects": [],
+     "gain": 1,
+     "pan": 0
+    },
+    "noAudioTrack": {
+     "type": "noAudioTrack",
+     "id": "f58134c5-814a-4b7f-bef2-5b555bbb3379",
+     "components": []
+    },
+    "LEGACY_voiceoverMetadataTrack": {
+     "type": "voiceoverMetadataTrack",
+     "id": "temp:vo-meta-track",
+     "components": []
+    },
+    "pins": {
+     "type": "pinsTrack",
+     "id": "193031b4-a7a3-42e0-b035-e5cb19dcbf05",
+     "components": []
+    },
+    "cards": {
+     "type": "cardTrack",
+     "id": "376d3b9e-d3ae-4ddc-b8ac-0bca96a176a0",
+     "components": []
+    }
+   },
+   "effects": [],
+   "suppressRoomtone": false,
+   "id": "233367d3-4ef6-4549-b3e6-7975c0999b91",
+   "type": "transcript",
+   "transcriptVoiceoverRefId": "e1c31b6f-0832-47fb-85f7-2795c550c2c9"
+  },
+  {
+   "name": "loop-bass-test-1",
+   "gain": 1,
+   "pan": 0,
+   "isMuted": false,
+   "isSoloed": false,
+   "timeline": {
+    "id": "413e9212-278d-402f-b2d8-4b7558b890ec",
+    "superTau": {
+     "id": "ea74e2a7-fb89-4c8d-b217-71b37891bc28",
+     "type": "superTau",
+     "taus": [
+      {
+       "id": "bac2a33e-21cf-4baf-ae12-74cbe4fb7696",
+       "text": {
+        "string": "",
+        "attributes": []
+       },
+       "audioSegment": {
+        "mediaRefId": "13693647-8f56-4566-95c7-a93c2806a687",
+        "offset": 0,
+        "duration": 22.82,
+        "gain": 1,
+        "suppressAutoMerge": false,
+        "speed": 1,
+        "effects": []
+       },
+       "ignoreAlignment": false,
+       "isBlocked": false
+      }
+     ],
+     "effects": [],
+     "gain": 1,
+     "pan": 0
+    },
+    "noAudioTrack": {
+     "type": "noAudioTrack",
+     "id": "7511bbfc-63c8-4aaf-81b2-4b87a2211179",
+     "components": []
+    },
+    "LEGACY_voiceoverMetadataTrack": {
+     "type": "voiceoverMetadataTrack",
+     "id": "temp:vo-meta-track",
+     "components": []
+    },
+    "pins": {
+     "type": "pinsTrack",
+     "id": "2b5f4f1c-bf8f-44ad-b23a-8c793ae1b016",
+     "components": []
+    },
+    "cards": {
+     "type": "cardTrack",
+     "id": "c7260e2b-08bd-47e9-87e2-f47b643b2452",
+     "components": []
+    }
+   },
+   "effects": [],
+   "suppressRoomtone": false,
+   "id": "50fb0cbe-f4ad-4139-97d5-b4d9f684f276",
+   "type": "transcript",
+   "transcriptVoiceoverRefId": "13693647-8f56-4566-95c7-a93c2806a687"
+  }
+ ],
+ "pinScenes": [
+  {
+   "name": "loop-bass-test",
+   "gain": 1,
+   "pan": 0,
+   "isMuted": false,
+   "isSoloed": false,
+   "timeline": {
+    "id": "d6346134-c7b7-4915-84bf-c04052f0eea4",
+    "superTau": {
+     "id": "020b73c4-f294-4be3-9ae1-c9b35cd16a72",
+     "type": "superTau",
+     "taus": [
+      {
+       "id": "c72dc943-2b16-4153-ad13-916c7e53dac7",
+       "text": {
+        "string": "",
+        "attributes": []
+       },
+       "audioSegment": {
+        "mediaRefId": "e1c31b6f-0832-47fb-85f7-2795c550c2c9",
+        "offset": 0,
+        "duration": 22.82,
+        "gain": 1,
+        "suppressAutoMerge": false,
+        "speed": 1,
+        "effects": []
+       },
+       "ignoreAlignment": false,
+       "isBlocked": false
+      }
+     ],
+     "effects": [],
+     "gain": 1,
+     "pan": 0
+    },
+    "noAudioTrack": {
+     "type": "noAudioTrack",
+     "id": "9c67fd19-0582-48dc-b0d6-575061b9d0c6",
+     "components": []
+    },
+    "LEGACY_voiceoverMetadataTrack": {
+     "type": "voiceoverMetadataTrack",
+     "id": "temp:vo-meta-track",
+     "components": []
+    },
+    "pins": {
+     "type": "pinsTrack",
+     "id": "15bf3d31-d585-4379-9cbd-9b6ce88b35dd",
+     "components": []
+    },
+    "cards": {
+     "type": "cardTrack",
+     "id": "212e8650-9ef7-40e7-9233-1a11bf134222",
+     "components": []
+    }
+   },
+   "effects": [],
+   "suppressRoomtone": false,
+   "id": "d3800026-2fcf-4999-b227-a0bc18c38189",
+   "type": "pin"
+  },
+  {
+   "name": "loop-bass-test-1",
+   "gain": 1,
+   "pan": 0,
+   "isMuted": false,
+   "isSoloed": false,
+   "timeline": {
+    "id": "d0323413-742c-4713-a3f3-1e1d6aeb29c3",
+    "superTau": {
+     "id": "9099c30d-50f0-439a-ab57-03ec7afca7db",
+     "type": "superTau",
+     "taus": [
+      {
+       "id": "cce93724-8e5b-4bf9-948c-21817009363a",
+       "text": {
+        "string": "",
+        "attributes": []
+       },
+       "audioSegment": {
+        "mediaRefId": "13693647-8f56-4566-95c7-a93c2806a687",
+        "offset": 0,
+        "duration": 22.82,
+        "gain": 1,
+        "suppressAutoMerge": false,
+        "speed": 1,
+        "effects": []
+       },
+       "ignoreAlignment": false,
+       "isBlocked": false
+      }
+     ],
+     "effects": [],
+     "gain": 1,
+     "pan": 0
+    },
+    "noAudioTrack": {
+     "type": "noAudioTrack",
+     "id": "6ff24c04-75ac-491c-b96b-3e723caaec5f",
+     "components": []
+    },
+    "LEGACY_voiceoverMetadataTrack": {
+     "type": "voiceoverMetadataTrack",
+     "id": "temp:vo-meta-track",
+     "components": []
+    },
+    "pins": {
+     "type": "pinsTrack",
+     "id": "82b07a27-d4a1-4b39-93f2-81fa5cb0d4ee",
+     "components": []
+    },
+    "cards": {
+     "type": "cardTrack",
+     "id": "cf9097db-0c62-43a9-a9cd-84c26a26eaa7",
+     "components": []
+    }
+   },
+   "effects": [],
+   "suppressRoomtone": false,
+   "id": "46f40066-c965-4f34-996d-f3141fdf457f",
+   "type": "pin"
+  },
+  {
+   "name": "loop-bass-test",
+   "gain": 1,
+   "pan": 0,
+   "isMuted": false,
+   "isSoloed": false,
+   "timeline": {
+    "id": "c6217260-a59f-4cc3-9966-ba3f2ff2cc65",
+    "superTau": {
+     "id": "8b05857c-7353-4505-91be-f85e7871b051",
+     "type": "superTau",
+     "taus": [
+      {
+       "id": "fac7b2f6-092b-41e0-a8c4-2b107bc7f18d",
+       "text": {
+        "string": "",
+        "attributes": []
+       },
+       "audioSegment": {
+        "mediaRefId": "e1c31b6f-0832-47fb-85f7-2795c550c2c9",
+        "offset": 0,
+        "duration": 18.81891567136241,
+        "gain": 1,
+        "suppressAutoMerge": false,
+        "speed": 1,
+        "effects": [
+         {
+          "id": "e4ded278-ce05-4f73-905e-2ff2290af52c",
+          "type": "volume",
+          "keyframes": [
+           {
+            "offset": 1.5996767777183072,
+            "value": 2.375
+           },
+           {
+            "offset": 2.2971713089376706,
+            "value": 0.5833333333333334
+           },
+           {
+            "offset": 8.096340227008398,
+            "value": 0.9166666666666666
+           },
+           {
+            "offset": 8.687549978641208,
+            "value": 4
+           },
+           {
+            "offset": 16.858200201496608,
+            "value": 2.201945754716981
+           },
+           {
+            "offset": 18.42366195071142,
+            "value": 2.375
+           }
+          ],
+          "isDisabled": false
+         }
+        ],
+        "audioFades": {
+         "fadeOutDuration": 0.23249817707312115,
+         "fadeInDuration": 0.6310664806270431
+        }
+       },
+       "ignoreAlignment": false,
+       "isBlocked": false
+      }
+     ],
+     "effects": [],
+     "gain": 1,
+     "pan": 0
+    },
+    "noAudioTrack": {
+     "type": "noAudioTrack",
+     "id": "aa1575ac-c9d4-4662-af2c-9ca9ab35b9f9",
+     "components": []
+    },
+    "LEGACY_voiceoverMetadataTrack": {
+     "type": "voiceoverMetadataTrack",
+     "id": "temp:vo-meta-track",
+     "components": []
+    },
+    "pins": {
+     "type": "pinsTrack",
+     "id": "10cd2e62-0415-412d-8b50-7a19ba8f4434",
+     "components": []
+    },
+    "cards": {
+     "type": "cardTrack",
+     "id": "ed2f9a7b-0cc8-45d1-a7dd-70b799b6f6be",
+     "components": []
+    }
+   },
+   "effects": [],
+   "suppressRoomtone": false,
+   "id": "73e77424-d675-4968-b347-341abaf78240",
+   "type": "pin"
+  }
+ ],
+ "folderItems": {
+  "rootMediaFileFolder": [
+   {
+    "id": "e1c31b6f-0832-47fb-85f7-2795c550c2c9",
+    "type": "media_reference"
+   },
+   {
+    "id": "13693647-8f56-4566-95c7-a93c2806a687",
+    "type": "media_reference"
+   }
+  ],
+  "rootMediaFolder": [
+   "233367d3-4ef6-4549-b3e6-7975c0999b91",
+   "50fb0cbe-f4ad-4139-97d5-b4d9f684f276"
+  ]
+ },
+ "composition": {
+  "name": "adam and don",
+  "id": "cfd763c3-f4be-44e3-9eeb-c94a10efb650",
+  "pins": {
+   "type": "pinsTrack",
+   "id": "a0622c23-89fd-42d8-a5bc-2d62af2fb38b",
+   "components": [
+    {
+     "type": "sceneComponent",
+     "id": "6fa351d7-5e07-4008-8d5f-ee9a94ef3ca3",
+     "offsetFromBaseTime": 0,
+     "offsetFromAnchor": 0,
+     "tauAnchor": {
+      "tauId": "c88774c2-4883-4162-a0f6-3670724a1efb",
+      "location": 233
+     },
+     "sortTiebreaker": 1792773499.16,
+     "isBlocked": false,
+     "baseType": "trackComponent",
+     "shortName": "component",
+     "sceneId": "d3800026-2fcf-4999-b227-a0bc18c38189",
+     "endAnchor": {
+      "type": "endOfComposition"
+     }
+    },
+    {
+     "type": "sceneComponent",
+     "id": "95c2551d-c4db-4984-a135-f5369c7cf679",
+     "offsetFromBaseTime": 0,
+     "offsetFromAnchor": 0,
+     "tauAnchor": {
+      "tauId": "c88774c2-4883-4162-a0f6-3670724a1efb",
+      "location": 452
+     },
+     "sortTiebreaker": 1792773509.417,
+     "isBlocked": false,
+     "baseType": "trackComponent",
+     "shortName": "component",
+     "sceneId": "46f40066-c965-4f34-996d-f3141fdf457f",
+     "endAnchor": {
+      "type": "endOfComposition"
+     }
+    },
+    {
+     "type": "sceneComponent",
+     "id": "66d489b9-b8f9-4eab-a6f3-b420a18ffe19",
+     "offsetFromBaseTime": 0.4109852780620429,
+     "offsetFromAnchor": 0,
+     "tauAnchor": {
+      "tauId": "c88774c2-4883-4162-a0f6-3670724a1efb",
+      "location": 1063
+     },
+     "sortTiebreaker": 1792773509.917,
+     "isBlocked": false,
+     "baseType": "trackComponent",
+     "shortName": "component",
+     "sceneId": "73e77424-d675-4968-b347-341abaf78240",
+     "endAnchor": {
+      "type": "endOfComposition"
+     }
+    }
+   ]
+  }
+ },
+ "anchorTau": {
+  "id": "c88774c2-4883-4162-a0f6-3670724a1efb",
+  "audioSegment": {
+   "offset": 0,
+   "duration": 8345.23,
+   "gain": 1,
+   "suppressAutoMerge": false,
+   "speed": 1,
+   "effects": [],
+   "mediaRefId": "f0ee65cb-a768-4926-b8cd-977894a37f92"
+  },
+  "textAround": {
+   "233": [
+    "laude made the data model, but",
+    " again, there was, like, that "
+   ],
+   "452": [
+    " he didn't read all the code.\n",
+    "And like it's-- The, the probl"
+   ],
+   "1063": [
+    "bring yourself up to speed on ",
+    "this,\nHmm.\nThen look at the co"
+   ]
+  }
+ }
+}

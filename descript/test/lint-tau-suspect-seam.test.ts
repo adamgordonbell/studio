@@ -1,0 +1,77 @@
+/**
+ * lint-tau-suspect-seam.test.ts — the per-track "no-breath join".
+ *
+ * Flags a same-source join across removed material where the SAME speaker is
+ * loud on both sides (a phrase butting the next with no breath). Per-track, so a
+ * speaker turn or the other track bleeding (the old combined-RMS masking) is
+ * correctly suppressed.
+ */
+
+import { describe, it, expect } from "vitest";
+import { tauSuspectSeamRule } from "../lib/lint/rules/tau-suspect-seam";
+import type { DescriptDocument } from "../lib/types";
+import type { TrackEnergy } from "../lib/audio/resolve-energy";
+import { asTrackName } from "../lib/id-types";
+import { runRule } from "../lib/lint/inputs";
+
+const REF = "R";
+
+// 4 audio taus (clears MIN_AUDIO_TAUS). Only the tau0→tau1 join has removed
+// material (gap); the rest are contiguous and never flag.
+function buildDoc(segs: { offset: number; duration: number }[]): DescriptDocument {
+  const taus = segs.map((s, i) => ({
+    id: `t${i}`,
+    text: { string: "x", attributes: [] },
+    audioSegment: { mediaRefId: REF, offset: s.offset, duration: s.duration, gain: 1, speed: 1 },
+  }));
+  return {
+    documentVersion: 1,
+    projectId: "t",
+    mediaLibrary: { mediaRefs: [{ id: REF } as never] },
+    compositions: [{ id: "c", name: "comp", timeline: { superTau: { taus } } }] as never,
+    sequenceScenes: [],
+    transcripts: [],
+  } as DescriptDocument;
+}
+
+function makeTrack(name: string, regions: { from: number; to: number; val: number }[]): TrackEnergy {
+  const hz = 100;
+  const rms = new Float64Array(16 * hz); // 16s
+  for (const r of regions) {
+    for (let i = Math.round(r.from * hz); i < Math.round(r.to * hz) && i < rms.length; i++) rms[i] = r.val;
+  }
+  return { speakerId: name, name: asTrackName(name), rms, hz, threshold: 0.01, words: [] };
+}
+
+const L = 0.5; // ~ -6 dB (loud)
+// Standard layout: seam between tau0 (ends @2) and tau1 (starts @5), gap 3s.
+const STD = [{ offset: 0, duration: 2 }, { offset: 5, duration: 2 }, { offset: 7, duration: 1 }, { offset: 8, duration: 1 }];
+
+describe("tau-suspect-seam per-track", () => {
+  it("flags a same-speaker no-breath join and finds the breath dip", () => {
+    const adam = makeTrack("adam", [{ from: 1.9, to: 2.0, val: L }, { from: 4.95, to: 5.15, val: L }]);
+    const don = makeTrack("don", []); // quiet throughout
+    const issues = runRule(tauSuspectSeamRule, buildDoc(STD), { tracks: [adam, don] });
+    expect(issues).toHaveLength(1);
+    expect(issues[0].message).toContain("no-breath seam on adam");
+    expect(issues[0].message).toContain("reachable"); // a quiet dip sits in the removed window
+  });
+
+  it("suppresses a speaker turn (different speaker each side — not a choppy butt)", () => {
+    const adam = makeTrack("adam", [{ from: 1.9, to: 2.0, val: L }]);  // loud only at A's end
+    const don = makeTrack("don", [{ from: 4.95, to: 5.15, val: L }]);  // loud only at B's start
+    const issues = runRule(tauSuspectSeamRule, buildDoc(STD), { tracks: [adam, don] });
+    expect(issues).toHaveLength(0);
+  });
+
+  it("suppresses the long natural pause (removed gap beyond MAX_GAP)", () => {
+    const longGap = [{ offset: 0, duration: 2 }, { offset: 11, duration: 2 }, { offset: 13, duration: 1 }, { offset: 14, duration: 1 }];
+    const adam = makeTrack("adam", [{ from: 1.9, to: 2.0, val: L }, { from: 10.95, to: 11.15, val: L }]);
+    const issues = runRule(tauSuspectSeamRule, buildDoc(longGap), { tracks: [adam, makeTrack("don", [])] });
+    expect(issues).toHaveLength(0);
+  });
+
+  it("returns nothing without per-track energy", () => {
+    expect(runRule(tauSuspectSeamRule, buildDoc(STD))).toHaveLength(0);
+  });
+});

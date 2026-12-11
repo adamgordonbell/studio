@@ -304,15 +304,15 @@ async function main(): Promise<void> {
   }
 
   if (alignmentPath) {
-    // STUB: word→time alignment export for the heading TOC (generate_toc.py).
+    // STUB: word→time alignment export. The heading TOC no longer needs it: `descript chapters`
+    // reads chapter times off the markers.
     // Needs composition-PLAYBACK times per word (accumulate tau audioSegment
     // durations in timeline order, then distribute each tau's FormattedWord
     // times within its slot) — FormattedWord.startTime is SOURCE-recording time,
-    // not playback, so it can't be emitted directly. Until then, derive the TOC
-    // with align_episode.py against the exported WAV.
+    // not playback, so it can't be emitted directly.
     console.error(
       "--alignment is not implemented yet (needs tau-playback-time accumulation).\n" +
-        "For now generate website/data/alignment/<ep>.json via align_episode.py against the WAV.",
+        "For a heading TOC or chapters use: descript chapters <project> --comp <name> --format toc",
     );
     process.exit(2);
   }

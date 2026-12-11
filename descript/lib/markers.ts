@@ -9,8 +9,9 @@
  *
  * That makes the marker set the composition's own record of WHERE the sections start —
  * strictly better than recovering the same positions by matching heading text against a
- * re-transcription of the exported audio, which is what align_episode.py + generate_toc.py
- * do today (and why they need a glossary prompt to fight Whisper mishearings).
+ * re-transcription of the exported audio, which is what the older route did (and why it
+ * needed a glossary prompt to fight mishearings). `descript chapters` (lib/chapters.ts)
+ * turns the set into chapters.
  *
  * What markers do NOT carry is the PUBLISHED heading text: build wrote the draft's
  * working section names ("Cold open - neighbor and the side gig text (A)"), while what

@@ -3,9 +3,9 @@
  * markers.ts — list a composition's heading markers with their playback times, and
  * rewrite their labels in place.
  *
- * WHY THIS EXISTS. Chapter times for the published episode are recovered today by running
- * the exported audio back through Whisper (align_episode.py) and text-matching each heading
- * into the resulting word stream (generate_toc.py). The composition already knows: build
+ * WHY THIS EXISTS. Chapter times for a published episode used to be recovered by transcribing
+ * the exported audio a second time and text-matching each heading into the resulting word
+ * stream. The composition already knows (and `descript chapters` now reads it): build
  * writes a marker per draft heading, anchored to a TAU, so the position survives every
  * ripple the edit pipeline does. `--list` prints exactly that, on the composition clock.
  *

@@ -40,6 +40,13 @@ export interface MarkerAt {
   compTime: number;
   /** seconds until the next marker (or the end of the composition) */
   spanS: number;
+  /**
+   * Estimated seconds from the tau's start to the anchor, for an anchor that sits INSIDE the
+   * tau (`location` > 0 — a contiguous merge leaves markers there). Proportional to the
+   * anchor's character position in the tau's text, so an estimate. 0 for the usual
+   * start-of-tau anchor. `compTime` and `spanS` do not include it.
+   */
+  inTauS: number;
 }
 
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
@@ -74,9 +81,11 @@ export function listMarkers(project: ResolvedProject, compositionName?: string):
   const comp = rc.composition;
 
   const startOf = new Map<string, number>();
+  const tauOf = new Map<string, { lengthS: number; chars: number }>();
   let at = 0;
   for (const tau of comp.timeline?.superTau?.taus ?? []) {
     startOf.set(tau.id, at);
+    tauOf.set(tau.id, { lengthS: rendered(tau), chars: tau.text?.string?.length ?? 0 });
     at += rendered(tau);
   }
   const total = at;
@@ -85,7 +94,10 @@ export function listMarkers(project: ResolvedProject, compositionName?: string):
   for (const m of markersOf(comp)) {
     const compTime = startOf.get(m.tauAnchor?.tauId ?? "");
     if (compTime == null) continue; // anchor tau is gone — drop, never assume 0
-    out.push({ id: m.id, text: m.text, tauId: m.tauAnchor.tauId, compTime, spanS: 0 });
+    const tau = tauOf.get(m.tauAnchor.tauId);
+    const location = m.tauAnchor.location ?? 0;
+    const inTauS = tau && tau.chars > 0 && location > 0 ? (Math.min(location, tau.chars) / tau.chars) * tau.lengthS : 0;
+    out.push({ id: m.id, text: m.text, tauId: m.tauAnchor.tauId, compTime, spanS: 0, inTauS });
   }
   out.sort((a, b) => a.compTime - b.compTime);
   for (let i = 0; i < out.length; i++) {

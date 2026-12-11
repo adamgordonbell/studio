@@ -302,6 +302,11 @@ case "$command" in
     if [[ $# -lt 1 ]]; then echo "Usage: descript markers <project> --comp <name> [--from headings.md | --set-from transcript.md] [--dry-run]"; exit 1; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/markers.ts "$@"
     ;;
+  chapters)
+    # Read-only: heading markers → chapters JSON / page TOC / ID3 chapters in an MP3.
+    if [[ $# -lt 1 ]]; then echo "Usage: descript chapters <project> --comp <name> [--format podcast|toc|ffmetadata] [--out file] [--offset s] [--mp3 file [--mp3-out file]] | --from chapters.json"; exit 1; fi
+    cd "$DESCRIPT_DIR" && npx tsx cli/chapters.ts "$@"
+    ;;
   seams)
     # Read-only: seams (kept-piece joins) in a composition with their source jumps.
     if [[ $# -lt 1 ]]; then echo "Usage: descript seams <project> [--comp <name>] [--min 2s] [--max 10s] [--kind jump,source] [--from 1:00 --to 3:00] [--json] [--video export.mp4] [--force]"; exit 1; fi

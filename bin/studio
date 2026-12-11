@@ -25,6 +25,9 @@
 #                                      clear removes the whole deck cache
 #   studio versions [clear [commit…]]  the pinned Studio checkouts kept in the cache: list them with sizes, or
 #                                      remove the ones named (all but this project's pin when none is named)
+#   studio master <wav> [mp3]          an exported episode WAV → the MP3 to publish: declick, one gain to -18 LUFS,
+#                                      a peak limiter, then a check of the MP3 (audio/README.md; --dry-run, --help)
+#   studio declick <in.wav> <out.wav>  just the declick. These two work on files and need no project
 #   studio <verb> [script] [args…]     any `motion` verb: compile, cues, still <t>, explain <t>, pacing …
 #
 # [script] is a top-level .md's name (short for short.md); leave it out when the project has one.
@@ -37,6 +40,15 @@ if [ "${1:-}" = new ]; then
   dir="$PWD/$2"; shift 2
   cd "$STUDIO" && exec env -u NODE_OPTIONS node_modules/.bin/tsx src/cli.ts new "$dir" "$@"
 fi
+
+# the audio tools (audio/README.md): uv scripts that work on files, so they run outside a project too, from where
+# the command was typed. One verb per tool: audio/<verb>.py
+case "${1:-}" in
+  declick | master)
+    tool="$1"; shift
+    command -v uv >/dev/null || { echo "studio $tool: needs uv to run audio/$tool.py (https://docs.astral.sh/uv/)" >&2; exit 1; }
+    exec "$STUDIO/audio/$tool.py" "$@" ;;
+esac
 
 # Portable across macOS and Linux:
 # clone: a copy-on-write copy where the filesystem has one (APFS; btrfs, xfs), a plain copy elsewhere

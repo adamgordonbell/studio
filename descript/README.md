@@ -75,6 +75,7 @@ just descript info <project>                                  # media, tracks, c
 just descript build <project> --draft <path> [--scene <cam>]  # composition from a markdown draft
 just descript edit silence <project> <composition>            # trim/speed silence (one of several live ops)
 just descript seams <project> [--comp <name>]                 # read-only seam list for the video engine
+just descript chapters <project> --comp <name> [--mp3 f.mp3]  # heading markers → chapters JSON, page TOC or ID3 chapters
 just descript clone <project>                                 # work on a copy
 just descript backup <project>                                # offline .debackup snapshot
 just descript list                                            # recent projects

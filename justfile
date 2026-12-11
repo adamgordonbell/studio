@@ -19,8 +19,16 @@ typecheck:
     npx tsc --noEmit
     cd descript && npx tsc --noEmit
 
-test:
+test: && test-audio
     npx vitest run
+
+# The audio tools' tests (audio/tests, pytest through uv, ~10 s). Without uv they are skipped, with a line saying
+# so; the ones that encode skip without ffmpeg. Extra args go to pytest.
+test-audio *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v uv >/dev/null || { echo "test-audio: skipped, uv is not installed (https://docs.astral.sh/uv/)"; exit 0; }
+    uv run --quiet --with pytest --with numpy --with scipy --with soundfile pytest -q -p no:cacheprovider audio/tests "$@"
 
 # The deck capture test: builds and captures fixtures/deck-capture with Slidev and a browser (~30 s). Run it after
 # upgrading Slidev, Vue or Playwright. `just test-deck --update` rewrites its reference frames.

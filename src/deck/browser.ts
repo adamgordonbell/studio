@@ -73,6 +73,8 @@ export interface OpenDeckOptions {
   clicks: DeckClick[];
   width: number;
   height: number;
+  /** Device pixels per CSS pixel: 2 captures a 1920x1080 layout as 3840x2160 (OUTPUT 4k). Default 1. */
+  scale?: number;
   query: string;
   withOver: boolean;
 }
@@ -84,6 +86,7 @@ export async function openDeck({
   clicks,
   width: W,
   height: H,
+  scale = 1,
   query,
   withOver,
 }: OpenDeckOptions): Promise<Live> {
@@ -94,7 +97,7 @@ export async function openDeck({
   const browser = await chromium.launch({ args: ["--disable-threaded-animation"] });
   // One page of the deck on the virtual clock. `over`: the page that shows only the over content.
   const open = async (over: boolean) => {
-    const page: Page = await browser.newPage({ viewport: { width: W, height: H } });
+    const page: Page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: scale });
     const pageErrors: string[] = [];
     page.on("console", (m) => {
       if (m.type() === "error" && !over) console.error("page:", m.text());
@@ -201,7 +204,13 @@ export async function openDeck({
         const shot = await cdp.send(
           "Page.captureScreenshot",
           // optimizeForSpeed: a faster encode of the same pixels (the PNG is lossless either way, just bigger)
-          over ? { format: "png", optimizeForSpeed: true } : { format: "jpeg", quality: 92, optimizeForSpeed: true },
+          {
+            ...(over ? { format: "png" as const } : { format: "jpeg" as const, quality: 92 }),
+            optimizeForSpeed: true,
+            // headless Chrome screenshots at CSS size whatever deviceScaleFactor says; a clip with a scale is
+            // what makes it hand back scale x the pixels (with deviceScaleFactor set, rasterised at that scale)
+            ...(scale !== 1 ? { clip: { x: 0, y: 0, width: W, height: H, scale } } : {}),
+          },
         );
         fs.writeFileSync(file, Buffer.from(shot.data, "base64"));
       },

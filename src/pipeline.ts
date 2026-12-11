@@ -114,6 +114,8 @@ interface CompilePipelineOptions {
    * recordings either way; a full-quality render never reads a proxy, so its compile makes none.
    */
   buildProxies?: boolean;
+  /** The output's renderScale (OUTPUT 4k → 2): decks are captured at it, so their slides aren't upscaled. */
+  deckScale?: number;
 }
 
 interface CompilePipelineResult {
@@ -406,6 +408,7 @@ function compilePipeline(
             durationMs: timeline.durationMs,
             width: dimensions.width,
             height: dimensions.height,
+            scale: options.deckScale,
             query: vd.query,
           }),
         { deck: vd.src },
@@ -1065,6 +1068,7 @@ export function compile(scriptPath: string, opts: { proxies?: boolean } = {}): v
         transcriptAlreadyEdited,
         videoDurationMs,
         buildProxies: opts.proxies,
+        deckScale: renderScale,
       },
     );
   } catch (err) {

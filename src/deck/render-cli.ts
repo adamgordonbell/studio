@@ -1,7 +1,7 @@
 // Render a Slidev deck to video from a click list, on a virtual clock — the command-line shim over
 // src/deck/render.ts (renderDeck), which materialize.ts also runs as a subprocess.
 //
-//   just deck <slides.md> <clicks.json> <out.mp4> [--fps 30] [--size 1920x1080] [--duration S]
+//   just deck <slides.md> <clicks.json> <out.mp4> [--fps 30] [--size 1920x1080] [--scale 2] [--duration S]
 //        [--query nocap] [--url http://localhost:3140] [--keep-frames DIR] [--no-cache] [--cache-dir DIR]
 //
 // A deck with <Over> content also writes <out>.over.webm (that content alone, with alpha).
@@ -35,6 +35,7 @@ async function main() {
       fps: Number(arg(args, "--fps", "30")),
       width,
       height,
+      scale: Number(arg(args, "--scale", "1")),
       query: arg(args, "--query", "")!,
       keepFrames: arg(args, "--keep-frames"),
       durationMs: durationSec ? durationSec * 1000 : undefined,

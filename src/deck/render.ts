@@ -72,6 +72,11 @@ export interface DeckRenderOptions {
   fps?: number;
   width?: number;
   height?: number;
+  /**
+   * Device pixels per CSS pixel. The layout stays width x height; the frames are scale times that (2 for
+   * OUTPUT 4k), so slides are captured sharp instead of upscaled. Default 1.
+   */
+  scale?: number;
   /** query string for the deck page (e.g. "nocap") */
   query?: string;
   /** keep the captured frames in this directory instead of a temp dir */
@@ -111,6 +116,7 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
   const fps = o.fps ?? 30;
   const W = o.width ?? 1920;
   const H = o.height ?? 1080;
+  const S = o.scale ?? 1;
   const query = o.query ?? "";
   const cacheDir = o.cacheDir ?? DECK_CACHE;
   // The build comes first: it says what each slide is made of (hash.ts), which the segment keys are made from.
@@ -129,7 +135,7 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
   // Open the deck in a browser; it is served once, whichever worker asks first.
   const launch = async (): Promise<Live> => {
     served ??= o.url ? Promise.resolve(o.url) : serve(build!).then((sv) => ((server = sv), sv.url));
-    return openDeck({ url: await served, entry, clicks, width: W, height: H, query, withOver });
+    return openDeck({ url: await served, entry, clicks, width: W, height: H, scale: S, query, withOver });
   };
 
   const { segs, warnings } = planSegments(clicks, fps, totalFrames);
@@ -137,7 +143,7 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
   const hashes = own ? deckHashes(entry, build) : undefined;
   const withRegions = usesRegions(entry, build);
   const cacheRoot = hashes && o.cache !== false ? segmentsDir(cacheDir) : undefined;
-  const base = segmentKeyBase(hashes, W, H, query, fps, withOver);
+  const base = segmentKeyBase(hashes, W * S, H * S, query, fps, withOver);
 
   const layers = videoLayers(out, overOut, fps, withOver);
   const encoder = chunkEncoder(fps);

@@ -904,7 +904,12 @@ function fixtureSources(fx: Fixture, composition: Composition): Sources {
 }
 
 /** The sample frames of a dump someone else made (<dir>/<project>-<script>.jsonl), when it is of this composition. */
-async function fromDump(file: string, composition: Composition, frames: number[]): Promise<Prepared | string> {
+async function fromDump(
+  file: string,
+  composition: Composition,
+  frames: number[],
+  publicDir: string,
+): Promise<Prepared | string> {
   const want = new Set(frames);
   const lists = new Map<number, DrawList>();
   let header: DrawListHeader | undefined;
@@ -925,9 +930,8 @@ async function fromDump(file: string, composition: Composition, frames: number[]
   if (header.width !== composition.width || header.height !== composition.height || (header.renderScale ?? 1) !== 1) {
     return `it is ${header.width}×${header.height} ×${header.renderScale}, the fixture ${composition.width}×${composition.height} ×1`;
   }
-  const named = new Set(namedFiles(composition).keys());
-  const foreign = Object.keys(header.sources).filter((s) => !named.has(s));
-  if (foreign.length) return `it names files the fixture's composition does not (${foreign.slice(0, 3).join(", ")})`;
+  const foreign = Object.keys(header.sources).filter((s) => !existsSync(path.join(publicDir, s)));
+  if (foreign.length) return `it names files the fixture does not have (${foreign.slice(0, 3).join(", ")})`;
   const absent = frames.filter((f) => !lists.has(f));
   if (absent.length) return `it lacks ${absent.length} of the sample frames (${absent.slice(0, 5).join(", ")}…)`;
   return { path: file, from: file, header, lists, errors: new Map() };
@@ -944,7 +948,7 @@ async function prepareDrawlist(
   let note: string | undefined;
   const dump = dumps ? path.join(dumps, `${fx.project}-${fx.script}.jsonl`) : null;
   if (dump && existsSync(dump)) {
-    const got = await fromDump(dump, composition, frames);
+    const got = await fromDump(dump, composition, frames, path.join(fx.dir, "public"));
     if (typeof got === "string") note = `${dump} not used: ${got}`;
     else prepared = got;
   }
@@ -1016,8 +1020,7 @@ function opFeatures(list: DrawList | undefined): { drawn: string[]; features: st
     if (op.cornerRadius && (op.cornerRadius.rx > 0 || op.cornerRadius.ry > 0)) features.add("radius");
     if (op.alpha) features.add("alpha");
     // anything else an op carries is a thing to draw: border, shadow, blend, and whatever the list grows next
-    for (const k of ["border", "shadow", "blend", "rotation", "still", "mask"])
-      if (o[k] != null) features.add(k);
+    for (const k of ["border", "shadow", "blend", "rotation", "still", "mask"]) if (o[k] != null) features.add(k);
     if (typeof o.kind === "string" && o.kind !== "picture") features.add(`kind:${o.kind}`);
   }
   return { drawn, features: [...features].sort() };

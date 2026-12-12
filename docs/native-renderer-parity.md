@@ -74,7 +74,7 @@ Only missing frames are rendered. A new build of the renderer does not throw the
 
 A frame the command does not write is tried once more on its own, with a draw list of that one frame, so one unsupported op costs a frame and not the composition. What it printed last on stderr goes in the report as the frame's error.
 
-The draw list comes from `~/sandbox/studio-next/drawlists/<project>-<script>.jsonl` when that dump exists and is of the fixture's composition (same size, no `renderScale`, only files the fixture names, every sample frame present). Otherwise the harness calls `evaluate()` from this checkout for the sample frames. `--drawlists <dir>` reads dumps from elsewhere; `--drawlists none` always evaluates. The report says which was used.
+The draw list comes from `~/sandbox/studio-next/drawlists/<project>-<script>.jsonl` when that dump exists and is of the fixture's composition (same size, no `renderScale`, every file it names in the fixture, every sample frame present). Otherwise the harness calls `evaluate()` from this checkout for the sample frames. `--drawlists <dir>` reads dumps from elsewhere; `--drawlists none` always evaluates. The report says which was used.
 
 ### Reading the report
 

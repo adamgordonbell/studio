@@ -33,6 +33,7 @@ import { lintComposition, type LintWarning } from "./planner/lint";
 import type { TranscriptCaption } from "./compiler/resolve";
 import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask, PipBounds } from "./types/timeline";
 import type { Composition, OverlayEntry, AudioProps, VideoProps, EntryTiming } from "./types/composition";
+import { applyMattes } from "./layers";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
 import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
 import { deckSlides } from "./deck/hash";
@@ -624,6 +625,16 @@ function compilePipeline(
     if (vd && maskSrcs[vd.name ?? "default"]) fxByPath[maskSrcs[vd.name ?? "default"]] = fx;
   }
   composition = applyEffects(composition, fxByPath);
+  // Layers behind the person (docs/layers.md): a person matte for the recordings under an entry marked behind=person
+  composition = span("person matte", () =>
+    applyMattes(composition, {
+      projectDir,
+      outDir,
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
   // Every edited video: a switch's incoming half may not reach past its keep
   if (Object.keys(editMaps).length > 0) {
     composition = stampSwitchHandles(composition, editMaps, timeline.videos);

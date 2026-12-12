@@ -1,6 +1,7 @@
 // Resolver: ScriptAST + transcript → Timeline
 // Walks the AST, matches words to transcript, builds typed output.
 
+import { MATTE_NAMES } from "../compositor/matte";
 import type { CompilerTimeline, Phrase, Token, Anchor, Action, Directives, CameraDirective } from "../types/timeline";
 import type { ScriptAST, AudioSegment, VideoDeclaration, CueNode } from "./ast";
 import { VERB_REGISTRY, applyVerbAlias, parseCueArgs, verbKey } from "../verb-registry";
@@ -212,6 +213,21 @@ function stampTiming(action: Action, verb: string, reg: VerbDef, args: Args): vo
   }
 }
 
+/**
+ * `behind=person` (or `behind=person,mic`) on any cue: the thing it draws sits behind those mattes of the recording
+ * under it (docs/layers.md). Undefined when absent; throws on a matte Studio cannot make.
+ */
+export function behindOf(verb: string, raw: string | undefined): string[] | undefined {
+  if (raw === undefined) return undefined;
+  const names = [...new Set(raw.split(",").map((s) => s.trim()))].filter(Boolean);
+  const unknown = names.filter((n) => !MATTE_NAMES.includes(n));
+  if (!names.length || unknown.length)
+    throw new Error(
+      `${verb} behind=${raw}: ${unknown.length ? `no matte "${unknown[0]}"` : "no matte named"} (${MATTE_NAMES.join(" | ")})`,
+    );
+  return names;
+}
+
 function toAction(parsed: ParsedAction): Action | null {
   if (parsed.verb === "pop") return null; // pop verb removed — skip silently
 
@@ -230,7 +246,9 @@ function toAction(parsed: ParsedAction): Action | null {
 
   const action = reg.toAction(parsed.anchor, parsed.args);
   stampTiming(action, parsed.verb, reg, parsed.args);
-  return action;
+  const behind = behindOf(parsed.verb, parsed.args.behind);
+  // any verb can carry it: the planner copies an action's fields onto its entry's props, where evaluate() reads it
+  return behind ? ({ ...action, behind } as unknown as Action) : action;
 }
 
 function parseCamera(value: string): CameraDirective {

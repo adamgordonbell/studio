@@ -238,6 +238,40 @@ pub struct MatteRef {
     pub src_time_ms: f64,
     pub crop: R,
 }
+#[derive(Deserialize, Debug, Clone)]
+pub struct TextStroke {
+    pub color: String,
+    pub width: f32,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct TextShadow {
+    pub color: String,
+    pub sigma: f32,
+    pub dy: f32,
+}
+/// A run of shaped glyphs with its entrance state (editorial type, type.rs; TextOp in src/compositor/types.ts).
+#[derive(Deserialize, Debug, Clone)]
+pub struct TextRun {
+    pub font: String,
+    pub size: f32,
+    pub color: String,
+    #[serde(default)]
+    pub stroke: Option<TextStroke>,
+    #[serde(default)]
+    pub shadow: Option<TextShadow>,
+    pub glyphs: Vec<u16>,
+    pub xs: Vec<f32>,
+    pub y: f32,
+    pub opacity: f32,
+    #[serde(default)]
+    pub blur: Option<[f32; 2]>,
+    #[serde(default)]
+    pub stretch: Option<[f32; 2]>,
+    #[serde(default)]
+    pub wipe: Option<[f32; 2]>,
+    #[serde(default)]
+    pub layers: Vec<OpLayer>,
+}
 
 #[derive(Debug, Clone)]
 pub enum Op {
@@ -245,6 +279,7 @@ pub enum Op {
     Fill(Fill),
     Caption(Caption),
     Occluder(Occluder),
+    Text(TextRun),
 }
 
 impl Op {
@@ -254,6 +289,7 @@ impl Op {
             Op::Occluder(o) => &o.picture.layers,
             Op::Fill(f) => &f.layers,
             Op::Caption(_) => &[],
+            Op::Text(t) => &t.layers,
         }
     }
     /// The frame of a source this op shows: a picture's, or an occluder's own picture.
@@ -276,6 +312,7 @@ impl<'de> Deserialize<'de> for Op {
             "fill" => serde_json::from_value(v).map(Op::Fill),
             "caption" => serde_json::from_value(v).map(Op::Caption),
             "occluder" => serde_json::from_value(v).map(Op::Occluder),
+            "text" => serde_json::from_value(v).map(Op::Text),
             other => return Err(D::Error::custom(format!("unknown op kind \"{other}\""))),
         };
         r.map_err(D::Error::custom)

@@ -1,7 +1,7 @@
 //! studio-render: Studio's native render backend. Reads a draw list (JSONL: src/compositor/types.ts), decodes the
 //! source frames it names with ffmpeg, draws each output frame with Skia, and writes the video with the
 //! composition's sound. See ../README.md.
-use studio_render::{draw, drawlist, encode, gpu, overlay};
+use studio_render::{draw, drawlist, encode, gpu, overlay, r#type};
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::{BufRead, BufReader, IsTerminal};
@@ -16,6 +16,7 @@ const USAGE: &str = "studio-render --drawlist <file.jsonl | -> --public <dir> [-
   --out        the video: H.264 as Studio's Remotion renders are (CRF 14 unless --crf), with the list's audio
   --png-dir    every frame as <dir>/frame-<number>.png (lossless; with or without --out)
   --still      the list's first frame as one PNG
+  --shape      <request.json>: shape editorial type lines (src/compositor/type-shape.ts), JSON on stdout
   --fonts      Studio's bundled fonts (default: src/renderer/fonts beside this package): the header's studio: files,
                or for a list whose header names no fonts, the caption fonts
   --scale      output pixels per layout pixel, on top of the list's renderScale (0.5 for a --fast render)
@@ -59,6 +60,10 @@ fn cpu_s(who: libc::c_int) -> f64 {
 }
 
 fn run(a: &Args) -> Result<()> {
+    if let Some(req) = a.get("--shape") {
+        let fonts = a.get("--fonts").map(str::to_string).unwrap_or_else(default_fonts);
+        return r#type::shape_cmd(req, &fonts);
+    }
     let list = a.get("--drawlist").ok_or_else(|| anyhow!("missing --drawlist\n\n{USAGE}"))?;
     let public = a.get("--public").ok_or_else(|| anyhow!("missing --public\n\n{USAGE}"))?;
     let input: Box<dyn BufRead> = if list == "-" {

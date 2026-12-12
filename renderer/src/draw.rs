@@ -305,6 +305,7 @@ impl Renderer {
                         crate::layers::occluder(self, canvas, o, img, m);
                     }
                 }
+                Op::Text(t) => crate::r#type::draw(canvas, &mut self.fonts, t)?,
             }
             i += 1;
         }

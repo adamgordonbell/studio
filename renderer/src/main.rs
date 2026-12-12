@@ -85,8 +85,16 @@ fn run(a: &Args) -> Result<()> {
     let backend_name = backend.name();
     let fonts = a.get("--fonts").map(str::to_string).unwrap_or_else(default_fonts);
     let mut r = draw::Renderer::new(backend, public, &fonts, k);
-    r.pool.set_decode(a.get("--decode").unwrap_or("ffmpeg"))?;
-    let mut surface = r.backend.surface(w, h)?;
+    // VideoToolbox frames stay on the GPU: the CPU backend has no use for them
+    let decode = match a.get("--decode").unwrap_or("ffmpeg") {
+        "vt" if !r.backend.on_gpu() => {
+            eprintln!("⚠ --decode vt needs the Metal backend; decoding with ffmpeg");
+            "ffmpeg"
+        }
+        other => other,
+    };
+    r.pool.set_decode(decode)?;
+    let mut target = gpu::Target::new(&mut r.backend, w, h)?;
 
     let total = match (header.from_frame, header.to_frame) {
         (Some(a), Some(b)) => Some((a, b)),
@@ -125,21 +133,15 @@ fn run(a: &Args) -> Result<()> {
     let (mut n, mut draw_s, mut read_s, mut enc_s) = (0u32, 0.0f64, 0.0f64, 0.0f64);
     let mut last_note = Instant::now();
     let count = total.map(|(a, b)| b.saturating_sub(a));
-    for line in lines {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let f: drawlist::Frame = serde_json::from_str(&line).with_context(|| format!("draw list line {}", n + 2))?;
-        let t = Instant::now();
-        r.draw(surface.canvas(), &header, &f).with_context(|| format!("frame {}", f.frame))?;
-        r.backend.flush();
-        draw_s += t.elapsed().as_secs_f64();
+    // A finished frame goes to the encoder and the PNGs. On the CPU backend frames finish a few frames after they
+    // are drawn (gpu::Target), still in order.
+    let mut first = true;
+    let mut write = |frame: u32, surface: &mut skia_safe::Surface| -> Result<()> {
         if let Some(e) = &enc {
             let t = Instant::now();
             let mut buf = e.buffer((w * h * 4) as usize);
-            if !gpu::readback(&mut surface, &mut buf) {
-                bail!("frame {}: readback failed", f.frame);
+            if !gpu::readback(surface, &mut buf) {
+                bail!("frame {frame}: readback failed");
             }
             read_s += t.elapsed().as_secs_f64();
             let t = Instant::now();
@@ -147,11 +149,25 @@ fn run(a: &Args) -> Result<()> {
             enc_s += t.elapsed().as_secs_f64();
         }
         if let Some(d) = png_dir {
-            save_png(&mut surface, &format!("{d}/frame-{:06}.png", f.frame))?;
+            save_png(surface, &format!("{d}/frame-{frame:06}.png"))?;
         }
-        if let (Some(p), 0) = (still, n) {
-            save_png(&mut surface, p)?;
+        if let (Some(p), true) = (still, first) {
+            save_png(surface, p)?;
         }
+        first = false;
+        Ok(())
+    };
+    for line in lines {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let f: drawlist::Frame = serde_json::from_str(&line).with_context(|| format!("draw list line {}", n + 2))?;
+        let t = Instant::now();
+        r.draw(target.canvas(), &header, &f).with_context(|| format!("frame {}", f.frame))?;
+        r.backend.flush();
+        draw_s += t.elapsed().as_secs_f64();
+        target.finish(f.frame, &mut write)?;
         n += 1;
         if last_note.elapsed().as_secs_f64() >= if tty { 0.5 } else { 10.0 } {
             last_note = Instant::now();
@@ -160,6 +176,7 @@ fn run(a: &Args) -> Result<()> {
             eprint!("{}rendered {n}{of} frames, {fps:.1} fps{}", if tty { "\r" } else { "" }, if tty { "   " } else { "\n" });
         }
     }
+    target.drain(&mut write)?;
     if n == 0 {
         bail!("{list}: no frames in the draw list");
     }

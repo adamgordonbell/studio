@@ -72,7 +72,9 @@ font).
   8- and 10-bit and VP9 without alpha; H.264 above 8 bits (VideoToolbox decodes it wrongly, silently) and alpha
   stay with ffmpeg (`vt::gate`). 10-bit frames are cut to 8 bits by a pass on the GPU, as `decode::narrow` does.
 - `gpu.rs`: the surface. On Metal the YUV planes are uploaded as they are and converted in the shader with the
-  file's own matrix and range; on the CPU they are converted first.
+  file's own matrix and range; on the CPU they are converted the same way (bilinear chroma, rounded) before they
+  are drawn. The CPU backend records each frame's ops and rasterises several frames at once, one thread each;
+  frames reach the encoder in order, a few frames after they are drawn.
 - `draw.rs`: the ops, drawn back to front.
 - `text.rs`: caption layout and drawing.
 - `encode.rs`: BGRA frames to ffmpeg, which also mixes the sound: each audio entry is one input, trimmed, delayed
@@ -122,4 +124,6 @@ list's header is left out of the frame (Studio prints a warning naming the compo
 ## Environment
 
 - `STUDIO_RENDER_GPU=low`: the integrated GPU instead of the discrete one.
+- `STUDIO_RENDER_THREADS=<n>`: the CPU backend's threads (default: the cores, up to 16). 1 draws frames one at a
+  time; the pixels are the same either way.
 - `STUDIO_RENDER_NO_SNAP=1`: no whole-pixel snapping of unscaled pictures (to measure what it does).

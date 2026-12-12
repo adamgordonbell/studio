@@ -183,9 +183,10 @@ prepare() {   # prepare <k4: 0|1>
   lap setup $s
   # The job's environment, one file every job sources (box/run). TMPDIR in RAM: Remotion writes every frame there,
   # and at 4k the EBS volume's 125 MB/s was the bottleneck (4.5x slower). ipv4first: the box has no IPv6.
+  # STUDIO_ENGINE=remotion: the box is set up and measured for Remotion (no Rust toolchain, no GPU).
   local env="export HOME=$(q "$H") PATH=$(q "$H/.local/bin"):\$PATH TMPDIR=$(q "${RENDER_BOX_TMPDIR:-/dev/shm/tmp}")
 export STUDIO_RENDER_SHARDS=${STUDIO_RENDER_SHARDS:-8} STUDIO_RENDER_CONCURRENCY=${STUDIO_RENDER_CONCURRENCY:-8}
-export REMOTION_OFFTHREAD_VIDEO=1 STUDIO_DESCRIPT_SYNC=0 NODE_OPTIONS=--dns-result-order=ipv4first STUDIO_SCRIPT=$(q "$name")"
+export STUDIO_ENGINE=remotion REMOTION_OFFTHREAD_VIDEO=1 STUDIO_DESCRIPT_SYNC=0 NODE_OPTIONS=--dns-result-order=ipv4first STUDIO_SCRIPT=$(q "$name")"
   [[ -z "$themes" ]] || env+=$'\n'"export STUDIO_THEMES_DIR=$(q "$themes")"
   [[ -z "$shared" ]] || env+=$'\n'"export STUDIO_SHARED_DIR=$(q "$shared")"
   (( k4 )) && env+=$'\n'"export STUDIO_OUTPUT=4k"   # overrides the script's OUTPUT, no edit

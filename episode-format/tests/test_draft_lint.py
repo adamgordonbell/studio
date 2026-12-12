@@ -5,6 +5,7 @@ glossary and the drafts cut from the transcript fixture are written for the test
 """
 
 import json
+import os
 import subprocess
 
 import pytest
@@ -125,9 +126,25 @@ def test_label_the_build_will_not_read_fails(tmp_path, capsys, line):
     assert out.lstrip().startswith("MALFORMED — 1 speaker line(s)")
 
 
-def test_take_anchor_on_a_tape_line_is_not_a_cut(tmp_path, capsys):
-    """Kept as the tool had it: the check is on bytes and knows nothing of `{@t}`."""
-    code, out, _ = run(capsys, "lint", episode(tmp_path, "> sam: One two three four. {@12.5}\n"), "--check", "legal")
+def test_take_anchor_on_a_tape_line_is_not_checked(tmp_path, capsys):
+    """A trailing `{@t}` pins the line for the build; it is not tape text."""
+    draft = ("> sam: One two three four. {@12.5}\n\n"
+             "> sam: One two three ... Five six seven eight, {@1:02:03}\n\n"
+             "> lee: Eleven twelve.{@ 7 }\n")
+    code, out, _ = run(capsys, "lint", episode(tmp_path, draft), "--check", "legal")
+    assert code == 0, out
+    assert out.startswith("LEGAL — all 3 kept lines")
+
+
+def test_take_anchor_does_not_hide_a_reworded_line(tmp_path, capsys):
+    code, out, _ = run(capsys, "lint", episode(tmp_path, "> sam: One two three five. {@12.5}\n"), "--check", "legal")
+    assert code == 1
+    assert "line 1 'One two three five.'" in out
+
+
+def test_only_a_trailing_take_anchor_is_set_aside(tmp_path, capsys):
+    """The build reads an anchor only at the end of the line; anywhere else it is text."""
+    code, out, _ = run(capsys, "lint", episode(tmp_path, "> sam: One two {@12.5} three four.\n"), "--check", "legal")
     assert code == 1
 
 
@@ -146,16 +163,41 @@ def test_missing_files_are_exit_2(tmp_path, capsys):
     assert code == 2 and "transcript not found" in err
 
 
-def test_no_file_takes_the_newest_episode(tmp_path, monkeypatch, capsys):
-    d = tmp_path / "writing" / "one"
-    d.mkdir(parents=True)
-    (d / "transcript.md").write_text("> sam: One two three four.\n")
-    (d / "draft1.md").write_text("> sam: One two three four five.\n")
-    (d / "draft2.md").write_text("> sam: two three four.\n")
+def two_episodes(tmp_path):
+    """Two episode folders; the one that is not the default has the newer transcript."""
+    for name, mtime in (("one", 200), ("two", 100)):
+        d = tmp_path / "writing" / name
+        d.mkdir(parents=True)
+        (d / "transcript.md").write_text("> sam: One two three four.\n")
+        os.utime(d / "transcript.md", (mtime, mtime))
+        (d / "draft1.md").write_text("> sam: One two three four five.\n")
+        (d / "draft2.md").write_text("> sam: two three four.\n")
+    return tmp_path / "writing" / "two"
+
+
+def test_no_file_takes_the_episode_folder_the_caller_names(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("EPISODE_FORMAT_EPISODE_DIR", str(two_episodes(tmp_path)))
     monkeypatch.chdir(tmp_path)
     code, out, _ = run(capsys, "lint", "--check", "legal")
     assert code == 0
-    assert "writing/one/draft2.md are byte-derivable from writing/one/transcript.md" in out
+    assert "writing/two/draft2.md are byte-derivable from writing/two/transcript.md" in out
+
+
+@pytest.mark.parametrize("check", ["legal", "all"])
+def test_no_file_and_no_episode_folder_named_is_exit_2(tmp_path, monkeypatch, capsys, check):
+    """It does not guess an episode from what is on disk."""
+    two_episodes(tmp_path)
+    monkeypatch.delenv("EPISODE_FORMAT_EPISODE_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+    code, out, err = run(capsys, "lint", "--check", check)
+    assert code == 2 and out == ""
+    assert "EPISODE_FORMAT_EPISODE_DIR" in err
+
+
+def test_an_episode_folder_that_is_not_there_is_exit_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("EPISODE_FORMAT_EPISODE_DIR", str(tmp_path / "none"))
+    code, _, err = run(capsys, "lint", "--check", "legal")
+    assert code == 2 and "none" in err
 
 
 def test_spoken_lines_are_the_tokenizers_quote_lines():

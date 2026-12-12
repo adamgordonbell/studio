@@ -34,7 +34,7 @@ import re
 import sys
 from typing import List, Optional
 
-from episode_format.episode_dir import WRITING_ROOT, active_writing_dir, highest_draft
+from episode_format.episode_dir import default_episode_dir, highest_draft
 
 # A block start at the beginning of a line or after whitespace: a heading
 # (`#` to `######`, then a space) or a speaker turn (`> Speaker: `, with a
@@ -147,13 +147,12 @@ def read_draft(path):
 def run(file: Optional[str] = None, check: bool = False, to_stdout: bool = False,
         quiet: bool = False, prog: str = "episode-format draft") -> int:
     """Format file in place (or report, or print), with the exit codes above.
-    With no file: the highest draft of the newest episode under ./writing."""
+    With no file: the highest draft of the folder in EPISODE_FORMAT_EPISODE_DIR."""
     if file:
         candidate = file
     else:
-        d = active_writing_dir()
+        d = default_episode_dir()
         if not d:
-            print(f"No transcript.md found under {WRITING_ROOT}", file=sys.stderr)
             return 2
         candidate = highest_draft(d)
 

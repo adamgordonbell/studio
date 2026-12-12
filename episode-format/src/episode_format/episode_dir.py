@@ -1,21 +1,28 @@
-"""Which file a draft command means when it is given none: the newest episode
-under ./writing, and the highest-numbered draft in it."""
+"""Which file a draft command means when it is given none: the highest-numbered
+draft of the episode folder the caller names in EPISODE_FORMAT_EPISODE_DIR.
+
+The command does not pick an episode itself. Which one is being worked on is
+the caller's to know; the newest file on disk is not it."""
 
 import os
 import re
+import sys
+from typing import Optional
 
-WRITING_ROOT = "./writing"
+EPISODE_DIR_ENV = "EPISODE_FORMAT_EPISODE_DIR"
 
 
-def active_writing_dir(root: str = WRITING_ROOT) -> str:
-    """The directory under root whose transcript.md was modified last, or ""."""
-    latest_time, latest_dir = 0.0, ""
-    for dirpath, _, files in os.walk(root):
-        if "transcript.md" in files:
-            mt = os.stat(os.path.join(dirpath, "transcript.md")).st_mtime
-            if mt > latest_time:
-                latest_time, latest_dir = mt, dirpath
-    return latest_dir
+def default_episode_dir() -> Optional[str]:
+    """The folder named in EPISODE_FORMAT_EPISODE_DIR. None, with the reason on
+    stderr, when it is unset or is not a directory."""
+    directory = os.environ.get(EPISODE_DIR_ENV, "")
+    if not directory:
+        print(f"no file given: name one, or set {EPISODE_DIR_ENV} to the episode's folder", file=sys.stderr)
+        return None
+    if not os.path.isdir(directory):
+        print(f"{EPISODE_DIR_ENV} is not a folder: {directory}", file=sys.stderr)
+        return None
+    return directory
 
 
 def highest_draft(directory: str) -> str:

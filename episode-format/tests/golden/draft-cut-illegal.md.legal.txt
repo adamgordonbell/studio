@@ -1,6 +1,6 @@
 ILLEGAL — 2 edit(s) in draft-cut-illegal.md not byte-derivable from transcript.md
   line 5 'I had a discrepancy with the previous owner.'
-  line 13 'So I had to pay about 600 pounds of his debt. {@12.5}'
+  line 13 'So I had to pay about 600 pounds of his debt.'
 
 Each line above is not an exact substring of any transcript line — it was paraphrased, smoothed, or had punctuation invented (e.g. a comma turned into a sentence-final period). Fix to a verbatim substring (drop / trim / split / reorder only).
 

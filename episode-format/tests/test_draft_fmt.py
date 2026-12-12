@@ -165,9 +165,9 @@ def test_ambiguous_line_fails_without_a_write(tmp_path, capsys):
     assert path.read_text() == text
 
 
-def test_no_file_takes_the_newest_episodes_highest_draft(tmp_path, monkeypatch, capsys):
+def test_no_file_takes_the_highest_draft_of_the_episode_folder_the_caller_names(tmp_path, monkeypatch, capsys):
     import os
-    for ep, mtime in (("one", 100), ("two", 200)):
+    for ep, mtime in (("one", 200), ("two", 100)):
         d = tmp_path / "writing" / ep
         d.mkdir(parents=True)
         (d / "transcript.md").write_text("> sam: One.\n")
@@ -175,5 +175,11 @@ def test_no_file_takes_the_newest_episodes_highest_draft(tmp_path, monkeypatch, 
         for n in ("draft.md", "draft2.md", "draft10.md"):
             (d / n).write_text("> sam: One.\n")
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("EPISODE_FORMAT_EPISODE_DIR", "writing/two")
     assert draft_cli.main(["fmt", "--check"]) == 0
     assert capsys.readouterr().out.strip() == "already canonical — writing/two/draft10.md"
+
+    monkeypatch.delenv("EPISODE_FORMAT_EPISODE_DIR")
+    assert draft_cli.main(["fmt", "--check"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == "" and "EPISODE_FORMAT_EPISODE_DIR" in captured.err

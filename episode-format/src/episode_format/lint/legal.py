@@ -23,8 +23,10 @@ Tape lines are found with the package's line tokenizer. The label is taken off
 with this module's own SPEAKER pattern, the same on both sides, because the
 check is on bytes: the grammar's reading of a line (sentences, struck text,
 anchors) is not the line as written, and its label is narrower than the labels
-real transcripts carry (`**Sam:**`, `Sam :`). A trailing `{@t}` take anchor is
-text here, so an anchored tape line is not a legal cut.
+real transcripts carry (`**Sam:**`, `Sam :`). A trailing `{@t}` take anchor
+pins the line to a source time for the build and is not tape, so it is set
+aside before the line is compared. Only a trailing one: the build reads an
+anchor nowhere else, so one inside a line is text and fails.
 
 Exit code 0 when every edit is legal, 1 on any violation, 2 when a file is
 missing.
@@ -34,8 +36,8 @@ import re
 import sys
 from typing import List, Optional, Tuple
 
-from episode_format.episode_dir import WRITING_ROOT, active_writing_dir, highest_draft
-from episode_format.token import TokenType, tokenize
+from episode_format.episode_dir import default_episode_dir, highest_draft
+from episode_format.token import TokenType, split_anchor, tokenize
 
 # The Descript build reads a speaker line only as `> Speaker: text`, with a
 # space after the `>` and after the colon. A line that looks like one but lacks
@@ -69,9 +71,10 @@ def beat_of(line_text):
 
 def pieces(text):
     """The substrings of a candidate line that must each match the transcript:
-    drop the 'speaker:' label (not spoken audio; a head-trim starts mid-line),
+    drop a trailing `{@t}` take anchor (a pin for the build, not tape), drop
+    the 'speaker:' label (not spoken audio; a head-trim starts mid-line),
     drop a leading '... ', split on ' ... ' (the one-paragraph join form)."""
-    t = SPEAKER.sub("", text)
+    t = SPEAKER.sub("", split_anchor(text)[0])
     t = re.sub(r"^\.{3,}\s+|^…\s+", "", t)
     return [p.strip() for p in ELLIPSIS_SPLIT.split(t) if p.strip()]
 
@@ -93,15 +96,14 @@ def first_pos(piece, bodies, start_li, start_off):
 
 def run(file: Optional[str] = None, anchor: Optional[str] = None, quiet: bool = False) -> int:
     """Check file against anchor (default: the transcript.md beside it). With
-    no file: the highest draft of the newest episode under ./writing."""
+    no file: the highest draft of the folder in EPISODE_FORMAT_EPISODE_DIR."""
     if file:
         candidate = file
         if anchor is None:
             anchor = os.path.join(os.path.dirname(candidate) or ".", "transcript.md")
     else:
-        d = active_writing_dir()
+        d = default_episode_dir()
         if not d:
-            print(f"No transcript.md found under {WRITING_ROOT}", file=sys.stderr)
             return 2
         candidate = highest_draft(d)
         if anchor is None:

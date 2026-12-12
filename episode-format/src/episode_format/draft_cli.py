@@ -20,8 +20,8 @@ lint runs one check, or every check FILE has the inputs for:
               words when --git or --before is given, glossary when there is a
               glossary; exits non-zero if any of them does
 
-With no FILE, fmt and the legal check take the highest-numbered draftN.md of
-the episode folder under ./writing whose transcript.md changed last.
+With no FILE, fmt and lint take the highest-numbered draftN.md of the episode
+folder named in EPISODE_FORMAT_EPISODE_DIR, and fail when it is not set.
 """
 
 import argparse
@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from episode_format import fmt
-from episode_format.episode_dir import WRITING_ROOT, active_writing_dir, highest_draft
+from episode_format.episode_dir import default_episode_dir, highest_draft
 from episode_format.lint import glossary, legal, words
 
 CHECKS = ["legal", "words", "glossary", "all"]
@@ -48,13 +48,13 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     f = sub.add_parser("fmt", help="canonical whitespace: one block per line, one blank line between")
-    f.add_argument("file", nargs="?", help="draft or transcript (default: the newest episode's highest draft)")
+    f.add_argument("file", nargs="?", help="draft or transcript (default: the highest draft in $EPISODE_FORMAT_EPISODE_DIR)")
     f.add_argument("--check", action="store_true", help="report what would change and exit 1 if anything would")
     f.add_argument("--stdout", action="store_true", help="print the canonical form and leave the file alone")
     f.add_argument("--quiet", action="store_true", help="only the verdict line")
 
     l = sub.add_parser("lint", help="check a draft or transcript against the files beside it")
-    l.add_argument("file", nargs="?", help="draft or transcript (legal: default is the newest episode's highest draft)")
+    l.add_argument("file", nargs="?", help="draft or transcript (legal, all: default is the highest draft in $EPISODE_FORMAT_EPISODE_DIR)")
     l.add_argument("--check", choices=CHECKS, default="all", help="which check (default: all that apply)")
     l.add_argument("--quiet", action="store_true", help="legal: only the verdict lines")
     l.add_argument("--anchor", metavar="TRANSCRIPT", help="legal: the recording's transcript (default: transcript.md beside FILE)")
@@ -91,9 +91,8 @@ def _lint(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 
     # all: every check this file has the inputs for
     if args.file is None:
-        d = active_writing_dir()
+        d = default_episode_dir()
         if not d:
-            print(f"No transcript.md found under {WRITING_ROOT}", file=sys.stderr)
             return 2
         args.file = highest_draft(d)
     if not os.path.isfile(args.file):

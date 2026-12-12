@@ -1,6 +1,6 @@
 # Motion Script docs
 
-Motion Script is the video tool in [Studio](../README.md): it compiles a markdown script, the takes it was spoken on, and a Slidev deck into a video rendered with Remotion. These docs cover it. The Descript toolkit has its own in [descript/docs/](../descript/docs/).
+Motion Script is the video tool in [Studio](../README.md): it compiles a markdown script, the takes it was spoken on, and a Slidev deck into a video, drawn by the native renderer ([`renderer/`](../renderer/README.md), Rust + Skia) or by Remotion. These docs cover it. The Descript toolkit has its own in [descript/docs/](../descript/docs/).
 
 ## How a video is made
 
@@ -18,7 +18,7 @@ Motion Script is the video tool in [Studio](../README.md): it compiles a markdow
    ```
 
 4. **Draw the frame as a deck.** A [Slidev](https://sli.dev/) deck is the whole picture. Slides hold what is drawn (lists, diagrams, code, the layout) and leave holes where the camera and captures play. The deck is captured click by click on a virtual clock.
-5. **Compile, look, render.** `compile` resolves every cue to a time from the transcript's word timings; the planner lays out layers; Remotion renders. Check stills before rendering the whole thing.
+5. **Compile, look, render.** `compile` resolves every cue to a time from the transcript's word timings; the planner lays out layers; the renderer draws them. Check stills before rendering the whole thing.
 
 The format is [msm-spec.md](msm-spec.md), the walk-through is [building-a-video.md](building-a-video.md), and the reasons are in [design-principles.md](design-principles.md).
 
@@ -65,7 +65,7 @@ Four stages, each with a clear job:
 - **Compiler** — deterministic parse of script.md against word-timed transcript. Produces flat tokens and actions. No decisions, no LLM.
 - **Materialize** — turns a deck track's `slide`/`click` actions into a video (Slidev on a virtual clock, segment-cached). Only runs when a `VIDEO` points at a slides file.
 - **Planner** — reads timeline + video metadata (face bounds, dimensions). Produces a stack of z-ordered layers with timed entries. Every visual decision happens here.
-- **Renderer** — feeds composition.json to Remotion. Generic layer engine, no domain logic.
+- **Renderer** — `evaluate()` (`src/compositor/`) turns composition.json into a draw list per frame, and the native renderer (`renderer/`, Rust + Skia) draws it. No domain logic. Remotion, a React layer engine over the same composition, is the other engine (`--engine=remotion`) and the preview.
 
 ## Making a video
 
@@ -82,6 +82,8 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | [composition-model-v2.md](composition-model-v2.md) | Composition format, planner internals, z-order, entry typing |
 | [msm-spec.md](msm-spec.md) | Motion Script Markup — syntax, verbs, directives, anchors |
 | [deck-spec.md](deck-spec.md) | Slide decks as word-anchored tracks: notation, materialize, the over pass, segment caching, `render --changed` |
+| [native-renderer-parity.md](native-renderer-parity.md) | The native renderer against Remotion: sample frames of every real composition, full renders, what a native render does differently, the parity harness |
+| [native-renderer-coverage.md](native-renderer-coverage.md) | What the real compositions use, what the draw list covers, and how each variant scores against Remotion |
 | [transitions.md](transitions.md) | Camera switches and PiP transitions: behaviour, timing, motion blur (notation is in msm-spec) |
 | [descript/docs/](../descript/docs/) | Descript integration — edit maps, transcription, CRDT editing, sync workflow |
 
@@ -89,7 +91,8 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 
 | Doc | What it covers |
 |-----|----------------|
-| [render-performance.md](render-performance.md) | Where time goes (`STUDIO_TRACE`), reading recordings vs proxies, keyframe limits, the render box's settings, dead ends |
+| [render-performance.md](render-performance.md) | Where time goes (`STUDIO_TRACE`), the native engine, reading recordings vs proxies, keyframe limits, the render box's settings, dead ends |
+| [../renderer/README.md](../renderer/README.md) | The native renderer: building it (the pinned toolchain), running it, how it works, what it does to match Remotion |
 | [../render-box/README.md](../render-box/README.md) | Rendering on an EC2 box instead of the laptop: `just box`, cost, setup, the Remotion settings it needs |
 | [../capture/README.md](../capture/README.md) | Scripted screen recordings: a browser driven by a script, a drawn cursor, the cursor log behind `zoom=auto` |
 | [assets.md](assets.md) | Source video storage — DVC, adding new videos, freeing disk space |
@@ -105,5 +108,6 @@ These are designs or explorations — not descriptions of current behavior.
 
 | Doc | Status |
 |-----|--------|
+| [future/native-renderer-roadmap.md](future/native-renderer-roadmap.md) | What comes after the native renderer: native preview, effects, extracted layers, editorial type; nothing built unless it says so |
 | [future/multi-speaker.md](future/multi-speaker.md) | Named video sources work; speaker labels and split-screen are design-only |
 | [layout-problem-statement.md](layout-problem-statement.md) | Overlay layout: how overlays are placed today, why per-component offsets break at other aspect ratios, and a proposed solver (not built) |

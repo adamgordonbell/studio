@@ -8,6 +8,7 @@ pub mod effects;
 pub mod encode;
 pub mod fonts;
 pub mod gpu;
+pub mod layers;
 pub mod overlay;
 pub mod text;
 #[cfg(target_os = "macos")]

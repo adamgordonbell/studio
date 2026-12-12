@@ -316,6 +316,8 @@ impl Renderer {
         }
         // A picture drawn at its own size lands on whole pixels, as the browser snaps a layer that is only moved:
         // a region 1917.4 px wide holding a 1920 px recording shows it pixel for pixel, not a quarter-pixel soft.
+        // The same goes for a picture at exactly half size (a 4K recording in that region): the browser draws its
+        // half-size mip level unscaled, on whole pixels.
         if p.rotation.is_none() && fx.content_blur.is_none() && unscaled(sx * self.k) && unscaled(sy * self.k) {
             let snap = |at: f32, from: f32, s: f32| {
                 let origin = (at - from * s) * self.k;
@@ -349,10 +351,12 @@ impl Renderer {
     }
 }
 
-/// A scale that leaves the picture at its own size (to within a hundredth of a pixel across a 4K frame).
+/// A scale that leaves the picture at its own size, or at exactly a half, a quarter or an eighth of it (to within
+/// a hundredth of a pixel across a 4K frame): the sizes of its mip levels, which the browser also draws unscaled.
 /// STUDIO_RENDER_NO_SNAP turns the snapping off, to measure what it does.
 fn unscaled(s: f32) -> bool {
-    (s - 1.0).abs() < 3e-6 && std::env::var_os("STUDIO_RENDER_NO_SNAP").is_none()
+    [1.0, 0.5, 0.25, 0.125].iter().any(|level| (s / level - 1.0).abs() < 3e-6)
+        && std::env::var_os("STUDIO_RENDER_NO_SNAP").is_none()
 }
 
 fn fill(canvas: &Canvas, f: &Fill) {

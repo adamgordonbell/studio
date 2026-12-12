@@ -47,6 +47,10 @@ pub enum Effect {
         black: f32,
         scale: f32,
     },
+    /// a colour look after the grade (effects.rs): every field optional, absent = the identity
+    Look(Look),
+    /// teeth whitening inside the mouth outline (effects.rs)
+    Teeth(Teeth),
     #[serde(rename_all = "camelCase")]
     Blur {
         sigma_x: f32,
@@ -54,6 +58,34 @@ pub enum Effect {
         stage: String,
         group: Option<String>,
     },
+}
+
+/// src/compositor/types.ts LookEffect
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Look {
+    pub exposure: Option<f32>,
+    pub temperature: Option<f32>,
+    pub tint: Option<f32>,
+    pub contrast: Option<f32>,
+    pub pivot: Option<f32>,
+    pub saturation: Option<f32>,
+    pub lift: Option<[f32; 3]>,
+    pub gamma: Option<[f32; 3]>,
+    pub gain: Option<[f32; 3]>,
+    /// a .cube file under --public
+    pub lut: Option<String>,
+    pub lut_mix: Option<f32>,
+}
+
+/// src/compositor/types.ts TeethEffect: `mouth` is x, y pairs in the source's pixels, a closed curve
+#[derive(Deserialize, Debug, Clone)]
+pub struct Teeth {
+    pub strength: f32,
+    pub lift: f32,
+    pub cavity: f32,
+    pub feather: f32,
+    pub mouth: Vec<f32>,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, Default)]

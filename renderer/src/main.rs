@@ -5,6 +5,7 @@ mod color;
 mod decode;
 mod draw;
 mod drawlist;
+mod effects;
 mod encode;
 mod gpu;
 mod text;

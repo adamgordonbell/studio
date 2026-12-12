@@ -30,6 +30,8 @@ pub struct Renderer {
     /// the canvas scale: output px per layout px
     pub k: f32,
     pub upload_s: f64,
+    /// the look and teeth shaders (effects.rs)
+    fx: crate::effects::Effects,
 }
 
 fn rect(r: &R) -> Rect {
@@ -93,7 +95,7 @@ fn effects(p: &Picture) -> Fx<'_> {
                     fx.group = group.as_deref();
                 }
             }
-            Effect::Blur { .. } => {}
+            Effect::Blur { .. } | Effect::Look(_) | Effect::Teeth(_) => {} // look, teeth: effects.rs
         }
     }
     fx
@@ -143,6 +145,7 @@ fn layer_paint(opacity: f32, blur: Option<(f32, f32)>, blend: Option<BlendMode>)
 impl Renderer {
     pub fn new(backend: Backend, public: &str, fonts_dir: &str, k: f32) -> Renderer {
         let pool = Pool::new(public, backend.wants_rgba());
+        let fx = crate::effects::Effects::new(public);
         Renderer {
             backend,
             pool,
@@ -151,6 +154,7 @@ impl Renderer {
             stills: HashMap::new(),
             k,
             upload_s: 0.0,
+            fx,
         }
     }
 
@@ -343,7 +347,14 @@ impl Renderer {
         };
         // Fast: at the crop's edge the filter reads the picture's own neighbouring pixels, as a clipped larger
         // element does in the browser
-        canvas.draw_image_rect_with_sampling_options(img, Some((&crop, SrcRectConstraint::Fast)), to, sampling, &paint);
+        // a look or teeth whitening: the picture is drawn through their shaders (effects.rs), the grade with them
+        if let Some(shader) = self.fx.shader(p, img, &crop, &to, sampling, fx.grade.as_ref()) {
+            paint.set_color_filter(None);
+            paint.set_shader(shader);
+            canvas.draw_rect(to, &paint);
+        } else {
+            canvas.draw_image_rect_with_sampling_options(img, Some((&crop, SrcRectConstraint::Fast)), to, sampling, &paint);
+        }
         canvas.restore_to_count(saved);
     }
 

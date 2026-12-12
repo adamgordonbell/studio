@@ -59,6 +59,13 @@ pub struct Shaped {
     pub glyphs: Vec<GlyphId>,
     pub xs: Vec<f32>,
     pub width: f32,
+    /// what the face has no glyph for (an emoji), in the face the system falls back to: face, glyphs, pen xs
+    pub fallback: Vec<(Typeface, Vec<GlyphId>, Vec<f32>)>,
+}
+
+/// A character that belongs with the one before it whatever the face: joiners, variation selectors, skin tones.
+fn attaches(c: char) -> bool {
+    matches!(c as u32, 0x200D | 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F)
 }
 
 fn tag(t: &[u8; 4]) -> u32 {
@@ -104,8 +111,39 @@ impl Fonts {
         f
     }
 
-    /// Shape with kerning and the font's default ligatures, as the browser does.
+    /// Shape with kerning and the font's default ligatures, as the browser does. Characters the face lacks (emoji)
+    /// are shaped in the face the system falls back to for them, as the browser's font fallback does.
     pub fn shape(&self, tf: &Typeface, size: f32, text: &str) -> Shaped {
+        let mut out = Shaped { glyphs: vec![], xs: vec![], width: 0.0, fallback: vec![] };
+        // runs of text by whether the face has the characters
+        let mut runs: Vec<(usize, usize, bool)> = Vec::new();
+        for (i, ch) in text.char_indices() {
+            let has = tf.unichar_to_glyph(ch as i32) != 0;
+            let end = i + ch.len_utf8();
+            match runs.last_mut() {
+                Some(r) if r.2 == has || attaches(ch) => r.1 = end,
+                _ => runs.push((i, end, has)),
+            }
+        }
+        for (from, to, has) in runs {
+            let part = &text[from..to];
+            let first = part.chars().next().unwrap_or(' ');
+            let other = if has { None } else { self.mgr.match_family_style_character("", skia_safe::FontStyle::normal(), &["en"], first as i32) };
+            let (glyphs, xs, advance) = self.shape_run(other.as_ref().unwrap_or(tf), size, part);
+            let xs: Vec<f32> = xs.iter().map(|x| x + out.width).collect();
+            match other {
+                Some(face) => out.fallback.push((face, glyphs, xs)),
+                None => {
+                    out.glyphs.extend(glyphs);
+                    out.xs.extend(xs);
+                }
+            }
+            out.width += advance;
+        }
+        out
+    }
+
+    fn shape_run(&self, tf: &Typeface, size: f32, text: &str) -> (Vec<GlyphId>, Vec<f32>, f32) {
         let font = Self::font(tf, size);
         let n = text.len();
         let feats = [Feature { tag: tag(b"kern"), value: 1, start: 0, end: n }];
@@ -120,7 +158,7 @@ impl Fonts {
             f32::MAX,
             &mut h,
         );
-        Shaped { glyphs: h.out.iter().map(|g| g.0).collect(), xs: h.out.iter().map(|g| g.1).collect(), width: h.advance }
+        (h.out.iter().map(|g| g.0).collect(), h.out.iter().map(|g| g.1).collect(), h.advance)
     }
 }
 
@@ -248,6 +286,16 @@ fn glyphs(canvas: &Canvas, s: &Shaped, face: &Typeface, size: f32, x: f32, y: f3
     canvas.draw_glyphs_at(&s.glyphs, pts.as_slice(), (x, y), &Fonts::font(face, size), paint);
 }
 
+/// The fallback runs (emoji): in their own colours, at the fill's alpha, with no stroke.
+fn fallback_glyphs(canvas: &Canvas, s: &Shaped, size: f32, x: f32, y: f32) {
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    for (face, ids, xs) in &s.fallback {
+        let pts: Vec<Point> = xs.iter().map(|gx| Point::new(*gx, 0.0)).collect();
+        canvas.draw_glyphs_at(ids, pts.as_slice(), (x, y), &Fonts::font(face, size), &paint);
+    }
+}
+
 /// Paint a laid-out page (layout px; the canvas carries the render scale).
 pub fn draw(canvas: &Canvas, c: &Caption, l: &Laid) {
     if c.opacity <= 0.0 || l.items.is_empty() {
@@ -344,6 +392,7 @@ pub fn draw(canvas: &Canvas, c: &Caption, l: &Laid) {
                     let mut p = Paint::new(color::parse(&t.color), None);
                     p.set_anti_alias(true);
                     glyphs(canvas, shaped, face, *size, tx, baseline, &p);
+                    fallback_glyphs(canvas, shaped, *size, tx, baseline);
                     if let Some(u) = t.underline.as_ref().filter(|u| u.shown) {
                         let bar = Rect::from_xywh(x, baseline + it.below - fs * 0.1, it.width, fs * 0.1);
                         let rr = RRect::new_rect_xy(bar, fs * 0.05, fs * 0.05);

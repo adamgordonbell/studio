@@ -84,6 +84,7 @@ uv run episode-format to-json draft3.md                # the parsed tree
 uv run episode-format to-json --as paragraphs draft3.md   # one flat entry per paragraph
 uv run episode-format from-json draft3.json            # back to Markdown
 uv run episode-format lint draft3.md                   # quote lines with no speaker label, struck headings
+uv run episode-format draft lint draft3.md             # the checks against other files (next section)
 uv run episode-format to-json --as turns transcript_with_times.md   # the published transcript, with who says each paragraph
 uv run python scripts/catalogue-check.py EPISODES_DIR  # parse and round-trip a folder of episodes
 UPDATE_GOLDEN=1 uv run pytest                          # rewrite the expected outputs after a deliberate change
@@ -92,6 +93,31 @@ UPDATE_GOLDEN=1 uv run pytest                          # rewrite the expected ou
 `to-json` picks the shape from the file name (`layout*.md`, `transcript_with_times*.md`, anything else is a document) or from `--as document|tokens|raw-tokens|layout|lines|turns|paragraphs`. The shapes are defined in [src/episode_format/json_io.py](src/episode_format/json_io.py).
 
 Writing a document back (`Document.raw_string()`) keeps the text of every line as it was read: its ending (`...`, `,`, `-` or none), `~~` and take anchors. The grammar needs each line to end a sentence, so it is given one with a period added; that never reaches the parsed text. What does change: comments go, a hard-wrapped paragraph becomes one line, and blank lines are regular. Written twice, it is stable.
+
+## Format and check a draft
+
+`studio draft` (from a Studio checkout; `episode-format draft` inside this project) formats a draft and checks it against the files beside it. It works on files and needs no project.
+
+```bash
+studio draft fmt draft3.md                 # canonical form, in place: one block per line, one blank line between
+studio draft fmt draft3.md --check         # say what would change, exit 1 if anything would (--stdout prints instead)
+studio draft lint draft3.md                # every check below that draft3.md has the inputs for
+studio draft lint draft3.md --check legal  # every tape line is a cut of transcript.md beside it (--anchor names another)
+studio draft lint transcript.md --check words --git           # no word added, dropped or moved since the last commit
+studio draft lint transcript.md --check words --before old.md # or since another file
+studio draft lint transcript.md --check glossary              # glossary.md terms spelled as the glossary has them
+```
+
+| Check | Holds | Fails on (exit 1) | Only warns |
+|---|---|---|---|
+| `fmt` | Only whitespace changes: the file's tokens are the same before and after, and formatting twice changes nothing | A collapsed line it cannot split with confidence, bytes that are not UTF-8 (exit 3 and up, nothing written) | |
+| `legal` | Every piece of every `>` line is an exact substring of a `>` line of the transcript. You may drop, trim, split, reorder lines and join pieces with ` ... ` | A reworded piece or one with changed punctuation; join pieces out of recording order; a label the build will not read (`>Sam:`, `> Sam:text`) | A join piece under 3 words; a piece that differs only in letter case |
+| `words` | The sequence of words (`[a-z0-9]+`, lowercased) is the same in both versions. Labels, headings, comments, punctuation and line breaks are free | Any word added, removed, replaced or moved | |
+| `glossary` | Each term in `glossary.md` (`Term — note`, one per line) is written on tape as the glossary has it | The same letters written differently; a close near miss of a term of 9 letters or more | Case or hyphen differences (`--forms` lists them) |
+
+`glossary-ignore.md` beside the transcript clears a suspect that is right as it stands: `heard → term`, or `heard` alone. `--unspoken` lists terms never said; `--json` gives the report as JSON. With no file, `fmt` and the legal check take the highest `draftN.md` of the folder under `./writing` whose `transcript.md` changed last.
+
+The formatter and the legal check work on the lines as written, not on the parsed document: one must not change a byte of text and the other compares bytes. The legal and word checks find their lines with the tokenizer; the formatter and the glossary check keep their own line patterns, and each check its own, looser, label pattern (`src/episode_format/fmt.py`, `src/episode_format/lint/`). A take anchor on a tape line is text to the legal check, so an anchored line does not pass it.
 
 ## Conformance
 

@@ -1,0 +1,15 @@
+
+spelling (1)
+  L12    'post office'                → 'postoffice'             Oh, how do I describe myself? Um, I've always been an optimistic, happy-go-lucky, musical type of person with ambitions and stuff like that,
+
+sounds-like (1)
+  L20    'discrepancy'                → 'discrepency'            I had a discrepancy from the previous owner. That I had... that I had to pay, that I had to pay. And I tried to chase him up for this money.
+
+form (1)  — informational
+  L12    'post office'                → 'Post Office'            Oh, how do I describe myself? Um, I've always been an optimistic, happy-go-lucky, musical type of person with ambitions and stuff like that,
+
+unspoken (2 of 7 glossary terms never said on tape)
+  materialised
+  Kubernetes
+
+✗ 2 suspect(s) to fix or ignore (glossary-ignore.md); 2 of 7 glossary terms unspoken

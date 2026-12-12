@@ -19,8 +19,14 @@ export interface MatteChunk {
 
 export interface MatteIndex {
   version: 1;
-  /** what made it: a new analyser version is a new matte (src/tools/matte.ts MATTE_ANALYSER) */
+  /** what made it: a new analyser version is a new matte (src/tools/matte.ts matteAnalyser) */
   analyser: string;
+  /** Vision's quality level ("fast", "balanced", "accurate"): one index per level, beside each other */
+  quality?: string;
+  /** the recording and the file the matte was measured on (its proxy, same timestamps), as public paths: what a
+   *  final render reads to make the matte again at another quality */
+  src?: string;
+  readFrom?: string;
   /** what it cuts out: "person" (later "mic" and others, from a text prompt) */
   name: string;
   /** the recording, by name, and its picture hash (src/lib/cache.ts pictureHash): the matte's key */

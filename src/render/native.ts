@@ -10,7 +10,7 @@ import path from "node:path";
 import { drawListHeader, evaluateFrame, FPS, sourcesIn, SUPPORTED } from "../compositor/evaluate";
 import { probeSources } from "../compositor/probe";
 import { loadMouthTracks } from "../tools/mouth";
-import { loadMattes } from "../tools/matte";
+import { finalMattes, loadMattes } from "../tools/matte";
 import type { Sources } from "../compositor/types";
 import type { Composition } from "../types/composition";
 import { span } from "../lib/trace";
@@ -294,6 +294,13 @@ export function nativeRender(o: RemotionRenderOptions, review?: ReviewStamp): vo
   const frames = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const bin = nativeBinary(o.cwd);
   warnUnsupported(composition);
+  // layers behind the person: the final matte level, made once (docs/layers.md § Quality)
+  if (!o.fast)
+    span("person matte", () => {
+      finalMattes(composition, publicDir, (s) => {
+        console.log(s);
+      });
+    });
 
   const list = `${output}.drawlist.jsonl`;
   span("draw list", () => {

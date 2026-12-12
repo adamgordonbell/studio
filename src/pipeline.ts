@@ -630,6 +630,8 @@ function compilePipeline(
     applyMattes(composition, {
       projectDir,
       outDir,
+      // its proxy, when one is already made (a full-quality render's compile makes none: the recording is read)
+      readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
       log: (s) => {
         console.log(s);
       },

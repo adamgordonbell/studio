@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { isDeckSrc } from "./deck/materialize";
 import { sharedOutDir, toPublicPath } from "./paths";
-import { ensureMatte, MatteUnavailableError } from "./tools/matte";
+import { ensureMatte, matteQualityFor, MatteUnavailableError } from "./tools/matte";
 import type { Composition } from "./types/composition";
 
 type Props = Record<string, unknown>;
@@ -92,7 +92,14 @@ export function stampMattes(composition: Composition, bySrc: Record<string, Reco
 /** Make the mattes the composition's `behind` entries need (Apple Vision, cached by picture hash) and stamp them. */
 export function applyMattes(
   composition: Composition,
-  o: { projectDir: string; outDir: string; readFrom?: (src: string) => string | undefined; log?: (s: string) => void },
+  o: {
+    projectDir: string;
+    outDir: string;
+    /** the public path of the file to measure a recording on (its proxy: the same timestamps, a quarter of the
+     *  pixels to decode), when there is one */
+    readFrom?: (src: string) => string | undefined;
+    log?: (s: string) => void;
+  },
 ): Composition {
   composition = blurBackdropsBehind(composition);
   const windows = behindWindows(composition);
@@ -106,11 +113,15 @@ export function applyMattes(
     for (const [src, ranges] of Object.entries(sourceRangesUnder(composition, w))) {
       const abs = path.resolve(o.projectDir, src);
       if (!existsSync(abs)) continue;
+      const readFrom = o.readFrom?.(src);
       try {
         const file = ensureMatte(abs, {
           analysisDir: sharedOutDir(o.projectDir, o.outDir, "analysis"),
           rangesMs: ranges,
-          readFrom: o.readFrom?.(src),
+          quality: matteQualityFor(false),
+          readFrom: readFrom && path.resolve(o.projectDir, readFrom),
+          publicSrc: src,
+          publicReadFrom: readFrom,
           log: o.log,
         });
         if (file) (bySrc[src] ??= {})[name] = toPublicPath(o.projectDir, file);

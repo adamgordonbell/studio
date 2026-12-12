@@ -2,12 +2,15 @@
  * Layers behind the person (docs/layers.md): `behind=person` on a cue, the matte index lookup, the stretches compile
  * analyses, and the occluder op evaluate() puts over the ops marked behind.
  */
+import { mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
 import { evaluateFrame } from "../src/compositor/evaluate";
 import { matteFrameAt, type MatteIndex } from "../src/compositor/matte";
 import { behindOf } from "../src/compiler/resolve";
 import { behindWindows, blurBackdropsBehind, sourceRangesUnder, stampMattes } from "../src/layers";
-import { mergeRanges, missingRanges } from "../src/tools/matte";
+import { atQuality, loadMattes, matteQualityFor, mergeRanges, missingRanges } from "../src/tools/matte";
 import type { Composition, Layer } from "../src/types/composition";
 import type { DrawOp, OccluderOp, Op, Sources } from "../src/compositor/types";
 
@@ -118,6 +121,39 @@ describe("the matte index", () => {
       [4, 6],
       [8, 10],
     ]);
+  });
+});
+
+describe("matte quality", () => {
+  it(".balanced by default for compile and final render; .accurate only when asked", () => {
+    expect(matteQualityFor(false, {})).toBe("balanced");
+    expect(matteQualityFor(true, {})).toBe("balanced");
+    expect(matteQualityFor(true, { STUDIO_MATTE_FINAL: "accurate" })).toBe("accurate");
+    expect(matteQualityFor(false, { STUDIO_MATTE_FINAL: "accurate" })).toBe("balanced");
+    expect(matteQualityFor(true, { STUDIO_MATTE: "fast" })).toBe("fast");
+    expect(matteQualityFor(false, { STUDIO_MATTE: "nonsense" })).toBe("balanced");
+    expect(atQuality(".studio/analysis/abc.person.balanced.json", "accurate")).toBe(
+      ".studio/analysis/abc.person.accurate.json",
+    );
+  });
+  it("whatever draws takes the best level made that covers the named one", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "mattes-"));
+    const at = (q: string, ranges: [number, number][]) => {
+      const m = { ...index, quality: q, ranges };
+      writeFileSync(path.join(dir, `abc.person.${q}.json`), JSON.stringify(m));
+      return m;
+    };
+    const comp = (p: string) =>
+      ({
+        layers: [{ entries: [{ component: "video", props: { src: "head.mp4", mattes: { person: p } } }] }],
+      }) as unknown as Composition;
+    at("balanced", [[10000, 20000]]);
+    // an .accurate matte over only part of it: the named .balanced one draws
+    at("accurate", [[10000, 15000]]);
+    expect(loadMattes(comp("abc.person.balanced.json"), dir)["abc.person.balanced.json"].quality).toBe("balanced");
+    // once .accurate covers it, .accurate draws, under the path named
+    at("accurate", [[9500, 20500]]);
+    expect(loadMattes(comp("abc.person.balanced.json"), dir)["abc.person.balanced.json"].quality).toBe("accurate");
   });
 });
 

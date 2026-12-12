@@ -38,6 +38,9 @@ pub struct Header {
 fn one() -> f32 {
     1.0
 }
+fn montserrat() -> String {
+    "Montserrat".into()
+}
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -155,8 +158,8 @@ pub struct Token {
     pub code: bool,
     pub badge: Option<String>,
 }
-/// One caption page. The face is always the bundled Montserrat, as CaptionPhrase.tsx sets it (the list's
-/// fontFamily says so and is not read).
+/// One caption page. The face is `font_family` at `font_weight` from the header's fonts (fonts.rs); a list from
+/// before those were in the header gets the bundled Montserrat from --fonts.
 #[derive(Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Caption {
@@ -165,6 +168,8 @@ pub struct Caption {
     pub max_width: f32,
     pub max_font_size: f32,
     pub longest_word: String,
+    #[serde(default = "montserrat")]
+    pub font_family: String,
     pub font_weight: u32,
     pub line_height: f32,
     pub stroke_ratio: Option<f32>,

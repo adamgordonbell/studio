@@ -4,6 +4,7 @@
 //! measuring, the fit to the longest word, wrapping inline blocks into centred lines, and the paint order.
 use crate::color;
 use crate::drawlist::{Caption, Token};
+use crate::fonts::FontSet;
 use anyhow::{anyhow, Result};
 use skia_safe::shaper::run_handler::{Buffer, RunHandler, RunInfo};
 use skia_safe::{
@@ -18,6 +19,8 @@ pub struct Fonts {
     faces: HashMap<u32, Typeface>,
     mono: Option<Typeface>,
     shaper: Shaper,
+    /// the draw list's own font files (fonts.rs): when set, the only faces used
+    set: Option<FontSet>,
 }
 
 /// The bundled Montserrat files by CSS weight; a weight with no file of its own takes the nearest.
@@ -84,10 +87,19 @@ impl Fonts {
         let mgr = FontMgr::new();
         let shaper =
             skia_safe::shapers::hb::shape_dont_wrap_or_reorder(mgr.clone()).unwrap_or_else(|| Shaper::new(None));
-        Fonts { mgr, dir: dir.into(), faces: HashMap::new(), mono: None, shaper }
+        Fonts { mgr, dir: dir.into(), faces: HashMap::new(), mono: None, shaper, set: None }
     }
 
-    pub fn face(&mut self, weight: u32) -> Result<Typeface> {
+    /// The draw list's fonts from its header line (none in a list from before: --fonts and the system, as before).
+    pub fn use_header(&mut self, header: &str, public: &str) -> Result<()> {
+        self.set = FontSet::from_header(header, &self.dir, public, &self.mgr)?;
+        Ok(())
+    }
+
+    pub fn face(&mut self, family: &str, weight: u32) -> Result<Typeface> {
+        if let Some(set) = &mut self.set {
+            return set.face(family, weight)?.ok_or_else(|| anyhow!("caption font: the draw list has no {family}"));
+        }
         let (w, file) = *WEIGHTS.iter().min_by_key(|(w, _)| w.abs_diff(weight)).unwrap();
         if let Some(t) = self.faces.get(&w) {
             return Ok(t.clone());
@@ -103,11 +115,15 @@ impl Fonts {
     }
 
     /// The code pill's face: the first installed of the families the component names, then the system's monospace.
+    /// (A family of the stack the draw list names comes from its fonts; Studio bundles none, so otherwise the
+    /// system's, as Chrome does: docs/fonts.md.)
     fn mono(&mut self) -> Option<Typeface> {
         if self.mono.is_none() {
-            self.mono = ["JetBrains Mono", "SF Mono", "Fira Code", "Menlo", "Courier New", "monospace"]
-                .iter()
-                .find_map(|f| self.mgr.match_family_style(f, skia_safe::FontStyle::bold()));
+            let stack = ["JetBrains Mono", "SF Mono", "Fira Code", "Menlo", "Courier New", "monospace"];
+            self.mono =
+                self.set.as_mut().and_then(|s| s.first_of(&stack, 700)).or_else(|| {
+                    stack.iter().find_map(|f| self.mgr.match_family_style(f, skia_safe::FontStyle::bold()))
+                });
         }
         self.mono.clone()
     }
@@ -138,10 +154,13 @@ impl Fonts {
         for (from, to, has) in runs {
             let part = &text[from..to];
             let first = part.chars().next().unwrap_or(' ');
-            let other = if has {
-                None
-            } else {
-                self.mgr.match_family_style_character("", skia_safe::FontStyle::normal(), &["en"], first as i32)
+            let other = match (&self.set, has) {
+                (_, true) => None,
+                // the draw list's fallback chain, and nothing else
+                (Some(set), false) => set.fallback_for(first),
+                (None, false) => {
+                    self.mgr.match_family_style_character("", skia_safe::FontStyle::normal(), &["en"], first as i32)
+                }
             };
             let (glyphs, xs, advance) = self.shape_run(other.as_ref().unwrap_or(tf), size, part);
             let xs: Vec<f32> = xs.iter().map(|x| x + out.width).collect();
@@ -219,10 +238,10 @@ pub struct Laid {
 /// Lay one page out. `badge`: loads a badge image by its path under the public dir.
 pub fn layout(c: &Caption, fonts: &mut Fonts, badge: &mut dyn FnMut(&str) -> Option<Image>) -> Result<Laid> {
     // fitText: the longest word at 100 px, regular weight (the component passes no weight), scaled to the width
-    let regular = fonts.face(400)?;
+    let regular = fonts.face(&c.font_family, 400)?;
     let w100 = fonts.shape(&regular, 100.0, &c.longest_word).width;
     let fs = if w100 > 0.0 { c.max_font_size.min(c.max_width / w100 * 100.0) } else { c.max_font_size };
-    let face = fonts.face(c.font_weight)?;
+    let face = fonts.face(&c.font_family, c.font_weight)?;
     let line_h = c.line_height * fs;
     let (strut_above, strut_below) = strut(&face, fs, line_h);
     let space = fonts.shape(&face, fs, " ").width;

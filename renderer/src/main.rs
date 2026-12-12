@@ -6,6 +6,7 @@ mod decode;
 mod draw;
 mod drawlist;
 mod encode;
+mod fonts;
 mod gpu;
 mod text;
 #[cfg(target_os = "macos")]
@@ -24,7 +25,8 @@ const USAGE: &str = "studio-render --drawlist <file.jsonl | -> --public <dir> [-
   --out        the video: H.264 as Studio's Remotion renders are (CRF 14 unless --crf), with the list's audio
   --png-dir    every frame as <dir>/frame-<number>.png (lossless; with or without --out)
   --still      the list's first frame as one PNG
-  --fonts      the caption fonts' folder (default: src/renderer/fonts beside this package)
+  --fonts      Studio's bundled fonts (default: src/renderer/fonts beside this package): the header's studio: files,
+               or for a list whose header names no fonts, the caption fonts
   --scale      output pixels per layout pixel, on top of the list's renderScale (0.5 for a --fast render)
   --encoder    lossless: x264 RGB at qp 0, no audio, for comparing pixels; vt: VideoToolbox H.264
   --backend    metal (the default on a Mac) or cpu (Skia's rasteriser)
@@ -88,6 +90,7 @@ fn run(a: &Args) -> Result<()> {
     let backend_name = backend.name();
     let fonts = a.get("--fonts").map(str::to_string).unwrap_or_else(default_fonts);
     let mut r = draw::Renderer::new(backend, public, &fonts, k);
+    r.fonts.use_header(&first, public)?;
     // VideoToolbox frames stay on the GPU: the CPU backend has no use for them
     let decode = match a.get("--decode").unwrap_or("ffmpeg") {
         "vt" if !r.backend.on_gpu() => {

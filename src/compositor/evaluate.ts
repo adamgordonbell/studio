@@ -12,6 +12,7 @@
 // (title cards, lists, …): they are counted in the header's `unsupported`. docs/native-renderer-coverage.md has
 // what the real compositions use and what has been checked against Remotion.
 
+import { drawListFonts } from "./fonts";
 import type {
   CaptionProps,
   Composition,
@@ -1071,6 +1072,7 @@ export function drawListHeader(composition: Composition, sources: Sources, fps =
     sources,
     audio: audioTracks(composition, fps),
     unsupported,
+    ...drawListFonts(composition),
   };
 }
 

@@ -1,0 +1,24 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "I got angry. I got really angry and upset with how he was treating me. ... I got angry with how he was treating me.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "I simply had had enough. ... I had just had enough of him. ... And so I took the latter.",
+      "struck": "none",
+      "anchor": 2243.39
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "format": "episode-format.document",
+  "version": 1,
+  "sections": [
+    {
+      "heading": null,
+      "subheading": "Content Mapping Reference",
+      "subsections": []
+    },
+    {
+      "heading": null,
+      "subheading": "Introduction Sources:",
+      "subsections": [
+        {
+          "type": "LIST",
+          "paragraphs": [
+            {
+              "type": "LIST",
+              "speaker": "",
+              "line_no": 5,
+              "sentences": [
+                {
+                  "text": "\"The First Idea\" (lines 5-40 in notes.md)",
+                  "line_no": 4,
+                  "sentence_no": 1,
+                  "line_break": true
+                },
+                {
+                  "text": "- \"The Second Idea: How It Grows\" (lines 58-99)",
+                  "line_no": 5,
+                  "sentence_no": 2,
+                  "line_break": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": null,
+      "subheading": "Part 1 Sources:",
+      "subsections": [
+        {
+          "type": "LIST",
+          "paragraphs": [
+            {
+              "type": "LIST",
+              "speaker": "",
+              "line_no": 10,
+              "sentences": [
+                {
+                  "text": "\"The Third Idea\" (lines 85-95)",
+                  "line_no": 8,
+                  "sentence_no": 1,
+                  "line_break": true
+                },
+                {
+                  "text": "- \"The Fourth Idea\" (lines 256-269)",
+                  "line_no": 9,
+                  "sentence_no": 2,
+                  "line_break": true
+                },
+                {
+                  "text": "- \"The Fifth Idea\" (lines 265-269)",
+                  "line_no": 10,
+                  "sentence_no": 3,
+                  "line_break": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

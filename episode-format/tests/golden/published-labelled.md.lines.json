@@ -1,0 +1,158 @@
+{
+  "format": "episode-format.lines",
+  "version": 1,
+  "lines": [
+    {
+      "line_no": 1,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 2,
+      "kind": "heading",
+      "speaker": null,
+      "timestamp": "00:00",
+      "text": "## **When Computers Have The Final Say**",
+      "raw": "## **When Computers Have The Final Say** <!--(00:00)-->"
+    },
+    {
+      "line_no": 3,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 4,
+      "kind": "narration_speaker",
+      "speaker": "Adam",
+      "timestamp": null,
+      "text": "Hi, this is CoRecursive, and I'm Adam Gordon Bell. Each episode is usually about a piece of software being built. Have you ever had a computer tell you you're wrong? Insist that you're wrong, even when you know you're right? Maybe you try to log in, and it says your password's wrong, or your payment gets declined for no reason.",
+      "raw": "**Adam:** Hi, this is CoRecursive, and I'm Adam Gordon Bell. Each episode is usually about a piece of software being built. Have you ever had a computer tell you you're wrong? Insist that you're wrong, even when you know you're right? Maybe you try to log in, and it says your password's wrong, or your payment gets declined for no reason."
+    },
+    {
+      "line_no": 5,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 6,
+      "kind": "narration",
+      "speaker": null,
+      "timestamp": null,
+      "text": "I had this with a bank whose reset password button truncated the password before hashing it, or so I later found out when I wasn't able to log in because the login form didn't do the same truncation. But these things happen, right? Your payment gets declined for no reason. It's frustrating, but you call support, they figure it out, or you reset your password again, and you move on.",
+      "raw": "I had this with a bank whose reset password button truncated the password before hashing it, or so I later found out when I wasn't able to log in because the login form didn't do the same truncation. But these things happen, right? Your payment gets declined for no reason. It's frustrating, but you call support, they figure it out, or you reset your password again, and you move on."
+    },
+    {
+      "line_no": 7,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 8,
+      "kind": "narration",
+      "speaker": null,
+      "timestamp": null,
+      "text": "If you build software, or even if you don't, I think that you know that bugs happen. But what happens if the systems we build end up being trusted more than the people using them?",
+      "raw": "If you build software, or even if you don't, I think that you know that bugs happen. But what happens if the systems we build end up being trusted more than the people using them?"
+    },
+    {
+      "line_no": 9,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 10,
+      "kind": "narration_speaker",
+      "speaker": "Adam",
+      "timestamp": null,
+      "text": "So, can you tell me your name and how would you describe yourself in 30 seconds?",
+      "raw": "**Adam:** So, can you tell me your name and how would you describe yourself in 30 seconds?"
+    },
+    {
+      "line_no": 11,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 12,
+      "kind": "narration_speaker",
+      "speaker": "Guest",
+      "timestamp": null,
+      "text": "I had a discrepancy from the previous owner. That I had... that I had to pay, that I had to pay. And I tried to chase him up for this money. But, uh, of course it never materialized. So I had to pay about 600 pounds of his debt, as in, I'd only been in there about a week.",
+      "raw": "**Guest:** I had a discrepancy from the previous owner. That I had... that I had to pay, that I had to pay. And I tried to chase him up for this money. But, uh, of course it never materialized. So I had to pay about 600 pounds of his debt, as in, I'd only been in there about a week."
+    },
+    {
+      "line_no": 13,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 14,
+      "kind": "heading",
+      "speaker": null,
+      "timestamp": "03:32",
+      "text": "## **The Village Dream That Became A Nightmare**",
+      "raw": "## **The Village Dream That Became A Nightmare** <!--(03:32)-->"
+    },
+    {
+      "line_no": 15,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 16,
+      "kind": "narration",
+      "speaker": null,
+      "timestamp": null,
+      "text": "It could be something that he could do for decades.",
+      "raw": "It could be something that he could do for decades."
+    },
+    {
+      "line_no": 17,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 18,
+      "kind": "narration_speaker",
+      "speaker": "Adam",
+      "timestamp": null,
+      "text": "And was this hard for you? Like, mentally, emotionally?",
+      "raw": "**Adam:** And was this hard for you? Like, mentally, emotionally?"
+    },
+    {
+      "line_no": 19,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    }
+  ]
+}

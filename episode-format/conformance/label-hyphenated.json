@@ -1,0 +1,33 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Bridge",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Jean-Luc",
+      "text": "Make it so.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Bridge",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Mary-Jo-2",
+      "text": "Is that an order?",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Bridge",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Jean-Luc",
+      "text": "It is.",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

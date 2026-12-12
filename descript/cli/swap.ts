@@ -31,7 +31,7 @@ import fs from "node:fs";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { parseDraft } from "../lib/build/build-composition.js";
+import { buildSegments } from "../lib/build/build-composition.js";
 import { validateDraft, formatDraftViolations } from "../lib/build/validate-draft.js";
 import { draftLines, findDraftLine, lineSegments, routeAlignment, takeText, findTakes, formatAnchor } from "../lib/build/draft-lines.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
@@ -69,7 +69,7 @@ async function main(): Promise<void> {
     console.error(formatDraftViolations(violations, options.draft));
     process.exit(1);
   }
-  const segments = parseDraft(markdown);
+  const segments = buildSegments(markdown);
   const line = findDraftLine(draftLines(markdown), sel);
   const lineSegs = lineSegments(segments, line);
   console.log(`Line L${line.first}${line.last > line.first ? `–${line.last}` : ""} ${line.speaker ?? "narration"}: ${line.text.length > 90 ? line.text.slice(0, 89) + "…" : line.text}`);

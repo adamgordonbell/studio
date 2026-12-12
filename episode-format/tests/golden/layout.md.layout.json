@@ -1,0 +1,81 @@
+{
+  "format": "episode-format.layout",
+  "version": 1,
+  "legacy": false,
+  "active": "primary",
+  "layouts": [
+    {
+      "name": "primary",
+      "content": "# Intro\nHi, this is CoRecursive, and I'm Adam Gordon Bell.\n\n[[ Scene: start with the plan, before any of the trouble.\nKeep it short. ]]\n\n## W A Section The Transcript Lacks\n## A Early Life and Self-Description *\n\nBut before he could make that decision, he did some homework.\n\n# The Trouble\n[[ Edit note: use only the first two lines ]]\n## B1 First Trouble **\n## C Stress and Anxiety **",
+      "notes": [
+        "Scene: start with the plan, before any of the trouble.\nKeep it short.",
+        "Edit note: use only the first two lines"
+      ],
+      "entries": [
+        {
+          "kind": "arc",
+          "title": "Intro"
+        },
+        {
+          "kind": "prose",
+          "text": "Hi, this is CoRecursive, and I'm Adam Gordon Bell."
+        },
+        {
+          "kind": "section",
+          "key": "W",
+          "title": "A Section The Transcript Lacks",
+          "stars": 0
+        },
+        {
+          "kind": "section",
+          "key": "A",
+          "title": "Early Life and Self-Description",
+          "stars": 1
+        },
+        {
+          "kind": "prose",
+          "text": "But before he could make that decision, he did some homework."
+        },
+        {
+          "kind": "arc",
+          "title": "The Trouble"
+        },
+        {
+          "kind": "section",
+          "key": "B1",
+          "title": "First Trouble",
+          "stars": 2
+        },
+        {
+          "kind": "section",
+          "key": "C",
+          "title": "Stress and Anxiety",
+          "stars": 2
+        }
+      ]
+    },
+    {
+      "name": "minimal",
+      "content": "# Trouble\n## B1 First Trouble **\n## C Stress and Anxiety **",
+      "notes": [],
+      "entries": [
+        {
+          "kind": "arc",
+          "title": "Trouble"
+        },
+        {
+          "kind": "section",
+          "key": "B1",
+          "title": "First Trouble",
+          "stars": 2
+        },
+        {
+          "kind": "section",
+          "key": "C",
+          "title": "Stress and Anxiety",
+          "stars": 2
+        }
+      ]
+    }
+  ]
+}

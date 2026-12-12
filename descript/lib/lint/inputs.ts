@@ -39,11 +39,11 @@ import { readTrackLabels, labelsDirFor, type TileLabel } from "../labels.js";
 import { localProjectId } from "../project-local-id.js";
 import fs from "node:fs";
 import { draftPathFor, transcriptPathFor } from "../build/draft-registry.js";
-import { parseDraft } from "../build/build-composition.js";
+import { buildSegments } from "../build/build-composition.js";
 
 /** A draft's spoken lines (quotes and narration), in order; headings and comments dropped. */
 const draftLines = (markdown: string): string[] =>
-  parseDraft(markdown)
+  buildSegments(markdown)
     .filter((s) => s.type === "speech")
     .map((s) => s.text);
 
@@ -156,7 +156,7 @@ export function lintInputs(src: LintSources): AllInputs {
         t = p
           ? {
               path: p,
-              turns: parseDraft(fs.readFileSync(p, "utf8"))
+              turns: buildSegments(fs.readFileSync(p, "utf8"))
                 .filter((s) => s.type === "speech")
                 .map((s) => ({ speaker: s.speaker, text: s.text })),
             }

@@ -78,6 +78,63 @@ describe("validateDraft", () => {
     });
   });
 
+  describe("rule: unlabelled-quote", () => {
+    it("flags a `> text` line with no speaker label, by line", () => {
+      const md = [
+        "> Adam: The first rule is this:", // 1
+        ">", // 2: a bare `>` is a paragraph break
+        "> never skip the count.", // 3
+        "", // 4
+        "> so he said: go away.", // 5: not a label
+        "", // 6
+        "> One Two Three Four: no.", // 7: four words is not a name
+        "", // 8
+        "~~> struck, and still no label~~", // 9
+      ].join("\n");
+      const hits = validateDraft(md).filter((v) => v.rule === "unlabelled-quote");
+      expect(hits.map((v) => v.line)).toEqual([3, 5, 7, 9]);
+      expect(hits[0].excerpt).toBe("> never skip the count.");
+      expect(hits[0].hint).toMatch(/no speaker label/);
+    });
+
+    it("accepts every label the parser reads, struck lines, and quotes inside comments", () => {
+      const md = [
+        "> adam: one",
+        ">Adam:two",
+        ">> Adam: three",
+        "> Adam Bell: four",
+        "> Adam and Don: five",
+        "> **Adam:** six",
+        "~~> Adam: seven~~",
+        "<!-- cut: > no label in here",
+        "> nor here -->",
+        "Narration with a > in it.",
+      ].join("\n\n");
+      expect(validateDraft(md)).toEqual([]);
+    });
+  });
+
+  describe("rule: struck-heading", () => {
+    it("flags a heading struck out whole, by line", () => {
+      const md = ["~~# Intro~~", "", "~~Struck narration.~~", "", "  ~~ ## Part (A)~~", "", "# Kept", "", "> Sam: Hello."].join("\n");
+      const hits = validateDraft(md).filter((v) => v.rule === "struck-heading");
+      expect(hits.map((v) => v.line)).toEqual([1, 5]);
+      expect(hits[0].excerpt).toBe("~~# Intro~~");
+      expect(hits[0].hint).toMatch(/delete the line/);
+    });
+
+    it("leaves struck text in a heading, struck narration, `#` inside a strike, and comments", () => {
+      const md = [
+        "# A ~~struck~~ word",
+        "~~Narration, all struck.~~",
+        "~~#1 on the list~~",
+        "> Sam: ~~# not a heading~~",
+        "<!-- ~~# Intro~~ -->",
+      ].join("\n\n");
+      expect(validateDraft(md)).toEqual([]);
+    });
+  });
+
   describe("output", () => {
     it("sorts violations by line number", () => {
       const md = ["> Don: {--bad--} line", "", "> Adam: a > Don: b > Adam: c"].join("\n");
@@ -101,6 +158,8 @@ describe("validateDraft", () => {
       "criticmarkup",
       "collapsed-heading",
       "collapsed-turns",
+      "unlabelled-quote",
+      "struck-heading",
     ]);
   });
 });

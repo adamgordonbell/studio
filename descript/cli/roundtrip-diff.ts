@@ -11,7 +11,7 @@
 
 import fs from "node:fs";
 import { formatTime } from "../lib/utils.js";
-import { parseDraft } from "../lib/build-composition.js";
+import { buildSegments } from "../lib/build-composition.js";
 import type { GoldenQuote } from "../lib/types.js";
 
 function main() {
@@ -23,7 +23,7 @@ function main() {
 
   const fixture = JSON.parse(fs.readFileSync(fixturePath, "utf-8"));
   const draftMd = fs.readFileSync(draftPath, "utf-8");
-  const segments = parseDraft(draftMd);
+  const segments = buildSegments(draftMd);
 
   const quotes: GoldenQuote[] = fixture.quotes;
 

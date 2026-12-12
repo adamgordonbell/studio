@@ -1,0 +1,203 @@
+{
+  "format": "episode-format.document",
+  "version": 1,
+  "sections": [
+    {
+      "heading": null,
+      "subheading": "**When Computers Have The Final Say**",
+      "subsections": [
+        {
+          "type": "NARRATION",
+          "paragraphs": [
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 4,
+              "sentences": [
+                {
+                  "text": "**Adam:** Hi, this is CoRecursive, and I'm Adam Gordon Bell.",
+                  "line_no": 4,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "Each episode is usually about a piece of software being built.",
+                  "line_no": 4,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "Have you ever had a computer tell you you're wrong?",
+                  "line_no": 4,
+                  "sentence_no": 3,
+                  "line_break": false
+                },
+                {
+                  "text": "Insist that you're wrong, even when you know you're right?",
+                  "line_no": 4,
+                  "sentence_no": 4,
+                  "line_break": false
+                },
+                {
+                  "text": "Maybe you try to log in, and it says your password's wrong, or your payment gets declined for no reason.",
+                  "line_no": 4,
+                  "sentence_no": 5,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 6,
+              "sentences": [
+                {
+                  "text": "I had this with a bank whose reset password button truncated the password before hashing it, or so I later found out when I wasn't able to log in because the login form didn't do the same truncation.",
+                  "line_no": 6,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "But these things happen, right?",
+                  "line_no": 6,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "Your payment gets declined for no reason.",
+                  "line_no": 6,
+                  "sentence_no": 3,
+                  "line_break": false
+                },
+                {
+                  "text": "It's frustrating, but you call support, they figure it out, or you reset your password again, and you move on.",
+                  "line_no": 6,
+                  "sentence_no": 4,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 8,
+              "sentences": [
+                {
+                  "text": "If you build software, or even if you don't, I think that you know that bugs happen.",
+                  "line_no": 8,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "But what happens if the systems we build end up being trusted more than the people using them?",
+                  "line_no": 8,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 10,
+              "sentences": [
+                {
+                  "text": "**Adam:** So, can you tell me your name and how would you describe yourself in 30 seconds?",
+                  "line_no": 10,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 12,
+              "sentences": [
+                {
+                  "text": "**Guest:** I had a discrepancy from the previous owner.",
+                  "line_no": 12,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "That I had...",
+                  "line_no": 12,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "that I had to pay, that I had to pay.",
+                  "line_no": 12,
+                  "sentence_no": 3,
+                  "line_break": false
+                },
+                {
+                  "text": "And I tried to chase him up for this money.",
+                  "line_no": 12,
+                  "sentence_no": 4,
+                  "line_break": false
+                },
+                {
+                  "text": "But, uh, of course it never materialized.",
+                  "line_no": 12,
+                  "sentence_no": 5,
+                  "line_break": false
+                },
+                {
+                  "text": "So I had to pay about 600 pounds of his debt, as in, I'd only been in there about a week.",
+                  "line_no": 12,
+                  "sentence_no": 6,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": null,
+      "subheading": "**The Village Dream That Became A Nightmare**",
+      "subsections": [
+        {
+          "type": "NARRATION",
+          "paragraphs": [
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 16,
+              "sentences": [
+                {
+                  "text": "It could be something that he could do for decades.",
+                  "line_no": 16,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 18,
+              "sentences": [
+                {
+                  "text": "**Adam:** And was this hard for you?",
+                  "line_no": 18,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "Like, mentally, emotionally?",
+                  "line_no": 18,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

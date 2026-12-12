@@ -1,0 +1,277 @@
+{
+  "format": "episode-format.document",
+  "version": 1,
+  "sections": [
+    {
+      "heading": "Intro",
+      "subheading": "Cold Open",
+      "subsections": [
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Adam",
+              "line_no": 7,
+              "sentences": [
+                {
+                  "text": "I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know?",
+                  "line_no": 7,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "That...",
+                  "line_no": 7,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 9,
+              "sentences": [
+                {
+                  "text": "Right.",
+                  "line_no": 9,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "Yeah.",
+                  "line_no": 9,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "Well, it turns out that the things that you're working with are actually people, and the computers are just the tool that you all use.",
+                  "line_no": 9,
+                  "sentence_no": 3,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 11,
+              "sentences": [
+                {
+                  "text": "If you're not building relationships, what are you doing?",
+                  "line_no": 11,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "Like this is your life.",
+                  "line_no": 11,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "You get one shot.",
+                  "line_no": 11,
+                  "sentence_no": 3,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Intro",
+      "subheading": "Real Intro",
+      "subsections": [
+        {
+          "type": "NARRATION",
+          "paragraphs": [
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 15,
+              "sentences": [
+                {
+                  "text": "But she's right, you know?",
+                  "line_no": 15,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "On every team I've been on, the most I've learned, the most we've accomplished has always come from communication, from talking.",
+                  "line_no": 15,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 17,
+              "sentences": [
+                {
+                  "text": "I don't always ask for help when I need some because I wanna figure it out on my own",
+                  "line_no": 17,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 19,
+              "sentences": [
+                {
+                  "text": "It turns out that, yeah, we work best when we work with people, when we talk together, when we have shared priorities and shared goals.",
+                  "line_no": 19,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": "Coasting (D)",
+      "subsections": [
+        {
+          "type": "NARRATION",
+          "paragraphs": [
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 24,
+              "sentences": [
+                {
+                  "text": "The problem is she's coasting and somebody has noticed.",
+                  "line_no": 24,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 26,
+              "sentences": [
+                {
+                  "text": "I simply had had enough.",
+                  "line_no": 26,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "I'd had enough of this guy.",
+                  "line_no": 26,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "I had just had enough of him.",
+                  "line_no": 26,
+                  "sentence_no": 3,
+                  "line_break": false
+                }
+              ],
+              "anchor": "2243.39"
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 28,
+              "sentences": [
+                {
+                  "text": "I got angry.",
+                  "line_no": 28,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "I got really angry and upset with how he was treating me.",
+                  "line_no": 28,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "... I got angry with how he was treating me.",
+                  "line_no": 28,
+                  "sentence_no": 3,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "NARRATION",
+          "paragraphs": [
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 30,
+              "sentences": [
+                {
+                  "text": "Turns out flow is the feeling that she's been missing this whole time.",
+                  "line_no": 30,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "She's been coasting, and she gets it back out of pure spite.",
+                  "line_no": 30,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 32,
+              "sentences": [
+                {
+                  "text": "And sure enough, that meant that I finished all my sprint tasks, which fine, that's great.",
+                  "line_no": 32,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Adam",
+              "line_no": 34,
+              "sentences": [
+                {
+                  "text": "What did that feel like?",
+                  "line_no": 34,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

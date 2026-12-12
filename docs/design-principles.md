@@ -118,6 +118,8 @@ Components own everything about their own presentation. Enter/exit transitions, 
 
 This is the React component model applied honestly. Components are self-contained, independently testable, and composable. The composition describes *what* and *when*. Components decide *how*.
 
+The native engine keeps the same split with different parts: `evaluate()` asks each component's TypeScript for its draw ops at a time, and the Rust renderer draws the ops without knowing what a component is.
+
 ## Why three stages
 
 The pipeline is a lowering sequence. Each stage drops the abstractions of the one before it and produces a more concrete representation:
@@ -136,6 +138,6 @@ This is the same pattern as a programming language compiler (source → IR → m
 
 **Frontend portability.** The composition is frontend-agnostic. The script pipeline is one producer; a GUI editor, a template system, or a programmatic API could be others. The renderer doesn't care who produced the composition.
 
-**Renderer portability.** The composition is also renderer-agnostic. It's a data structure describing layers, timing, and props. Today Remotion renders it. Tomorrow something else could, because the composition doesn't encode React concepts — it encodes video structure.
+**Renderer portability.** The composition is also renderer-agnostic. It's a data structure describing layers, timing, and props. Two engines render it: the native renderer (`evaluate()` lowers it to a draw list that Rust + Skia draws) and Remotion (React components). That works because the composition doesn't encode React concepts — it encodes video structure.
 
 The alternative — a monolith that reads the script and directly produces frames — is what every "simple" video tool starts with. It works for one video style. Then you add a second style and the conditionals start. Then a third and the interaction bugs start. The pipeline exists to make the 15th visual effect as easy to add as the first.

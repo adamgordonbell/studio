@@ -1,12 +1,12 @@
 // The native engine: the composition evaluated to a draw list (src/compositor) and drawn by renderer/'s
-// studio-render (Rust + Skia). `motion render --engine=native`; Remotion (./remotion.ts) stays the default.
+// studio-render (Rust + Skia). The default engine; `--engine=remotion` renders with Remotion (./remotion.ts).
 // Takes the same options as remotionRender and writes the same file: H.264 as Remotion's renders are, with the
 // composition's sound, so the callers' partial files, .built.json records and splices do not know the difference.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import path from "node:path";
-import { drawListHeader, evaluateFrame, FPS, sourcesIn } from "../compositor/evaluate";
+import { drawListHeader, evaluateFrame, FPS, sourcesIn, SUPPORTED } from "../compositor/evaluate";
 import { probeSources } from "../compositor/probe";
 import { loadMouthTracks } from "../tools/mouth";
 import type { Sources } from "../compositor/types";
@@ -16,21 +16,138 @@ import { propsFrameCount, remotionRender, type RemotionRenderOptions } from "./r
 
 export type Engine = "remotion" | "native";
 
-/** `--engine=<name>` (or `--engine <name>`), else $STUDIO_ENGINE, else Remotion. */
+/** `--engine=<name>` (or `--engine <name>`), else $STUDIO_ENGINE, else native. */
 export function parseEngine(value: string | undefined, env: NodeJS.ProcessEnv = process.env): Engine {
-  const v = value ?? env.STUDIO_ENGINE ?? "remotion";
+  const v = value ?? env.STUDIO_ENGINE ?? "native";
   if (v !== "remotion" && v !== "native") throw new Error(`--engine is remotion or native, not "${v}"`);
   return v;
 }
 
-/** renderer/'s binary: $STUDIO_RENDER_BIN, else the release build in the checkout. */
+/** Where renderer/'s binary is: $STUDIO_RENDER_BIN, else the release build in the checkout. */
+export function nativeBinaryPath(root: string, env: NodeJS.ProcessEnv = process.env): string {
+  return env.STUDIO_RENDER_BIN ?? path.join(root, "renderer", "target", "release", "studio-render");
+}
+
+/** renderer/'s binary, or an error saying how to build it. */
 export function nativeBinary(root: string, env: NodeJS.ProcessEnv = process.env): string {
-  const bin = env.STUDIO_RENDER_BIN ?? path.join(root, "renderer", "target", "release", "studio-render");
+  const bin = nativeBinaryPath(root, env);
   if (!existsSync(bin))
     throw new Error(
       `the native renderer is not built (${bin}): cd renderer && cargo build --release (renderer/README.md)`,
     );
   return bin;
+}
+
+/**
+ * The components with no native ops (src/compositor/evaluate.ts, SUPPORTED) and how many entries of each, among
+ * the entries that show in any of `windows` (ms, [from, to)), or anywhere when no windows are given.
+ */
+export function unsupportedComponents(
+  composition: Composition,
+  windows?: { fromMs: number; toMs: number }[],
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const layer of composition.layers)
+    for (const entry of layer.entries) {
+      if (SUPPORTED.has(entry.component)) continue;
+      if (windows && !windows.some((w) => entry.startMs < w.toMs && entry.endMs > w.fromMs)) continue;
+      out[entry.component] = (out[entry.component] ?? 0) + 1;
+    }
+  return out;
+}
+
+const describeUnsupported = (u: Record<string, number>): string =>
+  Object.entries(u)
+    .map(([c, n]) => `${c} × ${n}`)
+    .join(", ");
+
+export interface ChooseEngineOptions {
+  /** the checkout: renderer/ is under it */
+  root: string;
+  /** only these stretches will be drawn (ms, [from, to)): a clip's frames, a still's frame */
+  windows?: { fromMs: number; toMs: number }[];
+  /** the engine to use when none was asked for: the one an output being spliced into was rendered with */
+  preferred?: Engine;
+  env?: NodeJS.ProcessEnv;
+  /** whether cargo is on PATH */
+  hasCargo?: () => boolean;
+  /** build renderer/ (cargo build --release in it); throws when the build fails */
+  build?: (rendererDir: string) => void;
+  warn?: (line: string) => void;
+  log?: (line: string) => void;
+}
+
+const cargoOnPath = (): boolean => spawnSync("cargo", ["--version"], { stdio: "ignore" }).status === 0;
+const cargoBuild = (rendererDir: string): void => {
+  execFileSync("cargo", ["build", "--release"], { cwd: rendererDir, stdio: "inherit" });
+};
+
+/**
+ * The engine a render, clip or still uses.
+ *
+ * Asked for (`--engine`, $STUDIO_ENGINE): that engine. An explicit native fails here when the binary is missing,
+ * with the instruction to build it, and draws a composition's unsupported components by leaving them out (the
+ * render warns, naming them).
+ *
+ * Not asked for: native (or `preferred`, the engine of the output a --range or --changed splices into), with two
+ * fallbacks to Remotion, each with a warning:
+ * - the frames to draw use a component with no native ops (cards, panels, title pills…), so a default render never
+ *   comes out missing a layer;
+ * - the binary is not built and cannot be: with cargo on PATH it is built once (renderer/ pins its toolchain,
+ *   rust-toolchain.toml), without cargo, or when the build fails, the render goes to Remotion.
+ */
+export function chooseEngine(asked: Engine | undefined, composition: Composition, o: ChooseEngineOptions): Engine {
+  const env = o.env ?? process.env;
+  const warn =
+    o.warn ??
+    ((line: string) => {
+      console.warn(line);
+    });
+  const log =
+    o.log ??
+    ((line: string) => {
+      console.log(line);
+    });
+  if (asked === "remotion") return "remotion";
+  if (asked === "native") {
+    nativeBinary(o.root, env);
+    return "native";
+  }
+  if ((o.preferred ?? "native") === "remotion") return "remotion";
+
+  const unsupported = unsupportedComponents(composition, o.windows);
+  if (Object.keys(unsupported).length) {
+    warn(
+      `⚠ the native engine does not draw ${describeUnsupported(unsupported)}: rendering with Remotion ` +
+        `(--engine=native renders without them)`,
+    );
+    return "remotion";
+  }
+
+  const bin = nativeBinaryPath(o.root, env);
+  if (existsSync(bin)) return "native";
+  if (env.STUDIO_RENDER_BIN) {
+    warn(`⚠ STUDIO_RENDER_BIN names ${bin}, which is not there: rendering with Remotion`);
+    return "remotion";
+  }
+  const rendererDir = path.join(o.root, "renderer");
+  if (!(o.hasCargo ?? cargoOnPath)()) {
+    warn(
+      "⚠ the native renderer is not built and cargo is not on PATH: rendering with Remotion. " +
+        "To build it: install rustup, then cd renderer && cargo build --release (renderer/README.md)",
+    );
+    return "remotion";
+  }
+  log("→ the native renderer is not built: building it once (cd renderer && cargo build --release; minutes)");
+  try {
+    (o.build ?? cargoBuild)(rendererDir);
+  } catch (err) {
+    warn(`⚠ the native renderer did not build (${(err as Error).message.split("\n")[0]}): rendering with Remotion`);
+    return "remotion";
+  }
+  if (existsSync(bin)) return "native";
+  warn(`⚠ cargo build finished but ${bin} is not there: rendering with Remotion`);
+  return "remotion";
 }
 
 /**
@@ -76,9 +193,9 @@ export function writeDrawList(
 }
 
 function warnUnsupported(composition: Composition): void {
-  const { unsupported } = drawListHeader(composition, {}, FPS);
-  const names = Object.entries(unsupported).map(([c, n]) => `${c} × ${n}`);
-  if (names.length) console.warn(`⚠ the native engine does not draw: ${names.join(", ")} (they are left out)`);
+  const unsupported = unsupportedComponents(composition);
+  if (Object.keys(unsupported).length)
+    console.warn(`⚠ the native engine does not draw: ${describeUnsupported(unsupported)} (they are left out)`);
 }
 
 /**

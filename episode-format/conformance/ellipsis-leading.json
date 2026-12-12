@@ -1,0 +1,24 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "... I got angry with how he was treating me.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Adam",
+      "text": "What did that feel like?",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

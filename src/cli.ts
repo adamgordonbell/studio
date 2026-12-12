@@ -37,7 +37,7 @@ export const USAGE = `Motion Script CLI - video post-production pipeline
 
 Pipeline:
   motion compile <example>                          Sync + compile only (no render)
-  motion render <example> [--fast] [--range s-e | --changed] [--engine=native]  Full or partial render
+  motion render <example> [--fast] [--range s-e | --changed] [--engine=remotion]  Full or partial render
   motion preview <example>                          Open Remotion Studio
   motion preview <example> --engine=native [--preview-proxy] [--scale k] [--width pt]
                                                     A native window: real-time playback, scrubbing, frame comments
@@ -117,10 +117,14 @@ Options:
   --range s-e   Re-render only a time range (splice into previous output)
   --changed     Re-render only what changed since the last render (splice into previous output)
   --captions    Force captions on for all phrases
-  --engine=native  render, still and clip with the native renderer (renderer/: Rust + Skia) instead of Remotion,
-                and preview in its native window; STUDIO_ENGINE=native does the same. A --range or --changed
-                render uses the engine its output was rendered with unless told otherwise; --changed with the
-                other engine renders in full.
+  --engine=remotion  render, still, clip, filmstrip and compare with Remotion instead of the native renderer
+                (renderer/: Rust + Skia, the default); STUDIO_ENGINE=remotion does the same. Unasked, a render
+                falls back to Remotion when the frames use a component with no native ops (cards, panels…) or the
+                renderer is not built and cargo is not on PATH (with cargo it is built once). --engine=native
+                insists: it fails when the renderer is not built, and leaves those components out. A --range or
+                --changed render uses the engine its output was rendered with unless told otherwise; --changed
+                with the other engine renders in full.
+                preview takes --engine=native for its native window (Remotion Studio stays its default).
 
 render, render --range/--changed and clip hold out/.render.lock for the example while they run: a
 second one refuses, naming the holder, and preview's recompile waits for it. Outputs are written to
@@ -192,20 +196,22 @@ export async function dispatch(args: string[]): Promise<void> {
       break;
     }
     case "filmstrip": {
-      const { on: captions, rest: positional } = takeFlag(args, "--captions");
+      const { engine, rest: r0 } = takeEngine(args);
+      const { on: captions, rest: positional } = takeFlag(r0, "--captions");
       const start = parseTime(positional[1]);
       const end = parseTime(positional[2]);
       const example = positional[3];
       if (isNaN(start) || isNaN(end) || !example) usage();
-      await cmdFilmstrip(start, end, example, { captions });
+      await cmdFilmstrip(start, end, example, { captions, engine });
       break;
     }
     case "compare": {
-      const { on: captions, rest: positional } = takeFlag(args, "--captions");
+      const { engine, rest: r0 } = takeEngine(args);
+      const { on: captions, rest: positional } = takeFlag(r0, "--captions");
       const seconds = parseTime(positional[1]);
       const example = positional[2];
       if (isNaN(seconds) || !example) usage();
-      await cmdCompare(seconds, example, { captions });
+      await cmdCompare(seconds, example, { captions, engine });
       break;
     }
     case "pacing": {

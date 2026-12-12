@@ -10,7 +10,7 @@ import { collect } from "./cache";
 import { collectBuilt } from "../render/built";
 import { acquireRenderLock, RenderLockedError } from "../render/lock";
 import { builtPath, finishOutput, partialPath } from "../render/outputs";
-import { renderWith, type Engine } from "../render/native";
+import { chooseEngine, renderWith, type Engine } from "../render/native";
 import {
   checkCadence,
   describeWindows,
@@ -38,7 +38,10 @@ export interface RenderOptions {
   changed?: boolean;
   fast?: boolean;
   captions?: boolean;
-  /** --engine: unset renders with Remotion, and a --range or --changed render with what the output was made with */
+  /**
+   * --engine (or $STUDIO_ENGINE). Unset: native, with fallbacks to Remotion (chooseEngine), and a --range or
+   * --changed render with what the output was made with
+   */
   engine?: Engine;
 }
 
@@ -137,22 +140,28 @@ function recordOf(output: string): Built | undefined {
   return existsSync(builtPath(output)) ? (JSON.parse(readFileSync(builtPath(output), "utf-8")) as Built) : undefined;
 }
 
+/** The composition a render reads. */
+function readComposition(propsPath: string): Composition {
+  return JSON.parse(readFileSync(propsPath, "utf-8")) as Composition;
+}
+
 /**
  * The engine a --range or --changed render uses: the one asked for, else the one the output it splices into was
- * rendered with. Pieces from two engines are not encoded alike and differ by a rounding step or two at the joins,
- * so --changed with the other engine renders in full (src/changed.ts), and a --range with it re-encodes the whole
- * video around the new piece and leaves the record naming the engine most of it came from.
+ * rendered with, else native (with chooseEngine's fallbacks). An output whose record names no engine was
+ * Remotion's (src/changed.ts reads it so), so the first --changed into it with native renders in full. Pieces from two engines are not encoded alike and differ by a rounding step or two
+ * at the joins, so --changed with the other engine renders in full (src/changed.ts), and a --range with it
+ * re-encodes the whole video around the new piece and leaves the record naming the engine most of it came from.
  */
-function engineFor(output: string, asked: Engine | undefined): Engine {
-  return asked ?? recordOf(output)?.engine ?? "remotion";
+function engineFor(output: string, asked: Engine | undefined, propsPath: string): Engine {
+  return chooseEngine(asked, readComposition(propsPath), { root: ROOT, preferred: recordOf(output)?.engine });
 }
 
 /** Render the whole video. Under the lock (cmdRender). */
 export function fullRender(example: string, opts: { fast?: boolean; captions?: boolean; engine?: Engine }): void {
   const reads: Reads = opts.fast ? "proxy" : "recording";
-  const engine = opts.engine ?? "remotion";
   const { projectDir, outDir, timelinePath } = ensurePipeline(example, { reads });
   if (opts.captions) forceCaptions(outDir, projectDir);
+  const engine = chooseEngine(opts.engine, readComposition(propsFor(projectDir, reads)), { root: ROOT });
   const suffix = opts.fast ? "output-fast.mp4" : "output.mp4";
   const outputPath = path.join(outDir, suffix);
   const partial = partialPath(outputPath);
@@ -192,7 +201,6 @@ export function reRender(
   const fast = opts.fast;
   const suffix = fast ? "output-fast.mp4" : "output.mp4";
   const reads = readsFor(path.join(getOutDir(resolveExample(example)), suffix), fast);
-  const engine = engineFor(path.join(getOutDir(resolveExample(example)), suffix), opts.engine);
   const { projectDir, outDir, timelinePath } = ensurePipeline(example, { reads });
   const output = path.join(outDir, suffix);
   const partial = partialPath(output);
@@ -202,6 +210,7 @@ export function reRender(
     console.error(`✗ No ${output} — run a full render first before re-rendering part of it`);
     process.exit(1);
   }
+  const engine = engineFor(output, opts.engine, propsFor(projectDir, reads));
   const composition = JSON.parse(readFileSync(timelinePath, "utf-8")) as Composition;
   const totalFrames = Math.ceil((composition.durationMs / 1000) * FPS);
   const current = { ...collectBuilt(projectDir, outDir, timelinePath), reads, engine };
@@ -296,9 +305,14 @@ export function reRender(
 }
 
 /** Render a frame range to out/screenshots/clip-<range>.mp4. Holds the lock. */
-export function cmdClip(frames: string, example: string, engine: Engine = "remotion"): void {
+export function cmdClip(frames: string, example: string, asked?: Engine): void {
   withRenderLock(example, `motion clip ${frames} ${example}`, () => {
     const { projectDir } = ensurePipeline(example);
+    const [first, last] = frames.split("-").map(Number);
+    const engine = chooseEngine(asked, readComposition(propsFor(projectDir, "proxy")), {
+      root: ROOT,
+      windows: [{ fromMs: (first * 1000) / FPS, toMs: ((last + 1) * 1000) / FPS }],
+    });
     const outDir = path.join(getOutDir(projectDir), "screenshots");
     mkdirSync(outDir, { recursive: true });
     const outPath = path.join(outDir, `clip-${frames}.mp4`);

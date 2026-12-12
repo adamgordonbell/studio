@@ -56,7 +56,7 @@ OUTPUT 4k
 
 The rendered size: `4k` (3840 long edge), `1440p`, `1080p`, `720p` or an exact `WxH`. Without it, renders are 1080p. It sits in the header with the `VIDEO` lines, in either order, because it holds for the whole video.
 
-The layout stays 1920-wide whatever the output: overlays, cards and captions are placed exactly as at 1080p, and Remotion renders that layout at the larger size (`--scale`), so text and shapes are sharp and nothing moves. The full render reads each recording at its own size, whatever the output; a source smaller than the output gets a warning that it will be upscaled. Preview, stills and `--fast` read a 1080p proxy where one exists ([architecture § Proxies](architecture.md#proxies)). Images in overlays are only as sharp as their own resolution. `--fast` halves whatever the output is. A 4k render takes roughly 3–4× as long as 1080p.
+The layout stays 1920-wide whatever the output: overlays, cards and captions are placed exactly as at 1080p, and the renderer draws that layout at the larger size (`renderScale`), so text and shapes are sharp and nothing moves. The full render reads each recording at its own size, whatever the output; a source smaller than the output gets a warning that it will be upscaled. Preview, stills and `--fast` read a 1080p proxy where one exists ([architecture § Proxies](architecture.md#proxies)). Images in overlays are only as sharp as their own resolution. `--fast` halves whatever the output is. A 4k render takes roughly 3–4× as long as 1080p.
 
 ## FRAME directive
 

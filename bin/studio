@@ -36,6 +36,12 @@
 #                                      (<label>_cleaned.wav; --a-label/--b-label name them)
 #   studio normalize-pair …            both mics' speech to one level, as input for the gate's detector (rarely needed)
 #                                      These four work on files and need no project (audio/README.md; --help on each)
+#   studio draft fmt [file]            an episode draft in canonical form: one block per line, one blank line between
+#                                      (whitespace only; --check reports, --stdout prints)
+#   studio draft lint [file] [--check legal|words|glossary|all]
+#                                      a draft or transcript against the files beside it: every tape line a cut of
+#                                      the recording, no word lost in cleaning (--git | --before <file>), glossary
+#                                      terms spelled right. No project needed (episode-format/README.md; --help)
 #   studio <verb> [script] [args…]     any `motion` verb: compile, cues, still <t>, explain <t>, pacing …
 #
 # [script] is a top-level .md's name (short for short.md); leave it out when the project has one.
@@ -57,6 +63,14 @@ case "${1:-}" in
     command -v uv >/dev/null || { echo "studio $tool: needs uv to run audio/$file (https://docs.astral.sh/uv/)" >&2; exit 1; }
     exec "$STUDIO/audio/$file" "$@" ;;
 esac
+
+# the draft tools (episode-format/README.md): the episode-format package's `draft` command, run from where the
+# command was typed, so paths are read from there
+if [ "${1:-}" = draft ]; then
+  shift
+  command -v uv >/dev/null || { echo "studio draft: needs uv to run episode-format (https://docs.astral.sh/uv/)" >&2; exit 1; }
+  EPISODE_FORMAT_PROG="studio draft" exec uv run --quiet --project "$STUDIO/episode-format" episode-format draft "$@"
+fi
 
 # Portable across macOS and Linux:
 # clone: a copy-on-write copy where the filesystem has one (APFS; btrfs, xfs), a plain copy elsewhere

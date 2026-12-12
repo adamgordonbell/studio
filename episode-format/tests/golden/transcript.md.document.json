@@ -1,0 +1,287 @@
+{
+  "format": "episode-format.document",
+  "version": 1,
+  "sections": [
+    {
+      "heading": "Heading",
+      "subheading": null,
+      "subsections": [
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Adam",
+              "line_no": 4,
+              "sentences": [
+                {
+                  "text": "Did you try to explain, like, to the auditor, like, how did that go down?",
+                  "line_no": 4,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 6,
+              "sentences": [
+                {
+                  "text": "Oh yeah, I don't go.",
+                  "line_no": 6,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Heading",
+      "subheading": "A Early Life and Self-Description *",
+      "subsections": [
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Adam",
+              "line_no": 10,
+              "sentences": [
+                {
+                  "text": "So, can you tell me your name and how would you describe yourself in 30 seconds?",
+                  "line_no": 10,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 12,
+              "sentences": [
+                {
+                  "text": "Oh, how do I describe myself?",
+                  "line_no": 12,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "Um, I've always been an optimistic, happy-go-lucky, musical type of person with ambitions and stuff like that, until I came across the dreadful decision to take over a post office.",
+                  "line_no": 12,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Heading",
+      "subheading": "End",
+      "subsections": [
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Adam",
+              "line_no": 16,
+              "sentences": [
+                {
+                  "text": "And was this hard for you?",
+                  "line_no": 16,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "Like, mentally, emotionally?",
+                  "line_no": 16,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Heading",
+      "subheading": "B1 First Trouble **",
+      "subsections": [
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 20,
+              "sentences": [
+                {
+                  "text": "I had a discrepancy from the previous owner.",
+                  "line_no": 20,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "That I had...",
+                  "line_no": 20,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "that I had to pay, that I had to pay.",
+                  "line_no": 20,
+                  "sentence_no": 3,
+                  "line_break": false
+                },
+                {
+                  "text": "And I tried to chase him up for this money.",
+                  "line_no": 20,
+                  "sentence_no": 4,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 22,
+              "sentences": [
+                {
+                  "text": "But, uh, of course it never materialized.",
+                  "line_no": 22,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "So I had to pay about 600 pounds of his debt, as in, I'd only been in there about a week.",
+                  "line_no": 22,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Heading",
+      "subheading": "End",
+      "subsections": [
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 26,
+              "sentences": [
+                {
+                  "text": "Yeah, I naively thought, well, I haven't taken any money.",
+                  "line_no": 26,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Heading",
+      "subheading": "B2 First Trouble **",
+      "subsections": [
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 30,
+              "sentences": [
+                {
+                  "text": "Uh, so I had to pay it.",
+                  "line_no": 30,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "And that was when the alarm bells were ringing, you know, like, what the hell?",
+                  "line_no": 30,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 32,
+              "sentences": [
+                {
+                  "text": "You know?",
+                  "line_no": 32,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "And you're dealing with such high-value stuff; it can soon get way out of hand.",
+                  "line_no": 32,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Heading",
+      "subheading": "C Stress and Anxiety **",
+      "subsections": [
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 36,
+              "sentences": [
+                {
+                  "text": "All of a sudden, you just... total stress, you know, total stress and anxiety, because I know that I'm in trouble as well.",
+                  "line_no": 36,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Adam",
+              "line_no": 38,
+              "sentences": [
+                {
+                  "text": "You had £4,000 more... or 4,000 pounds more in cash than you actually had?",
+                  "line_no": 38,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

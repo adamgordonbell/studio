@@ -1,0 +1,33 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "But what happens if the systems we build end up being trusted more than the people using them?",
+      "struck": "all",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "Uh, so I had to pay it.",
+      "struck": "all",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "It could be something that he could do for decades.",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

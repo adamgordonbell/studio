@@ -1,0 +1,87 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Intro",
+      "subheading": "Cold Open",
+      "type": "quote",
+      "speaker": "Adam",
+      "text": "I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know?",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": "Cold Open",
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "Right. Yeah. Well, it turns out that the things that you're working with are actually people, and the computers are just the tool that you all use.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": "Cold Open",
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "If you're not building relationships, what are you doing? Like this is your life. You get one shot.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": "Real Intro",
+      "type": "narration",
+      "speaker": null,
+      "text": "But she's right, you know? On every team I've been on, the most I've learned, the most we've accomplished has always come from communication, from talking.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": "Real Intro",
+      "type": "narration",
+      "speaker": null,
+      "text": "It turns out that, yeah, we work best when we work with people, when we talk together, when we have shared priorities and shared goals.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "The problem is she's coasting and somebody has noticed.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": "Coasting (D)",
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "I simply had had enough. I'd had enough of this guy. I had just had enough of him.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": "Coasting (D)",
+      "type": "narration",
+      "speaker": null,
+      "text": "Turns out flow is the feeling that she's been missing this whole time. She's been coasting, and she gets it back out of pure spite.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": "Coasting (D)",
+      "type": "quote",
+      "speaker": "Adam",
+      "text": "What did that feel like?",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

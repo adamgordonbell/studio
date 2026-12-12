@@ -33,7 +33,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { registerDraft } from "../lib/build/draft-registry.js";
-import { parseDraft, locateSegments } from "../lib/build/build-composition.js";
+import { buildSegments, locateSegments } from "../lib/build/build-composition.js";
 import { validateDraft, formatDraftViolations } from "../lib/build/validate-draft.js";
 import {
   computeBuildCompositionEdits,
@@ -455,7 +455,7 @@ async function main(): Promise<void> {
   console.log(`   Project: "${projectInfo.name}"`);
 
   // 3. Parse draft and locate segments (markdown loaded + validated in step 0)
-  let segments = parseDraft(markdown);
+  let segments = buildSegments(markdown);
 
   if (limit) {
     // Keep headings/narration up to the Nth quote, then truncate

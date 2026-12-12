@@ -1,6 +1,6 @@
 # Native renderer parity
 
-The native renderer (`renderer/`, `motion render --engine=native`) is meant to be a drop-in for Remotion: the same
+The native renderer (`renderer/`) is Studio's default engine, a drop-in for Remotion (`--engine=remotion`): the same
 compositions, the same output file, much faster. This page says how close it is, what differs on purpose, and how
 that is checked.
 
@@ -106,15 +106,16 @@ What a native render does differently, seen from the command line:
 | Video bitrate at CRF 14 | 11.4 Mb/s (kubecon-promo) | 9.4 Mb/s: the same x264 settings on slightly different pixels |
 | Sound | AAC at 317 kb/s | AAC at about 255 kb/s: ffmpeg's encoder asked for 320k, against Remotion's; same samples, lag 0 |
 | A switch of engine on an existing output | | `--changed` and `--range` render in full once, so that one file never mixes two engines |
-| Components with no ops | drawn | left out, and named in the log |
+| Components with no ops | drawn | the render goes to Remotion, naming them; `--engine=native` leaves them out |
 | Graphics (`graphics/`), deck capture | Chrome | still Chrome: they are inputs to the composition, made before the render by either engine |
 
 Two things about setup, neither a difference in output:
 
 - A project whose `studio.yaml` pins a Studio commit runs that commit, which has no native engine until the pin
   moves. `STUDIO_DEV=1` (or `studio --dev`) runs the working checkout.
-- The binary is built once with `cargo build --release` in `renderer/` (see `renderer/README.md`); `motion render
-  --engine=native` fails with that instruction when it is missing. `STUDIO_RENDER_BIN` points at another build.
+- The binary is built once with `cargo build --release` in `renderer/` (see `renderer/README.md`). When it is
+  missing, a render with no `--engine` builds it if cargo is on PATH and otherwise renders with Remotion, saying
+  how to build; `--engine=native` fails with that instruction. `STUDIO_RENDER_BIN` points at another build.
 
 The delivered `out/*.mp4` of the older projects are 8-bit limited-range files at about half the bitrate. They were
 made by earlier code; a Remotion render today writes full-range `yuvj420p` at CRF 14, and the native engine
@@ -124,8 +125,8 @@ writes the same.
 
 `evaluate()` draws every component the 20 locked compositions use. The React-drawn overlays that none of them
 uses (cards, panels, title pills, list overlays, confetti and the rest of `src/renderer/components/`) have no ops:
-a composition that uses one renders without it, and `motion render --engine=native` prints which components were
-left out. The header of a draw list names them under `unsupported`.
+a render whose frames show one goes to Remotion, with a warning naming the components, and `motion render
+--engine=native` renders without them and prints which were left out. The header of a draw list names them under `unsupported`.
 
 ## The parity harness
 

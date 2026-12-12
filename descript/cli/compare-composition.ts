@@ -14,7 +14,7 @@
 
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { parseDraft } from "../lib/build-composition.js";
+import { buildSegments } from "../lib/build-composition.js";
 import { getDescriptJWT, createBackup, parseProjectId } from "../lib/descript-api.js";
 import { dumpComposition } from "./dump.js";
 import type { ScriptSegment } from "../lib/script.js";
@@ -23,10 +23,10 @@ import type { ScriptSegment } from "../lib/script.js";
 
 /**
  * Parse a round-tripped composition dump into segments.
- * Same logic as parseDraft but doesn't strip strikethroughs (already clean).
+ * Same logic as buildSegments but doesn't strip strikethroughs (already clean).
  */
 function parseRoundtrip(markdown: string): ScriptSegment[] {
-  return parseDraft(markdown);
+  return buildSegments(markdown);
 }
 
 // ─── Comparison ─────────────────────────────────────────────────────────────
@@ -123,7 +123,7 @@ function mergeNarration(items: Segment[]): Segment[] {
  * Returns { sections, totals, issues }.
  */
 function compareComposition(draftMd: string, roundtripMd: string): ComparisonResults {
-  const draft = parseDraft(draftMd);
+  const draft = buildSegments(draftMd);
   const rt = parseRoundtrip(roundtripMd);
 
   const dSec = splitSections(draft);

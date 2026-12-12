@@ -13,7 +13,7 @@ import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { parseDraft } from "../lib/build/build-composition.js";
+import { buildSegments } from "../lib/build/build-composition.js";
 import { draftLines, findDraftLine, setAnchor, parseTimeArg, findTakes, lineSegments } from "../lib/build/draft-lines.js";
 import { planSwap } from "../lib/build/swap-line.js";
 import { preferImmediateRetake } from "../lib/build/match-quote.js";
@@ -44,7 +44,7 @@ const DRAFT = [
 
 describe("draftLines / findDraftLine", () => {
   const lines = draftLines(DRAFT);
-  const all = parseDraft(DRAFT);
+  const all = buildSegments(DRAFT);
 
   it("finds every speech line with its file lines and the build's piece indexes", () => {
     expect(lines.map((l) => [l.first, l.last, l.speaker ?? null])).toEqual([

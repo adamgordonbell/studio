@@ -224,7 +224,7 @@ function dumpComposition(
   // the raw 1-segment-per-tau structure (useful for debugging tau placement).
   const coalesced = opts.coalesce === false ? rawScript : coalesceScript(rawScript);
   // Render each in-tau \n paragraph as its own `> Speaker:` block (blank line
-  // between) instead of `> ` continuation lines. Makes paragraph structure
+  // between) instead of adjacent labelled lines. Makes paragraph structure
   // visually unambiguous in the dump.
   const script = flattenInternalParagraphs(coalesced);
   const markdown = opts.publish

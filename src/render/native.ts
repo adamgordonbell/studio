@@ -10,6 +10,7 @@ import path from "node:path";
 import { drawListHeader, evaluateFrame, FPS, sourcesIn, SUPPORTED } from "../compositor/evaluate";
 import { probeSources } from "../compositor/probe";
 import { loadMouthTracks } from "../tools/mouth";
+import { loadMattes } from "../tools/matte";
 import type { Sources } from "../compositor/types";
 import type { Composition } from "../types/composition";
 import { span } from "../lib/trace";
@@ -244,7 +245,7 @@ export function writeDrawList(
   known?: Sources,
 ): void {
   const sources = known ?? span("probe sources", () => probeSources(sourcesIn(composition).video, publicDir));
-  const ctx = { sources, fps: FPS, mouths: loadMouthTracks(composition, publicDir) };
+  const ctx = { sources, fps: FPS, mouths: loadMouthTracks(composition, publicDir), mattes: loadMattes(composition, publicDir) };
   const contiguous = frames.every((f, i) => i === 0 || f === frames[i - 1] + 1);
   const window = contiguous && frames.length ? { fromFrame: frames[0], toFrame: frames[frames.length - 1] + 1 } : {};
   mkdirSync(path.dirname(file), { recursive: true });

@@ -63,6 +63,8 @@ import { fullFrameCamera } from "./video-geometry";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import { mouthAt, type MouthTrack } from "./mouth";
+import { insertOccluders } from "./occlude";
+import type { MatteIndex } from "./matte";
 import type {
   AudioTrack,
   CaptionOp,
@@ -93,6 +95,9 @@ export interface EvalContext {
   /** the mouth tracks the composition's teeth effects name (props.teeth.track), by that path (src/tools/mouth.ts
    *  loadMouthTracks). A teeth effect whose track is not here draws nothing. */
   mouths?: Record<string, MouthTrack>;
+  /** the matte indexes the composition's pictures name (props.mattes), by that path (src/tools/matte.ts
+   *  loadMattes). A layer behind a matte that is not here is drawn in front. */
+  mattes?: Record<string, MatteIndex>;
 }
 
 type Props = Record<string, unknown>;
@@ -1030,10 +1035,18 @@ export function evaluateFrame(composition: Composition, frame: number, ctx: Eval
       if (!fn) return;
       const local = localFrame(entry, frame, fps);
       if (!local) return;
-      ops.push(...fn({ layer, entry, index, n: frame, ...local, composition, ctx }));
+      const made = fn({ layer, entry, index, n: frame, ...local, composition, ctx });
+      // `behind: [person]` on the entry (docs/layers.md): an occluder follows its ops (./occlude.ts). An op that
+      // says for itself (a text block's lines: some in front, some behind) keeps its own.
+      const behind = (entry.props as Props).behind as string[] | undefined;
+      ops.push(
+        ...(behind?.length
+          ? made.map((o) => (o.kind !== "occluder" && o.behind !== undefined ? o : { ...o, behind }))
+          : made),
+      );
     });
   }
-  return { frame, tMs: r3(frameToMs(frame, fps)), ops };
+  return { frame, tMs: r3(frameToMs(frame, fps)), ops: insertOccluders(ops, composition, ctx) };
 }
 
 /** The draw list for the output frame at composition time `tMs` (the frame nearest it). */

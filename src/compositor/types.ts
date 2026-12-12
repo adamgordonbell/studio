@@ -177,6 +177,31 @@ export interface DrawOp {
   clip?: RoundClip;
   /** the opacity layers the op is drawn in, outermost first (see OpLayer) */
   layers?: OpLayer[];
+  /** the mattes this op sits behind ("person"): an occluder op follows it (see OccluderOp, docs/layers.md) */
+  behind?: string[];
+}
+
+/**
+ * A recording cut out by its matte, over the ops marked `behind` it (docs/layers.md). Everything but `kind` and
+ * `matte` is the picture op it belongs to (the camera, a PiP), copied: the same source frame, crop, dst, corners,
+ * clip, rotation, opacity, grade and effects. It draws that picture again with the matte as a soft alpha, so the
+ * person lands exactly on the picture below and follows its PiP box, zoom and moves. The picture's border and
+ * shadow are left off (they are drawn once, under it), and it is in no blur group of its own.
+ */
+export interface OccluderOp extends Omit<DrawOp, "kind" | "behind"> {
+  kind: "occluder";
+  matte: MatteRef;
+}
+
+/** The matte frame an occluder uses as alpha: a frame of a grey video (luma 0..255 = coverage 0..1, full range). */
+export interface MatteRef {
+  /** what it cuts out ("person") */
+  name: string;
+  /** the matte file (relative to the project / public dir) and the time in it to show, ms */
+  src: string;
+  srcTimeMs: number;
+  /** the picture op's crop, in the matte's pixels (the matte is smaller than the recording) */
+  crop: Rect;
 }
 
 /** A flat colour in a rounded rect (a panel's background, the card behind a contained picture). */
@@ -195,6 +220,8 @@ export interface FillOp {
   border?: Border;
   shadow?: Shadow;
   layers?: OpLayer[];
+  /** the mattes it sits behind (see DrawOp.behind) */
+  behind?: string[];
 }
 
 /**
@@ -299,6 +326,8 @@ export interface CaptionOp {
   /** the component's CSS transition on a token's colour, scale and underline (not applied here: see above) */
   transitionMs: number;
   tokens: CaptionToken[];
+  /** the mattes it sits behind (see DrawOp.behind) */
+  behind?: string[];
 }
 
 export interface CaptionToken {
@@ -324,13 +353,14 @@ export interface CaptionToken {
   badge?: string;
 }
 
-export type Op = DrawOp | FillOp | CaptionOp;
+export type Op = DrawOp | FillOp | CaptionOp | OccluderOp;
 
 export interface DrawList {
   frame: number;
   /** the frame's composition time, ms */
   tMs: number;
-  /** in paint order: pictures (no `kind`), fills (the image stack's backdrop and cards) and caption pages */
+  /** in paint order: pictures (no `kind`), fills (the image stack's backdrop and cards), caption pages, and
+   *  occluders (a recording cut out by its matte, over the ops marked `behind`) */
   ops: Op[];
 }
 

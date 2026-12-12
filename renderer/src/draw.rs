@@ -1,0 +1,342 @@
+//! One frame of the draw list onto a Skia canvas. The only code that knows both the list's ops and Skia.
+//!
+//! Everything is drawn in layout pixels under one canvas scale (the composition's renderScale, times --scale), on
+//! gamma-encoded values with no colour management: that is how Chrome composites the same picture, and the list's
+//! numbers (sigmas, radii, the grade's levels) are stated that way.
+use crate::color;
+use crate::decode::{Pool, Shown};
+use crate::drawlist::{Border, Caption, Effect, Fill, Frame, Header, Op, Picture, Radius, Shadow, R};
+use crate::gpu::Backend;
+use crate::text::{self, Fonts};
+use anyhow::{anyhow, Result};
+use skia_safe::{
+    canvas::{SaveLayerRec, SrcRectConstraint},
+    color_filters, image_filters, BlendMode, BlurStyle, Canvas, ClipOp, FilterMode, Image, MaskFilter, MipmapMode,
+    Paint, RRect, Rect, SamplingOptions, TileMode,
+};
+use std::collections::HashMap;
+
+/// Below this scale a picture is drawn from mipmaps (a 4K recording in a corner PiP is a tenth of its size:
+/// plain bilinear would alias).
+const MIP_BELOW: f32 = 0.6;
+
+pub struct Renderer {
+    pub backend: Backend,
+    pub pool: Pool,
+    pub fonts: Fonts,
+    /// uploaded frames by track: (the frame's serial, has mipmaps, image)
+    images: HashMap<u64, (u64, bool, Image)>,
+    stills: HashMap<String, Option<Image>>,
+    /// the canvas scale: output px per layout px
+    pub k: f32,
+    pub upload_s: f64,
+}
+
+fn rect(r: &R) -> Rect {
+    Rect::from_xywh(r.x, r.y, r.w, r.h)
+}
+fn rrect(r: Rect, rad: &Radius, grow: f32) -> RRect {
+    let r = r.with_outset((grow, grow));
+    RRect::new_rect_xy(r, (rad.rx + grow).max(0.0), (rad.ry + grow).max(0.0))
+}
+
+/// The grade as a colour matrix on 0..1 values: out8 = (in8 × gain − black) × scale + 6. Chrome rounds the graded
+/// value down where Skia rounds to nearest, so half a level comes off first.
+fn grade_matrix(gain: &[f32; 3], black: f32, scale: f32) -> [f32; 20] {
+    let mut m = [0f32; 20];
+    for c in 0..3 {
+        m[c * 5 + c] = gain[c] * scale;
+        m[c * 5 + 4] = (6.0 - black * scale - 0.5) / 255.0;
+    }
+    m[18] = 1.0;
+    m
+}
+
+fn blend_mode(name: &str) -> Option<BlendMode> {
+    Some(match name {
+        "multiply" => BlendMode::Multiply,
+        "screen" => BlendMode::Screen,
+        "overlay" => BlendMode::Overlay,
+        "darken" => BlendMode::Darken,
+        "lighten" => BlendMode::Lighten,
+        "color-dodge" => BlendMode::ColorDodge,
+        "color-burn" => BlendMode::ColorBurn,
+        "hard-light" => BlendMode::HardLight,
+        "soft-light" => BlendMode::SoftLight,
+        "difference" => BlendMode::Difference,
+        "exclusion" => BlendMode::Exclusion,
+        "hue" => BlendMode::Hue,
+        "saturation" => BlendMode::Saturation,
+        "color" => BlendMode::Color,
+        "luminosity" => BlendMode::Luminosity,
+        "plus-lighter" => BlendMode::Plus,
+        _ => return None,
+    })
+}
+
+struct Fx<'a> {
+    grade: Option<[f32; 20]>,
+    content_blur: Option<(f32, f32)>,
+    layer_blur: Option<(f32, f32)>,
+    group: Option<&'a str>,
+}
+fn effects(p: &Picture) -> Fx<'_> {
+    let mut fx = Fx { grade: None, content_blur: None, layer_blur: None, group: None };
+    for e in &p.effects {
+        match e {
+            Effect::Grade { gain, black, scale } => fx.grade = Some(grade_matrix(gain, *black, *scale)),
+            Effect::Blur { sigma_x, sigma_y, stage, group } if *sigma_x > 0.0 || *sigma_y > 0.0 => {
+                if stage == "content" {
+                    fx.content_blur = Some((*sigma_x, *sigma_y));
+                } else {
+                    fx.layer_blur = Some((*sigma_x, *sigma_y));
+                    fx.group = group.as_deref();
+                }
+            }
+            Effect::Blur { .. } => {}
+        }
+    }
+    fx
+}
+
+/// The box's own decoration, under its content: a CSS box-shadow (not painted under the box itself) and a border
+/// ring. `inner` is the op's dst: the area inside the border, with the op's radii; the border lies outside it.
+fn decorate(canvas: &Canvas, inner: Rect, rad: &Radius, border: &Option<Border>, shadow: &Option<Shadow>) {
+    let bw = border.as_ref().map(|b| b.width).unwrap_or(0.0);
+    let outer = rrect(inner, rad, bw);
+    if let Some(sh) = shadow {
+        canvas.save();
+        canvas.clip_rrect(outer, ClipOp::Difference, true);
+        let mut p = Paint::new(color::parse(&sh.color), None);
+        p.set_anti_alias(true);
+        if sh.blur > 0.0 {
+            // CSS's blur radius is twice the Gaussian's sigma
+            p.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, sh.blur / 2.0, None));
+        }
+        canvas.draw_rrect(outer.with_offset((sh.dx, sh.dy)), &p);
+        canvas.restore();
+    }
+    if let Some(b) = border {
+        let mut p = Paint::new(color::parse(&b.color), None);
+        p.set_anti_alias(true);
+        canvas.draw_drrect(outer, rrect(inner, rad, 0.0), &p);
+    }
+}
+
+/// The paint a finished layer is composited with (blur, then opacity, then the blend), or None when the op can be
+/// drawn straight onto the frame.
+fn layer_paint(opacity: f32, blur: Option<(f32, f32)>, blend: Option<BlendMode>) -> Option<Paint> {
+    if opacity >= 1.0 && blur.is_none() && blend.is_none() {
+        return None;
+    }
+    let mut p = Paint::default();
+    p.set_alpha_f(opacity.clamp(0.0, 1.0));
+    if let Some((sx, sy)) = blur {
+        p.set_image_filter(image_filters::blur((sx, sy), TileMode::Decal, None, None));
+    }
+    if let Some(b) = blend {
+        p.set_blend_mode(b);
+    }
+    Some(p)
+}
+
+impl Renderer {
+    pub fn new(backend: Backend, public: &str, fonts_dir: &str, k: f32) -> Renderer {
+        let pool = Pool::new(public, backend.wants_rgba());
+        Renderer { backend, pool, fonts: Fonts::new(fonts_dir), images: HashMap::new(), stills: HashMap::new(), k, upload_s: 0.0 }
+    }
+
+    fn still(&mut self, src: &str) -> Option<Image> {
+        if let Some(i) = self.stills.get(src) {
+            return i.clone();
+        }
+        let path = self.pool.path(src);
+        let img = std::fs::read(&path).ok().and_then(|b| Image::from_encoded(skia_safe::Data::new_copy(&b)));
+        if img.is_none() {
+            eprintln!("⚠ {path}: not an image Skia can read; not drawn");
+        }
+        self.stills.insert(src.into(), img.clone());
+        img
+    }
+
+    /// Decode and upload what the frame's pictures show. Returns each op's image, by op index.
+    fn pictures(&mut self, f: &Frame) -> Result<Vec<Option<Image>>> {
+        let mut demands: Vec<(String, bool, f64)> = Vec::new();
+        let mut which: Vec<Option<usize>> = Vec::new();
+        let mut mips: Vec<bool> = Vec::new();
+        for op in &f.ops {
+            let Op::Picture(p) = op else {
+                which.push(None);
+                continue;
+            };
+            if p.still {
+                which.push(None);
+                continue;
+            }
+            let small = p.crop.w > 0.0 && p.dst.w * self.k / p.crop.w < MIP_BELOW;
+            let at = demands.iter().position(|d| d.0 == p.src && (d.2 - p.src_time_ms).abs() < 1e-6);
+            let i = at.unwrap_or_else(|| {
+                demands.push((p.src.clone(), p.alpha, p.src_time_ms));
+                mips.push(false);
+                demands.len() - 1
+            });
+            mips[i] |= small;
+            which.push(Some(i));
+        }
+        let shown: Vec<Shown> = self.pool.resolve(&demands)?;
+        // two demands can land on one track (two times inside one source frame): it wants mips if either does
+        let mut want_mips: HashMap<u64, bool> = HashMap::new();
+        for (s, m) in shown.iter().zip(&mips) {
+            *want_mips.entry(s.track).or_default() |= *m;
+        }
+        let t = std::time::Instant::now();
+        for s in &shown {
+            let m = want_mips[&s.track];
+            let fresh = matches!(self.images.get(&s.track), Some((serial, has, _)) if *serial == s.serial && (*has || !m));
+            if !fresh {
+                let data = self.pool.data(s.track).ok_or_else(|| anyhow!("{}: no frame decoded", s.meta.path))?;
+                let img = self.backend.picture(&s.meta, data, m).ok_or_else(|| anyhow!("{}: upload failed", s.meta.path))?;
+                self.images.insert(s.track, (s.serial, m, img));
+            }
+        }
+        self.upload_s += t.elapsed().as_secs_f64();
+        let live = self.pool.live_tracks();
+        self.images.retain(|id, _| live.contains(id));
+        let mut out = Vec::with_capacity(f.ops.len());
+        for (op, w) in f.ops.iter().zip(&which) {
+            out.push(match (op, w) {
+                (Op::Picture(p), None) => self.still(&p.src),
+                (_, Some(i)) => self.images.get(&shown[*i].track).map(|e| e.2.clone()),
+                _ => None,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn draw(&mut self, canvas: &Canvas, h: &Header, f: &Frame) -> Result<()> {
+        let images = self.pictures(f)?;
+        canvas.reset_matrix();
+        canvas.clear(color::parse(&h.background));
+        canvas.scale((self.k, self.k));
+        let mut i = 0;
+        while i < f.ops.len() {
+            match &f.ops[i] {
+                Op::Picture(p) => {
+                    let fx = effects(p);
+                    // ops that share a blur group are blurred as one layer (a push switch: both shots together)
+                    if let (Some(g), Some(blur)) = (fx.group, fx.layer_blur) {
+                        let mut j = i;
+                        let paint = layer_paint(1.0, Some(blur), None).unwrap();
+                        canvas.save_layer(&SaveLayerRec::default().paint(&paint));
+                        while j < f.ops.len() {
+                            let Op::Picture(q) = &f.ops[j] else { break };
+                            if effects(q).group != Some(g) {
+                                break;
+                            }
+                            if let Some(img) = &images[j] {
+                                self.picture(canvas, q, img, false);
+                            }
+                            j += 1;
+                        }
+                        canvas.restore();
+                        i = j;
+                        continue;
+                    }
+                    if let Some(img) = &images[i] {
+                        self.picture(canvas, p, img, true);
+                    }
+                }
+                Op::Fill(fl) => fill(canvas, fl),
+                Op::Caption(c) => self.caption(canvas, c)?,
+            }
+            i += 1;
+        }
+        Ok(())
+    }
+
+    /// One picture op: shadow and border, the picture (graded, content-blurred) clipped to the rounded rect, then
+    /// the layer's blur, opacity and blend. `own_blur`: apply the op's layer blur here (false inside a blur group).
+    fn picture(&self, canvas: &Canvas, p: &Picture, img: &Image, own_blur: bool) {
+        if p.opacity <= 0.0 || p.dst.w <= 0.0 || p.dst.h <= 0.0 || p.crop.w <= 0.0 || p.crop.h <= 0.0 {
+            return;
+        }
+        let fx = effects(p);
+        let dst = rect(&p.dst);
+        let saved = canvas.save();
+        if let Some(deg) = p.rotation {
+            canvas.rotate(deg, Some(dst.center()));
+        }
+        let blend = p.blend.as_deref().and_then(blend_mode);
+        if let Some(lp) = layer_paint(p.opacity, if own_blur { fx.layer_blur } else { None }, blend) {
+            canvas.save_layer(&SaveLayerRec::default().paint(&lp));
+        }
+        decorate(canvas, dst, &p.corner_radius, &p.border, &p.shadow);
+
+        canvas.save();
+        if p.corner_radius.rx > 0.0 || p.corner_radius.ry > 0.0 {
+            canvas.clip_rrect(rrect(dst, &p.corner_radius, 0.0), ClipOp::Intersect, true);
+        } else {
+            canvas.clip_rect(dst, ClipOp::Intersect, true);
+        }
+        let mut paint = Paint::default();
+        paint.set_anti_alias(true);
+        if let Some(m) = &fx.grade {
+            paint.set_color_filter(color_filters::matrix_row_major(m, None));
+        }
+        let (sx, sy) = (p.dst.w / p.crop.w, p.dst.h / p.crop.h);
+        let (mut crop, mut to) = (rect(&p.crop), dst);
+        if let Some((bx, by)) = fx.content_blur {
+            // The blur reads the picture beyond the box (the element is larger than what the box shows), so the
+            // box's edge stays crisp and is not darkened: draw three sigmas more of the source where it has them.
+            let (iw, ih) = (img.width() as f32, img.height() as f32);
+            let grow = |lo: f32, hi: f32, max: f32, m: f32| (lo - (lo - m).max(0.0), (hi + m).min(max) - hi);
+            let (l, r) = grow(crop.left, crop.right, iw, 3.0 * bx / sx);
+            let (t, b) = grow(crop.top, crop.bottom, ih, 3.0 * by / sy);
+            crop = Rect::from_ltrb(crop.left - l, crop.top - t, crop.right + r, crop.bottom + b);
+            to = Rect::from_ltrb(to.left - l * sx, to.top - t * sy, to.right + r * sx, to.bottom + b * sy);
+            paint.set_image_filter(image_filters::blur((bx, by), TileMode::Clamp, None, None));
+        }
+        let sampling = if sx * self.k < MIP_BELOW {
+            SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear)
+        } else {
+            SamplingOptions::new(FilterMode::Linear, MipmapMode::None)
+        };
+        // Fast: at the crop's edge the filter reads the picture's own neighbouring pixels, as a clipped larger
+        // element does in the browser
+        canvas.draw_image_rect_with_sampling_options(img, Some((&crop, SrcRectConstraint::Fast)), to, sampling, &paint);
+        canvas.restore_to_count(saved);
+    }
+
+    fn caption(&mut self, canvas: &Canvas, c: &Caption) -> Result<()> {
+        // split borrows: the badge loader reads stills while the fonts are borrowed
+        let mut badges: HashMap<String, Option<Image>> = HashMap::new();
+        for t in &c.tokens {
+            if let Some(b) = &t.badge {
+                let img = self.still(b);
+                badges.insert(b.clone(), img);
+            }
+        }
+        let laid = text::layout(c, &mut self.fonts, &mut |b| badges.get(b).cloned().flatten())?;
+        text::draw(canvas, c, &laid);
+        Ok(())
+    }
+}
+
+fn fill(canvas: &Canvas, f: &Fill) {
+    if f.opacity <= 0.0 {
+        return;
+    }
+    let dst = rect(&f.dst);
+    let saved = canvas.save();
+    if let Some(deg) = f.rotation {
+        canvas.rotate(deg, Some(dst.center()));
+    }
+    if let Some(lp) = layer_paint(f.opacity, None, None) {
+        canvas.save_layer(&SaveLayerRec::default().paint(&lp));
+    }
+    decorate(canvas, dst, &f.corner_radius, &f.border, &f.shadow);
+    let mut p = Paint::new(color::parse(&f.color), None);
+    p.set_anti_alias(true);
+    canvas.draw_rrect(rrect(dst, &f.corner_radius, 0.0), &p);
+    canvas.restore_to_count(saved);
+}

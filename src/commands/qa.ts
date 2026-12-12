@@ -6,10 +6,11 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parse } from "../compiler/parse";
 import { deckCues, deckIndex, isDeckSrc, stateLabel } from "../deck/materialize";
-import { getOutDir } from "../paths";
+import { getOutDir, publicDirFor } from "../paths";
 import { faceBoundsFilename } from "../pipeline";
 import { classifySnaps, detectFaceJumps, type Snap } from "../planner/lint";
 import { collectBuilt } from "../render/built";
+import { nativeStills, type Engine } from "../render/native";
 import type { Composition } from "../types/composition";
 import type { FaceBoundsSample, Timeline } from "../types/timeline";
 import { DECK_PAD_MS } from "../verb-registry";
@@ -38,22 +39,11 @@ export function clockLabel(seconds: number): string {
   return `${m}:${s}`;
 }
 
-/**
- * One or more stills of the composition, rendered in one batch (the bundle is made once). Each is
- * out/screenshots/<script>-<sss.s>.png and its path is printed; --sheet tiles them into one image with each one's time.
- */
-export async function cmdStill(
-  times: number[],
-  example: string,
-  opts: { captions?: boolean; sheet?: string } = {},
+async function remotionStills(
+  projectDir: string,
+  timelinePath: string,
+  stills: { frame: number; output: string }[],
 ): Promise<void> {
-  const { projectDir, outDir: pipelineOutDir } = ensurePipeline(example);
-  if (opts.captions) forceCaptions(pipelineOutDir, projectDir);
-  const outDir = path.join(getOutDir(projectDir), "screenshots");
-  mkdirSync(outDir, { recursive: true });
-  const script = isNewLayout(projectDir) ? currentScript(projectDir) : path.basename(projectDir);
-  const stills = times.map((t) => ({ t, frame: Math.round(t * 30), output: path.join(outDir, stillName(script, t)) }));
-  const timelinePath = propsFor(projectDir, "proxy");
   const server = await import("../remotion-server"); // Remotion, loaded only by commands that render
   if (stills.length === 1) {
     await server.renderStillFast({ projectDir, timelinePath, frame: stills[0].frame, output: stills[0].output });
@@ -64,6 +54,33 @@ export async function cmdStill(
       frames: stills.map(({ frame, output }) => ({ frame, output })),
     });
   }
+}
+
+/**
+ * One or more stills of the composition, rendered in one batch (the bundle is made once). Each is
+ * out/screenshots/<script>-<sss.s>.png and its path is printed; --sheet tiles them into one image with each one's time.
+ */
+export async function cmdStill(
+  times: number[],
+  example: string,
+  opts: { captions?: boolean; sheet?: string; engine?: Engine } = {},
+): Promise<void> {
+  const { projectDir, outDir: pipelineOutDir } = ensurePipeline(example);
+  if (opts.captions) forceCaptions(pipelineOutDir, projectDir);
+  const outDir = path.join(getOutDir(projectDir), "screenshots");
+  mkdirSync(outDir, { recursive: true });
+  const script = isNewLayout(projectDir) ? currentScript(projectDir) : path.basename(projectDir);
+  const stills = times.map((t) => ({ t, frame: Math.round(t * 30), output: path.join(outDir, stillName(script, t)) }));
+  const timelinePath = propsFor(projectDir, "proxy");
+  if (opts.engine === "native") {
+    nativeStills({
+      propsPath: timelinePath,
+      publicDir: publicDirFor(projectDir),
+      frames: stills.map(({ frame, output }) => ({ frame, output })),
+      cwd: ROOT,
+    });
+    // the same time given twice names one file
+  } else await remotionStills(projectDir, timelinePath, stills);
   const made = stills.filter((s) => existsSync(s.output));
   for (const s of stills)
     console.log(

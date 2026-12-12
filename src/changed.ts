@@ -26,6 +26,8 @@ export interface Built {
   decks: Record<string, BuiltDeck>;
   /** what the render read for each recording (src/commands/pipeline.ts, Reads); none before it was recorded */
   reads?: "proxy" | "recording";
+  /** the engine that rendered it (src/render/native.ts, Engine); Remotion before it was recorded */
+  engine?: "remotion" | "native";
 }
 export type Window = [startMs: number, endMs: number];
 export type Changes = { full: string } | { full?: undefined; windows: Window[] };

@@ -21,6 +21,7 @@ import { cmdEject } from "./commands/eject";
 import { cmdAddCue, cmdAvsync, cmdGrade, cmdLipsync, cmdNormalize } from "./commands/script";
 import { callerPath, resolveExample } from "./commands/common";
 import { compile } from "./pipeline";
+import { parseEngine, type Engine } from "./render/native";
 import { parseTime } from "./render/splice";
 import { runReconcile } from "./tools/reconcile";
 import { cmdDeckLayout } from "./tools/deck-layout";
@@ -34,7 +35,7 @@ export const USAGE = `Motion Script CLI - video post-production pipeline
 
 Pipeline:
   motion compile <example>                          Sync + compile only (no render)
-  motion render <example> [--fast] [--range s-e | --changed]  Full or partial render
+  motion render <example> [--fast] [--range s-e | --changed] [--engine=native]  Full or partial render
   motion preview <example>                          Open Remotion Studio
   motion eject <example> <dest>                     Standalone Remotion project: times baked in, media copied
 
@@ -110,6 +111,9 @@ Options:
   --range s-e   Re-render only a time range (splice into previous output)
   --changed     Re-render only what changed since the last render (splice into previous output)
   --captions    Force captions on for all phrases
+  --engine=native  render, still and clip with the native renderer (renderer/: Rust + Skia) instead of Remotion;
+                STUDIO_ENGINE=native does the same. A --range or --changed render uses the engine its output
+                was rendered with unless told otherwise.
 
 render, render --range/--changed and clip hold out/.render.lock for the example while they run: a
 second one refuses, naming the holder, and preview's recompile waits for it. Outputs are written to
@@ -127,6 +131,15 @@ function takeOption(args: string[], flag: string): { value: string | undefined; 
   return { value: args[i + 1], rest: args.filter((_, k) => k !== i && k !== i + 1) };
 }
 
+/** `--engine=<name>` or `--engine <name>` out of args: the engine asked for (flag, else $STUDIO_ENGINE), if any. */
+function takeEngine(args: string[]): { engine: Engine | undefined; rest: string[] } {
+  const eq = args.find((a) => a.startsWith("--engine="));
+  if (eq) return { engine: parseEngine(eq.slice("--engine=".length)), rest: args.filter((a) => a !== eq) };
+  const { value, rest } = takeOption(args, "--engine");
+  if (args.includes("--engine") && !value) usage();
+  return { engine: value || process.env.STUDIO_ENGINE ? parseEngine(value) : undefined, rest };
+}
+
 /** args without `flag`, and whether it was there. */
 function takeFlag(args: string[], flag: string): { on: boolean; rest: string[] } {
   return { on: args.includes(flag), rest: args.filter((a) => a !== flag) };
@@ -138,17 +151,19 @@ export async function dispatch(args: string[]): Promise<void> {
 
   switch (command) {
     case "render": {
-      const { value: range, rest: r1 } = takeOption(args, "--range");
+      const { engine, rest: r0 } = takeEngine(args);
+      const { value: range, rest: r1 } = takeOption(r0, "--range");
       const { on: fast, rest: r2 } = takeFlag(r1, "--fast");
       const { on: captions, rest: r3 } = takeFlag(r2, "--captions");
       const { on: changed, rest: positional } = takeFlag(r3, "--changed");
       const example = positional[1];
       if (!example) usage();
-      cmdRender(example, { range, changed, fast, captions });
+      cmdRender(example, { range, changed, fast, captions, engine });
       break;
     }
     case "still": {
-      const { on: captions, rest: positional } = takeFlag(args, "--captions");
+      const { engine, rest: r0 } = takeEngine(args);
+      const { on: captions, rest: positional } = takeFlag(r0, "--captions");
       // still <t> [<t>…] <example> [<t>…]: every argument that reads as a time is one (bin/studio puts the
       // project after the first)
       const s = positional.indexOf("--sheet");
@@ -158,14 +173,15 @@ export async function dispatch(args: string[]): Promise<void> {
       const times = rest.slice(1).filter(isTime).map(parseTime);
       const example = rest.slice(1).find((a) => !isTime(a));
       if (!times.length || !example || (s >= 0 && !positional[s + 1])) usage();
-      await cmdStill(times, example, { captions, sheet });
+      await cmdStill(times, example, { captions, sheet, engine });
       break;
     }
     case "clip": {
-      const frames = args[1];
-      const example = args[2];
+      const { engine, rest } = takeEngine(args);
+      const frames = rest[1];
+      const example = rest[2];
       if (!frames || !example) usage();
-      cmdClip(frames, example);
+      cmdClip(frames, example, engine);
       break;
     }
     case "filmstrip": {

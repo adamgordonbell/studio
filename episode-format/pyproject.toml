@@ -18,6 +18,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/episode_format"]
+# Older installers (Poetry 1.8) refuse metadata newer than 2.3, and nothing here needs more.
+core-metadata-version = "2.3"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

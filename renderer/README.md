@@ -52,7 +52,7 @@ By hand:
     --encoder x264|vt|lossless   vt is VideoToolbox (fast, larger, not what Remotion writes); lossless for comparisons
     --backend auto|metal|cpu
     --decode ffmpeg|vt    vt: VideoToolbox for the streams it decodes exactly (Metal only); ffmpeg is the default
-    --fonts <dir>         the caption fonts (src/renderer/fonts)
+    --fonts <dir>         Studio's bundled fonts (src/renderer/fonts): the header's `studio:` files
     --no-audio            video only
     --stats <file.json>   where the time went
 
@@ -85,6 +85,7 @@ font).
   frames reach the encoder in order, a few frames after they are drawn.
 - `draw.rs`: the ops, drawn back to front.
 - `text.rs`: caption layout and drawing.
+- `fonts.rs`: the header's font files and fallback chain.
 - `encode.rs`: BGRA frames to ffmpeg, which also mixes the sound: each audio entry is one input, trimmed, delayed
   and gained, summed without normalising.
 
@@ -112,11 +113,17 @@ renderer would not do by default.
   content blur reads beyond the box so the box's edge stays sharp.
 - **Shadow and border.** The border is a ring outside the picture; the shadow is cast by the border box and
   painted only outside it.
-- **Captions.** The bundled Montserrat files, shaped with HarfBuzz (kerning on). The size comes from fitting the
+- **Fonts.** Only the files the header lists (`fonts`, `fontFallback`; `src/fonts.rs`, docs/fonts.md), each
+  loaded when first needed: `studio:<file>` from `--fonts`, any other path under `--public`. A character the
+  caption's face lacks is looked for along the fallback chain (Studio's default: the bundled Noto Color Emoji, as
+  sbix so that CoreText draws it), never in the system's fonts. A header with no `fonts` is from an older Studio:
+  the Montserrat files in `--fonts` and the system's fallback, as before. The code pill's face is the first family
+  of the component's stack the list has (the bundled JetBrains Mono) at the caption's weight.
+- **Captions.** The caption family (Montserrat) from the header's fonts, shaped with HarfBuzz (kerning on). The size comes from fitting the
   longest word at the regular weight, as `fitText` measures it; tokens are unbreakable boxes joined by spaces,
   wrapped greedily and centred; ascent and descent are rounded and the half-leading floored, as Blink does. The
   stroke is painted under the fill. CSS transitions are shown finished. A character Montserrat lacks (an emoji)
-  is drawn in the face the system falls back to, in its own colours and without the stroke.
+  is drawn in the fallback chain's face, in its own colours and without the stroke.
 - **Opacity on a group.** Consecutive ops that name the same layer are drawn into one transparent layer, which
   is then put down at the layer's opacity (CSS opacity on a container), so overlapping cards fade as one.
 - **Encode.** libx264 CRF 14, preset medium, 90 kHz track timescale, faststart; AAC 320k at 48 kHz stereo, with

@@ -27,6 +27,18 @@ const compositionSchema = z.object({
     listBg: z.string().optional(),
   }),
   layers: z.array(z.any()),
+  fonts: z
+    .array(
+      z.object({
+        family: z.string(),
+        weight: z.number(),
+        style: z.enum(["normal", "italic"]),
+        path: z.string(),
+        sha256: z.string(),
+      }),
+    )
+    .optional(),
+  fontFallback: z.array(z.string()).optional(),
 });
 
 const calculateMetadata: CalculateMetadataFunction<z.infer<typeof compositionSchema>> = ({ props }) => {

@@ -217,15 +217,16 @@ export interface CaptionOp {
   maxWidth: number;
   maxFontSize: number;
   longestWord: string;
-  /** the bundled family (src/renderer/fonts): "Montserrat" */
+  /** the family, one of the header's `fonts` (CaptionPhrase sets "Montserrat"; docs/fonts.md) */
   fontFamily: string;
   fontWeight: number;
-  /** that weight's file, a path in the Studio repo (src/renderer/fonts/Montserrat-Bold.ttf) */
+  /** the bundled file of that weight (src/renderer/fonts/Montserrat-Bold.ttf); advisory: the renderer takes the
+   *  face from the header's `fonts`, which a project can point elsewhere */
   fontFile: string;
   /** the weight the longest word's fit is measured in (400), and its file */
   fitFontWeight: number;
   fitFontFile: string;
-  /** a code token's font stack (CSS font-family: the first one installed; none is bundled) */
+  /** a code token's font stack (CSS font-family); its first family, JetBrains Mono, is bundled and in the header's fonts */
   codeFontFamily: string;
   /** line height as a multiple of the font size */
   lineHeight: number;
@@ -320,4 +321,16 @@ export interface DrawListHeader {
   audio: AudioTrack[];
   /** components the composition uses that evaluate() does not draw (mask, the React overlays) */
   unsupported: Record<string, number>;
+  /** the font files text is drawn in, and the families searched for a glyph the text's font lacks, in order
+   *  (./fonts.ts, docs/fonts.md). A header without them is from before: the renderer uses its --fonts folder. */
+  fonts: DrawListFont[];
+  fontFallback: string[];
+}
+
+/** A font file: `path` is under the public dir, or `studio:<file>` for one in the renderer's --fonts folder. */
+export interface DrawListFont {
+  family: string;
+  weight: number;
+  style: "normal" | "italic";
+  path: string;
 }

@@ -94,6 +94,7 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | [../capture/README.md](../capture/README.md) | Scripted screen recordings: a browser driven by a script, a drawn cursor, the cursor log behind `zoom=auto` |
 | [assets.md](assets.md) | Source video storage — DVC, adding new videos, freeing disk space |
 | [themes.md](themes.md) | Themes, brand assets and shared clips: what a theme folder is, where Studio looks (`theme_dir:`, `STUDIO_THEMES_DIR`), the neutral default |
+| [fonts.md](fonts.md) | Fonts: `fonts:` in studio.yaml or a theme, the fallback chain, what compile writes into the composition, the bundled emoji |
 | [background-plates.md](background-plates.md) | `prep plate` / `prep fill`: panorama room plates, removing a mic from a shot, storing a plate |
 | [showcase-cookbook.md](showcase-cookbook.md) | Recipes: regions, the camera's hole, clips, screen recordings in a deck |
 | [frame-pair-rubric.md](frame-pair-rubric.md) | For an agent judging a rebuild against a reference, pair by pair |

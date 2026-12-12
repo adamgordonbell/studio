@@ -101,3 +101,29 @@ describe("render --changed", () => {
     expect(changedWindows(prev, cur).full).toMatch(/duration/);
   });
 });
+
+describe("render --changed, fonts", () => {
+  const font = (sha256: string) => [
+    { family: "Montserrat", weight: 700, style: "normal" as const, path: "studio:Montserrat-Bold.ttf", sha256 },
+  ];
+  const withFonts = (entries: never[], sha: string): Built => ({
+    composition: { ...comp(entries), fonts: font(sha), fontFallback: ["Noto Color Emoji"] },
+    decks: {},
+  });
+  const caption = { startMs: 4000, endMs: 9000, component: "caption", props: { pages: [] } } as never;
+
+  it("a font file whose hash changed re-renders the entries that draw text, and not the pictures", () => {
+    const e = [deckEntry(0, 60000), caption, title(20000, "Hi")];
+    expect(changedWindows(withFonts(e, "a"), withFonts(e, "b"))).toEqual({
+      windows: [
+        [4000, 9000],
+        [20000, 22000],
+      ],
+    });
+  });
+
+  it("the same fonts change nothing", () => {
+    const e = [deckEntry(0, 60000), caption];
+    expect(changedWindows(withFonts(e, "a"), withFonts(e, "a"))).toEqual({ windows: [] });
+  });
+});

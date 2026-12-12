@@ -35,6 +35,21 @@ export interface Composition {
   renderScale?: number;
   theme: Theme;
   layers: Layer[];
+  /** The font files the text is drawn in (docs/fonts.md, src/fonts.ts): compile writes them; absent in a
+   *  composition from before, which the renderers read as Studio's defaults. */
+  fonts?: FontFile[];
+  /** Families searched, in order, for a character the text's own font lacks. No system font is ever asked. */
+  fontFallback?: string[];
+}
+
+/** One font file. `path` is relative to the project (the public dir), or `studio:<file>` for one of Studio's
+ *  bundled files (src/renderer/fonts/<file>). */
+export interface FontFile {
+  family: string;
+  weight: number;
+  style: "normal" | "italic";
+  path: string;
+  sha256: string;
 }
 
 // --- Layers ---

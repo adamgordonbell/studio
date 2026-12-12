@@ -1,0 +1,68 @@
+// Teeth whitening inside the open mouth (src/compositor/types.ts TeethEffect). Coordinates are the source picture's
+// pixels. The mouth is a closed 32-point outline; the mask is 1 inside it, fading out over `feather` px either side
+// of the edge. Within the mask, light (L* above the cavity), more-yellow-than-red pixels (teeth, not lips or gums)
+// lose yellow (b*) and some red (a*) and gain lightness, in CIE L*a*b* (sRGB, D65), as scripts/grade-whiten.py did.
+uniform shader src;
+uniform float2 pts[32];
+uniform float4 bbox;      // the outline's bounds grown by the feather: left, top, right, bottom
+uniform float strength;
+uniform float lift;       // L* added at strength 1
+uniform float cavity;     // L* under which a pixel is the mouth's inside
+uniform float feather;
+uniform float neutral;    // 0: prep whiten's maths; 1: 0.85 of the red out, and yellow down only to b* 4 (below)
+
+float3 toLinear(float3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4)), step(0.04045, c)); }
+float3 toGamma(float3 c) { return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+float labF(float t) { return t > 0.008856 ? pow(t, 1.0 / 3.0) : 7.787 * t + 16.0 / 116.0; }
+float labFi(float t) { return t > 0.206893 ? t * t * t : (t - 16.0 / 116.0) / 7.787; }
+
+float3 toLab(float3 rgb) {
+    float3 l = toLinear(rgb);
+    float3 xyz = float3(dot(l, float3(0.4124, 0.3576, 0.1805)) / 0.95047,
+                        dot(l, float3(0.2126, 0.7152, 0.0722)),
+                        dot(l, float3(0.0193, 0.1192, 0.9505)) / 1.08883);
+    float3 f = float3(labF(xyz.x), labF(xyz.y), labF(xyz.z));
+    return float3(116.0 * f.y - 16.0, 500.0 * (f.x - f.y), 200.0 * (f.y - f.z));
+}
+float3 fromLab(float3 lab) {
+    float fy = (lab.x + 16.0) / 116.0;
+    float3 xyz = float3(labFi(fy + lab.y / 500.0) * 0.95047, labFi(fy), labFi(fy - lab.z / 200.0) * 1.08883);
+    float3 l = float3(dot(xyz, float3(3.2406, -1.5372, -0.4986)),
+                      dot(xyz, float3(-0.9689, 1.8758, 0.0415)),
+                      dot(xyz, float3(0.0557, -0.2040, 1.0570)));
+    return toGamma(clamp(l, 0.0, 1.0));
+}
+
+half4 main(float2 p) {
+    half4 c = src.eval(p);
+    if (p.x < bbox.x || p.y < bbox.y || p.x > bbox.z || p.y > bbox.w || c.a <= 0.0) return c;
+    // distance to the outline, and whether p is inside it (crossings of a ray to the right)
+    float d = 1e9;
+    float inside = 0.0;
+    float2 a = pts[31];
+    for (int i = 0; i < 32; i++) {
+        float2 b = pts[i];
+        float2 e = b - a;
+        float t = clamp(dot(p - a, e) / max(dot(e, e), 1e-6), 0.0, 1.0);
+        d = min(d, length(p - a - e * t));
+        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * e.x) inside = 1.0 - inside;
+        a = b;
+    }
+    float m = smoothstep(-feather, feather, inside > 0.5 ? d : -d);
+    if (m <= 0.0) return c;
+    float3 rgb = c.rgb / c.a;
+    float3 lab = toLab(rgb);
+    float teeth = smoothstep(cavity, cavity + 12.0, lab.x)          // not the dark inside of the mouth
+                * smoothstep(-2.0, 3.0, lab.z - lab.y)              // more yellow than red: not lips
+                * (1.0 - smoothstep(18.0, 26.0, lab.y));            // not gums
+    float w = m * teeth * strength;
+    if (w <= 0.0) return c;
+    // At neutral 0 this is grade-whiten.py: b* loses `strength` of its yellow, a* 0.3 × strength of its red. Near
+    // strength 1 that leaves a* ≈ 9 over b* ≈ 0, a pink that reads lavender beside skin. `neutral` takes most of the
+    // red out with the yellow and keeps a little of each (a* ≈ 2, b* 4); a* to 0 reads mint beside skin, and a* and
+    // b* both to 0 blue-grey.
+    lab.z -= w * max(lab.z - 4.0 * neutral, 0.0);
+    lab.y -= w * (0.3 + 0.55 * neutral) * lab.y;
+    lab.x = min(lab.x + w * lift, 100.0);
+    return half4(fromLab(lab) * c.a, c.a);
+}

@@ -104,16 +104,21 @@ export function cmdRender(example: string, opts: RenderOptions = {}): void {
  * copy it beside it under its own name.
  */
 export function publishLatest(example: string, fast: boolean): string | undefined {
+  const outDir = getOutDir(resolveExample(example));
+  return publishAs(example, path.join(outDir, fast ? "output-fast.mp4" : "output.mp4"), fast ? "-fast" : "");
+}
+
+/** Copy `from` (in the cache) to <project>/out/<script><suffix>.mp4 (latest<suffix>.mp4 in an old-layout project). */
+export function publishAs(example: string, from: string, suffix: string): string | undefined {
   const projectDir = resolveExample(example);
   const outDir = getOutDir(projectDir);
   const humanOut = path.join(projectDir, "out");
   if (outDir === humanOut) return undefined; // no git repo: the cache is out/ itself (tests)
-  const from = path.join(outDir, fast ? "output-fast.mp4" : "output.mp4");
   if (!existsSync(from)) return undefined;
   mkdirSync(humanOut, { recursive: true });
   // a new-layout project names the render after its script: demo.md → out/demo.mp4 (src/project.ts)
   const base = isNewLayout(projectDir) ? currentScript(projectDir) : "latest";
-  const to = path.join(humanOut, `${base}${fast ? "-fast" : ""}.mp4`);
+  const to = path.join(humanOut, `${base}${suffix}.mp4`);
   const tmp = `${to}.partial`;
   rmSync(tmp, { force: true });
   copyFileSync(from, tmp, constants.COPYFILE_FICLONE);

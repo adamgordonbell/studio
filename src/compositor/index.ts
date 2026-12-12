@@ -10,3 +10,5 @@ export {
   FPS,
 } from "./evaluate";
 export type { EvalContext } from "./evaluate";
+export { mouthAt, mouthOutline, mouthSampleAt } from "./mouth";
+export type { MouthSample, MouthTrack } from "./mouth";

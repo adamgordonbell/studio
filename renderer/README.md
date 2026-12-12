@@ -16,7 +16,7 @@ already uses).
     cargo test
 
 The binary is `renderer/target/release/studio-render`. Studio looks there, or at `$STUDIO_RENDER_BIN`. When it is
-missing and no engine was asked for, a render builds it (`cargo build --release` here, when cargo is on PATH) or,
+missing and no engine was asked for, a render builds it (`cargo build --release` here, with rustup's cargo when there is one: `findCargo` in `src/render/native.ts`) or,
 without cargo, renders with Remotion and says how to build it; `--engine=native` fails with the instruction.
 
 A commit that touches `renderer/` runs `cargo fmt --check` and `cargo test` before it lands (`lefthook.yml`,
@@ -59,7 +59,7 @@ By hand:
     --encoder x264|vt|lossless   vt is VideoToolbox (fast, larger, not what Remotion writes); lossless for comparisons
     --backend auto|metal|cpu
     --decode ffmpeg|vt    vt: VideoToolbox for the streams it decodes exactly (Metal only); ffmpeg is the default
-    --fonts <dir>         the caption fonts (src/renderer/fonts)
+    --fonts <dir>         Studio's bundled fonts (src/renderer/fonts): the header's `studio:` files
     --no-audio            video only
     --stats <file.json>   where the time went
 
@@ -77,6 +77,7 @@ source frame or a still image, cropped into a rounded rect, with opacity, blend,
 and blur), a fill (a flat rounded rect), or a caption page (text the renderer lays out, because that needs the
 font).
 
+- `lib.rs`: the modules below, shared by the export (`main.rs`) and the preview (`bin/studio-preview/`).
 - `main.rs`: the CLI and the frame loop. The list is read a frame at a time, so it can be piped.
 - `drawlist.rs`: the ops.
 - `decode.rs`: source frames. One ffmpeg per run of a source ("track"), raw planar YUV on a pipe, each frame with
@@ -92,6 +93,7 @@ font).
   frames reach the encoder in order, a few frames after they are drawn.
 - `draw.rs`: the ops, drawn back to front.
 - `text.rs`: caption layout and drawing.
+- `fonts.rs`: the header's font files and fallback chain.
 - `encode.rs`: BGRA frames to ffmpeg, which also mixes the sound: each audio entry is one input, trimmed, delayed
   and gained, summed without normalising.
 
@@ -119,16 +121,85 @@ renderer would not do by default.
   content blur reads beyond the box so the box's edge stays sharp.
 - **Shadow and border.** The border is a ring outside the picture; the shadow is cast by the border box and
   painted only outside it.
-- **Captions.** The bundled Montserrat files, shaped with HarfBuzz (kerning on). The size comes from fitting the
+- **Fonts.** Only the files the header lists (`fonts`, `fontFallback`; `src/fonts.rs`, docs/fonts.md), each
+  loaded when first needed: `studio:<file>` from `--fonts`, any other path under `--public`. A character the
+  caption's face lacks is looked for along the fallback chain (Studio's default: the bundled Noto Color Emoji, as
+  sbix so that CoreText draws it), never in the system's fonts. A header with no `fonts` is from an older Studio:
+  the Montserrat files in `--fonts` and the system's fallback, as before. The code pill's face is the first family
+  of the component's stack the list has (the bundled JetBrains Mono) at the caption's weight.
+- **Captions.** The caption family (Montserrat) from the header's fonts, shaped with HarfBuzz (kerning on). The size comes from fitting the
   longest word at the regular weight, as `fitText` measures it; tokens are unbreakable boxes joined by spaces,
   wrapped greedily and centred; ascent and descent are rounded and the half-leading floored, as Blink does. The
   stroke is painted under the fill. CSS transitions are shown finished. A character Montserrat lacks (an emoji)
-  is drawn in the face the system falls back to, in its own colours and without the stroke.
+  is drawn in the fallback chain's face, in its own colours and without the stroke.
 - **Opacity on a group.** Consecutive ops that name the same layer are drawn into one transparent layer, which
   is then put down at the layer's opacity (CSS opacity on a container), so overlapping cards fade as one.
 - **Encode.** libx264 CRF 14, preset medium, 90 kHz track timescale, faststart; AAC 320k at 48 kHz stereo, with
   the encoder's priming skipped by an edit list, so sound starts at 0 as in Remotion's files.
 - **Stills.** At layout size whatever the renderScale, as Remotion's stills are.
+
+## Preview
+
+`studio-preview` is the same drawing code in a window: `motion preview <project> --engine=native` (or
+`STUDIO_ENGINE=native`) compiles the project, evaluates every frame of the composition to a draw list against the
+proxies the preview reads (`out/preview.drawlist.jsonl`), and opens it. It plays in real time with the sound,
+scrubs, and follows edits: when `script.md` or the deck changes it recompiles, rewrites the list, and the window
+reloads it at the same frame.
+
+    motion preview <project> --engine=native [--preview-proxy] [--scale 0.5] [--width 800]
+
+    space          play / pause (or click the picture)
+    ← →            a frame;  shift ← →  a second;  home / end
+    the bar        click or drag to scrub (short grains of sound follow the hand)
+    y  or  ⌘C      copy "frame 4512 · 2:30.400 · 00:02:30:12" to the clipboard
+    c              comment on this frame: type, enter saves, esc cancels
+    q, esc, ⌘W     quit
+
+The readout shows the frame number, the time, the timecode, the deck's slide or step and the script's words at the
+playhead (the word being said in brackets), and what the compile is doing.
+
+- **The clock is the sound.** The composition's sound is mixed once by ffmpeg with the export's filter graph
+  (`encode::audio_graph`) and played through CoreAudio; the frame shown is the one for the sample being heard.
+  When drawing falls behind, frames are dropped and the sound never waits.
+- **Decoding is in the process** (`csrc/previewdec.c`, libavcodec; linked into `studio-preview` only, so it needs
+  ffmpeg's libraries and `pkg-config` to build). A process per seek, as the export reads, is too slow to scrub. A
+  decoder thread per source keeps the frames around the playhead and reads ahead while playing; frames are picked
+  by their timestamps exactly as `decode.rs` picks them.
+- **The same draw code.** Each frame is drawn by `draw::Renderer::compose` at the composition's size (1080p), then
+  scaled into the window; still images and captions come from the export's code too.
+- **`--preview-proxy`** makes, once per recording, a half-size 8-bit copy with a keyframe every 6 frames
+  (`src/render/preview-proxy.ts`), and decodes it in place of the recording, with the composition's crops scaled
+  to it. Its picture is softer, not different. It is only for scrubbing: nothing a render reads changes. Its cost,
+  measured on delivery-short's 17-minute recording (Dec 2026, i9 laptop at load 200+): 3.3 min to build, 203 MB,
+  and no gain in seek time (163 ms random seek p50 either way, the recording's own seek 77 ms either way). The
+  1080p proxy already has a keyframe every 6 frames; what a seek waits on is the deck's VP9 over pass and the draw.
+  It pays off only where decoding the 1080p proxy is what a seek waits on (a slower machine).
+
+Measured on delivery-short (1080×1920, 112 s, captions, PiP, deck with an over pass) on the i9 laptop at load
+average 110–290, Dec 2026: playback 28.6–29.0 fps of 30 with 28–34 frames dropped in 25–30 s and no stall; the
+frame on screen is the one for the sound being heard 91% of the time (clock into the shown frame p50 13–19 ms,
+p95 42–47 ms); a random seek shows its frame in 164–181 ms (p50), a drag in 183–215 ms, a cached step in
+15–17 ms. A save of the script to the new list in place: 10.8 s (compile 6.5 s, list 4.2 s); the window swaps it
+in 21–32 ms and shows the new frame 330–410 ms later, while playing.
+
+### Frame comments
+
+`c` appends one line to `<out>/preview-comments.jsonl` (the script's out dir: `.studio/<script>/out` in a
+new-layout project) and saves the frame, as drawn at the composition's size, beside it:
+
+    {"frame": 4512, "time": "2:30.400", "timecode": "00:02:30:12", "tMs": 150400,
+     "note": "the PiP covers the diagram's label",
+     "png": "preview-comments/f004512-1797118802123.png",
+     "words": "… worked on this [data] migration system …", "cue": "slide intro:2",
+     "exact": true, "drawlist": "<the list's path>", "at": "2026-12-12T15:40:02Z"}
+
+- `frame` is the composition frame (30 fps; `motion clip <frame>-<frame>` and `motion still <time>` take it), `time`
+  and `tMs` the composition time, `timecode` HH:MM:SS:FF.
+- `png` is relative to the out dir.
+- `words` are the script's words around the playhead from `timeline.json`, with the word being said in brackets
+  (or a `|` between two words); `cue` is the last deck slide or step before it. Either may be empty.
+- `exact` is false when a picture in the frame had not finished decoding when it was saved (it then shows a
+  neighbouring frame).
 
 ## Known gaps
 

@@ -14,6 +14,8 @@ import { cmdStatus } from "./commands/status";
 import { cmdNew } from "./commands/new";
 import { cmdAudio } from "./commands/audio";
 import { cmdPreview } from "./commands/preview";
+import { cmdPreviewNative } from "./commands/preview-native";
+import { cmdReview } from "./commands/review";
 import { cmdPacing } from "./commands/pacing";
 import { cmdCompare, cmdCues, cmdExplain, cmdFaceJumps, cmdFilmstrip, cmdStill, cmdZoomGraph } from "./commands/qa";
 import { cmdClip, cmdRender } from "./commands/render";
@@ -37,6 +39,10 @@ Pipeline:
   motion compile <example>                          Sync + compile only (no render)
   motion render <example> [--fast] [--range s-e | --changed] [--engine=remotion]  Full or partial render
   motion preview <example>                          Open Remotion Studio
+  motion preview <example> --engine=native [--preview-proxy] [--scale k] [--width pt]
+                                                    A native window: real-time playback, scrubbing, frame comments
+  motion review <example> [--scale 0.5] [--crf 30]  A small native render with the frame number, time, timecode
+                                                    and script burned in: out/<script>-review.mp4, to watch anywhere
   motion eject <example> <dest>                     Standalone Remotion project: times baked in, media copied
 
 Visual QA (times accept seconds or m:ss, e.g. 275 or 4:35):
@@ -114,10 +120,11 @@ Options:
   --engine=remotion  render, still, clip, filmstrip and compare with Remotion instead of the native renderer
                 (renderer/: Rust + Skia, the default); STUDIO_ENGINE=remotion does the same. Unasked, a render
                 falls back to Remotion when the frames use a component with no native ops (cards, panels…) or the
-                renderer is not built and cargo is not on PATH (with cargo it is built once). --engine=native
+                renderer is not built and there is no cargo (with one, rustup's first, it is built once). --engine=native
                 insists: it fails when the renderer is not built, and leaves those components out. A --range or
                 --changed render uses the engine its output was rendered with unless told otherwise; --changed
                 with the other engine renders in full.
+                preview takes --engine=native for its native window (Remotion Studio stays its default).
 
 render, render --range/--changed and clip hold out/.render.lock for the example while they run: a
 second one refuses, naming the holder, and preview's recompile waits for it. Outputs are written to
@@ -314,12 +321,34 @@ export async function dispatch(args: string[]): Promise<void> {
       runReconcile(args.slice(1), { resolveExample, recompile: compile, usage });
       break;
     }
-    case "preview": {
-      const { value: portArg, rest: positional } = takeOption(args, "--port");
-      const port = portArg ? parseInt(portArg, 10) : 3000;
+    case "review": {
+      const { value: crfArg, rest: r0 } = takeOption(args, "--crf");
+      const { value: scaleArg, rest: positional } = takeOption(r0, "--scale");
       const example = positional[1];
       if (!example) usage();
-      cmdPreview(example, port);
+      cmdReview(example, {
+        crf: crfArg ? parseInt(crfArg, 10) : undefined,
+        scale: scaleArg ? parseFloat(scaleArg) : undefined,
+      });
+      break;
+    }
+    case "preview": {
+      const { engine, rest: r0 } = takeEngine(args);
+      const { value: portArg, rest: r1 } = takeOption(r0, "--port");
+      const { on: previewProxy, rest: r2 } = takeFlag(r1, "--preview-proxy");
+      const { value: scaleArg, rest: r3 } = takeOption(r2, "--scale");
+      const { value: widthArg, rest: positional } = takeOption(r3, "--width");
+      const example = positional[1];
+      if (!example) usage();
+      if (engine === "native") {
+        cmdPreviewNative(example, {
+          previewProxy,
+          scale: scaleArg ? parseFloat(scaleArg) : undefined,
+          width: widthArg ? parseFloat(widthArg) : undefined,
+        });
+      } else {
+        cmdPreview(example, portArg ? parseInt(portArg, 10) : 3000);
+      }
       break;
     }
     case "face-jumps": {

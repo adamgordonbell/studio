@@ -38,6 +38,8 @@ just motion compare 20 my-video                      # side-by-side vs reference
 just motion filmstrip 0 60 my-video                  # thumbnail grid vs reference
 just motion compile my-video                         # sync + compile only (no render)
 just motion preview my-video                         # Remotion Studio
+just motion preview my-video --engine=native         # native player in a window: real time, scrub, `c` frame comments
+just motion review my-video                          # out/<script>-review.mp4: half size, frame + timecode + script burned in
 just motion explain 15 my-video                      # show active layers at timestamp
 just motion cues my-video                            # deck cues: time, slide:click, words, on screen
 just motion clip 900-1200 my-video                   # render a frame range (frames, not seconds) to MP4
@@ -66,7 +68,7 @@ The composition names the recordings themselves. A cut recording plays piece by 
 
 Validate visually: `compile` → `still` at key moments → `render` only when stills look right.
 
-`render`, `still`, `clip`, `filmstrip` and `compare` draw with the native renderer (`renderer/`, Rust + Skia) by default; `--engine=remotion` (or `STUDIO_ENGINE=remotion`) uses Remotion, which `preview` always is. Unasked, a render falls back to Remotion with a warning when its frames use a component the draw list has no ops for, or when the renderer is not built and there is no cargo to build it (with cargo, the first render builds it). `--engine=native` fails without the binary and leaves such components out ([docs/architecture.md § Render](docs/architecture.md#render)).
+`render`, `still`, `clip`, `filmstrip` and `compare` draw with the native renderer (`renderer/`, Rust + Skia) by default; `--engine=remotion` (or `STUDIO_ENGINE=remotion`) uses Remotion, which `preview` is unless given `--engine=native`. Unasked, a render falls back to Remotion with a warning when its frames use a component the draw list has no ops for, or when the renderer is not built and there is no cargo to build it (with cargo, the first render builds it, preferring rustup's: Homebrew's cargo ignores `renderer/rust-toolchain.toml`). `--engine=native` fails without the binary and leaves such components out ([docs/architecture.md § Render](docs/architecture.md#render)).
 
 A render ends by printing its loudness (`sound     -16.2 LUFS`). Studio never changes a recording's level, so a take that skipped `studio audio` renders as quiet as it was recorded; the line becomes a warning more than 4 dB from -16 (`src/tools/loudness.ts`).
 

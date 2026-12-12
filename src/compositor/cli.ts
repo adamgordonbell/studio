@@ -14,6 +14,7 @@ import type { Composition } from "../types/composition";
 import { drawListHeader, evaluateFrame, FPS, sourcesIn } from "./evaluate";
 import { msToFrame } from "./frames";
 import { probeSources } from "./probe";
+import { loadMouthTracks } from "../tools/mouth";
 import type { Sources } from "./types";
 
 function arg(name: string): string | undefined {
@@ -66,7 +67,8 @@ function main(): void {
 
   const outPath = arg("out");
   const out = outPath ? createWriteStream(outPath) : process.stdout;
-  const ctx = { sources, fps: FPS };
+  const publicDir = arg("public-dir");
+  const ctx = { sources, fps: FPS, mouths: publicDir ? loadMouthTracks(composition, publicDir) : {} };
   out.write(JSON.stringify({ ...drawListHeader(composition, sources, FPS), fromFrame: from, toFrame: to }) + "\n");
   for (const f of wanted) out.write(JSON.stringify(evaluateFrame(composition, f, ctx)) + "\n");
   if (outPath) {

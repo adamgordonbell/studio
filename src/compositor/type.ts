@@ -1,0 +1,277 @@
+// Editorial type, at a frame (docs/editorial-type.md): the block's layout (./type-layout.ts, once per block) and
+// each line's entrance at this frame, as text ops for the renderer (renderer/src/type.rs). A line enters on its
+// first spoken word (or each word on its own, `by=word`):
+//
+//   wipe     left to right behind a soft edge half a cap height wide, clearing a slight blur (0.3 s)
+//   blur     letters arrive left to right, each fading in out of a Gaussian blur (the fixture's "wipe", 0.29 s)
+//   stretch  the line arrives stretched 1.9x tall and smeared vertically, and settles (0.21 s)
+//
+// Lines hold to the block's end, then the block fades out over 0.15 s.
+import type { BlockLayout, FaceBox, PlacedLine, Place, ShapedLine } from "./type-layout";
+import { layoutBlock } from "./type-layout";
+import type { MatteGrid } from "./type-matte";
+import type { DrawOp, Rect, Sources, TextOp } from "./types";
+import type { LayerEntry } from "../types/composition";
+import type { TypeLinePlan, TypeFaceSample } from "../planner/type-block";
+
+export type Entrance = "wipe" | "blur" | "stretch";
+
+/** A type entry's props, as the planner (src/planner/type-block.ts) and ./type-shape.ts leave them. */
+export interface TypeProps {
+  lines: TypeLinePlan[];
+  /** per line, from `studio-render --shape` (stamped before the draw list is written) */
+  shaped?: ShapedLine[];
+  faces?: Record<string, TypeFaceSample[]>;
+  place?: Place;
+  in?: Entrance;
+  by?: "line" | "word";
+  font?: "serif" | "sans";
+  color?: string;
+  stroke?: string;
+  shadow?: string;
+  behind?: string[];
+  occlude?: "more" | "less";
+  nudge?: ([number, number] | undefined)[];
+  /** the person's matte under the block (./type-matte.ts, stamped before the draw list is written) */
+  matteGrid?: MatteGrid;
+}
+
+export const TYPE_FONTS: Record<string, { file: string; trackingEm: number; wordSpaceEm: number }> = {
+  serif: { file: "NotoSerifDisplay-ExtraCondensedBlack.ttf", trackingEm: -0.04, wordSpaceEm: 0.24 },
+  sans: { file: "Montserrat-Black.ttf", trackingEm: -0.05, wordSpaceEm: 0.2 },
+};
+export const TYPE_COLOR = "#FAF8F2";
+
+const E = {
+  wipe: { s: 0.3, softCaps: 0.5, blurCaps: 0.03 },
+  blur: { s: 0.2917, glyphFadeS: 0.125, blurCaps: 0.05 },
+  stretch: { s: 0.2083, from: 1.9, smearCaps: 0.6, fadeIn: 0.4 },
+  exitS: 0.15,
+  /** a word's own wipe, by=word: shorter, as a word is a fraction of the line */
+  wordWipeS: 0.2,
+};
+
+/** the outline's width and the shadow's softness and drop, in em of the line */
+const STROKE_EM = 0.035;
+const SHADOW = { sigmaEm: 0.05, dyEm: 0.025 };
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const smooth = (p: number) => p * p * (3 - 2 * p);
+const easeOut = (p: number) => 1 - (1 - p) ** 3;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** The block's layout, once per entry (it is frozen over the block). */
+const layouts = new WeakMap<LayerEntry, BlockLayout>();
+
+export interface TypeContext {
+  width: number;
+  height: number;
+  fps: number;
+  sources: Sources;
+  /** the pictures on screen at frame n (the camera, a PiP), for where the face is */
+  picturesAt: (n: number) => DrawOp[];
+}
+
+/** The face boxes over the block in frame px: each sample of the recording the biggest picture shows, mapped through
+ *  that picture's crop and box at the sample's time. */
+export function blockFaces(p: TypeProps, startMs: number, endMs: number, c: TypeContext): FaceBox[] {
+  const out: FaceBox[] = [];
+  const lists = Object.entries(p.faces ?? {});
+  if (!lists.length) return out;
+  const samples = lists.flatMap(([src, ss]) => ss.map((s) => ({ src, s })));
+  const inside = samples.filter(({ s }) => s.tMs >= startMs - 200 && s.tMs <= endMs);
+  const use = inside.length ? inside : samples;
+  const step = Math.max(1, Math.floor(use.length / 12));
+  for (let i = 0; i < use.length; i += step) {
+    const { src, s } = use[i];
+    const n = Math.round((Math.min(Math.max(s.tMs, startMs), endMs - 1) / 1000) * c.fps);
+    const pics = c
+      .picturesAt(n)
+      .filter((o) => !o.still && o.dst.w > 0 && o.dst.h > 0)
+      .sort((a, b) => b.dst.w * b.dst.h - a.dst.w * a.dst.h);
+    // the picture of this face's recording, else (a proxy under another name) the biggest one, when it is the only list
+    const pic = pics.find((o) => o.src === src) ?? (lists.length === 1 ? pics[0] : undefined);
+    const info = pic && c.sources[pic.src];
+    if (!pic || !info) continue;
+    const kx = pic.dst.w / pic.crop.w;
+    const ky = pic.dst.h / pic.crop.h;
+    const box: Rect = {
+      x: pic.dst.x + (s.x * info.width - pic.crop.x) * kx,
+      y: pic.dst.y + (s.y * info.height - pic.crop.y) * ky,
+      w: s.w * info.width * kx,
+      h: s.h * info.height * ky,
+    };
+    // a face outside its picture's box (cropped away by a PiP) is not where the head is on screen
+    const cx = box.x + box.w / 2;
+    if (cx < pic.dst.x || cx > pic.dst.x + pic.dst.w) continue;
+    out.push(box);
+  }
+  return out;
+}
+
+export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | undefined {
+  const known = layouts.get(entry);
+  if (known) return known;
+  const p = entry.props as unknown as TypeProps;
+  if (p.shaped?.length !== p.lines.length) return undefined;
+  const faces = blockFaces(p, entry.startMs, entry.endMs, c);
+  const g = p.matteGrid;
+  const matte = g
+    ? { w: g.w, h: g.h, cell: g.cell, frames: g.frames.map((f) => new Uint8Array(Buffer.from(f, "base64"))) }
+    : undefined;
+  const lay = layoutBlock(p.shaped, faces, c.width, c.height, p.place ?? "auto", !!p.behind?.includes("person"), {
+    matte,
+    occlude: p.occlude,
+    nudge: p.nudge,
+  });
+  layouts.set(entry, lay);
+  if (process.env.STUDIO_TYPE_DEBUG)
+    console.error(
+      `type ${(entry.startMs / 1000).toFixed(2)}s: ${matte ? `matte ${matte.frames.length} frames` : `${faces.length} faces`}, ` +
+        `chosen ${JSON.stringify(lay.chosen)}` +
+        lay.report
+          .map(
+            (r, i) =>
+              `\n  ${r.text}: ${lay.lines[i].group}${r.behind ? ` behind ${pct(r.hidden)}` : ""} cap ${lay.lines[i].capH.toFixed(0)}` +
+              (r.behind ? ` [${r.words.map((w) => `${w.text} ${pct(w.hidden)}`).join(", ")}]` : ""),
+          )
+          .join(""),
+    );
+  return lay;
+}
+
+/** The glyph indexes of each word of a shaped line (spaces have no ink and split words). */
+function wordGlyphs(s: ShapedLine): number[][] {
+  const words: number[][] = [[]];
+  s.glyphs.forEach((g, i) => {
+    if (!g.ink && words[words.length - 1].length) words.push([]);
+    else if (g.ink) words[words.length - 1].push(i);
+  });
+  return words.filter((w) => w.length);
+}
+
+/** The text ops of a type entry at composition time `tMs`. */
+export function typeOps(
+  entry: LayerEntry,
+  where: { z: number; layer: string; entry: number },
+  tMs: number,
+  c: TypeContext,
+): TextOp[] {
+  const p = entry.props as unknown as TypeProps;
+  const lay = typeLayout(entry, c);
+  if (!lay || !p.shaped) return [];
+  const font = TYPE_FONTS[p.font ?? "serif"] ?? TYPE_FONTS.serif;
+  const color = p.color ?? TYPE_COLOR;
+  const exit = clamp01((entry.endMs - tMs) / 1000 / E.exitS);
+  const behindOps: TextOp[] = [];
+  const frontOps: TextOp[] = [];
+
+  p.lines.forEach((plan, li) => {
+    const L = lay.lines[li];
+    const s = p.shaped![li];
+    if (!L || !s) return;
+    const entrance: Entrance = p.in ?? (L.behind ? "stretch" : "wipe");
+    const words = wordGlyphs(s);
+    // the units that enter on their own: the line, or each word on its spoken time
+    const units =
+      p.by === "word" && words.length === plan.words.length
+        ? words.map((g, i) => ({ glyphs: g, startMs: plan.words[i].startMs, word: true }))
+        : [{ glyphs: words.flat(), startMs: plan.startMs, word: false }];
+    const out = L.behind ? behindOps : frontOps;
+    for (const u of units) out.push(...unitOps(u, L, (tMs - u.startMs) / 1000, entrance, exit));
+  });
+
+  const base = { kind: "text" as const, ...where, component: "type", font: font.file, color };
+  const stamp = (o: TextOp, behind: boolean): TextOp => ({
+    ...o,
+    ...base,
+    // explicit on every op: the entry's behind= is for its behind lines only (docs/layers.md)
+    behind: behind && p.behind?.length ? p.behind : [],
+  });
+  // behind lines first, so one occluder follows them and the lines in front land on top of the person
+  return [...behindOps.map((o) => stamp(o, true)), ...frontOps.map((o) => stamp(o, false))];
+
+  function unitOps(
+    u: { glyphs: number[]; word: boolean },
+    L: PlacedLine,
+    t: number,
+    entrance: Entrance,
+    exitK: number,
+  ): TextOp[] {
+    if (t < 0 || !u.glyphs.length || exitK <= 0) return [];
+    const run = (gs: number[], extra: Partial<TextOp>): TextOp =>
+      ({
+        size: r2(L.size),
+        glyphs: gs.map((i) => shapedOf(L)!.glyphs[i].id),
+        xs: gs.map((i) => r2(L.xs[i])),
+        y: r2(L.baseline),
+        opacity: r2(exitK),
+        ...(p.stroke ? { stroke: { color: p.stroke, width: r2(STROKE_EM * L.size) } } : {}),
+        ...(p.shadow
+          ? { shadow: { color: p.shadow, sigma: r2(SHADOW.sigmaEm * L.size), dy: r2(SHADOW.dyEm * L.size) } }
+          : {}),
+        ...extra,
+      }) as TextOp;
+    const exitBlur = (1 - exitK) * 0.04 * L.capH;
+    const settled = (): TextOp[] => [run(u.glyphs, exitBlur > 0.3 ? { blur: [r2(exitBlur), r2(exitBlur)] } : {})];
+
+    if (entrance === "wipe") {
+      const dur = u.word ? E.wordWipeS : E.wipe.s;
+      const pr = clamp01(t / dur);
+      if (pr >= 1) return settled();
+      const e = smooth(pr);
+      const soft = E.wipe.softCaps * L.capH;
+      const x0w = Math.min(...u.glyphs.map((i) => L.xs[i]));
+      const x1w = Math.max(...u.glyphs.map((i) => L.xs[i] + (inkRight(L, i) ?? 0)));
+      const edge = x0w + (x1w - x0w + soft) * e;
+      const sigma = (1 - e) * E.wipe.blurCaps * L.capH;
+      return [
+        run(u.glyphs, {
+          wipe: [r2(edge - soft), r2(edge)],
+          ...(sigma > 0.3 ? { blur: [r2(sigma), r2(sigma)] } : {}),
+        }),
+      ];
+    }
+    if (entrance === "blur") {
+      const n = u.glyphs.length;
+      const stepS = (E.blur.s - E.blur.glyphFadeS) / Math.max(n - 1, 1);
+      if (t >= E.blur.s) return settled();
+      const ops: TextOp[] = [];
+      u.glyphs.forEach((g, k) => {
+        const pr = clamp01((t - k * stepS) / E.blur.glyphFadeS);
+        if (pr <= 0) return;
+        const sigma = (1 - pr) * E.blur.blurCaps * L.capH;
+        ops.push({
+          ...run([g], sigma > 0.3 ? { blur: [r2(sigma), r2(sigma)] } : {}),
+          opacity: r2(smooth(pr) * exitK),
+        });
+      });
+      return ops;
+    }
+    // stretch
+    const pr = clamp01(t / E.stretch.s);
+    if (pr >= 1) return settled();
+    const q = easeOut(pr);
+    const sy = 1 + (E.stretch.from - 1) * (1 - q);
+    const len = (1 - q) * E.stretch.smearCaps * L.capH;
+    // a vertical box smear of length L has the standard deviation L / sqrt(12)
+    return [
+      {
+        ...run(u.glyphs, {
+          stretch: [r2(sy), r2(L.baseline - L.capH / 2)],
+          ...(len > 1 ? { blur: [0, r2(len / Math.sqrt(12))] } : {}),
+        }),
+        opacity: r2(clamp01(pr / E.stretch.fadeIn) * exitK),
+      },
+    ];
+  }
+
+  function shapedOf(L: PlacedLine): ShapedLine | undefined {
+    return p.shaped![lay!.lines.indexOf(L)];
+  }
+  function inkRight(L: PlacedLine, i: number): number | undefined {
+    const g = shapedOf(L)?.glyphs[i];
+    return g?.ink ? (g.ink[0] + g.ink[2]) * L.size : undefined;
+  }
+}

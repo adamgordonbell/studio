@@ -353,7 +353,45 @@ export interface CaptionToken {
   badge?: string;
 }
 
-export type Op = DrawOp | FillOp | CaptionOp | OccluderOp;
+/**
+ * A run of shaped glyphs (editorial type, ./type.ts): glyph ids placed by the planner from the renderer's own
+ * shaping (`studio-render --shape`), so the renderer only draws them. A line, a word or one glyph, with the state of
+ * its entrance at this frame: opacity, a blur, a vertical stretch and a soft-edged wipe.
+ */
+export interface TextOp {
+  kind: "text";
+  z: number;
+  layer: string;
+  component: string;
+  entry: number;
+  /** a font file in the renderer's fonts folder (src/renderer/fonts) */
+  font: string;
+  /** px per em, layout px */
+  size: number;
+  /** CSS colour */
+  color: string;
+  /** an outline under the fill: colour and width (layout px, centred on the letter's edge) */
+  stroke?: { color: string; width: number };
+  /** a soft drop shadow: colour, Gaussian sigma and y offset (layout px) */
+  shadow?: { color: string; sigma: number; dy: number };
+  glyphs: number[];
+  /** each glyph's pen x, layout px */
+  xs: number[];
+  /** the baseline, layout px */
+  y: number;
+  opacity: number;
+  /** Gaussian sigma along x and y, layout px */
+  blur?: [number, number];
+  /** [scale, y]: the run stretched vertically by `scale` about the line at `y` */
+  stretch?: [number, number];
+  /** [x0, x1]: shown fully left of x0, not at all right of x1, a linear ramp between (the wipe's soft edge) */
+  wipe?: [number, number];
+  layers?: OpLayer[];
+  /** the mattes it sits behind ("person"): an occluder follows it (docs/layers.md) */
+  behind?: string[];
+}
+
+export type Op = DrawOp | FillOp | CaptionOp | OccluderOp | TextOp;
 
 export interface DrawList {
   frame: number;

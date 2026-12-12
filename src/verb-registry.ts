@@ -376,6 +376,57 @@ function captionPos(pos: string | undefined): string | undefined {
   return pos;
 }
 
+/** One of `allowed`, or undefined when absent; throws on anything else. */
+function oneOf<T extends string>(args: Args, key: string, allowed: readonly T[], verb: string): T | undefined {
+  const v = args[key];
+  if (v === undefined) return undefined;
+  if (!(allowed as readonly string[]).includes(v))
+    throw new Error(`${verb} ${key}= takes ${allowed.join(" | ")}, got "${v}"`);
+  return v as T;
+}
+
+/** `nudge="0,0/0.05,-0.02"`: per line (`/` between), x,y of the frame's width and height; an empty part is none. */
+function parseNudge(v: string, n: number): ([number, number] | undefined)[] {
+  const parts = v.split("/").map((p) => p.trim());
+  if (parts.length > n) throw new Error(`type nudge= has ${parts.length} parts for ${n} lines: "${v}"`);
+  return parts.map((p) => {
+    if (!p) return undefined;
+    const xy = p.split(",").map(Number);
+    if (xy.length !== 2 || xy.some((x) => !Number.isFinite(x)))
+      throw new Error(`type nudge= takes x,y per line (fractions of the frame), got "${p}"`);
+    return [xy[0], xy[1]];
+  });
+}
+
+/** `type "KID ADULTS / IS AN / EPIDEMIC" place=auto in=wipe by=line font=serif` (docs/editorial-type.md). */
+function typeFromArgs(anchor: AnchorRef, args: Args): Action {
+  const lines = (args._target ?? "")
+    .split("/")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (!lines.length) throw new Error(`type needs its lines in quotes, "LINE / LINE" (docs/editorial-type.md)`);
+  if (lines.length > 5) throw new Error(`type takes at most 5 lines, got ${lines.length}: "${args._target}"`);
+  const place = oneOf(args, "place", ["auto", "above", "behind", "below"] as const, "type");
+  return {
+    anchor,
+    verb: "type",
+    lines,
+    ...definedOnly({
+      place,
+      // a line over the head goes behind the speaker (docs/layers.md); a written behind= replaces this
+      behind: place === "above" || place === "below" ? undefined : ["person"],
+      in: oneOf(args, "in", ["wipe", "blur", "stretch"] as const, "type"),
+      by: oneOf(args, "by", ["line", "word"] as const, "type"),
+      font: oneOf(args, "font", ["serif", "sans"] as const, "type"),
+      color: args.color,
+      stroke: args.stroke === "on" ? "#111111" : args.stroke === "off" ? undefined : args.stroke,
+      shadow: args.shadow === "on" ? "rgba(0,0,0,0.55)" : args.shadow === "off" ? undefined : args.shadow,
+      occlude: oneOf(args, "occlude", ["more", "less"] as const, "type"),
+      nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
+    }),
+  };
+}
+
 export const VERB_REGISTRY: Record<string, VerbDef> = {
   shot: {
     planning: "duration",
@@ -483,6 +534,14 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
       pos: args.pos as "left" | "right" | "center" | "top" | undefined,
       icon: args.icon as "check" | "cross" | "shield" | "lightning" | "warning" | "rocket" | undefined,
     }),
+  },
+  type: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 7,
+    maxDurationMs: 6000,
+    occupies: ["text"],
+    toAction: typeFromArgs,
   },
   confetti: {
     planning: "duration",

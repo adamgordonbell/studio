@@ -309,7 +309,7 @@ If a bold phrase can't be found in the transcript, the compiler should error (or
 
 Verbs attach to anchors with the syntax `[n]: verb target key=value...`. The canonical list of verbs and their parameters is the `Action` union type in [`src/types/timeline.ts`](../src/types/timeline.ts) and the verb registry in [`src/verb-registry.ts`](../src/verb-registry.ts).
 
-Available verbs: `shot`, `sync`, `focus`, `img`, `overlay`, `sfx`, `jump`, `jump-hold`, `title`, `name-card`, `lower-third`, `info-card`, `confetti`, `speedometer`, `title-card`, `sequence`, `compare`, `transition`, `stack`, `list`, `LIST`, `list-section-intro`, `definition`, `gauge`, `badge`, the deck verbs `slide`, `step` and `click` ([Slide decks](#slide-decks)), and the kit verbs `graphic` and `beat` ([Word-timed graphics](#word-timed-graphics-kit-graphic-beat)).
+Available verbs: `shot`, `sync`, `focus`, `img`, `overlay`, `sfx`, `jump`, `jump-hold`, `title`, `type` ([editorial type](editorial-type.md)), `name-card`, `lower-third`, `info-card`, `confetti`, `speedometer`, `title-card`, `sequence`, `compare`, `transition`, `stack`, `list`, `LIST`, `list-section-intro`, `definition`, `gauge`, `badge`, the deck verbs `slide`, `step` and `click` ([Slide decks](#slide-decks)), and the kit verbs `graphic` and `beat` ([Word-timed graphics](#word-timed-graphics-kit-graphic-beat)).
 
 Three compiler aliases exist — `fullscreen` (rewrites to `img pos=full` + `captions off`, or `shot pos=full` for a video file), `card` (rewrites to `img pos=center anim=slide-down`) and `lower-third` with `name=` or `title=` (rewrites to `name-card`). The compiler expands them before verb lookup.
 
@@ -317,7 +317,7 @@ Common timing parameters across verbs: `pad` (shift timing), `dur` (explicit dur
 
 | Takes       | Verbs                                                                                                                                                                                                                                                                                                               |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pad`+`dur` | the overlays the planner gives a duration: `shot`, `graphic`, `img`, `overlay`, `name-card`, `lower-third`, `info-card`, `title`, `confetti`, `speedometer`, `title-card`, `sequence`, `compare`, `transition`, `stack`, `jump-hold` (and the aliases `fullscreen`, `card`)                                                    |
+| `pad`+`dur` | the overlays the planner gives a duration: `shot`, `graphic`, `img`, `overlay`, `name-card`, `lower-third`, `info-card`, `title`, `type`, `confetti`, `speedometer`, `title-card`, `sequence`, `compare`, `transition`, `stack`, `jump-hold` (and the aliases `fullscreen`, `card`)                                                    |
 | `pad` only  | verbs whose end is someone else's: `LIST`, `list`, `list-section-intro`, `definition`, `gauge`, `sfx`, `sync`, `focus`, `beat`, `jump` (its pop length is the planner's), the deck verbs `slide`, `step` and `click`, and every persistent directive as an anchored cue (`camera`, `active`, `switch`, `captions`, `caption-style`, `theme`, `logo`) |
 | neither     | `badge` — it marks a word in the captions and has no time of its own                                                                                                                                                                                                                                                |
 
@@ -432,6 +432,7 @@ I have to catch a plane back to **Toronto**
 | `sfx <name>` | a sound effect at the word; `vol=` |
 | `jump` | a quick punch-in on the camera (a jump cut's cover); `amount=` |
 | `jump-hold` | a punch-in that holds for its `dur=`; `amount=` |
+| `type "<LINE / LINE>"` | big editorial type around the head, each line on its spoken word ([editorial-type.md](editorial-type.md)): `place=`, `in=`, `by=word`, `font=` |
 | `title "<text>"` | a text pill; `pos=` (`left`, `right`, `center`, `top`), `icon=` (`check`, `cross`, `shield`, `lightning`, `warning`, `rocket`) |
 | `name-card name="…" title="…"` | the speaker's name card; `logo=`, `pos=top` |
 | `lower-third "<text>"` | a one-line lower third; `logo=`, `pos=top` |

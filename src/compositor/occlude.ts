@@ -20,6 +20,14 @@ const same = (a: string[] | undefined, b: string[]): boolean =>
 /** Where an op can paint, for skipping occluders it cannot touch; undefined when not known (assume anywhere). */
 function bounds(o: Op): Rect | undefined {
   if (o.kind === "caption") return undefined; // the text can run out of its box
+  if (o.kind === "text") {
+    // editorial type (./type.ts): its glyphs' row, an em either side, grown by its stretch and three blur sigmas
+    const grow = 3 * Math.max(o.blur?.[0] ?? 0, o.blur?.[1] ?? 0);
+    const tall = o.size * 1.5 * (o.stretch?.[0] ?? 1);
+    const x0 = Math.min(...o.xs) - o.size - grow;
+    const x1 = Math.max(...o.xs) + 2 * o.size + grow;
+    return { x: x0, y: o.y - tall - grow, w: x1 - x0, h: 2 * tall + 2 * grow };
+  }
   if (o.rotation) return undefined;
   const grow = o.kind !== "fill" && o.effects.some((e) => e.type === "blur") ? 1e9 : 0;
   return grow ? undefined : o.dst;

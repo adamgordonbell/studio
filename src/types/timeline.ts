@@ -297,6 +297,37 @@ interface TitleAction extends TimingOffsets {
   pos?: "left" | "right" | "center" | "top";
   icon?: "check" | "cross" | "shield" | "lightning" | "warning" | "rocket";
 }
+/** Where an editorial type block sits around the speaker's face (docs/editorial-type.md). */
+export type TypePlace = "auto" | "above" | "behind" | "below";
+/** How a line of an editorial type block arrives: a soft-edged wipe, letters out of a blur, or a vertical stretch. */
+export type TypeEntrance = "wipe" | "blur" | "stretch";
+/** `type "LINE / LINE / LINE"`: an editorial block of big type around the face, timed to its words. */
+export interface TypeAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "type";
+  /** the block's lines, top to bottom, as written (`/` between them) */
+  lines: string[];
+  place?: TypePlace;
+  /** every line's entrance; without it the line behind the head stretches and the rest wipe */
+  in?: TypeEntrance;
+  /** line (the default): a line enters on its first word; word: each word on its own */
+  by?: "line" | "word";
+  /** serif (the default: a condensed display serif) or sans */
+  font?: "serif" | "sans";
+  /** CSS colour of the type */
+  color?: string;
+  /** an outline round each letter, this colour (`stroke=on`: near-black) */
+  stroke?: string;
+  /** a soft drop shadow under the type, this colour (`shadow=on`: black at 55%) */
+  shadow?: string;
+  /** how much of the behind lines the person may hide: more or less than the default band (type-layout.ts OCCLUSION) */
+  occlude?: "more" | "less";
+  /** per line, a shift after the layout, of the frame's width and height: `nudge="0,0/0.05,-0.02"` */
+  nudge?: ([number, number] | undefined)[];
+  /** the mattes the block's behind lines go behind (docs/layers.md): person, unless place= is above or below */
+  behind?: string[];
+  dur?: number;
+}
 interface NameCardAction extends TimingOffsets {
   anchor: AnchorRef;
   verb: "name-card";
@@ -478,6 +509,7 @@ export type Action =
   | ListSectionIntroAction
   | ListOpenAction
   | TitleAction
+  | TypeAction
   | NameCardAction
   | InfoCardAction
   | LowerThirdAction

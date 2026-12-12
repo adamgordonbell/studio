@@ -10,6 +10,12 @@ import path from "node:path";
 
 export const FPS = 30;
 
+/**
+ * The AAC bitrate a splice re-encodes the sound at: what both engines encode a render's at (render/remotion.ts,
+ * renderer/src/encode.rs), so a spliced output's sound is not a step below a full render's. It was 192k.
+ */
+export const AUDIO_BITRATE = "320k";
+
 /** [first frame, frame after the last) */
 export type FrameWindow = [number, number];
 
@@ -293,7 +299,7 @@ export function spliceByCopy(
     "-c:a",
     "aac",
     "-b:a",
-    "192k",
+    AUDIO_BITRATE,
     path.join(dir, "audio.m4a"),
   ]);
   ff([
@@ -313,7 +319,12 @@ export function spliceByCopy(
   ]);
 }
 
-/** Splice by decoding everything and encoding it once, frame-exact. */
+/**
+ * Splice by decoding everything and encoding it once, frame-exact. The output is told its frame rate and
+ * timescale: the concat filter's output has neither, and x264 then writes a 1/1000000 timebase, a stream one frame
+ * short of its sound, and level 6.2 (it sizes the level for the frame rate it was not told), which hardware
+ * decoders refuse.
+ */
 export function spliceByEncode(
   prev: string,
   middles: string[],
@@ -342,10 +353,16 @@ export function spliceByEncode(
     "16",
     "-pix_fmt",
     "yuv420p",
+    "-r",
+    String(FPS),
+    "-video_track_timescale",
+    "90000",
     "-c:a",
     "aac",
     "-b:a",
-    "192k",
+    AUDIO_BITRATE,
+    "-movflags",
+    "+faststart",
     output,
   ]);
 }

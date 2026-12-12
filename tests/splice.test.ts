@@ -1,8 +1,15 @@
-import { describe, it, expect } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, it, expect } from "vitest";
 import {
   cadenceProblem,
+  checkCadence,
   describeWindows,
+  FPS,
   frameCount,
+  keyframes,
   keyframesFromPackets,
   mergeFrameWindows,
   msWindowsToFrames,
@@ -11,9 +18,12 @@ import {
   pieces,
   secs,
   spliceAudioFilter,
+  spliceByCopy,
+  spliceByEncode,
   spliceConcatList,
   spliceEncodeFilter,
   SpliceRangeError,
+  streamParams,
   widenToKeyframes,
 } from "../src/render/splice";
 
@@ -203,4 +213,67 @@ describe("probing", () => {
     fine[10] += 0.005; // within a quarter frame
     expect(cadenceProblem(fine, 90)).toBeUndefined();
   });
+});
+
+// The two splices on real files: small synthetic videos, encoded as a render is (closed GOPs, 90 kHz timescale).
+describe("splicing files (ffmpeg)", () => {
+  let dir: string;
+  const TOTAL = 90;
+  const parts: [number, number][] = [[30, 60]];
+  const encode = (source: string, frames: number, file: string) =>
+    execFileSync("ffmpeg", [
+      ...["-v", "error", "-y", "-f", "lavfi", "-i", `${source}=s=160x90:r=30:d=${frames / 30}`],
+      ...["-f", "lavfi", "-i", `sine=f=440:r=48000:d=${frames / 30}`],
+      ...["-c:v", "libx264", "-preset", "veryfast", "-g", "30", "-keyint_min", "30", "-sc_threshold", "0"],
+      ...["-pix_fmt", "yuv420p", "-video_track_timescale", "90000", "-c:a", "aac", "-ac", "2", file],
+    ]);
+  const stream = (file: string, which: string, entries: string) =>
+    execFileSync("ffprobe", [
+      ...["-v", "error", "-select_streams", which, "-show_entries", `stream=${entries}`, "-of", "csv=p=0", file],
+    ])
+      .toString()
+      .trim();
+  const pictures = (file: string) =>
+    execFileSync("ffmpeg", ["-v", "error", "-i", file, "-map", "0:v", "-f", "framemd5", "-"])
+      .toString()
+      .split("\n")
+      .filter((l) => l && !l.startsWith("#"))
+      .map((l) => l.split(",").at(-1)!.trim());
+
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "splice-"));
+    encode("testsrc", TOTAL, path.join(dir, "prev.mp4"));
+    encode("testsrc2", 30, path.join(dir, "middle.mp4"));
+  }, 60_000);
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("by copy: every frame once, the old output's frames untouched around the new part", () => {
+    const [prev, middle, out] = ["prev.mp4", "middle.mp4", "copy.mp4"].map((f) => path.join(dir, f));
+    expect(keyframes(prev)).toEqual([0, 30, 60]);
+    expect(streamParams(middle)).toBe(streamParams(prev));
+    spliceByCopy(prev, [middle], parts, TOTAL, dir, out);
+    expect(checkCadence(out, TOTAL)).toBeUndefined();
+    expect(streamParams(out)).toBe(streamParams(prev));
+    const [was, is, mid] = [pictures(prev), pictures(out), pictures(middle)];
+    expect(is).toHaveLength(TOTAL);
+    expect(is.slice(0, 30)).toEqual(was.slice(0, 30));
+    expect(is.slice(30, 60)).toEqual(mid);
+    expect(is.slice(60)).toEqual(was.slice(60));
+    // the sound is encoded again, at a full render's bitrate setting, and is as long as the picture
+    expect(Number(stream(out, "a", "duration"))).toBeCloseTo(TOTAL / FPS, 1);
+  }, 60_000);
+
+  it("by one encode: a 30 fps stream at the renders' timescale, as long as its frames, at a level players take", () => {
+    const [prev, middle, out] = ["prev.mp4", "middle.mp4", "encode.mp4"].map((f) => path.join(dir, f));
+    spliceByEncode(prev, [middle], parts, TOTAL, dir, out);
+    expect(checkCadence(out, TOTAL)).toBeUndefined();
+    expect(pictures(out)).toHaveLength(TOTAL);
+    // without a frame rate on the output: 1/1000000, 2.966667 s, and level 62
+    expect(stream(out, "v", "time_base,r_frame_rate")).toBe("30/1,1/90000");
+    expect(Number(stream(out, "v", "duration"))).toBeCloseTo(TOTAL / FPS, 4);
+    expect(Number(stream(out, "v", "level"))).toBeLessThanOrEqual(31);
+    expect(Number(stream(out, "a", "duration"))).toBeCloseTo(TOTAL / FPS, 1);
+  }, 60_000);
 });

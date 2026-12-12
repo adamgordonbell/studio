@@ -280,6 +280,23 @@ describe("pip", () => {
     expect(pip.crop.w).toBeCloseTo(cw, 2);
     expect(pip.crop.x).toBeCloseTo((1920 - cw) * 0.5, 2);
   });
+  it("fit=frame: a window on the full-frame video; a box larger than the frame clips with its own corners", () => {
+    const frameBox = (x: number, y: number, w: number, h: number) => ({ ...box(x, y, w, h, "50%"), fit: "frame" });
+    const at = (b: ReturnType<typeof frameBox>) =>
+      evaluateFrame(comp([pipLayer(region([{ ms: 0, box: b }]))]), 30, ctx).ops[0] as DrawOp;
+    // inside the frame: the picture is the part of the full-frame video under the box, the corners are dst's
+    const small = at(frameBox(0.25, 0.25, 0.5, 0.5));
+    expect(small.dst).toEqual(rect(480, 270, 960, 540));
+    expect(small.crop).toEqual(rect(480, 270, 960, 540));
+    expect(small.cornerRadius).toEqual({ rx: 480, ry: 270 });
+    expect(small.clip).toBeUndefined();
+    // an iris opened past the frame: the whole frame shows, inside the box's ellipse
+    const big = at(frameBox(-0.125, -0.5, 1.25, 2));
+    expect(big.dst).toEqual(rect(0, 0, 1920, 1080));
+    expect(big.crop).toEqual(rect(0, 0, 1920, 1080));
+    expect(big.cornerRadius).toEqual({ rx: 0, ry: 0 });
+    expect(big.clip).toEqual({ x: -240, y: -540, w: 2400, h: 2160, rx: 1200, ry: 1080 });
+  });
   it("off screen while the slide shows no region", () => {
     const c = comp([
       pipLayer(

@@ -573,6 +573,19 @@ function pipOps(at: EntryAt): DrawOp[] {
   }
   if (placed && (shiftX || shiftY)) placed = { crop: placed.crop, dst: translate(placed.dst, shiftX, shiftY) };
   if (motionBlur) effects.push({ type: "blur", ...motionBlur, stage: "layer" });
+  // The corners are the box's. When the picture does not fill the box (fit=frame: a window on the full-frame
+  // video, whose box can be larger than the frame it shows) they are a clip of their own, not dst's corners.
+  let boxNow = container;
+  if (scale !== 1) boxNow = scaleAbout(boxNow, scale, outer, m.origin);
+  if (shiftX || shiftY) boxNow = translate(boxNow, shiftX, shiftY);
+  const near = (p: number, q: number): boolean => Math.abs(p - q) < 1e-6;
+  const fills =
+    !placed ||
+    (near(placed.dst.x, boxNow.x) &&
+      near(placed.dst.y, boxNow.y) &&
+      near(placed.dst.w, boxNow.w) &&
+      near(placed.dst.h, boxNow.h));
+  const boxClip = !fills && (radius.rx > 0 || radius.ry > 0) ? { ...boxNow, rx: radius.rx, ry: radius.ry } : undefined;
 
   return op(
     {
@@ -583,7 +596,8 @@ function pipOps(at: EntryAt): DrawOp[] {
       src,
       srcTimeMs,
       placed,
-      radius,
+      radius: boxClip ? { rx: 0, ry: 0 } : radius,
+      ...(boxClip ? { clip: boxClip } : {}),
       opacity: (box ? box.o : 1) * (m.opacity ?? 1),
       effects,
       ...(box

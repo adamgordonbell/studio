@@ -35,12 +35,22 @@ function marker(tag: string, attr: string): RegExp {
   return new RegExp(`<(${names.join("|")})\\b${attr ? `|${attr}` : ""}`);
 }
 
-/** Whether the deck's build has any of these add-on components in it. undefined: no build to ask. */
-function bundles(buildDir: string | undefined, names: string[]): boolean | undefined {
+/** The add-on component a bundled module is (`Over` for …/addon/components/Over.vue), or undefined. */
+export function addonComponentOf(module: string): string | undefined {
+  return /(?:^|\/)addon\/components\/([^/]+)\.vue$/.exec(module.replaceAll("\\", "/"))?.[1];
+}
+
+/**
+ * Whether the deck's build has any of these add-on components in it. undefined: no build to ask. A module is
+ * matched by its path under the add-on (addon/components/<Name>.vue), not by its absolute path: studio-deps.json
+ * names the files of whichever Studio checkout built the deck, and a build is shared by every checkout (a
+ * worktree, a pinned version) that uses the same runtime.
+ */
+export function bundles(buildDir: string | undefined, names: string[]): boolean | undefined {
   const deps = readDeckDeps(buildDir);
   if (!deps) return undefined;
-  const files = new Set(names.map((n) => path.join(ADDON_COMPONENTS, `${n}.vue`)));
-  return deps.modules.some((m) => files.has(m));
+  const wanted = new Set(names);
+  return deps.modules.some((m) => wanted.has(addonComponentOf(m) ?? ""));
 }
 
 /** Whether a deck marks any regions: a Region or Clip (or a component built on one), or data-studio-region. */

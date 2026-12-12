@@ -280,8 +280,8 @@ export function deckHash(entry: string): string {
   const shared = linkRuntime(dir);
   const parsed = deckSlides(file);
   const h = crypto.createHash("sha256");
-  // and which checkout's runtime: a build's studio-deps.json names the add-on's files by absolute path, so a build
-  // made by another Studio checkout (a pinned version) reads to over.ts as having no Region or Over in it
+  // and which checkout's runtime it was built with (over.ts reads a build's add-on components by their path under
+  // the add-on, so a build from another checkout would read right too; this keeps builds apart by runtime)
   if (shared) h.update(`runtime:${deckRuntimeHash(dir)}:${fs.realpathSync(DECK_RUNTIME)}`);
   for (const p of deckDirFiles(dir)) {
     // slides count by their text (below), so a speaker-notes edit isn't a new build; other markdown is not the deck's

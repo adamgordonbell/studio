@@ -1,0 +1,909 @@
+// evaluate(composition, tMs) → DrawList: one output frame as a flat list of draw ops (./types.ts).
+//
+// This is the Remotion renderer's layout (src/renderer/CompositionRenderer.tsx and its components) without React:
+// which entries are on screen at a frame, which source frame each shows, and where. The timing and motion numbers
+// come from the same pure functions the components call (switch-runs, zoom, regions, face-frame, pip-geometry,
+// switch-geometry, blur); what is ported here is the part the browser did: Sequence windows, object-fit, overflow
+// and transforms, resolved to rects (./rect.ts).
+//
+// Covered: video (full, split, stack, layout transitions, switch transitions), pip (corner and region), deck-over,
+// shot, overlay, audio (audioTracks, once per composition). Not covered: caption, mask and the React-drawn overlays
+// (title cards, lists, …): they are counted in the header's `unsupported`.
+
+import type { Composition, Layer, LayerEntry, PipTransition, VideoSplitLayout } from "../types/composition";
+import type { CameraDirective, FaceBounds, ZoomSegment } from "../types/timeline";
+import { faceObjectPosition, faceObjectPositionStack, faceTargetX } from "../renderer/face-frame";
+import { syncedSourceMs, type SyncPoint } from "../renderer/shot-time";
+import { incomingTrim, planSwitches, type SegmentTiming, type SwitchPhase } from "../renderer/switch-runs";
+import {
+  entryMs,
+  regionAt,
+  regionId,
+  regionMoveAt,
+  regionShownAt,
+  type RegionBox,
+  type RegionKey,
+} from "../regions/regions";
+import { viewAt, type ZoomKeyframe } from "../screen-zoom/camera";
+import { scaleAt, seamPunchAt } from "../zoom";
+import { motionBlurSigmas, STILL, velocityAt, type Velocity } from "./blur";
+import { easeInOutCubic, ramp } from "./ease";
+import { exactSrcFrame, frameToMs, leadIn, msToFrame } from "./frames";
+import { MOVE_S, movingCrop, PIP_FRAC, PIP_INSET, pipCorner, pipPhaseAt, SCALE_FROM, zoomedCrop } from "./pip-geometry";
+import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
+import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
+import type {
+  AudioTrack,
+  DrawList,
+  DrawListHeader,
+  DrawOp,
+  Effect,
+  GradeEffect,
+  Rect,
+  SourceInfo,
+  Sources,
+} from "./types";
+
+/** Must match src/renderer/Root.tsx */
+export const FPS = 30;
+
+export interface EvalContext {
+  /** every source file the composition plays (./probe.ts reads them with ffprobe) */
+  sources: Sources;
+  fps?: number;
+}
+
+type Props = Record<string, unknown>;
+
+/** Components evaluate() turns into draw ops, and audio (a track, not an op). */
+export const SUPPORTED = new Set(["video", "pip", "deck-over", "shot", "overlay", "audio"]);
+
+// --- time ---
+
+/**
+ * The media time (ms) a video tag shows at absolute frame `n`: mounted in a Sequence from frame `from` with
+ * `trimBefore` (frames at the composition's rate, fractional). Null on the frames a negative trim skips (leadIn).
+ */
+export function mediaTimeMs(trimBefore: number | undefined, from: number, n: number, fps: number): number | null {
+  const lead = leadIn(trimBefore);
+  const local = n - from - lead.from;
+  if (local < 0) return null;
+  return (((lead.trimBefore ?? 0) + local) / fps) * 1000;
+}
+
+const ms3 = (s: number): number => Math.round(s * 1000) / 1000;
+
+/**
+ * The source frame on screen at a media time: the last frame whose presentation time is at or before it, both
+ * rounded to the millisecond as @remotion/media's frame cache compares them (roundTo4Digits), held on the last
+ * frame past the file's end.
+ */
+export function srcFrameAt(timeMs: number, info: SourceInfo): number {
+  const t = ms3(timeMs / 1000);
+  let i = Math.floor((timeMs / 1000) * info.fps);
+  while (ms3((i + 1) / info.fps) <= t) i++;
+  while (i > 0 && ms3(i / info.fps) > t) i--;
+  if (info.frames !== undefined) i = Math.min(i, info.frames - 1);
+  return Math.max(0, i);
+}
+
+// --- ops ---
+
+interface OpParts {
+  z: number;
+  layer: string;
+  component: string;
+  entry: number;
+  src: string;
+  srcTimeMs: number;
+  placed: Placed | null;
+  radius?: { rx: number; ry: number };
+  opacity?: number;
+  effects?: Effect[];
+  blend?: string;
+  border?: DrawOp["border"];
+  shadow?: DrawOp["shadow"];
+}
+
+const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+const roundRect = (r: Rect): Rect => rect(r3(r.x), r3(r.y), r3(r.w), r3(r.h));
+
+function sourceOf(src: string, ctx: EvalContext): SourceInfo {
+  const info = ctx.sources[src];
+  if (!info) throw new Error(`evaluate: no source info for "${src}" (pass it in ctx.sources; see compositor/probe.ts)`);
+  return info;
+}
+
+function op(parts: OpParts, ctx: EvalContext): DrawOp[] {
+  if (!parts.placed || (parts.opacity ?? 1) <= 0) return [];
+  const info = sourceOf(parts.src, ctx);
+  return [
+    {
+      z: parts.z,
+      layer: parts.layer,
+      component: parts.component,
+      entry: parts.entry,
+      src: parts.src,
+      srcTimeMs: r3(parts.srcTimeMs),
+      srcFrame: srcFrameAt(parts.srcTimeMs, info),
+      alpha: !!info.alpha,
+      crop: roundRect(parts.placed.crop),
+      dst: roundRect(parts.placed.dst),
+      cornerRadius: { rx: r3(parts.radius?.rx ?? 0), ry: r3(parts.radius?.ry ?? 0) },
+      opacity: Math.min(1, parts.opacity ?? 1),
+      effects: parts.effects ?? [],
+      ...(parts.blend ? { blend: parts.blend } : {}),
+      ...(parts.border ? { border: parts.border } : {}),
+      ...(parts.shadow ? { shadow: parts.shadow } : {}),
+    },
+  ];
+}
+
+function gradeOf(props: Props): GradeEffect[] {
+  const g = props.grade as { gain: [number, number, number]; black: number; scale: number } | undefined;
+  return g ? [{ type: "grade", gain: g.gain, black: g.black, scale: g.scale }] : [];
+}
+
+// --- video (ContinuousVideo.tsx) ---
+
+/** A video segment's box in the frame, the scale on it, and where its picture is held inside it. */
+interface VideoLayout {
+  box: Rect;
+  scale: number;
+  /** transform-origin, fractions of the box */
+  origin: { x: number; y: number };
+  /** object-position, fractions */
+  pos: { x: number; y: number };
+}
+
+function splitBox(side: "left" | "right", widthFrac: number, W: number, H: number): Rect {
+  const w = widthFrac * W;
+  return rect(side === "left" ? 0 : W - w, 0, w, H);
+}
+
+/** ContinuousVideo's computeStyles as numbers. */
+function videoLayout(props: Props, timeMs: number, seamPunch: number | undefined, W: number, H: number): VideoLayout {
+  const layout = props.layout as "full" | VideoSplitLayout;
+  const zoomSegments = props.zoomSegments as ZoomSegment[] | undefined;
+  const camera = props.camera as CameraDirective | undefined;
+  const faceBounds = props.faceBounds as FaceBounds | undefined;
+  const centre = { x: 0.5, y: 0.5 };
+
+  if (typeof layout === "object") {
+    if ("widthFrac" in layout) {
+      const pos = faceObjectPosition(
+        faceBounds,
+        layout.widthFrac,
+        faceTargetX(layout.side, layout.widthFrac, layout.coveredFrac),
+      );
+      return { box: splitBox(layout.side, layout.widthFrac, W, H), scale: 1, origin: centre, pos: parsePosition(pos) };
+    }
+    const h = layout.heightFrac * H;
+    return {
+      box: rect(0, layout.side === "top" ? 0 : H - h, W, h),
+      scale: 1,
+      origin: centre,
+      pos: parsePosition(faceObjectPositionStack(faceBounds, layout.heightFrac)),
+    };
+  }
+  // a slide with the camera in its region leaves the zoom to the camera while the region is on screen
+  const yields = regionShownAt(props.pipRegionKeys as RegionKey[] | undefined, timeMs);
+  const scale = !yields && zoomSegments && zoomSegments.length > 0 ? scaleAt(timeMs, zoomSegments) : 1;
+  const cameraZoom = camera?.zoom ?? 1;
+  const originStr = camera?.origin ?? "center 40%";
+  const parts = originStr.replace(/%/g, "").split(/\s+/);
+  const originX = parts[0] === "center" ? 50 : parseFloat(parts[0]);
+  const originY = parts.length > 1 ? (parts[1] === "center" ? 50 : parseFloat(parts[1])) : 40;
+  // a recording wider than the frame: the part shown is the part around the face
+  const coverFrac = props.coverFrac as number | undefined;
+  return {
+    box: rect(0, 0, W, H),
+    scale: scale * cameraZoom * seamPunchAt(timeMs, props.seamsMs as number[] | undefined, seamPunch),
+    origin: { x: originX / 100, y: originY / 100 },
+    pos: coverFrac ? parsePosition(faceObjectPosition(faceBounds, coverFrac)) : centre,
+  };
+}
+
+/** Frames a split ↔ full layout change takes (VideoRun's TRANSITION_FRAMES). */
+const LAYOUT_TRANSITION_FRAMES = 15;
+
+/** The layout partway through a split ↔ full change at the start of segment `activeIdx`, or null outside one. */
+function layoutTransition(
+  segments: Props[],
+  timings: SegmentTiming[],
+  activeIdx: number,
+  n: number,
+  fps: number,
+  W: number,
+  H: number,
+): VideoLayout | null {
+  if (activeIdx === 0) return null;
+  const props = segments[activeIdx];
+  const prevLayout = segments[activeIdx - 1].layout as "full" | VideoSplitLayout;
+  const currLayout = props.layout as "full" | VideoSplitLayout;
+  const framesInto = n - msToFrame(timings[activeIdx].startMs, fps);
+  if (framesInto >= LAYOUT_TRANSITION_FRAMES) return null;
+  // interpolate(framesInto, [0, 15], [0, 1], { extrapolateRight: "clamp" }): the left is not clamped, and a frame
+  // before the segment's start (an incoming switch draws it early) extrapolates below 0, as the component does
+  const t = Math.min(1, framesInto / LAYOUT_TRANSITION_FRAMES);
+  const faceBounds = props.faceBounds as FaceBounds | undefined;
+  const camera = props.camera as CameraDirective | undefined;
+  let out: VideoLayout | null = null;
+
+  // Split → full: expand width, interpolate face position and zoom
+  if (typeof prevLayout === "object" && "widthFrac" in prevLayout && currLayout === "full") {
+    const widthFrac = prevLayout.widthFrac + (1 - prevLayout.widthFrac) * t;
+    const covered = (prevLayout.coveredFrac ?? 0) * (1 - t);
+    const pos = faceObjectPosition(
+      faceBounds,
+      Math.min(widthFrac, 0.99),
+      faceTargetX(prevLayout.side, widthFrac, covered),
+    );
+    const cameraZoom = camera?.zoom ?? 1;
+    out = {
+      box: splitBox(prevLayout.side, widthFrac, W, H),
+      scale: 1 + (cameraZoom - 1) * t,
+      origin: parsePosition(camera?.origin ?? "center 40%"),
+      pos: parsePosition(pos),
+    };
+  }
+  // Full → split: shrink width, interpolate face position and zoom
+  if (typeof currLayout === "object" && "widthFrac" in currLayout && prevLayout === "full") {
+    const widthFrac = 1 - (1 - currLayout.widthFrac) * t;
+    const covered = (currLayout.coveredFrac ?? 0) * t;
+    const pos = faceObjectPosition(
+      faceBounds,
+      Math.min(widthFrac, 0.99),
+      faceTargetX(currLayout.side, widthFrac, covered),
+    );
+    const prevCamera = segments[activeIdx - 1].camera as CameraDirective | undefined;
+    const prevZoom = prevCamera?.zoom ?? 1;
+    out = {
+      box: splitBox(currLayout.side, widthFrac, W, H),
+      scale: prevZoom + (1 - prevZoom) * t,
+      origin: parsePosition(prevCamera?.origin ?? "center 40%"),
+      pos: parsePosition(pos),
+    };
+  }
+  return out;
+}
+
+interface RunDraw {
+  /** indices into the layer's entries */
+  segIndices: number[];
+  /** the absolute frame the run's video tag is mounted on, and the source frame it shows there */
+  from: number;
+  trimBefore: number;
+  outgoing?: SwitchPhase;
+  incoming?: SwitchPhase;
+}
+
+/** VideoRun: one video tag over the run's segments, at absolute frame n. */
+function videoRunOp(
+  layer: Layer,
+  run: RunDraw,
+  n: number,
+  composition: Composition,
+  ctx: EvalContext,
+  pushBlur: Effect[],
+): DrawOp[] {
+  const fps = ctx.fps ?? FPS;
+  const { width: W, height: H } = composition;
+  const segments = run.segIndices.map((i) => layer.entries[i].props as Props);
+  const timings = run.segIndices.map((i) => ({ startMs: layer.entries[i].startMs, endMs: layer.entries[i].endMs }));
+  const timeMs = frameToMs(n, fps);
+
+  let activeIdx = 0;
+  for (let i = 0; i < timings.length; i++) if (n >= msToFrame(timings[i].startMs, fps)) activeIdx = i;
+  const props = segments[activeIdx];
+  const src = props.src as string;
+  const srcTimeMs = mediaTimeMs(run.trimBefore, run.from, n, fps);
+  if (srcTimeMs === null) return [];
+
+  const lay =
+    layoutTransition(segments, timings, activeIdx, n, fps, W, H) ??
+    videoLayout(props, timeMs, composition.theme.seamPunch, W, H);
+  const info = sourceOf(src, ctx);
+  // the picture covers its box and is clipped to it; the box then scales about its origin
+  let placed = clipTo(fit(info.width, info.height, lay.box, "cover", lay.pos), lay.box);
+  if (placed && lay.scale !== 1)
+    placed = { crop: placed.crop, dst: scaleAbout(placed.dst, lay.scale, lay.box, lay.origin) };
+
+  // the switch transitions at the run's ends: a shift by a part of the frame, or a fade
+  let opacity = 1;
+  let dx = 0;
+  let dy = 0;
+  if (run.outgoing) {
+    const m = outgoingMotion(run.outgoing, n);
+    dx += m.x * W;
+    dy += m.y * H;
+  }
+  if (run.incoming) {
+    const m = incomingMotion(run.incoming, n);
+    if (m.opacity !== undefined) opacity = m.opacity;
+    // (an incoming style replaces an outgoing transform on the same run: spread order in VideoRun)
+    else [dx, dy] = [m.x * W, m.y * H];
+  }
+  if (placed && (dx || dy)) placed = { crop: placed.crop, dst: translate(placed.dst, dx, dy) };
+
+  // A sliding shot is blurred on its own; a push blurs both shots as one layer (pushBlur, from the caller)
+  const slide = run.incoming?.type === "slide" ? motionBlurSigmas(switchVelocity(run.incoming, n, W, H)) : null;
+  const effects: Effect[] = [
+    ...gradeOf(props),
+    ...(slide ? [{ type: "blur" as const, ...slide, stage: "layer" as const }] : []),
+    ...pushBlur,
+  ];
+  return op(
+    {
+      z: layer.zIndex,
+      layer: layer.name,
+      component: "video",
+      entry: run.segIndices[activeIdx],
+      src,
+      srcTimeMs,
+      placed,
+      opacity,
+      effects,
+    },
+    ctx,
+  );
+}
+
+const plans = new WeakMap<Layer, { fps: number; plan: ReturnType<typeof planSwitches> }>();
+
+/** ContinuousVideo: the layer's runs and the switch transitions between them, at absolute frame n. */
+function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: EvalContext): DrawOp[] {
+  const fps = ctx.fps ?? FPS;
+  if (n < 0 || n >= msToFrame(composition.durationMs, fps)) return [];
+  let cached = plans.get(layer);
+  if (cached?.fps !== fps) {
+    const segments = layer.entries.map((e) => e.props as Props);
+    const timings = layer.entries.map((e) => ({ startMs: e.startMs, endMs: e.endMs }));
+    cached = { fps, plan: planSwitches(segments, timings, fps) };
+    plans.set(layer, cached);
+  }
+  const { runs, frames, phases } = cached.plan;
+  if (runs.length === 0) return [];
+  const { width: W, height: H } = composition;
+
+  // Single run: one tag from frame 0 for the whole composition
+  if (runs.length === 1) {
+    return videoRunOp(
+      layer,
+      { segIndices: runs[0].segIndices, from: 0, trimBefore: frames[0].srcFrame },
+      n,
+      composition,
+      ctx,
+      [],
+    );
+  }
+
+  const push = phases.find((ph) => ph?.type === "push" && inWindow(ph, n));
+  const pushSigmas = push ? motionBlurSigmas(switchVelocity(push, n, W, H)) : null;
+  const pushBlur: Effect[] = pushSigmas
+    ? [{ type: "blur", ...pushSigmas, stage: "layer", group: `${layer.name}:push` }]
+    : [];
+
+  const ops: DrawOp[] = [];
+  runs.forEach((run, ri) => {
+    const incoming = phases[ri];
+    const outgoing = phases[ri + 1];
+    const from = frames[ri].startFrame + (incoming?.halfFrames ?? 0);
+    const to = frames[ri].endFrame + (outgoing?.halfFrames ?? 0);
+    if (n < from || n >= to) return;
+    const trimBefore = frames[ri].srcFrame + (incoming?.halfFrames ?? 0);
+    ops.push(
+      ...videoRunOp(layer, { segIndices: run.segIndices, from, trimBefore, outgoing }, n, composition, ctx, pushBlur),
+    );
+  });
+  runs.forEach((run, ri) => {
+    const incoming = phases[ri];
+    if (!incoming) return;
+    const from = incoming.cutFrame - incoming.halfFrames;
+    if (n < from || n >= from + 2 * incoming.halfFrames) return;
+    const trimBefore = incomingTrim(frames[ri], incoming);
+    ops.push(
+      ...videoRunOp(layer, { segIndices: run.segIndices, from, trimBefore, incoming }, n, composition, ctx, pushBlur),
+    );
+  });
+  return ops;
+}
+
+// --- per-entry components ---
+
+/** The entry's Sequence window: its frame at absolute frame n, or null when it is not mounted. */
+function localFrame(entry: LayerEntry, n: number, fps: number): { frame: number; durationInFrames: number } | null {
+  const startFrame = msToFrame(entry.startMs, fps);
+  const durationInFrames = msToFrame(entry.endMs, fps) - startFrame;
+  const frame = n - startFrame;
+  return durationInFrames > 0 && frame >= 0 && frame < durationInFrames ? { frame, durationInFrames } : null;
+}
+
+interface EntryAt {
+  layer: Layer;
+  entry: LayerEntry;
+  index: number;
+  n: number;
+  frame: number;
+  durationInFrames: number;
+  composition: Composition;
+  ctx: EvalContext;
+}
+
+/** PipLayer.tsx */
+function pipOps(at: EntryAt): DrawOp[] {
+  const { composition, ctx, frame, durationInFrames } = at;
+  const fps = ctx.fps ?? FPS;
+  const { width: outW, height: outH, theme } = composition;
+  const props = at.entry.props as Props;
+  const src = props.src as string;
+  const fb = props.faceBounds as FaceBounds | undefined;
+  const startMs = (props.startMs as number) ?? 0;
+  const atMs = (props.atMs as number | undefined) ?? startMs;
+  const pos = (props.pos as string | undefined) ?? "tr";
+  const enter = props.enter as PipTransition | undefined;
+  const exit = props.exit as PipTransition | undefined;
+  const srcTimeMs = mediaTimeMs(exactSrcFrame(startMs, atMs, fps), 0, frame, fps);
+  if (srcTimeMs === null) return [];
+  const shape = theme.pipShape ?? "wide";
+  const nowMs = entryMs(atMs, frame, fps);
+  const pipZoom = (theme.pipZoom ?? 1) * seamPunchAt(nowMs, props.seamsMs as number[] | undefined, theme.seamPunch);
+  const segs = props.zoomSegments as ZoomSegment[] | undefined;
+  const verbZoom = segs?.length ? scaleAt(nowMs, segs) : 1;
+  const phaseAt = (f: number): number => pipPhaseAt(f, enter, exit, fps, durationInFrames).t;
+  const { t, opacity: phaseOpacity } = pipPhaseAt(frame, enter, exit, fps, durationInFrames);
+
+  const inRegion = regionId(pos) !== undefined;
+  const box: RegionBox | null = inRegion ? regionAt(props, frame, fps) : null;
+  if (inRegion && !box) return [];
+  const zoomFor = (b: { w: number } | null): number =>
+    b ? 1 + (pipZoom - 1) * Math.max(0, Math.min(1, (1 - b.w) / (1 - PIP_FRAC))) : pipZoom;
+  const zoom = zoomFor(box);
+  const pipW = box ? Math.round(box.w * outW) : Math.round(outW * PIP_FRAC);
+  const pipH = box ? Math.round(box.h * outH) : shape === "wide" ? Math.round(outH * PIP_FRAC) : pipW;
+
+  const objectPosition = fb
+    ? `${((fb.x + fb.width / 2) * 100).toFixed(1)}% ${((fb.y + fb.height / 2) * 100).toFixed(1)}%`
+    : "center 20%";
+
+  // the box's own motion: entrance and exit, the corner glide
+  const type = t < 1 ? (enter?.type ?? exit?.type) : undefined;
+  const atTop = pos.startsWith("t");
+  const atRight = pos.endsWith("r");
+  let motionOpacity: number | undefined;
+  let scale = 1;
+  let scaleOrigin = { x: 0.5, y: 0.5 };
+  let shiftX = 0;
+  let shiftY = 0;
+  let velocity: Velocity = STILL;
+  if (type === "scale") {
+    motionOpacity = phaseOpacity;
+    scale = SCALE_FROM + (1 - SCALE_FROM) * t;
+    scaleOrigin = box ? { x: 0.5, y: 0.5 } : { x: atRight ? 1 : 0, y: atTop ? 0 : 1 };
+    const grow = (1 - SCALE_FROM) * velocityAt(phaseAt, frame);
+    velocity = { dx: grow * pipW, dy: grow * pipH };
+  } else if (type === "fade") {
+    motionOpacity = phaseOpacity;
+  } else if (type === "slide") {
+    const offscreen = pipW * 1.35;
+    shiftX = (atRight ? 1 : -1) * offscreen * (1 - t);
+    velocity = { dx: offscreen * velocityAt(phaseAt, frame), dy: 0 };
+  }
+  const moveFrom = props.moveFrom as string | undefined;
+  if (moveFrom && moveFrom !== pos && !box) {
+    const from = pipCorner(moveFrom, outW, outH, pipW, pipH);
+    const to = pipCorner(pos, outW, outH, pipW, pipH);
+    const moveFrames = Math.round(MOVE_S * fps);
+    const k = 1 - easeInOutCubic(Math.min(1, frame / moveFrames));
+    if (k > 0) {
+      // `translate(glide) <entrance transform>`: the glide is applied last
+      shiftX += (from.x - to.x) * k;
+      shiftY += (from.y - to.y) * k;
+      const dk = 1 / moveFrames;
+      velocity = { dx: (to.x - from.x) * dk * 1.5, dy: (to.y - from.y) * dk * 1.5 };
+    }
+  }
+  // A hole moving or reshaping: blur by how fast its edges move this frame
+  if (box) {
+    const prev = regionAt(props, frame - 1, fps) ?? box;
+    const next = regionAt(props, frame + 1, fps) ?? box;
+    const edge = (a0: number, s0: number, a1: number, s1: number) =>
+      (Math.abs(a1 - a0) + Math.abs(a1 + s1 - (a0 + s0))) / 2 / 2;
+    const rx = edge(prev.x, prev.w, next.x, next.w) * outW;
+    const ry = edge(prev.y, prev.h, next.y, next.h) * outH;
+    if (rx || ry) velocity = { dx: Math.max(Math.abs(velocity.dx), rx), dy: Math.max(Math.abs(velocity.dy), ry) };
+  }
+  const motionBlur = motionBlurSigmas(velocity, (t < 1 ? (enter?.blur ?? exit?.blur) : undefined) !== false);
+  const move = box && pipZoom !== 1 && fb && box.fit !== "frame" ? regionMoveAt(props, frame, fps) : null;
+
+  // the box in the frame. A corner PiP has a 3px border inside its size (box-sizing: border-box): the picture
+  // fills what is inside the border
+  const BORDER = 3;
+  const outer: Rect = box
+    ? rect(box.x * outW, box.y * outH, pipW, pipH)
+    : rect(
+        atRight ? outW - PIP_INSET.side * outW - pipW : PIP_INSET.side * outW,
+        atTop ? PIP_INSET.top * outH : outH - PIP_INSET.bottom * outH - pipH,
+        pipW,
+        pipH,
+      );
+  const inset = box ? 0 : BORDER;
+  const container = rect(outer.x + inset, outer.y + inset, outer.w - 2 * inset, outer.h - 2 * inset);
+  const outerRadius = box
+    ? cornerRadii(typeof box.r === "string" ? box.r : box.r * outW, pipW, pipH)
+    : cornerRadii(shape === "circle" ? "50%" : shape === "square" ? "12%" : "6.3%", pipW, pipH);
+  let radius = { rx: Math.max(0, outerRadius.rx - inset), ry: Math.max(0, outerRadius.ry - inset) };
+
+  // the picture's element, relative to the container, and how the picture is held in it
+  let element: Rect;
+  let held = { x: 0.5, y: 0.5 };
+  const cw = container.w;
+  const ch = container.h;
+  if (box?.fit === "frame") element = rect(-box.x * outW, -box.y * outH, outW, outH);
+  else if ((zoom === 1 && !move) || !fb) {
+    element = rect(0, 0, cw, ch);
+    held = parsePosition(objectPosition);
+  } else {
+    const c = move
+      ? movingCrop(pipW, pipH, zoomFor(move.from), zoomFor(move.to), fb, move, outW, outH)
+      : zoomedCrop(pipW, pipH, zoom, fb);
+    element = rect(c.left, c.top, c.width, c.height);
+  }
+  const info = sourceOf(src, ctx);
+  let placed = clipTo(fit(info.width, info.height, element, "cover", held), element);
+  const effects: Effect[] = [...gradeOf(props)];
+  // the slide's blur on the picture, scaled up a little so the blurred edge doesn't show what's behind; the
+  // script's zoom verbs push in on the face
+  if (placed && (box?.b || verbZoom !== 1)) {
+    const k = verbZoom * (box?.b ? 1 + (4 * box.b * outW) / Math.min(pipW, pipH) : 1);
+    const origin = fb && box?.fit !== "frame" ? parsePosition(objectPosition) : { x: 0.5, y: 0.4 };
+    placed = { crop: placed.crop, dst: scaleAbout(placed.dst, k, element, origin) };
+    if (box?.b)
+      effects.push({ type: "blur", sigmaX: r3(box.b * outW * k), sigmaY: r3(box.b * outW * k), stage: "content" });
+  }
+  if (placed) placed = clipTo(placed, rect(0, 0, cw, ch));
+  if (placed) placed = { crop: placed.crop, dst: translate(placed.dst, container.x, container.y) };
+  // the box's motion carries the picture, its corners and its border with it
+  if (placed && scale !== 1) {
+    placed = { crop: placed.crop, dst: scaleAbout(placed.dst, scale, outer, scaleOrigin) };
+    radius = { rx: radius.rx * scale, ry: radius.ry * scale };
+  }
+  if (placed && (shiftX || shiftY)) placed = { crop: placed.crop, dst: translate(placed.dst, shiftX, shiftY) };
+  if (motionBlur) effects.push({ type: "blur", ...motionBlur, stage: "layer" });
+
+  return op(
+    {
+      z: at.layer.zIndex,
+      layer: at.layer.name,
+      component: "pip",
+      entry: at.index,
+      src,
+      srcTimeMs,
+      placed,
+      radius,
+      opacity: (box ? box.o : 1) * (motionOpacity ?? 1),
+      effects,
+      ...(box
+        ? {}
+        : {
+            border: { width: BORDER * scale, color: "rgba(255,255,255,0.15)" },
+            shadow: { dx: 0, dy: 4 * scale, blur: 24 * scale, color: "rgba(0,0,0,0.5)" },
+          }),
+    },
+    ctx,
+  );
+}
+
+/** DeckOver (ComponentRegistry.tsx): the deck's over pass, full frame, with alpha. */
+function deckOverOps(at: EntryAt): DrawOp[] {
+  const { composition, ctx, frame } = at;
+  const fps = ctx.fps ?? FPS;
+  const props = at.entry.props as Props;
+  const ms = (frame / fps) * 1000;
+  const durMs = props.durMs as number;
+  const fadeIn = (props.fadeInMs as number) || 0;
+  const fadeOut = (props.fadeOutMs as number) || 0;
+  const opacity = Math.min(fadeIn ? Math.min(1, ms / fadeIn) : 1, fadeOut ? Math.min(1, (durMs - ms) / fadeOut) : 1);
+  const src = props.src as string;
+  const srcTimeMs = mediaTimeMs(Math.round(((props.fromMs as number) / 1000) * fps), 0, frame, fps);
+  if (srcTimeMs === null) return [];
+  const info = sourceOf(src, ctx);
+  const frameBox = rect(0, 0, composition.width, composition.height);
+  // no objectFit given: @remotion/media's <Video> contains
+  const placed = fit(info.width, info.height, frameBox, "contain");
+  return op(
+    {
+      z: at.layer.zIndex,
+      layer: at.layer.name,
+      component: "deck-over",
+      entry: at.index,
+      src,
+      srcTimeMs,
+      placed,
+      opacity: Math.max(0, opacity),
+    },
+    ctx,
+  );
+}
+
+const PIP_SIZE = 0.35;
+const PIP_MARGIN = 20;
+
+/** ComponentRegistry's positionStyles as rects. */
+export function positionBox(pos: string, W: number, H: number): Rect {
+  switch (pos) {
+    case "center":
+      return rect(0.05 * W, 0.15 * H, 0.9 * W, 0.7 * H);
+    case "top":
+      return rect(0, 0, W, 0.5 * H);
+    case "bottom":
+      return rect(0, 0.5 * H, W, 0.5 * H);
+    case "right":
+      return rect(W - 0.05 * W - 0.42 * W, 0.15 * H, 0.42 * W, 0.7 * H);
+    case "left":
+      return rect(0.05 * W, 0.15 * H, 0.42 * W, 0.7 * H);
+    case "pip-tl":
+      return rect(PIP_MARGIN, PIP_MARGIN, PIP_SIZE * W, PIP_SIZE * H);
+    case "pip-tr":
+      return rect(W - PIP_MARGIN - PIP_SIZE * W, PIP_MARGIN, PIP_SIZE * W, PIP_SIZE * H);
+    case "pip-bl":
+      return rect(PIP_MARGIN, H - PIP_MARGIN - PIP_SIZE * H, PIP_SIZE * W, PIP_SIZE * H);
+    case "pip-br":
+      return rect(W - PIP_MARGIN - PIP_SIZE * W, H - PIP_MARGIN - PIP_SIZE * H, PIP_SIZE * W, PIP_SIZE * H);
+    case "full":
+    case "contain":
+    default:
+      return rect(0, 0, W, H);
+  }
+}
+
+/** The `overlay` component: a clip with alpha, contained in its position's box, from its start. */
+function overlayOps(at: EntryAt): DrawOp[] {
+  const { composition, ctx, frame } = at;
+  const fps = ctx.fps ?? FPS;
+  const props = at.entry.props as Props;
+  const src = props.src as string;
+  const info = sourceOf(src, ctx);
+  const box = positionBox((props.pos as string) ?? "center", composition.width, composition.height);
+  return op(
+    {
+      z: at.layer.zIndex,
+      layer: at.layer.name,
+      component: "overlay",
+      entry: at.index,
+      src,
+      srcTimeMs: (frame / fps) * 1000,
+      placed: fit(info.width, info.height, box, "contain"),
+      effects: gradeOf(props),
+    },
+    ctx,
+  );
+}
+
+const ease3 = (x: number): number => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+
+/** Shot's focusAt (ComponentRegistry.tsx): the object-position at msIn, fractions. */
+function shotFocus(props: Props, msIn: number): { x: number; y: number } | undefined {
+  const keys = props.focusKeys as { atMs: number; focus: string }[] | undefined;
+  const first = props.focus as string | undefined;
+  const point = (p: string): [number, number] => {
+    const [x, y] = p.replace(/%/g, "").trim().split(/\s+/).map(Number);
+    return [x, y];
+  };
+  if (!keys?.length) return first ? parsePosition(first) : undefined;
+  const FOCUS_MS = 700;
+  let [x, y] = point(first ?? "50% 50%");
+  for (const k of keys) {
+    if (msIn <= k.atMs) break;
+    const e = ease3(Math.min(1, (msIn - k.atMs) / FOCUS_MS));
+    const [tx, ty] = point(k.focus);
+    x += (tx - x) * e;
+    y += (ty - y) * e;
+  }
+  return { x: Number(x.toFixed(2)) / 100, y: Number(y.toFixed(2)) / 100 };
+}
+
+/** Shot (ComponentRegistry.tsx): a clip in a position or a deck region, on its own clock. */
+function shotOps(at: EntryAt): DrawOp[] {
+  const { composition, ctx, frame } = at;
+  const fps = ctx.fps ?? FPS;
+  const { width: W, height: H } = composition;
+  const props = at.entry.props as Props;
+  const src = props.src as string;
+  const pos = (props.pos as string) ?? "full";
+  const inRegion = regionId(props.pos) !== undefined;
+  const box = inRegion ? regionAt(props, frame, fps) : null;
+  if (inRegion && !box) return [];
+  const container = box ? rect(box.x * W, box.y * H, box.w * W, box.h * H) : positionBox(pos, W, H);
+  let radius = box
+    ? cornerRadii(typeof box.r === "string" ? box.r : box.r * W, container.w, container.h)
+    : pos !== "full"
+      ? cornerRadii(12, container.w, container.h)
+      : { rx: 0, ry: 0 };
+
+  // the clip's clock
+  const sync = props.sync as SyncPoint[] | undefined;
+  const lenMs = props.srcDurationMs as number | undefined;
+  const msIn = (frame / fps) * 1000;
+  let srcMs = sync && sync.length > 0 ? syncedSourceMs(sync, msIn) : msIn;
+  const lastMs = lenMs !== undefined ? Math.max(0, lenMs - 1000 / fps) : undefined;
+  if (lastMs !== undefined) srcMs = props.loop && lastMs > 0 ? srcMs % lastMs : Math.min(srcMs, lastMs);
+  const offsetOnly = !!sync && sync.length === 1 && sync[0].atMs <= 0 && lenMs === undefined;
+  const remapped = Math.abs(srcMs - msIn) > 0.5;
+  let srcTimeMs: number | null;
+  if (offsetOnly) {
+    // liveTrim: srcMs on the composition's clock, moved on by the recording's lip-sync shift as part of a frame
+    const shift = (props.pictureShiftMs as number | undefined) ?? 0;
+    srcTimeMs = mediaTimeMs(exactSrcFrame(sync[0].srcMs, sync[0].srcMs - shift, fps), 0, frame, fps);
+  } else if (remapped)
+    srcTimeMs = (Math.round((srcMs / 1000) * fps) / fps) * 1000; // <Freeze frame>
+  else srcTimeMs = msIn;
+  if (srcTimeMs === null) return [];
+
+  // the element inside the container: all of it, or (zoom=auto) laid out at its zoomed size
+  const zoomKeys = props.zoomKeys as ZoomKeyframe[] | undefined;
+  const view = zoomKeys?.length ? viewAt(zoomKeys, (srcMs + ((props.zoomOffsetMs as number) ?? 0)) / 1000, fps) : null;
+  const cw = container.w;
+  const ch = container.h;
+  const element = view
+    ? rect((-view.x0 / view.w) * cw, (-view.y0 / view.w) * ch, cw / view.w, ch / view.w)
+    : rect(0, 0, cw, ch);
+  const info = sourceOf(src, ctx);
+  let placed = clipTo(
+    fit(info.width, info.height, element, "cover", shotFocus(props, msIn) ?? { x: 0.5, y: 0.5 }),
+    element,
+  );
+
+  // the inner div's scale: the crossfade's settle, then the push-in on the clip's clock
+  const fadeMs = props.fadeInMs as number | undefined;
+  const fe = 1 - Math.pow(1 - (fadeMs ? Math.min(1, msIn / fadeMs) : 1), 3);
+  let k = fadeMs ? 1.03 - 0.03 * fe : 1;
+  const zoom = props.zoom as number | undefined;
+  if (zoom && zoom !== 1) {
+    const ZOOM_MS = 900;
+    const x = Math.min(1, Math.max(0, (srcMs - ((props.zoomAtMs as number) ?? 0)) / ZOOM_MS));
+    k *= 1 + (zoom - 1) * ease3(x);
+  }
+  const whole = rect(0, 0, cw, ch);
+  if (placed && k !== 1) {
+    placed = {
+      crop: placed.crop,
+      dst: scaleAbout(placed.dst, k, whole, parsePosition(props.origin as string | undefined)),
+    };
+  }
+  if (placed) placed = clipTo(placed, whole);
+  if (placed) placed = { crop: placed.crop, dst: translate(placed.dst, container.x, container.y) };
+
+  // in=slide: this shot pushes in from the right; the one before it is pushed off to the left
+  const slideIn = props.slideInMs as number | undefined;
+  const outAt = props.slideOutAtMs as number | undefined;
+  const outMs = props.slideOutMs as number | undefined;
+  let slideX = 0;
+  if (slideIn) slideX = 100 * (1 - ease3(Math.min(1, msIn / slideIn)));
+  if (outAt !== undefined && outMs) slideX = -100 * ease3(Math.min(1, Math.max(0, (msIn - outAt) / outMs)));
+  if (placed && slideX) placed = { crop: placed.crop, dst: translate(placed.dst, (slideX / 100) * cw, 0) };
+  // the rounded corners are on the picture inside the container (borderRadius on the video's style), and the
+  // container clips square: after a zoom or view the corners are outside it
+  if (view || k !== 1) radius = box ? radius : { rx: 0, ry: 0 };
+
+  return op(
+    {
+      z: at.layer.zIndex,
+      layer: at.layer.name,
+      component: "shot",
+      entry: at.index,
+      src,
+      srcTimeMs,
+      placed,
+      radius,
+      opacity: fe * (box?.o ?? 1),
+      effects: gradeOf(props),
+      blend: box?.m,
+      ...(pos !== "full" && !inRegion ? { shadow: { dx: 0, dy: 4, blur: 24, color: "rgba(0,0,0,0.4)" } } : {}),
+    },
+    ctx,
+  );
+}
+
+const ENTRY_OPS: Record<string, (at: EntryAt) => DrawOp[]> = {
+  pip: pipOps,
+  "deck-over": deckOverOps,
+  overlay: overlayOps,
+  shot: shotOps,
+};
+
+// --- the frame ---
+
+/** The draw list for output frame `frame` (0-based). */
+export function evaluateFrame(composition: Composition, frame: number, ctx: EvalContext): DrawList {
+  const fps = ctx.fps ?? FPS;
+  const ops: DrawOp[] = [];
+  // CompositionRenderer: layers in zIndex order (a stable sort), entries in order within each
+  const layers = [...composition.layers].sort((a, b) => a.zIndex - b.zIndex);
+  for (const layer of layers) {
+    if (layer.continuous) {
+      if (layer.entries[0]?.component === "video") ops.push(...videoLayerOps(layer, frame, composition, ctx));
+      continue;
+    }
+    layer.entries.forEach((entry, index) => {
+      const fn = ENTRY_OPS[entry.component];
+      if (!fn) return;
+      const local = localFrame(entry, frame, fps);
+      if (!local) return;
+      ops.push(...fn({ layer, entry, index, n: frame, ...local, composition, ctx }));
+    });
+  }
+  return { frame, tMs: r3(frameToMs(frame, fps)), ops };
+}
+
+/** The draw list for the output frame at composition time `tMs` (the frame nearest it). */
+export function evaluate(composition: Composition, tMs: number, ctx: EvalContext): DrawList {
+  return evaluateFrame(composition, msToFrame(tMs, ctx.fps ?? FPS), ctx);
+}
+
+/** The composition's sounds (AudioEntry in ComponentRegistry.tsx): once per composition, not per frame. */
+export function audioTracks(composition: Composition, fps = FPS): AudioTrack[] {
+  const out: AudioTrack[] = [];
+  for (const layer of composition.layers) {
+    for (const entry of layer.entries) {
+      if (entry.component !== "audio") continue;
+      const p = entry.props as { src: string; sourceStartMs?: number; volume?: number; channels?: number };
+      const startFrame = msToFrame(entry.startMs, fps);
+      const endFrame = msToFrame(entry.endMs, fps);
+      if (endFrame <= startFrame) continue;
+      const trimBefore = p.sourceStartMs != null ? Math.round((p.sourceStartMs / 1000) * fps) : undefined;
+      // a sound planned to start before its file does starts those frames later (leadIn)
+      const lead = leadIn(trimBefore);
+      out.push({
+        layer: layer.name,
+        src: p.src,
+        startMs: r3(frameToMs(startFrame + lead.from, fps)),
+        endMs: r3(frameToMs(endFrame, fps)),
+        srcStartMs: r3(frameToMs(lead.trimBefore ?? 0, fps)),
+        gain: (p.volume ?? 1) * (p.channels === 1 ? Math.SQRT1_2 : 1),
+        ...(p.channels ? { channels: p.channels } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+/** Every file the composition's drawable entries and sounds name. */
+export function sourcesIn(composition: Composition): { video: string[]; audio: string[] } {
+  const video = new Set<string>();
+  const audio = new Set<string>();
+  for (const layer of composition.layers) {
+    for (const entry of layer.entries) {
+      const src = (entry.props as Props).src;
+      if (typeof src !== "string") continue;
+      if (entry.component === "audio") audio.add(src);
+      else if (SUPPORTED.has(entry.component)) video.add(src);
+    }
+  }
+  return { video: [...video], audio: [...audio] };
+}
+
+/** What is constant over the composition (the JSONL dump's first line). */
+export function drawListHeader(composition: Composition, sources: Sources, fps = FPS): DrawListHeader {
+  const unsupported: Record<string, number> = {};
+  for (const layer of composition.layers) {
+    for (const entry of layer.entries) {
+      if (!SUPPORTED.has(entry.component)) unsupported[entry.component] = (unsupported[entry.component] ?? 0) + 1;
+    }
+  }
+  return {
+    version: 1,
+    width: composition.width,
+    height: composition.height,
+    fps,
+    renderScale: composition.renderScale ?? 1,
+    durationMs: composition.durationMs,
+    background: composition.theme.bg,
+    sources,
+    audio: audioTracks(composition, fps),
+    unsupported,
+  };
+}
+
+// `ramp` is re-exported for callers that build their own easings on the same numbers.
+export { ramp };

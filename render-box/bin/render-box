@@ -33,6 +33,8 @@
 #   PULUMI_STACK                 a stack other than the selected one
 #   RENDER_BOX_SSH_KEY           private key to connect with (default: the one beside the stack's
 #                                sshPublicKeyPath, else ssh's own default)
+#   RENDER_BOX_TMPDIR            the render's temp dir on the box (default /dev/shm/tmp, in RAM; /home/ubuntu/tmp
+#                                for a long 4k render that outgrows half the RAM)
 #   RENDER_BOX_PROJECT_DIRS      colon-separated folders that hold unrelated projects, so a cut in
 #                                one is uploaded alone, never with its neighbours
 set -euo pipefail
@@ -247,9 +249,11 @@ SETUP
   s=$SECONDS
   local suffix=$name-remote out_env=""
   if (( k4 )); then suffix=$name-4k; out_env="STUDIO_OUTPUT=4k"; fi   # overrides the script's OUTPUT, no edit
-  # TMPDIR in RAM: Remotion writes every frame to its temp dir, and at 4k that pins the EBS
+  # TMPDIR in RAM: Remotion writes every frame to its temp dir, and at 4k that pins the EBS.
+  # RENDER_BOX_TMPDIR=/home/ubuntu/tmp puts it on disk instead: /dev/shm is half the RAM (93 GB on
+  # 192 GB), and an 8-minute 4k render from a raw HEVC recording filled it (ENOSPC, 2026-12-11)
   # volume's 125 MB/s (4.5x slower). ipv4first: the box has no IPv6.
-  box "set -o pipefail; ulimit -n 65536; mkdir -p /dev/shm/tmp; cd $studio && export TMPDIR=/dev/shm/tmp HOME=$H PATH=$H/.local/bin:\$PATH $out_env STUDIO_RENDER_SHARDS=${STUDIO_RENDER_SHARDS:-8} STUDIO_RENDER_CONCURRENCY=${STUDIO_RENDER_CONCURRENCY:-8} REMOTION_OFFTHREAD_VIDEO=1 STUDIO_DESCRIPT_SYNC=0$themes_env NODE_OPTIONS=--dns-result-order=ipv4first && $( (( newlayout )) && echo "STUDIO_SCRIPT=$name" ) npx tsx src/cli.ts render $cut $(printf ' %q' "$@") 2>&1 | tee ~/render-$name.log | grep -vE '^\s*(Rendered|Encoded) ' | tr '\r' '\n' | grep -vE '^\s*$' | tail -40"
+  box "set -o pipefail; ulimit -n 65536; mkdir -p ${RENDER_BOX_TMPDIR:-/dev/shm/tmp}; cd $studio && export TMPDIR=${RENDER_BOX_TMPDIR:-/dev/shm/tmp} HOME=$H PATH=$H/.local/bin:\$PATH $out_env STUDIO_RENDER_SHARDS=${STUDIO_RENDER_SHARDS:-8} STUDIO_RENDER_CONCURRENCY=${STUDIO_RENDER_CONCURRENCY:-8} REMOTION_OFFTHREAD_VIDEO=1 STUDIO_DESCRIPT_SYNC=0$themes_env NODE_OPTIONS=--dns-result-order=ipv4first && $( (( newlayout )) && echo "STUDIO_SCRIPT=$name" ) npx tsx src/cli.ts render $cut $(printf ' %q' "$@") 2>&1 | tee ~/render-$name.log | grep -vE '^\s*(Rendered|Encoded) ' | tr '\r' '\n' | grep -vE '^\s*$' | tail -40"
   lap render $s
 
   s=$SECONDS

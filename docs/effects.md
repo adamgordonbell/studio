@@ -75,6 +75,9 @@ studio-render: effects.rs ─▶ image → grade matrix → look.sksl → teeth.
 - **Vision's inner lip is 6 points and covers only the middle of the mouth.** The corners, where a smile shows teeth,
   are outside it. So the opening takes its corners from the outer lip (10% of the way in) and its upper and lower
   edges from the inner lip.
+- A turned head puts one of Vision's outer corners out on the cheek. A corner is held to 1.6 times the other
+  corner's reach past the inner lip, and to 0.8 of the inner lip's width. On the temporal-video head the median reach
+  is 0.68 and the 90th percentile 0.75.
 - A mouth open less than 5% of its width counts as closed and gets no outline.
 - The control points are smoothed with a centred Gaussian (σ = 1 frame). The smoothing stops at a frame with no mouth
   or a gap in time.
@@ -129,12 +132,28 @@ played as it is. Teeth on top of it is refused, with a warning. To move such a p
 2. Drop the `.keeps.json` and its `.parts/`.
 3. Add `teeth: { strength: 0.6, lift: 20 }` (the old 0.6 with lift 12).
 
+## Measured (2026-12-12, temporal-video head, Intel i9 + Radeon Pro 5500M, load average 100–150)
+
+|                                                                              |                                                                       |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| LUT through `look.sksl` against ffmpeg `lut3d` (trilinear) on the same frame | PSNR 52.4 dB, SSIM 0.998                                              |
+| 300 frames at 1080p, no effects                                              | 18.6 ms a frame (draw + readback, decode wait left out), 19.8 fps     |
+| …teeth 0.6                                                                   | 22.2 ms (+3.6), 20.0 fps                                              |
+| …look with LUT, plus teeth                                                   | 33.0 ms (+14), 17.0 fps                                               |
+| Mouth track, from the 1080p proxy                                            | 52–58 ms a frame with decode: 1.6–1.7 min per minute of footage, once |
+
+Wall-clock times on this machine swing with the load. The draw cost is per output frame, and only for frames that
+show the recording.
+
 ## Limits
 
 - **Native only.** Remotion draws neither effect and prints a warning when a composition has them.
 - **Teeth reads the mouth on the picture as it is in the file.** A picture under a content blur (a deck region's) is
   blurred after whitening, which is right. An analysis on one file and a render on a re-timed copy (`.sync.json`
   shifts) both go by the file's own timestamps, so they agree.
+- **A head turned far to the side.** Vision's lip landmarks degrade in profile. On the turned-head frame in the
+  comparison sheet (source 1960.2 s), a pale patch of cheek at the far mouth corner is lightened. Gating on yaw would
+  need the tracker to record it.
 - **One face, the largest.** A second person's teeth aren't whitened.
 - **Vision only** (macOS). A Linux render box draws teeth only from a track made on a Mac and carried with the
   project. An open-model analyser for Linux would be a second analyser name.

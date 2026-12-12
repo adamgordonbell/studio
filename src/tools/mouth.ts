@@ -23,7 +23,7 @@ const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "mouth-track.swift");
 
 /** What makes the track. A change to the landmarks, the opening or the smoothing gets a new version. */
-export const ANALYSER = "apple-vision-landmarks/mouth-track@2";
+export const ANALYSER = "apple-vision-landmarks/mouth-track@3";
 /** Seconds analysed either side of each keep, as grade-whiten.py --pad. */
 const PAD_MS = 1000;
 /** A mouth open less than this (lip gap / mouth width) shows no teeth: no outline. */
@@ -32,6 +32,8 @@ const MIN_OPEN = 0.05;
 const CORNER_INSET = 0.1;
 /** How much further one corner may reach past the inner lip than the other (openingOf). */
 const MAX_REACH = 1.6;
+/** …and at most this much of the inner lip's width (the median is 0.68, the 90th percentile 0.75). */
+const MAX_REACH_INNER = 0.8;
 /** Gaussian σ over time, frames. Offline, so centred: it does not lag. */
 const SMOOTH_FRAMES = 1;
 
@@ -98,8 +100,11 @@ export function openingOf(inner: number[], outer: number[]): number[] | undefine
     const end: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     return r > MAX_REACH * other + 0.005 ? lerp(end, c, (MAX_REACH * other) / r) : c;
   };
-  const l = clamp(left, upper[0], lower[2], rl, rr);
-  const r = clamp(right, upper[2], lower[0], rr, rl);
+  // and neither reaches further than MAX_REACH_INNER of the inner lip's width (typically 0.7)
+  const innerW = Math.hypot(upper[2][0] - upper[0][0], upper[2][1] - upper[0][1]);
+  const cap = MAX_REACH_INNER * innerW;
+  const l = clamp(left, upper[0], lower[2], rl, Math.min(rr, cap / MAX_REACH));
+  const r = clamp(right, upper[2], lower[0], rr, Math.min(rl, cap / MAX_REACH));
   const pts = [lerp(l, centre, CORNER_INSET), ...upper, lerp(r, centre, CORNER_INSET), ...lower];
   return pts.flatMap(([x, y]) => [r5(x), r5(y)]);
 }

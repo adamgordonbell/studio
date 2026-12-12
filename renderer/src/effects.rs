@@ -11,8 +11,8 @@
 //! The teeth pass comes last, as `prep lut` before `prep whiten` did: a warm look would yellow the teeth again.
 use crate::drawlist::{Effect, Look, Picture, Teeth};
 use skia_safe::{
-    color_filters, images, runtime_effect::ChildPtr, AlphaType, ColorType, Data, FilterMode, Image, ImageInfo,
-    Matrix, MipmapMode, Rect, RuntimeEffect, SamplingOptions, Shader, TileMode,
+    color_filters, images, runtime_effect::ChildPtr, AlphaType, ColorType, Data, FilterMode, Image, ImageInfo, Matrix,
+    MipmapMode, Rect, RuntimeEffect, SamplingOptions, Shader, TileMode,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -238,10 +238,12 @@ fn lut_image(n: usize, rgb: &[f32]) -> Option<Image> {
 fn resample(pts: &[f32], k: usize) -> Vec<f32> {
     let p: Vec<(f32, f32)> = pts.chunks_exact(2).map(|c| (c[0], c[1])).collect();
     let n = p.len();
-    let seg: Vec<f32> = (0..n).map(|i| {
-        let (a, b) = (p[i], p[(i + 1) % n]);
-        ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt()
-    }).collect();
+    let seg: Vec<f32> = (0..n)
+        .map(|i| {
+            let (a, b) = (p[i], p[(i + 1) % n]);
+            ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt()
+        })
+        .collect();
     let total: f32 = seg.iter().sum();
     let mut out = Vec::with_capacity(2 * k);
     let (mut i, mut acc) = (0, 0.0);

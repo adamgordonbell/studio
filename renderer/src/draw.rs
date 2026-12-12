@@ -353,7 +353,13 @@ impl Renderer {
             paint.set_shader(shader);
             canvas.draw_rect(to, &paint);
         } else {
-            canvas.draw_image_rect_with_sampling_options(img, Some((&crop, SrcRectConstraint::Fast)), to, sampling, &paint);
+            canvas.draw_image_rect_with_sampling_options(
+                img,
+                Some((&crop, SrcRectConstraint::Fast)),
+                to,
+                sampling,
+                &paint,
+            );
         }
         canvas.restore_to_count(saved);
     }

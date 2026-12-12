@@ -4,8 +4,11 @@
 #
 #   studio scripts                     list the scripts (every top-level .md but README.md)
 #   studio preview [script]            Remotion preview + the deck's Slidev server, with a link per deck cue
+#                                      (--engine=native: a native window instead of Remotion Studio)
 #   studio deck [script]               just the deck: Slidev dev server + the cue links
 #   studio render [script] [--fast …]  <script>.md → out/<script>.mp4
+#   studio review [script]             a small render with the frame number, timecode and script burned in →
+#                                      out/<script>-review.mp4, to watch anywhere and answer "at frame 4512"
 #   studio keep [script] [name]        copy out/<script>.mp4 → out/<script>-<name|vN>.mp4
 #   studio cap <capture>               run captures/<capture>.ts → media/captures/
 #   studio new <name> [--brand b]      a new project folder here: studio.yaml, <name>.md, media/, .gitignore

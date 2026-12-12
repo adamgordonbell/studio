@@ -1,0 +1,9 @@
+#!/bin/bash
+# idle-watch — cron, every 10 minutes: power the box off once it has been idle for IDLE_HOURS (installed by
+# `render-box up`, which writes the hours in). Busy means `busy` says so; a boot counts as activity (@reboot), so
+# a box started after a long stop gets its full allowance.
+IDLE_HOURS=__IDLE_HOURS__
+f=/var/lib/render-box-active
+/usr/local/bin/render-box-busy && touch $f
+[ -f $f ] || touch $f
+[ -n "$(find $f -mmin +$((IDLE_HOURS * 60)))" ] && /sbin/shutdown -h now

@@ -1,0 +1,13 @@
+#!/bin/bash
+# outbox-put <file> <s3 url> <region> [finished] — upload a file into the outbox with its md5 and size as metadata (what
+# `render-box outbox dvc` checks and names the object by). Refuses a file written to in the last 30 s: a file
+# still being written would get an md5 that does not match what lands. `finished`: the caller knows it isn't (a render
+# that just ended).
+set -e
+f=$1 url=$2; export AWS_REGION=$3
+[ -f "$f" ] || { echo "no such file on the box: $f" >&2; exit 1; }
+[ "${4:-}" = finished ] || [ $(( $(date +%s) - $(stat -c %Y "$f") )) -ge 30 ] || { echo "$f changed in the last 30 s; still being written?" >&2; exit 1; }
+size=$(stat -c%s "$f"); m=$(md5sum "$f" | cut -d' ' -f1)
+[ "$(stat -c%s "$f")" = "$size" ] || { echo "$f changed while hashing" >&2; exit 1; }
+aws s3 cp --only-show-errors "$f" "$url" --metadata "md5=$m,size=$size"
+echo "$url"

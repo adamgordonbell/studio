@@ -1,0 +1,31 @@
+#!/bin/bash
+# setup <studio> <gitroot> <cache> [kit…] — what a job needs on the box beyond the uploaded files: Studio's npm
+# packages (and a kit's, and its Slidev deck's), the Chrome build Studio's Playwright asks for, the Python venv
+# from requirements.txt, and remotion.config.ts. Each step is skipped when what it made is current.
+set -e
+studio=$1 gitroot=$2 cache=$3; shift 3
+[ -d "$gitroot/.git" ] || git init -q "$gitroot"   # studio keys its cache off the git root
+ci() { cd "$1" && { cmp -s package-lock.json node_modules/.lock-sent 2>/dev/null \
+  || { npm ci --legacy-peer-deps --no-audit --no-fund --loglevel=error && cp package-lock.json node_modules/.lock-sent; }; }; }
+ci "$studio"
+for d in "$@"; do for p in "$d" "$d/deck"; do [ -f "$p/package-lock.json" ] && ci "$p"; done; done
+ci "$studio/deck"   # Slidev, the Studio add-on and the built-in theme: a project's deck/node_modules links here
+cd "$studio"
+# the browser build studio's own Playwright asks for, once per Playwright version (it runs apt)
+pw=$(node -p 'require("playwright/package.json").version')
+[ "$(cat ~/.render-box/playwright 2>/dev/null)" = "$pw" ] \
+  || { node_modules/.bin/playwright install --with-deps chromium >/dev/null && echo "$pw" > ~/.render-box/playwright; }
+# face detection, masks, lip sync, regrades, whitening
+if ! cmp -s requirements.txt .venv/.requirements-sent 2>/dev/null; then
+  [ -x .venv/bin/python3 ] || python3 -m venv .venv
+  .venv/bin/pip install -q -r requirements.txt && cp requirements.txt .venv/.requirements-sent
+fi
+# a graphic whose kit render failed leaves a 0-byte file that later runs take as built
+find "$cache/out/graphics" -size 0 -delete 2>/dev/null || true
+# Studio passes the concurrency and, sharded, the frame cache itself (src/render/remotion.ts); what is left is a
+# frame timeout long enough for 4k frame extraction under load, and the cache size for an unsharded render.
+cat > remotion.config.ts <<'CFG'
+import {Config} from "@remotion/cli/config";
+Config.setDelayRenderTimeoutInMilliseconds(120000);
+Config.setOffthreadVideoCacheSizeInBytes(16 * 1024 ** 3);
+CFG

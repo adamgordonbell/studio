@@ -110,7 +110,18 @@ The same 60 s slice of that recording at 4K on an m7i.12xlarge (48 vCPU), `--ran
 | 6 × 8 | fails (stall) | 234 s / 133 s |
 | 8 × 8 | | 208 s / 130 s |
 
-About 80 s of each run is outside Remotion (compile, the splice), whatever the setting. Past 4 processes the gain is small and the box stays about half idle: the next limit is the compositor's decode, not the copies.
+Each run spends about 80 s outside Remotion, whatever the setting, almost none of it compile (1.5 s, cached): it is the cost of `--range` on a long video, copying the previous output (17 s), re-encoding its audio (17 s) and about 38 s no span accounts for. A full render doesn't pay it. The "8 × 8" runs on a 60 s slice were 6 processes: a shard gets at least 300 frames (`MIN_SHARD_FRAMES`).
+
+Where the time goes inside Remotion, 8 × 8 on a 120 s slice (3,600 frames in 253 s, 14 frames/s, the box 73% busy), CPU by program from `top` every 10 s:
+
+| program | cores | per frame |
+|---|---|---|
+| Chrome (paint, the grade filter, overlays, screenshot) | 24.4 | ~1.7 CPU-s |
+| Remotion's compositor (decoding the camera, deck and overlay) | 4.4 | ~0.3 CPU-s |
+| node | 3.2 | ~0.2 CPU-s |
+| ffmpeg (the encode) | 2.9 | ~0.2 CPU-s |
+
+The same 14 frames/s as 6 processes: the box is near its limit, and Chrome is 70% of it. Decoding and encoding, the parts any renderer has to do, are about a quarter. A composition that is only videos (the deck, the camera in its hole, the over layer) could be composited by ffmpeg without a browser; not built ([§ Not built](#not-built)).
 
 ## Prep and face detection
 
@@ -132,3 +143,4 @@ About 80 s of each run is outside Remotion (compile, the splice), whatever the s
 3. **`ffprobe` again on files that have not changed**, each compile: 0.05–0.1 s on the fixtures. Remember them by mtime and size, as the proxy probe does.
 4. **Per-shard times in the trace**, to say whether the pieces of a sharded render are even.
 5. **24 fps** for talking-head videos would cut 20% of frames.
+6. **An ffmpeg path for compositions that are only videos.** A deck-framed talking head is three videos per frame (the deck, the camera cropped into the slide's hole with its punch-ins and grade, the over layer) and one encode, all of which ffmpeg does without Chrome, which is 70% of a 4K render's CPU on the box. Chrome would stay for anything drawn live.

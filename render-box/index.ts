@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as os from "os";
+import * as path from "path";
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 
@@ -19,6 +20,9 @@ import * as pulumi from "@pulumi/pulumi";
 //   render-box:dvcRemotes         default []; s3:// DVC remotes the box may read, e.g. '["s3://my-bucket/dvc"]',
 //                                 so it fetches tracked media from them itself (bin/dvc-plan) instead of the laptop
 //                                 uploading it. Read-only, through an instance role: no keys on the box.
+//   render-box:outbox             default none; an s3:// prefix the box may write to (and nothing else), e.g.
+//                                 s3://my-bucket/render-box-outbox. Renders come home through it, and media made on the
+//                                 box goes into DVC from it without a download (bin/render-box outbox).
 const cfg = new pulumi.Config();
 const instanceType = cfg.get("instanceType") ?? "c7i.24xlarge";
 const idleHours = cfg.getNumber("idleHours") ?? 4;
@@ -90,16 +94,14 @@ snap install aws-cli --classic   # bin/render-box's DVC fetch (render-box:dvcRem
 npm i -g npm@11
 # studio needs ffmpeg 7+ (-/filter_complex); Ubuntu 24.04 ships 6.1
 curl -fsSL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz | tar xJ -C /tmp && cp /tmp/ffmpeg-*-static/ff{mpeg,probe} /usr/local/bin/
-# power off after ${idleHours} h with no render or upload
+# power off after ${idleHours} h with nothing running: box/busy says what counts, box/idle-watch is the watch
+# (bin/render-box up installs the same two files on a box made before a change to them)
+cat > /usr/local/bin/render-box-busy <<'BUSY'
+${fs.readFileSync(path.join(__dirname, "box", "busy"), "utf8")}BUSY
 cat > /usr/local/bin/idle-watch <<'IDLE'
-#!/bin/bash
-f=/var/lib/render-box-active
-pgrep -f "remotion|cli.ts|rsync|npm" >/dev/null && touch $f
-[ -f $f ] || touch $f
-[ -n "$(find $f -mmin +${idleHours * 60})" ] && /sbin/shutdown -h now
-IDLE
-chmod +x /usr/local/bin/idle-watch
-echo "*/10 * * * * root /usr/local/bin/idle-watch" > /etc/cron.d/idle-watch
+${fs.readFileSync(path.join(__dirname, "box", "idle-watch"), "utf8").replace("__IDLE_HOURS__", String(idleHours))}IDLE
+chmod +x /usr/local/bin/render-box-busy /usr/local/bin/idle-watch
+printf "*/10 * * * * root /usr/local/bin/idle-watch\n@reboot root touch /var/lib/render-box-active\n" > /etc/cron.d/idle-watch
 touch /var/lib/render-box-active /var/lib/render-box-ready
 `;
 
@@ -110,8 +112,26 @@ const dvcRemotes = (cfg.getObject<string[]>("dvcRemotes") ?? []).map((u) => {
   if (!m) throw new Error(`render-box:dvcRemotes: not an s3:// URL: ${u}`);
   return { bucket: m[1], prefix: m[2] };
 });
+const outboxUrl = cfg.get("outbox")?.replace(/\/+$/, "");
+const outboxTarget = outboxUrl
+  ? (() => {
+      const m = /^s3:\/\/([^/]+)\/(.+)$/.exec(outboxUrl);
+      if (!m) throw new Error(`render-box:outbox: not an s3://bucket/prefix URL: ${outboxUrl}`);
+      return { bucket: m[1], prefix: m[2] };
+    })()
+  : undefined;
+// the outbox is the box's only write: one inside a DVC remote would let the box write into the store
+for (const r of dvcRemotes)
+  if (
+    outboxTarget &&
+    outboxTarget.bucket === r.bucket &&
+    (!r.prefix || `${outboxTarget.prefix}/`.startsWith(`${r.prefix}/`))
+  )
+    throw new Error(
+      `render-box:outbox ${outboxUrl} is inside the DVC remote s3://${r.bucket}/${r.prefix}: give it a prefix of its own`,
+    );
 let instanceProfile: aws.iam.InstanceProfile | undefined;
-if (dvcRemotes.length) {
+if (dvcRemotes.length || outboxTarget) {
   const role = new aws.iam.Role("render-box", {
     assumeRolePolicy: JSON.stringify({
       Version: "2012-10-17",
@@ -119,16 +139,30 @@ if (dvcRemotes.length) {
     }),
     tags,
   });
-  new aws.iam.RolePolicy("render-box-dvc-read", {
+  new aws.iam.RolePolicy("render-box-s3", {
     role: role.id,
     policy: JSON.stringify({
       Version: "2012-10-17",
       Statement: [
-        {
-          Effect: "Allow",
-          Action: ["s3:GetObject"],
-          Resource: dvcRemotes.map((r) => `arn:aws:s3:::${r.bucket}/${r.prefix ? `${r.prefix}/` : ""}*`),
-        },
+        // the box writes into the outbox and nothing else; the laptop collects and deletes
+        ...(outboxTarget
+          ? [
+              {
+                Effect: "Allow",
+                Action: ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
+                Resource: `arn:aws:s3:::${outboxTarget.bucket}/${outboxTarget.prefix}/*`,
+              },
+            ]
+          : []),
+        ...(dvcRemotes.length
+          ? [
+              {
+                Effect: "Allow",
+                Action: ["s3:GetObject"],
+                Resource: dvcRemotes.map((r) => `arn:aws:s3:::${r.bucket}/${r.prefix ? `${r.prefix}/` : ""}*`),
+              },
+            ]
+          : []),
         // ListBucket lets a missing object answer 404 rather than 403; only under each remote's prefix
         ...dvcRemotes.map((r) => ({
           Effect: "Allow",
@@ -160,6 +194,9 @@ const box = new aws.ec2.Instance(
     rootBlockDevice: { volumeSize: 200, volumeType: "gp3", deleteOnTermination: true, tags },
     userData,
     iamInstanceProfile: instanceProfile?.name,
+    // the role's credentials only to a request with a session token (IMDSv2), and only from the box itself (one
+    // hop): a page Chrome renders can't fetch them through a redirect
+    metadataOptions: { httpTokens: "required", httpPutResponseHopLimit: 1, httpEndpoint: "enabled" },
     tags,
   },
   {
@@ -176,3 +213,5 @@ export const ssh = pulumi.interpolate`ssh ubuntu@${box.publicIp}`;
 export const instanceId = box.id;
 // bin/render-box makes its AWS CLI calls (start, stop, describe) in the region the box is in
 export const region = aws.getRegionOutput().region;
+// bin/render-box: where the box drops renders and media for the laptop to collect (none: rsync, as before)
+export const outbox = outboxUrl ?? "";

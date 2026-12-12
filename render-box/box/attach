@@ -1,0 +1,8 @@
+#!/bin/bash
+# attach <name> — follow a job's log until it ends, then exit with its status (run starts one; a dropped
+# connection can come back to it).
+J=/home/ubuntu/.render-box/jobs; name=$1
+[ -f $J/$name.pid ] || { echo "no job $name" >&2; exit 1; }
+tail -n +1 --pid="$(cat $J/$name.pid)" -F $J/$name.log 2>/dev/null
+for i in 1 2 3 4 5; do [ -f $J/$name.exit ] && break; sleep 1; done
+exit "$(cat $J/$name.exit 2>/dev/null || echo 1)"

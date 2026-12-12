@@ -23,6 +23,8 @@ export interface SourceInfo {
   frames?: number;
   /** the file carries alpha (VP9 webm with alpha_mode=1): decode it with an alpha-aware decoder (libvpx-vp9) */
   alpha?: boolean;
+  /** a still image (png, jpeg): one frame, `fps` is 0 */
+  still?: boolean;
 }
 export type Sources = Record<string, SourceInfo>;
 
@@ -49,6 +51,46 @@ export interface BlurEffect {
 }
 
 export type Effect = GradeEffect | BlurEffect;
+
+/**
+ * CSS opacity on a container (an image stack fading as a whole, a card inside it popping in). Consecutive ops that
+ * name the same layer id are drawn into one transparent layer, source-over, each with its own opacity; the layer is
+ * then put on the frame (or on the layer around it) at the layer's opacity. In Skia terms, saveLayer with alpha.
+ * `layers` on an op lists the layers it is in, outermost first; an op with none is drawn straight onto the frame.
+ */
+export interface OpLayer {
+  id: string;
+  opacity: number;
+}
+
+/** A rounded rect an op is clipped to as well as its own `dst` (a contained picture inside its card's corners). */
+export interface RoundClip extends Rect {
+  rx: number;
+  ry: number;
+}
+
+/**
+ * A CSS border and box-shadow, on any op with a `dst`:
+ *
+ * `dst` is the box's padding box (what the picture or fill covers). The border is a ring of `width` just OUTSIDE
+ * dst's edge: the border box is dst grown by `width` on every side, its corner radii grown by the same. (The
+ * corner PiP's 3 px border is inside the PiP's nominal size, so its dst is already 3 px in from that.) Nothing
+ * of the op's own is under the ring: it is drawn over whatever is behind.
+ *
+ * The shadow is cast by the border box (dst when there is no border): that shape offset by (dx, dy), blurred with a
+ * Gaussian of sigma = blur / 2, in `color`, and drawn only OUTSIDE the border box (CSS never paints a box-shadow
+ * under its box, which shows through a translucent border or a picture with alpha).
+ */
+export interface Border {
+  width: number;
+  color: string;
+}
+export interface Shadow {
+  dx: number;
+  dy: number;
+  blur: number;
+  color: string;
+}
 
 /** A picture: a frame of a source file (or a still image) in a rounded rect. The op evaluate() has always made;
  *  `kind` is absent on it, so a reader treats an op with no `kind` as a picture. */
@@ -81,14 +123,18 @@ export interface DrawOp {
   effects: Effect[];
   /** CSS mix-blend-mode when not normal (a deck region with blend: screen) */
   blend?: string;
-  /** a border drawn inside dst's edge, following its corners (the corner PiP's 3px white 15%) */
-  border?: { width: number; color: string };
-  /** a drop shadow under the layer: offset, Gaussian blur radius (CSS box-shadow blur; sigma = blur / 2), colour */
-  shadow?: { dx: number; dy: number; blur: number; color: string };
-  /** degrees clockwise about dst's centre, applied to the finished layer (border and shadow turn with it) */
+  /** a border around dst, following its corners (the corner PiP's 3px white 15%): see Border */
+  border?: Border;
+  /** a drop shadow outside the box (see Shadow) */
+  shadow?: Shadow;
+  /** degrees clockwise about dst's centre, applied to the finished layer (border, shadow and `clip` turn with it) */
   rotation?: number;
   /** `src` is a still image (png, jpeg): srcFrame and srcTimeMs are 0 */
   still?: boolean;
+  /** a second clip, in the op's own unrotated space: the picture shows only inside it as well as inside dst */
+  clip?: RoundClip;
+  /** the opacity layers the op is drawn in, outermost first (see OpLayer) */
+  layers?: OpLayer[];
 }
 
 /** A flat colour in a rounded rect (a panel's background, the card behind a contained picture). */
@@ -104,19 +150,59 @@ export interface FillOp {
   color: string;
   opacity: number;
   rotation?: number;
-  border?: { width: number; color: string };
-  shadow?: { dx: number; dy: number; blur: number; color: string };
+  border?: Border;
+  shadow?: Shadow;
+  layers?: OpLayer[];
 }
 
 /**
  * One caption page as CaptionPhrase.tsx shows it this frame: everything but the text layout, which needs the font
  * (the renderer measures, wraps and draws). All lengths are layout px; em-relative sizes are stated as ratios of
- * the font size the renderer settles on:
+ * the font size the renderer settles on (CAPTION_EM in ./caption.ts holds the same ratios for the component).
  *
- *   fontSize = min(maxFontSize, the size at which `longestWord` is exactly `maxWidth` wide)    (fitText)
+ * Font size. fontSize = min(maxFontSize, the size at which `longestWord` is exactly `maxWidth` wide). The fit
+ * (@remotion/layout-utils fitText) measures the word's advance width on one line in `fontFamily` at
+ * `fitFontWeight` (400: fitText is not told the style's weight, so it measures the regular face, `fitFontFile`),
+ * at 100 px, and scales: fontSize = maxWidth / widthAt100px × 100. The type is then set in `fontWeight`
+ * (`fontFile`). A page's fontSize is the same on every frame it shows.
  *
- * The text is centred in `box` both ways, wrapped at `maxWidth`, lines centred, tokens joined by one space.
- * Colours are resolved (the theme's accent, the plate's flips); a CSS transition is shown finished.
+ * Layout, as the browser does it:
+ *  - The text block is a column-flex item centred in `box` both ways. Its content width is
+ *    min(maxWidth, the text's width on one line); when the text wraps, the block is maxWidth wide (it does not
+ *    shrink to the longest line). It may be taller than `box` (it stays centred and runs out both ends).
+ *  - Lines are centred (text-align: center), line boxes `lineHeight` × fontSize high.
+ *  - Each token is one unbreakable inline-block; tokens are joined by one ordinary space in the block's own font
+ *    (lines break only at those spaces). `badge`: an inline image before the token, 2.5 × fontSize high (width by
+ *    its aspect), vertically centred on the line (vertical-align: middle), 0.1 × fontSize to its right, with
+ *    drop-shadow(0 2px 6px rgba(0,0,0,0.5)).
+ *  - `code`: the token is in `codeFontFamily` at 0.88 × fontSize on a rgba(255,255,255,0.12) pill: padding
+ *    0.04 × fontSize above and below, 0.12 × fontSize each side, radius 0.15 × fontSize, margin 0.02 × fontSize
+ *    each side.
+ *  - `underline`: the token's inline-block holds a bar under its text: a block the token's width,
+ *    0.1 × fontSize high, radius 0.05 × fontSize, 0.01 × fontSize below the text's line box. It takes its height
+ *    whether or not it is drawn, so a line with an emphasised token is 0.11 × fontSize taller below the baseline
+ *    than one without. Drawn (`shown`) once the word is spoken, in `color`, with a glow: box-shadow
+ *    0 0 0.08 × fontSize in the same colour.
+ *  - `scale` on a token: about the centre of its inline-block (its text and its bar), without moving its
+ *    neighbours.
+ *
+ * Paint:
+ *  - `plate`: a box behind the text block: the block grown by 0.24 × fontSize above and below and 0.42 × fontSize
+ *    each side, corner radius 0.28 × fontSize, in `plate.color`. A page with a plate has no stroke and no shadow.
+ *  - `strokeRatio`: a black stroke round(fontSize × strokeRatio) px wide, centred on each glyph's outline and
+ *    painted under the fill (-webkit-text-stroke with paint-order: stroke), so half of it shows outside the glyph.
+ *    The width is the same px on a code token's smaller type.
+ *  - `textShadow`: under stroke and fill.
+ *  - Then the page's entrance: `scale(scale) translateY(translateY px)` on the text block (plate included) about
+ *    its own centre: the translate is inside the scale, so the block moves down translateY × scale px. `opacity`
+ *    is on the whole page.
+ *
+ * Colours are resolved (the theme's accent, the plate's flips). The component eases a token's colour, scale and
+ * underline with a CSS transition of `transitionMs` (ease-out); a headless render catches it at an arbitrary point
+ * or not at all, so the op states the finished state.
+ *
+ * On the frame a page starts, the page before it is still up (a second caption op under it): with the pop
+ * entrance both show for that one frame; with the fade the new page is at opacity 0 and is left out.
  */
 export interface CaptionOp {
   kind: "caption";
@@ -134,12 +220,19 @@ export interface CaptionOp {
   /** the bundled family (src/renderer/fonts): "Montserrat" */
   fontFamily: string;
   fontWeight: number;
+  /** that weight's file, a path in the Studio repo (src/renderer/fonts/Montserrat-Bold.ttf) */
+  fontFile: string;
+  /** the weight the longest word's fit is measured in (400), and its file */
+  fitFontWeight: number;
+  fitFontFile: string;
+  /** a code token's font stack (CSS font-family: the first one installed; none is bundled) */
+  codeFontFamily: string;
   /** line height as a multiple of the font size */
   lineHeight: number;
   /** a black stroke under the fill (-webkit-text-stroke with paint-order: stroke), round(fontSize × ratio) px wide */
   strokeRatio?: number;
   /** CSS text-shadow: offset, blur radius, colour (px, not scaled with the font) */
-  textShadow?: { dx: number; dy: number; blur: number; color: string };
+  textShadow?: Shadow;
   /** a box behind the text block, sized to it: padding 0.24 × fontSize above and below, 0.42 × fontSize each
    *  side, corner radius 0.28 × fontSize */
   plate?: { color: string };
@@ -148,6 +241,20 @@ export interface CaptionOp {
   opacity: number;
   scale: number;
   translateY: number;
+  /** which entrance that is: a pop on a spring (5 frames) or a 4-frame fade */
+  entrance: "spring" | "fade";
+  /** frames since the page came up (0 on its first frame) */
+  pageFrame: number;
+  /** the composition time the words are lit by: a token is spoken while startMs ≤ tMs < endMs */
+  tMs: number;
+  /** when the page comes up and when the next one replaces it, composition ms */
+  pageStartMs: number;
+  pageEndMs: number;
+  /** the unspoken and the spoken word's colours (each token's `color` is one of the two) */
+  baseColor: string;
+  activeColor: string;
+  /** the component's CSS transition on a token's colour, scale and underline (not applied here: see above) */
+  transitionMs: number;
   tokens: CaptionToken[];
 }
 
@@ -155,6 +262,13 @@ export interface CaptionToken {
   /** what is shown (displayText ?? text); empty tokens are left out */
   text: string;
   color: string;
+  /** not yet spoken, being spoken, or spoken */
+  state: "upcoming" | "active" | "past";
+  /** when the word is spoken, composition ms */
+  startMs: number;
+  endMs: number;
+  /** the word is emphasised (**bold** in the script): it carries `underline`, and `scale` while spoken */
+  emphasis?: boolean;
   /** scale about the token's own centre (an emphasised word while it is spoken: 1.08) */
   scale?: number;
   /** an emphasised token carries an underline bar below it (a block 0.1 × fontSize high, radius 0.05 × fontSize,
@@ -173,8 +287,8 @@ export interface DrawList {
   frame: number;
   /** the frame's composition time, ms */
   tMs: number;
-  /** in paint order. evaluate() makes pictures today; fills and captions are for the components still to come */
-  ops: DrawOp[];
+  /** in paint order: pictures (no `kind`), fills (the image stack's backdrop and cards) and caption pages */
+  ops: Op[];
 }
 
 /** A sound on the composition's timeline. Not per frame: mix each track once for the whole render. */
@@ -204,6 +318,6 @@ export interface DrawListHeader {
   background: string;
   sources: Sources;
   audio: AudioTrack[];
-  /** components the composition uses that evaluate() does not draw (caption, mask, the React overlays) */
+  /** components the composition uses that evaluate() does not draw (mask, the React overlays) */
   unsupported: Record<string, number>;
 }

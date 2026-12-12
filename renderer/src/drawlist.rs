@@ -1,0 +1,251 @@
+//! Studio's draw list as the renderer reads it (src/compositor/types.ts is the contract): a header line, then one
+//! JSON line per output frame. Fields the renderer does not use are ignored, so the list can grow without it.
+use serde::Deserialize;
+
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct R {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioTrack {
+    pub src: String,
+    pub start_ms: f64,
+    pub end_ms: f64,
+    pub src_start_ms: f64,
+    pub gain: f64,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Header {
+    pub width: i32,
+    pub height: i32,
+    pub fps: f64,
+    #[serde(default = "one")]
+    pub render_scale: f32,
+    pub background: String,
+    #[serde(default)]
+    pub audio: Vec<AudioTrack>,
+    /// the frames that follow: fromFrame..toFrame-1 (cli.ts and the render command write them)
+    pub from_frame: Option<u32>,
+    pub to_frame: Option<u32>,
+}
+fn one() -> f32 {
+    1.0
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Effect {
+    Grade {
+        gain: [f32; 3],
+        black: f32,
+        scale: f32,
+    },
+    #[serde(rename_all = "camelCase")]
+    Blur {
+        sigma_x: f32,
+        sigma_y: f32,
+        stage: String,
+        group: Option<String>,
+    },
+}
+
+#[derive(Deserialize, Debug, Clone, Copy, Default)]
+pub struct Radius {
+    pub rx: f32,
+    pub ry: f32,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct Border {
+    pub width: f32,
+    pub color: String,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct Shadow {
+    pub dx: f32,
+    pub dy: f32,
+    pub blur: f32,
+    pub color: String,
+}
+
+/// A frame of a source file (or a still image) in a rounded rect.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Picture {
+    pub src: String,
+    /// The media time to show. The renderer picks the frame from this and the file's own timestamps, not from the
+    /// list's `srcFrame`, which assumes a constant frame rate (decode.rs).
+    #[serde(default)]
+    pub src_time_ms: f64,
+    #[serde(default)]
+    pub alpha: bool,
+    pub crop: R,
+    pub dst: R,
+    #[serde(default)]
+    pub corner_radius: Radius,
+    #[serde(default = "one")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub effects: Vec<Effect>,
+    pub blend: Option<String>,
+    pub border: Option<Border>,
+    pub shadow: Option<Shadow>,
+    pub rotation: Option<f32>,
+    #[serde(default)]
+    pub still: bool,
+    /// a second clip, in the op's own unrotated space
+    pub clip: Option<RoundClip>,
+    #[serde(default)]
+    pub layers: Vec<OpLayer>,
+}
+
+/// An opacity layer consecutive ops are drawn into together (CSS opacity on a container), outermost first on an op.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct OpLayer {
+    pub id: String,
+    pub opacity: f32,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct RoundClip {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    #[serde(default)]
+    pub rx: f32,
+    #[serde(default)]
+    pub ry: f32,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Fill {
+    pub dst: R,
+    #[serde(default)]
+    pub corner_radius: Radius,
+    pub color: String,
+    #[serde(default = "one")]
+    pub opacity: f32,
+    pub rotation: Option<f32>,
+    pub border: Option<Border>,
+    pub shadow: Option<Shadow>,
+    #[serde(default)]
+    pub layers: Vec<OpLayer>,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct Underline {
+    pub color: String,
+    pub shown: bool,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct Token {
+    pub text: String,
+    pub color: String,
+    pub scale: Option<f32>,
+    pub underline: Option<Underline>,
+    #[serde(default)]
+    pub code: bool,
+    pub badge: Option<String>,
+}
+/// One caption page. The face is always the bundled Montserrat, as CaptionPhrase.tsx sets it (the list's
+/// fontFamily says so and is not read).
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Caption {
+    #[serde(rename = "box")]
+    pub bx: R,
+    pub max_width: f32,
+    pub max_font_size: f32,
+    pub longest_word: String,
+    pub font_weight: u32,
+    pub line_height: f32,
+    pub stroke_ratio: Option<f32>,
+    pub text_shadow: Option<Shadow>,
+    pub plate: Option<Plate>,
+    #[serde(default = "one")]
+    pub opacity: f32,
+    #[serde(default = "one")]
+    pub scale: f32,
+    #[serde(default)]
+    pub translate_y: f32,
+    pub tokens: Vec<Token>,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct Plate {
+    pub color: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum Op {
+    Picture(Picture),
+    Fill(Fill),
+    Caption(Caption),
+}
+
+impl Op {
+    pub fn layers(&self) -> &[OpLayer] {
+        match self {
+            Op::Picture(p) => &p.layers,
+            Op::Fill(f) => &f.layers,
+            Op::Caption(_) => &[],
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Op {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let v = serde_json::Value::deserialize(d)?;
+        let kind = v.get("kind").and_then(|k| k.as_str()).unwrap_or("picture").to_string();
+        let r = match kind.as_str() {
+            "picture" => serde_json::from_value(v).map(Op::Picture),
+            "fill" => serde_json::from_value(v).map(Op::Fill),
+            "caption" => serde_json::from_value(v).map(Op::Caption),
+            other => return Err(D::Error::custom(format!("unknown op kind \"{other}\""))),
+        };
+        r.map_err(D::Error::custom)
+    }
+}
+
+#[derive(Deserialize, Debug)]
+pub struct Frame {
+    pub frame: u32,
+    pub ops: Vec<Op>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_op_with_no_kind_is_a_picture() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":3,"tMs":100,"ops":[
+              {"z":0,"layer":"video","component":"video","entry":0,"src":"a.mp4","srcTimeMs":100,"srcFrame":3,"alpha":false,
+               "crop":{"x":0,"y":0,"w":1920,"h":1080},"dst":{"x":0,"y":0,"w":1920,"h":1080},"cornerRadius":{"rx":0,"ry":0},
+               "opacity":1,"effects":[{"type":"grade","gain":[1,1,1],"black":0,"scale":1},
+                 {"type":"blur","sigmaX":2,"sigmaY":0,"stage":"layer","group":"video:push"}]},
+              {"kind":"fill","z":1,"layer":"l","component":"stack","entry":0,"dst":{"x":0,"y":0,"w":10,"h":10},
+               "cornerRadius":{"rx":0,"ry":0},"color":"rgba(0,0,0,0.5)","opacity":1,
+               "layers":[{"id":"stack:0","opacity":0.5},{"id":"stack:0:card:1","opacity":0.9}]},
+              {"kind":"caption","z":7,"layer":"captions","component":"caption","entry":0,"page":0,
+               "box":{"x":0,"y":505,"w":1920,"h":300},"maxWidth":1344,"maxFontSize":56,"longestWord":"hello",
+               "fontFamily":"Montserrat","fontWeight":700,"lineHeight":1.25,"strokeRatio":0.12,"opacity":1,"scale":1,
+               "translateY":0,"tokens":[{"text":"hello","color":"white","underline":{"color":"#A78BFA","shown":true}}]}]}"##,
+        )
+        .unwrap();
+        assert_eq!(f.frame, 3);
+        assert!(matches!(&f.ops[0], Op::Picture(p) if p.effects.len() == 2));
+        assert!(matches!(&f.ops[1], Op::Fill(_)));
+        assert!(f.ops[0].layers().is_empty());
+        assert_eq!(f.ops[1].layers().iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["stack:0", "stack:0:card:1"]);
+        assert!(matches!(&f.ops[2], Op::Caption(c) if c.tokens.len() == 1 && c.bx.h == 300.0));
+    }
+}

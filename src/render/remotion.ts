@@ -127,6 +127,9 @@ export function remotionRender(o: RemotionRenderOptions): void {
   const { shards, concurrency } = renderSettingsFromEnv();
   // built once and reused, by every process of a sharded render too
   const bundle = o.bundle ?? rendererBundle(o.publicDir, o.cwd) ?? undefined;
+  // patches/@remotion+renderer: a recording the page asks for from the public folder is read where it is, not
+  // downloaded into every process's temp folder first (a copy per process stalls a sharded render)
+  const env = { ...process.env, STUDIO_PUBLIC_DIR: path.resolve(o.cwd, o.publicDir) };
   const base =
     remotionRenderCommand({ ...o, bundle }, propsRenderScale(propsPath)) +
     (concurrency ? ` --concurrency=${concurrency}` : "");
@@ -134,7 +137,7 @@ export function remotionRender(o: RemotionRenderOptions): void {
   const [first, last] = o.frames ? o.frames.split("-").map(Number) : [0, propsFrameCount(propsPath) - 1];
   const ranges = shards > 1 ? shardRanges(first, last, shards) : [];
   if (ranges.length <= 1) {
-    execSync(base, { stdio: "inherit", cwd: o.cwd });
+    execSync(base, { stdio: "inherit", cwd: o.cwd, env });
     return;
   }
 
@@ -180,7 +183,7 @@ export function remotionRender(o: RemotionRenderOptions): void {
     `fail=0; for p in $pids; do wait $p || fail=1; done; exit $fail`,
   ].join("\n");
   const r = span(`remotion render × ${ranges.length} shards + audio`, () =>
-    spawnSync("bash", ["-o", "pipefail", "-c", `pids=""\n${script}`], { stdio: "inherit", cwd: o.cwd }),
+    spawnSync("bash", ["-o", "pipefail", "-c", `pids=""\n${script}`], { stdio: "inherit", cwd: o.cwd, env }),
   );
   if (r.status !== 0) {
     for (const j of jobs) {

@@ -185,6 +185,11 @@ export interface MaterializeOptions {
   durationMs: number;
   width: number;
   height: number;
+  /**
+   * Device pixels per CSS pixel (the composition's renderScale: 2 for OUTPUT 4k). A scaled capture is kept in
+   * its own folder (deck-<name>@2x), so going back to a 1x compile doesn't throw the 4K capture away.
+   */
+  scale?: number;
   /** Query string for the deck URL (a deck-side switch, e.g. `nocap`) */
   query?: string;
 }
@@ -241,12 +246,14 @@ export function materializeDeck(o: MaterializeOptions): string {
 }
 
 function materialize(o: MaterializeOptions, entry: string): string {
-  const dir = path.join(o.outDir, `deck-${o.name}`);
+  const scale = o.scale ?? 1;
+  const dir = path.join(o.outDir, `deck-${o.name}${scale !== 1 ? `@${scale}x` : ""}`);
   mkdirSync(dir, { recursive: true });
   const video = path.join(dir, `${o.name}.mp4`);
   const statePath = path.join(dir, "state.json");
 
-  const state = deckRenderState(entry, o);
+  // a 1x state is what it always was, so existing renders stay valid
+  const state = deckRenderState(entry, scale === 1 ? o : { ...o, width: o.width * scale, height: o.height * scale });
   // a deck that draws over Studio's videos (<Over>) has that alone, with alpha, beside its video
   const over = overFileFor(video);
   if (existsSync(video) && existsSync(statePath)) {
@@ -256,7 +263,7 @@ function materialize(o: MaterializeOptions, entry: string): string {
 
   const clicksPath = path.join(dir, "clicks.json");
   writeFileSync(clicksPath, JSON.stringify(o.clicks, null, 1));
-  console.log(`→ Rendering deck ${o.name} (${o.clicks.length} states)`);
+  console.log(`→ Rendering deck ${o.name} (${o.clicks.length} states${scale !== 1 ? `, at ${scale}x` : ""})`);
   const env = { ...process.env };
   delete env.NODE_OPTIONS;
   const render = path.join(path.dirname(fileURLToPath(import.meta.url)), "render-cli.ts");
@@ -271,6 +278,7 @@ function materialize(o: MaterializeOptions, entry: string): string {
     "--size",
     `${o.width}x${o.height}`,
   ];
+  if (scale !== 1) args.push("--scale", String(scale));
   const cacheDir = getDeckCacheDir(o.projectDir);
   args.push("--cache-dir", cacheDir);
   if (o.query) args.push("--query", o.query);

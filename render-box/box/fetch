@@ -1,0 +1,22 @@
+#!/bin/bash
+# fetch <region> — DVC-tracked files from S3, read on stdin as `path<TAB>s3 url<TAB>size<TAB>mtime` (mtime `-`:
+# leave it). Skips any already here at that size, fetches the rest 8 at a time, sets the laptop's mtime, and
+# prints every path it holds afterwards (the laptop leaves those out of its rsync). Needs the box's role to read
+# the remote (render-box:dvcRemotes): without it nothing is fetched, and the laptop sends them.
+export AWS_REGION=$1
+list=$(cat)
+get() {
+  mkdir -p "$(dirname "$1")" && aws s3 cp --only-show-errors "$2" "$1.s3tmp" 2>/dev/null && mv "$1.s3tmp" "$1" \
+    && { [ "$3" = - ] || touch -d "@$3" "$1"; } || rm -f "$1.s3tmp"
+}
+while IFS=$'\t' read -r p src size mt; do
+  [ -n "$p" ] || continue
+  if [ -f "$p" ] && [ "$(stat -c%s "$p")" = "$size" ]; then [ "$mt" = - ] || touch -d "@$mt" "$p"; continue; fi
+  get "$p" "$src" "$mt" &
+  while [ "$(jobs -rp | wc -l)" -ge 8 ]; do sleep 0.2; done
+done <<<"$list"
+wait
+while IFS=$'\t' read -r p src size mt; do
+  [ -n "$p" ] && [ -f "$p" ] && [ "$(stat -c%s "$p")" = "$size" ] && echo "$p"
+done <<<"$list"
+exit 0

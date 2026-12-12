@@ -1,0 +1,1176 @@
+{
+ "frames": [
+  {
+   "comp": "kubecon-promo/kubecon-promo",
+   "frame": 300,
+   "variant": "video: full-frame head, zoom breathe (push)"
+  },
+  {
+   "comp": "kubecon-promo/kubecon-promo",
+   "frame": 500,
+   "variant": "video: full-frame head, zoom breathe (push)"
+  },
+  {
+   "comp": "kubecon-promo/kubecon-promo",
+   "frame": 700,
+   "variant": "video: full-frame head, zoom breathe (cosine)"
+  },
+  {
+   "comp": "kubecon-promo/kubecon-promo",
+   "frame": 948,
+   "variant": "video: camera zoom + origin"
+  },
+  {
+   "comp": "temporal-video/temporal-frame",
+   "frame": 10845,
+   "variant": "video: camera zoom + origin"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 546,
+   "variant": "video: camera zoom + origin"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 650,
+   "variant": "video: seam punch on a full-frame head"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 420,
+   "variant": "video: seam punch on a full-frame head"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 2500,
+   "variant": "video: seam punch on a full-frame head"
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 280,
+   "variant": "video: zoom jump (hold + release)"
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 870,
+   "variant": "video: zoom jump (hold + release)"
+  },
+  {
+   "comp": "what-is/lead-time",
+   "frame": 1000,
+   "variant": "video: zoom breathe (push)"
+  },
+  {
+   "comp": "deploy-in-5/wide",
+   "frame": 11877,
+   "variant": "video: zoom breathe (cosine)"
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 3,
+   "variant": "video: coverFrac + grade (vertical frame)"
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 6,
+   "variant": "video: coverFrac + grade (vertical frame)"
+  },
+  {
+   "comp": "delivery-short/delivery-short",
+   "frame": 3,
+   "variant": "video: coverFrac + grade (vertical frame)"
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 12,
+   "variant": "video: switch fade",
+   "moving": true
+  },
+  {
+   "comp": "deploy-in-5/short",
+   "frame": 948,
+   "variant": "video: switch fade",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 816,
+   "variant": "video: switch fade",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 555,
+   "variant": "video: switch fade",
+   "moving": true
+  },
+  {
+   "comp": "studio-interview/talk",
+   "frame": 6,
+   "variant": "video: switch fade",
+   "moving": true
+  },
+  {
+   "comp": "deploy-in-5/short",
+   "frame": 2250,
+   "variant": "pip: corner tr, wide (border + shadow)",
+   "captions": true
+  },
+  {
+   "comp": "deploy-in-5/pip-test",
+   "frame": 120,
+   "variant": "pip: corner tr, wide (border + shadow)",
+   "captions": true
+  },
+  {
+   "comp": "deploy-in-5/pip-test",
+   "frame": 3,
+   "variant": "pip: corner enter / exit scale",
+   "moving": true
+  },
+  {
+   "comp": "deploy-in-5/pip-test",
+   "frame": 237,
+   "variant": "pip: corner enter / exit scale",
+   "moving": true
+  },
+  {
+   "comp": "deploy-in-5/pip-test",
+   "frame": 6,
+   "variant": "pip: corner enter / exit scale",
+   "moving": true,
+   "note": "no blur: opacity and scale mid-way"
+  },
+  {
+   "comp": "deploy-in-5/pip-test",
+   "frame": 234,
+   "variant": "pip: corner enter / exit scale",
+   "moving": true,
+   "note": "no blur: opacity and scale mid-way"
+  },
+  {
+   "comp": "deploy-in-5/short",
+   "frame": 957,
+   "variant": "pip: corner glide (moveFrom)",
+   "moving": true
+  },
+  {
+   "comp": "deploy-in-5/short",
+   "frame": 141,
+   "variant": "pip: corner glide (moveFrom)",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 1890,
+   "variant": "pip: corner br, circle, pipZoom"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 2856,
+   "variant": "pip: corner bl, circle, pipZoom"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 1569,
+   "variant": "pip: corner tr, circle, pipZoom"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 1290,
+   "variant": "pip: corner br, circle, pipZoom"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 822,
+   "variant": "pip: corner glide (moveFrom)",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 600,
+   "variant": "pip: corner glide (moveFrom)",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 1665,
+   "variant": "pip: corner glide (moveFrom)",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 1470,
+   "variant": "pip: corner glide (moveFrom)",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 306,
+   "variant": "pip: corner enter / exit scale",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 570,
+   "variant": "pip: corner enter / exit scale",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 309,
+   "variant": "pip: corner enter / exit scale",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 720,
+   "variant": "pip: corner enter / exit scale",
+   "moving": true
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 2178,
+   "variant": "pip: region, radius px, pipZoom + seam punch"
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 927,
+   "variant": "pip: region fills the frame"
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 3873,
+   "variant": "pip: region opacity < 1",
+   "moving": true,
+   "note": "the slide is fading it"
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 1512,
+   "variant": "pip: region moving (motion blur)",
+   "moving": true
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 9,
+   "variant": "pip: region enter scale",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 1929,
+   "variant": "pip: region, radius %, pipZoom + seam punch"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 2229,
+   "variant": "pip: region moving (motion blur)",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/full",
+   "frame": 2832,
+   "variant": "pip: region, radius %, pipZoom + seam punch"
+  },
+  {
+   "comp": "temporal-video/temporal-frame",
+   "frame": 2650,
+   "variant": "pip: region, radius % (Temporal, as validated before)"
+  },
+  {
+   "comp": "temporal-video/temporal-frame",
+   "frame": 7164,
+   "variant": "pip: region, radius % (Temporal, as validated before)"
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 7428,
+   "variant": "pip: region, no radius"
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 1250,
+   "variant": "pip: region fit=frame (window on the full-frame video)"
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 1233,
+   "variant": "pip: region fit=frame (window on the full-frame video)",
+   "moving": true
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 460,
+   "variant": "pip: region blur (content blur)",
+   "moving": true
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 7272,
+   "variant": "pip: region blur (content blur)",
+   "moving": true
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 627,
+   "variant": "pip: region blur (content blur)"
+  },
+  {
+   "comp": "what-is/lead-time",
+   "frame": 5376,
+   "variant": "pip: region blur (content blur)",
+   "moving": true
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 5280,
+   "variant": "pip: region blur (content blur)"
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 5470,
+   "variant": "pip: region blur (content blur)",
+   "moving": true
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 200,
+   "variant": "pip: zoom verb jump in a region"
+  },
+  {
+   "comp": "what-is/lead-time",
+   "frame": 250,
+   "variant": "pip: zoom verb jump in a region"
+  },
+  {
+   "comp": "deploy-in-5/wide",
+   "frame": 3310,
+   "variant": "pip: zoom verb jump in a region"
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 2700,
+   "variant": "pip: zoom verb breathe (push) in a region"
+  },
+  {
+   "comp": "deploy-in-5/wide",
+   "frame": 4200,
+   "variant": "pip: zoom verb breathe in a region"
+  },
+  {
+   "comp": "deploy-in-5/wide",
+   "frame": 5913,
+   "variant": "pip: region, no radius"
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 3357,
+   "variant": "pip: region, radius px"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 1065,
+   "variant": "pip: region fills the frame",
+   "captions": true
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 1584,
+   "variant": "pip: region opacity < 1",
+   "moving": true
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 2300,
+   "variant": "pip: zoom verb breathe in a region"
+  },
+  {
+   "comp": "mazinaw-race-video/mazinaw-race",
+   "frame": 975,
+   "variant": "pip: region fills the frame"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 1953,
+   "variant": "shot: pos full"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 450,
+   "variant": "shot: pos full"
+  },
+  {
+   "comp": "deploy-in-5/short",
+   "frame": 4311,
+   "variant": "shot: pos full",
+   "captions": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 2673,
+   "variant": "shot: fadeInMs crossfade",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 600,
+   "variant": "shot: slide in / out",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 663,
+   "variant": "shot: slide in / out (at rest)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 1557,
+   "variant": "shot: slide in / out",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 1602,
+   "variant": "shot: slide in / out (at rest)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 2988,
+   "variant": "shot: synced clock + zoom/origin push-in"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 430,
+   "variant": "shot: holds its last frame"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 2739,
+   "variant": "shot: zoom=auto view keys in a region (radius px)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 2910,
+   "variant": "shot: zoom=auto view keys in a region (radius px)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 2532,
+   "variant": "shot: zoom=auto view keys in a region (radius px)",
+   "moving": true,
+   "note": "region fading in"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 3336,
+   "variant": "shot: in a deck region"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 2109,
+   "variant": "shot: in a deck region"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/full",
+   "frame": 2745,
+   "variant": "shot: in a deck region"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 500,
+   "variant": "shot: synced clock (held frames)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 800,
+   "variant": "shot: holds its last frame"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 2964,
+   "variant": "shot: synced clock + zoom/origin push-in"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/full",
+   "frame": 4386,
+   "variant": "shot: synced clock + zoom/origin push-in"
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 576,
+   "variant": "shot: focus (object-position) in a region"
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 1400,
+   "variant": "shot: synced clock (held frames)"
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 2178,
+   "variant": "shot: zoom/origin push-in, moving",
+   "moving": true
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 2202,
+   "variant": "shot: focus keys, sliding",
+   "moving": true
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 2400,
+   "variant": "shot: focus keys, arrived + zoom"
+  },
+  {
+   "comp": "delivery-short/delivery-short",
+   "frame": 477,
+   "variant": "shot: synced clock + zoom/origin push-in"
+  },
+  {
+   "comp": "delivery-short/delivery-short",
+   "frame": 3060,
+   "variant": "shot: focus keys, before / after"
+  },
+  {
+   "comp": "delivery-short/delivery-short",
+   "frame": 3200,
+   "variant": "shot: focus keys, before / after"
+  },
+  {
+   "comp": "delivery-short/delivery-short",
+   "frame": 3090,
+   "variant": "shot: focus keys, sliding",
+   "moving": true
+  },
+  {
+   "comp": "delivery-short/full-short",
+   "frame": 2391,
+   "variant": "shot: focus keys, before / after"
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 6567,
+   "variant": "shot: <Clip> region, blend screen, loop"
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 1200,
+   "variant": "shot: <Clip> region, blend screen, loop",
+   "note": "second pass of the loop"
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 2583,
+   "variant": "shot: <Clip> region, blend screen, loop"
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 600,
+   "variant": "shot: <Clip> region, blend screen, loop"
+  },
+  {
+   "comp": "what-is/lead-time",
+   "frame": 2856,
+   "variant": "shot: <Clip> region, blend screen, loop"
+  },
+  {
+   "comp": "what-is/lead-time",
+   "frame": 1000,
+   "variant": "shot: <Clip> region, blend screen, loop"
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 2415,
+   "variant": "shot: <Clip> region, blend screen, loop"
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 2000,
+   "variant": "shot: <Clip> region, blend screen, loop"
+  },
+  {
+   "comp": "what-is/change-failure-rate",
+   "frame": 5616,
+   "variant": "shot: in a deck region"
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 7230,
+   "variant": "shot: in a deck region"
+  },
+  {
+   "comp": "studio-interview/short",
+   "frame": 897,
+   "variant": "shot: interview regions (synced clock, focus, radius px)"
+  },
+  {
+   "comp": "studio-interview/short",
+   "frame": 1794,
+   "variant": "shot: interview regions (synced clock, focus, radius px)"
+  },
+  {
+   "comp": "studio-interview/talk",
+   "frame": 8349,
+   "variant": "shot: interview regions (synced clock, focus, radius px)"
+  },
+  {
+   "comp": "studio-interview/talk",
+   "frame": 15519,
+   "variant": "shot: interview regions (synced clock, focus, radius px)"
+  },
+  {
+   "comp": "studio-interview/talk",
+   "frame": 6765,
+   "variant": "shot: interview regions (synced clock, focus, radius px)",
+   "moving": true,
+   "note": "region fading"
+  },
+  {
+   "comp": "studio-interview/talk",
+   "frame": 19278,
+   "variant": "shot: freeze frame past the composition's end (clamped)"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 1995,
+   "variant": "shot: <Clip> region, no blend"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 2070,
+   "variant": "shot: <Clip> region, no blend",
+   "moving": true,
+   "note": "region fading"
+  },
+  {
+   "comp": "mazinaw-race-video/mazinaw-race",
+   "frame": 1851,
+   "variant": "shot: <Clip> region, no blend"
+  },
+  {
+   "comp": "deploy-in-5/wide",
+   "frame": 11865,
+   "variant": "shot: in a deck region"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 100,
+   "variant": "overlay: pos full (alpha clip)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 700,
+   "variant": "overlay: pos full (alpha clip)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 2850,
+   "variant": "overlay: pos full (alpha clip)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 3400,
+   "variant": "overlay: pos full (alpha clip)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 100,
+   "variant": "overlay: pos full (alpha clip)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 3903,
+   "variant": "overlay: pos full (alpha clip)"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/full",
+   "frame": 3003,
+   "variant": "overlay: pos full (alpha clip)"
+  },
+  {
+   "comp": "deploy-in-5/short",
+   "frame": 30,
+   "variant": "deck-over: fade in / out",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 15,
+   "variant": "deck-over: fade in / out",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/agents",
+   "frame": 819,
+   "variant": "deck-over: fade in / out",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/slidev-demo",
+   "frame": 567,
+   "variant": "deck-over: fade in / out",
+   "moving": true
+  },
+  {
+   "comp": "deploy-in-5/short",
+   "frame": 1578,
+   "variant": "caption frames (compared without the captions)",
+   "captions": true,
+   "note": "tiktok, code token"
+  },
+  {
+   "comp": "deploy-in-5/short",
+   "frame": 4293,
+   "variant": "caption frames (compared without the captions)",
+   "captions": true,
+   "note": "tiktok, badge"
+  },
+  {
+   "comp": "delivery-short/agents-short",
+   "frame": 1959,
+   "variant": "caption frames (compared without the captions)",
+   "captions": true,
+   "note": "subtitle, plate, in a region"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 1071,
+   "variant": "caption frames (compared without the captions)",
+   "captions": true,
+   "note": "subtitle"
+  },
+  {
+   "comp": "deploy-in-5/pip-test",
+   "frame": 111,
+   "variant": "caption frames (compared without the captions)",
+   "captions": true,
+   "note": "tiktok over the stack"
+  },
+  {
+   "comp": "deploy-in-5/pip-test",
+   "frame": 99,
+   "variant": "stack: cards at rest"
+  },
+  {
+   "comp": "deploy-in-5/pip-test",
+   "frame": 138,
+   "variant": "stack: cards at rest"
+  },
+  {
+   "comp": "deploy-in-5/pip-test",
+   "frame": 21,
+   "variant": "stack: card entrance",
+   "moving": true
+  },
+  {
+   "comp": "deploy-in-5/pip-test",
+   "frame": 30,
+   "variant": "stack: card entrance",
+   "moving": true
+  },
+  {
+   "comp": "temporal-video/temporal-frame",
+   "frame": 7851,
+   "variant": "pip: region, radius % (Temporal)",
+   "ref": "parity"
+  },
+  {
+   "comp": "temporal-video/temporal-frame",
+   "frame": 12053,
+   "variant": "pip: region, radius % (Temporal)",
+   "ref": "parity"
+  },
+  {
+   "comp": "temporal-video/temporal-frame",
+   "frame": 13758,
+   "variant": "pip: region, radius % (Temporal)",
+   "ref": "parity"
+  },
+  {
+   "comp": "temporal-video/temporal-frame",
+   "frame": 623,
+   "variant": "pip: region moving (motion blur)",
+   "ref": "parity",
+   "moving": true
+  },
+  {
+   "comp": "temporal-video/temporal-frame",
+   "frame": 9287,
+   "variant": "pip: region moving (motion blur)",
+   "ref": "parity",
+   "moving": true
+  },
+  {
+   "comp": "temporal-video/temporal-frame",
+   "frame": 8225,
+   "variant": "video: camera zoom + origin",
+   "ref": "parity"
+  },
+  {
+   "comp": "temporal-video/temporal-frame",
+   "frame": 10100,
+   "variant": "video: camera zoom + origin",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 693,
+   "variant": "pip: region, radius %, pipZoom + seam punch",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 1727,
+   "variant": "pip: region, radius %, pipZoom + seam punch",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 2174,
+   "variant": "pip: region, radius %, pipZoom + seam punch",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 2233,
+   "variant": "pip: region moving (motion blur)",
+   "ref": "parity",
+   "moving": true
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 2940,
+   "variant": "shot: synced clock (held frames)",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 2993,
+   "variant": "shot: synced clock + zoom/origin push-in",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 13,
+   "variant": "overlay: pos full (alpha clip)",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 3266,
+   "variant": "overlay: pos full (alpha clip)",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/delivery",
+   "frame": 2055,
+   "variant": "shot: in a deck region",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/full",
+   "frame": 2201,
+   "variant": "pip: region, radius %, pipZoom + seam punch",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/full",
+   "frame": 2348,
+   "variant": "pip: region, radius %, pipZoom + seam punch",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/full",
+   "frame": 4312,
+   "variant": "pip: region, radius %, pipZoom + seam punch",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/full",
+   "frame": 31,
+   "variant": "overlay: pos full (alpha clip)",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/full",
+   "frame": 4407,
+   "variant": "shot: synced clock + zoom/origin push-in",
+   "ref": "parity"
+  },
+  {
+   "comp": "pulumi-delivery-as-code/full",
+   "frame": 1842,
+   "variant": "shot: in a deck region",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 4267,
+   "variant": "pip: region, radius px",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 5812,
+   "variant": "pip: region, radius px",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 6825,
+   "variant": "pip: region, radius px",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 284,
+   "variant": "shot: <Clip> region, blend screen, loop",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 2512,
+   "variant": "shot: <Clip> region, blend screen, loop",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/deployment-frequency",
+   "frame": 9274,
+   "variant": "pip: region moving (motion blur)",
+   "ref": "parity",
+   "moving": true
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 446,
+   "variant": "pip: zoom verb jump in a region",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 4852,
+   "variant": "pip: zoom verb jump in a region",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 8219,
+   "variant": "pip: zoom verb jump in a region",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 1145,
+   "variant": "pip: region, no radius",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 5436,
+   "variant": "pip: region, no radius",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 1652,
+   "variant": "shot: <Clip> region, blend screen, loop",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 3157,
+   "variant": "shot: <Clip> region, blend screen, loop",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/mean-time-to-restore",
+   "frame": 490,
+   "variant": "pip: region blur (content blur)",
+   "ref": "parity",
+   "moving": true
+  },
+  {
+   "comp": "deploy-in-5/wide",
+   "frame": 3314,
+   "variant": "pip: zoom verb jump in a region",
+   "ref": "parity"
+  },
+  {
+   "comp": "deploy-in-5/wide",
+   "frame": 9504,
+   "variant": "pip: zoom verb jump in a region",
+   "ref": "parity"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 888,
+   "variant": "pip: region fills the frame",
+   "ref": "parity",
+   "note": "subtitle caption in the reference"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 1030,
+   "variant": "pip: region fills the frame",
+   "ref": "parity",
+   "note": "subtitle caption in the reference"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 1351,
+   "variant": "pip: region fills the frame",
+   "ref": "parity",
+   "note": "subtitle caption in the reference"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 1523,
+   "variant": "shot: <Clip> region, no blend",
+   "ref": "parity",
+   "note": "subtitle caption in the reference"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 1994,
+   "variant": "shot: <Clip> region, no blend",
+   "ref": "parity",
+   "note": "subtitle caption in the reference"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 1588,
+   "variant": "shot: <Clip> region, no blend",
+   "ref": "parity",
+   "moving": true,
+   "note": "region moving; caption in the reference"
+  },
+  {
+   "comp": "mazinaw-race-video/ae",
+   "frame": 2074,
+   "variant": "shot: <Clip> region, no blend",
+   "ref": "parity",
+   "moving": true,
+   "note": "region moving; caption in the reference"
+  },
+  {
+   "comp": "mazinaw-race-video/mazinaw-race",
+   "frame": 526,
+   "variant": "pip: region fills the frame",
+   "ref": "parity",
+   "note": "subtitle caption in the reference"
+  },
+  {
+   "comp": "mazinaw-race-video/mazinaw-race",
+   "frame": 994,
+   "variant": "pip: region fills the frame",
+   "ref": "parity",
+   "note": "subtitle caption in the reference"
+  },
+  {
+   "comp": "mazinaw-race-video/mazinaw-race",
+   "frame": 2228,
+   "variant": "pip: region fills the frame",
+   "ref": "parity",
+   "note": "subtitle caption in the reference"
+  },
+  {
+   "comp": "mazinaw-race-video/mazinaw-race",
+   "frame": 1547,
+   "variant": "shot: <Clip> region, no blend",
+   "ref": "parity",
+   "note": "subtitle caption in the reference"
+  },
+  {
+   "comp": "delivery-short/full-short",
+   "frame": 504,
+   "variant": "pip: region, radius px, pipZoom + seam punch",
+   "ref": "parity",
+   "note": "caption in the reference"
+  },
+  {
+   "comp": "delivery-short/full-short",
+   "frame": 692,
+   "variant": "pip: region, radius px, pipZoom + seam punch",
+   "ref": "parity",
+   "note": "caption in the reference"
+  },
+  {
+   "comp": "delivery-short/full-short",
+   "frame": 3274,
+   "variant": "pip: region, radius px, pipZoom + seam punch",
+   "ref": "parity",
+   "note": "caption in the reference"
+  },
+  {
+   "comp": "delivery-short/full-short",
+   "frame": 4407,
+   "variant": "shot: synced clock + zoom/origin push-in",
+   "ref": "parity",
+   "note": "caption in the reference"
+  },
+  {
+   "comp": "studio-interview/short",
+   "frame": 175,
+   "variant": "shot: interview regions (synced clock, focus, radius px)",
+   "ref": "parity"
+  },
+  {
+   "comp": "studio-interview/short",
+   "frame": 386,
+   "variant": "shot: interview regions (synced clock, focus, radius px)",
+   "ref": "parity"
+  },
+  {
+   "comp": "studio-interview/short",
+   "frame": 911,
+   "variant": "shot: interview regions (synced clock, focus, radius px)",
+   "ref": "parity"
+  },
+  {
+   "comp": "studio-interview/short",
+   "frame": 1110,
+   "variant": "shot: interview regions (synced clock, focus, radius px)",
+   "ref": "parity"
+  },
+  {
+   "comp": "studio-interview/short",
+   "frame": 1409,
+   "variant": "shot: interview regions (synced clock, focus, radius px)",
+   "ref": "parity"
+  },
+  {
+   "comp": "studio-interview/short",
+   "frame": 141,
+   "variant": "shot: interview regions (synced clock, focus, radius px)",
+   "ref": "parity",
+   "moving": true,
+   "note": "regions moving"
+  },
+  {
+   "comp": "what-is/lead-time",
+   "frame": 263,
+   "variant": "pip: zoom verb jump in a region",
+   "ref": "parity"
+  },
+  {
+   "comp": "what-is/lead-time",
+   "frame": 2027,
+   "variant": "pip: zoom verb jump in a region",
+   "ref": "parity"
+  },
+  {
+   "comp": "deploy-in-5/wide",
+   "frame": 3301,
+   "variant": "pip: zoom verb jump in a region",
+   "ref": "parity"
+  },
+  {
+   "comp": "deploy-in-5/wide",
+   "frame": 9494,
+   "variant": "pip: zoom verb jump in a region",
+   "ref": "parity"
+  }
+ ]
+}

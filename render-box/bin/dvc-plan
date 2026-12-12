@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""dvc-plan <root> — which of a project's DVC-tracked files the render box can fetch from S3 itself.
+
+Reads every .dvc pointer under <root> (the folder render-box uploads) and prints one tab-separated
+line per file the box can fetch:
+
+    fetch   <path relative to root>   <s3 url of the object>   <size>   <mtime>
+
+(the box sets the laptop's mtime on what it fetches: studio's cache keys read mtime and size)
+
+and one line per tracked file it can't, which render-box then uploads as before:
+
+    upload  <path relative to root>   <why>
+
+A file is fetchable when it matches its pointer (DVC's own `dvc status`, which uses its hash cache, so
+it is fast after the first time) and its object is on the repo's default remote, an s3:// remote
+(DVC 3 layout: <remote>/files/md5/<first 2>/<rest>). A directory pointer (`md5: ….dir`) is read
+through its manifest on the remote, file by file. The first line is
+
+    remote  <s3 url of the remote>   <region>   <profile or ->
+
+so render-box knows which bucket the box needs. Prints nothing when <root> has no pointers or the
+repo has no s3 remote. Only reads: never pushes, pulls or changes the DVC cache.
+"""
+import json
+import os
+import subprocess
+import sys
+
+root = os.path.realpath(sys.argv[1])
+
+
+def run(*args, cwd=None):
+    r = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+pointers = []
+for d, dirs, files in os.walk(root):
+    dirs[:] = [x for x in dirs if x not in {".git", "node_modules", ".studio", "out", "take1"} and not x.startswith(".")]
+    pointers += [os.path.join(d, f) for f in files if f.endswith(".dvc")]
+if not pointers:
+    sys.exit(0)
+
+repo = run("git", "-C", root, "rev-parse", "--show-toplevel")
+if not repo or not os.path.isdir(os.path.join(repo, ".dvc")):
+    sys.exit(0)
+remote = run("dvc", "remote", "default", cwd=repo)
+url = remote and run("dvc", "config", f"remote.{remote}.url", cwd=repo)
+if not url or not url.startswith("s3://"):
+    sys.exit(0)
+if run("dvc", "config", f"remote.{remote}.endpointurl", cwd=repo):
+    sys.exit(0)  # S3-compatible but not AWS (R2, MinIO): the box's role can't read it
+url = url.rstrip("/")
+profile = run("dvc", "config", f"remote.{remote}.profile", cwd=repo) or ""
+bucket, _, prefix = url[5:].partition("/")
+env = dict(os.environ, **({"AWS_PROFILE": profile} if profile else {}))
+
+
+def aws(*args):
+    r = subprocess.run(["aws", *args], capture_output=True, text=True, env=env)
+    return r.stdout if r.returncode == 0 else None
+
+
+loc = aws("s3api", "get-bucket-location", "--bucket", bucket, "--output", "text")
+if loc is None:
+    sys.exit(f"dvc-plan: can't read the location of bucket {bucket} (credentials? AWS_PROFILE)")
+region = loc.strip()
+region = "us-east-1" if region in ("", "None") else region
+print(f"remote\t{url}\t{region}\t{profile or '-'}")
+
+
+def mtime(f):
+    # exact to the nanosecond (a float rounds it, and studio's cache keys compare mtimes exactly)
+    ns = os.stat(f).st_mtime_ns
+    return f"{ns // 10**9}.{ns % 10**9:09d}"
+
+
+def key(md5):
+    return f"{prefix}/files/md5/{md5[:2]}/{md5[2:]}".lstrip("/")
+
+
+def on_remote(md5):
+    return aws("s3api", "head-object", "--bucket", bucket, "--key", key(md5), "--region", region) is not None
+
+
+def parse(path):
+    # .dvc files are small YAML; only `outs:` entries with md5/size/path matter here
+    outs, cur = [], None
+    for line in open(path):
+        s = line.strip()
+        if s.startswith("- "):
+            cur = {}
+            outs.append(cur)
+            s = s[2:]
+        if cur is not None and ":" in s:
+            k, _, v = s.partition(":")
+            cur[k.strip()] = v.strip().strip("'\"")
+    return [o for o in outs if "md5" in o and "path" in o]
+
+
+# changed pointers per DVC (data differs from the pointer, or never added)
+# when DVC can't say (a lock held, a broken pointer), every pointer counts as changed: the laptop's copy goes up
+changed = set()
+st = run("dvc", "status", "--json", *[os.path.relpath(p, repo) for p in pointers], cwd=repo)
+try:
+    changed = {os.path.realpath(os.path.join(repo, k)) for k in json.loads(st)}
+except (TypeError, ValueError):
+    changed = {os.path.realpath(p) for p in pointers}
+    print("dvc-plan: dvc status failed; uploading tracked files from here", file=sys.stderr)
+
+for p in sorted(pointers):
+    base = os.path.dirname(p)
+    for o in parse(p):
+        local = os.path.join(base, o["path"])
+        rel = os.path.relpath(local, root)
+        md5 = o["md5"]
+        if not md5.endswith(".dir") and not os.path.exists(local):
+            # only the pointer is here (dvc pull never run, or added straight to the remote): the box can still fetch it
+            if on_remote(md5):
+                print(f"fetch\t{rel}\t{url}/files/md5/{md5[:2]}/{md5[2:]}\t{o.get('size', '-')}\t-")
+            else:
+                print(f"upload\t{rel}\tnot here and not on the remote")
+            continue
+        if os.path.realpath(p) in changed:
+            print(f"upload\t{rel}\tchanged since dvc add")
+            continue
+        if md5.endswith(".dir"):
+            man = aws("s3", "cp", f"s3://{bucket}/{key(md5)}", "-", "--region", region)
+            if man is None:
+                print(f"upload\t{rel}\tnot on the remote (dvc push)")
+                continue
+            for e in json.loads(man):
+                f = os.path.join(local, e["relpath"])
+                if not os.path.isfile(f):
+                    continue  # not checked out here, so not part of this render
+                print(f"fetch\t{os.path.relpath(f, root)}\t{url}/files/md5/{e['md5'][:2]}/{e['md5'][2:]}\t{os.path.getsize(f)}\t{mtime(f)}")
+            continue
+        if not os.path.isfile(local):
+            continue
+        if not on_remote(md5):
+            print(f"upload\t{rel}\tnot on the remote (dvc push)")
+            continue
+        print(f"fetch\t{rel}\t{url}/files/md5/{md5[:2]}/{md5[2:]}\t{os.path.getsize(local)}\t{mtime(local)}")

@@ -4,39 +4,11 @@ import type { Token } from "../types/timeline";
 import { SPRING } from "../planner/policy";
 export { SPRING };
 
-/** Convert milliseconds to frame number. */
-export function msToFrame(ms: number, fps: number): number {
-  return Math.round((ms / 1000) * fps);
-}
-
-/**
- * The source frame to start a piece of video on, not rounded: the piece sits at `startMs` in the composition and
- * shows its video's `sourceStartMs` there. Remotion starts it on the output frame nearest `startMs`, so the source
- * start moves by the same part of a frame. A tag handed a fractional start shows the camera frame on screen at that
- * instant (docs/render-performance.md § Reading the recordings): rounded to whole output frames, a 29.97 fps camera
- * under a 30 fps output showed the frame before or after it at some cuts, and lip sync applied this way missed by a
- * frame. Equal times give the whole frame msToFrame does.
- */
-export function exactSrcFrame(sourceStartMs: number, startMs: number, fps: number): number {
-  return msToFrame(startMs, fps) + ((sourceStartMs - startMs) / 1000) * fps;
-}
-
-/**
- * A start before the file's own: a recording with no cut whose first shot is planned a few frames before 0 has a
- * negative source start, and @remotion/media's <Video> and <Audio> refuse a negative `trimBefore` (OffthreadVideo
- * took one). Start the file `from` frames later, on `trimBefore`, a frame of its own: every frame that has a source
- * frame shows the one it did.
- */
-export function leadIn(trimBefore: number | undefined): { from: number; trimBefore: number | undefined } {
-  if (trimBefore === undefined || trimBefore >= 0) return { from: 0, trimBefore };
-  const from = Math.ceil(-trimBefore);
-  return { from, trimBefore: trimBefore + from };
-}
-
-/** Convert frame number to milliseconds. */
-export function frameToMs(frame: number, fps: number): number {
-  return (frame / fps) * 1000;
-}
+// Frame arithmetic lives in src/compositor/frames.ts (pure, shared with the draw-list evaluator).
+import { msToFrame } from "../compositor/frames";
+export { msToFrame, frameToMs, exactSrcFrame, leadIn } from "../compositor/frames";
+// An overlay's enter and exit progress is pure too (src/compositor/transition.ts).
+import { transitionAt } from "../compositor/transition";
 
 // --- Transition animation types ---
 
@@ -133,35 +105,6 @@ function buildTransitionStyle(enter: number, exit: number, config: TransitionCon
     style.transform = transforms.join(" ");
   }
   return style;
-}
-
-/** Enter (0→1, a spring over the first frames), exit (1→0, a linear fade into the last) at a frame. */
-function transitionAt(
-  frame: number,
-  fps: number,
-  durationMs: number,
-  config?: TransitionConfig,
-): { enter: number; exit: number } {
-  const durationInFrames = msToFrame(durationMs, fps) || 0;
-  const enterSpring = config?.enterSpring ?? SPRING.panel;
-  const enterFrames = config?.enterFrames ?? 15;
-  const exitFrames = config?.exitFrames ?? 15;
-  const minFrames = config?.minFrames ?? 30;
-
-  const enter = spring({
-    frame,
-    fps,
-    config: enterSpring,
-    durationInFrames: enterFrames,
-  });
-
-  if (durationInFrames < minFrames) return { enter, exit: 1 };
-
-  const exit = interpolate(frame, [durationInFrames - exitFrames, durationInFrames], [1, 0], {
-    extrapolateLeft: "clamp",
-    extrapolateRight: "clamp",
-  });
-  return { enter, exit };
 }
 
 /** Lifecycle hook: spring entrance + linear fade exit.

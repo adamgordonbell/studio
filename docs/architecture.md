@@ -15,7 +15,8 @@ recording in Descript, cut there (+ deck/ for the slides)
                    the cut stamped on the entries; pre-cut sound; proxies for the commands that read them
   → [materialize]  a deck track's slide/click actions → out/deck-<name>/<name>.mp4 (+ regions, over pass)
   → [plan]         timeline + face data → out/composition.json (+ lock/<script>.composition.json)
-  → [render]       out/composition.json → out/output.mp4 → out/<script>.mp4 in the project
+  → [render]       out/composition.json → evaluate() → a draw list per frame → renderer/ (Rust + Skia)
+                   → out/output.mp4 → out/<script>.mp4 in the project (or Remotion, --engine=remotion)
 ```
 
 Four stages do the work — compile, materialize, plan, render — with pull (or init) and sync as the on-ramps. `just motion compile` runs everything up to and including plan; `just motion render`, `still`, `clip`, `filmstrip`, `compare` and `preview` all run it first (`ensurePipeline` in `src/commands/pipeline.ts`), so the composition is never stale.
@@ -38,7 +39,7 @@ The composition names the recordings themselves (`media/…`), never a proxy, so
 
 Which file a render reads is decided in one place, `propsFor` in `src/commands/pipeline.ts`: for the commands that read proxies (preview, still, filmstrip, compare, clip, `--fast`) it writes `out/composition.proxied.json` with each recording that has a current proxy swapped for it, and a recording whose proxy is missing is read as it is. Their compile builds the proxies, as does `just motion compile`. The full-quality render (`render`, and `--4k` on the box) reads `composition.json` as it is: the recordings, at full size, and never builds or touches a proxy. A `--range` or `--changed` render reads what the output it splices into was rendered from, recorded as `reads` in the output's `.built.json` (by output name when there is none: `output.mp4` the recordings, `output-fast.mp4` the proxies), so one output never mixes the two.
 
-So a punch-in or slow zoom in the full render reads the recording's own pixels; on the proxy paths it reads 1080 and is softer, which is accepted for a preview. The full render's final encode is x264 crf 14 (Remotion's default 18 for `--fast`), and `scripts/grade-whiten.py` grades at quality 80. `scripts/quality-bench.py --fixture <project>` measures the full-quality path on a quality-test project (its header says what the project holds) against the same render with the lossy steps taken out; run it after changing a grade or encode setting. Proxies and the pre-cut sound (`out/audio/`) are swept by `motion cache gc` when no script of the project names them and nothing has used them lately.
+So a punch-in or slow zoom in the full render reads the recording's own pixels; on the proxy paths it reads 1080 and is softer, which is accepted for a preview. The full render's final encode is x264 crf 14 with either engine (18, Remotion's default, for `--fast`), and `scripts/grade-whiten.py` grades at quality 80. `scripts/quality-bench.py --fixture <project>` measures the full-quality path on a quality-test project (its header says what the project holds) against the same render with the lossy steps taken out; run it after changing a grade or encode setting. Proxies and the pre-cut sound (`out/audio/`) are swept by `motion cache gc` when no script of the project names them and nothing has used them lately.
 
 ### Frame use
 
@@ -112,9 +113,13 @@ The planner (`src/planner/plan-composition.ts`) reads the timeline plus video me
 
 ### Render
 
-`just motion render <example>` feeds `composition.json` to Remotion (`src/renderer/`). The output is written to `output.partial.mp4` (AAC priming: [render-performance.md](render-performance.md#aac-priming)) and moved into place complete, followed by `output.built.json` — a record of the composition and each deck's hashes and clicks it was rendered from.
+`just motion render <example>` turns `composition.json` into a draw list and draws it with the native renderer. `evaluate()` (`src/compositor/`) takes the composition and a time and returns that frame's flat list of ops in layout pixels, already eased, cropped and ordered: pictures (a source frame or a still, with its crop, opacity, border, shadow, grade and blur), fills and caption pages. `studio-render` (`renderer/`, Rust + Skia, ffmpeg for decode and encode) draws the list and encodes it ([renderer/README.md](../renderer/README.md)). The composition's meaning stays in TypeScript; the renderer knows nothing about components. `src/render/native.ts` writes the list and runs the binary.
 
-**Partial renders.** `render --range s-e` re-renders a time range and splices it into the previous output; `render --changed` works the range out by diffing `output.built.json` against the current build (`src/changed.ts`: an edited entry → its old and new spans; a moved click → where the deck shows a different state; a changed theme or duration → a full render). Windows closer than 3 s merge, each widens to the old output's keyframes, and the rest of the video is stream-copied. Details: [deck-spec.md § Range renders](deck-spec.md#range-renders).
+Remotion is the other engine: `--engine=remotion` (or `STUDIO_ENGINE=remotion`) renders the composition with the React components in `src/renderer/` ([§ Renderer structure](#renderer-structure)). Both write the same kind of file, and the record says which made it. Without `--engine`, a render falls back to Remotion when the frames it draws use a component that has no ops (cards, panels, title pills, confetti), or when the native binary is not built and there is no cargo to build it; with cargo, the first render builds it. An explicit `--engine=native` fails without the binary and leaves such components out, with a warning naming them (`chooseEngine` in `src/render/native.ts`). How close the two engines are: [native-renderer-parity.md](native-renderer-parity.md). `still`, `clip`, `filmstrip` and `compare` choose their engine the same way, looking only at the frames they draw. `preview` is Remotion Studio.
+
+The output is written to `output.partial.mp4` (AAC priming: [render-performance.md](render-performance.md#aac-priming)) and moved into place complete, followed by `output.built.json` — a record of the composition and each deck's hashes and clicks it was rendered from.
+
+**Partial renders.** `render --range s-e` re-renders a time range and splices it into the previous output; `render --changed` works the range out by diffing `output.built.json` against the current build (`src/changed.ts`: an edited entry → its old and new spans; a moved click → where the deck shows a different state; a changed theme or duration, or another engine → a full render). A partial render uses the engine its output was rendered with unless `--engine` says otherwise; an output whose record names no engine was Remotion's, so the first `--changed` into it with the native engine renders in full. Windows closer than 3 s merge, each widens to the old output's keyframes, and the rest of the video is stream-copied. Details: [deck-spec.md § Range renders](deck-spec.md#range-renders).
 
 **The render lock.** `render`, `render --range/--changed` and `clip` hold `out/.render.lock` (`src/render/lock.ts`) while they write into the out dir. A second one refuses, naming the holder; `preview`'s watcher waits for it before recompiling, since compile rewrites `composition.json` and the deck videos that a running render reads by path. A lock whose process is gone is stale and taken over. Output paths and the partial/built naming live in `src/render/outputs.ts`.
 
@@ -125,14 +130,16 @@ The planner (`src/planner/plan-composition.ts`) reads the timeline plus video me
 - `src/pipeline.ts` — the compile stage end to end (parse → resolve → flatten → materialize → plan) and its file I/O
 - `src/paths.ts` — `getOutDir(projectDir)`: where an example's `out/` really lives (see below)
 - `src/changed.ts` — what changed since the last render, for `render --changed`
-- `src/render/` — the render machinery: `lock.ts` (the render lock), `outputs.ts` (partial/built naming, atomic writes, landing a finished output), `remotion.ts` (the `npx remotion render` call), `splice.ts` (range → frame windows → keyframe-widened parts → stream-copy or one-encode splice, cadence check), `built.ts` (what an output was rendered from)
+- `src/compositor/` — `evaluate()`: a composition and a time → a draw list (`types.ts` is the contract with `renderer/`)
+- `renderer/` — `studio-render`, the native renderer (Rust + Skia): a draw list in, H.264 or PNGs out ([renderer/README.md](../renderer/README.md))
+- `src/render/` — the render machinery: `lock.ts` (the render lock), `outputs.ts` (partial/built naming, atomic writes, landing a finished output), `native.ts` (choosing the engine, writing the draw list, running `studio-render`), `remotion.ts` (the `npx remotion render` call), `splice.ts` (range → frame windows → keyframe-widened parts → stream-copy or one-encode splice, cadence check), `built.ts` (what an output was rendered from)
 - `src/verb-registry.ts` — single source of truth for verb metadata (planning, layer, payload extraction)
 - `src/types/timeline.ts` — compiler output types (Token, FlatAction, Timeline)
 - `src/types/composition.ts` — planner output types (Composition, Layer, LayerEntry)
 - `src/compiler/` — parse (`parse.ts`, `grammar/`), resolve, flatten, sync, edit maps, proxies and pre-cut sound (`proxies.ts`), init
 - `src/deck/` — materialize (`materialize.ts`), the virtual-clock Slidev renderer (`render.ts`, run from the command line as `render-cli.ts`; its parts are `clock.ts` the page's clock, `build.ts` the Slidev build, `browser.ts` the deck in a browser, `segments.ts` what a segment is, `encode.ts` frames to videos), deck hashing (`hash.ts`), anchor clicks
 - `src/planner/plan-composition.ts` — the planner (timeline → composition.json), with `video.ts`, `captions.ts`, `zoom.ts`, `directives.ts`, `lint.ts` beside it
-- `src/renderer/CompositionRenderer.tsx` — renderer orchestrator (layers, dispatch)
+- `src/renderer/CompositionRenderer.tsx` — the Remotion engine's orchestrator (layers, dispatch); also the preview
 - `src/renderer/ComponentRegistry.tsx` — maps entry.component strings to React components
 - `src/renderer/SrcVideo.tsx` — every video the renderer plays (`<Video>` from `@remotion/media`, or `<OffthreadVideo>` under `REMOTION_OFFTHREAD_VIDEO=1`); `grade.tsx` — the grade filter
 - `src/tools/grade.ts` — measuring a recording's grade and deciding when compile grades it
@@ -197,7 +204,9 @@ Everything generated lives in a cache, never beside the sources: for an example 
 
 ## Renderer structure
 
-`CompositionRenderer.tsx` is a generic layer engine. It loops `composition.layers` in z-order, finds active entries at the current time, and wraps each in a Remotion `<Sequence>`. The component registry maps `entry.component` strings to React components. Shared visual components live in `src/renderer/components/`.
+Two engines read the same composition. The native one is `evaluate()` (`src/compositor/evaluate.ts`) and `renderer/`: each component the compositor knows (`SUPPORTED`) has a function that lowers its entry to ops, and the shared geometry (frame, PiP, stack, caption layout, easing) lives in pure functions both engines use. [native-renderer-coverage.md](native-renderer-coverage.md) lists what the real compositions use and what the draw list covers.
+
+The Remotion engine, `CompositionRenderer.tsx`, is a generic layer engine. It loops `composition.layers` in z-order, finds active entries at the current time, and wraps each in a Remotion `<Sequence>`. The component registry maps `entry.component` strings to React components. Shared visual components live in `src/renderer/components/`.
 
 ### Adding a new visual effect
 
@@ -205,8 +214,9 @@ Everything generated lives in a cache, never beside the sources: for an example 
 2. Create a React component in `src/renderer/components/` that accepts its props
 3. Register the component in `src/renderer/ComponentRegistry.tsx`
 4. Add planner logic to emit entries with that component name
+5. For the native engine, lower the component to ops in `src/compositor/evaluate.ts` and add it to `SUPPORTED`. Until then a composition that uses it renders with Remotion, with a warning naming it
 
-No compiler changes needed. No renderer orchestrator changes needed.
+No compiler changes needed. No renderer orchestrator changes needed. A new kind of op (not a picture, fill or caption) is a change to `src/compositor/types.ts` and `renderer/src/drawlist.rs` together.
 
 ## Execution
 

@@ -1,0 +1,35 @@
+diff --git a/node_modules/@remotion/renderer/dist/assets/download-and-map-assets-to-file.js b/node_modules/@remotion/renderer/dist/assets/download-and-map-assets-to-file.js
+index e74be6b..bee9d5f 100644
+--- a/node_modules/@remotion/renderer/dist/assets/download-and-map-assets-to-file.js
++++ b/node_modules/@remotion/renderer/dist/assets/download-and-map-assets-to-file.js
+@@ -102,6 +102,20 @@ function validateBufferEncoding(potentialEncoding, dataUrl) {
+         throw new TypeError(errMessage);
+     }
+ }
++// Studio: a file the render's own server serves from its public folder (STUDIO_PUBLIC_DIR) is read where it is
++// instead of being downloaded into the temp folder, once per render process. Null for anything else.
++const localPublicFile = (src) => {
++    const dir = process.env.STUDIO_PUBLIC_DIR;
++    const m = dir && /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d+\/public\/([^?#]+)$/.exec(src);
++    if (!m) {
++        return null;
++    }
++    const file = node_path_1.default.join(dir, decodeURIComponent(m[1]));
++    if (!file.startsWith(node_path_1.default.resolve(dir) + node_path_1.default.sep) || !node_fs_1.default.existsSync(file)) {
++        return null;
++    }
++    return node_fs_1.default.realpathSync(file);
++};
+ const downloadAsset = async ({ src, downloadMap, indent, logLevel, shouldAnalyzeAudioImmediately, binariesDirectory, cancelSignalForAudioAnalysis, audioStreamIndex, }) => {
+     var _a;
+     if ((0, compress_assets_1.isAssetCompressed)(src)) {
+@@ -168,6 +182,9 @@ const downloadAsset = async ({ src, downloadMap, indent, logLevel, shouldAnalyze
+             const buff = Buffer.from(assetData, encoding);
+             await node_fs_1.default.promises.writeFile(to, buff);
+         }
++        else if (localPublicFile(src)) {
++            to = localPublicFile(src);
++        }
+         else {
+             const result = await (0, download_file_1.downloadFile)({
+                 url: src,

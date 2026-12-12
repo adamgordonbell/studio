@@ -3,8 +3,8 @@ import { Audio } from "@remotion/media";
 import { SrcVideo } from "./SrcVideo";
 import type { Grade } from "./grade";
 import { Freeze, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { syncedSourceMs, type SyncPoint } from "./shot-time";
-import { exactSrcFrame, leadIn } from "./utils";
+import { leadIn } from "./utils";
+import { shotClock, shotFade, shotFocus, shotSlideX, shotZoomScale } from "../compositor/shot-geometry";
 import type { ImgAnimation, InfoCardPos, Position, ListSegment, Token } from "../types/timeline";
 import type { ListStyle, ListLayout, ListSide, ListSize } from "../types/timeline";
 import type { AudioProps, CaptionProps } from "../types/composition";
@@ -320,41 +320,8 @@ componentRegistry.sequence = (props: Record<string, unknown>) => (
 
 componentRegistry.shot = (props: Record<string, unknown>) => <Shot {...props} />;
 
-/**
- * A live shot's first frame: srcMs on the composition's clock, which Remotion starts on a whole output frame, moved
- * on by its recording's lip-sync shift as a part of a frame (exactSrcFrame), not rounded with it.
- */
-function liveTrim(srcMs: number, shiftMs: number | undefined, fps: number): number {
-  return exactSrcFrame(srcMs, srcMs - (shiftMs ?? 0), fps);
-}
-
-/** A shot: its clip from the start, or on its `sync` points' clock; held on the last frame past the clip. */
-/** A "x% y%" point as numbers. */
-function point(p: string): [number, number] {
-  const [x, y] = p.replace(/%/g, "").trim().split(/\s+/).map(Number);
-  return [x, y];
-}
-
-/**
- * The part of its clip a shot keeps at msIn, as an object-position: `focus=` on the shot, then each `focus` cue
- * from its word on, sliding there over FOCUS_MS. Undefined when the shot has neither (the clip's middle).
- */
-function focusAt(props: Record<string, unknown>, msIn: number): string | undefined {
-  const keys = props.focusKeys as { atMs: number; focus: string }[] | undefined;
-  const first = props.focus as string | undefined;
-  if (!keys?.length) return first;
-  const FOCUS_MS = 700;
-  let [x, y] = point(first ?? "50% 50%");
-  for (const k of keys) {
-    if (msIn <= k.atMs) break;
-    const t = Math.min(1, (msIn - k.atMs) / FOCUS_MS);
-    const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-    const [tx, ty] = point(k.focus);
-    x += (tx - x) * e;
-    y += (ty - y) * e;
-  }
-  return `${x.toFixed(2)}% ${y.toFixed(2)}%`;
-}
+// The shot's clock, focus, push-in, crossfade and slide are pure and live in src/compositor/shot-geometry.ts
+// (shared with the draw-list evaluator).
 
 function Shot(props: Record<string, unknown>) {
   const pos = (props.pos as Position) ?? "full";
@@ -365,28 +332,21 @@ function Shot(props: Record<string, unknown>) {
   const box = inRegion ? regionAt(props, frame, fps) : null;
   if (inRegion && !box) return null;
   const style: React.CSSProperties = box ? regionStyle(box, outW) : positionStyles[pos];
-  const sync = props.sync as SyncPoint[] | undefined;
-  const lenMs = props.srcDurationMs as number | undefined;
-  const msIn = (frame / fps) * 1000;
-  let srcMs = sync && sync.length > 0 ? syncedSourceMs(sync, msIn) : msIn;
-  // loop: start over at the clip's end (a slide's <Clip loop>); otherwise hold the last whole frame of the clip,
-  // when its length is known and passed
-  const lastMs = lenMs !== undefined ? Math.max(0, lenMs - 1000 / fps) : undefined;
-  if (lastMs !== undefined) srcMs = props.loop && lastMs > 0 ? srcMs % lastMs : Math.min(srcMs, lastMs);
+  // the clip's clock: on its sync points, looped, or held on its last whole frame (shotClock)
+  const clock = shotClock(props, frame, fps);
+  const { msIn, srcMs } = clock;
   // zoom=auto: the part of the capture in view at this moment of it (src/screen-zoom/). The clip is laid
   // out at its zoomed size rather than CSS-scaled, so a 2160 capture is sampled at its own resolution.
   const zoomKeys = props.zoomKeys as ZoomKeyframe[] | undefined;
   const view = zoomKeys?.length ? viewAt(zoomKeys, (srcMs + ((props.zoomOffsetMs as number) ?? 0)) / 1000, fps) : null;
-  // A shot on one sync point at its start (clock=live, `shot <deck>`) is the clip from srcMs on at 1x: trim the
-  // clip instead of freezing on its frame. <Freeze> past the composition's last frame is clamped to it, so a live
-  // shot that starts in the second half of the video held on one wrong frame.
-  const offsetOnly = sync?.length === 1 && sync[0].atMs <= 0 && lenMs === undefined;
+  const focus = shotFocus(props, msIn);
   const video = (
     <SrcVideo
       src={staticFile(props.src as string)}
       grade={props.grade as Grade | undefined}
       muted
-      {...(offsetOnly ? { trimBefore: liveTrim(sync[0].srcMs, props.pictureShiftMs as number | undefined, fps) } : {})}
+      // a live shot (one sync point at its start) is the clip from there on at 1x: trimmed, not frozen
+      {...(clock.mode === "trim" ? { trimBefore: clock.trimBefore } : {})}
       objectFit="cover"
       style={{
         ...(view
@@ -399,34 +359,20 @@ function Shot(props: Record<string, unknown>) {
             }
           : { width: "100%", height: "100%" }),
         // clock=live shots crop to the face (or focus=)
-        ...(focusAt(props, msIn) ? { objectPosition: focusAt(props, msIn) } : {}),
+        ...(focus ? { objectPosition: focus } : {}),
         ...(pos !== "full" && !inRegion && { borderRadius: 12, boxShadow: "0 4px 24px rgba(0,0,0,0.4)" }),
       }}
     />
   );
-  const remapped = Math.abs(srcMs - msIn) > 0.5;
-  // push in on the clip's clock (so a sync'd click still lands zoomed), eased over ZOOM_MS
-  const zoom = props.zoom as number | undefined;
-  let transform: string | undefined;
-  if (zoom && zoom !== 1) {
-    const ZOOM_MS = 900;
-    const x = Math.min(1, Math.max(0, (srcMs - ((props.zoomAtMs as number) ?? 0)) / ZOOM_MS));
-    const k = x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-    transform = `scale(${1 + (zoom - 1) * k})`;
-  }
+  // push in on the clip's clock (so a sync'd click still lands zoomed)
+  const zoomScale = shotZoomScale(props, srcMs);
+  const transform = zoomScale !== undefined ? `scale(${zoomScale})` : undefined;
   // a shot that follows another crossfades in over it, with a slight settle
-  const fadeMs = props.fadeInMs as number | undefined;
-  const f = fadeMs ? Math.min(1, msIn / fadeMs) : 1;
-  const fe = 1 - Math.pow(1 - f, 3);
-  const inner = remapped && !offsetOnly ? <Freeze frame={Math.round((srcMs / 1000) * fps)}>{video}</Freeze> : video;
+  const fade = shotFade(props, msIn);
+  const fe = fade.opacity;
+  const inner = clock.mode === "freeze" ? <Freeze frame={clock.freezeFrame!}>{video}</Freeze> : video;
   // in=slide: this shot pushes in from the right; the one before it is pushed off to the left
-  const ease3 = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
-  const slideIn = props.slideInMs as number | undefined;
-  const outAt = props.slideOutAtMs as number | undefined;
-  const outMs = props.slideOutMs as number | undefined;
-  let slideX = 0;
-  if (slideIn) slideX = 100 * (1 - ease3(Math.min(1, msIn / slideIn)));
-  if (outAt !== undefined && outMs) slideX = -100 * ease3(Math.min(1, Math.max(0, (msIn - outAt) / outMs)));
+  const slideX = shotSlideX(props, msIn);
   return (
     <div
       style={{
@@ -442,7 +388,8 @@ function Shot(props: Record<string, unknown>) {
         style={{
           width: "100%",
           height: "100%",
-          transform: [fadeMs ? `scale(${1.03 - 0.03 * fe})` : "", transform ?? ""].join(" ").trim() || undefined,
+          transform:
+            [fade.settle !== undefined ? `scale(${fade.settle})` : "", transform ?? ""].join(" ").trim() || undefined,
           transformOrigin: (props.origin as string | undefined) ?? "50% 50%",
         }}
       >

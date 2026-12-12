@@ -1,0 +1,12 @@
+#!/bin/bash
+# run <name> <dir> <cmd…> — run a job detached from the ssh session (setsid), with the environment render-box
+# wrote to ~/.render-box/env, in <dir>. Its output goes to ~/.render-box/jobs/<name>.log, its pid to <name>.pid
+# (busy and status read it), its exit status to <name>.exit. Prints the log as it grows and exits with the
+# job's status, so a dropped connection leaves the job running: `render-box status`, then `render-box attach`.
+name=$1 dir=$2; shift 2
+J=/home/ubuntu/.render-box/jobs; mkdir -p $J
+rm -f $J/$name.exit
+setsid bash -c '. /home/ubuntu/.render-box/env; ulimit -n 65536; mkdir -p "$TMPDIR"; cd "$1"; shift
+  "$@" > "'$J/$name'.log" 2>&1; echo $? > "'$J/$name'.exit"' run-job "$dir" "$@" < /dev/null &
+echo $! > $J/$name.pid
+exec /home/ubuntu/.render-box/bin/attach "$name"

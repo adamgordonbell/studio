@@ -1,26 +1,17 @@
 import React from "react";
-import { AbsoluteFill, Img, staticFile, useCurrentFrame, useVideoConfig, spring } from "remotion";
+import { AbsoluteFill, Img, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { useTheme } from "../ThemeContext";
-import { msToFrame, useTransition } from "../utils";
-
-/** Seeded PRNG (mulberry32) for deterministic renders. */
-function mulberry32(seed: number): () => number {
-  let s = seed | 0;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const SPRING_CONFIG = { damping: 12, stiffness: 180, mass: 0.7 };
-
-interface CardLayout {
-  rotation: number; // degrees
-  offsetX: number; // px from center
-  offsetY: number; // px from center
-}
+import { useTransition } from "../utils";
+// The cards' places, timing and entrance are pure and live in src/compositor/stack-geometry.ts (shared with the
+// draw-list evaluator).
+import {
+  STACK_CARD,
+  stackBackground,
+  stackCardAt,
+  stackCards,
+  stackCardSize,
+  type CardLayout,
+} from "../../compositor/stack-geometry";
 
 export const ImageStack: React.FC<{
   images: string[];
@@ -39,23 +30,11 @@ export const ImageStack: React.FC<{
   });
 
   // Generate deterministic layout per card — spread out so they don't fully cover each other
-  const cards = React.useMemo<CardLayout[]>(() => {
-    const rand = mulberry32(7);
-    return images.map((_img, i) => ({
-      rotation: (rand() - 0.5) * 16, // ±8 degrees
-      offsetX: (rand() - 0.5) * 120 + (i % 2 === 0 ? -40 : 40), // alternate left/right
-      offsetY: (rand() - 0.5) * 80 + i * 20, // cascade downward
-    }));
-  }, [images]);
-
-  // Evenly space reveals across the duration
-  const totalFrames = msToFrame(durationMs, fps);
-  const revealInterval = images.length > 1 ? totalFrames / images.length : 0;
+  const cards = React.useMemo<CardLayout[]>(() => stackCards(images.length), [images]);
 
   // Card dimensions — fit landscape thumbnails within the viewport
-  // Use 16:9 aspect ratio for cards, sized to ~78% of the narrower dimension
-  const cardW = Math.min(width * 0.78, height * 0.78 * (16 / 9));
-  const cardH = cardW * (9 / 16);
+  const { cardW, cardH } = stackCardSize(width, height);
+  const background = stackBackground(bg, theme.panelBg);
 
   return (
     <AbsoluteFill
@@ -64,30 +43,14 @@ export const ImageStack: React.FC<{
         alignItems: "center",
         justifyContent: "center",
         ...(bg === "blur"
-          ? { background: "rgba(0, 0, 0, 0.3)", backdropFilter: "blur(10px)" }
-          : bg === "none"
-            ? { background: "transparent" }
-            : { background: theme.panelBg.replace(/[\d.]+\)$/, "1)") }),
+          ? { background: background ?? undefined, backdropFilter: "blur(10px)" }
+          : { background: background ?? "transparent" }),
         ...containerStyle,
       }}
     >
       {images.map((src, i) => {
-        const revealFrame = Math.round(i * revealInterval);
-        const elapsed = frame - revealFrame;
-        if (elapsed < 0) return null;
-
-        const entrance = spring({
-          frame: elapsed,
-          fps,
-          config: SPRING_CONFIG,
-          durationInFrames: 15,
-        });
-
-        const card = cards[i];
-        const scale = 0.85 + entrance * 0.15; // 0.85 → 1.0
-        const rotate = card.rotation;
-        const x = card.offsetX;
-        const y = card.offsetY + (1 - entrance) * 80; // slide up 80px
+        const at = stackCardAt(i, cards[i], images.length, frame, durationMs, fps);
+        if (!at) return null;
 
         return (
           <div
@@ -96,14 +59,14 @@ export const ImageStack: React.FC<{
               position: "absolute",
               width: cardW,
               height: cardH,
-              transform: `translate(${x}px, ${y}px) rotate(${rotate}deg) scale(${scale})`,
-              opacity: entrance,
+              transform: `translate(${at.x}px, ${at.y}px) rotate(${at.rotate}deg) scale(${at.scale})`,
+              opacity: at.entrance,
               zIndex: i,
-              borderRadius: 16,
+              borderRadius: STACK_CARD.radius,
               overflow: "hidden",
-              boxShadow: `0 12px 50px rgba(0, 0, 0, ${0.4 + i * 0.08})`,
-              border: "3px solid rgba(255, 255, 255, 0.1)",
-              background: "#111",
+              boxShadow: `0 ${STACK_CARD.shadowDy}px ${STACK_CARD.shadowBlur}px rgba(0, 0, 0, ${at.shadowAlpha})`,
+              border: `${STACK_CARD.border}px solid ${STACK_CARD.borderColor}`,
+              background: STACK_CARD.background,
             }}
           >
             <Img

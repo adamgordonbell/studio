@@ -1,294 +1,384 @@
 #!/usr/bin/env bash
-# render-box — run studio renders on a big EC2 box instead of the laptop.
+# render-box — run studio renders, and other jobs, on a big EC2 box instead of the laptop.
 #
 #   render-box up                       create/refresh the box (opens SSH to your current IP)
-#   render-box render <cut> [--4k] [motion render flags…]
-#                                       upload what changed, render there, copy the mp4 back
-#   render-box get <cut> [--4k]         copy the box's last render of <cut> back (if a run's
-#                                       local side died after the box finished)
-#   render-box status                   box state, renders running, how far along
-#   render-box ssh [cmd…]
-#   render-box stop                     power it off, disk kept (~$16/month): `up` starts it again in
-#                                       ~1 min with every cache in place
-#   render-box down                     destroy the box (its caches go with it)
+#   render-box render <project>/<script>.md [--4k] [motion render flags…]
+#                                       upload what changed, render there, bring the mp4 home
+#   render-box run <project>/<script>.md [--4k] -- <cmd…>
+#                                       upload the same way, then run <cmd…> in Studio's folder on the box
+#                                       with the render's environment (a whitening pass, a regrade, a profile)
+#   render-box get <project>/<script>.md [--4k]   bring the box's last render home again
+#   render-box attach <name>            follow a job (a render is named for its script) after a dropped connection
+#   render-box status                   box, cost so far, idle power-off, jobs, disk, outbox
+#   render-box ip | ssh [cmd…]
+#   render-box outbox [ls]              what the box has put in the outbox (render-box:outbox)
+#   render-box outbox put <box path> [name]     the box uploads a file it made into the outbox
+#   render-box outbox get <name> <local path>   download it here, and take it out of the outbox
+#   render-box outbox dvc <name> <local path>   into this repo's DVC remote without a download:
+#                                       writes <local path>.dvc (dvc pull fetches the file)
+#   render-box stop [--force]           power it off, disk kept (~$16/month); refuses while a job runs
+#   render-box down [--force]           destroy the box and its disk; refuses while a job runs
 #
-# What a render does: the whole `motion render` (compile, graphics, decks, Remotion) runs on
-# the box. The laptop only reads files (nice'd rsync); it never compiles, takes a render lock, or
-# writes into the project or its .studio cache. The result lands as <cut>/out/<cut>-4k.mp4 (with
-# --4k; <cut>-remote.mp4 without), named for the folder so the files stay apart once shared.
+# What a render does: the whole `motion render` (compile, graphics, decks, Remotion) runs on the box. The laptop
+# reads files and sends them (nice'd rsync); it never compiles or takes a render lock. It writes only the result,
+# <project>/out/<script>-4k.mp4 (with --4k; <script>-remote.mp4 without), and what `outbox dvc` adds.
 #
-# The box mirrors the laptop's paths (the laptop's $HOME → /home/ubuntu), so absolute symlinks (.studio,
-# shared/) and every cache key (pre-cut sound by mtime+size, face bounds by picture hash) match and
-# nothing already built is built again; the box keeps its own cache between runs, so a rerun after
-# an edit uploads seconds of changes and rebuilds only what changed. Descript isn't re-synced on
-# the box: it renders the cut that's on disk (the laptop's compile/preview does the sync).
+# The box mirrors the laptop's paths (the laptop's $HOME → /home/ubuntu), so absolute symlinks (.studio, shared/)
+# and every cache key (pre-cut sound by mtime+size, face bounds by picture hash) match and nothing already built is
+# built again. Descript isn't re-synced on the box: it renders the cut on disk.
 #
-# The box powers off after 4 h with no render or upload: on-demand (the default) that's a stop, as
-# `render-box stop`; spot, a terminate. Its address changes on every start, so it's read from AWS.
-# Infra: ../index.ts (Pulumi), in whichever stack is selected there; account, region, size and tags
-# are that stack's config. Setup and the findings behind the settings below: README.md.
+# The box powers off after the stack's idleHours with nothing running (box/busy says what counts): on-demand
+# that's a stop, as `render-box stop`; spot, a terminate. Its address changes on every start, so it's read from
+# AWS. Infra: ../index.ts (Pulumi), in whichever stack is selected there. The scripts in ../box run on the box
+# (each says what it does). Setup and the findings behind the settings: README.md.
 #
 # Environment:
 #   AWS_PROFILE and the rest of the AWS credential chain   which account (or aws:profile in the stack)
 #   PULUMI_STACK                 a stack other than the selected one
-#   RENDER_BOX_SSH_KEY           private key to connect with (default: the one beside the stack's
-#                                sshPublicKeyPath, else ssh's own default)
-#   RENDER_BOX_PROJECT_DIRS      colon-separated folders that hold unrelated projects, so a cut in
-#                                one is uploaded alone, never with its neighbours
+#   RENDER_BOX_SSH_KEY           private key to connect with (default: the one beside the stack's sshPublicKeyPath)
+#   RENDER_BOX_TMPDIR            the render's temp dir on the box (default /dev/shm/tmp, in RAM; /home/ubuntu/tmp
+#                                for a long 4k render that outgrows half the RAM)
+#   RENDER_BOX_NO_DVC            set: upload DVC-tracked media from here, never fetch it on the box
+#   RENDER_BOX_NO_FETCH          set: leave the render on the box (timing a render)
+#   STUDIO_RENDER_SHARDS / STUDIO_RENDER_CONCURRENCY   render processes x tabs (default 8 x 8; 2 x 16 for a long 4k
+#                                source, where more stalled: README § Known gaps)
+#   STUDIO_THEMES_DIR, STUDIO_SHARED_DIR   read as Studio reads them: the environment, then $STUDIO_ENV_FILE or
+#                                ~/.config/studio/.env, then <project>/.env
 set -euo pipefail
 
 here=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)   # through the PATH symlinks
 H=$HOME
 studio=$(cd "$here/.." && pwd)   # render-box lives in the studio repo
-ssh_o=(-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$here/.known_hosts" -o ConnectTimeout=15 -o ServerAliveInterval=30)
+B=/home/ubuntu/.render-box       # the box's copy of ../box, its env and its jobs
 lap() { echo "▸ $1 $(( SECONDS - $2 ))s"; }
 die() { echo "render-box: $*" >&2; exit 1; }
+q() { printf %q "$1"; }
 
+# ---- the stack, read once ------------------------------------------------------------------------------------
+# One `pulumi stack output` and one `pulumi config` per command; the address is asked of AWS once and again only
+# after a start.
+outs=$(cd "$here" && pulumi stack output --json 2>/dev/null || echo '{}')
+conf=$(cd "$here" && pulumi config --json 2>/dev/null || echo '{}')
+jget() { python3 -c 'import json,sys; d=json.loads(sys.argv[1]); v=d.get(sys.argv[2]); v=v.get("value") if isinstance(v,dict) else v; print(v if v is not None else "")' "$1" "$2"; }
+IID=$(jget "$outs" instanceId); REGION=$(jget "$outs" region); OUTBOX=$(jget "$outs" outbox)
+[[ -n "$REGION" ]] || REGION=$(jget "$conf" aws:region)
+PROFILE=$(jget "$conf" aws:profile)
+aws_() { aws ${REGION:+--region "$REGION"} ${PROFILE:+--profile "$PROFILE"} "$@"; }
 
-# The private key beside the public one the stack installed on the box.
-key=${RENDER_BOX_SSH_KEY:-}
-if [[ -z "$key" ]]; then
-  key=$(cd "$here" && pulumi config get sshPublicKeyPath 2>/dev/null) || true
-  key=${key%.pub}; key=${key/#\~/$H}
-fi
+key=${RENDER_BOX_SSH_KEY:-$(jget "$conf" render-box:sshPublicKeyPath)}
+key=${key:-~/.ssh/id_ed25519.pub}; key=${key%.pub}; key=${key/#\~/$H}
+# Host keys are filed under the instance, not its address: a new box on a reused address is a new key, and a
+# stopped-and-started box keeps its one entry.
+ssh_o=(-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$here/.known_hosts" -o HostKeyAlias="render-box-${IID:-none}"
+       -o ConnectTimeout=15 -o ServerAliveInterval=30)
 [[ ! -f "$key" ]] || ssh_o+=(-i "$key")
+ssh_cmd="ssh $(printf '%q ' "${ssh_o[@]}")"
 
-# AWS CLI calls go to the region the box is in, with the standard credential chain (AWS_PROFILE, SSO,
-# environment keys), or with the profile the stack names in aws:profile, so the CLI and Pulumi act on
-# the same account.
-aws_() {
-  local r p a=()
-  r=$(cd "$here" && { pulumi stack output region 2>/dev/null || pulumi config get aws:region 2>/dev/null; }) || true
-  p=$(cd "$here" && pulumi config get aws:profile 2>/dev/null) || true
-  [[ -z "$r" ]] || a+=(--region "$r")
-  [[ -z "$p" ]] || a+=(--profile "$p")
-  aws ${a[@]+"${a[@]}"} "$@"
+state() { [[ -n "$IID" ]] || { echo none; return; }
+  aws_ ec2 describe-instances --instance-ids "$IID" --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null || echo none; }
+IP=""
+ip() { [[ -n "$IP" || -z "$IID" ]] || IP=$(aws_ ec2 describe-instances --instance-ids "$IID" \
+  --query 'Reservations[0].Instances[0].PublicIpAddress' --output text 2>/dev/null | grep -v None || true); echo "$IP"; }
+HOST=""
+need_box() { [[ -n "$HOST" ]] && return; ip >/dev/null; [[ -n "$IP" ]] || die "no box running — render-box up"; HOST="ubuntu@$IP"; }
+box() { need_box; ssh "${ssh_o[@]}" "$HOST" "$@"; }
+send() { need_box; nice -n 19 rsync -a -e "$ssh_cmd" "$@"; }   # send [opts] <local> <box path>: the box path is mirrored
+to() { echo "$HOST:$1"; }
+scripts_up() { need_box; rsync -a --delete --mkpath -e "$ssh_cmd" "$here/box/" "$HOST:$B/bin/"; }
+
+# ---- Studio's environment, as Studio reads it (src/env.ts) ----------------------------------------------------
+studio_var() {   # studio_var <NAME> <project dir>
+  local n=$1 f v
+  [[ -n "${!n:-}" ]] && { echo "${!n}"; return; }
+  for f in "${STUDIO_ENV_FILE:-$H/.config/studio/.env}" "$2/.env"; do
+    [[ -f "$f" ]] || continue
+    v=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$n=[\"']?([^\"'#]*)[\"']?.*/\2/p" "$f" | tail -1)
+    [[ -n "$v" ]] && { echo "${v%"${v##*[![:space:]]}"}"; return; }
+  done
 }
-iid() { (cd "$here" && pulumi stack output instanceId 2>/dev/null) || true; }
-state() { local i; i=$(iid); [[ -n "$i" ]] || { echo none; return; }
-  aws_ ec2 describe-instances --instance-ids "$i" --query 'Reservations[0].Instances[0].State.Name' --output text 2>/dev/null || echo none; }
-ip() { local i; i=$(iid); [[ -n "$i" ]] || return 0
-  aws_ ec2 describe-instances --instance-ids "$i" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text 2>/dev/null | grep -v None || true; }
-host() { local i; i=$(ip); [[ -n "$i" ]] || die "no box — run: render-box up"; echo "ubuntu@$i"; }
-box() { ssh "${ssh_o[@]}" "$(host)" "$@"; }
-up() { nice -n 19 rsync -a -e "ssh ${ssh_o[*]}" "$@"; }
 
+# ---- what a project is ----------------------------------------------------------------------------------------
+# <project>/<script>.md, the project being a folder with studio.yaml.
+resolve() {
+  [[ -f "$1" && "$1" == *.md && -f "$(dirname "$1")/studio.yaml" ]] \
+    || die "$1: give a script in a project, <project>/<script>.md (a folder with studio.yaml)"
+  proj=$(cd "$(dirname "$1")" && pwd); name=$(basename "$1" .md)
+  gitroot=$(git -C "$proj" rev-parse --show-toplevel 2>/dev/null || echo "$proj")
+  cache=$proj/.studio/$name; result=$cache/out/output.mp4
+  kit=$(sed -nE 's/^KIT[[:space:]]+//p' "$1" | head -1); kit=${kit/#\~/$H}
+  [[ -z "$kit" || "$kit" == /* ]] || kit=$proj/$kit
+  [[ -z "$kit" || -d "$kit" ]] || die "the script's KIT line names $kit, which is not a folder here"
+  local p; for p in "$proj" "$studio" ${kit:+"$kit"}; do [[ "$p" == "$H"/* ]] || die "$p is outside $H, so it has no place on the box"; done
+}
+
+# ---- DVC media the box fetches itself (README § DVC media) ----------------------------------------------------
+# Prints the paths under <project> the box now holds, for the rsync to skip.
+dvc_fetch() {
+  local root=$1 plan list out s=$SECONDS
+  [[ -z "${RENDER_BOX_NO_DVC:-}" ]] && command -v dvc >/dev/null || return 0
+  plan=$("$here/bin/dvc-plan" "$root") || { echo "render-box: dvc-plan failed; DVC media goes up from here" >&2; return 0; }
+  [[ -n "$plan" ]] || return 0
+  awk -F'\t' '$1=="upload"{print "render-box: " $2 " goes up from here: " $3}' <<<"$plan" >&2
+  list=$(awk -F'\t' -v r="$root" '$1=="fetch"{print r "/" $2 "\t" $3 "\t" $4 "\t" $5}' <<<"$plan")
+  [[ -n "$list" ]] || return 0
+  out=$(box "$B/bin/fetch $(awk -F'\t' '$1=="remote"{print $3}' <<<"$plan")" <<<"$list") || out=""
+  local want have; want=$(grep -c . <<<"$list"); have=$(grep -c . <<<"$out" || true)
+  (( have < want )) && echo "render-box: the box could not fetch $(( want - have )) of $want DVC files; they go up from here (does it have a role? render-box:dvcRemotes)" >&2
+  lap "dvc fetch ($have files)" "$s" >&2
+  while IFS= read -r p; do [[ -n "$p" ]] && echo "${p#"$root"/}"; done <<<"$out"
+}
+
+# ---- upload + setup + env: what render and run share ----------------------------------------------------------
+prepare() {   # prepare <k4: 0|1>
+  local k4=$1 s=$SECONDS t themes shared td outside=()
+  need_box; scripts_up
+  # This machine's home, on the box, is a link to the box's own: every absolute path under it is the same there.
+  box "[ $(q "$H") = /home/ubuntu ] || { sudo mkdir -p $(q "$(dirname "$H")") && sudo ln -sfn /home/ubuntu $(q "$H"); }
+       mkdir -p $(q "$studio") $(q "$H/.local/bin") $(q "$cache") $(q "$H/.cache/studio") $B/jobs"
+  send --delete --exclude node_modules --exclude .venv --exclude .git --exclude scratch --exclude descript \
+    --include '/examples/' --exclude '/examples/*' --exclude .desloppify --exclude remotion.config.ts \
+    --exclude 'render-box/' --exclude .env --exclude CLAUDE.local.md "$studio/" "$(to "$studio/")"
+  if [[ -n "$kit" && "$kit" != "$proj"/* ]]; then
+    box "mkdir -p $(q "$kit")"; send --delete --exclude node_modules --exclude .git --exclude out "$kit/" "$(to "$kit/")"
+  fi
+  # Themes and stock clips kept outside Studio (docs/themes.md) go up at the same paths, and the box renders with
+  # the same two variables. A theme inside the project goes up with it; Studio's built-in one went up with the repo.
+  themes=$(studio_var STUDIO_THEMES_DIR "$proj"); themes=${themes//\~/$H}
+  shared=$(studio_var STUDIO_SHARED_DIR "$proj"); shared=${shared/#\~/$H}
+  IFS=: read -ra outside <<<"$themes"; [[ -z "$shared" ]] || outside+=("$shared")
+  td=$(sed -nE "s/^theme_dir:[[:space:]]*[\"']?([^\"'#[:space:]]+).*/\1/p" "$proj/studio.yaml" | head -1); td=${td/#\~/$H}
+  [[ -z "$td" || "$td" != /* || "$td" == "$proj"/* ]] || outside+=("$td")
+  for t in ${outside[@]+"${outside[@]}"}; do
+    [[ -n "$t" && -d "$t" ]] || continue; t=$(cd "$t" && pwd)
+    [[ "$t" == "$H"/* ]] || die "$t is outside $H, so it has no place on the box"
+    box "mkdir -p $(q "$t")"; send --delete --exclude node_modules --exclude .git --exclude '*.dvc' "$t/" "$(to "$t/")"
+  done
+  local brand; brand=$(sed -nE 's/^brand:[[:space:]]*([^#[:space:]]+).*/\1/p' "$proj/studio.yaml" | head -1)
+  if [[ -n "$brand" && "$brand" != default && ! -d "$proj/theme" && -z "$td" && ! -d "$studio/deck/themes/$brand" ]]; then
+    local found=0; for t in ${outside[@]+"${outside[@]}"}; do [[ -d "$t/$brand" ]] && found=1; done
+    (( found )) || die "brand $brand has no theme folder here (STUDIO_THEMES_DIR, theme_dir:, <project>/theme): the box would render it in the default theme"
+  fi
+  # lightgrade (the grade's curve, for a regrade) went up with Studio; the box finds it on PATH.
+  box "ln -sfn $(q "$studio/scripts/lightgrade") $(q "$H/.local/bin/lightgrade")"
+  local d; for d in faces picturehash; do [[ -d "$H/.cache/studio/$d" ]] && send "$H/.cache/studio/$d" "$(to "$H/.cache/studio/")"; done
+  [[ -d "$H/.studio-cache/decks" ]] && send "$H/.studio-cache/decks" "$(to "$H/.studio-cache/")"
+  # The project, carrying its cache, minus what no render reads or the box must make itself. Other scripts'
+  # caches stay home; their media goes up, because scripts share it. A raw take goes only where a cut-only
+  # head.mp4 might need a regrade (head.mp4.keeps.json beside it).
+  local excl=(--exclude 'take1/' --exclude 'head-graded.mp4' --exclude '.tmp-*' --exclude '/out/' --exclude '.git'
+    --exclude '*.partial*' --exclude 'node_modules' --exclude '/notes/' --exclude '/.studio/proxies/'
+    --exclude '/.studio/public-*' --exclude '/.studio/*/out/proxies' --exclude '/.studio/*/out/output*'
+    --exclude '/.studio/*/out/stills/' --exclude '.render.lock' --exclude '.env' --exclude '/.dvc/cache/' --exclude '/.dvc/tmp/')
+  local other raw rel
+  for other in "$proj"/*.md; do other=$(basename "$other" .md); [[ "$other" == "$name" ]] || excl+=(--exclude "/.studio/$other/"); done
+  while IFS= read -r raw; do
+    [[ -f "$(dirname "$raw")/head.mp4.keeps.json" ]] || excl+=(--exclude "/${raw#"$proj"/}")
+  done < <(find "$proj" -name head-raw.mp4 -not -path '*/take1/*')
+  while IFS= read -r rel; do [[ -n "$rel" ]] && excl+=(--exclude "/$rel"); done < <(dvc_fetch "$proj")
+  send "${excl[@]}" "$proj/" "$(to "$proj/")"
+  lap upload $s
+
+  s=$SECONDS
+  box "$B/bin/setup $(q "$studio") $(q "$gitroot") $(q "$cache") ${kit:+$(q "$kit")}"
+  lap setup $s
+  # The job's environment, one file every job sources (box/run). TMPDIR in RAM: Remotion writes every frame there,
+  # and at 4k the EBS volume's 125 MB/s was the bottleneck (4.5x slower). ipv4first: the box has no IPv6.
+  # STUDIO_ENGINE=remotion: the box is set up and measured for Remotion (no Rust toolchain, no GPU).
+  local env="export HOME=$(q "$H") PATH=$(q "$H/.local/bin"):\$PATH TMPDIR=$(q "${RENDER_BOX_TMPDIR:-/dev/shm/tmp}")
+export STUDIO_RENDER_SHARDS=${STUDIO_RENDER_SHARDS:-8} STUDIO_RENDER_CONCURRENCY=${STUDIO_RENDER_CONCURRENCY:-8}
+export STUDIO_ENGINE=remotion REMOTION_OFFTHREAD_VIDEO=1 STUDIO_DESCRIPT_SYNC=0 NODE_OPTIONS=--dns-result-order=ipv4first STUDIO_SCRIPT=$(q "$name")"
+  [[ -z "$themes" ]] || env+=$'\n'"export STUDIO_THEMES_DIR=$(q "$themes")"
+  [[ -z "$shared" ]] || env+=$'\n'"export STUDIO_SHARED_DIR=$(q "$shared")"
+  (( k4 )) && env+=$'\n'"export STUDIO_OUTPUT=4k"   # overrides the script's OUTPUT, no edit
+  box "cat > $B/env" <<<"$env"
+}
+
+# run_job <name> <cmd…>: run on the box (box/run), detached from this connection, following its output.
+run_job() { local n=$1; shift; box "$B/bin/run $(q "$n") $(q "$studio") $(printf '%q ' "$@")"; }
+
+# split_4k <args…>: sets k4 and args (the rest), wherever --4k is
+split_4k() { k4=0; args=(); local a; for a in "$@"; do [[ "$a" == --4k ]] && k4=1 || args+=("$a"); done; }
+
+cmd_render() {
+  [[ $# -ge 1 ]] || die "usage: render-box render <project>/<script>.md [--4k] [flags…]"
+  resolve "$1"; shift; split_4k "$@"
+  prepare "$k4"
+  local s=$SECONDS
+  run_job "$name" npx tsx src/cli.ts render "$proj" ${args[@]+"${args[@]}"} \
+    | tr '\r' '\n' | { grep -vE '^\s*(Rendered|Encoded) |^\s*$' || true; } | tail -40 || die "the render failed (above; the whole log: render-box ssh cat $B/jobs/$name.log)"
+  lap render $s
+  s=$SECONDS; fetch "$( (( k4 )) && echo "$name-4k" || echo "$name-remote")"; lap download $s
+}
+
+cmd_run() {
+  [[ $# -ge 3 ]] || die "usage: render-box run <project>/<script>.md [--4k] -- <cmd…>"
+  resolve "$1"; shift
+  local pre=(); while [[ $# -gt 0 && "$1" != -- ]]; do pre+=("$1"); shift; done
+  [[ "${1:-}" == -- ]] || die "usage: render-box run <project>/<script>.md [--4k] -- <cmd…>"; shift
+  split_4k ${pre[@]+"${pre[@]}"}
+  prepare "$k4"
+  run_job "$name-run" "$@"
+}
+
+# fetch <out name>: the render home, through the outbox when there is one (the upload stays inside AWS, the
+# download runs in parallel parts), else over rsync. A -4k name is a promise; a render kept in DVC is never replaced.
+fetch() {
+  [[ -n "${RENDER_BOX_NO_FETCH:-}" ]] && { echo "→ left on the box ($result)"; return; }
+  mkdir -p "$proj/out"
+  local part="$proj/out/$1.mp4.partial" size key="$1-$(date +%Y%m%d-%H%M%S).mp4" out="$1"
+  if [[ -n "$OUTBOX" ]] && outbox_put "$result" "$key" finished >/dev/null && outbox_take "$key" "$part"; then :
+  else need_box; nice -n 19 rsync -a -e "$ssh_cmd" "$(to "$result")" "$part"; fi
+  size=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "$part" | head -1 | sed 's/x*$//')
+  if [[ "$1" == *-4k && "$size" != 3840x2160 ]]; then
+    mv "$part" "$proj/out/${1%-4k}-$size.mp4"; die "asked for 4k, got $size — kept as $proj/out/${1%-4k}-$size.mp4"
+  fi
+  [[ -e "$proj/out/$1.mp4.dvc" ]] && out="$1-$(date +%m%d-%H%M)"
+  mv "$part" "$proj/out/$out.mp4"
+  echo "→ $proj/out/$out.mp4 ($size)"
+}
+
+cmd_get() {
+  [[ $# -ge 1 ]] || die "usage: render-box get <project>/<script>.md [--4k]"
+  resolve "$1"; shift; split_4k "$@"
+  fetch "$( (( k4 )) && echo "$name-4k" || echo "$name-remote")"
+}
+
+# ---- the outbox (README § The outbox) ---------------------------------------------------------------------------
+# An S3 prefix the box can write to and the laptop collects from; the box can't read it back or touch anything else.
+need_outbox() { [[ -n "$OUTBOX" ]] || die "no outbox: pulumi config set outbox s3://<bucket>/<prefix>, then render-box up"; }
+# outbox_put <box path> <name> [finished]: "finished" skips the box's check that the file isn't still being written
+outbox_put() { need_outbox; scripts_up; box "$B/bin/outbox-put $(q "$1") $(q "$OUTBOX/$2") $(q "$REGION") ${3:-}"; }
+outbox_take() {   # download (parallel parts), then take it out of the outbox
+  need_outbox; aws_ s3 cp --only-show-errors "$OUTBOX/$1" "$2" || return 1
+  aws_ s3 rm --only-show-errors "$OUTBOX/$1" || echo "render-box: downloaded, but $1 is still in the outbox (render-box outbox ls)" >&2
+}
+
+# outbox_dvc <name> <local path>: into the DVC store of the repo <local path> is in, without a download. Checks the
+# object's size against what the box recorded, S3-copies it to the remote's md5 address (unless that object is
+# already there), writes <path>.dvc as `dvc add` would, git-ignores the file, and empties the outbox copy.
+outbox_dvc() {
+  need_outbox
+  local nm=$1 dir dest repo remote url profile md5 size len bucket key target
+  dir=$(cd "$(dirname "$2")" 2>/dev/null && pwd) || die "no folder for $2"; dest=$dir/$(basename "$2")
+  [[ ! -e "$dest.dvc" ]] || die "$dest.dvc exists; move it first"
+  [[ ! -e "$dest" ]] || die "$dest exists here; move it first (the pointer would not match it)"
+  repo=$(git -C "$dir" rev-parse --show-toplevel) || die "$dest is not in a git repo"
+  remote=$(cd "$repo" && dvc remote default) || die "no default DVC remote in $repo"
+  url=$(cd "$repo" && dvc config "remote.$remote.url"); url=${url%/}
+  [[ "$url" == s3://* ]] || die "the DVC remote is not on S3: $url"
+  profile=$(cd "$repo" && dvc config "remote.$remote.profile" 2>/dev/null) || true
+  bucket=${OUTBOX#s3://}; key=${bucket#*/}/$nm; bucket=${bucket%%/*}
+  read -r md5 size len < <(aws_ s3api head-object --bucket "$bucket" --key "$key" \
+    --query '[Metadata.md5, Metadata.size, ContentLength]' --output text) || die "not in the outbox: $nm"
+  [[ "$md5" =~ ^[0-9a-f]{32}$ ]] || die "$nm has no md5 in its metadata (put it with render-box outbox put)"
+  [[ "$size" == "$len" ]] || die "$nm is $len bytes but the box recorded $size: not copying it into DVC"
+  target="$url/files/md5/${md5:0:2}/${md5:2}"
+  local dvc_aws=(aws ${REGION:+--region "$REGION"}); [[ -n "$profile" ]] && dvc_aws+=(--profile "$profile")
+  if "${dvc_aws[@]}" s3 ls "$target" >/dev/null 2>&1; then echo "already in $remote: $target"
+  else local t=$SECONDS; "${dvc_aws[@]}" s3 cp --only-show-errors "$OUTBOX/$nm" "$target" || die "copy into the DVC remote failed"; lap "copy into $remote" $t; fi
+  printf 'outs:\n- md5: %s\n  size: %s\n  hash: md5\n  path: %s\n' "$md5" "$size" "$(basename "$dest")" > "$dest.dvc"
+  if ! git -C "$dir" check-ignore -q "$dest"; then
+    [[ ! -s "$dir/.gitignore" || -z "$(tail -c1 "$dir/.gitignore")" ]] || echo >> "$dir/.gitignore"
+    echo "/$(basename "$dest")" >> "$dir/.gitignore"
+  fi
+  aws_ s3 rm --only-show-errors "$OUTBOX/$nm" || echo "render-box: $nm is still in the outbox" >&2
+  echo "→ $dest.dvc ($size bytes, md5 $md5); dvc pull $(basename "$dest") to have it here"
+}
+
+cmd_outbox() {
+  need_outbox
+  local verb=${1:-ls}; shift || true
+  case "$verb" in
+    ls) aws_ s3 ls --human-readable "$OUTBOX/" || echo "(empty)" ;;
+    put) [[ $# -ge 1 ]] || die "usage: render-box outbox put <path on the box> [name]"
+         local t=$SECONDS; outbox_put "$1" "${2:-$(basename "$1")}"; lap upload $t ;;
+    get) [[ $# -eq 2 ]] || die "usage: render-box outbox get <name> <local path>"
+         [[ ! -e "$2" ]] || die "$2 exists; move it first"
+         local t=$SECONDS; outbox_take "$1" "$2" || die "download failed"; echo "→ $2"; lap download $t ;;
+    dvc) [[ $# -eq 2 ]] || die "usage: render-box outbox dvc <name> <local path>"; outbox_dvc "$1" "$2" ;;
+    *) die "outbox ls | put <box path> [name] | get <name> <local path> | dvc <name> <local path>" ;;
+  esac
+}
+
+# ---- the box's life -------------------------------------------------------------------------------------------
 cmd_up() {
   cd "$here"
   # SSH is opened to this machine's current address by the program itself (index.ts, sshCidr)
   [[ "$(state)" == terminated ]] && pulumi refresh --yes --skip-preview >/dev/null   # recreate a lost box
-  pulumi up --yes --skip-preview | grep -E "^\s+[+~-] |error|Duration" || true
+  pulumi up --yes --skip-preview > >(grep -E "^\s+[+~-] |error|Duration" || true) || die "pulumi up failed (run it in $here to see why)"
+  outs=$(pulumi stack output --json); IID=$(jget "$outs" instanceId); OUTBOX=$(jget "$outs" outbox)
+  ssh_o=("${ssh_o[@]/HostKeyAlias=render-box-*/HostKeyAlias=render-box-$IID}"); ssh_cmd="ssh $(printf '%q ' "${ssh_o[@]}")"
   case "$(state)" in
-    stopped) echo "starting the stopped box…"; aws_ ec2 start-instances --instance-ids "$(iid)" >/dev/null
-             aws_ ec2 wait instance-running --instance-ids "$(iid)" ;;
-    stopping) aws_ ec2 wait instance-stopped --instance-ids "$(iid)"; aws_ ec2 start-instances --instance-ids "$(iid)" >/dev/null
-             aws_ ec2 wait instance-running --instance-ids "$(iid)" ;;
+    stopping) aws_ ec2 wait instance-stopped --instance-ids "$IID" ;&
+    stopped) echo "starting the stopped box…"; aws_ ec2 start-instances --instance-ids "$IID" >/dev/null
+             aws_ ec2 wait instance-running --instance-ids "$IID" ;;
   esac
   local s=$SECONDS
-  until box test -f /var/lib/render-box-ready 2>/dev/null; do (( SECONDS - s > 600 )) && die "box not ready after 10 min"; sleep 5; done
-  echo "box ready at $(ip) ($(box nproc) cores)"
+  until [[ -n "$(ip)" ]]; do (( SECONDS - s > 120 )) && die "the box has no address after 2 min"; sleep 5; done
+  until box test -f /var/lib/render-box-ready 2>/dev/null; do
+    (( SECONDS - s > 600 )) && die "box not ready after 10 min; its first boot: render-box ssh cloud-init status --long"; sleep 5
+  done
+  # the idle watch, from box/ (the one definition): busy says what counts, a boot is activity
+  scripts_up
+  box "sudo install -m 755 $B/bin/busy /usr/local/bin/render-box-busy
+    sed 's/__IDLE_HOURS__/$(jget "$conf" render-box:idleHours | grep . || echo 4)/' $B/bin/idle-watch | sudo tee /usr/local/bin/idle-watch >/dev/null
+    sudo chmod 755 /usr/local/bin/idle-watch
+    printf '*/10 * * * * root /usr/local/bin/idle-watch\n@reboot root touch /var/lib/render-box-active\n' | sudo tee /etc/cron.d/idle-watch >/dev/null
+    sudo touch /var/lib/render-box-active"
+  echo "box ready at $IP ($(box nproc) cores)"
+}
+
+# busy_or_force <verb> <args…>: refuse when the box is doing something (or can't be asked), unless --force
+busy_or_force() {
+  local verb=$1; shift; [[ "${1:-}" == --force ]] && return 0
+  if ! box true 2>/dev/null; then die "can't reach the box to see whether a job is running (render-box up refreshes SSH to your address); $verb anyway: render-box $verb --force"; fi
+  box /usr/local/bin/render-box-busy 2>/dev/null && die "the box is busy (render-box status); $verb anyway: render-box $verb --force"
+  return 0
 }
 
 cmd_stop() {
-  local st; st=$(state)
-  [[ "$st" == running ]] || { echo "box is $st"; return; }
-  box 'pgrep -f "[c]li.ts render" >/dev/null' 2>/dev/null && die "a render is running (render-box status); stop anyway: render-box ssh sudo poweroff"
-  aws_ ec2 stop-instances --instance-ids "$(iid)" >/dev/null && aws_ ec2 wait instance-stopped --instance-ids "$(iid)"
+  local st; st=$(state); [[ "$st" == running ]] || { echo "box is $st"; return; }
+  busy_or_force stop "$@"
+  aws_ ec2 stop-instances --instance-ids "$IID" >/dev/null && aws_ ec2 wait instance-stopped --instance-ids "$IID"
   echo "box stopped — disk and caches kept; render-box up to start it"
 }
 
-cmd_down() { cd "$here" && pulumi destroy --yes --skip-preview | grep -E "^\s+- |Duration" || true; }
+cmd_down() {
+  [[ "$(state)" != running ]] || busy_or_force down "$@"
+  (cd "$here" && pulumi destroy --yes --skip-preview > >(grep -E "^\s+- |Duration" || true)) || die "pulumi destroy failed (run it in $here to see why)"
+  rm -f "$here/.known_hosts"
+}
 
 cmd_status() {
   local st; st=$(state)
   [[ "$st" == running ]] || { echo "box: $st — render-box up to start it"; return; }
-  echo "box $(ip) running"
-  box 'uptime; for f in ~/render-*.log; do [ -f "$f" ] || continue; n=${f##*/render-}; n=${n%.log}
-    st=$(pgrep -f "cli.ts render .*/$n\$" >/dev/null && echo running || echo idle)
-    printf "  %-16s %-8s %s\n" "$n" "$st" "$(tail -c 3000 "$f" | tr "\r" "\n" | grep -E "Rendered|Encoded|→|✗" | tail -1 | cut -c1-80)"; done' 2>/dev/null \
-    || echo "  (unreachable — down, or your IP changed: render-box up)"
-}
-
-# Where a cut lives, what it shares, and its cache — all from the laptop's own layout.
-resolve() {
-  newlayout=0
-  # A project in the new layout (studio.yaml at its root): name the script, <project>/<script>.md.
-  if [[ -f "$1" && "$1" == *.md && -f "$(dirname "$1")/studio.yaml" ]]; then
-    newlayout=1
-    cut=$(cd "$(dirname "$1")" && pwd); name=$(basename "$1" .md); root=$cut
-    gitroot=$(git -C "$cut" rev-parse --show-toplevel 2>/dev/null || echo "$cut")
-    cache=$cut/.studio/$name          # the project keeps its own cache (src/paths.ts)
-    result=$cache/out/output.mp4
-    kit=$(sed -nE 's/^KIT[[:space:]]+//p' "$1" | head -1); kit=${kit/#\~/$H}
-    [[ -z "$kit" || "$kit" == /* ]] || kit=$cut/$kit
-    return
-  fi
-  cut=$(cd "$1" && pwd)
-  name=$(basename "$cut")
-  [[ -f "$cut/script.md" ]] || die "$cut has no script.md (a new-layout project: <project>/<script>.md)"
-  result=$cut/out/latest.mp4
-  # A project with several cuts (each a dir with a script.md) shares files between them (../media,
-  # ../<other cut>/inputs): send the project. A lone video sends just itself.
-  local parent; parent=$(dirname "$cut")
-  # A folder of unrelated projects looks the same from here: name it in RENDER_BOX_PROJECT_DIRS.
-  if (( $(find "$parent" -mindepth 2 -maxdepth 2 -name script.md | wc -l) > 1 )) \
-     && [[ "$parent" != "$H" && ":${RENDER_BOX_PROJECT_DIRS:-}:" != *":$parent:"* ]]; then root=$parent; else root=$cut; fi
-  # studio's cache: ~/.studio-cache/<path from the git root>/out (src/paths.ts getOutDir)
-  gitroot=$(git -C "$cut" rev-parse --show-toplevel)
-  cache=$H/.studio-cache/${cut#"$gitroot"/}
-  # the graphics kit, from the script's KIT line (none: the script has no graphic cues)
-  kit=$(sed -nE 's/^KIT[[:space:]]+//p' "$cut/script.md" | head -1); kit=${kit/#\~/$H}
-  [[ -z "$kit" || "$kit" == /* ]] || kit=$cut/$kit
-}
-
-cmd_render() {
-  [[ $# -ge 1 ]] || die "usage: render-box render <cut> [--4k] [flags…]"
-  resolve "$1"; shift
-  # No default kit: a script that draws graphics names its own, and it has to be here to go up.
-  [[ -z "$kit" || -d "$kit" ]] || die "the script's KIT line names $kit, which is not a directory on this machine — fix the KIT line (a path, absolute or relative to the script's folder)"
-  local k4=0; if [[ "${1:-}" == "--4k" ]]; then k4=1; shift; fi
-  local s=$SECONDS
-  # This machine's home, on the box, is a link to the box's own: every absolute path under it is the same there.
-  box "[ $H = /home/ubuntu ] || { sudo mkdir -p $(dirname "$H") && sudo ln -sfn /home/ubuntu $H; }; mkdir -p $studio $H/.local/bin $cache $H/.cache/studio $root"
-  up --delete --exclude node_modules --exclude .venv --exclude .git --exclude scratch --exclude descript \
-    --include '/examples/' --exclude '/examples/*' \
-    --exclude .desloppify --exclude remotion.config.ts --exclude render-box "$studio/" "$(host):$studio/"
-  if [[ -d "$kit" && "$kit" != "$root"/* ]]; then box "mkdir -p $kit"; up --delete --exclude node_modules --exclude .git --exclude out "$kit/" "$(host):$kit/"; fi
-  # Themes and stock clips kept outside Studio (docs/themes.md): the folders $STUDIO_THEMES_DIR and
-  # $STUDIO_SHARED_DIR name, and a studio.yaml theme_dir: outside the project, go up at the same paths, and the
-  # box renders with the same two variables. A theme inside the project goes up with it; Studio's built-in theme
-  # went up with the repo.
-  local t td themes_env="" outside=()
-  IFS=: read -ra outside <<<"${STUDIO_THEMES_DIR:-}"
-  [[ -z "${STUDIO_SHARED_DIR:-}" ]] || outside+=("$STUDIO_SHARED_DIR")
-  if (( newlayout )); then
-    td=$(sed -nE "s/^theme_dir:[[:space:]]*[\"']?([^\"'#[:space:]]+).*/\1/p" "$root/studio.yaml" | head -1); td=${td/#\~/$H}
-    [[ -z "$td" || "$td" != /* || "$td" == "$root"/* ]] || outside+=("$td")
-  fi
-  for t in ${outside[@]+"${outside[@]}"}; do
-    t=${t/#\~/$H}; [[ -n "$t" && -d "$t" ]] || continue
-    t=$(cd "$t" && pwd)
-    [[ "$t" == "$H"/* ]] || die "$t is outside $H, so it has no place on the box — keep themes and shared clips under your home"
-    box "mkdir -p $t"; up --delete --exclude node_modules --exclude .git --exclude '*.dvc' "$t/" "$(host):$t/"
-  done
-  [[ -z "${STUDIO_THEMES_DIR:-}" ]] || themes_env+=" STUDIO_THEMES_DIR=$(printf %q "${STUDIO_THEMES_DIR//\~/$H}")"
-  [[ -z "${STUDIO_SHARED_DIR:-}" ]] || themes_env+=" STUDIO_SHARED_DIR=$(printf %q "${STUDIO_SHARED_DIR/#\~/$H}")"
-  # lightgrade (grade-whiten's curve, for a regrade): studio's own copy went up with the repo; one that
-  # is only on this machine's PATH is sent. Either way the box finds it on PATH, at ~/.local/bin.
-  local lg d
-  if [[ -f "$studio/scripts/lightgrade" ]]; then box "ln -sfn $studio/scripts/lightgrade $H/.local/bin/lightgrade"
-  elif lg=$(command -v lightgrade); then up -L "$lg" "$(host):$H/.local/bin/lightgrade"
-  else echo "render-box: no lightgrade in $studio/scripts or on PATH — a recording that needs a regrade will fail on the box" >&2; fi
-  for d in faces picturehash; do
-    [[ -d "$H/.cache/studio/$d" ]] && up "$H/.cache/studio/$d" "$(host):$H/.cache/studio/"
-  done
-  [[ -d "$H/.studio-cache/decks" ]] && up "$H/.studio-cache/decks" "$(host):$H/.studio-cache/"
-  # The project, minus what no render reads. A raw take only goes where a cut-only head.mp4 might
-  # need a regrade (head.mp4.keeps.json beside it); full-pass heads never regrade.
-  local excl=(--exclude 'take1/' --exclude 'head-graded.mp4' --exclude '.tmp-*' --exclude 'out/' --exclude '.studio'
-              --exclude '.git' --exclude '*.partial')
-  if (( newlayout )); then
-    # The project carries its cache: send it, minus what a full render never reads or the box must make itself.
-    # Other scripts' caches stay home; their media goes up, because scripts share it (one script plays another's clips).
-    excl=(--exclude 'take1/' --exclude 'head-graded.mp4' --exclude '.tmp-*' --exclude '/out/' --exclude '.git'
-          --exclude '*.partial*' --exclude 'node_modules' --exclude '/notes/' --exclude '/.studio/proxies/'
-          --exclude '/.studio/public-*' --exclude '/.studio/*/out/proxies' --exclude '/.studio/*/out/output*'
-          --exclude '/.studio/*/out/stills/' --exclude '.render.lock')
-    local other
-    for other in "$root"/*.md; do other=$(basename "$other" .md)
-      [[ "$other" == "$name" ]] || excl+=(--exclude "/.studio/$other/")
+  local type launch; read -r type launch < <(aws_ ec2 describe-instances --instance-ids "$IID" \
+    --query 'Reservations[0].Instances[0].[InstanceType,LaunchTime]' --output text)
+  echo "box $(ip) running: $type, up since $launch"
+  box "uptime | sed 's/^ *//'
+    m=\$(( ( \$(date +%s) - \$(stat -c %Y /var/lib/render-box-active) ) / 60 )); h=\$(grep -oP 'IDLE_HOURS=\K[0-9]+' /usr/local/bin/idle-watch || echo ?)
+    render-box-busy && echo 'busy' || echo \"idle \$m min; powers off after \$h h idle\"
+    for p in $B/jobs/*.pid; do [ -f \"\$p\" ] || continue; n=\${p##*/}; n=\${n%.pid}
+      if kill -0 \$(cat \$p) 2>/dev/null; then s=running; else s=\"done (exit \$(cat $B/jobs/\$n.exit 2>/dev/null || echo ?))\"; fi
+      printf '  %-24s %-14s %s\n' \"\$n\" \"\$s\" \"\$(tail -c 3000 $B/jobs/\$n.log 2>/dev/null | tr '\r' '\n' | grep -E 'Rendered|Encoded|→|✗' | tail -1 | cut -c1-70)\"
     done
-  fi
-  local raw
-  while IFS= read -r raw; do
-    [[ -f "$(dirname "$raw")/head.mp4.keeps.json" ]] || excl+=(--exclude "/${raw#"$root"/}")
-  done < <(find "$root" -name head-raw.mp4 -not -path '*/take1/*')
-  up "${excl[@]}" "$root/" "$(host):$root/"
-  # The laptop's cache, for what's slow to remake (face bounds, graphics, decks) — never its proxies
-  # or outputs: a full render reads the recordings the composition names (uploaded with the project
-  # above), never a proxy, so they would be gigabytes sent for nothing.
-  (( newlayout )) || { [[ -d "$cache" ]] && up --exclude 'output*' --exclude '*.partial*' --exclude '.render.lock' --exclude '/out/proxies/' \
-    "$cache/" "$(host):$cache/"; }
-  lap upload $s
-
-  s=$SECONDS
-  box bash -s <<SETUP
-set -e
-[ -d $gitroot/.git ] || git init -q $gitroot   # studio keys its cache off the git root
-ci() { cd "\$1" && { cmp -s package-lock.json node_modules/.lock-sent 2>/dev/null || { npm ci --legacy-peer-deps --no-audit --no-fund --loglevel=error && cp package-lock.json node_modules/.lock-sent; }; }; }
-ci $studio
-for d in ${kit:+$kit $kit/deck}; do [ -f \$d/package-lock.json ] && ci \$d; done   # the kit and its Slidev deck
-ci $studio/deck   # Slidev, the Studio add-on and the built-in theme: a project's deck/node_modules is a link to this (src/deck/runtime.ts)
-cd $studio
-# decks: the browser build studio's own Playwright asks for (another package's `npx playwright` installs a different one)
-node_modules/.bin/playwright install --with-deps chromium >/dev/null
-if [ ! -x .venv/bin/python3 ]; then   # face detection, masks, regrades
-  python3 -m venv .venv && .venv/bin/pip install -q mediapipe==0.10.32 numpy==2.4.3 opencv-python-headless==4.13.0.92 pillow==12.1.1 scipy==1.17.1
-fi
-# A graphic whose kit render failed leaves a 0-byte file that later runs take as built.
-find $cache/out/graphics -size 0 -delete 2>/dev/null || true
-# studio passes Remotion no flags, and its defaults don't suit 96 cores at 4k (see README.md):
-# 32 tabs (64 is slower, 96 times out), a long frame timeout, a big frame cache.
-cat > remotion.config.ts <<'CFG'
-import os from "node:os";
-import {Config} from "@remotion/cli/config";
-Config.setConcurrency(Number(process.env.STUDIO_REMOTE_CONCURRENCY ?? 32));
-Config.setDelayRenderTimeoutInMilliseconds(120000);
-// Each render process keeps its own frame cache: 16 GB each on the 192 GB box. On a smaller box the caches
-// together get a quarter of the memory: at 4k the tabs and the six-gigabyte encoders need the rest (a 96 GB box
-// ran out of memory at 6 processes x 8 tabs with two thirds given to the caches, 2026-11-25).
-const shards = Number(process.env.STUDIO_RENDER_SHARDS ?? 1);
-const share = os.totalmem() > 150 * 1024 ** 3 ? 0.66 : 0.25;
-Config.setOffthreadVideoCacheSizeInBytes(Math.floor(Math.min(16 * 1024 ** 3, (os.totalmem() * share) / shards)));
-CFG
-SETUP
-  lap setup $s
-
-  s=$SECONDS
-  local suffix=$name-remote out_env=""
-  if (( k4 )); then suffix=$name-4k; out_env="STUDIO_OUTPUT=4k"; fi   # overrides the script's OUTPUT, no edit
-  # TMPDIR in RAM: Remotion writes every frame to its temp dir, and at 4k that pins the EBS
-  # volume's 125 MB/s (4.5x slower). ipv4first: the box has no IPv6.
-  box "set -o pipefail; ulimit -n 65536; mkdir -p /dev/shm/tmp; cd $studio && export TMPDIR=/dev/shm/tmp HOME=$H PATH=$H/.local/bin:\$PATH $out_env STUDIO_RENDER_SHARDS=${STUDIO_RENDER_SHARDS:-8} STUDIO_RENDER_CONCURRENCY=${STUDIO_RENDER_CONCURRENCY:-8} REMOTION_OFFTHREAD_VIDEO=1 STUDIO_DESCRIPT_SYNC=0$themes_env NODE_OPTIONS=--dns-result-order=ipv4first && $( (( newlayout )) && echo "STUDIO_SCRIPT=$name" ) npx tsx src/cli.ts render $cut $(printf ' %q' "$@") 2>&1 | tee ~/render-$name.log | grep -vE '^\s*(Rendered|Encoded) ' | tr '\r' '\n' | grep -vE '^\s*$' | tail -40"
-  lap render $s
-
-  s=$SECONDS
-  fetch "$cut" "$suffix"
-  lap download $s
-}
-
-fetch() {
-  # RENDER_BOX_NO_FETCH=1: time a render without bringing it home
-  [[ -n "${RENDER_BOX_NO_FETCH:-}" ]] && { echo "→ left on the box ($result)"; return; }
-  mkdir -p "$1/out"
-  local part="$1/out/$2.mp4.partial" size
-  nice -n 19 rsync -a -e "ssh ${ssh_o[*]}" "$(host):$result" "$part"
-  size=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "$part" | head -1 | sed 's/x*$//')
-  # a -4k name is a promise: anything else is kept, but under its real size
-  if [[ "$2" == *-4k && "$size" != 3840x2160 ]]; then
-    mv "$part" "$1/out/${2%-4k}-$size.mp4"; die "asked for 4k, got $size — kept as $1/out/${2%-4k}-$size.mp4"
-  fi
-  # a render kept in DVC is never replaced: the new one lands beside it, named for when it arrived
-  local name="$2"
-  [[ -e "$1/out/$2.mp4.dvc" ]] && name="$2-$(date +%m%d-%H%M)"
-  mv "$part" "$1/out/$name.mp4"
-  echo "→ $1/out/$name.mp4 ($size)"
-}
-
-cmd_get() {
-  [[ $# -ge 1 ]] || die "usage: render-box get <cut> [--4k]"
-  resolve "$1"; local suffix=$name-remote; [[ "${2:-}" == "--4k" ]] && suffix=$name-4k
-  fetch "$cut" "$suffix"
+    df -h / /dev/shm | awk 'NR>1{print \"  disk \" \$6 \": \" \$3 \" used of \" \$2}'" 2>/dev/null \
+    || echo "  (unreachable — your IP changed? render-box up)"
+  [[ -z "$OUTBOX" ]] || echo "  outbox: $(aws_ s3 ls "$OUTBOX/" 2>/dev/null | grep -c . || true) object(s)"
 }
 
 sub=${1:-}; shift || true
 case "$sub" in
   up) cmd_up ;;
-  stop) cmd_stop ;;
-  down) cmd_down ;;
+  stop) cmd_stop "$@" ;;
+  down) cmd_down "$@" ;;
   status) cmd_status ;;
-  ssh) ssh "${ssh_o[@]}" "$(host)" "$@" ;;
+  ip) ip ;;
+  ssh) box "$@" ;;
   render) cmd_render "$@" ;;
+  run) cmd_run "$@" ;;
   get) cmd_get "$@" ;;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  attach) [[ $# -eq 1 ]] || die "usage: render-box attach <name>"; box "$B/bin/attach $(q "$1")" ;;
+  outbox) cmd_outbox "$@" ;;
+  *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

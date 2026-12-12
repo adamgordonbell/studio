@@ -1,110 +1,29 @@
 import React from "react";
-import { AbsoluteFill, useCurrentFrame, useVideoConfig, spring, interpolate, Img, staticFile } from "remotion";
+import { AbsoluteFill, useCurrentFrame, useVideoConfig, Img, staticFile } from "remotion";
 import { fitText } from "@remotion/layout-utils";
 import { makeTransform, scale as scaleFn, translateY } from "@remotion/animation-utils";
 import { fontFamily } from "../font";
 import type { CaptionPage } from "../../types/timeline";
 import { useTheme } from "../ThemeContext";
-import { SPRING, msToFrame, frameToMs } from "../utils";
-import { regionAt, type RegionBox } from "../../regions/regions";
-
-interface CaptionStyleConfig {
-  fontSize: number;
-  fontWeight: number;
-  lineHeight: number;
-  strokeRatio?: number;
-  textShadow?: string;
-  baseColor: string;
-  activeColor: string;
-  entrance: "spring" | "fade";
-  transitionSpeed: string;
-  /** Distance from the bottom edge on wide frames (default 275). */
-  bottom?: number;
-  /** Max caption width as a fraction of frame width (default 0.85). */
-  maxWidthRatio?: number;
-}
-
-const CAPTION_STYLES: Record<string, CaptionStyleConfig> = {
-  tiktok: {
-    fontSize: 120,
-    fontWeight: 900,
-    lineHeight: 1.2,
-    strokeRatio: 0.18,
-    baseColor: "white",
-    activeColor: "accent",
-    entrance: "spring",
-    transitionSpeed: "0.08s",
-  },
-  clean: {
-    fontSize: 100,
-    fontWeight: 600,
-    lineHeight: 1.3,
-    textShadow: "0 2px 8px rgba(0, 0, 0, 0.8)",
-    baseColor: "rgba(255, 255, 255, 0.6)",
-    activeColor: "white",
-    entrance: "fade",
-    transitionSpeed: "0.15s",
-  },
-  /** Small broadcast-style subtitles near the bottom edge; pair with pos=top on titles/name cards. */
-  subtitle: {
-    fontSize: 56,
-    fontWeight: 700,
-    lineHeight: 1.25,
-    strokeRatio: 0.12,
-    baseColor: "white",
-    activeColor: "accent",
-    entrance: "fade",
-    transitionSpeed: "0.1s",
-    bottom: 70,
-    maxWidthRatio: 0.7,
-  },
-};
-
-const MAX_WIDTH_RATIO = 0.85;
-
-/** `caption-style … plate=`: a rounded box behind each page, sized to the page's text (not the frame's width), so the
- *  captions read over live content: a slide or a recording running to the bottom edge. The plate replaces the stroke
- *  and shadow, which only fight it. Light flips the type to dark; the spoken word keeps the accent, darkened on light
- *  until it reads against white (a brand's pale accent nearly vanishes there), and clean's white active word goes
- *  black. */
-const PLATES = {
-  dark: {
-    background: "rgba(10, 10, 14, 0.8)",
-    base: "white",
-    cleanBase: "rgba(255, 255, 255, 0.65)",
-    cleanActive: "white",
-  },
-  light: {
-    background: "rgba(255, 255, 255, 0.88)",
-    base: "#111",
-    cleanBase: "rgba(0, 0, 0, 0.5)",
-    cleanActive: "#000",
-  },
-} as const;
-
-/** A colour darkened toward black until it has at least 4.5:1 contrast with white (WCAG AA), or the dark text
- *  colour when it cannot be read as #rgb / #rrggbb / rgb(). */
-export function readableOnWhite(color: string): string {
-  let rgb: number[] | undefined;
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
-  if (hex) {
-    const h = hex[1].length === 3 ? hex[1].replace(/./g, (c) => c + c) : hex[1];
-    rgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
-  } else {
-    const m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(color);
-    if (m) rgb = [m[1], m[2], m[3]].map(Number);
-  }
-  if (!rgb) return PLATES.light.base;
-  const lum = (c: number[]) =>
-    c
-      .map((v) => v / 255)
-      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-  let c = rgb;
-  for (let k = 1; k > 0 && 1.05 / (lum(c) + 0.05) < 4.5; k -= 0.05) c = rgb.map((v) => Math.round(v * k));
-  return `rgb(${c.join(", ")})`;
-}
-const BOX_HEIGHT = 300;
+import { frameToMs } from "../utils";
+import { regionAt } from "../../regions/regions";
+// The page windows, entrance, colours and placement are pure and live in src/compositor/caption.ts (shared with the
+// draw-list evaluator, which states the same page as a caption op).
+import {
+  CAPTION_BADGE_SHADOW,
+  CAPTION_CODE_BACKGROUND,
+  CAPTION_CODE_FONT,
+  CAPTION_EM,
+  CAPTION_STYLES,
+  EMPHASIS_SCALE,
+  captionColors,
+  captionEntrance,
+  captionPageWindow,
+  captionPlacement,
+  captionRegion,
+  tokenState,
+} from "../../compositor/caption";
+export { readableOnWhite } from "../../compositor/caption";
 
 export const CaptionPhrase: React.FC<{
   pages: CaptionPage[];
@@ -132,52 +51,36 @@ export const CaptionPhrase: React.FC<{
   const phraseTimeMs = frameToMs(frame, fps) + phraseStartMs;
   // a slide region that is on screen holds the captions: centred in it, as wide as it, type no taller than two
   // lines fit; anywhere else (a slide without the region, the camera full frame) they go back to y= or the style's place
-  const shown = region ? regionAt(region as Record<string, unknown>, frame, fps) : null;
-  const box: RegionBox | null = shown && shown.o > 0.5 ? shown : null;
-  const maxWidth = box
-    ? box.w * width
-    : width * (widthPct !== undefined ? widthPct / 100 : (config.maxWidthRatio ?? MAX_WIDTH_RATIO));
+  const box = captionRegion(region ? regionAt(region as Record<string, unknown>, frame, fps) : null);
+  const placement = captionPlacement({ config, width, height, box, y, size, widthPct });
+  const maxWidth = placement.maxWidth;
 
-  const plate = plateName ? PLATES[plateName] : undefined;
-  const isClean = styleName === "clean";
-  const baseColor = plate ? (isClean ? plate.cleanBase : plate.base) : config.baseColor;
-  const activeColor = plate && isClean ? plate.cleanActive : config.activeColor;
-  const accent = plateName === "light" ? readableOnWhite(theme.accent) : theme.accent;
-  const resolvedActiveColor = activeColor === "accent" ? accent : activeColor;
+  const colors = captionColors(styleName, plateName, theme.accent);
+  const plate = colors.plateBackground;
+  const baseColor = colors.base;
+  const resolvedActiveColor = colors.active;
 
   return (
     <AbsoluteFill>
       {pages.map((page, pageIdx) => {
-        const pageStartFrame = msToFrame(page.startMs - phraseStartMs, fps);
-        const nextPage = pages[pageIdx + 1];
-        const pageEndMs = nextPage ? nextPage.startMs : page.endMs;
-        const pageEndFrame = msToFrame(pageEndMs - phraseStartMs, fps);
+        const { startFrame: pageStartFrame, endFrame: pageEndFrame } = captionPageWindow(
+          pages,
+          pageIdx,
+          phraseStartMs,
+          fps,
+        );
 
         if (frame < pageStartFrame || frame > pageEndFrame) return null;
 
         // Entrance animation
-        let enterTransform: string | undefined;
-        let enterOpacity: number | undefined;
-        if (config.entrance === "spring") {
-          const enter = spring({
-            frame: frame - pageStartFrame,
-            fps,
-            config: SPRING.captionPop,
-            durationInFrames: 5,
-          });
-          enterTransform = makeTransform([
-            scaleFn(interpolate(enter, [0, 1], [0.8, 1])),
-            translateY(interpolate(enter, [0, 1], [50, 0])),
-          ]);
-        } else {
-          const enterProgress = Math.min(1, (frame - pageStartFrame) / 4);
-          enterOpacity = interpolate(enterProgress, [0, 1], [0, 1]);
-        }
+        const entrance = captionEntrance(config.entrance, frame - pageStartFrame, fps);
+        const enterTransform =
+          config.entrance === "spring"
+            ? makeTransform([scaleFn(entrance.scale), translateY(entrance.translateY)])
+            : undefined;
+        const enterOpacity = config.entrance === "spring" ? undefined : entrance.opacity;
 
-        const scaledMax = Math.min(
-          size ?? Math.min(config.fontSize, width * 0.12),
-          box ? (box.h * height) / (2 * config.lineHeight) : Infinity,
-        );
+        const scaledMax = placement.maxFontSize;
         const wordFit = fitText({
           fontFamily,
           text: page.longestWordText,
@@ -193,16 +96,14 @@ export const CaptionPhrase: React.FC<{
             style={{
               justifyContent: "center",
               alignItems: "center",
-              // a placed caption is a 300 px box centred on y; otherwise the style's own place above the bottom edge
-              top: box
-                ? Math.round((box.y + box.h / 2) * height) - BOX_HEIGHT / 2
-                : y !== undefined
-                  ? Math.round((height * y) / 100) - BOX_HEIGHT / 2
-                  : undefined,
-              bottom:
-                box || y !== undefined ? undefined : width < 800 ? Math.round(height * 0.12) : (config.bottom ?? 275),
-              height: BOX_HEIGHT,
-              ...(box ? { left: Math.round(box.x * width), width: Math.round(box.w * width), right: undefined } : {}),
+              // a placed caption is a 300 px box centred on y (or on its slide region); otherwise the style's own
+              // place above the bottom edge (captionPlacement)
+              top: placement.box.y,
+              bottom: undefined,
+              left: placement.box.x,
+              right: undefined,
+              width: placement.box.w,
+              height: placement.box.h,
               ...(enterOpacity != null ? { opacity: enterOpacity } : {}),
             }}
           >
@@ -220,9 +121,9 @@ export const CaptionPhrase: React.FC<{
                 ...(config.textShadow && !plate ? { textShadow: config.textShadow } : {}),
                 ...(plate
                   ? {
-                      background: plate.background,
-                      borderRadius: fontSize * 0.28,
-                      padding: `${fontSize * 0.24}px ${fontSize * 0.42}px`,
+                      background: plate,
+                      borderRadius: fontSize * CAPTION_EM.plateRadius,
+                      padding: `${fontSize * CAPTION_EM.platePadY}px ${fontSize * CAPTION_EM.platePadX}px`,
                     }
                   : {}),
                 ...(enterTransform ? { transform: enterTransform } : {}),
@@ -232,24 +133,25 @@ export const CaptionPhrase: React.FC<{
                 const displayText = token.displayText ?? token.text;
                 if (displayText === "") return null;
 
-                const isActive = phraseTimeMs >= token.startMs && phraseTimeMs < token.endMs;
-                const isPast = phraseTimeMs >= token.endMs;
+                const state = tokenState(token, phraseTimeMs);
+                const isActive = state === "active";
+                const isPast = state === "past";
 
                 const visibleBefore = page.tokens.slice(0, tokenIdx).some((t) => (t.displayText ?? t.text) !== "");
 
                 // Emphasis: scale bump when active
-                const emphasisScale = token.emphasis && isActive ? 1.08 : 1;
+                const emphasisScale = token.emphasis && isActive ? EMPHASIS_SCALE : 1;
                 const emphasisTransform = emphasisScale !== 1 ? `scale(${emphasisScale})` : undefined;
 
                 // Code: monospace pill
                 const codeStyle: React.CSSProperties | undefined = token.code
                   ? {
-                      fontFamily: "'JetBrains Mono', 'SF Mono', 'Fira Code', monospace",
-                      fontSize: "0.88em",
-                      background: "rgba(255, 255, 255, 0.12)",
-                      borderRadius: fontSize * 0.15,
-                      padding: `${fontSize * 0.04}px ${fontSize * 0.12}px`,
-                      marginInline: fontSize * 0.02,
+                      fontFamily: CAPTION_CODE_FONT,
+                      fontSize: `${CAPTION_EM.codeFontSize}em`,
+                      background: CAPTION_CODE_BACKGROUND,
+                      borderRadius: fontSize * CAPTION_EM.codeRadius,
+                      padding: `${fontSize * CAPTION_EM.codePadY}px ${fontSize * CAPTION_EM.codePadX}px`,
+                      marginInline: fontSize * CAPTION_EM.codeMarginX,
                     }
                   : undefined;
 
@@ -264,11 +166,11 @@ export const CaptionPhrase: React.FC<{
                         src={staticFile(token.badge)}
                         style={{
                           display: "inline-block",
-                          height: fontSize * 2.5,
+                          height: fontSize * CAPTION_EM.badgeHeight,
                           width: "auto",
                           verticalAlign: "middle",
-                          marginRight: fontSize * 0.1,
-                          filter: "drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5))",
+                          marginRight: fontSize * CAPTION_EM.badgeMarginRight,
+                          filter: CAPTION_BADGE_SHADOW,
                         }}
                       />
                     )}
@@ -286,14 +188,16 @@ export const CaptionPhrase: React.FC<{
                         <span
                           style={{
                             display: "block",
-                            height: fontSize * 0.1,
-                            borderRadius: fontSize * 0.05,
+                            height: fontSize * CAPTION_EM.underlineHeight,
+                            borderRadius: fontSize * CAPTION_EM.underlineRadius,
                             background: resolvedActiveColor,
-                            boxShadow: showUnderline ? `0 0 ${fontSize * 0.08}px ${resolvedActiveColor}` : "none",
+                            boxShadow: showUnderline
+                              ? `0 0 ${fontSize * CAPTION_EM.underlineGlow}px ${resolvedActiveColor}`
+                              : "none",
                             transform: `scaleX(${showUnderline ? 1 : 0})`,
                             transformOrigin: "left",
                             transition: `transform ${config.transitionSpeed} ease-out, box-shadow ${config.transitionSpeed} ease-out`,
-                            marginTop: fontSize * 0.01,
+                            marginTop: fontSize * CAPTION_EM.underlineMarginTop,
                           }}
                         />
                       )}

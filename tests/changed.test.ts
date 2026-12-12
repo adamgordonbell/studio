@@ -86,6 +86,15 @@ describe("render --changed", () => {
     expect(changedWindows(built(e), built(e, undefined, "g2"))).toEqual({ windows: [[5000, 15000]] });
   });
 
+  it("another engine is a full render, and no engine recorded is Remotion", () => {
+    const prev = built([deckEntry(0, 60000)]);
+    const native: Built = { ...prev, engine: "native" };
+    expect(changedWindows(prev, native).full).toBe("engine changed (remotion → native)");
+    expect(changedWindows(native, { ...prev, engine: "remotion" }).full).toBe("engine changed (native → remotion)");
+    expect(changedWindows(native, native)).toEqual({ windows: [] });
+    expect(changedWindows(prev, { ...prev, engine: "remotion" })).toEqual({ windows: [] });
+  });
+
   it("a new duration is a full render", () => {
     const prev = built([]);
     const cur: Built = { ...prev, composition: comp([], 61000) };

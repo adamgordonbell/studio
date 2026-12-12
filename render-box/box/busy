@@ -1,0 +1,8 @@
+#!/bin/bash
+# busy — exit 0 when the box is doing something: a job render-box started (render, run) whose pid is alive,
+# or work started some other way (Remotion, a Studio CLI, rsync, npm, ffmpeg, Studio's Python, an S3 copy).
+# The idle watch, `render-box stop` and `render-box down` all ask this one script.
+for f in /home/ubuntu/.render-box/jobs/*.pid; do
+  [ -f "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null && exit 0
+done
+pgrep -f 'remotion|cli\.ts|rsync|npm |ffmpeg|\.venv/bin/python|aws s3' >/dev/null

@@ -10,9 +10,11 @@
 
 The draw list is the JSONL from `tsx src/compositor/cli.ts` (src/compositor/types.ts). For each asked frame
 (absolute composition frame numbers) this reads every op's source frame with ffmpeg (by frame index, RGB through
-the file's own matrix and range, VP9 alpha through libvpx), then with numpy/PIL: grade → resample crop to dst →
-rounded-rect clip → layer blur → opacity → over. No GPU, no speed: it is the reference implementation of the draw
-list's meaning, to show the list is right before anyone builds a fast compositor on it.
+the file's own matrix and range, VP9 alpha through libvpx; a still through PIL), then with numpy/PIL: grade →
+resample crop to dst (→ content blur) → rounded-rect clip → border and shadow → rotation → layer blur → opacity →
+over or blend, inside the op's opacity layers. Fills are drawn the same way; caption ops are skipped (no text
+here). No GPU, no speed: it is the reference implementation of the draw list's meaning, to show the list is right
+before anyone builds a fast compositor on it.
 
 The Remotion frame is frame (n − header.fromFrame) of --ref. Reports SSIM (All, RGB planes) and PSNR per frame via
 ffmpeg's filters, and writes <out>/f<n>-crude.png, f<n>-ref.png and f<n>-sheet.png (ref | crude | diff × 8).
@@ -103,9 +105,11 @@ def grade(rgba: np.ndarray, g: dict) -> np.ndarray:
     return out
 
 
-def resample(src: np.ndarray, crop: dict, dst: dict, W: int, H: int) -> np.ndarray:
-    """The crop of `src` drawn at dst on a W×H transparent canvas, premultiplied float RGBA."""
+def resample(src: np.ndarray, crop: dict, dst: dict, W: int, H: int, offset: tuple[int, int] = (0, 0)) -> np.ndarray:
+    """The crop of `src` drawn at dst on a W×H transparent canvas, premultiplied float RGBA. `offset`: where the
+    frame's origin is on the canvas (a canvas with a margin around the frame)."""
     out = np.zeros((H, W, 4), np.float32)
+    dst = {**dst, "x": dst["x"] + offset[0], "y": dst["y"] + offset[1]}
     x0, y0 = int(np.floor(dst["x"])), int(np.floor(dst["y"]))
     x1, y1 = int(np.ceil(dst["x"] + dst["w"])), int(np.ceil(dst["y"] + dst["h"]))
     # the whole-pixel box around dst, and the (slightly larger) crop that maps onto it
@@ -170,35 +174,124 @@ def parse_color(c: str) -> tuple[float, float, float]:
     return (0, 0, 0)
 
 
-def composite(header: dict, dl: dict, public: Path, snap: bool, src_offset: int, cache: dict) -> np.ndarray:
+def parse_rgba(c: str) -> tuple[float, float, float, float]:
+    """A CSS colour as straight RGBA 0..1 (#rgb, #rrggbb, rgb(), rgba(), a few names)."""
+    c = c.strip()
+    named = {"black": (0, 0, 0, 1), "white": (1, 1, 1, 1), "transparent": (0, 0, 0, 0)}
+    if c in named:
+        return named[c]
+    m = re.match(r"rgba?\(([^)]+)\)", c)
+    if m:
+        p = [float(x) for x in re.split(r"[,\s/]+", m.group(1).strip()) if x]
+        return (p[0] / 255, p[1] / 255, p[2] / 255, p[3] if len(p) > 3 else 1.0)
+    r, g, b = parse_color(c)
+    return (r, g, b, 1.0)
+
+
+def grow(dst: dict, by: float) -> dict:
+    return {"x": dst["x"] - by, "y": dst["y"] - by, "w": dst["w"] + 2 * by, "h": dst["h"] + 2 * by}
+
+
+def flat(mask: np.ndarray, color: str) -> np.ndarray:
+    """A coverage mask in a CSS colour, premultiplied RGBA."""
+    r, g, b, a = parse_rgba(color)
+    out = np.empty(mask.shape + (4,), np.float32)
+    out[..., 0], out[..., 1], out[..., 2], out[..., 3] = r * a * mask, g * a * mask, b * a * mask, a * mask
+    return out
+
+
+def over(top: np.ndarray, under: np.ndarray) -> np.ndarray:
+    """Premultiplied source-over."""
+    return top + under * (1 - top[..., 3:4])
+
+
+def blend_over(top: np.ndarray, under: np.ndarray, mode: str | None) -> np.ndarray:
+    """Premultiplied `top` onto `under` with a CSS mix-blend-mode (normal, screen, multiply)."""
+    if not mode or mode == "normal":
+        return over(top, under)
+    ta, ua = top[..., 3:4], under[..., 3:4]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cs = np.where(ta > 0, top[..., :3] / ta, 0)
+        cb = np.where(ua > 0, under[..., :3] / ua, 0)
+    if mode == "screen":
+        mixed = 1 - (1 - cb) * (1 - cs)
+    elif mode == "multiply":
+        mixed = cb * cs
+    else:
+        raise SystemExit(f"blend mode {mode} not implemented in the crude compositor")
+    # W3C compositing: the source's colour is the blend where there is a backdrop, its own where there is none
+    src = (1 - ua) * cs + ua * mixed
+    out = np.empty_like(under)
+    out[..., :3] = ta * src + (1 - ta) * under[..., :3]
+    out[..., 3:4] = ta + ua * (1 - ta)
+    return out
+
+
+def rotate_layer(layer: np.ndarray, deg: float, cx: float, cy: float) -> np.ndarray:
+    """The layer turned `deg` clockwise (as on screen, y down) about (cx, cy), bilinear."""
+    from scipy.ndimage import affine_transform
+    t = np.deg2rad(deg)
+    c, s_ = np.cos(t), np.sin(t)
+    # output (y, x) → input: rotate back by −deg about the centre; pixel centres are at +0.5
+    m = np.array([[c, -s_], [s_, c]])  # rows: y, x
+    centre = np.array([cy - 0.5, cx - 0.5])
+    offset = centre - m @ centre
+    return np.stack([affine_transform(layer[..., k], m, offset=offset, order=1, mode="constant") for k in range(4)], axis=2)
+
+
+def box_dressing(op: dict, dst: dict, W: int, H: int) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """The op's shadow (to go under it) and border ring (over it), premultiplied, or None (types.ts Border, Shadow)."""
+    r = op["cornerRadius"]
+    border, shadow = op.get("border"), op.get("shadow")
+    bw = border["width"] if border else 0
+    outer = grow(dst, bw)
+    orx, ory = (r["rx"] + bw if r["rx"] > 0 or bw else 0), (r["ry"] + bw if r["ry"] > 0 or bw else 0)
+    if r["rx"] == 0 and r["ry"] == 0:
+        orx = ory = 0
+    ring = None
+    outer_mask = rounded_mask(outer, orx, ory, W, H) if (border or shadow) else None
+    if border:
+        ring = flat(np.clip(outer_mask - rounded_mask(dst, r["rx"], r["ry"], W, H), 0, 1), border["color"])
+    under = None
+    if shadow:
+        moved = rounded_mask({**outer, "x": outer["x"] + shadow["dx"], "y": outer["y"] + shadow["dy"]}, orx, ory, W, H)
+        soft = gaussian_filter(moved, sigma=shadow["blur"] / 2, mode="constant") if shadow["blur"] > 0 else moved
+        under = flat(soft * (1 - outer_mask), shadow["color"])
+    return under, ring
+
+
+def op_layer(op: dict, header: dict, public: Path, snap: bool, src_offset: int, cache: dict, notes: list) -> tuple[np.ndarray | None, dict | None]:
+    """One op as a premultiplied W×H layer, before its layer blur and opacity; and its layer blur, if any."""
     W, H = header["width"], header["height"]
-    canvas = np.empty((H, W, 3), np.float32)
-    canvas[:] = parse_color(header["background"])
-    pending_group = None  # (group id, accumulated premultiplied layer, blur)
-    notes = []
-
-    def flush(group):
-        nonlocal canvas
-        _gid, layer, blur = group
-        layer = gaussian_filter(layer, sigma=(blur["sigmaY"], blur["sigmaX"], 0), mode="constant")
-        canvas = layer[..., :3] + canvas * (1 - layer[..., 3:4])
-
-    for op in dl["ops"]:
+    kind = op.get("kind", "picture")
+    if kind == "caption":
+        notes.append("caption ops are not drawn by the crude compositor (it has no text)")
+        return None, None
+    dst = dict(op["dst"])
+    r = op["cornerRadius"]
+    layer_blur = None
+    if kind == "fill":
+        layer = flat(rounded_mask(dst, r["rx"], r["ry"], W, H), op["color"])
+    else:
         info = header["sources"][op["src"]]
-        idx = op["srcFrame"] + (src_offset if abs(info["fps"] - header["fps"]) > 1e-6 else 0)
-        key = (op["src"], idx)
-        if key not in cache:
-            cache[key] = read_source_frame(public / op["src"], idx, info["fps"], bool(info.get("alpha")))
+        if op.get("still") or info.get("still"):
+            key = (op["src"], 0)
+            if key not in cache:
+                cache[key] = np.asarray(Image.open(public / op["src"]).convert("RGBA")).astype(np.float32) / 255
+        else:
+            idx = op["srcFrame"] + (src_offset if abs(info["fps"] - header["fps"]) > 1e-6 else 0)
+            key = (op["src"], idx)
+            if key not in cache:
+                cache[key] = read_source_frame(public / op["src"], idx, info["fps"], bool(info.get("alpha")))
         src = cache[key]
-        layer_blur = None
+        content_blur = None
         for e in op["effects"]:
             if e["type"] == "grade":
                 src = grade(src, e)
             elif e["type"] == "blur" and e["stage"] == "layer":
                 layer_blur = e
             elif e["type"] == "blur":
-                notes.append("content blur not implemented in the crude compositor")
-        dst = dict(op["dst"])
+                content_blur = e
         if NUDGE != (0.0, 0.0) and op["component"] != "video" and op["component"] != "deck-over":
             dst["x"] += NUDGE[0]
             dst["y"] += NUDGE[1]
@@ -206,33 +299,92 @@ def composite(header: dict, dl: dict, public: Path, snap: bool, src_offset: int,
         if snap and still:
             x, y = round(dst["x"]), round(dst["y"])
             dst = {"x": x, "y": y, "w": round(op["dst"]["x"] + dst["w"]) - x, "h": round(op["dst"]["y"] + dst["h"]) - y}
-        layer = resample(src, op["crop"], dst, W, H)
-        r = op["cornerRadius"]
-        fractional = any(abs(dst[k] - round(dst[k])) > 1e-6 for k in "xywh")
-        if r["rx"] > 0 or r["ry"] > 0 or fractional:
-            layer *= rounded_mask(dst, r["rx"], r["ry"], W, H)[..., None]
-        if op.get("border") or op.get("shadow") or op.get("blend"):
-            notes.append("border/shadow/blend not implemented in the crude compositor")
+        if content_blur:
+            # the picture is blurred before the box clips it: resample a margin of the source around the crop (the
+            # picture goes on past dst), blur, then clip
+            m = int(np.ceil(3 * max(content_blur["sigmaX"], content_blur["sigmaY"])))
+            kx, ky = op["crop"]["w"] / dst["w"], op["crop"]["h"] / dst["h"]
+            sh_, sw_ = src.shape[:2]
+            # the margin, as far as the source has picture (past its edge the element is transparent, as in CSS)
+            cx0, cy0 = max(0.0, op["crop"]["x"] - m * kx), max(0.0, op["crop"]["y"] - m * ky)
+            cx1 = min(float(sw_), op["crop"]["x"] + op["crop"]["w"] + m * kx)
+            cy1 = min(float(sh_), op["crop"]["y"] + op["crop"]["h"] + m * ky)
+            wide_crop = {"x": cx0, "y": cy0, "w": cx1 - cx0, "h": cy1 - cy0}
+            wide_dst = {"x": dst["x"] + (cx0 - op["crop"]["x"]) / kx, "y": dst["y"] + (cy0 - op["crop"]["y"]) / ky,
+                        "w": (cx1 - cx0) / kx, "h": (cy1 - cy0) / ky}
+            layer = resample(src, wide_crop, wide_dst, W + 2 * m, H + 2 * m, offset=(m, m))
+            layer = gaussian_filter(layer, sigma=(content_blur["sigmaY"], content_blur["sigmaX"], 0), mode="constant")
+            layer = layer[m:m + H, m:m + W]
+            layer = layer * rounded_mask(dst, r["rx"], r["ry"], W, H)[..., None]
+        else:
+            layer = resample(src, op["crop"], dst, W, H)
+            fractional = any(abs(dst[k] - round(dst[k])) > 1e-6 for k in "xywh")
+            if r["rx"] > 0 or r["ry"] > 0 or fractional:
+                layer *= rounded_mask(dst, r["rx"], r["ry"], W, H)[..., None]
+        clip = op.get("clip")
+        if clip:
+            layer *= rounded_mask(clip, clip["rx"], clip["ry"], W, H)[..., None]
+    under, ring = box_dressing(op, dst, W, H)
+    if ring is not None:
+        layer = over(ring, layer)
+    if under is not None:
+        layer = over(layer, under)
+    if op.get("rotation"):
+        layer = rotate_layer(layer, op["rotation"], op["dst"]["x"] + op["dst"]["w"] / 2, op["dst"]["y"] + op["dst"]["h"] / 2)
+    return layer, layer_blur
+
+
+def composite(header: dict, dl: dict, public: Path, snap: bool, src_offset: int, cache: dict) -> np.ndarray:
+    W, H = header["width"], header["height"]
+    r, g, b = parse_color(header["background"])
+    canvas = np.empty((H, W, 4), np.float32)
+    canvas[:] = (r, g, b, 1)
+    # the open opacity layers (types.ts OpLayer), outermost first: [id, opacity, buffer]; stack[0] is the frame
+    stack: list[list] = [["", 1.0, canvas]]
+    pending_group = None  # (group id, accumulated premultiplied layer, blur): a push switch, blurred as one
+    notes: list[str] = []
+
+    def put(layer: np.ndarray, blend: str | None = None):
+        stack[-1][2] = blend_over(layer, stack[-1][2], blend)
+
+    def close_to(depth: int):
+        while len(stack) - 1 > depth:
+            _id, opacity, buf = stack.pop()
+            put(buf * opacity)
+
+    def flush(group):
+        _gid, layer, blur = group
+        put(gaussian_filter(layer, sigma=(blur["sigmaY"], blur["sigmaX"], 0), mode="constant"))
+
+    for op in dl["ops"]:
+        layer, layer_blur = op_layer(op, header, public, snap, src_offset, cache, notes)
+        if layer is None:
+            continue
         group = layer_blur.get("group") if layer_blur else None
         if pending_group and (group is None or group != pending_group[0]):
             flush(pending_group)
             pending_group = None
+        # open and close opacity layers so the stack is this op's
+        want = op.get("layers") or []
+        keep = 0
+        while keep < len(want) and keep + 1 < len(stack) and stack[keep + 1][0] == want[keep]["id"]:
+            keep += 1
+        close_to(keep)
+        for l in want[keep:]:
+            stack.append([l["id"], l["opacity"], np.zeros((H, W, 4), np.float32)])
         if group:
-            if pending_group:
-                acc = pending_group[1]
-                pending_group = (group, layer + acc * (1 - layer[..., 3:4]), layer_blur)
-            else:
-                pending_group = (group, layer, layer_blur)
+            acc = pending_group[1] if pending_group else None
+            pending_group = (group, layer if acc is None else over(layer, acc), layer_blur)
             continue
         if layer_blur:
             layer = gaussian_filter(layer, sigma=(layer_blur["sigmaY"], layer_blur["sigmaX"], 0), mode="constant")
-        layer *= op["opacity"]
-        canvas = layer[..., :3] + canvas * (1 - layer[..., 3:4])
+        put(layer * op["opacity"], op.get("blend"))
     if pending_group:
         flush(pending_group)
+    close_to(0)
     for n in sorted(set(notes)):
         print(f"  note: {n}", file=sys.stderr)
-    return np.clip(canvas * 255 + 0.5, 0, 255).astype(np.uint8)
+    return np.clip(stack[0][2][..., :3] * 255 + 0.5, 0, 255).astype(np.uint8)
 
 
 def ref_frame(ref: Path, k: int, out: Path, n: int) -> None:
@@ -279,13 +431,15 @@ def main():
             if i == 0:
                 header = json.loads(line)
                 continue
-            n = header["fromFrame"] + i - 1
+            # each line names its frame (a dump of chosen frames is not a contiguous range)
+            m = re.match(r'\{"frame":(\d+)', line)
+            n = int(m.group(1)) if m else header["fromFrame"] + i - 1
             if n in want:
                 lists[n] = json.loads(line)
     results, cache = [], {}
     for n in want:
         if n not in lists:
-            print(f"frame {n}: not in the draw list ({header['fromFrame']}..{header['toFrame'] - 1})")
+            print(f"frame {n}: not in the draw list")
             continue
         img = composite(header, lists[n], a.public_dir, a.snap, a.src_offset, cache)
         crude, ref, sheet = a.out / f"f{n:05d}-crude.png", a.out / f"f{n:05d}-ref.png", a.out / f"f{n:05d}-sheet.png"
@@ -295,7 +449,8 @@ def main():
         r_, c_ = np.asarray(Image.open(ref).convert("RGB")).astype(np.int16), img.astype(np.int16)
         diff = np.clip(np.abs(r_ - c_) * 8, 0, 255).astype(np.uint8)
         Image.fromarray(np.concatenate([r_.astype(np.uint8), img, diff], axis=1)).resize((img.shape[1] * 3 // 2, img.shape[0] // 2)).save(sheet)
-        ops = "+".join(o["component"] + ("~" if any(e["type"] == "blur" for e in o["effects"]) else "") for o in lists[n]["ops"])
+        ops = "+".join(o["component"] + ("~" if any(e["type"] == "blur" and e["stage"] == "layer" for e in o.get("effects", [])) else "")
+                       for o in lists[n]["ops"])
         m.update(frame=n, tMs=lists[n]["tMs"], ops=ops, meanAbsDiff=round(float(np.abs(r_ - c_).mean()), 3))
         results.append(m)
         print(f"frame {n:6d}  t {lists[n]['tMs'] / 1000:8.3f}s  ssim {m['ssim']:.5f}  psnr {m['psnr'] or float('inf'):.2f} dB  mean|d| {m['meanAbsDiff']:.3f}  {ops}")

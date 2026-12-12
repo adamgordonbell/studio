@@ -12,6 +12,9 @@ import black from "./fonts/Montserrat-Black.ttf";
 import interSemiBold from "./fonts/inter-semibold.woff2";
 import interBold from "./fonts/inter-bold.woff2";
 import emoji from "./fonts/NotoColorEmoji-sbix.ttf";
+import monoSemiBold from "./fonts/JetBrainsMono-SemiBold.ttf";
+import monoBold from "./fonts/JetBrainsMono-Bold.ttf";
+import monoExtraBold from "./fonts/JetBrainsMono-ExtraBold.ttf";
 
 const BUNDLED_URLS: Record<string, string> = {
   "Montserrat-Regular.ttf": regular,
@@ -22,6 +25,9 @@ const BUNDLED_URLS: Record<string, string> = {
   "inter-semibold.woff2": interSemiBold,
   "inter-bold.woff2": interBold,
   "NotoColorEmoji-sbix.ttf": emoji,
+  "JetBrainsMono-SemiBold.ttf": monoSemiBold,
+  "JetBrainsMono-Bold.ttf": monoBold,
+  "JetBrainsMono-ExtraBold.ttf": monoExtraBold,
 };
 
 /** The caption family, then the composition's fallback chain (set by ensureFonts before anything is drawn).

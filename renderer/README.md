@@ -117,8 +117,8 @@ renderer would not do by default.
   loaded when first needed: `studio:<file>` from `--fonts`, any other path under `--public`. A character the
   caption's face lacks is looked for along the fallback chain (Studio's default: the bundled Noto Color Emoji, as
   sbix so that CoreText draws it), never in the system's fonts. A header with no `fonts` is from an older Studio:
-  the Montserrat files in `--fonts` and the system's fallback, as before. The code pill's family is the one font
-  still taken from the system when the list does not name it (Studio bundles no monospace).
+  the Montserrat files in `--fonts` and the system's fallback, as before. The code pill's face is the first family
+  of the component's stack the list has (the bundled JetBrains Mono) at the caption's weight.
 - **Captions.** The caption family (Montserrat) from the header's fonts, shaped with HarfBuzz (kerning on). The size comes from fitting the
   longest word at the regular weight, as `fitText` measures it; tokens are unbreakable boxes joined by spaces,
   wrapped greedily and centred; ascent and descent are rounded and the half-leading floored, as Blink does. The

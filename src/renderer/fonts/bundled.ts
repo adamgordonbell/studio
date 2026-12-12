@@ -21,11 +21,15 @@ export const BUNDLED_FACES: readonly BundledFace[] = [
   // for presets that name it ("font": "Inter")
   { family: "Inter", weight: 600, style: "normal", file: "inter-semibold.woff2" },
   { family: "Inter", weight: 700, style: "normal", file: "inter-bold.woff2" },
+  // a caption's code token (CAPTION_CODE_FONT names it first): the caption weights 600, 700 and 900 (→ 800)
+  { family: "JetBrains Mono", weight: 600, style: "normal", file: "JetBrainsMono-SemiBold.ttf" },
+  { family: "JetBrains Mono", weight: 700, style: "normal", file: "JetBrainsMono-Bold.ttf" },
+  { family: "JetBrains Mono", weight: 800, style: "normal", file: "JetBrainsMono-ExtraBold.ttf" },
   { family: EMOJI_FAMILY, weight: 400, style: "normal", file: "NotoColorEmoji-sbix.ttf" },
 ];
 
 /** The families a project gets with no `fonts:` (the emoji only as the fallback). */
-export const DEFAULT_FAMILIES = ["Montserrat", "Inter"];
+export const DEFAULT_FAMILIES = ["Montserrat", "Inter", "JetBrains Mono"];
 /** `fallback:` when a project says nothing; `emoji` stands for EMOJI_FAMILY. */
 export const DEFAULT_FALLBACK = ["emoji"];
 

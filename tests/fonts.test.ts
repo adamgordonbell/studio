@@ -37,7 +37,7 @@ const MONT = {
 describe("fonts: the bundled files", () => {
   it("every bundled face is in src/renderer/fonts, with a licence beside it", () => {
     for (const f of BUNDLED_FACES) expect(() => readFileSync(bundledFile(f.file))).not.toThrow();
-    for (const l of ["OFL-Montserrat.txt", "OFL-Inter.txt", "OFL-NotoColorEmoji.txt"])
+    for (const l of ["OFL-Montserrat.txt", "OFL-Inter.txt", "OFL-JetBrainsMono.txt", "OFL-NotoColorEmoji.txt"])
       expect(readFileSync(bundledFile(l), "utf-8")).toMatch(/SIL Open Font License/i);
   });
 
@@ -63,6 +63,9 @@ describe("fonts: resolution", () => {
       "Montserrat 900 studio:Montserrat-Black.ttf",
       "Inter 600 studio:inter-semibold.woff2",
       "Inter 700 studio:inter-bold.woff2",
+      "JetBrains Mono 600 studio:JetBrainsMono-SemiBold.ttf",
+      "JetBrains Mono 700 studio:JetBrainsMono-Bold.ttf",
+      "JetBrains Mono 800 studio:JetBrainsMono-ExtraBold.ttf",
       "Noto Color Emoji 400 studio:NotoColorEmoji-sbix.ttf",
     ]);
     expect(fonts[3].sha256).toBe(sha(bundledFile("Montserrat-Bold.ttf")));

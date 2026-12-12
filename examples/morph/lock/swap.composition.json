@@ -2039,6 +2039,27 @@
       "sha256": "3bbeaced3be54da6021db158059cba919f986880facdf86669c5bc743b1ad317"
     },
     {
+      "family": "JetBrains Mono",
+      "weight": 600,
+      "style": "normal",
+      "path": "studio:JetBrainsMono-SemiBold.ttf",
+      "sha256": "12d4b18fe6e1af528e4bea69cb0997aeff22f9e52fccffcf66342dd88aa32ab8"
+    },
+    {
+      "family": "JetBrains Mono",
+      "weight": 700,
+      "style": "normal",
+      "path": "studio:JetBrainsMono-Bold.ttf",
+      "sha256": "d22c4f3821d725eb01210d278d95dfcfcaadc34699a06658d47c8a5cc5830ada"
+    },
+    {
+      "family": "JetBrains Mono",
+      "weight": 800,
+      "style": "normal",
+      "path": "studio:JetBrainsMono-ExtraBold.ttf",
+      "sha256": "ee43f7507a07ed15c4bf6211d5cc78fa0bacca58e7afbc170f4b1e38a5d0cde4"
+    },
+    {
       "family": "Noto Color Emoji",
       "weight": 400,
       "style": "normal",

@@ -114,16 +114,16 @@ impl Fonts {
         Ok(tf)
     }
 
-    /// The code pill's face: the first installed of the families the component names, then the system's monospace.
-    /// (A family of the stack the draw list names comes from its fonts; Studio bundles none, so otherwise the
-    /// system's, as Chrome does: docs/fonts.md.)
-    fn mono(&mut self) -> Option<Typeface> {
+    /// The code pill's face at the caption's weight: with the list's fonts, the first family of the component's
+    /// stack that they have (Studio bundles JetBrains Mono), else none (the caption's own face) and never the
+    /// system's; a list from before: the first installed, bold, as before.
+    fn mono(&mut self, weight: u32) -> Option<Typeface> {
+        let stack = ["JetBrains Mono", "SF Mono", "Fira Code", "Menlo", "Courier New", "monospace"];
+        if let Some(set) = self.set.as_mut() {
+            return set.first_of(&stack, weight);
+        }
         if self.mono.is_none() {
-            let stack = ["JetBrains Mono", "SF Mono", "Fira Code", "Menlo", "Courier New", "monospace"];
-            self.mono =
-                self.set.as_mut().and_then(|s| s.first_of(&stack, 700)).or_else(|| {
-                    stack.iter().find_map(|f| self.mgr.match_family_style(f, skia_safe::FontStyle::bold()))
-                });
+            self.mono = stack.iter().find_map(|f| self.mgr.match_family_style(f, skia_safe::FontStyle::bold()));
         }
         self.mono.clone()
     }
@@ -269,7 +269,7 @@ pub fn layout(c: &Caption, fonts: &mut Fonts, badge: &mut dyn FnMut(&str) -> Opt
             space_before = false;
         }
         let (tf, size, pad_x, pad_y, margin) = if t.code {
-            (fonts.mono().unwrap_or_else(|| face.clone()), fs * 0.88, fs * 0.12, fs * 0.04, fs * 0.02)
+            (fonts.mono(c.font_weight).unwrap_or_else(|| face.clone()), fs * 0.88, fs * 0.12, fs * 0.04, fs * 0.02)
         } else {
             (face.clone(), fs, 0.0, 0.0, 0.0)
         };

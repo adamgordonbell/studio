@@ -169,6 +169,18 @@ mod tests {
     }
 
     #[test]
+    fn the_code_face_is_the_first_family_of_the_stack_the_list_has_at_the_nearest_weight() {
+        let h = r#"{"fonts":[
+            {"family":"JetBrains Mono","weight":700,"style":"normal","path":"studio:JetBrainsMono-Bold.ttf"},
+            {"family":"JetBrains Mono","weight":800,"style":"normal","path":"studio:JetBrainsMono-ExtraBold.ttf"}],
+            "fontFallback":[]}"#;
+        let mut set = FontSet::from_header(h, &bundled(), "/", &FontMgr::new()).unwrap().unwrap();
+        let tf = set.first_of(&["Nope Mono", "JetBrains Mono", "monospace"], 900).unwrap();
+        assert_eq!(tf.font_style().weight(), skia_safe::font_style::Weight::EXTRA_BOLD);
+        assert!(set.first_of(&["SF Mono", "monospace"], 700).is_none());
+    }
+
+    #[test]
     fn a_missing_file_is_an_error_when_it_is_used() {
         let h = r#"{"fonts":[{"family":"X","weight":400,"style":"normal","path":"nope/X.ttf"}],"fontFallback":[]}"#;
         let mut set = FontSet::from_header(h, &bundled(), "/tmp", &FontMgr::new()).unwrap().unwrap();

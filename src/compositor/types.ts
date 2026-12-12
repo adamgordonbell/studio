@@ -226,7 +226,7 @@ export interface CaptionOp {
   /** the weight the longest word's fit is measured in (400), and its file */
   fitFontWeight: number;
   fitFontFile: string;
-  /** a code token's font stack (CSS font-family: the first one installed; none is bundled) */
+  /** a code token's font stack (CSS font-family); its first family, JetBrains Mono, is bundled and in the header's fonts */
   codeFontFamily: string;
   /** line height as a multiple of the font size */
   lineHeight: number;

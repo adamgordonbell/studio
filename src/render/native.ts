@@ -81,8 +81,19 @@ function warnUnsupported(composition: Composition): void {
   if (names.length) console.warn(`⚠ the native engine does not draw: ${names.join(", ")} (they are left out)`);
 }
 
+/**
+ * A review render's settings: the frame number, time and timecode (and the script's words, from the timeline)
+ * burned into a band under each frame (renderer/src/overlay.rs), at a size and quality for watching anywhere.
+ */
+export interface ReviewStamp {
+  timeline?: string;
+  /** output px per layout px (0.5: 540p from 1080p) */
+  scale: number;
+  crf: number;
+}
+
 /** Render the composition to o.output with the native engine. Same contract as remotionRender. */
-export function nativeRender(o: RemotionRenderOptions): void {
+export function nativeRender(o: RemotionRenderOptions, review?: ReviewStamp): void {
   const propsPath = path.resolve(o.cwd, o.propsPath);
   const output = path.resolve(o.cwd, o.output);
   const publicDir = path.resolve(o.cwd, o.publicDir);
@@ -110,8 +121,9 @@ export function nativeRender(o: RemotionRenderOptions): void {
           "--fonts",
           path.join(o.cwd, "src", "renderer", "fonts"),
           "--crf",
-          String(crfFor(o.fast)),
-          ...(o.fast ? ["--scale", "0.5"] : []),
+          String(review?.crf ?? crfFor(o.fast)),
+          ...(review ? ["--scale", String(review.scale)] : o.fast ? ["--scale", "0.5"] : []),
+          ...(review ? ["--stamp", ...(review.timeline ? ["--timeline", review.timeline] : [])] : []),
         ],
         { stdio: "inherit", cwd: o.cwd },
       ),

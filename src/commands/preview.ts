@@ -29,54 +29,10 @@ export function cmdPreview(example: string, port = 3000): void {
     // No process on port — fine
   }
 
-  // Watch script.md for changes and auto-recompile (debounced). While a render holds the example's
-  // lock the recompile waits: compile rewrites composition.json and the deck videos, which the
-  // render reads by path as it goes.
-  const scriptPath = scriptFor(projectDir);
-  const outDir = getOutDir(projectDir);
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  let waitingOn: number | undefined;
-  const recompile = () => {
-    debounceTimer = null;
-    const holder = readRenderLock(outDir);
-    if (holder) {
-      if (waitingOn !== holder.pid) {
-        console.log(
-          `\n→ script.md changed; pid ${holder.pid} (${holder.command}) is rendering — recompiling when it finishes`,
-        );
-        waitingOn = holder.pid;
-      }
-      debounceTimer = setTimeout(recompile, 1000);
-      return;
-    }
-    waitingOn = undefined;
-    console.log("\n→ script or deck changed, recompiling…");
-    try {
-      ensurePipeline(example);
-      propsFor(projectDir, "proxy");
-      console.log("→ recompiled — refresh browser");
-    } catch (err: unknown) {
-      console.error("→ compile error:", (err as Error).message);
-    }
-  };
-  // Watch the script's folder for its name, not the file: an editor that saves by writing a new file and renaming
-  // it over the old one leaves a watcher on the file itself holding the old one, deaf to every later save.
-  const watcher = watch(path.dirname(scriptPath), { persistent: false }, (_event, file) => {
-    if (file !== path.basename(scriptPath)) return;
-    if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(recompile, 300);
+  const projectWatch = watchProject(example, projectDir, () => {
+    propsFor(projectDir, "proxy");
+    console.log("→ recompiled — refresh browser");
   });
-
-  // The deck too: a slide or component edit re-renders the slides it touches (cached per slide) and the preview
-  // picks the new deck video up on refresh.
-  const deckDir = path.join(projectDir, "deck");
-  const deckWatcher = existsSync(deckDir)
-    ? watch(deckDir, { persistent: false, recursive: true }, (_event, file) => {
-        if (!file || /(^|\/)(node_modules|dist|\.)/.test(file) || !/\.(md|vue|css|ts)$/.test(file)) return;
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(recompile, 300);
-      })
-    : undefined;
 
   // Launch Remotion Studio (blocks until Ctrl-C)
   const studio = spawn(
@@ -93,11 +49,84 @@ export function cmdPreview(example: string, port = 3000): void {
   );
   if (stale) {
     console.log("\n→ showing the last compile; compiling now…");
-    debounceTimer = setTimeout(recompile, 3000);
+    projectWatch.soon(3000);
   }
   studio.on("close", () => {
-    if (debounceTimer) clearTimeout(debounceTimer);
-    watcher.close();
-    deckWatcher?.close();
+    projectWatch.close();
   });
+}
+
+export interface ProjectWatch {
+  /** recompile after `ms` (debounced with the watchers) */
+  soon(ms: number): void;
+  close(): void;
+}
+
+/**
+ * Recompile when script.md or the project's deck changes (debounced), then call `after`. While a render holds the
+ * project's lock the recompile waits: compile rewrites composition.json and the deck videos, which the render reads
+ * by path as it goes. `status` hears each step (compiling, done, failed: …) for a preview window to show.
+ */
+export function watchProject(
+  example: string,
+  projectDir: string,
+  after: () => void,
+  status: (line: string) => void = () => undefined,
+): ProjectWatch {
+  const scriptPath = scriptFor(projectDir);
+  const outDir = getOutDir(projectDir);
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let waitingOn: number | undefined;
+  const recompile = () => {
+    debounceTimer = null;
+    const holder = readRenderLock(outDir);
+    if (holder) {
+      if (waitingOn !== holder.pid) {
+        console.log(
+          `\n→ script.md changed; pid ${holder.pid} (${holder.command}) is rendering — recompiling when it finishes`,
+        );
+        status(`waiting for a render (pid ${holder.pid}) before recompiling`);
+        waitingOn = holder.pid;
+      }
+      debounceTimer = setTimeout(recompile, 1000);
+      return;
+    }
+    waitingOn = undefined;
+    console.log("\n→ script or deck changed, recompiling…");
+    status("recompiling…");
+    try {
+      ensurePipeline(example);
+      after();
+      status("");
+    } catch (err: unknown) {
+      console.error("→ compile error:", (err as Error).message);
+      status(`compile failed: ${(err as Error).message.split("\n")[0]}`);
+    }
+  };
+  const soon = (ms: number) => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(recompile, ms);
+  };
+  // Watch the script's folder for its name, not the file: an editor that saves by writing a new file and renaming
+  // it over the old one leaves a watcher on the file itself holding the old one, deaf to every later save.
+  const watcher = watch(path.dirname(scriptPath), { persistent: false }, (_event, file) => {
+    if (file !== path.basename(scriptPath)) return;
+    soon(300);
+  });
+  // The deck too: a slide or component edit re-renders the slides it touches (cached per slide).
+  const deckDir = path.join(projectDir, "deck");
+  const deckWatcher = existsSync(deckDir)
+    ? watch(deckDir, { persistent: false, recursive: true }, (_event, file) => {
+        if (!file || /(^|\/)(node_modules|dist|\.)/.test(file) || !/\.(md|vue|css|ts)$/.test(file)) return;
+        soon(300);
+      })
+    : undefined;
+  return {
+    soon,
+    close: () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      watcher.close();
+      deckWatcher?.close();
+    },
+  };
 }

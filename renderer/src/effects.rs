@@ -6,7 +6,9 @@
 //! drawn as it always was (the measured grade as a colour matrix on the paint), so lists without them render the
 //! same pixels. With either, the picture is drawn as one shader chain, in the source's own coordinates:
 //!
-//!     image ─▶ grade (the same matrix) ─▶ look (look.sksl) ─▶ teeth (teeth.sksl) ─▶ local matrix crop → dst
+//! ```text
+//! image ─▶ grade (the same matrix) ─▶ look (look.sksl) ─▶ teeth (teeth.sksl) ─▶ local matrix crop → dst
+//! ```
 //!
 //! The teeth pass comes last, as `prep lut` before `prep whiten` did: a warm look would yellow the teeth again.
 use crate::drawlist::{Effect, Look, Picture, Teeth};

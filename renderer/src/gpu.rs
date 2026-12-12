@@ -546,6 +546,14 @@ pub mod metal_backend {
             self._device.as_ptr() as *mut _
         }
 
+        /// The queue Skia draws on: the preview presents its window's drawable on it, after the frame's drawing.
+        pub fn queue(&self) -> &metal::CommandQueue {
+            &self._queue
+        }
+        pub fn metal_device(&self) -> &metal::Device {
+            &self._device
+        }
+
         pub fn surface(&mut self, info: &ImageInfo) -> Result<Surface> {
             gpu::surfaces::render_target(
                 &mut self.ctx,

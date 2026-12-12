@@ -208,6 +208,9 @@ fn parse_showinfo(stderr: impl Read, tx: std::sync::mpsc::Sender<f64>, name: Str
                     return;
                 }
             }
+        } else if line.trim_start().starts_with("Input #") || line.contains("non monotonically increasing dts") {
+            // the banner names the file, whose name may say "error"; and an alpha WebM's second stream repeats a
+            // timestamp, which the muxer notes on every frame and which changes nothing we read
         } else if line.contains("rror") || line.contains("nvalid") || line.contains("o such file") {
             eprintln!("ffmpeg ({name}): {line}");
         }

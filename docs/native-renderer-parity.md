@@ -1,6 +1,131 @@
 # Native renderer parity
 
-The native renderer replaces Remotion only where it draws the same frames. This page is how that is checked.
+The native renderer (`renderer/`, `motion render --engine=native`) is meant to be a drop-in for Remotion: the same
+compositions, the same output file, much faster. This page says how close it is, what differs on purpose, and how
+that is checked.
+
+## Where it stands
+
+**The bar.** A frame matches when nothing is visibly wrong: the right source frame, every layer and caption
+present, the right colour, nothing more than about a pixel out of place. SSIM against a Remotion still is the guide
+for finding frames to look at, not a target. Sub-pixel placement and the exact resampling of small pictures are
+details of the old engine and are not matched.
+
+**The result.** On sample frames of all 20 locked compositions of the real projects (721 frames, chosen at
+switches, PiP moves, overlays, captions and punch-ins), every frame renders, every component on screen is in the
+draw list, and no frame shows a wrong frame, a missing layer or a wrong colour. Lossless native frames against
+lossless Remotion stills, both at 1080:
+
+| composition | frames | mean SSIM | min SSIM | under 0.98 | lowest frame |
+|---|---|---|---|---|---|
+| delivery-short/agents-short | 40/40 | 0.9937 | 0.9816 | 0 | f2170: shot pr-title.mp4 6 frames in |
+| delivery-short/delivery-short | 40/40 | 0.9946 | 0.9896 | 0 | f253: pip region move end |
+| delivery-short/full-short | 40/40 | 0.9944 | 0.9886 | 0 | f406: seam punch-in: last frame before |
+| deploy-in-5/pip-test | 28/28 | 0.9942 | 0.9868 | 0 | f161: caption page 6 start |
+| deploy-in-5/short | 40/40 | 0.9952 | 0.9900 | 0 | f4325: caption page 18 start |
+| deploy-in-5/wide | 20/20 | 0.9934 | 0.9673 | 2 | f9504: jump zoom: middle |
+| kubecon-promo/kubecon-promo | 20/20 | 0.9958 | 0.9945 | 0 | f908: evenly spaced |
+| mazinaw-race-video/ae | 40/40 | 0.9961 | 0.9909 | 0 | f2: cut: first frame after |
+| mazinaw-race-video/mazinaw-race | 40/40 | 0.9958 | 0.9925 | 0 | f5: PiP scale enter middle |
+| pulumi-delivery-as-code/agents | 40/40 | 0.9966 | 0.9902 | 0 | f3679: seam in deck.mp4: first frame after |
+| pulumi-delivery-as-code/delivery | 40/40 | 0.9963 | 0.9888 | 0 | f11: fade switch end |
+| pulumi-delivery-as-code/full | 40/40 | 0.9979 | 0.9938 | 0 | f971: pip region move start |
+| pulumi-delivery-as-code/slidev-demo | 40/40 | 0.9959 | 0.9769 | 1 | f2537: pip region move end |
+| studio-interview/short | 21/21 | 0.9929 | 0.9904 | 0 | f1594: shot region move end |
+| studio-interview/talk | 40/40 | 0.9952 | 0.9894 | 0 | f18340: shot region move start |
+| temporal-video/temporal-frame | 32/32 | 0.9947 | 0.9898 | 0 | f6: cut: last frame before |
+| what-is/change-failure-rate | 40/40 | 0.9975 | 0.9944 | 0 | f5: PiP scale enter middle |
+| what-is/deployment-frequency | 40/40 | 0.9975 | 0.9852 | 0 | f5812: random |
+| what-is/lead-time | 40/40 | 0.9966 | 0.9850 | 0 | f2027: jump zoom: middle |
+| what-is/mean-time-to-restore | 40/40 | 0.9972 | 0.9924 | 0 | f531: pip region move start |
+| **all 20** | 721 | 0.9957 | 0.9673 | 3 | |
+
+For scale: Remotion's own mp4 against its own lossless frames scores 0.989.
+
+**What the lowest frames are.** The lowest frame of every composition, and every frame under 0.985, was looked
+at. They are one of three things, none a fault:
+
+- *Sub-pixel placement* (deploy-in-5/wide f9494 and f9504, what-is/lead-time f2027, what-is/deployment-frequency f5812, slidev-demo f2537, the
+  frames at the end of a region move or either side of a punch-in). Chrome snaps a box that is laid out with
+  left/top/width/height to whole pixels before it scales it; `evaluate()` keeps the fractions. The picture is
+  0.4 to 0.8 px from Remotion's. Shifting the native frame by that much takes the error away (mean squared error
+  118 to 3 on the jump zoom), so the content is the same.
+- *Small pictures of 4K sources* (slidev-demo f2987: a 4K capture at 0.29 of its size). Remotion's is slightly
+  sharper on small text. Between 0.5 and 1 the two are equally sharp to three digits.
+- *Text edges* (captions: deploy-in-5/pip-test f161, agents-short). Same glyphs, same positions, different
+  anti-aliasing at the outline of the stroke.
+
+**Fixed on the way** (each showed up as a low frame first):
+
+| What | Where it showed | Now |
+|---|---|---|
+| The source frame was picked a millisecond early | Temporal PiP, 16 frames in the first slice | `floor((t + 1 ms) × fps)`, by the file's timestamps |
+| An emoji in a caption drew as a box | deploy-in-5/short, 0.956 | falls back to the system's emoji face; 0.990 |
+| A 1920 px recording in a 1917.4 px region was a quarter-pixel soft | deploy-in-5/wide, 0.978 | an unscaled picture lands on whole pixels; 0.996 |
+| The same for a 4K recording at exactly half size | temporal-frame f8225, 0.981 | 0.994 |
+| A `fit=frame` PiP larger than the frame was drawn square | what-is/change-failure-rate f1250, 0.72 | the op carries the box as a clip |
+
+## Full renders
+
+Through the same code path as `motion render --engine=native`, on copies of the projects (nothing is written
+into a project):
+
+| Project | Frames | How | Native | Remotion |
+|---|---|---|---|---|
+| kubecon-promo | 992 | the render call alone | 46 s (22 fps) | 585 s, 12.7 times as long |
+| temporal-video `temporal-frame` | 14,981 | `studio render temporal-frame --engine=native`, cold cache | 32 min 39 s in all: 26 min 23 s drawing (9.5 fps), the rest compile, deck capture and hashing | not re-run |
+| pulumi-delivery-as-code `full` | 5,299 | `studio render full --engine=native`, cold cache | 13 min 45 s in all: 11 min 6 s drawing (8.0 fps) | not re-run |
+
+The two project renders ran while the machine was shared with other heavy jobs (load average over 100), so their
+speeds are a floor; kubecon-promo's 22 fps was measured under the same kind of load.
+
+Both project renders went through every step a Remotion render does: transcript sync, face bounds, edit map and
+seam snaps, the deck build and capture, graphics, pre-cut sound, the composition and lock, input hashing, the
+render, `out/<script>.mp4`, cache collection and the loudness line. Watched against the delivered videos, the
+layouts, PiP moves, slides, graphics, punch-ins and end card are the same. Neither project has captions; the
+caption frames were checked in the sample (deploy-in-5, delivery-short).
+
+`--changed` after an edit to one shot of `temporal-frame` re-rendered 359.07 to 368.37 s (516 frames with the
+keyframe margins, 69 s) and spliced it by copy; the rest of the file is bit-identical to the first render.
+`scripts/native-range-test.sh` checks `--range` and `--changed` against a fresh full render.
+
+The file is what Remotion writes: H.264 High, yuvj420p, full-range BT.601 tags, 30 fps on a 90 kHz timescale,
+faststart, AAC 48 kHz stereo. On kubecon-promo the sound is sample-aligned with Remotion's (lag 0, correlation
+0.9998). Encode against encode, the two renders score SSIM 0.971 (two x264 passes over camera grain); Temporal's
+native render against Remotion's existing encode scores 0.989 over 1,800 frames, with no drift.
+
+## Differences from a Remotion render
+
+What a native render does differently, seen from the command line:
+
+| | Remotion | Native |
+|---|---|---|
+| Output, `out/` layout, `output.built.json` | | the same; the record also says `"engine": "native"` |
+| Beside the output while rendering | Remotion's bundle and temp frames | `output.partial.mp4.drawlist.jsonl`, the frames as a draw list |
+| Progress line | Remotion's | `rendered n/N frames, x fps`, then the backend used |
+| Video bitrate at CRF 14 | 11.4 Mb/s (kubecon-promo) | 9.4 Mb/s: the same x264 settings on slightly different pixels |
+| Sound | AAC at 317 kb/s | AAC at about 255 kb/s: ffmpeg's encoder asked for 320k, against Remotion's; same samples, lag 0 |
+| A switch of engine on an existing output | | `--changed` and `--range` render in full once, so that one file never mixes two engines |
+| Components with no ops | drawn | left out, and named in the log |
+| Graphics (`graphics/`), deck capture | Chrome | still Chrome: they are inputs to the composition, made before the render by either engine |
+
+Two things about setup, neither a difference in output:
+
+- A project whose `studio.yaml` pins a Studio commit runs that commit, which has no native engine until the pin
+  moves. `STUDIO_DEV=1` (or `studio --dev`) runs the working checkout.
+- The binary is built once with `cargo build --release` in `renderer/` (see `renderer/README.md`); `motion render
+  --engine=native` fails with that instruction when it is missing. `STUDIO_RENDER_BIN` points at another build.
+
+The delivered `out/*.mp4` of the older projects are 8-bit limited-range files at about half the bitrate. They were
+made by earlier code; a Remotion render today writes full-range `yuvj420p` at CRF 14, and the native engine
+writes the same.
+
+## What is not drawn
+
+`evaluate()` draws every component the 20 locked compositions use. The React-drawn overlays that none of them
+uses (cards, panels, title pills, list overlays, confetti and the rest of `src/renderer/components/`) have no ops:
+a composition that uses one renders without it, and `motion render --engine=native` prints which components were
+left out. The header of a draw list names them under `unsupported`.
 
 ## The parity harness
 

@@ -36,6 +36,12 @@ interface PlanFrame {
   moving?: boolean;
   /** also render the frame with its captions */
   captions?: boolean;
+  /**
+   * "parity": compare with the harness's reference of the frame (scripts/native-parity.ts refs, under
+   * <parity>/<project>/<script>/ref) instead of rendering a still. Those have their captions in, so a frame
+   * with a caption on it scores lower than the picture deserves.
+   */
+  ref?: "parity";
   note?: string;
 }
 
@@ -48,6 +54,7 @@ function arg(name: string, dflt: string): string {
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const out = path.resolve(arg("out", path.join(os.homedir(), "sandbox/studio-next/eval")));
 const projects = path.resolve(arg("projects", path.join(os.homedir(), "para/projects")));
+const parity = path.resolve(arg("parity", path.join(os.homedir(), "sandbox/studio-next/parity")));
 const only = arg("only", "");
 const plan = (JSON.parse(readFileSync(process.argv[2], "utf-8")) as { frames: PlanFrame[] }).frames.filter(
   (f) => !only || f.comp.includes(only) || f.variant.includes(only),
@@ -104,24 +111,30 @@ interface Result extends PlanFrame {
 async function main(): Promise<void> {
   mkdirSync(out, { recursive: true });
   const byComp = new Map<string, PlanFrame[]>();
-  for (const f of plan) byComp.set(f.comp, [...(byComp.get(f.comp) ?? []), f]);
+  for (const f of plan) {
+    const key = f.ref ? `${f.comp}@${f.ref}` : f.comp;
+    byComp.set(key, [...(byComp.get(key) ?? []), f]);
+  }
   const bundle = flag("no-stills") ? "" : ensureBundle();
   const resultsFile = path.join(out, "results.json");
   const results: Record<string, Result> = existsSync(resultsFile)
     ? (JSON.parse(readFileSync(resultsFile, "utf-8")) as Record<string, Result>)
     : {};
 
-  for (const [comp, frames] of byComp) {
+  for (const [key, frames] of byComp) {
+    const comp = frames[0].comp;
     try {
-      await one(comp, frames);
+      await one(comp, frames, key.endsWith("@parity"));
     } catch (e) {
       console.error(`${comp} failed: ${(e as Error).stack ?? String(e)}`);
     }
   }
 
-  async function one(comp: string, frames: PlanFrame[]): Promise<void> {
+  async function one(comp: string, frames: PlanFrame[], fromParity: boolean): Promise<void> {
     const [project, script] = comp.split("/");
-    const name = `${project}-${script}`;
+    const base = `${project}-${script}`;
+    const name = `${base}${fromParity ? "-parity" : ""}`;
+    const refName = (n: number): string => (fromParity ? `f${String(n).padStart(5, "0")}.png` : `element-${n}.png`);
     const composition = JSON.parse(
       readFileSync(path.join(projects, project, "lock", `${script}.composition.json`), "utf-8"),
     ) as Composition;
@@ -138,9 +151,9 @@ async function main(): Promise<void> {
     const wanted = [...new Set(frames.map((f) => f.frame))].sort((a, b) => a - b);
 
     // Remotion stills
-    const refDir = path.join(out, "ref", name);
+    const refDir = fromParity ? path.join(parity, project, script, "ref") : path.join(out, "ref", name);
     const capDir = path.join(out, "ref-captions", name);
-    if (!flag("no-stills")) {
+    if (!flag("no-stills") && !fromParity) {
       const jobs: { frame: number; output: string; props: Composition }[] = [];
       for (const n of wanted) {
         const output = path.join(refDir, `element-${n}.png`);
@@ -184,7 +197,7 @@ async function main(): Promise<void> {
     }
 
     // draw lists for the same frames
-    const sourcesFile = path.join(out, "sources", `${name}.json`);
+    const sourcesFile = path.join(out, "sources", `${base}.json`);
     let sources: Sources;
     if (existsSync(sourcesFile)) sources = JSON.parse(readFileSync(sourcesFile, "utf-8")) as Sources;
     else {
@@ -205,23 +218,13 @@ async function main(): Promise<void> {
         .join("\n") + "\n",
     );
 
-    if (flag("no-validate")) return;
+    const scored = wanted.filter((n) => existsSync(path.join(refDir, refName(n))));
+    if (flag("no-validate") || !scored.length) return;
     const valDir = path.join(out, "validate", name);
     try {
       execFileSync(
         path.join(root, "scripts/compositor-validate.py"),
-        [
-          "--drawlist",
-          dlFile,
-          "--public-dir",
-          pub,
-          "--ref",
-          refDir,
-          "--frames",
-          wanted.filter((n) => existsSync(path.join(refDir, `element-${n}.png`))).join(","),
-          "--out",
-          valDir,
-        ],
+        ["--drawlist", dlFile, "--public-dir", pub, "--ref", refDir, "--frames", scored.join(","), "--out", valDir],
         { stdio: ["ignore", "inherit", "inherit"] },
       );
     } catch (e) {
@@ -233,7 +236,8 @@ async function main(): Promise<void> {
     };
     for (const f of frames) {
       const m = v.frames.find((x) => x.frame === f.frame);
-      results[`${f.comp}@${f.frame}`] = {
+      if (!m) continue; // no reference for the frame
+      results[`${f.comp}@${f.frame}@${f.variant}${fromParity ? "@parity" : ""}`] = {
         ...f,
         ops: m?.ops,
         ssim: m?.ssim,
@@ -253,7 +257,7 @@ async function main(): Promise<void> {
     "|---|---|---|---|---|---|---|",
     ...rows.map(
       (r) =>
-        `| ${r.variant} | ${r.comp} | ${r.frame} | ${r.ops ?? ""} | ${r.ssim?.toFixed(4) ?? "n/a"} | ${r.psnr?.toFixed(1) ?? "n/a"} | ${[r.moving ? "moving" : "", r.note ?? ""].filter(Boolean).join("; ")} |`,
+        `| ${r.variant} | ${r.comp} | ${r.frame} | ${r.ops ?? ""} | ${r.ssim?.toFixed(4) ?? "n/a"} | ${r.psnr?.toFixed(1) ?? "n/a"} | ${[r.moving ? "moving" : "", r.ref === "parity" ? "harness reference" : "", r.note ?? ""].filter(Boolean).join("; ")} |`,
     ),
   ].join("\n");
   writeFileSync(path.join(out, "results.md"), md + "\n");

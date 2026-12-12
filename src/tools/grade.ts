@@ -245,3 +245,16 @@ export function compileGrade(
   console.log(`Grade: measured ${o.name} (${o.kind}) ${formatGrade("", g).slice(2)}, frame at ${g.atS.toFixed(1)} s`);
   return { gain: g.gain, black: g.black, scale: g.scale };
 }
+
+/**
+ * Whether a recording's take record says teeth whitening was baked into its file (`prep whiten`: picture.whiten
+ * a strength, for picture.file). The teeth effect (docs/effects.md) is then not applied again on top.
+ */
+export function whitenedByTake(video: string, dirs: string[]): string | undefined {
+  for (const dir of new Set(dirs)) {
+    const pic = readTake(dir)?.picture;
+    if (pic?.file && path.resolve(dir, pic.file) === path.resolve(video) && pic.whiten && pic.whiten !== "off")
+      return pic.whiten;
+  }
+  return undefined;
+}

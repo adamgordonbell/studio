@@ -50,7 +50,47 @@ export interface BlurEffect {
   group?: string;
 }
 
-export type Effect = GradeEffect | BlurEffect;
+/**
+ * A colour look (studio.yaml `effects: <recording>: grade:`, docs/effects.md), after the measured grade. Native
+ * renderer only. Each field is optional and its absence is the identity. On gamma-encoded RGB 0..1, in this order:
+ *   1. exposure (stops) and white balance (temperature, tint: −1..1), as gains in linear light
+ *   2. contrast about `pivot` (0.435, mid grey), then saturation (Rec. 709 luma kept)
+ *   3. lift / gamma / gain per channel: out = (gain × (x + lift × (1 − x)))^(1/gamma)
+ *   4. a 3D LUT (.cube, a file under the public dir), mixed in at lutMix
+ */
+export interface LookEffect {
+  type: "look";
+  exposure?: number;
+  temperature?: number;
+  tint?: number;
+  contrast?: number;
+  pivot?: number;
+  saturation?: number;
+  lift?: [number, number, number];
+  gamma?: [number, number, number];
+  gain?: [number, number, number];
+  lut?: string;
+  lutMix?: number;
+}
+
+/**
+ * Teeth whitening inside the mouth (docs/effects.md). Native renderer only. `mouth` is the open mouth's outline for
+ * this op's source frame, in source pixels (x, y, x, y, …, a closed curve): from the recording's mouth track
+ * (src/tools/mouth.ts), picked at srcTimeMs. With no outline (no face, the mouth closed) evaluate() leaves the
+ * effect out. Within the outline, feathered by `feather` px, pixels that are light (L* above `cavity`) and more
+ * yellow than red (teeth, not lips or gums) lose `strength` of their yellow (b*) and 0.3 × strength of their red
+ * (a*), and gain strength × `lift` L*. strength 0 changes nothing.
+ */
+export interface TeethEffect {
+  type: "teeth";
+  strength: number;
+  lift: number;
+  cavity: number;
+  feather: number;
+  mouth: number[];
+}
+
+export type Effect = GradeEffect | LookEffect | TeethEffect | BlurEffect;
 
 /**
  * CSS opacity on a container (an image stack fading as a whole, a card inside it popping in). Consecutive ops that
@@ -119,7 +159,7 @@ export interface DrawOp {
   cornerRadius: { rx: number; ry: number };
   /** 0..1, applied to the finished layer (after effects, border and clip) */
   opacity: number;
-  /** in order: grade on the picture, blur (see BlurEffect.stage) */
+  /** in order: grade, look and teeth on the picture, then blur (see BlurEffect.stage) */
   effects: Effect[];
   /** CSS mix-blend-mode when not normal (a deck region with blend: screen) */
   blend?: string;

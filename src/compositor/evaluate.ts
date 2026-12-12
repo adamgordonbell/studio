@@ -61,6 +61,7 @@ import { STACK_CARD, stackBackground, stackCardAt, stackCards, stackCardSize, st
 import { fullFrameCamera } from "./video-geometry";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
+import { mouthAt, type MouthTrack } from "./mouth";
 import type {
   AudioTrack,
   CaptionOp,
@@ -71,12 +72,14 @@ import type {
   Effect,
   FillOp,
   GradeEffect,
+  LookEffect,
   Op,
   OpLayer,
   Rect,
   RoundClip,
   SourceInfo,
   Sources,
+  TeethEffect,
 } from "./types";
 
 /** Must match src/renderer/Root.tsx */
@@ -86,6 +89,9 @@ export interface EvalContext {
   /** every source file the composition plays (./probe.ts reads them with ffprobe) */
   sources: Sources;
   fps?: number;
+  /** the mouth tracks the composition's teeth effects name (props.teeth.track), by that path (src/tools/mouth.ts
+   *  loadMouthTracks). A teeth effect whose track is not here draws nothing. */
+  mouths?: Record<string, MouthTrack>;
 }
 
 type Props = Record<string, unknown>;
@@ -136,7 +142,7 @@ interface OpParts {
   placed: Placed | null;
   radius?: { rx: number; ry: number };
   opacity?: number;
-  effects?: Effect[];
+  effects?: (Effect | TeethDecl)[];
   blend?: string;
   border?: DrawOp["border"];
   shadow?: DrawOp["shadow"];
@@ -172,7 +178,7 @@ function op(parts: OpParts, ctx: EvalContext): DrawOp[] {
       dst: roundRect(parts.placed.dst),
       cornerRadius: { rx: r3(parts.radius?.rx ?? 0), ry: r3(parts.radius?.ry ?? 0) },
       opacity: Math.min(1, parts.opacity ?? 1),
-      effects: parts.effects ?? [],
+      effects: resolveEffects(parts.effects ?? [], parts.srcTimeMs, info, ctx),
       ...(parts.blend ? { blend: parts.blend } : {}),
       ...(parts.border ? { border: parts.border } : {}),
       ...(parts.shadow ? { shadow: parts.shadow } : {}),
@@ -184,9 +190,45 @@ function op(parts: OpParts, ctx: EvalContext): DrawOp[] {
   ];
 }
 
-function gradeOf(props: Props): GradeEffect[] {
+/** A teeth effect as the composition declares it (props.teeth, src/pipeline.ts applyEffects): the mouth comes from
+ *  its track at the op's source time (resolveEffects). */
+type TeethDecl = Omit<TeethEffect, "mouth"> & { track: string };
+
+/**
+ * The colour effects an entry's picture carries, in the order they apply: the measured grade (props.grade), the look
+ * (props.look) and teeth whitening (props.teeth). The last two are set in studio.yaml `effects:` (docs/effects.md).
+ */
+function gradeOf(props: Props): (GradeEffect | LookEffect | TeethDecl)[] {
   const g = props.grade as { gain: [number, number, number]; black: number; scale: number } | undefined;
-  return g ? [{ type: "grade", gain: g.gain, black: g.black, scale: g.scale }] : [];
+  const look = props.look as Omit<LookEffect, "type"> | undefined;
+  const teeth = props.teeth as Omit<TeethDecl, "type"> | undefined;
+  return [
+    ...(g ? [{ type: "grade" as const, gain: g.gain, black: g.black, scale: g.scale }] : []),
+    ...(look ? [{ type: "look" as const, ...look }] : []),
+    ...(teeth && teeth.strength > 0 ? [{ type: "teeth" as const, ...teeth }] : []),
+  ];
+}
+
+/** Teeth whitening gets this frame's mouth outline in the source's pixels, or is left out (no open mouth then). */
+function resolveEffects(
+  effects: (Effect | TeethDecl)[],
+  srcTimeMs: number,
+  info: SourceInfo,
+  ctx: EvalContext,
+): Effect[] {
+  const out: Effect[] = [];
+  for (const e of effects) {
+    if (e.type !== "teeth" || !("track" in e)) {
+      out.push(e);
+      continue;
+    }
+    const track = ctx.mouths?.[e.track];
+    const mouth = track && !info.still ? mouthAt(track, srcTimeMs, info.width, info.height) : undefined;
+    if (!mouth) continue;
+    const { track: _track, ...rest } = e;
+    out.push({ ...rest, mouth });
+  }
+  return out;
 }
 
 // --- video (ContinuousVideo.tsx) ---
@@ -362,7 +404,7 @@ function videoRunOp(
 
   // A sliding shot is blurred on its own; a push blurs both shots as one layer (pushBlur, from the caller)
   const slide = run.incoming?.type === "slide" ? motionBlurSigmas(switchVelocity(run.incoming, n, W, H)) : null;
-  const effects: Effect[] = [
+  const effects: (Effect | TeethDecl)[] = [
     ...gradeOf(props),
     ...(slide ? [{ type: "blur" as const, ...slide, stage: "layer" as const }] : []),
     ...pushBlur,
@@ -554,7 +596,7 @@ function pipOps(at: EntryAt): DrawOp[] {
   }
   const info = sourceOf(src, ctx);
   let placed = clipTo(fit(info.width, info.height, element, "cover", held), element);
-  const effects: Effect[] = [...gradeOf(props)];
+  const effects: (Effect | TeethDecl)[] = [...gradeOf(props)];
   // the slide's blur on the picture, scaled up a little so the blurred edge doesn't show what's behind; the
   // script's zoom verbs push in on the face
   if (placed && (box?.b || verbZoom !== 1)) {

@@ -2,7 +2,7 @@
 
 The native render backend: a draw list in, an H.264 file (or PNGs) out. Rust + Skia (Ganesh on Metal, or Skia's
 CPU rasteriser), with ffmpeg subprocesses for decode and encode. It draws what Remotion draws, to within rounding,
-several times faster. `motion render --engine=native` runs it; Remotion remains the default.
+several times faster. It is Studio's default engine; `--engine=remotion` renders with Remotion instead.
 
 How close and how fast, per composition: [docs/native-renderer-parity.md](../docs/native-renderer-parity.md).
 
@@ -15,7 +15,9 @@ already uses).
     cargo build --release        # the first build compiles or downloads Skia: minutes
     cargo test
 
-The binary is `renderer/target/release/studio-render`. Studio looks there, or at `$STUDIO_RENDER_BIN`.
+The binary is `renderer/target/release/studio-render`. Studio looks there, or at `$STUDIO_RENDER_BIN`. When it is
+missing and no engine was asked for, a render builds it (`cargo build --release` here, when cargo is on PATH) or,
+without cargo, renders with Remotion and says how to build it; `--engine=native` fails with the instruction.
 
 A commit that touches `renderer/` runs `cargo fmt --check` and `cargo test` before it lands (`lefthook.yml`,
 through `scripts/renderer-check.sh`); other commits skip both. They need the pinned toolchain's cargo first on
@@ -25,12 +27,17 @@ version's, they are skipped with a line saying so. `rustfmt.toml` sets the 120 c
 
 ## Run
 
-Through Studio:
+Through Studio, by default:
 
-    motion render <project> --engine=native            # also with --fast, --range, --changed
-    motion still 12.5 1:31 <project> --engine=native
-    motion clip 300-450 <project> --engine=native
-    STUDIO_ENGINE=native motion render <project>       # the same, from the environment
+    motion render <project>                            # also with --fast, --range, --changed
+    motion still 12.5 1:31 <project>                   # and clip, filmstrip, compare
+    motion render <project> --engine=remotion          # Remotion instead
+    STUDIO_ENGINE=remotion motion render <project>     # the same, from the environment
+    motion render <project> --engine=native            # native, even with components it does not draw
+
+Without `--engine`, a render whose frames use a component `evaluate()` has no ops for goes to Remotion, with a
+warning naming the components. `still`, `clip`, `filmstrip` and `compare` look only at the frames they draw.
+`--engine=native` (or `STUDIO_ENGINE=native`) renders natively anyway and leaves those components out.
 
 A `--range` or `--changed` render uses the engine the output was rendered with (recorded in `.built.json`), unless
 `--engine` says otherwise. Pieces from the two engines differ by a rounding step at the joins and are not encoded
@@ -125,9 +132,9 @@ renderer would not do by default.
 
 ## Known gaps
 
-See the parity doc for the measured list. In short: anything `evaluate()` reports under `unsupported` in the
-list's header is left out of the frame (Studio prints a warning naming the components), and Remotion-only overlays
-(cards, panels, title pills and other DOM components) are not drawn.
+See the parity doc for the measured list. In short: Remotion-only overlays (cards, panels, title pills and other
+DOM components) have no ops. `evaluate()` reports them under `unsupported` in the list's header; a default render
+that would show one goes to Remotion, and `--engine=native` leaves them out of the frame, naming them.
 
 ## Environment
 

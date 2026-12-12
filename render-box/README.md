@@ -132,6 +132,7 @@ Found the hard way; each one cost a failed or slow render.
 
 | Setting | Why |
 |---|---|
+| `STUDIO_ENGINE=remotion` | Studio's default engine is the native renderer, but the box has no Rust toolchain and is set up and measured for Remotion. Every setting below is Remotion's. |
 | `TMPDIR=/dev/shm/tmp` | Remotion writes every frame to its temp dir. At 4k that pinned the gp3 volume at its 125 MB/s cap (41% iowait, disk 98% busy): **315 s → 70 s** for a 20 s slice once moved to RAM. |
 | 8 processes × 8 tabs (`STUDIO_RENDER_SHARDS`, `STUDIO_RENDER_CONCURRENCY`; override per render) | One Remotion process caps at one thread (Chrome IO, then the encoder) while the box sits ~88% idle. 8 × 8 rendered a 60 s 4K slice in 74 s against 155 s for 1 × 32, at 74% box CPU; more processes didn't help ([render-performance](../docs/render-performance.md#the-render-box)). The box-only `remotion.config.ts` concurrency (32) applies only when not sharded. |
 | `REMOTION_OFFTHREAD_VIDEO=1` | The renderer plays video with `@remotion/media`'s `<Video>`, which decodes in every tab, in software on a box with no GPU: 8× slower here ([render-performance](../docs/render-performance.md#the-render-box)). This plays it with `<OffthreadVideo>` instead (`src/renderer/SrcVideo.tsx`); the two show the same frames. |

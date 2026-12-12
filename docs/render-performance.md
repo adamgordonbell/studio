@@ -16,9 +16,24 @@ Run it again for the warm path. `STUDIO_CACHE` also re-points the project's `.st
 
 What it does not see: time inside a subprocess (a sharded render is one span; for ffmpeg use `samply record ffmpeg …`, for the TypeScript `node --cpu-prof --import tsx src/cli.ts …`), and work Remotion does inside this process (`still` shows as the command's own time).
 
+## The native engine
+
+A render draws with the native renderer unless told `--engine=remotion` ([architecture.md § Render](architecture.md#render)). The command's own steps are the same for both engines (sync, face bounds, deck capture, graphics, pre-cut sound, the composition, input hashing, the encode's settings); what changes is the drawing. `STUDIO_TRACE` shows it as two spans, `draw list` (`evaluate()` for every frame, written to a JSONL file beside the output) and `studio-render` (decode, draw, encode). `studio-render --stats <file.json>` breaks the second down.
+
+Measured so far, all in [native-renderer-parity.md § Full renders](native-renderer-parity.md#full-renders), on a machine shared with other heavy jobs (load average over 100), so the speeds are a floor:
+
+| Render | Native | Remotion |
+|---|---|---|
+| kubecon-promo, 992 frames, the render call alone | 46 s (22 fps) | 585 s |
+| temporal-video `temporal-frame`, 14,981 frames, `studio render`, cold cache | 32 min 39 s in all, 26 min 23 s of it drawing (9.5 fps) | not run |
+| pulumi-delivery-as-code `full`, 5,299 frames, `studio render`, cold cache | 13 min 45 s in all, 11 min 6 s drawing (8.0 fps) | not run |
+| `--changed` after editing one shot of `temporal-frame` | 516 frames with the keyframe margins, 69 s, spliced by copy | |
+
+At CRF 14 a native render's video comes out at a lower bitrate than Remotion's on the same composition (9.4 against 11.4 Mb/s on kubecon-promo): the same x264 settings on slightly different pixels. The sections below that name `<Video>`, `<OffthreadVideo>`, Chrome or Remotion's compositor are about the Remotion engine, which the preview, `--engine=remotion`, a fallback render and the render box use.
+
 ## Reading the recordings
 
-The renderer plays video with `<Video>` from `@remotion/media` (WebCodecs, in the page, with no whole-file copy); the render box uses `<OffthreadVideo>` (`REMOTION_OFFTHREAD_VIDEO=1`, below). A full render reads each recording; preview, stills, clips and `--fast` read a 1080p proxy where one exists. Measured Nov 25 2026 on 4K h264 camera files (30 Mbps, a keyframe every 4 s) unless a row says otherwise:
+The Remotion renderer plays video with `<Video>` from `@remotion/media` (WebCodecs, in the page, with no whole-file copy); the render box uses `<OffthreadVideo>` (`REMOTION_OFFTHREAD_VIDEO=1`, below). A full render reads each recording; preview, stills, clips and `--fast` read a 1080p proxy where one exists. Measured Nov 25 2026 on 4K h264 camera files (30 Mbps, a keyframe every 4 s) unless a row says otherwise:
 
 | What | Result |
 |---|---|
@@ -34,7 +49,7 @@ The renderer plays video with `<Video>` from `@remotion/media` (WebCodecs, in th
 
 **The full-quality render.** From a 4K take on the laptop: about 1.8× real time for a 1080p output and about 4.9× for a 4K output. A 4K HEVC recording is slower: `<Video>` cannot decode HEVC in a render and falls back to `<OffthreadVideo>` (`morph`, 40 s: 88 s from the recording against 37 s from its proxy). Re-encode an HEVC take to h264 if it comes up.
 
-**Picture.** Fine detail kept on a 4K 30 Mbps desk take's full frame, punch-in and slow zoom (`scripts/quality-bench.py --fixture <project>`, against the same render with the lossy steps taken out): 96 / 95 / 95%. The final encode is x264 crf 14 (Remotion's default 18 for `--fast`). Run the bench after changing an encode setting.
+**Picture.** Fine detail kept on a 4K 30 Mbps desk take's full frame, punch-in and slow zoom (`scripts/quality-bench.py --fixture <project>`, against the same render with the lossy steps taken out): 96 / 95 / 95%. The final encode is x264 crf 14 with either engine (18, Remotion's default, for `--fast`). Run the bench after changing an encode setting.
 
 **Grade.** The grade filter (`feComponentTransfer`) costs about 15% on a full-quality render from a 4K recording (10 s: 13.8 → 15.9 s) and 0.6 s per 10 s of `--fast`.
 
@@ -69,7 +84,7 @@ A recording's content hash names its proxy and its pre-cut sound; it is remember
 
 ## Partial renders
 
-`render --range s-e` re-renders one time range and splices it into the previous output; `--changed` works the ranges out by diffing `output.built.json` against the current build (`src/changed.ts`). Windows closer than 3 s merge, each widens to the old output's keyframes (Remotion's GOP is ~8 s), and the rest of the video is stream-copied with only the audio re-encoded; a frame-count or cadence mismatch falls back to a full encode. A range render reads what the output it splices into was rendered from (recordings or proxies). On a 9½-minute video: re-anchoring one click took 67 s end to end (deck reassembly ~22 s, Remotion ~20 s, splice ~10 s); `--changed` with nothing to do takes 1.3 s. Details and limits: [deck-spec.md § Range renders](deck-spec.md#range-renders).
+`render --range s-e` re-renders one time range and splices it into the previous output; `--changed` works the ranges out by diffing `output.built.json` against the current build (`src/changed.ts`). Windows closer than 3 s merge, each widens to the old output's keyframes (x264's default GOP, ~8 s, in either engine), and the rest of the video is stream-copied with only the audio re-encoded; a frame-count or cadence mismatch falls back to a full encode. A range render reads what the output it splices into was rendered from (recordings or proxies). On a 9½-minute video: re-anchoring one click took 67 s end to end (deck reassembly ~22 s, Remotion ~20 s, splice ~10 s); `--changed` with nothing to do takes 1.3 s. Details and limits: [deck-spec.md § Range renders](deck-spec.md#range-renders).
 
 ## AAC priming
 
@@ -121,7 +136,7 @@ Where the time goes inside Remotion, 8 × 8 on a 120 s slice (3,600 frames in 25
 | node | 3.2 | ~0.2 CPU-s |
 | ffmpeg (the encode) | 2.9 | ~0.2 CPU-s |
 
-The same 14 frames/s as 6 processes: the box is near its limit, and Chrome is 70% of it. Decoding and encoding, the parts any renderer has to do, are about a quarter. A composition that is only videos (the deck, the camera in its hole, the over layer) could be composited by ffmpeg without a browser; not built ([§ Not built](#not-built)).
+The same 14 frames/s as 6 processes: the box is near its limit, and Chrome is 70% of it. Decoding and encoding, the parts any renderer has to do, are about a quarter. A composition that is only videos (the deck, the camera in its hole, the over layer) needs no browser: the native engine draws it without Chrome ([§ The native engine](#the-native-engine)), but the box still renders with Remotion.
 
 ## Prep and face detection
 
@@ -143,4 +158,4 @@ The same 14 frames/s as 6 processes: the box is near its limit, and Chrome is 70
 3. **`ffprobe` again on files that have not changed**, each compile: 0.05–0.1 s on the fixtures. Remember them by mtime and size, as the proxy probe does.
 4. **Per-shard times in the trace**, to say whether the pieces of a sharded render are even.
 5. **24 fps** for talking-head videos would cut 20% of frames.
-6. **An ffmpeg path for compositions that are only videos.** A deck-framed talking head is three videos per frame (the deck, the camera cropped into the slide's hole with its punch-ins and grade, the over layer) and one encode, all of which ffmpeg does without Chrome, which is 70% of a 4K render's CPU on the box. Chrome would stay for anything drawn live.
+6. **The native engine on the render box.** The box renders with Remotion (`STUDIO_ENGINE=remotion` in its job environment): it has no Rust toolchain, and the native renderer has not been tried there. Chrome is 70% of a 4K render's CPU on the box, and the native engine has no Chrome.

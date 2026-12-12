@@ -66,6 +66,8 @@ The composition names the recordings themselves. A cut recording plays piece by 
 
 Validate visually: `compile` → `still` at key moments → `render` only when stills look right.
 
+`render`, `still`, `clip`, `filmstrip` and `compare` draw with the native renderer (`renderer/`, Rust + Skia) by default; `--engine=remotion` (or `STUDIO_ENGINE=remotion`) uses Remotion, which `preview` always is. Unasked, a render falls back to Remotion with a warning when its frames use a component the draw list has no ops for, or when the renderer is not built and there is no cargo to build it (with cargo, the first render builds it). `--engine=native` fails without the binary and leaves such components out ([docs/architecture.md § Render](docs/architecture.md#render)).
+
 A render ends by printing its loudness (`sound     -16.2 LUFS`). Studio never changes a recording's level, so a take that skipped `studio audio` renders as quiet as it was recorded; the line becomes a warning more than 4 dB from -16 (`src/tools/loudness.ts`).
 
 `STUDIO_TRACE=1` in front of any `just motion` command prints where its time went, stage by stage and subprocess by subprocess, and writes a flame chart ([docs/render-performance.md](docs/render-performance.md#where-a-commands-time-goes-studio_trace)).

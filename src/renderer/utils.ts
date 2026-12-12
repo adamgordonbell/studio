@@ -7,6 +7,8 @@ export { SPRING };
 // Frame arithmetic lives in src/compositor/frames.ts (pure, shared with the draw-list evaluator).
 import { msToFrame } from "../compositor/frames";
 export { msToFrame, frameToMs, exactSrcFrame, leadIn } from "../compositor/frames";
+// An overlay's enter and exit progress is pure too (src/compositor/transition.ts).
+import { transitionAt } from "../compositor/transition";
 
 // --- Transition animation types ---
 
@@ -103,35 +105,6 @@ function buildTransitionStyle(enter: number, exit: number, config: TransitionCon
     style.transform = transforms.join(" ");
   }
   return style;
-}
-
-/** Enter (0→1, a spring over the first frames), exit (1→0, a linear fade into the last) at a frame. */
-function transitionAt(
-  frame: number,
-  fps: number,
-  durationMs: number,
-  config?: TransitionConfig,
-): { enter: number; exit: number } {
-  const durationInFrames = msToFrame(durationMs, fps) || 0;
-  const enterSpring = config?.enterSpring ?? SPRING.panel;
-  const enterFrames = config?.enterFrames ?? 15;
-  const exitFrames = config?.exitFrames ?? 15;
-  const minFrames = config?.minFrames ?? 30;
-
-  const enter = spring({
-    frame,
-    fps,
-    config: enterSpring,
-    durationInFrames: enterFrames,
-  });
-
-  if (durationInFrames < minFrames) return { enter, exit: 1 };
-
-  const exit = interpolate(frame, [durationInFrames - exitFrames, durationInFrames], [1, 0], {
-    extrapolateLeft: "clamp",
-    extrapolateRight: "clamp",
-  });
-  return { enter, exit };
 }
 
 /** Lifecycle hook: spring entrance + linear fade exit.

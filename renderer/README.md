@@ -43,6 +43,7 @@ By hand:
     --crf <n>             x264 quality (14, as Studio's full renders)
     --encoder x264|vt|lossless   vt is VideoToolbox (fast, larger, not what Remotion writes); lossless for comparisons
     --backend auto|metal|cpu
+    --decode ffmpeg|vt    vt: VideoToolbox for the streams it decodes exactly (Metal only); ffmpeg is the default
     --fonts <dir>         the caption fonts (src/renderer/fonts)
     --no-audio            video only
     --stats <file.json>   where the time went
@@ -66,6 +67,10 @@ font).
 - `decode.rs`: source frames. One ffmpeg per run of a source ("track"), raw planar YUV on a pipe, each frame with
   its timestamp. A frame is asked for by time; a track that is already near it is advanced, otherwise one is
   started at the time. Tracks nobody has read for 45 frames are closed.
+- `vt/`: `--decode vt`. ffmpeg still demuxes (`-c copy` to a pipe); a `VTDecompressionSession` decodes, and the
+  frame's IOSurface planes are wrapped as Metal textures Skia draws from, with no copy. Offered H.264 8-bit, HEVC
+  8- and 10-bit and VP9 without alpha; H.264 above 8 bits (VideoToolbox decodes it wrongly, silently) and alpha
+  stay with ffmpeg (`vt::gate`). 10-bit frames are cut to 8 bits by a pass on the GPU, as `decode::narrow` does.
 - `gpu.rs`: the surface. On Metal the YUV planes are uploaded as they are and converted in the shader with the
   file's own matrix and range; on the CPU they are converted first.
 - `draw.rs`: the ops, drawn back to front.

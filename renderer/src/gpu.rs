@@ -68,6 +68,18 @@ impl Backend {
         }
     }
 
+    /// A VideoToolbox frame as an image, with no copy: the buffer's planes as textures (vt/skia.rs).
+    #[cfg(target_os = "macos")]
+    pub fn picture_vt(&mut self, m: &Meta, frame: &crate::vt::Surface, mips: bool) -> Option<Image> {
+        match self {
+            Backend::Metal(g) => {
+                let device = g.device();
+                g.vt.image(&mut g.ctx, device, m, frame, mips)
+            }
+            Backend::Cpu => None,
+        }
+    }
+
     /// Send the frame's drawing to the GPU (nothing to do on the CPU).
     pub fn flush(&mut self) {
         #[cfg(target_os = "macos")]
@@ -98,6 +110,8 @@ pub mod metal_backend {
     pub struct Gpu {
         pub ctx: DirectContext,
         pub device_name: String,
+        /// VideoToolbox frames to Skia images (Backend::picture_vt)
+        pub vt: crate::vt::skia::Bridge,
         _device: metal::Device,
         _queue: metal::CommandQueue,
     }
@@ -122,7 +136,12 @@ pub mod metal_backend {
             opts.sharpen_mipmapped_textures = true;
             let ctx = gpu::direct_contexts::make_metal(&backend, &opts)
                 .ok_or_else(|| anyhow!("Skia could not make a Metal context"))?;
-            Ok(Gpu { ctx, device_name: device.name().to_string(), _device: device, _queue: queue })
+            Ok(Gpu { ctx, device_name: device.name().to_string(), vt: Default::default(), _device: device, _queue: queue })
+        }
+
+        /// The MTLDevice, for the texture cache VideoToolbox frames are wrapped through.
+        pub fn device(&self) -> *mut std::ffi::c_void {
+            self._device.as_ptr() as *mut _
         }
 
         pub fn surface(&mut self, info: &ImageInfo) -> Result<Surface> {

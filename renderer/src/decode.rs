@@ -6,6 +6,10 @@
 //! a time), and it is right for recordings that are not quite constant frame rate (a camera file with a few
 //! dropped frames averages 29.967 fps: an index computed from that drifts by frames) and for files that start
 //! after 0. The draw list's `srcFrame` is not used.
+//!
+//! With `--decode vt` (a Mac, the Metal backend) a track's frames come from VideoToolbox instead where `vt::gate`
+//! allows, as pixel buffers Skia draws from directly; ffmpeg still demuxes. The frames and their timestamps are
+//! the same ones, so everything here about picking a frame holds for both.
 use anyhow::{anyhow, bail, Context, Result};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
@@ -33,13 +37,16 @@ pub struct Meta {
     pub ten_bit: bool,
     /// what ffmpeg is asked to write
     pub out_pix_fmt: &'static str,
+    /// the stream as the file has it (ffprobe's names): what `vt::gate` goes by
+    pub codec: String,
+    pub pix_fmt: String,
 }
 
 impl Meta {
     pub fn probe(path: &str, alpha: bool) -> Result<Meta> {
         let out = Command::new("ffprobe")
             .args(["-v", "error", "-select_streams", "v:0", "-show_entries"])
-            .arg("stream=width,height,pix_fmt,color_range,color_space")
+            .arg("stream=codec_name,width,height,pix_fmt,color_range,color_space")
             .args(["-of", "json", path])
             .output()
             .context("ffprobe not found")?;
@@ -74,6 +81,8 @@ impl Meta {
             bt601: rgb || matches!(cs, "bt470bg" | "smpte170m") || (!matches!(cs, "bt709") && height < 720),
             ten_bit,
             out_pix_fmt,
+            codec: s["codec_name"].as_str().unwrap_or("").into(),
+            pix_fmt: pix.into(),
         })
     }
     fn chroma(&self) -> (usize, usize) {
@@ -89,8 +98,36 @@ impl Meta {
 
 pub struct Frame {
     pub pts_ms: f64,
-    /// planes (Meta::plane_bytes), or RGBA when the pool converts on the CPU
+    /// planes (Meta::plane_bytes), or RGBA when the pool converts on the CPU; empty for a VideoToolbox frame
     pub data: Vec<u8>,
+    /// a VideoToolbox frame: the pixel buffer the GPU draws from
+    #[cfg(target_os = "macos")]
+    pub surface: Option<crate::vt::Surface>,
+}
+
+impl Frame {
+    fn planes(pts_ms: f64, data: Vec<u8>) -> Frame {
+        Frame {
+            pts_ms,
+            data,
+            #[cfg(target_os = "macos")]
+            surface: None,
+        }
+    }
+    /// The GPU reads the frame's own memory, so it must outlive the drawing (Pool::retired).
+    fn on_gpu(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.surface.is_some();
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+}
+
+/// Which decoder a file's tracks use (`--decode`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Decode {
+    Ffmpeg,
+    Vt,
 }
 
 /// Chrome cuts a 10-bit sample to 8 bits by dropping the low two bits; rounding (what swscale does) leaves the
@@ -193,6 +230,18 @@ struct Track {
 }
 
 impl Track {
+    fn new(id: u64, src: &str, meta: Arc<Meta>, rx: Receiver<Frame>, ss: f64) -> Track {
+        Track { id, src: src.into(), meta, rx, ss, cur: None, next: None, eof: false, serial: 0, used: 0 }
+    }
+
+    /// A track decoded by VideoToolbox. Fails when it will not open the stream.
+    #[cfg(target_os = "macos")]
+    fn start_vt(id: u64, src: &str, meta: Arc<Meta>, info: Arc<crate::vt::Info>, ss: f64) -> Result<(Track, bool)> {
+        let (tx, rx) = sync_channel::<Frame>(2);
+        let hardware = crate::vt::stream::start(meta.clone(), info, ss, tx)?;
+        Ok((Track::new(id, src, meta, rx, ss), hardware))
+    }
+
     fn start(id: u64, src: &str, meta: Arc<Meta>, ss: f64, rgba: bool) -> Result<Track> {
         let mut child = spawn_ffmpeg(&meta, ss)?;
         let (ptx, prx) = std::sync::mpsc::channel::<f64>();
@@ -216,14 +265,14 @@ impl Track {
                 if rgba {
                     buf = planes_to_rgba(&m, &buf);
                 }
-                if tx.send(Frame { pts_ms, data: buf }).is_err() {
+                if tx.send(Frame::planes(pts_ms, buf)).is_err() {
                     break; // the track was dropped: stop ffmpeg
                 }
             }
             let _ = child.kill();
             let _ = child.wait();
         });
-        Ok(Track { id, src: src.into(), meta, rx, ss, cur: None, next: None, eof: false, serial: 0, used: 0 })
+        Ok(Track::new(id, src, meta, rx, ss))
     }
 
     fn pull(&mut self) {
@@ -235,8 +284,9 @@ impl Track {
         }
     }
 
-    /// Move forward until `cur` is the frame on screen at `target` (ms, the lead already added).
-    fn advance(&mut self, target: f64) {
+    /// Move forward until `cur` is the frame on screen at `target` (ms, the lead already added). Frames the GPU
+    /// may still be drawing from go to `retired` instead of being freed.
+    fn advance(&mut self, target: f64, retired: &mut Vec<Frame>) {
         loop {
             if self.cur.is_none() {
                 self.pull();
@@ -249,6 +299,7 @@ impl Track {
             self.pull();
             match &self.next {
                 Some(n) if n.pts_ms <= target => {
+                    retired.extend(self.cur.take().filter(Frame::on_gpu));
                     self.cur = self.next.take();
                     self.serial += 1;
                 }
@@ -276,7 +327,10 @@ impl Track {
 
 #[derive(Default, Debug)]
 pub struct Stats {
+    /// tracks started, by either decoder
     pub starts: u64,
+    /// of those, by VideoToolbox
+    pub vt_starts: u64,
     pub wait_s: f64,
     pub peak_tracks: usize,
 }
@@ -297,12 +351,98 @@ pub struct Pool {
     next_id: u64,
     frame_no: u64,
     pub stats: Stats,
+    decode: Decode,
+    /// per file under `--decode vt`: what a session needs, or None once it is known to be ffmpeg's
+    #[cfg(target_os = "macos")]
+    vt: HashMap<String, Option<Arc<crate::vt::Info>>>,
+    #[cfg(target_os = "macos")]
+    vt_said: std::collections::HashSet<String>,
+    /// VideoToolbox frames no longer shown, with the output frame they were let go at. The GPU may not have
+    /// finished drawing from their memory, which the decoder reuses as soon as it is freed.
+    retired: Vec<(u64, Frame)>,
 }
+
+/// Output frames a VideoToolbox frame is kept for after it was last shown.
+const RETIRE_FRAMES: u64 = 2;
 
 impl Pool {
     /// `rgba`: hand out RGBA frames converted on the decoder threads (the raster backend) instead of planes.
     pub fn new(public: &str, rgba: bool) -> Pool {
-        Pool { public: public.into(), rgba, metas: HashMap::new(), tracks: vec![], next_id: 1, frame_no: 0, stats: Stats::default() }
+        Pool {
+            public: public.into(),
+            rgba,
+            metas: HashMap::new(),
+            tracks: vec![],
+            next_id: 1,
+            frame_no: 0,
+            stats: Stats::default(),
+            decode: Decode::Ffmpeg,
+            #[cfg(target_os = "macos")]
+            vt: HashMap::new(),
+            #[cfg(target_os = "macos")]
+            vt_said: Default::default(),
+            retired: vec![],
+        }
+    }
+
+    /// `--decode`: "ffmpeg" (the default), or "vt" for VideoToolbox where it can be used (a Mac, frames kept on
+    /// the GPU, a stream `vt::gate` lets through); every other stream is still ffmpeg's.
+    pub fn set_decode(&mut self, name: &str) -> Result<()> {
+        self.decode = match name {
+            "ffmpeg" => Decode::Ffmpeg,
+            "vt" if cfg!(target_os = "macos") && !self.rgba => Decode::Vt,
+            "vt" => {
+                eprintln!("⚠ --decode vt needs the Metal backend; decoding with ffmpeg");
+                Decode::Ffmpeg
+            }
+            other => bail!("no \"{other}\" decoder (ffmpeg, vt)"),
+        };
+        Ok(())
+    }
+
+    pub fn decode(&self) -> Decode {
+        self.decode
+    }
+
+    /// What VideoToolbox needs for `src`, or None when the file is ffmpeg's (said once, with the reason).
+    #[cfg(target_os = "macos")]
+    fn vt_info(&mut self, src: &str, meta: &Meta) -> Option<Arc<crate::vt::Info>> {
+        if self.decode != Decode::Vt {
+            return None;
+        }
+        if let Some(i) = self.vt.get(src) {
+            return i.clone();
+        }
+        let info = match crate::vt::Info::probe(meta) {
+            Ok(i) => Some(Arc::new(i)),
+            Err(e) => {
+                eprintln!("decode: {src}: ffmpeg ({e:#})");
+                None
+            }
+        };
+        self.vt.insert(src.into(), info.clone());
+        info
+    }
+
+    /// One track at `ss`, from VideoToolbox when the file is its, else from ffmpeg.
+    fn track(&mut self, id: u64, src: &str, meta: Arc<Meta>, ss: f64) -> Result<Track> {
+        #[cfg(target_os = "macos")]
+        if let Some(info) = self.vt_info(src, &meta) {
+            match Track::start_vt(id, src, meta.clone(), info, ss) {
+                Ok((t, hardware)) => {
+                    if self.vt_said.insert(src.into()) {
+                        eprintln!("decode: {src}: VideoToolbox ({})", if hardware { "hardware" } else { "Apple's software decoder" });
+                    }
+                    self.stats.vt_starts += 1;
+                    return Ok(t);
+                }
+                Err(e) => {
+                    eprintln!("⚠ decode: {src}: VideoToolbox would not open it ({e:#}); ffmpeg");
+                    self.vt.insert(src.into(), None);
+                }
+            }
+        }
+        Track::start(id, src, meta, ss, self.rgba)
     }
 
     pub fn path(&self, src: &str) -> String {
@@ -331,10 +471,10 @@ impl Pool {
             self.stats.starts += 1;
             let id = self.next_id;
             self.next_id += 1;
-            let mut t = Track::start(id, src, meta.clone(), ss, self.rgba)?;
-            t.advance(target);
+            let mut t = self.track(id, src, meta.clone(), ss)?;
+            t.advance(target, &mut vec![]);
             match &t.cur {
-                None if ss <= 0.0 => bail!("{src}: ffmpeg decoded no frames"),
+                None if ss <= 0.0 => bail!("{src}: no frames decoded"),
                 // past the file's end: the last frame holds, and it is further back
                 None => continue,
                 Some(c) if c.pts_ms > target && ss > 0.0 => continue,
@@ -371,8 +511,10 @@ impl Pool {
                 .map(|(k, _)| k);
             if let Some(k) = best {
                 let tr = &mut self.tracks[k];
-                tr.advance(target);
+                let mut gone = vec![];
+                tr.advance(target, &mut gone);
                 tr.used = now;
+                self.retired.extend(gone.into_iter().map(|f| (now, f)));
                 out[i] = Some(k);
             }
         }
@@ -398,7 +540,8 @@ impl Pool {
                 .map(|(k, _)| k);
             match idle {
                 Some(k) => {
-                    self.tracks[k] = fresh;
+                    let old = std::mem::replace(&mut self.tracks[k], fresh);
+                    self.retired.extend(old.cur.filter(Frame::on_gpu).map(|f| (now, f)));
                     out[i] = Some(k);
                 }
                 None => {
@@ -415,14 +558,24 @@ impl Pool {
             })
             .collect();
         self.stats.peak_tracks = self.stats.peak_tracks.max(self.tracks.len());
+        for tr in self.tracks.iter_mut().filter(|tr| now - tr.used > IDLE_FRAMES) {
+            self.retired.extend(tr.cur.take().filter(Frame::on_gpu).map(|f| (now, f)));
+        }
         self.tracks.retain(|tr| now - tr.used <= IDLE_FRAMES);
+        self.retired.retain(|(at, _)| now - at <= RETIRE_FRAMES);
         self.stats.wait_s += t0.elapsed().as_secs_f64();
         Ok(shown)
     }
 
-    /// The bytes of a track's current frame (planes, or RGBA for the raster backend).
-    pub fn data(&self, track: u64) -> Option<&[u8]> {
-        self.tracks.iter().find(|t| t.id == track).and_then(|t| t.cur.as_ref()).map(|f| f.data.as_slice())
+    /// A track's current frame as an image: planes uploaded (or RGBA, on the CPU), or a VideoToolbox frame's own
+    /// textures. `mips`: it will be drawn well under its size.
+    pub fn picture(&self, backend: &mut crate::gpu::Backend, s: &Shown, mips: bool) -> Option<skia_safe::Image> {
+        let f = self.tracks.iter().find(|t| t.id == s.track)?.cur.as_ref()?;
+        #[cfg(target_os = "macos")]
+        if let Some(surface) = &f.surface {
+            return backend.picture_vt(&s.meta, surface, mips);
+        }
+        backend.picture(&s.meta, &f.data, mips)
     }
 
     pub fn live_tracks(&self) -> Vec<u64> {
@@ -441,7 +594,7 @@ mod tests {
     }
     #[test]
     fn full_range_bt601_grey_and_red() {
-        let m = Meta { path: String::new(), width: 2, height: 2, alpha: false, full_range: true, bt601: true, ten_bit: false, out_pix_fmt: "yuvj420p" };
+        let m = Meta { path: String::new(), width: 2, height: 2, alpha: false, full_range: true, bt601: true, ten_bit: false, out_pix_fmt: "yuvj420p", codec: "h264".into(), pix_fmt: "yuvj420p".into() };
         // Y=76 U=85 V=255 is pure red in JPEG's matrix
         let rgba = planes_to_rgba(&m, &[76, 76, 128, 128, 85, 255]);
         assert!(rgba[0] >= 253 && rgba[1] <= 1 && rgba[2] <= 1, "{:?}", &rgba[..4]);

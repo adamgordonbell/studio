@@ -8,6 +8,8 @@ mod drawlist;
 mod encode;
 mod gpu;
 mod text;
+#[cfg(target_os = "macos")]
+mod vt;
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::{BufRead, BufReader, IsTerminal};
@@ -15,7 +17,7 @@ use std::time::Instant;
 
 const USAGE: &str = "studio-render --drawlist <file.jsonl | -> --public <dir> [--out <video.mp4>] [--png-dir <dir>] [--still <frame.png>]
               [--fonts <dir>] [--scale <n>] [--crf <n>] [--encoder x264|lossless|vt] [--backend auto|metal|cpu]
-              [--no-audio] [--stats <file.json>]
+              [--decode ffmpeg|vt] [--no-audio] [--stats <file.json>]
 
   --drawlist   the draw list: a header line, then one line per frame (tsx src/compositor/cli.ts); - reads stdin
   --public     the folder the list's src paths are relative to (the project)
@@ -25,7 +27,8 @@ const USAGE: &str = "studio-render --drawlist <file.jsonl | -> --public <dir> [-
   --fonts      the caption fonts' folder (default: src/renderer/fonts beside this package)
   --scale      output pixels per layout pixel, on top of the list's renderScale (0.5 for a --fast render)
   --encoder    lossless: x264 RGB at qp 0, no audio, for comparing pixels; vt: VideoToolbox H.264
-  --backend    metal (the default on a Mac) or cpu (Skia's rasteriser)";
+  --backend    metal (the default on a Mac) or cpu (Skia's rasteriser)
+  --decode     ffmpeg (the default), or vt: VideoToolbox, for the streams it decodes exactly (Metal only)";
 
 struct Args(Vec<String>);
 impl Args {
@@ -82,6 +85,7 @@ fn run(a: &Args) -> Result<()> {
     let backend_name = backend.name();
     let fonts = a.get("--fonts").map(str::to_string).unwrap_or_else(default_fonts);
     let mut r = draw::Renderer::new(backend, public, &fonts, k);
+    r.pool.set_decode(a.get("--decode").unwrap_or("ffmpeg"))?;
     let mut surface = r.backend.surface(w, h)?;
 
     let total = match (header.from_frame, header.to_frame) {
@@ -180,7 +184,7 @@ fn run(a: &Args) -> Result<()> {
             // on the render thread, per output frame: waiting on the decoders, upload, the draw (with decode and
             // upload inside it), readback, blocked on the encoder's pipe
             "msPerFrame": {"decodeWait": ms(r.pool.stats.wait_s), "upload": ms(r.upload_s), "drawTotal": ms(draw_s), "readback": ms(read_s), "encodeWait": ms(enc_s)},
-            "ffmpegStarts": r.pool.stats.starts, "peakTracks": r.pool.stats.peak_tracks,
+            "decode": format!("{:?}", r.pool.decode()).to_lowercase(), "ffmpegStarts": r.pool.stats.starts - r.pool.stats.vt_starts, "vtStarts": r.pool.stats.vt_starts, "peakTracks": r.pool.stats.peak_tracks,
             "cpuS": {"self": (cpu_s(libc::RUSAGE_SELF) * 10.0).round() / 10.0, "ffmpeg": (cpu_s(libc::RUSAGE_CHILDREN) * 10.0).round() / 10.0},
             "loadAvg": load,
         });

@@ -8,30 +8,9 @@ import React, { useId } from "react";
  * during the frame. A still element gets no filter at all, so frames outside a transition cost nothing.
  */
 
-/** Shutter angle: the part of a frame interval the smear covers (180° is a film camera's half-frame). */
-export const SHUTTER_ANGLE = 90;
-/** A smear shorter than this (px over the exposure) is treated as still: no filter. */
-const MIN_SMEAR_PX = 2;
-
-/** Gaussian σ standing in for a box smear of `pxPerFrame × shutter` px (a box of width w has σ = w/√12). */
-export function blurSigma(pxPerFrame: number, shutterAngle: number = SHUTTER_ANGLE): number {
-  const smear = Math.abs(pxPerFrame) * (shutterAngle / 360);
-  return smear < MIN_SMEAR_PX ? 0 : smear / Math.sqrt(12);
-}
-
-/** How far a position (px) moves during this frame: the central difference pos(f + ½) − pos(f − ½). */
-export function velocityAt(pos: (frame: number) => number, frame: number): number {
-  return pos(frame + 0.5) - pos(frame - 0.5);
-}
-
-export interface Velocity {
-  /** px per frame along x */
-  dx: number;
-  /** px per frame along y */
-  dy: number;
-}
-
-export const STILL: Velocity = { dx: 0, dy: 0 };
+// The sizing is pure and lives in src/compositor/blur.ts (shared with the draw-list evaluator).
+import { blurSigma, type Velocity } from "../compositor/blur";
+export { SHUTTER_ANGLE, STILL, blurSigma, velocityAt, type Velocity } from "../compositor/blur";
 
 /**
  * The blur for an element moving `v` px this frame: a style to spread on the element and the SVG

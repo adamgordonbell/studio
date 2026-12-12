@@ -1,62 +1,29 @@
 import React from "react";
 import { SrcVideo } from "../SrcVideo";
 import type { Grade } from "../grade";
-import { Easing, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import type { FaceBounds } from "../../types/timeline";
 import type { PipTransition } from "../../types/composition";
 import { useTheme } from "../ThemeContext";
-import { exactSrcFrame, msToFrame } from "../utils";
+import { exactSrcFrame } from "../utils";
 import { scaleAt, seamPunchAt } from "../../zoom";
 import type { ZoomSegment } from "../../types/timeline";
 import { STILL, useMotionBlur, velocityAt, type Velocity } from "../motion-blur";
 import { entryMs, regionAt, regionId, regionMoveAt, regionStyle } from "../../regions/regions";
+import { easeInOutCubic } from "../../compositor/ease";
+import {
+  MOVE_S,
+  PIP_FRAC,
+  SCALE_FROM,
+  movingCrop,
+  pipCorner,
+  pipPhaseAt,
+  zoomedCrop,
+  type CropBox,
+} from "../../compositor/pip-geometry";
 
-/** PIP size as fraction of output width */
-const PIP_FRAC = 0.21;
-/** `scale` grows from this to 1 about its corner. */
-const SCALE_FROM = 0.85;
-const cubic = (t: number): number => t * t * t;
-const easeOutCubic = Easing.out(cubic);
-const easeInCubic = Easing.in(cubic);
-
-/**
- * Entrance and exit progress for this entry at a frame: 0→1 over `enter` from its first frame, 1→0
- * over `exit` into its last. Both are stamped by the planner only where the PiP really appears or
- * disappears; an entry the PiP carries into (a layout change under it) has neither and holds at 1.
- */
-function pipPhaseAt(
-  frame: number,
-  enter: PipTransition | undefined,
-  exit: PipTransition | undefined,
-  fps: number,
-  durationInFrames: number,
-): { t: number; opacity: number } {
-  let enterFrames = enter ? msToFrame(enter.durationMs, fps) : 0;
-  let exitFrames = exit ? msToFrame(exit.durationMs, fps) : 0;
-  // A short entry shares its frames between the two rather than overlapping them
-  if (enterFrames + exitFrames > durationInFrames) {
-    const scale = durationInFrames / (enterFrames + exitFrames);
-    enterFrames = Math.floor(enterFrames * scale);
-    exitFrames = Math.floor(exitFrames * scale);
-  }
-  const enterT =
-    enterFrames > 0
-      ? interpolate(frame, [0, enterFrames], [0, 1], {
-          extrapolateLeft: "clamp",
-          extrapolateRight: "clamp",
-          easing: easeOutCubic,
-        })
-      : 1;
-  const exitT =
-    exitFrames > 0
-      ? interpolate(frame, [durationInFrames - exitFrames, durationInFrames], [1, 0], {
-          extrapolateLeft: "clamp",
-          extrapolateRight: "clamp",
-          easing: easeInCubic,
-        })
-      : 1;
-  return { t: Math.min(enterT, exitT), opacity: enterT * exitT };
-}
+/** A crop from src/compositor/pip-geometry.ts as the picture's CSS. */
+const cropStyle = (c: CropBox): React.CSSProperties => ({ position: "absolute", ...c, maxWidth: "none" });
 
 export const PipLayer: React.FC<Record<string, unknown>> = (props) => {
   const src = props.src as string;
@@ -130,14 +97,11 @@ export const PipLayer: React.FC<Record<string, unknown>> = (props) => {
   const moveFrom = props.moveFrom as string | undefined;
   // (a region's box moves with its slide instead)
   if (moveFrom && moveFrom !== pos && !box) {
-    const corner = (p: string) => ({
-      x: p.includes("r") ? outW * (1 - 0.0485) - pipW : outW * 0.0485,
-      y: p.includes("t") ? outH * 0.0245 : outH * (1 - 0.0435) - pipH,
-    });
+    const corner = (p: string) => pipCorner(p, outW, outH, pipW, pipH);
     const from = corner(moveFrom);
     const to = corner(pos);
     const moveFrames = Math.round(MOVE_S * fps);
-    const k = 1 - Easing.inOut((x) => Easing.cubic(x))(Math.min(1, frame / moveFrames));
+    const k = 1 - easeInOutCubic(Math.min(1, frame / moveFrames));
     if (k > 0) {
       const glide = `translate(${(from.x - to.x) * k}px, ${(from.y - to.y) * k}px)`;
       motion.transform = motion.transform ? `${glide} ${motion.transform}` : glide;
@@ -207,8 +171,8 @@ export const PipLayer: React.FC<Record<string, unknown>> = (props) => {
             : (zoom === 1 && !move) || !fb
               ? { width: "100%", height: "100%", objectPosition }
               : move
-                ? movingCrop(pipW, pipH, zoomFor(move.from), zoomFor(move.to), fb, move, outW, outH)
-                : zoomedCrop(pipW, pipH, zoom, fb)),
+                ? cropStyle(movingCrop(pipW, pipH, zoomFor(move.from), zoomFor(move.to), fb, move, outW, outH))
+                : cropStyle(zoomedCrop(pipW, pipH, zoom, fb))),
           // the slide's blur; scaled up a little so the blurred edge doesn't show what's behind
           ...(box?.b || verbZoom !== 1
             ? {
@@ -223,61 +187,3 @@ export const PipLayer: React.FC<Record<string, unknown>> = (props) => {
     </div>
   );
 };
-
-/** How long a PiP takes to glide to a new corner. */
-const MOVE_S = 0.45;
-
-/** The host's camera is 16:9; face bounds are fractions of it. */
-const SOURCE_ASPECT = 16 / 9;
-/** Where the face's centre sits in a zoomed PiP, down from the top: a little high, for headroom. */
-const FACE_Y = 0.5;
-
-/** Cover-fit `zoom`x, placed so the face sits centred (and a little high), clamped to the frame. */
-function zoomedCrop(
-  w: number,
-  h: number,
-  zoom: number,
-  fb: { x: number; y: number; width: number; height: number },
-): React.CSSProperties {
-  const cover = Math.max(w / SOURCE_ASPECT, h); // rendered height at zoom 1
-  const vh = cover * zoom;
-  const vw = vh * SOURCE_ASPECT;
-  const fx = (fb.x + fb.width / 2) * vw;
-  const fy = (fb.y + fb.height / 2) * vh;
-  const left = Math.min(0, Math.max(w - vw, w / 2 - fx));
-  const top = Math.min(0, Math.max(h - vh, h * FACE_Y - fy));
-  return { position: "absolute", left, top, width: vw, height: vh, maxWidth: "none" };
-}
-
-/** The face's framing partway through a region's move: between its fit at the move's two ends, as far along as
- * the box's size is (so the picture always covers the box: both ends do, and the box is between them). */
-function movingCrop(
-  w: number,
-  h: number,
-  zoom0: number,
-  zoom1: number,
-  fb: { x: number; y: number; width: number; height: number },
-  move: { from: { w: number; h: number }; to: { w: number; h: number } },
-  outW: number,
-  outH: number,
-): React.CSSProperties {
-  const w0 = move.from.w * outW,
-    h0 = move.from.h * outH;
-  const w1 = move.to.w * outW,
-    h1 = move.to.h * outH;
-  const dw = w1 - w0,
-    dh = h1 - h0;
-  if (Math.abs(dw) < 0.5 && Math.abs(dh) < 0.5) return zoomedCrop(w, h, zoom1, fb);
-  const p = Math.max(0, Math.min(1, Math.abs(dw) >= Math.abs(dh) ? (w - w0) / dw : (h - h0) / dh));
-  const a = zoomedCrop(w0, h0, zoom0, fb) as Record<string, number>;
-  const b = zoomedCrop(w1, h1, zoom1, fb) as Record<string, number>;
-  const mix = (k: string) => a[k] + (b[k] - a[k]) * p;
-  return {
-    position: "absolute",
-    left: mix("left"),
-    top: mix("top"),
-    width: mix("width"),
-    height: mix("height"),
-    maxWidth: "none",
-  };
-}

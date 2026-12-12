@@ -116,7 +116,11 @@ pub mod metal_backend {
             let queue = device.new_command_queue();
             let backend =
                 unsafe { mtl::BackendContext::new(device.as_ptr() as mtl::Handle, queue.as_ptr() as mtl::Handle) };
-            let ctx = gpu::direct_contexts::make_metal(&backend, None)
+            // mip levels are picked half a level sharp (the larger level, as the browser decodes an image at the
+            // first size at or above the one it is drawn at)
+            let mut opts = gpu::ContextOptions::default();
+            opts.sharpen_mipmapped_textures = true;
+            let ctx = gpu::direct_contexts::make_metal(&backend, &opts)
                 .ok_or_else(|| anyhow!("Skia could not make a Metal context"))?;
             Ok(Gpu { ctx, device_name: device.name().to_string(), _device: device, _queue: queue })
         }

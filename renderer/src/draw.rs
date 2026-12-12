@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 /// Below this scale a picture is drawn from mipmaps (a 4K recording in a corner PiP is a tenth of its size:
 /// plain bilinear would alias).
-const MIP_BELOW: f32 = 0.6;
+const MIP_BELOW: f32 = 0.5 + 1e-4;
 
 pub struct Renderer {
     pub backend: Backend,
@@ -324,7 +324,7 @@ impl Renderer {
             to = to.with_offset((snap(to.left, crop.left, sx), snap(to.top, crop.top, sy)));
         }
         let sampling = if sx * self.k < MIP_BELOW {
-            SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear)
+            SamplingOptions::new(FilterMode::Linear, MipmapMode::Nearest)
         } else {
             SamplingOptions::new(FilterMode::Linear, MipmapMode::None)
         };

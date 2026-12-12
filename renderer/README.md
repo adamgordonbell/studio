@@ -100,7 +100,10 @@ renderer would not do by default.
 - **Captions.** The bundled Montserrat files, shaped with HarfBuzz (kerning on). The size comes from fitting the
   longest word at the regular weight, as `fitText` measures it; tokens are unbreakable boxes joined by spaces,
   wrapped greedily and centred; ascent and descent are rounded and the half-leading floored, as Blink does. The
-  stroke is painted under the fill. CSS transitions are shown finished.
+  stroke is painted under the fill. CSS transitions are shown finished. A character Montserrat lacks (an emoji)
+  is drawn in the face the system falls back to, in its own colours and without the stroke.
+- **Opacity on a group.** Consecutive ops that name the same layer are drawn into one transparent layer, which
+  is then put down at the layer's opacity (CSS opacity on a container), so overlapping cards fade as one.
 - **Encode.** libx264 CRF 14, preset medium, 90 kHz track timescale, faststart; AAC 320k at 48 kHz stereo, with
   the encoder's priming skipped by an edit list, so sound starts at 0 as in Remotion's files.
 - **Stills.** At layout size whatever the renderScale, as Remotion's stills are.

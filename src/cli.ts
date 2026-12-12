@@ -120,7 +120,7 @@ Options:
   --engine=remotion  render, still, clip, filmstrip and compare with Remotion instead of the native renderer
                 (renderer/: Rust + Skia, the default); STUDIO_ENGINE=remotion does the same. Unasked, a render
                 falls back to Remotion when the frames use a component with no native ops (cards, panels…) or the
-                renderer is not built and cargo is not on PATH (with cargo it is built once). --engine=native
+                renderer is not built and there is no cargo (with one, rustup's first, it is built once). --engine=native
                 insists: it fails when the renderer is not built, and leaves those components out. A --range or
                 --changed render uses the engine its output was rendered with unless told otherwise; --changed
                 with the other engine renders in full.

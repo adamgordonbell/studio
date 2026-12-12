@@ -5,6 +5,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { drawListHeader, evaluateFrame, FPS, sourcesIn, SUPPORTED } from "../compositor/evaluate";
 import { probeSources } from "../compositor/probe";
@@ -69,18 +70,68 @@ export interface ChooseEngineOptions {
   /** the engine to use when none was asked for: the one an output being spliced into was rendered with */
   preferred?: Engine;
   env?: NodeJS.ProcessEnv;
-  /** whether cargo is on PATH */
-  hasCargo?: () => boolean;
-  /** build renderer/ (cargo build --release in it); throws when the build fails */
-  build?: (rendererDir: string) => void;
+  /** the cargo to build renderer/ with (findCargo), or undefined when there is none */
+  cargo?: (rendererDir: string) => Cargo | undefined;
+  /** build renderer/ (cargo build --release in it) with that cargo; throws when the build fails */
+  build?: (rendererDir: string, cargo: Cargo) => void;
   warn?: (line: string) => void;
   log?: (line: string) => void;
 }
 
-const cargoOnPath = (): boolean => spawnSync("cargo", ["--version"], { stdio: "ignore" }).status === 0;
-const cargoBuild = (rendererDir: string): void => {
-  execFileSync("cargo", ["build", "--release"], { cwd: rendererDir, stdio: "inherit" });
+/** A cargo to run: `command` with `args` before cargo's own arguments; `via` says which one it is. */
+export interface Cargo {
+  command: string;
+  args: string[];
+  via: string;
+}
+
+/** The toolchain renderer/rust-toolchain.toml pins (its `channel`), or undefined. */
+export function toolchainPin(rendererDir: string): string | undefined {
+  try {
+    return /^channel\s*=\s*"([^"]+)"/m.exec(readFileSync(path.join(rendererDir, "rust-toolchain.toml"), "utf-8"))?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+export interface FindCargoOptions {
+  env?: NodeJS.ProcessEnv;
+  home?: string;
+  /** whether a command runs from PATH */
+  onPath?: (command: string) => boolean;
+  exists?: (file: string) => boolean;
+}
+
+const runsFromPath = (command: string): boolean => spawnSync(command, ["--version"], { stdio: "ignore" }).status === 0;
+
+/**
+ * The cargo that builds renderer/ with the toolchain it pins. A cargo that is not rustup's (Homebrew's, often first
+ * on PATH) ignores rust-toolchain.toml, and the build fails on its older Rust. So, in order:
+ * - rustup (on PATH, or in $CARGO_HOME/bin): `rustup run --install <pin> cargo`;
+ * - rustup's cargo proxy, $CARGO_HOME/bin/cargo (~/.cargo/bin/cargo), which reads the pin itself;
+ * - the cargo on PATH, whatever it is.
+ */
+export function findCargo(rendererDir: string, o: FindCargoOptions = {}): Cargo | undefined {
+  const env = o.env ?? process.env;
+  const onPath = o.onPath ?? runsFromPath;
+  const exists = o.exists ?? existsSync;
+  const binDir = path.join(env.CARGO_HOME ?? path.join(o.home ?? os.homedir(), ".cargo"), "bin");
+  const pin = toolchainPin(rendererDir);
+  const rustup = onPath("rustup") ? "rustup" : exists(path.join(binDir, "rustup")) ? path.join(binDir, "rustup") : "";
+  if (rustup && pin)
+    return { command: rustup, args: ["run", "--install", pin, "cargo"], via: `rustup run ${pin} cargo` };
+  const proxy = path.join(binDir, "cargo");
+  if (exists(proxy)) return { command: proxy, args: [], via: proxy };
+  if (onPath("cargo")) return { command: "cargo", args: [], via: "the cargo on PATH (not rustup's)" };
+  return undefined;
+}
+
+const cargoBuild = (rendererDir: string, cargo: Cargo): void => {
+  execFileSync(cargo.command, [...cargo.args, "build", "--release"], { cwd: rendererDir, stdio: "inherit" });
 };
+
+const INSTALL_RUSTUP =
+  "install rustup (https://rustup.rs), then cd renderer && cargo build --release (renderer/README.md)";
 
 /**
  * The engine a render, clip or still uses.
@@ -93,8 +144,8 @@ const cargoBuild = (rendererDir: string): void => {
  * fallbacks to Remotion, each with a warning:
  * - the frames to draw use a component with no native ops (cards, panels, title pills…), so a default render never
  *   comes out missing a layer;
- * - the binary is not built and cannot be: with cargo on PATH it is built once (renderer/ pins its toolchain,
- *   rust-toolchain.toml), without cargo, or when the build fails, the render goes to Remotion.
+ * - the binary is not built and cannot be: with a cargo (findCargo: rustup's first, as renderer/ pins its toolchain
+ *   in rust-toolchain.toml) it is built once; without one, or when the build fails, the render goes to Remotion.
  */
 export function chooseEngine(asked: Engine | undefined, composition: Composition, o: ChooseEngineOptions): Engine {
   const env = o.env ?? process.env;
@@ -131,18 +182,21 @@ export function chooseEngine(asked: Engine | undefined, composition: Composition
     return "remotion";
   }
   const rendererDir = path.join(o.root, "renderer");
-  if (!(o.hasCargo ?? cargoOnPath)()) {
+  const cargo = (o.cargo ?? ((d: string) => findCargo(d, { env })))(rendererDir);
+  if (!cargo) {
     warn(
-      "⚠ the native renderer is not built and cargo is not on PATH: rendering with Remotion. " +
-        "To build it: install rustup, then cd renderer && cargo build --release (renderer/README.md)",
+      `⚠ the native renderer is not built and there is no cargo: rendering with Remotion. To build it: ${INSTALL_RUSTUP}`,
     );
     return "remotion";
   }
-  log("→ the native renderer is not built: building it once (cd renderer && cargo build --release; minutes)");
+  log(`→ the native renderer is not built: building it once with ${cargo.via} (cargo build --release; minutes)`);
   try {
-    (o.build ?? cargoBuild)(rendererDir);
+    (o.build ?? cargoBuild)(rendererDir, cargo);
   } catch (err) {
-    warn(`⚠ the native renderer did not build (${(err as Error).message.split("\n")[0]}): rendering with Remotion`);
+    warn(
+      `⚠ the native renderer did not build with ${cargo.via} (${(err as Error).message.split("\n")[0]}): ` +
+        `rendering with Remotion. To build it: ${INSTALL_RUSTUP}`,
+    );
     return "remotion";
   }
   if (existsSync(bin)) return "native";

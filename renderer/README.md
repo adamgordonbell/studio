@@ -16,7 +16,7 @@ already uses).
     cargo test
 
 The binary is `renderer/target/release/studio-render`. Studio looks there, or at `$STUDIO_RENDER_BIN`. When it is
-missing and no engine was asked for, a render builds it (`cargo build --release` here, when cargo is on PATH) or,
+missing and no engine was asked for, a render builds it (`cargo build --release` here, with rustup's cargo when there is one: `findCargo` in `src/render/native.ts`) or,
 without cargo, renders with Remotion and says how to build it; `--engine=native` fails with the instruction.
 
 A commit that touches `renderer/` runs `cargo fmt --check` and `cargo test` before it lands (`lefthook.yml`,

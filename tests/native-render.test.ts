@@ -4,10 +4,12 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   chooseEngine,
+  findCargo,
   nativeBinary,
   parseEngine,
   unsupportedComponents,
   writeDrawList,
+  type Cargo,
   type ChooseEngineOptions,
 } from "../src/render/native";
 import type { Composition } from "../src/types/composition";
@@ -92,6 +94,8 @@ describe("the native engine", () => {
   });
 });
 
+const homeCargo: Cargo = { command: "/h/.cargo/bin/cargo", args: [], via: "/h/.cargo/bin/cargo" };
+
 describe("which engine a render uses", () => {
   // a title pill from 1 s to 1.5 s: no native ops
   const withPill = {
@@ -117,7 +121,7 @@ describe("which engine a render uses", () => {
     const o = (extra: Partial<ChooseEngineOptions> = {}): ChooseEngineOptions => ({
       root,
       env: {},
-      hasCargo: () => false,
+      cargo: () => undefined,
       build: (d) => {
         builds.push(d);
       },
@@ -159,7 +163,7 @@ describe("which engine a render uses", () => {
       builds.push(d);
       writeFileSync(bin, "");
     };
-    expect(chooseEngine(undefined, composition, o({ hasCargo: () => true, build }))).toBe("native");
+    expect(chooseEngine(undefined, composition, o({ cargo: () => homeCargo, build }))).toBe("native");
     expect(builds).toEqual([path.join(root, "renderer")]);
     expect(warnings).toEqual([]);
   });
@@ -169,23 +173,72 @@ describe("which engine a render uses", () => {
     const build = () => {
       throw new Error("could not compile `skia-bindings`\nmore");
     };
-    expect(chooseEngine(undefined, composition, o({ hasCargo: () => true, build }))).toBe("remotion");
-    expect(warnings).toEqual([expect.stringMatching(/did not build \(could not compile `skia-bindings`\)/)]);
+    expect(chooseEngine(undefined, composition, o({ cargo: () => homeCargo, build }))).toBe("remotion");
+    expect(warnings).toEqual([
+      expect.stringMatching(
+        /did not build with \/h\/.cargo\/bin\/cargo \(could not compile `skia-bindings`\).*install rustup/,
+      ),
+    ]);
   });
 
   it("not built, no cargo: Remotion with how to build it; an explicit native fails with it", () => {
     const { builds, warnings, o } = setup("no-cargo", false);
     expect(chooseEngine(undefined, composition, o())).toBe("remotion");
     expect(builds).toEqual([]);
-    expect(warnings).toEqual([expect.stringMatching(/cargo is not on PATH.*cargo build --release/)]);
+    expect(warnings).toEqual([expect.stringMatching(/there is no cargo.*install rustup.*cargo build --release/)]);
     expect(() => chooseEngine("native", composition, o())).toThrow(/cargo build --release/);
   });
 
   it("STUDIO_RENDER_BIN naming a missing file: Remotion, no build", () => {
     const { builds, warnings, o } = setup("env-bin", true);
     const env = { STUDIO_RENDER_BIN: path.join(dir, "nowhere") };
-    expect(chooseEngine(undefined, composition, o({ env, hasCargo: () => true }))).toBe("remotion");
+    expect(chooseEngine(undefined, composition, o({ env, cargo: () => homeCargo }))).toBe("remotion");
     expect(builds).toEqual([]);
     expect(warnings).toEqual([expect.stringMatching(/STUDIO_RENDER_BIN/)]);
+  });
+});
+
+describe("the cargo that builds the renderer", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "find-cargo-"));
+  writeFileSync(path.join(dir, "rust-toolchain.toml"), '[toolchain]\nchannel = "1.100.1"\nprofile = "minimal"\n');
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  /** findCargo on a machine with `path` on PATH and `files` on disk */
+  const find = (path_: string[], files: string[], env: NodeJS.ProcessEnv = {}) =>
+    findCargo(dir, { env, home: "/h", onPath: (c) => path_.includes(c), exists: (f) => files.includes(f) });
+
+  it("rustup first, running the toolchain renderer/ pins, though Homebrew's cargo is first on PATH", () => {
+    expect(find(["cargo", "rustup"], [])).toEqual({
+      command: "rustup",
+      args: ["run", "--install", "1.100.1", "cargo"],
+      via: "rustup run 1.100.1 cargo",
+    });
+    // rustup not on PATH but installed: by its path
+    expect(find(["cargo"], ["/h/.cargo/bin/rustup", "/h/.cargo/bin/cargo"])?.command).toBe("/h/.cargo/bin/rustup");
+  });
+
+  it("then rustup's cargo proxy in ~/.cargo/bin ($CARGO_HOME/bin), then the cargo on PATH, then none", () => {
+    expect(find(["cargo"], ["/h/.cargo/bin/cargo"])).toEqual(homeCargo);
+    expect(find([], ["/opt/cargo/bin/cargo"], { CARGO_HOME: "/opt/cargo" })?.command).toBe("/opt/cargo/bin/cargo");
+    expect(find(["cargo"], [])).toEqual({ command: "cargo", args: [], via: "the cargo on PATH (not rustup's)" });
+    expect(find([], [])).toBeUndefined();
+  });
+
+  it("says which cargo it builds with", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "find-cargo-root-"));
+    mkdirSync(path.join(root, "renderer"), { recursive: true });
+    const logs: string[] = [];
+    const composition = { durationMs: 1000, layers: [] } as unknown as Composition;
+    chooseEngine(undefined, composition, {
+      root,
+      env: {},
+      cargo: () => homeCargo,
+      build: () => undefined,
+      warn: () => undefined,
+      log: (l) => logs.push(l),
+    });
+    expect(logs).toEqual([expect.stringMatching(/building it once with \/h\/.cargo\/bin\/cargo/)]);
+    rmSync(root, { recursive: true, force: true });
   });
 });

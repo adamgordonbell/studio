@@ -99,7 +99,9 @@ pub struct Decoder {
 }
 
 pub fn stamp(path: &str) -> (std::time::SystemTime, u64) {
-    std::fs::metadata(path).map(|m| (m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len())).unwrap_or((std::time::UNIX_EPOCH, 0))
+    std::fs::metadata(path)
+        .map(|m| (m.modified().unwrap_or(std::time::UNIX_EPOCH), m.len()))
+        .unwrap_or((std::time::UNIX_EPOCH, 0))
 }
 
 struct Raw(*mut PDec);
@@ -122,7 +124,13 @@ impl Decoder {
         }
         let raw = Raw(d);
         let sh = Arc::new((
-            Mutex::new(Shared { wanted: vec![], center: 0.0, cache: BTreeMap::new(), quit: false, stats: DecStats::default() }),
+            Mutex::new(Shared {
+                wanted: vec![],
+                center: 0.0,
+                cache: BTreeMap::new(),
+                quit: false,
+                stats: DecStats::default(),
+            }),
             Condvar::new(),
         ));
         let (sh2, m2) = (sh.clone(), meta.clone());
@@ -188,10 +196,12 @@ impl Drop for Decoder {
 
 fn evict(g: &mut Shared) {
     let (c, wanted) = (g.center, &g.wanted);
-    let keep = |p: &Pic| (p.pts >= c - KEEP_BACK_MS && p.pts <= c + KEEP_AHEAD_MS) || wanted.iter().any(|t| p.shows(*t));
+    let keep =
+        |p: &Pic| (p.pts >= c - KEEP_BACK_MS && p.pts <= c + KEEP_AHEAD_MS) || wanted.iter().any(|t| p.shows(*t));
     g.cache.retain(|_, p| keep(p));
     while g.cache.len() > MAX_CACHED {
-        let far = g.cache.iter().max_by(|a, b| (a.1.pts - c).abs().total_cmp(&(b.1.pts - c).abs())).map(|(k, _)| *k).unwrap();
+        let far =
+            g.cache.iter().max_by(|a, b| (a.1.pts - c).abs().total_cmp(&(b.1.pts - c).abs())).map(|(k, _)| *k).unwrap();
         g.cache.remove(&far);
     }
 }
@@ -258,7 +268,13 @@ fn run(d: Raw, m: Arc<Meta>, sh: Arc<(Mutex<Shared>, Condvar)>, wake: Arc<dyn Fn
                 }
                 if first && pts > goal && !from_start {
                     // the keyframe found lies after the goal: start further back
-                    back_off = if back_off == 0.0 { 2000.0 } else if back_off < 15000.0 { 15000.0 } else { f64::INFINITY };
+                    back_off = if back_off == 0.0 {
+                        2000.0
+                    } else if back_off < 15000.0 {
+                        15000.0
+                    } else {
+                        f64::INFINITY
+                    };
                     running = false;
                     break;
                 }
@@ -313,8 +329,16 @@ fn finish(sh: &Arc<(Mutex<Shared>, Condvar)>, wake: &Arc<dyn Fn() + Send + Sync>
 /// One decoded frame: close the one before it, and keep this one's planes if any wanted time could fall in it.
 #[allow(clippy::too_many_arguments)]
 fn step(
-    d: &Raw, sh: &Arc<(Mutex<Shared>, Condvar)>, wake: &Arc<dyn Fn() + Send + Sync>, prev: &mut Option<Pic>, pts: f64,
-    from: f64, w: c_int, h: c_int, bytes: usize, alpha: c_int,
+    d: &Raw,
+    sh: &Arc<(Mutex<Shared>, Condvar)>,
+    wake: &Arc<dyn Fn() + Send + Sync>,
+    prev: &mut Option<Pic>,
+    pts: f64,
+    from: f64,
+    w: c_int,
+    h: c_int,
+    bytes: usize,
+    alpha: c_int,
 ) -> bool {
     finish(sh, wake, prev.take(), Next::At(pts));
     let (useful, quit) = {

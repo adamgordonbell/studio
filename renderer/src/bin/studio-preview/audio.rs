@@ -88,8 +88,16 @@ const FADE: u32 = 240;
 impl Audio {
     pub fn start(gain: f32) -> Audio {
         let st = Arc::new(Mutex::new(State {
-            pcm: None, playing: false, pos: 0.0, grains: vec![], gain, anchor_pos: 0.0, anchor_at: None,
-            play_from: 0.0, wall_from: None, latency: Duration::ZERO,
+            pcm: None,
+            playing: false,
+            pos: 0.0,
+            grains: vec![],
+            gain,
+            anchor_pos: 0.0,
+            anchor_at: None,
+            play_from: 0.0,
+            wall_from: None,
+            latency: Duration::ZERO,
         }));
         match Self::open(st.clone()) {
             Ok((stream, name, rate)) => Audio { st, device: Some(name), device_rate: rate, _stream: Some(stream) },

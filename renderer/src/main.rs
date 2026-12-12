@@ -130,7 +130,9 @@ fn run(a: &Args) -> Result<()> {
         bail!("nothing to write: pass --out, --png-dir or --still\n\n{USAGE}");
     }
 
-    let mut stamp = a.has("--stamp").then(|| overlay::Stamp::new(a.get("--timeline").map(overlay::Script::load).unwrap_or_default()));
+    let mut stamp = a
+        .has("--stamp")
+        .then(|| overlay::Stamp::new(a.get("--timeline").map(overlay::Script::load).unwrap_or_default()));
     let tty = std::io::stderr().is_terminal();
     let (mut n, mut draw_s, mut read_s, mut enc_s) = (0u32, 0.0f64, 0.0f64, 0.0f64);
     let mut last_note = Instant::now();

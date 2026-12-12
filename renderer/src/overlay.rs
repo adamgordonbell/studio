@@ -70,7 +70,14 @@ impl Script {
             .actions
             .iter()
             .filter_map(|a| match a.verb.as_str() {
-                "slide" => Some((a.start_ms, format!("slide {}{}", a.slide_name.as_deref().unwrap_or("?"), a.click.filter(|c| *c > 0).map(|c| format!(":{c}")).unwrap_or_default()))),
+                "slide" => Some((
+                    a.start_ms,
+                    format!(
+                        "slide {}{}",
+                        a.slide_name.as_deref().unwrap_or("?"),
+                        a.click.filter(|c| *c > 0).map(|c| format!(":{c}")).unwrap_or_default()
+                    ),
+                )),
                 "step" => Some((a.start_ms, format!("step {}", a.step_name.as_deref().unwrap_or("?")))),
                 _ => None,
             })
@@ -214,7 +221,10 @@ mod tests {
     }
     #[test]
     fn words_around_the_playhead() {
-        let s = Script { words: vec![w("Hey", 240.0, 640.0), w("I'm", 640.0, 840.0), w("Adam", 900.0, 1200.0)], cues: vec![] };
+        let s = Script {
+            words: vec![w("Hey", 240.0, 640.0), w("I'm", 640.0, 840.0), w("Adam", 900.0, 1200.0)],
+            cues: vec![],
+        };
         assert_eq!(s.words_around(700.0, 1, 1), "Hey [I'm] Adam");
         assert_eq!(s.words_around(850.0, 1, 1), "Hey I'm | Adam");
         assert_eq!(s.words_around(100.0, 1, 1), "| Hey I'm");

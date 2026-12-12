@@ -3,7 +3,6 @@
 use crate::audio::{Audio, Pcm};
 use crate::bench::{Bench, Stats};
 use crate::list::List;
-use studio_render::overlay::{clock, timecode, Script};
 use crate::media::{self, Decoder};
 use crate::ui;
 use anyhow::{anyhow, Context, Result};
@@ -19,6 +18,7 @@ use studio_render::decode::{Meta, PICK_LEAD_MS};
 use studio_render::draw::Renderer;
 use studio_render::drawlist::{Frame, Op};
 use studio_render::gpu::Backend;
+use studio_render::overlay::{clock, timecode, Script};
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -147,14 +147,55 @@ impl App {
         let audio = Audio::start(cfg.volume);
         let tf = studio_render::overlay::mono();
         let mut app = App {
-            proxy, list, list_stamp, script, timeline_stamp, status: String::new(), status_stamp: None,
-            last_poll: Instant::now(), reloading: None, reload_shown: None, mixing: None, r, surface,
-            decoders: HashMap::new(), metas: HashMap::new(), warmed: HashSet::new(), uploads: HashMap::new(), last_img: HashMap::new(), audio,
-            window: None, layer: None, win_px: (0, 0), scale: 1.0, font: skia_safe::Font::from_typeface(tf, 11.0),
-            playing: false, cur: 0, shown: None, dirty: true, woke: false, quit: false, cursor: (0.0, 0.0),
-            shift: false, cmd: false, dragging: false, drag_to: None, lead_until: 0, stale_run: 0,
-            last_grain: Instant::now(), note: None, comments: 0, flash: None, pending: None, last_lat: 0.0,
-            fps_now: 0.0, last_present: None, shot: None, stats: Stats::default(), bench, cfg,
+            proxy,
+            list,
+            list_stamp,
+            script,
+            timeline_stamp,
+            status: String::new(),
+            status_stamp: None,
+            last_poll: Instant::now(),
+            reloading: None,
+            reload_shown: None,
+            mixing: None,
+            r,
+            surface,
+            decoders: HashMap::new(),
+            metas: HashMap::new(),
+            warmed: HashSet::new(),
+            uploads: HashMap::new(),
+            last_img: HashMap::new(),
+            audio,
+            window: None,
+            layer: None,
+            win_px: (0, 0),
+            scale: 1.0,
+            font: skia_safe::Font::from_typeface(tf, 11.0),
+            playing: false,
+            cur: 0,
+            shown: None,
+            dirty: true,
+            woke: false,
+            quit: false,
+            cursor: (0.0, 0.0),
+            shift: false,
+            cmd: false,
+            dragging: false,
+            drag_to: None,
+            lead_until: 0,
+            stale_run: 0,
+            last_grain: Instant::now(),
+            note: None,
+            comments: 0,
+            flash: None,
+            pending: None,
+            last_lat: 0.0,
+            fps_now: 0.0,
+            last_present: None,
+            shot: None,
+            stats: Stats::default(),
+            bench,
+            cfg,
         };
         app.open_decoders()?;
         app.mix_audio();
@@ -192,8 +233,14 @@ impl App {
                 }
             };
             let p = self.proxy.clone();
-            let d = Decoder::open(meta, self.cfg.threads, Arc::new(move || { let _ = p.send_event(()); }))
-                .with_context(|| format!("opening {src}"))?;
+            let d = Decoder::open(
+                meta,
+                self.cfg.threads,
+                Arc::new(move || {
+                    let _ = p.send_event(());
+                }),
+            )
+            .with_context(|| format!("opening {src}"))?;
             self.decoders.insert(src.clone(), d);
             self.uploads.retain(|k, _| &k.0 != src);
             self.last_img.remove(src);
@@ -328,17 +375,30 @@ impl App {
                     .iter()
                     .map(|e| match e {
                         studio_render::drawlist::Effect::Grade { .. } => "g".to_string(),
-                        studio_render::drawlist::Effect::Blur { stage, group, .. } => format!("b{stage}{}", group.is_some()),
+                        studio_render::drawlist::Effect::Blur { stage, group, .. } => {
+                            format!("b{stage}{}", group.is_some())
+                        }
                     })
                     .collect();
                 format!(
                     "p{}{}{}|{fx}|{}{}{}{}{}{}{}|{}|{}",
-                    p.src, p.still, p.alpha, p.corner_radius.rx > 0.0, p.opacity < 1.0, p.blend.as_deref().unwrap_or(""),
-                    p.border.is_some(), p.shadow.is_some(), p.rotation.is_some(), p.clip.is_some(), p.layers.len(),
+                    p.src,
+                    p.still,
+                    p.alpha,
+                    p.corner_radius.rx > 0.0,
+                    p.opacity < 1.0,
+                    p.blend.as_deref().unwrap_or(""),
+                    p.border.is_some(),
+                    p.shadow.is_some(),
+                    p.rotation.is_some(),
+                    p.clip.is_some(),
+                    p.layers.len(),
                     self.r.wants_mips(p)
                 )
             }
-            Op::Fill(f) => format!("f{}{}{}{}", f.corner_radius.rx > 0.0, f.border.is_some(), f.shadow.is_some(), f.layers.len()),
+            Op::Fill(f) => {
+                format!("f{}{}{}{}", f.corner_radius.rx > 0.0, f.border.is_some(), f.shadow.is_some(), f.layers.len())
+            }
             Op::Caption(c) => format!("c{}{}{}", c.plate.is_some(), c.stroke_ratio.is_some(), c.text_shadow.is_some()),
         }
     }
@@ -398,7 +458,9 @@ impl App {
 
     pub fn all_cached(&self, i: usize) -> bool {
         self.list.frames[i].ops.iter().all(|op| match op {
-            Op::Picture(p) if !p.still => self.decoders.get(&p.src).map(|d| d.has(p.src_time_ms + PICK_LEAD_MS)).unwrap_or(true),
+            Op::Picture(p) if !p.still => {
+                self.decoders.get(&p.src).map(|d| d.has(p.src_time_ms + PICK_LEAD_MS)).unwrap_or(true)
+            }
             _ => true,
         })
     }
@@ -490,7 +552,13 @@ impl App {
 
     pub fn step(&mut self, n: i64) {
         let to = (self.cur as i64 + n).clamp(0, self.len() as i64 - 1) as usize;
-        let kind = if n == 1 { Kind::StepFwd } else if n == -1 { Kind::StepBack } else { Kind::Random };
+        let kind = if n == 1 {
+            Kind::StepFwd
+        } else if n == -1 {
+            Kind::StepBack
+        } else {
+            Kind::Random
+        };
         self.seek(to, kind);
     }
 
@@ -776,7 +844,11 @@ impl App {
             if exact {
                 if let Some(p) = self.pending.take() {
                     self.last_lat = p.t0.elapsed().as_secs_f64() * 1e3;
-                    self.stats.lat.entry(format!("{:?}{}", p.kind, if p.cached { "-cached" } else { "" })).or_default().push(self.last_lat);
+                    self.stats
+                        .lat
+                        .entry(format!("{:?}{}", p.kind, if p.cached { "-cached" } else { "" }))
+                        .or_default()
+                        .push(self.last_lat);
                 }
                 if let Some(seen) = self.reload_shown.take() {
                     self.stats.reload_shown_ms.push(seen.elapsed().as_secs_f64() * 1e3);
@@ -844,7 +916,10 @@ impl App {
             exact &= hit;
             let src = p.src.clone();
             if let Some(q) = p2 {
-                let f = scaled.get_or_insert_with(|| Frame { frame: self.list.frames[fi].frame, ops: self.list.frames[fi].ops.clone() });
+                let f = scaled.get_or_insert_with(|| Frame {
+                    frame: self.list.frames[fi].frame,
+                    ops: self.list.frames[fi].ops.clone(),
+                });
                 f.ops[oi] = Op::Picture(q);
             }
             let img = match pic.filter(|p| !p.planes.is_empty()) {
@@ -887,7 +962,12 @@ impl App {
             let target = sk_gpu::backend_render_targets::make_mtl((w, h), &info);
             let Backend::Metal(g) = &mut self.r.backend else { return };
             let Some(mut surf) = sk_gpu::surfaces::wrap_backend_render_target(
-                &mut g.ctx, &target, sk_gpu::SurfaceOrigin::TopLeft, ColorType::BGRA8888, None, None,
+                &mut g.ctx,
+                &target,
+                sk_gpu::SurfaceOrigin::TopLeft,
+                ColorType::BGRA8888,
+                None,
+                None,
             ) else {
                 return;
             };

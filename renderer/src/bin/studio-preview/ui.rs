@@ -1,8 +1,8 @@
 //! What the window shows around the frame: the picture scaled to fit, the timeline (decoded stretch, playhead) and
 //! a two-line readout (where the playhead is, in frames and time; the script there; the state of things).
 use crate::app::{App, BAR};
-use studio_render::overlay;
 use skia_safe::{Canvas, Color, FilterMode, Image, MipmapMode, Paint, Rect, SamplingOptions};
+use studio_render::overlay;
 
 fn fill(c: u32) -> Paint {
     let mut p = Paint::default();
@@ -23,7 +23,11 @@ pub fn draw(canvas: &Canvas, frame: &Image, app: &App) {
     let dst = Rect::from_xywh((aw - fw) / 2.0, (ah - fh) / 2.0, fw, fh);
     // mipmaps would need a copy of the frame each time: linear is what a browser preview does too
     canvas.draw_image_rect_with_sampling_options(
-        frame, None, dst, SamplingOptions::new(FilterMode::Linear, MipmapMode::None), &Paint::default(),
+        frame,
+        None,
+        dst,
+        SamplingOptions::new(FilterMode::Linear, MipmapMode::None),
+        &Paint::default(),
     );
 
     // timeline: the track, green where the frames are decoded, the playhead

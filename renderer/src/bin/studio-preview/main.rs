@@ -21,7 +21,8 @@ fn main() {
     std::process::exit(1);
 }
 
-const USAGE: &str = "studio-preview --drawlist <file.jsonl> --public <dir> [--out-dir <dir>] [--timeline <timeline.json>]
+const USAGE: &str =
+    "studio-preview --drawlist <file.jsonl> --public <dir> [--out-dir <dir>] [--timeline <timeline.json>]
                [--status <file>] [--proxies <map.json>] [--fonts <dir>] [--scale <k>] [--width <points>]
                [--volume 0..1] [--threads n] [--title <text>] [--no-focus] [--script <commands>]
 
@@ -131,7 +132,10 @@ mod mac {
             self.0.iter().any(|a| a == k)
         }
         fn num(&self, k: &str, d: f64) -> anyhow::Result<f64> {
-            self.get(k).map(|v| v.parse::<f64>().map_err(|_| anyhow::anyhow!("{k}: not a number"))).transpose().map(|v| v.unwrap_or(d))
+            self.get(k)
+                .map(|v| v.parse::<f64>().map_err(|_| anyhow::anyhow!("{k}: not a number")))
+                .transpose()
+                .map(|v| v.unwrap_or(d))
         }
     }
 
@@ -139,7 +143,9 @@ mod mac {
         // target/release/studio-preview → the repo's src/renderer/fonts
         let exe = std::env::current_exe().unwrap_or_default();
         let repo = exe.ancestors().nth(4).map(|p| p.join("src/renderer/fonts"));
-        repo.filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "src/renderer/fonts".into())
+        repo.filter(|p| p.is_dir())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "src/renderer/fonts".into())
     }
 
     pub fn run() -> anyhow::Result<()> {
@@ -151,10 +157,15 @@ mod mac {
         let drawlist = a.get("--drawlist").ok_or_else(|| anyhow::anyhow!("missing --drawlist\n\n{USAGE}"))?.to_string();
         let public = a.get("--public").ok_or_else(|| anyhow::anyhow!("missing --public\n\n{USAGE}"))?.to_string();
         let out_dir = a.get("--out-dir").map(str::to_string).unwrap_or_else(|| {
-            std::path::Path::new(&drawlist).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| ".".into())
+            std::path::Path::new(&drawlist)
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|| ".".into())
         });
         let proxies = match a.get("--proxies") {
-            Some(p) => serde_json::from_str(&std::fs::read_to_string(p)?).map_err(|e| anyhow::anyhow!("--proxies {p}: {e}"))?,
+            Some(p) => {
+                serde_json::from_str(&std::fs::read_to_string(p)?).map_err(|e| anyhow::anyhow!("--proxies {p}: {e}"))?
+            }
             None => Default::default(),
         };
         let bench = a.get("--script").map(bench::Bench::parse).transpose()?;

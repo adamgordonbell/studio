@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, r
 import path from "node:path";
 import { drawListHeader, evaluateFrame, FPS, sourcesIn } from "../compositor/evaluate";
 import { probeSources } from "../compositor/probe";
+import { loadMouthTracks } from "../tools/mouth";
 import type { Sources } from "../compositor/types";
 import type { Composition } from "../types/composition";
 import { span } from "../lib/trace";
@@ -52,7 +53,7 @@ export function writeDrawList(
   known?: Sources,
 ): void {
   const sources = known ?? span("probe sources", () => probeSources(sourcesIn(composition).video, publicDir));
-  const ctx = { sources, fps: FPS };
+  const ctx = { sources, fps: FPS, mouths: loadMouthTracks(composition, publicDir) };
   const contiguous = frames.every((f, i) => i === 0 || f === frames[i - 1] + 1);
   const window = contiguous && frames.length ? { fromFrame: frames[0], toFrame: frames[frames.length - 1] + 1 } : {};
   mkdirSync(path.dirname(file), { recursive: true });
@@ -176,5 +177,18 @@ export function nativeStills(o: {
 /** Render with the engine named. */
 export function renderWith(engine: Engine, o: RemotionRenderOptions): void {
   if (engine === "native") nativeRender(o);
-  else remotionRender(o);
+  else {
+    warnNativeOnly(path.resolve(o.cwd, o.propsPath));
+    remotionRender(o);
+  }
+}
+
+/** studio.yaml effects (a look, teeth) are drawn by the native engine only (docs/effects.md): say so on Remotion. */
+function warnNativeOnly(propsPath: string): void {
+  const props = readFileSync(propsPath, "utf-8");
+  const named = ['"look":', '"teeth":'].filter((k) => props.includes(k)).map((k) => k.slice(1, -2));
+  if (named.length)
+    console.warn(
+      `⚠ effects ${named.join(" and ")} are drawn by the native engine only: Remotion leaves them out (--engine=native)`,
+    );
 }

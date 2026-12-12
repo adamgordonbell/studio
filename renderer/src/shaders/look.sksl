@@ -1,0 +1,43 @@
+// The look (src/compositor/types.ts LookEffect) on gamma-encoded RGB, after the measured grade. Each stage is the
+// identity at its default, so an absent field costs nothing but arithmetic.
+uniform shader src;
+uniform shader lut;       // the .cube as an N*N x N image: x = b_slice * N + r, y = g; a 1x1 stand-in when none
+uniform float3 wb;        // exposure x white balance, gains in linear light
+uniform float contrast;
+uniform float pivot;
+uniform float saturation;
+uniform float3 lift;
+uniform float3 gammaInv;
+uniform float3 gain;
+uniform float lutN;
+uniform float lutMix;
+
+float3 toLinear(float3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4)), step(0.04045, c)); }
+float3 toGamma(float3 c) { return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+
+float3 lutAt(float3 c) {
+    float n = lutN;
+    float3 s = clamp(c, 0.0, 1.0) * (n - 1.0);
+    float b0 = floor(s.b);
+    float b1 = min(b0 + 1.0, n - 1.0);
+    // bilinear within a slice (the image is sampled with linear filtering), a mix across slices
+    float2 at = float2(s.r + 0.5, s.g + 0.5);
+    float3 lo = lut.eval(at + float2(b0 * n, 0.0)).rgb;
+    float3 hi = lut.eval(at + float2(b1 * n, 0.0)).rgb;
+    return mix(lo, hi, s.b - b0);
+}
+
+half4 main(float2 p) {
+    half4 c = src.eval(p);
+    float a = c.a;
+    if (a <= 0.0) return c;
+    float3 x = c.rgb / a;
+    x = toGamma(max(toLinear(clamp(x, 0.0, 1.0)) * wb, 0.0));
+    x = (x - pivot) * contrast + pivot;
+    float y = dot(x, float3(0.2126, 0.7152, 0.0722));
+    x = mix(float3(y), x, saturation);
+    x = gain * (x + lift * (1.0 - x));
+    x = pow(clamp(x, 0.0, 1.0), gammaInv);
+    if (lutMix > 0.0) x = mix(x, lutAt(x), lutMix);
+    return half4(clamp(x, 0.0, 1.0) * a, a);
+}

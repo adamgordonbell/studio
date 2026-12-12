@@ -12,7 +12,17 @@ import { resolve } from "./compiler/resolve";
 import { flatten } from "./compiler/flatten";
 import { ensureProxies, ensureCutAudio } from "./compiler/proxies";
 import { lipsyncState, pictureShiftMs } from "./tools/lipsync";
-import { compileGrade, gradedByTake } from "./tools/grade";
+import { compileGrade, gradedByTake, whitenedByTake } from "./tools/grade";
+import {
+  applyEffects,
+  currentProxy,
+  effectsByPath,
+  lookOf,
+  readEffects,
+  TEETH_DEFAULTS,
+  type PictureEffects,
+} from "./effects";
+import { ensureMouthTrack, MouthUnavailableError } from "./tools/mouth";
 import type { Grade } from "./renderer/grade";
 import { EditMap } from "./compiler/edit-map.js";
 import type { TimeMap } from "./compiler/edit-map.js";
@@ -23,7 +33,7 @@ import { lintComposition, type LintWarning } from "./planner/lint";
 import type { TranscriptCaption } from "./compiler/resolve";
 import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask, PipBounds } from "./types/timeline";
 import type { Composition, OverlayEntry, AudioProps, VideoProps, EntryTiming } from "./types/composition";
-import { getOutDir, toPublicPath } from "./paths";
+import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
 import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
 import { deckSlides } from "./deck/hash";
 import { deckSceneDefaults } from "./deck/scene-defaults";
@@ -504,6 +514,7 @@ function compilePipeline(
   // mask cut from it; `grade=off` on its VIDEO line plays it as it is (src/tools/grade.ts gradeAction)
   const gradesByPath: Record<string, Grade> = {};
   const kinds = recordingKinds(projectDir);
+  const fxConfig = effectsByPath(readEffects(projectDir), ast.videos, (n) => resolveMedia(projectDir, n));
   for (const src of new Set(videoPaths)) {
     if (isDeckSrc(src)) continue;
     const abs = path.resolve(projectDir, src);
@@ -513,7 +524,7 @@ function compilePipeline(
       compileGrade(abs, {
         name: vd?.name ?? path.basename(src),
         kind: kinds[path.normalize(src)],
-        off: vd?.grade === "off",
+        off: vd?.grade === "off" || fxConfig[src]?.grade?.balance === "off",
         baked: gradedByTake(abs, [
           path.dirname(abs),
           ...(vd?.edits ? [path.dirname(path.resolve(projectDir, vd.edits))] : []),
@@ -528,6 +539,47 @@ function compilePipeline(
     if (g && maskSrcs[vd.name ?? "default"]) gradesByPath[maskSrcs[vd.name ?? "default"]] = g;
   }
   composition = applyGrades(composition, gradesByPath);
+  // Effects (studio.yaml `effects:`, src/effects.ts, docs/effects.md): a look and teeth whitening per recording,
+  // drawn by the native renderer as shaders. Teeth reads the recording's mouth track, analysed here the first time
+  // (and for any stretch of a grown cut) and kept by its picture hash.
+  const fxByPath: Record<string, PictureEffects> = {};
+  for (const [src, cfg] of Object.entries(fxConfig)) {
+    const abs = path.resolve(projectDir, src);
+    const vd = ast.videos.find((v) => v.src === src);
+    const fx: PictureEffects = { look: lookOf(cfg.grade) };
+    const baked = cfg.teeth
+      ? whitenedByTake(abs, [
+          path.dirname(abs),
+          ...(vd?.edits ? [path.dirname(path.resolve(projectDir, vd.edits))] : []),
+        ])
+      : undefined;
+    if (baked)
+      console.warn(
+        `⚠ effects: ${path.basename(src)} has whitening ${baked} baked in (its take record): teeth not applied again`,
+      );
+    else if (cfg.teeth && existsSync(abs)) {
+      const edit = vd ? editMaps[vd.name ?? "default"] : undefined;
+      try {
+        const file = span("mouth track", () =>
+          ensureMouthTrack(abs, {
+            analysisDir: sharedOutDir(projectDir, outDir, "analysis"),
+            readFrom: currentProxy(projectDir, outDir, src),
+            keepsMs: edit?.keeps.map((k) => [k.sourceStartMs, k.sourceEndMs] as [number, number]),
+            log: (s) => {
+              console.log(s);
+            },
+          }),
+        );
+        fx.teeth = { ...TEETH_DEFAULTS, ...cfg.teeth, track: toPublicPath(projectDir, file) };
+      } catch (err) {
+        if (!(err instanceof MouthUnavailableError)) throw err;
+        console.log(`Teeth: ${path.basename(src)} is not whitened: ${err.message}`);
+      }
+    }
+    fxByPath[src] = fx;
+    if (vd && maskSrcs[vd.name ?? "default"]) fxByPath[maskSrcs[vd.name ?? "default"]] = fx;
+  }
+  composition = applyEffects(composition, fxByPath);
   // Every edited video: a switch's incoming half may not reach past its keep
   if (Object.keys(editMaps).length > 0) {
     composition = stampSwitchHandles(composition, editMaps, timeline.videos);

@@ -194,8 +194,7 @@ impl Renderer {
             let m = want_mips[&s.track];
             let fresh = matches!(self.images.get(&s.track), Some((serial, has, _)) if *serial == s.serial && (*has || !m));
             if !fresh {
-                let data = self.pool.data(s.track).ok_or_else(|| anyhow!("{}: no frame decoded", s.meta.path))?;
-                let img = self.backend.picture(&s.meta, data, m).ok_or_else(|| anyhow!("{}: upload failed", s.meta.path))?;
+                let img = self.pool.picture(&mut self.backend, s, m).ok_or_else(|| anyhow!("{}: upload failed", s.meta.path))?;
                 self.images.insert(s.track, (s.serial, m, img));
             }
         }

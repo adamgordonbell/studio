@@ -1,0 +1,198 @@
+{
+  "format": "episode-format.lines",
+  "version": 1,
+  "lines": [
+    {
+      "line_no": 1,
+      "kind": "heading",
+      "speaker": null,
+      "timestamp": null,
+      "text": "## Intro",
+      "raw": "## Intro"
+    },
+    {
+      "line_no": 2,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 3,
+      "kind": "quote_speaker",
+      "speaker": "Adam",
+      "timestamp": null,
+      "text": "I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know? That...",
+      "raw": "> **Adam:** I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know? That..."
+    },
+    {
+      "line_no": 4,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 5,
+      "kind": "quote_speaker",
+      "speaker": "Guest",
+      "timestamp": null,
+      "text": "Right. Yeah. Well, it turns out that the things that you're working with are actually people, and the computers are just the tool that you all use. If you're not building relationships, what are you doing? Like this is your life. You get one shot.",
+      "raw": "> **Guest:** Right. Yeah. Well, it turns out that the things that you're working with are actually people, and the computers are just the tool that you all use. If you're not building relationships, what are you doing? Like this is your life. You get one shot."
+    },
+    {
+      "line_no": 6,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 7,
+      "kind": "narration",
+      "speaker": null,
+      "timestamp": null,
+      "text": "But she's right, you know? On every team I've been on, the most I've learned, the most we've accomplished has always come from communication, from talking. You know, the bug I couldn't reproduce that somebody else already had a solution for, or the task I was going to work on and I found out somebody else already had a partial solution.",
+      "raw": "But she's right, you know? On every team I've been on, the most I've learned, the most we've accomplished has always come from communication, from talking. You know, the bug I couldn't reproduce that somebody else already had a solution for, or the task I was going to work on and I found out somebody else already had a partial solution."
+    },
+    {
+      "line_no": 8,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 9,
+      "kind": "narration",
+      "speaker": null,
+      "timestamp": null,
+      "text": "Or that thing where I'm stuck on a problem and I, I try to explain it to somebody else and they just offhand mention like, \"Oh, maybe you have your file mount set up wrong.\" And the light bulb goes off and you can't believe that you missed that.",
+      "raw": "Or that thing where I'm stuck on a problem and I, I try to explain it to somebody else and they just offhand mention like, \"Oh, maybe you have your file mount set up wrong.\" And the light bulb goes off and you can't believe that you missed that."
+    },
+    {
+      "line_no": 10,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 11,
+      "kind": "narration",
+      "speaker": null,
+      "timestamp": null,
+      "text": "It turns out that, yeah, we work best when we work with people, when we talk together, when we have shared priorities and shared goals.",
+      "raw": "It turns out that, yeah, we work best when we work with people, when we talk together, when we have shared priorities and shared goals."
+    },
+    {
+      "line_no": 12,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 13,
+      "kind": "narration",
+      "speaker": null,
+      "timestamp": null,
+      "text": "The problem is she's coasting and somebody has noticed.",
+      "raw": "The problem is she's coasting and somebody has noticed."
+    },
+    {
+      "line_no": 14,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 15,
+      "kind": "heading",
+      "speaker": null,
+      "timestamp": null,
+      "text": "## The Job She Didn't Believe In",
+      "raw": "## The Job She Didn't Believe In"
+    },
+    {
+      "line_no": 16,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 17,
+      "kind": "quote_speaker",
+      "speaker": "Guest",
+      "timestamp": null,
+      "text": "I simply had had enough. I'd had enough of this guy. I had just had enough of him. And the only way out, there were two ways out, right? One is you could quit, but I wasn't gonna do that. And the other way is you say, you know, I, I don't wanna curse, sorry, so, you know, heck to this guy. I'm gonna show him. And so I took the latter.",
+      "raw": "> **Guest:** I simply had had enough. I'd had enough of this guy. I had just had enough of him. And the only way out, there were two ways out, right? One is you could quit, but I wasn't gonna do that. And the other way is you say, you know, I, I don't wanna curse, sorry, so, you know, heck to this guy. I'm gonna show him. And so I took the latter."
+    },
+    {
+      "line_no": 18,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 19,
+      "kind": "narration",
+      "speaker": null,
+      "timestamp": null,
+      "text": "Turns out flow is the feeling that she's been missing this whole time. She's been coasting, and she gets it back out of pure spite.",
+      "raw": "Turns out flow is the feeling that she's been missing this whole time. She's been coasting, and she gets it back out of pure spite."
+    },
+    {
+      "line_no": 20,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 21,
+      "kind": "quote_speaker",
+      "speaker": "Guest",
+      "timestamp": null,
+      "text": "And sure enough, that meant that I finished all my sprint tasks, which fine, that's great. But that also, these projects that he had given me, I was just kind of actually making progress on them and finishing some.",
+      "raw": "> **Guest:** And sure enough, that meant that I finished all my sprint tasks, which fine, that's great. But that also, these projects that he had given me, I was just kind of actually making progress on them and finishing some."
+    },
+    {
+      "line_no": 22,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    },
+    {
+      "line_no": 23,
+      "kind": "quote_speaker",
+      "speaker": "Adam",
+      "timestamp": null,
+      "text": "What did that feel like?",
+      "raw": "> **Adam:** What did that feel like?"
+    },
+    {
+      "line_no": 24,
+      "kind": "blank",
+      "speaker": null,
+      "timestamp": null,
+      "text": "",
+      "raw": ""
+    }
+  ]
+}

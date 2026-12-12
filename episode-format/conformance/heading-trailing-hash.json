@@ -1,0 +1,15 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Languages",
+      "subheading": "Learning C",
+      "type": "quote",
+      "speaker": "Adam",
+      "text": "What did that feel like?",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

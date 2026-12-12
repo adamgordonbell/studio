@@ -86,7 +86,7 @@ import type {
   Composition,
   MatchDebugInfo,
 } from "../types.js";
-import { markdownToScript, type ScriptSegment } from "../script.js";
+import { markdownToScript, SPEAKER_LABEL, type ScriptSegment } from "../script.js";
 import { createComposition, pickVideoScene } from "../script-convert.js";
 
 // ─── 1. Parse markdown ──────────────────────────────────────────────────────
@@ -99,6 +99,9 @@ function isQuote(seg: ScriptSegment): boolean {
 function isNarration(seg: ScriptSegment): boolean {
   return seg.type === "speech" && !seg.speaker;
 }
+
+/** A quote line's label, then the leading `...` that marks a mid-turn start. */
+const LEADING_ELLIPSIS_RE = new RegExp(String.raw`^(${SPEAKER_LABEL}\s*)\.{3}\s*`, "gm");
 
 /**
  * Parse a markdown draft into segments.
@@ -113,7 +116,7 @@ export function parseDraft(markdown: string): ScriptSegment[] {
   // Strip HTML comments (<!-- ... -->)
   let cleaned = markdown.replace(/<!--[\s\S]*?-->/g, "");
   // Strip leading ... segment-break markers from quotes
-  cleaned = cleaned.replace(/^(>\s+\w[\w\s]*?:\s*)\.{3}\s*/gm, "$1");
+  cleaned = cleaned.replace(LEADING_ELLIPSIS_RE, "$1");
   // Strip ~~ strikethrough markers (keep the text — it was spoken and helps matching)
   cleaned = cleaned.replace(/~~/g, "");
   return splitOnEllipsis(markdownToScript(cleaned).segments.map(extractAnchor));

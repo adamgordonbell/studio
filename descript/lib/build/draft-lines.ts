@@ -22,7 +22,7 @@ import {
 } from "./build-composition.js";
 import { passageToTimestamps, splitHyphens, NEXT_LINE_FUZZY_THRESHOLD } from "./match-quote.js";
 import { buildAlignmentBySpeaker } from "./match-cascade.js";
-import type { ScriptSegment } from "../script.js";
+import { SPEAKER_LINE_RE, type ScriptSegment } from "../script.js";
 import { asSpeakerAlignment, type AlignmentWord, type ResolvedProject, type SpeakerRoute } from "../types.js";
 
 export interface DraftLine {
@@ -69,9 +69,9 @@ export function draftLines(markdown: string): DraftLine[] {
       cur = null;
       return;
     }
-    const kind: Unit["kind"] = /^>\s+\w[\w\s]*?:\s+/.test(t) ? "quote" : "narr";
-    const continues =
-      cur !== null && !/^>\s+\w[\w\s]*?:\s+/.test(t) && (t.startsWith(">") ? cur.kind === "quote" : cur.kind === "narr");
+    const labelled = SPEAKER_LINE_RE.test(t);
+    const kind: Unit["kind"] = labelled ? "quote" : "narr";
+    const continues = cur !== null && !labelled && (t.startsWith(">") ? cur.kind === "quote" : cur.kind === "narr");
     if (continues && cur) cur.last = n;
     else {
       cur = { first: n, last: n, kind };

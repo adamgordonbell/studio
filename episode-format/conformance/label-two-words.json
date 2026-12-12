@@ -1,0 +1,33 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": null,
+      "text": "Adam Bell: What did that feel like?",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": null,
+      "text": "so he said: go away.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "I got angry.",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

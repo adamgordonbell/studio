@@ -1,0 +1,281 @@
+{
+  "format": "episode-format.document",
+  "version": 1,
+  "sections": [
+    {
+      "heading": null,
+      "subheading": "Intro",
+      "subsections": [
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Adam",
+              "line_no": 3,
+              "sentences": [
+                {
+                  "text": "I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know?",
+                  "line_no": 3,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "That.",
+                  "line_no": 3,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 5,
+              "sentences": [
+                {
+                  "text": "Right.",
+                  "line_no": 5,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "Yeah.",
+                  "line_no": 5,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "Well, it turns out that the things that you're working with are actually people, and the computers are just the tool that you all use.",
+                  "line_no": 5,
+                  "sentence_no": 3,
+                  "line_break": false
+                },
+                {
+                  "text": "If you're not building relationships, what are you doing?",
+                  "line_no": 5,
+                  "sentence_no": 4,
+                  "line_break": false
+                },
+                {
+                  "text": "Like this is your life.",
+                  "line_no": 5,
+                  "sentence_no": 5,
+                  "line_break": false
+                },
+                {
+                  "text": "You get one shot.",
+                  "line_no": 5,
+                  "sentence_no": 6,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "NARRATION",
+          "paragraphs": [
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 7,
+              "sentences": [
+                {
+                  "text": "But she's right, you know?",
+                  "line_no": 7,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "On every team I've been on, the most I've learned, the most we've accomplished has always come from communication, from talking.",
+                  "line_no": 7,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "You know, the bug I couldn't reproduce that somebody else already had a solution for, or the task I was going to work on and I found out somebody else already had a partial solution.",
+                  "line_no": 7,
+                  "sentence_no": 3,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 9,
+              "sentences": [
+                {
+                  "text": "Or that thing where I'm stuck on a problem and I, I try to explain it to somebody else and they just offhand mention like, \"Oh, maybe you have your file mount set up wrong.\"",
+                  "line_no": 9,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "And the light bulb goes off and you can't believe that you missed that.",
+                  "line_no": 9,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 11,
+              "sentences": [
+                {
+                  "text": "It turns out that, yeah, we work best when we work with people, when we talk together, when we have shared priorities and shared goals.",
+                  "line_no": 11,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 13,
+              "sentences": [
+                {
+                  "text": "The problem is she's coasting and somebody has noticed.",
+                  "line_no": 13,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": null,
+      "subheading": "The Job She Didn't Believe In",
+      "subsections": [
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 17,
+              "sentences": [
+                {
+                  "text": "I simply had had enough.",
+                  "line_no": 17,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "I'd had enough of this guy.",
+                  "line_no": 17,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "I had just had enough of him.",
+                  "line_no": 17,
+                  "sentence_no": 3,
+                  "line_break": false
+                },
+                {
+                  "text": "And the only way out, there were two ways out, right?",
+                  "line_no": 17,
+                  "sentence_no": 4,
+                  "line_break": false
+                },
+                {
+                  "text": "One is you could quit, but I wasn't gonna do that.",
+                  "line_no": 17,
+                  "sentence_no": 5,
+                  "line_break": false
+                },
+                {
+                  "text": "And the other way is you say, you know, I, I don't wanna curse, sorry, so, you know, heck to this guy.",
+                  "line_no": 17,
+                  "sentence_no": 6,
+                  "line_break": false
+                },
+                {
+                  "text": "I'm gonna show him.",
+                  "line_no": 17,
+                  "sentence_no": 7,
+                  "line_break": false
+                },
+                {
+                  "text": "And so I took the latter.",
+                  "line_no": 17,
+                  "sentence_no": 8,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "NARRATION",
+          "paragraphs": [
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 19,
+              "sentences": [
+                {
+                  "text": "Turns out flow is the feeling that she's been missing this whole time.",
+                  "line_no": 19,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "She's been coasting, and she gets it back out of pure spite.",
+                  "line_no": 19,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 21,
+              "sentences": [
+                {
+                  "text": "And sure enough, that meant that I finished all my sprint tasks, which fine, that's great.",
+                  "line_no": 21,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "But that also, these projects that he had given me, I was just kind of actually making progress on them and finishing some.",
+                  "line_no": 21,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "QUOTE",
+              "speaker": "Adam",
+              "line_no": 23,
+              "sentences": [
+                {
+                  "text": "What did that feel like?",
+                  "line_no": 23,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

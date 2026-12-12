@@ -134,8 +134,9 @@ API client for backup/restore/edit via CRDT commits, and a browser editor for re
 
 | Tier | Command | Needs |
 |------|---------|-------|
-| Unit | `just test` (`npx vitest run`, then the audio tier) | Nothing but `npm install`. No keys, no media. This is the one that must pass on a clean checkout. |
+| Unit | `just test` (`npx vitest run`, then the audio and episode-format tiers) | Nothing but `npm install`. No keys, no media. This is the one that must pass on a clean checkout. |
 | Audio tools | `just test-audio` (pytest through uv, ~10 s; `just test` runs it after the unit tests) | uv, which fetches numpy, scipy and soundfile on first use, and ffmpeg. Without uv it is skipped with a line saying so; the tests that encode skip without ffmpeg. The fixture is in git. |
+| Episode format | `just test-episode-format` (pytest through uv, ~10 s; `just test` runs it last) | uv, which fetches lark on first use. Without uv it is skipped with a line saying so. The grammar and `episode-format/conformance/` are the draft format's specification; the Descript unit tier holds the TypeScript draft parser to the same fixtures. |
 | Deck capture | `just test-deck` | A browser (Playwright's Chrome) and ~30 s. Builds and captures `fixtures/deck-capture`, a synthetic deck: no DVC media. `--update` rewrites its reference frames. |
 | Examples | `just test-examples` | The examples' footage from DVC (`just motion data-pull <example>`). Compiles every script under `examples/` and `fixtures/` and fails if a committed `lock/<script>.composition.json` moved. A script whose footage is not on the machine is skipped by name. `--update` keeps the new locks. |
 | Descript unit | `cd descript && npx vitest run` | Nothing; the fixtures are in git. `RUN_EVALS=1` and `RUN_HEAVY=1` add the LLM and slow tiers (keys, DVC media). |

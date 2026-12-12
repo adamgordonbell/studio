@@ -391,6 +391,39 @@ describe("edge cases", () => {
     assertRoundTrip(md);
   });
 
+  it("reads a hyphenated speaker name", () => {
+    const md = "> Jean-Luc: Make it so.\n";
+    expect(markdownToScript(md).segments).toEqual([{ type: "speech", speaker: "Jean-Luc", text: "Make it so." }]);
+    assertRoundTrip(md);
+  });
+
+  it("a hyphen is part of a name only inside a word", () => {
+    // not a label: a spaced dash, and a dash at either end of a word
+    for (const md of ["> well - you know: it went.\n", "> so-: it went.\n", "> -so: it went.\n"]) {
+      expect(markdownToScript(md).segments[0].speaker).toBeUndefined();
+    }
+  });
+
+  it("reads the bold label of a published transcript, and writes the plain one", () => {
+    const md = "> **Adam:** Hello.\n> More.\n\n> **Jean-Luc:** Make it so.\n";
+    const script = markdownToScript(md);
+    expect(script.segments).toEqual([
+      { type: "speech", speaker: "Adam", text: "Hello.\nMore." },
+      { type: "speech", speaker: "Jean-Luc", text: "Make it so." },
+    ]);
+    expect(scriptToMarkdown(script)).toBe("> Adam: Hello.\n> More.\n\n> Jean-Luc: Make it so.\n");
+  });
+
+  it("a half-bolded label is not a label", () => {
+    for (const md of ["> **Adam: Hello.\n", "> Adam:** Hello.\n", "> **Adam**: Hello.\n"]) {
+      expect(markdownToScript(md).segments[0].speaker).toBeUndefined();
+    }
+  });
+
+  it("a bold label with no blockquote is narration", () => {
+    expect(markdownToScript("**Adam:** Hello.\n").segments).toEqual([{ type: "speech", text: "**Adam:** Hello." }]);
+  });
+
   it("handles heading with no following content", () => {
     const md = "# Empty Section\n";
     const script = markdownToScript(md);

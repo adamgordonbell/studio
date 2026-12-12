@@ -1,0 +1,33 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "The problem is she's coasting.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "and somebody has noticed.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Adam",
+      "text": "What did that feel like?",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

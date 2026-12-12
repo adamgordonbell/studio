@@ -1,0 +1,160 @@
+{
+  "format": "episode-format.document",
+  "version": 1,
+  "sections": [
+    {
+      "heading": "Heading",
+      "subheading": null,
+      "subsections": [
+        {
+          "type": "NARRATION",
+          "paragraphs": [
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 3,
+              "sentences": [
+                {
+                  "text": "~~# Intro~~.",
+                  "line_no": 3,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 5,
+              "sentences": [
+                {
+                  "text": "~~If you build software, or even if you don't, I think that you know that bugs happen.",
+                  "line_no": 5,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "~~(reworded)~~.~~",
+                  "line_no": 5,
+                  "sentence_no": 2,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 7,
+              "sentences": [
+                {
+                  "text": "~~But what happens if the systems we build end up being trusted more than the people using them?~~",
+                  "line_no": 7,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 9,
+              "sentences": [
+                {
+                  "text": "~~## Early Life (A)~~.",
+                  "line_no": 9,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            },
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 11,
+              "sentences": [
+                {
+                  "text": "~~> Adam: So, can you tell me your name and how would you describe yourself in 30 seconds?~~",
+                  "line_no": 11,
+                  "sentence_no": 1,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "subsections": [
+        {
+          "type": "NARRATION",
+          "paragraphs": [
+            {
+              "type": "NARRATION",
+              "speaker": "",
+              "line_no": 15,
+              "sentences": [
+                {
+                  "text": "Have you ever had a computer tell you you're wrong?",
+                  "line_no": 15,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "~~Insist that you're wrong, even when you know you're right?~~",
+                  "line_no": 15,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "Maybe you try to log in, and it says your password's wrong, or your payment gets declined for no reason.",
+                  "line_no": 15,
+                  "sentence_no": 3,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "QUOTE",
+          "paragraphs": [
+            {
+              "type": "QUOTE",
+              "speaker": "Guest",
+              "line_no": 17,
+              "sentences": [
+                {
+                  "text": "Uh, so I had to pay it.",
+                  "line_no": 17,
+                  "sentence_no": 1,
+                  "line_break": false
+                },
+                {
+                  "text": "~~And that was when the alarm bells were ringing, you know, like, what the hell?~~",
+                  "line_no": 17,
+                  "sentence_no": 2,
+                  "line_break": false
+                },
+                {
+                  "text": "I've just got to pay that.",
+                  "line_no": 17,
+                  "sentence_no": 3,
+                  "line_break": false
+                },
+                {
+                  "text": "You know?",
+                  "line_no": 17,
+                  "sentence_no": 4,
+                  "line_break": false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

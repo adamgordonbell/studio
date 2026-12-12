@@ -1,0 +1,24 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "> Adam: So, can you tell me your name and how would you describe yourself in 30 seconds?",
+      "struck": "all",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "I had a discrepancy from the previous owner.",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

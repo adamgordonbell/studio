@@ -8,6 +8,7 @@ Tools that grew out of editing the [CoRecursive](https://corecursive.com) podcas
 | **Motion Script** | Compiles a markdown script, the takes it was spoken on, and a [Slidev](https://sli.dev/) deck into a video rendered with [Remotion](https://www.remotion.dev/). | `studio` in a project, or `just motion` | [docs/README.md](docs/README.md) |
 | **Prep** | Fixes raw footage before it is cut: silence removal, patching, grade, LUTs, room plates. | `just prep` | [scripts/README.md](scripts/README.md) |
 | **Audio** | An episode's sound at both ends of the edit: a crosstalk gate for two mics in one room, a declicker, and one command that takes an exported WAV to the MP3 that gets published (declick, constant gain to −18 LUFS, peak limiter, loudness check). Standalone uv scripts. | `studio crosstalk-gate`, `studio master <wav>`, `studio declick` | [audio/README.md](audio/README.md) |
+| **Episode format** | The parser for an episode's Markdown files (draft, transcript, layout, published transcript): a lark grammar, JSON in and out, and the fixtures that both it and the Descript toolkit's draft parser are tested against. A uv Python project. | `cd episode-format && uv run episode-format` | [episode-format/README.md](episode-format/README.md) |
 | **Capture** | Scripted screen recordings: a script drives a browser, and the tool records it with a drawn cursor and a log of every cursor action. | `studio cap <name>`, or `capture/cap <script.ts>` | [capture/README.md](capture/README.md) |
 | **Render box** | Renders on one large EC2 instance in your own AWS account instead of a laptop. A [Pulumi](https://www.pulumi.com/) program and a driver script. | `just box` | [render-box/README.md](render-box/README.md) |
 | **Deck runtime** | The Slidev install, add-on and neutral theme that Motion Script decks build with. Not run directly. | | [deck/README.md](deck/README.md) |
@@ -27,7 +28,7 @@ You need:
 - **ffmpeg** and **ffprobe** on `PATH`
 - **Python 3**, for face detection, masks, lip sync and frame checks
 - Google Chrome, for deck capture and scripted screen recordings
-- Optional: **[uv](https://docs.astral.sh/uv/)** (runs `scripts/lightgrade`, `scripts/auphonic-enhance` and the tools in `audio/`), **[DVC](https://dvc.org/)** (fetches the examples' footage)
+- Optional: **[uv](https://docs.astral.sh/uv/)** (runs `scripts/lightgrade`, `scripts/auphonic-enhance`, the tools in `audio/` and `episode-format/`), **[DVC](https://dvc.org/)** (fetches the examples' footage)
 
 ```bash
 just setup                  # npm install here, in descript/ and in deck/, and the pre-commit hooks

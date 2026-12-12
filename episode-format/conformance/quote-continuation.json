@@ -1,0 +1,42 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Reading",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "The first rule is this:",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Reading",
+      "subheading": null,
+      "type": "quote",
+      "speaker": null,
+      "text": "never skip the count.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Reading",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "The first line of a turn.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Reading",
+      "subheading": null,
+      "type": "quote",
+      "speaker": null,
+      "text": "The second line of the same turn.",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

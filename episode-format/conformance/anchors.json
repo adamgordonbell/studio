@@ -1,0 +1,42 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "I simply had had enough. I'd had enough of this guy. I had just had enough of him.",
+      "struck": "none",
+      "anchor": 2243.39
+    },
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "Turns out flow is the feeling that she's been missing this whole time.",
+      "struck": "none",
+      "anchor": 754.5
+    },
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Adam",
+      "text": "What did that feel like?",
+      "struck": "none",
+      "anchor": 3723.0
+    },
+    {
+      "heading": "The Job She Didn't Believe In",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "I got angry.",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

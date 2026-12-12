@@ -5,9 +5,12 @@
  * It's what LLMs see and edit. Pure content — no timestamps, no tau IDs, no
  * Descript-specific edit state.
  *
- * Markdown format (the episode draft format):
+ * Markdown format (the episode draft format; the grammar and fixtures in `episode-format/` at
+ * the repository root are its specification, and `test/episode-format-conformance.test.ts` holds
+ * this parser to them):
  *   # Heading           → heading segment (level from # count)
  *   > Speaker: text     → speech segment with speaker
+ *   > **Speaker:** text → the same (the label as a published transcript writes it)
  *   > continuation      → appended to previous speech segment
  *   Plain text          → narration (speech with no speaker)
  *   (blank line)        → segment boundary
@@ -40,6 +43,23 @@ export interface Script {
 }
 
 // ─── Parser: markdown → Script ──────────────────────────────────────────────
+
+/**
+ * A speaker's name in a label: words of letters, digits and `_`, separated by spaces, with
+ * hyphens allowed inside a word (`Jean-Luc`, `Adam Gordon Bell`).
+ */
+const SPEAKER_NAME = String.raw`\w(?:[\w\s]|(?<=\w)-(?=\w))*?`;
+
+/**
+ * Source of the pattern for a blockquote line's speaker label, up to and including its colon:
+ * `> Name:` or `> **Name:**` (bold, the colon inside it). Two capture groups: the bold name, the
+ * plain name. The one definition of a label for everything that reads a draft: this parser,
+ * `parseDraft` and `draftLines`.
+ */
+export const SPEAKER_LABEL = String.raw`>\s+(?:\*\*(${SPEAKER_NAME}):\*\*|(${SPEAKER_NAME}):)`;
+
+/** A trimmed line that opens a speaker's turn: the label, whitespace, then the text (group 3). */
+export const SPEAKER_LINE_RE = new RegExp(String.raw`^${SPEAKER_LABEL}\s+(.*)`);
 
 /**
  * Parse a markdown string into a typed Script.
@@ -84,14 +104,14 @@ export function markdownToScript(text: string): Script {
       continue;
     }
 
-    // Blockquote with speaker: > Speaker: text
-    const quoteWithSpeaker = trimmed.match(/^>\s+(\w[\w\s]*?):\s+(.*)/);
+    // Blockquote with speaker: > Speaker: text, or > **Speaker:** text
+    const quoteWithSpeaker = trimmed.match(SPEAKER_LINE_RE);
     if (quoteWithSpeaker) {
       flush();
       current = {
         type: "speech",
-        speaker: quoteWithSpeaker[1].trim(),
-        text: quoteWithSpeaker[2],
+        speaker: (quoteWithSpeaker[1] ?? quoteWithSpeaker[2]).trim(),
+        text: quoteWithSpeaker[3],
       };
       continue;
     }

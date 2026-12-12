@@ -1,0 +1,102 @@
+{
+  "format": "episode-format.tokens",
+  "version": 1,
+  "clean": true,
+  "tokens": [
+    {
+      "type": "HEADING",
+      "value": "Heading",
+      "line_no": 2
+    },
+    {
+      "type": "QUOTE",
+      "value": "Adam: Did you try to explain, like, to the auditor, like, how did that go down?",
+      "line_no": 4
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: Oh yeah, I don't go.",
+      "line_no": 6
+    },
+    {
+      "type": "SUBHEADING",
+      "value": "A Early Life and Self-Description *",
+      "line_no": 8
+    },
+    {
+      "type": "QUOTE",
+      "value": "Adam: So, can you tell me your name and how would you describe yourself in 30 seconds?",
+      "line_no": 10
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: Oh, how do I describe myself? Um, I've always been an optimistic, happy-go-lucky, musical type of person with ambitions and stuff like that, until I came across the dreadful decision to take over a post office.",
+      "line_no": 12
+    },
+    {
+      "type": "SUBHEADING",
+      "value": "End",
+      "line_no": 14
+    },
+    {
+      "type": "QUOTE",
+      "value": "Adam: And was this hard for you? Like, mentally, emotionally?",
+      "line_no": 16
+    },
+    {
+      "type": "SUBHEADING",
+      "value": "B1 First Trouble **",
+      "line_no": 18
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: I had a discrepancy from the previous owner. That I had... that I had to pay, that I had to pay. And I tried to chase him up for this money.",
+      "line_no": 20
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: But, uh, of course it never materialized. So I had to pay about 600 pounds of his debt, as in, I'd only been in there about a week.",
+      "line_no": 22
+    },
+    {
+      "type": "SUBHEADING",
+      "value": "End",
+      "line_no": 24
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: Yeah, I naively thought, well, I haven't taken any money.",
+      "line_no": 26
+    },
+    {
+      "type": "SUBHEADING",
+      "value": "B2 First Trouble **",
+      "line_no": 28
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: Uh, so I had to pay it. And that was when the alarm bells were ringing, you know, like, what the hell?",
+      "line_no": 30
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: You know? And you're dealing with such high-value stuff; it can soon get way out of hand.",
+      "line_no": 32
+    },
+    {
+      "type": "SUBHEADING",
+      "value": "C Stress and Anxiety **",
+      "line_no": 34
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: All of a sudden, you just... total stress, you know, total stress and anxiety, because I know that I'm in trouble as well.",
+      "line_no": 36
+    },
+    {
+      "type": "QUOTE",
+      "value": "Adam: You had £4,000 more... or 4,000 pounds more in cash than you actually had?",
+      "line_no": 38
+    }
+  ]
+}

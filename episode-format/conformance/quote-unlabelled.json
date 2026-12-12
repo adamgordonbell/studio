@@ -1,0 +1,33 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Reading",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "He read the notice aloud.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Reading",
+      "subheading": null,
+      "type": "quote",
+      "speaker": null,
+      "text": "The office will be closed until further notice.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Reading",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "Then he put it down.",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

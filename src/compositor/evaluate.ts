@@ -7,39 +7,74 @@
 // and transforms, resolved to rects (./rect.ts).
 //
 // Covered: video (full, split, stack, layout transitions, switch transitions), pip (corner and region), deck-over,
-// shot, overlay, audio (audioTracks, once per composition). Not covered: caption, mask and the React-drawn overlays
-// (title cards, lists, …): they are counted in the header's `unsupported`.
+// shot, overlay, caption (a caption op per page: the text layout is the renderer's), stack (the image stack, as
+// fills and stills), audio (audioTracks, once per composition). Not covered: mask and the React-drawn overlays
+// (title cards, lists, …): they are counted in the header's `unsupported`. docs/native-renderer-coverage.md has
+// what the real compositions use and what has been checked against Remotion.
 
-import type { Composition, Layer, LayerEntry, PipTransition, VideoSplitLayout } from "../types/composition";
+import type {
+  CaptionProps,
+  Composition,
+  Layer,
+  LayerEntry,
+  PipTransition,
+  VideoSplitLayout,
+} from "../types/composition";
 import type { CameraDirective, FaceBounds, ZoomSegment } from "../types/timeline";
 import { faceObjectPosition, faceObjectPositionStack, faceTargetX } from "../renderer/face-frame";
-import { syncedSourceMs, type SyncPoint } from "../renderer/shot-time";
 import { incomingTrim, planSwitches, type SegmentTiming, type SwitchPhase } from "../renderer/switch-runs";
-import {
-  entryMs,
-  regionAt,
-  regionId,
-  regionMoveAt,
-  regionShownAt,
-  type RegionBox,
-  type RegionKey,
-} from "../regions/regions";
+import { entryMs, regionAt, regionId, regionMoveAt, type RegionBox } from "../regions/regions";
 import { viewAt, type ZoomKeyframe } from "../screen-zoom/camera";
 import { scaleAt, seamPunchAt } from "../zoom";
-import { motionBlurSigmas, STILL, velocityAt, type Velocity } from "./blur";
-import { easeInOutCubic, ramp } from "./ease";
+import { motionBlurSigmas } from "./blur";
+import {
+  CAPTION_CODE_FONT,
+  CAPTION_FIT_WEIGHT,
+  CAPTION_FONT_FILES,
+  CAPTION_STYLES,
+  EMPHASIS_SCALE,
+  captionColors,
+  captionEntrance,
+  captionPageWindow,
+  captionPlacement,
+  captionRegion,
+  parseTextShadow,
+  tokenState,
+} from "./caption";
+import { ramp } from "./ease";
 import { exactSrcFrame, frameToMs, leadIn, msToFrame } from "./frames";
-import { MOVE_S, movingCrop, PIP_FRAC, PIP_INSET, pipCorner, pipPhaseAt, SCALE_FROM, zoomedCrop } from "./pip-geometry";
+import {
+  movingCrop,
+  PIP_BORDER,
+  PIP_INSET,
+  PIP_SHADOW,
+  pipMotionAt,
+  pipObjectPosition,
+  pipShapeRadius,
+  pipSize,
+  pipZoomFor,
+  regionBlur,
+  zoomedCrop,
+} from "./pip-geometry";
+import { shotClock, shotFade, shotFocus, shotSlideX, shotZoomScale } from "./shot-geometry";
+import { STACK_CARD, stackBackground, stackCardAt, stackCards, stackCardSize, stackOpacity } from "./stack-geometry";
+import { fullFrameCamera } from "./video-geometry";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import type {
   AudioTrack,
+  CaptionOp,
+  CaptionToken,
   DrawList,
   DrawListHeader,
   DrawOp,
   Effect,
+  FillOp,
   GradeEffect,
+  Op,
+  OpLayer,
   Rect,
+  RoundClip,
   SourceInfo,
   Sources,
 } from "./types";
@@ -56,7 +91,7 @@ export interface EvalContext {
 type Props = Record<string, unknown>;
 
 /** Components evaluate() turns into draw ops, and audio (a track, not an op). */
-export const SUPPORTED = new Set(["video", "pip", "deck-over", "shot", "overlay", "audio"]);
+export const SUPPORTED = new Set(["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio"]);
 
 // --- time ---
 
@@ -105,9 +140,13 @@ interface OpParts {
   blend?: string;
   border?: DrawOp["border"];
   shadow?: DrawOp["shadow"];
+  rotation?: number;
+  clip?: RoundClip;
+  layers?: OpLayer[];
 }
 
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+const r6 = (n: number): number => Math.round(n * 1e6) / 1e6;
 const roundRect = (r: Rect): Rect => rect(r3(r.x), r3(r.y), r3(r.w), r3(r.h));
 
 function sourceOf(src: string, ctx: EvalContext): SourceInfo {
@@ -126,8 +165,8 @@ function op(parts: OpParts, ctx: EvalContext): DrawOp[] {
       component: parts.component,
       entry: parts.entry,
       src: parts.src,
-      srcTimeMs: r3(parts.srcTimeMs),
-      srcFrame: srcFrameAt(parts.srcTimeMs, info),
+      srcTimeMs: info.still ? 0 : r3(parts.srcTimeMs),
+      srcFrame: info.still ? 0 : srcFrameAt(parts.srcTimeMs, info),
       alpha: !!info.alpha,
       crop: roundRect(parts.placed.crop),
       dst: roundRect(parts.placed.dst),
@@ -137,6 +176,10 @@ function op(parts: OpParts, ctx: EvalContext): DrawOp[] {
       ...(parts.blend ? { blend: parts.blend } : {}),
       ...(parts.border ? { border: parts.border } : {}),
       ...(parts.shadow ? { shadow: parts.shadow } : {}),
+      ...(parts.rotation ? { rotation: r3(parts.rotation) } : {}),
+      ...(info.still ? { still: true } : {}),
+      ...(parts.clip ? { clip: { ...roundRect(parts.clip), rx: r3(parts.clip.rx), ry: r3(parts.clip.ry) } } : {}),
+      ...(parts.layers?.length ? { layers: parts.layers } : {}),
     },
   ];
 }
@@ -166,8 +209,6 @@ function splitBox(side: "left" | "right", widthFrac: number, W: number, H: numbe
 /** ContinuousVideo's computeStyles as numbers. */
 function videoLayout(props: Props, timeMs: number, seamPunch: number | undefined, W: number, H: number): VideoLayout {
   const layout = props.layout as "full" | VideoSplitLayout;
-  const zoomSegments = props.zoomSegments as ZoomSegment[] | undefined;
-  const camera = props.camera as CameraDirective | undefined;
   const faceBounds = props.faceBounds as FaceBounds | undefined;
   const centre = { x: 0.5, y: 0.5 };
 
@@ -188,21 +229,12 @@ function videoLayout(props: Props, timeMs: number, seamPunch: number | undefined
       pos: parsePosition(faceObjectPositionStack(faceBounds, layout.heightFrac)),
     };
   }
-  // a slide with the camera in its region leaves the zoom to the camera while the region is on screen
-  const yields = regionShownAt(props.pipRegionKeys as RegionKey[] | undefined, timeMs);
-  const scale = !yields && zoomSegments && zoomSegments.length > 0 ? scaleAt(timeMs, zoomSegments) : 1;
-  const cameraZoom = camera?.zoom ?? 1;
-  const originStr = camera?.origin ?? "center 40%";
-  const parts = originStr.replace(/%/g, "").split(/\s+/);
-  const originX = parts[0] === "center" ? 50 : parseFloat(parts[0]);
-  const originY = parts.length > 1 ? (parts[1] === "center" ? 50 : parseFloat(parts[1])) : 40;
-  // a recording wider than the frame: the part shown is the part around the face
-  const coverFrac = props.coverFrac as number | undefined;
+  const cam = fullFrameCamera(props, timeMs, seamPunch);
   return {
     box: rect(0, 0, W, H),
-    scale: scale * cameraZoom * seamPunchAt(timeMs, props.seamsMs as number[] | undefined, seamPunch),
-    origin: { x: originX / 100, y: originY / 100 },
-    pos: coverFrac ? parsePosition(faceObjectPosition(faceBounds, coverFrac)) : centre,
+    scale: cam.scale,
+    origin: { x: cam.originX / 100, y: cam.originY / 100 },
+    pos: cam.objectPosition ? parsePosition(cam.objectPosition) : centre,
   };
 }
 
@@ -452,75 +484,44 @@ function pipOps(at: EntryAt): DrawOp[] {
   const pipZoom = (theme.pipZoom ?? 1) * seamPunchAt(nowMs, props.seamsMs as number[] | undefined, theme.seamPunch);
   const segs = props.zoomSegments as ZoomSegment[] | undefined;
   const verbZoom = segs?.length ? scaleAt(nowMs, segs) : 1;
-  const phaseAt = (f: number): number => pipPhaseAt(f, enter, exit, fps, durationInFrames).t;
-  const { t, opacity: phaseOpacity } = pipPhaseAt(frame, enter, exit, fps, durationInFrames);
 
   const inRegion = regionId(pos) !== undefined;
   const box: RegionBox | null = inRegion ? regionAt(props, frame, fps) : null;
   if (inRegion && !box) return [];
-  const zoomFor = (b: { w: number } | null): number =>
-    b ? 1 + (pipZoom - 1) * Math.max(0, Math.min(1, (1 - b.w) / (1 - PIP_FRAC))) : pipZoom;
+  const zoomFor = (b: { w: number } | null): number => pipZoomFor(pipZoom, b);
   const zoom = zoomFor(box);
-  const pipW = box ? Math.round(box.w * outW) : Math.round(outW * PIP_FRAC);
-  const pipH = box ? Math.round(box.h * outH) : shape === "wide" ? Math.round(outH * PIP_FRAC) : pipW;
+  const { pipW, pipH } = pipSize(box, shape, outW, outH);
+  const objectPosition = pipObjectPosition(fb);
 
-  const objectPosition = fb
-    ? `${((fb.x + fb.width / 2) * 100).toFixed(1)}% ${((fb.y + fb.height / 2) * 100).toFixed(1)}%`
-    : "center 20%";
-
-  // the box's own motion: entrance and exit, the corner glide
-  const type = t < 1 ? (enter?.type ?? exit?.type) : undefined;
+  // the box's own motion: entrance and exit, the corner glide, and its speed for the motion blur
+  const m = pipMotionAt({
+    frame,
+    fps,
+    durationInFrames,
+    enter,
+    exit,
+    pos,
+    moveFrom: props.moveFrom as string | undefined,
+    pipW,
+    pipH,
+    outW,
+    outH,
+    region: box
+      ? { box, prev: regionAt(props, frame - 1, fps) ?? box, next: regionAt(props, frame + 1, fps) ?? box }
+      : null,
+  });
   const atTop = pos.startsWith("t");
   const atRight = pos.endsWith("r");
-  let motionOpacity: number | undefined;
-  let scale = 1;
-  let scaleOrigin = { x: 0.5, y: 0.5 };
-  let shiftX = 0;
-  let shiftY = 0;
-  let velocity: Velocity = STILL;
-  if (type === "scale") {
-    motionOpacity = phaseOpacity;
-    scale = SCALE_FROM + (1 - SCALE_FROM) * t;
-    scaleOrigin = box ? { x: 0.5, y: 0.5 } : { x: atRight ? 1 : 0, y: atTop ? 0 : 1 };
-    const grow = (1 - SCALE_FROM) * velocityAt(phaseAt, frame);
-    velocity = { dx: grow * pipW, dy: grow * pipH };
-  } else if (type === "fade") {
-    motionOpacity = phaseOpacity;
-  } else if (type === "slide") {
-    const offscreen = pipW * 1.35;
-    shiftX = (atRight ? 1 : -1) * offscreen * (1 - t);
-    velocity = { dx: offscreen * velocityAt(phaseAt, frame), dy: 0 };
-  }
-  const moveFrom = props.moveFrom as string | undefined;
-  if (moveFrom && moveFrom !== pos && !box) {
-    const from = pipCorner(moveFrom, outW, outH, pipW, pipH);
-    const to = pipCorner(pos, outW, outH, pipW, pipH);
-    const moveFrames = Math.round(MOVE_S * fps);
-    const k = 1 - easeInOutCubic(Math.min(1, frame / moveFrames));
-    if (k > 0) {
-      // `translate(glide) <entrance transform>`: the glide is applied last
-      shiftX += (from.x - to.x) * k;
-      shiftY += (from.y - to.y) * k;
-      const dk = 1 / moveFrames;
-      velocity = { dx: (to.x - from.x) * dk * 1.5, dy: (to.y - from.y) * dk * 1.5 };
-    }
-  }
-  // A hole moving or reshaping: blur by how fast its edges move this frame
-  if (box) {
-    const prev = regionAt(props, frame - 1, fps) ?? box;
-    const next = regionAt(props, frame + 1, fps) ?? box;
-    const edge = (a0: number, s0: number, a1: number, s1: number) =>
-      (Math.abs(a1 - a0) + Math.abs(a1 + s1 - (a0 + s0))) / 2 / 2;
-    const rx = edge(prev.x, prev.w, next.x, next.w) * outW;
-    const ry = edge(prev.y, prev.h, next.y, next.h) * outH;
-    if (rx || ry) velocity = { dx: Math.max(Math.abs(velocity.dx), rx), dy: Math.max(Math.abs(velocity.dy), ry) };
-  }
-  const motionBlur = motionBlurSigmas(velocity, (t < 1 ? (enter?.blur ?? exit?.blur) : undefined) !== false);
+  const scale = m.scale;
+  // `translate(glide) scale() translateX(slide)`: the slide and the scale never come together, so the shifts add
+  const shiftX = m.slideX + (m.glide?.x ?? 0);
+  const shiftY = m.glide?.y ?? 0;
+  const motionBlur = motionBlurSigmas(m.velocity, m.blur);
   const move = box && pipZoom !== 1 && fb && box.fit !== "frame" ? regionMoveAt(props, frame, fps) : null;
 
   // the box in the frame. A corner PiP has a 3px border inside its size (box-sizing: border-box): the picture
   // fills what is inside the border
-  const BORDER = 3;
+  const BORDER = PIP_BORDER.width;
   const outer: Rect = box
     ? rect(box.x * outW, box.y * outH, pipW, pipH)
     : rect(
@@ -533,7 +534,7 @@ function pipOps(at: EntryAt): DrawOp[] {
   const container = rect(outer.x + inset, outer.y + inset, outer.w - 2 * inset, outer.h - 2 * inset);
   const outerRadius = box
     ? cornerRadii(typeof box.r === "string" ? box.r : box.r * outW, pipW, pipH)
-    : cornerRadii(shape === "circle" ? "50%" : shape === "square" ? "12%" : "6.3%", pipW, pipH);
+    : cornerRadii(pipShapeRadius(shape), pipW, pipH);
   let radius = { rx: Math.max(0, outerRadius.rx - inset), ry: Math.max(0, outerRadius.ry - inset) };
 
   // the picture's element, relative to the container, and how the picture is held in it
@@ -557,7 +558,7 @@ function pipOps(at: EntryAt): DrawOp[] {
   // the slide's blur on the picture, scaled up a little so the blurred edge doesn't show what's behind; the
   // script's zoom verbs push in on the face
   if (placed && (box?.b || verbZoom !== 1)) {
-    const k = verbZoom * (box?.b ? 1 + (4 * box.b * outW) / Math.min(pipW, pipH) : 1);
+    const k = verbZoom * (box?.b ? regionBlur(box.b, outW, pipW, pipH).scale : 1);
     const origin = fb && box?.fit !== "frame" ? parsePosition(objectPosition) : { x: 0.5, y: 0.4 };
     placed = { crop: placed.crop, dst: scaleAbout(placed.dst, k, element, origin) };
     if (box?.b)
@@ -567,7 +568,7 @@ function pipOps(at: EntryAt): DrawOp[] {
   if (placed) placed = { crop: placed.crop, dst: translate(placed.dst, container.x, container.y) };
   // the box's motion carries the picture, its corners and its border with it
   if (placed && scale !== 1) {
-    placed = { crop: placed.crop, dst: scaleAbout(placed.dst, scale, outer, scaleOrigin) };
+    placed = { crop: placed.crop, dst: scaleAbout(placed.dst, scale, outer, m.origin) };
     radius = { rx: radius.rx * scale, ry: radius.ry * scale };
   }
   if (placed && (shiftX || shiftY)) placed = { crop: placed.crop, dst: translate(placed.dst, shiftX, shiftY) };
@@ -583,13 +584,18 @@ function pipOps(at: EntryAt): DrawOp[] {
       srcTimeMs,
       placed,
       radius,
-      opacity: (box ? box.o : 1) * (motionOpacity ?? 1),
+      opacity: (box ? box.o : 1) * (m.opacity ?? 1),
       effects,
       ...(box
         ? {}
         : {
-            border: { width: BORDER * scale, color: "rgba(255,255,255,0.15)" },
-            shadow: { dx: 0, dy: 4 * scale, blur: 24 * scale, color: "rgba(0,0,0,0.5)" },
+            border: { width: BORDER * scale, color: PIP_BORDER.color },
+            shadow: {
+              dx: PIP_SHADOW.dx * scale,
+              dy: PIP_SHADOW.dy * scale,
+              blur: PIP_SHADOW.blur * scale,
+              color: PIP_SHADOW.color,
+            },
           }),
     },
     ctx,
@@ -682,29 +688,6 @@ function overlayOps(at: EntryAt): DrawOp[] {
   );
 }
 
-const ease3 = (x: number): number => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
-
-/** Shot's focusAt (ComponentRegistry.tsx): the object-position at msIn, fractions. */
-function shotFocus(props: Props, msIn: number): { x: number; y: number } | undefined {
-  const keys = props.focusKeys as { atMs: number; focus: string }[] | undefined;
-  const first = props.focus as string | undefined;
-  const point = (p: string): [number, number] => {
-    const [x, y] = p.replace(/%/g, "").trim().split(/\s+/).map(Number);
-    return [x, y];
-  };
-  if (!keys?.length) return first ? parsePosition(first) : undefined;
-  const FOCUS_MS = 700;
-  let [x, y] = point(first ?? "50% 50%");
-  for (const k of keys) {
-    if (msIn <= k.atMs) break;
-    const e = ease3(Math.min(1, (msIn - k.atMs) / FOCUS_MS));
-    const [tx, ty] = point(k.focus);
-    x += (tx - x) * e;
-    y += (ty - y) * e;
-  }
-  return { x: Number(x.toFixed(2)) / 100, y: Number(y.toFixed(2)) / 100 };
-}
-
 /** Shot (ComponentRegistry.tsx): a clip in a position or a deck region, on its own clock. */
 function shotOps(at: EntryAt): DrawOp[] {
   const { composition, ctx, frame } = at;
@@ -724,22 +707,19 @@ function shotOps(at: EntryAt): DrawOp[] {
       : { rx: 0, ry: 0 };
 
   // the clip's clock
-  const sync = props.sync as SyncPoint[] | undefined;
-  const lenMs = props.srcDurationMs as number | undefined;
-  const msIn = (frame / fps) * 1000;
-  let srcMs = sync && sync.length > 0 ? syncedSourceMs(sync, msIn) : msIn;
-  const lastMs = lenMs !== undefined ? Math.max(0, lenMs - 1000 / fps) : undefined;
-  if (lastMs !== undefined) srcMs = props.loop && lastMs > 0 ? srcMs % lastMs : Math.min(srcMs, lastMs);
-  const offsetOnly = !!sync && sync.length === 1 && sync[0].atMs <= 0 && lenMs === undefined;
-  const remapped = Math.abs(srcMs - msIn) > 0.5;
+  const clock = shotClock(props, frame, fps);
+  const { msIn, srcMs } = clock;
   let srcTimeMs: number | null;
-  if (offsetOnly) {
-    // liveTrim: srcMs on the composition's clock, moved on by the recording's lip-sync shift as part of a frame
-    const shift = (props.pictureShiftMs as number | undefined) ?? 0;
-    srcTimeMs = mediaTimeMs(exactSrcFrame(sync[0].srcMs, sync[0].srcMs - shift, fps), 0, frame, fps);
-  } else if (remapped)
-    srcTimeMs = (Math.round((srcMs / 1000) * fps) / fps) * 1000; // <Freeze frame>
-  else srcTimeMs = msIn;
+  if (clock.mode === "trim") srcTimeMs = mediaTimeMs(clock.trimBefore, 0, frame, fps);
+  else if (clock.mode === "freeze") {
+    // <Freeze frame>: the video inside sees that frame of its Sequence. Remotion clamps the timeline to the
+    // composition's last frame, so a freeze frame that would land past it (a shot late in the video held on a
+    // frame far into its clip) shows the frame that reaches the end instead.
+    const startFrame = msToFrame(at.entry.startMs, fps);
+    const lastFrame = Math.max(0, Math.ceil((composition.durationMs / 1000) * fps) - 1);
+    const frozen = Math.max(0, Math.min(clock.freezeFrame!, lastFrame - startFrame));
+    srcTimeMs = (frozen / fps) * 1000;
+  } else srcTimeMs = msIn;
   if (srcTimeMs === null) return [];
 
   // the element inside the container: all of it, or (zoom=auto) laid out at its zoomed size
@@ -751,21 +731,12 @@ function shotOps(at: EntryAt): DrawOp[] {
     ? rect((-view.x0 / view.w) * cw, (-view.y0 / view.w) * ch, cw / view.w, ch / view.w)
     : rect(0, 0, cw, ch);
   const info = sourceOf(src, ctx);
-  let placed = clipTo(
-    fit(info.width, info.height, element, "cover", shotFocus(props, msIn) ?? { x: 0.5, y: 0.5 }),
-    element,
-  );
+  let placed = clipTo(fit(info.width, info.height, element, "cover", parsePosition(shotFocus(props, msIn))), element);
 
   // the inner div's scale: the crossfade's settle, then the push-in on the clip's clock
-  const fadeMs = props.fadeInMs as number | undefined;
-  const fe = 1 - Math.pow(1 - (fadeMs ? Math.min(1, msIn / fadeMs) : 1), 3);
-  let k = fadeMs ? 1.03 - 0.03 * fe : 1;
-  const zoom = props.zoom as number | undefined;
-  if (zoom && zoom !== 1) {
-    const ZOOM_MS = 900;
-    const x = Math.min(1, Math.max(0, (srcMs - ((props.zoomAtMs as number) ?? 0)) / ZOOM_MS));
-    k *= 1 + (zoom - 1) * ease3(x);
-  }
+  const fade = shotFade(props, msIn);
+  const fe = fade.opacity;
+  const k = (fade.settle ?? 1) * (shotZoomScale(props, srcMs) ?? 1);
   const whole = rect(0, 0, cw, ch);
   if (placed && k !== 1) {
     placed = {
@@ -777,12 +748,7 @@ function shotOps(at: EntryAt): DrawOp[] {
   if (placed) placed = { crop: placed.crop, dst: translate(placed.dst, container.x, container.y) };
 
   // in=slide: this shot pushes in from the right; the one before it is pushed off to the left
-  const slideIn = props.slideInMs as number | undefined;
-  const outAt = props.slideOutAtMs as number | undefined;
-  const outMs = props.slideOutMs as number | undefined;
-  let slideX = 0;
-  if (slideIn) slideX = 100 * (1 - ease3(Math.min(1, msIn / slideIn)));
-  if (outAt !== undefined && outMs) slideX = -100 * ease3(Math.min(1, Math.max(0, (msIn - outAt) / outMs)));
+  const slideX = shotSlideX(props, msIn);
   if (placed && slideX) placed = { crop: placed.crop, dst: translate(placed.dst, (slideX / 100) * cw, 0) };
   // the rounded corners are on the picture inside the container (borderRadius on the video's style), and the
   // container clips square: after a zoom or view the corners are outside it
@@ -807,11 +773,186 @@ function shotOps(at: EntryAt): DrawOp[] {
   );
 }
 
-const ENTRY_OPS: Record<string, (at: EntryAt) => DrawOp[]> = {
+/** CaptionPhrase.tsx: one caption op per page that is up this frame (the text layout is the renderer's). */
+function captionOps(at: EntryAt): CaptionOp[] {
+  const { composition, ctx, frame } = at;
+  const fps = ctx.fps ?? FPS;
+  const { width, height, theme } = composition;
+  const p = at.entry.props as unknown as CaptionProps;
+  const styleName = p.style ?? "tiktok";
+  const config = CAPTION_STYLES[styleName];
+  if (!config || !p.pages?.length) return [];
+  const phraseStartMs = p.pages[0].startMs;
+  const phraseTimeMs = frameToMs(frame, fps) + phraseStartMs;
+  const region = p.regionKeys ? { regionKeys: p.regionKeys, regionFromMs: p.regionFromMs } : undefined;
+  const box = captionRegion(region ? regionAt(region, frame, fps) : null);
+  const placement = captionPlacement({ config, width, height, box, y: p.y, size: p.size, widthPct: p.width });
+  const colors = captionColors(styleName, p.plate, theme.accent);
+  const plated = colors.plateBackground !== undefined;
+
+  const ops: CaptionOp[] = [];
+  p.pages.forEach((page, pageIdx) => {
+    const win = captionPageWindow(p.pages, pageIdx, phraseStartMs, fps);
+    if (frame < win.startFrame || frame > win.endFrame) return;
+    const entrance = captionEntrance(config.entrance, frame - win.startFrame, fps);
+    if (entrance.opacity <= 0) return;
+    const tokens: CaptionToken[] = [];
+    for (const token of page.tokens) {
+      const text = token.displayText ?? token.text;
+      if (text === "") continue;
+      const state = tokenState(token, phraseTimeMs);
+      tokens.push({
+        text,
+        color: state === "active" ? colors.active : colors.base,
+        state,
+        startMs: token.startMs,
+        endMs: token.endMs,
+        ...(token.emphasis ? { emphasis: true } : {}),
+        ...(token.emphasis && state === "active" ? { scale: EMPHASIS_SCALE } : {}),
+        ...(token.emphasis ? { underline: { color: colors.active, shown: state !== "upcoming" } } : {}),
+        ...(token.code ? { code: true } : {}),
+        ...(token.badge ? { badge: token.badge } : {}),
+      });
+    }
+    const next = p.pages[pageIdx + 1];
+    ops.push({
+      kind: "caption",
+      z: at.layer.zIndex,
+      layer: at.layer.name,
+      component: "caption",
+      entry: at.index,
+      page: pageIdx,
+      box: roundRect(placement.box),
+      maxWidth: r3(placement.maxWidth),
+      maxFontSize: r3(placement.maxFontSize),
+      longestWord: page.longestWordText,
+      // CaptionPhrase sets its type in the bundled Montserrat whatever the theme's font is
+      fontFamily: "Montserrat",
+      fontWeight: config.fontWeight,
+      fontFile: CAPTION_FONT_FILES[config.fontWeight],
+      fitFontWeight: CAPTION_FIT_WEIGHT,
+      fitFontFile: CAPTION_FONT_FILES[CAPTION_FIT_WEIGHT],
+      codeFontFamily: CAPTION_CODE_FONT,
+      lineHeight: config.lineHeight,
+      ...(config.strokeRatio && !plated ? { strokeRatio: config.strokeRatio } : {}),
+      ...(config.textShadow && !plated ? { textShadow: parseTextShadow(config.textShadow) } : {}),
+      ...(plated ? { plate: { color: colors.plateBackground! } } : {}),
+      opacity: r3(entrance.opacity),
+      scale: r6(entrance.scale),
+      translateY: r3(entrance.translateY),
+      entrance: config.entrance,
+      pageFrame: frame - win.startFrame,
+      tMs: r3(phraseTimeMs),
+      pageStartMs: page.startMs,
+      pageEndMs: next ? next.startMs : page.endMs,
+      baseColor: colors.base,
+      activeColor: colors.active,
+      transitionMs: Math.round(parseFloat(config.transitionSpeed) * 1000),
+      tokens,
+    });
+  });
+  return ops;
+}
+
+/** ImageStack.tsx (`stack`): a backdrop and a pile of cards, each a fill with a border and shadow and its picture
+ *  contained in it, turned about its centre; the whole stack and each card fade as layers. */
+function stackOps(at: EntryAt): Op[] {
+  const { composition, ctx, frame } = at;
+  const fps = ctx.fps ?? FPS;
+  const { width: W, height: H, theme } = composition;
+  const props = at.entry.props as Props;
+  const images = (props.images as string[] | undefined) ?? [];
+  const durationMs = (props.durationMs as number | undefined) ?? 5000;
+  const whole = Math.min(1, stackOpacity(frame, durationMs, fps));
+  if (whole <= 0) return [];
+  const base = { z: at.layer.zIndex, layer: at.layer.name, component: "stack", entry: at.index };
+  const stack: OpLayer = { id: `${at.layer.name}:${at.index}:stack`, opacity: r6(whole) };
+  const ops: Op[] = [];
+  const background = stackBackground(props.bg as string | undefined, theme.panelBg);
+  if (background) {
+    const fill: FillOp = {
+      kind: "fill",
+      ...base,
+      dst: rect(0, 0, W, H),
+      cornerRadius: { rx: 0, ry: 0 },
+      color: background,
+      opacity: 1,
+      layers: [stack],
+    };
+    ops.push(fill);
+  }
+  const { cardW, cardH } = stackCardSize(W, H);
+  const cards = stackCards(images.length);
+  images.forEach((src, i) => {
+    const c = stackCardAt(i, cards[i], images.length, frame, durationMs, fps);
+    if (!c) return;
+    const opacity = Math.min(1, c.entrance);
+    if (opacity <= 0) return;
+    // the card: centred in the frame, then translate(x, y) rotate() scale() about its own centre
+    const cx = W / 2 + c.x;
+    const cy = H / 2 + c.y;
+    const bw = STACK_CARD.border * c.scale;
+    const outer = rect(cx - (cardW * c.scale) / 2, cy - (cardH * c.scale) / 2, cardW * c.scale, cardH * c.scale);
+    const inner = rect(outer.x + bw, outer.y + bw, outer.w - 2 * bw, outer.h - 2 * bw);
+    const radius = STACK_CARD.radius * c.scale;
+    const innerRadius = Math.max(0, radius - bw);
+    const layers = [stack, { id: `${at.layer.name}:${at.index}:card${i}`, opacity: r6(opacity) }];
+    // the card's fill reaches under its translucent border (background-clip: border-box): the border box in the
+    // card's colour, casting the shadow, then the padding box with the border ring around it
+    const under: FillOp = {
+      kind: "fill",
+      ...base,
+      dst: roundRect(outer),
+      cornerRadius: { rx: r3(radius), ry: r3(radius) },
+      color: STACK_CARD.background,
+      opacity: 1,
+      rotation: r3(c.rotate),
+      shadow: {
+        dx: 0,
+        dy: r3(STACK_CARD.shadowDy * c.scale),
+        blur: r3(STACK_CARD.shadowBlur * c.scale),
+        color: `rgba(0, 0, 0, ${r3(c.shadowAlpha)})`,
+      },
+      layers,
+    };
+    const ring: FillOp = {
+      kind: "fill",
+      ...base,
+      dst: roundRect(inner),
+      cornerRadius: { rx: r3(innerRadius), ry: r3(innerRadius) },
+      color: STACK_CARD.background,
+      opacity: 1,
+      rotation: r3(c.rotate),
+      border: { width: r3(bw), color: STACK_CARD.borderColor },
+      layers,
+    };
+    ops.push(under, ring);
+    const info = sourceOf(src, ctx);
+    ops.push(
+      ...op(
+        {
+          ...base,
+          src,
+          srcTimeMs: 0,
+          placed: fit(info.width, info.height, inner, "contain"),
+          rotation: c.rotate,
+          clip: { ...inner, rx: innerRadius, ry: innerRadius },
+          layers,
+        },
+        ctx,
+      ),
+    );
+  });
+  return ops;
+}
+
+const ENTRY_OPS: Record<string, (at: EntryAt) => Op[]> = {
   pip: pipOps,
   "deck-over": deckOverOps,
   overlay: overlayOps,
   shot: shotOps,
+  caption: captionOps,
+  stack: stackOps,
 };
 
 // --- the frame ---
@@ -819,7 +960,7 @@ const ENTRY_OPS: Record<string, (at: EntryAt) => DrawOp[]> = {
 /** The draw list for output frame `frame` (0-based). */
 export function evaluateFrame(composition: Composition, frame: number, ctx: EvalContext): DrawList {
   const fps = ctx.fps ?? FPS;
-  const ops: DrawOp[] = [];
+  const ops: Op[] = [];
   // CompositionRenderer: layers in zIndex order (a stable sort), entries in order within each
   const layers = [...composition.layers].sort((a, b) => a.zIndex - b.zIndex);
   for (const layer of layers) {
@@ -870,19 +1011,31 @@ export function audioTracks(composition: Composition, fps = FPS): AudioTrack[] {
   return out;
 }
 
-/** Every file the composition's drawable entries and sounds name. */
-export function sourcesIn(composition: Composition): { video: string[]; audio: string[] } {
+/** Every file the composition's drawable entries and sounds name: `video` holds everything that is drawn (clips,
+ *  and the stills in `stills`: an image stack's pictures, a caption's badges). */
+export function sourcesIn(composition: Composition): { video: string[]; audio: string[]; stills: string[] } {
   const video = new Set<string>();
   const audio = new Set<string>();
+  const stills = new Set<string>();
   for (const layer of composition.layers) {
     for (const entry of layer.entries) {
-      const src = (entry.props as Props).src;
+      const props = entry.props as Props;
+      if (entry.component === "stack") {
+        for (const img of (props.images as string[] | undefined) ?? []) stills.add(img);
+        continue;
+      }
+      if (entry.component === "caption") {
+        for (const page of (props as unknown as CaptionProps).pages ?? [])
+          for (const token of page.tokens) if (token.badge) stills.add(token.badge);
+        continue;
+      }
+      const src = props.src;
       if (typeof src !== "string") continue;
       if (entry.component === "audio") audio.add(src);
       else if (SUPPORTED.has(entry.component)) video.add(src);
     }
   }
-  return { video: [...video], audio: [...audio] };
+  return { video: [...video, ...stills], audio: [...audio], stills: [...stills] };
 }
 
 /** What is constant over the composition (the JSONL dump's first line). */

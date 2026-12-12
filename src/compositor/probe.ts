@@ -47,6 +47,8 @@ export function probeSource(file: string): SourceInfo {
   const frames = s.nb_frames ? Number(s.nb_frames) : duration ? Math.round(duration * fps) : undefined;
   const tags = Object.fromEntries(Object.entries(s.tags ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
   const alpha = tags.alpha_mode === "1" || /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(s.pix_fmt ?? "");
+  if (/\.(png|jpe?g|webp)$/i.test(file))
+    return { width: s.width, height: s.height, fps: 0, frames: 1, still: true, ...(alpha ? { alpha: true } : {}) };
   return { width: s.width, height: s.height, fps, ...(frames ? { frames } : {}), ...(alpha ? { alpha: true } : {}) };
 }
 

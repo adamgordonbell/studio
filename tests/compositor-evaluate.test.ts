@@ -17,7 +17,7 @@ import { easeInCubic, easeInOutCubic, easeOutCubic, ramp } from "../src/composit
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout } from "../src/compositor/rect";
 import { pipPhaseAt } from "../src/compositor/pip-geometry";
 import type { Composition, Layer } from "../src/types/composition";
-import type { BlurEffect, Sources } from "../src/compositor/types";
+import type { BlurEffect, DrawOp, Sources } from "../src/compositor/types";
 
 const theme = {
   fg: "#fff",
@@ -215,7 +215,7 @@ describe("video layer", () => {
     expect(settled.dst).toEqual(rect(960, 0, 960, 1080));
     // faceObjectPosition: (0.5 − 0.5 × 0.5) / (1 − 0.5) = 50.0%
     expect(settled.crop).toEqual(rect(480, 0, 960, 1080));
-    const mid = evaluateFrame(c, 30 + 5, ctx).ops[0]; // a third of the way: width 1 − 0.5/3
+    const mid = evaluateFrame(c, 30 + 5, ctx).ops[0] as DrawOp; // a third of the way: width 1 − 0.5/3
     expect(mid.dst.w).toBeCloseTo(1920 * (1 - 0.5 / 3), 2);
     expect(mid.dst.x + mid.dst.w).toBeCloseTo(1920, 6);
   });
@@ -349,9 +349,9 @@ describe("deck-over, order and audio", () => {
       entries: [{ startMs: 0, endMs: 100_000, component: "audio", props: { src: "cut.wav", channels: 1 } }],
     },
     {
-      name: "caption",
+      name: "titles",
       zIndex: 9,
-      entries: [{ startMs: 0, endMs: 1000, component: "caption", props: { pages: [], style: "clean" } }],
+      entries: [{ startMs: 0, endMs: 1000, component: "title-card", props: { text: "x" } }],
     },
     videoLayer([deck(0, 100_000)]),
   ]);
@@ -375,7 +375,7 @@ describe("deck-over, order and audio", () => {
       fps: 30,
       renderScale: 1,
       background: "#121212",
-      unsupported: { caption: 1 },
+      unsupported: { "title-card": 1 },
     });
   });
 });

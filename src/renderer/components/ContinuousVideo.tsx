@@ -3,10 +3,9 @@ import { AbsoluteFill, interpolate, Sequence, staticFile, useCurrentFrame, useVi
 import { SrcVideo } from "../SrcVideo";
 import type { Grade } from "../grade";
 import type { VideoSplitLayout } from "../../types/composition";
-import type { FaceBounds, ZoomSegment, CameraDirective, SwitchDir } from "../../types/timeline";
+import type { FaceBounds, CameraDirective, SwitchDir } from "../../types/timeline";
 import { faceObjectPosition, faceObjectPositionStack, faceTargetX } from "../face-frame";
-import { scaleAt, seamPunchAt } from "../../zoom";
-import { regionShownAt, type RegionKey } from "../../regions/regions";
+import { fullFrameCamera } from "../../compositor/video-geometry";
 import { useTheme } from "../ThemeContext";
 import { frameToMs, msToFrame } from "../utils";
 import { STILL, useMotionBlur } from "../motion-blur";
@@ -38,8 +37,6 @@ function computeStyles(
   seamPunch?: number,
 ): { wrapperStyle: React.CSSProperties; videoStyle: React.CSSProperties } {
   const layout = props.layout as "full" | VideoSplitLayout;
-  const zoomSegments = props.zoomSegments as ZoomSegment[] | undefined;
-  const camera = props.camera as CameraDirective | undefined;
   const faceBounds = props.faceBounds as FaceBounds | undefined;
 
   let wrapperStyle: React.CSSProperties;
@@ -76,30 +73,23 @@ function computeStyles(
       videoStyle = { width: "100%", height: "100%", objectPosition };
     }
   } else {
-    // a slide with the camera in its region leaves the zoom to the camera while the region is on screen
-    const yields = regionShownAt(props.pipRegionKeys as RegionKey[] | undefined, timeMs);
-    const scale = !yields && zoomSegments && zoomSegments.length > 0 ? scaleAt(timeMs, zoomSegments) : 1;
-    const cameraZoom = camera?.zoom ?? 1;
-    const originStr = camera?.origin ?? "center 40%";
-    const parts = originStr.replace(/%/g, "").split(/\s+/);
-    const originX = parts[0] === "center" ? 50 : parseFloat(parts[0]);
-    const originY = parts.length > 1 ? (parts[1] === "center" ? 50 : parseFloat(parts[1])) : 40;
-
+    // the camera: the script's zoom, the directive's punch-in and the seam punch about its origin
+    // (src/compositor/video-geometry.ts, shared with the draw-list evaluator)
+    const cam = fullFrameCamera(props, timeMs, seamPunch);
     wrapperStyle = {
       position: "absolute",
       top: 0,
       left: 0,
       width: "100%",
       height: "100%",
-      transform: `scale(${scale * cameraZoom * seamPunchAt(timeMs, props.seamsMs as number[] | undefined, seamPunch)})`,
-      transformOrigin: `${originX}% ${originY}%`,
+      transform: `scale(${cam.scale})`,
+      transformOrigin: `${cam.originX}% ${cam.originY}%`,
     };
     // a recording wider than the frame: the part shown is the part around the face
-    const coverFrac = props.coverFrac as number | undefined;
     videoStyle = {
       width: "100%",
       height: "100%",
-      ...(coverFrac ? { objectPosition: faceObjectPosition(faceBounds, coverFrac) } : {}),
+      ...(cam.objectPosition ? { objectPosition: cam.objectPosition } : {}),
     };
   }
 

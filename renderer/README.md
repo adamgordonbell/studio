@@ -17,6 +17,12 @@ already uses).
 
 The binary is `renderer/target/release/studio-render`. Studio looks there, or at `$STUDIO_RENDER_BIN`.
 
+A commit that touches `renderer/` runs `cargo fmt --check` and `cargo test` before it lands (`lefthook.yml`,
+through `scripts/renderer-check.sh`); other commits skip both. They need the pinned toolchain's cargo first on
+PATH, with its `rustfmt` component (`rustup component add rustfmt clippy`, run here); with no cargo, or another
+version's, they are skipped with a line saying so. `rustfmt.toml` sets the 120 columns the TypeScript has.
+`cargo clippy --all-targets` is not a hook.
+
 ## Run
 
 Through Studio:
@@ -28,7 +34,9 @@ Through Studio:
 
 A `--range` or `--changed` render uses the engine the output was rendered with (recorded in `.built.json`), unless
 `--engine` says otherwise. Pieces from the two engines differ by a rounding step at the joins and are not encoded
-alike, so a mixed splice re-encodes the whole video.
+alike, so `--changed` with the other engine renders in full, and a `--range` with it re-encodes the whole video
+around the new piece (`.built.json` keeps naming the engine the rest came from). `scripts/native-range-test.sh`
+checks all of this on a real project: the splices against a fresh full render, frame by frame.
 
 By hand:
 

@@ -134,8 +134,9 @@ function recordOf(output: string): Built | undefined {
 
 /**
  * The engine a --range or --changed render uses: the one asked for, else the one the output it splices into was
- * rendered with. Pieces from two engines are not encoded alike (a splice of them re-encodes the whole video) and
- * differ by a rounding step or two at the joins.
+ * rendered with. Pieces from two engines are not encoded alike and differ by a rounding step or two at the joins,
+ * so --changed with the other engine renders in full (src/changed.ts), and a --range with it re-encodes the whole
+ * video around the new piece and leaves the record naming the engine most of it came from.
  */
 function engineFor(output: string, asked: Engine | undefined): Engine {
   return asked ?? recordOf(output)?.engine ?? "remotion";
@@ -241,7 +242,8 @@ export function reRender(
   const parts = widenToKeyframes(windows, keyframes(output), totalFrames);
 
   const widened = frameCount(parts);
-  if (widened > frames) console.log(`  widened to the old output's keyframes: ${widened} frames`);
+  if (widened > frames)
+    console.log(`  widened to the old output's keyframes: ${describeWindows(parts)} (${widened} frames)`);
 
   execSync(`rm -rf "${splice}"`, { cwd: ROOT });
   mkdirSync(splice, { recursive: true });

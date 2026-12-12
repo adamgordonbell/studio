@@ -88,6 +88,16 @@ The box mirrors the laptop's paths: your `$HOME` on the laptop exists on the box
 - the laptop's `.studio` cache for slow-to-remake things (face bounds, graphics, built decks), never its proxies (a full render reads the recordings) or outputs
 - `lightgrade`, for a regrade on the box: Studio's own `scripts/lightgrade` goes up with the repo; failing that, one on the laptop's PATH is copied. Either way it is on the box's PATH
 
+### DVC media
+
+A project whose media is tracked with [DVC](https://dvc.org) on an S3 remote can have the box fetch it from the remote itself instead of the laptop uploading it: a recording of tens of gigabytes comes in over the box's own link, in the remote's region, rather than up a home connection. Give the box read access to the remote in the stack config, then `render-box up`:
+
+```bash
+pulumi config set --path 'dvcRemotes[0]' s3://my-bucket/dvc
+```
+
+That adds an instance role allowed to read objects (and list keys) under that prefix only; the box's AWS CLI picks it up, so no keys go on the box. On each render, `bin/dvc-plan` reads the project's `.dvc` pointers and the repo's default remote, and for each tracked file checks that it matches its pointer (`dvc status`) and that its object is on the remote (`files/md5/<xx>/<rest>`, DVC 3's layout; a directory pointer is read through its manifest). The box fetches those, eight at a time, skips any it already has at the right size, and sets the laptop's mtime on each so Studio's cache keys still match; the rsync leaves them out. Anything else (changed since `dvc add`, not pushed, or a box without the role) goes up with the rsync as before, and render-box says which and why: `dvc push` and the next render fetches it. `RENDER_BOX_NO_DVC=1` turns the fetch off for one render.
+
 Descript isn't re-synced on the box; it renders the cut on disk (the laptop's compile/preview already syncs). `--4k` sets `STUDIO_OUTPUT=4k`, which overrides the script's `OUTPUT` without editing it.
 
 ## Why the settings are what they are

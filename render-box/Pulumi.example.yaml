@@ -27,3 +27,7 @@ config:
   # render-box:tags:
   #   owner: your-name
   #   team: video
+  # S3 DVC remotes the box may read, so it fetches a project's DVC-tracked media itself instead of the
+  # laptop uploading it (README § DVC media). Read-only, through an instance role.
+  # render-box:dvcRemotes:
+  #   - s3://my-bucket/dvc

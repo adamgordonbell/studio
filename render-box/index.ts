@@ -16,6 +16,9 @@ import * as pulumi from "@pulumi/pulumi";
 //   render-box:sshCidr            default: this machine's public address, /32
 //   render-box:sshPublicKeyPath   default ~/.ssh/id_ed25519.pub
 //   render-box:tags               default {}; a JSON object of extra tags
+//   render-box:dvcRemotes         default []; s3:// DVC remotes the box may read, e.g. '["s3://my-bucket/dvc"]',
+//                                 so it fetches tracked media from them itself (bin/dvc-plan) instead of the laptop
+//                                 uploading it. Read-only, through an instance role: no keys on the box.
 const cfg = new pulumi.Config();
 const instanceType = cfg.get("instanceType") ?? "c7i.24xlarge";
 const idleHours = cfg.getNumber("idleHours") ?? 4;
@@ -42,9 +45,17 @@ if (!fs.existsSync(sshPublicKeyPath))
 // Every resource carries these. render-box:tags adds to them, for cost allocation or an account's
 // tag policy: pulumi config set tags '{"owner":"your-name"}'
 const extraTags = cfg.getObject<Record<string, unknown>>("tags") ?? {};
-if (typeof extraTags !== "object" || Array.isArray(extraTags) || Object.values(extraTags).some((v) => typeof v !== "string"))
+if (
+  typeof extraTags !== "object" ||
+  Array.isArray(extraTags) ||
+  Object.values(extraTags).some((v) => typeof v !== "string")
+)
   throw new Error(`render-box:tags must be a JSON object of string values, e.g. '{"owner":"your-name"}'`);
-const tags: Record<string, string> = { Name: "render-box", purpose: "studio-render", ...(extraTags as Record<string, string>) };
+const tags: Record<string, string> = {
+  Name: "render-box",
+  purpose: "studio-render",
+  ...(extraTags as Record<string, string>),
+};
 
 const ami = aws.ec2.getAmiOutput({
   owners: ["099720109477"], // Canonical
@@ -75,6 +86,7 @@ apt-get install -yq ffmpeg rsync curl ca-certificates fonts-liberation fonts-not
   libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64 python3-venv
 curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
 apt-get install -yq nodejs
+snap install aws-cli --classic   # bin/render-box's DVC fetch (render-box:dvcRemotes)
 npm i -g npm@11
 # studio needs ffmpeg 7+ (-/filter_complex); Ubuntu 24.04 ships 6.1
 curl -fsSL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz | tar xJ -C /tmp && cp /tmp/ffmpeg-*-static/ff{mpeg,probe} /usr/local/bin/
@@ -91,29 +103,73 @@ echo "*/10 * * * * root /usr/local/bin/idle-watch" > /etc/cron.d/idle-watch
 touch /var/lib/render-box-active /var/lib/render-box-ready
 `;
 
-const box = new aws.ec2.Instance("render-box", {
-  ami: ami.id,
-  instanceType,
-  keyName: key.keyName,
-  vpcSecurityGroupIds: [sg.id],
-  associatePublicIpAddress: true,
-  // on-demand: a power-off (render-box stop, or the idle watch) stops the box and keeps its disk —
-  // caches, packages — for a fast next render. Spot can only terminate, and EC2 refuses to have the attribute
-  // set on a spot instance at all (UnsupportedOperation), so it is left out there.
-  instanceInitiatedShutdownBehavior: spot ? undefined : "stop",
-  instanceMarketOptions: spot
-    ? { marketType: "spot", spotOptions: { spotInstanceType: "one-time", instanceInterruptionBehavior: "terminate" } }
-    : undefined,
-  rootBlockDevice: { volumeSize: 200, volumeType: "gp3", deleteOnTermination: true, tags },
-  userData,
-  tags,
-}, {
-  // userData runs once, at first boot, and changing it needs a stop/start a one-time spot box can't
-  // do: edits to it take effect on the next box. (The root volume resizes in place.)
-  // ami: the lookup is mostRecent, so a new Ubuntu release would otherwise replace the box (and its
-  // cached disk) on the next `up` — it did once. A fresh box picks up the new image.
-  ignoreChanges: ["userData", "ami"],
+// Read access to the DVC remotes, as an instance role (the box's AWS CLI picks it up from the instance
+// metadata). Only when dvcRemotes names some; without it bin/render-box uploads tracked media as before.
+const dvcRemotes = (cfg.getObject<string[]>("dvcRemotes") ?? []).map((u) => {
+  const m = /^s3:\/\/([^/]+)\/?(.*?)\/?$/.exec(u);
+  if (!m) throw new Error(`render-box:dvcRemotes: not an s3:// URL: ${u}`);
+  return { bucket: m[1], prefix: m[2] };
 });
+let instanceProfile: aws.iam.InstanceProfile | undefined;
+if (dvcRemotes.length) {
+  const role = new aws.iam.Role("render-box", {
+    assumeRolePolicy: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: [{ Effect: "Allow", Principal: { Service: "ec2.amazonaws.com" }, Action: "sts:AssumeRole" }],
+    }),
+    tags,
+  });
+  new aws.iam.RolePolicy("render-box-dvc-read", {
+    role: role.id,
+    policy: JSON.stringify({
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Effect: "Allow",
+          Action: ["s3:GetObject"],
+          Resource: dvcRemotes.map((r) => `arn:aws:s3:::${r.bucket}/${r.prefix ? `${r.prefix}/` : ""}*`),
+        },
+        // ListBucket lets a missing object answer 404 rather than 403; only under each remote's prefix
+        ...dvcRemotes.map((r) => ({
+          Effect: "Allow",
+          Action: ["s3:ListBucket"],
+          Resource: `arn:aws:s3:::${r.bucket}`,
+          ...(r.prefix ? { Condition: { StringLike: { "s3:prefix": [`${r.prefix}/*`] } } } : {}),
+        })),
+      ],
+    }),
+  });
+  instanceProfile = new aws.iam.InstanceProfile("render-box", { role: role.name, tags });
+}
+
+const box = new aws.ec2.Instance(
+  "render-box",
+  {
+    ami: ami.id,
+    instanceType,
+    keyName: key.keyName,
+    vpcSecurityGroupIds: [sg.id],
+    associatePublicIpAddress: true,
+    // on-demand: a power-off (render-box stop, or the idle watch) stops the box and keeps its disk —
+    // caches, packages — for a fast next render. Spot can only terminate, and EC2 refuses to have the attribute
+    // set on a spot instance at all (UnsupportedOperation), so it is left out there.
+    instanceInitiatedShutdownBehavior: spot ? undefined : "stop",
+    instanceMarketOptions: spot
+      ? { marketType: "spot", spotOptions: { spotInstanceType: "one-time", instanceInterruptionBehavior: "terminate" } }
+      : undefined,
+    rootBlockDevice: { volumeSize: 200, volumeType: "gp3", deleteOnTermination: true, tags },
+    userData,
+    iamInstanceProfile: instanceProfile?.name,
+    tags,
+  },
+  {
+    // userData runs once, at first boot, and changing it needs a stop/start a one-time spot box can't
+    // do: edits to it take effect on the next box. (The root volume resizes in place.)
+    // ami: the lookup is mostRecent, so a new Ubuntu release would otherwise replace the box (and its
+    // cached disk) on the next `up` — it did once. A fresh box picks up the new image.
+    ignoreChanges: ["userData", "ami"],
+  },
+);
 
 export const publicIp = box.publicIp;
 export const ssh = pulumi.interpolate`ssh ubuntu@${box.publicIp}`;

@@ -35,6 +35,7 @@
 #                                sshPublicKeyPath, else ssh's own default)
 #   RENDER_BOX_TMPDIR            the render's temp dir on the box (default /dev/shm/tmp, in RAM; /home/ubuntu/tmp
 #                                for a long 4k render that outgrows half the RAM)
+#   RENDER_BOX_NO_DVC            set: upload DVC-tracked media from here, never fetch it on the box
 #   RENDER_BOX_PROJECT_DIRS      colon-separated folders that hold unrelated projects, so a cut in
 #                                one is uploaded alone, never with its neighbours
 set -euo pipefail
@@ -74,6 +75,43 @@ ip() { local i; i=$(iid); [[ -n "$i" ]] || return 0
 host() { local i; i=$(ip); [[ -n "$i" ]] || die "no box — run: render-box up"; echo "ubuntu@$i"; }
 box() { ssh "${ssh_o[@]}" "$(host)" "$@"; }
 up() { nice -n 19 rsync -a -e "ssh ${ssh_o[*]}" "$@"; }
+
+# The DVC-tracked files under <root> the box now holds, fetched by it from the DVC remote (bin/dvc-plan
+# says which): one path per line, relative to <root>, for the rsync to skip. Needs the box's role to read
+# the remote (render-box:dvcRemotes); without it every fetch fails and the rsync sends them as before.
+dvc_fetch() {
+  local root=$1 plan region list out s
+  [[ -n "${RENDER_BOX_NO_DVC:-}" ]] && return 0
+  command -v dvc >/dev/null || return 0
+  s=$SECONDS
+  plan=$("$here/bin/dvc-plan" "$root" 2>/dev/null) || return 0
+  [[ -n "$plan" ]] || return 0
+  awk -F'\t' '$1=="upload"{print "render-box: " $2 " goes up from here: " $3}' <<<"$plan" >&2
+  region=$(awk -F'\t' '$1=="remote"{print $3}' <<<"$plan")
+  list=$(awk -F'\t' -v r="$root" '$1=="fetch"{print r "/" $2 "\t" $3 "\t" $4 "\t" $5}' <<<"$plan")
+  [[ -n "$list" ]] || return 0
+  # On the box: skip what's already there at the right size, fetch the rest 8 at a time, give each the
+  # laptop's mtime, and print every path it holds afterwards.
+  out=$(box "command -v aws >/dev/null || sudo snap install aws-cli --classic >/dev/null 2>&1
+    export AWS_REGION=$region
+    fetch() { mkdir -p \"\$(dirname \"\$1\")\" && aws s3 cp --only-show-errors \"\$2\" \"\$1.s3tmp\" 2>/dev/null \\
+      && mv \"\$1.s3tmp\" \"\$1\" && touch -d \"@\$3\" \"\$1\" || rm -f \"\$1.s3tmp\"; }
+    while IFS=\$'\\t' read -r p src size mt; do
+      if [ -f \"\$p\" ] && [ \"\$(stat -c%s \"\$p\")\" = \"\$size\" ]; then touch -d \"@\$mt\" \"\$p\"; continue; fi
+      fetch \"\$p\" \"\$src\" \"\$mt\" &
+      while [ \"\$(jobs -rp | wc -l)\" -ge 8 ]; do sleep 0.2; done
+    done; wait
+    while IFS=\$'\\t' read -r p src size mt; do
+      [ -f \"\$p\" ] && [ \"\$(stat -c%s \"\$p\")\" = \"\$size\" ] && echo \"\$p\"
+    done <<'LIST'
+$list
+LIST" <<<"$list") || out=""
+  local n_want n_have
+  n_want=$(grep -c . <<<"$list"); n_have=$(grep -c . <<<"$out" || true)
+  (( n_have < n_want )) && echo "render-box: the box could not fetch $(( n_want - n_have )) of $n_want DVC files from the remote; they go up from here (does the box have a role for it? render-box:dvcRemotes)" >&2
+  lap "dvc fetch ($n_have files)" "$s" >&2
+  while IFS= read -r p; do [[ -n "$p" ]] && echo "${p#"$root"/}"; done <<<"$out"
+}
 
 cmd_up() {
   cd "$here"
@@ -201,6 +239,12 @@ cmd_render() {
       [[ "$other" == "$name" ]] || excl+=(--exclude "/.studio/$other/")
     done
   fi
+  # DVC-tracked media the box fetches from the DVC remote itself (an S3 bucket, near it), not over the
+  # laptop's uplink; it leaves the rsync below. What it can't fetch (not pushed, changed since dvc add, no
+  # role on the box) goes up with the rsync as before. README § DVC media.
+  local fetched rel
+  fetched=$(dvc_fetch "$root") || true
+  while IFS= read -r rel; do [[ -n "$rel" ]] && excl+=(--exclude "/$rel"); done <<<"$fetched"
   local raw
   while IFS= read -r raw; do
     [[ -f "$(dirname "$raw")/head.mp4.keeps.json" ]] || excl+=(--exclude "/${raw#"$root"/}")

@@ -7,6 +7,8 @@
     episode-format to-json --as paragraphs draft.md   # flat list, as in conformance/
     episode-format from-json draft.json            # Markdown on stdout
     episode-format lint draft.md                   # `> text` lines with no speaker label
+    episode-format draft fmt draft.md              # canonical whitespace (episode_format.draft_cli)
+    episode-format draft lint draft.md             # against the transcript, the glossary, the version before
 """
 
 import argparse
@@ -47,6 +49,10 @@ def _write(text: str, out: Optional[str]) -> None:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["draft"]:
+        from episode_format import draft_cli
+        return draft_cli.main(argv[1:])
     parser = argparse.ArgumentParser(prog="episode-format", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)

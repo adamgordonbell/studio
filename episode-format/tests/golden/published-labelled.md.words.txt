@@ -1,0 +1,80 @@
+26 word changes:
+
+  L4 (Adam): {-adam-} {-i-} i m here and i do
+  L4 (Adam): {+hi+} {+this+} {+is+} {+corecursive+} {+and+} i m adam gordon bell each
+
+  L4 (Adam): adam i i m {-here-} and i do what i do
+  L4 (Adam): this is corecursive and i m [43w: "adam gordon bell each..."] and it says your password s
+
+  L4 (Adam): adam i i m here and i do what i do because
+  L4 (Adam): you try to log in and [14w: "it says your password..."] i had this with a bank
+
+  L6: i i m here and i do what i do because probably
+  L6: gets declined for no reason i [35w: "had this with a..."] do the same truncation but these
+
+  L6: i m here and i do {-what-} i do because probably i i
+  L6: the login form didn t do [46w: "the same truncation but..."] i think that you know that
+
+  L8: here and i do what i [12w: "do because probably i..."] you know that guest right yeah
+  L8: even if you don t i {+think+} {+that+} you know that bugs happen but
+
+  L8: easier than people you know that {-guest-} {-right-} {-yeah-} {-well-} {-it-} {-turns-} {-out-} {-that-} the things that you re working
+  L8: i think that you know that {+bugs+} {+happen+} {+but+} {+what+} {+happens+} {+if+} the systems we build end up
+
+  L8: well it turns out that the {-things-} {-that-} you re working with are actually
+  L8: happen but what happens if the [15w: "systems we build end..."] you tell me your name and
+
+  L10 (Adam): out that the things that you {-re-} {-working-} {-with-} {-are-} {-actually-} {-people-} and the computers are just the
+  L10 (Adam): people using them so can you {+tell+} {+me+} {+your+} {+name+} and how would you describe yourself
+
+  L10 (Adam): working with are actually people and {-the-} {-computers-} {-are-} {-just-} {-the-} {-tool-} {-that-} you all use if you re
+  L10 (Adam): you tell me your name and {+how+} {+would+} you describe yourself in 30 seconds
+
+  L10 (Adam): are just the tool that you [30w: "all use if you..."] i ve been on the most
+  L10 (Adam): your name and how would you {+describe+} {+yourself+} {+in+} {+30+} {+seconds+} i had a discrepancy from the
+
+  L7: you know on every team i [32w: "ve been on the..."] had a solution for or the
+  L7: describe yourself in 30 seconds i had a discrepancy from the previous
+
+  L12 (Guest): that somebody else already had a {-solution-} {-for-} {-or-} the task i was going to
+  L12 (Guest): in 30 seconds i had a {+discrepancy+} {+from+} the previous owner that i had
+
+  L12 (Guest): had a solution for or the {-task-} i was going to work on
+  L12 (Guest): i had a discrepancy from the {+previous+} {+owner+} {+that+} i had that i had to
+
+  L12 (Guest): solution for or the task i {-was-} {-going-} to work on and i found
+  L12 (Guest): from the previous owner that i {+had+} {+that+} {+i+} {+had+} to pay that i had to
+
+  L12 (Guest): the task i was going to {-work-} {-on-} and i found out somebody else
+  L12 (Guest): i had that i had to {+pay+} {+that+} {+i+} {+had+} {+to+} {+pay+} and i tried to chase him
+
+  L12 (Guest): going to work on and i {-found-} {-out-} {-somebody-} {-else-} {-already-} had a partial solution or that
+  L12 (Guest): i had to pay and i [17w: "tried to chase him..."] had to pay about 600 pounds
+
+  L7: found out somebody else already had [17w: "a partial solution or..."] to explain it to somebody else
+  L7: it never materialized so i had to pay about 600 pounds of
+
+  L12 (Guest): problem and i i try to [77w: "explain it to somebody..."] i d had enough of this
+  L12 (Guest): never materialized so i had to {+pay+} {+about+} {+600+} {+pounds+} {+of+} {+his+} {+debt+} {+as+} {+in+} i d only been in there
+
+  L17: simply had had enough i d [14w: "had enough of this..."] only way out there were two
+  L17: his debt as in i d only been in there about a
+
+  L12 (Guest): enough of him and the only {-way-} {-out-} there were two ways out right
+  L12 (Guest): debt as in i d only {+been+} {+in+} there about a week it could
+
+  L12 (Guest): and the only way out there {-were-} {-two-} {-ways-} {-out-} {-right-} {-one-} {-is-} {-you-} could quit but i wasn t
+  L12 (Guest): i d only been in there {+about+} {+a+} {+week+} {+it+} could be something that he could
+
+  L16: out right one is you could [92w: "quit but i wasn..."] that he had given me i
+  L16: there about a week it could {+be+} {+something+} that he could do for decades
+
+  L16: that also these projects that he {-had-} {-given-} {-me-} {-i-} was just kind of actually making
+  L16: it could be something that he {+could+} {+do+} {+for+} {+decades+} {+and+} was this hard for you like
+
+  L18 (Adam): he had given me i was [16w: "just kind of actually..."] like
+  L18 (Adam): could do for decades and was {+this+} {+hard+} {+for+} {+you+} like mentally emotionally
+
+  L18 (Adam): adam what did that feel like
+  L18 (Adam): was this hard for you like {+mentally+} {+emotionally+}
+

@@ -1,0 +1,14 @@
+ILLEGAL — 2 edit(s) in draft-cut-illegal.md not byte-derivable from transcript.md
+  line 5 'I had a discrepancy with the previous owner.'
+  line 13 'So I had to pay about 600 pounds of his debt.'
+
+Each line above is not an exact substring of any transcript line — it was paraphrased, smoothed, or had punctuation invented (e.g. a comma turned into a sentence-final period). Fix to a verbatim substring (drop / trim / split / reorder only).
+
+ILLEGAL — 1 ' ... '-join piece(s) in draft-cut-illegal.md out of recording order (a backward reorder packed into one line):
+  line 7 'I had a discrepancy from the previous owner.'
+A ' ... '-join is 'kept piece, tape removed, next piece' — forward in the recording. To change the order of what's said, split into separate `> Speaker:` blocks (cross-block reorder is legal); don't reverse pieces inside one line, or the matcher can land the wrong audio.
+
+MALFORMED — 2 speaker line(s) in draft-cut-illegal.md the build won't parse (needs `>␣Speaker:␣text` — a space after `>` and after the colon):
+  line 9 '>Guest: But, uh, of course it never materialized.'
+  line 11 '> Adam:And was this hard for you?'
+These are byte-legal but the build's parseDraft falls through to a continuation, so the literal 'speaker:' text gets matched against audio and the line silently fails to land. Add the missing space(s).

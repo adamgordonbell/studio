@@ -35,8 +35,9 @@ def sentences(src):
 # --- serialising ---------------------------------------------------------
 
 def test_struck_out_heading_is_narration():
-    """A draft whose first arc was cut opens with `~~# Intro~~`. The Descript
-    build reads that line as a heading (conformance/strike-heading)."""
+    """A draft whose first arc was cut opens with `~~# Intro~~`. The grammar
+    reads the line as struck narration; `episode-format lint` and the Descript
+    build's draft check report it."""
     doc = pp.document_from_str("~~# Intro~~\n\n~~Hello there.~~\n")
     assert doc.sections[0].heading is None
     assert sentences("~~# Intro~~\n\n~~Hello there.~~\n")[0] == ("", ["~~# Intro~~"])

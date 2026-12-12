@@ -11,7 +11,7 @@ The parser for a podcast episode's Markdown files: the draft, the tape transcrip
 
 An episode's Markdown comes in two formats. They share `#` headings and little else, and each has its own reader.
 
-**The tape format** is `transcript.md` and `draft.md` / `draftN.md`: the working files. `> Name: text` is a piece of tape, said by `Name`, and a bare line is narration. Every `>` line has a label: a `> text` line with none is a mistake, reported with its line number by `episode-format lint`, by `scripts/catalogue-check.py` and by the Descript build's draft check. `~~struck~~` text, `{@t}` take anchors and ` ... ` joins appear only here. The document grammar reads this format, and so does the Descript toolkit's draft parser; the fixtures in `conformance/` are all tape format.
+**The tape format** is `transcript.md` and `draft.md` / `draftN.md`: the working files. `> Name: text` is a piece of tape, said by `Name`, and a bare line is narration. Every `>` line has a label: a `> text` line with none is a mistake, reported with its line number by `episode-format lint`, by `scripts/catalogue-check.py` and by the Descript build's draft check. So is a struck heading, `~~# Title~~`. `~~struck~~` text, `{@t}` take anchors and ` ... ` joins appear only here. The document grammar reads this format, and so does the Descript toolkit's draft parser; the fixtures in `conformance/` are all tape format.
 
 **The publish format** is `transcript_with_times.md`: what `descript dump --publish` writes and the website shows. A speaker is `**Name:** text`, and `>` is an ordinary Markdown blockquote of quoted material (an abstract, a letter, the rules of a prize), usually under an empty `**Name:**` line naming who reads it. A narrated episode also has `> **Name:** text` for its tape, with unlabelled `> text` paragraphs carrying that turn on. The line classifier and `read_published` in [src/episode_format/transcript_utils.py](src/episode_format/transcript_utils.py) read this format (`to-json --as lines` and `--as turns`); the document grammar is not meant for it.
 
@@ -47,7 +47,8 @@ Turns out flow is the feeling ~~that she's been missing~~ this whole time.
 - A bare line is narration. Lines with no blank line between them are one paragraph.
 - An HTML comment is dropped wherever it is: a whole line, part of a line, or several lines.
 - `{@2243.39}` or `{@37:23.4}` at the very end of a line is a take anchor: the source time the line is pinned to.
-- ` ... ` between two pieces of tape joins them across a cut. `~~text~~` is struck out: the text is still there, marked. A whole line can be struck with the `~~` first: `~~> Name: text~~`.
+- ` ... ` between two pieces of tape joins them across a cut.
+- `~~text~~` inside a line cuts those words (a trim); whole struck lines are not part of the format. The grammar still reads a whole struck line (`~~Narration.~~`, `~~> Name: text~~`) and writes it back as it was; a struck heading (`~~# Title~~`) is a mistake, and `episode-format lint` lists each one.
 
 A transcript and the layout that orders it:
 
@@ -82,7 +83,7 @@ uv run pytest                                          # or `just test-episode-f
 uv run episode-format to-json draft3.md                # the parsed tree
 uv run episode-format to-json --as paragraphs draft3.md   # one flat entry per paragraph
 uv run episode-format from-json draft3.json            # back to Markdown
-uv run episode-format lint draft3.md                   # quote lines with no speaker label
+uv run episode-format lint draft3.md                   # quote lines with no speaker label, struck headings
 uv run episode-format to-json --as turns transcript_with_times.md   # the published transcript, with who says each paragraph
 uv run python scripts/catalogue-check.py EPISODES_DIR  # parse and round-trip a folder of episodes
 UPDATE_GOLDEN=1 uv run pytest                          # rewrite the expected outputs after a deliberate change
@@ -96,8 +97,8 @@ Writing a document back (`Document.raw_string()`) keeps the text of every line a
 
 `conformance/<name>.md` is a draft and `<name>.json` is the grammar's reading of it: for each paragraph, its arc and section, `quote` or `narration`, the speaker, the text, how much was struck (`none`, `part`, `all`) and the anchor in seconds. `tests/test_conformance.py` holds this package to them.
 
-The Descript toolkit builds compositions from the same drafts with its own TypeScript parser. [descript/test/episode-format-conformance.test.ts](../descript/test/episode-format-conformance.test.ts) runs it over the same files. The two agree on every fixture but one, which is listed there with the reason and skipped: a struck heading (`~~# Title~~`) is narration to the grammar and a heading to the build.
+The Descript toolkit builds compositions from the same drafts with its own TypeScript parser. [descript/test/episode-format-conformance.test.ts](../descript/test/episode-format-conformance.test.ts) runs it over the same files. The two agree on every fixture. That is the draft as written; what the build then matches differs in two ways, both tested there: a quote line's leading `...` is taken off, and struck words are cut.
 
-They agree on what a draft says, not on what to do with it. Struck text is in both parses, flagged; a text-to-speech read skips it and the Descript build keeps the words. A leading `...` on a quote is text to both parsers, and the build takes it off before matching.
+They agree on what a draft says, not on what to do with it. Struck text is in both parses, flagged; a text-to-speech read skips it and the Descript build cuts it, matching what is kept on each side on its own. A leading `...` on a quote is text to both parsers, and the build takes it off before matching.
 
 Fixture text is from published episode transcripts, arranged into each file's shape, or written for the test.

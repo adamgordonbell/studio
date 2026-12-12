@@ -70,12 +70,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "lint":
-            from episode_format.paragraph_parser import document_from_str
-            found = document_from_str(_read(args.file)).unlabelled_quotes()
-            for p in found:
-                text = p.text()
-                print(f"{args.file}:{p.line_no}: quote with no speaker label: "
-                      f"> {text[:60]}{'...' if len(text) > 60 else ''}")
+            from episode_format.paragraph_parser import document_from_str, struck_headings
+            source = _read(args.file)
+            found = [(p.line_no, "quote with no speaker label", "> " + p.text())
+                     for p in document_from_str(source).unlabelled_quotes()]
+            found += [(n, "struck heading", line) for n, line in struck_headings(source)]
+            for line_no, what, text in sorted(found):
+                print(f"{args.file}:{line_no}: {what}: {text[:62]}{'...' if len(text) > 62 else ''}")
             return 1 if found else 0
         if args.command == "to-json":
             kind = detect_kind(args.file) if args.kind == "auto" else args.kind

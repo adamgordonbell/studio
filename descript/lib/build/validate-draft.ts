@@ -17,6 +17,9 @@
  * `> text` line with none (a label lost or misspelt, a quoted document, a Markdown blockquote
  * from the published transcript's format) has no speaker to match it to.
  *
+ * A fourth does the same for a struck heading: `~~# Heading~~` is not a heading the format has.
+ * It is what is left of marking a section as done, and the line should be deleted.
+ *
  * Structured as a small array of named rules so future checks slot in. Each rule
  * scans the raw draft text (line-based) and returns zero or more violations.
  */
@@ -54,6 +57,9 @@ function excerpt(line: string, max = 90): string {
  */
 const SPEAKER_TURN_RE = /(^|\s)>\s+[A-Za-z][^:>\n]*?:/g;
 
+/** A line struck out from its start whose text is a heading: `~~# Title~~`, `~~## Title`. */
+const STRUCK_HEADING_RE = /^\s*~~\s*#{1,6}(?:\s|~~|$)/;
+
 /** CriticMarkup opener + attribute-tail markers, each with a friendly name. */
 const CRITIC_MARKERS: Array<{ token: string; label: string }> = [
   { token: "{--", label: "deletion" },
@@ -75,6 +81,17 @@ const HEADING_COLLAPSE_HINT =
 
 const UNLABELLED_HINT =
   "quote line has no speaker label — start it `> Name: ` (one to three capitalised words, or one word), or make it narration by dropping the `>`";
+
+const STRUCK_HEADING_HINT =
+  "heading is struck out — the tape format has no struck heading; delete the line (or drop the `~~` to keep the heading)";
+
+/** The draft's lines with HTML comments blanked in place, so line numbers hold. */
+function visibleLines(lines: string[]): string[] {
+  return lines
+    .join("\n")
+    .replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, " "))
+    .split("\n");
+}
 
 export const DRAFT_RULES: DraftRule[] = [
   {
@@ -134,14 +151,22 @@ export const DRAFT_RULES: DraftRule[] = [
     name: "unlabelled-quote",
     scan(lines) {
       const out: Array<Omit<DraftViolation, "rule">> = [];
-      const visible = lines
-        .join("\n")
-        .replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, " "))
-        .split("\n");
-      visible.forEach((raw, i) => {
+      visibleLines(lines).forEach((raw, i) => {
         const line = raw.trim().replace(/^~~\s*(?=>)/, "");
         if (!line.startsWith(">") || /^[>\s]*(?:~~)?$/.test(line)) return;
         if (!SPEAKER_LINE_RE.test(line)) out.push({ line: i + 1, excerpt: excerpt(lines[i]), hint: UNLABELLED_HINT });
+      });
+      return out;
+    },
+  },
+  {
+    // Rule 4 — a struck heading: `~~# Heading~~`, a line that opens with `~~` and then a heading
+    // marker. The same lines `episode-format lint` reports.
+    name: "struck-heading",
+    scan(lines) {
+      const out: Array<Omit<DraftViolation, "rule">> = [];
+      visibleLines(lines).forEach((raw, i) => {
+        if (STRUCK_HEADING_RE.test(raw)) out.push({ line: i + 1, excerpt: excerpt(lines[i]), hint: STRUCK_HEADING_HINT });
       });
       return out;
     },

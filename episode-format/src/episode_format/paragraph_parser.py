@@ -458,6 +458,19 @@ def document_from_str(doc : str) -> Document:
     sections = convert_to_document(tokens)
     return Document(sections)
 
+_STRUCK_HEADING = re.compile(r"^\s*~~\s*#{1,6}(?:\s|~~|$)")
+_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+def struck_headings(doc : str) -> List[Tuple[int, str]]:
+    """(line number, line) of every struck heading: a line that opens with `~~`
+    and then a heading marker, `~~# Title~~`. The tape format has none (the
+    grammar reads the line as struck narration), so in a draft or tape
+    transcript it is a mistake: what is left of marking a section as done.
+    Lines inside an HTML comment are not counted."""
+    visible = _COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), doc)
+    return [(n, line.strip()) for n, line in enumerate(visible.split("\n"), 1)
+            if _STRUCK_HEADING.match(line)]
+
 def to_section(heading: Optional[str], subheading: Optional[str], body : str) -> Section:
     if not body.strip():
         raise Exception("Empty String Cannot Be Section")

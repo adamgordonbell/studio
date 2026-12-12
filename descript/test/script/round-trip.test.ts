@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { markdownToScript, scriptToMarkdown, coalesceScript, flattenInternalParagraphs } from "../../lib/script";
+import { validateDraft } from "../../lib/build/validate-draft";
 import type { Script } from "../../lib/script";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -216,7 +217,7 @@ describe("scriptToMarkdown", () => {
     expect(md).toBe("> Adam: Hello.\n");
   });
 
-  it("serializes speech with continuation lines", () => {
+  it("writes the speaker's label on every paragraph of a turn", () => {
     const md = scriptToMarkdown({
       segments: [
         {
@@ -226,7 +227,38 @@ describe("scriptToMarkdown", () => {
         },
       ],
     });
-    expect(md).toBe("> Matt: First line.\n> Second line.\n> Third line.\n");
+    expect(md).toBe("> Matt: First line.\n> Matt: Second line.\n> Matt: Third line.\n");
+  });
+
+  it("a turn of several paragraphs is valid tape format and reads back as one segment", () => {
+    const script = {
+      segments: [
+        { type: "speech" as const, speaker: "Sam", text: "First paragraph.\nNote: a second, with a colon.\n\nA fourth, after an empty one." },
+        { type: "speech" as const, speaker: "Sam", text: "The next turn, same speaker." },
+        { type: "speech" as const, speaker: "Mary Jo", text: "One.\nTwo." },
+        { type: "speech" as const, text: "Narration." },
+      ],
+    };
+    const md = scriptToMarkdown(script);
+    expect(md).toBe(
+      [
+        "> Sam: First paragraph.\n> Sam: Note: a second, with a colon.\n>\n> Sam: A fourth, after an empty one.",
+        "> Sam: The next turn, same speaker.",
+        "> Mary Jo: One.\n> Mary Jo: Two.",
+        "Narration.\n",
+      ].join("\n\n"),
+    );
+    expect(validateDraft(md)).toEqual([]);
+    expect(markdownToScript(md)).toEqual(script);
+  });
+
+  it("reads the same speaker's label on the next line as the turn's next paragraph", () => {
+    expect(markdownToScript("> Sam: One.\n> Sam: Two.\n> Lee: Three.\n> Sam: Four.\n\n> Sam: Five.\n").segments).toEqual([
+      { type: "speech", speaker: "Sam", text: "One.\nTwo." },
+      { type: "speech", speaker: "Lee", text: "Three." },
+      { type: "speech", speaker: "Sam", text: "Four." },
+      { type: "speech", speaker: "Sam", text: "Five." },
+    ]);
   });
 
   it("serializes narration", () => {
@@ -411,7 +443,7 @@ describe("edge cases", () => {
       { type: "speech", speaker: "Adam", text: "Hello.\nMore." },
       { type: "speech", speaker: "Jean-Luc", text: "Make it so." },
     ]);
-    expect(scriptToMarkdown(script)).toBe("> Adam: Hello.\n> More.\n\n> Jean-Luc: Make it so.\n");
+    expect(scriptToMarkdown(script)).toBe("> Adam: Hello.\n> Adam: More.\n\n> Jean-Luc: Make it so.\n");
   });
 
   it("a half-bolded label is not a label", () => {

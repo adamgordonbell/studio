@@ -35,10 +35,14 @@ def test_paragraphs(name):
 
 @pytest.mark.parametrize("name", NAMES)
 def test_fixtures_are_tape_format(name):
-    """Every quote in a shared fixture has a speaker: `> text` with no label
-    is a lint error in a draft, not something for a parser to agree on."""
+    """Every quote in a shared fixture has a speaker and no heading is struck:
+    `> text` with no label and `~~# Heading~~` are lint errors in a draft, not
+    something for a parser to agree on."""
     from episode_format.paragraph_parser import document_from_str
-    assert document_from_str((CONFORMANCE / f"{name}.md").read_text()).unlabelled_quotes() == []
+    from episode_format.paragraph_parser import struck_headings
+    source = (CONFORMANCE / f"{name}.md").read_text()
+    assert document_from_str(source).unlabelled_quotes() == []
+    assert struck_headings(source) == []
 
 
 def test_paragraph_fields():

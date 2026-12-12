@@ -11,8 +11,12 @@
  *   # Heading           → heading segment (level from # count)
  *   > Speaker: text     → speech segment with speaker
  *   > **Speaker:** text → the same (the label as a published transcript writes it)
- *   > continuation      → appended to previous speech segment (not part of the draft format:
- *                         `validateDraft` reports a `> text` line with no label)
+ *   > Speaker: more     → directly under a line of the same speaker (no blank line between): the
+ *                         next paragraph of that turn, appended to its segment after a `\n`
+ *                         (a build draft is read with `labelStartsSegment`: every label a segment)
+ *   > continuation      → appended the same way (not part of the draft format: `validateDraft`
+ *                         reports a `> text` line with no label, and `scriptToMarkdown` never
+ *                         writes one)
  *   Plain text          → narration (speech with no speaker); wrapped lines are one paragraph
  *   (blank line)        → segment boundary
  */
@@ -25,7 +29,8 @@ export interface ScriptSegment {
   speaker?: string;   // resolved speaker name (speech segments only)
   /**
    * How much of a draft line's text was inside `~~` strikeout: absent when none was. Set by
-   * `parseDraft`, which removes the markers and keeps the words.
+   * `parseDraft`, which removes the markers and keeps the words, and by `buildSegments`, which
+   * cuts the words.
    */
   struck?: "part" | "all";
   level?: number;      // heading level 1-6 (heading segments only)
@@ -82,8 +87,13 @@ export const SPEAKER_LINE_RE = new RegExp(String.raw`^${SPEAKER_LABEL}\s*(.*)`);
  * Line-based parser. Accumulates continuation lines into the current segment.
  * Blank lines flush the current segment. Malformed input degrades gracefully
  * (unrecognized lines become narration).
+ *
+ * `labelStartsSegment`: every `> Speaker:` line starts a segment, also directly under a line of the
+ * same speaker. That is how a draft is read for the build (each labelled line is matched, pinned
+ * and swapped on its own) and how the episode-format grammar reads one. Without it, the default,
+ * such a line is the turn's next paragraph, which is what `scriptToMarkdown` writes.
  */
-export function markdownToScript(text: string): Script {
+export function markdownToScript(text: string, opts: { labelStartsSegment?: boolean } = {}): Script {
   const lines = text.split("\n");
   const segments: ScriptSegment[] = [];
   let current: ScriptSegment | null = null;
@@ -122,12 +132,14 @@ export function markdownToScript(text: string): Script {
     // Blockquote with speaker: > Speaker: text, or > **Speaker:** text
     const quoteWithSpeaker = trimmed.match(SPEAKER_LINE_RE);
     if (quoteWithSpeaker) {
+      const speaker = (quoteWithSpeaker[1] ?? quoteWithSpeaker[2]).replace(/\s+/g, " ").trim();
+      if (!opts.labelStartsSegment && current?.type === "speech" && current.speaker === speaker) {
+        // The same speaker's label again with no blank line between: the turn's next paragraph
+        current.text += "\n" + quoteWithSpeaker[3];
+        continue;
+      }
       flush();
-      current = {
-        type: "speech",
-        speaker: (quoteWithSpeaker[1] ?? quoteWithSpeaker[2]).replace(/\s+/g, " ").trim(),
-        text: quoteWithSpeaker[3],
-      };
+      current = { type: "speech", speaker, text: quoteWithSpeaker[3] };
       continue;
     }
 
@@ -168,6 +180,10 @@ export function markdownToScript(text: string): Script {
  *
  * Round-trip contract: markdownToScript(scriptToMarkdown(script)) ≡ script
  *
+ * Writes only the tape format: every quote line carries its `> Speaker:` label, so a turn of
+ * several paragraphs (`\n` in its text) is that many labelled lines with no blank line between,
+ * which the parser reads back as one segment.
+ *
  * Only normalizations:
  *   - Single blank line between segments
  *   - Trailing whitespace stripped from lines
@@ -181,11 +197,10 @@ export function scriptToMarkdown(script: Script): string {
       const hashes = "#".repeat(seg.level ?? 1);
       blocks.push(`${hashes} ${seg.text}`);
     } else if (seg.speaker) {
-      // Speech with speaker: first line gets "> Speaker: ", continuations get "> "
+      // Speech with speaker: every paragraph of the turn gets "> Speaker: ", on adjacent lines.
+      // An empty paragraph is a bare ">".
       const lines = seg.text.split("\n");
-      const formatted = lines.map((line, i) =>
-        i === 0 ? `> ${seg.speaker}: ${line}` : (line ? `> ${line}` : ">")
-      );
+      const formatted = lines.map((line, i) => (i === 0 || line.trim() ? `> ${seg.speaker}: ${line}` : ">"));
       blocks.push(formatted.join("\n"));
     } else {
       // Narration (no speaker, no blockquote prefix)
@@ -244,7 +259,7 @@ export function scriptToPublishMarkdown(
  * one per paragraph — preserving the speaker on each.
  *
  * Used to render existing in-tau paragraph breaks as blank-line markdown
- * paragraphs instead of `> ` continuation lines, so an external transcript
+ * paragraphs instead of adjacent labelled lines, so an external transcript
  * cleaner sees the existing structure plainly and doesn't try to "break"
  * positions that are already broken. The diff layer walks the ORIGINAL
  * mapped segments per source tau and joins paragraphed segments with \n,

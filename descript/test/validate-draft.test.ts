@@ -114,6 +114,27 @@ describe("validateDraft", () => {
     });
   });
 
+  describe("rule: struck-heading", () => {
+    it("flags a heading struck out whole, by line", () => {
+      const md = ["~~# Intro~~", "", "~~Struck narration.~~", "", "  ~~ ## Part (A)~~", "", "# Kept", "", "> Sam: Hello."].join("\n");
+      const hits = validateDraft(md).filter((v) => v.rule === "struck-heading");
+      expect(hits.map((v) => v.line)).toEqual([1, 5]);
+      expect(hits[0].excerpt).toBe("~~# Intro~~");
+      expect(hits[0].hint).toMatch(/delete the line/);
+    });
+
+    it("leaves struck text in a heading, struck narration, `#` inside a strike, and comments", () => {
+      const md = [
+        "# A ~~struck~~ word",
+        "~~Narration, all struck.~~",
+        "~~#1 on the list~~",
+        "> Sam: ~~# not a heading~~",
+        "<!-- ~~# Intro~~ -->",
+      ].join("\n\n");
+      expect(validateDraft(md)).toEqual([]);
+    });
+  });
+
   describe("output", () => {
     it("sorts violations by line number", () => {
       const md = ["> Don: {--bad--} line", "", "> Adam: a > Don: b > Adam: c"].join("\n");
@@ -138,6 +159,7 @@ describe("validateDraft", () => {
       "collapsed-heading",
       "collapsed-turns",
       "unlabelled-quote",
+      "struck-heading",
     ]);
   });
 });

@@ -208,6 +208,23 @@ def test_lint_command(tmp_path, capsys):
     assert capsys.readouterr().out == ""
 
 
+def test_lint_reports_a_struck_heading(tmp_path, capsys):
+    from episode_format import cli
+    bad = tmp_path / "draft1.md"
+    bad.write_text("~~# Intro~~\n\n~~Struck narration.~~\n\n  ~~ ## Part (A)~~\n\n# Kept\n\n> two.\n")
+    assert cli.main(["lint", str(bad)]) == 1
+    assert capsys.readouterr().out == (f"{bad}:1: struck heading: ~~# Intro~~\n"
+                                       f"{bad}:5: struck heading: ~~ ## Part (A)~~\n"
+                                       f"{bad}:9: quote with no speaker label: > two.\n")
+
+
+def test_struck_headings_are_only_whole_struck_heading_lines():
+    src = ("# A ~~struck~~ word\n\n~~Narration, all struck.~~\n\n~~#1 on the list~~\n\n"
+           "> Sam: ~~# not a heading~~\n\n<!-- ~~# Intro~~ -->\n\n<!--\n~~# Intro~~\n-->\n")
+    assert pp.struck_headings(src) == []
+    assert pp.struck_headings("One.\n~~## Part~~\n") == [(2, "~~## Part~~")]
+
+
 # --- a quote line struck out whole ---------------------------------------------------
 
 def test_struck_quote_line_is_a_quote_by_its_speaker():

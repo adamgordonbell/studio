@@ -115,8 +115,8 @@ function strikeState(text: string): "part" | "all" | undefined {
   return /[\p{L}\p{N}_]/u.test(text.replace(/~~[\s\S]*?~~/g, "")) ? "part" : "all";
 }
 
-/** `~~` markers out of a segment's text (the words stay: they were spoken and help matching), and
- *  on a speech segment a note of how much was struck. */
+/** The draft as written: `~~` markers out of a segment's text, the words kept, and on a speech
+ *  segment a note of how much was struck. The build does not use this: see `cutStrikes`. */
 function readStrikes(seg: ScriptSegment): ScriptSegment {
   if (!seg.text.includes("~~")) return seg;
   const text = seg.text
@@ -129,10 +129,44 @@ function readStrikes(seg: ScriptSegment): ScriptSegment {
   return struck ? { ...seg, text, struck } : { ...seg, text };
 }
 
+const HAS_WORD_RE = /[\p{L}\p{N}]/u;
+
+/**
+ * The build's reading of `~~`: inside a line, `~~text~~` is a trim, and those words are cut. They
+ * are in the recording, between what is kept, so the kept text on each side of a cut is matched on
+ * its own: the pieces are joined with ` ... ` and `splitOnEllipsis` makes a segment of each, the
+ * same as a join the draft wrote itself. A cut at the start or end of a line leaves one piece. A
+ * line with no word left (a whole struck line) comes back empty and is not built. A `~~` with no
+ * partner cuts nothing.
+ */
+function cutStrikes(seg: ScriptSegment): ScriptSegment {
+  if (!seg.text.includes("~~")) return seg;
+  const pieces = seg.text
+    .split(/~~[\s\S]*?~~/)
+    .map((piece) =>
+      piece
+        .replace(/[ \t]*~~[ \t]*/g, " ")
+        .split("\n")
+        .map((line) => line.trim())
+        .join("\n")
+        .trim(),
+    )
+    .filter((piece) => HAS_WORD_RE.test(piece))
+    // a cut beside a ` ... ` the draft already has is one cut
+    .map((piece, i, all) => {
+      let p = i > 0 ? piece.replace(/^(?:\.{3,}|…)\s+/, "") : piece;
+      if (i < all.length - 1) p = p.replace(/\s+(?:\.{3,}|…)$/, "");
+      return p;
+    });
+  if (seg.type !== "speech") return { ...seg, text: pieces.join(" ") };
+  return { ...seg, text: pieces.join(" ... "), struck: strikeState(seg.text) };
+}
+
 /** A quote line's label, then the leading `...` that marks a mid-turn start. */
 const LEADING_ELLIPSIS_RE = new RegExp(String.raw`^(${SPEAKER_LABEL}\s*)\.{3}\s*`, "gm");
 
-/** A draft's segments before the ` ... ` split. `forBuild` takes the leading `...` off quote lines. */
+/** A draft's segments before the ` ... ` split. `forBuild` takes the leading `...` off quote lines
+ *  and cuts struck words. */
 function readDraft(markdown: string, forBuild = false): ScriptSegment[] {
   // Strip HTML comments (<!-- ... -->)
   let cleaned = markdown.replace(/<!--[\s\S]*?-->/g, "");
@@ -140,8 +174,16 @@ function readDraft(markdown: string, forBuild = false): ScriptSegment[] {
   if (forBuild) cleaned = cleaned.replace(LEADING_ELLIPSIS_RE, "$1");
   // A whole struck line is still the quote or heading it was: put the `~~` after its marker.
   cleaned = cleaned.replace(STRUCK_LINE_RE, (_m, indent: string, marker: string) => `${indent}${marker}~~`);
-  return markdownToScript(cleaned)
-    .segments.map(readStrikes)
+  const { segments } = markdownToScript(cleaned, { labelStartsSegment: true });
+  if (forBuild) {
+    // the anchor first: it ends the line, after any cut
+    return segments
+      .map((seg) => ({ seg, cut: cutStrikes(extractAnchor(seg)) }))
+      .filter(({ seg, cut }) => cut.text !== "" || (cut.type === "heading" && !seg.text.includes("~~")))
+      .map(({ cut }) => cut);
+  }
+  return segments
+    .map(readStrikes)
     .filter((seg) => seg.type === "heading" || seg.text !== "")
     .map(extractAnchor);
 }
@@ -161,10 +203,13 @@ export function parseDraft(markdown: string): ScriptSegment[] {
 }
 
 /**
- * The segments the build matches: `parseDraft`, with the leading `...` of a labelled quote line
- * taken off. The marker says the turn starts mid-sentence, its start trimmed; it is not something
- * to find in the recording or show in the composition. Same segments, in the same order and at the
- * same indices, as `parseDraft`.
+ * The segments the build matches. Two things differ from `parseDraft`, the draft as written:
+ *   - the leading `...` of a labelled quote line is taken off. The marker says the turn starts
+ *     mid-sentence, its start trimmed; it is not something to find in the recording or show in the
+ *     composition.
+ *   - `~~struck~~` words are cut (`cutStrikes`): a trim inside a line splits it into pieces, and a
+ *     line struck whole is gone.
+ * So the indices are this function's own, not `parseDraft`'s; `draftLines` addresses these.
  */
 export function buildSegments(markdown: string): ScriptSegment[] {
   return splitOnEllipsis(readDraft(markdown, true));

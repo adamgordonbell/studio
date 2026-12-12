@@ -11,8 +11,8 @@ transcript.md and the highest-numbered draftN.md, and checks:
   parse    the document parser reads the file
   stable   write -> re-read -> write gives the same text as the first write
 
-It also lists, by line, every `> text` with no speaker label: a lint error in
-the tape format. The published transcript (transcript_with_times.md) is a
+It also lists, by line, every `> text` with no speaker label and every struck
+heading (`~~# Title~~`): lint errors in the tape format. The published transcript (transcript_with_times.md) is a
 different format with a different reader, and is not checked here.
 
 Exit status is 1 if any file fails to parse or is not stable.
@@ -53,23 +53,24 @@ def first_difference(a: str, b: str) -> str:
     return f"line count {len(la)} -> {len(lb)}"
 
 
-def check(path: Path) -> Tuple[Path, str, Optional[str], List[int]]:
-    """Returns (path, status, detail, lines of unlabelled quotes); status is
-    ok, unstable or parse-error."""
+def check(path: Path) -> Tuple[Path, str, Optional[str], List[int], List[int]]:
+    """Returns (path, status, detail, lines of unlabelled quotes, lines of
+    struck headings); status is ok, unstable or parse-error."""
     logging.disable(logging.CRITICAL)  # a failed parse logs the whole input
+    struck = [n for n, _ in pp.struck_headings(path.read_text())]
     try:
         doc = pp.document_from_str(path.read_text())
         once = doc.raw_string()
     except Exception as e:  # lark raises several types
-        return path, "parse-error", " ".join(str(e).split())[:200], []
+        return path, "parse-error", " ".join(str(e).split())[:200], [], struck
     unlabelled = [p.line_no for p in doc.unlabelled_quotes()]
     try:
         twice = pp.document_from_str(once).raw_string()
     except Exception as e:
-        return path, "unstable", "written text does not re-parse: " + " ".join(str(e).split())[:160], unlabelled
+        return path, "unstable", "written text does not re-parse: " + " ".join(str(e).split())[:160], unlabelled, struck
     if once != twice:
-        return path, "unstable", first_difference(once, twice), unlabelled
-    return path, "ok", None, unlabelled
+        return path, "unstable", first_difference(once, twice), unlabelled, struck
+    return path, "ok", None, unlabelled, struck
 
 
 def main() -> int:
@@ -87,18 +88,22 @@ def main() -> int:
         results = list(pool.map(check, files))
 
     bad = [r for r in results if r[1] != "ok"]
-    for path, status, detail, unlabelled in results:
+    for path, status, detail, unlabelled, struck in results:
         rel = path.relative_to(args.writing_dir)
         print(f"{status:12} {rel}" + (f"  {detail}" if detail else ""))
         if unlabelled:
             print(f"{'':12} {len(unlabelled)} quote line(s) with no speaker label: "
                   + ", ".join(str(n) for n in unlabelled[:20]) + (" ..." if len(unlabelled) > 20 else ""))
+        if struck:
+            print(f"{'':12} {len(struck)} struck heading(s): "
+                  + ", ".join(str(n) for n in struck[:20]) + (" ..." if len(struck) > 20 else ""))
     parsed = sum(1 for r in results if r[1] != "parse-error")
     stable = sum(1 for r in results if r[1] == "ok")
     with_unlabelled = sum(1 for r in results if r[3])
     print(f"\n{len(results)} files: {parsed} parse, {len(results) - parsed} do not; "
           f"{stable} stable, {parsed - stable} parse but are not stable; "
-          f"{with_unlabelled} with unlabelled quote lines")
+          f"{with_unlabelled} with unlabelled quote lines, "
+          f"{sum(1 for r in results if r[4])} with struck headings")
     return 1 if bad else 0
 
 

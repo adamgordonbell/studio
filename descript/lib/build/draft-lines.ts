@@ -5,14 +5,15 @@
  *
  * A "line" is what the build calls a speech segment before the ellipsis split: one paragraph
  * (blank-line separated) or one `> Speaker:` line inside a paragraph. Its pieces are the segments
- * `parseDraft` makes of it (one, or N for a mid-line ` ... `), addressed by their index in
- * `parseDraft(markdown)` — the same objects build matches — so swap can pick them out of a build.
+ * `buildSegments` makes of it (one, or N for a mid-line ` ... ` or `~~trim~~`), addressed by their
+ * index in `buildSegments(markdown)` — the same objects build matches — so swap can pick them out
+ * of a build.
  *
  * Pure except `lineTakes`, which reads the project's speaker routing (no network with --speakers).
  */
 
 import {
-  parseDraft,
+  buildSegments,
   ANCHOR_RE,
   parseAnchorTime,
   discoverSpeakerMapping,
@@ -30,7 +31,7 @@ export interface DraftLine {
   first: number;
   last: number;
   speaker?: string;
-  /** Indices into parseDraft(markdown) of this line's pieces, in order. */
+  /** Indices into buildSegments(markdown) of this line's pieces, in order. */
   segIdx: number[];
   /** The line's text as matched (pieces joined with " ... "), anchor stripped. */
   text: string;
@@ -40,13 +41,14 @@ export interface DraftLine {
 const collapse = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /**
- * Every speech line of a draft, with its file lines and its pieces' indices in parseDraft(markdown).
+ * Every speech line of a draft, with its file lines and its pieces' indices in buildSegments(markdown)
+ * (or in `parse(markdown)`, for a caller that wants the draft as written: `parseDraft`).
  * HTML comments are blanked in place (newlines kept) so line numbers stay true; each paragraph is
  * then parsed alone, and the concatenation must equal the whole-draft parse piece for piece
  * (type, speaker, text up to whitespace) — otherwise this throws rather than guess an index.
  */
-export function draftLines(markdown: string): DraftLine[] {
-  const all = parseDraft(markdown);
+export function draftLines(markdown: string, parse: (markdown: string) => ScriptSegment[] = buildSegments): DraftLine[] {
+  const all = parse(markdown);
   const blanked = markdown.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, " "));
   const fileLines = blanked.split("\n");
 
@@ -84,7 +86,7 @@ export function draftLines(markdown: string): DraftLine[] {
   const out: DraftLine[] = [];
   let k = 0;
   for (const u of units) {
-    const segs = parseDraft(fileLines.slice(u.first - 1, u.last).join("\n"));
+    const segs = parse(fileLines.slice(u.first - 1, u.last).join("\n"));
     const idx: number[] = [];
     for (const s of segs) {
       const want = all[k];

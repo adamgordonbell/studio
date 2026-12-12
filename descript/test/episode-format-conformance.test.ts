@@ -19,7 +19,7 @@ import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseDraft } from "../lib/build/build-composition";
+import { buildSegments, parseDraft } from "../lib/build/build-composition";
 import { draftLines } from "../lib/build/draft-lines";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "../../episode-format/conformance");
@@ -77,7 +77,7 @@ function paragraphsFromParseDraft(markdown: string): Paragraph[] {
 /** What `draftLines` knows of a line: speaker, text, anchor. */
 type Line = Pick<Paragraph, "speaker" | "text" | "anchor">;
 const linesFromDraftLines = (markdown: string): Line[] =>
-  draftLines(markdown).map((l) => ({ speaker: l.speaker ?? null, text: collapse(l.text), anchor: l.anchor ?? null }));
+  draftLines(markdown, parseDraft).map((l) => ({ speaker: l.speaker ?? null, text: collapse(l.text), anchor: l.anchor ?? null }));
 const asLines = (paragraphs: Paragraph[]): Line[] =>
   paragraphs.map((p) => ({ speaker: p.speaker, text: p.text, anchor: p.anchor }));
 
@@ -89,11 +89,7 @@ const without = (paragraphs: Paragraph[], fields: Field[]): Partial<Paragraph>[]
  * of the fixture is still compared; without, the paragraphs themselves differ (count, type or
  * text) and the whole fixture is skipped.
  */
-const KNOWN: Record<string, { fields?: Field[]; reason: string }> = {
-  "strike-heading": {
-    reason: "a struck `~~# Heading~~` line is narration to the grammar (it does not start with `#`), a heading to the build",
-  },
-};
+const KNOWN: Record<string, { fields?: Field[]; reason: string }> = {};
 
 /** The fields `draftLines` reports. A fixture that differs only elsewhere is compared whole. */
 const LINE_FIELDS: Field[] = ["speaker", "text", "anchor"];
@@ -142,4 +138,68 @@ describe("episode-format conformance: draftLines", () => {
     }
     it(name, () => expect(linesFromDraftLines(markdown(name))).toEqual(asLines(expected(name))));
   }
+});
+
+/**
+ * The build does not match the draft as written: inside a line, `~~text~~` is a trim, and those
+ * words are cut. What is left on each side of a cut is matched on its own, the way the pieces of a
+ * ` ... ` join are.
+ */
+describe("the build's view of struck text", () => {
+  const view = (markdown: string) =>
+    buildSegments(markdown).map((s) => ({
+      ...(s.type === "heading" ? { heading: s.text } : { speaker: s.speaker ?? null, text: s.text }),
+      ...(s.continuesAsParagraph ? { joined: true } : {}),
+      ...(s.anchor === undefined ? {} : { anchor: s.anchor }),
+    }));
+
+  it("cuts the words of a trim and matches each side on its own", () => {
+    expect(view(markdown("strike-part"))).toEqual([
+      { heading: "Intro" },
+      { speaker: null, text: "Have you ever had a computer tell you you're wrong?", joined: true },
+      { speaker: null, text: "... Maybe you try to log in, and it says your password's wrong." },
+      { speaker: "Guest", text: "Uh, so I had to pay it.", joined: true },
+      { speaker: "Guest", text: "... I've just got to pay that. You know?" },
+    ]);
+  });
+
+  it("a trim at the start or the end of a line leaves one piece", () => {
+    expect(view("> Sam: ~~Because~~ you said so. {@12.5}\n\n> Sam: You said so, ~~you know~~.\n\nKept ~~cut~~")).toEqual([
+      { speaker: "Sam", text: "you said so.", anchor: 12.5 },
+      { speaker: "Sam", text: "You said so," },
+      { speaker: null, text: "Kept" },
+    ]);
+  });
+
+  it("a trim next to a ` ... ` join is one cut, not two", () => {
+    expect(view("> Sam: One two three ~~four~~ ... five six seven. ~~eight~~ ~~nine~~ Ten eleven twelve.")).toEqual([
+      { speaker: "Sam", text: "One two three", joined: true },
+      { speaker: "Sam", text: "... five six seven.", joined: true },
+      { speaker: "Sam", text: "... Ten eleven twelve." },
+    ]);
+  });
+
+  it("a line with nothing left is not built", () => {
+    expect(view(markdown("strike-all"))).toEqual([
+      { heading: "Intro" },
+      { speaker: null, text: "It could be something that he could do for decades." },
+    ]);
+    expect(view(markdown("strike-whole-line"))).toEqual([
+      { heading: "Intro" },
+      { speaker: "Guest", text: "I had a discrepancy from the previous owner." },
+    ]);
+  });
+
+  it("a lone `~~` cuts nothing", () => {
+    expect(view("> Sam: Kept ~~ and kept.")).toEqual([{ speaker: "Sam", text: "Kept and kept." }]);
+  });
+
+  it("draftLines addresses the same pieces", () => {
+    const md = "> Sam: One two three ~~four~~ five six seven.\n\n~~> Sam: Gone.~~\n\n> Lee: Here.";
+    const segs = buildSegments(md);
+    expect(draftLines(md).map((l) => ({ first: l.first, text: l.text, pieces: l.segIdx.map((i) => segs[i].text) }))).toEqual([
+      { first: 1, text: "One two three ... five six seven.", pieces: ["One two three", "... five six seven."] },
+      { first: 5, text: "Here.", pieces: ["Here."] },
+    ]);
+  });
 });

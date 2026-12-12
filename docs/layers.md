@@ -176,7 +176,11 @@ cuts came to 21 s of recording in three stretches: two minutes of `.balanced` on
 
 Both cutouts were made on the same frame: 215.0 s of temporal-frame, recording 769.34 s, walking and handheld. The old
 one was rebuilt as `generate-mask.py` makes it: MediaPipe 0.10.21's selfie segmenter, the 0.5 cut, the mp4v mask,
-then VP9 alpha at 2 Mb/s. The sheet is `~/sandbox/studio-next/share/layers-old-cutout-vs-soft-matte.jpg`.
+then VP9 alpha at 2 Mb/s. The sheet with these notes (an earlier version, at `.accurate`) is not kept.
+`~/sandbox/studio-next/share/layers-old-cutout-vs-soft-matte.jpg` now shows a full-frame talking-head frame
+(360.0 s, recording 1496.78 s) with amber text behind the head, old cutout against the default `.balanced` matte.
+There the old cutout's edge is ragged, with stair-steps and sky down the cap and the side of the face, and it also
+misses the frame's small zoom. The `.balanced` edge is smooth, and the glasses arm and ear sit in front of the text.
 
 - **The old cutout's errors are large.** It keeps a slab of sky about 40 px wide down the cheek and nose, cuts off the
   glasses arm, and leaves loose specks of the arm floating in the background.

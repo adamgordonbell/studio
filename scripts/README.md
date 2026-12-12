@@ -47,3 +47,4 @@ Both name their own packages and run with [uv](https://docs.astral.sh/uv/). They
 - `quality-bench.py`, with `quality-stills.ts`: measures how much picture the pipeline loses against a near-lossless reference. Run by hand, on a quality-test project of your own (`--fixture`).
 - `detect-pip.py`: finds a picture-in-picture region in a screen recording. Run by hand; nothing calls it.
 - `scroll-capture.ts`: records a page scrolling, to a video. Run by hand; nothing calls it.
+- `native-parity.ts`, with `native-parity-compare.py`: compares a native renderer with Remotion on sample frames of every real project's locked compositions. Run by hand ([docs/native-renderer-parity.md](../docs/native-renderer-parity.md)).

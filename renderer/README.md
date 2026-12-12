@@ -1,0 +1,117 @@
+# studio-render
+
+The native render backend: a draw list in, an H.264 file (or PNGs) out. Rust + Skia (Ganesh on Metal, or Skia's
+CPU rasteriser), with ffmpeg subprocesses for decode and encode. It draws what Remotion draws, to within rounding,
+several times faster. `motion render --engine=native` runs it; Remotion remains the default.
+
+How close and how fast, per composition: [docs/native-renderer-parity.md](../docs/native-renderer-parity.md).
+
+## Build
+
+It has its own toolchain pin (`rust-toolchain.toml`) and needs `ffmpeg` and `ffprobe` on PATH (the ones Studio
+already uses).
+
+    cd renderer
+    cargo build --release        # the first build compiles or downloads Skia: minutes
+    cargo test
+
+The binary is `renderer/target/release/studio-render`. Studio looks there, or at `$STUDIO_RENDER_BIN`.
+
+## Run
+
+Through Studio:
+
+    motion render <project> --engine=native            # also with --fast, --range, --changed
+    motion still 12.5 1:31 <project> --engine=native
+    motion clip 300-450 <project> --engine=native
+    STUDIO_ENGINE=native motion render <project>       # the same, from the environment
+
+A `--range` or `--changed` render uses the engine the output was rendered with (recorded in `.built.json`), unless
+`--engine` says otherwise. Pieces from the two engines differ by a rounding step at the joins and are not encoded
+alike, so a mixed splice re-encodes the whole video.
+
+By hand:
+
+    npx tsx src/compositor/cli.ts <composition.json> --public-dir <dir> --frames 0-299 --out list.jsonl
+    studio-render --drawlist list.jsonl --public <dir> --out out.mp4
+
+    --drawlist <file|->   the draw list (JSONL); - reads it from stdin as it is produced
+    --public <dir>        every src in the list resolves under it
+    --out <file.mp4>      H.264 + AAC, as the Remotion path encodes
+    --png-dir <dir>       frame-<composition frame, 6 digits>.png for each frame (stills, parity checks)
+    --scale <k>           output size = layout size × renderScale × k (0.5 for --fast; 1/renderScale for a still)
+    --crf <n>             x264 quality (14, as Studio's full renders)
+    --encoder x264|vt|lossless   vt is VideoToolbox (fast, larger, not what Remotion writes); lossless for comparisons
+    --backend auto|metal|cpu
+    --fonts <dir>         the caption fonts (src/renderer/fonts)
+    --no-audio            video only
+    --stats <file.json>   where the time went
+
+## How it works
+
+    composition.json ──evaluate()──▶ draw list ──▶ studio-render ──▶ ffmpeg (x264 + AAC) ──▶ mp4
+       (TypeScript: src/compositor)                 │  ▲
+                                                    ▼  │ raw frames, with their timestamps
+                                              ffmpeg decoders (one per run of a source)
+
+All of the composition's meaning stays in TypeScript: `evaluate()` (src/compositor) turns a composition and a time
+into a flat list of ops in layout pixels, already eased, cropped and ordered. The renderer knows nothing about
+components. The contract is `src/compositor/types.ts`; `src/drawlist.rs` is its mirror. An op is a picture (a
+source frame or a still image, cropped into a rounded rect, with opacity, blend, border, shadow, rotation, grade
+and blur), a fill (a flat rounded rect), or a caption page (text the renderer lays out, because that needs the
+font).
+
+- `main.rs`: the CLI and the frame loop. The list is read a frame at a time, so it can be piped.
+- `drawlist.rs`: the ops.
+- `decode.rs`: source frames. One ffmpeg per run of a source ("track"), raw planar YUV on a pipe, each frame with
+  its timestamp. A frame is asked for by time; a track that is already near it is advanced, otherwise one is
+  started at the time. Tracks nobody has read for 45 frames are closed.
+- `gpu.rs`: the surface. On Metal the YUV planes are uploaded as they are and converted in the shader with the
+  file's own matrix and range; on the CPU they are converted first.
+- `draw.rs`: the ops, drawn back to front.
+- `text.rs`: caption layout and drawing.
+- `encode.rs`: BGRA frames to ffmpeg, which also mixes the sound: each audio entry is one input, trimmed, delayed
+  and gained, summed without normalising.
+
+## Matching Remotion
+
+What had to be done a particular way for the frames to match. Each is something Chrome or Remotion does that a
+renderer would not do by default.
+
+- **Which frame.** Remotion shows the source frame on screen about a millisecond after the time asked for:
+  frame = floor((t + 1 ms) × fps). And it goes by the file's timestamps, not by counting frames, which matters
+  for recordings that are not quite constant-rate (several head recordings average 29.967 fps under a nominal
+  29.97, and some captures start at 0.033 s). So the renderer picks by `srcTimeMs` against each frame's real
+  timestamp; `srcFrame` in the list is advisory.
+- **Colour.** No colour management: values are composited as encoded. Each file is converted with its own matrix
+  and range (BT.601 when tagged so, or untagged and under 720 lines; otherwise BT.709). 10-bit sources are
+  truncated to 8, not rounded. The output is full-range BT.601 (`yuvj420p`, tagged bt470bg), as Remotion's is.
+- **Grade.** The grade's result is floored, not rounded (a half-level bias in the colour matrix).
+- **Scaling.** Bilinear, with mipmaps when a picture is drawn under 0.6 of its size. Destinations keep their
+  fractions (no snapping to pixels) with one exception: a picture drawn at exactly its own size is moved to whole
+  pixels, as the browser does. Without that, a 1920 px recording in a 1917.4 px region is a quarter-pixel soft
+  everywhere.
+- **Edges.** A crop's edge samples the source's neighbouring pixels (the browser clips a larger element), and
+  rounded corners are anti-aliased clips.
+- **Blur.** Motion blur is a Gaussian on the finished layer; ops in one blur group are blurred together. A
+  content blur reads beyond the box so the box's edge stays sharp.
+- **Shadow and border.** The border is a ring outside the picture; the shadow is cast by the border box and
+  painted only outside it.
+- **Captions.** The bundled Montserrat files, shaped with HarfBuzz (kerning on). The size comes from fitting the
+  longest word at the regular weight, as `fitText` measures it; tokens are unbreakable boxes joined by spaces,
+  wrapped greedily and centred; ascent and descent are rounded and the half-leading floored, as Blink does. The
+  stroke is painted under the fill. CSS transitions are shown finished.
+- **Encode.** libx264 CRF 14, preset medium, 90 kHz track timescale, faststart; AAC 320k at 48 kHz stereo, with
+  the encoder's priming skipped by an edit list, so sound starts at 0 as in Remotion's files.
+- **Stills.** At layout size whatever the renderScale, as Remotion's stills are.
+
+## Known gaps
+
+See the parity doc for the measured list. In short: anything `evaluate()` reports under `unsupported` in the
+list's header is left out of the frame (Studio prints a warning naming the components), and Remotion-only overlays
+(cards, panels, title pills and other DOM components) are not drawn.
+
+## Environment
+
+- `STUDIO_RENDER_GPU=low`: the integrated GPU instead of the discrete one.
+- `STUDIO_RENDER_NO_SNAP=1`: no whole-pixel snapping of unscaled pictures (to measure what it does).

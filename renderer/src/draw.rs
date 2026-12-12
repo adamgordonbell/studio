@@ -296,6 +296,15 @@ impl Renderer {
             to = Rect::from_ltrb(to.left - l * sx, to.top - t * sy, to.right + r * sx, to.bottom + b * sy);
             paint.set_image_filter(image_filters::blur((bx, by), TileMode::Clamp, None, None));
         }
+        // A picture drawn at its own size lands on whole pixels, as the browser snaps a layer that is only moved:
+        // a region 1917.4 px wide holding a 1920 px recording shows it pixel for pixel, not a quarter-pixel soft.
+        if p.rotation.is_none() && fx.content_blur.is_none() && unscaled(sx * self.k) && unscaled(sy * self.k) {
+            let snap = |at: f32, from: f32, s: f32| {
+                let origin = (at - from * s) * self.k;
+                (origin.round() - origin) / self.k
+            };
+            to = to.with_offset((snap(to.left, crop.left, sx), snap(to.top, crop.top, sy)));
+        }
         let sampling = if sx * self.k < MIP_BELOW {
             SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear)
         } else {
@@ -320,6 +329,12 @@ impl Renderer {
         text::draw(canvas, c, &laid);
         Ok(())
     }
+}
+
+/// A scale that leaves the picture at its own size (to within a hundredth of a pixel across a 4K frame).
+/// STUDIO_RENDER_NO_SNAP turns the snapping off, to measure what it does.
+fn unscaled(s: f32) -> bool {
+    (s - 1.0).abs() < 3e-6 && std::env::var_os("STUDIO_RENDER_NO_SNAP").is_none()
 }
 
 fn fill(canvas: &Canvas, f: &Fill) {

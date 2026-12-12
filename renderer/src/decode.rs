@@ -326,7 +326,7 @@ impl Pool {
         let meta = self.meta(src, alpha)?;
         // Start a little before the time, so the frame on screen at it (which began earlier) is in the stream; when
         // the stream still opens after the time (a file with long frames), start further back.
-        for back in [0.1, 2.0, f64::INFINITY] {
+        for back in [0.1, 2.0, 15.0, f64::INFINITY] {
             let ss = (target / 1000.0 - back).max(0.0);
             self.stats.starts += 1;
             let id = self.next_id;

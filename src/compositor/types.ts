@@ -61,8 +61,8 @@ export interface DrawOp {
   src: string;
   /** media time of the picture to show, ms from the file's start (exact, not rounded to a source frame) */
   srcTimeMs: number;
-  /** the source frame that time falls in (0-based, CFR, the frame whose presentation time is the last at or
-   *  before srcTimeMs to the millisecond, clamped to the file) */
+  /** the source frame to show (0-based, CFR): the last one whose presentation time is at or before srcTimeMs + 1 ms
+   *  (Remotion picks a millisecond late: FRAME_PICK_LEAD_MS in evaluate.ts), clamped to the file */
   srcFrame: number;
   /** the source has alpha and must be composited with it (straight alpha in the file) */
   alpha: boolean;

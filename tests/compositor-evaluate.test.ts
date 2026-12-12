@@ -128,10 +128,25 @@ describe("source time", () => {
     expect(at(245)).toBeDefined(); // 8166 ms, the last frame before 8193 rounds to 246
     expect(at(246)).toBeUndefined();
   });
-  it("srcFrameAt compares to the millisecond and holds the last frame", () => {
+  it("srcFrameAt picks a millisecond late, as Remotion does", () => {
+    // slice A of the Temporal video, output frame 514: the 29.97 fps head's media time is 0.17 ms short of source
+    // frame 55815's own time, and Remotion shows 55815
+    const head = { width: 1, height: 1, fps: 30000 / 1001, frames: 83351 };
+    expect(srcFrameAt(1862360.333, head)).toBe(55815);
+    expect(srcFrameAt(1862327, head)).toBe(55814); // frame 513, well inside 55814
+    expect(srcFrameAt(1862393.667, head)).toBe(55816); // frame 515
+    // up to a millisecond short of a frame's time shows it; more does not
+    const t = (55815 * 1001) / 30;
+    expect(srcFrameAt(t - 0.9, head)).toBe(55815);
+    expect(srcFrameAt(t - 1.1, head)).toBe(55814);
+    // a 30 fps file under a 30 fps output is untouched: frame n at n/30 s
+    const thirty = { width: 1, height: 1, fps: 30 };
+    for (const n of [0, 1, 7, 2999, 14980]) expect(srcFrameAt((n / 30) * 1000, thirty)).toBe(n);
+  });
+  it("srcFrameAt holds the last frame", () => {
     const thirty = { width: 1, height: 1, fps: 30, frames: 10 };
     expect(srcFrameAt(0, thirty)).toBe(0);
-    expect(srcFrameAt(33.3333, thirty)).toBe(1); // 0.0333 s rounds to 0.033 on both sides
+    expect(srcFrameAt(33.3333, thirty)).toBe(1);
     expect(srcFrameAt(33, thirty)).toBe(1);
     expect(srcFrameAt(32, thirty)).toBe(0);
     expect(srcFrameAt(5000, thirty)).toBe(9);

@@ -71,18 +71,20 @@ export function mediaTimeMs(trimBefore: number | undefined, from: number, n: num
   return (((lead.trimBefore ?? 0) + local) / fps) * 1000;
 }
 
-const ms3 = (s: number): number => Math.round(s * 1000) / 1000;
+/**
+ * How much later than the media time the frame is picked, ms. @remotion/media shows a source frame about a
+ * millisecond before its presentation time: where a 29.97 fps recording crosses a 30 fps output frame, the media
+ * time lands a hair under a source frame's own (frame 55 814.995 of the file) and Remotion shows frame 55 815, not
+ * the one before. Measured against Remotion's frames by two compositors: the tolerance that fits is 0.97–1.03 ms.
+ */
+export const FRAME_PICK_LEAD_MS = 1.0;
 
 /**
- * The source frame on screen at a media time: the last frame whose presentation time is at or before it, both
- * rounded to the millisecond as @remotion/media's frame cache compares them (roundTo4Digits), held on the last
- * frame past the file's end.
+ * The source frame on screen at a media time: the last frame whose presentation time is at or before the time
+ * FRAME_PICK_LEAD_MS later, held on the last frame past the file's end.
  */
 export function srcFrameAt(timeMs: number, info: SourceInfo): number {
-  const t = ms3(timeMs / 1000);
-  let i = Math.floor((timeMs / 1000) * info.fps);
-  while (ms3((i + 1) / info.fps) <= t) i++;
-  while (i > 0 && ms3(i / info.fps) > t) i--;
+  let i = Math.floor(((timeMs + FRAME_PICK_LEAD_MS) * info.fps) / 1000);
   if (info.frames !== undefined) i = Math.min(i, info.frames - 1);
   return Math.max(0, i);
 }

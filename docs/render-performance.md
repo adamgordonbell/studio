@@ -94,7 +94,23 @@ Sharded renders (`STUDIO_RENDER_SHARDS=N`, `src/render/remotion.ts`) render N mu
 
 ### Remotion's compositor
 
-`<OffthreadVideo>` (the box, and `<Video>`'s fallback for HEVC) decodes through Remotion's Rust compositor (`packages/compositor/` in the Remotion repo): a long-lived process with an LRU frame cache that routes each request to the thread whose last decode is within 5 s of it, and seeks only for a frame behind its position or more than a second ahead. It copies the whole source file to a temp folder once per render process. A 4K recording with keyframes seconds apart is its slow case: 552 s for a 60 s clip in February, against 308 s from a 4K copy with a keyframe every 6 frames and 43 s from a 1080p one. That is the case to watch on the box.
+`<OffthreadVideo>` (the box, and `<Video>`'s fallback for HEVC) decodes through Remotion's Rust compositor (`packages/compositor/` in the Remotion repo): a long-lived process with an LRU frame cache that routes each request to the thread whose last decode is within 5 s of it, and seeks only for a frame behind its position or more than a second ahead. Unpatched, it downloads the whole source file from the render's own server into its temp folder once per render process, before the first frame of it (`downloadAsset` in `@remotion/renderer`); Studio patches that out (below). A 4K recording with keyframes seconds apart is its slow case: 552 s for a 60 s clip in February, against 308 s from a 4K copy with a keyframe every 6 frames and 43 s from a 1080p one. That is the case to watch on the box.
+
+
+#### One copy of each recording per process: patched out
+
+`patches/@remotion+renderer+<version>.patch` (applied by `patch-package` on `npm install`) makes `downloadAsset` hand the compositor the file itself when the page asks for one from the render's public folder, which Studio names in `STUDIO_PUBLIC_DIR` (`src/render/remotion.ts`). Anything else still downloads as before. Without it, a long recording on a sharded render costs one full copy per process before any frame of it renders, in `/dev/shm` on the box. A 46-minute 4K recording (13.9 GB, H.264) copied 26 GB in the first 35 s at 2 processes; at 6 processes the six copies stalled at 20 GB between them, every tab's first frame hit the 120 s `delayRender` timeout, and the render failed. That was the "many processes stall on a long 4K recording" seen on the box (a 40 GB re-encode stalled the same way). Remotion knows the full download (issue #2561) and points to `@remotion/media`'s `<Video>`, which reads by range, instead of changing `<OffthreadVideo>`; the patch has to be re-checked when Remotion is upgraded.
+
+The same 60 s slice of that recording at 4K on an m7i.12xlarge (48 vCPU), `--range`, each run from cold, whole command / Remotion's part:
+
+| processes × tabs | unpatched | patched |
+|---|---|---|
+| 2 × 16 | 338 s / 257 s | |
+| 4 × 12 | 261 s / 183 s | 220 s / 142 s |
+| 6 × 8 | fails (stall) | 234 s / 133 s |
+| 8 × 8 | | 208 s / 130 s |
+
+About 80 s of each run is outside Remotion (compile, the splice), whatever the setting. Past 4 processes the gain is small and the box stays about half idle: the next limit is the compositor's decode, not the copies.
 
 ## Prep and face detection
 

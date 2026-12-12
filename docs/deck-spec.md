@@ -134,7 +134,7 @@ A segment depends on the deck, the state it starts from, the state it goes to, a
 ### Range renders
 `render --changed` re-renders what changed since the last render and splices it in (`src/changed.ts`). Every render records what it was built from next to the output (`output.built.json`: the composition, and each deck's hashes and clicks); `--changed` diffs that against the current build:
 
-- a new duration, size or theme, or a layer whose own settings changed → a full render;
+- a new duration, size or theme, a layer whose own settings changed, or another engine (`--engine`) → a full render;
 - an entry added, removed or edited → its old and new spans;
 - a deck's clicks or slides → the stretches where it shows a different state, entered it at a different moment or from a different state, or either slide changed, intersected with where an entry shows the deck;
 - a component or style change in a deck → everywhere the deck shows.

@@ -113,7 +113,7 @@ Options:
   --captions    Force captions on for all phrases
   --engine=native  render, still and clip with the native renderer (renderer/: Rust + Skia) instead of Remotion;
                 STUDIO_ENGINE=native does the same. A --range or --changed render uses the engine its output
-                was rendered with unless told otherwise.
+                was rendered with unless told otherwise; --changed with the other engine renders in full.
 
 render, render --range/--changed and clip hold out/.render.lock for the example while they run: a
 second one refuses, naming the holder, and preview's recompile waits for it. Outputs are written to

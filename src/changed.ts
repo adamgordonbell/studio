@@ -3,7 +3,7 @@
 //
 // A render records what it was built from (out/<output>.built.json): the composition and, for each
 // deck, its hash and click list. The diff against the current build is conservative:
-//   - a changed duration, size or theme, or a layer whose own settings changed → a full render
+//   - a changed duration, size or theme, a layer whose own settings changed, or another engine → a full render
 //   - an entry added, removed or edited → its span (old and new)
 //   - a deck whose components, styles or headmatter changed → every span that shows it
 //   - a deck whose clicks moved or whose slides changed → the stretches where the deck is in a
@@ -98,6 +98,11 @@ export function changedWindows(prev: Built, cur: Built): Changes {
   if (p.durationMs !== c.durationMs) return { full: `duration changed (${p.durationMs} → ${c.durationMs} ms)` };
   if (p.width !== c.width || p.height !== c.height) return { full: "size changed" };
   if (JSON.stringify(p.theme) !== JSON.stringify(c.theme)) return { full: "theme changed" };
+  // One output holds one engine's pictures. A splice of the other engine's would re-encode the whole video (the
+  // two are not encoded alike), leave most of it the old engine's under a record naming the new one, and every
+  // --changed after it would re-encode it all again.
+  const engine = (b: Built) => b.engine ?? "remotion";
+  if (engine(prev) !== engine(cur)) return { full: `engine changed (${engine(prev)} → ${engine(cur)})` };
 
   const windows: Window[] = [];
   const settings = (l: Composition["layers"][number]) => JSON.stringify({ ...l, entries: undefined });

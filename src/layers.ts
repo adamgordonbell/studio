@@ -14,6 +14,28 @@ type Props = Record<string, unknown>;
 /** The components that draw a recording's picture, which a matte can be stamped on. */
 const PICTURES = new Set(["video", "pip"]);
 
+/**
+ * The old cutout's trigger, mapped: an entry with `bg: "blur"` (`stack … bg=blur`) put the person over itself through
+ * a VP9-alpha foreground (scripts/generate-mask.py, MaskLayer at z 10). For the native engine it is behind the person
+ * instead, through the soft matte; the `mask` entries stay in the composition for Remotion, which draws them as before.
+ */
+export function blurBackdropsBehind(composition: Composition): Composition {
+  const has = composition.layers.some((l) => l.entries.some((e) => (e.props as Props).bg === "blur"));
+  if (!has) return composition;
+  return {
+    ...composition,
+    layers: composition.layers.map((layer) => ({
+      ...layer,
+      entries: layer.entries.map((e) => {
+        const p = e.props as Props;
+        return p.bg === "blur" && p.behind === undefined
+          ? ({ ...e, props: { ...p, behind: ["person"] } } as typeof e)
+          : e;
+      }),
+    })),
+  };
+}
+
 /** Composition-time windows where something is drawn behind a matte, by matte name. */
 export function behindWindows(composition: Composition): Record<string, [number, number][]> {
   const out: Record<string, [number, number][]> = {};
@@ -72,8 +94,12 @@ export function applyMattes(
   composition: Composition,
   o: { projectDir: string; outDir: string; readFrom?: (src: string) => string | undefined; log?: (s: string) => void },
 ): Composition {
+  composition = blurBackdropsBehind(composition);
   const windows = behindWindows(composition);
   if (!Object.keys(windows).length) return composition;
+  o.log?.(
+    "Behind: layers behind the person are drawn by the native engine (--engine=native); Remotion draws them in front",
+  );
   const bySrc: Record<string, Record<string, string>> = {};
   for (const [name, w] of Object.entries(windows)) {
     if (name !== "person") continue; // the only matte made so far (src/compositor/matte.ts MATTE_NAMES)

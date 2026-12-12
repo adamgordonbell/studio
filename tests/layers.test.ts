@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import { evaluateFrame } from "../src/compositor/evaluate";
 import { matteFrameAt, type MatteIndex } from "../src/compositor/matte";
 import { behindOf } from "../src/compiler/resolve";
-import { behindWindows, sourceRangesUnder, stampMattes } from "../src/layers";
+import { behindWindows, blurBackdropsBehind, sourceRangesUnder, stampMattes } from "../src/layers";
 import { mergeRanges, missingRanges } from "../src/tools/matte";
 import type { Composition, Layer } from "../src/types/composition";
 import type { DrawOp, OccluderOp, Op, Sources } from "../src/compositor/types";
@@ -161,6 +161,26 @@ describe("compile: what to analyse, and stamping", () => {
         [505_000, 506_000], // the PiP: 5 s into its entry, which plays from 500 s
       ],
     });
+  });
+  it("the old cutout's bg=blur entries are behind the person; one that says otherwise keeps it", () => {
+    const b = blurBackdropsBehind(
+      comp([
+        {
+          name: "stack",
+          zIndex: 3,
+          entries: [
+            { startMs: 0, endMs: 1000, component: "stack", props: { images: [], bg: "blur" } },
+            { startMs: 0, endMs: 1000, component: "stack", props: { images: [], bg: "blur", behind: [] } },
+            { startMs: 0, endMs: 1000, component: "stack", props: { images: [] } },
+          ],
+        },
+      ]),
+    );
+    expect(b.layers[0].entries.map((e) => (e.props as { behind?: string[] }).behind)).toEqual([
+      ["person"],
+      [],
+      undefined,
+    ]);
   });
   it("stamps props.mattes on the recording's pictures only", () => {
     const s = stampMattes(c, { "head.mp4": { person: INDEX } });

@@ -1,0 +1,24 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "Have you ever had a computer tell you you're wrong? Insist that you're wrong, even when you know you're right? Maybe you try to log in, and it says your password's wrong.",
+      "struck": "part",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "Uh, so I had to pay it. And that was when the alarm bells were ringing, you know, like, what the hell? I've just got to pay that. You know?",
+      "struck": "part",
+      "anchor": null
+    }
+  ]
+}

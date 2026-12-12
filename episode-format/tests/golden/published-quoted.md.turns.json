@@ -1,0 +1,102 @@
+{
+  "format": "episode-format.turns",
+  "version": 1,
+  "turns": [
+    {
+      "line_no": 3,
+      "kind": "heading",
+      "speaker": null,
+      "text": "The Notice"
+    },
+    {
+      "line_no": 5,
+      "kind": "speech",
+      "speaker": "Adam",
+      "text": "So you found the notice on the door. What did it say?"
+    },
+    {
+      "line_no": 7,
+      "kind": "speech",
+      "speaker": "Guest",
+      "text": "I wrote it down. I can read it to you."
+    },
+    {
+      "line_no": 11,
+      "kind": "quoted",
+      "speaker": "Guest",
+      "text": "The office will be closed until further notice."
+    },
+    {
+      "line_no": 13,
+      "kind": "quoted",
+      "speaker": "Guest",
+      "text": "Staff should collect their things by Friday."
+    },
+    {
+      "line_no": 15,
+      "kind": "quoted",
+      "speaker": "Guest",
+      "text": "Keys go back to the front desk."
+    },
+    {
+      "line_no": 17,
+      "kind": "speech",
+      "speaker": "Adam",
+      "text": "And that was all?"
+    },
+    {
+      "line_no": 19,
+      "kind": "quoted",
+      "speaker": "Adam",
+      "text": "No forwarding address was given."
+    },
+    {
+      "line_no": 21,
+      "kind": "narration",
+      "speaker": null,
+      "text": "That was the last anyone heard from the landlord."
+    },
+    {
+      "line_no": 23,
+      "kind": "quoted",
+      "speaker": null,
+      "text": "A line quoted by nobody in particular."
+    },
+    {
+      "line_no": 25,
+      "kind": "heading",
+      "speaker": null,
+      "text": "The Tape"
+    },
+    {
+      "line_no": 27,
+      "kind": "speech",
+      "speaker": "Guest",
+      "text": "I simply went home."
+    },
+    {
+      "line_no": 29,
+      "kind": "speech",
+      "speaker": "Guest",
+      "text": "I did not go back."
+    },
+    {
+      "line_no": 31,
+      "kind": "speech",
+      "speaker": "Guest",
+      "text": "And I never asked why."
+    },
+    {
+      "line_no": 33,
+      "kind": "narration",
+      "speaker": null,
+      "text": "The count went on without her."
+    },
+    {
+      "line_no": 35,
+      "kind": "speech",
+      "speaker": "Adam",
+      "text": "What did that feel like? Honestly."
+    }
+  ]
+}

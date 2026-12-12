@@ -106,10 +106,14 @@ The compiler landscape has changed dramatically.
 ```
 
 - `> Speaker: text` → matched to the speaker's recording track
+- `> text` with no label → an error: the build's draft check stops and names the line. Every quote line needs its `Speaker:` (a published transcript's `**Speaker:**` and blockquotes are a different format; see [`episode-format/`](../episode-format/))
 - Plain paragraphs → matched to narrator track
 - `# Heading` → chapter markers
-- `> Speaker: ... text` → leading `...` stripped (marks a mid-turn cut)
-- `~~struck text~~` → stripped (editorial annotations)
+- `> Speaker: ... text` → leading `...` stripped before matching (marks a mid-turn cut)
+- `~~text~~` inside a line cuts those words (a trim); whole struck lines are not part of the format. What is kept on each side of a cut is matched on its own, like the pieces of a ` ... ` join; a line with nothing left is not built
+- `~~# Heading~~` → an error, like an unlabelled quote: delete the line
+
+The format's grammar and fixtures are in [`episode-format/`](../episode-format/); `test/episode-format-conformance.test.ts` holds this parser to them.
 
 **How matching works:**
 

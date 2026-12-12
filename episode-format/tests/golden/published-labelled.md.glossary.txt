@@ -1,0 +1,13 @@
+
+sounds-like (1)
+  L12    'discrepancy'                → 'discrepency'            I had a discrepancy from the previous owner. That I had... that I had to pay, that I had to pay. And I tried to chase him up for this money.
+
+unspoken (6 of 7 glossary terms never said on tape)
+  Post Office
+  postoffice
+  materialised
+  auditor
+  happy-go-lucky
+  Kubernetes
+
+✗ 1 suspect(s) to fix or ignore (glossary-ignore.md); 6 of 7 glossary terms unspoken

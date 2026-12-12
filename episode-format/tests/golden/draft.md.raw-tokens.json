@@ -1,0 +1,182 @@
+{
+  "format": "episode-format.tokens",
+  "version": 1,
+  "clean": false,
+  "tokens": [
+    {
+      "type": "HTMLCOMMENT",
+      "value": "<!-- markdownlint-disable -->",
+      "line_no": 1
+    },
+    {
+      "type": "HTMLCOMMENT",
+      "value": "<!-- vale off -->",
+      "line_no": 2
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 3
+    },
+    {
+      "type": "HEADING",
+      "value": "Intro",
+      "line_no": 4
+    },
+    {
+      "type": "SUBHEADING",
+      "value": "Cold Open",
+      "line_no": 5
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 6
+    },
+    {
+      "type": "QUOTE",
+      "value": "Adam: I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know? That...",
+      "line_no": 7
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 8
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: Right. Yeah. Well, it turns out that the things that you're working with are actually people, and the computers are just the tool that you all use.",
+      "line_no": 9
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 10
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: If you're not building relationships, what are you doing? Like this is your life. You get one shot.",
+      "line_no": 11
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 12
+    },
+    {
+      "type": "SUBHEADING",
+      "value": "Real Intro",
+      "line_no": 13
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 14
+    },
+    {
+      "type": "NARRATION",
+      "value": "But she's right, you know? On every team I've been on, the most I've learned, the most we've accomplished has always come from communication, from talking.",
+      "line_no": 15
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 16
+    },
+    {
+      "type": "NARRATION",
+      "value": "I don't always ask for help when I need some because I wanna figure it out on my own",
+      "line_no": 17
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 18
+    },
+    {
+      "type": "NARRATION",
+      "value": "It turns out that, yeah, we work best when we work with people, when we talk together, when we have shared priorities and shared goals.",
+      "line_no": 19
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 20
+    },
+    {
+      "type": "HEADING",
+      "value": "The Job She Didn't Believe In",
+      "line_no": 21
+    },
+    {
+      "type": "SUBHEADING",
+      "value": "Coasting (D)",
+      "line_no": 22
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 23
+    },
+    {
+      "type": "NARRATION",
+      "value": "The problem is she's coasting and somebody has noticed.",
+      "line_no": 24
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 25
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: I simply had had enough. I'd had enough of this guy. I had just had enough of him. {@2243.39}",
+      "line_no": 26
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 27
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: I got angry. I got really angry and upset with how he was treating me. ... I got angry with how he was treating me.",
+      "line_no": 28
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 29
+    },
+    {
+      "type": "NARRATION",
+      "value": "Turns out flow is the feeling that she's been missing this whole time. She's been coasting, and she gets it back out of pure spite.",
+      "line_no": 30
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 31
+    },
+    {
+      "type": "QUOTE",
+      "value": "Guest: And sure enough, that meant that I finished all my sprint tasks, which fine, that's great.",
+      "line_no": 32
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 33
+    },
+    {
+      "type": "QUOTE",
+      "value": "Adam: What did that feel like?",
+      "line_no": 34
+    },
+    {
+      "type": "LINEBREAK",
+      "value": "",
+      "line_no": 35
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Arc",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "Under the arc only.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Arc",
+      "subheading": "Section",
+      "type": "narration",
+      "speaker": null,
+      "text": "Under the section.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Arc",
+      "subheading": "Deeper",
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "Under a third-level heading.",
+      "struck": "none",
+      "anchor": null
+    },
+    {
+      "heading": "Next Arc",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "Under the next arc, with no section.",
+      "struck": "none",
+      "anchor": null
+    }
+  ]
+}

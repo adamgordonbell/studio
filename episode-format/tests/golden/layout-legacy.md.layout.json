@@ -1,0 +1,73 @@
+{
+  "format": "episode-format.layout",
+  "version": 1,
+  "legacy": true,
+  "active": "default",
+  "layouts": [
+    {
+      "name": "default",
+      "content": "<!-- markdownlint-disable -->\n# Intro\n\nHi, this is CoRecursive, and I'm Adam Gordon Bell.\n\nIf you build software, or even if you don't, I think that you know that bugs happen.\n\n## A Early Life and Self-Description *\n\nBut before he could make that decision, he did some homework.\n\n# Taking Over\n\n## B1 First Trouble **\n\nIt could be something that he could do for decades.\n\n## B2 First Trouble **\n\n# The Crisis\n\n## D First Big Problem\n## C Stress and Anxiety **\n",
+      "notes": [],
+      "entries": [
+        {
+          "kind": "arc",
+          "title": "Intro"
+        },
+        {
+          "kind": "prose",
+          "text": "Hi, this is CoRecursive, and I'm Adam Gordon Bell."
+        },
+        {
+          "kind": "prose",
+          "text": "If you build software, or even if you don't, I think that you know that bugs happen."
+        },
+        {
+          "kind": "section",
+          "key": "A",
+          "title": "Early Life and Self-Description",
+          "stars": 1
+        },
+        {
+          "kind": "prose",
+          "text": "But before he could make that decision, he did some homework."
+        },
+        {
+          "kind": "arc",
+          "title": "Taking Over"
+        },
+        {
+          "kind": "section",
+          "key": "B1",
+          "title": "First Trouble",
+          "stars": 2
+        },
+        {
+          "kind": "prose",
+          "text": "It could be something that he could do for decades."
+        },
+        {
+          "kind": "section",
+          "key": "B2",
+          "title": "First Trouble",
+          "stars": 2
+        },
+        {
+          "kind": "arc",
+          "title": "The Crisis"
+        },
+        {
+          "kind": "section",
+          "key": "D",
+          "title": "First Big Problem",
+          "stars": 0
+        },
+        {
+          "kind": "section",
+          "key": "C",
+          "title": "Stress and Anxiety",
+          "stars": 2
+        }
+      ]
+    }
+  ]
+}

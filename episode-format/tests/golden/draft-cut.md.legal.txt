@@ -1,0 +1,8 @@
+LEGAL — all 5 kept lines in draft-cut.md are byte-derivable from transcript.md (modulo case — see WARN)
+
+WARN — 1 piece(s) differ from the transcript only in letter case (the build matcher lowercases, so the audio still lands):
+  line 13 'and was this hard for you?'
+Not a build hazard. But the convention is to keep a lift in the tape's own case — a sentence-initial capital on a mid-sentence lift is usually unintended. Match the transcript's case unless you meant to change it.
+
+WARN — 1 ' ... '-join piece(s) under 3 words (byte-legal, but the matcher may anchor a short piece to the wrong audio):
+  line 17 'you know'

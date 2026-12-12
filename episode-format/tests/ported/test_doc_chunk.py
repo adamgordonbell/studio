@@ -40,24 +40,18 @@ This is the eighth sentence.
         expected_chunk_strings = [
             """## First (3.1)
 
-This is the first sentence. (5.1)
-This is the second sentence. (6.1)
-This is the third sentence. (7.1)
+This is the first sentence. (5.1) This is the second sentence. (5.2) This is the third sentence. (5.3)
 
 """,
             """## Second (9.1)
 
-This is the fourth sentence. (11.1)
-This is the fifth sentence. (12.1)
+This is the fourth sentence. (11.1) This is the fifth sentence. (11.2)
 
 
 """,
             """## Third (15.1)
 
-This is the fifth sentence. (17.1)
-This is the sixth sentence. (18.1)
-This is the seventh sentence. (19.1)
-This is the eighth sentence. (20.1)
+This is the fifth sentence. (17.1) This is the sixth sentence. (17.2) This is the seventh sentence. (17.3) This is the eighth sentence. (17.4)
 
 """  # Added newline for consistency
         ]

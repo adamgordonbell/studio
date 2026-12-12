@@ -1,5 +1,6 @@
 import re
-from typing import List, Tuple
+from dataclasses import dataclass
+from typing import List, Optional, Tuple
 
 SPEAKER_LABEL_RE = r"^\*\*([^:*][^*]*?):\*\*"
 # The `> adam:` form emitted by `descript dump --sequence`. SPEAKER_LABEL_RE
@@ -72,6 +73,89 @@ def extract_speaker_name(line: str) -> str | None:
     stripped = re.sub(r"^>\s*", "", stripped)
     m = re.match(SPEAKER_LABEL_RE, stripped)
     return m.group(1) if m else None
+
+
+@dataclass
+class PublishedTurn:
+    """One paragraph of a published transcript, with who says it."""
+    line_no: int              # of its first line
+    kind: str                 # "heading", "speech", "narration" or "quoted"
+    speaker: Optional[str]    # who speaks it, or reads the quoted material aloud
+    text: str
+
+
+def read_published(content: str) -> List[PublishedTurn]:
+    """The paragraphs of a published transcript (transcript_with_times.md),
+    each with its speaker.
+
+    This is the publish format, not the tape format the document grammar
+    reads. Here a speaker is `**Name:** text`, and `>` is a Markdown
+    blockquote:
+
+      **Name:** text         speech by Name
+      **Name:**              an empty label: Name reads what follows
+      > text                 after either of those: quoted material (an
+                             abstract, a letter, the rules of a prize), read
+                             by Name. kind "quoted"
+      > **Name:** text       a narrated episode's tape: speech by Name
+      > text                 after that: Name's turn carries on. kind "speech"
+      plain text             narration; it ends any of the above
+
+    A heading also ends them. Comments, timestamps and shortcodes are dropped
+    from the text.
+    """
+    turns: List[PublishedTurn] = []
+    current: Optional[PublishedTurn] = None
+    current_quote = False            # current is made of `>` lines
+    reader: Optional[str] = None     # last `**Name:**`: reads a blockquote that follows
+    tape: Optional[str] = None       # last `> **Name:**`: a `> text` paragraph carries on
+
+    def flush() -> None:
+        nonlocal current
+        if current is not None and (current.text or current.kind == "heading"):
+            turns.append(current)
+        current = None
+
+    for line_no, line in enumerate(content.split("\n"), start=1):
+        kind = classify_line_extended(line)
+        text = get_text_content(line)
+        if kind in ("blank", "comment", "timestamp_only"):
+            flush()
+        elif kind == "heading":
+            flush()
+            title = re.sub(r"<!--.*?-->", "", line.strip().lstrip("#")).strip().strip("*").strip()
+            turns.append(PublishedTurn(line_no, "heading", None, title))
+            reader = tape = None
+        elif kind == "speaker_only_line":
+            flush()
+            reader, tape = extract_speaker_name(line), None
+        elif kind in ("narration_speaker", "timestamped_speaker"):
+            flush()
+            reader, tape = extract_speaker_name(line), None
+            current, current_quote = PublishedTurn(line_no, "speech", reader, text), False
+        elif kind == "quote_speaker":
+            flush()
+            tape, reader = extract_speaker_name(line), None
+            current, current_quote = PublishedTurn(line_no, "speech", tape, text), True
+        elif kind == "quote_cont":
+            if current is not None and current_quote:
+                current.text = f"{current.text} {text}".strip()
+            else:
+                flush()
+                if tape is not None:
+                    current = PublishedTurn(line_no, "speech", tape, text)
+                else:
+                    current = PublishedTurn(line_no, "quoted", reader, text)
+                current_quote = True
+        else:  # narration
+            if current is not None and not current_quote:
+                current.text = f"{current.text} {text}".strip()
+            else:
+                flush()
+                reader = tape = None
+                current, current_quote = PublishedTurn(line_no, "narration", None, text), False
+    flush()
+    return turns
 
 
 def check_capitalization(text: str, line_no: int) -> List[Tuple[int, str]]:

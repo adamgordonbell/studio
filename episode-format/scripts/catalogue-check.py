@@ -5,11 +5,15 @@
     uv run python scripts/catalogue-check.py EPISODES_DIR --first 10 --last 20
 
 EPISODES_DIR holds one directory per episode, named by number (`012/`). For
-every episode directory in the range it takes transcript.md,
-transcript_with_times.md and the highest-numbered draftN.md, and checks:
+every episode directory in the range it takes the tape-format files,
+transcript.md and the highest-numbered draftN.md, and checks:
 
   parse    the document parser reads the file
   stable   write -> re-read -> write gives the same text as the first write
+
+It also lists, by line, every `> text` with no speaker label: a lint error in
+the tape format. The published transcript (transcript_with_times.md) is a
+different format with a different reader, and is not checked here.
 
 Exit status is 1 if any file fails to parse or is not stable.
 """
@@ -33,9 +37,8 @@ def catalogue_files(writing: Path, first: int, last: Optional[int]) -> List[Path
     for d in numbered:
         if int(d.name) < first or (last is not None and int(d.name) > last):
             continue
-        for name in ("transcript.md", "transcript_with_times.md"):
-            if (d / name).is_file():
-                files.append(d / name)
+        if (d / "transcript.md").is_file():
+            files.append(d / "transcript.md")
         drafts = [(int(m.group(1)), p) for p in d.iterdir() if (m := DRAFT_RE.match(p.name))]
         if drafts:
             files.append(max(drafts)[1])
@@ -50,20 +53,23 @@ def first_difference(a: str, b: str) -> str:
     return f"line count {len(la)} -> {len(lb)}"
 
 
-def check(path: Path) -> Tuple[Path, str, Optional[str]]:
-    """Returns (path, status, detail); status is ok, unstable or parse-error."""
+def check(path: Path) -> Tuple[Path, str, Optional[str], List[int]]:
+    """Returns (path, status, detail, lines of unlabelled quotes); status is
+    ok, unstable or parse-error."""
     logging.disable(logging.CRITICAL)  # a failed parse logs the whole input
     try:
-        once = pp.document_from_str(path.read_text()).raw_string()
+        doc = pp.document_from_str(path.read_text())
+        once = doc.raw_string()
     except Exception as e:  # lark raises several types
-        return path, "parse-error", " ".join(str(e).split())[:200]
+        return path, "parse-error", " ".join(str(e).split())[:200], []
+    unlabelled = [p.line_no for p in doc.unlabelled_quotes()]
     try:
         twice = pp.document_from_str(once).raw_string()
     except Exception as e:
-        return path, "unstable", "written text does not re-parse: " + " ".join(str(e).split())[:160]
+        return path, "unstable", "written text does not re-parse: " + " ".join(str(e).split())[:160], unlabelled
     if once != twice:
-        return path, "unstable", first_difference(once, twice)
-    return path, "ok", None
+        return path, "unstable", first_difference(once, twice), unlabelled
+    return path, "ok", None, unlabelled
 
 
 def main() -> int:
@@ -81,13 +87,18 @@ def main() -> int:
         results = list(pool.map(check, files))
 
     bad = [r for r in results if r[1] != "ok"]
-    for path, status, detail in results:
+    for path, status, detail, unlabelled in results:
         rel = path.relative_to(args.writing_dir)
         print(f"{status:12} {rel}" + (f"  {detail}" if detail else ""))
+        if unlabelled:
+            print(f"{'':12} {len(unlabelled)} quote line(s) with no speaker label: "
+                  + ", ".join(str(n) for n in unlabelled[:20]) + (" ..." if len(unlabelled) > 20 else ""))
     parsed = sum(1 for r in results if r[1] != "parse-error")
     stable = sum(1 for r in results if r[1] == "ok")
+    with_unlabelled = sum(1 for r in results if r[3])
     print(f"\n{len(results)} files: {parsed} parse, {len(results) - parsed} do not; "
-          f"{stable} stable, {parsed - stable} parse but are not stable")
+          f"{stable} stable, {parsed - stable} parse but are not stable; "
+          f"{with_unlabelled} with unlabelled quote lines")
     return 1 if bad else 0
 
 

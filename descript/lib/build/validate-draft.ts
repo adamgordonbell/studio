@@ -13,9 +13,15 @@
  *      physical line. `markdownToScript` saw a single ATX heading and emitted a
  *      giant no-audio text card — silently.
  *
+ * A third rule holds the draft to the tape format: every `>` line carries a `Name:` label. A
+ * `> text` line with none (a label lost or misspelt, a quoted document, a Markdown blockquote
+ * from the published transcript's format) has no speaker to match it to.
+ *
  * Structured as a small array of named rules so future checks slot in. Each rule
  * scans the raw draft text (line-based) and returns zero or more violations.
  */
+
+import { SPEAKER_LINE_RE } from "../script.js";
 
 export interface DraftViolation {
   /** The rule that produced this violation. */
@@ -67,6 +73,9 @@ const COLLAPSED_HINT =
 const HEADING_COLLAPSE_HINT =
   "heading line also carries a speaker turn — the whole line will parse as one no-audio heading; restore line breaks";
 
+const UNLABELLED_HINT =
+  "quote line has no speaker label — start it `> Name: ` (one to three capitalised words, or one word), or make it narration by dropping the `>`";
+
 export const DRAFT_RULES: DraftRule[] = [
   {
     // Rule 1 — CriticMarkup review annotations left in the draft.
@@ -114,6 +123,25 @@ export const DRAFT_RULES: DraftRule[] = [
         if (matches && matches.length >= 2) {
           out.push({ line: i + 1, excerpt: excerpt(line), hint: COLLAPSED_HINT });
         }
+      });
+      return out;
+    },
+  },
+  {
+    // Rule 3 — a `> text` line with no `Name:` label. Comments are not part of the draft, and a
+    // bare `>` is a paragraph break; a whole struck line (`~~> Name: text~~`) is read without
+    // its `~~`.
+    name: "unlabelled-quote",
+    scan(lines) {
+      const out: Array<Omit<DraftViolation, "rule">> = [];
+      const visible = lines
+        .join("\n")
+        .replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, " "))
+        .split("\n");
+      visible.forEach((raw, i) => {
+        const line = raw.trim().replace(/^~~\s*(?=>)/, "");
+        if (!line.startsWith(">") || /^[>\s]*(?:~~)?$/.test(line)) return;
+        if (!SPEAKER_LINE_RE.test(line)) out.push({ line: i + 1, excerpt: excerpt(lines[i]), hint: UNLABELLED_HINT });
       });
       return out;
     },

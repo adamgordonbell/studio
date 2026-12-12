@@ -1,6 +1,6 @@
 <!-- markdownlint-disable -->
 
-## **When Computers Have The Final Say** <!--(00:00)-->
+## **When Computers Have The Final Say**
 
 **Adam:** Hi, this is CoRecursive, and I'm Adam Gordon Bell. Each episode is usually about a piece of software being built. Have you ever had a computer tell you you're wrong? Insist that you're wrong, even when you know you're right? Maybe you try to log in, and it says your password's wrong, or your payment gets declined for no reason.
 
@@ -12,7 +12,7 @@ If you build software, or even if you don't, I think that you know that bugs hap
 
 **Guest:** I had a discrepancy from the previous owner. That I had... that I had to pay, that I had to pay. And I tried to chase him up for this money. But, uh, of course it never materialized. So I had to pay about 600 pounds of his debt, as in, I'd only been in there about a week.
 
-## **The Village Dream That Became A Nightmare** <!--(03:32)-->
+## **The Village Dream That Became A Nightmare**
 
 It could be something that he could do for decades.
 

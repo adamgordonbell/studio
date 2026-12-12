@@ -1,6 +1,6 @@
 """JSON export and import for the episode formats.
 
-Five JSON shapes, each tagged with "format" and "version":
+Six JSON shapes, each tagged with "format" and "version":
 
   episode-format.document  the parsed tree of a draft or transcript
   episode-format.tokens    the line-level token stream
@@ -10,6 +10,9 @@ Five JSON shapes, each tagged with "format" and "version":
   episode-format.paragraphs  one flat entry per paragraph: the shape the
                            conformance fixtures hold, small enough for any
                            parser of the draft format to produce (export only)
+
+  episode-format.turns     a published transcript's paragraphs, each with its
+                           speaker (export only)
 
 `*_to_dict` build plain dicts; `*_from_dict` rebuild the Python objects;
 `to_markdown` turns any of the first four back into Markdown. README.md documents
@@ -30,6 +33,7 @@ TOKENS = "episode-format.tokens"
 LAYOUT = "episode-format.layout"
 LINES = "episode-format.lines"
 PARAGRAPHS = "episode-format.paragraphs"
+TURNS = "episode-format.turns"
 
 _SECTION_REF_RE = re.compile(r'^## ([A-Z]+\d*)\s*(.*?)\s*(\**)?\s*$')  # as assemble.py
 # as layout_parser.validate_section_references
@@ -51,6 +55,8 @@ def paragraph_to_dict(p: Paragraph) -> Dict[str, Any]:
                            "sentences": [sentence_to_dict(s) for s in p.sentences]}
     if p.anchor:   # only when the line has a `{@t}` take anchor
         out["anchor"] = p.anchor
+    if p.struck_line:   # only for a quote written `~~> Name: text~~`
+        out["struck_line"] = True
     return out
 
 
@@ -59,8 +65,14 @@ def subsection_to_dict(ss: SubSection) -> Dict[str, Any]:
 
 
 def section_to_dict(sec: Section) -> Dict[str, Any]:
-    return {"heading": sec.heading, "subheading": sec.subheading,
-            "subsections": [subsection_to_dict(ss) for ss in sec.subsections]}
+    out: Dict[str, Any] = {"heading": sec.heading, "subheading": sec.subheading,
+                           "subsections": [subsection_to_dict(ss) for ss in sec.subsections]}
+    # only when the file repeats a heading line that would otherwise be written once
+    if sec.repeats_heading:
+        out["repeats_heading"] = True
+    if sec.repeats_subheading:
+        out["repeats_subheading"] = True
+    return out
 
 
 def document_to_dict(doc: Document) -> Dict[str, Any]:
@@ -83,9 +95,12 @@ def document_from_dict(data: Dict[str, Any]) -> Document:
                 ]
                 paragraphs.append(Paragraph(type=p["type"], line_no=p.get("line_no", 0),
                                             speaker=p.get("speaker", ""), sentences=sentences,
-                                            anchor=p.get("anchor")))
+                                            anchor=p.get("anchor"),
+                                            struck_line=p.get("struck_line", False)))
             subsections.append(SubSection(type=ss["type"], paragraphs=paragraphs))
-        sections.append(Section(sec.get("heading"), sec.get("subheading"), subsections))
+        sections.append(Section(sec.get("heading"), sec.get("subheading"), subsections,
+                                repeats_heading=sec.get("repeats_heading", False),
+                                repeats_subheading=sec.get("repeats_subheading", False)))
     return Document(sections)
 
 
@@ -99,8 +114,7 @@ def tokens_to_dict(tokens: List[Token], clean: bool) -> Dict[str, Any]:
 
 def tokens_from_dict(data: Dict[str, Any]) -> List[Token]:
     _expect(data, TOKENS)
-    # raw=True: values were already normalised when they were exported
-    return [Token(t["type"], t["value"], t.get("line_no", 0), raw=True) for t in data["tokens"]]
+    return [Token(t["type"], t["value"], t.get("line_no", 0)) for t in data["tokens"]]
 
 
 # ------------------------------------------------------------------ layout
@@ -197,6 +211,16 @@ def lines_from_dict(data: Dict[str, Any]) -> str:
     return '\n'.join(line["raw"] for line in data["lines"])
 
 
+# ------------------------------------------------------------------- turns
+
+def turns_to_dict(content: str) -> Dict[str, Any]:
+    """A published transcript as its paragraphs, each with who says it
+    (transcript_utils.read_published)."""
+    return {"format": TURNS, "version": VERSION, "turns": [
+        {"line_no": t.line_no, "kind": t.kind, "speaker": t.speaker, "text": t.text}
+        for t in transcript_utils.read_published(content)]}
+
+
 # -------------------------------------------------------------- paragraphs
 
 def anchor_seconds(anchor: str) -> float:
@@ -255,10 +279,12 @@ def to_dict(content: str, kind: str = "document") -> Dict[str, Any]:
         return layout_to_dict(content)
     if kind == "lines":
         return lines_to_dict(content)
+    if kind == "turns":
+        return turns_to_dict(content)
     if kind == "paragraphs":
         from episode_format.paragraph_parser import document_from_str
         return paragraphs_to_dict(document_from_str(content))
-    raise ValueError(f"unknown kind {kind!r} (document, tokens, raw-tokens, layout, lines, paragraphs)")
+    raise ValueError(f"unknown kind {kind!r} (document, tokens, raw-tokens, layout, lines, turns, paragraphs)")
 
 
 def to_markdown(data: Dict[str, Any], style: str = "raw") -> str:

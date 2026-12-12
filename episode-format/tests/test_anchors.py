@@ -67,7 +67,7 @@ def test_line_ending_in_a_colon_before_an_anchor():
 
 
 def test_list_item_anchor_stays_on_its_line():
-    assert stable("# H\n\n- One item {@5}\n- Two items\n").endswith("- One item. {@5}\n- Two items.")
+    assert stable("# H\n\n- One item {@5}\n- Two items\n").endswith("- One item {@5}\n- Two items")
 
 
 def test_unsplittable_narration_keeps_its_anchor_last():
@@ -76,7 +76,7 @@ def test_unsplittable_narration_keeps_its_anchor_last():
 
 def test_convert_to_paragraph_reads_an_anchor():
     p = pp.convert_to_paragraph(TokenType.QUOTE_LINE, 7, "Sam", "Hello there {@12.5}")
-    assert (p.anchor, p.raw_string()) == ("12.5", "> Sam: Hello there. {@12.5}")
+    assert (p.anchor, p.raw_string()) == ("12.5", "> Sam: Hello there {@12.5}")
 
 
 def test_anchor_in_document_json():

@@ -2,7 +2,7 @@
 
 ## Intro
 
-> Adam: I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know? That.
+> Adam: I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know? That...
 
 > Guest: Right. Yeah. Well, it turns out that the things that you're working with are actually people, and the computers are just the tool that you all use. If you're not building relationships, what are you doing? Like this is your life. You get one shot.
 

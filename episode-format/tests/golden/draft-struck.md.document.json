@@ -3,7 +3,7 @@
   "version": 1,
   "sections": [
     {
-      "heading": "Heading",
+      "heading": null,
       "subheading": null,
       "subsections": [
         {
@@ -15,7 +15,7 @@
               "line_no": 3,
               "sentences": [
                 {
-                  "text": "~~# Intro~~.",
+                  "text": "~~# Intro~~",
                   "line_no": 3,
                   "sentence_no": 1,
                   "line_break": false
@@ -60,25 +60,31 @@
               "line_no": 9,
               "sentences": [
                 {
-                  "text": "~~## Early Life (A)~~.",
+                  "text": "~~## Early Life (A)~~",
                   "line_no": 9,
                   "sentence_no": 1,
                   "line_break": false
                 }
               ]
-            },
+            }
+          ]
+        },
+        {
+          "type": "QUOTE",
+          "paragraphs": [
             {
-              "type": "NARRATION",
-              "speaker": "",
+              "type": "QUOTE",
+              "speaker": "Adam",
               "line_no": 11,
               "sentences": [
                 {
-                  "text": "~~> Adam: So, can you tell me your name and how would you describe yourself in 30 seconds?~~",
+                  "text": "~~So, can you tell me your name and how would you describe yourself in 30 seconds?~~",
                   "line_no": 11,
                   "sentence_no": 1,
                   "line_break": false
                 }
-              ]
+              ],
+              "struck_line": true
             }
           ]
         }

@@ -11,8 +11,9 @@
  *   # Heading           → heading segment (level from # count)
  *   > Speaker: text     → speech segment with speaker
  *   > **Speaker:** text → the same (the label as a published transcript writes it)
- *   > continuation      → appended to previous speech segment
- *   Plain text          → narration (speech with no speaker)
+ *   > continuation      → appended to previous speech segment (not part of the draft format:
+ *                         `validateDraft` reports a `> text` line with no label)
+ *   Plain text          → narration (speech with no speaker); wrapped lines are one paragraph
  *   (blank line)        → segment boundary
  */
 
@@ -22,6 +23,11 @@ export interface ScriptSegment {
   type: "heading" | "speech";
   text: string;
   speaker?: string;   // resolved speaker name (speech segments only)
+  /**
+   * How much of a draft line's text was inside `~~` strikeout: absent when none was. Set by
+   * `parseDraft`, which removes the markers and keeps the words.
+   */
+  struck?: "part" | "all";
   level?: number;      // heading level 1-6 (heading segments only)
   /**
    * If true, this speech segment continues into the next as one rendered
@@ -44,22 +50,31 @@ export interface Script {
 
 // ─── Parser: markdown → Script ──────────────────────────────────────────────
 
+/** One word of a name: a capital or digit, then letters and digits, hyphens allowed inside. */
+const NAME_WORD = String.raw`[A-Z0-9][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*`;
+
 /**
- * A speaker's name in a label: words of letters, digits and `_`, separated by spaces, with
- * hyphens allowed inside a word (`Jean-Luc`, `Adam Gordon Bell`).
+ * A speaker's name in a label. One to three words, each starting with a capital or a digit
+ * (`Sam`, `Jean-Luc`, `Mary Jo`, `Agent 47`), with `and` allowed between two of them (`Sam and
+ * Lee`, two people on one track); or one word in any case (`sam`, `user42`). So `> so he said:` is
+ * not a label, and neither is a name of four words. The same rule as `SPEAKER` in the
+ * episode-format grammar.
  */
-const SPEAKER_NAME = String.raw`\w(?:[\w\s]|(?<=\w)-(?=\w))*?`;
+const SPEAKER_NAME = String.raw`${NAME_WORD}(?:[ \t]+(?:and[ \t]+)?${NAME_WORD}){1,2}|[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*`;
 
 /**
  * Source of the pattern for a blockquote line's speaker label, up to and including its colon:
- * `> Name:` or `> **Name:**` (bold, the colon inside it). Two capture groups: the bold name, the
- * plain name. The one definition of a label for everything that reads a draft: this parser,
- * `parseDraft` and `draftLines`.
+ * `> Name:` or `> **Name:**` (bold, the colon inside it); a nested `>> Name:` reads the same. No
+ * space is needed after the `>` or the
+ * colon (`>Name:text`); the colon of `https://` does not end a label, and neither does that of a
+ * half-bolded `Name:**`. Two capture groups: the bold
+ * name, the plain name. The one definition of a label for everything that reads a draft: this
+ * parser, `parseDraft` and `draftLines`.
  */
-export const SPEAKER_LABEL = String.raw`>\s+(?:\*\*(${SPEAKER_NAME}):\*\*|(${SPEAKER_NAME}):)`;
+export const SPEAKER_LABEL = String.raw`>[> \t]*(?:\*\*(${SPEAKER_NAME})[ \t]*:\*\*|(${SPEAKER_NAME})[ \t]*:(?!//|\*\*))`;
 
-/** A trimmed line that opens a speaker's turn: the label, whitespace, then the text (group 3). */
-export const SPEAKER_LINE_RE = new RegExp(String.raw`^${SPEAKER_LABEL}\s+(.*)`);
+/** A trimmed line that opens a speaker's turn: the label, then the text (group 3). */
+export const SPEAKER_LINE_RE = new RegExp(String.raw`^${SPEAKER_LABEL}\s*(.*)`);
 
 /**
  * Parse a markdown string into a typed Script.
@@ -99,7 +114,7 @@ export function markdownToScript(text: string): Script {
       segments.push({
         type: "heading",
         level: headingMatch[1].length,
-        text: headingMatch[2].trim(),
+        text: headingMatch[2].replace(/\s+/g, " ").trim(), // runs of spaces are one, as in the grammar
       });
       continue;
     }
@@ -110,7 +125,7 @@ export function markdownToScript(text: string): Script {
       flush();
       current = {
         type: "speech",
-        speaker: (quoteWithSpeaker[1] ?? quoteWithSpeaker[2]).trim(),
+        speaker: (quoteWithSpeaker[1] ?? quoteWithSpeaker[2]).replace(/\s+/g, " ").trim(),
         text: quoteWithSpeaker[3],
       };
       continue;

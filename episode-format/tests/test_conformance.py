@@ -33,6 +33,14 @@ def test_paragraphs(name):
     assert actual == expected.read_text()
 
 
+@pytest.mark.parametrize("name", NAMES)
+def test_fixtures_are_tape_format(name):
+    """Every quote in a shared fixture has a speaker: `> text` with no label
+    is a lint error in a draft, not something for a parser to agree on."""
+    from episode_format.paragraph_parser import document_from_str
+    assert document_from_str((CONFORMANCE / f"{name}.md").read_text()).unlabelled_quotes() == []
+
+
 def test_paragraph_fields():
     data = json_io.to_dict("# Arc\n## Part (A)\n\n> Sam: Kept ~~cut~~ kept. {@1:02.5}\n\n~~All cut.~~\n",
                            "paragraphs")

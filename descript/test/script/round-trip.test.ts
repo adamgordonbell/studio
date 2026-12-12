@@ -420,6 +420,17 @@ describe("edge cases", () => {
     }
   });
 
+  it("reads a name of up to three capitalised words, or one word in any case", () => {
+    const speaker = (md: string) => markdownToScript(md).segments[0].speaker;
+    expect(speaker("> Adam Bell: Hello.\n")).toBe("Adam Bell");
+    expect(speaker("> adam: Hello.\n")).toBe("adam");
+    expect(speaker("> user42: Hello.\n")).toBe("user42");
+    expect(speaker(">Adam:Hello.\n")).toBe("Adam");
+    expect(speaker("> so he said: go away.\n")).toBeUndefined();
+    expect(speaker("> One Two Three Four: no.\n")).toBeUndefined();
+    expect(speaker("> https://example.com is it.\n")).toBeUndefined();
+  });
+
   it("a bold label with no blockquote is narration", () => {
     expect(markdownToScript("**Adam:** Hello.\n").segments).toEqual([{ type: "speech", text: "**Adam:** Hello." }]);
   });

@@ -3,29 +3,29 @@
   "version": 1,
   "paragraphs": [
     {
-      "heading": "Reading",
+      "heading": null,
       "subheading": null,
       "type": "narration",
       "speaker": null,
-      "text": "He read the notice aloud.",
-      "struck": "none",
+      "text": "# Intro",
+      "struck": "all",
       "anchor": null
     },
     {
-      "heading": "Reading",
+      "heading": null,
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "It could be something that he could do for decades.",
+      "struck": "all",
+      "anchor": null
+    },
+    {
+      "heading": "Kept",
       "subheading": null,
       "type": "quote",
-      "speaker": null,
-      "text": "The office will be closed until further notice.",
-      "struck": "none",
-      "anchor": null
-    },
-    {
-      "heading": "Reading",
-      "subheading": null,
-      "type": "narration",
-      "speaker": null,
-      "text": "Then he put it down.",
+      "speaker": "Adam",
+      "text": "What did that feel like?",
       "struck": "none",
       "anchor": null
     }

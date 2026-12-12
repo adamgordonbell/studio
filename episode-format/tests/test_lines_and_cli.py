@@ -114,3 +114,55 @@ def test_from_json_refuses_other_versions(tmp_path, capsys):
     path.write_text(json.dumps({"format": "episode-format.document", "version": 2, "sections": []}))
     assert cli.main(["from-json", str(path)]) == 1
     assert "unsupported" in capsys.readouterr().err
+
+
+# --- the published format's reader -------------------------------------------
+
+def published(src):
+    return [(t.line_no, t.kind, t.speaker, t.text) for t in transcript_utils.read_published(src)]
+
+
+def test_read_published_fixture():
+    check_golden_json("published-quoted.md.turns.json", json_io.to_dict(fixture_text("published-quoted.md"), "turns"))
+
+
+def test_blockquote_after_an_empty_label_is_quoted_material_read_by_that_speaker():
+    src = "**Sam:**\n\n> The office is closed.\n>\n> Until Friday.\n\n> Keys to the desk.\n\n**Lee:** Right.\n"
+    assert published(src) == [
+        (3, "quoted", "Sam", "The office is closed."),
+        (5, "quoted", "Sam", "Until Friday."),
+        (7, "quoted", "Sam", "Keys to the desk."),
+        (9, "speech", "Lee", "Right."),
+    ]
+
+
+def test_blockquote_after_a_labelled_paragraph_is_read_by_that_speaker():
+    assert published("**Sam:** It said this:\n\n> Closed.\n") == [
+        (1, "speech", "Sam", "It said this:"), (3, "quoted", "Sam", "Closed.")]
+
+
+def test_narration_or_a_heading_ends_the_reading():
+    assert published("**Sam:**\n\n> One.\n\nNarration.\n\n> Two.\n\n**Sam:**\n\n## Part\n\n> Three.\n")[1:] == [
+        (5, "narration", None, "Narration."), (7, "quoted", None, "Two."),
+        (11, "heading", None, "Part"), (13, "quoted", None, "Three.")]
+
+
+def test_hybrid_label_is_speech_and_unlabelled_quote_paragraphs_carry_it_on():
+    src = "> **Sam:** I went home.\n>\n> I did not go back.\n\n> Ever.\n\nShe left.\n\n> **Lee:** Why?\n> Really.\n"
+    assert published(src) == [
+        (1, "speech", "Sam", "I went home."),
+        (3, "speech", "Sam", "I did not go back."),
+        (5, "speech", "Sam", "Ever."),
+        (7, "narration", None, "She left."),
+        (9, "speech", "Lee", "Why? Really."),
+    ]
+
+
+def test_published_text_drops_timestamps_and_heading_markup():
+    assert published("## **The Notice** <!--(00:00)-->\n\n**Sam:**<!--(00:04)--> Hello.\n") == [
+        (1, "heading", None, "The Notice"), (3, "speech", "Sam", "Hello.")]
+
+
+def test_cli_writes_turns(capsys):
+    assert cli.main(["to-json", "--as", "turns", str(FIXTURES / "published-quoted.md")]) == 0
+    assert json.loads(capsys.readouterr().out)["format"] == "episode-format.turns"

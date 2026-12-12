@@ -61,7 +61,7 @@ class Sentence:
 
 class Paragraph:
     def __init__(self, type: str, line_no: int, speaker: str = '', sentences: Optional[List[Sentence]] = None,
-                 anchor: Optional[str] = None):
+                 anchor: Optional[str] = None, struck_line: bool = False):
         self.type = type
         self.speaker = speaker
         self.sentences = sentences if sentences is not None else []
@@ -69,6 +69,9 @@ class Paragraph:
         # The time inside a trailing `{@t}` take anchor, as written ("754.3",
         # "12:34.5"), or None. Not part of the text; written back last on the line.
         self.anchor = anchor
+        # A quote written `~~> Name: text~~`, the opening `~~` before the `>`.
+        # Its text starts with that `~~`, like any other struck text.
+        self.struck_line = struck_line
 
     def anchor_suffix(self) -> str:
         return f" {{@{self.anchor}}}" if self.anchor else ""
@@ -78,9 +81,14 @@ class Paragraph:
         document, unlabelled tape) is written `> text`, with no label."""
         return f"> {self.speaker}: " if self.speaker else "> "
 
+    def _quote_string(self, body: str) -> str:
+        if self.struck_line and body.startswith("~~"):
+            return f"~~{self.quote_prefix()}{body[2:]}{self.anchor_suffix()}"
+        return f"{self.quote_prefix()}{body}{self.anchor_suffix()}"
+
     def raw_string(self) -> str:
         if self.type == TokenType.QUOTE_LINE:
-            return f"{self.quote_prefix()}{' '.join(sentence.text_value() for sentence in self.sentences)}{self.anchor_suffix()}"
+            return self._quote_string(' '.join(sentence.text_value() for sentence in self.sentences))
         if self.type == TokenType.LIST_LINE:
             return f"- {' '.join(sentence.text_value() for sentence in self.sentences)}"
         else:
@@ -103,7 +111,7 @@ class Paragraph:
 
     def sentence_no_string(self) -> str:
         if self.type == TokenType.QUOTE_LINE:
-            return f"{self.quote_prefix()}{' '.join(sentence.detail_text() for sentence in self.sentences)}{self.anchor_suffix()}"
+            return self._quote_string(' '.join(sentence.detail_text() for sentence in self.sentences))
         if self.type == TokenType.LIST_LINE:
             return f"- {self.speaker}: {' '.join(sentence.detail_text() for sentence in self.sentences)}"
         else:
@@ -165,10 +173,16 @@ class SubSection:
         return '\n\n'.join(paragraph.sentence_no_string() for paragraph in self.paragraphs)
 
 class Section:
-    def __init__(self, heading: Optional[str], subheading: Optional[str], subsections: List[SubSection]):
+    def __init__(self, heading: Optional[str], subheading: Optional[str], subsections: List[SubSection],
+                 repeats_heading: bool = False, repeats_subheading: bool = False):
         self.heading = heading
         self.subheading = subheading
         self.subsections = subsections
+        # A section normally shows its `#` line only when the heading changes,
+        # and its `##` line only when the subheading does. These say the file
+        # had the line again with the same title, so it is written again.
+        self.repeats_heading = repeats_heading
+        self.repeats_subheading = repeats_subheading
 
     def replace_subsection(self, index: int, new_subsection: SubSection) -> None:
         if 0 <= index < len(self.subsections):
@@ -282,26 +296,29 @@ class Document:
         return self.string(lambda x: x.sentence_no_string(), show_heading_numbers=True)
 
     def string(self, call : Callable[[Section], str], show_heading_numbers: bool = False) -> str:
-        result = "<!-- markdownlint-disable -->\n\n"
+        header = "<!-- markdownlint-disable -->\n\n"
+        result = header
         prev_heading, prev_subheading = None, None
 
         for section in self.sections:
             line_no = section.subsections[0].paragraphs[0].line_no if section.subsections else 0
 
-            if section.heading and section.heading != prev_heading:
+            if section.heading and (section.heading != prev_heading or section.repeats_heading):
                 if show_heading_numbers:
                     heading_line_no = f"{max(0, line_no - 3)}.1"
                     result += f'# {section.heading} ({heading_line_no})\n'
                 else:
                     result += f'# {section.heading}\n'
                 prev_heading = section.heading
+                prev_subheading = None   # a `##` under a new `#` is written even if its title repeats
 
-            if section.subheading and section.subheading != prev_subheading:
+            # ("" is an untitled `##`: still a section break, so still written)
+            if section.subheading is not None and (section.subheading != prev_subheading or section.repeats_subheading):
                 if show_heading_numbers:
                     subheading_line_no = f"{max(0, line_no - 2)}.1"
-                    result += f'## {section.subheading} ({subheading_line_no})\n'
+                    result += f'## {section.subheading} ({subheading_line_no})\n'.replace("##  (", "## (")
                 else:
-                    result += f'## {section.subheading}\n'
+                    result += f'## {section.subheading}'.rstrip() + '\n'
                 prev_subheading = section.subheading
 
             body = call(section)
@@ -313,15 +330,22 @@ class Document:
                 continue
 
             # handle any headings and no headings spacing
-            if result != "\n":
+            # (text before the first heading follows the header directly)
+            if result != header:
                 result += "\n"
-            else:
-                result = ""
             result += body + '\n\n'
 
         # remove double newlines and replace with one
         result = result.rstrip("\n") + "\n"
         return util.trim_indent(result)
+
+    def unlabelled_quotes(self) -> List[Paragraph]:
+        """Quote paragraphs with no speaker: `> text` with no `Name:` label.
+        In a draft or tape transcript that is a mistake (a label lost or
+        misspelt, or quoted material that belongs in narration); each
+        paragraph has its line_no."""
+        return [p for sec in self.sections for ss in sec.subsections for p in ss.paragraphs
+                if p.type == TokenType.QUOTE_LINE and not p.speaker]
 
     def subsections(self) -> List[SubSection]:
         subs : List[SubSection] = []

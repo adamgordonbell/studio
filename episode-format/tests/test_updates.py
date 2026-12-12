@@ -16,16 +16,16 @@ def test_replace_paragraph_and_write_back():
     before = doc.raw_string()
     sub = doc.sections[1].subsections[0]
     old = sub.paragraphs[1]
-    assert old.raw_string() == "I don't always ask for help when I need some because I wanna figure it out on my own."
+    assert old.raw_string() == "I don't always ask for help when I need some because I wanna figure it out on my own"
 
     new = pp.convert_to_paragraph(TokenType.NARRATION_LINE, old.line_no,
                                   sentences="I rarely ask for help. I like to figure it out alone")
     sub.replace_paragraph(1, new)
 
-    assert [s.text for s in new.sentences] == ["I rarely ask for help.", "I like to figure it out alone."]
+    assert [s.text for s in new.sentences] == ["I rarely ask for help.", "I like to figure it out alone"]
     assert new.line_no == old.line_no
     after = doc.raw_string()
-    assert after == before.replace(old.raw_string(), "I rarely ask for help. I like to figure it out alone.")
+    assert after == before.replace(old.raw_string(), "I rarely ask for help. I like to figure it out alone")
     # the edited document is still a fixed point of parse -> serialise
     assert pp.document_from_str(after).raw_string() == after
 

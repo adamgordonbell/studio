@@ -23,8 +23,7 @@ DOCUMENTS = [
     "published-narrated.md",   # narrated published form: > **Name:** labels
 ]
 
-# None of these fixtures has an unlabelled quote (see test_pinned_quirks), so
-# for all of them the serialised text parses back to the same text.
+# For all of them the serialised text parses back to the same text.
 IDEMPOTENT = DOCUMENTS
 
 
@@ -164,7 +163,7 @@ def test_transitions_of_a_draft():
     assert doc.bare_splices() == []
     # the last three sentences of the narration, then the first 25 words of the tape
     assert doc.transitions_in()[0].context() == (
-        "I don't always ask for help when I need some because I wanna figure it out on my own. "
+        "I don't always ask for help when I need some because I wanna figure it out on my own "
         "It turns out that, yeah, we work best when we work with people, when we talk together, "
         "when we have shared priorities and shared goals. "
         "The problem is she's coasting and somebody has noticed.\n"

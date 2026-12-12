@@ -3,7 +3,7 @@
   "version": 1,
   "paragraphs": [
     {
-      "heading": "Heading",
+      "heading": null,
       "subheading": null,
       "type": "narration",
       "speaker": null,
@@ -12,7 +12,7 @@
       "anchor": null
     },
     {
-      "heading": "Heading",
+      "heading": null,
       "subheading": null,
       "type": "quote",
       "speaker": "Adam",

@@ -3,7 +3,7 @@
 # Intro (4.1)
 ## Cold Open (5.1)
 
-> Adam: I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know? (7.1) That. (7.2)
+> Adam: I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know? (7.1) That... (7.2)
 
 > Guest: Right. (9.1) Yeah. (9.2) Well, it turns out that the things that you're working with are actually people, and the computers are just the tool that you all use. (9.3)
 
@@ -13,7 +13,7 @@
 
 But she's right, you know? (15.1) On every team I've been on, the most I've learned, the most we've accomplished has always come from communication, from talking. (15.2)
 
-I don't always ask for help when I need some because I wanna figure it out on my own. (17.1)
+I don't always ask for help when I need some because I wanna figure it out on my own (17.1)
 
 It turns out that, yeah, we work best when we work with people, when we talk together, when we have shared priorities and shared goals. (19.1)
 

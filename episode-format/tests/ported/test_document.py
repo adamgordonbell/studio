@@ -21,9 +21,8 @@ class TestDocument:
         """
 
         def match(orginal : str, generated : str) -> bool:
-            if orginal.strip() != generated.strip():
-                return token.add_period(orginal.strip()) == generated.strip()
-            return True
+            # written back as it was read: no period is added to a line
+            return orginal.strip() == generated.strip()
 
         print(f"Testing input:{test_md_file}")
         generated_lines = document_from_file(test_md_file).raw_string().split("\n")

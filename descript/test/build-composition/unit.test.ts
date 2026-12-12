@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   parseDraft,
+  buildSegments,
   chunkAlignment,
   normalizeWord,
   wordSimilarity,
@@ -81,6 +82,36 @@ describe("parseDraft", () => {
     ]);
   });
 
+  it("records how much of a line was struck, and keeps the words", () => {
+    expect(parseDraft("> Adam: Kept ~~cut~~ kept.\n\n~~All cut.~~\n\nNone.")).toEqual([
+      { type: "speech", speaker: "Adam", text: "Kept cut kept.", struck: "part" },
+      { type: "speech", text: "All cut.", struck: "all" },
+      { type: "speech", text: "None." },
+    ]);
+  });
+
+  it("a line struck out whole is still the quote or heading it was", () => {
+    expect(parseDraft("~~# Intro~~\n\n~~> Adam: Gone.~~")).toEqual([
+      { type: "heading", level: 1, text: "Intro" },
+      { type: "speech", speaker: "Adam", text: "Gone.", struck: "all" },
+    ]);
+  });
+
+  it("reads labels by the grammar's rule", () => {
+    const speaker = (line: string) => parseDraft(line)[0].speaker;
+    for (const name of ["Adam", "adam", "user42", "Jean-Luc", "Adam Bell", "Agent 47", "One Two Three"]) {
+      expect(speaker(`> ${name}: Hello.`)).toBe(name);
+    }
+    expect(speaker(">Adam: Hello.")).toBe("Adam");
+    expect(speaker("> Adam:Hello.")).toBe("Adam");
+    expect(speaker("> Adam and Bob: Hello.")).toBe("Adam and Bob");
+    expect(speaker(">> Adam: Hello.")).toBe("Adam");
+    for (const not of ["so he said", "One Two Three Four", "Adam and bob", "the Thing"]) {
+      expect(speaker(`> ${not}: go away.`)).toBeUndefined();
+    }
+    expect(speaker("> https://example.com is it.")).toBeUndefined();
+  });
+
   it("flushes quote at new speaker", () => {
     const result = parseDraft("> Adam: First\n> Bob: Second");
     expect(result).toEqual([
@@ -94,9 +125,15 @@ describe("parseDraft", () => {
     expect(result).toEqual([{ type: "speech", text: "Some narration text here" }]);
   });
 
-  it("strips leading ellipsis from quotes", () => {
-    const result = parseDraft("> Adam: ... continued from somewhere");
-    expect(result).toEqual([{ type: "speech", speaker: "Adam", text: "continued from somewhere" }]);
+  it("keeps a leading ellipsis: it is the build that takes it off", () => {
+    const draft = "> Adam: ... continued from somewhere ... and on\n\n... narration";
+    expect(parseDraft(draft)).toEqual([
+      { type: "speech", speaker: "Adam", text: "... continued from somewhere", continuesAsParagraph: true },
+      { type: "speech", speaker: "Adam", text: "... and on" },
+      { type: "speech", text: "... narration" },
+    ]);
+    // the build's view: only the labelled quote's own leading marker goes
+    expect(buildSegments(draft).map((s) => s.text)).toEqual(["continued from somewhere", "... and on", "... narration"]);
   });
 
   describe("mid-quote ellipsis splitter", () => {

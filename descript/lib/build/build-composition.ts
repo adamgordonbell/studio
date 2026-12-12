@@ -100,26 +100,74 @@ function isNarration(seg: ScriptSegment): boolean {
   return seg.type === "speech" && !seg.speaker;
 }
 
+/**
+ * A line struck out whole with the `~~` before its block marker: `~~> Name: text~~`,
+ * `~~# Heading~~`. Group 1 is the indent, group 2 the marker (a quote's label included).
+ */
+const STRUCK_LINE_RE = new RegExp(String.raw`^([ \t]*)~~[ \t]*((?:${SPEAKER_LABEL}|>[> \t]*|#{1,6}[ \t])[ \t]*)`, "gm");
+
+/**
+ * How much of a line's text is inside `~~` strikeout, the way the episode-format grammar counts
+ * it: `all` when no word is left once every `~~…~~` run is taken out, else `part`.
+ */
+function strikeState(text: string): "part" | "all" | undefined {
+  if (!text.includes("~~")) return undefined;
+  return /[\p{L}\p{N}_]/u.test(text.replace(/~~[\s\S]*?~~/g, "")) ? "part" : "all";
+}
+
+/** `~~` markers out of a segment's text (the words stay: they were spoken and help matching), and
+ *  on a speech segment a note of how much was struck. */
+function readStrikes(seg: ScriptSegment): ScriptSegment {
+  if (!seg.text.includes("~~")) return seg;
+  const text = seg.text
+    .replace(/~~/g, "")
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n")
+    .trim();
+  const struck = seg.type === "speech" ? strikeState(seg.text) : undefined;
+  return struck ? { ...seg, text, struck } : { ...seg, text };
+}
+
 /** A quote line's label, then the leading `...` that marks a mid-turn start. */
 const LEADING_ELLIPSIS_RE = new RegExp(String.raw`^(${SPEAKER_LABEL}\s*)\.{3}\s*`, "gm");
 
-/**
- * Parse a markdown draft into segments.
- *
- * Wraps `markdownToScript` with three transforms:
- *   - strips HTML comments
- *   - strips leading `...` segment-break markers from quote lines
- *   - strips `~~` strikethrough markers (text is preserved for matching)
- *   - splits speech segments on mid-quote ` ... ` / ` … ` (see `splitOnEllipsis`)
- */
-export function parseDraft(markdown: string): ScriptSegment[] {
+/** A draft's segments before the ` ... ` split. `forBuild` takes the leading `...` off quote lines. */
+function readDraft(markdown: string, forBuild = false): ScriptSegment[] {
   // Strip HTML comments (<!-- ... -->)
   let cleaned = markdown.replace(/<!--[\s\S]*?-->/g, "");
   // Strip leading ... segment-break markers from quotes
-  cleaned = cleaned.replace(LEADING_ELLIPSIS_RE, "$1");
-  // Strip ~~ strikethrough markers (keep the text — it was spoken and helps matching)
-  cleaned = cleaned.replace(/~~/g, "");
-  return splitOnEllipsis(markdownToScript(cleaned).segments.map(extractAnchor));
+  if (forBuild) cleaned = cleaned.replace(LEADING_ELLIPSIS_RE, "$1");
+  // A whole struck line is still the quote or heading it was: put the `~~` after its marker.
+  cleaned = cleaned.replace(STRUCK_LINE_RE, (_m, indent: string, marker: string) => `${indent}${marker}~~`);
+  return markdownToScript(cleaned)
+    .segments.map(readStrikes)
+    .filter((seg) => seg.type === "heading" || seg.text !== "")
+    .map(extractAnchor);
+}
+
+/**
+ * Parse a markdown draft into segments: the draft as written. The episode-format conformance
+ * fixtures hold this to the grammar.
+ *
+ * Wraps `markdownToScript` with these transforms:
+ *   - strips HTML comments
+ *   - strips `~~` strikethrough markers (text is preserved; `struck` records how much was struck)
+ *   - moves a trailing `{@t}` to `anchor`
+ *   - splits speech segments on mid-quote ` ... ` / ` … ` (see `splitOnEllipsis`)
+ */
+export function parseDraft(markdown: string): ScriptSegment[] {
+  return splitOnEllipsis(readDraft(markdown));
+}
+
+/**
+ * The segments the build matches: `parseDraft`, with the leading `...` of a labelled quote line
+ * taken off. The marker says the turn starts mid-sentence, its start trimmed; it is not something
+ * to find in the recording or show in the composition. Same segments, in the same order and at the
+ * same indices, as `parseDraft`.
+ */
+export function buildSegments(markdown: string): ScriptSegment[] {
+  return splitOnEllipsis(readDraft(markdown, true));
 }
 
 /**
@@ -2066,7 +2114,7 @@ export async function buildComposition(
   if (!draft) throw new Error("--draft <path> is required");
 
   const markdown = fs.readFileSync(draft, "utf-8");
-  const segments = parseDraft(markdown);
+  const segments = buildSegments(markdown);
 
   if (segments.filter((s) => isQuote(s)).length === 0) {
     throw new Error("No quotes found in draft (expected > Speaker: text format)");

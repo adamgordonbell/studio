@@ -5,9 +5,9 @@
     {
       "heading": "Intro",
       "subheading": null,
-      "type": "narration",
-      "speaker": null,
-      "text": "> Adam: So, can you tell me your name and how would you describe yourself in 30 seconds?",
+      "type": "quote",
+      "speaker": "Adam",
+      "text": "So, can you tell me your name and how would you describe yourself in 30 seconds?",
       "struck": "all",
       "anchor": null
     },

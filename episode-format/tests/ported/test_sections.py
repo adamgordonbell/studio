@@ -63,7 +63,7 @@ def test_sections_from_file() -> None:
     sections = paragraph_parser.document_from_file(file_path).sections
     # for each section, validate head, subheading, first 4 and last 4 words
     expected_sections = [
-        ("Intro", None, "Hi, this is CoRecursive,", "five six seven eight."),
+        ("Intro", None, "Hi, this is CoRecursive,", "five six seven eight"),
         ("Setup", "Intro", "But these things happen,", "know that bugs happen."),
     ]
     for section, (expected_heading, expected_subheading, expected_start, expected_end) in zip(sections, expected_sections):

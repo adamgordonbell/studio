@@ -7,6 +7,11 @@
  * specification. This file runs what `descript build` reads (`parseDraft`, and `draftLines` for
  * `pin`/`swap`) over the same Markdown and compares.
  *
+ * The fixtures are the tape format only (drafts and tape transcripts): every `>` line has a
+ * speaker label. A `> text` line with no label is a lint error there (`validateDraft`), not a
+ * shape the parsers are held to agree on; the published transcript is another format with its
+ * own reader.
+ *
  * A fixture the two parsers read differently is listed in KNOWN with the reason, and is skipped;
  * `known disagreements still disagree` fails when an entry there has gone stale.
  */
@@ -35,8 +40,7 @@ const LEADING_ELLIPSIS = /^(?:\.{3,}|…)\s+/;
 
 /**
  * `parseDraft`'s segments as conformance paragraphs. A `#` heading is the arc, any deeper heading
- * the section. The pieces of a ` ... ` join are one paragraph again. `parseDraft` removes `~~`
- * and keeps the words, so it has no strike state to report: every paragraph is `none`.
+ * the section. The pieces of a ` ... ` join are one paragraph again.
  */
 function paragraphsFromParseDraft(markdown: string): Paragraph[] {
   const out: Paragraph[] = [];
@@ -61,7 +65,7 @@ function paragraphsFromParseDraft(markdown: string): Paragraph[] {
         type: seg.speaker ? "quote" : "narration",
         speaker: seg.speaker ?? null,
         text,
-        struck: "none",
+        struck: seg.struck ?? "none",
         anchor: seg.anchor ?? null,
       });
     }
@@ -83,36 +87,12 @@ const without = (paragraphs: Paragraph[], fields: Field[]): Partial<Paragraph>[]
 /**
  * Fixtures the two parsers read differently. With `fields`, only those fields differ and the rest
  * of the fixture is still compared; without, the paragraphs themselves differ (count, type or
- * text) and the whole fixture is skipped. None of these is settled: changing either parser here
- * changes what an existing draft builds or how it is written back.
+ * text) and the whole fixture is skipped.
  */
 const KNOWN: Record<string, { fields?: Field[]; reason: string }> = {
-  // What `~~` means is open: the grammar records struck text (and a text-to-speech read skips it);
-  // the build removes the markers and keeps the words.
-  "strike-part": { fields: ["struck"], reason: "the build keeps struck words and has no strike state" },
-  "strike-all": { fields: ["struck"], reason: "the build keeps struck words and has no strike state" },
-  "strike-whole-line": {
-    reason: "a struck `~~> Name: text~~` line is narration to the grammar (it does not start with `>`), a quote to the build",
+  "strike-heading": {
+    reason: "a struck `~~# Heading~~` line is narration to the grammar (it does not start with `#`), a heading to the build",
   },
-  // Unlabelled `> text` is open: a speakerless quote of its own, or part of the turn above.
-  "quote-unlabelled": { fields: ["type"], reason: "`> text` alone is a speakerless quote to the grammar, narration to the build" },
-  "quote-continuation": {
-    reason: "`> text` under a labelled line is its own speakerless quote to the grammar, a continuation of that turn to the build",
-  },
-  // Labels only one side reads.
-  "label-two-words": {
-    fields: ["speaker", "text"],
-    reason: "a name of several words (`> Adam Bell:`, and so `> so he said:`) is a speaker to the build only",
-  },
-  "label-no-space": { reason: "`>Name: text` and `> Name:text` are labels to the grammar only" },
-  // The grammar normalises line endings when it reads (and so when it writes back); the build keeps the text.
-  "line-endings": { fields: ["text"], reason: "the grammar ends every line with sentence punctuation: a trailing `...`, `,` or nothing becomes `.`" },
-  "ellipsis-leading": { fields: ["text"], reason: "the build drops a leading `...` (a mid-turn start); the grammar keeps it as text" },
-  "narration-wrapped": { reason: "the grammar reads one paragraph per line; the build joins consecutive narration lines" },
-  "comment-inline": { reason: "the grammar drops only a line that starts with `<!--`; the build removes every comment, inline and multi-line" },
-  // Headings.
-  "heading-missing": { fields: ["heading"], reason: "the grammar puts text before the first heading under an arc called `Heading`" },
-  "heading-trailing-hash": { fields: ["subheading"], reason: "the grammar trims `#` from both ends of a heading, so `C#` loses its `#`" },
 };
 
 /** The fields `draftLines` reports. A fixture that differs only elsewhere is compared whole. */

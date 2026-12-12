@@ -1,6 +1,6 @@
 import logging
 import re
-from typing import Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from lark import Lark, Transformer, UnexpectedEOF
 from lark import Token as LToken
@@ -23,7 +23,7 @@ lark_grammar = r"""
 
     # A run of list lines is one paragraph. The run is found by the line ends
     # (LIST_FOLLOWS / NO_LIST_FOLLOWS), so there is only one way to read it.
-    paragraph: (quote_line | quote_line_bare | narration_line | list_line_more* list_line | narration_line2)
+    paragraph: (quote_line | quote_line_bare | struck_quote_line | struck_quote_line_bare | narration_line | list_line_more* list_line | narration_line2)
 
     # "# Arc", "## MesoSphere (H)" (draft), "## B Interview Setup **" (transcript).
     # The text is not split into words: nothing below the heading level needs it.
@@ -32,10 +32,16 @@ lark_grammar = r"""
     # "> Sam: text", and the website/narrated form "> **Sam:** text" (the label
     # bolded, colon inside the bold). Priority 2 so a labelled quote never reads
     # as an unlabelled one whose first "sentence" is "Sam:".
-    quote_line.2: "QUOTE:" (speaker ":" | "**" speaker ":" "**") sentences ANCHOR? "(" line_no ")" NEWLINE
-    # "> text" with no label: a read-aloud passage, attributed by a bare
-    # "**Name:**" line above it (or inheriting the previous speaker).
+    quote_line.2: "QUOTE:" label sentences ANCHOR? "(" line_no ")" NEWLINE
+    # "> text" with no label parses as a quote with no speaker, so that a file
+    # with one still loads and is written back as it was. It is not part of
+    # the tape format: Document.unlabelled_quotes() reports it for a lint.
     quote_line_bare: "QUOTE:" sentences ANCHOR? "(" line_no ")" NEWLINE
+    # "~~> Sam: text~~": a quote line struck out whole, the "~~" before the
+    # ">". Still a quote, by Sam; the paragraph records how it was written.
+    struck_quote_line.2: "STRUCKQUOTE:" label sentences ANCHOR? "(" line_no ")" NEWLINE
+    struck_quote_line_bare: "STRUCKQUOTE:" sentences ANCHOR? "(" line_no ")" NEWLINE
+    ?label: speaker _LABEL_COLON | "**" speaker _LABEL_COLON "**"
     narration_line: "NARRATION:" sentences ANCHOR? "(" line_no ")" NEWLINE
     list_line_more: "LIST:" sentences ANCHOR? "(" line_no ")" LIST_FOLLOWS -> list_line
     list_line: "LIST:" sentences ANCHOR? "(" line_no ")" NO_LIST_FOLLOWS
@@ -48,7 +54,14 @@ lark_grammar = r"""
     speaker: SPEAKER
     line_no: LINE_NO
 
-    SPEAKER: /[A-Za-z0-9]+(-[A-Za-z0-9]+)*/
+    # A speaker's name. One to three words, each starting with a capital or a
+    # digit: "Sam", "Jean-Luc", "Mary Jo", "Agent 47"; "and" may stand between
+    # two of them ("Sam and Lee", two people on one track). Or one word in any
+    # case: "sam", "user42". A hyphen joins two parts of a word. So
+    # "> so he said:" is not a label, and neither is a name of four words.
+    SPEAKER: /[A-Z0-9][A-Za-z0-9]*(-[A-Za-z0-9]+)*( +(and +)?[A-Z0-9][A-Za-z0-9]*(-[A-Za-z0-9]+)*){1,2}|[A-Za-z0-9]+(-[A-Za-z0-9]+)*/
+    # The colon that ends a label. Not the one in "https://".
+    _LABEL_COLON: /:(?!\/\/)/
     LINE_NO: /[0-9]+/
     # A take anchor, "{@754.3}" or "{@12:34.5}": the source time a draft line
     # is pinned to. Only at the very end of a line, after the last sentence.
@@ -85,14 +98,14 @@ lark_grammar = r"""
     # last thing on the line (before a take anchor, if there is one, and the
     # " (line_no)" the tokenizer appends).
     WORD_BEFORE_FINAL_COLON: /[^.?!\s:]+(?=:(?:~~|["'`]+|\*\*|__)*[ \t]*(?:\{@[\d:.]+\}[ \t]*)?\(\d+\)\n)/
-    LOOKAHEAD_NON_END: /\.(?![\s"')\]])/
+    LOOKAHEAD_NON_END: /\.(?![\s"'”’)\]])/
     # A sentence ends at the first of [.?!:] that has only closing characters
     # between it and the next space. CLOSING then takes those characters: more
     # end punctuation ("?!", "!?"), closing brackets and quotes ("?)", ".'\""),
     # and closing formatting. Both use the same set, so whatever the lookahead
     # accepts, CLOSING consumes.
-    SENTENCE_END_PUNCTUATION: /[.?!:](?=(~~|[.?!"'`)\]]|\*\*|__)*(\s|$))/
-    CLOSING: /(~~|[.?!"'`)\]]|\*\*|__)+(?=\s|$)/
+    SENTENCE_END_PUNCTUATION: /[.?!:](?=(~~|[.?!"'`”’)\]]|\*\*|__)*(\s|$))/
+    CLOSING: /(~~|[.?!"'`”’)\]]|\*\*|__)+(?=\s|$)/
     formatting: /~~|["'`]+|__|\*\*/
     ENDING: /[\s|$]/
 """
@@ -106,9 +119,44 @@ STRAY_BOLD_CLOSE_RE = re.compile(r"^\*\*(?:\s|$)")  # "Sam:** text" leaves "** t
 document_parser = Lark(lark_grammar, start="document",parser='earley')
 parargraph_parser = Lark(lark_grammar, parser='earley')
 
+class LarkInput:
+    """What the grammar is given for a list of tokens, and what it takes to get
+    from the parse back to the text as written.
+
+    `text` has one line per token: `TYPE: value (line_no)`. A line of sentences
+    is given a sentence ending if it has none (token.split_ending); `endings`
+    maps the offset where such a line's sentences end to (written, parsed), so
+    the last sentence can be given back the ending it was written with.
+    """
+    def __init__(self, tokens : List[Token]):
+        self.tokens = tokens
+        self.endings : Dict[int, Tuple[str, str]] = {}
+        parts : List[str] = []
+        offset = 0
+        for tok in tokens:
+            prefix = f"{tok.token_type}: "
+            if tok.token_type in token.TEXT_LINES:
+                body, anchor = token.split_anchor(tok.value)
+                stem, written, parsed = token.split_ending(body)
+                value = f"{stem}{parsed}{anchor}"
+                if written != parsed:
+                    self.endings[offset + len(prefix) + len(stem) + len(parsed)] = (written, parsed)
+            else:
+                value = tok.value
+            line = f"{prefix}{value} ({tok.line_no})\n"
+            parts.append(line)
+            offset += len(line)
+        self.text = ''.join(parts)
+
+    def token_at(self, pos : int) -> Token:
+        """The token whose line holds offset pos."""
+        return self.tokens[self.text.count("\n", 0, pos)]
+
+
 class MyTransformer(Transformer):
-    def __init__(self, original_text : str):
-        self.original_text = original_text
+    def __init__(self, source : LarkInput):
+        self.source = source
+        self.original_text = source.text
 
 
     def document(self, items : List[Any]) -> List[Section]:
@@ -134,7 +182,8 @@ class MyTransformer(Transformer):
         for item in items:
             if isinstance(item, Paragraph):
                 if not sections:
-                    raise RuntimeError("Heading expected before the first paragraph")
+                    # text before the first heading: a section with no heading
+                    sections.append(Section(None, None, []))
                 paragraphs.append(item)
                 last = None
                 opened_by_heading = False
@@ -146,15 +195,16 @@ class MyTransformer(Transformer):
             level, title = item
             if level == TokenType.HEADING:
                 close()
+                sections.append(Section(title, None, [], repeats_heading=title == heading))
                 heading = title
-                sections.append(Section(heading, None, []))
                 opened_by_heading = True
             elif opened_by_heading:
                 sections[-1].subheading = title
                 opened_by_heading = False
             else:
                 close()
-                sections.append(Section(heading, title, []))
+                repeats = bool(sections) and sections[-1].subheading == title
+                sections.append(Section(heading, title, [], repeats_subheading=repeats))
             last = item
         close()
         return sections
@@ -170,10 +220,9 @@ class MyTransformer(Transformer):
         return subsections
 
     def start(self, items : List[Any]) -> List[Paragraph]:
-        # breakpoint()
         for i in items:
-             if not isinstance(i, Paragraph):
-                 raise RuntimeError("Paragraph expected")
+            if not isinstance(i, Paragraph):
+                raise RuntimeError("Paragraph expected")
         return items
 
     def paragraph(self, items : List[Any]) -> Paragraph:
@@ -227,7 +276,13 @@ class MyTransformer(Transformer):
         if anchor and len(items) == 1 and type == TokenType.LIST_LINE and sentences:
             sentences[-1].text = f"{sentences[-1].text} {{@{anchor}}}"
             anchor = None
-        paragraph = Paragraph(type=type,speaker=speaker_name, line_no=line_no, sentences=sentences, anchor=anchor)
+        struck_line = type == TokenType.STRUCK_QUOTE_LINE
+        if struck_line:
+            # the opening "~~" was written before the ">": the text starts struck
+            type = TokenType.QUOTE_LINE
+            sentences[0].text = f"~~{sentences[0].text}"
+        paragraph = Paragraph(type=type,speaker=speaker_name, line_no=line_no, sentences=sentences, anchor=anchor,
+                              struck_line=struck_line)
         return paragraph
 
     def heading_line(self, items : List[Any]) -> Tuple[str, str]:
@@ -262,15 +317,9 @@ class MyTransformer(Transformer):
         speaker = ""
         # The whole line is one sentence. Take the " (line_no)" marker the
         # tokenizer appended off the end, however many digits it has.
-        line = str(items[0])
-        match1 = re.search(r"\s*\((\d+)\)$", line)
-        if match1:
-            line_no = int(match1.group(1))
-            line = line[:match1.start()]
-        else:
-            line_no = 0
-        sentences = [line.strip()]
-        return (TokenType.NARRATION_LINE, speaker, sentences, line_no, None)
+        # It is the line as written: no sentence ending is added to it.
+        tok = self.source.token_at(items[0].start_pos)
+        return (TokenType.NARRATION_LINE, speaker, [tok.value.strip()], tok.line_no, None)
 
     def quote_line(self, items: List[Any]) -> Tuple[str, str,List[str], int, Optional[str]]:
         # ie. ['Sam', ['This , is the first sentence.', 'This is the second.'], 13433]
@@ -293,6 +342,14 @@ class MyTransformer(Transformer):
             raise ValueError(f"line {line_no}: malformed speaker label {sentences[0]!r} "
                              f"(want '**Name:**' or 'Name:')")
         return (TokenType.QUOTE_LINE, "", sentences, line_no, self._anchor(items))
+
+    def struck_quote_line(self, items: List[Any]) -> Tuple[str, str, List[str], int, Optional[str]]:
+        _, speaker, sentences, line_no, anchor = self.quote_line(items)
+        return (TokenType.STRUCK_QUOTE_LINE, speaker, sentences, line_no, anchor)
+
+    def struck_quote_line_bare(self, items: List[Any]) -> Tuple[str, str, List[str], int, Optional[str]]:
+        _, speaker, sentences, line_no, anchor = self.quote_line_bare(items)
+        return (TokenType.STRUCK_QUOTE_LINE, speaker, sentences, line_no, anchor)
 
     def list_line(self, items : List[Any]) -> Tuple[str, str,List[str], int, Optional[str]]:
         speaker = ""
@@ -329,7 +386,14 @@ class MyTransformer(Transformer):
 
         # Extract the raw text
         raw_text = self.original_text[start_pos:end_pos]
-        return raw_text.strip()
+        text = raw_text.strip()
+        # The last sentence of a line that was given a sentence ending for the
+        # parse gets back the ending it was written with.
+        end = start_pos + len(raw_text) - len(raw_text.lstrip()) + len(text)
+        if end in self.source.endings:
+            written, parsed = self.source.endings[end]
+            text = text[:len(text) - len(parsed)] + written
+        return text
 
     def line_no(self, l1 : List[Any]) -> int:
         (l2,) = l1
@@ -340,9 +404,8 @@ class MyTransformer(Transformer):
         return s[0].value
 
 def tokens_to_string(tokens : List[Token]) -> str:
-    s =  '\n'.join(f"{token.token_type}: {token.value} ({token.line_no})" for token in tokens)
-    s = s + "\n"
-    return s
+    """The text the grammar reads for these tokens."""
+    return LarkInput(tokens).text
 
 
 # inverse of Paragraph.raw_string
@@ -360,9 +423,9 @@ def convert_to_paragraph(type: str, line_no: int, speaker: str = '', sentences :
     return paragraphs[0]
 
 def convert_to_paragraph_lark(tokens: List[Token]) -> List[Paragraph]:
-    text = tokens_to_string(tokens)
-    tree = parargraph_parser.parse(text)
-    r = MyTransformer(text).transform(tree)
+    source = LarkInput(tokens)
+    tree = parargraph_parser.parse(source.text)
+    r = MyTransformer(source).transform(tree)
     if not isinstance(r, list) or not all(isinstance(item, Paragraph) for item in r):
         raise RuntimeError("List of Paragraphs expected")
     return r
@@ -371,10 +434,11 @@ def convert_to_paragraph_lark(tokens: List[Token]) -> List[Paragraph]:
 def convert_to_document(tokens: List[Token]) -> List[Section]:
     if len(tokens) == 0:
         return []
-    text = tokens_to_string(tokens)
+    source = LarkInput(tokens)
+    text = source.text
     try:
         tree = document_parser.parse(text)
-        r = MyTransformer(text).transform(tree)
+        r = MyTransformer(source).transform(tree)
         return r
     except UnexpectedEOF as e:
         logging.error("UnexpectedEOF error occurred while parsing the document.")

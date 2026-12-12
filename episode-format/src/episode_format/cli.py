@@ -3,8 +3,10 @@
     episode-format to-json draft.md                # parsed document tree
     episode-format to-json layout.md               # layouts (picked by file name)
     episode-format to-json --as lines transcript_with_times.md
+    episode-format to-json --as turns transcript_with_times.md   # who says each paragraph
     episode-format to-json --as paragraphs draft.md   # flat list, as in conformance/
     episode-format from-json draft.json            # Markdown on stdout
+    episode-format lint draft.md                   # `> text` lines with no speaker label
 """
 
 import argparse
@@ -17,7 +19,7 @@ from lark.exceptions import LarkError
 
 from episode_format import json_io
 
-KINDS = ["auto", "document", "tokens", "raw-tokens", "layout", "lines", "paragraphs"]
+KINDS = ["auto", "document", "tokens", "raw-tokens", "layout", "lines", "turns", "paragraphs"]
 
 
 def detect_kind(path: str) -> str:
@@ -62,8 +64,19 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="document rendering (default raw)")
     fj.add_argument("-o", "--output", help="write here instead of stdout")
 
+    lint = sub.add_parser("lint", help="report what a draft or tape transcript must not have")
+    lint.add_argument("file", help="Markdown file, or - for stdin")
+
     args = parser.parse_args(argv)
     try:
+        if args.command == "lint":
+            from episode_format.paragraph_parser import document_from_str
+            found = document_from_str(_read(args.file)).unlabelled_quotes()
+            for p in found:
+                text = p.text()
+                print(f"{args.file}:{p.line_no}: quote with no speaker label: "
+                      f"> {text[:60]}{'...' if len(text) > 60 else ''}")
+            return 1 if found else 0
         if args.command == "to-json":
             kind = detect_kind(args.file) if args.kind == "auto" else args.kind
             _write(json_io.dumps(json_io.to_dict(_read(args.file), kind)), args.output)

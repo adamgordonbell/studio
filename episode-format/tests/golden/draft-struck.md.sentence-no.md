@@ -1,14 +1,12 @@
 <!-- markdownlint-disable -->
 
-# Heading (0.1)
-
-~~# Intro~~. (3.1)
+~~# Intro~~ (3.1)
 
 ~~If you build software, or even if you don't, I think that you know that bugs happen. (5.1) ~~(reworded)~~.~~ (5.2)
 
 ~~But what happens if the systems we build end up being trusted more than the people using them?~~ (7.1)
 
-~~## Early Life (A)~~. (9.1)
+~~## Early Life (A)~~ (9.1)
 
 ~~> Adam: So, can you tell me your name and how would you describe yourself in 30 seconds?~~ (11.1)
 

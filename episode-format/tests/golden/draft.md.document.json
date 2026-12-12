@@ -21,7 +21,7 @@
                   "line_break": false
                 },
                 {
-                  "text": "That.",
+                  "text": "That...",
                   "line_no": 7,
                   "sentence_no": 2,
                   "line_break": false
@@ -114,7 +114,7 @@
               "line_no": 17,
               "sentences": [
                 {
-                  "text": "I don't always ask for help when I need some because I wanna figure it out on my own.",
+                  "text": "I don't always ask for help when I need some because I wanna figure it out on my own",
                   "line_no": 17,
                   "sentence_no": 1,
                   "line_break": false

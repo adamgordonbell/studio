@@ -69,9 +69,11 @@ export function draftLines(markdown: string): DraftLine[] {
       cur = null;
       return;
     }
-    const labelled = SPEAKER_LINE_RE.test(t);
+    // A line struck out whole (`~~> Name: text~~`) is still the quote it was.
+    const line = t.replace(/^~~\s*(?=>)/, "");
+    const labelled = SPEAKER_LINE_RE.test(line);
     const kind: Unit["kind"] = labelled ? "quote" : "narr";
-    const continues = cur !== null && !labelled && (t.startsWith(">") ? cur.kind === "quote" : cur.kind === "narr");
+    const continues = cur !== null && !labelled && (line.startsWith(">") ? cur.kind === "quote" : cur.kind === "narr");
     if (continues && cur) cur.last = n;
     else {
       cur = { first: n, last: n, kind };
@@ -98,7 +100,7 @@ export function draftLines(markdown: string): DraftLine[] {
       last: u.last,
       speaker: all[speech[0]].speaker,
       segIdx: speech,
-      text: speech.map((i) => all[i].text.replace(/^\s*(?:\.{3,}|…)\s+/, "")).join(" ... "),
+      text: speech.map((i, n) => (n === 0 ? all[i].text : all[i].text.replace(/^\s*(?:\.{3,}|…)\s+/, ""))).join(" ... "),
       anchor: all[speech[0]].anchor,
     });
   }

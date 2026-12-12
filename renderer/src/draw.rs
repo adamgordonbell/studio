@@ -154,7 +154,13 @@ impl Renderer {
         }
     }
 
-    fn still(&mut self, src: &str) -> Option<Image> {
+    /// Read still images again when next drawn (the preview, after a recompile may have rewritten them).
+    pub fn forget_stills(&mut self) {
+        self.stills.clear();
+    }
+
+    /// A still image op's picture, read once and kept.
+    pub fn still(&mut self, src: &str) -> Option<Image> {
         if let Some(i) = self.stills.get(src) {
             return i.clone();
         }
@@ -181,7 +187,7 @@ impl Renderer {
                 which.push(None);
                 continue;
             }
-            let small = p.crop.w > 0.0 && p.dst.w * self.k / p.crop.w < MIP_BELOW;
+            let small = self.wants_mips(p);
             let at = demands.iter().position(|d| d.0 == p.src && (d.2 - p.src_time_ms).abs() < 1e-6);
             let i = at.unwrap_or_else(|| {
                 demands.push((p.src.clone(), p.alpha, p.src_time_ms));
@@ -224,8 +230,19 @@ impl Renderer {
         Ok(out)
     }
 
+    /// The picture is drawn well under its size, so its image needs mipmaps.
+    pub fn wants_mips(&self, p: &Picture) -> bool {
+        p.crop.w > 0.0 && p.dst.w * self.k / p.crop.w < MIP_BELOW
+    }
+
     pub fn draw(&mut self, canvas: &Canvas, h: &Header, f: &Frame) -> Result<()> {
         let images = self.pictures(f)?;
+        self.compose(canvas, h, f, &images)
+    }
+
+    /// Draw the frame's ops with the pictures already in hand: `images[i]` is op i's (None: not drawn). `draw`
+    /// decodes them with the pool; the preview (src/bin/studio-preview) brings its own.
+    pub fn compose(&mut self, canvas: &Canvas, h: &Header, f: &Frame, images: &[Option<Image>]) -> Result<()> {
         canvas.reset_matrix();
         canvas.clear(color::parse(&h.background));
         canvas.scale((self.k, self.k));

@@ -70,6 +70,7 @@ source frame or a still image, cropped into a rounded rect, with opacity, blend,
 and blur), a fill (a flat rounded rect), or a caption page (text the renderer lays out, because that needs the
 font).
 
+- `lib.rs`: the modules below, shared by the export (`main.rs`) and the preview (`bin/studio-preview/`).
 - `main.rs`: the CLI and the frame loop. The list is read a frame at a time, so it can be piped.
 - `drawlist.rs`: the ops.
 - `decode.rs`: source frames. One ffmpeg per run of a source ("track"), raw planar YUV on a pipe, each frame with
@@ -122,6 +123,59 @@ renderer would not do by default.
 - **Encode.** libx264 CRF 14, preset medium, 90 kHz track timescale, faststart; AAC 320k at 48 kHz stereo, with
   the encoder's priming skipped by an edit list, so sound starts at 0 as in Remotion's files.
 - **Stills.** At layout size whatever the renderScale, as Remotion's stills are.
+
+## Preview
+
+`studio-preview` is the same drawing code in a window: `motion preview <project> --engine=native` (or
+`STUDIO_ENGINE=native`) compiles the project, evaluates every frame of the composition to a draw list against the
+proxies the preview reads (`out/preview.drawlist.jsonl`), and opens it. It plays in real time with the sound,
+scrubs, and follows edits: when `script.md` or the deck changes it recompiles, rewrites the list, and the window
+reloads it at the same frame.
+
+    motion preview <project> --engine=native [--preview-proxy] [--scale 0.5] [--width 800]
+
+    space          play / pause (or click the picture)
+    ← →            a frame;  shift ← →  a second;  home / end
+    the bar        click or drag to scrub (short grains of sound follow the hand)
+    y  or  ⌘C      copy "frame 4512 · 2:30.400 · 00:02:30:12" to the clipboard
+    c              comment on this frame: type, enter saves, esc cancels
+    q, esc, ⌘W     quit
+
+The readout shows the frame number, the time, the timecode, the deck's slide or step and the script's words at the
+playhead (the word being said in brackets), and what the compile is doing.
+
+- **The clock is the sound.** The composition's sound is mixed once by ffmpeg with the export's filter graph
+  (`encode::audio_graph`) and played through CoreAudio; the frame shown is the one for the sample being heard.
+  When drawing falls behind, frames are dropped and the sound never waits.
+- **Decoding is in the process** (`csrc/previewdec.c`, libavcodec; linked into `studio-preview` only, so it needs
+  ffmpeg's libraries and `pkg-config` to build). A process per seek, as the export reads, is too slow to scrub. A
+  decoder thread per source keeps the frames around the playhead and reads ahead while playing; frames are picked
+  by their timestamps exactly as `decode.rs` picks them.
+- **The same draw code.** Each frame is drawn by `draw::Renderer::compose` at the composition's size (1080p), then
+  scaled into the window; still images and captions come from the export's code too.
+- **`--preview-proxy`** makes, once per recording, a half-size 8-bit copy with a keyframe every 6 frames
+  (`src/render/preview-proxy.ts`), and decodes it in place of the recording, with the composition's crops scaled
+  to it. Seeking into the 1080p proxy costs a decode of up to 6 frames of 10-bit H.264; into this one, a fraction of
+  that. Its picture is softer, not different. It is only for scrubbing: nothing a render reads changes.
+
+### Frame comments
+
+`c` appends one line to `<out>/preview-comments.jsonl` (the script's out dir: `.studio/<script>/out` in a
+new-layout project) and saves the frame, as drawn at the composition's size, beside it:
+
+    {"frame": 4512, "time": "2:30.400", "timecode": "00:02:30:12", "tMs": 150400,
+     "note": "the PiP covers the diagram's label",
+     "png": "preview-comments/f004512-1797118802123.png",
+     "words": "… worked on this [data] migration system …", "cue": "slide intro:2",
+     "exact": true, "drawlist": "<the list's path>", "at": "2026-12-12T15:40:02Z"}
+
+- `frame` is the composition frame (30 fps; `motion clip <frame>-<frame>` and `motion still <time>` take it), `time`
+  and `tMs` the composition time, `timecode` HH:MM:SS:FF.
+- `png` is relative to the out dir.
+- `words` are the script's words around the playhead from `timeline.json`, with the word being said in brackets
+  (or a `|` between two words); `cue` is the last deck slide or step before it. Either may be empty.
+- `exact` is false when a picture in the frame had not finished decoding when it was saved (it then shows a
+  neighbouring frame).
 
 ## Known gaps
 

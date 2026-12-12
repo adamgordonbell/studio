@@ -1,15 +1,7 @@
 //! studio-render: Studio's native render backend. Reads a draw list (JSONL: src/compositor/types.ts), decodes the
 //! source frames it names with ffmpeg, draws each output frame with Skia, and writes the video with the
 //! composition's sound. See ../README.md.
-mod color;
-mod decode;
-mod draw;
-mod drawlist;
-mod encode;
-mod gpu;
-mod text;
-#[cfg(target_os = "macos")]
-mod vt;
+use studio_render::{draw, drawlist, encode, gpu, overlay};
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::io::{BufRead, BufReader, IsTerminal};
@@ -17,7 +9,7 @@ use std::time::Instant;
 
 const USAGE: &str = "studio-render --drawlist <file.jsonl | -> --public <dir> [--out <video.mp4>] [--png-dir <dir>] [--still <frame.png>]
               [--fonts <dir>] [--scale <n>] [--crf <n>] [--encoder x264|lossless|vt] [--backend auto|metal|cpu]
-              [--decode ffmpeg|vt] [--no-audio] [--stats <file.json>]
+              [--decode ffmpeg|vt] [--no-audio] [--stats <file.json>] [--stamp [--timeline <timeline.json>]]
 
   --drawlist   the draw list: a header line, then one line per frame (tsx src/compositor/cli.ts); - reads stdin
   --public     the folder the list's src paths are relative to (the project)
@@ -28,7 +20,9 @@ const USAGE: &str = "studio-render --drawlist <file.jsonl | -> --public <dir> [-
   --scale      output pixels per layout pixel, on top of the list's renderScale (0.5 for a --fast render)
   --encoder    lossless: x264 RGB at qp 0, no audio, for comparing pixels; vt: VideoToolbox H.264
   --backend    metal (the default on a Mac) or cpu (Skia's rasteriser)
-  --decode     ffmpeg (the default), or vt: VideoToolbox, for the streams it decodes exactly (Metal only)";
+  --decode     ffmpeg (the default), or vt: VideoToolbox, for the streams it decodes exactly (Metal only)
+  --stamp      a band under the picture with the frame number, time and timecode (a review render: overlay.rs),
+               and the script's words and the deck's cue there from --timeline";
 
 struct Args(Vec<String>);
 impl Args {
@@ -82,7 +76,9 @@ fn run(a: &Args) -> Result<()> {
     let k = header.render_scale * scale;
     // 4:2:0 needs even sizes: a half-size render of an odd layout rounds down
     let even = |n: f32| ((n * k).round() as i32) & !1;
-    let (w, h) = (even(header.width as f32), even(header.height as f32));
+    // a review render's stamp is a band under the picture (overlay.rs)
+    let stamp_band = if a.has("--stamp") { overlay::band(header.height) } else { 0.0 };
+    let (w, h) = (even(header.width as f32), even(header.height as f32 + stamp_band));
     let t_all = Instant::now();
     let backend = gpu::Backend::new(a.get("--backend").unwrap_or("auto"))?;
     let backend_name = backend.name();
@@ -134,6 +130,7 @@ fn run(a: &Args) -> Result<()> {
         bail!("nothing to write: pass --out, --png-dir or --still\n\n{USAGE}");
     }
 
+    let mut stamp = a.has("--stamp").then(|| overlay::Stamp::new(a.get("--timeline").map(overlay::Script::load).unwrap_or_default()));
     let tty = std::io::stderr().is_terminal();
     let (mut n, mut draw_s, mut read_s, mut enc_s) = (0u32, 0.0f64, 0.0f64, 0.0f64);
     let mut last_note = Instant::now();
@@ -170,6 +167,9 @@ fn run(a: &Args) -> Result<()> {
         let f: drawlist::Frame = serde_json::from_str(&line).with_context(|| format!("draw list line {}", n + 2))?;
         let t = Instant::now();
         r.draw(target.canvas(), &header, &f).with_context(|| format!("frame {}", f.frame))?;
+        if let Some(s) = stamp.as_mut() {
+            s.draw(target.canvas(), f.frame, header.fps, header.width as f32, header.height as f32, k);
+        }
         r.backend.flush();
         draw_s += t.elapsed().as_secs_f64();
         target.finish(f.frame, &mut write)?;

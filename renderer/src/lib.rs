@@ -1,0 +1,12 @@
+//! The renderer's modules, shared by its two programs so that both draw a frame with the same code:
+//! `studio-render` (src/main.rs), the export, and `studio-preview` (src/bin/studio-preview), the player window.
+pub mod color;
+pub mod decode;
+pub mod draw;
+pub mod drawlist;
+pub mod encode;
+pub mod gpu;
+pub mod overlay;
+pub mod text;
+#[cfg(target_os = "macos")]
+pub mod vt;

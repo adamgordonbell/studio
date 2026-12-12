@@ -235,10 +235,13 @@ def composite(header: dict, dl: dict, public: Path, snap: bool, src_offset: int,
     return np.clip(canvas * 255 + 0.5, 0, 255).astype(np.uint8)
 
 
-def ref_frame(ref: Path, k: int, out: Path) -> None:
+def ref_frame(ref: Path, k: int, out: Path, n: int) -> None:
     if ref.is_dir():
         files = sorted(f for f in ref.iterdir() if f.suffix.lower() in IMG)
-        Image.open(files[k]).convert("RGB").save(out)
+        # a folder of frames named by absolute frame number (Remotion's element-<n>.png, or stills): by name;
+        # otherwise the k-th file
+        named = [f for f in files if re.search(rf"(^|[^0-9])0*{n}$", f.stem)]
+        Image.open(named[0] if named else files[k]).convert("RGB").save(out)
     else:
         run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(ref), "-vf", f"select=eq(n\\,{k}),format=gbrp",
              "-frames:v", "1", "-update", "1", str(out)])
@@ -287,7 +290,7 @@ def main():
         img = composite(header, lists[n], a.public_dir, a.snap, a.src_offset, cache)
         crude, ref, sheet = a.out / f"f{n:05d}-crude.png", a.out / f"f{n:05d}-ref.png", a.out / f"f{n:05d}-sheet.png"
         Image.fromarray(img).save(crude)
-        ref_frame(a.ref, n - header["fromFrame"], ref)
+        ref_frame(a.ref, n - header["fromFrame"], ref, n)
         m = metrics(crude, ref)
         r_, c_ = np.asarray(Image.open(ref).convert("RGB")).astype(np.int16), img.astype(np.int16)
         diff = np.clip(np.abs(r_ - c_) * 8, 0, 255).astype(np.uint8)

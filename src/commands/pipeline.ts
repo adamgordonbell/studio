@@ -30,6 +30,7 @@ import type { Composition } from "../types/composition";
 import type { FaceBoundsSample, Timeline } from "../types/timeline";
 import { ROOT, resolveExample } from "./common";
 import { brandAssetsDir, sharedClipsDir, themePresets } from "../theme-dirs";
+import { fontsUseBrand } from "../fonts";
 import { isNewLayout, loadScript, projectDirOf, resolveScriptPaths, scriptFor } from "../project";
 import { syncWordsSidecar } from "../sidecars";
 import { deckFiles } from "../deck/over";
@@ -191,10 +192,12 @@ function runPipeline(example: string, opts: { reads?: Reads }): PipelineResult {
     ])
     .join("");
   linkShared(path.join(projectDir, "shared"), () => sharedClipsDir(projectDir), /\bshared\/|\blist-section-intro\b/);
-  linkShared(path.join(projectDir, "brand"), () => brandAssetsDir(projectDir), /\bbrand\/|\bname-card\b/);
+  // …or whose fonts are the brand theme's (fonts: brand/fonts/…, docs/fonts.md)
+  const brandFonts = fontsUseBrand(projectDir) ? "\nbrand/" : "";
+  linkShared(path.join(projectDir, "brand"), () => brandAssetsDir(projectDir), /\bbrand\/|\bname-card\b/, brandFonts);
 
-  function linkShared(linkPath: string, find: () => string | undefined, usedBy: RegExp) {
-    if (!usedBy.test(scriptContent + clipSrcs)) return;
+  function linkShared(linkPath: string, find: () => string | undefined, usedBy: RegExp, more = "") {
+    if (!usedBy.test(scriptContent + clipSrcs + more)) return;
     // a real folder is the project's own
     if (lstatExists(linkPath) && !lstatSync(linkPath).isSymbolicLink()) return;
     const target = find();

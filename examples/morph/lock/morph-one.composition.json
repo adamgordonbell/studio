@@ -4607,5 +4607,66 @@
       ]
     }
   ],
+  "fonts": [
+    {
+      "family": "Montserrat",
+      "weight": 400,
+      "style": "normal",
+      "path": "studio:Montserrat-Regular.ttf",
+      "sha256": "84f3d3275dfb159dd311c61828fd754a82ec31c377120518e2cd3e7d34394e96"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 500,
+      "style": "normal",
+      "path": "studio:Montserrat-Medium.ttf",
+      "sha256": "637639da93fdd9178e52662cce4bd5a59a544eb60677bb6ef9f89bc472607e5d"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 600,
+      "style": "normal",
+      "path": "studio:Montserrat-SemiBold.ttf",
+      "sha256": "c535bb158e8cfc3c27654f73aa68a87732899e7d9b10d8496b68605a56d947a7"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 700,
+      "style": "normal",
+      "path": "studio:Montserrat-Bold.ttf",
+      "sha256": "247f052d2f5b84a5bbe7831c3b08a71ca391ff54f1dfb9be88a3d3da569e3a38"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 900,
+      "style": "normal",
+      "path": "studio:Montserrat-Black.ttf",
+      "sha256": "9d9bb42bdc0defdf103a4f41c4ec775c4bfc77014b0e2f4ecc69be874b10d58b"
+    },
+    {
+      "family": "Inter",
+      "weight": 600,
+      "style": "normal",
+      "path": "studio:inter-semibold.woff2",
+      "sha256": "de2e4a837739f5b766d8f1ceb10a59d6c1153144cd82fb3b74cfb823810390a0"
+    },
+    {
+      "family": "Inter",
+      "weight": 700,
+      "style": "normal",
+      "path": "studio:inter-bold.woff2",
+      "sha256": "3bbeaced3be54da6021db158059cba919f986880facdf86669c5bc743b1ad317"
+    },
+    {
+      "family": "Noto Color Emoji",
+      "weight": 400,
+      "style": "normal",
+      "path": "studio:NotoColorEmoji-sbix.ttf",
+      "sha256": "b33ee62088aad391eab864f3ce048f4ec6fe58d6e8268d0ae081cb989b2a60f0"
+    }
+  ],
+  "fontFallback": [
+    "Noto Color Emoji"
+  ],
   "name": "morph"
 }

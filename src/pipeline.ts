@@ -37,6 +37,7 @@ import { attachRegions, regionsFileFor, type RegionsFile } from "./regions/regio
 import { materializeGraphics } from "./graphic/materialize";
 import { span } from "./lib/trace";
 import { themePresets } from "./theme-dirs";
+import { resolveFonts } from "./fonts";
 import { projectDirOf, recordingKinds, resolveMedia, resolveScriptPaths } from "./project";
 import { writeCompositionLock } from "./sidecars";
 
@@ -552,6 +553,8 @@ function compilePipeline(
 
   stampAudioChannels(composition, projectDir);
   stampCoverFrac(composition, projectDir);
+  // the font files the text is drawn in, with their hashes (docs/fonts.md)
+  Object.assign(composition, resolveFonts(projectDir));
 
   // Lint composition for timing conflicts
   const warnings = lintComposition(composition, timeline.actions, faceSamplesMap);

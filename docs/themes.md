@@ -15,6 +15,7 @@ One folder holds everything a brand needs. Every part is optional.
   public/          brand assets: logo.png, sfx/*.mp3, fonts/, brand videos. Linked into a project as `brand/`
   shared/          stock clips. Linked into a project as `shared/`
   presets.json     render presets for the script's `> theme <name>` line
+  fonts.yaml       the font files the brand's text is drawn in (`fonts:`, as in studio.yaml: docs/fonts.md)
   fonts/, …        anything else the theme's own files import
 ```
 
@@ -27,8 +28,9 @@ lists only what differs:
 }
 ```
 
-The fields are `Theme` in `src/types/timeline.ts`. A font named here has to be one the renderer has: Montserrat and
-Inter are bundled, anything else must be installed on the machine.
+The fields are `Theme` in `src/types/timeline.ts`. A font named here has to be one the project's fonts have:
+Montserrat and Inter are bundled, and any other family is declared with its files under `fonts:` in `studio.yaml`
+or in the theme's `fonts.yaml` ([fonts.md](fonts.md)). Nothing is taken from the fonts installed on the machine.
 
 ## Where Studio looks
 

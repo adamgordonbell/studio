@@ -4,6 +4,7 @@
 // A render records what it was built from (out/<output>.built.json): the composition and, for each
 // deck, its hash and click list. The diff against the current build is conservative:
 //   - a changed duration, size or theme, a layer whose own settings changed, or another engine → a full render
+//   - changed fonts (a file, its hash, the fallback chain) → the span of every entry that draws text
 //   - an entry added, removed or edited → its span (old and new)
 //   - a deck whose components, styles or headmatter changed → every span that shows it
 //   - a deck whose clicks moved or whose slides changed → the stretches where the deck is in a
@@ -92,6 +93,14 @@ function shownAt(entries: Entry[], src: string, ws: Window[]): Window[] {
   return out;
 }
 
+/** Components that draw no text of ours (pictures, sound; a deck's text is in its capture): a font change leaves
+ *  their spans alone. Any other component, a new one included, is re-rendered when the fonts change. */
+const NO_TEXT = new Set(["video", "pip", "audio", "mask", "stack", "img", "confetti", "shot", "deck-over", "overlay"]);
+
+/** What a composition's text is drawn in (docs/fonts.md). A composition from before has none: Studio's defaults,
+ *  which a compile now writes out, so the first render after it re-renders the text once. */
+const fontsKey = (c: Composition) => JSON.stringify([c.fonts ?? null, c.fontFallback ?? null]);
+
 export function changedWindows(prev: Built, cur: Built): Changes {
   const p = prev.composition;
   const c = cur.composition;
@@ -120,6 +129,8 @@ export function changedWindows(prev: Built, cur: Built): Changes {
   }
 
   const entries = (comp: Composition) => comp.layers.flatMap((l) => l.entries);
+  if (fontsKey(p) !== fontsKey(c))
+    for (const e of [...entries(p), ...entries(c)]) if (!NO_TEXT.has(e.component)) windows.push([e.startMs, e.endMs]);
   for (const [name, d] of Object.entries(cur.decks)) {
     const old = prev.decks[name];
     if (!old) continue; // a new deck's entries are new entries, already counted

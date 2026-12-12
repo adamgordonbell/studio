@@ -148,7 +148,7 @@ A video project is a folder with `studio.yaml` at its root (`src/project.ts`). `
 
 ```
 my-video/
-  studio.yaml              name, brand, `recordings:` (camera | screen per VIDEO), `studio:` the pinned Studio commit
+  studio.yaml              name, brand, `recordings:` (camera | screen per VIDEO), `fonts:` the font files ([fonts.md](fonts.md)), `studio:` the pinned Studio commit
   delivery.md  agents.md   one script per video: every top-level .md but README.md
   deck/                    the Slidev deck: one entry per video or a shared slides.md, components/, style.css
   media/<script>/          head.mp4 (DVC), Host.edits.msm, head.words.json, head.faces.json,

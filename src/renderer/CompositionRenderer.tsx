@@ -29,7 +29,7 @@ const ContinuousLayer: React.FC<{ layer: Layer; totalDurationMs: number; fps: nu
 };
 
 export const CompositionVideo: React.FC<Composition> = (composition) => {
-  ensureFonts();
+  ensureFonts(composition.fonts, composition.fontFallback);
   const { fps } = useVideoConfig();
 
   const sortedLayers = [...composition.layers].sort((a, b) => a.zIndex - b.zIndex);

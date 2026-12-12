@@ -99,6 +99,29 @@ pub struct Picture {
     pub rotation: Option<f32>,
     #[serde(default)]
     pub still: bool,
+    /// a second clip, in the op's own unrotated space
+    pub clip: Option<RoundClip>,
+    #[serde(default)]
+    pub layers: Vec<OpLayer>,
+}
+
+/// An opacity layer consecutive ops are drawn into together (CSS opacity on a container), outermost first on an op.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct OpLayer {
+    pub id: String,
+    pub opacity: f32,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct RoundClip {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    #[serde(default)]
+    pub rx: f32,
+    #[serde(default)]
+    pub ry: f32,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -113,6 +136,8 @@ pub struct Fill {
     pub rotation: Option<f32>,
     pub border: Option<Border>,
     pub shadow: Option<Shadow>,
+    #[serde(default)]
+    pub layers: Vec<OpLayer>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -165,6 +190,16 @@ pub enum Op {
     Caption(Caption),
 }
 
+impl Op {
+    pub fn layers(&self) -> &[OpLayer] {
+        match self {
+            Op::Picture(p) => &p.layers,
+            Op::Fill(f) => &f.layers,
+            Op::Caption(_) => &[],
+        }
+    }
+}
+
 impl<'de> Deserialize<'de> for Op {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         use serde::de::Error;
@@ -198,7 +233,8 @@ mod tests {
                "opacity":1,"effects":[{"type":"grade","gain":[1,1,1],"black":0,"scale":1},
                  {"type":"blur","sigmaX":2,"sigmaY":0,"stage":"layer","group":"video:push"}]},
               {"kind":"fill","z":1,"layer":"l","component":"stack","entry":0,"dst":{"x":0,"y":0,"w":10,"h":10},
-               "cornerRadius":{"rx":0,"ry":0},"color":"rgba(0,0,0,0.5)","opacity":1},
+               "cornerRadius":{"rx":0,"ry":0},"color":"rgba(0,0,0,0.5)","opacity":1,
+               "layers":[{"id":"stack:0","opacity":0.5},{"id":"stack:0:card:1","opacity":0.9}]},
               {"kind":"caption","z":7,"layer":"captions","component":"caption","entry":0,"page":0,
                "box":{"x":0,"y":505,"w":1920,"h":300},"maxWidth":1344,"maxFontSize":56,"longestWord":"hello",
                "fontFamily":"Montserrat","fontWeight":700,"lineHeight":1.25,"strokeRatio":0.12,"opacity":1,"scale":1,
@@ -208,6 +244,8 @@ mod tests {
         assert_eq!(f.frame, 3);
         assert!(matches!(&f.ops[0], Op::Picture(p) if p.effects.len() == 2));
         assert!(matches!(&f.ops[1], Op::Fill(_)));
+        assert!(f.ops[0].layers().is_empty());
+        assert_eq!(f.ops[1].layers().iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["stack:0", "stack:0:card:1"]);
         assert!(matches!(&f.ops[2], Op::Caption(c) if c.tokens.len() == 1 && c.bx.h == 300.0));
     }
 }

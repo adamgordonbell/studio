@@ -5,7 +5,7 @@
 //! numbers (sigmas, radii, the grade's levels) are stated that way.
 use crate::color;
 use crate::decode::{Pool, Shown};
-use crate::drawlist::{Border, Caption, Effect, Fill, Frame, Header, Op, Picture, Radius, Shadow, R};
+use crate::drawlist::{Border, Caption, Effect, Fill, Frame, Header, Op, OpLayer, Picture, Radius, Shadow, R};
 use crate::gpu::Backend;
 use crate::text::{self, Fonts};
 use anyhow::{anyhow, Result};
@@ -218,8 +218,21 @@ impl Renderer {
         canvas.reset_matrix();
         canvas.clear(color::parse(&h.background));
         canvas.scale((self.k, self.k));
+        // the opacity layers open at this point of the list, outermost first, over the canvas's own save count
+        let base = canvas.save_count();
+        let mut open: Vec<&OpLayer> = Vec::new();
         let mut i = 0;
         while i < f.ops.len() {
+            let want = f.ops[i].layers();
+            let keep = open.iter().zip(want).take_while(|(a, b)| a.id == b.id).count();
+            if keep < open.len() {
+                canvas.restore_to_count(base + keep);
+                open.truncate(keep);
+            }
+            for l in &want[keep..] {
+                canvas.save_layer_alpha_f(None, l.opacity.clamp(0.0, 1.0));
+                open.push(l);
+            }
             match &f.ops[i] {
                 Op::Picture(p) => {
                     let fx = effects(p);
@@ -230,7 +243,7 @@ impl Renderer {
                         canvas.save_layer(&SaveLayerRec::default().paint(&paint));
                         while j < f.ops.len() {
                             let Op::Picture(q) = &f.ops[j] else { break };
-                            if effects(q).group != Some(g) {
+                            if effects(q).group != Some(g) || q.layers != p.layers {
                                 break;
                             }
                             if let Some(img) = &images[j] {
@@ -251,6 +264,7 @@ impl Renderer {
             }
             i += 1;
         }
+        canvas.restore_to_count(base);
         Ok(())
     }
 
@@ -273,6 +287,10 @@ impl Renderer {
         decorate(canvas, dst, &p.corner_radius, &p.border, &p.shadow);
 
         canvas.save();
+        if let Some(c) = &p.clip {
+            let r = Rect::from_xywh(c.x, c.y, c.w, c.h);
+            canvas.clip_rrect(RRect::new_rect_xy(r, c.rx, c.ry), ClipOp::Intersect, true);
+        }
         if p.corner_radius.rx > 0.0 || p.corner_radius.ry > 0.0 {
             canvas.clip_rrect(rrect(dst, &p.corner_radius, 0.0), ClipOp::Intersect, true);
         } else {

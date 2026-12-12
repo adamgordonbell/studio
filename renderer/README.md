@@ -155,8 +155,18 @@ playhead (the word being said in brackets), and what the compile is doing.
   scaled into the window; still images and captions come from the export's code too.
 - **`--preview-proxy`** makes, once per recording, a half-size 8-bit copy with a keyframe every 6 frames
   (`src/render/preview-proxy.ts`), and decodes it in place of the recording, with the composition's crops scaled
-  to it. Seeking into the 1080p proxy costs a decode of up to 6 frames of 10-bit H.264; into this one, a fraction of
-  that. Its picture is softer, not different. It is only for scrubbing: nothing a render reads changes.
+  to it. Its picture is softer, not different. It is only for scrubbing: nothing a render reads changes. Its cost,
+  measured on delivery-short's 17-minute recording (Dec 2026, i9 laptop at load 200+): 3.3 min to build, 203 MB,
+  and no gain in seek time (163 ms random seek p50 either way, the recording's own seek 77 ms either way). The
+  1080p proxy already has a keyframe every 6 frames; what a seek waits on is the deck's VP9 over pass and the draw.
+  It pays off only where decoding the 1080p proxy is what a seek waits on (a slower machine).
+
+Measured on delivery-short (1080×1920, 112 s, captions, PiP, deck with an over pass) on the i9 laptop at load
+average 110–290, Dec 2026: playback 28.6–29.0 fps of 30 with 28–34 frames dropped in 25–30 s and no stall; the
+frame on screen is the one for the sound being heard 91% of the time (clock into the shown frame p50 13–19 ms,
+p95 42–47 ms); a random seek shows its frame in 164–181 ms (p50), a drag in 183–215 ms, a cached step in
+15–17 ms. A save of the script to the new list in place: 10.8 s (compile 6.5 s, list 4.2 s); the window swaps it
+in 21–32 ms and shows the new frame 330–410 ms later, while playing.
 
 ### Frame comments
 

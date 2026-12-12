@@ -38,6 +38,8 @@ just motion compare 20 my-video                      # side-by-side vs reference
 just motion filmstrip 0 60 my-video                  # thumbnail grid vs reference
 just motion compile my-video                         # sync + compile only (no render)
 just motion preview my-video                         # Remotion Studio
+just motion preview my-video --engine=native         # native player in a window: real time, scrub, `c` frame comments
+just motion review my-video                          # out/<script>-review.mp4: half size, frame + timecode + script burned in
 just motion explain 15 my-video                      # show active layers at timestamp
 just motion cues my-video                            # deck cues: time, slide:click, words, on screen
 just motion clip 900-1200 my-video                   # render a frame range (frames, not seconds) to MP4

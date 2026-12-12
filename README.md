@@ -57,6 +57,8 @@ studio new my-video --deck      # scaffold a project
 cd my-video
 studio pull my-video <descript project> "<composition>" "<track>"   # takes and the cut from Descript
 studio preview                  # Remotion preview and the deck's dev server
+studio preview --engine=native  # the native player: real time with sound, scrub, frame comments (renderer/README.md)
+studio review                   # → out/my-video-review.mp4: half size, frame/timecode/script burned in, to watch anywhere
 studio still 15                 # one frame at 15 s
 studio render                   # → out/my-video.mp4
 ```

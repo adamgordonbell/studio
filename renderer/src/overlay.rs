@@ -126,9 +126,15 @@ pub struct Stamp {
     script: Script,
 }
 
-/// The band's height in layout px: 7% of the picture's (76 px under 1080p, 38 px in a half-size render).
-pub fn band(height: i32) -> f32 {
-    (height as f32 * 0.07).round()
+/// One row of the band in layout px: 7% of the picture's short side (76 px under 1080p, 38 px at half size).
+fn row(width: i32, height: i32) -> f32 {
+    (width.min(height) as f32 * 0.07).round()
+}
+
+/// The band's height in layout px: one row on a wide picture (spot, then the script); two on a tall one, where
+/// the spot fills the width and the script goes under it.
+pub fn band(width: i32, height: i32) -> f32 {
+    row(width, height) * if width < height { 2.0 } else { 1.0 }
 }
 
 /// A monospaced face: Menlo on a Mac, else what the system has.
@@ -149,10 +155,9 @@ impl Stamp {
     /// The band under a `width` × `height` layout, under the canvas's scale `k` (output px per layout px).
     pub fn draw(&mut self, canvas: &Canvas, frame: u32, fps: f64, width: f32, height: f32, k: f32) {
         let ms = frame as f64 * 1e3 / fps;
-        let bh = band(height as i32);
-        // the spot large enough to read on a phone; the words smaller after it
-        let (size, small) = (bh * 0.5, bh * 0.38);
-        let pad = bh * 0.3;
+        let (rh, bh) = (row(width as i32, height as i32), band(width as i32, height as i32));
+        let two = bh > rh;
+        let pad = rh * 0.3;
         canvas.save();
         canvas.reset_matrix();
         canvas.scale((k, k));
@@ -160,17 +165,24 @@ impl Stamp {
         p.set_anti_alias(true);
         p.set_color(Color::from_rgb(12, 12, 12));
         canvas.draw_rect(Rect::from_xywh(0.0, height, width, bh + 1.0), &p);
-        let base = height + bh / 2.0 + size * 0.36;
-        self.font.set_size(size);
+        // the spot large enough to read on a phone, smaller only if it would not fit the width
         let head = spot(frame, fps);
+        self.font.set_size(rh * 0.5);
+        let w = self.font.measure_str(&head, None).0;
+        if w > width - pad * 2.0 {
+            self.font.set_size(rh * 0.5 * (width - pad * 2.0) / w);
+        }
+        let base = |r: f32, size: f32| height + rh * r + rh / 2.0 + size * 0.36;
         p.set_color(Color::WHITE);
-        canvas.draw_str(&head, (pad, base), &self.font, &p);
-        let x = pad * 3.0 + self.font.measure_str(&head, None).0;
+        canvas.draw_str(&head, (pad, base(0.0, self.font.size())), &self.font, &p);
+        let x = if two { pad } else { pad * 3.0 + self.font.measure_str(&head, None).0 };
+        let small = rh * 0.38;
         self.font.set_size(small);
         let cue = self.script.cue_at(ms).map(|c| format!("{c} · ")).unwrap_or_default();
         let words = fit(&format!("{cue}{}", self.script.words_around(ms, 3, 8)), &self.font, width - x - pad);
         p.set_color(Color::from_rgb(0xb8, 0xc4, 0xff));
-        canvas.draw_str(&words, (x, base), &self.font, &p);
+        let y = base(if two { 1.0 } else { 0.0 }, small);
+        canvas.draw_str(&words, (x, y), &self.font, &p);
         canvas.restore();
     }
 }

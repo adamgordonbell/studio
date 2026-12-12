@@ -82,7 +82,7 @@ function warnUnsupported(composition: Composition): void {
 
 /**
  * A review render's settings: the frame number, time and timecode (and the script's words, from the timeline)
- * burned into a corner of each frame (renderer/src/overlay.rs), at a size and quality for watching anywhere.
+ * burned into a band under each frame (renderer/src/overlay.rs), at a size and quality for watching anywhere.
  */
 export interface ReviewStamp {
   timeline?: string;

@@ -77,7 +77,7 @@ fn run(a: &Args) -> Result<()> {
     // 4:2:0 needs even sizes: a half-size render of an odd layout rounds down
     let even = |n: f32| ((n * k).round() as i32) & !1;
     // a review render's stamp is a band under the picture (overlay.rs)
-    let stamp_band = if a.has("--stamp") { overlay::band(header.height) } else { 0.0 };
+    let stamp_band = if a.has("--stamp") { overlay::band(header.width, header.height) } else { 0.0 };
     let (w, h) = (even(header.width as f32), even(header.height as f32 + stamp_band));
     let t_all = Instant::now();
     let backend = gpu::Backend::new(a.get("--backend").unwrap_or("auto"))?;

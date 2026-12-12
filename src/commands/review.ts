@@ -1,7 +1,7 @@
 // `motion review`: a video to watch anywhere and answer with "at frame 4512" or "at 2:30.4". The native engine
 // renders the whole composition from the proxies at half size and a low bitrate, with the frame number, the time,
-// the timecode and the script's words there burned into the top-left corner (renderer/src/overlay.rs: the same
-// lines the native preview's readout shows). Written to <project>/out/<script>-review.mp4, replaced by the next.
+// the timecode and the script's words there burned into a band under the picture (renderer/src/overlay.rs: the
+// same lines the native preview's readout shows). Written to <project>/out/<script>-review.mp4, replaced by the next.
 // The stamp is a flag of the renderer's, not part of the composition: no other render draws it.
 
 import { rmSync } from "node:fs";
@@ -35,6 +35,6 @@ export function cmdReview(example: string, opts: { scale?: number; crf?: number 
     });
     finishOutput(partial, output);
     const to = publishAs(example, output, "-review") ?? output;
-    console.log(`→ review: ${to} (frame number and timecode in the corner)`);
+    console.log(`→ review: ${to} (frame number, timecode and script in a band under the picture)`);
   });
 }

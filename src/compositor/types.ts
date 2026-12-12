@@ -50,7 +50,10 @@ export interface BlurEffect {
 
 export type Effect = GradeEffect | BlurEffect;
 
+/** A picture: a frame of a source file (or a still image) in a rounded rect. The op evaluate() has always made;
+ *  `kind` is absent on it, so a reader treats an op with no `kind` as a picture. */
 export interface DrawOp {
+  kind?: "picture";
   /** paint order: ops are sorted ascending by z, ties in list order (the list is already sorted) */
   z: number;
   /** where it came from: the composition layer, its component, and the entry's index in the layer */
@@ -82,12 +85,95 @@ export interface DrawOp {
   border?: { width: number; color: string };
   /** a drop shadow under the layer: offset, Gaussian blur radius (CSS box-shadow blur; sigma = blur / 2), colour */
   shadow?: { dx: number; dy: number; blur: number; color: string };
+  /** degrees clockwise about dst's centre, applied to the finished layer (border and shadow turn with it) */
+  rotation?: number;
+  /** `src` is a still image (png, jpeg): srcFrame and srcTimeMs are 0 */
+  still?: boolean;
 }
+
+/** A flat colour in a rounded rect (a panel's background, the card behind a contained picture). */
+export interface FillOp {
+  kind: "fill";
+  z: number;
+  layer: string;
+  component: string;
+  entry: number;
+  dst: Rect;
+  cornerRadius: { rx: number; ry: number };
+  /** any CSS colour: #rgb, #rrggbb, rgb(), rgba() */
+  color: string;
+  opacity: number;
+  rotation?: number;
+  border?: { width: number; color: string };
+  shadow?: { dx: number; dy: number; blur: number; color: string };
+}
+
+/**
+ * One caption page as CaptionPhrase.tsx shows it this frame: everything but the text layout, which needs the font
+ * (the renderer measures, wraps and draws). All lengths are layout px; em-relative sizes are stated as ratios of
+ * the font size the renderer settles on:
+ *
+ *   fontSize = min(maxFontSize, the size at which `longestWord` is exactly `maxWidth` wide)    (fitText)
+ *
+ * The text is centred in `box` both ways, wrapped at `maxWidth`, lines centred, tokens joined by one space.
+ * Colours are resolved (the theme's accent, the plate's flips); a CSS transition is shown finished.
+ */
+export interface CaptionOp {
+  kind: "caption";
+  z: number;
+  layer: string;
+  component: string;
+  entry: number;
+  /** the page's index in the entry: a page's layout is the same on every frame it shows */
+  page: number;
+  /** the box the text block is centred in (the 300 px flex box) */
+  box: Rect;
+  maxWidth: number;
+  maxFontSize: number;
+  longestWord: string;
+  /** the bundled family (src/renderer/fonts): "Montserrat" */
+  fontFamily: string;
+  fontWeight: number;
+  /** line height as a multiple of the font size */
+  lineHeight: number;
+  /** a black stroke under the fill (-webkit-text-stroke with paint-order: stroke), round(fontSize × ratio) px wide */
+  strokeRatio?: number;
+  /** CSS text-shadow: offset, blur radius, colour (px, not scaled with the font) */
+  textShadow?: { dx: number; dy: number; blur: number; color: string };
+  /** a box behind the text block, sized to it: padding 0.24 × fontSize above and below, 0.42 × fontSize each
+   *  side, corner radius 0.28 × fontSize */
+  plate?: { color: string };
+  /** the page's entrance: opacity on the box, and `scale(scale) translateY(translateY px)` on the text block
+   *  about its own centre (the translate is inside the scale, as the CSS transform list is written) */
+  opacity: number;
+  scale: number;
+  translateY: number;
+  tokens: CaptionToken[];
+}
+
+export interface CaptionToken {
+  /** what is shown (displayText ?? text); empty tokens are left out */
+  text: string;
+  color: string;
+  /** scale about the token's own centre (an emphasised word while it is spoken: 1.08) */
+  scale?: number;
+  /** an emphasised token carries an underline bar below it (a block 0.1 × fontSize high, radius 0.05 × fontSize,
+   *  0.01 × fontSize under the text) which takes up its height whether or not it is drawn; `shown` once the word
+   *  is spoken, with a glow (box-shadow 0 0 0.08 × fontSize) of the same colour */
+  underline?: { color: string; shown: boolean };
+  /** a monospace pill: 0.88 em type on rgba(255,255,255,0.12) */
+  code?: boolean;
+  /** an image before the token (a file under the public dir), 2.5 × fontSize high */
+  badge?: string;
+}
+
+export type Op = DrawOp | FillOp | CaptionOp;
 
 export interface DrawList {
   frame: number;
   /** the frame's composition time, ms */
   tMs: number;
+  /** in paint order. evaluate() makes pictures today; fills and captions are for the components still to come */
   ops: DrawOp[];
 }
 

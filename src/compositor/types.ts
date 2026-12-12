@@ -87,6 +87,8 @@ export interface TeethEffect {
   lift: number;
   cavity: number;
   feather: number;
+  /** 0..1, absent = 0: prep whiten's maths (src/effects.ts TeethConfig) */
+  neutral?: number;
   mouth: number[];
 }
 

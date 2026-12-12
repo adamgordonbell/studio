@@ -35,6 +35,7 @@ out of range, stops the compile with the reason (`src/effects.ts`).
 | `lift`     | L\* added at strength 1                                              | 12       |
 | `cavity`   | L\* under which a pixel is the inside of the mouth and is left alone | 30       |
 | `feather`  | px of the source either side of the mouth outline                    | 3        |
+| `neutral`  | 0..1: how far whitening goes to a neutral white (below)              | 0        |
 
 The order is fixed: the measured grade, then the look (exposure and white balance, contrast and saturation,
 lift/gamma/gain, then the LUT), then teeth. Teeth comes last, as `prep lut` came before `prep whiten`: a warm look
@@ -102,6 +103,12 @@ studio-render: effects.rs ─▶ image → grade matrix → look.sksl → teeth.
   - b\* loses `strength` of its yellow;
   - a\* loses 0.3 × strength of its red;
   - L\* gains strength × `lift`.
+- **`neutral`.** At the default 0 the maths is `grade-whiten.py`'s, unchanged. Near strength 1 that leaves the
+  teeth pink-lavender: the yellow goes, but 70% of the red stays (on the temporal-video head, strength 1 takes teeth
+  from a\* 13, b\* 18 to a\* 9.7, b\* 0.1, hue 0°). `neutral` scales the red removed from 0.3 to 0.85 × strength,
+  and brings b\* down only to 4 × neutral rather than 0: `neutral: 1` at strength 1 gives a\* ≈ 2, b\* ≈ 4 (hue
+  60–68°), a clean white. All the red out reads mint beside skin, and a\* and b\* both at 0 blue-grey. Use
+  `neutral: 1` from about strength 0.8 up; at 0.6 it is warmer than the default, and either looks fine.
 - **Colour alone can't tell these teeth from the pale lower lip:** teeth measure L\* 45–58, a\* 12–15, and the lip
   L\* 50–64, a\* 11–22. The outline does that work, and the gates only keep the edges clean.
 

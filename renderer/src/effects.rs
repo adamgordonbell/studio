@@ -153,7 +153,8 @@ impl Effects {
             .set("strength", &[t.strength.clamp(0.0, 1.0)])
             .set("lift", &[t.lift])
             .set("cavity", &[t.cavity])
-            .set("feather", &[f]);
+            .set("feather", &[f])
+            .set("neutral", &[t.neutral.clamp(0.0, 1.0)]);
         self.teeth.make_shader(u.data(), &[ChildPtr::from(src)], None)
     }
 

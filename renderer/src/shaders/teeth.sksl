@@ -9,6 +9,7 @@ uniform float strength;
 uniform float lift;       // L* added at strength 1
 uniform float cavity;     // L* under which a pixel is the mouth's inside
 uniform float feather;
+uniform float neutral;    // 0: prep whiten's maths; 1: 0.85 of the red out, and yellow down only to b* 4 (below)
 
 float3 toLinear(float3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4)), step(0.04045, c)); }
 float3 toGamma(float3 c) { return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -56,8 +57,12 @@ half4 main(float2 p) {
                 * (1.0 - smoothstep(18.0, 26.0, lab.y));            // not gums
     float w = m * teeth * strength;
     if (w <= 0.0) return c;
-    lab.z -= w * max(lab.z, 0.0);
-    lab.y -= w * 0.3 * lab.y;
+    // At neutral 0 this is grade-whiten.py: b* loses `strength` of its yellow, a* 0.3 × strength of its red. Near
+    // strength 1 that leaves a* ≈ 9 over b* ≈ 0, a pink that reads lavender beside skin. `neutral` takes most of the
+    // red out with the yellow and keeps a little of each (a* ≈ 2, b* 4); a* to 0 reads mint beside skin, and a* and
+    // b* both to 0 blue-grey.
+    lab.z -= w * max(lab.z - 4.0 * neutral, 0.0);
+    lab.y -= w * (0.3 + 0.55 * neutral) * lab.y;
     lab.x = min(lab.x + w * lift, 100.0);
     return half4(fromLab(lab) * c.a, c.a);
 }

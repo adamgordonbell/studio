@@ -88,6 +88,9 @@ pub struct Teeth {
     pub lift: f32,
     pub cavity: f32,
     pub feather: f32,
+    /// 0..1, absent = 0 (prep whiten's maths): how far the whitening goes to a neutral white (teeth.sksl)
+    #[serde(default)]
+    pub neutral: f32,
     pub mouth: Vec<f32>,
 }
 

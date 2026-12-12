@@ -44,6 +44,14 @@ describe("studio.yaml effects:", () => {
     expect(parseEffects("name: x\n")).toEqual({});
   });
 
+  it("teeth neutral: 0..1, and only there when set (a project without it stamps what it did before)", () => {
+    expect(parseEffects("effects:\n  host:\n    teeth: { strength: 1, neutral: 1 }")).toEqual({
+      host: { teeth: { strength: 1, neutral: 1 } },
+    });
+    expect(() => parseEffects("effects:\n  host:\n    teeth: { strength: 1, neutral: 2 }")).toThrow(/0..1/);
+    expect(parseEffects("effects:\n  host:\n    teeth: { strength: 1 }").host.teeth).not.toHaveProperty("neutral");
+  });
+
   it("a grade with only balance draws no look", () => {
     expect(lookOf({ balance: "off" })).toBeUndefined();
     expect(lookOf({ balance: "auto", saturation: 1.2 })).toEqual({ saturation: 1.2 });
@@ -221,6 +229,9 @@ describe("evaluate: effects on the picture op", () => {
     const t = op.effects[2] as TeethEffect;
     expect(t).toMatchObject({ strength: 0.6, lift: 12, cavity: 30, feather: 3 });
     expect("track" in t).toBe(false);
+    expect("neutral" in t).toBe(false);
+    const [n] = evaluate(comp({ teeth: { ...teeth, neutral: 1 } }), 0, ctx).ops as DrawOp[];
+    expect((n.effects[0] as TeethEffect).neutral).toBe(1);
     expect([t.mouth[0], t.mouth[1]]).toEqual([0.4 * 3840, 0.5 * 2160]);
   });
 

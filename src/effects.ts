@@ -30,6 +30,9 @@ export interface TeethConfig {
   lift?: number;
   cavity?: number;
   feather?: number;
+  /** 0..1: how far whitening goes to a neutral white rather than prep whiten's (0, the default), which leaves
+   *  teeth pink-lavender near strength 1 (docs/effects.md) */
+  neutral?: number;
 }
 export interface EffectsConfig {
   grade?: GradeConfig;
@@ -128,8 +131,8 @@ function gradeConfig(where: string, m: Record<string, Value>): GradeConfig {
 
 function teethConfig(where: string, m: Record<string, Value>): TeethConfig {
   for (const k of Object.keys(m))
-    if (!["strength", "lift", "cavity", "feather"].includes(k))
-      throw new Error(`studio.yaml effects: ${where}.teeth has no "${k}" (strength, lift, cavity, feather)`);
+    if (!["strength", "lift", "cavity", "feather", "neutral"].includes(k))
+      throw new Error(`studio.yaml effects: ${where}.teeth has no "${k}" (strength, lift, cavity, feather, neutral)`);
   const strength = num(`${where}.teeth.strength`, m.strength, 0, 1);
   if (strength === undefined) throw new Error(`studio.yaml effects: ${where}.teeth needs a strength (0..1)`);
   const t: TeethConfig = {
@@ -137,6 +140,7 @@ function teethConfig(where: string, m: Record<string, Value>): TeethConfig {
     lift: num(`${where}.teeth.lift`, m.lift, 0, 40),
     cavity: num(`${where}.teeth.cavity`, m.cavity, 0, 100),
     feather: num(`${where}.teeth.feather`, m.feather, 0, 50),
+    neutral: num(`${where}.teeth.neutral`, m.neutral, 0, 1),
   };
   return Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined)) as TeethConfig;
 }
@@ -195,7 +199,8 @@ export function lookOf(g: GradeConfig | undefined): Omit<LookEffect, "type"> | u
 /** What compile stamps on every entry that shows a recording's picture: the look, and teeth with its track. */
 export interface PictureEffects {
   look?: Omit<LookEffect, "type">;
-  teeth?: Required<TeethConfig> & { track: string };
+  /** `neutral` only when studio.yaml sets it, so a project without it stamps what it did before */
+  teeth?: Required<Omit<TeethConfig, "neutral">> & Pick<TeethConfig, "neutral"> & { track: string };
 }
 
 /**

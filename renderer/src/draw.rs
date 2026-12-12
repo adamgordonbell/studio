@@ -143,7 +143,15 @@ fn layer_paint(opacity: f32, blur: Option<(f32, f32)>, blend: Option<BlendMode>)
 impl Renderer {
     pub fn new(backend: Backend, public: &str, fonts_dir: &str, k: f32) -> Renderer {
         let pool = Pool::new(public, backend.wants_rgba());
-        Renderer { backend, pool, fonts: Fonts::new(fonts_dir), images: HashMap::new(), stills: HashMap::new(), k, upload_s: 0.0 }
+        Renderer {
+            backend,
+            pool,
+            fonts: Fonts::new(fonts_dir),
+            images: HashMap::new(),
+            stills: HashMap::new(),
+            k,
+            upload_s: 0.0,
+        }
     }
 
     fn still(&mut self, src: &str) -> Option<Image> {
@@ -192,9 +200,13 @@ impl Renderer {
         let t = std::time::Instant::now();
         for s in &shown {
             let m = want_mips[&s.track];
-            let fresh = matches!(self.images.get(&s.track), Some((serial, has, _)) if *serial == s.serial && (*has || !m));
+            let fresh =
+                matches!(self.images.get(&s.track), Some((serial, has, _)) if *serial == s.serial && (*has || !m));
             if !fresh {
-                let img = self.pool.picture(&mut self.backend, s, m).ok_or_else(|| anyhow!("{}: upload failed", s.meta.path))?;
+                let img = self
+                    .pool
+                    .picture(&mut self.backend, s, m)
+                    .ok_or_else(|| anyhow!("{}: upload failed", s.meta.path))?;
                 self.images.insert(s.track, (s.serial, m, img));
             }
         }

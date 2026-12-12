@@ -51,7 +51,12 @@ pub struct Bridge {
 impl Bridge {
     /// `device`: the MTLDevice Skia draws on. Returns None (after saying why) when the frame cannot be wrapped.
     pub fn image(
-        &mut self, ctx: &mut DirectContext, device: *mut c_void, m: &Meta, s: &Surface, mips: bool,
+        &mut self,
+        ctx: &mut DirectContext,
+        device: *mut c_void,
+        m: &Meta,
+        s: &Surface,
+        mips: bool,
     ) -> Option<Image> {
         match self.wrap(ctx, device, m, s, mips) {
             Ok(i) => Some(i),
@@ -75,13 +80,24 @@ impl Bridge {
 
     /// One plane of the buffer as a Metal texture, described to Skia. The CVMetalTexture is held by the frame.
     fn plane(
-        cache: &CVMetalTextureCache, s: &Surface, plane: usize, format: MTLPixelFormat,
+        cache: &CVMetalTextureCache,
+        s: &Surface,
+        plane: usize,
+        format: MTLPixelFormat,
     ) -> Result<BackendTexture, String> {
         let (w, h) = (CVPixelBufferGetWidthOfPlane(&s.pb, plane), CVPixelBufferGetHeightOfPlane(&s.pb, plane));
         let mut tex: *mut CVMetalTexture = ptr::null_mut();
         let r = unsafe {
             CVMetalTextureCache::create_texture_from_image(
-                None, cache, &s.pb, None, format, w, h, plane, NonNull::from(&mut tex),
+                None,
+                cache,
+                &s.pb,
+                None,
+                format,
+                w,
+                h,
+                plane,
+                NonNull::from(&mut tex),
             )
         };
         let tex = NonNull::new(tex).filter(|_| r == 0).ok_or(format!("no Metal texture for plane {plane}: {r}"))?;
@@ -112,12 +128,20 @@ impl Bridge {
     /// A 16-bit plane truncated into a new 8-bit texture. The surface is held by the frame: its texture is the
     /// image's plane.
     fn narrowed(
-        &mut self, ctx: &mut DirectContext, s: &Surface, plane: &BackendTexture, chroma: bool,
+        &mut self,
+        ctx: &mut DirectContext,
+        s: &Surface,
+        plane: &BackendTexture,
+        chroma: bool,
     ) -> Result<BackendTexture, String> {
         if self.narrow.is_none() {
             self.narrow = Some(RuntimeEffect::make_for_shader(NARROW, None)?);
         }
-        let (src_ct, dst_ct) = if chroma { (ColorType::R16G16UNorm, ColorType::R8G8UNorm) } else { (ColorType::A16UNorm, ColorType::R8UNorm) };
+        let (src_ct, dst_ct) = if chroma {
+            (ColorType::R16G16UNorm, ColorType::R8G8UNorm)
+        } else {
+            (ColorType::A16UNorm, ColorType::R8UNorm)
+        };
         let src_at = if chroma { AlphaType::Opaque } else { AlphaType::Premul };
         let src = gpu::images::borrow_texture_from(ctx, plane, SurfaceOrigin::TopLeft, src_ct, src_at, None)
             .ok_or("Skia rejected a 16-bit plane")?;
@@ -125,10 +149,24 @@ impl Bridge {
         let child = src.to_shader((TileMode::Clamp, TileMode::Clamp), nearest, None).ok_or("no plane shader")?;
         let pick: [f32; 4] = [0.0, 0.0, 0.0, if chroma { 0.0 } else { 1.0 }];
         let bytes: Vec<u8> = pick.iter().flat_map(|f| f.to_ne_bytes()).collect();
-        let shader = self.narrow.as_ref().unwrap().make_shader(Data::new_copy(&bytes), &[child.into()], None).ok_or("no narrowing shader")?;
+        let shader = self
+            .narrow
+            .as_ref()
+            .unwrap()
+            .make_shader(Data::new_copy(&bytes), &[child.into()], None)
+            .ok_or("no narrowing shader")?;
         let info = ImageInfo::new((plane.width(), plane.height()), dst_ct, AlphaType::Opaque, None);
-        let mut dst = gpu::surfaces::render_target(ctx, gpu::Budgeted::Yes, &info, None, SurfaceOrigin::TopLeft, None, false, None)
-            .ok_or("no 8-bit plane surface")?;
+        let mut dst = gpu::surfaces::render_target(
+            ctx,
+            gpu::Budgeted::Yes,
+            &info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            false,
+            None,
+        )
+        .ok_or("no 8-bit plane surface")?;
         let mut paint = Paint::default();
         paint.set_shader(shader).set_blend_mode(BlendMode::Src);
         dst.canvas().draw_paint(&paint);
@@ -139,7 +177,14 @@ impl Bridge {
         Ok(bt)
     }
 
-    fn wrap(&mut self, ctx: &mut DirectContext, device: *mut c_void, m: &Meta, s: &Surface, mips: bool) -> Result<Image, String> {
+    fn wrap(
+        &mut self,
+        ctx: &mut DirectContext,
+        device: *mut c_void,
+        m: &Meta,
+        s: &Surface,
+        mips: bool,
+    ) -> Result<Image, String> {
         let cache = self.cache(device)?;
         let format = CVPixelBufferGetPixelFormatType(&s.pb);
         let image = match format {
@@ -155,14 +200,25 @@ impl Bridge {
                 let _ = ctx.flush_and_submit();
                 Self::planar(ctx, m, &y, &uv)?
             }
-            f => return Err(format!("pixel format {:?} is not NV12 or P010", String::from_utf8_lossy(&f.to_be_bytes()))),
+            f => {
+                return Err(format!("pixel format {:?} is not NV12 or P010", String::from_utf8_lossy(&f.to_be_bytes())))
+            }
         };
         if !mips {
             return Ok(image);
         }
         let info = ImageInfo::new((m.width, m.height), ColorType::BGRA8888, AlphaType::Opaque, None);
-        let mut flat = gpu::surfaces::render_target(ctx, gpu::Budgeted::Yes, &info, None, SurfaceOrigin::TopLeft, None, true, None)
-            .ok_or("no surface for the mipmapped copy")?;
+        let mut flat = gpu::surfaces::render_target(
+            ctx,
+            gpu::Budgeted::Yes,
+            &info,
+            None,
+            SurfaceOrigin::TopLeft,
+            None,
+            true,
+            None,
+        )
+        .ok_or("no surface for the mipmapped copy")?;
         let mut paint = Paint::default();
         paint.set_blend_mode(BlendMode::Src);
         // linear: at 1:1 luma is exact and chroma is interpolated, as when the planar image is drawn

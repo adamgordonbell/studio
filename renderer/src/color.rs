@@ -7,7 +7,12 @@ pub fn parse(s: &str) -> Color4f {
     if let Some(h) = s.strip_prefix('#') {
         let v = |i: usize, n: usize| u8::from_str_radix(&h[i..i + n], 16).unwrap_or(0) as f32;
         return match h.len() {
-            3 | 4 => c(v(0, 1) * 17.0, v(1, 1) * 17.0, v(2, 1) * 17.0, if h.len() == 4 { v(3, 1) * 17.0 / 255.0 } else { 1.0 }),
+            3 | 4 => c(
+                v(0, 1) * 17.0,
+                v(1, 1) * 17.0,
+                v(2, 1) * 17.0,
+                if h.len() == 4 { v(3, 1) * 17.0 / 255.0 } else { 1.0 },
+            ),
             6 => c(v(0, 2), v(2, 2), v(4, 2), 1.0),
             8 => c(v(0, 2), v(2, 2), v(4, 2), v(6, 2) / 255.0),
             _ => c(0.0, 0.0, 0.0, 1.0),

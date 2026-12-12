@@ -43,7 +43,13 @@ impl RunHandler for Collect {
     fn run_buffer(&mut self, info: &RunInfo) -> Buffer<'_> {
         self.glyphs = vec![0; info.glyph_count];
         self.pos = vec![Point::default(); info.glyph_count];
-        Buffer { glyphs: &mut self.glyphs, positions: &mut self.pos, offsets: None, clusters: None, point: Point::new(self.advance, 0.0) }
+        Buffer {
+            glyphs: &mut self.glyphs,
+            positions: &mut self.pos,
+            offsets: None,
+            clusters: None,
+            point: Point::new(self.advance, 0.0),
+        }
     }
     fn commit_run_buffer(&mut self, info: &RunInfo) {
         for i in 0..self.glyphs.len() {
@@ -76,7 +82,8 @@ impl Fonts {
     /// `dir`: the folder with the Montserrat files (src/renderer/fonts).
     pub fn new(dir: &str) -> Fonts {
         let mgr = FontMgr::new();
-        let shaper = skia_safe::shapers::hb::shape_dont_wrap_or_reorder(mgr.clone()).unwrap_or_else(|| Shaper::new(None));
+        let shaper =
+            skia_safe::shapers::hb::shape_dont_wrap_or_reorder(mgr.clone()).unwrap_or_else(|| Shaper::new(None));
         Fonts { mgr, dir: dir.into(), faces: HashMap::new(), mono: None, shaper }
     }
 
@@ -87,7 +94,10 @@ impl Fonts {
         }
         let path = format!("{}/{}", self.dir, file);
         let bytes = std::fs::read(&path).map_err(|e| anyhow!("caption font {path}: {e} (pass --fonts <dir>)"))?;
-        let tf = self.mgr.new_from_data(skia_safe::Data::new_copy(&bytes), None).ok_or_else(|| anyhow!("{path}: not a font Skia can read"))?;
+        let tf = self
+            .mgr
+            .new_from_data(skia_safe::Data::new_copy(&bytes), None)
+            .ok_or_else(|| anyhow!("{path}: not a font Skia can read"))?;
         self.faces.insert(w, tf.clone());
         Ok(tf)
     }
@@ -128,7 +138,11 @@ impl Fonts {
         for (from, to, has) in runs {
             let part = &text[from..to];
             let first = part.chars().next().unwrap_or(' ');
-            let other = if has { None } else { self.mgr.match_family_style_character("", skia_safe::FontStyle::normal(), &["en"], first as i32) };
+            let other = if has {
+                None
+            } else {
+                self.mgr.match_family_style_character("", skia_safe::FontStyle::normal(), &["en"], first as i32)
+            };
             let (glyphs, xs, advance) = self.shape_run(other.as_ref().unwrap_or(tf), size, part);
             let xs: Vec<f32> = xs.iter().map(|x| x + out.width).collect();
             match other {
@@ -226,7 +240,13 @@ pub fn layout(c: &Caption, fonts: &mut Fonts, badge: &mut dyn FnMut(&str) -> Opt
             let w = img.width() as f32 * h / img.height().max(1) as f32;
             let (_, m) = Fonts::font(&face, fs).metrics();
             let mid = m.x_height / 2.0;
-            items.push(Item { width: w + fs * 0.1, above: h / 2.0 + mid, below: h / 2.0 - mid, space_before, what: What::Badge { image: img, h } });
+            items.push(Item {
+                width: w + fs * 0.1,
+                above: h / 2.0 + mid,
+                below: h / 2.0 - mid,
+                space_before,
+                what: What::Badge { image: img, h },
+            });
             space_before = false;
         }
         let (tf, size, pad_x, pad_y, margin) = if t.code {
@@ -235,7 +255,8 @@ pub fn layout(c: &Caption, fonts: &mut Fonts, badge: &mut dyn FnMut(&str) -> Opt
             (face.clone(), fs, 0.0, 0.0, 0.0)
         };
         let shaped = fonts.shape(&tf, size, &t.text);
-        let (mut above, mut below) = if t.code { strut(&tf, size, c.line_height * size) } else { (strut_above, strut_below) };
+        let (mut above, mut below) =
+            if t.code { strut(&tf, size, c.line_height * size) } else { (strut_above, strut_below) };
         above += pad_y;
         below += pad_y;
         if t.underline.is_some() {
@@ -344,13 +365,21 @@ pub fn draw(canvas: &Canvas, c: &Caption, l: &Laid) {
                     let r = Rect::from_xywh(x, baseline - it.above, it.width - fs * 0.1, *h);
                     // filter: drop-shadow(0 2px 6px rgba(0,0,0,0.5))
                     let shadow = skia_safe::image_filters::drop_shadow(
-                        (0.0, 2.0), (3.0, 3.0), skia_safe::Color::from_argb(128, 0, 0, 0), None, None, None,
+                        (0.0, 2.0),
+                        (3.0, 3.0),
+                        skia_safe::Color::from_argb(128, 0, 0, 0),
+                        None,
+                        None,
+                        None,
                     );
                     let mut p = Paint::default();
                     p.set_image_filter(shadow);
                     canvas.draw_image_rect_with_sampling_options(
-                        image, None, r,
-                        skia_safe::SamplingOptions::new(skia_safe::FilterMode::Linear, skia_safe::MipmapMode::Linear), &p,
+                        image,
+                        None,
+                        r,
+                        skia_safe::SamplingOptions::new(skia_safe::FilterMode::Linear, skia_safe::MipmapMode::Linear),
+                        &p,
                     );
                 }
                 What::Word { token, shaped, face, size, pad_x: px, margin } => {
@@ -365,7 +394,12 @@ pub fn draw(canvas: &Canvas, c: &Caption, l: &Laid) {
                         canvas.translate((-cx, -cy));
                     }
                     if t.code {
-                        let r = Rect::from_ltrb(x + margin, baseline - it.above, x + it.width - margin, baseline + it.below);
+                        let r = Rect::from_ltrb(
+                            x + margin,
+                            baseline - it.above,
+                            x + it.width - margin,
+                            baseline + it.below,
+                        );
                         let mut p = Paint::new(color::parse("rgba(255,255,255,0.12)"), None);
                         p.set_anti_alias(true);
                         canvas.draw_rrect(RRect::new_rect_xy(r, fs * 0.15, fs * 0.15), &p);

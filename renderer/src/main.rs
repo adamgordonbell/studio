@@ -69,7 +69,10 @@ fn run(a: &Args) -> Result<()> {
     let input: Box<dyn BufRead> = if list == "-" {
         Box::new(BufReader::new(std::io::stdin()))
     } else {
-        Box::new(BufReader::with_capacity(1 << 20, std::fs::File::open(list).with_context(|| format!("opening {list}"))?))
+        Box::new(BufReader::with_capacity(
+            1 << 20,
+            std::fs::File::open(list).with_context(|| format!("opening {list}"))?,
+        ))
     };
     let mut lines = input.lines();
     let first = lines.next().ok_or_else(|| anyhow!("{list}: empty draw list"))??;
@@ -115,7 +118,9 @@ fn run(a: &Args) -> Result<()> {
                     from_ms: from as f64 / header.fps * 1000.0,
                     to_ms: to as f64 / header.fps * 1000.0,
                 }),
-                None => bail!("the draw list's header has no fromFrame/toFrame, which the audio needs (or pass --no-audio)"),
+                None => {
+                    bail!("the draw list's header has no fromFrame/toFrame, which the audio needs (or pass --no-audio)")
+                }
             };
             Some(encode::Encoder::start(&v, audio.as_ref())?)
         }
@@ -173,7 +178,11 @@ fn run(a: &Args) -> Result<()> {
             last_note = Instant::now();
             let fps = n as f64 / t_all.elapsed().as_secs_f64();
             let of = count.map(|c| format!("/{c}")).unwrap_or_default();
-            eprint!("{}rendered {n}{of} frames, {fps:.1} fps{}", if tty { "\r" } else { "" }, if tty { "   " } else { "\n" });
+            eprint!(
+                "{}rendered {n}{of} frames, {fps:.1} fps{}",
+                if tty { "\r" } else { "" },
+                if tty { "   " } else { "\n" }
+            );
         }
     }
     target.drain(&mut write)?;

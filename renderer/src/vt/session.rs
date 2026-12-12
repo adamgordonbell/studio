@@ -50,8 +50,13 @@ pub struct Session {
 unsafe impl Send for Session {}
 
 unsafe extern "C-unwind" fn on_frame(
-    refcon: *mut c_void, frame: *mut c_void, status: i32, _flags: VTDecodeInfoFlags, image: *mut CVImageBuffer,
-    _pts: CMTime, _duration: CMTime,
+    refcon: *mut c_void,
+    frame: *mut c_void,
+    status: i32,
+    _flags: VTDecodeInfoFlags,
+    image: *mut CVImageBuffer,
+    _pts: CMTime,
+    _duration: CMTime,
 ) {
     let q = &*(refcon as *const Mutex<Vec<Out>>);
     let pb = if status == 0 { NonNull::new(image).map(|p| CFRetained::retain(p)) } else { None };
@@ -84,7 +89,12 @@ impl Session {
             }
             let mut format: *const CMVideoFormatDescription = ptr::null();
             let r = CMVideoFormatDescriptionCreate(
-                None, fourcc(&c.codec), c.width, c.height, Some(ext.as_opaque()), NonNull::from(&mut format),
+                None,
+                fourcc(&c.codec),
+                c.width,
+                c.height,
+                Some(ext.as_opaque()),
+                NonNull::from(&mut format),
             );
             ensure!(r == 0 && !format.is_null(), "CMVideoFormatDescriptionCreate: {r}");
             let format = CFRetained::from_raw(NonNull::new_unchecked(format as *mut CMVideoFormatDescription));
@@ -103,7 +113,12 @@ impl Session {
             };
             let mut session: *mut VTDecompressionSession = ptr::null_mut();
             let r = VTDecompressionSession::create(
-                None, &format, Some(spec.as_opaque()), Some(attrs.as_opaque()), &record, NonNull::from(&mut session),
+                None,
+                &format,
+                Some(spec.as_opaque()),
+                Some(attrs.as_opaque()),
+                &record,
+                NonNull::from(&mut session),
             );
             if r != 0 || session.is_null() {
                 drop(Box::from_raw(out));
@@ -112,7 +127,9 @@ impl Session {
             let session = CFRetained::from_raw(NonNull::new_unchecked(session));
             let mut using: *const CFBoolean = ptr::null();
             VTSessionCopyProperty(
-                &session, kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder, None,
+                &session,
+                kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                None,
                 &mut using as *mut _ as *mut c_void,
             );
             let hardware = match NonNull::new(using as *mut CFBoolean) {
@@ -129,7 +146,15 @@ impl Session {
         unsafe {
             let mut bb: *mut CMBlockBuffer = ptr::null_mut();
             let r = CMBlockBuffer::create_with_memory_block(
-                None, ptr::null_mut(), data.len(), None, ptr::null(), 0, data.len(), 1, NonNull::from(&mut bb),
+                None,
+                ptr::null_mut(),
+                data.len(),
+                None,
+                ptr::null(),
+                0,
+                data.len(),
+                1,
+                NonNull::from(&mut bb),
             );
             let Some(bb) = NonNull::new(bb).filter(|_| r == 0).map(|p| CFRetained::from_raw(p)) else { return r };
             let r = CMBlockBuffer::replace_data_bytes(NonNull::from(data).cast(), &bb, 0, data.len());
@@ -142,7 +167,15 @@ impl Session {
             let size = data.len();
             let mut sb: *mut CMSampleBuffer = ptr::null_mut();
             let r = CMSampleBuffer::create_ready(
-                None, Some(&bb), Some(&self.format), 1, 1, &timing, 1, &size, NonNull::from(&mut sb),
+                None,
+                Some(&bb),
+                Some(&self.format),
+                1,
+                1,
+                &timing,
+                1,
+                &size,
+                NonNull::from(&mut sb),
             );
             let Some(sb) = NonNull::new(sb).filter(|_| r == 0).map(|p| CFRetained::from_raw(p)) else { return r };
             let mut info = VTDecodeInfoFlags(0);

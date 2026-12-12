@@ -54,7 +54,14 @@ pub fn audio_graph(a: &AudioSpec, first_input: usize) -> (Vec<String>, String) {
         let n = *chans.entry(path.clone()).or_insert_with(|| channels(&path));
         let i = first_input + chains.len();
         let src_at = (t.src_start_ms + (start - t.start_ms)) / 1000.0;
-        inputs.extend(["-ss".into(), format!("{src_at:.6}"), "-t".into(), format!("{:.6}", (end - start) / 1000.0), "-i".into(), path]);
+        inputs.extend([
+            "-ss".into(),
+            format!("{src_at:.6}"),
+            "-t".into(),
+            format!("{:.6}", (end - start) / 1000.0),
+            "-i".into(),
+            path,
+        ]);
         let to_stereo = if n == 1 { "pan=stereo|c0=c0|c1=c0" } else { "aformat=channel_layouts=stereo" };
         // in samples: an output frame is 1600 of them, a millisecond would round a third of one away
         let delay = ((start - a.from_ms) * 48.0).round() as i64;
@@ -94,7 +101,8 @@ impl Encoder {
             c.args(&inputs).args(["-filter_complex", &graph, "-map", "0:v", "-map", "[a]"]);
             c.args(["-c:a", "aac", "-b:a", "320k", "-ar", "48000"]);
         }
-        let to420 = |fmt: &str| format!("scale=out_color_matrix=bt601:out_range=pc:flags=bilinear+accurate_rnd,format={fmt}");
+        let to420 =
+            |fmt: &str| format!("scale=out_color_matrix=bt601:out_range=pc:flags=bilinear+accurate_rnd,format={fmt}");
         let tags = ["-colorspace", "bt470bg", "-color_range", "pc"];
         match v.kind {
             "x264" => {
@@ -176,12 +184,32 @@ mod tests {
     }
     #[test]
     fn a_window_takes_the_part_of_each_track_inside_it() {
-        let tracks = [track("/nope/a.wav", 0.0, 10_000.0, 500.0, 1.0), track("/nope/b.mp3", 4_000.0, 4_500.0, 0.0, 0.5), track("/nope/c.mp3", 9_000.0, 9_500.0, 0.0, 1.0)];
+        let tracks = [
+            track("/nope/a.wav", 0.0, 10_000.0, 500.0, 1.0),
+            track("/nope/b.mp3", 4_000.0, 4_500.0, 0.0, 0.5),
+            track("/nope/c.mp3", 9_000.0, 9_500.0, 0.0, 1.0),
+        ];
         let path = |s: &str| s.to_string();
         let a = AudioSpec { tracks: &tracks, path: &path, from_ms: 2_000.0, to_ms: 6_000.0 };
         let (inputs, graph) = audio_graph(&a, 1);
         // a from 2.5 s of its file for 4 s; b whole, 2 s into the window; c is outside
-        assert_eq!(inputs, ["-ss", "2.500000", "-t", "4.000000", "-i", "/nope/a.wav", "-ss", "0.000000", "-t", "0.500000", "-i", "/nope/b.mp3"]);
+        assert_eq!(
+            inputs,
+            [
+                "-ss",
+                "2.500000",
+                "-t",
+                "4.000000",
+                "-i",
+                "/nope/a.wav",
+                "-ss",
+                "0.000000",
+                "-t",
+                "0.500000",
+                "-i",
+                "/nope/b.mp3"
+            ]
+        );
         assert!(graph.contains("[1:a:0]aresample=48000,aformat=channel_layouts=stereo,volume=1.000000[a1]"), "{graph}");
         assert!(graph.contains("volume=0.500000,adelay=96000S:all=1[a2]"), "{graph}");
         assert!(graph.ends_with("[a1][a2]amix=inputs=2:normalize=0:dropout_transition=0,apad=whole_dur=4.000000,atrim=duration=4.000000[a]"), "{graph}");

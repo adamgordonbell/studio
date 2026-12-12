@@ -153,7 +153,9 @@ impl Target {
 pub mod raster {
     use crate::decode::Meta;
     use anyhow::{anyhow, Result};
-    use skia_safe::{surfaces, AlphaType, Bitmap, Canvas, ColorType, Image, ImageInfo, Picture, PictureRecorder, Rect, Surface};
+    use skia_safe::{
+        surfaces, AlphaType, Bitmap, Canvas, ColorType, Image, ImageInfo, Picture, PictureRecorder, Rect, Surface,
+    };
     use std::collections::BTreeMap;
     use std::sync::mpsc::{channel, Receiver, Sender};
     use std::sync::{Arc, Mutex};
@@ -233,7 +235,16 @@ pub mod raster {
                     })
                 })
                 .collect();
-            Frames { recorder: PictureRecorder::new(), jobs: Some(jobs), done, workers, ready: BTreeMap::new(), spare: vec![], submitted: 0, delivered: 0 }
+            Frames {
+                recorder: PictureRecorder::new(),
+                jobs: Some(jobs),
+                done,
+                workers,
+                ready: BTreeMap::new(),
+                spare: vec![],
+                submitted: 0,
+                delivered: 0,
+            }
         }
 
         pub fn begin(&mut self, info: &ImageInfo) -> &Canvas {
@@ -243,11 +254,22 @@ pub mod raster {
 
         /// Queue the frame just recorded, and hand out what is finished. Waits when as many frames are in the
         /// works as there are threads: that is what holds memory (each waiting frame keeps its decoded pictures).
-        pub fn submit(&mut self, frame: u32, info: &ImageInfo, out: &mut dyn FnMut(u32, &mut Surface) -> Result<()>) -> Result<()> {
-            let picture = self.recorder.finish_recording_as_picture(None).ok_or_else(|| anyhow!("frame {frame}: nothing was recorded"))?;
+        pub fn submit(
+            &mut self,
+            frame: u32,
+            info: &ImageInfo,
+            out: &mut dyn FnMut(u32, &mut Surface) -> Result<()>,
+        ) -> Result<()> {
+            let picture = self
+                .recorder
+                .finish_recording_as_picture(None)
+                .ok_or_else(|| anyhow!("frame {frame}: nothing was recorded"))?;
             let surface = match self.spare.pop() {
                 Some(s) => s,
-                None => Owned(surfaces::raster(info, None, None).ok_or_else(|| anyhow!("no raster surface {}x{}", info.width(), info.height()))?),
+                None => Owned(
+                    surfaces::raster(info, None, None)
+                        .ok_or_else(|| anyhow!("no raster surface {}x{}", info.width(), info.height()))?,
+                ),
             };
             let job = Job { seq: self.submitted, frame, picture, surface };
             self.jobs.as_ref().and_then(|j| j.send(job).ok()).ok_or_else(|| anyhow!("the raster threads are gone"))?;
@@ -340,7 +362,8 @@ pub mod raster {
         fn new(m: &Meta) -> Convert {
             let (kr, kb) = if m.bt601 { (0.299f64, 0.114f64) } else { (0.2126, 0.0722) };
             let kg = 1.0 - kr - kb;
-            let (y_off, y_scale, c_scale) = if m.full_range { (0, 1.0, 1.0) } else { (16, 255.0 / 219.0, 255.0 / 224.0) };
+            let (y_off, y_scale, c_scale) =
+                if m.full_range { (0, 1.0, 1.0) } else { (16, 255.0 / 219.0, 255.0 / 224.0) };
             let (rv, bu) = (2.0 * (1.0 - kr) * c_scale, 2.0 * (1.0 - kb) * c_scale);
             let (gu, gv) = (-bu * kb / kg, -rv * kr / kg);
             let q = |v: f64| (v * (1 << Q) as f64).round() as i32;
@@ -418,7 +441,18 @@ pub mod raster {
     mod tests {
         use super::*;
         fn meta(w: i32, h: i32, alpha: bool, full_range: bool, bt601: bool) -> Meta {
-            Meta { path: String::new(), width: w, height: h, alpha, full_range, bt601, ten_bit: false, out_pix_fmt: "yuv420p", codec: "h264".into(), pix_fmt: "yuv420p".into() }
+            Meta {
+                path: String::new(),
+                width: w,
+                height: h,
+                alpha,
+                full_range,
+                bt601,
+                ten_bit: false,
+                out_pix_fmt: "yuv420p",
+                codec: "h264".into(),
+                pix_fmt: "yuv420p".into(),
+            }
         }
         fn convert(m: &Meta, planes: &[u8]) -> Vec<u8> {
             let mut out = vec![0u8; (m.width * m.height * 4) as usize];
@@ -498,7 +532,13 @@ pub mod metal_backend {
             opts.sharpen_mipmapped_textures = true;
             let ctx = gpu::direct_contexts::make_metal(&backend, &opts)
                 .ok_or_else(|| anyhow!("Skia could not make a Metal context"))?;
-            Ok(Gpu { ctx, device_name: device.name().to_string(), vt: Default::default(), _device: device, _queue: queue })
+            Ok(Gpu {
+                ctx,
+                device_name: device.name().to_string(),
+                vt: Default::default(),
+                _device: device,
+                _queue: queue,
+            })
         }
 
         /// The MTLDevice, for the texture cache VideoToolbox frames are wrapped through.

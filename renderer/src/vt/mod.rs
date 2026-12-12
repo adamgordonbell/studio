@@ -160,6 +160,9 @@ mod tests {
     #[test]
     fn hex_dump() {
         let d = "\n00000000: 0164 0028 ffe1 001f 6764 0028 acb4 03c0  .d.(....gd.(....\n00000010: f8f8 00                                  ...\n";
-        assert_eq!(unhex(d), vec![1, 0x64, 0, 0x28, 0xff, 0xe1, 0, 0x1f, 0x67, 0x64, 0, 0x28, 0xac, 0xb4, 3, 0xc0, 0xf8, 0xf8, 0]);
+        assert_eq!(
+            unhex(d),
+            vec![1, 0x64, 0, 0x28, 0xff, 0xe1, 0, 0x1f, 0x67, 0x64, 0, 0x28, 0xac, 0xb4, 3, 0xc0, 0xf8, 0xf8, 0]
+        );
     }
 }

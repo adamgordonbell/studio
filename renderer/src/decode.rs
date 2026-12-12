@@ -431,7 +431,10 @@ impl Pool {
             match Track::start_vt(id, src, meta.clone(), info, ss) {
                 Ok((t, hardware)) => {
                     if self.vt_said.insert(src.into()) {
-                        eprintln!("decode: {src}: VideoToolbox ({})", if hardware { "hardware" } else { "Apple's software decoder" });
+                        eprintln!(
+                            "decode: {src}: VideoToolbox ({})",
+                            if hardware { "hardware" } else { "Apple's software decoder" }
+                        );
                     }
                     self.stats.vt_starts += 1;
                     return Ok(t);
@@ -594,7 +597,18 @@ mod tests {
     }
     #[test]
     fn full_range_bt601_grey_and_red() {
-        let m = Meta { path: String::new(), width: 2, height: 2, alpha: false, full_range: true, bt601: true, ten_bit: false, out_pix_fmt: "yuvj420p", codec: "h264".into(), pix_fmt: "yuvj420p".into() };
+        let m = Meta {
+            path: String::new(),
+            width: 2,
+            height: 2,
+            alpha: false,
+            full_range: true,
+            bt601: true,
+            ten_bit: false,
+            out_pix_fmt: "yuvj420p",
+            codec: "h264".into(),
+            pix_fmt: "yuvj420p".into(),
+        };
         // Y=76 U=85 V=255 is pure red in JPEG's matrix
         let rgba = planes_to_rgba(&m, &[76, 76, 128, 128, 85, 255]);
         assert!(rgba[0] >= 253 && rgba[1] <= 1 && rgba[2] <= 1, "{:?}", &rgba[..4]);

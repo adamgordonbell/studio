@@ -54,7 +54,15 @@ fn session(m: &Meta, info: &Info) -> Result<Session> {
         (true, false) => P010_VIDEO,
         (true, true) => P010_FULL,
     };
-    let c = Config { codec, atom, extradata: &info.extradata, width: m.width, height: m.height, full_range: m.full_range, format };
+    let c = Config {
+        codec,
+        atom,
+        extradata: &info.extradata,
+        width: m.width,
+        height: m.height,
+        full_range: m.full_range,
+        format,
+    };
     Session::new(&c)
 }
 

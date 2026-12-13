@@ -12,7 +12,7 @@
 // The images all leave together at the block's end: at once (cut, Oren's), fading (fade) or dropping away (drop,
 // the card collages': down and out in 0.15 s).
 import { blockFaces, type TypeContext, type TypeProps } from "./type";
-import { layoutCollage, type CollageLayout } from "./collage-layout";
+import { COLLAGE, collageRefFrame, layoutCollage, type CollageLayout } from "./collage-layout";
 import type { MatteGrid } from "./type-matte";
 import type { DrawOp, FillOp, Op, Rect } from "./types";
 import type { LayerEntry } from "../types/composition";
@@ -60,7 +60,13 @@ export function collageLayout(entry: LayerEntry, c: TypeContext): CollageLayout 
   const known = layouts.get(entry);
   if (known) return known;
   const p = entry.props as unknown as CollageProps;
-  const faces = blockFaces({ faces: p.faces } as TypeProps, entry.startMs, entry.endMs, c);
+  const faces = blockFaces(
+    { faces: p.faces } as TypeProps,
+    entry.startMs,
+    entry.endMs,
+    c,
+    collageRefFrame(entry, c.fps),
+  );
   const g = p.matteGrid;
   const matte = g
     ? { w: g.w, h: g.h, cell: g.cell, frames: g.frames.map((f) => new Uint8Array(Buffer.from(f, "base64"))) }
@@ -97,6 +103,36 @@ export function collageLayout(entry: LayerEntry, c: TypeContext): CollageLayout 
   return out;
 }
 
+/** The biggest moving picture at frame n: the camera. */
+function cameraAt(c: TypeContext, n: number) {
+  return c
+    .picturesAt(n)
+    .filter((o) => !o.still && o.dst.w > 0 && o.dst.h > 0)
+    .sort((a, b) => b.dst.w * b.dst.h - a.dst.w * a.dst.h)[0];
+}
+
+/** How the scene moved since the layout's frame: x' = kx·x + bx, y' = ky·y + by. The layout is made in the block's
+ *  first frame; a zoom, a push or a reframe under the block carries the images with the scene, so the person keeps
+ *  hiding the same part of each and the face stays clear. */
+function pinAt(entry: LayerEntry, tMs: number, c: TypeContext) {
+  const id = { kx: 1, bx: 0, ky: 1, by: 0 };
+  const ref = cameraAt(c, collageRefFrame(entry, c.fps));
+  const cur = cameraAt(c, Math.round((tMs / 1000) * c.fps));
+  if (!ref || !cur) return id;
+  if (ref.src !== cur.src) return id;
+  // frame → recording through ref, recording → frame through cur
+  const ax = ref.crop.w / ref.dst.w;
+  const ay = ref.crop.h / ref.dst.h;
+  const cx = cur.dst.w / cur.crop.w;
+  const cy = cur.dst.h / cur.crop.h;
+  return {
+    kx: ax * cx,
+    bx: cur.dst.x + (ref.crop.x - ref.dst.x * ax - cur.crop.x) * cx,
+    ky: ay * cy,
+    by: cur.dst.y + (ref.crop.y - ref.dst.y * ay - cur.crop.y) * cy,
+  };
+}
+
 /** The ops of a collage entry at composition time `tMs`. */
 export function collageOps(
   entry: LayerEntry,
@@ -125,13 +161,27 @@ export function collageOps(
 
   const ops: Op[] = [];
   const base = { ...where, component: "collage" };
+  const pin = pinAt(entry, tMs, c);
   // in arrival order, so a later image lands on top of an earlier one
   const order = p.images.map((_, i) => i).sort((a, b) => p.images[a].startMs - p.images[b].startMs || a - b);
+  // unless stacked, at most COLLAGE.maxUp up: an image leaves, on a cut, when the one maxUp after it comes
+  const leaves = new Map(
+    p.stack ? [] : order.slice(0, -COLLAGE.maxUp).map((i, k) => [i, p.images[order[k + COLLAGE.maxUp]].startMs]),
+  );
   for (const i of order) {
     const im = p.images[i];
-    const r = lay.images[i];
+    if (tMs >= (leaves.get(i) ?? Infinity)) continue;
+    const placed = lay.images[i];
     const info = c.sources[im.src];
-    if (!r || !info) continue;
+    if (!placed || !info) continue;
+    const r = {
+      ...placed,
+      x: pin.kx * placed.x + pin.bx,
+      y: pin.ky * placed.y + pin.by,
+      w: pin.kx * placed.w,
+      h: pin.ky * placed.h,
+    };
+    const cut = placed.crop ?? { x: 0, y: 0, w: 1, h: 1 };
     const t = (tMs - im.startMs) / 1000;
     if (t < 0) continue;
     let k = 1;
@@ -175,7 +225,12 @@ export function collageOps(
       srcTimeMs: 0,
       srcFrame: 0,
       alpha: !!info.alpha,
-      crop: { x: 0, y: 0, w: info.width, h: info.height },
+      crop: {
+        x: r3(cut.x * info.width),
+        y: r3(cut.y * info.height),
+        w: r3(cut.w * info.width),
+        h: r3(cut.h * info.height),
+      },
       dst,
       cornerRadius: { rx: radius, ry: radius },
       opacity: r3(Math.min(1, opacity)),

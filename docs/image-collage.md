@@ -27,27 +27,27 @@ It is the look of Oren John's talking-head Shorts. The numbers come from measuri
 - **How long.** A range anchor (several bold words) is the natural length, as with `type`: the block holds until
   the last bold word ends, then every image leaves together. `pad=` and `dur=` work as on any overlay. Oren holds an
   image 0.8–4.3 s (median 1.6) and clears them at a sentence end.
-- One block's images are one collage: they add up, and leave together. Start a new block for the next sentence.
+- One block's images are one collage: they add up, two at most (a third replaces the first, in its place, on a cut, as Oren's article gave way to the can; `stack=yes` keeps them all), and leave together. Start a new block for the next sentence.
 
-| Argument      | Does                                                                                                                               |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `at=`         | the spoken word each image enters on, `/` between them                                                                             |
-| `stagger=`    | seconds between images no word times (default: spread over the first half of the block)                                            |
-| `look=flat`   | the default: square corners, no edge, no shadow, upright (Oren's talking-head look)                                                |
-| `look=card`   | rounded corners, a white edge, a soft shadow, tilted 1.5–5° (his conference-talk cards); also changes the default `in=` and `out=` |
-| `in=cut`      | there at once (the default; every Oren image does this)                                                                            |
-| `in=pop`      | up from nothing in two frames while it settles from 92% (0.2 s; the default with `look=card`)                                      |
-| `in=scale`    | grows from nothing with a little overshoot (0.25 s)                                                                                |
-| `in=slide`    | in from the nearest side of the frame (0.3 s)                                                                                      |
-| `in=flash`    | a cut under a white flash that fades (0.2 s)                                                                                       |
-| `out=cut`     | every image gone at once at the block's end (the default)                                                                          |
-| `out=fade`    | they fade out over 0.15 s                                                                                                          |
-| `out=drop`    | they drop down and fade over 0.15 s (the default with `look=card`)                                                                 |
-| `place=wide`  | one big picture across the top (0.74 of the width, at most 2.6 face widths), the head in front of 12–30% of it                     |
-| `size=`       | a factor on every image's size (0–3, default 1)                                                                                    |
-| `stack=yes`   | each image lands partly over the one before (12–40% of it), a pile, instead of keeping apart                                       |
-| `seed=`       | the tilt's seed, with `look=card` (default 7)                                                                                      |
-| `behind=none` | in front of the person instead (`behind=person` is the default)                                                                    |
+| Argument      | Does                                                                                                                                                                                                                          |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `at=`         | the spoken word each image enters on, `/` between them                                                                                                                                                                        |
+| `stagger=`    | seconds between images no word times (default: spread over the first half of the block)                                                                                                                                       |
+| `look=flat`   | the default: square corners, no edge, no shadow, upright (Oren's talking-head look)                                                                                                                                           |
+| `look=card`   | rounded corners, a white edge, a soft shadow, tilted 1.5–5° (his conference-talk cards); also changes the default `in=` and `out=`                                                                                            |
+| `in=cut`      | there at once (the default; every Oren image does this)                                                                                                                                                                       |
+| `in=pop`      | up from nothing in two frames while it settles from 92% (0.2 s; the default with `look=card`)                                                                                                                                 |
+| `in=scale`    | grows from nothing with a little overshoot (0.25 s)                                                                                                                                                                           |
+| `in=slide`    | in from the nearest side of the frame (0.3 s)                                                                                                                                                                                 |
+| `in=flash`    | a cut under a white flash that fades (0.2 s)                                                                                                                                                                                  |
+| `out=cut`     | every image gone at once at the block's end (the default)                                                                                                                                                                     |
+| `out=fade`    | they fade out over 0.15 s                                                                                                                                                                                                     |
+| `out=drop`    | they drop down and fade over 0.15 s (the default with `look=card`)                                                                                                                                                            |
+| `place=wide`  | one big picture across the top, the head in front of 12–30% of it: 0.74 of the width on a portrait frame (at most 2.6 face widths); on a landscape one 0.68 of the width, its middle cut to a band at most 0.36 of the height |
+| `size=`       | a factor on every image's size (0–3, default 1)                                                                                                                                                                               |
+| `stack=yes`   | a pile: each image lands mostly on top of the one before (50–80% of it), offset, and with `look=card` leaning the other way                                                                                                   |
+| `seed=`       | the tilt's seed, with `look=card` (default 7)                                                                                                                                                                                 |
+| `behind=none` | in front of the person instead (`behind=person` is the default)                                                                                                                                                               |
 
 ## How it is placed
 
@@ -55,15 +55,22 @@ Once per block, in the compositor (`src/compositor/collage-layout.ts`; numbers i
 moves while it is up, and an image already placed keeps its place when the next one arrives (the images are placed
 greedily, in the order they enter).
 
-- **The face** comes from the face samples over the block, mapped through the picture that shows the recording (as
-  for `type`). **The person** is the matte grid `type` uses: six frames of the block, a 10 px grid
-  (`src/compositor/type-matte.ts`, made before the draw list is written), the worst frame counting. Without a
-  matte the face box stands in for the head and shoulders.
-- **Size.** A side image covers about 0.8 of the face box's area (Oren: 0.67–0.92 face widths by 1.0–1.3 face
-  heights), its height kept within 10–34% of the frame and its width within 36%. Every place is tried at 100% down
-  to 50%, with smaller costing more.
+- **In the scene.** The layout is made in the block's first frame, and the images are pinned to the scene: when the
+  camera zooms, pushes or reframes under the block, they move and grow with the picture, so the person keeps hiding
+  the same part of each and the face stays clear.
+- **The face** comes from the face samples over the block, mapped through the picture at the block's first frame.
+  **The person** is the matte grid `type` uses: six frames of the block, a 10 px grid
+  (`src/compositor/type-matte.ts`, made before the draw list is written), read through that same first frame's
+  framing, so it holds the person's own moves and not the camera's; the worst frame counts. Without a matte the
+  face box stands in for the head and shoulders.
+- **Size, portrait.** Oren's numbers: a side image covers about 0.8 of the face box's area (0.67–0.92 face widths
+  by 1.0–1.3 face heights), its height kept within 10–34% of the frame and its width within 36%.
+- **Size, landscape.** Face units would leave a wide frame's sides empty, so a side image fills the free space
+  beside the head on its side: that width plus 0.15 face widths tucked behind the head, kept within 30–44% of the
+  frame's width and 62% of its height. Each side is sized and searched on its own.
+- Every place is tried at 100% down to 50%, with smaller costing more.
 - **Where.** Every position on a grid of 1.25% of the frame, inside the margins (portrait: the top 17%, where every
-  Oren image tops out, and below 62%, above the captions; landscape: 5% and 90%) is scored:
+  Oren image tops out, and below 62%, above the captions; landscape: 7% and 90%) is scored:
   - **The face stays clear**: no image over the face box (inset 10% at the sides and 20% from the top, so the
     forehead may be behind an image the hair hides). A place is refused outright.
   - **The person hides 2–12%** of a side image (Oren: median 3%), never more than 25%; with `place=wide`, 12–30%
@@ -71,9 +78,9 @@ greedily, in the order they enter).
   - Close to the head, up by it rather than down by the chest, on **one top line** with the first image, and on the
     other side of the head from the image before (Oren's pairs).
   - **Apart** from the images already up, with a small gap, unless `stack=yes`.
-- **Any framing.** The rules are in face units and frame shares, so a tight landscape webcam (a face 40% of the
-  height) gets images beside the head at eye level and a 9:16 Short gets them above the shoulders. If nowhere is
-  clear, the image goes at half size in a top corner, away from the image before.
+- **Any framing.** A 9:16 Short gets Oren's images above the shoulders; a landscape webcam gets the free space either
+  side of the head, from one top line. If nowhere is clear, the image goes at half size in a top corner, away from
+  the image before.
 - `STUDIO_COLLAGE_DEBUG=1` prints each block's places: box, hidden share, scale, tilt and the word each image
   entered on.
 
@@ -90,8 +97,8 @@ behind the person (any `behind=person` cue) now show behind in the preview too.
 
 ## Not done
 
-- **The camera moving under a block.** The layout is frozen; a zoom or a slow push grows the head over it. The worst
-  matte frame is what is scored, so a slow zoom hides more than the band only at the block's end.
+- **A big zoom under a block** carries the images with the scene, so they can grow past the frame's edge. A cut to a
+  different recording mid-block is not followed (the images stay put).
 - **Images per cue.** Images that build up across several cues are one block with `at=`; there is no "add to the
   collage on screen" verb.
 - **A cut-out's shape.** Its box is what is scored and kept apart, so cut-outs sit a little further from things than

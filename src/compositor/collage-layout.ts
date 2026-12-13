@@ -20,10 +20,20 @@ export const COLLAGE = {
   minH: 0.1,
   maxH: 0.34,
   maxW: 0.36,
-  /** place=wide: one picture across the top, 0.74 of the width (measured 0.64–0.74 W, 2.0–2.6 fw) */
+  /** a landscape frame: Oren's face units would leave the sides of a wide frame empty, so a side image fills the free
+   *  space beside the head instead, tucked `tuck` face widths behind it, at `sideMinW`–`sideMaxW` of the width and at
+   *  most `sideMaxH` of the height */
+  sideMinW: 0.3,
+  sideMaxW: 0.44,
+  sideMaxH: 0.62,
+  tuck: 0.15,
+  /** place=wide: one picture across the top, 0.74 of the width (measured 0.64–0.74 W, 2.0–2.6 fw); portrait keeps
+   *  it within 2.6 fw. A landscape one is 0.68 W, cut to at most `wideMaxH` of the height (its middle kept). */
   wideW: 0.74,
+  wideWLandscape: 0.68,
   wideFw: 2.6,
   wideMaxH: 0.42,
+  wideMaxHLandscape: 0.36,
   /** how much of an image the person hides: side images 1–11% measured (median 3%), wide ones 15–32% */
   band: [0.02, 0.12] as [number, number],
   bandMax: 0.25,
@@ -31,7 +41,7 @@ export const COLLAGE = {
   wideBandMax: 0.36,
   /** margins: portrait (a phone's UI; every Oren image's top is at 0.17–0.19 H), landscape */
   topPortrait: 0.17,
-  topLandscape: 0.05,
+  topLandscape: 0.07,
   sidePortrait: 0.06,
   sideLandscape: 0.03,
   /** an image's bottom stays above this share of the height (the caption lane) */
@@ -41,10 +51,13 @@ export const COLLAGE = {
    *  may be behind an image the hair hides) */
   faceInsetX: 0.1,
   faceInsetTop: 0.2,
+  /** at most this many images up at once, unless stacked: the next one replaces the oldest (Oren: 1 or 2, a pair one
+   *  each side of the head; the WD-40 article replaced by the can) */
+  maxUp: 2,
   /** two images kept this far apart (of the frame's width) unless stacked */
   gap: 0.015,
-  /** stack=yes: the new image covers this share of the one under it */
-  stackCover: [0.12, 0.4] as [number, number],
+  /** stack=yes: the new image covers this share of the one under it (a pile: mostly on top, offset) */
+  stackCover: [0.5, 0.8] as [number, number],
   /** the search: grid steps of the frame, and the scales tried */
   step: 0.0125,
   scales: [1, 0.9, 0.8, 0.7, 0.6, 0.5],
@@ -61,6 +74,8 @@ export interface CollageImageIn {
 export interface PlacedImage extends Rect {
   /** degrees clockwise (look=card) */
   rotation: number;
+  /** the part of the image shown, as shares of its width and height (a landscape place=wide cuts it to fit) */
+  crop?: Rect;
   /** the share of the image the person hides, at the worst frame sampled */
   hidden: number;
   scale: number;
@@ -91,6 +106,11 @@ const intersect = (a: Rect, b: Rect): number =>
   Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
   Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 const grow = (r: Rect, d: number): Rect => ({ x: r.x - d, y: r.y - d, w: r.w + 2 * d, h: r.h + 2 * d });
+
+/** The frame a collage's layout is made in, the scene as it frames it: the block's first. */
+export function collageRefFrame(entry: { startMs: number }, fps: number): number {
+  return Math.round((entry.startMs / 1000) * fps);
+}
 
 /** A small seeded generator (mulberry32), so a block's tilts are the same every frame and every render. */
 function rng(seed: number): () => number {
@@ -163,13 +183,31 @@ export function layoutCollage(
   const size = opts.size ?? 1;
   const rand = rng(opts.seed ?? 7);
 
-  /** an image's size at scale 1: the measured area, kept within the frame's bounds */
-  const baseSize = (im: CollageImageIn): { w: number; h: number } => {
+  /** the free width beside the head, left (-1) and right (+1), to the side margin */
+  const free = (s: number): number => (s < 0 ? head.x - side : W - side - (head.x + head.w));
+
+  /** an image's size at scale 1 (on side `s` of the head, landscape): the measured area, or a landscape frame's free
+   *  space, kept within the frame's bounds; `crop` when the image is cut to fit */
+  const baseSize = (im: CollageImageIn, s: number): { w: number; h: number; crop?: Rect } => {
     const a = im.w / Math.max(1, im.h);
+    if (wide && !portrait) {
+      // as wide as Oren's, cut to a band: the middle of the picture, its full width
+      const w = Math.min(COLLAGE.wideWLandscape * W, W - 2 * side) * size;
+      const h = Math.min(w / a, COLLAGE.wideMaxHLandscape * H);
+      // the image at width w is w/a tall; the box shows h of it
+      const ch = Math.min(1, h / (w / a));
+      return { w, h, crop: { x: 0, y: (1 - ch) / 2, w: 1, h: ch } };
+    }
     if (wide) {
       let w = Math.min(COLLAGE.wideW * W, COLLAGE.wideFw * face.w) * size;
       let h = w / a;
       if (h > COLLAGE.wideMaxH * H) [h, w] = [COLLAGE.wideMaxH * H, COLLAGE.wideMaxH * H * a];
+      return { w, h };
+    }
+    if (!portrait) {
+      let w = Math.max(COLLAGE.sideMinW * W, Math.min(COLLAGE.sideMaxW * W, free(s) + COLLAGE.tuck * face.w)) * size;
+      let h = w / a;
+      if (h > COLLAGE.sideMaxH * H * size) [h, w] = [COLLAGE.sideMaxH * H * size, COLLAGE.sideMaxH * H * size * a];
       return { w, h };
     }
     const area = COLLAGE.sideArea * face.w * face.h * size * size;
@@ -183,67 +221,75 @@ export function layoutCollage(
   const placed: PlacedImage[] = [];
   const stepX = COLLAGE.step * W;
   const stepY = COLLAGE.step * H;
+  // a landscape side image is sized by its side's free space, so each side is its own search
+  const sides = portrait || wide ? [0] : [-1, 1];
   for (const im of imgs) {
-    const b = baseSize(im);
-    let best: { r: Rect; pen: number; hidden: number; scale: number } | undefined;
+    let best: { r: Rect; pen: number; hidden: number; scale: number; crop?: Rect } | undefined;
     const prev = placed[placed.length - 1];
     const prevSide = prev ? Math.sign(prev.x + prev.w / 2 - faceCx) : 0;
-    for (const scale of COLLAGE.scales) {
-      const w = b.w * scale;
-      const h = b.h * scale;
-      for (let y = top; y + h <= bottom + 1e-6; y += stepY)
-        for (let x = side; x + w <= W - side + 1e-6; x += stepX) {
-          const r = { x, y, w, h };
-          if (intersect(r, faceClear) > 0) continue;
-          const hidden = opts.behind === false ? 0 : hiddenOf(r);
-          if (hidden > max) continue;
-          let pen = 0;
-          // apart from the images already up, or (stack=yes) partly over the last one
-          let clash = false;
-          for (const p of placed) {
-            const o = intersect(grow(r, COLLAGE.gap * W * 0.5), grow(p, COLLAGE.gap * W * 0.5));
-            if (!o) continue;
-            if (!opts.stack) clash = true;
-            else if (p !== prev) pen += (4 * intersect(r, p)) / (w * h);
+    for (const onSide of sides)
+      for (const scale of COLLAGE.scales) {
+        const b = baseSize(im, onSide);
+        const w = b.w * scale;
+        const h = b.h * scale;
+        for (let y = top; y + h <= bottom + 1e-6; y += stepY)
+          for (let x = side; x + w <= W - side + 1e-6; x += stepX) {
+            if (onSide && Math.sign(x + w / 2 - faceCx) !== onSide) continue;
+            const r = { x, y, w, h };
+            if (intersect(r, faceClear) > 0) continue;
+            const hidden = opts.behind === false ? 0 : hiddenOf(r);
+            if (hidden > max) continue;
+            let pen = 0;
+            // apart from the images already up, or (stack=yes) partly over the last one
+            let clash = false;
+            // the images still up when this one comes: all of a pile, else the last maxUp - 1
+            const up = opts.stack ? placed : placed.slice(placed.length - (COLLAGE.maxUp - 1));
+            for (const p of up) {
+              const o = intersect(grow(r, COLLAGE.gap * W * 0.5), grow(p, COLLAGE.gap * W * 0.5));
+              if (!o) continue;
+              if (!opts.stack) clash = true;
+              else if (p !== prev) pen += (4 * intersect(r, p)) / (w * h);
+            }
+            if (clash) continue;
+            if (opts.stack && prev) {
+              const share = intersect(r, prev) / Math.min(w * h, prev.w * prev.h);
+              const [a0, a1] = COLLAGE.stackCover;
+              pen += share < a0 ? 1 + 8 * (a0 - share) : share > a1 ? 6 * (share - a1) : 0;
+            }
+            // in the band: the head hides a corner, not the picture
+            pen += hidden > hi ? 10 * (hidden - hi) : hidden < lo ? 2 * (lo - hidden) : 0;
+            // close to the head: the gap between the image and the head, of the face width
+            const gx = Math.max(0, head.x - (x + w), x - (head.x + head.w));
+            const gy = Math.max(0, head.y - (y + h), y - (head.y + head.h));
+            pen += (0.8 * Math.hypot(gx, gy)) / face.w;
+            // a shared top line (Oren's images all top out at one height): the first image's, else the margin
+            const want = placed.length ? placed[0].y : top;
+            pen += (2 * Math.abs(y - want)) / H;
+            // up by the head rather than down by the chest (a landscape side image is as tall as the free space)
+            pen += ((portrait ? 0.5 : 0.15) * Math.max(0, y + h - (face.y + 0.5 * face.h))) / face.h;
+            // the other side of the head from the image before (a pile stays where it is)
+            const s = Math.sign(x + w / 2 - faceCx);
+            if (prev && !wide && !opts.stack && s === prevSide) pen += 0.35;
+            // big rather than small
+            pen += 1.2 * (1 - scale);
+            if (wide) pen += (3 * Math.abs(x + w / 2 - faceCx)) / W;
+            if (!best || pen < best.pen) best = { r, pen, hidden, scale, crop: b.crop };
           }
-          if (clash) continue;
-          if (opts.stack && prev) {
-            const share = intersect(r, prev) / Math.min(w * h, prev.w * prev.h);
-            const [a0, a1] = COLLAGE.stackCover;
-            pen += share < a0 ? 1 + 8 * (a0 - share) : share > a1 ? 6 * (share - a1) : 0;
-          }
-          // in the band: the head hides a corner, not the picture
-          pen += hidden > hi ? 10 * (hidden - hi) : hidden < lo ? 2 * (lo - hidden) : 0;
-          // close to the head: the gap between the image and the head, of the face width
-          const gx = Math.max(0, head.x - (x + w), x - (head.x + head.w));
-          const gy = Math.max(0, head.y - (y + h), y - (head.y + head.h));
-          pen += (0.8 * Math.hypot(gx, gy)) / face.w;
-          // a shared top line (Oren's images all top out at one height): the first image's, else the margin
-          const want = placed.length ? placed[0].y : top;
-          pen += (2 * Math.abs(y - want)) / H;
-          // up by the head rather than down by the chest
-          pen += (0.5 * Math.max(0, y + h - (face.y + 0.5 * face.h))) / face.h;
-          // the other side of the head from the image before
-          const s = Math.sign(x + w / 2 - faceCx);
-          if (prev && !wide && s === prevSide) pen += 0.35;
-          // big rather than small
-          pen += 1.2 * (1 - scale);
-          if (wide) pen += Math.abs(x + w / 2 - faceCx) / W;
-          if (!best || pen < best.pen) best = { r, pen, hidden, scale };
-        }
-    }
+      }
     if (!best) {
       // nowhere clear: the smallest size in the top corner on the side away from the image before (reported)
+      const b = baseSize(im, prevSide < 0 ? 1 : -1);
       const w = b.w * 0.5;
       const h = b.h * 0.5;
       const x = prevSide < 0 ? W - side - w : side;
       best = { r: { x, y: top, w, h }, pen: Infinity, hidden: hiddenOf({ x, y: top, w, h }), scale: 0.5 };
     }
     const s = Math.sign(best.r.x + best.r.w / 2 - faceCx) || 1;
+    const tilt = COLLAGE.tilt[0] + (COLLAGE.tilt[1] - COLLAGE.tilt[0]) * rand();
+    const flip = rand() < 0.25 ? -1 : 1;
+    // a pile's cards lean alternately, so each one reads as a new card on top
     const rotation =
-      opts.look === "card"
-        ? s * (COLLAGE.tilt[0] + (COLLAGE.tilt[1] - COLLAGE.tilt[0]) * rand()) * (rand() < 0.25 ? -1 : 1)
-        : 0;
+      opts.look !== "card" ? 0 : opts.stack && prev ? -(Math.sign(prev.rotation) || s) * tilt : s * tilt * flip;
     const r3 = (n: number) => Math.round(n * 1000) / 1000;
     placed.push({
       x: r3(best.r.x),
@@ -251,6 +297,7 @@ export function layoutCollage(
       w: r3(best.r.w),
       h: r3(best.r.h),
       rotation: r3(rotation),
+      ...(best.crop ? { crop: best.crop } : {}),
       hidden: r3(best.hidden),
       scale: best.scale,
     });

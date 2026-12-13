@@ -266,6 +266,20 @@ D + near was its pick: "the only one where near things clearly move more than fa
 wins on both takes. The defaults stay at 0.06 and 0.3, the subtle end the brief asked for; for a move people should
 notice, `camera push amount=0.10 parallax=0.6` held up with no artefacts on both.
 
+The named moves on the pulumi delivery take (2026-12-13, a fresh Opus judge, five-frame strips shuffled and
+unlabelled, told the person and room are separate layers and that dolly zooms and arcs are on purpose):
+
+| Move               | realism | what it saw                                                                      |
+| ------------------ | ------- | -------------------------------------------------------------------------------- |
+| push, then pullout | 5       | none                                                                             |
+| push               | 4       | none                                                                             |
+| punch              | 3       | the blur believable; the mic, the nearest thing, stays at the room's scale       |
+| arc                | 3       | the mic rides the room, its arm cropped off at the left; a soft patch of plate   |
+| vertigo            | 2       | the room soft at 1.6×; the mic leaves and comes back; the matte lags a fast hand |
+
+The fault in every move that shows is the mic on the room plane: the near layer is off at these amounts because it
+flew past the lens (§ Near). A punch with `near=on` is the next thing to try.
+
 ## Preview
 
 The native preview (`preview --engine=native`) and Remotion draw every move as a plain zoom of the whole picture at
@@ -291,6 +305,10 @@ means a decoder per matte file in `renderer/src/bin/studio-preview` and passing 
 - **The fringe.** The matte is `.balanced` (512 × 384, scaled up): its edge is soft, and on hair against a bright wall a
   faint light fringe can show; `STUDIO_MATTE_FINAL=accurate` makes the final render's matte sharper.
 - **macOS only for analysis** (Vision), as the person matte is.
+- **Vision on the GPU can return noise.** On one Mac after a reboot the person matte came back as blocky streaks for
+  every frame (a chunk about 130 MB against about 3.5 MB for a good one), the same on every run; Vision on the CPU
+  (`usesCPUOnly`) was clean. Nothing checks for it yet: a parallax render with streaks across the person means a
+  bad `out/analysis/*.person.*.mp4`.
 
 ## Depth: a room with depth instead of one plane
 

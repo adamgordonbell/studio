@@ -96,7 +96,8 @@ describe("markup", () => {
       drift: [0.02, 0],
     });
     expect(parseDepthMove(get({ dof: "off", parallax: "1" }))).toEqual({ parallax: 1 });
-    expect(() => parseDepthMove(get({ parallax: "1.5" }))).toThrow(/parallax=/);
+    expect(parseDepthMove(get({ parallax: "1.5" }))).toEqual({ parallax: 1.5 });
+    expect(() => parseDepthMove(get({ parallax: "2.5" }))).toThrow(/parallax=/);
     expect(() => parseDepthMove(get({ parallax: "30%" }))).toThrow(/parallax=/);
     expect(() => parseDepthMove(get({ rack: "2" }))).toThrow(/rack= racks the focus/);
     expect(parseDepthMove(get({ parallax: "0.3", near: "off" }))).toEqual({ parallax: 0.3, near: false });
@@ -104,7 +105,7 @@ describe("markup", () => {
     expect(() => parseDepthMove(get({ near: "yes" }))).toThrow(/near=/);
   });
 
-  it("`camera push` is a slowZoom push of 6%, as a directive and as a cue", () => {
+  it("`camera push` is a slowZoom push of 15% (docs/parallax.md § Moves), as a directive and as a cue", () => {
     const LOC = { start: { offset: 0, line: 1, column: 1 }, end: { offset: 0, line: 1, column: 1 } };
     const ast = {
       videos: [{ name: null, src: "host.mp4" }],
@@ -127,9 +128,12 @@ describe("markup", () => {
     const tl = resolve(ast as never, words);
     expect(tl.phrases[0].directives.camera).toEqual({
       preset: "slowZoom",
-      amount: 0.06,
+      amount: 0.15,
       breathe: false,
       depth: { parallax: 0.3, dof: 5 },
+      move: "push",
+      ease: "in",
+      aim: true,
     });
     const cue = VERB_REGISTRY.camera.toAction({ type: "word", index: 0 } as never, {
       _target: "push",

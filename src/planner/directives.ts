@@ -5,15 +5,7 @@
  * with camera/active state) and per-verb sorted arrays for O(log n) lookup.
  */
 
-import type {
-  CameraDirective,
-  DepthMove,
-  ImgAnimation,
-  ListLayout,
-  ListSide,
-  ListSize,
-  PipAnimation,
-} from "../types/timeline";
+import type { CameraDirective, ImgAnimation, ListLayout, ListSide, ListSize, PipAnimation } from "../types/timeline";
 import { VERB_REGISTRY } from "../verb-registry";
 
 // --- Resolved action (after end time resolution) ---
@@ -219,29 +211,27 @@ export function windowEndAt(windows: LayoutWindow[], startMs: number): number {
   return windows[windows.length - 1].endMs;
 }
 
-/** Extract CameraDirective from a resolved "camera" verb action. */
+/** Extract CameraDirective from a resolved "camera" verb action: the action is the directive (src/camera-moves.ts
+ *  built both), with the planner's own fields left off. Key order is kept, so `cameraEqual` can compare. */
 export function toCameraDirective(action: ResolvedAction): CameraDirective {
-  const { preset, zoom, amount, breathe, period, depth } = action;
-  // `origin="59% 53%"` on a cue; commas stand for spaces, as `> camera origin=` allows
-  const origin = typeof action.origin === "string" ? action.origin.replace(/,/g, " ") : action.origin;
-  // `sfx=` on the cue: the sound on this camera change (src/sfx/cues.ts, docs/sfx.md)
-  const sfx = typeof action.sfx === "string" ? { sfx: action.sfx } : {};
-  if (preset === "slowZoom") {
-    return {
-      preset: "slowZoom",
-      ...(amount != null ? { amount } : {}),
-      ...(breathe != null ? { breathe: breathe as boolean } : {}),
-      ...(period != null ? { period: period as number } : {}),
-      ...(depth != null ? { depth: depth as DepthMove } : {}),
-      ...(zoom != null ? { zoom } : {}),
-      ...(origin != null ? { origin } : {}),
-      ...sfx,
-    };
-  }
-  return {
-    preset: "static" as const,
-    ...(zoom != null ? { zoom } : {}),
-    ...(origin != null ? { origin } : {}),
-    ...sfx,
-  };
+  const keep = new Set(CAMERA_KEYS);
+  return Object.fromEntries(
+    Object.entries(action).filter(([k, v]) => keep.has(k as (typeof CAMERA_KEYS)[number]) && v !== undefined),
+  ) as unknown as CameraDirective;
 }
+
+const CAMERA_KEYS = [
+  "preset",
+  "amount",
+  "breathe",
+  "period",
+  "depth",
+  "move",
+  "ease",
+  "over",
+  "hold",
+  "aim",
+  "zoom",
+  "origin",
+  "sfx",
+] as const;

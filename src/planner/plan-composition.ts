@@ -54,7 +54,7 @@ import {
   mergeIntervals,
   collectChannelIntervals,
 } from "./groups";
-import { planZoomTrack, stampRegionZoom, stampZoom } from "./zoom";
+import { EXIT, planZoomTrack, stampRegionZoom, stampZoom, type CameraCuts } from "./zoom";
 import { planVideoIntervals, toVideoEntries, type VideoInterval } from "./video";
 
 // --- Re-exports (public API consumed by tests and other modules) ---
@@ -437,6 +437,34 @@ function numberOf(v: unknown): number | undefined {
   return typeof v === "number" ? v : undefined;
 }
 
+// --- Step 8: the camera's cuts, for the named moves' way out (docs/parallax.md § Exits) ---
+
+/** Components that cover the whole frame while they show: the camera behind them can change unseen. */
+const COVERING = new Set(["title-card", "list-section-intro"]);
+
+function cameraCuts(ctx: PlanContext): CameraCuts {
+  const cutsMs = [...(ctx.timeline.seamsMs ?? [])];
+  // a change of camera: the recording or the layout differs from the entry before
+  let prev: { src?: string; layout?: unknown } | undefined;
+  for (const e of ctx.videoEntries) {
+    const p = e.props as { src?: string; layout?: unknown };
+    if (prev && (p.src !== prev.src || JSON.stringify(p.layout) !== JSON.stringify(prev.layout)))
+      cutsMs.push(e.startMs);
+    prev = p;
+  }
+  const coveredMs: [number, number][] = ctx.allEntries
+    .filter((e) => {
+      const pos = (e.props as { pos?: unknown }).pos;
+      return (e.component === "shot" && (pos === undefined || pos === "full")) || COVERING.has(e.component);
+    })
+    .map((e) => [e.startMs, e.endMs]);
+  const t = ctx.timeline.tokens;
+  const pausesMs: [number, number][] = [];
+  for (let i = 0; i + 1 < t.length; i++)
+    if (t[i + 1].startMs - t[i].endMs >= EXIT.minPauseMs) pausesMs.push([t[i].endMs, t[i + 1].startMs]);
+  return { cutsMs: cutsMs.sort((a, b) => a - b), coveredMs, pausesMs };
+}
+
 // --- Step 9: Resolve theme ---
 
 function resolveTheme(ctx: PlanContext): Theme {
@@ -753,7 +781,10 @@ export function planComposition(input: PlanInput): Composition {
   ctx.videoEntries = toVideoEntries(videoIntervals);
 
   // Step 8: Compute zoom
-  const zoomTrack = planZoomTrack(resolvedActions, timeline.durationMs, dirIndex.windows);
+  const warnCamera = (msg: string): void => {
+    console.warn(`⚠ ${msg}`);
+  };
+  const zoomTrack = planZoomTrack(resolvedActions, timeline.durationMs, dirIndex.windows, cameraCuts(ctx), warnCamera);
   stampZoom(ctx.videoEntries, zoomTrack);
   // the seam punch (theme.seamPunch) needs the seams on the host's entries, full frame and PiP
   // A seam a switch already lands on (within 120 ms) is covered: no punch there, so the framing

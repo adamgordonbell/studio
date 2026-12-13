@@ -907,12 +907,13 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     toAction: markFromArgs,
   },
   // animated bar and line charts (docs/charts.md, ./verbs-chart.ts): native engine only. A chart holds until its
-  // range anchor ends (or dur=); a point anchor gets 6 s, as long as it takes to draw on and read.
+  // range anchor ends (or dur=); a point anchor gets 6 s, as long as it takes to draw on and read. Its own layer,
+  // over the cards (8) and under the PiP and `transition` (9), so it never renames the transition's layer.
   chart: {
     positional: 2,
     planning: "duration",
     timing: "pad+dur",
-    layer: 9,
+    layer: 8.5,
     maxDurationMs: 20000,
     defaultDurationMs: 6000,
     occupies: ["text"],

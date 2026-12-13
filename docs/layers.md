@@ -62,6 +62,8 @@ text prompt; each would be another name and another analyser.
   stretches are analysed, into a new file added to the index; nothing made earlier is re-encoded.
 - **Where it runs.** On a Mac only, at compile (and before a final render, when `.accurate` is asked for).
   Elsewhere it says why, and the layers are drawn in front.
+- **Noise check.** Every mask is checked before it is used, and every chunk once more after it is written
+  (§ When the matte is noise).
 
 ## Quality
 
@@ -103,6 +105,56 @@ Tried and not kept:
 **Apple Silicon.** These numbers are from an Intel Mac, where Vision runs on the CPU and GPU. On Apple Silicon
 Vision's segmentation runs on the Neural Engine, so the M3 Pro should be much faster at every level. It has not
 been measured.
+
+## When the matte is noise
+
+After a reboot on 2026-12-13, Vision on this Intel Mac's AMD Radeon Pro 5500M returned noise for every frame, at
+`.balanced` and `.accurate`, from the 4K recording and from its proxy: blocky black and white with no shape (a video
+matte), or sparse speckle (a still). At `.fast` it returned an empty mask. Its face detection found no faces, and
+subject lift returned 255 instances of nothing. `usesCPUOnly` gave clean mattes. The encoder keeps noise at ~30× a
+real matte's size (21 MB against 0.7 MB for 10 s), and every layer behind the person shows through it: masked type,
+collages, parallax, photo cards from video, freeze cards.
+
+- **The measure** (`src/tools/matte-check.ts`, the same in the three Swift helpers). The mask is averaged down to
+  384 × 216, and its connected regions of 4 px or more, on and off, are counted, cut at half coverage (blocky noise)
+  and at an eighth (speckle, which averages to a faint grey); the larger count. Over 40 is noise.
+- **Calibration.** 10 s (299 frames) of pulumi-delivery-as-code, recording 860–870 s, `.balanced`, on the GPU and on
+  the CPU, from the proxy and from the 4K recording; and every matte chunk under `~/sandbox/studio-next` (14 files,
+  ~1,400 frames, five recordings, made before the reboot); and a still frame at `.accurate`.
+
+  | Matte                                            | Regions, min–max |
+  | ------------------------------------------------ | ---------------- |
+  | GPU, proxy (every frame at 30 fps)               | 134–397          |
+  | GPU, 4K recording                                | 123–426          |
+  | GPU, still (speckle)                             | 593              |
+  | CPU, proxy and 4K                                | 2–3              |
+  | Every earlier chunk (people, empty frames, PiPs) | 1–9              |
+
+  A crossing count (neighbouring pixels either side of half coverage) and a mid-grey share were tried first: the
+  noise's mostly-white frames came within 2× of the busiest real matte, against 13× for regions.
+- **Fallback.** `person-matte`, `person-matte-still` and `subject-lift` check every mask Vision gives them. On
+  noise, or when the mask is empty and the safe device finds a person in the same frame (checked on the first three
+  empty frames of a run), they make it again on the safe device, and the rest of the run there: the CPU, or for
+  subject lift, which Vision offers no CPU for, a low-power GPU (the Intel UHD 630). Studio prints one line,
+  `⚠ Person matte of head.mp4: Apple Vision on the GPU gave noise, not a matte; made again on the CPU`, and keeps
+  to the safe device until the next reboot (`~/.cache/studio/vision-gpu-noise` holds the boot time).
+  `STUDIO_VISION_DEVICE=safe` starts there.
+- **Cached mattes.** Each chunk in a matte index records the check it passed (`checked`). A chunk without it is
+  checked once (six frames); a chunk of noise is dropped, its file deleted and its stretches taken out of the index,
+  so the next compile makes them again. An empty chunk cannot be told from a stretch with nobody in it, so a cached
+  `.fast` matte made by that GPU is not caught; `.fast` is not used unless asked for. Still mattes (`…still@2`) and
+  cut-outs (`…largest@5`) went up a version instead: each takes a second or two to make again, and a cut-out's noise
+  does not show in the PNG kept.
+- **Speed** (the same 3 s and 10 s of the proxy, one job at a time, ms a frame in Vision):
+
+  | Level       | GPU (noise) | CPU   |
+  | ----------- | ----------- | ----- |
+  | `.fast`     | 86          | 89    |
+  | `.balanced` | 332         | 270   |
+  | `.accurate` | 1,522       | 1,563 |
+
+  On this Intel Mac the CPU is as fast as the GPU was while it gave noise. The healthy GPU's figures are in
+  § Quality, measured under load; whether it was faster than the CPU then was not measured.
 
 ## How it draws
 

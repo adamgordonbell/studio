@@ -15,6 +15,8 @@ export interface MatteChunk {
   file: string;
   rate: number;
   t: number[];
+  /** the noise check it passed (src/tools/matte-check.ts MATTE_CHECK); without it, it is checked before use */
+  checked?: string;
 }
 
 export interface MatteIndex {

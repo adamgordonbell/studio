@@ -13,6 +13,10 @@
 // Keyed by the recording's picture hash, as the mouth track is: a remux keeps it, a new picture is a new matte. Only
 // the stretches a layer marked `behind` is over are analysed (padded); a later stretch is analysed into a new file
 // and added to the index, and nothing already made is re-encoded.
+//
+// Some GPUs make Vision return noise (src/tools/matte-check.ts): the analyser checks every frame and finishes the run
+// on the CPU when it sees it; each chunk is checked again here once (a few frames), and a chunk of noise (one made
+// before the check) is dropped from the index and made again.
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -20,6 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pictureHash } from "../lib/cache";
+import { gpuGaveNoise, isNoise, MATTE_CHECK, matteFileRegions, visionCompute } from "./matte-check";
 import type { MatteIndex } from "../compositor/matte";
 import type { Composition } from "../types/composition";
 
@@ -113,19 +118,38 @@ export function readMatteIndex(file: string): MatteIndex | undefined {
   }
 }
 
-/** Run the analyser over `ranges` (ms of the file) of `video` into `out`: each matte frame's time, and its timing. */
+export interface MatteRun {
+  t: number[];
+  size: [number, number];
+  frames: number;
+  seconds: number;
+  visionSeconds: number;
+  /** "default", or the safe device it ran on ("cpu") */
+  device: string;
+  /** frames that were noise even on the safe device */
+  noisy: number;
+}
+
+/**
+ * Run the analyser over `ranges` (ms of the file) of `video` into `out`: each matte frame's time, and its timing.
+ * On the safe device when the GPU is known to give noise (visionCompute) or `compute` says so; when the GPU gives
+ * noise during the run, the analyser finishes on the safe device and this says so once (gpuGaveNoise).
+ */
 export function runMatte(
   video: string,
   out: string,
   ranges: [number, number][],
   quality: MatteQuality,
-): { t: number[]; size: [number, number]; frames: number; seconds: number; visionSeconds: number } {
+  o: { compute?: "default" | "safe"; log?: (s: string) => void; name?: string } = {},
+): MatteRun {
   const args = [
     video,
     "--out",
     out,
     "--quality",
     quality,
+    "--compute",
+    o.compute ?? visionCompute(),
     ...ranges.flatMap(([a, b]) => ["--range", `${(a / 1000).toFixed(3)}-${(b / 1000).toFixed(3)}`]),
   ];
   const stdout = execFileSync(matteBinary(), args, {
@@ -134,7 +158,15 @@ export function runMatte(
     stdio: ["ignore", "pipe", "inherit"],
   });
   const t: number[] = [];
-  let summary = { done: 0, seconds: 0, vision_seconds: 0, size: [0, 0] as [number, number] };
+  let summary = {
+    done: 0,
+    seconds: 0,
+    vision_seconds: 0,
+    size: [0, 0] as [number, number],
+    device: "default",
+    fallback: false,
+    noisy: 0,
+  };
   for (const line of stdout.split("\n")) {
     if (!line.trim()) continue;
     const j = JSON.parse(line) as { t?: number; done?: number };
@@ -142,13 +174,53 @@ export function runMatte(
     else if (j.t !== undefined) t.push(j.t);
   }
   if (t.length !== summary.done) throw new Error(`person-matte: ${t.length} times for ${summary.done} frames`);
+  if (summary.fallback) gpuGaveNoise(`Person matte of ${o.name ?? path.basename(video)}`, summary.device, o.log);
   return {
     t,
     size: summary.size,
     frames: summary.done,
     seconds: summary.seconds,
     visionSeconds: summary.vision_seconds,
+    device: summary.device ?? "default",
+    noisy: summary.noisy ?? 0,
   };
+}
+
+/** The stretches of the recording a chunk's frames cover (ms), each widened by a gap, so taking them out of the
+ *  index's ranges leaves no sliver at either end. */
+export function chunkStretches(t: number[], gapMs = 100): [number, number][] {
+  const out: [number, number][] = [];
+  for (const x of t) {
+    const last = out.at(-1);
+    if (last && x - last[1] <= gapMs) last[1] = x;
+    else out.push([x, x]);
+  }
+  return out.map(([a, b]) => [a - gapMs, b + gapMs]);
+}
+
+/**
+ * Check the index's chunks not yet checked (MATTE_CHECK): a chunk of noise is dropped, its file deleted and its
+ * stretches taken out of the index's ranges, so they are made again. Whether the index changed.
+ */
+export function checkChunks(index: MatteIndex, analysisDir: string, log?: (s: string) => void): boolean {
+  let changed = false;
+  for (const c of [...index.chunks]) {
+    if (c.checked === MATTE_CHECK) continue;
+    const file = path.join(analysisDir, c.file);
+    if (!existsSync(file)) continue;
+    changed = true;
+    if (!isNoise(matteFileRegions(file, c.t.length, c.rate))) {
+      c.checked = MATTE_CHECK;
+      continue;
+    }
+    (log ?? console.warn)(
+      `⚠ Person matte: ${c.file} is noise (a GPU that gave noise made it): dropped, and made again`,
+    );
+    index.chunks.splice(index.chunks.indexOf(c), 1);
+    index.ranges = missingRanges(index.ranges, chunkStretches(c.t));
+    rmSync(file, { force: true });
+  }
+  return changed;
 }
 
 /**
@@ -191,6 +263,11 @@ export function ensureMatte(
         };
   if (o.publicSrc) index.src = o.publicSrc;
   if (o.publicReadFrom) index.readFrom = o.publicReadFrom;
+  const writeIndex = () => {
+    writeFileSync(`${file}.tmp`, JSON.stringify(index) + "\n");
+    renameSync(`${file}.tmp`, file);
+  };
+  if (checkChunks(index, o.analysisDir, o.log) && existsSync(file)) writeIndex();
   const pad = o.padMs ?? PAD_MS;
   const want = mergeRanges(
     o.rangesMs.map(([a, b]) => [Math.max(0, a - pad), b + pad]),
@@ -208,21 +285,31 @@ export function ensureMatte(
   const chunkName = `${hash}.person.${q}.${n}.mp4`;
   const chunkPath = path.join(o.analysisDir, chunkName);
   const t0 = Date.now();
-  let got;
+  const tmp = `${chunkPath}.tmp.mp4`;
+  let got: MatteRun;
   try {
-    got = runMatte(o.readFrom ?? video, `${chunkPath}.tmp.mp4`, todo, q);
+    const name = path.basename(video);
+    got = runMatte(o.readFrom ?? video, tmp, todo, q, { log: o.log, name });
+    // the analyser checks every frame; this is the same check on what was written, as on any chunk
+    if (got.device === "default" && isNoise(matteFileRegions(tmp, got.frames))) {
+      got = runMatte(o.readFrom ?? video, tmp, todo, q, { compute: "safe", log: o.log, name });
+      gpuGaveNoise(`Person matte of ${name}`, got.device, o.log);
+    }
   } catch (err) {
-    rmSync(`${chunkPath}.tmp.mp4`, { force: true });
+    rmSync(tmp, { force: true });
     throw err;
   }
-  renameSync(`${chunkPath}.tmp.mp4`, chunkPath);
+  if (got.noisy)
+    (o.log ?? console.warn)(
+      `⚠ Person matte of ${path.basename(video)}: ${got.noisy} of ${got.frames} frames look like noise even on ${got.device}`,
+    );
+  renameSync(tmp, chunkPath);
   if (index.chunks.length && (index.size[0] !== got.size[0] || index.size[1] !== got.size[1]))
     throw new Error(`person matte: a new stretch came out ${got.size.join("×")}, the rest ${index.size.join("×")}`);
   index.size = got.size;
-  index.chunks.push({ file: chunkName, rate: 30, t: got.t });
+  index.chunks.push({ file: chunkName, rate: 30, t: got.t, checked: MATTE_CHECK });
   index.ranges = mergeRanges([...index.ranges, ...todo]);
-  writeFileSync(`${file}.tmp`, JSON.stringify(index) + "\n");
-  renameSync(`${file}.tmp`, file);
+  writeIndex();
   const wall = (Date.now() - t0) / 1000;
   o.log?.(
     `Person matte: ${got.frames} frames in ${wall.toFixed(0)} s (${got.frames ? ((wall * 1000) / got.frames).toFixed(0) : "?"} ms a frame, ` +

@@ -127,7 +127,9 @@ the first (his float too, oversized, with no shadow), so the bar moved; ours bea
 
 `look=cutout` lifts each image's subject out of its background with Vision's subject lift
 (`VNGenerateForegroundInstanceMaskRequest`, macOS 14: `scripts/subject-lift.swift`), the one instance that covers
-the most of the image (the runner nearest the camera, not the ones behind). The cut-out is a PNG cut to the
+the most of the image (the runner nearest the camera, not the ones behind); a lift of noise from a bad GPU is made
+again on another device ([layers.md § When the matte is noise](layers.md#when-the-matte-is-noise)).
+The cut-out is a PNG cut to the
 subject's box plus a margin, kept by the image's hash in the analysis folder (`<hash>.lift.png`,
 `src/tools/subject-lift.ts`), with the edges the photo cuts the subject off at and where the subject ends inside
 the margin (`<hash>.lift.json`). It replaces the image after planning, so the image is still timed by its own file

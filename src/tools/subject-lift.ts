@@ -16,12 +16,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Composition } from "../types/composition";
+import { gpuGaveNoise, visionCompute } from "./matte-check";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "subject-lift.swift");
 
-/** What made it: a change to the model or the cut is a new version, and a new cut-out. */
-export const LIFT_ANALYSER = "apple-vision-subject-lift/largest@4";
+/** What made it: a change to the model or the cut is a new version, and a new cut-out. @5: the noise check
+ *  (src/tools/matte-check.ts), so a cut-out a GPU made noise of is made again. */
+export const LIFT_ANALYSER = "apple-vision-subject-lift/largest@5";
 
 export class LiftUnavailableError extends Error {}
 
@@ -71,14 +73,19 @@ export function ensureLift(image: string, analysisDir: string, log?: (s: string)
     // made below
   }
   mkdirSync(analysisDir, { recursive: true });
-  const r = spawnSync(liftBinary(), [image, "--out", png], { encoding: "utf-8" });
+  const r = spawnSync(liftBinary(), [image, "--out", png, "--compute", visionCompute()], { encoding: "utf-8" });
   if (r.status !== 0) throw new LiftUnavailableError((r.stderr || "Vision failed").trim().slice(0, 400));
   const got = JSON.parse(r.stdout.trim().split("\n").pop() ?? "{}") as {
     box: LiftRecord["box"];
     cut?: string[];
     foot?: number;
     seconds?: number;
+    device?: string;
+    fallback?: boolean;
+    noisy?: boolean;
   };
+  if (got.fallback) gpuGaveNoise(`Cut-out of ${path.basename(image)}`, got.device ?? "cpu", log);
+  if (got.noisy) (log ?? console.warn)(`⚠ Cut-out of ${path.basename(image)}: looks like noise even on ${got.device}`);
   writeFileSync(
     json,
     JSON.stringify({

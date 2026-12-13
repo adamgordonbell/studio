@@ -16,12 +16,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MatteUnavailableError } from "./matte";
+import { gpuGaveNoise, visionCompute } from "./matte-check";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "person-matte-still.swift");
 
-/** What made it: a change to the model or the scaling is a new version, and a new matte. */
-export const STILL_ANALYSER = "apple-vision-person-still/accurate@1";
+/** What made it: a change to the model or the scaling is a new version, and a new matte. @2: the noise check
+ *  (src/tools/matte-check.ts), so a matte a GPU made noise of is made again. */
+export const STILL_ANALYSER = "apple-vision-person-still/accurate@2";
 
 /** A still's matte, as the cache keeps it. Boxes are [x, y, w, h] in the image's pixels, y down. */
 export interface StillMatte {
@@ -147,7 +149,14 @@ export function ensureStillMatte(
     o.log?.(`Photo card: ${kind} matte of ${path.basename(image)} (Apple Vision)`);
     const out = execFileSync(
       stillMatteBinary(),
-      [image, "--out", `${png}.tmp.png`, ...(kind === "subject" ? ["--subject", "any"] : [])],
+      [
+        image,
+        "--out",
+        `${png}.tmp.png`,
+        "--compute",
+        visionCompute(),
+        ...(kind === "subject" ? ["--subject", "any"] : []),
+      ],
       { encoding: "utf-8" },
     );
     renameSync(`${png}.tmp.png`, png);
@@ -155,7 +164,15 @@ export function ensureStillMatte(
       size: [number, number];
       person: [number, number, number, number] | null;
       faces: [number, number, number, number][];
+      device?: string;
+      fallback?: boolean;
+      noisy?: boolean;
     };
+    if (r.fallback) gpuGaveNoise(`Photo card: ${kind} matte of ${path.basename(image)}`, r.device ?? "cpu", o.log);
+    if (r.noisy)
+      (o.log ?? console.warn)(
+        `⚠ Photo card: the ${kind} matte of ${path.basename(image)} looks like noise even on ${r.device}`,
+      );
     made = { analyser: STILL_ANALYSER, size: r.size, person: r.person, faces: r.faces, file: path.basename(png) };
   }
   writeFileSync(json, JSON.stringify(made, null, 1) + "\n");

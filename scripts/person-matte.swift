@@ -3,7 +3,7 @@
 // recording's analysis sidecar (.studio/analysis/<picture hash>.person.*); docs/layers.md has the design.
 //
 //   person-matte <video> --out <matte.mp4> [--width 1920] [--quality accurate|balanced|fast] [--crf 18]
-//                [--range a-b]...      a-b in seconds of the file; repeat for several
+//                [--compute default|safe] [--range a-b]...      a-b in seconds of the file; repeat for several
 //
 // ffmpeg decodes (as the renderer does: -copyts, every frame, showinfo for each one's own timestamp), scaled to
 // --width for Vision, which works at its own size anyway (2016 px on the long side at .accurate). The mask is scaled
@@ -13,8 +13,13 @@
 //
 // The matte's frames are numbered, not timed: frame i of the output is at i / 30 s. Lines on stdout, one per frame
 // written, in order:  {"t": ms of the recording}   so frame i of the matte belongs to the i-th line's time.
-// The last line is {"done": frames, "seconds": wall, "vision_seconds": time in Vision, "size": [w, h], "mask": [w, h]}.
+// The last line is {"done": frames, "seconds": wall, "vision_seconds": time in Vision, "size": [w, h], "mask": [w, h],
+// "device": "default" | the safe device's name, "fallback": true when the default device gave noise and the rest
+// was made on the safe one, "noisy": frames that were noise even there}.
+//
+// Every frame's mask is checked for noise (below) before it is used. --compute safe starts on the safe device.
 import Accelerate
+import CoreML
 import CoreVideo
 import Foundation
 import Vision
@@ -34,6 +39,7 @@ var outPath = ""
 var crf = 18
 var quality = VNGeneratePersonSegmentationRequest.QualityLevel.accurate
 var ranges: [(Double, Double)] = []
+var safe = false
 while !args.isEmpty {
     let flag = args.removeFirst()
     guard let value = args.first else { fail("\(flag) wants a value") }
@@ -49,6 +55,7 @@ while !args.isEmpty {
         case "fast": quality = .fast
         default: fail("--quality \(value): accurate, balanced or fast")
         }
+    case "--compute": safe = value == "safe"
     case "--range":
         let p = value.split(separator: "-").compactMap { Double($0) }
         guard p.count == 2, p[1] > p[0] else { fail("--range \(value): want a-b seconds") }
@@ -57,6 +64,96 @@ while !args.isEmpty {
     }
 }
 if outPath.isEmpty { fail("--out <matte.mp4> is required") }
+
+// ---- noise check and the safe device (the same in person-matte.swift, person-matte-still.swift, subject-lift.swift;
+// src/tools/matte-check.ts has the measure and the calibration) ----
+//
+// Some GPUs (an AMD Radeon Pro 5500M, after a reboot) make Vision return noise: blocky black and white with no
+// shape, or sparse speckle. A mask is averaged down to 384 × 216 and its connected regions of 4 px or more, on and
+// off, counted at half coverage and at an eighth: a person and the background are 2 to 9, noise is over 100. Over
+// NOISE_REGIONS is noise, and the request is made again on the safe device: the CPU, or where Vision offers none
+// (subject lift) a low-power GPU. The same GPU at .fast returned an empty mask instead: an empty mask from the
+// default device is made again on the safe one, and when that finds a person (PERSON_COVER of the frame), the
+// default device was wrong.
+let NOISE_REGIONS = 40
+let PERSON_COVER = 0.005
+
+/// Connected regions (4-neighbour, 4 px or more, on and off) of a mask cut at `level`, the mask averaged down to
+/// 384 × 216 (an area average, as ffmpeg's flags=area in matte-check.ts).
+func regions(_ small: [UInt8], _ cw: Int, _ ch: Int, _ level: UInt8) -> Int {
+    var seen = [Bool](repeating: false, count: cw * ch)
+    var stack: [Int] = []
+    var n = 0
+    for s in 0..<(cw * ch) where !seen[s] {
+        let on = small[s] >= level
+        var area = 0
+        seen[s] = true
+        stack.append(s)
+        while let i = stack.popLast() {
+            area += 1
+            let x = i % cw, y = i / cw
+            for j in [x > 0 ? i - 1 : -1, x < cw - 1 ? i + 1 : -1, y > 0 ? i - cw : -1, y < ch - 1 ? i + cw : -1]
+            where j >= 0 && !seen[j] && (small[j] >= level) == on {
+                seen[j] = true
+                stack.append(j)
+            }
+        }
+        if area >= 4 { n += 1 }
+    }
+    return n
+}
+
+/// A mask (OneComponent8, or a 0..1 float mask as subject lift's) measured: its regions cut at half coverage (blocky
+/// noise) and at an eighth (sparse speckle that averages to a faint grey), whichever is more; and the share of it at
+/// least half covered (0: empty).
+func maskCheck(_ pb: CVPixelBuffer) -> (regions: Int, cover: Double) {
+    let cw = 384, ch = 216
+    let isFloat = CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_OneComponent32Float
+    CVPixelBufferLockBaseAddress(pb, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+    let mw = CVPixelBufferGetWidth(pb), mh = CVPixelBufferGetHeight(pb), rb = CVPixelBufferGetBytesPerRow(pb)
+    let base = CVPixelBufferGetBaseAddress(pb)!
+    var small = [UInt8](repeating: 0, count: cw * ch)
+    for ty in 0..<ch {
+        let y0 = ty * mh / ch, y1 = max(y0 + 1, (ty + 1) * mh / ch)
+        for tx in 0..<cw {
+            let x0 = tx * mw / cw, x1 = max(x0 + 1, (tx + 1) * mw / cw)
+            var sum: Float = 0
+            for y in y0..<y1 {
+                let row = base.advanced(by: y * rb)
+                if isFloat {
+                    let r = row.assumingMemoryBound(to: Float32.self)
+                    for x in x0..<x1 { sum += max(0, min(1, r[x])) * 255 }
+                } else {
+                    let r = row.assumingMemoryBound(to: UInt8.self)
+                    for x in x0..<x1 { sum += Float(r[x]) }
+                }
+            }
+            small[ty * cw + tx] = UInt8(sum / Float((y1 - y0) * (x1 - x0)))
+        }
+    }
+    let cover = Double(small.reduce(0) { $0 + ($1 >= 128 ? 1 : 0) }) / Double(cw * ch)
+    return (max(regions(small, cw, ch, 128), regions(small, cw, ch, 32)), cover)
+}
+
+/// Put `req` on the safe device: the CPU, else a low-power GPU, else the last device Vision lists. Its name.
+@discardableResult
+func useSafeDevice(_ req: VNRequest) -> String {
+    if #available(macOS 14.0, *), let devs = try? req.supportedComputeStageDevices[.main], !devs.isEmpty {
+        var pick: MLComputeDevice?
+        for d in devs { if case .cpu = d { pick = d } }
+        if pick == nil { for d in devs { if case .gpu(let g) = d, g.metalDevice.isLowPower { pick = d } } }
+        let d = pick ?? devs.last!
+        req.setComputeDevice(d, for: .main)
+        switch d {
+        case .cpu: return "cpu"
+        case .gpu(let g): return g.metalDevice.name
+        default: return "\(d)"
+        }
+    }
+    req.usesCPUOnly = true
+    return "cpu"
+}
 
 /// The video's size, for the scaled height (even, as the scaler and the encoder want).
 func probeSize(_ path: String) -> (Int, Int) {
@@ -144,6 +241,10 @@ let t0 = Date()
 var visionS = 0.0
 var frames = 0
 var maskSize = (0, 0)
+var device = "default"
+var fallback = false
+var noisy = 0
+var emptyChecks = 0
 let out = FileHandle.standardOutput
 
 /// One frame's matte at W × H, and its time.
@@ -205,10 +306,15 @@ func run(_ from: Double?, _ to: Double?) {
     reader.start()
 
     // one request and one sequence handler per stretch: Vision keeps state between a video's frames
-    let seq = VNSequenceRequestHandler()
-    let req = VNGeneratePersonSegmentationRequest()
-    req.qualityLevel = quality
-    req.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    func request() -> VNGeneratePersonSegmentationRequest {
+        let r = VNGeneratePersonSegmentationRequest()
+        r.qualityLevel = quality
+        r.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        if safe { device = useSafeDevice(r) }
+        return r
+    }
+    var seq = VNSequenceRequestHandler()
+    var req = request()
     var prev: Matte?
     var cur: Matte?
     while let data = readFull(so.fileHandleForReading, frameBytes) {
@@ -229,9 +335,33 @@ func run(_ from: Double?, _ to: Double?) {
         guard let buffer = pb else { fail("could not make a pixel buffer") }
         let tv = Date()
         do { try seq.perform([req], on: buffer) } catch { fail("Vision: \(error)") }
+        var mask = req.results?.first?.pixelBuffer
+        let check = mask.map(maskCheck) ?? (regions: 1, cover: 0)
+        var wrong = check.regions > NOISE_REGIONS
+        if !safe && !wrong && check.cover == 0 && emptyChecks < 3 {
+            // empty: the safe device on this one frame says whether there is a person to find (the first few only;
+            // after that, empty frames the two agree on show the default device is sound)
+            emptyChecks += 1
+            let other = VNGeneratePersonSegmentationRequest()
+            other.qualityLevel = quality
+            other.outputPixelFormat = kCVPixelFormatType_OneComponent8
+            useSafeDevice(other)
+            try? VNImageRequestHandler(cvPixelBuffer: buffer, options: [:]).perform([other])
+            if let m = other.results?.first?.pixelBuffer, maskCheck(m).cover >= PERSON_COVER { wrong = true }
+        }
+        if wrong && !safe {
+            // the default device was wrong: this frame and the rest of the run on the safe one
+            safe = true
+            fallback = true
+            seq = VNSequenceRequestHandler()
+            req = request()
+            do { try seq.perform([req], on: buffer) } catch { fail("Vision: \(error)") }
+            mask = req.results?.first?.pixelBuffer
+        }
+        if wrong, let m = mask, maskCheck(m).regions > NOISE_REGIONS { noisy += 1 }
         visionS += Date().timeIntervalSince(tv)
         let px: [UInt8]
-        if let m = req.results?.first?.pixelBuffer { px = scaled(m) } else { px = [UInt8](repeating: 0, count: W * H) }
+        if let m = mask { px = scaled(m) } else { px = [UInt8](repeating: 0, count: W * H) }
         let next = Matte(t: t, px: px)
         if let c = cur { emit(prev, c, next) }
         prev = cur
@@ -250,6 +380,7 @@ try? encIn.fileHandleForWriting.close()
 enc.waitUntilExit()
 if enc.terminationStatus != 0 { fail("the matte's encoder (ffmpeg) failed: \(enc.terminationStatus)") }
 let summary: [String: Any] = ["done": frames, "seconds": Date().timeIntervalSince(t0), "vision_seconds": visionS,
-                              "size": [W, H], "mask": [maskSize.0, maskSize.1], "source": [srcW, srcH]]
+                              "size": [W, H], "mask": [maskSize.0, maskSize.1], "source": [srcW, srcH],
+                              "device": device, "fallback": fallback, "noisy": noisy]
 out.write(try! JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys]))
 out.write("\n".data(using: .utf8)!)

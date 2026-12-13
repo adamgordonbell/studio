@@ -3,6 +3,7 @@
 
 import { MATTE_NAMES } from "../compositor/matte";
 import type { CompilerTimeline, Phrase, Token, Anchor, Action, Directives, CameraDirective } from "../types/timeline";
+import { parseDepthMove, PUSH_AMOUNT } from "../types/timeline";
 import type { ScriptAST, AudioSegment, VideoDeclaration, CueNode } from "./ast";
 import { VERB_REGISTRY, applyVerbAlias, parseCueArgs, verbKey } from "../verb-registry";
 import type { Args, VerbDef } from "../verb-registry";
@@ -245,6 +246,8 @@ function stampTiming(action: Action, verb: string, reg: VerbDef, args: Args): vo
  */
 export function behindOf(verb: string, raw: string | undefined): string[] | undefined {
   if (raw === undefined) return undefined;
+  // behind=none: in front, for a verb that goes behind by itself (collage)
+  if (raw.trim() === "none") return [];
   const names = [...new Set(raw.split(",").map((s) => s.trim()))].filter(Boolean);
   const unknown = names.filter((n) => !MATTE_NAMES.includes(n));
   if (!names.length || unknown.length)
@@ -272,7 +275,7 @@ function toAction(parsed: ParsedAction): Action | null {
 
   const action = reg.toAction(parsed.anchor, parsed.args);
   stampTiming(action, parsed.verb, reg, parsed.args);
-  const behind = behindOf(parsed.verb, parsed.args.behind);
+  const behind = reg.ownBehind ? undefined : behindOf(parsed.verb, parsed.args.behind);
   // any verb can carry it: the planner copies an action's fields onto its entry's props, where evaluate() reads it
   return behind ? ({ ...action, behind } as unknown as Action) : action;
 }
@@ -285,15 +288,19 @@ function parseCamera(value: string): CameraDirective {
     ...(originMatch ? { origin: originMatch[1].replace(/,/g, " ") } : {}),
   };
 
-  if (value.startsWith("slowZoom")) {
+  // `camera push` is `camera slowZoom breathe=off`, 6% unless amount= says otherwise (docs/parallax.md)
+  const push = /^push(\s|$)/.test(value);
+  if (value.startsWith("slowZoom") || push) {
     const amountMatch = /amount=(\d+\.?\d*)/.exec(value);
     const breatheMatch = /breathe=(on|off)/.exec(value);
     const periodMatch = /period=(\d+\.?\d*)/.exec(value);
+    const depth = parseDepthMove((k) => new RegExp(`(?:^|\\s)${k}=(\\S+)`).exec(value)?.[1]);
     return {
       preset: "slowZoom",
-      ...(amountMatch ? { amount: parseFloat(amountMatch[1]) } : {}),
-      ...(breatheMatch ? { breathe: breatheMatch[1] === "on" } : {}),
+      ...(amountMatch ? { amount: parseFloat(amountMatch[1]) } : push ? { amount: PUSH_AMOUNT } : {}),
+      ...(push ? { breathe: false } : breatheMatch ? { breathe: breatheMatch[1] === "on" } : {}),
       ...(periodMatch ? { period: parseFloat(periodMatch[1]) } : {}),
+      ...(depth ? { depth } : {}),
       ...extras,
     };
   }

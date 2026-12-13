@@ -216,7 +216,13 @@ export function resolveScriptPaths(ast: ScriptAST, projectDir: string): ScriptAS
     for (const item of b.items) {
       const cues = item.type === "cue" ? [item] : item.cues;
       for (const c of cues) {
-        if (takesMedia(c.verb)) {
+        if (c.verb === "collage") {
+          // every image before the first key=value
+          const parts = c.rawArgs.trim().split(/\s+/);
+          const k = parts.findIndex((x) => x.includes("="));
+          const n = k < 0 ? parts.length : k;
+          c.rawArgs = [...parts.slice(0, n).map((x) => resolveMedia(projectDir, x)), ...parts.slice(n)].join(" ");
+        } else if (takesMedia(c.verb)) {
           const m = /^(\S+)(.*)$/s.exec(c.rawArgs.trim());
           if (m && !m[1].includes("=")) c.rawArgs = resolveMedia(projectDir, m[1]) + m[2];
         }

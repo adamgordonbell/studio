@@ -421,9 +421,13 @@ impl App {
                 format!("f{}{}{}{}", f.corner_radius.rx > 0.0, f.border.is_some(), f.shadow.is_some(), f.layers.len())
             }
             Op::Caption(c) => format!("c{}{}{}", c.plate.is_some(), c.stroke_ratio.is_some(), c.text_shadow.is_some()),
-            // an occluder and a text run: the preview draws neither specially (no mattes here; text through type.rs)
+            // an occluder: the picture and its matte (layers.rs); a text run through type.rs
             Op::Occluder(_) => "o".to_string(),
             Op::Text(t) => format!("t{}{}", t.stroke.is_some(), t.shadow.is_some()),
+            // a mark's strokes (stroke.rs): what changes the pipeline is the blend, the shadow and the cap
+            Op::Stroke(s) => format!("s{}{}{}", s.blend.as_deref().unwrap_or(""), s.shadow.is_some(), s.cap),
+            // a chart's line or area (path.rs)
+            Op::Path(p) => format!("p{}{}{}", p.stroke.is_some(), p.fill.is_some(), p.blur.is_some()),
         }
     }
 
@@ -450,15 +454,15 @@ impl App {
         let mut wanted: HashMap<&str, Vec<f64>> = HashMap::new();
         for i in idxs {
             for op in &self.list.frames[i].ops {
-                if let Op::Picture(p) = op {
-                    if p.still {
-                        continue;
-                    }
-                    let t = p.src_time_ms + PICK_LEAD_MS;
-                    let v = wanted.entry(p.src.as_str()).or_default();
-                    if !v.iter().any(|x| (x - t).abs() < 1e-6) {
-                        v.push(t);
-                    }
+                // a picture's frame, and an occluder's matte frame (its picture is a picture op of its own)
+                let (src, t) = match op {
+                    Op::Picture(p) if !p.still => (p.src.as_str(), p.src_time_ms + PICK_LEAD_MS),
+                    Op::Occluder(o) => (o.matte.src.as_str(), o.matte.src_time_ms + PICK_LEAD_MS),
+                    _ => continue,
+                };
+                let v = wanted.entry(src).or_default();
+                if !v.iter().any(|x| (x - t).abs() < 1e-6) {
+                    v.push(t);
                 }
             }
         }
@@ -470,6 +474,7 @@ impl App {
                 .iter()
                 .find_map(|o| match o {
                     Op::Picture(p) if &p.src == src => Some(p.src_time_ms + PICK_LEAD_MS),
+                    Op::Occluder(o) if &o.matte.src == src => Some(o.matte.src_time_ms + PICK_LEAD_MS),
                     _ => None,
                 })
                 .or(w.first().copied());
@@ -484,6 +489,9 @@ impl App {
         self.list.frames[i].ops.iter().all(|op| match op {
             Op::Picture(p) if !p.still => {
                 self.decoders.get(&p.src).map(|d| d.has(p.src_time_ms + PICK_LEAD_MS)).unwrap_or(true)
+            }
+            Op::Occluder(o) => {
+                self.decoders.get(&o.matte.src).map(|d| d.has(o.matte.src_time_ms + PICK_LEAD_MS)).unwrap_or(true)
             }
             _ => true,
         })
@@ -974,19 +982,23 @@ impl App {
         let fi = self.cur;
         let n_ops = self.list.frames[fi].ops.len();
         let mut images: Vec<Option<Image>> = Vec::with_capacity(n_ops);
+        let mut mattes: Vec<Option<Image>> = vec![None; n_ops];
         let mut exact = true;
         let mut used: HashSet<(String, i64, bool)> = HashSet::new();
         // a preview proxy is smaller than the file the list's crops are measured in: scale them to it
         let mut scaled: Option<Frame> = None;
         for oi in 0..n_ops {
-            let op = &self.list.frames[fi].ops[oi];
-            let Op::Picture(p) = op else {
-                images.push(None);
-                continue;
+            // a picture, or an occluder (docs/layers.md): the picture again, cut out by a frame of its matte
+            let (p, matte) = match &self.list.frames[fi].ops[oi] {
+                Op::Picture(p) => (p.clone(), None),
+                Op::Occluder(o) => (o.picture.clone(), Some(o.matte.clone())),
+                _ => {
+                    images.push(None);
+                    continue;
+                }
             };
             if p.still {
-                let src = p.src.clone();
-                images.push(self.r.still(&src));
+                images.push(self.r.still(&p.src));
                 continue;
             }
             let Some(d) = self.decoders.get(&p.src) else {
@@ -1006,49 +1018,71 @@ impl App {
                     p2 = Some(q);
                 }
             }
-            let t = p.src_time_ms + PICK_LEAD_MS;
-            let mips = self.r.wants_mips(p2.as_ref().unwrap_or(p));
-            let (pic, hit) = match d.get(t) {
-                Some(pic) => (Some(pic), true),
-                None => (d.nearest(t), false),
-            };
+            let mips = self.r.wants_mips(p2.as_ref().unwrap_or(&p));
+            let (img, hit) = self.frame_image(&p.src, p.src_time_ms + PICK_LEAD_MS, mips, &mut used);
             exact &= hit;
-            let src = p.src.clone();
             if let Some(q) = p2 {
                 let f = scaled.get_or_insert_with(|| Frame {
                     frame: self.list.frames[fi].frame,
                     ops: self.list.frames[fi].ops.clone(),
                 });
-                f.ops[oi] = Op::Picture(q);
-            }
-            let img = match pic.filter(|p| !p.planes.is_empty()) {
-                Some(pic) => {
-                    let key = (src.clone(), (pic.pts * 1000.0).floor() as i64, mips);
-                    used.insert(key.clone());
-                    if !self.uploads.contains_key(&key) {
-                        let meta = self.decoders[&src].meta.clone();
-                        let t = Instant::now();
-                        if let Some(img) = self.r.backend.picture(&meta, &pic.planes, mips) {
-                            self.uploads.insert(key.clone(), img);
-                        }
-                        self.stats.upload_ms.push(t.elapsed().as_secs_f64() * 1e3);
-                    }
-                    self.uploads.get(&key).cloned()
+                match &mut f.ops[oi] {
+                    Op::Occluder(o) => o.picture = q,
+                    op => *op = Op::Picture(q),
                 }
-                None => None,
-            };
-            let img = img.or_else(|| self.last_img.get(&src).cloned());
-            if let Some(i) = &img {
-                self.last_img.insert(src, i.clone());
+            }
+            if let Some(m) = matte {
+                let small = m.crop.w > 0.0 && p.dst.w * self.r.k / m.crop.w < 0.5 + 1e-4;
+                let (mi, mhit) = self.frame_image(&m.src, m.src_time_ms + PICK_LEAD_MS, small, &mut used);
+                exact &= mhit;
+                mattes[oi] = mi;
             }
             images.push(img);
         }
         self.uploads.retain(|k, _| used.contains(k));
+        self.r.set_mattes(mattes);
         let f = scaled.as_ref().unwrap_or(&self.list.frames[fi]);
         if let Err(e) = self.r.compose(self.surface.canvas(), &self.list.header, f, &images) {
             eprintln!("⚠ preview: frame {}: {e:#}", f.frame);
         }
         exact
+    }
+
+    /// Source `src`'s frame at `t` ms, uploaded (once per frame and mip choice), or the nearest decoded meanwhile;
+    /// true when it is the frame asked for.
+    fn frame_image(
+        &mut self,
+        src: &str,
+        t: f64,
+        mips: bool,
+        used: &mut HashSet<(String, i64, bool)>,
+    ) -> (Option<Image>, bool) {
+        let Some(d) = self.decoders.get(src) else { return (None, true) };
+        let (pic, hit) = match d.get(t) {
+            Some(pic) => (Some(pic), true),
+            None => (d.nearest(t), false),
+        };
+        let img = match pic.filter(|p| !p.planes.is_empty()) {
+            Some(pic) => {
+                let key = (src.to_string(), (pic.pts * 1000.0).floor() as i64, mips);
+                used.insert(key.clone());
+                if !self.uploads.contains_key(&key) {
+                    let meta = self.decoders[src].meta.clone();
+                    let t = Instant::now();
+                    if let Some(img) = self.r.backend.picture(&meta, &pic.planes, mips) {
+                        self.uploads.insert(key.clone(), img);
+                    }
+                    self.stats.upload_ms.push(t.elapsed().as_secs_f64() * 1e3);
+                }
+                self.uploads.get(&key).cloned()
+            }
+            None => None,
+        };
+        let img = img.or_else(|| self.last_img.get(src).cloned());
+        if let Some(i) = &img {
+            self.last_img.insert(src.to_string(), i.clone());
+        }
+        (img, hit)
     }
 
     /// The window: the frame scaled to fit, the timeline and the readout, into the layer's next drawable.

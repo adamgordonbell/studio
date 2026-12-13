@@ -4,6 +4,7 @@
 import { ffprobe } from "./lib/ffprobe-memo";
 import { snapToSeams } from "./compiler/seam-snap";
 import { foldShotSyncs, stampLiveShots, stampShotLengths, stampShotZooms, videoLengthMs } from "./compiler/shot-sync";
+import { stampChartData } from "./compiler/chart-data";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { parse, ParseError } from "./compiler/parse";
@@ -34,6 +35,11 @@ import type { TranscriptCaption } from "./compiler/resolve";
 import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask, PipBounds } from "./types/timeline";
 import type { Composition, OverlayEntry, AudioProps, VideoProps, EntryTiming } from "./types/composition";
 import { applyMattes } from "./layers";
+import { applyPhotoCards } from "./photo-cards";
+import { FREEZE_SRC } from "./verb-registry";
+import { applyParallax } from "./parallax";
+import { applyCutouts } from "./tools/subject-lift";
+import { applyCallouts } from "./callouts/resolve";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
 import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
 import { deckSlides } from "./deck/hash";
@@ -299,6 +305,8 @@ function compilePipeline(
     ast.videos.map((v) => ({ ...v, faces: faceSamplesMap[v.name ?? "default"] })),
   );
   stampShotZooms(compilerTimeline.phrases, projectDir);
+  // charts whose data is a CSV next to the script (docs/charts.md)
+  stampChartData(compilerTimeline.phrases, projectDir);
 
   // Resolve per-video masks: read .json files into structured data, keep .webm as paths.
   const rawMasks = compilerTimeline.rawMasks;
@@ -626,12 +634,44 @@ function compilePipeline(
     if (vd && maskSrcs[vd.name ?? "default"]) fxByPath[maskSrcs[vd.name ?? "default"]] = fx;
   }
   composition = applyEffects(composition, fxByPath);
+  // look=cutout collages: each image's subject lifted out (docs/image-collage.md), drawn in its place
+  composition = span("cut-outs", () =>
+    applyCutouts(composition, {
+      projectDir,
+      analysisDir: sharedOutDir(projectDir, outDir, "analysis"),
+      publicPath: (abs) => toPublicPath(projectDir, abs),
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
   // Layers behind the person (docs/layers.md): a person matte for the recordings under an entry marked behind=person
   composition = span("person matte", () =>
     applyMattes(composition, {
       projectDir,
       outDir,
       // its proxy, when one is already made (a full-quality render's compile makes none: the recording is read)
+      readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
+  // Photo cards (docs/photo-cards.md): each photo's person matte, and its coverage for the layout
+  composition = span("photo cards", () =>
+    applyPhotoCards(composition, {
+      projectDir,
+      outDir,
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
+  // The camera move with depth (docs/parallax.md): a clean plate of the room for the recordings it moves
+  composition = span("parallax plate", () =>
+    applyParallax(composition, {
+      projectDir,
+      outDir,
       readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
       log: (s) => {
         console.log(s);
@@ -663,6 +703,16 @@ function compilePipeline(
 
   stampAudioChannels(composition, projectDir);
   stampCoverFrac(composition, projectDir);
+  // Marks on screenshot cards and the frame (docs/callouts.md): each tied to its card, its text found by OCR
+  composition = span("callouts", () =>
+    applyCallouts(composition, {
+      projectDir,
+      outDir,
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
   // the font files the text is drawn in, with their hashes (docs/fonts.md)
   Object.assign(composition, resolveFonts(projectDir));
 
@@ -1276,9 +1326,11 @@ export function validateAssets(timeline: Timeline, projectDir: string): void {
   if (timeline.mask) paths.add(timeline.mask);
 
   for (const action of timeline.actions) {
-    if ("src" in action && typeof action.src === "string") {
+    // a freeze card's frame comes from the camera at compile (src/photo-cards.ts)
+    if ("src" in action && typeof action.src === "string" && action.src !== FREEZE_SRC) {
       paths.add(action.src);
     }
+    if (action.verb === "collage") for (const img of action.images ?? []) paths.add(img);
   }
 
   const missing = [...paths].filter((p) => !existsSync(path.resolve(projectDir, p)));

@@ -26,6 +26,7 @@ const TARGETS: Record<string, string> = {
   theme: "corporate",
   logo: "logo.png",
   gauge: "",
+  chart: 'bar "A=1 / B=2"',
   screenshot: "x.png",
   mark: "box rect=0,0,1,1",
   stat: '"3.2x"',

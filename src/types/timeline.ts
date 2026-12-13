@@ -1,6 +1,7 @@
 // Shared types for timeline.json
 // Used by both the compiler (output) and renderer (input).
 
+import type { ChartAction } from "./chart";
 import type { TitleFamilyAction } from "./titles";
 
 export type PipShape = "wide" | "square" | "circle";
@@ -674,6 +675,7 @@ export type Action =
   | ListOpenAction
   | TitleAction
   | TypeAction
+  | ChartAction
   | ScreenshotAction
   | MarkAction
   | CollageAction

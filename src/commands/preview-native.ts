@@ -61,7 +61,7 @@ function updatePreviewList(
   const propsPath = propsFor(projectDir, "proxy");
   const composition = JSON.parse(readFileSync(propsPath, "utf-8")) as Composition;
   // the text the renderer shapes before it is drawn (editorial type, photo cards, stat counters, title cards, lower
-  // thirds), as a render does (src/render/native.ts shapeText)
+  // thirds, charts), as a render does (src/render/native.ts shapeText)
   const bin = nativeBinaryPath(ROOT);
   if (existsSync(bin))
     span("shape text", () => {

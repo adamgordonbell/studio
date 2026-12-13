@@ -86,6 +86,7 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | [native-renderer-coverage.md](native-renderer-coverage.md) | What the real compositions use, what the draw list covers, and how each variant scores against Remotion                                                                        |
 | [parallax.md](parallax.md)                                 | The push with depth (`camera push parallax= dof=`): a desk shot as two planes, the clean plate per recording, cost, limits, a monocular-depth trial                            |
 | [transitions.md](transitions.md)                           | Camera switches and PiP transitions: behaviour, timing, motion blur (notation is in msm-spec)                                                                                  |
+| [charts.md](charts.md)                                     | Animated bar and line charts: data inline or from a CSV, draw-on, a highlight on a spoken word, beside the head or full frame                                                  |
 | [photo-cards.md](photo-cards.md)                           | `photo-card`: a still cut into layers by its person matte, big lines between them, one camera move with motion blur                                                            |
 | [descript/docs/](../descript/docs/)                        | Descript integration — edit maps, transcription, CRDT editing, sync workflow                                                                                                   |
 

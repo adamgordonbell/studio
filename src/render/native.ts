@@ -12,6 +12,7 @@ import { probeSources } from "../compositor/probe";
 import { loadMouthTracks } from "../tools/mouth";
 import { finalMattes, loadMattes } from "../tools/matte";
 import { shapeTypeBlocks } from "../compositor/type-shape";
+import { shapeChartBlocks } from "../compositor/chart-shape";
 import { shapeTitleBlocks } from "../compositor/titles-shape";
 import { measureTypeMattes } from "../compositor/type-matte";
 import { measureCollagePlates } from "../compositor/collage-plate";
@@ -239,6 +240,8 @@ const crfFor = (fast: boolean | undefined): number => (fast ? 18 : 14);
 export function shapeText(composition: Composition, bin: string, fontsDir: string): void {
   shapeTypeBlocks(composition, bin, fontsDir);
   shapeTitleBlocks(composition, bin, fontsDir);
+  // charts: their labels and every count-up string (docs/charts.md)
+  shapeChartBlocks(composition, bin, fontsDir);
 }
 
 /**

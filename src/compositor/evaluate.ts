@@ -62,6 +62,7 @@ import { shotClock, shotFade, shotFocus, shotSlideX, shotZoomScale } from "./sho
 import { STACK_CARD, stackBackground, stackCardAt, stackCards, stackCardSize, stackOpacity } from "./stack-geometry";
 import { fullFrameCamera } from "./video-geometry";
 import { typeOps } from "./type";
+import { chartOps } from "./chart";
 import { cardOps, type CardEntry } from "./callout-card";
 import { markOps } from "./callout-mark";
 import { TITLE_COMPONENTS, titleOps } from "./titles";
@@ -117,12 +118,15 @@ const laidOut = (component: string): boolean =>
   component === "collage" ||
   component === "screenshot" ||
   component === "mark" ||
+  component === "chart" ||
   TITLE_COMPONENTS.has(component);
 
 /** Components evaluate() turns into draw ops, and audio (a track, not an op). */
 export const SUPPORTED = new Set([
   ...["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type", "collage", "photo-card"],
   ...["screenshot", "mark"],
+  // animated bar and line charts (./chart.ts)
+  "chart",
   // stat counters, title cards and lower thirds (./titles.ts)
   ...TITLE_COMPONENTS,
 ]);
@@ -1097,9 +1101,10 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
     }
     layer.entries.forEach((entry, index) => {
       if (laidOut(entry.component)) {
-        // editorial type (./type.ts), image collages (./collage.ts), screenshot cards (./callout-card.ts), and stat
-        // counters, title cards and lower thirds (./titles.ts): laid out once per block around the face the pictures
-        // under it show (so left out of those pictures); marks (./callout-mark.ts) draw on a card or the frame
+        // editorial type (./type.ts), image collages (./collage.ts), screenshot cards (./callout-card.ts), stat
+        // counters, title cards and lower thirds (./titles.ts) and charts (./chart.ts): laid out once per block around
+        // the face the pictures under it show (so left out of those pictures); marks (./callout-mark.ts) draw on a
+        // card or the frame
         if (!withType || !localFrame(entry, frame, fps)) return;
         const tctx = {
           width: composition.width,
@@ -1122,6 +1127,7 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
           ops.push(
             ...markOps(entry as { startMs: number; endMs: number; props: Record<string, unknown> }, where, tMs, tctx),
           );
+        else if (entry.component === "chart") ops.push(...chartOps(entry, where, tMs, tctx));
         else ops.push(...titleOps(entry, where, tMs, tctx));
         return;
       }

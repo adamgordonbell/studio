@@ -28,6 +28,7 @@ function bounds(o: Op): Rect | undefined {
     const x1 = Math.max(...o.xs) + 2 * o.size + grow;
     return { x: x0, y: o.y - tall - grow, w: x1 - x0, h: 2 * tall + 2 * grow };
   }
+  if (o.kind === "path") return undefined; // a chart's line (./chart.ts): rare behind a matte, so anywhere
   if (o.rotation) return undefined;
   const grow = o.kind !== "fill" && o.effects.some((e) => e.type === "blur") ? 1e9 : 0;
   return grow ? undefined : o.dst;

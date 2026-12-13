@@ -316,6 +316,8 @@ export interface TypeAction extends TimingOffsets {
   look?: "lines" | "condensed";
   /** white type over a bright background: s1 drop shadow, s2 outline, s3 navy glow, s4 warm white; off */
   contrast?: "s1" | "s2" | "s3" | "s4" | "off";
+  /** the s3 glow's colour (implies contrast=s3): navy, auto (picked from the footage), or a #hex */
+  glow?: string;
   place?: TypePlace;
   /** every line's entrance; without it the block's biggest line pops and the rest wipe */
   in?: TypeEntrance;

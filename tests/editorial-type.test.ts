@@ -4,7 +4,7 @@ import type { AnchorRef, Token } from "../src/types/timeline";
 import { timeTypeWords, typeFaces } from "../src/planner/type-block";
 import { FRONT, layoutBlock, layoutFront, type ShapedLine } from "../src/compositor/type-layout";
 import { layoutWord } from "../src/compositor/type-word";
-import { markContrast, type TypeProps } from "../src/compositor/type";
+import { GLOW, fromOklab, markContrast, pickGlow, toOklab, type TypeProps } from "../src/compositor/type";
 
 const anchor = { phrase: 0, index: 0 } as unknown as AnchorRef;
 
@@ -314,6 +314,114 @@ describe("type automatic contrast", () => {
     const b = lay();
     markContrast(b, [line], props(230, { contrast: "off" }));
     expect(b.lines[0].contrast).toBeUndefined();
+  });
+});
+
+describe("type glow=", () => {
+  const glow = (v: string, extra: Record<string, string> = {}) =>
+    (VERB_REGISTRY.type.toAction(anchor, { _target: "A / B", glow: v, ...extra }) as unknown as { glow?: string }).glow;
+  it("takes navy, auto or a hex colour, and nothing else", () => {
+    expect(glow("auto")).toBe("auto");
+    expect(glow("Navy")).toBe("navy");
+    expect(glow("#1A2A4A")).toBe("#1a2a4a");
+    expect(glow("#123")).toBe("#123");
+    expect(() => glow("blue")).toThrow(/glow=/);
+    expect(() => glow("#12345")).toThrow(/glow=/);
+  });
+  it("is the s3 glow's colour: fine with contrast=s3, a mistake with any other", () => {
+    expect(glow("auto", { contrast: "s3" })).toBe("auto");
+    expect(() => glow("auto", { contrast: "s1" })).toThrow(/contrast=s1/);
+    expect(() => glow("navy", { contrast: "off" })).toThrow(/contrast=off/);
+    expect(() => VERB_REGISTRY.type.toAction(anchor, { _target: "A / *B*", style: "front", glow: "auto" })).toThrow(
+      /glow=/,
+    );
+  });
+});
+
+describe("type glow=auto, the colour pick", () => {
+  /** white type's WCAG contrast against a #RRGGBB */
+  const contrastWithWhite = (hex: string) => {
+    const lum = [1, 3, 5]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    return 1.05 / (lum + 0.05);
+  };
+  const hue = (hex: string) => {
+    const [, a, b] = toOklab([1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)));
+    return (Math.atan2(b, a) * 180) / Math.PI;
+  };
+  const many = (c: number[], n = 50) => Array.from({ length: n }, () => c);
+  const hexOf = (c: number[]) => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  it("over a pale blue sky, a dark blue near S3's navy", () => {
+    const g = pickGlow(many([170, 200, 235]));
+    expect(g).toMatch(/^#[0-9A-F]{6}$/);
+    expect(Math.abs(hue(g) - hue(GLOW.navy))).toBeLessThan(20);
+    expect(contrastWithWhite(g)).toBeGreaterThanOrEqual(GLOW.minContrast);
+  });
+  it("over warm footage, a dark warm tone: the footage's hue, dark enough for white type", () => {
+    const g = pickGlow(many([200, 120, 70]));
+    expect(Math.abs(hue(g) - hue("#C87846"))).toBeLessThan(20);
+    expect(contrastWithWhite(g)).toBeGreaterThanOrEqual(GLOW.minContrast);
+    const [r, , b] = [1, 3, 5].map((i) => parseInt(g.slice(i, i + 2), 16));
+    expect(r).toBeGreaterThan(b);
+  });
+  it("over grey, black or white, or nothing at all, navy", () => {
+    expect(pickGlow(many([128, 128, 128]))).toBe(GLOW.navy);
+    expect(pickGlow(many([5, 5, 8]))).toBe(GLOW.navy);
+    expect(pickGlow(many([255, 255, 255]))).toBe(GLOW.navy);
+    expect(pickGlow([])).toBe(GLOW.navy);
+  });
+  it("weights the bright and the saturated: a little blue sky outvotes a lot of grey wall", () => {
+    const g = pickGlow([...many([120, 120, 118], 80), ...many([150, 190, 240], 20)]);
+    expect(g).not.toBe(GLOW.navy);
+    expect(Math.abs(hue(g) - hue(GLOW.navy))).toBeLessThan(25);
+  });
+  it("takes the dominant hue of two, not a grey or a third hue between them", () => {
+    // a street: more blue sky than red brick behind the type
+    const sky = fromOklab([0.7, -0.02, -0.05]);
+    const brick = fromOklab([0.5, 0.06, 0.04]);
+    const g = pickGlow([...many(sky, 60), ...many(brick, 40)]);
+    expect(Math.abs(hue(g) - hue(hexOf(sky)))).toBeLessThan(15);
+    const g2 = pickGlow([...many(sky, 20), ...many(brick, 80)]);
+    expect(Math.abs(hue(g2) - hue(hexOf(brick)))).toBeLessThan(15);
+  });
+  it("holds the chroma to a muted band, however loud the footage", () => {
+    const [L, a, b] = toOklab([1, 3, 5].map((i) => parseInt(pickGlow(many([0, 255, 0])).slice(i, i + 2), 16)));
+    expect(Math.hypot(a, b)).toBeLessThanOrEqual(GLOW.chroma[1] + 0.01);
+    expect(L).toBeLessThanOrEqual(GLOW.lightness + 0.01);
+  });
+});
+
+describe("type glow=, drawn", () => {
+  const line: ShapedLine = shaped("SKY");
+  const W = 192;
+  const H = 108;
+  const grid = (bytes: Buffer) => ({ w: W, h: H, cell: 10, tMs: [0], frames: [bytes.toString("base64")] });
+  const rgb = (c: number[]) => Buffer.from(Array.from({ length: W * H }, () => c).flat());
+  const props = (extra: Partial<TypeProps>) =>
+    ({ lines: [], lumaGrid: grid(Buffer.alloc(W * H, 200)), ...extra }) as unknown as TypeProps;
+  const lay = () => layoutFront([line], [0], [], 1920, 1080);
+  it("glow= makes every bright line s3, in the asked colour", () => {
+    const hexed = lay();
+    markContrast(hexed, [line], props({ glow: "#1a2a4a" }));
+    expect(hexed.lines[0].contrast).toBe("s3");
+    expect(hexed.lines[0].glow).toBe(`rgba(26,42,74,${GLOW.alpha})`);
+    const navy = lay();
+    markContrast(navy, [line], props({ glow: "navy" }));
+    expect(navy.lines[0].contrast).toBe("s3");
+    expect(navy.lines[0].glow).toBeUndefined();
+  });
+  it("glow=auto picks from the colour grid once for the block, and stays navy without one", () => {
+    const warm = lay();
+    markContrast(warm, [line], props({ glow: "auto", colorGrid: grid(rgb([210, 130, 80])) }));
+    expect(warm.lines[0].contrast).toBe("s3");
+    expect(warm.glow).toBe(pickGlow([[210, 130, 80]]));
+    expect(warm.lines[0].glow).toMatch(/^rgba\(/);
+    const none = lay();
+    markContrast(none, [line], props({ glow: "auto" }));
+    expect(none.lines[0].contrast).toBe("s3");
+    expect(none.lines[0].glow).toBeUndefined();
   });
 });
 

@@ -78,29 +78,30 @@ Shorts; the research is in `~/para/projects/studio-next/research/r6-editorial-ty
 
 Each line enters as its first word is spoken.
 
-| Argument                | Does                                                                                                                                                                              |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `place=auto`            | the default: the leading lines go up by the head and behind the person, the rest on the chest in front. Which lines go up, how low, how big and how far aside is searched (below) |
-| `place=above`           | every line above the brow, in front                                                                                                                                               |
-| `place=behind`          | every line up by the head, behind the person                                                                                                                                      |
-| `place=below`           | every line on the chest, in front                                                                                                                                                 |
-| `in=wipe`               | left to right behind a soft edge, clearing a slight blur (0.3 s). The default, except for a line behind the head                                                                  |
-| `in=stretch`            | the line arrives stretched 1.9× tall and smeared, and settles (0.2 s). The default for a line behind the head                                                                     |
-| `in=blur`               | letters arrive left to right, each out of a blur (0.3 s)                                                                                                                          |
-| `in=focus`              | the line (or word) sharpens out of a blur, settling from 108% (0.23 s)                                                                                                            |
-| `by=word`               | each word enters on its own spoken word, instead of the whole line on its first                                                                                                   |
-| `font=serif`            | the default: Noto Serif Display ExtraCondensed Black, −0.04 em tracking. `font=sans`: Montserrat Black                                                                            |
-| `color=`                | CSS colour (default `#FAF8F2`, an off-white)                                                                                                                                      |
-| `stroke=`               | an outline round each letter, 0.035 em wide, in this colour; `stroke=on` is near-black. For type that has to read over both a bright sky and a dark shirt                         |
-| `shadow=`               | a soft drop shadow (0.05 em blur, 0.025 em down) in this colour; `shadow=on` is black at 55%. The reference uses only a faint one, over a plain wall                              |
-| `occlude=more` / `less` | let the person hide more (30–55%) or less (5–25%) of a behind line than the default 15–40%                                                                                        |
-| `gap=head`              | in a tight framing, a behind line of two words or more goes smaller and opens its word gap round the head (below)                                                                 |
-| `*LINE*`                | a starred line is the block's key line: in a tight framing the word look puts it behind the head and the rest small in front (below)                                              |
-| `look=lines`            | in a tight framing, keep the block layout instead of the word look                                                                                                                |
-| `look=condensed`        | in a tight framing, the word look in Anton (condensed) with a dark outline: R14's F                                                                                               |
-| `contrast=`             | white type over a bright background: `s1` soft drop shadow (the default, automatic), `s2` outline, `s3` navy glow, `s4` warm white, `off`                                         |
-| `nudge=`                | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.05,0/0,-0.02"` (an empty part leaves a line where it is)                              |
-| `behind=`               | the mattes a behind line goes behind ([layers.md](layers.md)). It defaults to `person` except with `place=above` or `below`                                                       |
+| Argument                | Does                                                                                                                                                                                     |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `place=auto`            | the default: the leading lines go up by the head and behind the person, the rest on the chest in front. Which lines go up, how low, how big and how far aside is searched (below)        |
+| `place=above`           | every line above the brow, in front                                                                                                                                                      |
+| `place=behind`          | every line up by the head, behind the person                                                                                                                                             |
+| `place=below`           | every line on the chest, in front                                                                                                                                                        |
+| `in=wipe`               | left to right behind a soft edge, clearing a slight blur (0.3 s). The default, except for a line behind the head                                                                         |
+| `in=stretch`            | the line arrives stretched 1.9× tall and smeared, and settles (0.2 s). The default for a line behind the head                                                                            |
+| `in=blur`               | letters arrive left to right, each out of a blur (0.3 s)                                                                                                                                 |
+| `in=focus`              | the line (or word) sharpens out of a blur, settling from 108% (0.23 s)                                                                                                                   |
+| `by=word`               | each word enters on its own spoken word, instead of the whole line on its first                                                                                                          |
+| `font=serif`            | the default: Noto Serif Display ExtraCondensed Black, −0.04 em tracking. `font=sans`: Montserrat Black                                                                                   |
+| `color=`                | CSS colour (default `#FAF8F2`, an off-white)                                                                                                                                             |
+| `stroke=`               | an outline round each letter, 0.035 em wide, in this colour; `stroke=on` is near-black. For type that has to read over both a bright sky and a dark shirt                                |
+| `shadow=`               | a soft drop shadow (0.05 em blur, 0.025 em down) in this colour; `shadow=on` is black at 55%. The reference uses only a faint one, over a plain wall                                     |
+| `occlude=more` / `less` | let the person hide more (30–55%) or less (5–25%) of a behind line than the default 15–40%                                                                                               |
+| `gap=head`              | in a tight framing, a behind line of two words or more goes smaller and opens its word gap round the head (below)                                                                        |
+| `*LINE*`                | a starred line is the block's key line: in a tight framing the word look puts it behind the head and the rest small in front (below)                                                     |
+| `look=lines`            | in a tight framing, keep the block layout instead of the word look                                                                                                                       |
+| `look=condensed`        | in a tight framing, the word look in Anton (condensed) with a dark outline: R14's F                                                                                                      |
+| `contrast=`             | white type over a bright background: `s1` soft drop shadow (the default, automatic), `s2` outline, `s3` navy glow, `s4` warm white, `off`                                                |
+| `glow=`                 | S3's glow, in `navy` (S3 as it was), `auto` (a dark tone picked from the footage behind the type) or a colour (`glow=#1a2a4a`). Implies `contrast=s3`; any other `contrast=` is an error |
+| `nudge=`                | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.05,0/0,-0.02"` (an empty part leaves a line where it is)                                     |
+| `behind=`               | the mattes a behind line goes behind ([layers.md](layers.md)). It defaults to `person` except with `place=above` or `below`                                                              |
 
 ### How the masked layout is placed
 
@@ -241,6 +242,19 @@ entrance. Sheets now sample a block after its last word has settled.
   - A block that sets its own `shadow=` or `stroke=` is left alone.
   - `STUDIO_TYPE_CONTRAST` overrides the default style. `STUDIO_TYPE_CONTRAST_SHARE=-1` marks every line, for a
     sheet.
+- **The glow's colour (`glow=`).** S1 stays the default; S3 is a choice per video, made on its type cues. Navy
+  suits a street shot's sky, but other footage may want another tint, so `glow=` sets it: `navy`, a colour, or
+  `auto`. The text stays white.
+  - `glow=auto` reads the picture's colour on the matte's grid at the sampled frames (`props.colorGrid`, only for
+    a block that asks for it). The hue is the background's dominant one: the cells under each line's ink and half a
+    cap height round it, the person's cells left out, every sampled frame pooled, into a hue histogram weighted by
+    chroma times lightness. Its peak (smoothed over ±30°) wins, so a street's blue sky and red brick give one of the
+    two rather than a grey between them.
+  - The glow takes that hue at S3 navy's lightness (OKLab L 0.24), its chroma held to 0.035–0.08 (navy's is
+    0.064), then darkened until white type has at least 12:1 contrast against it. A grey background, too little
+    agreed chroma, gets navy (`GLOW` in `type.ts`).
+  - One colour per block, picked once from all its sampled frames, so it cannot flicker. `STUDIO_TYPE_DEBUG`
+    prints it per line (`glow #RRGGBB`). `STUDIO_TYPE_GLOW=auto|navy|#hex` sets it on every block, for a sheet.
 - **Why S1.** It is the lightest style that matches Oren John's readability. A blind Claude judge, shown
   shuffled, unlabelled 720p frames, rated readability 1–5 and over-the-top 1–5. Four Oren behind-head frames
   scored a mean readability of 3.5, over-the-top 1. On the two sky frames:

@@ -42,6 +42,8 @@ export interface PlacedLine {
   behind: boolean;
   /** the background under the line is bright: the treatment it gets (./type.ts CONTRAST, a key of its styles) */
   contrast?: string;
+  /** S3's glow colour for this line (rgba), when the block's glow= is not navy */
+  glow?: string;
 }
 
 /** How much of each word the person hides at the block's worst sampled frame, as laid out (0–1). */
@@ -88,6 +90,8 @@ export interface BlockLayout {
   moved?: boolean;
   /** tight framing's word look (./type-word.ts): the lines are `props.shapedWord`, drawn in this font */
   font?: string;
+  /** glow= not navy: the block's glow colour, #RRGGBB (./type.ts GLOW), for the debug log and a sheet */
+  glow?: string;
 }
 
 export const RULES = {

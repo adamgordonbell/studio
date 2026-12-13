@@ -385,6 +385,20 @@ function oneOf<T extends string>(args: Args, key: string, allowed: readonly T[],
   return v as T;
 }
 
+/**
+ * type glow=: S3's glow, in navy (S3 as it was), auto (a dark tone picked from the footage behind the type), or a
+ * #rgb / #rrggbb colour. It is S3's colour, so with contrast= anything but s3 it is a mistake.
+ */
+function typeGlow(args: Args): string | undefined {
+  const v = args.glow?.trim().toLowerCase();
+  if (v === undefined) return undefined;
+  if (v !== "navy" && v !== "auto" && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(v))
+    throw new Error(`type glow= takes navy | auto | #rrggbb, got "${args.glow}"`);
+  if (args.contrast !== undefined && args.contrast !== "s3")
+    throw new Error(`type glow= is the s3 glow's colour; it cannot go with contrast=${args.contrast}`);
+  return v;
+}
+
 /** `nudge="0,0/0.05,-0.02"`: per line (`/` between), x,y of the frame's width and height; an empty part is none. */
 function parseNudge(v: string, n: number): ([number, number] | undefined)[] {
   const parts = v.split("/").map((p) => p.trim());
@@ -455,6 +469,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
       hero: starred.some(Boolean) ? starred.flatMap((s, i) => (s ? [i] : [])) : undefined,
       look: oneOf(args, "look", ["lines", "condensed"] as const, "type"),
       contrast: oneOf(args, "contrast", ["s1", "s2", "s3", "s4", "off"] as const, "type"),
+      glow: typeGlow(args),
       // a line over the head goes behind the speaker (docs/layers.md); a written behind= replaces this
       behind: place === "above" || place === "below" ? undefined : ["person"],
       in: oneOf(args, "in", TYPE_ENTRANCES, "type"),
@@ -477,7 +492,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
  * big lines' entrance). Nothing goes behind the person, so no matte is made.
  */
 function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Action {
-  for (const k of ["place", "font", "occlude", "gap", "behind", "look"])
+  for (const k of ["place", "font", "occlude", "gap", "behind", "look", "glow"])
     if (args[k] !== undefined) throw new Error(`type style=front sets its own ${k}=; leave it out`);
   const starred = written.map((l) => /^\*.*\*$/.test(l) && l.length > 2);
   const lines = written.map((l, i) => (starred[i] ? l.slice(1, -1).trim() : l));

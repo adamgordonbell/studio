@@ -35,7 +35,7 @@ after the first are stray text and a compile error). They are set in capitals. W
 | `out=`         | the exit: `zoom` (the default: it rushes on to 1.6× and fades), `whip` (off to the left), `focus` (it blurs and fades), `cut`, or `unfreeze` (`@freeze` only, and its default)                                                                                      |
 | `blur=off`     | no motion blur                                                                                                                                                                                                                                                      |
 | `drift=`       | the camera's drift over the card, as fractions of the frame's width and height (default `-0.02,-0.015`: up and to the left, as DOAC's), at the person's depth; the plate's is kept to what leaves the frame covered                                                 |
-| `occlude=bold` | one interior letter of a 5+ letter behind word may be hidden up to 90% (TYSON's O); the default keeps every letter under 40% at every instant of the hold                                                                                                           |
+| `occlude=bold` | one interior letter of a behind word of four or more letters may go entirely (TYSON's O), top included; the default keeps a trace of it (85% at most in a word of five or more, 65% in a shorter one) and every letter's top                                        |
 | `fg=`          | the near layer: `auto` (the default: drawn when it crosses the lines) or `off`                                                                                                                                                                                      |
 | `reveal=depth` | the lines come in after the photo, one at a time, each showing its depth: a line behind rises from behind the person, a line in front slides in over them ([below](#the-lines-coming-in-revealdepth)). Default: the lines come in with the photo                    |
 | `frame=`       | the crop: `full` (the whole photo) or `"x% y% w%"` of it (left, top, width). Default: framed on the person, a medium shot                                                                                                                                           |
@@ -102,30 +102,37 @@ The layout is done once per card, in card space: the frame's pixels with the cam
   line near 55% of the width (TYSON's) scores best. On a portrait frame (`FRAME 9:16`) the sizes are of its width
   instead, the short side, so the lines still fit; when nothing fits the rules and the lines stack in front in the
   middle, the widest is kept within 60% of what the camera shows.
-- **Behind lines.** A behind line is placed where the person's matte hides 8–28% of its ink, aiming for 16%. The
-  references hide 9–26%. No letter may be more than 40% covered, nor any quarter of a letter's box more than 70%
-  (a leg or a bowl gone turns R into P), and never the word's first or last letter more than a quarter. The less
-  the most-hidden letter loses past 35%, the better. This is the default because readability wins over depth: the
-  first cut read "TR IL" with the runner's head over the A and "A DAM" with Adam's over the D.
+- **Behind lines.** A behind line is placed where the person's matte hides 10–33% of its ink, aiming for 20%: the
+  references hide 9–26%, and depth is the point of the card, so it aims at their upper half. Readability is a
+  floor, not the target (`CARD.read`): no word more than a third hidden; its first and last letters a quarter at
+  most; every letter under 55%, but for one interior letter, which may go to 85% in a word of five or more letters
+  (65% in a shorter one); and neither top quarter of any letter more than half hidden. A capital reads from its
+  top, so the head may rise into a word from below (the R of TRAIL keeps its bowl, the D of ADAM its curve), and
+  may not take a letter's top. A blind judge read TRAIL as "TAIL", ADAM as "A_AM" and MONSTER as "MONTER" when it
+  did. What hides a letter is the person and the near layer together. The less the most-hidden letter loses past
+  half, the better.
 - **Over the whole hold, not only at rest.** The camera drifts and pushes through the hold, and each layer moves at
   its own depth, so a line behind slides over the person. The rules above are checked at five instants from the
   end of the entrance to the start of the exit, each line's place mapped into the person's (and the near
   layer's) layer at that instant; at least 6% of the line stays hidden at every instant, so the depth never
   vanishes. A placement that is fine at rest and loses a letter halfway through the drift is refused.
-- **`occlude=bold`.** TYSON's O is all but gone, and that reads as depth. With `occlude=bold`, one interior letter
-  of a behind word of five or more letters may be hidden up to 90%; every other letter of it stays under 30%, and
-  its first and last letters show. Shorter words keep the default rule. The fallbacks below still apply.
+- **`occlude=bold`.** TYSON's O is all gone, and that reads as depth. With `occlude=bold`, one interior letter of a
+  behind word of four or more letters may be hidden entirely, its top included; the others keep the default rule.
+  MONSTER / OF MAZINAW, behind its runner's head, needs it: the head is as tall as the letters, so it takes the S
+  or the E whole, and the default puts both lines in front.
 - **Fallbacks.** When no placement keeps the lines behind readable, the card tries, in order: the same lines
   without the near layer (when its leaves were the trouble; the near layer is then not drawn); the other line
   behind; the same lines smaller, down to the widest line at 45% of the width (the first try stops at 50%); the
   other line smaller; and last, every line in front (`FALLBACKS` in `photo-card.ts`). Each try searches every
   height in the frame. The one used is printed on stderr: `photo-card 2.24s "MONSTER / OF MAZINAW": no readable
-placement as asked, so every line in front`. Behind a head alone, a big word often cannot keep 60% of each
-  letter through the whole drift, so such a card ends with its lines in front rather than shipping "MONST R". A
+placement as asked, so every line in front`. Behind a head as tall as the letters, a word cannot keep the tops
+  of its letters, so such a card ends with its lines in front rather than shipping "MONST R" (unless
+  `occlude=bold`). A
   line behind prefers to sit high, with its middle above the face's middle, so the head or the raised arms clip
   it from below. TYSON's O, ANTHONY's H and JOSHUA's U are hidden the same way.
-- **The near layer.** Where it crosses any line, no letter may be more than 25% under it, nor a quarter of one
-  45%: its leaves are opaque where its mask is soft and hide more than their share (RUNNERS read "R JNNERS").
+- **The near layer.** It counts with the person in the rule above, its mean cover taken 1.3 times: its leaves are
+  opaque where its mask is soft and hide more than their share (RUNNERS read "\_UNNERS"). When the leaves alone
+  are what make no placement readable, the card drops them before anything else (Fallbacks).
 - **Front lines.** A front line may not cover the face (the face box, grown by 12%). It costs to put one above the
   chin, so a front line lands over the chest, as FURY does.
 - **Between lines.** Consecutive baselines are at least 1.25 caps apart, and gaps past 2.4 caps cost a little. A
@@ -251,10 +258,10 @@ gets one from the photo's own depth map (`scripts/depth-map` on the photo, not t
   no copy behind as they move ahead. Gemini fills what the near mask covers (`scripts/clean-plate --mask`), and its
   answer is merged over the plate only there, so the rest of the plate is unchanged; it is kept as
   `<plate hash>.plate-nonear-<near hash>.png`. Without Gemini it is the stretch fill of [The plate](#the-plate).
-- **Only when it matters.** With `fg=auto` (the default) it is drawn when it covers at least 1% of the frame's
-  area inside the lines' boxes (`FG`); `STUDIO_TYPE_DEBUG=1` prints the share. The layout knows the near layer: a
-  front line crossed by up to a quarter of it scores better, past 40% costs, and no word's first or last letter
-  may be more than a quarter under it. `fg=off` turns it off.
+- **Only when it matters.** With `fg=auto` (the default) it is drawn when it covers at least 0.5% of the frame's
+  area inside the lines' boxes (`FG`; at 1% TRAIL RUNNERS' leaves, 0.9%, were dropped); `STUDIO_TYPE_DEBUG=1` prints the share. The layout knows the near layer: a
+  front line crossed by up to a quarter of it scores better, past 40% costs, and the readable floor counts it
+  (Behind lines). `fg=off` turns it off.
 - **Which photos.** The race photos of Adam have no foreground: the spectators in the finish shots are behind
   him by the depth. The demo's fourth card uses a trail shot from the photographer's other folder (SUE_4447), with
   leaves between the lens and the runner; they cross TRAIL's T and RUNNERS' R.
@@ -393,7 +400,11 @@ entrance, the hold and the exit), and `photo-cards-layered-vs-depthmap.mp4` / `.
 `depth=strong` against `depth=map`; the detail crops the background, where they differ). The first version's are `photo-cards-demo-720p.mp4`, `photo-cards-sheet.jpg` and
 `photo-cards-vs-doac.jpg`. The hero cards' second pass (readable over the hold, title-safe, flat type, the
 coordinated exit) is `photo-cards-hero-v2-720p.mp4` and `photo-cards-hero-v2-sheet.jpg` (old against new against
-DOAC, lettered).
+DOAC, lettered). The third pass (the readable floor loosened to DOAC's, so the words go behind again and TRAIL's leaves
+come back) is `photo-cards-depth-v3-720p.mp4` and `photo-cards-depth-v3-sheet.jpg`. A blind judge scored depth /
+readability out of 10: TRAIL RUNNERS 5 / 10 before, 8 / 8 after; ADAM GORDON BELL 4 / 10 before, 7 / 6 after (the
+head still takes most of the D); DOAC's TYSON / FURY 8 / 8. MONSTER stays in front by default; with `occlude=bold`
+it went behind at 7 / 5 ("MON_TER").
 
 - **MONSTER / OF MAZINAW.** Adam on the trail at the Monster of Mazinaw 30K (race photographer's SUE_4482). The cue
   is `in=zoom out=zoom`.

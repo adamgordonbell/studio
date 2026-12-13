@@ -193,8 +193,9 @@ export const FREEZE = {
   /** the push over a freeze card: a webcam's head fills the frame already, and a smaller push leaves the chest
    *  and the top of the head in view for the lines */
   zoom: [1, 1.06] as [number, number],
-  /** no letter of the line behind covered more than this (a photo card's CARD.letterGone is 0.5) */
-  letterGone: 0.4,
+  /** readable, stricter than a photo card's CARD.read: a freeze card's line behind sits on the top of a big head,
+   *  which takes a letter's whole lower half, and a blind judge could not read AI R_NNING with its U 55% hidden */
+  read: { ...CARD.read, letter: 0.4, lost: 0.4, lostLong: 0.4 },
   /** the lines kept this far inside the frame, of W and of H, at every instant they are fully shown (a photo card's
    *  CARD.margin is the same, over its hold): title-safe at the top, where the line behind the head goes */
   margin: 0.05,
@@ -351,9 +352,9 @@ export const DEPTH: Record<string, [number, number, number, number]> = {
 export const DEFAULT_DEPTH = "strong";
 
 /**
- * When no placement of the lines behind keeps them readable at every instant of the hold (CARD's rules: no letter
- * more than 40% hidden nor a quarter of one 70%, the word's ends seen), the card tries, in order: the same lines
- * without the near layer (not drawn then); the other line behind; the same lines smaller, down to the widest line at
+ * When no placement of the lines behind keeps them readable at every instant of the hold (CARD.read: no word more
+ * than a third hidden, its ends seen, every letter but one interior one recognisable), the card tries, in order: the
+ * same lines without the near layer (not drawn then); the other line behind; the same lines smaller, down to the widest line at
  * `smallest` of the width (the first try stops at `width`); the other line smaller; and last, every line in front.
  * Each try searches every height in the frame. Which one was used goes to stderr.
  */
@@ -365,7 +366,7 @@ export const FALLBACKS = { width: 0.5, smallest: 0.45 };
  * most parallax (`depth`). Drawn only when it covers at least `cross` of the frame's area inside the lines' boxes:
  * a near layer that crosses no line adds a doubling at the edge and nothing else.
  */
-export const FG = { depth: 1.5, cross: 0.01, soft: 0.003 };
+export const FG = { depth: 1.5, cross: 0.005, soft: 0.003 };
 
 /**
  * The look of the layers: the photo graded darker and a vignette over the plate (so the white lines carry), the
@@ -836,9 +837,7 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     nudge: p.nudge,
     scale: p.lines.map((_, i) => (p.big?.includes(i) ? LOOK.big : 1)),
     bold: p.occlude === "bold",
-    // a freeze card's line behind sits on the top of a big head, which takes a letter's whole lower half: kept
-    // lower than a photo's, as a blind judge could not read AI R_NNING with its U 55% hidden
-    letterGone: p.freeze ? FREEZE.letterGone : undefined,
+    read: p.freeze ? FREEZE.read : undefined,
     margin: p.freeze ? FREEZE.margin : undefined,
     // the shrinking passes may go below a photo card's smallest cap, so the line behind keeps its place
     capMin: p.freeze ? FREEZE.capMin : undefined,

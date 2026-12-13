@@ -150,11 +150,11 @@ describe("photo-card layout", () => {
     });
     const lay = layoutCard([shaped("TYSON"), shaped("FURY")], [true, false], person(), { ...o, hold });
     expect(lay.report[0].behind).toBe(true);
-    expect(lay.report[0].worst).toBeLessThanOrEqual(CARD.letterGone + 1e-9);
-    // a slide no placement survives: the line goes in front rather than lose a letter on the way
+    expect(lay.report[0].letters.length).toBeLessThanOrEqual(1);
+    // a slide no placement survives: the line goes in front rather than lose two letters on the way
     const far = hold.map((h, i) => ({ ...h, back: { s: 1, x: -400 * (i / 2), y: 0 } }));
     const lost = layoutCard([shaped("TYSON"), shaped("FURY")], [true, false], person(), { ...o, hold: far });
-    expect(lost.report[0].behind && lost.report[0].worst > CARD.letterGone).toBe(false);
+    expect(lost.report[0].behind && lost.report[0].letters.length > 1).toBe(false);
   });
   it("keeps every line inside what the camera shows", () => {
     const v = { x: 200, y: 100, w: 1500, h: 850 };
@@ -189,14 +189,14 @@ describe("photo-card layout", () => {
   });
 });
 
-describe("photo-card occlude=bold", () => {
+describe("photo-card readable: one letter may go", () => {
   /** A pole: a column 2 × half px wide down the whole frame, so a behind word is hidden about a letter's width. */
-  function pole(half: number): CardCoverage {
+  function pole(half: number, from = 0): CardCoverage {
     const cell = 10;
     const w = W / cell;
     const h = H / cell;
     const px = new Uint8Array(w * h);
-    for (let y = 0; y < h; y++)
+    for (let y = Math.round(from / cell); y < h; y++)
       for (let x = 0; x < w; x++) if (Math.abs(x * cell + 5 - 960) < half) px[y * w + x] = 255;
     return { w, h, cell, px };
   }
@@ -209,23 +209,35 @@ describe("photo-card occlude=bold", () => {
       return Math.max(0, Math.min(b, 960 + half) - Math.max(a, 960 - half)) / (b - a);
     });
   };
-  it("lets one interior letter of a 5+ letter word go past 60%, the others under 30%; the default does not", () => {
-    const visible = { x: 0, y: 0, w: W, h: H };
-    const o = { W, H, visible };
+  const o = { W, H, visible: { x: 0, y: 0, w: W, h: H } };
+  it("puts a word behind what rises into it from below, its letters' tops kept", () => {
+    // a head: a column from the middle of the frame down, so a line above can sit with its bottom in it
     const word = shaped("MONSTER");
-    // the default keeps every quarter of a letter, so its pole is narrower than a letter
-    const plain = layoutCard([word, shaped("FURY")], [true, false], pole(45), o);
-    const bold = layoutCard([word, shaped("FURY")], [true, false], pole(75), { ...o, bold: true });
-    expect(plain.report[0].behind && bold.report[0].behind).toBe(true);
-    const p = covers(plain, word, 45);
-    const b = covers(bold, word, 75).sort((x, y) => y - x);
-    expect(Math.max(...p)).toBeLessThanOrEqual(CARD.letterGone + 0.02);
-    expect(b[0]).toBeGreaterThan(CARD.letterGone);
-    expect(b[0]).toBeLessThanOrEqual(CARD.boldGone + 0.02);
-    expect(b[1]).toBeLessThanOrEqual(CARD.boldOthers + 0.02);
-    const c = covers(bold, word, 75);
-    expect(c[0]).toBe(0);
-    expect(c[c.length - 1]).toBe(0);
+    const lay = layoutCard([word, shaped("FURY")], [true, false], pole(110, 540), o);
+    expect(lay.report[0].behind).toBe(true);
+    expect(lay.report[0].hidden).toBeGreaterThanOrEqual(CARD.hidden[0]);
+    expect(lay.lines[0].baseline - lay.lines[0].capH).toBeLessThan(540);
+    const c = covers(lay, word, 110);
+    expect(c[0]).toBeLessThanOrEqual(CARD.read.end);
+    expect(c[c.length - 1]).toBeLessThanOrEqual(CARD.read.end);
+  });
+  it("a pole down the whole frame takes a letter's top, so the word goes in front; occlude=bold lets the letter go", () => {
+    const word = shaped("MONSTER");
+    const plain = layoutCard([word, shaped("FURY")], [true, false], pole(100), o);
+    const bold = layoutCard([word, shaped("FURY")], [true, false], pole(100), { ...o, bold: true });
+    expect(plain.report[0].behind).toBe(false);
+    expect(bold.report[0].behind).toBe(true);
+    const c = covers(bold, word, 100);
+    const sorted = [...c].sort((x, y) => y - x);
+    expect(sorted[0]).toBeGreaterThan(CARD.read.lostLong);
+    expect(sorted[1]).toBeLessThanOrEqual(CARD.read.letter + 0.02);
+    expect(c[0]).toBeLessThanOrEqual(CARD.read.end);
+    expect(c[c.length - 1]).toBeLessThanOrEqual(CARD.read.end);
+    // and in a 4-letter word too
+    const adam = shaped("ADAM");
+    const a = layoutCard([adam, shaped("FURY")], [true, false], pole(160), { ...o, bold: true });
+    expect(a.report[0].behind).toBe(true);
+    expect(Math.max(...covers(a, adam, 160))).toBeGreaterThan(CARD.read.lost);
   });
 });
 
@@ -420,11 +432,11 @@ describe("photo-card ops", () => {
     expect(lay.layout.lines.every((l) => !l.behind)).toBe(true);
   });
   it("draws the near layer last, over the front line, when it crosses the lines; the person less it", () => {
-    // thin stalks down the frame (grass): they cross the lines, but no letter loses more than a sliver
-    // (CARD.nearLetter)
+    // thin stalks up the lower half of the frame (grass): they cross the front line, but no letter loses more than a
+    // sliver (CARD.read)
     const gw = W / 10;
     const stalk = Buffer.alloc(gw * (H / 10), 0);
-    for (let y = 0; y < H / 10; y++) for (let x = 5; x < gw; x += 24) stalk[y * gw + x] = stalk[y * gw + x + 1] = 255;
+    for (let y = H / 20; y < H / 10; y++) for (let x = 5; x < gw; x += 24) stalk[y * gw + x] = 255;
     const full = { w: gw, h: H / 10, cell: 10, px: stalk.toString("base64") };
     const near = { src: "near.png", personOnly: "person-only.png", grid: full };
     const p = props({ near, push: [1, 1.2], in: "cut", out: "cut", blur: false });

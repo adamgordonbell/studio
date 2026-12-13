@@ -35,29 +35,41 @@ export const CARD = {
   /** kept this far inside what the camera shows all through its move, of W at the sides and of H at the top and
    *  bottom: title-safe */
   margin: 0.05,
-  /** a behind line's ink hidden by the person: the window (references 9-26%) and the aim */
-  hidden: [0.08, 0.28] as [number, number],
-  hiddenAim: 0.16,
+  /** a behind line's ink hidden by the person: the window and the aim. DOAC's are 9-26%; a third is the most a
+   *  word keeps reading at (`read.word`), and depth is the point of the card, so the aim is the references' upper half */
+  hidden: [0.1, 0.33] as [number, number],
+  hiddenAim: 0.2,
   /** and at least this hidden at every instant of the hold, so the person stays in front of it */
   hiddenHold: 0.06,
-  /** a letter more than this covered is lost: at most one a word, never its first or last */
+  /** a letter more than this covered is reported as lost (CardLayout.report) */
   letterHidden: 0.5,
-  /** and no letter is covered more than this at any instant of the hold, so the word still reads (a blind judge
-   *  read MONSTER with its E mostly behind the head as "MONST R", and TRAIL as "TR IL" and ADAM as "A DAM" once the
-   *  drift had slid the head across them); a card with no such placement falls back (photo-card.ts FALLBACKS) */
-  letterGone: 0.4,
-  /** and no quarter of a letter's box (cap band, halved each way) more than this: past it the letter reads as
-   *  another (R as P, L as I) */
-  quarterGone: 0.7,
-  /** past this, a letter's worst cover over the hold costs: the less of a letter hidden, the better it reads */
-  letterAim: 0.35,
-  /** occlude=bold, TYSON's O: one interior letter of a word of `boldMinLetters`+ may go to `boldGone`, every
-   *  other letter under `boldOthers` */
-  boldGone: 0.9,
-  boldOthers: 0.3,
-  boldMinLetters: 5,
-  /** the line's first and last letters are covered at most this much: the word's ends always read */
-  endMax: 0.25,
+  /** Readable, the floor (not the target), at rest and at every instant of the hold, for what hides a word: the
+   *  person (a line behind) and the near layer's leaves (any line), together. A card with no such placement falls
+   *  back (photo-card.ts FALLBACKS). */
+  read: {
+    /** no word more than this of its ink hidden: about a third, DOAC's level */
+    word: 0.34,
+    /** no letter more than this hidden, nor either top quarter of it (the cap band halved each way) more than
+     *  `top`: a capital reads from its top, so an R or a D the head rises into from below still reads, and one it
+     *  takes the bowl of does not (blind judges read TRAIL as "TAIL" and ADAM as "A_AM" past it) */
+    letter: 0.55,
+    top: 0.5,
+    /** but one interior letter of a word may go further, to `lost`, and in a word of `long`+ letters to
+     *  `lostLong`, a trace of it left (DOAC's TYSON's S under the arm). A letter gone entirely reads as another
+     *  word (a blind judge read MONSTER without its S as "MONTER"), so only occlude=bold takes one to `bold`, in a
+     *  word of 4+ (TYSON's O) */
+    lost: 0.65,
+    lostLong: 0.85,
+    long: 5,
+    bold: 1,
+    /** a word's first and last letters at most this hidden: its ends always read */
+    end: 0.25,
+    /** the near layer's mean cover counts this much more: its leaves are drawn opaque where the mask is soft, so
+     *  they hide more than their mean says (a blind look read RUNNERS as "_UNNERS" with leaves across its R) */
+    near: 1.3,
+  },
+  /** past this, a letter's worst cover over the hold costs a little: of two placements as deep, the clearer */
+  letterAim: 0.5,
   /** a front line may cover this much of the face box (grown by `faceGrow`) at most */
   faceMax: 0.04,
   faceGrow: 0.12,
@@ -74,11 +86,6 @@ export const CARD = {
   centre: 0.5,
   /** what a front line above the chin costs (a line over the chest reads as the references' do) */
   aboveFaceCost: 4,
-  /** the near layer over any line: no letter more than `nearLetter` under it, no quarter of one more than
-   *  `nearQuarter` (its leaves are drawn opaque where the mask is soft, so it hides more than its mean says: a
-   *  blind look read RUNNERS as "R JNNERS" at the person's limits) */
-  nearLetter: 0.25,
-  nearQuarter: 0.45,
   /** a front line crossed by the near layer: worth up to `nearAim` of its box, costly past `nearMax` */
   nearBonus: 16,
   nearAim: 0.25,
@@ -89,6 +96,9 @@ export const CARD = {
   /** candidates kept per line (a beam) */
   beam: 6,
 };
+
+/** The readable floor's numbers (CARD.read). */
+export type Readable = typeof CARD.read;
 
 /** Card space at one layer → card space at another, at one instant of the hold: p → s·p + (x, y). */
 export interface Affine {
@@ -204,10 +214,10 @@ export function layoutCard(
     minWidth?: number;
     /** the near layer's coverage, when the photo has one: a front line crossed by a little of it scores better */
     near?: CardCoverage;
-    /** occlude=bold: one interior letter of a long behind word may be all but gone (CARD.boldGone) */
+    /** occlude=bold: one interior letter of a word of 4+ may go entirely (CARD.read.bold) */
     bold?: boolean;
-    /** no letter of a behind word covered more than this (default CARD.letterGone; a freeze card's is lower) */
-    letterGone?: number;
+    /** the readable floor (default CARD.read; a freeze card's is stricter) */
+    read?: Readable;
     /** kept this far inside `visible`, of W and of H (default CARD.margin) */
     margin?: number;
     /** the smallest cap height tried, of the short side (default CARD.capMin) */
@@ -257,88 +267,73 @@ export function layoutCard(
       const g = s.glyphs[k];
       return g.ink ? { x: xs[k] + g.ink[0] * size, y: y - capH, w: g.ink[2] * size, h: capH } : undefined;
     };
-    // the glyphs' cover: the cap band over each letter's ink, at rest and at each instant of the hold, where the
-    // person has slid across the line behind (or a line in front over the face and the near layer)
-    const at = (a: Affine) =>
+    // a letter's cover by `of` (the person, the near layer) at one instant: the cap band over its ink (`all`), or one
+    // of its top quarters
+    const at = (a: Affine, of: (r: Rect) => number, part: "all" | "tl" | "tr" = "all") =>
       s.glyphs.map((_, k) => {
         const b = glyphBox(k);
-        return b ? coverOf(mapA(a, b)) : 0;
+        if (!b) return 0;
+        const q = part === "all" ? b : { x: b.x + (part === "tr" ? b.w / 2 : 0), y: b.y, w: b.w / 2, h: b.h / 2 };
+        return of(mapA(a, q));
       });
-    const glyphCover = at(IDENTITY);
-    const holdCovers = behind[i] ? (o.hold ?? []).map((h) => at(h.back)) : [];
-    // a letter is lost when one of its quarters is, whatever its whole: an R without its leg reads P, an L
-    // without its foot I (a blind judge read TRAIL with the R's leg behind the head as "TPAIL")
-    const quarterLost = (k: number, a: Affine, of: (r: Rect) => number, most = CARD.quarterGone) => {
-      const b = glyphBox(k);
-      if (!b) return false;
-      const q = mapA(a, b);
-      const hw = q.w / 2;
-      const hh = q.h / 2;
-      for (const [dx, dy] of [
-        [0, 0],
-        [hw, 0],
-        [0, hh],
-        [hw, hh],
-      ])
-        if (of({ x: q.x + dx, y: q.y + dy, w: hw, h: hh }) > most) return true;
-      return false;
-    };
+    const glyphCover = at(IDENTITY, coverOf);
+    const holdCovers = behind[i] ? (o.hold ?? []).map((h) => at(h.back, coverOf)) : [];
     // the worst each letter gets, over the hold
     const worst = glyphCover.map((c, k) => Math.max(c, ...holdCovers.map((hc) => hc[k])));
     // how much of the line's ink the person hides: at rest, and the least over the hold (a line behind keeps
     // reading as behind all the way, not only at rest)
-    const hiddenOf = (cover: number[]) => {
+    const hiddenOf = (cover: number[], ks = s.glyphs.map((_, k) => k)) => {
       let area = 0;
       let hiddenArea = 0;
-      s.glyphs.forEach((g, k) => {
-        if (!g.ink) return;
+      for (const k of ks) {
+        const g = s.glyphs[k];
+        if (!g.ink) continue;
         area += g.ink[2];
         hiddenArea += g.ink[2] * cover[k];
-      });
+      }
       return area ? hiddenArea / area : 0;
     };
     const hidden = hiddenOf(glyphCover);
-    const leastHidden = Math.min(hidden, ...holdCovers.map(hiddenOf));
+    const leastHidden = Math.min(hidden, ...holdCovers.map((c) => hiddenOf(c)));
     const letters: string[] = [];
     const inked = s.glyphs.map((g, k) => (g.ink ? k : -1)).filter((k) => k >= 0);
-    // the near layer is drawn over every line: it may cross a word's middle, never hide its ends
-    if (o.near) {
-      // the near layer is drawn over every line: it may cross a letter, never hide a word's ends or any letter's
-      // identity, at rest or at any instant of the hold (the leaves move ahead of every line)
-      for (const a of [IDENTITY, ...(o.hold ?? []).map((h) => (behind[i] ? h.nearBack : h.near))]) {
-        const glyphNear = (k: number) => {
-          const b = glyphBox(k);
-          return b ? nearOf(mapA(a, b)) : 0;
-        };
-        for (const w of wordsOf(s)) {
-          if (glyphNear(w[0]) > CARD.endMax || glyphNear(w[w.length - 1]) > CARD.endMax) return undefined;
-          if (w.some((k) => glyphNear(k) > CARD.nearLetter || quarterLost(k, a, nearOf, CARD.nearQuarter)))
-            return undefined;
-        }
+    if (behind[i] && (hidden < CARD.hidden[0] || hidden > CARD.hidden[1] || leastHidden < CARD.hiddenHold))
+      return undefined;
+
+    // readable (CARD.read), at rest and at each instant of the hold: what hides each letter is the person (a line
+    // behind) and the near layer's leaves (any line, which move ahead of every line), together
+    const R = o.read ?? CARD.read;
+    const instants: [Affine | undefined, Affine | undefined][] = [
+      [behind[i] ? IDENTITY : undefined, o.near ? IDENTITY : undefined],
+      ...(o.hold ?? []).map((h): [Affine | undefined, Affine | undefined] => [
+        behind[i] ? h.back : undefined,
+        o.near ? (behind[i] ? h.nearBack : h.near) : undefined,
+      ]),
+    ];
+    const none = s.glyphs.map(() => 0);
+    const both = (p: number[], n: number[]) => p.map((v, k) => 1 - (1 - v) * (1 - Math.min(1, R.near * n[k])));
+    for (const [pa, na] of instants) {
+      if (!pa && !na) continue;
+      const cover = both(pa ? at(pa, coverOf) : none, na ? at(na, nearOf) : none);
+      const quarter = (part: "tl" | "tr") => both(pa ? at(pa, coverOf, part) : none, na ? at(na, nearOf, part) : none);
+      const tl = quarter("tl");
+      const tr = quarter("tr");
+      const top = tl.map((v, k) => Math.max(v, tr[k]));
+      for (const w of wordsOf(s)) {
+        if (cover[w[0]] > R.end || cover[w[w.length - 1]] > R.end) return undefined;
+        if (hiddenOf(cover, w) > R.word) return undefined;
+        // every letter under `letter`, but for one interior letter, which may go to `lost`; and every letter's top
+        // quarters under `top` (occlude=bold's one letter aside), so what is hidden is mostly hidden from below
+        const over = w.filter((k) => cover[k] > R.letter);
+        if (over.length > 1) return undefined;
+        const bold = o.bold && w.length >= 4;
+        const most = bold ? R.bold : w.length >= R.long ? R.lostLong : R.lost;
+        if (over.length && cover[over[0]] > most) return undefined;
+        if (w.some((k) => top[k] > R.top && !(bold && k === over[0]))) return undefined;
       }
     }
 
     if (behind[i]) {
-      if (hidden < CARD.hidden[0] || hidden > CARD.hidden[1] || leastHidden < CARD.hiddenHold) return undefined;
-      for (const cover of [glyphCover, ...holdCovers]) {
-        if (cover[inked[0]] > CARD.endMax || cover[inked[inked.length - 1]] > CARD.endMax) return undefined;
-        for (const w of wordsOf(s)) {
-          if (o.bold && w.length >= CARD.boldMinLetters) {
-            // bold: one interior letter up to boldGone, the rest under boldOthers (TYSON's O)
-            const order = [...w].sort((a, b) => cover[b] - cover[a]);
-            if (cover[order[0]] > CARD.boldGone || (order[1] !== undefined && cover[order[1]] > CARD.boldOthers))
-              return undefined;
-          } else if (w.some((k) => cover[k] > (o.letterGone ?? CARD.letterGone))) return undefined;
-          // one letter of a word at most is lost, never its first or last
-          const lost = w.filter((k) => cover[k] > CARD.letterHidden);
-          if (lost.length > 1 || lost.includes(w[0]) || lost.includes(w[w.length - 1])) return undefined;
-        }
-      }
-      // no letter loses a quarter to the person, at rest or over the hold (occlude=bold's one letter aside)
-      for (const a of [IDENTITY, ...(o.hold ?? []).map((h) => h.back)])
-        for (const w of wordsOf(s))
-          if (!(o.bold && w.length >= CARD.boldMinLetters) && w.some((k) => quarterLost(k, a, coverOf)))
-            return undefined;
       score += 10 - 40 * Math.abs(hidden - CARD.hiddenAim) + 3 * (1 - y / H);
       // the most any letter is covered, at its worst over the hold: the less, the better the word reads
       if (!o.bold) score -= 12 * Math.max(0, Math.max(...inked.map((k) => worst[k])) - CARD.letterAim);

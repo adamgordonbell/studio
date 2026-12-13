@@ -326,6 +326,9 @@ export interface TypeAction extends TimingOffsets {
   shadow?: string;
   /** how much of the behind lines the person may hide: more or less than the default band (type-layout.ts OCCLUSION) */
   occlude?: "more" | "less";
+  /** `gap=head`: in a tight framing, a behind line of two words or more is smaller and opens its word gap round the
+   *  head, so only the head's edges clip it (type-layout.ts TIGHT.gapHead) */
+  gap?: "head";
   /** per line, a shift after the layout, of the frame's width and height: `nudge="0,0/0.05,-0.02"` */
   nudge?: ([number, number] | undefined)[];
   /** the mattes the block's behind lines go behind (docs/layers.md): person, unless place= is above or below */

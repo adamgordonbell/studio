@@ -427,6 +427,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
       stroke: args.stroke === "on" ? "#111111" : args.stroke === "off" ? undefined : args.stroke,
       shadow: args.shadow === "on" ? "rgba(0,0,0,0.55)" : args.shadow === "off" ? undefined : args.shadow,
       occlude: oneOf(args, "occlude", ["more", "less"] as const, "type"),
+      gap: oneOf(args, "gap", ["head"] as const, "type"),
       nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
     }),
   };
@@ -439,7 +440,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
  * big lines' entrance). Nothing goes behind the person, so no matte is made.
  */
 function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Action {
-  for (const k of ["place", "font", "occlude", "behind"])
+  for (const k of ["place", "font", "occlude", "gap", "behind"])
     if (args[k] !== undefined) throw new Error(`type style=front sets its own ${k}=; leave it out`);
   const starred = written.map((l) => /^\*.*\*$/.test(l) && l.length > 2);
   const lines = written.map((l, i) => (starred[i] ? l.slice(1, -1).trim() : l));

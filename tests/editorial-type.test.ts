@@ -120,25 +120,33 @@ describe("type layout", () => {
     // Oren's framing (room above the face) keeps R13's profile
     expect(lay.chosen.tight).toBeUndefined();
   });
-  it("puts a line behind the head in a tight framing, more of it hidden (TIGHT)", () => {
+  it("in a tight framing, a behind line sits at the top, at most 30% hidden, its ends seen (TIGHT)", () => {
     // a selfie: landscape, the face about half the frame's height, its top a quarter of the way down
     const selfie = [{ x: 790, y: 260, w: 490, h: 500 }];
     const lay = layoutBlock(["KEY", "CONFLICTS"].map(shaped), selfie, 1920, 1080, "auto", true);
     expect(lay.chosen.tight).toBe(true);
     const [key, conflicts] = lay.lines;
-    expect(key.behind).toBe(true);
-    // up by the head: its centre from 0.3 fh above the face top to 0.45 below (with the box stand-in for a matte,
-    // the head's square edge makes the corner win: the line goes top-left, the head clipping its end)
-    const centre = (260 - (key.baseline - key.capH / 2)) / 500;
-    expect(centre).toBeGreaterThanOrEqual(-0.6 - 1e-6);
-    expect(centre).toBeLessThanOrEqual(0.3 + 1e-6);
-    // the head cuts through it, but its first and last letters are seen
-    const r = lay.report[0];
-    expect(r.hidden).toBeGreaterThan(0.15);
-    expect(r.hidden).toBeLessThanOrEqual(0.4);
-    expect(r.letters.every((l) => !/\((1|3)\)/.test(l))).toBe(true);
     expect(conflicts.behind).toBe(false);
     expect(conflicts.baseline - conflicts.capH).toBeGreaterThanOrEqual(760 - 1);
+    if (key.behind) {
+      // as high as the frame allows: its top at the 2% margin
+      expect(key.baseline - key.capH).toBeCloseTo(0.02 * 1080, 0);
+      const r = lay.report[0];
+      expect(r.hidden).toBeLessThanOrEqual(0.3);
+      expect(r.letters.every((l) => !/\((1|3)\)/.test(l))).toBe(true);
+    }
+  });
+  it("gap=head opens the behind line's word gap round the head", () => {
+    const selfie = [{ x: 760, y: 260, w: 400, h: 450 }];
+    const lay = layoutBlock(["IT WORKED"].map(shaped), selfie, 1920, 1080, "behind", true, { gap: "head" });
+    const [line] = lay.lines;
+    expect(line.behind).toBe(true);
+    // the gap between IT and WORKED holds most of the head (the box stand-in, ±8%: x 728-1192)
+    const itEnd = line.xs[1] + 0.6 * line.size;
+    const workedStart = line.xs[3];
+    expect(itEnd).toBeLessThan(728 + 0.5 * line.capH);
+    expect(workedStart).toBeGreaterThan(1192 - 0.5 * line.capH);
+    expect(lay.report[0].hidden).toBeLessThanOrEqual(0.27);
   });
   it("places a behind line so the person hides part of it but no word mostly (OCCLUSION)", () => {
     // a narrower head than the fixture's: one that covers 43% of a full-column line can't be in the band

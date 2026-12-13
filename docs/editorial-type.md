@@ -94,6 +94,7 @@ Each line enters as its first word is spoken.
 | `stroke=`               | an outline round each letter, 0.035 em wide, in this colour; `stroke=on` is near-black. For type that has to read over both a bright sky and a dark shirt                         |
 | `shadow=`               | a soft drop shadow (0.05 em blur, 0.025 em down) in this colour; `shadow=on` is black at 55%. The reference uses only a faint one, over a plain wall                              |
 | `occlude=more` / `less` | let the person hide more (30–55%) or less (5–25%) of a behind line than the default 15–40%                                                                                        |
+| `gap=head`              | in a tight framing, a behind line of two words or more goes smaller and opens its word gap round the head (below)                                                                 |
 | `nudge=`                | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.05,0/0,-0.02"` (an empty part leaves a line where it is)                              |
 | `behind=`               | the mattes a behind line goes behind ([layers.md](layers.md)). It defaults to `person` except with `place=above` or `below`                                                       |
 
@@ -127,7 +128,15 @@ The layout is the planner's, done once per block, so nothing follows the head (`
   letters. `STUDIO_TYPE_DEBUG=2` also prints every candidate the search scored at no sideways shift.
 - **Tight framing** (`TIGHT` in `type-layout.ts`). A selfie or a close-up has the face box taller than 30% of the
   frame (Oren John's is 15–20% in Vision's box), or less than 0.6 face heights of room above it, and R13's window
-  above the face is off the frame. Then the behind line goes across the head, as the rules below describe.
+  above the face is off the frame. The rules below take over.
+
+- **Metrics:** the renderer shapes the lines (`studio-render --shape`, HarfBuzz) before the draw list is
+  written, and the layout fits those numbers. The renderer then draws the same glyph ids at the placed
+  positions, so the two agree to the pixel.
+
+Each line becomes text ops in the draw list (`TextOp` in `src/compositor/types.ts`): glyph ids, pen xs and a
+baseline, with the entrance state at that frame (opacity, blur, stretch and wipe). Behind lines come first,
+marked `behind: [person]`, so the person's occluder follows them.
 
 ## Tight framing
 
@@ -154,48 +163,57 @@ What the generator did, over 7 behind lines in 6 targets. fh is Vision's face he
 | Behind lines per block                     | 1, sometimes 2 stacked (the second at eye level)                                                                                                              | 1, under one clear line                 |
 | Front lines                                | cap 0.54–0.78 fh (22–29% of H), from the chin to the bottom edge                                                                                              | 0.25–0.9 fh, under the chin             |
 
-**Smaller type doesn't work, and the generator never used it.** It made the behind line big even when the prompt
-asked for "small type, about a third of the frame wide, top-left and top-right". The layout search shows why.
-The head is about a quarter of the frame wide, so making a line smaller makes the head hide _more_ of it. For IT
-WORKED over the real matte, 34% is hidden at full size and 80% at 60%. The top-left and top-right idea still
-holds, as the two pieces of one big line: what is left of the line on each side of the head, with the word gap or
-one interior letter behind it. A small line wholly in a corner, with the head clipping its end, does come out
-when the head's edge is square (the box stand-in for a matte in the unit test puts KEY top-left, 17% hidden), but
-over a real matte the big crossing line wins every time.
-
-The rules that follow (`TIGHT`; anything not listed is OCCLUSION's):
+Adam's read of those targets: only two looked right. They were IT WORKED (cap 0.7 fh, 22% hidden) and MAKE IT
+with the K hidden (1.05 fh, 34%). The rest had lines on the wrong layer, too much hidden, or type too big. Oren's
+own behind lines are 0.4–1.1 fh, 3–26% hidden (median 9%), depth 0.2–0.8. The line sits above the head and the
+hair clips only the bottom of the letters. A gap lands over the head only because short lines are stretched to
+the column, never from added spacing. So the generator's choices were too heavy, and the rules are Oren's scaled
+to the frame:
 
 - **When:** the face box is taller than 30% of H, or the room above its top is under 0.6 fh. Oren John's frames
   have 15–20% faces (about 25% in our box) and 0.9–1.6 fh of room, so they keep R13.
-- **Size:** a behind line is fitted to a 90% column and may be up to 32% of H tall (one word: 50%). Scales down
-  to 60% are also tried and scored like the rest. Bigger usually wins, as above.
-- **Where:** the behind line's centre goes from 0.3 fh above the face top to 0.45 below it. That is a limit, not
-  a preference, because a line any lower is behind the mouth. The top margin is 2% and the bottom 98.5%.
-- **How much:** 15–36% of the line's glyphs are hidden (`more` 25–40%, `less` 8–18%), never over 40%. That is
-  measured on the glyph boxes, so the box share comes out at 28–32%, like the targets. The head may pass
-  through the whole line (depth 1). A word may lose 45% (a two- or three-letter word 40%, its middle letter
-  gone). Coverage is measured against the line, not the face.
-- **Letters:** the line's first and last letters never more than half hidden, and a word's first and last never
-  gone. One interior letter per word may be gone, two in a word of six letters or more. Each gone letter costs a
-  little (0.3) and each one past those costs 1.5 (R13: 3), so a word gap behind the head beats a letter. The
-  worst of the six sampled frames counts, so a handheld head's sway is included.
-- **Stacking:** lines above the behind line may also cross the head. They are judged like it, instead of having
-  to stay clear.
-- **The look** (a behind line, then front lines) is worth 2 in the score, against R13's 1. Crossing the head is
-  the only way to get a line behind in this framing.
-- **Front lines** start at the chin (collar drop 0) and may reach 98.5% of H.
+- **Size:** fitted to the column (90% of W), like every line, so short lines go big and wide, with no extra
+  tracking. A behind line is at most `behindCapFh` (1.06) of our face box. On this footage our detector's box is
+  smaller than Vision's, and 1.06 measures 0.72–1.07 Vision face heights. A line too wide for the column at that
+  size is smaller (IT WORKED: 0.48 fh). Scales 90% and 80% are tried too.
+- **Where:** as high as the frame allows: the top line's top at the 2% margin, so the head clips the lower part
+  of its letters. Nothing else is searched vertically.
+- **How much:** at most 30% hidden (aim 5–30%). The covered height of a column costs past 0.6 of the cap and
+  more past 0.9. At most one interior letter per word gone. The line's first and last letters are never more
+  than half hidden. Sideways at most 12% of W (the template's nudge): sliding a line off the head to dodge it
+  reads as a mistake.
+- **Front lines** start at the chin (collar drop 0) and may reach 98.5% of H. Something always stays in front.
+- **When nothing passes,** the block goes in front, as R13 does. On the temporal intro the head reaches the top
+  edge in four of five moments, so at the top every behind line is cut through its full height (depth 1.0 at the
+  worst sampled frame) and 31–53% hidden. With the defaults, only DATA (22%, depth 0.6) goes behind there.
 
-How close it gets on the temporal-video intro (`~/sandbox/studio-next/share/masked-type-target-vs-ours.jpg`):
-KEY / CONFLICTS and MAKE IT / RERUNNABLE land within a few points of their targets in size, coverage and
-height. IT WORKED is smaller than its target (cap 22% against 29% of H), because Noto Serif Display
-ExtraCondensed is wider than the generator's type, and it sits lower. RAN IT / AGAIN / IT FAILED, where the head
-almost touches the top edge and a big smile fills the frame, stays in front: no spot for RAN IT clears the
-letter rules.
+### `gap=head`: spacing round the head
 
-- **Metrics:** the renderer shapes the lines (`studio-render --shape`, HarfBuzz) before the draw list is
-  written, and the layout fits those numbers. The renderer then draws the same glyph ids at the placed
-  positions, so the two agree to the pixel.
+`gap=head` (or `STUDIO_TYPE_TIGHT="gapHead=1"`) is the other way to hit Oren's band in a tight frame: smaller type
+with space, instead of size.
 
-Each line becomes text ops in the draw list (`TextOp` in `src/compositor/types.ts`): glyph ids, pen xs and a
-baseline, with the entrance state at that frame (opacity, blur, stretch and wipe). Behind lines come first,
-marked `behind: [person]`, so the person's occluder follows them.
+- A behind line of two words or more is smaller (`gapCapFh` 0.62 of our box, down to half that when the line
+  and its gap don't fit the frame). It may sit anywhere from the top margin down to eye level (centre 0.45 fh
+  below the face top).
+- It opens its word gap round the head. The head's columns over the line's rows, over the six sampled frames,
+  set the gap: the union, so the gap is static for the block. The head's edges reach 0 to 1 cap height into each
+  piece, and that depth is searched.
+- It is judged in Oren's band: 5–15% hidden, at most 27%, depth at most 0.6, line ends seen. The worst frame
+  counts.
+- A one-word line, or a line that has no room for a gap, falls back to the rest of `TIGHT`.
+- `STUDIO_TYPE_DEBUG=1` prints the gap's width and the head's sway (the union over one frame's width).
+
+On the temporal intro the gap lines read cleanly but are only 1–4% hidden at the worst frame, under Oren's 5%.
+The head sways 17–35% of its width over a block, so a gap wide enough for the worst frame leaves the head
+touching one side at a time. They are also small: 0.24–0.38 fh. IT WORKED, RAN IT and MAKE IT are long lines,
+and with a head-wide gap they only fit the frame at half size. A gap that followed the head frame by frame would
+need per-frame glyph positions in the draw list.
+
+### Comparing variants
+
+`STUDIO_TYPE_TIGHT="key=value,…"` replaces any number key of `TIGHT` for a feedback round, and `minUp=1` puts a
+line behind even past the limits. The variant sheet (`~/sandbox/studio-next/share/masked-type-variants.jpg`)
+was made with A `behindCapFh=0.875`, B `1.06`, C `1.25` with `depthSoft=0.9,depthMax=1`, and D B plus
+`gapHead=1`, all with `minUp=1`. Each cell shows the behind line's hidden share and depth at the worst sampled
+frame, and its cap in Vision face heights. Counting lines inside the hard rules (at most 30% hidden, depth at most
+0.9, line ends seen): D passes 3 of 5 (DATA, RAN IT, MAKE IT), and A, B and C pass 1 each (DATA).

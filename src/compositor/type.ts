@@ -42,6 +42,7 @@ export interface TypeProps {
   shadow?: string;
   behind?: string[];
   occlude?: "more" | "less";
+  gap?: "head";
   nudge?: ([number, number] | undefined)[];
   /** the person's matte under the block (./type-matte.ts, stamped before the draw list is written) */
   matteGrid?: MatteGrid;
@@ -155,6 +156,7 @@ export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | und
       : layoutBlock(p.shaped, faces, c.width, c.height, p.place ?? "auto", !!p.behind?.includes("person"), {
           matte,
           occlude: p.occlude,
+          gap: p.gap,
           nudge: p.nudge,
         });
   layouts.set(entry, lay);

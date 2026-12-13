@@ -17,6 +17,8 @@ import {
   CAPTION_STYLES,
   EMPHASIS_SCALE,
   captionColors,
+  isKeyword,
+  keywordScale,
   captionEntrance,
   captionPageWindow,
   captionPlacement,
@@ -39,7 +41,21 @@ export const CaptionPhrase: React.FC<{
   region?: { regionKeys?: unknown; regionFromMs?: number };
   /** `plate=`: a box behind each page */
   plate?: "dark" | "light";
-}> = ({ pages, phraseStartMs, style: styleName, y, size, width: widthPct, region, plate: plateName }) => {
+  /** `keywords=`: the automatic keyword rules; `pop=off`: keywords don't pop */
+  keywords?: string[];
+  pop?: boolean;
+}> = ({
+  pages,
+  phraseStartMs,
+  style: styleName,
+  y,
+  size,
+  width: widthPct,
+  region,
+  plate: plateName,
+  keywords,
+  pop,
+}) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const theme = useTheme();
@@ -59,6 +75,8 @@ export const CaptionPhrase: React.FC<{
   const plate = colors.plateBackground;
   const baseColor = colors.base;
   const resolvedActiveColor = colors.active;
+  // where the captions have keywords and the spoken word's highlight is the same accent, only keywords wear it
+  const quiet = colors.active === colors.accent && pages.some((pg) => pg.tokens.some((t) => isKeyword(t, keywords)));
 
   return (
     <AbsoluteFill>
@@ -139,8 +157,17 @@ export const CaptionPhrase: React.FC<{
 
                 const visibleBefore = page.tokens.slice(0, tokenIdx).some((t) => (t.displayText ?? t.text) !== "");
 
+                // a keyword (`*star*`, keywords=): the accent throughout, a pop when spoken (no underline)
+                const keyword = isKeyword(token, keywords);
+                const framesIn = Math.floor(((phraseTimeMs - token.startMs) / 1000) * fps);
                 // Emphasis: scale bump when active
-                const emphasisScale = token.emphasis && isActive ? EMPHASIS_SCALE : 1;
+                const emphasisScale = keyword
+                  ? pop === false
+                    ? 1
+                    : keywordScale(framesIn, isActive)
+                  : token.emphasis && isActive
+                    ? EMPHASIS_SCALE
+                    : 1;
                 const emphasisTransform = emphasisScale !== 1 ? `scale(${emphasisScale})` : undefined;
 
                 // Code: monospace pill
@@ -156,7 +183,7 @@ export const CaptionPhrase: React.FC<{
                   : undefined;
 
                 // Emphasis underline: draws on when active/past
-                const showUnderline = token.emphasis && (isActive || isPast);
+                const showUnderline = !keyword && token.emphasis && (isActive || isPast);
 
                 return (
                   <React.Fragment key={`token-${tokenIdx}`}>
@@ -176,7 +203,7 @@ export const CaptionPhrase: React.FC<{
                     )}
                     <span
                       style={{
-                        color: isActive ? resolvedActiveColor : baseColor,
+                        color: keyword ? colors.accent : isActive && !quiet ? resolvedActiveColor : baseColor,
                         transition: `all ${config.transitionSpeed} ease-out`,
                         display: "inline-block",
                         transform: emphasisTransform,
@@ -184,7 +211,7 @@ export const CaptionPhrase: React.FC<{
                       }}
                     >
                       {displayText}
-                      {token.emphasis && (
+                      {token.emphasis && !keyword && (
                         <span
                           style={{
                             display: "block",

@@ -4,6 +4,7 @@
 import type { Composition, Layer, OverlayEntry } from "../types/composition";
 import type { FlatAction, FaceBoundsSample } from "../types/timeline";
 import { nextPictureChange } from "./next-change";
+import type { CoverSample } from "../compositor/face-cover";
 
 export interface LintWarning {
   rule: string;
@@ -20,6 +21,8 @@ export function lintComposition(
   composition: Composition,
   actions: FlatAction[],
   faceSamplesMap?: Record<string, FaceBoundsSample[]>,
+  /** graphics over a face, frame by frame (src/compositor/face-cover.ts): the face-covered rule */
+  cover?: { samples: CoverSample[]; cueLine?: (entry: OverlayEntry) => string | undefined },
 ): LintWarning[] {
   const warnings: LintWarning[] = [];
   const overlayLayers = composition.layers.filter((l) => !STRUCTURAL_LAYERS.has(l.name));
@@ -32,6 +35,7 @@ export function lintComposition(
   if (faceSamplesMap) {
     warnings.push(...checkFaceJumps(faceSamplesMap, composition));
   }
+  if (cover) warnings.push(...checkFaceCovered(cover.samples, composition, cover.cueLine));
 
   return warnings;
 }
@@ -45,8 +49,8 @@ const LAYOUT_VERBS = new Set(["active", "camera"]);
 
 // Layers that are part of the frame rather than something laid over it: the camera's own picture-in-picture
 // (a camera or active change inside it is the PiP doing its job) and the deck's over pass, which runs the
-// whole video.
-const FRAME_LAYERS = new Set(["pip", "pip-region", "deck-over"]);
+// whole video. And the sound-effect bus (src/sfx/), one audio entry the length of the video.
+const FRAME_LAYERS = new Set(["pip", "pip-region", "deck-over", "sfx"]);
 
 /** A shot or image in a slide's hole (`pos=region:…`): a camera preset change on the host does not touch it. */
 const inSlideHole = (entry: OverlayEntry): boolean => {
@@ -508,4 +512,144 @@ function checkNextRunsToEnd(actions: FlatAction[]): LintWarning[] {
     });
   });
   return out;
+}
+
+// --- A graphic over the face ---
+// A screenshot card, image, chart, title or type block painted over the face for longer than a glance. The face box is
+// the detector's (brow to chin); its core is the band from the eyes to the mouth. Covered: FACE_COVER.face of the box,
+// or FACE_COVER.core of the core, for FACE_COVER.minMs or more. Not covered: what is drawn behind the person (masked
+// type, a layer behind the matte) or under the face's picture, a cutaway that fills the frame (src/compositor/
+// face-cover.ts pairs none of these with the face); a card that dims the frame behind it; a card under the chin on a
+// 9:16 frame (it touches the chin, below the core, short of FACE_COVER.face).
+
+export const FACE_COVER = {
+  /** share of the face box. The detector's box is square and generous: it runs from the hairline to the neck, so
+   *  type set on the chest just under the chin reaches 10–20 % of it without touching the face */
+  face: 0.3,
+  /** share of the eyes-to-mouth band: x 20–80 %, y 20–72 % of the face box (measured on the showcase and KubeCon
+   *  takes: the eyes at 0.22–0.25 of the box's height, the mouth at 0.64–0.66, the chin at 0.75). Under 10 %, it is
+   *  a word or a lower third resting on the chin (seen in the demo projects at 8–9 %), not one over the face */
+  core: 0.1,
+  coreBox: { x0: 0.2, x1: 0.8, y0: 0.2, y1: 0.72 },
+  /** held this long (ms): a card sliding past is not a cover */
+  minMs: 300,
+  /** samples further apart than this split a run */
+  gapMs: 250,
+};
+
+const area = (r: { w: number; h: number }) => Math.max(0, r.w) * Math.max(0, r.h);
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+function overlapArea(a: Box, b: Box): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/** How much of the face box, and of its eyes-to-mouth core, a graphic's box covers (0..1 each). */
+export function faceCoverShare(face: Box, box: Box): { face: number; core: number } {
+  const c = FACE_COVER.coreBox;
+  const core = {
+    x: face.x + c.x0 * face.w,
+    y: face.y + c.y0 * face.h,
+    w: (c.x1 - c.x0) * face.w,
+    h: (c.y1 - c.y0) * face.h,
+  };
+  return {
+    face: area(face) ? overlapArea(face, box) / area(face) : 0,
+    core: area(core) ? overlapArea(core, box) / area(core) : 0,
+  };
+}
+
+/** A graphic entry in a few words: its kind and what it shows. */
+function describeEntry(e: OverlayEntry): string {
+  const p = e.props ?? {};
+  const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+  const lines = Array.isArray(p.lines)
+    ? (p.lines as unknown[]).map((l) => (typeof l === "string" ? l : str((l as { text?: unknown }).text))).join(" / ")
+    : undefined;
+  const what = str(p.src)?.replace(/^media\//, "") ?? str(p.title) ?? str(p.text) ?? lines;
+  const id = str(p.id);
+  return `${e.component}${what ? ` ${what.length > 40 ? `${what.slice(0, 40)}…` : JSON.stringify(what)}` : ""}${id ? ` (id=${id})` : ""}`;
+}
+
+/** What to change, from the entry's own props. */
+function coverFix(e: OverlayEntry, face: Box, W: number, H: number): string {
+  const p = e.props ?? {};
+  const other = face.x + face.w / 2 < W / 2 ? "right" : "left";
+  if (e.component === "screenshot") {
+    const fixes: string[] = [];
+    if (typeof p.cardWidth === "number" && !p.autoSized)
+      fixes.push(`drop size=${p.cardWidth} (the card then keeps to the room beside the face)`);
+    if (p.place === "left" || p.place === "right")
+      fixes.push(p.place === other ? "place=auto" : `place=auto (or place=${other})`);
+    else if (p.place === "center") fixes.push(`place=auto`);
+    fixes.push("crop= to a smaller part of the image");
+    return fixes.join(", or ");
+  }
+  if (e.component === "type")
+    return p.style === "front"
+      ? "shorter lines, or pad= to move the cue"
+      : `place=${other}, or fewer lines up by the head`;
+  // a portrait frame has no room beside the face: under the chin
+  return H > W ? "move it under the chin or make it smaller" : `move it to the ${other} or make it smaller`;
+}
+
+/** Runs of samples at most FACE_COVER.gapMs apart. */
+function runsOf(times: number[]): [number, number][] {
+  const runs: [number, number][] = [];
+  for (const t of times) {
+    const last = runs[runs.length - 1];
+    if (last && t - last[1] <= FACE_COVER.gapMs) last[1] = t;
+    else runs.push([t, t]);
+  }
+  return runs;
+}
+
+export function checkFaceCovered(
+  samples: CoverSample[],
+  composition: Composition,
+  cueLine?: (entry: OverlayEntry) => string | undefined,
+): LintWarning[] {
+  // per graphic entry: the frames it covers the face, and the worst of them
+  const byEntry = new Map<
+    string,
+    { layer: string; entry: number; times: Set<number>; worst: CoverSample & { share: { face: number; core: number } } }
+  >();
+  for (const s of samples) {
+    const share = faceCoverShare(s.face, s.box);
+    if (share.face < FACE_COVER.face && share.core < FACE_COVER.core) continue;
+    const key = `${s.layer}#${s.entry}`;
+    const at = byEntry.get(key) ?? { layer: s.layer, entry: s.entry, times: new Set<number>(), worst: { ...s, share } };
+    at.times.add(s.tMs);
+    if (share.face > at.worst.share.face) at.worst = { ...s, share };
+    byEntry.set(key, at);
+  }
+  const warnings: LintWarning[] = [];
+  for (const { layer, entry, times, worst } of byEntry.values()) {
+    const runs = runsOf([...times].sort((a, b) => a - b)).filter(([a, b]) => b - a >= FACE_COVER.minMs);
+    if (!runs.length) continue;
+    const e = composition.layers.find((l) => l.name === layer)?.entries[entry] as OverlayEntry | undefined;
+    if (!e) continue;
+    // a card that dims the frame behind it (dim=) takes the frame over, as a cutaway does: the person is meant to step back
+    if (typeof e.props?.dim === "number" && e.props.dim > 0) continue;
+    const startMs = runs[0][0];
+    const endMs = runs[runs.length - 1][1];
+    const line = cueLine?.(e);
+    const pct = (v: number) => `${Math.round(v * 100)}%`;
+    warnings.push({
+      rule: "face-covered",
+      message:
+        `${describeEntry(e)}${line ? ` [${line}]` : ""} covers the face ${fmtMs(startMs)}–${fmtMs(endMs)}: ` +
+        `${pct(worst.share.face)} of the face box, ${pct(worst.share.core)} of the eyes-to-mouth band at worst. ` +
+        `Fix: ${coverFix(e, worst.face, composition.width, composition.height)}`,
+      startMs,
+      endMs,
+    });
+  }
+  return warnings.sort((a, b) => a.startMs - b.startMs);
 }

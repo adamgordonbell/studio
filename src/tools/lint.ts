@@ -11,8 +11,10 @@ import path from "node:path";
 import { resolveExample, UsageError } from "../commands/common";
 import { loadFaceSamples } from "../pipeline";
 import { lintComposition } from "../planner/lint";
-import type { Composition } from "../types/composition";
-import type { Timeline } from "../types/timeline";
+import { faceCoverSamples } from "../compositor/face-cover";
+import { drawListContext, nativeBinaryPath, shapeText } from "../render/native";
+import type { Composition, OverlayEntry } from "../types/composition";
+import type { FaceBoundsSample, Timeline } from "../types/timeline";
 import { cmdDeckLayout } from "./deck-layout";
 
 /** motion lint <example> [--sheet f] [--json]: the deck options pass through to the deck checks. */
@@ -30,9 +32,15 @@ export function cmdLint(args: string[]): void {
   const timeline = JSON.parse(readFileSync(timelinePath, "utf-8")) as Timeline;
   // the face bounds are in recording time and the composition in output time: a cut video's go through its cut
   const projectDir = resolveExample(target);
-  const faces = loadFaceSamples(loadScript(projectDir).ast.videos, projectDir, outDir);
+  const script = loadScript(projectDir);
+  const faces = loadFaceSamples(script.ast.videos, projectDir, outDir);
   const json = args.includes("--json");
-  const warnings = lintComposition(composition, timeline.actions, faces);
+  const warnings = lintComposition(
+    composition,
+    timeline.actions,
+    faces,
+    faceCover(composition, timeline, faces, script, projectDir),
+  );
   if (json) console.log(JSON.stringify({ composition: warnings }));
   else if (warnings.length) {
     console.log(`composition: ${warnings.length} warning(s)`);
@@ -46,6 +54,52 @@ export function cmdLint(args: string[]): void {
   measureText(target, outDir, composition);
   if (!json) console.log("\ndeck:");
   cmdDeckLayout(args);
+}
+
+/**
+ * What lies over the face, for the face-covered rule: the frames a graphic is on, evaluated as the native render
+ * draws them (src/render/native.ts readies the composition the same way). Undefined, with a note, when that fails.
+ */
+function faceCover(
+  composition: Composition,
+  timeline: Timeline,
+  faces: Record<string, FaceBoundsSample[]>,
+  script: { path: string; content: string },
+  projectDir: string,
+): Parameters<typeof lintComposition>[3] {
+  const byPath: Record<string, FaceBoundsSample[]> = {};
+  for (const [name, samples] of Object.entries(faces)) {
+    const src = timeline.videos[name];
+    if (src) byPath[src] = samples;
+  }
+  if (!Object.keys(byPath).length) return undefined;
+  let samples;
+  try {
+    // the frames as the native render draws them: type shaped by its binary (without it, type is not checked)
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const bin = nativeBinaryPath(root);
+    if (existsSync(bin)) shapeText(composition, bin, path.join(root, "src", "renderer", "fonts"));
+    else console.warn(`⚠ face-covered: no renderer binary (${bin}), so type is not checked`);
+    samples = faceCoverSamples(composition, drawListContext(composition, projectDir), byPath);
+  } catch (err) {
+    console.warn(`⚠ face-covered check skipped: ${(err as Error).message.split("\n")[0]}`);
+    return undefined;
+  }
+  const lines = script.content.split("\n");
+  const name = path.basename(script.path);
+  /** the script line of a graphic's cue: the cue line naming its file, id or title */
+  const cueLine = (e: OverlayEntry): string | undefined => {
+    const p = e.props;
+    const needles = [p.src, p.title, p.id]
+      .filter((v): v is string => typeof v === "string" && v.length > 0)
+      .map((v, i) => (i === 0 ? v.replace(/^media\//, "") : v));
+    for (const needle of needles) {
+      const i = lines.findIndex((l) => /^\s*>/.test(l) && l.includes(needle));
+      if (i >= 0) return `${name}:${i + 1}`;
+    }
+    return undefined;
+  };
+  return { samples, cueLine };
 }
 
 /**

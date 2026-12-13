@@ -45,7 +45,7 @@ describe("switch notation", () => {
     expect(parseSwitchAnim("fade:800")).toEqual({ type: "fade", durationMs: 800 });
     expect(parseSwitchAnim("cut")).toEqual({ type: "cut" });
     expect(() => parseSwitchAnim("push-sideways")).toThrow(/Unknown switch direction "sideways"/);
-    expect(() => parseSwitchAnim("zoom")).toThrow(/Unknown switch animation "zoom"/);
+    expect(() => parseSwitchAnim("spin")).toThrow(/Unknown switch animation "spin"/);
   });
 
   it("parses pip-anim= and rejects unknown ones", () => {

@@ -5,6 +5,8 @@
  * Pure data — no heavy dependencies.
  */
 
+import { chartFromArgs } from "./verbs-chart";
+import { parseDepthMove, PUSH_AMOUNT } from "./types/timeline";
 import type {
   Action,
   AnchorRef,
@@ -22,6 +24,8 @@ import type {
   SwitchDirective,
   SwitchType,
 } from "./types/timeline";
+import { markFromArgs, screenshotFromArgs } from "./callouts/args";
+import { statFromArgs, tagFromArgs, titleStyleFromArgs } from "./verbs-titles";
 
 /** A cue's parsed arguments, every value as written (`parseCueArgs`). `_target` is the positional part. */
 export type Args = Partial<Record<string, string>>;
@@ -76,11 +80,19 @@ function definedOnly<T extends Record<string, unknown>>(o: T): Partial<T> {
 
 // --- Camera-switch transitions ---
 
-const SWITCH_TYPES: readonly SwitchType[] = ["cut", "fade", "push", "slide"];
+const SWITCH_TYPES: readonly SwitchType[] = ["cut", "fade", "push", "slide", "whip", "zoom"];
 const SWITCH_DIRS: readonly SwitchDir[] = ["left", "right", "up", "down"];
 const PIP_ANIMATIONS: readonly PipAnimation[] = ["scale", "fade", "slide", "none"];
 /** Length of a switch transition when `> switch` names none. */
 export const SWITCH_DEFAULT_MS = 300;
+/** A whip's and a zoom's length when none is named: 8 frames at 30 fps, as NetworkChuck's whips measure
+ *  (docs/transitions.md § Whip and zoom). */
+export const WHIP_DEFAULT_MS = 270;
+export const ZOOM_DEFAULT_MS = 300;
+/** The default length of a switch of this type. */
+export function switchDefaultMs(type: SwitchType): number {
+  return type === "whip" ? WHIP_DEFAULT_MS : type === "zoom" ? ZOOM_DEFAULT_MS : SWITCH_DEFAULT_MS;
+}
 /** The PiP's entrance and exit lengths. */
 export const PIP_ENTER_MS = 300;
 export const PIP_EXIT_MS = 250;
@@ -113,9 +125,9 @@ export function switchFromArgs(args: Args): SwitchDirective {
   const positional = (args._target ?? "").split(/\s+/).filter(Boolean);
   const type = positional[0] ?? "";
   if (!isSwitchType(type)) {
-    throw new Error(`Unknown switch type "${type}" in "${spec}" (cut | fade | push | slide)`);
+    throw new Error(`Unknown switch type "${type}" in "${spec}" (cut | fade | push | slide | whip | zoom)`);
   }
-  let durationMs = SWITCH_DEFAULT_MS;
+  let durationMs = switchDefaultMs(type);
   for (const part of positional.slice(1)) {
     if (!/^\d+(\.\d+)?$/.test(part)) throw new Error(`Unexpected "${part}" in "${spec}"`);
     durationMs = parseFloat(part);
@@ -144,6 +156,7 @@ export function switchFromArgs(args: Args): SwitchDirective {
         break;
       case "pip-ms":
       case "pip-gap":
+      case "flash":
         break; // numbers, read below
       default:
         throw new Error(`Unexpected "${key}=${value}" in "${spec}"`);
@@ -151,6 +164,8 @@ export function switchFromArgs(args: Args): SwitchDirective {
   }
   const pipMs = num(args, "pip-ms", "switch");
   const pipGap = num(args, "pip-gap", "switch");
+  const flash = args.flash === "off" ? 0 : num(args, "flash", "switch");
+  if (flash != null && (flash < 0 || flash > 1)) throw new Error(`flash=${args.flash} in "${spec}": 0..1 or off`);
   return {
     type,
     durationMs,
@@ -159,6 +174,7 @@ export function switchFromArgs(args: Args): SwitchDirective {
     ...(blur === false ? { blur } : {}),
     ...(pipMs != null ? { pipMs } : {}),
     ...(pipGap != null ? { pipGap } : {}),
+    ...(flash != null ? { flash } : {}),
   };
 }
 
@@ -209,12 +225,17 @@ export function activeFromArgs(args: Args): {
 export function parseSwitchAnim(spec: string): SwitchAnim {
   const m = /^([a-z]+)(?:-([a-z]+))?(?::(\d+(?:\.\d+)?))?$/.exec(spec.trim());
   if (!m || !isSwitchType(m[1])) {
-    throw new Error(`Unknown switch animation "${spec}" (cut | fade | push[-dir] | slide[-dir], optional :ms)`);
+    throw new Error(
+      `Unknown switch animation "${spec}" (cut | fade | push[-dir] | slide[-dir] | whip[-dir] | zoom, optional :ms)`,
+    );
   }
   const type = m[1];
   const dir = m[2];
   if (dir !== undefined && !(SWITCH_DIRS as readonly string[]).includes(dir)) {
     throw new Error(`Unknown switch direction "${dir}" in "anim=${spec}" (left | right | up | down)`);
+  }
+  if (dir !== undefined && type === "zoom") {
+    throw new Error(`"anim=${spec}": zoom takes no direction (it punches in on the face)`);
   }
   return {
     type,
@@ -327,6 +348,8 @@ export interface VerbDef {
   occupies?: string[];
   /** When active, suppress picture-in-picture overlay. */
   suppressesPip?: boolean;
+  /** `behind=` is the verb's own argument (photo-card: line numbers), not the mattes every verb may sit behind. */
+  ownBehind?: boolean;
   /** Component name used in composition entries, when it differs from the verb key. */
   component?: string;
   /**
@@ -375,6 +398,26 @@ function captionPlate(plate: string | undefined): "dark" | "light" | undefined {
   return plate;
 }
 
+/** caption-style keywords=: the automatic keyword rules, comma-separated: bold (**bold** words) and numbers (words
+ *  with a digit). `*star*` words are keywords whatever this says. */
+export const CAPTION_KEYWORD_RULES = ["bold", "numbers"] as const;
+export type CaptionKeywordRule = (typeof CAPTION_KEYWORD_RULES)[number];
+function captionKeywords(v: string | undefined): CaptionKeywordRule[] | undefined {
+  if (v === undefined) return undefined;
+  if (v === "off" || v === "") return [];
+  const rules = v.split(",").map((r) => r.trim());
+  for (const r of rules)
+    if (!(CAPTION_KEYWORD_RULES as readonly string[]).includes(r))
+      throw new Error(`caption-style keywords= takes bold, numbers (comma-separated) or off, got "${r}"`);
+  return rules as CaptionKeywordRule[];
+}
+
+function onOff(v: string | undefined, what: string): boolean | undefined {
+  if (v === undefined) return undefined;
+  if (v !== "on" && v !== "off") throw new Error(`${what} takes on or off, got "${v}"`);
+  return v === "on";
+}
+
 /** caption-style pos=: only region:<id> (a slide region; the captions fall back to y= where the slide has none). */
 function captionPos(pos: string | undefined): string | undefined {
   if (pos === undefined) return undefined;
@@ -389,6 +432,20 @@ function oneOf<T extends string>(args: Args, key: string, allowed: readonly T[],
   if (!(allowed as readonly string[]).includes(v))
     throw new Error(`${verb} ${key}= takes ${allowed.join(" | ")}, got "${v}"`);
   return v as T;
+}
+
+/**
+ * type glow=: S3's glow, in navy (S3 as it was), auto (a dark tone picked from the footage behind the type), or a
+ * #rgb / #rrggbb colour. It is S3's colour, so with contrast= anything but s3 it is a mistake.
+ */
+function typeGlow(args: Args): string | undefined {
+  const v = args.glow?.trim().toLowerCase();
+  if (v === undefined) return undefined;
+  if (v !== "navy" && v !== "auto" && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(v))
+    throw new Error(`type glow= takes navy | auto | #rrggbb, got "${args.glow}"`);
+  if (args.contrast !== undefined && args.contrast !== "s3")
+    throw new Error(`type glow= is the s3 glow's colour; it cannot go with contrast=${args.contrast}`);
+  return v;
 }
 
 /** `nudge="0,0/0.05,-0.02"`: per line (`/` between), x,y of the frame's width and height; an empty part is none. */
@@ -406,6 +463,21 @@ function parseNudge(v: string, n: number): ([number, number] | undefined)[] {
 
 const TYPE_ENTRANCES = ["wipe", "blur", "stretch", "pop", "focus"] as const;
 
+/** Words a key word is never: the strongest word of a long line is a content word. */
+const TYPE_STOP = new Set(
+  "A AN THE AND OR BUT OF TO IN ON AT FOR WITH BY FROM IS ARE WAS WERE BE IT I YOU WE THEY HE SHE MY YOUR OUR THIS THAT IF SO".split(
+    " ",
+  ),
+);
+/** The strongest word of a line: the last content word of 4+ letters (English puts the weight at the end of a
+ *  phrase: AN AI RUNNING COACH → COACH), else its longest word. */
+export function strongestWord(words: string[]): number {
+  const clean = (w: string) => w.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  for (let i = words.length - 1; i >= 0; i--)
+    if (clean(words[i]).length >= 4 && !TYPE_STOP.has(clean(words[i]))) return i;
+  return words.reduce((b, w, i) => (clean(w).length > clean(words[b]).length ? i : b), 0);
+}
+
 /** `type "KID ADULTS / IS AN / EPIDEMIC" place=auto in=wipe by=line font=serif` (docs/editorial-type.md). */
 function typeFromArgs(anchor: AnchorRef, args: Args): Action {
   const written = (args._target ?? "")
@@ -416,7 +488,26 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
   if (written.length > 5) throw new Error(`type takes at most 5 lines, got ${written.length}: "${args._target}"`);
   const style = oneOf(args, "style", ["front"] as const, "type");
   if (style === "front") return frontTypeFromArgs(anchor, args, written);
-  const lines = written;
+  // a *starred* line is the key line: tight framing's word look puts it behind, the rest small in front. A starred
+  // line of 3+ words keeps only its strongest word starred; the words before and after it become lines of their own
+  const parts = written.flatMap((l) => {
+    if (!(/^\*.*\*$/.test(l) && l.length > 2)) return [{ text: l, star: false }];
+    const inner = l.slice(1, -1).trim();
+    const ws = inner.split(/\s+/);
+    if (ws.length < 3) return [{ text: inner, star: true }];
+    const k = strongestWord(ws);
+    return [
+      ...(k > 0 ? [{ text: ws.slice(0, k).join(" "), star: false }] : []),
+      { text: ws[k], star: true },
+      ...(k < ws.length - 1 ? [{ text: ws.slice(k + 1).join(" "), star: false }] : []),
+    ];
+  });
+  const split =
+    parts.length <= 5
+      ? parts
+      : written.map((l) => ({ text: l.replace(/^\*(.*)\*$/, "$1").trim(), star: /^\*.*\*$/.test(l) }));
+  const starred = split.map((p) => p.star);
+  const lines = split.map((p) => p.text);
   const place = oneOf(args, "place", ["auto", "above", "behind", "below"] as const, "type");
   return {
     anchor,
@@ -424,6 +515,10 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
     lines,
     ...definedOnly({
       place,
+      hero: starred.some(Boolean) ? starred.flatMap((s, i) => (s ? [i] : [])) : undefined,
+      look: oneOf(args, "look", ["lines", "condensed"] as const, "type"),
+      contrast: oneOf(args, "contrast", ["s1", "s2", "s3", "s4", "off"] as const, "type"),
+      glow: typeGlow(args),
       // a line over the head goes behind the speaker (docs/layers.md); a written behind= replaces this
       behind: place === "above" || place === "below" ? undefined : ["person"],
       in: oneOf(args, "in", TYPE_ENTRANCES, "type"),
@@ -433,6 +528,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
       stroke: args.stroke === "on" ? "#111111" : args.stroke === "off" ? undefined : args.stroke,
       shadow: args.shadow === "on" ? "rgba(0,0,0,0.55)" : args.shadow === "off" ? undefined : args.shadow,
       occlude: oneOf(args, "occlude", ["more", "less"] as const, "type"),
+      gap: oneOf(args, "gap", ["head"] as const, "type"),
       nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
     }),
   };
@@ -445,7 +541,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
  * big lines' entrance). Nothing goes behind the person, so no matte is made.
  */
 function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Action {
-  for (const k of ["place", "font", "occlude", "behind"])
+  for (const k of ["place", "font", "occlude", "gap", "behind", "look", "glow"])
     if (args[k] !== undefined) throw new Error(`type style=front sets its own ${k}=; leave it out`);
   const starred = written.map((l) => /^\*.*\*$/.test(l) && l.length > 2);
   const lines = written.map((l, i) => (starred[i] ? l.slice(1, -1).trim() : l));
@@ -463,6 +559,186 @@ function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Ac
       stroke: args.stroke === "on" ? "#111111" : args.stroke === "off" ? undefined : args.stroke,
       in: oneOf(args, "in", TYPE_ENTRANCES, "type"),
       by: oneOf(args, "by", ["line", "word"] as const, "type") ?? "word",
+      nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
+    }),
+  } as Action;
+}
+
+const COLLAGE_ENTRANCES = ["cut", "pop", "scale", "slide", "flash"] as const;
+const COLLAGE_EXITS = ["cut", "fade", "drop"] as const;
+
+/**
+ * `collage a.jpg b.png c.jpg in=pop stagger=0.4 at="race/kubecon/-" look=card` (docs/image-collage.md): images
+ * placed round the speaker, behind them unless `behind=none`, each entering on its spoken word.
+ */
+function collageFromArgs(anchor: AnchorRef, args: Args): Action {
+  const images = (args._target ?? "").split(/\s+/).filter(Boolean);
+  if (!images.length) throw new Error(`collage needs at least one image: collage a.jpg b.png (docs/image-collage.md)`);
+  if (images.length > 8) throw new Error(`collage takes at most 8 images, got ${images.length}`);
+  const at = args.at?.split("/").map((w) => (w.trim() && w.trim() !== "-" ? w.trim() : undefined));
+  if (at && at.length > images.length)
+    throw new Error(`collage at= has ${at.length} words for ${images.length} images: "${args.at}"`);
+  const stack = args.stack;
+  if (stack !== undefined && stack !== "yes" && stack !== "no")
+    throw new Error(`collage stack= takes yes or no, got "${stack}"`);
+  const size = num(args, "size", "collage");
+  if (size !== undefined && (size <= 0 || size > 3)) throw new Error(`collage size= takes 0–3, got ${size}`);
+  const stagger = num(args, "stagger", "collage");
+  if (stagger !== undefined && stagger < 0) throw new Error(`collage stagger= takes seconds ≥ 0, got ${stagger}`);
+  return {
+    anchor,
+    verb: "collage",
+    images,
+    // behind the speaker unless told otherwise; resolve.ts replaces this with a written behind= (none: [])
+    behind: ["person"],
+    ...definedOnly({
+      at,
+      stagger,
+      in: oneOf(args, "in", COLLAGE_ENTRANCES, "collage"),
+      out: oneOf(args, "out", COLLAGE_EXITS, "collage"),
+      look: oneOf(args, "look", ["flat", "card", "cutout"] as const, "collage"),
+      grade: oneOf(args, "grade", ["match", "off"] as const, "collage"),
+      place: oneOf(args, "place", ["auto", "wide"] as const, "collage"),
+      scale: size,
+      stack: stack === "yes" ? true : undefined,
+      seed: num(args, "seed", "collage"),
+    }),
+  } as Action;
+}
+
+const CARD_MOVES = ["zoom", "whip", "focus", "cut"] as const;
+/** photo-card's source for a frozen frame of the camera at the cue (docs/photo-cards.md § Freeze cards) */
+export const FREEZE_SRC = "@freeze";
+/** depth= presets (src/compositor/photo-card.ts DEPTH has their numbers); "map" adds the photo's depth map */
+export const CARD_DEPTHS = ["flat", "soft", "strong", "extreme", "map"] as const;
+
+/** 1-based line numbers (`1`, `1,2`), all or none, as indexes. */
+function lineList(v: string, key: string, count: number): number[] {
+  if (v === "none") return [];
+  if (v === "all") return Array.from({ length: count }, (_, i) => i);
+  return v.split(",").map((x) => {
+    const n = Number(x);
+    if (!Number.isInteger(n) || n < 1 || n > count)
+      throw new Error(`photo-card ${key}= takes line numbers 1-${count}, all or none, got "${v}"`);
+    return n - 1;
+  });
+}
+
+/** frame=: "full", or `"x% y% w%"` of the image (left, top, width). */
+function parseFrame(v: string): "full" | [number, number, number] {
+  if (v === "full") return "full";
+  const k = v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((x) => (x.endsWith("%") ? Number(x.slice(0, -1)) / 100 : Number(x)));
+  if (k.length !== 3 || k.some((x) => !Number.isFinite(x) || x < 0 || x > 1) || k[2] <= 0)
+    throw new Error(`photo-card frame= takes full or "x% y% w%" of the image (left, top, width), got "${v}"`);
+  return [k[0], k[1], k[2]];
+}
+
+/** depth=: a preset name, or four numbers (plate, behind, person, front). */
+function parseDepth(v: string): string | [number, number, number, number] {
+  if ((CARD_DEPTHS as readonly string[]).includes(v)) return v;
+  const k = v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map(Number);
+  if (k.length !== 4 || k.some((x) => !Number.isFinite(x) || x < 0 || x > 3))
+    throw new Error(
+      `photo-card depth= takes ${CARD_DEPTHS.join(" | ")} or four numbers 0-3 (plate, behind, person, front), got "${v}"`,
+    );
+  return [k[0], k[1], k[2], k[3]];
+}
+
+/** `a..b` or `a` (then 1..a): two positive numbers. */
+function parseRange(v: string, key: string): [number, number] {
+  const parts = v.split("..").map((x) => Number(x.trim()));
+  const pair: number[] = parts.length === 1 ? [1, parts[0]] : parts;
+  if (pair.length !== 2 || pair.some((x) => !Number.isFinite(x) || x <= 0))
+    throw new Error(`photo-card ${key}= takes a..b (or one number), got "${v}"`);
+  return [pair[0], pair[1]];
+}
+
+/** `x,y` (fractions), or `"x% y%"`. */
+function parsePair(v: string, key: string, percent: boolean): [number, number] {
+  const xy = v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((x) => (percent && x.endsWith("%") ? Number(x.slice(0, -1)) / 100 : Number(x)));
+  if (xy.length !== 2 || xy.some((x) => !Number.isFinite(x)))
+    throw new Error(`photo-card ${key}= takes two numbers, got "${v}"`);
+  return [xy[0], xy[1]];
+}
+
+/**
+ * `photo-card media/fury.jpg "TYSON / FURY" behind=1 zoom=1..1.15 in=zoom out=whip` (docs/photo-cards.md): a still
+ * cut into layers by its person matte, the lines marked behind between the photo and the person, the rest in front,
+ * under one camera move. The image is the first word (no spaces in its path), the lines the rest.
+ */
+function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
+  const [src, ...rest] = (args._target ?? "").split(/\s+/).filter(Boolean);
+  const lines = rest
+    .join(" ")
+    .split("/")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  // the image is a file name (media names resolve to one before this: src/project.ts resolveMedia), or @freeze:
+  // the camera's own frame at the cue (docs/photo-cards.md § Freeze cards)
+  const freeze = src === FREEZE_SRC;
+  if (!src || (!freeze && !/\.(png|jpe?g|webp)$/i.test(src)) || !lines.length)
+    throw new Error(
+      `photo-card needs an image (png, jpg, webp) or @freeze, and its lines: photo-card <image> "LINE / LINE" (docs/photo-cards.md)`,
+    );
+  if (!freeze && args.at !== undefined) throw new Error(`photo-card at= is for @freeze (the camera's frame)`);
+  const atS = args.at === undefined ? 0 : Number(args.at);
+  if (!Number.isFinite(atS)) throw new Error(`photo-card at= takes seconds after the cue's start, got "${args.at}"`);
+  const cardIn = oneOf(args, "in", [...CARD_MOVES, "freeze"] as const, "photo-card");
+  const cardOut = oneOf(args, "out", [...CARD_MOVES, "unfreeze"] as const, "photo-card");
+  if (!freeze && (cardIn === "freeze" || cardOut === "unfreeze"))
+    throw new Error(`photo-card in=freeze and out=unfreeze are for @freeze (the camera's frame)`);
+  if (lines.length > 4) throw new Error(`photo-card takes at most 4 lines, got ${lines.length}`);
+  // behind= names lines here (1-based), not mattes: `behind=1`, `behind=1,2`, `behind=none`; the first by default
+  const backLines = lineList(args.behind ?? "1", "behind", lines.length);
+  if (args.grade !== undefined && args.grade !== "on" && args.grade !== "off")
+    throw new Error(`photo-card grade= takes on | off, got "${args.grade}"`);
+  if (args.occlude !== undefined && args.occlude !== "readable" && args.occlude !== "bold")
+    throw new Error(`photo-card occlude= takes readable | bold, got "${args.occlude}"`);
+  if (args.fg !== undefined && args.fg !== "auto" && args.fg !== "off")
+    throw new Error(`photo-card fg= takes auto | off, got "${args.fg}"`);
+  if (args.subject !== undefined && args.subject !== "person" && args.subject !== "any")
+    throw new Error(`photo-card subject= takes person | any, got "${args.subject}"`);
+  if (args.blur !== undefined && args.blur !== "auto" && args.blur !== "off")
+    throw new Error(`photo-card blur= takes auto | off, got "${args.blur}"`);
+  if (args.reveal !== undefined && args.reveal !== "off" && args.reveal !== "depth")
+    throw new Error(`photo-card reveal= takes off | depth, got "${args.reveal}"`);
+  return {
+    anchor,
+    verb: "photo-card",
+    src,
+    lines,
+    backLines,
+    ...definedOnly({
+      push: args.zoom ? parseRange(args.zoom, "zoom") : undefined,
+      in: cardIn ?? (freeze ? "freeze" : undefined),
+      out: cardOut ?? (freeze ? "unfreeze" : undefined),
+      freeze: freeze ? { atMs: Math.round(atS * 1000) } : undefined,
+      blur: args.blur === "off" ? false : undefined,
+      depth: args.depth ? parseDepth(args.depth) : undefined,
+      big: args.big ? lineList(args.big, "big", lines.length) : undefined,
+      ramp: args.ramp === "off" ? "" : args.ramp,
+      grade: args.grade === "off" ? false : undefined,
+      subject: args.subject === "any" ? "any" : undefined,
+      fg: args.fg === "off" ? "off" : undefined,
+      lineReveal: args.reveal === "depth" ? "depth" : undefined,
+      occlude: args.occlude === "bold" ? "bold" : undefined,
+      plateFile: args.plate,
+      drift: args.drift ? parsePair(args.drift, "drift", false) : undefined,
+      zoomOrigin: args.origin ? parsePair(args.origin, "origin", true) : undefined,
+      frame: args.frame ? parseFrame(args.frame) : undefined,
+      matteFile: args.matte,
+      color: args.color,
+      shadow: args.shadow === "on" ? undefined : args.shadow,
+      stroke: args.stroke === "on" ? "#111111" : args.stroke === "off" ? undefined : args.stroke,
       nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
     }),
   } as Action;
@@ -586,6 +862,61 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     maxDurationMs: 6000,
     occupies: ["text"],
     toAction: typeFromArgs,
+  },
+  collage: {
+    positional: 8,
+    planning: "duration",
+    timing: "pad+dur",
+    // its own layer, right above the camera and under a shot (a cutaway covers it): the person is cut out over
+    // everything between the camera and the layer behind it (docs/layers.md § Limits)
+    layer: 1,
+    maxDurationMs: 8000,
+    toAction: collageFromArgs,
+  },
+  "photo-card": {
+    positional: 2,
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 8,
+    defaultDurationMs: 2500,
+    occupies: ["text"],
+    suppressesPip: true,
+    ownBehind: true,
+    toAction: photoCardFromArgs,
+  },
+  // A screenshot, tweet or document card over the frame, and hand-drawn marks on it or on the frame
+  // (docs/callouts.md). Both are drawn by the native engine only. A mark on a card without dur= holds as long as
+  // the card (src/callouts/resolve.ts stretches it).
+  screenshot: {
+    positional: 1,
+    planning: "duration",
+    timing: "pad+dur",
+    // their own layers, over the camera and under the captions: cards, then the marks drawn on them
+    layer: 6.4,
+    maxDurationMs: 12000,
+    defaultDurationMs: 4000,
+    toAction: screenshotFromArgs,
+  },
+  mark: {
+    positional: 1,
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 6.6,
+    maxDurationMs: 12000,
+    defaultDurationMs: 2500,
+    toAction: markFromArgs,
+  },
+  // animated bar and line charts (docs/charts.md, ./verbs-chart.ts): native engine only. A chart holds until its
+  // range anchor ends (or dur=); a point anchor gets 6 s, as long as it takes to draw on and read.
+  chart: {
+    positional: 2,
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 9,
+    maxDurationMs: 20000,
+    defaultDurationMs: 6000,
+    occupies: ["text"],
+    toAction: chartFromArgs,
   },
   confetti: {
     positional: 0,
@@ -944,15 +1275,19 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
       if (breathe != null && breathe !== "on" && breathe !== "off") {
         throw new Error(`camera breathe= needs on or off, got "${breathe}"`);
       }
+      // `camera push` is `camera slowZoom breathe=off` at 6% (docs/parallax.md)
+      const push = args._target === "push";
+      const depth = parseDepthMove((k) => args[k]);
       return {
         anchor,
         verb: "camera",
-        preset: args._target ?? "static",
+        preset: push ? "slowZoom" : (args._target ?? "static"),
         ...(zoom != null ? { zoom } : {}),
         ...(args.origin != null ? { origin: args.origin } : {}),
-        ...(amount != null ? { amount } : {}),
-        ...(breathe != null ? { breathe: breathe === "on" } : {}),
+        ...(amount != null ? { amount } : push ? { amount: PUSH_AMOUNT } : {}),
+        ...(push ? { breathe: false } : breathe != null ? { breathe: breathe === "on" } : {}),
         ...(period != null ? { period } : {}),
+        ...(depth ? { depth } : {}),
       };
     },
   },
@@ -1000,6 +1335,8 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
         combine: num(args, "combine", "caption-style"),
         pos: captionPos(args.pos),
         plate: captionPlate(args.plate),
+        keywords: captionKeywords(args.keywords),
+        pop: onOff(args.pop, "caption-style pop="),
       }),
     }),
   },
@@ -1026,6 +1363,40 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
 };
+
+// Stat counters, title cards and lower thirds (docs/titles-stats.md, ./verbs-titles.ts). Native engine only; their
+// own layers, above editorial type and the cards, so a title family entry never renames another verb's layer.
+Object.assign(VERB_REGISTRY, {
+  stat: {
+    positional: 1,
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 10,
+    maxDurationMs: 6000,
+    defaultDurationMs: 3000,
+    toAction: statFromArgs,
+  },
+  tag: {
+    positional: 1,
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 10,
+    maxDurationMs: 6000,
+    defaultDurationMs: 3500,
+    toAction: tagFromArgs,
+  },
+  // reached as `title "…" style=…` (the alias below); a title without style= is still the text pill
+  "title-style": {
+    positional: 1,
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 11,
+    maxDurationMs: 6000,
+    defaultDurationMs: 3000,
+    occupies: ["text"],
+    toAction: titleStyleFromArgs,
+  },
+} satisfies Record<string, VerbDef>);
 
 /** Reverse lookup: component name → verb key, derived from VerbDef.component fields. */
 export const COMPONENT_TO_VERB: Record<string, string> = Object.fromEntries(
@@ -1058,7 +1429,11 @@ const VERB_ALIASES: Record<string, VerbAlias[]> = {
       defaults: { pos: "center", anim: "slide-down" },
     },
   ],
+  // the typed-title family (docs/titles-stats.md): `title "…" style=chapter|terminal|stamp|later`
+  title: [{ target: "title-style", whenArgs: ["style"] }],
   "lower-third": [
+    // the native lower third: `lower-third name="…" role="…"` is `tag style=name`
+    { target: "tag", whenArgs: ["role"] },
     {
       target: "name-card",
       whenArgs: ["name", "title"],
@@ -1067,7 +1442,7 @@ const VERB_ALIASES: Record<string, VerbAlias[]> = {
 };
 
 /** Verbs whose positional target is a media file (a folder, for `stack`). */
-const MEDIA_VERBS = new Set(["shot", "img", "overlay", "stack", "sfx", "badge", "logo"]);
+const MEDIA_VERBS = new Set(["shot", "img", "overlay", "stack", "sfx", "badge", "logo", "photo-card", "screenshot"]);
 
 /** Whether a cue's first argument names media: a media verb, or an alias (`card`, `fullscreen`) of only media verbs. */
 export function takesMedia(verb: string): boolean {
@@ -1077,7 +1452,7 @@ export function takesMedia(verb: string): boolean {
 }
 
 /** Cue arguments that name media whatever the verb (`name-card logo=…`, `info-card photo=…`); `none` is not a file. */
-export const MEDIA_ARGS = ["logo", "photo"];
+export const MEDIA_ARGS = ["logo", "photo", "matte", "plate"];
 
 /** Apply verb aliases: rewrite verb + args + directives. Returns null if no alias matched. */
 export function applyVerbAlias(
@@ -1108,15 +1483,15 @@ export function applyVerbAlias(
  * `builds up`), or undefined when there are none. A cue line has no trailing comment: text after the arguments was
  * being read as content (`type`, `stat`), a file name (`sfx`) or nothing at all (`camera`), so the parser refuses
  * it (src/compiler/parse.ts). Only verbs that declare `positional` are checked; one that does not takes any
- * number. An alias counts as its targets; an unknown verb is left to the compiler's own error.
+ * number. An alias counts as the verb it resolves to; an unknown verb is left to the compiler's own error.
  */
 export function strayCueText(verb: string, rawArgs: string): string | undefined {
-  const aliasTargets = VERB_ALIASES[verb]?.map((r) => r.target);
-  const defs = (aliasTargets ?? [verbKey(verb)]).map((v) => VERB_REGISTRY[v]).filter(Boolean);
-  if (!defs.length) return undefined;
-  // a verb that declares no count takes any number (an alias counts only when every target declares one)
-  if (defs.some((d) => d.positional === undefined)) return undefined;
-  const allowed = Math.max(...defs.map((d) => d.positional!));
+  // an alias counts as the verb it stands for with these arguments (`title … style=` is title-style, a plain
+  // `title` is title), as the compiler resolves it (src/compiler/resolve.ts)
+  const def = VERB_REGISTRY[applyVerbAlias(verb, parseCueArgs(rawArgs))?.verb ?? verbKey(verb)];
+  // a verb that declares no count takes any number
+  if (def?.positional === undefined) return undefined;
+  const allowed = def.positional;
   const parts = rawArgs.match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
   const positional = parts.filter((p) => !/^([\w-]+)=(.+)$/.test(p));
   return positional.length > allowed ? positional.slice(allowed).join(" ") : undefined;

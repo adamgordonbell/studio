@@ -93,7 +93,7 @@ impl Effects {
             s = s.with_color_filter(color_filters::matrix_row_major(m, None));
         }
         if let Some(l) = look {
-            s = self.look_shader(l, s)?;
+            s = self.look_shader(l, s, crop)?;
         }
         if let Some(t) = teeth {
             s = self.teeth_shader(t, s)?;
@@ -105,7 +105,7 @@ impl Effects {
         Some(s.with_local_matrix(&m))
     }
 
-    fn look_shader(&self, l: &Look, src: Shader) -> Option<Shader> {
+    fn look_shader(&self, l: &Look, src: Shader, crop: &Rect) -> Option<Shader> {
         // exposure in stops, then white balance: temperature warms (red up, blue down), tint goes magenta (green
         // down), each about ±30% at ±1, kept at the same luminance
         let exp = 2f32.powf(l.exposure.unwrap_or(0.0));
@@ -125,7 +125,9 @@ impl Effects {
             .set("gammaInv", &gamma.map(|g| 1.0 / g.max(0.01)))
             .set("gain", &l.gain.unwrap_or([1.0; 3]))
             .set("lutN", &[lut.as_ref().map(|(_, n)| *n as f32).unwrap_or(1.0)])
-            .set("lutMix", &[mix]);
+            .set("lutMix", &[mix])
+            .set("vignette", &[l.vignette.unwrap_or(0.0).clamp(0.0, 1.0)])
+            .set("area", &[crop.left, crop.top, crop.width().max(1.0), crop.height().max(1.0)]);
         let lut_shader = match &lut {
             Some((img, _)) => img.to_shader(
                 Some((TileMode::Clamp, TileMode::Clamp)),

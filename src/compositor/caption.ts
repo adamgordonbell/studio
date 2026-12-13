@@ -107,6 +107,27 @@ export const CAPTION_BADGE_SHADOW = "drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5))";
 /** An emphasised word's scale while it is spoken. */
 export const EMPHASIS_SCALE = 1.08;
 
+/** A keyword's pop when it is spoken: up to 1 + `peak` over its first frames, settling to 1 + `hold` while it is
+ *  spoken, then back to its size. */
+export const KEYWORD_POP = { peak: 0.14, rise: 2, settle: 4, hold: 0.06 };
+
+/** A keyword's scale `framesIn` frames after it starts being spoken (negative: not yet). */
+export function keywordScale(framesIn: number, spoken: boolean): number {
+  if (!spoken || framesIn < 0) return 1;
+  const { peak, rise, settle, hold } = KEYWORD_POP;
+  if (framesIn < rise) return 1 + peak * ((framesIn + 1) / (rise + 1));
+  const t = Math.min(1, (framesIn - rise) / settle);
+  return 1 + peak + (hold - peak) * t * t * (3 - 2 * t);
+}
+
+/** Whether a token is a keyword under a caption entry's rules: `*star*` in the script, or a keywords= rule. */
+export function isKeyword(token: Token, rules: readonly string[] | undefined): boolean {
+  if (token.keyword) return true;
+  if (!rules?.length) return false;
+  if (rules.includes("bold") && token.emphasis) return true;
+  return rules.includes("numbers") && /\d/.test(token.displayText ?? token.text);
+}
+
 /** The caption box's height: the text block is centred in it (and may run past it). */
 export const BOX_HEIGHT = 300;
 
@@ -174,12 +195,13 @@ export function captionEntrance(
   return { opacity: Math.min(1, framesIn / 4), scale: 1, translateY: 0 };
 }
 
-/** The type's colours: the style's, flipped by a plate, with the theme's accent for the spoken word. */
+/** The type's colours: the style's, flipped by a plate, with the theme's accent for the spoken word (and for
+ *  keywords, `accent`, made readable on a light plate). */
 export function captionColors(
   styleName: string,
   plateName: "dark" | "light" | undefined,
   themeAccent: string,
-): { base: string; active: string; plateBackground?: string } {
+): { base: string; active: string; accent: string; plateBackground?: string } {
   const config = CAPTION_STYLES[styleName];
   const plate = plateName ? PLATES[plateName] : undefined;
   const isClean = styleName === "clean";
@@ -189,6 +211,7 @@ export function captionColors(
   return {
     base,
     active: activeColor === "accent" ? accent : activeColor,
+    accent,
     ...(plate ? { plateBackground: plate.background } : {}),
   };
 }

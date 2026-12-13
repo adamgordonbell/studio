@@ -4,6 +4,7 @@
 import { ffprobe } from "./lib/ffprobe-memo";
 import { snapToSeams } from "./compiler/seam-snap";
 import { foldShotSyncs, stampLiveShots, stampShotLengths, stampShotZooms, videoLengthMs } from "./compiler/shot-sync";
+import { stampChartData } from "./compiler/chart-data";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { parse, ParseError } from "./compiler/parse";
@@ -29,11 +30,18 @@ import type { TimeMap } from "./compiler/edit-map.js";
 import { parseCutsFile } from "./compiler/cuts.js";
 import { extractSpokenWords, syncResult, applyAlignment, loadCompositionTranscript } from "./compiler/sync";
 import { planComposition } from "./planner/plan-composition";
+import { applySfx, readSfxConfig } from "./sfx";
+import { isLibrarySound } from "./sfx/library";
 import { lintComposition, type LintWarning } from "./planner/lint";
 import type { TranscriptCaption } from "./compiler/resolve";
 import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask, PipBounds } from "./types/timeline";
 import type { Composition, OverlayEntry, AudioProps, VideoProps, EntryTiming } from "./types/composition";
 import { applyMattes } from "./layers";
+import { applyPhotoCards } from "./photo-cards";
+import { FREEZE_SRC } from "./verb-registry";
+import { applyParallax } from "./parallax";
+import { applyCutouts } from "./tools/subject-lift";
+import { applyCallouts } from "./callouts/resolve";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
 import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
 import { deckSlides } from "./deck/hash";
@@ -49,7 +57,7 @@ import { materializeGraphics } from "./graphic/materialize";
 import { span } from "./lib/trace";
 import { themePresets } from "./theme-dirs";
 import { resolveFonts } from "./fonts";
-import { projectDirOf, recordingKinds, resolveMedia, resolveScriptPaths } from "./project";
+import { accentOf, projectDirOf, recordingKinds, resolveMedia, resolveScriptPaths } from "./project";
 import { writeCompositionLock } from "./sidecars";
 
 /** Derive the face-bounds JSON filename for a video name. */
@@ -299,6 +307,8 @@ function compilePipeline(
     ast.videos.map((v) => ({ ...v, faces: faceSamplesMap[v.name ?? "default"] })),
   );
   stampShotZooms(compilerTimeline.phrases, projectDir);
+  // charts whose data is a CSV next to the script (docs/charts.md)
+  stampChartData(compilerTimeline.phrases, projectDir);
 
   // Resolve per-video masks: read .json files into structured data, keep .webm as paths.
   const rawMasks = compilerTimeline.rawMasks;
@@ -507,6 +517,10 @@ function compilePipeline(
   // Resolve stack folders → image lists
   resolveStackFolders(timeline, projectDir);
 
+  // Sound effects (docs/sfx.md): an `sfx <name>` naming no file of the project's but a library sound is played by
+  // the sfx bus (applySfx, below), not as an audio entry of its own
+  const librarySfx = takeLibrarySfx(timeline, projectDir);
+
   // Validate all referenced assets exist on disk
   validateAssets(timeline, projectDir);
 
@@ -523,6 +537,7 @@ function compilePipeline(
     planComposition({
       timeline,
       presets: themePresets(projectDir),
+      ...(accentOf(projectDir) ? { accent: accentOf(projectDir) } : {}),
       faceSamplesMap,
       width: dimensions.width,
       height: dimensions.height,
@@ -554,6 +569,22 @@ function compilePipeline(
     if (shifts[vd.src] && maskSrcs[name]) shiftsByPath[maskSrcs[name]] = shifts[vd.src];
   }
   composition = applyPictureShifts(composition, shiftsByPath);
+  // Sound effects cued by graphics (src/sfx/, docs/sfx.md): off unless studio.yaml has `sfx: auto` or a cue asks
+  composition = span(
+    "sfx",
+    () =>
+      applySfx(composition, {
+        projectDir,
+        outDir,
+        config: readSfxConfig(projectDir),
+        explicit: librarySfx,
+        deck: timeline.actions
+          .filter((a) => a.verb === "slide" || a.verb === "click" || a.verb === "step")
+          .map((a) => ({ verb: a.verb, startMs: firesAt(a), ...(typeof a.sfx === "string" ? { sfx: a.sfx } : {}) })),
+        reservedMs: timeline.actions.filter((a) => a.verb === "sfx").map(firesAt),
+        toPublicPath: (abs) => toPublicPath(projectDir, abs),
+      }).composition,
+  );
   // Grade: a recording with a <video>.grade.json (`motion grade --write`), or one studio.yaml calls a camera
   // (measured here when it has none), is played through its colour curve, on every entry that plays it and on the
   // mask cut from it; `grade=off` on its VIDEO line plays it as it is (src/tools/grade.ts gradeAction)
@@ -625,12 +656,44 @@ function compilePipeline(
     if (vd && maskSrcs[vd.name ?? "default"]) fxByPath[maskSrcs[vd.name ?? "default"]] = fx;
   }
   composition = applyEffects(composition, fxByPath);
+  // look=cutout collages: each image's subject lifted out (docs/image-collage.md), drawn in its place
+  composition = span("cut-outs", () =>
+    applyCutouts(composition, {
+      projectDir,
+      analysisDir: sharedOutDir(projectDir, outDir, "analysis"),
+      publicPath: (abs) => toPublicPath(projectDir, abs),
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
   // Layers behind the person (docs/layers.md): a person matte for the recordings under an entry marked behind=person
   composition = span("person matte", () =>
     applyMattes(composition, {
       projectDir,
       outDir,
       // its proxy, when one is already made (a full-quality render's compile makes none: the recording is read)
+      readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
+  // Photo cards (docs/photo-cards.md): each photo's person matte, and its coverage for the layout
+  composition = span("photo cards", () =>
+    applyPhotoCards(composition, {
+      projectDir,
+      outDir,
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
+  // The camera move with depth (docs/parallax.md): a clean plate of the room for the recordings it moves
+  composition = span("parallax plate", () =>
+    applyParallax(composition, {
+      projectDir,
+      outDir,
       readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
       log: (s) => {
         console.log(s);
@@ -662,6 +725,16 @@ function compilePipeline(
 
   stampAudioChannels(composition, projectDir);
   stampCoverFrac(composition, projectDir);
+  // Marks on screenshot cards and the frame (docs/callouts.md): each tied to its card, its text found by OCR
+  composition = span("callouts", () =>
+    applyCallouts(composition, {
+      projectDir,
+      outDir,
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
   // the font files the text is drawn in, with their hashes (docs/fonts.md)
   Object.assign(composition, resolveFonts(projectDir));
 
@@ -1268,6 +1341,27 @@ export class MissingAssetsError extends Error {
   }
 }
 
+/** When a cue fires: its anchor's time with its pad applied, as the planner reads it (resolveActionEndTimes). */
+const firesAt = (a: FlatAction) => a.startMs + (typeof a.padStart === "number" ? a.padStart : 0);
+
+/**
+ * The script's `sfx <name>` cues whose name is no file of the project's but a sound in the built-in library: taken
+ * out of the timeline (the planner would give each an audio entry of its own) and returned for the sfx bus.
+ */
+export function takeLibrarySfx(
+  timeline: Timeline,
+  projectDir: string,
+): { startMs: number; sound: string; vol?: number }[] {
+  const taken: { startMs: number; sound: string; vol?: number }[] = [];
+  timeline.actions = timeline.actions.filter((a) => {
+    if (a.verb !== "sfx" || typeof a.src !== "string") return true;
+    if (existsSync(path.resolve(projectDir, a.src)) || !isLibrarySound(a.src)) return true;
+    taken.push({ startMs: firesAt(a), sound: a.src, ...(typeof a.vol === "number" ? { vol: a.vol } : {}) });
+    return false;
+  });
+  return taken;
+}
+
 export function validateAssets(timeline: Timeline, projectDir: string): void {
   const paths = new Set<string>();
 
@@ -1275,9 +1369,11 @@ export function validateAssets(timeline: Timeline, projectDir: string): void {
   if (timeline.mask) paths.add(timeline.mask);
 
   for (const action of timeline.actions) {
-    if ("src" in action && typeof action.src === "string") {
+    // a freeze card's frame comes from the camera at compile (src/photo-cards.ts)
+    if ("src" in action && typeof action.src === "string" && action.src !== FREEZE_SRC) {
       paths.add(action.src);
     }
+    if (action.verb === "collage") for (const img of action.images ?? []) paths.add(img);
   }
 
   const missing = [...paths].filter((p) => !existsSync(path.resolve(projectDir, p)));

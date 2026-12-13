@@ -1,0 +1,110 @@
+{
+ "sampleRate": 48000,
+ "hitLufs": -12.0,
+ "sounds": {
+  "whoosh-short": {
+   "file": "library/whoosh-short.wav",
+   "durationMs": 280.0,
+   "peakMs": 153.6,
+   "hitLufs": -13.98,
+   "peakDbfs": -1.0,
+   "use": "a quick move: a word or small card sliding in"
+  },
+  "whoosh": {
+   "file": "library/whoosh.wav",
+   "durationMs": 500.0,
+   "peakMs": 301.7,
+   "hitLufs": -12.0,
+   "peakDbfs": -1.32,
+   "use": "a card or panel sliding in, a slide change"
+  },
+  "whoosh-long": {
+   "file": "library/whoosh-long.wav",
+   "durationMs": 900.0,
+   "peakMs": 558.5,
+   "hitLufs": -12.0,
+   "peakDbfs": -2.72,
+   "use": "a big move: a full-frame cutaway, a zoom"
+  },
+  "swipe": {
+   "file": "library/swipe.wav",
+   "durationMs": 180.0,
+   "peakMs": 41.4,
+   "hitLufs": -12.0,
+   "peakDbfs": -1.76,
+   "use": "a wipe or push transition"
+  },
+  "pop": {
+   "file": "library/pop.wav",
+   "durationMs": 120.0,
+   "peakMs": 10.7,
+   "hitLufs": -12.95,
+   "peakDbfs": -1.0,
+   "use": "something landing: a card or big word arriving"
+  },
+  "pop-low": {
+   "file": "library/pop-low.wav",
+   "durationMs": 150.0,
+   "peakMs": 10.5,
+   "hitLufs": -13.08,
+   "peakDbfs": -1.0,
+   "use": "a heavier landing"
+  },
+  "click": {
+   "file": "library/click.wav",
+   "durationMs": 40.0,
+   "peakMs": 10.0,
+   "hitLufs": -25.4,
+   "peakDbfs": -1.0,
+   "use": "a click, a step in a list"
+  },
+  "tick-1": {
+   "file": "library/tick-1.wav",
+   "durationMs": 45.0,
+   "peakMs": 10.2,
+   "hitLufs": -20.43,
+   "peakDbfs": -1.0,
+   "use": "a typed letter or word (one of three, rotated)"
+  },
+  "tick-2": {
+   "file": "library/tick-2.wav",
+   "durationMs": 45.0,
+   "peakMs": 10.2,
+   "hitLufs": -18.67,
+   "peakDbfs": -1.0,
+   "use": "a typed letter or word"
+  },
+  "tick-3": {
+   "file": "library/tick-3.wav",
+   "durationMs": 45.0,
+   "peakMs": 10.1,
+   "hitLufs": -19.39,
+   "peakDbfs": -1.0,
+   "use": "a typed letter or word"
+  },
+  "riser": {
+   "file": "library/riser.wav",
+   "durationMs": 1200.0,
+   "peakMs": 1147.9,
+   "hitLufs": -12.0,
+   "peakDbfs": -2.86,
+   "use": "tension into a reveal; ends on the reveal"
+  },
+  "hit": {
+   "file": "library/hit.wav",
+   "durationMs": 600.0,
+   "peakMs": 11.7,
+   "hitLufs": -12.0,
+   "peakDbfs": -5.98,
+   "use": "a low thump: a punch-in, a big reveal"
+  },
+  "ding": {
+   "file": "library/ding.wav",
+   "durationMs": 1400.0,
+   "peakMs": 11.9,
+   "hitLufs": -12.0,
+   "peakDbfs": -5.85,
+   "use": "a bell: a checkmark, a right answer"
+  }
+ }
+}

@@ -505,6 +505,37 @@ describe("stray text after cue arguments", () => {
     expect(error(cue)).toBeUndefined();
   });
 
+  it.each([
+    ['> [1]: photo-card cards/race.jpg "ADAM / GORDON BELL" big=2   the hero', "photo-card", "the hero"],
+    ['> [1]: photo-card @freeze "LAST / YEAR" note', "photo-card", "note"],
+    ["> [1]: collage a.jpg b.jpg c.jpg d.jpg e.jpg f.jpg g.jpg h.jpg i.jpg", "collage", "i.jpg"],
+    ["> [1]: screenshot shots/pr.png id=pr   the PR", "screenshot", "the PR"],
+    ['> [1]: mark circle on=pr text="Merged"   round it', "mark", "round it"],
+    ['> [1]: chart bar "A=1 / B=2" highlight=B   the jump', "chart", "the jump"],
+    ['> [1]: stat "100%" label="of races"   counts up', "stat", "counts up"],
+    ['> [1]: tag "KubeCon / Talk"   two chips', "tag", "two chips"],
+    ['> [1]: title "Chapter 1" style=chapter   the opener', "title", "the opener"],
+  ])("refuses %s (a verb from the graphics branches)", (cue, verb, stray) => {
+    const e = error(cue);
+    expect(e).toBeInstanceOf(ParseError);
+    expect((e as ParseError).message).toContain(`${verb}": "${stray}"`);
+  });
+
+  it.each([
+    '> [1]: photo-card cards/race.jpg "ADAM / GORDON BELL" big=2 in=whip out=whip',
+    '> [1]: photo-card @freeze "LAST / YEAR" at=0.5',
+    '> [1]: collage a.jpg b.jpg c.jpg at="race/trail/beat"',
+    "> [1]: screenshot shots/pr.png id=pr crop=0.06,0.12,0.75,0.42",
+    '> [1]: mark circle on=pr text="Merged"',
+    '> [1]: chart line "Year | A / 2019 | 2:58" time=h:mm',
+    '> [1]: stat "100%" label="of races won by Malcolm"',
+    '> [1]: tag "KubeCon NA 2026 / Talk: an AI coach"',
+    '> [1]: tag name="Adam Gordon Bell" role="Developer Advocate"',
+    '> [1]: title "Chapter 1: The Rivalry" style=chapter',
+  ])("accepts %s", (cue) => {
+    expect(error(cue)).toBeUndefined();
+  });
+
   it("leaves a verb that declares no count alone: it takes any number of positional arguments", () => {
     // `title` declares no `positional`, so verbs on other branches (photo-card, collage, chart) are not refused
     // before they opt in

@@ -135,17 +135,27 @@ describe("caption geometry", () => {
   });
 
   it("colours: the theme's accent on the spoken word; a plate flips the type and replaces the stroke", () => {
-    expect(captionColors("tiktok", undefined, "#A78BFA")).toEqual({ base: "white", active: "#A78BFA" });
+    expect(captionColors("tiktok", undefined, "#A78BFA")).toEqual({
+      base: "white",
+      active: "#A78BFA",
+      accent: "#A78BFA",
+    });
     expect(captionColors("subtitle", "dark", "#A78BFA")).toEqual({
       base: "white",
       active: "#A78BFA",
+      accent: "#A78BFA",
       plateBackground: "rgba(10, 10, 14, 0.8)",
     });
     const light = captionColors("subtitle", "light", "#c9b8ff");
     expect(light.base).toBe("#111");
     expect(light.active).toMatch(/^rgb\(/); // darkened until it reads on white
     expect(captionColors("clean", "light", "#A78BFA").active).toBe("#000");
-    expect(captionColors("clean", undefined, "#A78BFA")).toEqual({ base: "rgba(255, 255, 255, 0.6)", active: "white" });
+    expect(captionColors("clean", undefined, "#A78BFA")).toEqual({
+      base: "rgba(255, 255, 255, 0.6)",
+      active: "white",
+      accent: "#A78BFA",
+    });
+    expect(light.accent).toBe(light.active); // a keyword is darkened on a light plate as the spoken word is
   });
 
   it("placement: the style's place above the bottom edge, a box centred on y, or the slide's region", () => {

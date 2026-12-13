@@ -152,6 +152,8 @@ componentRegistry.caption = (props: Record<string, unknown>) => {
       size={p.size}
       width={p.width}
       plate={p.plate}
+      keywords={p.keywords}
+      pop={p.pop}
       region={p.regionKeys ? { regionKeys: p.regionKeys, regionFromMs: p.regionFromMs } : undefined}
     />
   );

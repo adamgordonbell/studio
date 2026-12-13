@@ -71,7 +71,7 @@ Four stages, each with a clear job:
 
 [building-a-video.md](building-a-video.md): how a video is built now. The deck is the frame; what is drawn goes in the slides, what is filmed goes in the script. Worked from a product-launch video, with the tricks that came out of it.
 
-Two projects in this repo to read and render: [`examples/kubecon-promo`](../examples/kubecon-promo/) (one webcam take, no deck; a second script adds `type style=front` kinetic type) and [`examples/morph`](../examples/morph/) (the camera in a hole the deck moves).
+Two projects in this repo to read and render: [`examples/kubecon-promo`](../examples/kubecon-promo/) (one webcam take, no deck; more scripts over the same take add kinetic type, title cards and stats, charts, photo cards and sound effects) and [`examples/morph`](../examples/morph/) (the camera in a hole the deck moves).
 
 ## Specs & architecture
 
@@ -88,7 +88,13 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | [parallax.md](parallax.md)                                 | The camera moves (`camera push`, `punch`, `vertigo`, `arc`, `pullout`) and their way out: a desk shot as two planes, the clean plate per recording, cost, limits               |
 | [transitions.md](transitions.md)                           | Camera switches and PiP transitions: behaviour, timing, motion blur (notation is in msm-spec)                                                                                  |
 | [charts.md](charts.md)                                     | Animated bar and line charts: data inline or from a CSV, draw-on, a highlight on a spoken word, beside the head or full frame                                                  |
-| [photo-cards.md](photo-cards.md)                           | `photo-card`: a still cut into layers by its person matte, big lines between them, one camera move with motion blur                                                            |
+| [layers.md](layers.md)                                     | Layers behind the person: `behind=person` on any layer, the matte per recording, the occluder the native renderer draws                                                        |
+| [effects.md](effects.md)                                   | A recording's colour look and teeth whitening, set in `studio.yaml` and drawn as shaders at render                                                                             |
+| [editorial-type.md](editorial-type.md)                     | `type`: big words timed to the speech, laid out around the face, in front of or behind the person                                                                              |
+| [titles-stats.md](titles-stats.md)                         | `stat` counters, `title … style=` cards (chapter, terminal, stamp, time jump), `tag` and the native lower third                                                                |
+| [image-collage.md](image-collage.md)                       | `collage`: photos that pop in behind the speaker, each on the word that names it                                                                                               |
+| [photo-cards.md](photo-cards.md)                           | `photo-card`: a still cut into layers by its person matte, big lines between them, one camera move with motion blur; `@freeze`, a card made from the camera's own frame        |
+| [callouts.md](callouts.md)                                 | `screenshot` cards beside the face and hand-drawn `mark`s on them, targeted by OCR'd text                                                                                      |
 | [descript/docs/](../descript/docs/)                        | Descript integration — edit maps, transcription, CRDT editing, sync workflow                                                                                                   |
 
 ## Operations & reference
@@ -100,7 +106,6 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | [../render-box/README.md](../render-box/README.md) | Rendering on an EC2 box instead of the laptop: `just box`, cost, setup, the Remotion settings it needs                                     |
 | [../capture/README.md](../capture/README.md)       | Scripted screen recordings: a browser driven by a script, a drawn cursor, the cursor log behind `zoom=auto`                                |
 | [assets.md](assets.md)                             | Source video storage — DVC, adding new videos, freeing disk space                                                                          |
-| [callouts.md](callouts.md)                         | `screenshot` cards beside the face and hand-drawn `mark`s on them, targeted by OCR'd text                                                  |
 | [themes.md](themes.md)                             | Themes, brand assets and shared clips: what a theme folder is, where Studio looks (`theme_dir:`, `STUDIO_THEMES_DIR`), the neutral default |
 | [fonts.md](fonts.md)                               | Fonts: `fonts:` in studio.yaml or a theme, the fallback chain, what compile writes into the composition, the bundled emoji                 |
 | [background-plates.md](background-plates.md)       | `prep plate` / `prep fill`: panorama room plates, removing a mic from a shot, storing a plate                                              |

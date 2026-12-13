@@ -92,8 +92,7 @@ const KIND_SOUND: Record<CardKind, string> = {
 };
 
 /**
- * The graphics by kind. Names only, no imports: some are components of other feature branches (photo cards,
- * collages, callouts, titles and stats, charts), listed here so they sound when they land.
+ * The graphics by kind, by component name (names only, so the sound table imports no graphic's code).
  */
 const CARD_KIND: Record<string, CardKind> = {
   shot: "cutaway",

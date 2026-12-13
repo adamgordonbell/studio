@@ -135,8 +135,8 @@
       "continuous": true
     },
     {
-      "name": "chart+transition",
-      "zIndex": 9,
+      "name": "chart",
+      "zIndex": 8.5,
       "entries": [
         {
           "startMs": 380,

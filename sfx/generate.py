@@ -104,16 +104,18 @@ def pop(rng, f_start: float, f_end: float, seconds: float = 0.12) -> np.ndarray:
 
 
 def click(rng) -> np.ndarray:
-    """A UI click: a 1 ms impulse ringing a resonance near 3.2 kHz, with a lower knock, 40 ms."""
-    n = int(0.04 * SR)
-    imp = np.zeros(n)
-    imp[0] = 1.0
-    imp[1:48] += noise(rng, 47) * np.linspace(0.5, 0, 47)
-    b, a = signal.iirpeak(3200, 8, fs=SR)
-    hi = signal.lfilter(b, a, imp)
-    b2, a2 = signal.iirpeak(900, 5, fs=SR)
-    lo = signal.lfilter(b2, a2, imp) * 0.6
-    return fade_tail((hi + lo) * env_ad(n, 0.0002, 0.008))
+    """A UI click: a ring near 3.2 kHz and a lower knock at 900 Hz, struck by a short noise transient, 60 ms.
+
+    The rings carry the sound, not the strike: an impulse alone peaks far over its loudness (24 dB over its loudest
+    100 ms, against about 12 for the others), so it could not reach HIT_LUFS under PEAK_DBFS, and at the bus's
+    level the limiter took 4 dB off it."""
+    n = int(0.06 * SR)
+    t = np.arange(n) / SR
+    hi = np.sin(2 * np.pi * 3200 * t + rng.uniform(0, 2 * np.pi)) * env_ad(n, 0.0008, 0.014)
+    lo = np.sin(2 * np.pi * 900 * t + rng.uniform(0, 2 * np.pi)) * env_ad(n, 0.0008, 0.018) * 0.6
+    b, a = signal.iirpeak(3200, 4, fs=SR)
+    strike = signal.lfilter(b, a, noise(rng, n)) * env_ad(n, 0.0003, 0.002) * 0.5
+    return fade_tail(hi + lo + strike)
 
 
 def tick(rng, f_res: float, body_hz: float) -> np.ndarray:

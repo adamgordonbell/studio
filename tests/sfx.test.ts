@@ -152,6 +152,28 @@ describe("cues from graphic events", () => {
   });
 });
 
+describe("cues for the other feature branches' graphics (integration)", () => {
+  const card = (component: string, props: Record<string, unknown> = {}): LayerEntry => ({
+    startMs: 1000,
+    endMs: 3000,
+    component,
+    props,
+  });
+  it("give photo cards, collages, screenshots, marks, stats, titles and tags a default", () => {
+    const names = ["photo-card", "collage", "screenshot", "mark", "stat", "title-style", "tag"];
+    for (const n of names) {
+      const cues = graphicCues(comp([{ name: n, entries: [card(n)] }]), { defaultOn: true });
+      expect(cues.length, n).toBe(1);
+    }
+  });
+  it("play a block's own sfx=<name> on a component with no default", () => {
+    const cues = graphicCues(comp([{ name: "x", entries: [card("no-such-graphic", { sfx: "ding" })] }]), {
+      defaultOn: false,
+    });
+    expect(cues.map((c) => c.sound)).toEqual(["ding"]);
+  });
+});
+
 describe("placing cues", () => {
   const lib = library();
   const cue = (atMs: number, sound: string, source: Cue["source"] = "auto"): Cue => ({

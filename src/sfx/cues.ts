@@ -99,6 +99,14 @@ const CARD_SOUND: Record<string, string> = {
   confetti: "pop",
   pip: "pop-low",
   transition: "swipe",
+  // the graphics of the feature branches merged beside this one (photo cards, collage, callouts, titles and stats)
+  "photo-card": "whoosh",
+  collage: "pop",
+  screenshot: "whoosh",
+  mark: "click",
+  stat: "whoosh-short",
+  "title-style": "whoosh-short",
+  tag: "pop",
 };
 /** where in a card's entrance its whoosh peaks: most entrances run 0.2–0.4 s */
 const CARD_PEAK_MS = 120;
@@ -213,10 +221,11 @@ function videoCues(ctx: Ctx, entries: LayerEntry[]): void {
 
 function cardCues(ctx: Ctx, e: LayerEntry): void {
   const sound = CARD_SOUND[e.component];
-  if (!sound) return;
   const how = decide(ctx, setting(e.props as Record<string, unknown>));
   if (how === "off") return;
+  // a block's own `sfx=<name>` plays even where the component has no default
   const name = typeof how === "object" ? how.name : sound;
+  if (!name) return;
   const peak = name.startsWith("whoosh") || name === "swipe";
   push(ctx, {
     atMs: e.startMs + (peak ? CARD_PEAK_MS : 0),

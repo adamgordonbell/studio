@@ -7,19 +7,75 @@ recording cut out by its person matte) takes the whole push, the room takes `1 �
 out of focus (`dof=`), so a static shot reads as a camera dollying in.
 
 ```
-> // 1.00 → 1.06 on the person, 1.00 → 1.042 on the room
-> camera push parallax=0.3
-> // and the room goes soft over the first 2 s
-> camera push parallax=0.3 dof=on rack=2
+> // the person 1.00 → 1.15, the room holds: a dolly in, aimed at the eyes
+> camera push
+> // 1.00 → 1.06 on the person, 1.00 → 1.042 on the room, the room going soft over the first 2 s
+> camera slowZoom breathe=off amount=0.06 parallax=0.3 dof=on rack=2
 ```
 
-The markup is in [msm-spec.md § A push with depth](msm-spec.md#a-push-with-depth-camera-push-parallax-dof).
+The markup is in [msm-spec.md § Camera moves](msm-spec.md#camera-moves-camera-push-punch-vertigo-arc-pullout).
 
 ## Why it works for desk shots
 
 The person moving forward uncovers room that was behind them. For a desk shot the camera is locked and the room
 holds still, so a clean plate of the room can be built once per recording, from the samples where the person has
 leaned off each part of it. What the push uncovers is then real room, not a guess.
+
+## Moves
+
+Five named moves, each a push with a preset (`src/camera-moves.ts`); any argument on the line overrides the preset's.
+They came out of two exploration reels on the pulumi delivery take (2026-12-13,
+`~/sandbox/studio-next/share/parallax-explore-720p.mp4` and `parallax-explore-2-720p.mp4`): the subtle 6% push of the
+first version reads as a zoom lens, and the stronger moves are the ones worth having.
+
+| Move             | What it is                                                                                   | Preset                                                                       |
+| ---------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `camera push`    | a dolly in: the person comes in, the room holds                                              | 15%, parallax 1, eased in across the window                                  |
+| `camera punch`   | a punch on a word: fast, eased out, motion blurred, the room receding as the person comes in | 35% over 0.27 s (8 frames), parallax 1.5, `mblur=1`; the room from 1.21 to 1 |
+| `camera vertigo` | a dolly zoom: the person holds, the room comes from 1.6 to 1                                 | `amount=0 room=1.6,1`, eased in and out                                      |
+| `camera arc`     | the person drifts across and comes in, the room drifts the other way                         | 10%, `drift=0.12 roomdrift=-0.06 free=on`, the room pre-zoomed to 1.15       |
+| `camera pullout` | the way back: from where the move before it ended to rest                                    | eased in and out; on its own, from 20% in                                    |
+
+- **Push: 15%, parallax 1.** Of the full-frame comparison (`share/parallax-fullframe-compare-720p.mp4`) Adam picked 15%
+  with the room held still; 25% at the eyes held up too (`camera push amount=0.25`). At 40% the room plate holds but
+  the face starts to soften (the recording is upscaled); at 60% the forehead leaves the frame.
+- **Punch: not parallax 1.** A fast push at parallax 1 has the person jump against a still room and reads as a
+  lunge. Flat (`parallax=0`) is the classic whip zoom; parallax 1.5, the room receding as the person comes in, was the
+  most dynamic. A parallax over 1 shrinks the room, so it starts big enough (`room=`) to end covering the frame. The
+  motion blur is a directional blur per plane, sized by its travel in one frame: it reads as a little defocus in the
+  middle rather than a radial streak, which at 8 frames is not seen. It needs a move with depth (`parallax=0` drops it).
+- **Vertigo, arc: start on a cut.** Both start with the room magnified (1.6, 1.15), so they jump unless the picture
+  changes there anyway. Compile warns when one does not start on a seam, a camera change or a cutaway (§ Exits).
+- **Aim.** Every move scales about the eyes: the face bounds' centre, 30% down the face box (on the pulumi take 55%
+  30%, where the exploration aimed by hand). `origin=` replaces it. The head never leaves the top of the frame: the
+  origin moves up as far as it must for the hair (a quarter of the face box above it) to stay 2% clear at the scale
+  the frame is drawn at, so at 1.6 the frame tilts down rather than cutting the forehead off. A 9:16 frame cropped from a
+  16:9 recording keeps the old `center 40%`.
+- **The mic arm.** A near layer moves `1 + parallax` times the person: at 15% and parallax 1 that is 30%, and in the
+  exploration it flew past the person (gone in two frames on a punch; a fade-out left a ghost of it mid-move). A move
+  where it would travel more than 8% further than the person, with a parallax over 1, or with a room set by hand,
+  leaves it in the room (`near=off`) unless the line says `near=auto`.
+- **Tried, not built:** a roll with the arc (`rot=`) reads as a camera tilt, fine at 3°; the near layer fading out.
+
+## Exits
+
+A push that resets mid-sentence is a jump cut. A long video needs its moves to end somewhere invisible, so the planner
+plans each move's way out (`planExits` in `src/planner/zoom.ts`):
+
+1. **Hold to the next cut.** A move holds its end framing past its window until the picture changes anyway: a seam in
+   the edit, a camera change (another recording or layout), a cutaway (`shot` full frame) or a full-frame card
+   (`title-card`, `list-section-intro`). The next camera starts there. A cut up to 1 s before the window's end, in the
+   pause before the next paragraph's first word, counts: a paragraph's camera line starts on its first word, and on
+   the pulumi take the seam sits about 350 ms before it.
+2. **Else ease out.** With no such change within 15 s (`hold=` on the line sets it), the move eases back to rest over
+   1.5 s from the pause the window ends in (a gap between words of 250 ms or more), or the next one.
+3. **Or say so.** A `camera pullout` after a move starts from where that move ended (its scale, its room, its drifts),
+   so `push`, `pullout`, `push` one paragraph each breathes in and out with no reset.
+
+A camera window the hold outlasts never shows, and compile says so. The move's framing (its origin, aimed at the eyes)
+travels with its zoom segment, not its camera window, so the point it scales about does not jump when the next
+window's camera takes over mid-hold. The plain `camera slowZoom breathe=off` keeps its old behaviour: it resets
+wherever its window ends.
 
 ## The planes
 
@@ -45,9 +101,13 @@ evaluate(): the camera op ─▶ parallaxOps (src/compositor/parallax.ts)
   gets `breath`, the room `1 + (breath − 1)(1 − parallax)`. Punch-ins (`jump`), `zoom=` and the seam punch multiply
   both, so a punch-in is still a cut to a tighter camera, not a dolly. Both scale about the camera's `origin=`
   (`center 40%` by default, about where a desk shot's face is).
+- **The room by hand.** `room=a,b` sets the room's scale at the start and the end of the move in place of the
+  parallax's share: `1.6,1` is a dolly zoom, `1.15,1.15` a room pre-zoomed so it can drift. A parallax over 1 gives a
+  room smaller than the frame at the end, so it gets a `room=` that ends at 1.
 - **Drift.** `drift=x,y` moves the person that fraction of the frame across the move and the room `1 − parallax` as
-  far. A plane is never moved so far that it uncovers the frame's edge (`shiftCovering`): drift needs a push to have
-  room to move in.
+  far (`roomdrift=` sets the room's own). A plane is never moved so far that it uncovers the frame's edge
+  (`shiftCovering`): drift needs a push to have room to move in. With `free=on` the person is not held back: the matte
+  bounds them, and the plate fills the strip of room they leave.
 - **Why the room is the recording, not the plate.** The plate is a still. Drawing the room from the recording keeps
   everything in it live (a screen, a lamp's flicker, the person's shadow, exposure drifting over a take); the plate is
   only cut in where the person is, through a grown matte, which is where the room-scale picture still shows the
@@ -208,10 +268,12 @@ notice, `camera push amount=0.10 parallax=0.6` held up with no artefacts on both
 
 ## Preview
 
-The native preview (`preview --engine=native`) and Remotion draw the move as the plain slow zoom: neither decodes
-mattes (the same gap layers behind the person have), and evaluate() without a matte gives the camera's one op. Stills,
-clips and renders draw it in depth. Adding mattes to the preview means a decoder per matte file in
-`renderer/src/bin/studio-preview` and passing the matte images to `compose` as `draw` does.
+The native preview (`preview --engine=native`) and Remotion draw every move as a plain zoom of the whole picture at
+the person's scale: neither decodes mattes (the same gap layers behind the person have), and evaluate() without a
+matte gives the camera's one op. So a vertigo shows as a still frame, an arc as a push with no drift, and the way out
+and the aim at the eyes show as they will. Stills, clips and renders draw the planes. Adding mattes to the preview
+means a decoder per matte file in `renderer/src/bin/studio-preview` and passing the matte images to `compose` as
+`draw` does: not done with the moves (2026-12-13), as it is a renderer change of its own.
 
 ## Limits
 

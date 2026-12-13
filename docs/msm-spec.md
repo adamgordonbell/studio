@@ -493,7 +493,7 @@ Directives are defined in the `Directives` interface in [`src/types/timeline.ts`
 
 The numbers are plain numbers. Each `caption-style` line is the whole state, like `camera`: an argument it leaves out goes back to the style's default, not to the line before. As a cue on a word it moves or resizes the captions from the next page on, so captions can step out of the way of a layout. `motion frame-use <script> --place captions=67,12@…` says where there is room ([architecture.md § Frame use](architecture.md#frame-use)).
 
-### Camera: `static`, `slowZoom` and `push`
+### Camera: `static`, `slowZoom` and the moves
 
 ```
 > // breathe in and out; the planner picks the cycle and depth from the window's length
@@ -511,30 +511,53 @@ The numbers are plain numbers. Each `caption-style` line is the whole state, lik
 - `breathe=off` fits one push to the window: it eases in over the first fifth, then moves at a constant speed until the next camera change, so it is still moving when that change cuts it. A `jump` inside the window punches in on top without restarting the push.
 - `just motion zoom-graph <example>` draws the resulting scale over time.
 
-#### A push with depth: `camera push`, `parallax=`, `dof=`
+#### Camera moves: `camera push`, `punch`, `vertigo`, `arc`, `pullout`
 
 ```
-> // slowZoom breathe=off amount=0.06: one push from 1.00 to 1.06
+> // a dolly in: the person comes in 15%, the room holds, aimed at the eyes
 > camera push
-> // the person comes forward; the room behind moves 30% less
-> camera push parallax=0.3
-> // and the room goes out of focus over the first 2 s
-> camera push parallax=0.3 dof=on rack=2
-> // breathing, with the person drifting 2% to the right
-> camera slowZoom amount=0.08 parallax=0.4 drift=0.02,0
+> // on a word: 35% in 8 frames, eased out, motion blurred
+> [3]: camera punch
+> // a dolly zoom: the person holds, the room comes from 1.6 to 1 over 8 s (start it on a cut)
+> camera vertigo over=8
+> // the person drifts right and comes in, the room drifts left (start it on a cut)
+> camera arc
+> // back out from where the move before it ended, eased in and out
+> camera pullout over=3
 ```
 
-On a locked-off desk shot, `parallax=` makes the slow zoom a 2.5D dolly: the person (the recording through its person matte) takes the whole zoom and the room behind (the recording, with a clean plate of the room where the person is) takes `1 − parallax` of it, so the person comes forward against the room. Native engine only; Remotion and the native preview draw it as the plain slow zoom. How it works, what it costs and what it cannot do: [parallax.md](parallax.md).
+Each is a push (`slowZoom breathe=off`) with a 2.5D preset: the person (the recording through its person matte) and the room behind (the recording, with a clean plate of the room where the person is) move as two planes, so a locked-off desk shot reads as a camera moving through the room. Native engine only; Remotion and the native preview draw them as a plain zoom. How it works, what it costs and what it cannot do: [parallax.md](parallax.md).
 
-| Argument           | Does                                                                                                                                                                                                                         |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `parallax=`        | 0–1: how much less the room moves than the person (0.2–0.4 reads as a camera move; 0 is one plane)                                                                                                                           |
-| `dof=on\|off\|<n>` | the room out of focus: `on` is a Gaussian sigma of 5 px on a 1080-tall frame, a number sets it (0–40)                                                                                                                        |
-| `rack=<s>`         | the room starts sharp and goes out of focus over this many seconds from the start of the camera window (needs `dof=`)                                                                                                        |
-| `drift=x[,y]`      | the person travels this fraction of the frame across the move, the room `1 − parallax` as far; held so neither uncovers the frame's edge                                                                                     |
-| `near=auto\|off`   | a static object nearer than the person (a mic arm), found on the plate, moves `1 + parallax` as far as the person, in front of them; `auto` (the default) when one over 1% of the frame is found, `off` keeps it in the room |
+| Move      | Preset                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| `push`    | `amount=0.15 parallax=1`, eased in, across the window                                                        |
+| `punch`   | `amount=0.35 parallax=1.5 over=0.27 ease=out mblur=1`; the room starts at 1.21 so it ends covering the frame |
+| `vertigo` | `amount=0 room=1.6,1 ease=inout`                                                                             |
+| `arc`     | `amount=0.1 parallax=1 room=1.15,1.15 drift=0.12 roomdrift=-0.06 free=on ease=inout`                         |
+| `pullout` | from where the move before it ended (or `amount=` in, 0.2 by default, either sign) to rest, `ease=inout`     |
 
-They go on `camera push` and `camera slowZoom` (breathing or `breathe=off`), as a directive or as a cue; `camera push amount=0 dof=on` blurs the room with no move. A camera window with any of them asks compile for the person matte over the stretches it plays and for a clean plate of the room (both cached per recording). A recording whose camera moved during the take is drawn as the plain slow zoom, with a warning.
+Every move aims at the eyes (from the face bounds) unless `origin=` says, and moves its origin up as far as it must for the top of the head to stay in frame. A move the mic-arm layer cannot follow (more than 8% further than the person, a parallax over 1, or a room set by hand) leaves it in the room unless `near=auto` says otherwise.
+
+**The way out** ([parallax.md § Exits](parallax.md#exits)). A move holds its framing past its window until the picture changes anyway: a seam, a camera change, a cutaway or a full-frame card, or one in the pause just before the window ends (up to 1 s). The next camera starts there. With no such change within 15 s (`hold=` seconds), it eases back to rest over 1.5 s from the pause the window ends in. A `pullout` after a move is the written way out: `push`, `pullout`, `push` in three paragraphs breathes in and out with no reset. A move that starts magnified (`vertigo`, `arc`, a `pullout` with nothing to continue) off a cut gets a compile warning: the frame jumps there.
+
+| Argument           | Does                                                                                                                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `amount=`          | the person's push (a negative one on `slowZoom breathe=off` pulls back; give it a `zoom=` so the frame stays covered)                                                                                          |
+| `parallax=`        | 0–2: how much less the room moves than the person. 1 holds the room still; over 1 it recedes as the person comes in; 0 is one plane (a flat move)                                                              |
+| `room=a,b`         | the room's own scale at the start and the end, in place of the parallax's (each ≥ 1)                                                                                                                           |
+| `drift=x[,y]`      | the person travels this fraction of the frame across the move, the room `1 − parallax` as far; held so neither uncovers the frame's edge                                                                       |
+| `roomdrift=x[,y]`  | the room's own travel, in place of `1 − parallax` of the person's                                                                                                                                              |
+| `free=on`          | the person's drift is not held to the frame's edge (the plate fills the strip they leave)                                                                                                                      |
+| `ease=`            | `in` (ease in, then constant speed: still moving when the window ends), `out` (fast, then settles), `inout`, `linear`                                                                                          |
+| `over=<s>`         | the move takes this long from its start, then holds                                                                                                                                                            |
+| `hold=<s>`         | how long a move waits past its window for a cut before it eases back out (15)                                                                                                                                  |
+| `mblur=<n>`        | motion blur on each plane from its travel in one frame (1 ≈ a 180° shutter)                                                                                                                                    |
+| `dof=on\|off\|<n>` | the room out of focus: `on` is a Gaussian sigma of 5 px on a 1080-tall frame, a number sets it (0–40)                                                                                                          |
+| `rack=<s>`         | the room starts sharp and goes out of focus over this many seconds from the start of the camera window (needs `dof=`)                                                                                          |
+| `near=auto\|off`   | a static object nearer than the person (a mic arm), found on the plate, moves `1 + parallax` as far as the person, in front of them; `auto` when one over 1% of the frame is found, `off` keeps it in the room |
+| `origin="x% y%"`   | the point the move scales about (quoted, or `x%,y%`), in place of the eyes                                                                                                                                     |
+
+The depth arguments also go on `camera slowZoom` (breathing or `breathe=off`, which keeps its old 6% push and resets wherever its window ends), as a directive or as a cue; `camera push amount=0 dof=on` blurs the room with no move. A camera window with depth asks compile for the person matte over the stretches it plays and for a clean plate of the room (both cached per recording; the first compile per recording builds the plate, 2–5 min). A recording whose camera moved during the take is drawn flat, with a warning. A block directive and a cue read their arguments the same way (`src/camera-moves.ts`); a move Studio does not know stops the compile.
 
 ### Camera switches: `active` and `switch`
 

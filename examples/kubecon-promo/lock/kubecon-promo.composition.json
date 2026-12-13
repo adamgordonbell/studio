@@ -133,21 +133,6 @@
         }
       ],
       "continuous": true
-    },
-    {
-      "name": "sfx",
-      "zIndex": -1,
-      "entries": [
-        {
-          "startMs": 0,
-          "endMs": 33066,
-          "component": "audio",
-          "props": {
-            "src": ".studio/sfx/sfx-a99c2e42ed8cf2ca.wav",
-            "channels": 1
-          }
-        }
-      ]
     }
   ],
   "fonts": [

@@ -114,6 +114,19 @@ export function brandOf(projectDir: string): string {
   return m ? m[1] : "default";
 }
 
+/**
+ * The project's accent colour: `accent:` in studio.yaml (`accent: "#FFC400"`), laid over the theme's accent for
+ * the whole project: caption keywords, the spoken word, and anything else drawn in the accent. Undefined when it
+ * names none (or the project is an old-layout one).
+ */
+export function accentOf(projectDir: string): string | undefined {
+  if (!isNewLayout(projectDir)) return undefined;
+  const m = /^accent:\s*(?:"([^"]+)"|'([^']+)'|([^\s#]+))/m.exec(
+    readFileSync(path.join(projectDir, STUDIO_YAML), "utf-8"),
+  );
+  return m ? (m[1] ?? m[2] ?? m[3]) : undefined;
+}
+
 /** What a recording is: a camera's picture is graded at render (src/tools/grade.ts), a screen's never. */
 export type RecordingKind = "camera" | "screen";
 

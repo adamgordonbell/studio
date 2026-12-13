@@ -23,7 +23,7 @@ import type {
 } from "../types/composition";
 import type { DirectiveIndex } from "./directives";
 import { lookupDirective, toCameraDirective } from "./directives";
-import { parseSwitchAnim, SWITCH_DEFAULT_MS } from "../verb-registry";
+import { parseSwitchAnim, SWITCH_DEFAULT_MS, switchDefaultMs } from "../verb-registry";
 
 // --- Types ---
 
@@ -164,17 +164,27 @@ export function resolveSwitchEnter(
   const active = lookupDirective(dirIndex, "active", atMs);
   if (active?.switchAnim && Math.abs(active.startMs - atMs) < 1) {
     const anim = parseSwitchAnim(active.switchAnim);
+    // a whip or zoom on one cut under a standing fade takes its own length, not the fade's
+    if (anim.type !== type && (anim.type === "whip" || anim.type === "zoom")) durationMs = switchDefaultMs(anim.type);
     type = anim.type;
     if (anim.durationMs != null) durationMs = anim.durationMs;
     dir = anim.dir;
   }
 
   if (type === "cut" || durationMs <= 0) return undefined;
-  if ((type === "push" || type === "slide") && !dir) {
+  if ((type === "push" || type === "slide" || type === "whip") && !dir) {
     const out = standing?.dirs === "vary" ? VARY_DIRS[trip % VARY_DIRS.length] : "left";
     dir = toHost ? OPPOSITE[out] : out;
   }
-  return { type, durationMs, ...(dir ? { dir } : {}), ...(standing?.blur === false ? { blur: false } : {}) };
+  const standingFlash = standing?.flash as number | undefined;
+  const flash = (type === "whip" || type === "zoom") && standingFlash != null ? standingFlash : undefined;
+  return {
+    type,
+    durationMs,
+    ...(dir ? { dir } : {}),
+    ...(standing?.blur === false ? { blur: false } : {}),
+    ...(flash != null ? { flash } : {}),
+  };
 }
 
 // --- Main ---

@@ -50,7 +50,8 @@ export function outgoingMotion(phase: SwitchPhase, absoluteFrame: number): { x: 
  * shots together and a slide only the incoming one, each the whole frame along `dir` over the window.
  */
 export function switchVelocity(phase: SwitchPhase, absoluteFrame: number, width: number, height: number): Velocity {
-  if (phase.type === "fade" || phase.blur === false || !inWindow(phase, absoluteFrame)) return STILL;
+  if (phase.type === "fade" || phase.type === "whip" || phase.type === "zoom") return STILL; // whip, zoom: ./whip.ts
+  if (phase.blur === false || !inWindow(phase, absoluteFrame)) return STILL;
   const vertical = phase.dir === "up" || phase.dir === "down";
   const v = velocityAt((f) => switchProgress(phase, f) * (vertical ? height : width), absoluteFrame);
   return vertical ? { dx: 0, dy: v } : { dx: v, dy: 0 };

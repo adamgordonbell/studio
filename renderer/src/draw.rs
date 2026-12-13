@@ -38,6 +38,8 @@ pub struct Renderer {
     fx: crate::effects::Effects,
     /// this frame's matte images, by op index (layers.rs: an occluder's alpha)
     mattes: Vec<Option<Image>>,
+    /// a whip's or zoom's sub-frame accumulation (smear.rs)
+    smearer: crate::smear::Smearer,
 }
 
 pub(crate) fn rect(r: &R) -> Rect {
@@ -102,6 +104,7 @@ fn effects(p: &Picture) -> Fx<'_> {
                 }
             }
             Effect::Blur { .. } | Effect::Look(_) | Effect::Teeth(_) => {} // look, teeth: effects.rs
+            Effect::Smear { .. } => {}                                     // the group's: smear.rs
         }
     }
     fx
@@ -163,6 +166,7 @@ impl Renderer {
             upload_s: 0.0,
             fx,
             mattes: Vec::new(),
+            smearer: crate::smear::Smearer::new(),
         }
     }
 
@@ -309,6 +313,25 @@ impl Renderer {
                 open.push(l);
             }
             match &f.ops[i] {
+                Op::Picture(p) if crate::smear::of(p).is_some() => {
+                    // a whip or zoom: the ops of its group are drawn as one layer, smeared (smear.rs)
+                    let s = crate::smear::of(p).unwrap();
+                    let mut j = i;
+                    let mut group = Vec::new();
+                    while j < f.ops.len() {
+                        let Op::Picture(q) = &f.ops[j] else { break };
+                        if crate::smear::of(q).map(|t| t.group) != Some(s.group.clone()) || q.layers != p.layers {
+                            break;
+                        }
+                        if let Some(img) = &images[j] {
+                            group.push((q, img));
+                        }
+                        j += 1;
+                    }
+                    self.smearer.draw(self, canvas, &s, &group);
+                    i = j;
+                    continue;
+                }
                 Op::Picture(p) => {
                     let fx = effects(p);
                     // ops that share a blur group are blurred as one layer (a push switch: both shots together)

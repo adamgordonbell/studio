@@ -11,14 +11,28 @@ import { frameToMs, msToFrame } from "../utils";
 import { STILL, useMotionBlur } from "../motion-blur";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "../../compositor/switch-geometry";
 import { incomingTrim, planSwitches, type SegmentTiming, type SwitchPhase } from "../switch-runs";
+import { isSmearType, smearBell, smearPlace, smearProgress } from "../../compositor/whip";
 
 /** A shot's offset (fractions of the frame, src/compositor/switch-geometry.ts) as a CSS transform. */
 function shift(dir: SwitchDir | undefined, at: { x: number; y: number }): string {
   return dir === "up" || dir === "down" ? `translateY(${at.y * 100}%)` : `translateX(${at.x * 100}%)`;
 }
 
+/** A whip or zoom (src/compositor/whip.ts), roughly: the shot's shift or scale, its opacity and a plain CSS blur.
+ *  Only the native renderer draws the sub-frame smear and the flash. */
+function smearStyle(phase: SwitchPhase, absoluteFrame: number, role: "outgoing" | "incoming"): React.CSSProperties {
+  const m = smearPlace(phase, absoluteFrame, role);
+  const bell = phase.blur === false ? 0 : smearBell(smearProgress(phase, absoluteFrame));
+  return {
+    transform: `translate(${m.dx * 100}%, ${m.dy * 100}%) scale(${m.scale})`,
+    opacity: m.opacity,
+    ...(bell > 0 ? { filter: `blur(${(bell * 24).toFixed(1)}px)` } : {}),
+  };
+}
+
 /** Style of the incoming shot: fading up, or moving in from the edge opposite its direction. */
 function incomingStyle(phase: SwitchPhase, absoluteFrame: number): React.CSSProperties {
+  if (isSmearType(phase.type)) return smearStyle(phase, absoluteFrame, "incoming");
   const m = incomingMotion(phase, absoluteFrame);
   if (m.opacity !== undefined) return { opacity: m.opacity };
   return { transform: shift(phase.dir, m) };
@@ -26,6 +40,8 @@ function incomingStyle(phase: SwitchPhase, absoluteFrame: number): React.CSSProp
 
 /** Style of the outgoing shot: pushed out ahead of the incoming one, or left alone (fade, slide). */
 function outgoingStyle(phase: SwitchPhase, absoluteFrame: number): React.CSSProperties {
+  if (isSmearType(phase.type))
+    return inWindow(phase, absoluteFrame) ? smearStyle(phase, absoluteFrame, "outgoing") : {};
   if (phase.type !== "push") return {};
   return { transform: shift(phase.dir, outgoingMotion(phase, absoluteFrame)) };
 }
@@ -284,7 +300,7 @@ export const ContinuousVideo: React.FC<{
               segments={run.segIndices.map((i) => segments[i])}
               segmentTimings={run.segIndices.map((i) => segmentTimings[i])}
               runStartFrame={from}
-              trimBefore={incomingTrim(frames[ri], incoming)}
+              trimBefore={Math.max(0, incomingTrim(frames[ri], incoming))}
               incoming={incoming}
             />
           </Sequence>

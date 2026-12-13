@@ -80,11 +80,19 @@ function definedOnly<T extends Record<string, unknown>>(o: T): Partial<T> {
 
 // --- Camera-switch transitions ---
 
-const SWITCH_TYPES: readonly SwitchType[] = ["cut", "fade", "push", "slide"];
+const SWITCH_TYPES: readonly SwitchType[] = ["cut", "fade", "push", "slide", "whip", "zoom"];
 const SWITCH_DIRS: readonly SwitchDir[] = ["left", "right", "up", "down"];
 const PIP_ANIMATIONS: readonly PipAnimation[] = ["scale", "fade", "slide", "none"];
 /** Length of a switch transition when `> switch` names none. */
 export const SWITCH_DEFAULT_MS = 300;
+/** A whip's and a zoom's length when none is named: 8 frames at 30 fps, as NetworkChuck's whips measure
+ *  (docs/transitions.md § Whip and zoom). */
+export const WHIP_DEFAULT_MS = 270;
+export const ZOOM_DEFAULT_MS = 300;
+/** The default length of a switch of this type. */
+export function switchDefaultMs(type: SwitchType): number {
+  return type === "whip" ? WHIP_DEFAULT_MS : type === "zoom" ? ZOOM_DEFAULT_MS : SWITCH_DEFAULT_MS;
+}
 /** The PiP's entrance and exit lengths. */
 export const PIP_ENTER_MS = 300;
 export const PIP_EXIT_MS = 250;
@@ -117,9 +125,9 @@ export function switchFromArgs(args: Args): SwitchDirective {
   const positional = (args._target ?? "").split(/\s+/).filter(Boolean);
   const type = positional[0] ?? "";
   if (!isSwitchType(type)) {
-    throw new Error(`Unknown switch type "${type}" in "${spec}" (cut | fade | push | slide)`);
+    throw new Error(`Unknown switch type "${type}" in "${spec}" (cut | fade | push | slide | whip | zoom)`);
   }
-  let durationMs = SWITCH_DEFAULT_MS;
+  let durationMs = switchDefaultMs(type);
   for (const part of positional.slice(1)) {
     if (!/^\d+(\.\d+)?$/.test(part)) throw new Error(`Unexpected "${part}" in "${spec}"`);
     durationMs = parseFloat(part);
@@ -148,6 +156,7 @@ export function switchFromArgs(args: Args): SwitchDirective {
         break;
       case "pip-ms":
       case "pip-gap":
+      case "flash":
         break; // numbers, read below
       default:
         throw new Error(`Unexpected "${key}=${value}" in "${spec}"`);
@@ -155,6 +164,8 @@ export function switchFromArgs(args: Args): SwitchDirective {
   }
   const pipMs = num(args, "pip-ms", "switch");
   const pipGap = num(args, "pip-gap", "switch");
+  const flash = args.flash === "off" ? 0 : num(args, "flash", "switch");
+  if (flash != null && (flash < 0 || flash > 1)) throw new Error(`flash=${args.flash} in "${spec}": 0..1 or off`);
   return {
     type,
     durationMs,
@@ -163,6 +174,7 @@ export function switchFromArgs(args: Args): SwitchDirective {
     ...(blur === false ? { blur } : {}),
     ...(pipMs != null ? { pipMs } : {}),
     ...(pipGap != null ? { pipGap } : {}),
+    ...(flash != null ? { flash } : {}),
   };
 }
 
@@ -213,12 +225,17 @@ export function activeFromArgs(args: Args): {
 export function parseSwitchAnim(spec: string): SwitchAnim {
   const m = /^([a-z]+)(?:-([a-z]+))?(?::(\d+(?:\.\d+)?))?$/.exec(spec.trim());
   if (!m || !isSwitchType(m[1])) {
-    throw new Error(`Unknown switch animation "${spec}" (cut | fade | push[-dir] | slide[-dir], optional :ms)`);
+    throw new Error(
+      `Unknown switch animation "${spec}" (cut | fade | push[-dir] | slide[-dir] | whip[-dir] | zoom, optional :ms)`,
+    );
   }
   const type = m[1];
   const dir = m[2];
   if (dir !== undefined && !(SWITCH_DIRS as readonly string[]).includes(dir)) {
     throw new Error(`Unknown switch direction "${dir}" in "anim=${spec}" (left | right | up | down)`);
+  }
+  if (dir !== undefined && type === "zoom") {
+    throw new Error(`"anim=${spec}": zoom takes no direction (it punches in on the face)`);
   }
   return {
     type,
@@ -373,6 +390,26 @@ function captionPlate(plate: string | undefined): "dark" | "light" | undefined {
   if (plate !== "dark" && plate !== "light")
     throw new Error(`caption-style plate= takes dark or light, got "${plate}"`);
   return plate;
+}
+
+/** caption-style keywords=: the automatic keyword rules, comma-separated: bold (**bold** words) and numbers (words
+ *  with a digit). `*star*` words are keywords whatever this says. */
+export const CAPTION_KEYWORD_RULES = ["bold", "numbers"] as const;
+export type CaptionKeywordRule = (typeof CAPTION_KEYWORD_RULES)[number];
+function captionKeywords(v: string | undefined): CaptionKeywordRule[] | undefined {
+  if (v === undefined) return undefined;
+  if (v === "off" || v === "") return [];
+  const rules = v.split(",").map((r) => r.trim());
+  for (const r of rules)
+    if (!(CAPTION_KEYWORD_RULES as readonly string[]).includes(r))
+      throw new Error(`caption-style keywords= takes bold, numbers (comma-separated) or off, got "${r}"`);
+  return rules as CaptionKeywordRule[];
+}
+
+function onOff(v: string | undefined, what: string): boolean | undefined {
+  if (v === undefined) return undefined;
+  if (v !== "on" && v !== "off") throw new Error(`${what} takes on or off, got "${v}"`);
+  return v === "on";
 }
 
 /** caption-style pos=: only region:<id> (a slide region; the captions fall back to y= where the slide has none). */
@@ -1241,6 +1278,8 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
         combine: num(args, "combine", "caption-style"),
         pos: captionPos(args.pos),
         plate: captionPlate(args.plate),
+        keywords: captionKeywords(args.keywords),
+        pop: onOff(args.pop, "caption-style pop="),
       }),
     }),
   },

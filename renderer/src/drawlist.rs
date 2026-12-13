@@ -61,6 +61,18 @@ pub enum Effect {
         stage: String,
         group: Option<String>,
     },
+    /// a whip's or zoom's sub-frame motion blur over the ops of its group (smear.rs)
+    Smear {
+        group: String,
+        kind: String,
+        samples: u32,
+        dx: Option<f32>,
+        dy: Option<f32>,
+        cx: Option<f32>,
+        cy: Option<f32>,
+        amount: Option<f32>,
+        lift: Option<f32>,
+    },
 }
 
 /// src/compositor/types.ts LookEffect
@@ -532,5 +544,18 @@ mod tests {
         let Op::Text(t) = &f.ops[0] else { panic!("not text") };
         let g = t.gradient.as_ref().unwrap();
         assert_eq!((g.color.as_str(), g.from, g.to), ("#B4B4B4", [0.0, 360.0], [0.0, 500.0]));
+    }
+
+    #[test]
+    fn a_whips_ops_carry_a_smear() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[{"z":0,"layer":"video","component":"video","entry":1,"src":"b.mp4",
+              "srcTimeMs":0,"srcFrame":0,"alpha":false,"crop":{"x":0,"y":0,"w":1920,"h":1080},
+              "dst":{"x":0,"y":0,"w":1920,"h":1080},"cornerRadius":{"rx":0,"ry":0},"opacity":1,
+              "effects":[{"type":"smear","group":"video:smear","kind":"linear","samples":20,"dx":-400,"dy":0,"lift":0.2}]}]}"##,
+        )
+        .unwrap();
+        let s = crate::smear::of(f.ops[0].picture().unwrap()).unwrap();
+        assert_eq!((s.radial, s.samples, s.dx, s.lift), (false, 20, -400.0, 0.2));
     }
 }

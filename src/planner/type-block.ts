@@ -66,27 +66,19 @@ export function typeFaces(
   startMs: number,
   endMs: number,
 ): Record<string, TypeFaceSample[]> {
-  // the samples are in composition time already (pipeline.ts maps them through the cut); a cut leaves gaps, so
-  // take the sample nearest each 200 ms step of the block (tMs: the step)
+  // the samples are in composition time and order already (pipeline.ts maps them through the cut, keep by keep); a
+  // cut leaves gaps, so take the sample nearest each 200 ms step of the block (tMs: the step), from the take on
+  // screen at that step (keepMs), never from across a seam, as getFaceBoundsAtTime does
   const out: Record<string, TypeFaceSample[]> = {};
   const r = (n: number) => Math.round(n * 1e4) / 1e4;
   for (const [src, all] of Object.entries(faceSamplesByPath)) {
-    // in recording order: a cut that plays the recording out of order leaves them out of composition order
-    const samples = all.filter((s) => s.timeMs >= startMs - 1000 && s.timeMs <= endMs + 1000);
-    samples.sort((a, b) => a.timeMs - b.timeMs);
-    if (!samples.length) continue;
+    const near = all.filter((s) => s.timeMs >= startMs - 1000 && s.timeMs <= endMs + 1000);
+    if (!near.length) continue;
     const picked: TypeFaceSample[] = [];
     for (let t = startMs; t <= endMs + 1; t += 200) {
       const st = Math.min(t, endMs);
-      let lo = 0;
-      let hi = samples.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (samples[mid].timeMs < st) lo = mid + 1;
-        else hi = mid;
-      }
-      const near = lo > 0 && st - samples[lo - 1].timeMs < samples[lo].timeMs - st ? lo - 1 : lo;
-      const s = samples[near];
+      const inTake = near.filter((s) => !s.keepMs || (st >= s.keepMs[0] && st < s.keepMs[1]));
+      const s = nearest(inTake.length ? inTake : near, st);
       if (Math.abs(s.timeMs - st) > 600) continue;
       const f = [...s.faces].sort((a, b) => b.width * b.height - a.width * a.height)[0];
       if (!f) continue;
@@ -95,4 +87,16 @@ export function typeFaces(
     if (picked.length) out[src] = picked;
   }
   return out;
+}
+
+/** The sample closest to `t` in samples in time order (the earlier on a tie). */
+function nearest(samples: FaceBoundsSample[], t: number): FaceBoundsSample {
+  let lo = 0;
+  let hi = samples.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid].timeMs < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 && t - samples[lo - 1].timeMs < samples[lo].timeMs - t ? samples[lo - 1] : samples[lo];
 }

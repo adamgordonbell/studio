@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { VERB_REGISTRY } from "../src/verb-registry";
 import type { AnchorRef, Token } from "../src/types/timeline";
-import { timeTypeWords } from "../src/planner/type-block";
+import { timeTypeWords, typeFaces } from "../src/planner/type-block";
 import { FRONT, layoutBlock, layoutFront, type ShapedLine } from "../src/compositor/type-layout";
 
 const anchor = { phrase: 0, index: 0 } as unknown as AnchorRef;
@@ -76,6 +76,25 @@ describe("type words", () => {
     const [l] = timeTypeWords(["KID GLOVES"], tokens, 1000, 2400);
     expect(l.words[1].matched).toBe(false);
     expect(l.words[1].startMs).toBeGreaterThan(1000);
+  });
+});
+
+describe("type faces", () => {
+  const face = (x: number) => [{ x, y: 0.2, width: 0.2, height: 0.3 }];
+  it("takes each step's face from the take on screen, never across a seam (keepMs)", () => {
+    // two takes meet at 1000 ms; take A's last sample is nearer 1000 than take B's first
+    const samples = [
+      { timeMs: 800, faces: face(0.1), keepMs: [0, 1000] as [number, number] },
+      { timeMs: 990, faces: face(0.1), keepMs: [0, 1000] as [number, number] },
+      { timeMs: 1100, faces: face(0.6), keepMs: [1000, 2000] as [number, number] },
+      { timeMs: 1300, faces: face(0.6), keepMs: [1000, 2000] as [number, number] },
+    ];
+    const got = typeFaces({ "host.mp4": samples }, 800, 1200)["host.mp4"];
+    expect(got.map((f) => [f.tMs, f.x])).toEqual([
+      [800, 0.1],
+      [1000, 0.6],
+      [1200, 0.6],
+    ]);
   });
 });
 

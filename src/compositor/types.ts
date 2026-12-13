@@ -388,6 +388,8 @@ export interface TextOp {
   stretch?: [number, number];
   /** [x0, x1]: shown fully left of x0, not at all right of x1, a linear ramp between (the wipe's soft edge) */
   wipe?: [number, number];
+  /** the fill as a linear ramp from `color` at `from` to this colour at `to` (layout px) */
+  gradient?: { color: string; from: [number, number]; to: [number, number] };
   layers?: OpLayer[];
   /** the mattes it sits behind ("person"): an occluder follows it (docs/layers.md) */
   behind?: string[];

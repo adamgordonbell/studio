@@ -272,8 +272,17 @@ pub struct TextRun {
     pub stretch: Option<[f32; 2]>,
     #[serde(default)]
     pub wipe: Option<[f32; 2]>,
+    /// the fill as a linear ramp from `color` at `from` to `gradient.color` at `to` (layout px)
+    #[serde(default)]
+    pub gradient: Option<TextGradient>,
     #[serde(default)]
     pub layers: Vec<OpLayer>,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct TextGradient {
+    pub color: String,
+    pub from: [f32; 2],
+    pub to: [f32; 2],
 }
 
 #[derive(Debug, Clone)]
@@ -391,5 +400,18 @@ mod tests {
         let (mut d, mut m) = (Vec::new(), Vec::new());
         assert_eq!(crate::layers::demands(&f, 1.0, &mut d, &mut m), vec![None]);
         assert!(d.is_empty());
+    }
+
+    #[test]
+    fn a_photo_cards_line_has_a_gradient() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[{"kind":"text","z":8,"layer":"cards","component":"photo-card","entry":0,
+              "font":"Montserrat-Black.ttf","size":200,"color":"#FFFFFF","glyphs":[40],"xs":[100],"y":500,"opacity":1,
+              "gradient":{"color":"#B4B4B4","from":[0,360],"to":[0,500]}}]}"##,
+        )
+        .unwrap();
+        let Op::Text(t) = &f.ops[0] else { panic!("not text") };
+        let g = t.gradient.as_ref().unwrap();
+        assert_eq!((g.color.as_str(), g.from, g.to), ("#B4B4B4", [0.0, 360.0], [0.0, 500.0]));
     }
 }

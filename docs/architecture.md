@@ -145,6 +145,7 @@ The output is written to `output.partial.mp4` (AAC priming: [render-performance.
 - `src/renderer/ComponentRegistry.tsx` — maps entry.component strings to React components
 - `src/renderer/SrcVideo.tsx` — every video the renderer plays (`<Video>` from `@remotion/media`, or `<OffthreadVideo>` under `REMOTION_OFFTHREAD_VIDEO=1`); `grade.tsx` — the grade filter
 - `src/tools/grade.ts` — measuring a recording's grade and deciding when compile grades it
+- `src/parallax.ts`, `src/tools/plate.ts`, `src/compositor/parallax.ts` — the push with depth: which windows need it, the clean plate per recording (`scripts/parallax-plate.py`), and the room / plate / person ops ([parallax.md](parallax.md))
 - `src/renderer/components/` — visual components (ContinuousVideo, PipLayer, AnimatedImage, TitlePill, CaptionPhrase, etc.)
 - `src/renderer/motion-blur.tsx`, `switch-runs.ts` — motion blur and switch-window timing for transitions ([transitions.md](transitions.md))
 - `src/lib/cache.ts` — the global `~/.cache/studio/` cache for Whisper, face detection and Descript downloads

@@ -2,6 +2,7 @@
 
 import { parse as peggyParse, SyntaxError } from "./grammar/msm-parser.js";
 import type { ScriptAST, ScriptRow } from "./ast";
+import { strayCueText } from "../verb-registry";
 
 export class ParseError extends Error {
   constructor(
@@ -89,6 +90,25 @@ function validateAnchors(ast: ScriptAST): void {
   }
 }
 
+/** Refuse text after a cue's arguments: a cue line has no trailing comment (a note goes on its own `> //` line) */
+function validateCueArgs(ast: ScriptAST): void {
+  for (const block of ast.blocks) {
+    for (const item of block.items) {
+      for (const cue of item.type === "row" ? item.cues : [item]) {
+        const stray = strayCueText(cue.verb, cue.rawArgs);
+        if (stray === undefined) continue;
+        const anchor = cue.anchor === "^" ? "" : `[${cue.anchor}]: `;
+        throw new ParseError(
+          `Stray text after the arguments of "> ${anchor}${cue.verb}": "${stray}". ` +
+            `A cue line takes no notes; put a note on its own "> //" line`,
+          cue.location.start.line,
+          cue.location.start.column,
+        );
+      }
+    }
+  }
+}
+
 /** Warn about formatting markers inside rewrites (they become literal text) */
 function validateRewriteContent(ast: ScriptAST): void {
   for (const block of ast.blocks) {
@@ -117,6 +137,7 @@ export function parse(input: string): ScriptAST {
     validateMarkerPairing(ast);
     validateRewriteContent(ast);
     validateAnchors(ast);
+    validateCueArgs(ast);
     return ast;
   } catch (err) {
     if (err instanceof SyntaxError) {

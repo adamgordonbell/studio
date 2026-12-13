@@ -10,10 +10,14 @@ sfx-level: -12 # optional: each sound's level against the voice, in dB (the defa
 
 ```
 **Every September I race** my friend Malcolm.
-> [1]: type "EVERY SEPTEMBER / I RACE" style=front            # silent: text coming in makes no sound by default
-> [1]: type "EVERY SEPTEMBER / I RACE" style=front sfx=auto   # whoosh, pop, tick: the type defaults
-> [1]: type "EVERY SEPTEMBER / I RACE" style=front sfx=ding   # one ding on its first word
-> [1]: sfx riser                                              # a one-off sound, ending on the word
+> // silent: text coming in makes no sound by default
+> [1]: type "EVERY SEPTEMBER / I RACE" style=front
+> // whoosh, pop, tick: the type defaults
+> [1]: type "EVERY SEPTEMBER / I RACE" style=front sfx=auto
+> // one ding on its first word
+> [1]: type "EVERY SEPTEMBER / I RACE" style=front sfx=ding
+> // a one-off sound, ending on the word
+> [1]: sfx riser
 ```
 
 ## The defaults

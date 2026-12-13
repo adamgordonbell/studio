@@ -7,8 +7,10 @@ recording cut out by its person matte) takes the whole push, the room takes `1 �
 out of focus (`dof=`), so a static shot reads as a camera dollying in.
 
 ```
-> camera push parallax=0.3                    1.00 → 1.06 on the person, 1.00 → 1.042 on the room
-> camera push parallax=0.3 dof=on rack=2      and the room goes soft over the first 2 s
+> // 1.00 → 1.06 on the person, 1.00 → 1.042 on the room
+> camera push parallax=0.3
+> // and the room goes soft over the first 2 s
+> camera push parallax=0.3 dof=on rack=2
 ```
 
 The markup is in [msm-spec.md § A push with depth](msm-spec.md#a-push-with-depth-camera-push-parallax-dof).

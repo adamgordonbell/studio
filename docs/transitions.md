@@ -24,10 +24,14 @@ zoom](#whip-and-zoom)). Notation — `> switch <type> [ms] [pip=<type>] [blur=of
 ## Whip and zoom
 
 ```
-> switch whip                         every switch after this whips (270 ms, a bare whip picks its direction as push does)
-> active broll anim=whip-up           this cut only: whip upward
-> active slides anim=zoom:320         this cut only: zoom-blur punch through to the slides
-> switch zoom flash=0.4               a stronger flash; flash=off for none
+> // every switch after this whips (270 ms, a bare whip picks its direction as push does)
+> switch whip
+> // this cut only: whip upward
+> active broll anim=whip-up
+> // this cut only: zoom-blur punch through to the slides
+> active slides anim=zoom:320
+> // a stronger flash; flash=off for none
+> switch zoom flash=0.4
 ```
 
 A whip is a fast pan between two shots; a zoom flies into the outgoing shot and out of the incoming one. Neither

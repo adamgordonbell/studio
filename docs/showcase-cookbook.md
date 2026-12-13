@@ -40,9 +40,12 @@ The deck is then a track like any other: `active deck`, `active deck pip=head po
 ```
 It adds **more memory** and **provision concurrency**. It looks **reasonable**
 > [1]: active deck pip=head pos=br
-> [1]: slide 2:1          ← slide 2, already at click 1
-> [2]: click              ← next click, on "provision concurrency"
-> [3]: camera static zoom=1.35 origin="30% 72%"   ← Studio punches in on the slide
+> // slide 2, already at click 1
+> [1]: slide 2:1
+> // next click, on "provision concurrency"
+> [2]: click
+> // Studio punches in on the slide
+> [3]: camera static zoom=1.35 origin="30% 72%"
 ```
 
 - `slide N` / `slide N:K` jump; `click` advances one. They fire 0.15 s early by default (`pad=` to change).
@@ -98,7 +101,8 @@ else. The deck renderer records each region's box, corners and opacity on every 
 the video there:
 
 ```
-> [1]: active deck pip=head pos=region:head                                ← the presenter in the "head" hole
+> // the presenter in the "head" hole
+> [1]: active deck pip=head pos=region:head
 > [1]: shot captures/c09-run-approval.waiting.mp4 pos=region:screen zoom=auto dur=next
 ```
 
@@ -130,7 +134,8 @@ says where it goes. Lay it out and style it like a region: position, size, `bord
 
 ```
 <Hole style="left:63%; top:20%; width:32%; height:60%; border-radius:22px; box-shadow:0 0 0 5px #b9a9f5" />
-> active deck pip=head pos=region:host                       ← the script is unchanged
+> // the script is unchanged
+> active deck pip=head pos=region:host
 ```
 
 - **Slide to slide, both with a hole:** the hole morphs (size, place, corners, ring colour), whatever the slide's

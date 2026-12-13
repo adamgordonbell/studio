@@ -4,6 +4,7 @@ import { parse as rawParse } from "../src/compiler/grammar/msm-parser.js";
 import { parse as parseWithValidation, ParseError } from "../src/compiler/parse";
 import type { ScriptAST, ScriptRow, CueNode, AudioSegment } from "../src/compiler/ast";
 import { frameSize } from "../src/pipeline";
+import { strayCueText } from "../src/verb-registry";
 
 // Use raw parser for grammar-level tests, parseWithValidation for validation tests
 const parse = rawParse;
@@ -460,5 +461,86 @@ describe("errors", () => {
     expect(() => parseWithValidation("VIDEO host.mp4\n\nCheck **Studio**[5] today.\n> [6]: pop Studio\n")).toThrow(
       ParseError,
     );
+  });
+});
+
+// --- Stray text after a cue's arguments ---
+
+describe("stray text after cue arguments", () => {
+  const script = (cue: string) => `VIDEO host.mp4\n\nSo **last year** I built it.\n${cue}\n`;
+  const error = (cue: string) => {
+    try {
+      parseWithValidation(script(cue));
+    } catch (e) {
+      return e;
+    }
+    return undefined;
+  };
+
+  it.each([
+    ['> [1]: type "EVERY SEPTEMBER / I RACE" style=front   silence this block', "type", "silence this block"],
+    ["> [1]: sfx whoosh                one-off, builds up", "sfx", "one-off, builds up"],
+    ["> camera static zoom=1.2   the strong one", "camera", "the strong one"],
+    ["> switch fade 300   every switch after this", "switch", "every switch after this"],
+    ["> active main pip=head   this cut only", "active", "this cut only"],
+    ["> [1]: jump note", "jump", "note"],
+    ["> [1]: card cards/x.png   a note", "card", "a note"],
+  ])("refuses %s, naming the cue and the text", (cue, verb, stray) => {
+    const e = error(cue);
+    expect(e).toBeInstanceOf(ParseError);
+    expect((e as ParseError).message).toContain(`${verb}": "${stray}"`);
+    expect((e as ParseError).line).toBe(4);
+  });
+
+  it.each([
+    '> [1]: type "EVERY SEPTEMBER / I RACE" style=front',
+    "> switch fade 300 blur=off",
+    '> [1]: list "Dig through the logs" reveal',
+    "> [1]: focus 30% 60%",
+    "> camera slowZoom amount=0.12 period=20",
+    "> [1]: click",
+    "> // a note on its own line is a comment",
+    "> [1]: someverb any words at all",
+  ])("accepts %s", (cue) => {
+    expect(error(cue)).toBeUndefined();
+  });
+
+  it.each([
+    ['> [1]: photo-card cards/race.jpg "ADAM / GORDON BELL" big=2   the hero', "photo-card", "the hero"],
+    ['> [1]: photo-card @freeze "LAST / YEAR" note', "photo-card", "note"],
+    ["> [1]: collage a.jpg b.jpg c.jpg d.jpg e.jpg f.jpg g.jpg h.jpg i.jpg", "collage", "i.jpg"],
+    ["> [1]: screenshot shots/pr.png id=pr   the PR", "screenshot", "the PR"],
+    ['> [1]: mark circle on=pr text="Merged"   round it', "mark", "round it"],
+    ['> [1]: chart bar "A=1 / B=2" highlight=B   the jump', "chart", "the jump"],
+    ['> [1]: stat "100%" label="of races"   counts up', "stat", "counts up"],
+    ['> [1]: tag "KubeCon / Talk"   two chips', "tag", "two chips"],
+    ['> [1]: title "Chapter 1" style=chapter   the opener', "title", "the opener"],
+  ])("refuses %s (a verb from the graphics branches)", (cue, verb, stray) => {
+    const e = error(cue);
+    expect(e).toBeInstanceOf(ParseError);
+    expect((e as ParseError).message).toContain(`${verb}": "${stray}"`);
+  });
+
+  it.each([
+    '> [1]: photo-card cards/race.jpg "ADAM / GORDON BELL" big=2 in=whip out=whip',
+    '> [1]: photo-card @freeze "LAST / YEAR" at=0.5',
+    '> [1]: collage a.jpg b.jpg c.jpg at="race/trail/beat"',
+    "> [1]: screenshot shots/pr.png id=pr crop=0.06,0.12,0.75,0.42",
+    '> [1]: mark circle on=pr text="Merged"',
+    '> [1]: chart line "Year | A / 2019 | 2:58" time=h:mm',
+    '> [1]: stat "100%" label="of races won by Malcolm"',
+    '> [1]: tag "KubeCon NA 2026 / Talk: an AI coach"',
+    '> [1]: tag name="Adam Gordon Bell" role="Developer Advocate"',
+    '> [1]: title "Chapter 1: The Rivalry" style=chapter',
+  ])("accepts %s", (cue) => {
+    expect(error(cue)).toBeUndefined();
+  });
+
+  it("leaves a verb that declares no count alone: it takes any number of positional arguments", () => {
+    // `title` declares no `positional`, so verbs on other branches (photo-card, collage, chart) are not refused
+    // before they opt in
+    expect(error('> [1]: title "LAST YEAR" "AN AI COACH" big   and more words')).toBeUndefined();
+    expect(strayCueText("title", '"A" "B" c d')).toBeUndefined();
+    expect(strayCueText("type", '"A" b')).toBe("b");
   });
 });

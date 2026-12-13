@@ -352,6 +352,12 @@ export interface VerbDef {
   ownBehind?: boolean;
   /** Component name used in composition entries, when it differs from the verb key. */
   component?: string;
+  /**
+   * How many positional (not `key=value`) arguments the verb takes. More is a compile error naming the stray text
+   * (`strayCueText`), so a note written after a cue's arguments is never read as part of them. Undeclared: any
+   * number (no check); a verb opts in by declaring its count.
+   */
+  positional?: number;
 }
 
 // Matches a leading emoji (Unicode emoji sequences) at the start of text
@@ -778,6 +784,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   img: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 3,
@@ -804,6 +811,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   "name-card": {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 5,
@@ -847,6 +855,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   type: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 7,
@@ -855,6 +864,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     toAction: typeFromArgs,
   },
   collage: {
+    positional: 8,
     planning: "duration",
     timing: "pad+dur",
     // its own layer, right above the camera and under a shot (a cutaway covers it): the person is cut out over
@@ -864,6 +874,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     toAction: collageFromArgs,
   },
   "photo-card": {
+    positional: 2,
     planning: "duration",
     timing: "pad+dur",
     layer: 8,
@@ -877,6 +888,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   // (docs/callouts.md). Both are drawn by the native engine only. A mark on a card without dur= holds as long as
   // the card (src/callouts/resolve.ts stretches it).
   screenshot: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     // their own layers, over the camera and under the captions: cards, then the marks drawn on them
@@ -886,6 +898,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     toAction: screenshotFromArgs,
   },
   mark: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 6.6,
@@ -896,6 +909,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   // animated bar and line charts (docs/charts.md, ./verbs-chart.ts): native engine only. A chart holds until its
   // range anchor ends (or dur=); a point anchor gets 6 s, as long as it takes to draw on and read.
   chart: {
+    positional: 2,
     planning: "duration",
     timing: "pad+dur",
     layer: 9,
@@ -905,6 +919,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     toAction: chartFromArgs,
   },
   confetti: {
+    positional: 0,
     planning: "duration",
     timing: "pad+dur",
     layer: 6,
@@ -916,6 +931,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   speedometer: {
+    positional: 0,
     planning: "duration",
     timing: "pad+dur",
     layer: 6,
@@ -959,6 +975,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   compare: {
+    positional: 0,
     planning: "duration",
     timing: "pad+dur",
     layer: 8,
@@ -975,6 +992,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   transition: {
+    positional: 0,
     planning: "duration",
     timing: "pad+dur",
     layer: 9,
@@ -1009,6 +1027,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     toAction: infoCardFromArgs,
   },
   sfx: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1120,6 +1139,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   },
   // `focus <x%> <y%>`: from this word the shot above keeps that part of its clip (src/compiler/shot-sync.ts).
   focus: {
+    positional: 2,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1132,6 +1152,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   },
   // pad= moves the pop; its length is the planner's (maxDurationMs), so dur= is refused.
   jump: {
+    positional: 0,
     planning: "duration",
     timing: "pad",
     layer: -1,
@@ -1143,6 +1164,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   "jump-hold": {
+    positional: 0,
     planning: "duration",
     timing: "pad+dur",
     layer: -1,
@@ -1154,6 +1176,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   list: {
+    positional: 2,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1193,6 +1216,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   gauge: {
+    positional: 0,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1236,6 +1260,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   // --- Persistent verbs (directive behavior: state accumulates until overridden) ---
   // As anchored cues they take pad= like the block directive does (`> active main pad=-0.2`).
   camera: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1267,6 +1292,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     },
   },
   active: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1275,6 +1301,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     toAction: (anchor, args) => ({ anchor, verb: "active", ...activeFromArgs(args) }),
   },
   switch: {
+    positional: 2,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1341,6 +1368,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
 // own layers, above editorial type and the cards, so a title family entry never renames another verb's layer.
 Object.assign(VERB_REGISTRY, {
   stat: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 10,
@@ -1349,6 +1377,7 @@ Object.assign(VERB_REGISTRY, {
     toAction: statFromArgs,
   },
   tag: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 10,
@@ -1358,6 +1387,7 @@ Object.assign(VERB_REGISTRY, {
   },
   // reached as `title "…" style=…` (the alias below); a title without style= is still the text pill
   "title-style": {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 11,
@@ -1446,4 +1476,23 @@ export function applyVerbAlias(
   }
 
   return null;
+}
+
+/**
+ * The positional arguments a cue has beyond what its verb takes, as one string (`> [1]: sfx riser builds up` →
+ * `builds up`), or undefined when there are none. A cue line has no trailing comment: text after the arguments was
+ * being read as content (`type`, `stat`), a file name (`sfx`) or nothing at all (`camera`), so the parser refuses
+ * it (src/compiler/parse.ts). Only verbs that declare `positional` are checked; one that does not takes any
+ * number. An alias counts as the verb it resolves to; an unknown verb is left to the compiler's own error.
+ */
+export function strayCueText(verb: string, rawArgs: string): string | undefined {
+  // an alias counts as the verb it stands for with these arguments (`title … style=` is title-style, a plain
+  // `title` is title), as the compiler resolves it (src/compiler/resolve.ts)
+  const def = VERB_REGISTRY[applyVerbAlias(verb, parseCueArgs(rawArgs))?.verb ?? verbKey(verb)];
+  // a verb that declares no count takes any number
+  if (def?.positional === undefined) return undefined;
+  const allowed = def.positional;
+  const parts = rawArgs.match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
+  const positional = parts.filter((p) => !/^([\w-]+)=(.+)$/.test(p));
+  return positional.length > allowed ? positional.slice(allowed).join(" ") : undefined;
 }

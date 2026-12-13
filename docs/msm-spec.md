@@ -159,6 +159,10 @@ Comments are non-rendering notes for readability or documentation.
 
 Comments have no effect on timing or rendering.
 
+A comment takes a line of its own. A cue line has no trailing comment: text after a cue's arguments is a compile error naming the cue and the stray text, so put the note on a `> //` line above it.
+
+The check covers the verbs that declare how many positional (not `key=value`) arguments they take: `type`, `sfx`, `camera`, `active`, `img`, `name-card` (and `card`), `screenshot`, `mark`, `stat`, `tag` and `title … style=` take 1, `switch`, `list`, `focus`, `chart` and `photo-card` 2, `collage` up to 8, and `confetti`, `speedometer`, `compare`, `transition`, `jump`, `jump-hold` and `gauge` none. A verb that declares no count takes any number and is not checked. A verb opts in with one line in its `VERB_REGISTRY` entry (`src/verb-registry.ts`): `positional: 1,`.
+
 ## Example 1: TikTok captions + b-roll shots
 
 ```
@@ -492,10 +496,14 @@ The numbers are plain numbers. Each `caption-style` line is the whole state, lik
 ### Camera: `static`, `slowZoom` and `push`
 
 ```
-> camera slowZoom                          breathe in and out; the planner picks the cycle and depth from the window's length
-> camera slowZoom amount=0.12 period=20    breathe on a fixed 20 s cycle at exactly 12%
-> camera slowZoom amount=0.15 breathe=off  one push in from 1× to 1.15× across the whole window
-> [1]: camera static                       hold still from this word; after a push, this is the pop back out
+> // breathe in and out; the planner picks the cycle and depth from the window's length
+> camera slowZoom
+> // breathe on a fixed 20 s cycle at exactly 12%
+> camera slowZoom amount=0.12 period=20
+> // one push in from 1× to 1.15× across the whole window
+> camera slowZoom amount=0.15 breathe=off
+> // hold still from this word; after a push, this is the pop back out
+> [1]: camera static
 ```
 
 - `amount=` is the zoom depth (0.10 = 10% in). Without `period=` or `breathe=off`, long windows shrink it toward 6% and short ones speed the cycle up; with either, it is used as given.
@@ -506,10 +514,14 @@ The numbers are plain numbers. Each `caption-style` line is the whole state, lik
 #### A push with depth: `camera push`, `parallax=`, `dof=`
 
 ```
-> camera push                                   slowZoom breathe=off amount=0.06: one push from 1.00 to 1.06
-> camera push parallax=0.3                      the person comes forward; the room behind moves 30% less
-> camera push parallax=0.3 dof=on rack=2        and the room goes out of focus over the first 2 s
-> camera slowZoom amount=0.08 parallax=0.4 drift=0.02,0   breathing, with the person drifting 2% to the right
+> // slowZoom breathe=off amount=0.06: one push from 1.00 to 1.06
+> camera push
+> // the person comes forward; the room behind moves 30% less
+> camera push parallax=0.3
+> // and the room goes out of focus over the first 2 s
+> camera push parallax=0.3 dof=on rack=2
+> // breathing, with the person drifting 2% to the right
+> camera slowZoom amount=0.08 parallax=0.4 drift=0.02,0
 ```
 
 On a locked-off desk shot, `parallax=` makes the slow zoom a 2.5D dolly: the person (the recording through its person matte) takes the whole zoom and the room behind (the recording, with a clean plate of the room where the person is) takes `1 − parallax` of it, so the person comes forward against the room. Native engine only; Remotion and the native preview draw it as the plain slow zoom. How it works, what it costs and what it cannot do: [parallax.md](parallax.md).
@@ -527,14 +539,22 @@ They go on `camera push` and `camera slowZoom` (breathing or `breathe=off`), as 
 ### Camera switches: `active` and `switch`
 
 ```
-> switch fade 300                         every camera switch after this crossfades over 300 ms
-> active main pip=head pos=br             uses the standing default
-> active main pip=head pos=br anim=push   this cut only
-> active head anim=cut                    this cut only: hard cut
-> active main pip=head pip-anim=none      this PiP's entrance and exit only
-> switch push blur=off                    push/slide switches, PiP moves and panel slide-ins after this: no motion blur
-> active broll anim=whip-left             this cut only: a whip pan, the picture smearing to the left
-> active slides anim=zoom                 this cut only: a zoom-blur punch through to the slides
+> // every camera switch after this crossfades over 300 ms
+> switch fade 300
+> // uses the standing default
+> active main pip=head pos=br
+> // this cut only
+> active main pip=head pos=br anim=push
+> // this cut only: hard cut
+> active head anim=cut
+> // this PiP's entrance and exit only
+> active main pip=head pip-anim=none
+> // push/slide switches, PiP moves and panel slide-ins after this: no motion blur
+> switch push blur=off
+> // this cut only: a whip pan, the picture smearing to the left
+> active broll anim=whip-left
+> // this cut only: a zoom-blur punch through to the slides
+> active slides anim=zoom
 ```
 
 - `> switch <type> [ms] [pip=<anim>] [dir=mirror|vary] [blur=on|off] [flash=<0..1>|off]` is a persistent directive, like `> camera`. `type` is `cut | fade | push | slide | whip | zoom`; `ms` defaults to 300 (`whip` 270, `zoom` 300). Without a `> switch` line every switch is a `cut`, so scripts that never mention it render as before. `pip=` sets the standing PiP animation. `dir=` sets how a bare `push`/`slide` picks its direction: `mirror` (the default) leaves the host one way and comes back the other every time; `vary` turns each round trip a quarter (left, up, right, down, …), the way back still mirroring the way out.

@@ -11,7 +11,8 @@ import path from "node:path";
 import { sourcesIn } from "../compositor/evaluate";
 import { span } from "../lib/trace";
 import { getOutDir, publicDirFor } from "../paths";
-import { nativeBinaryPath, shapeText } from "../render/native";
+import { prepareDraw, QUALITY } from "../render/draw-context";
+import { nativeBinaryPath } from "../render/native";
 import { previewProxies } from "../render/preview-proxy";
 import { PreviewList, type PreviewUpdate } from "../render/preview-list";
 import type { Composition } from "../types/composition";
@@ -58,15 +59,14 @@ function updatePreviewList(
   outDir: string,
   opts: NativePreviewOptions,
 ): PreviewUpdate {
-  const propsPath = propsFor(projectDir, "proxy");
+  const propsPath = propsFor(projectDir, QUALITY.preview.reads);
   const composition = JSON.parse(readFileSync(propsPath, "utf-8")) as Composition;
-  // the text the renderer shapes before it is drawn (editorial type, photo cards, stat counters, title cards, lower
-  // thirds, charts), as a render does (src/render/native.ts shapeText)
+  // prepared as a render prepares it, at the preview's quality (src/render/draw-context.ts)
   const bin = nativeBinaryPath(ROOT);
-  if (existsSync(bin))
-    span("shape text", () => {
-      shapeText(composition, bin, path.join(ROOT, "src", "renderer", "fonts"));
-    });
+  prepareDraw(composition, publicDirFor(projectDir), QUALITY.preview, {
+    bin: existsSync(bin) ? bin : undefined,
+    fontsDir: path.join(ROOT, "src", "renderer", "fonts"),
+  });
   const f = files(outDir);
   const u = span("preview draw list", () => list.update({ composition, decks: {} }));
   const proxies = opts.previewProxy

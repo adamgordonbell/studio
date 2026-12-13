@@ -20,8 +20,7 @@ import type { MouthTrack } from "../compositor/mouth";
 import { loadMouthTracks } from "../tools/mouth";
 import { loadMattes } from "../tools/matte";
 import type { MatteIndex } from "../compositor/matte";
-import { measureTypeMattes } from "../compositor/type-matte";
-import { measureCollagePlates } from "../compositor/collage-plate";
+import { drawListContext } from "./draw-context";
 import type { Composition } from "../types/composition";
 import type { CaptionPage } from "../types/timeline";
 
@@ -256,7 +255,6 @@ export class PreviewList {
 
   /** The teeth effect's mouth tracks, read again only when one of their files changed. */
   private mouthTracks(composition: Composition): { key: string; tracks: Record<string, MouthTrack> } {
-    if (this.known) return { key: "", tracks: {} };
     const files = new Set<string>();
     for (const l of composition.layers)
       for (const e of l.entries) {
@@ -270,7 +268,6 @@ export class PreviewList {
 
   /** The person mattes the composition's pictures name (docs/layers.md), read again when one of their files changed. */
   private matteIndexes(composition: Composition): { key: string; indexes: Record<string, MatteIndex> } {
-    if (this.known) return { key: "", indexes: {} };
     const indexes = loadMattes(composition, this.publicDir);
     const key = JSON.stringify(
       Object.keys(indexes)
@@ -286,13 +283,13 @@ export class PreviewList {
     const sources = this.probe(composition);
     const mouths = this.mouthTracks(composition);
     const mattes = this.matteIndexes(composition);
-    const ctx = { sources, fps: FPS, mouths: mouths.tracks, mattes: mattes.indexes };
-    // layers behind the person get their occluders, and editorial type and image collages are placed by the matte,
-    // as in the export (src/render/native.ts writeDrawList): the preview shows the same frames
-    if (!this.known) {
-      measureTypeMattes(composition, ctx, this.publicDir);
-      measureCollagePlates(composition, ctx, this.publicDir);
-    }
+    // the export's own context (./draw-context.ts), with what this list keeps across recompiles handed in: the
+    // preview evaluates the frames the export does
+    const ctx = drawListContext(composition, this.publicDir, {
+      sources,
+      mouths: mouths.tracks,
+      mattes: mattes.indexes,
+    });
     const header = JSON.stringify(drawListHeader(composition, sources, FPS));
     const inputs = JSON.stringify([sources, mouths.key, mattes.key]);
     const t1 = performance.now();

@@ -282,12 +282,22 @@ flew past the lens (§ Near). A punch with `near=on` is the next thing to try.
 
 ## Preview
 
-The native preview (`preview --engine=native`) and Remotion draw every move as a plain zoom of the whole picture at
-the person's scale: neither decodes mattes (the same gap layers behind the person have), and evaluate() without a
-matte gives the camera's one op. So a vertigo shows as a still frame, an arc as a push with no drift, and the way out
-and the aim at the eyes show as they will. Stills, clips and renders draw the planes. Adding mattes to the preview
-means a decoder per matte file in `renderer/src/bin/studio-preview` and passing the matte images to `compose` as
-`draw` does: not done with the moves (2026-12-13), as it is a renderer change of its own.
+The native preview (`preview --engine=native`) draws the moves as a render draws them: the room, the plate, the
+person and the near layer, each at its own scale and drift, the depth of field and the punch's motion blur. Its draw
+list is evaluated with the export's own context (`src/render/draw-context.ts`), and the window decodes what each op
+needs through the export's own function (`renderer/src/needs.rs`), so it draws what `studio still` draws, pixel for
+pixel, from the 1080p proxy. Before 2026-12-13 the window skipped the matte of an occluder whose picture is a still,
+so the plate was never drawn: the band round the person showed the room picture's own image of them, and on an arc,
+whose person drifts off the room, a second person.
+
+What the preview leaves out is listed in one place, `QUALITY` in `src/render/draw-context.ts`: it reads the proxy, not
+the recording, and draws the matte level compile made (`.balanced`), not `STUDIO_MATTE_FINAL`'s. Measured on
+cam-moves (pulumi delivery take, 2026-12-13): preview frames dumped headless (`studio-preview --dump-frames`) against
+`studio still` at the same frames are identical (8 frames: push, punch mid-blur, vertigo, arc, flat); against a
+full-quality render from the 4K recording, PSNR 42–51 dB, mean difference 0.4–1.3 levels, under 0.06% of pixels
+more than 16 levels off, all of it fine detail the proxy does not carry. The preview plays the punch and the vertigo
+at 29.9 fps with no frame dropped (draw p50 3 ms, i9 / Radeon Pro 5500M at load 15–20). Remotion still draws every
+move as a plain zoom of the whole picture at the person's scale.
 
 ## Limits
 

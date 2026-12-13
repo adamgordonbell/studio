@@ -15,8 +15,8 @@
 use crate::draw::{rect, rrect, unscaled, Renderer};
 use crate::drawlist::{Effect, Frame, Occluder, Op, Picture};
 use skia_safe::{
-    canvas::SaveLayerRec, color_filters, image_filters, BlendMode, Canvas, ClipOp, FilterMode, Image, Matrix,
-    MipmapMode, Paint, RRect, Rect, SamplingOptions, TileMode,
+    canvas::SaveLayerRec, color_filters, image_filters, BlendMode, Canvas, ClipOp, FilterMode, Image, ImageFilter,
+    Matrix, MipmapMode, Paint, RRect, Rect, SamplingOptions, TileMode,
 };
 
 /// As draw.rs: below this scale the matte is read from mipmaps.
@@ -33,6 +33,9 @@ pub fn demands(f: &Frame, k: f32, demands: &mut Vec<(String, bool, f64)>, mips: 
         .map(|op| {
             let Op::Occluder(o) = op else { return None };
             let m = &o.matte;
+            if m.still {
+                return None;
+            }
             let at = demands.iter().position(|d| d.0 == m.src && (d.2 - m.src_time_ms).abs() < 1e-6);
             let i = at.unwrap_or_else(|| {
                 demands.push((m.src.clone(), false, m.src_time_ms));
@@ -57,6 +60,24 @@ fn landed(r: &Renderer, p: &Picture, content_blur: bool) -> Rect {
         (origin.round() - origin) / r.k
     };
     to.with_offset((snap(to.left, p.crop.x, sx), snap(to.top, p.crop.y, sy)))
+}
+
+/// The matte's edge: moved out (dilate) or in (erode) by `grow`, then softened by `feather` and the picture's own
+/// content blur, all in layout px (the canvas's scale carries them to output px). None: the matte as it is.
+fn edge_filter(grow: f32, feather: f32, content_blur: Option<(f32, f32)>) -> Option<ImageFilter> {
+    let mut f: Option<ImageFilter> = None;
+    if grow > 0.0 {
+        f = image_filters::dilate((grow, grow), None, None);
+    } else if grow < 0.0 {
+        f = image_filters::erode((-grow, -grow), None, None);
+    }
+    let (bx, by) = content_blur.unwrap_or((0.0, 0.0));
+    // two Gaussians in a row are one, with the sigmas added in quadrature
+    let (sx, sy) = ((bx * bx + feather * feather).sqrt(), (by * by + feather * feather).sqrt());
+    if sx > 0.0 || sy > 0.0 {
+        f = image_filters::blur((sx, sy), TileMode::Clamp, f, None);
+    }
+    f
 }
 
 /// Draw one occluder: the picture through its matte. `img` is the picture's frame, `matte` the matte's.
@@ -132,9 +153,27 @@ pub fn occluder(r: &Renderer, canvas: &Canvas, o: &Occluder, img: &Image, matte:
     paint.set_color_filter(color_filters::matrix_row_major(&LUMA_TO_ALPHA, None));
     // Clamp inside the crop's own frame edge, as the picture reads its neighbours; the rect drawn is the clip
     paint.set_shader(matte.to_shader(Some((TileMode::Clamp, TileMode::Clamp)), sampling, Some(&local)));
-    if let Some((bx, by)) = content_blur {
-        paint.set_image_filter(image_filters::blur((bx, by), TileMode::Clamp, None, None));
+    if let Some(f) = edge_filter(m.grow, m.feather, content_blur) {
+        paint.set_image_filter(f);
     }
     canvas.draw_rect(dst.with_outset((2.0, 2.0)), &paint);
     canvas.restore_to_count(saved);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edge_filter;
+
+    #[test]
+    fn a_matte_with_no_edge_work_has_no_filter() {
+        assert!(edge_filter(0.0, 0.0, None).is_none());
+    }
+
+    #[test]
+    fn grow_feather_and_content_blur_each_make_a_filter() {
+        assert!(edge_filter(12.0, 0.0, None).is_some());
+        assert!(edge_filter(-1.5, 0.0, None).is_some());
+        assert!(edge_filter(0.0, 1.0, None).is_some());
+        assert!(edge_filter(0.0, 0.0, Some((4.0, 4.0))).is_some());
+    }
 }

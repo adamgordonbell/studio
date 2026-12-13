@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   chooseEngine,
   findCargo,
+  cargoEnv,
   nativeBinary,
   parseEngine,
   unsupportedComponents,
@@ -94,7 +95,12 @@ describe("the native engine", () => {
   });
 });
 
-const homeCargo: Cargo = { command: "/h/.cargo/bin/cargo", args: [], via: "/h/.cargo/bin/cargo" };
+const homeCargo: Cargo = {
+  command: "/h/.cargo/bin/cargo",
+  args: [],
+  via: "/h/.cargo/bin/cargo",
+  pathFirst: "/h/.cargo/bin",
+};
 
 describe("which engine a render uses", () => {
   // a title pill from 1 s to 1.5 s: no native ops
@@ -213,6 +219,7 @@ describe("the cargo that builds the renderer", () => {
       command: "rustup",
       args: ["run", "--install", "1.100.1", "cargo"],
       via: "rustup run 1.100.1 cargo",
+      pathFirst: "/h/.cargo/bin",
     });
     // rustup not on PATH but installed: by its path
     expect(find(["cargo"], ["/h/.cargo/bin/rustup", "/h/.cargo/bin/cargo"])?.command).toBe("/h/.cargo/bin/rustup");
@@ -223,6 +230,16 @@ describe("the cargo that builds the renderer", () => {
     expect(find([], ["/opt/cargo/bin/cargo"], { CARGO_HOME: "/opt/cargo" })?.command).toBe("/opt/cargo/bin/cargo");
     expect(find(["cargo"], [])).toEqual({ command: "cargo", args: [], via: "the cargo on PATH (not rustup's)" });
     expect(find([], [])).toBeUndefined();
+  });
+
+  it("puts rustup's proxies first on PATH for the build, so cargo finds rustup's rustc, not Homebrew's", () => {
+    const rustup = find(["cargo", "rustup"], [])!;
+    expect(cargoEnv(rustup, { PATH: "/usr/local/bin:/usr/bin" }).PATH).toBe(
+      `/h/.cargo/bin${path.delimiter}/usr/local/bin:/usr/bin`,
+    );
+    const plain = find(["cargo"], [])!;
+    const env = { PATH: "/usr/local/bin" };
+    expect(cargoEnv(plain, env)).toBe(env);
   });
 
   it("says which cargo it builds with", () => {

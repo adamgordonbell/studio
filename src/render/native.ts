@@ -78,11 +78,16 @@ export interface ChooseEngineOptions {
   log?: (line: string) => void;
 }
 
-/** A cargo to run: `command` with `args` before cargo's own arguments; `via` says which one it is. */
+/**
+ * A cargo to run: `command` with `args` before cargo's own arguments; `via` says which one it is. `pathFirst`, when
+ * set, goes first on PATH for the build: rustup (1.28 on) no longer puts the toolchain there, so cargo would find
+ * Homebrew's older rustc on PATH before rustup's rustc proxy, which honours the pin.
+ */
 export interface Cargo {
   command: string;
   args: string[];
   via: string;
+  pathFirst?: string;
 }
 
 /** The toolchain renderer/rust-toolchain.toml pins (its `channel`), or undefined. */
@@ -119,15 +124,30 @@ export function findCargo(rendererDir: string, o: FindCargoOptions = {}): Cargo 
   const pin = toolchainPin(rendererDir);
   const rustup = onPath("rustup") ? "rustup" : exists(path.join(binDir, "rustup")) ? path.join(binDir, "rustup") : "";
   if (rustup && pin)
-    return { command: rustup, args: ["run", "--install", pin, "cargo"], via: `rustup run ${pin} cargo` };
+    return {
+      command: rustup,
+      args: ["run", "--install", pin, "cargo"],
+      via: `rustup run ${pin} cargo`,
+      pathFirst: binDir,
+    };
   const proxy = path.join(binDir, "cargo");
-  if (exists(proxy)) return { command: proxy, args: [], via: proxy };
+  if (exists(proxy)) return { command: proxy, args: [], via: proxy, pathFirst: binDir };
   if (onPath("cargo")) return { command: "cargo", args: [], via: "the cargo on PATH (not rustup's)" };
   return undefined;
 }
 
+/** The environment a build with `cargo` runs in: its pathFirst, if any, first on PATH. */
+export function cargoEnv(cargo: Cargo, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  if (!cargo.pathFirst) return env;
+  return { ...env, PATH: env.PATH ? `${cargo.pathFirst}${path.delimiter}${env.PATH}` : cargo.pathFirst };
+}
+
 const cargoBuild = (rendererDir: string, cargo: Cargo): void => {
-  execFileSync(cargo.command, [...cargo.args, "build", "--release"], { cwd: rendererDir, stdio: "inherit" });
+  execFileSync(cargo.command, [...cargo.args, "build", "--release"], {
+    cwd: rendererDir,
+    stdio: "inherit",
+    env: cargoEnv(cargo),
+  });
 };
 
 const INSTALL_RUSTUP =

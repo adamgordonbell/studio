@@ -18,7 +18,7 @@ import {
   sliceDepth,
   type PhotoCardProps,
 } from "../src/compositor/photo-card";
-import { rowFill } from "../src/tools/plate";
+import { rowFill } from "../src/tools/photo-plate";
 import { evaluateFrame } from "../src/compositor/evaluate";
 import type { Composition, LayerEntry } from "../src/types/composition";
 import type { DrawOp, OccluderOp, TextOp } from "../src/compositor/types";

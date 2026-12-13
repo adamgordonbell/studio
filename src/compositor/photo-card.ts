@@ -1,7 +1,7 @@
 // Photo cards (docs/photo-cards.md): a still photo cut into layers by its person matte, with big lines between
 // them, and a camera that dollies past the layers. At a frame, the card is, back to front,
 //
-//   the plate                          the photo with the person taken out (src/tools/plate.ts), soft, graded
+//   the plate                          the photo with the person taken out (src/tools/photo-plate.ts), soft, graded
 //   the vignette                       a still with alpha, fixed to the frame
 //   the lines marked behind            text ops
 //   the person                         an occluder op: the photo again through its still matte (a PNG)

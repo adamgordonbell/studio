@@ -2,7 +2,7 @@
 // subject=any for its subject lift, or the cue's matte= mask; src/tools/still-matte.ts, cached by the image's
 // hash), stamped on the entry as props.matte (the PNG's public path, its size, the person's and the faces' boxes)
 // and props.grid (the person's coverage over card space, for the layout: src/compositor/photo-card.ts cardGrid);
-// its clean background plate (src/tools/plate.ts, or plate=) as props.plate, with depth=map the plate's slices
+// its clean background plate (src/tools/photo-plate.ts, or plate=) as props.plate, with depth=map the plate's slices
 // by its depth map (src/tools/depth-map.ts) as props.slices; and the vignette still as
 // props.vignette. Without a matte (not a Mac), the card is one plane with every line in front.
 import { execFileSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { cardGrid, coverCrop, type PhotoCardProps } from "./compositor/photo-car
 import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
 import { ensureDepthMap, ensureDepthSlices, ensureNearMatte } from "./tools/depth-map";
-import { ensurePlate, nearPlate } from "./tools/plate";
+import { ensurePlate, nearPlate } from "./tools/photo-plate";
 import { ensureStillMatte, readGrey, type StillMatte } from "./tools/still-matte";
 import type { Composition } from "./types/composition";
 

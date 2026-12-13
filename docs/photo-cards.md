@@ -67,7 +67,7 @@ pass (`scripts/person-matte-still.swift`, run by `src/tools/still-matte.ts`).
 ## The plate
 
 The person moves at a different depth from the background, so where the person stood has to be background: a
-clean plate. `src/tools/plate.ts` makes one per photo, kept by the image's hash in the analysis cache.
+clean plate. `src/tools/photo-plate.ts` makes one per photo, kept by the image's hash in the analysis cache.
 
 - **Gemini.** `scripts/clean-plate` (a uv script) sends the photo to Gemini's image model with "Remove the person;
   fill in the background", and keeps the answer, cover-cropped back to the photo's size, as `<hash>.plate.png`.

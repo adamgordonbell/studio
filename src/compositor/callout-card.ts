@@ -77,6 +77,9 @@ export const CARD = {
   faceGap: 0.03,
   /** where the card's centre sits, of the frame's height */
   centerY: 0.48,
+  /** a portrait frame (9:16) has no room beside the face: the card goes across it under the chin, this wide (of
+   *  the width) unless size= asks, its top `chinGap` of the height below the face box, its bottom above `bottom` */
+  portrait: { width: 0.9, chinGap: 0.03, bottom: 0.92, minH: 0.12 },
   radius: 14,
   /** CSS box-shadow: 0 16px 48px rgba(0,0,0,0.5), and a hairline edge so a dark card reads on a dark frame */
   shadow: { dx: 0, dy: 16, blur: 48, color: "rgba(0,0,0,0.5)" },
@@ -159,7 +162,8 @@ export function cardLayout(e: CardEntry, c: CardContext): CardLayout | undefined
 
 /** The median face over the card's window, frame px (none: no face samples, or no picture shows them). */
 function faceBox(p: CardProps, e: CardEntry, c: CardContext): Rect | undefined {
-  if (!p.faces || (p.place ?? "auto") !== "auto") return undefined;
+  // a portrait frame needs the face whatever place= says: left and right of it there is no room
+  if (!p.faces || ((p.place ?? "auto") !== "auto" && c.height <= c.width)) return undefined;
   const faces = blockFaces({ faces: p.faces, lines: [] }, e.startMs, e.endMs, c);
   if (!faces.length) return undefined;
   const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
@@ -180,6 +184,19 @@ export function layoutCard(p: CardProps, crop: Rect, face: Rect | undefined, W: 
   const aspect = crop.w / crop.h;
   const margin = CARD.margin * W;
   const place = p.place ?? "auto";
+  // a portrait frame: no room beside the face for any place but center, so across the frame under the chin
+  if (H > W && face && place !== "center") {
+    const P = CARD.portrait;
+    const top = face.y + face.h + P.chinGap * H;
+    const room = P.bottom * H - top;
+    if (room >= P.minH * H) {
+      const asked = typeof p.cardWidth === "number" && !p.autoSized ? p.cardWidth : undefined;
+      let w = Math.min((asked ?? P.width) * W, W - 2 * margin);
+      let h = w / aspect;
+      if (h > room) [h, w] = [room, room * aspect];
+      return { box: rect((W - w) / 2, top, w, h), crop, side: "center" };
+    }
+  }
   let side: CardLayout["side"];
   let room: [number, number];
   if (place === "center" || (place === "auto" && !face)) {

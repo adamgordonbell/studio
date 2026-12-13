@@ -121,6 +121,19 @@ describe("card layout", () => {
     expect(tall.box.h).toBeCloseTo(CARD.maxHeight * 1080);
     expect(tall.box.w / tall.box.h).toBeCloseTo(0.5);
   });
+  it("on a 9:16 frame goes across the frame under the chin, whatever side was asked", () => {
+    // a webcam take cropped to 9:16: the face fills the middle, no room beside it
+    const face = { x: 260, y: 330, w: 560, h: 620 };
+    for (const place of [undefined, "left", "right"] as const) {
+      const lay = layoutCard({ src: "a.png", id: "a", place }, crop, face, 1080, 1920);
+      expect(lay.side).toBe("center");
+      expect(lay.box.y).toBeGreaterThan(face.y + face.h);
+      expect(lay.box.w).toBeGreaterThanOrEqual(0.8 * 1080);
+      expect(lay.box.x).toBeGreaterThanOrEqual(0);
+      expect(lay.box.x + lay.box.w).toBeLessThanOrEqual(1080);
+      expect(lay.box.y + lay.box.h).toBeLessThanOrEqual(CARD.portrait.bottom * 1920 + 0.01);
+    }
+  });
 });
 
 const sources: Sources = {

@@ -24,7 +24,7 @@ An image file (png, jpg or webp). Paths resolve like `img` and `shot`; a bare `s
 | Argument | Default | What it does |
 |---|---|---|
 | `id=` | the file's name | The name a `mark on=` uses. |
-| `place=` | `auto` | `left`, `right`, `center` or `auto`. With `auto`, the card goes beside the face, on the side with more room. It uses the median face box over the card's time, mapped through whatever is drawing the camera at that moment (full frame, a PiP or a split). With no face it goes in the centre. |
+| `place=` | `auto` | `left`, `right`, `center` or `auto`. With `auto`, the card goes beside the face, on the side with more room. It uses the median face box over the card's time, mapped through whatever is drawing the camera at that moment (full frame, a PiP or a split). With no face it goes in the centre. On a portrait frame (`FRAME 9:16`) there is no room beside the face, so `auto`, `left` and `right` put the card across the frame under the chin, 90% of the width unless `size=` asks. |
 | `in=` / `out=` | `pop` | `pop`: a quick spring from 86% with a small turn. `slide`: in from the card's own side (from below when centred), with motion blur. `fade`: a plain fade. `cut`: no motion. |
 | `size=` | 0.56 beside, 0.62 centred | The card's width as a fraction of the frame, or `auto`. A side card shrinks to keep clear of the face, but never below 0.42. Every card stays inside the frame and within 80% of its height. `auto` reads the image's text with OCR and picks the width that makes its median line 2.4% of the frame height (0.36 to 0.66 wide), still keeping to the room beside the face. |
 | `zoom=` | `off` | `on` makes the card zoom to its marks (below). |

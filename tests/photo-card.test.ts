@@ -16,6 +16,7 @@ import {
   LOOK,
   MOVE,
   photoCardOps,
+  REVEAL,
   sliceDepth,
   type PhotoCardProps,
 } from "../src/compositor/photo-card";
@@ -106,6 +107,8 @@ describe("photo-card verb", () => {
     expect(card('p.jpg "A / B" fg=off').fg).toBe("off");
     expect(card('p.jpg "A / B" occlude=bold').occlude).toBe("bold");
     expect(() => card('p.jpg "A / B" occlude=all')).toThrow(/occlude=/);
+    expect(card('p.jpg "A / B" reveal=depth').lineReveal).toBe("depth");
+    expect(() => card('p.jpg "A / B" reveal=fly')).toThrow(/reveal=/);
   });
 });
 
@@ -325,6 +328,35 @@ describe("photo-card ops", () => {
     expect(sliceDepth(p, 0)).toBeLessThan(sliceDepth(p, 1));
     expect(sliceDepth(p, 1)).toBeLessThan(1);
   });
+  it("with reveal=depth, raises the line behind from below and slides the line in front in from the right", () => {
+    const p = props({ push: [1, 1], drift: [0, 0], in: "cut", out: "cut", blur: false, lineReveal: "depth" });
+    const at = (s: number) =>
+      photoCardOps({ ...entry(p), endMs: 5000 } as LayerEntry, where, s * 1000, ctx).filter(
+        (o): o is TextOp => o.kind === "text",
+      );
+    const still = at(4).map((o) => ({ x: o.xs[0], y: o.y }));
+    // before its turn a line is not drawn; the line behind comes first
+    expect(at(REVEAL.start - 0.01)).toHaveLength(0);
+    const early = at(REVEAL.start + 0.1);
+    expect(early).toHaveLength(1);
+    expect(early[0].y).toBeGreaterThan(still[0].y);
+    expect(early[0].xs[0]).toBeCloseTo(still[0].x, 1);
+    expect(early[0].opacity).toBeLessThan(1);
+    expect(early[0].blur![1]).toBeGreaterThan(early[0].blur?.[0] ?? 0);
+    // the line in front, a stagger later, from the right at its own height
+    const mid = at(REVEAL.start + REVEAL.stagger + 0.1);
+    expect(mid).toHaveLength(2);
+    expect(mid[1].xs[0]).toBeGreaterThan(still[1].x);
+    expect(mid[1].y).toBeCloseTo(still[1].y, 1);
+    // landed: where the layout put them, opaque, sharp
+    const done = at(REVEAL.start + REVEAL.stagger + REVEAL.slideS + 0.05);
+    expect(done.map((o) => [o.xs[0], o.y, o.opacity, o.blur])).toEqual(still.map((s) => [s.x, s.y, 1, undefined]));
+    // without it, the lines are there from the start
+    expect(
+      photoCardOps(entry({ ...p, lineReveal: undefined }), where, 100, ctx).filter((o) => o.kind === "text"),
+    ).toHaveLength(2);
+  });
+
   it("falls back when no placement keeps the line behind readable: the other line, then every line in front", () => {
     // a person who covers the whole upper frame: no line behind can keep its letters
     const g = person();

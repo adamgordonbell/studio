@@ -367,6 +367,8 @@ export interface PhotoCardAction extends TimingOffsets {
   occlude?: "bold";
   /** "off": no near layer (`fg=`; default auto) */
   fg?: "off";
+  /** "depth": the lines come in after the photo, each at its own depth (`reveal=`; default with the photo) */
+  lineReveal?: "depth";
   /** a background plate that replaces the made one (`plate=`) */
   plateFile?: string;
   /** the camera's drift over the card, of the frame's width and height */

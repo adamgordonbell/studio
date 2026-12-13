@@ -37,6 +37,7 @@ set in capitals. Without `dur=`, a card holds 2.5 s.
 | `drift=`       | the camera's drift over the card, as fractions of the frame's width and height (default `-0.02,-0.015`: up and to the left, as DOAC's), at the person's depth; the plate's is kept to what leaves the frame covered                                                 |
 | `occlude=bold` | one interior letter of a 5+ letter behind word may be hidden up to 90% (TYSON's O); the default keeps every letter under 60%                                                                                                                                        |
 | `fg=`          | the near layer: `auto` (the default: drawn when it crosses the lines) or `off`                                                                                                                                                                                      |
+| `reveal=depth` | the lines come in after the photo, one at a time, each showing its depth: a line behind rises from behind the person, a line in front slides in over them ([below](#the-lines-coming-in-revealdepth)). Default: the lines come in with the photo                    |
 | `frame=`       | the crop: `full` (the whole photo) or `"x% y% w%"` of it (left, top, width). Default: framed on the person, a medium shot                                                                                                                                           |
 | `origin=`      | the zoom's centre in the frame, `origin="40% 30%"` (default: the face, else the top of the person)                                                                                                                                                                  |
 | `matte=`       | a mask image that replaces Vision's person matte: its alpha if it has one, else its luma. White is the person                                                                                                                                                       |
@@ -190,6 +191,24 @@ crowd) move more than far parts (the trees, the sky), and the person and the lin
   them together, at the far depth, where their copies would otherwise part.
 - **Cost.** The slices multiply the plate's draws by 6 per instant, so a moving frame costs more.
 - **Without uv**, or if the model fails, the plate is one plane and compile says why.
+
+## The lines coming in (`reveal=depth`)
+
+A card held long enough to look at (4–5 s, a hero card) can bring its lines in after the photo, so the layers are
+seen to be layers before the camera's parallax has to prove it. With `reveal=depth` (`REVEAL` in `photo-card.ts`):
+
+- **Behind lines first**, top to bottom, then the front lines, 0.32 s apart, the first 0.35 s into the card, after
+  the entrance has settled.
+- **A line behind rises** from 0.75 of its cap height below its place over 0.85 s (ease out), fading in over its
+  first 0.12 s, so it arrives solid (a 0.3 s fade read as a cheap dissolve to a blind judge). It is drawn behind
+  the person all the way, so it comes up from behind them and they hide it on the way.
+- **A line in front slides in** from 16% of the frame's width to the right over 0.75 s, over the person.
+- **Each is smeared along its own path** by its own speed over the shutter, on top of the camera's smear.
+- The camera's push and drift carry each line as it comes in, so the parallax is already running when it lands.
+  The layout is the one at rest; a line's reveal only offsets it.
+
+The demo's hero cards are `dur=4.6 in=focus out=zoom depth=extreme zoom=1..1.12 drift="-0.045,-0.01" reveal=depth`:
+a slow push, a sideways drift wide enough that the near leaves pass across the lines, and the plate barely moving.
 
 ## The near layer (`fg=`)
 

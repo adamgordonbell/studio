@@ -63,6 +63,8 @@ export interface PhotoCardProps {
   occlude?: "bold";
   /** the near layer: "auto" (the default: drawn when it crosses the lines enough, FG) or "off" */
   fg?: "auto" | "off";
+  /** "depth": the lines come in after the photo, each at its own depth (REVEAL); default: with the photo */
+  lineReveal?: "depth";
   /** compile: the near mask (image size), the person's matte less it, the mask's coverage over card space, and the
    *  plate with the near objects filled in too (drawn when the near layer is, so they are not there twice) */
   near?: {
@@ -298,6 +300,43 @@ export function sliceDepth(p: PhotoCardProps, near: number): number {
   const far = kp * DEPTH_MAP.far;
   const close = kp + (kh - kp) * DEPTH_MAP.near;
   return far + (close - far) * clamp01(near);
+}
+
+/**
+ * reveal=depth: the lines come in one after another once the photo has settled, each in a way that shows its
+ * depth. A line behind rises from below its place (`rise` of its cap height), so it comes up from behind the
+ * person, who hides it on the way; a line in front slides in from the right (`slide` of the frame's width) over
+ * the person. Each eases out over its `*S`, fading in over `fadeS`, `stagger` s after the one before (behind lines
+ * first, top to bottom), the first `start` s into the card, and is smeared along its path by its own speed. The
+ * camera's push and drift carry them as they come in, so the parallax is already running when they land.
+ */
+export const REVEAL = { start: 0.35, stagger: 0.32, rise: 0.75, riseS: 0.85, slide: 0.16, slideS: 0.75, fadeS: 0.12 };
+
+/** A line's reveal at `t` s into the card: its offset in card px, opacity, and speed (px a second). */
+export function revealAt(
+  p: PhotoCardProps,
+  order: number,
+  behind: boolean,
+  capH: number,
+  t: number,
+  W: number,
+): { dx: number; dy: number; opacity: number; vx: number; vy: number } {
+  const none = { dx: 0, dy: 0, opacity: 1, vx: 0, vy: 0 };
+  if (p.lineReveal !== "depth") return none;
+  const t0 = REVEAL.start + order * REVEAL.stagger;
+  const span = behind ? REVEAL.riseS : REVEAL.slideS;
+  const u = clamp01((t - t0) / span);
+  if (u >= 1) return none;
+  const e = 1 - easeOutCubic(u);
+  // the ease's slope at u: d(1 − (1 − u)³)/du = 3(1 − u)², per second over the span
+  const v = u > 0 ? (3 * (1 - u) ** 2) / span : 0;
+  const opacity = clamp01((t - t0) / REVEAL.fadeS);
+  if (behind) {
+    const d = REVEAL.rise * capH;
+    return { dx: 0, dy: d * e, opacity, vx: 0, vy: d * v };
+  }
+  const d = REVEAL.slide * W;
+  return { dx: d * e, dy: 0, opacity, vx: d * v, vy: 0 };
 }
 
 /** The camera at one instant, before depth: the push (with the entrance's and exit's zoom), drift, whip, defocus. */
@@ -632,6 +671,11 @@ export function photoCardOps(
   const t = (tMs - entry.startMs) / 1000;
   const { n, instants, smear, cam } = shutterAt(p, L, t, dur, c);
   const now = cam(t);
+  // reveal=depth: the order the lines come in, behind lines first, then front, each top to bottom
+  const revealOrder: number[] = [];
+  [...L.layout.lines.map((l, i) => ({ l, i }))]
+    .sort((a, b) => Number(b.l.behind) - Number(a.l.behind) || a.l.baseline - b.l.baseline)
+    .forEach(({ i }, k) => (revealOrder[i] = k));
   if (now.opacity <= 0) return [];
   // each instant's layer blurred by its own share of its own smear (a box of that width: sigma = w / √12); one
   // instant takes the whole smear
@@ -645,11 +689,11 @@ export function photoCardOps(
       ...outer,
       ...(n > 1 ? [{ id: `card-${where.layer}-${where.entry}-s${k}`, opacity: r3(1 / (k + 1)) }] : []),
     ];
-    ops.push(...instantOps(layerCams(p, cm, W, H), cm, layers));
+    ops.push(...instantOps(layerCams(p, cm, W, H), cm, layers, at));
   });
   return ops;
 
-  function instantOps(cams: Record<CardLayer, LayerCam>, sliceCam: Camera, layers: OpLayer[]): Op[] {
+  function instantOps(cams: Record<CardLayer, LayerCam>, sliceCam: Camera, layers: OpLayer[], at: number): Op[] {
     const defocus = sliceCam.sigma;
     const frame: Rect = { x: 0, y: 0, w: W, h: H };
     const sigmaOf = (l: CardLayer, extra = 0) => Math.hypot(share(l), defocus, extra);
@@ -709,11 +753,18 @@ export function photoCardOps(
     }
     if (graded && p.vignette)
       out.push(picture(p.vignette.src, frame, [], true, { x: 0, y: 0, w: p.vignette.size[0], h: p.vignette.size[1] }));
-    const text = (line: PlacedLine, i: number, cm: LayerCam, sigma: number): TextOp => {
+    const text = (line: PlacedLine, i: number, cm: LayerCam, sigma: number): TextOp | undefined => {
       const s = p.shaped![i];
       const size = line.size * cm.s;
       const inked = s.glyphs.map((g, k) => (g.ink ? k : -1)).filter((k) => k >= 0);
-      const y = mapY(cm, line.baseline);
+      const rv = revealAt(p, revealOrder[i], line.behind, line.capH, at, W);
+      if (rv.opacity <= 0) return undefined;
+      // smeared along its own path by its own speed over the shutter, on top of the camera's smear
+      const smearX = (rv.vx * cm.s * MOVE.shutter) / c.fps / Math.max(1, n) / Math.sqrt(12);
+      const smearY = (rv.vy * cm.s * MOVE.shutter) / c.fps / Math.max(1, n) / Math.sqrt(12);
+      const bx = Math.hypot(sigma, smearX);
+      const by = Math.hypot(sigma, smearY);
+      const y = mapY(cm, line.baseline + rv.dy);
       const ramp = p.ramp === undefined ? (p.color ? undefined : LOOK.ramp) : p.ramp || undefined;
       return {
         kind: "text",
@@ -734,15 +785,16 @@ export function photoCardOps(
             }
           : {}),
         glyphs: inked.map((k) => s.glyphs[k].id),
-        xs: inked.map((k) => r2(mapX(cm, line.xs[k]))),
+        xs: inked.map((k) => r2(mapX(cm, line.xs[k] + rv.dx))),
         y: r2(y),
-        opacity: 1,
-        ...(sigma > 0.3 ? { blur: [r2(sigma), r2(sigma)] as [number, number] } : {}),
+        opacity: r3(rv.opacity),
+        ...(Math.max(bx, by) > 0.3 ? { blur: [r2(bx), r2(by)] as [number, number] } : {}),
         ...(layers.length ? { layers } : {}),
       };
     };
     const lines = L!.layout.lines.map((line, i) => ({ line, i }));
-    for (const { line, i } of lines.filter((l) => l.line.behind)) out.push(text(line, i, cams.back, sigmaOf("back")));
+    const push = (op: TextOp | undefined) => op && out.push(op);
+    for (const { line, i } of lines.filter((l) => l.line.behind)) push(text(line, i, cams.back, sigmaOf("back")));
     // the person over the lines behind and the plate: the photo again, through its matte, at the person's depth
     if (m) {
       const { kind: _k, ...pic } = picture(p.src, mapRect(cams.person, frame), [
@@ -764,8 +816,7 @@ export function photoCardOps(
         },
       } satisfies OccluderOp);
     }
-    for (const { line, i } of lines.filter((l) => !l.line.behind))
-      out.push(text(line, i, cams.front, sigmaOf("front")));
+    for (const { line, i } of lines.filter((l) => !l.line.behind)) push(text(line, i, cams.front, sigmaOf("front")));
     if (L!.fg && p.near && m) {
       const { kind: _k, ...pic } = picture(p.src, mapRect(cams.near, frame), [
         ...(graded ? [LOOK.grade] : []),

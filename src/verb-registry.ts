@@ -556,6 +556,8 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
     throw new Error(`photo-card subject= takes person | any, got "${args.subject}"`);
   if (args.blur !== undefined && args.blur !== "auto" && args.blur !== "off")
     throw new Error(`photo-card blur= takes auto | off, got "${args.blur}"`);
+  if (args.reveal !== undefined && args.reveal !== "off" && args.reveal !== "depth")
+    throw new Error(`photo-card reveal= takes off | depth, got "${args.reveal}"`);
   return {
     anchor,
     verb: "photo-card",
@@ -573,6 +575,7 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
       grade: args.grade === "off" ? false : undefined,
       subject: args.subject === "any" ? "any" : undefined,
       fg: args.fg === "off" ? "off" : undefined,
+      lineReveal: args.reveal === "depth" ? "depth" : undefined,
       occlude: args.occlude === "bold" ? "bold" : undefined,
       plateFile: args.plate,
       drift: args.drift ? parsePair(args.drift, "drift", false) : undefined,

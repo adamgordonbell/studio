@@ -163,7 +163,7 @@ export interface LayoutOptions {
 }
 
 /** Summed-area tables of each frame, for the mean coverage of any rect in O(1). */
-function areaTables(c: Coverage): Float64Array[] {
+export function areaTables(c: Coverage): Float64Array[] {
   return c.frames.map((f) => {
     const t = new Float64Array((c.w + 1) * (c.h + 1));
     for (let y = 0; y < c.h; y++) {
@@ -178,7 +178,7 @@ function areaTables(c: Coverage): Float64Array[] {
 }
 
 /** The face boxes as a stand-in matte: the head (hair to chin, the box ± 8%) and the shoulders under it. */
-function faceMatte(faces: FaceBox[], W: number, H: number): Coverage {
+export function faceMatte(faces: FaceBox[], W: number, H: number): Coverage {
   const cell = OCCLUSION.cellPx;
   const w = Math.ceil(W / cell);
   const h = Math.ceil(H / cell);

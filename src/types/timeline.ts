@@ -332,6 +332,37 @@ export interface TypeAction extends TimingOffsets {
   behind?: string[];
   dur?: number;
 }
+/** How a collage image arrives: a hard cut (Oren John's), a quick fade-and-settle, a scale-up, a slide in from the
+ *  nearest edge, or a cut under a white flash (docs/image-collage.md). */
+export type CollageEntrance = "cut" | "pop" | "scale" | "slide" | "flash";
+/** How a collage's images leave, all together at the block's end. */
+export type CollageExit = "cut" | "fade" | "drop";
+/** `collage a.jpg b.png …`: images placed round the speaker, behind them by default, each on its spoken word. */
+export interface CollageAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "collage";
+  /** the images, in the order they arrive (when no word times them otherwise) */
+  images: string[];
+  /** per image, the spoken word it enters on (`at="race/kubecon/-"`; `-` or a missing part: found from its name) */
+  at?: (string | undefined)[];
+  /** seconds between images that no word times (default: spread over the block's first half) */
+  stagger?: number;
+  in?: CollageEntrance;
+  out?: CollageExit;
+  /** flat (the default: square, no border or shadow, upright) or card (rounded, white edge, shadow, a slight tilt) */
+  look?: "flat" | "card";
+  /** auto (the default: beside and above the head) or wide (one big picture across the top, the head in front) */
+  place?: "auto" | "wide";
+  /** a factor on every image's size (`size=`, default 1) */
+  scale?: number;
+  /** images may overlap the ones already up, as a pile, instead of keeping apart */
+  stack?: boolean;
+  /** the tilt's seed (look=card) */
+  seed?: number;
+  /** the mattes the images go behind (docs/layers.md): person, unless behind=none */
+  behind?: string[];
+  dur?: number;
+}
 interface NameCardAction extends TimingOffsets {
   anchor: AnchorRef;
   verb: "name-card";
@@ -514,6 +545,7 @@ export type Action =
   | ListOpenAction
   | TitleAction
   | TypeAction
+  | CollageAction
   | NameCardAction
   | InfoCardAction
   | LowerThirdAction

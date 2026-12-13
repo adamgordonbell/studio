@@ -85,7 +85,8 @@ export function measureTypeMattes(composition: Composition, ctx: EvalContext, pu
   const gh = Math.ceil(H / cell);
   for (const layer of composition.layers)
     for (const entry of layer.entries) {
-      if (entry.component !== "type") continue;
+      // editorial type and image collages (./collage-layout.ts) both place by the matte
+      if (entry.component !== "type" && entry.component !== "collage") continue;
       const p = entry.props as unknown as TypeProps & { matteGrid?: MatteGrid };
       if (!p.behind?.includes("person")) continue;
       const n = OCCLUSION.samples;

@@ -15,7 +15,10 @@ Put `behind=person` on any cue. The planner copies it onto the entry as `props.b
 > [4]: img photos/plant.png pos=right behind=person
 ```
 
-- **Format.** `behind=` takes a comma list of matte names (`behind=person,mic`). `person` is the only matte made so far
+`collage` ([image-collage.md](image-collage.md)) goes behind by itself (`behind=none` brings it in front), and places
+its images by the matte.
+
+- **Format.** `behind=` takes a comma list of matte names (`behind=person,mic`), or `none` (in front, for a verb that goes behind by default). `person` is the only matte made so far
   (`MATTE_NAMES` in `src/compositor/matte.ts`), and any other name stops the compile (`behindOf` in
   `src/compiler/resolve.ts`).
 - **Any op can carry it.** `behind?: string[]` is on picture, fill and caption ops. evaluate() stamps the entry's

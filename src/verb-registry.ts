@@ -462,6 +462,47 @@ function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Ac
   } as Action;
 }
 
+const COLLAGE_ENTRANCES = ["cut", "pop", "scale", "slide", "flash"] as const;
+const COLLAGE_EXITS = ["cut", "fade", "drop"] as const;
+
+/**
+ * `collage a.jpg b.png c.jpg in=pop stagger=0.4 at="race/kubecon/-" look=card` (docs/image-collage.md): images
+ * placed round the speaker, behind them unless `behind=none`, each entering on its spoken word.
+ */
+function collageFromArgs(anchor: AnchorRef, args: Args): Action {
+  const images = (args._target ?? "").split(/\s+/).filter(Boolean);
+  if (!images.length) throw new Error(`collage needs at least one image: collage a.jpg b.png (docs/image-collage.md)`);
+  if (images.length > 8) throw new Error(`collage takes at most 8 images, got ${images.length}`);
+  const at = args.at?.split("/").map((w) => (w.trim() && w.trim() !== "-" ? w.trim() : undefined));
+  if (at && at.length > images.length)
+    throw new Error(`collage at= has ${at.length} words for ${images.length} images: "${args.at}"`);
+  const stack = args.stack;
+  if (stack !== undefined && stack !== "yes" && stack !== "no")
+    throw new Error(`collage stack= takes yes or no, got "${stack}"`);
+  const size = num(args, "size", "collage");
+  if (size !== undefined && (size <= 0 || size > 3)) throw new Error(`collage size= takes 0–3, got ${size}`);
+  const stagger = num(args, "stagger", "collage");
+  if (stagger !== undefined && stagger < 0) throw new Error(`collage stagger= takes seconds ≥ 0, got ${stagger}`);
+  return {
+    anchor,
+    verb: "collage",
+    images,
+    // behind the speaker unless told otherwise; resolve.ts replaces this with a written behind= (none: [])
+    behind: ["person"],
+    ...definedOnly({
+      at,
+      stagger,
+      in: oneOf(args, "in", COLLAGE_ENTRANCES, "collage"),
+      out: oneOf(args, "out", COLLAGE_EXITS, "collage"),
+      look: oneOf(args, "look", ["flat", "card"] as const, "collage"),
+      place: oneOf(args, "place", ["auto", "wide"] as const, "collage"),
+      scale: size,
+      stack: stack === "yes" ? true : undefined,
+      seed: num(args, "seed", "collage"),
+    }),
+  } as Action;
+}
+
 export const VERB_REGISTRY: Record<string, VerbDef> = {
   shot: {
     planning: "duration",
@@ -577,6 +618,15 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     maxDurationMs: 6000,
     occupies: ["text"],
     toAction: typeFromArgs,
+  },
+  collage: {
+    planning: "duration",
+    timing: "pad+dur",
+    // its own layer, right above the camera and under a shot (a cutaway covers it): the person is cut out over
+    // everything between the camera and the layer behind it (docs/layers.md § Limits)
+    layer: 1,
+    maxDurationMs: 8000,
+    toAction: collageFromArgs,
   },
   confetti: {
     planning: "duration",

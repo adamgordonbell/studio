@@ -61,6 +61,7 @@ import { shotClock, shotFade, shotFocus, shotSlideX, shotZoomScale } from "./sho
 import { STACK_CARD, stackBackground, stackCardAt, stackCards, stackCardSize, stackOpacity } from "./stack-geometry";
 import { fullFrameCamera } from "./video-geometry";
 import { typeOps } from "./type";
+import { collageOps } from "./collage";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import { mouthAt, type MouthTrack } from "./mouth";
@@ -104,7 +105,18 @@ export interface EvalContext {
 type Props = Record<string, unknown>;
 
 /** Components evaluate() turns into draw ops, and audio (a track, not an op). */
-export const SUPPORTED = new Set(["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type"]);
+export const SUPPORTED = new Set([
+  "video",
+  "pip",
+  "deck-over",
+  "shot",
+  "overlay",
+  "caption",
+  "stack",
+  "audio",
+  "type",
+  "collage",
+]);
 
 // --- time ---
 
@@ -1045,8 +1057,9 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
       continue;
     }
     layer.entries.forEach((entry, index) => {
-      if (entry.component === "type") {
-        // editorial type (./type.ts): laid out once per block around the face the pictures under it show
+      if (entry.component === "type" || entry.component === "collage") {
+        // editorial type (./type.ts) and image collages (./collage.ts): laid out once per block around the face the
+        // pictures under it show (so left out of those pictures)
         if (!withType || !localFrame(entry, frame, fps)) return;
         const tctx = {
           width: composition.width,
@@ -1058,7 +1071,9 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
               (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
             ),
         };
-        ops.push(...typeOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
+        const where = { z: layer.zIndex, layer: layer.name, entry: index };
+        if (entry.component === "collage") ops.push(...collageOps(entry, where, frameToMs(frame, fps), tctx));
+        else ops.push(...typeOps(entry, where, frameToMs(frame, fps), tctx));
         return;
       }
       const fn = ENTRY_OPS[entry.component];
@@ -1122,6 +1137,10 @@ export function sourcesIn(composition: Composition): { video: string[]; audio: s
       const props = entry.props as Props;
       if (entry.component === "stack") {
         for (const img of (props.images as string[] | undefined) ?? []) stills.add(img);
+        continue;
+      }
+      if (entry.component === "collage") {
+        for (const img of (props.images as { src: string }[] | undefined) ?? []) stills.add(img.src);
         continue;
       }
       if (entry.component === "caption") {

@@ -1278,6 +1278,7 @@ export function validateAssets(timeline: Timeline, projectDir: string): void {
     if ("src" in action && typeof action.src === "string") {
       paths.add(action.src);
     }
+    if (action.verb === "collage") for (const img of action.images ?? []) paths.add(img);
   }
 
   const missing = [...paths].filter((p) => !existsSync(path.resolve(projectDir, p)));

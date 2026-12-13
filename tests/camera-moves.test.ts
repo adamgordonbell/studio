@@ -194,6 +194,9 @@ describe("exits", () => {
       [9300, 9300 + EXIT.outMs],
       [9300 + EXIT.outMs, 40_000],
     ]);
+    // the push finishes by the pause, so the way out starts from where it ended: no jump
+    expect(track[0].push?.endMs).toBe(9300);
+    expect(zoomPartsAt(9299, track).breath).toBeCloseTo(zoomPartsAt(9301, track).breath, 2);
   });
 
   it("a punch after a move goes on in from the framing it finds, over its own 0.27 s", () => {

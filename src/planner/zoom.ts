@@ -242,6 +242,8 @@ export function planExits(extents: RawZoomExtent[], cuts: CameraCuts, warn: (msg
         ...framing(a),
         ...(depth ? { depth } : {}),
       };
+      // a pause before the window's end: the push finishes by then, so the way out starts from its end framing
+      a.pushEndMs = Math.min(a.pushEndMs, start);
       a.endMs = start;
       ext.splice(i + 1, 0, out);
       i++;

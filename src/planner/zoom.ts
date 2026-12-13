@@ -4,7 +4,7 @@
  * Step 8 of the planning pipeline.
  */
 
-import type { ZoomSegment, BreatheSegment } from "../types/timeline";
+import type { ZoomSegment, BreatheSegment, DepthMove } from "../types/timeline";
 import type { EntryTiming, VideoProps } from "../types/composition";
 import { CAMERA } from "./policy";
 import type { ResolvedAction, LayoutWindow } from "./directives";
@@ -19,6 +19,8 @@ interface RawZoomExtent {
   push?: boolean;
   /** `period=`, in ms: a fixed breathing cycle instead of the adaptive one. */
   periodMs?: number;
+  /** `parallax=` / `dof=`: the move with depth (docs/parallax.md) */
+  depth?: DepthMove;
 }
 
 interface JumpEvent {
@@ -45,8 +47,13 @@ function collectBreathingExtents(durationMs: number, windows: LayoutWindow[]): R
       baseAmount: slow ? (slow.amount ?? CAMERA.breathAmount) : 0,
       ...(slow?.breathe === false ? { push: true } : {}),
       ...(slow?.period != null ? { periodMs: slow.period * 1000 } : {}),
+      ...(slow?.depth ? { depth: slow.depth } : {}),
     };
-    const changed = next.baseAmount !== cur.baseAmount || next.push !== cur.push || next.periodMs !== cur.periodMs;
+    const changed =
+      next.baseAmount !== cur.baseAmount ||
+      next.push !== cur.push ||
+      next.periodMs !== cur.periodMs ||
+      JSON.stringify(next.depth) !== JSON.stringify(cur.depth);
     if (segStart !== null && changed) {
       extents.push({ startMs: segStart, endMs: w.startMs, ...cur });
       segStart = null;
@@ -103,6 +110,11 @@ function adaptiveBreathParams(durationMs: number, baseAmount: number): { periodM
 }
 
 function makeBreatheSegment(startMs: number, endMs: number, ext: RawZoomExtent, initialPhase: number): BreatheSegment {
+  const seg = breatheSegment(startMs, endMs, ext, initialPhase);
+  return ext.depth ? { ...seg, depth: ext.depth, windowStartMs: ext.startMs } : seg;
+}
+
+function breatheSegment(startMs: number, endMs: number, ext: RawZoomExtent, initialPhase: number): BreatheSegment {
   // A push or a fixed period is the author's exact ask: no adaptive stretching or shrinking.
   if (ext.push) {
     const push = { startMs: ext.startMs, endMs: ext.endMs };

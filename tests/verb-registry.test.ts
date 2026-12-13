@@ -38,7 +38,9 @@ describe("VERB_REGISTRY", () => {
                               ? "1.5"
                               : verb === "focus"
                                 ? "50% 50%"
-                                : "test.png",
+                                : verb === "photo-card"
+                                  ? "test.png A / B"
+                                  : "test.png",
               };
       const action = def.toAction(anchor, args);
       expect(action.verb).toBe(verb);
@@ -69,7 +71,9 @@ describe("VERB_REGISTRY", () => {
                               ? "1.5"
                               : verb === "focus"
                                 ? "50% 50%"
-                                : "x",
+                                : verb === "photo-card"
+                                  ? "x.png A / B"
+                                  : "x",
               };
       const action = def.toAction(anchor, { ...args, pad: "-0.2", dur: "2" }) as unknown as Record<string, unknown>;
       expect(action.padStart, verb).toBeUndefined();

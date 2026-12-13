@@ -14,6 +14,7 @@ import { finalMattes, loadMattes } from "../tools/matte";
 import { shapeTypeBlocks } from "../compositor/type-shape";
 import { shapeTitleBlocks } from "../compositor/titles-shape";
 import { measureTypeMattes } from "../compositor/type-matte";
+import { measureCollagePlates } from "../compositor/collage-plate";
 import type { Sources } from "../compositor/types";
 import type { Composition } from "../types/composition";
 import { span } from "../lib/trace";
@@ -257,6 +258,10 @@ export function writeDrawList(
   // where each editorial type block's lines go depends on how much of them the person hides (compositor/type-matte.ts)
   span("type mattes", () => {
     measureTypeMattes(composition, ctx, publicDir);
+  });
+  // an image collage's grade=match: the scene's brightness under each image (compositor/collage-plate.ts)
+  span("collage plates", () => {
+    measureCollagePlates(composition, ctx, publicDir);
   });
   const contiguous = frames.every((f, i) => i === 0 || f === frames[i - 1] + 1);
   const window = contiguous && frames.length ? { fromFrame: frames[0], toFrame: frames[frames.length - 1] + 1 } : {};

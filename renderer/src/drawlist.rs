@@ -79,6 +79,8 @@ pub struct Look {
     /// a .cube file under --public
     pub lut: Option<String>,
     pub lut_mix: Option<f32>,
+    /// 0..1: darkens toward the edges of the drawn part (look.sksl)
+    pub vignette: Option<f32>,
 }
 
 /// src/compositor/types.ts TeethEffect: `mouth` is x, y pairs in the source's pixels, a closed curve
@@ -137,6 +139,10 @@ pub struct Picture {
     pub rotation: Option<f32>,
     #[serde(default)]
     pub still: bool,
+    /// decoded to its time but not drawn: a recording under something that covers the frame (a photo card), kept
+    /// decoding so it is ready when it shows again
+    #[serde(default)]
+    pub decode_only: bool,
     /// a second clip, in the op's own unrotated space
     pub clip: Option<RoundClip>,
     #[serde(default)]
@@ -237,6 +243,16 @@ pub struct MatteRef {
     pub src: String,
     pub src_time_ms: f64,
     pub crop: R,
+    /// layout px the matte's edge moves out (dilate, > 0) or in (erode, < 0) before use (docs/parallax.md)
+    #[serde(default)]
+    pub grow: f32,
+    /// a Gaussian blur on the matte after `grow`, sigma in layout px
+    #[serde(default)]
+    pub feather: f32,
+    /// the matte is a still image (a near object's static mask, or a photo card's grey PNG), read like a still
+    /// picture, not decoded
+    #[serde(default)]
+    pub still: bool,
 }
 #[derive(Deserialize, Debug, Clone)]
 pub struct TextStroke {
@@ -248,6 +264,8 @@ pub struct TextShadow {
     pub color: String,
     pub sigma: f32,
     pub dy: f32,
+    #[serde(default)]
+    pub dx: f32,
 }
 /// A run of shaped glyphs with its entrance state (editorial type, type.rs; TextOp in src/compositor/types.ts).
 #[derive(Deserialize, Debug, Clone)]
@@ -269,8 +287,17 @@ pub struct TextRun {
     pub stretch: Option<[f32; 2]>,
     #[serde(default)]
     pub wipe: Option<[f32; 2]>,
+    /// the fill as a linear ramp from `color` at `from` to `gradient.color` at `to` (layout px)
+    #[serde(default)]
+    pub gradient: Option<TextGradient>,
     #[serde(default)]
     pub layers: Vec<OpLayer>,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct TextGradient {
+    pub color: String,
+    pub from: [f32; 2],
+    pub to: [f32; 2],
 }
 
 #[derive(Debug, Clone)]
@@ -367,6 +394,39 @@ mod tests {
         assert_eq!(o.picture.opacity, 0.5);
         assert_eq!(o.matte.src, "a/h.person.0.mp4");
         assert_eq!(o.matte.crop.w, 1920.0);
+        assert!(!o.matte.still);
         assert!(f.ops[0].picture().is_some());
+    }
+
+    #[test]
+    fn a_photo_cards_occluder_has_a_still_matte() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[{"kind":"occluder","z":8,"layer":"cards","component":"photo-card","entry":0,
+              "src":"media/p.jpg","srcTimeMs":0,"srcFrame":0,"alpha":false,"still":true,"crop":{"x":0,"y":0,"w":1376,"h":768},
+              "dst":{"x":-96,"y":-54,"w":2112,"h":1188},"cornerRadius":{"rx":0,"ry":0},"opacity":1,"effects":[],
+              "layers":[{"id":"card-s1","opacity":0.5}],
+              "matte":{"name":"person","src":"out/analysis/a.person.still.png","srcTimeMs":0,"crop":{"x":0,"y":0,"w":1376,"h":768},"still":true}}]}"##,
+        )
+        .unwrap();
+        let Op::Occluder(o) = &f.ops[0] else { panic!("not an occluder") };
+        assert!(o.matte.still && o.picture.still);
+        assert_eq!(f.ops[0].layers()[0].opacity, 0.5);
+        // a still matte is no decode demand: draw.rs reads it once, as a still picture
+        let (mut d, mut m) = (Vec::new(), Vec::new());
+        assert_eq!(crate::layers::demands(&f, 1.0, &mut d, &mut m), vec![None]);
+        assert!(d.is_empty());
+    }
+
+    #[test]
+    fn a_photo_cards_line_has_a_gradient() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[{"kind":"text","z":8,"layer":"cards","component":"photo-card","entry":0,
+              "font":"Montserrat-Black.ttf","size":200,"color":"#FFFFFF","glyphs":[40],"xs":[100],"y":500,"opacity":1,
+              "gradient":{"color":"#B4B4B4","from":[0,360],"to":[0,500]}}]}"##,
+        )
+        .unwrap();
+        let Op::Text(t) = &f.ops[0] else { panic!("not text") };
+        let g = t.gradient.as_ref().unwrap();
+        assert_eq!((g.color.as_str(), g.from, g.to), ("#B4B4B4", [0.0, 360.0], [0.0, 500.0]));
     }
 }

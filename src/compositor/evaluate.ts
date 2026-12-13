@@ -28,6 +28,7 @@ import { entryMs, regionAt, regionId, regionMoveAt, type RegionBox } from "../re
 import { viewAt, type ZoomKeyframe } from "../screen-zoom/camera";
 import { scaleAt, seamPunchAt } from "../zoom";
 import { motionBlurSigmas } from "./blur";
+import { cardCovers, photoCardOps } from "./photo-card";
 import {
   CAPTION_CODE_FONT,
   CAPTION_FIT_WEIGHT,
@@ -62,10 +63,13 @@ import { STACK_CARD, stackBackground, stackCardAt, stackCards, stackCardSize, st
 import { fullFrameCamera } from "./video-geometry";
 import { typeOps } from "./type";
 import { TITLE_COMPONENTS, titleOps } from "./titles";
+import { collageOps } from "./collage";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import { mouthAt, type MouthTrack } from "./mouth";
 import { insertOccluders } from "./occlude";
+import { parallaxOps } from "./parallax";
+import type { CameraDepth } from "./video-geometry";
 import type { MatteIndex } from "./matte";
 import type {
   AudioTrack,
@@ -106,7 +110,7 @@ type Props = Record<string, unknown>;
 
 /** Components evaluate() turns into draw ops, and audio (a track, not an op). */
 export const SUPPORTED = new Set([
-  ...["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type"],
+  ...["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type", "collage", "photo-card"],
   // stat counters, title cards and lower thirds (./titles.ts)
   ...TITLE_COMPONENTS,
 ]);
@@ -253,6 +257,8 @@ interface VideoLayout {
   origin: { x: number; y: number };
   /** object-position, fractions */
   pos: { x: number; y: number };
+  /** the slow zoom with depth: the room's plane (docs/parallax.md) */
+  depth?: CameraDepth;
 }
 
 function splitBox(side: "left" | "right", widthFrac: number, W: number, H: number): Rect {
@@ -289,6 +295,7 @@ function videoLayout(props: Props, timeMs: number, seamPunch: number | undefined
     scale: cam.scale,
     origin: { x: cam.originX / 100, y: cam.originY / 100 },
     pos: cam.objectPosition ? parsePosition(cam.objectPosition) : centre,
+    ...(cam.depth ? { depth: cam.depth } : {}),
   };
 }
 
@@ -374,7 +381,7 @@ function videoRunOp(
   composition: Composition,
   ctx: EvalContext,
   pushBlur: Effect[],
-): DrawOp[] {
+): Op[] {
   const fps = ctx.fps ?? FPS;
   const { width: W, height: H } = composition;
   const segments = run.segIndices.map((i) => layer.entries[i].props as Props);
@@ -393,9 +400,19 @@ function videoRunOp(
     videoLayout(props, timeMs, composition.theme.seamPunch, W, H);
   const info = sourceOf(src, ctx);
   // the picture covers its box and is clipped to it; the box then scales about its origin
-  let placed = clipTo(fit(info.width, info.height, lay.box, "cover", lay.pos), lay.box);
+  const boxed = clipTo(fit(info.width, info.height, lay.box, "cover", lay.pos), lay.box);
+  let placed = boxed;
   if (placed && lay.scale !== 1)
     placed = { crop: placed.crop, dst: scaleAbout(placed.dst, lay.scale, lay.box, lay.origin) };
+  // a move with depth: the room's plane, at its own scale (./parallax.ts)
+  let room =
+    lay.depth && boxed
+      ? { crop: boxed.crop, dst: scaleAbout(boxed.dst, lay.depth.bgScale, lay.box, lay.origin) }
+      : null;
+  let near =
+    lay.depth && boxed
+      ? { crop: boxed.crop, dst: scaleAbout(boxed.dst, lay.depth.nearScale, lay.box, lay.origin) }
+      : null;
 
   // the switch transitions at the run's ends: a shift by a part of the frame, or a fade
   let opacity = 1;
@@ -413,6 +430,8 @@ function videoRunOp(
     else [dx, dy] = [m.x * W, m.y * H];
   }
   if (placed && (dx || dy)) placed = { crop: placed.crop, dst: translate(placed.dst, dx, dy) };
+  if (room && (dx || dy)) room = { crop: room.crop, dst: translate(room.dst, dx, dy) };
+  if (near && (dx || dy)) near = { crop: near.crop, dst: translate(near.dst, dx, dy) };
 
   // A sliding shot is blurred on its own; a push blurs both shots as one layer (pushBlur, from the caller)
   const slide = run.incoming?.type === "slide" ? motionBlurSigmas(switchVelocity(run.incoming, n, W, H)) : null;
@@ -421,7 +440,7 @@ function videoRunOp(
     ...(slide ? [{ type: "blur" as const, ...slide, stage: "layer" as const }] : []),
     ...pushBlur,
   ];
-  return op(
+  const made = op(
     {
       z: layer.zIndex,
       layer: layer.name,
@@ -435,12 +454,25 @@ function videoRunOp(
     },
     ctx,
   );
+  // mid-switch (moving or fading) the camera is one picture, as before
+  if (!room || !lay.depth || made.length !== 1 || dx || dy || opacity < 1) return made;
+  return parallaxOps({
+    person: made[0],
+    room,
+    ...(near ? { near } : {}),
+    depth: lay.depth,
+    props,
+    sources: ctx.sources,
+    mattes: ctx.mattes,
+    W,
+    H,
+  });
 }
 
 const plans = new WeakMap<Layer, { fps: number; plan: ReturnType<typeof planSwitches> }>();
 
 /** ContinuousVideo: the layer's runs and the switch transitions between them, at absolute frame n. */
-function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: EvalContext): DrawOp[] {
+function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: EvalContext): Op[] {
   const fps = ctx.fps ?? FPS;
   if (n < 0 || n >= msToFrame(composition.durationMs, fps)) return [];
   let cached = plans.get(layer);
@@ -472,7 +504,7 @@ function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: E
     ? [{ type: "blur", ...pushSigmas, stage: "layer", group: `${layer.name}:push` }]
     : [];
 
-  const ops: DrawOp[] = [];
+  const ops: Op[] = [];
   runs.forEach((run, ri) => {
     const incoming = phases[ri];
     const outgoing = phases[ri + 1];
@@ -1034,14 +1066,16 @@ export function evaluateFrame(composition: Composition, frame: number, ctx: Eval
  *  a block through them). */
 export function picturesAtFrame(composition: Composition, frame: number, ctx: EvalContext): DrawOp[] {
   return frameOps(composition, frame, ctx, false).ops.filter(
-    (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
+    (o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.decodeOnly,
   );
 }
 
 /** The frame's ops; `withType` false leaves editorial type out (what its layout reads the pictures from). */
 function frameOps(composition: Composition, frame: number, ctx: EvalContext, withType: boolean): DrawList {
   const fps = ctx.fps ?? FPS;
-  const ops: Op[] = [];
+  let ops: Op[] = [];
+  // a photo card that covers the whole frame hides what was drawn before it (./photo-card.ts cardCovers)
+  let coveredBelow = 0;
   // CompositionRenderer: layers in zIndex order (a stable sort), entries in order within each
   const layers = [...composition.layers].sort((a, b) => a.zIndex - b.zIndex);
   for (const layer of layers) {
@@ -1050,8 +1084,9 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
       continue;
     }
     layer.entries.forEach((entry, index) => {
-      if (entry.component === "type") {
-        // editorial type (./type.ts): laid out once per block around the face the pictures under it show
+      if (entry.component === "type" || entry.component === "collage") {
+        // editorial type (./type.ts) and image collages (./collage.ts): laid out once per block around the face the
+        // pictures under it show (so left out of those pictures)
         if (!withType || !localFrame(entry, frame, fps)) return;
         const tctx = {
           width: composition.width,
@@ -1060,10 +1095,21 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
           sources: ctx.sources,
           picturesAt: (n: number) =>
             frameOps(composition, n, ctx, false).ops.filter(
-              (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
+              (o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.decodeOnly,
             ),
         };
-        ops.push(...typeOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
+        const where = { z: layer.zIndex, layer: layer.name, entry: index };
+        if (entry.component === "collage") ops.push(...collageOps(entry, where, frameToMs(frame, fps), tctx));
+        else ops.push(...typeOps(entry, where, frameToMs(frame, fps), tctx));
+        return;
+      }
+      if (entry.component === "photo-card") {
+        // a photo cut into layers with lines between them, under one camera (./photo-card.ts)
+        if (!localFrame(entry, frame, fps)) return;
+        const cctx = { width: composition.width, height: composition.height, fps, sources: ctx.sources };
+        const tMs = frameToMs(frame, fps);
+        if (cardCovers(entry, tMs, cctx)) coveredBelow = ops.length;
+        ops.push(...photoCardOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, tMs, cctx));
         return;
       }
       if (TITLE_COMPONENTS.has(entry.component)) {
@@ -1077,7 +1123,7 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
           accent: composition.theme.accent,
           picturesAt: (n: number) =>
             frameOps(composition, n, ctx, false).ops.filter(
-              (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
+              (o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.decodeOnly,
             ),
         };
         ops.push(...titleOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
@@ -1098,6 +1144,17 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
       );
     });
   }
+  // what the card covers is not drawn. A recording under it is still decoded (decodeOnly), so it is ready when the
+  // card leaves: a camera file's keyframes are seconds apart, and decoding the hold's frames then, all at once,
+  // stalls the render longer than decoding them alongside the card. The sound is a track of its own, untouched.
+  if (coveredBelow > 0)
+    ops = [
+      ...ops
+        .slice(0, coveredBelow)
+        .filter((o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.still)
+        .map((o) => ({ ...o, decodeOnly: true })),
+      ...ops.slice(coveredBelow),
+    ];
   return { frame, tMs: r3(frameToMs(frame, fps)), ops: insertOccluders(ops, composition, ctx) };
 }
 
@@ -1146,11 +1203,18 @@ export function sourcesIn(composition: Composition): { video: string[]; audio: s
         for (const img of (props.images as string[] | undefined) ?? []) stills.add(img);
         continue;
       }
+      if (entry.component === "collage") {
+        for (const img of (props.images as { src: string }[] | undefined) ?? []) stills.add(img.src);
+        continue;
+      }
       if (entry.component === "caption") {
         for (const page of (props as unknown as CaptionProps).pages ?? [])
           for (const token of page.tokens) if (token.badge) stills.add(token.badge);
         continue;
       }
+      // a move with depth draws the recording's clean plate (./parallax.ts)
+      const plate = props.plate as { src?: string; near?: { src?: string; mask?: string } } | undefined;
+      for (const s of [plate?.src, plate?.near?.src, plate?.near?.mask]) if (typeof s === "string") stills.add(s);
       const src = props.src;
       if (typeof src !== "string") continue;
       if (entry.component === "audio") audio.add(src);

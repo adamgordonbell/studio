@@ -1,4 +1,4 @@
-import type { ZoomSegment } from "./types/timeline";
+import type { DepthMove, ZoomSegment } from "./types/timeline";
 
 /** Push-in progress: eases in over the first fifth, then constant speed to the end, so a push
  *  that ends on a camera change is still moving when it pops instead of settling first. */
@@ -18,19 +18,33 @@ export function seamPunchAt(ms: number, seams: number[] | undefined, amount: num
   return n % 2 === 1 ? 1 + amount : 1;
 }
 
-/** Compute composite camera scale at a given time from the unified zoom track.
- *  Breathing and jump scales are multiplied together (matching the old behavior). */
-export function scaleAt(timeMs: number, zoomTrack: ZoomSegment[]): number {
+/** The camera's zoom at a time, in its parts: the slow zoom (breathing or a push), the punch-ins, and the slow
+ *  zoom's depth when it has one (docs/parallax.md). */
+export interface ZoomParts {
+  /** the slow zoom's scale (breathing or a push) */
+  breath: number;
+  /** the punch-ins' (jump, jump-hold) */
+  jump: number;
+  /** the slow zoom's depth, with how far through its move (0..1: the push's progress, the breath's depth) and ms
+   *  since its camera window began */
+  depth?: { move: DepthMove; progress: number; sinceMs: number };
+}
+
+export function zoomPartsAt(timeMs: number, zoomTrack: ZoomSegment[]): ZoomParts {
   let breathScale = 1;
   let jumpScale = 1;
+  let depth: ZoomParts["depth"];
   for (const seg of zoomTrack) {
     if (timeMs < seg.startMs || timeMs > seg.endMs) continue;
     if (seg.type === "breathe" && seg.push) {
       const t = Math.min(Math.max((timeMs - seg.push.startMs) / (seg.push.endMs - seg.push.startMs), 0), 1);
       breathScale = 1 + seg.amount * pushEase(t);
+      if (seg.depth) depth = { move: seg.depth, progress: pushEase(t), sinceMs: timeMs - seg.push.startMs };
     } else if (seg.type === "breathe") {
       const elapsed = timeMs - seg.startMs + seg.initialPhase * seg.periodMs;
-      breathScale = 1 + (seg.amount * (1 - Math.cos((2 * Math.PI * elapsed) / seg.periodMs))) / 2;
+      const wave = (1 - Math.cos((2 * Math.PI * elapsed) / seg.periodMs)) / 2;
+      breathScale = 1 + seg.amount * wave;
+      if (seg.depth) depth = { move: seg.depth, progress: wave, sinceMs: timeMs - (seg.windowStartMs ?? seg.startMs) };
     } else {
       let s: number;
       if (!seg.holdEndMs || timeMs <= seg.holdEndMs) {
@@ -42,5 +56,12 @@ export function scaleAt(timeMs: number, zoomTrack: ZoomSegment[]): number {
       jumpScale = Math.max(jumpScale, s);
     }
   }
-  return breathScale * jumpScale;
+  return { breath: breathScale, jump: jumpScale, ...(depth ? { depth } : {}) };
+}
+
+/** Compute composite camera scale at a given time from the unified zoom track.
+ *  Breathing and jump scales are multiplied together (matching the old behavior). */
+export function scaleAt(timeMs: number, zoomTrack: ZoomSegment[]): number {
+  const p = zoomPartsAt(timeMs, zoomTrack);
+  return p.breath * p.jump;
 }

@@ -35,6 +35,7 @@ import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask,
 import type { Composition, OverlayEntry, AudioProps, VideoProps, EntryTiming } from "./types/composition";
 import { applyMattes } from "./layers";
 import { applyPhotoCards } from "./photo-cards";
+import { applyParallax } from "./parallax";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
 import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
 import { deckSlides } from "./deck/hash";
@@ -643,6 +644,17 @@ function compilePipeline(
     applyPhotoCards(composition, {
       projectDir,
       outDir,
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
+  // The camera move with depth (docs/parallax.md): a clean plate of the room for the recordings it moves
+  composition = span("parallax plate", () =>
+    applyParallax(composition, {
+      projectDir,
+      outDir,
+      readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
       log: (s) => {
         console.log(s);
       },

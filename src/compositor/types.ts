@@ -181,6 +181,9 @@ export interface DrawOp {
   layers?: OpLayer[];
   /** the mattes this op sits behind ("person"): an occluder op follows it (see OccluderOp, docs/layers.md) */
   behind?: string[];
+  /** a camera move with depth (docs/parallax.md): which of its planes this op is. The room's picture op is followed
+   *  by the plate and the person (occluders); a layer behind the person is cut out by the person's plane */
+  plane?: "room" | "plate" | "person" | "near";
 }
 
 /**
@@ -204,7 +207,12 @@ export interface MatteRef {
   srcTimeMs: number;
   /** the picture op's crop, in the matte's pixels (the matte is smaller than the recording) */
   crop: Rect;
-  /** the matte is a still image (a grey PNG: a photo card's person, docs/photo-cards.md), not a frame of a video */
+  /** layout px the matte's edge is moved out (dilate, > 0) or in (erode, < 0) before it is used; absent = 0 */
+  grow?: number;
+  /** a Gaussian blur on the matte, sigma in layout px, after `grow`; absent = 0 */
+  feather?: number;
+  /** the matte is an image (grey PNG, white = keep), not a matte video: a static mask (a near object's, or a photo
+   * card's person, docs/photo-cards.md) */
   still?: boolean;
 }
 
@@ -376,8 +384,8 @@ export interface TextOp {
   color: string;
   /** an outline under the fill: colour and width (layout px, centred on the letter's edge) */
   stroke?: { color: string; width: number };
-  /** a soft drop shadow: colour, Gaussian sigma and y offset (layout px) */
-  shadow?: { color: string; sigma: number; dy: number };
+  /** a soft drop shadow: colour, Gaussian sigma, y offset and (optional) x offset (layout px) */
+  shadow?: { color: string; sigma: number; dy: number; dx?: number };
   glyphs: number[];
   /** each glyph's pen x, layout px */
   xs: number[];

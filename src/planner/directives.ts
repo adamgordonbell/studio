@@ -5,7 +5,15 @@
  * with camera/active state) and per-verb sorted arrays for O(log n) lookup.
  */
 
-import type { CameraDirective, ImgAnimation, ListLayout, ListSide, ListSize, PipAnimation } from "../types/timeline";
+import type {
+  CameraDirective,
+  DepthMove,
+  ImgAnimation,
+  ListLayout,
+  ListSide,
+  ListSize,
+  PipAnimation,
+} from "../types/timeline";
 import { VERB_REGISTRY } from "../verb-registry";
 
 // --- Resolved action (after end time resolution) ---
@@ -213,7 +221,7 @@ export function windowEndAt(windows: LayoutWindow[], startMs: number): number {
 
 /** Extract CameraDirective from a resolved "camera" verb action. */
 export function toCameraDirective(action: ResolvedAction): CameraDirective {
-  const { preset, zoom, amount, breathe, period } = action;
+  const { preset, zoom, amount, breathe, period, depth } = action;
   // `origin="59% 53%"` on a cue; commas stand for spaces, as `> camera origin=` allows
   const origin = typeof action.origin === "string" ? action.origin.replace(/,/g, " ") : action.origin;
   if (preset === "slowZoom") {
@@ -222,6 +230,7 @@ export function toCameraDirective(action: ResolvedAction): CameraDirective {
       ...(amount != null ? { amount } : {}),
       ...(breathe != null ? { breathe: breathe as boolean } : {}),
       ...(period != null ? { period: period as number } : {}),
+      ...(depth != null ? { depth: depth as DepthMove } : {}),
       ...(zoom != null ? { zoom } : {}),
       ...(origin != null ? { origin } : {}),
     };

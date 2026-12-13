@@ -37,7 +37,13 @@ const MONT = {
 describe("fonts: the bundled files", () => {
   it("every bundled face is in src/renderer/fonts, with a licence beside it", () => {
     for (const f of BUNDLED_FACES) expect(() => readFileSync(bundledFile(f.file))).not.toThrow();
-    for (const l of ["OFL-Montserrat.txt", "OFL-Inter.txt", "OFL-JetBrainsMono.txt", "OFL-NotoColorEmoji.txt"])
+    for (const l of [
+      "OFL-Montserrat.txt",
+      "OFL-Inter.txt",
+      "OFL-JetBrainsMono.txt",
+      "OFL-NotoColorEmoji.txt",
+      "OFL-Anton.txt",
+    ])
       expect(readFileSync(bundledFile(l), "utf-8")).toMatch(/SIL Open Font License/i);
   });
 

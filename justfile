@@ -19,7 +19,7 @@ typecheck:
     npx tsc --noEmit
     cd descript && npx tsc --noEmit
 
-test: && test-audio test-episode-format
+test: && test-audio test-episode-format test-plate
     npx vitest run
 
 # The audio tools' tests (audio/tests, pytest through uv, ~10 s). Without uv they are skipped, with a line saying
@@ -29,6 +29,14 @@ test-audio *ARGS:
     set -euo pipefail
     command -v uv >/dev/null || { echo "test-audio: skipped, uv is not installed (https://docs.astral.sh/uv/)"; exit 0; }
     uv run --quiet --with pytest --with numpy --with scipy --with soundfile pytest -q -p no:cacheprovider audio/tests "$@"
+
+# The clean plate builder's tests (scripts/tests, pytest through uv, a few seconds): synthetic frames, no media.
+# Without uv they are skipped, with a line saying so. Extra args go to pytest.
+test-plate *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v uv >/dev/null || { echo "test-plate: skipped, uv is not installed (https://docs.astral.sh/uv/)"; exit 0; }
+    uv run --quiet --python ">=3.11,<3.13" --with pytest --with "numpy<2.3" --with opencv-python-headless==4.10.0.84 pytest -q -p no:cacheprovider scripts/tests "$@"
 
 # The episode-format parser's tests (episode-format/tests, pytest through uv, ~10 s). Without uv they are skipped,
 # with a line saying so. Extra args go to pytest.

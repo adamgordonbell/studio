@@ -195,7 +195,7 @@ pub fn draw(canvas: &Canvas, fonts: &mut Fonts, t: &TextRun) -> Result<()> {
             p.set_style(PaintStyle::StrokeAndFill);
             p.set_stroke_width(st.width);
         }
-        canvas.draw_glyphs_at(&t.glyphs, pts.as_slice(), (0.0, t.y + sh.dy), &font, &p);
+        canvas.draw_glyphs_at(&t.glyphs, pts.as_slice(), (sh.dx, t.y + sh.dy), &font, &p);
     }
     if let Some(st) = &t.stroke {
         let mut p = Paint::new(color::parse(&st.color), None);

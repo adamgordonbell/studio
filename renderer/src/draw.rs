@@ -264,10 +264,20 @@ impl Renderer {
         self.images.retain(|id, _| live.contains(id));
         self.mattes =
             matte_at.iter().map(|w| w.and_then(|i| self.images.get(&shown[i].track)).map(|e| e.2.clone())).collect();
+        // a still matte (a near object's mask, docs/parallax.md) is read once, like a still picture
+        for (i, op) in f.ops.iter().enumerate() {
+            if let Op::Occluder(o) = op {
+                if o.matte.still {
+                    self.mattes[i] = self.still(&o.matte.src);
+                }
+            }
+        }
         let mut out = Vec::with_capacity(f.ops.len());
         for (op, w) in f.ops.iter().zip(&which) {
             out.push(match (op, w) {
                 (Op::Picture(p), None) => self.still(&p.src),
+                // a clean plate through a matte (docs/parallax.md)
+                (Op::Occluder(o), None) if o.picture.still => self.still(&o.picture.src),
                 (_, Some(i)) => self.images.get(&shown[*i].track).map(|e| e.2.clone()),
                 _ => None,
             });
@@ -335,18 +345,20 @@ impl Renderer {
                 }
                 Op::Fill(fl) => fill(canvas, fl),
                 Op::Caption(c) => self.caption(canvas, c)?,
-                Op::Occluder(o) if o.matte.still => {
-                    // a photo card (docs/photo-cards.md): the photo and its matte are stills, read once and kept,
-                    // so the render and the preview both draw the person
-                    let img = if o.picture.still { self.still(&o.picture.src) } else { images[i].clone() };
-                    if let (Some(img), Some(m)) = (img, self.still(&o.matte.src)) {
-                        crate::layers::occluder(self, canvas, o, &img, &m);
-                    }
-                }
                 Op::Occluder(o) => {
-                    // the preview brings its own pictures and no mattes: there the layer stays in front
-                    if let (Some(img), Some(Some(m))) = (&images[i], self.mattes.get(i)) {
-                        crate::layers::occluder(self, canvas, o, img, m);
+                    // `pictures` fills the picture and the matte (a still one read once, like a still picture). The
+                    // preview brings its own pictures and no mattes: there a still picture and a still matte (a
+                    // photo card, docs/photo-cards.md) are read here, and a video matte's layer stays in front.
+                    let img =
+                        images[i].clone().or_else(|| o.picture.still.then(|| self.still(&o.picture.src)).flatten());
+                    let m = self
+                        .mattes
+                        .get(i)
+                        .cloned()
+                        .flatten()
+                        .or_else(|| o.matte.still.then(|| self.still(&o.matte.src)).flatten());
+                    if let (Some(img), Some(m)) = (img, m) {
+                        crate::layers::occluder(self, canvas, o, &img, &m);
                     }
                 }
                 Op::Text(t) => crate::r#type::draw(canvas, &mut self.fonts, t)?,

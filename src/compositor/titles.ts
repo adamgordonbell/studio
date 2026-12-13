@@ -18,7 +18,7 @@ import type { StatAction, StatNumber, TagAction, TitleStyleAction } from "../typ
 import type { TypeFaceSample } from "../planner/type-block";
 import type { ShapedLine } from "./type-layout";
 import { blockFaces, type TypeContext, type TypeProps } from "./type";
-import { bottomCorner, headOf, roomBeside, ROOM, type Head } from "./titles-layout";
+import { bandBeside, bottomCorner, headOf, roomBeside, ROOM, type Head } from "./titles-layout";
 
 export const TITLE_COMPONENTS = new Set(["stat", "tag", "title-style"]);
 
@@ -79,24 +79,31 @@ const STAT = {
 };
 
 const CHIP = {
-  font: F.semi,
+  /** per look: the face, the plate's height and padding (of the cap), its corner (of its height) */
+  pill: { font: F.bold, h: 2.15, padX: 0.8, radius: 0.2 },
+  edge: { font: F.bold, h: 2.05, padX: 0.8, radius: 0.08 },
+  bare: { font: F.bold, h: 1.7, padX: 0, radius: 0 },
   trackingEm: 0,
-  cap: 0.021,
-  h: 2.3,
-  padX: 0.95,
-  radius: 0.22,
-  gap: 0.55,
+  cap: 0.0295,
+  minCap: 0.021,
+  /** how near (of the width) the face box and the frame's edge a chip may come */
+  faceGap: 0.012,
+  frameGap: 0.035,
+  /** the edge look's accent bar, of the cap */
+  edgeW: 0.2,
+  gap: 0.5,
   staggerS: 4 / 30,
   inS: 0.22,
 };
+const chipLook = (p: { look?: string }) => CHIP[(p.look ?? "pill") as "edge" | "pill" | "bare"];
 const LOWER = {
-  name: { font: F.bold, trackingEm: 0, cap: 0.026 },
-  role: { font: F.medium, trackingEm: 0.01, cap: 0.017 },
+  name: { font: F.bold, trackingEm: 0, cap: 0.0365 },
+  role: { font: F.medium, trackingEm: 0.01, cap: 0.024 },
   /** of the name's cap: padding, the gap name baseline → role cap top; the bar's width of the frame's height */
   padX: 0.95,
   padY: 0.78,
   gap: 0.62,
-  bar: 0.0055,
+  bar: 0.0075,
   plate: "rgba(12,14,18,0.62)",
   radius: 0.3,
   /** the plate's bottom edge, of the height */
@@ -120,15 +127,22 @@ const LATER = {
 };
 const TERM = {
   font: F.mono,
-  cap: 0.028,
+  cap: 0.03,
   bareCap: 0.042,
-  minCap: 0.017,
+  /** it shrinks to fit beside the head down to this, and no further */
+  minCap: 0.026,
+  /** the panel is at least this wide, of the frame */
+  minW: 0.38,
+  /** beside the head it may cover hair, a shoulder or the body, but keeps this far (of the width) from the face box,
+   * and may come this close to the frame's edge */
+  faceGap: 0.008,
+  edge: 0.03,
   lineEm: 1.6,
   cps: 30,
   panel: "rgba(13,17,23,0.92)",
   prompt: "#7EE787",
   text: "#E6EDF3",
-  output: "#9BA3AF",
+  output: "#B9C1CC",
 };
 const SHADOW = "rgba(0,0,0,0.45)";
 /** a block fades out over its last this long */
@@ -220,7 +234,7 @@ export function titleRuns(entry: LayerEntry): TitleRun[] {
         runOf(LOWER.name.font, LOWER.name.trackingEm, p.lines[0]),
         ...(p.lines[1] ? [runOf(LOWER.role.font, LOWER.role.trackingEm, p.lines[1])] : []),
       ];
-    return p.lines.map((l) => runOf(CHIP.font, CHIP.trackingEm, l));
+    return p.lines.map((l) => runOf(chipLook(p).font, CHIP.trackingEm, l));
   }
   const p = entry.props as unknown as TitleProps;
   if (p.style === "chapter") {
@@ -558,24 +572,26 @@ function chipOps(
 ): (Text | Fill)[] {
   const W = c.width;
   const H = c.height;
-  const shaped = p.lines.map((l) => p.shapes![keyOf(CHIP.font, CHIP.trackingEm, l)]);
+  const look = p.look ?? "pill";
+  const L = chipLook(p);
+  const shaped = p.lines.map((l) => p.shapes![keyOf(L.font, CHIP.trackingEm, l)]);
   if (shaped.some((s) => !s)) return [];
-  const cap = CHIP.cap * H;
-  const chipH = CHIP.h * cap;
-  const padX = CHIP.padX * cap;
+  // beside the face box (chips may cover hair or a shoulder, never the face), on the freer side; a stack too wide
+  // for its band shrinks, down to CHIP.minCap
+  const room = bandBeside(head, W, p.side, CHIP.faceGap, CHIP.frameGap);
+  const wEm = (s: ShapedLine) => widthEm(s) / s.capEm + 2 * L.padX + (look === "edge" ? CHIP.edgeW : 0);
+  const widestEm = Math.max(...shaped.map(wEm));
+  const cap = Math.max(CHIP.minCap * H, Math.min(CHIP.cap * H, (room.x1 - room.x0) / widestEm));
+  const chipH = L.h * cap;
+  const edgeW = look === "edge" ? CHIP.edgeW * cap : 0;
+  const padX = L.padX * cap;
   const gap = CHIP.gap * cap;
-  const widths = shaped.map((s) => widthEm(s) * (cap / s.capEm) + 2 * padX);
-  let room = roomBeside(head, W, p.side);
-  // a stack too wide for its side goes on the other one, if that has more room
-  const widest = Math.max(...widths);
-  if (!p.side && widest > room.x1 - room.x0) {
-    const other = roomBeside(head, W, room.side === "right" ? "left" : "right");
-    if (other.x1 - other.x0 > room.x1 - room.x0) room = other;
-  }
+  const widths = shaped.map((s) => wEm(s) * cap);
   const stackH = shaped.length * chipH + (shaped.length - 1) * gap;
   const cy = head ? head.cy + 0.25 * head.h : 0.45 * H;
   const top = clamp(cy - stackH / 2, ROOM.marginY * H, H - ROOM.marginY * H - stackH);
-  const light = (p.tone ?? "light") === "light";
+  // a light plate with dark text, or a dark plate with white text (a pill is light, an edge chip dark, unless tone=)
+  const light = look !== "bare" && (p.tone ?? (look === "pill" ? "light" : "dark")) === "light";
   // each chip on its spoken word, else 4 frames after the one before
   const starts: number[] = [];
   shaped.forEach((_, i) => {
@@ -591,33 +607,43 @@ function chipOps(
     const w = widths[i];
     const x =
       room.side === "right"
-        ? clamp(room.inner, ROOM.marginX * W, W - ROOM.marginX * W - w)
-        : clamp(room.inner - w, ROOM.marginX * W, W - w);
+        ? clamp(room.inner + Math.max(...widths) - w, CHIP.frameGap * W, W - CHIP.frameGap * W - w)
+        : clamp(room.inner - Math.max(...widths), CHIP.frameGap * W, W - w);
     const y = top + i * (chipH + gap) + (1 - e) * 0.3 * cap;
     const k = 0.9 + 0.1 * e;
     const cx = x + w / 2;
     const cyc = y + chipH / 2;
     const op = smooth(pr) * exit;
-    ops.push(
-      fill(
-        cx - (w * k) / 2,
-        cyc - (chipH * k) / 2,
-        w * k,
-        chipH * k,
-        light ? "rgba(255,255,255,0.96)" : "rgba(18,20,24,0.84)",
-        op,
-        CHIP.radius * chipH * k,
-        {
-          shadow: { dx: 0, dy: r2(0.15 * cap), blur: r2(0.8 * cap), color: "rgba(0,0,0,0.22)" },
-        },
-      ),
-    );
+    // the stack lines up on its outer edge; an edge chip's accent bar is there too (on the inner edge it reads as a
+    // text cursor)
+    const barLeft = room.side === "left";
+    if (look !== "bare")
+      ops.push(
+        fill(
+          cx - (w * k) / 2,
+          cyc - (chipH * k) / 2,
+          w * k,
+          chipH * k,
+          light ? "rgba(255,255,255,0.96)" : "rgba(14,16,20,0.8)",
+          op,
+          L.radius * chipH * k,
+          {
+            shadow: { dx: 0, dy: r2(0.15 * cap), blur: r2(0.8 * cap), color: "rgba(0,0,0,0.22)" },
+          },
+        ),
+      );
+    if (look === "edge") {
+      const bx = barLeft ? cx - (w * k) / 2 : cx + (w * k) / 2 - edgeW * k;
+      ops.push(fill(bx, cyc - (chipH * k) / 2, edgeW * k, chipH * k, p.accent ?? c.accent, op));
+    }
     const size = cap / s.capEm;
-    const tx = x + padX - inkEm(s).l * size;
+    const tx = x + padX + (barLeft ? edgeW : 0) - inkEm(s).l * size;
+    const ink = light ? "#15171A" : "#FFFFFF";
     ops.push(
-      text(s, CHIP.font, size, tx, y + chipH / 2 + cap / 2, light ? "#15171A" : "#FFFFFF", op, {
+      text(s, L.font, size, tx, y + chipH / 2 + cap / 2, ink, op, {
         blur: (1 - e) * 0.18 * cap,
         scale: { k, cx, cy: cyc },
+        shadow: look === "bare",
       }),
     );
   });
@@ -929,32 +955,35 @@ function terminalOps(p: TitleProps, t: number, exit: number, head: Head | undefi
     const s = shaped.find((x) => x.glyphs.length > 1);
     return s ? s.glyphs[1].x - s.glyphs[0].x : 0.6;
   })();
-  const cols = Math.max(...p.lines.map((l) => l.length)) + 1;
-  const room = roomBeside(head, W, p.side);
-  const roomW = room.x1 - room.x0;
-  const padEm = panel ? 1.0 : 0;
-  const widthAt = (cap: number) => (cols * advEm + 2 * padEm) * (cap / capEm);
+  // the cursor sits after a typed line, so it needs one column more than its letters
+  const sched0 = terminalSchedule(p.lines, shaped);
+  const cols = Math.max(...p.lines.map((l, i) => l.length + (sched0[i].kind === "out" ? 0 : 1)));
+  const padEm = panel ? 0.8 : 0;
+  const textW = (cap: number) => (cols * advEm + 2 * padEm) * (cap / capEm);
+  const widthAt = (cap: number) => Math.max(textW(cap), panel ? TERM.minW * W : 0);
   const heightAt = (cap: number) => {
     const sz = cap / capEm;
     return (panel ? 1.3 * sz : 0) + 2 * padEm * sz + cap + (p.lines.length - 1) * TERM.lineEm * sz + 0.15 * sz;
   };
-  const gap = ROOM.gap * W;
   const mX = ROOM.marginX * W;
   const mY = ROOM.marginY * H;
   const full = (panel ? TERM.cap : TERM.bareCap) * H;
-  // 1. beside the head at full size (it may take most of the gap to the head)
-  // 2. under the chin, on the freer side: over the body, never the face
-  // 3. beside the head, smaller (down to TERM.minCap)
-  // 4. centred low in the frame
-  const besideAt = (cap: number) => widthAt(cap) <= roomW + 0.8 * gap;
-  const below = head ? head.y1 + 0.015 * H : Infinity;
+  const min = Math.min(full, TERM.minCap * H);
+  // beside the head on the freer side (or side=): between the frame's edge and the face box itself, so it may cover
+  // hair, an ear or a shoulder but never the face. At full size if it fits, else as small as TERM.minCap
+  const left = head ? head.face.x0 - TERM.faceGap * W - TERM.edge * W : 0;
+  const right = head ? W - TERM.edge * W - (head.face.x1 + TERM.faceGap * W) : 0;
+  const side = p.side ?? (right >= left ? "right" : "left");
+  const band = side === "right" ? right : left;
   let cap = full;
-  let mode: "beside" | "below" | "low" = "beside";
-  if (!besideAt(full)) {
-    if (below + heightAt(full) <= H - mY && widthAt(full) <= W - 2 * mX) mode = "below";
-    else {
-      cap = Math.max(TERM.minCap * H, full * ((roomW + 0.8 * gap) / widthAt(full)));
-      if (!besideAt(cap)) mode = "low";
+  let mode: "beside" | "below" | "low" = head ? "beside" : "low";
+  if (head && widthAt(cap) > band) {
+    cap = Math.max(min, full * (band / textW(full)));
+    if (widthAt(cap) > band) {
+      // under the chin on that side, over the body; else centred low
+      cap = full;
+      mode = head.face.y1 + 0.015 * H + heightAt(cap) <= H - 0.04 * H ? "below" : "low";
+      if (mode === "low") cap = Math.max(min, Math.min(full, full * ((W - 2 * mX) / textW(full))));
     }
   }
   const size = cap / capEm;
@@ -966,13 +995,13 @@ function terminalOps(p: TitleProps, t: number, exit: number, head: Head | undefi
   let px: number;
   let py: number;
   if (mode === "beside") {
-    const lo = room.side === "right" ? room.x0 - 0.8 * gap : mX;
-    const hi = room.side === "right" ? W - mX - pw : room.x1 + 0.8 * gap - pw;
-    px = clamp((room.x0 + room.x1) / 2 - pw / 2, lo, hi);
-    py = clamp((head ? head.cy + 0.1 * head.h : 0.5 * H) - ph / 2, mY, H - mY - ph);
+    // hugging the face side of the band, a little below the eyes
+    px = side === "right" ? head!.face.x1 + TERM.faceGap * W : head!.face.x0 - TERM.faceGap * W - pw;
+    px = clamp(px, TERM.edge * W, W - TERM.edge * W - pw);
+    py = clamp(head!.cy + 0.15 * head!.h - ph / 2, mY, H - 0.05 * H - ph);
   } else if (mode === "below") {
-    px = room.side === "right" ? W - mX - pw : mX;
-    py = below;
+    px = side === "right" ? W - TERM.edge * W - pw : TERM.edge * W;
+    py = head!.face.y1 + 0.015 * H;
   } else {
     px = W / 2 - pw / 2;
     py = clamp(0.76 * H - ph / 2, mY, H - mY - ph);

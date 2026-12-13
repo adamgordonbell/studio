@@ -65,9 +65,11 @@ side, so a path or a URL keeps its slashes.
 | `stamp`    | a place and date: `"Salt Lake City / Nov 2026"` is drawn as `SALT LAKE CITY · NOV 2026` in tracked capitals in a bottom corner, with the dot in the accent colour. The letters come in left to right and close up from slightly wider                                                                                 |
 | `later`    | a time jump: `"2 hours later"` in Montserrat Black capitals. Over the picture it stands beside the head, on one line or broken in two (whichever is bigger in the room, up to 8.5% of the height), under a short accent rule, and pops in from 108%. `bg=card` centres it on a black card instead. A second line is a small tracked subtitle in the accent colour |
 
-The terminal is a dark panel (92% opaque, a hairline border, a soft shadow and three faint dots) beside the head.
-When the panel is too wide for the room beside the head, it goes under the chin on the freer side, where it covers
-the body but not the face. Failing that it shrinks, and as a last resort it sits centred low in the frame.
+The terminal is a dark panel (92% opaque, a hairline border, a soft shadow and three faint dots), at least 38% of
+the frame wide, with its text's cap 3% of the height. It stands beside the face on the freer side, between the
+face box and 3% from the frame's edge: it may cover hair, an ear or a shoulder, never the face. Too wide for that
+band, it shrinks down to a 2.6% cap; still too wide, it goes under the chin on that side, over the body, and failing
+that it sits centred low in the frame. Keep a command short (about 30 characters) for it to stand beside the head.
 `panel=off` draws the text alone, larger and with a shadow.
 
 | Argument  | Does                                                                          |
@@ -86,12 +88,14 @@ the body but not the face. Failing that it shrinks, and as a last resort it sits
 > [1]: lower-third name="Adam Gordon Bell" role="Developer Advocate, Pulumi"
 ```
 
-- **Chips** (the default, one per line, up to four) are white plates with dark Montserrat SemiBold text. They are
-  stacked beside the head on the freer side, aligned to the edge nearer the person, and centred a little below the
-  eyes. Each chip enters on its own spoken word when the transcript has it, otherwise 4 frames after the one before.
-  It fades in, scaling up from 90% and sharpening out of a slight blur, over 0.22 s. `tone=dark` gives dark chips
-  with white text.
-- **The lower third** (`style=name`, or `name=` and `role=`) is the name in Montserrat Bold over the role in Medium,
+- **Chips** (the default, one per line, up to four) are bold white chips with dark Montserrat Bold text, the cap 3%
+  of the height. They are stacked beside the face on the freer side, lined up on their outer edge, centred a little
+  below the eyes. They may cover hair, an ear or a shoulder, never the face box; a stack too wide for that band
+  shrinks, down to a 2.1% cap. Each chip enters on its own spoken word when the transcript has it, otherwise 4 frames
+  after the one before. It fades in, scaling up from 90% and sharpening out of a slight blur, over 0.22 s.
+  `look=edge` gives dark chips with an accent bar on the outer edge, `look=bare` text with a shadow and no plate;
+  `tone=dark` or `tone=light` flips a chip's plate. A blind judge picked the white chip over both.
+- **The lower third** (`style=name`, or `name=` and `role=`) is the name in Montserrat Bold (cap 3.65% of the height) over the role in Medium (2.4%),
   on a soft dark plate (62% opaque) with an accent bar on its outer edge. It goes in a bottom corner at the title-safe
   margin. That is the freer side, or the other corner if the head reaches the first. On the left the plate wipes out
   of its corner over 10 frames with the text wiped in behind its edge. On the right the text slides and fades in.

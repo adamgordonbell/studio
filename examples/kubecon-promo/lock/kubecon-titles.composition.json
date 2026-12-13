@@ -639,7 +639,7 @@
           "props": {
             "style": "terminal",
             "lines": [
-              "$ kubectl apply -f coach-agent.yaml",
+              "$ kubectl apply -f coach.yaml",
               "agent.kagent.dev/coach created"
             ],
             "faces": {

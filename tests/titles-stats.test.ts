@@ -257,6 +257,37 @@ describe("beside the person, never over the face", () => {
         }
       expect(drawn).toBeGreaterThan(0);
     });
+  it("stands the terminal beside the head, at least 0.38 of the width, with text at least 2.6% of the height", () => {
+    const e = entry("title-style", {
+      style: "terminal",
+      lines: ["$ kubectl get pods", "coach-7f9 Running"],
+      faces,
+    });
+    const os = ops(e, 2500);
+    const panel = os.find((o) => o.kind === "fill")!;
+    const txt = os.find((o) => o.kind === "text")!;
+    expect(panel.dst.w).toBeGreaterThanOrEqual(0.38 * W - 1);
+    expect(panel.dst.x + panel.dst.w).toBeLessThanOrEqual(faceRect.x0);
+    // beside, not under the chin
+    expect(panel.dst.y).toBeLessThan(faceRect.y1);
+    expect(0.7 * txt.size).toBeGreaterThanOrEqual(0.026 * H - 0.5);
+  });
+  it("tags come in three looks, the pill by default, and keep clear of the face in each", () => {
+    expect(act("tag", { _target: "A", look: "bare" }).look).toBe("bare");
+    expect(() => act("tag", { _target: "A", look: "neon" })).toThrow(/look=/);
+    for (const look of ["edge", "pill", "bare"]) {
+      const e = entry("tag", {
+        style: "chip",
+        lines: ["KubeCon NA 2026", "Talk: an AI coach on Kubernetes"],
+        faces,
+        look,
+      });
+      const os = ops(e, 2000);
+      expect(os.length).toBeGreaterThan(0);
+      for (const o of os) expect(hits(box(o), faceRect)).toBe(false);
+      expect(os.some((o) => o.kind === "fill")).toBe(look !== "bare");
+    }
+  });
   it("draws nothing before its entry is shaped, and the components are native", () => {
     const e = {
       component: "stat",

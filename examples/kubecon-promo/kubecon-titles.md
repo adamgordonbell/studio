@@ -13,7 +13,7 @@ OUTPUT 4k
 > [2]: stat "100%" label="of races won by Malcolm" pad=-0.2,0.5
 
 So last year I built an AI running coach. It **runs on Kubernetes and K agent** and **it's been coaching me for over a year** and my hope was I would finally beat him.
-> [1]: title "$ kubectl apply -f coach-agent.yaml / agent.kagent.dev/coach created" style=terminal pad=-0.4,0.6
+> [1]: title "$ kubectl apply -f coach.yaml / agent.kagent.dev/coach created" style=terminal pad=-0.4,0.6
 > [2]: title "One year later" style=later pad=0,0.3
 
 **I'm Adam Gordon-Bell, I work for Pulumi,** **I'll be at KubeCon and I'll be talking about this agent,** how I built it, and if I finally beat Malcolm at the race. **Come** find out, **come see me in Salt Lake City and say hi.**

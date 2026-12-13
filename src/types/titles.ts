@@ -68,8 +68,11 @@ export interface TagAction extends Timing {
   /** chips: one per line; name: the name, then the role */
   lines: string[];
   side?: TitleSide;
-  /** chips: light (white chip, dark text, the default) or dark */
+  /** chips: a light plate with dark text or a dark plate with white text (default: pill light, edge dark) */
   tone?: "light" | "dark";
+  /** chips: pill (a bold white chip, the default), edge (a dark chip with an accent edge) or bare (text and a
+   * shadow, no plate) */
+  look?: "edge" | "pill" | "bare";
   accent?: string;
 }
 

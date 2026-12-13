@@ -14,6 +14,8 @@ export interface Head {
   /** the face's own centre and height (median), for vertical placement */
   cy: number;
   h: number;
+  /** the face boxes themselves, ungrown: what a block that may cover hair, a shoulder or the body keeps clear of */
+  face: { x0: number; x1: number; y0: number; y1: number };
 }
 
 export const ROOM = {
@@ -41,6 +43,12 @@ export function headOf(faces: Rect[]): Head | undefined {
     y1: Math.max(...faces.map((f) => f.y + f.h)) + ROOM.growBottom * h,
     cy: med(faces.map((f) => f.y + f.h / 2)),
     h,
+    face: {
+      x0: Math.min(...faces.map((f) => f.x)),
+      x1: Math.max(...faces.map((f) => f.x + f.w)),
+      y0: Math.min(...faces.map((f) => f.y)),
+      y1: Math.max(...faces.map((f) => f.y + f.h)),
+    },
   };
 }
 
@@ -70,6 +78,27 @@ export function roomBeside(head: Head | undefined, W: number, want?: TitleSide):
   return side === "right"
     ? { side, x0: head.x1 + g, x1: W - m, inner: head.x1 + g }
     : { side, x0: m, x1: head.x0 - g, inner: head.x0 - g };
+}
+
+/**
+ * The band beside the face box itself (not the grown head) on one side, out to `edge` (of the width) from the
+ * frame's edge: for a block that may cover hair, an ear or a shoulder but never the face. With no faces, the right
+ * half.
+ */
+export function bandBeside(
+  head: Head | undefined,
+  W: number,
+  want: TitleSide | undefined,
+  faceGap: number,
+  edge: number,
+): Room {
+  if (!head) return roomBeside(undefined, W, want);
+  const l = head.face.x0 - faceGap * W - edge * W;
+  const r = W - edge * W - (head.face.x1 + faceGap * W);
+  const side = want ?? (r >= l ? "right" : "left");
+  return side === "right"
+    ? { side, x0: head.face.x1 + faceGap * W, x1: W - edge * W, inner: head.face.x1 + faceGap * W }
+    : { side, x0: edge * W, x1: head.face.x0 - faceGap * W, inner: head.face.x0 - faceGap * W };
 }
 
 /** Whether two rects overlap. */

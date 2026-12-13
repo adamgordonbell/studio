@@ -121,7 +121,7 @@ export function titleStyleFromArgs(anchor: AnchorRef, args: Args): TitleStyleAct
  * `lower-third name="…" role="…"`).
  */
 export function tagFromArgs(anchor: AnchorRef, args: Args): TagAction {
-  only(args, "tag", ["style", "name", "role", "side", "tone", "accent"]);
+  only(args, "tag", ["style", "name", "role", "side", "tone", "look", "accent"]);
   const named = args.name !== undefined || args.role !== undefined;
   const style = pick(args, "style", ["chip", "name"] as const, "tag") ?? (named ? "name" : "chip");
   const lines = named ? [args.name ?? "", args.role ?? ""].filter(Boolean) : linesOf(args._target);
@@ -138,6 +138,7 @@ export function tagFromArgs(anchor: AnchorRef, args: Args): TagAction {
     ...defined({
       side: sideOf(args, "tag"),
       tone: pick(args, "tone", ["light", "dark"] as const, "tag"),
+      look: pick(args, "look", ["edge", "pill", "bare"] as const, "tag"),
       accent: args.accent,
     }),
   };

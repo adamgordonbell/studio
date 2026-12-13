@@ -8,7 +8,7 @@
 import { chartFromArgs } from "./verbs-chart";
 import { cameraFromArgs } from "./camera-moves";
 import { isGlow } from "./compositor/type";
-import { RAMP_ON } from "./compositor/photo-card";
+import { RAMP_ON, STAGE } from "./compositor/photo-card";
 import type {
   Action,
   AnchorRef,
@@ -713,6 +713,18 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
     throw new Error(`photo-card blur= takes auto | off, got "${args.blur}"`);
   if (args.reveal !== undefined && args.reveal !== "off" && args.reveal !== "depth")
     throw new Error(`photo-card reveal= takes off | depth, got "${args.reveal}"`);
+  // stage=: depth staging, the lines behind smaller than the lines in front (off by default; on is STAGE.ratio, a
+  // number the ratio)
+  const stage =
+    args.stage === undefined || args.stage === "off"
+      ? undefined
+      : args.stage === "on"
+        ? STAGE.ratio
+        : Number(args.stage);
+  if (stage !== undefined && !(Number.isFinite(stage) && stage >= 0.4 && stage <= 1))
+    throw new Error(
+      `photo-card stage= takes on | off | a ratio 0.4-1 (the lines behind against the lines in front), got "${args.stage}"`,
+    );
   return {
     anchor,
     verb: "photo-card",
@@ -733,6 +745,7 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
       fg: args.fg === "off" ? "off" : undefined,
       lineReveal: args.reveal === "depth" ? "depth" : undefined,
       occlude: args.occlude === "bold" ? "bold" : undefined,
+      stage,
       plateFile: args.plate,
       drift: args.drift ? parsePair(args.drift, "drift", false) : undefined,
       zoomOrigin: args.origin ? parsePair(args.origin, "origin", true) : undefined,

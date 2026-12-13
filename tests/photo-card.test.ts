@@ -96,6 +96,13 @@ describe("photo-card verb", () => {
     expect(card('p.jpg "A / B" zoom=1.1').push).toEqual([1, 1.1]);
     expect(card('p.jpg "A / B" behind=none').backLines).toEqual([]);
   });
+  it("reads stage= (off by default; on is STAGE's ratio, a number the ratio)", () => {
+    expect(card('p.jpg "A / B"').stage).toBeUndefined();
+    expect(card('p.jpg "A / B" stage=off').stage).toBeUndefined();
+    expect(card('p.jpg "A / B" stage=on').stage).toBe(0.75);
+    expect(card('p.jpg "A / B" stage=0.7').stage).toBe(0.7);
+    expect(() => card('p.jpg "A / B" stage=2')).toThrow(/stage=/);
+  });
   it("refuses what it cannot draw", () => {
     expect(() => card('"A / B"')).toThrow(/needs an image/);
     expect(() => card('p.jpg "A / B" behind=3')).toThrow(/behind=/);
@@ -155,6 +162,22 @@ describe("photo-card layout", () => {
     const far = hold.map((h, i) => ({ ...h, back: { s: 1, x: -400 * (i / 2), y: 0 } }));
     const lost = layoutCard([shaped("TYSON"), shaped("FURY")], [true, false], person(), { ...o, hold: far });
     expect(lost.report[0].behind && lost.report[0].letters.length > 1).toBe(false);
+  });
+  it("staged: sets the line behind smaller than the line in front, and further off sideways", () => {
+    const o = { W, H, visible, face: FACE, person: { x: 640, y: 80, w: 620, h: 1000 } };
+    const flat = layoutCard([shaped("TYSON"), shaped("FURY")], [true, false], person(), o);
+    const lay = layoutCard([shaped("TYSON"), shaped("FURY")], [true, false], person(), { ...o, stage: 0.75 });
+    expect(lay.fallback).toBeUndefined();
+    const [back, front] = lay.lines;
+    expect(back.behind).toBe(true);
+    expect(back.capH / front.capH).toBeCloseTo(0.75, 2);
+    // unstaged, the line behind is only as much smaller as its width makes it
+    expect(flat.lines[0].capH / flat.lines[1].capH).toBeGreaterThan(0.8);
+    const mid = (l: { inkL: number; inkR: number }) => (l.inkL + l.inkR) / 2;
+    expect(Math.abs(mid(front) - mid(back)) / W).toBeGreaterThanOrEqual(CARD.stageStagger[0]);
+    // every line behind (or every line in front): nothing to stage against
+    const all = layoutCard([shaped("ANTHONY"), shaped("JOSHUA")], [true, true], person(), { ...o, stage: 0.75 });
+    expect(all.lines[0].capH).toBeCloseTo(all.lines[1].capH, 5);
   });
   it("keeps every line inside what the camera shows", () => {
     const v = { x: 200, y: 100, w: 1500, h: 850 };
@@ -343,6 +366,17 @@ describe("photo-card ops", () => {
     const plain = photoCardOps(entry({ ...p, ramp: "", grade: false }), where, 1200, ctx);
     expect(plain.some((o) => o.kind === "text" && o.gradient)).toBe(false);
     expect(plain.map((o) => o.kind ?? "picture")).toEqual(["picture", "text", "occluder", "text"]);
+  });
+  it("an outpainted photo: draws the plate again, softer, through its made pixels' mask", () => {
+    const p = props({ plate: { src: "plate.png", how: "gemini" }, made: "p.mask.png", in: "cut", out: "cut" });
+    const ops = photoCardOps(entry(p), where, 1200, ctx);
+    expect(ops.map((o) => o.kind ?? "picture")).toEqual(["picture", "occluder", "text", "occluder", "text"]);
+    const [plate, made] = ops as [DrawOp, OccluderOp];
+    expect(made.src).toBe("plate.png");
+    expect(made.matte).toMatchObject({ name: "made", src: "p.mask.png", still: true });
+    expect(made.dst).toEqual(plate.dst);
+    const sigma = (o: DrawOp) => (o.effects.find((e) => e.type === "blur") as { sigmaX: number }).sigmaX;
+    expect(sigma(made)).toBeGreaterThan(sigma(plate));
   });
   it("with depth=map, draws the plate's slices over it, far to near, each at its own depth", () => {
     const p = props({

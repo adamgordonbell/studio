@@ -45,6 +45,7 @@ after the first are stray text and a compile error). They are set in capitals. W
 | `shadow=`      | the lines' soft shadow colour, or `off` (default the theme's, black at 45%)                                                                                                                                                                                         |
 | `stroke=`      | an outline round each letter in this colour; `stroke=on` is near-black                                                                                                                                                                                              |
 | `at=`          | `@freeze` only: the frame this many seconds after the cue's start (default 0)                                                                                                                                                                                       |
+| `stage=`       | depth staging: the lines behind set smaller than the lines in front, as if further back ([below](#depth-staging-stage)). `on` (0.75), `off` (the default), or the ratio (`stage=0.7`) |
 | `nudge=`       | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.02,0/0,-0.03"`                                                                                                                                                          |
 
 ## The matte
@@ -118,8 +119,9 @@ The layout is done once per card, in card space: the frame's pixels with the cam
   vanishes. A placement that is fine at rest and loses a letter halfway through the drift is refused.
 - **`occlude=bold`.** TYSON's O is all gone, and that reads as depth. With `occlude=bold`, one interior letter of a
   behind word of four or more letters may be hidden entirely, its top included; the others keep the default rule.
-  MONSTER / OF MAZINAW, behind its runner's head, needs it: the head is as tall as the letters, so it takes the S
-  or the E whole, and the default puts both lines in front.
+  MONSTER / OF MAZINAW's runner is cropped at the hair and his head is as tall as the letters, so no placement keeps
+  the word readable behind him, even with `occlude=bold` (2026-12-13); outpainted for headroom it goes behind
+  ([Outpainting](#outpainting-just-prep-outpaint)).
 - **Fallbacks.** When no placement keeps the lines behind readable, the card tries, in order: the same lines
   without the near layer (when its leaves were the trouble; the near layer is then not drawn); the other line
   behind; the same lines smaller, down to the widest line at 45% of the width (the first try stops at 50%); the
@@ -146,6 +148,92 @@ placement as asked, so every line in front`. Behind a head as tall as the letter
   (2% of W by 1% of H), top to bottom, keeping the best 6 partial blocks. The first size where every line meets the
   rules wins. If none does, the lines stack in the middle, in front. `STUDIO_TYPE_DEBUG=1` prints each card's cap,
   and for each line how much is hidden and which letters.
+
+## Depth staging (`stage=`)
+
+DOAC's cards place their lines as if they stood at different distances. Measured on GfzOnhAAk48 (1920×1080, the
+hold at 12.5–13.0 s and 15.0 s):
+
+| | TYSON / FURY | ANTHONY / JOSHUA |
+|---|---|---|
+| cap height, behind / in front | 188–196 px / 245–264 px: **0.75–0.78** | 128 / 177 px: **0.72** |
+| ink width, behind / in front | 1043 / 1027 px, 54% / 53% of W (the name behind has more letters) | 1075 / 1260 px |
+| ink centre, behind / in front | 41.5% / 61% of W: **the line in front 20% of W to the right** | 43% / 54%: 11% |
+| the line behind against the head | centred on it (the head's centre 41% of W); cap band 23–44% of H, the head's top at 37%: the head rises into its bottom third | the head's top in its bottom quarter |
+| the line in front | over the chest, its top 3% of H below the chin | the same |
+| parallax over the hold | TYSON 1.19, FURY 1.25 (the photo 1.27) | |
+
+So the line behind is smaller, higher, on the person's axis and clipped from below by the head; the line in front
+is bigger, lower and pushed sideways into the open space. (TYSON's head is about as tall as its letters too: the
+raised arms are what hide letters' middles while keeping their edges.)
+
+With `stage=on` (on a card with lines both behind and in front; `STAGE` in `photo-card.ts`):
+
+- **Size.** Each line behind is set at `STAGE.ratio` (0.75) of the biggest line in front, as that line ends up after
+  its own width limit (`stage=0.7` sets another ratio).
+- **Stagger.** The line behind and the line in front prefer 8–30% of W apart sideways (`CARD.stageStagger`), against
+  4–24% unstaged.
+- **Clipped from below.** A line behind scores for the person rising into its bottom half rather than crossing its
+  top (`CARD.stageClip`).
+- **Parallax** agrees already: the line behind moves less than the person and the line in front more (`DEPTH`).
+- **Fallback.** When no staged placement keeps a line behind readable, every pass is tried again unstaged before every
+  line goes in front (TYSON / FURY on the clean DOAC photo: its TYSON at 0.75 loses a letter under the arm, so it is
+  laid out unstaged, as before).
+
+## Outpainting (`just prep outpaint`)
+
+A photo cropped tight at the hair has no room above the head for a line behind and no margin for the camera's
+move. `just prep outpaint` makes the room once, before the script; compile and render never call Gemini.
+
+```
+just prep outpaint media/cards/race-4482.jpg --top 30% --sides 20% -n 3
+→ media/cards/race-4482-ext-1.png … -3.png, each with race-4482-ext-N.mask.png and race-4482-ext-N.json,
+  and race-4482-ext-sheet.jpg to pick from
+> [2]: photo-card cards/race-4482-ext-3.png "MONSTER / OF MAZINAW" depth=soft
+```
+
+- **The tool** (`scripts/outpaint`, a uv script, `GEMINI_API_KEY`) pastes the photo on a grey canvas of the nearest
+  aspect the model takes (the margins grown to fit it), asks `gemini-3-pro-image` to fill the grey, registers the
+  answer back onto the photo (ECC, scale and shift: the model moves it by a few px), and keeps only the made pixels,
+  feathered into the photo over 5% of its height with their colour matched along the seam. Each candidate is another
+  seed. About 30 s for four, in parallel.
+- **Beside each image:** `<name>.mask.png`, white where the pixels are made, and `<name>.json`, the record: the
+  source, where it sits in the new image (`placed`: x, y, w, h), the size, the prompt, the model, the arguments and
+  the seed, to trace it or make it again. The script names only the extended image; render never needs the original.
+- **The card** finds the mask by name. The layout counts no person in made pixels (what hides a letter is the photo's
+  own subject), and the plate is drawn again through the mask, softer (`LOOK.madeSoft`, 0.8% of H against the
+  plate's 0.22%), a lens's falloff, so nobody studies the made pixels.
+- **The move.** With the record and no `zoom=`, `frame=` or `origin=` on the cue, the card plans its own move
+  (`outpaintMove`): it starts framed as it would be on the real photo alone, on real pixels only, and pulls out by
+  `OUTPAINT.grow` (1.25, as far as the image allows) about the one point that keeps that start, the growth shared
+  out toward the made margins. The extended image is the hard limit: no instant shows past its edges. The lines are
+  placed in what the wide end shows and come into view as the camera pulls back. With `zoom=` (or `frame=`) the
+  card frames the extended image as any photo, which is how to push in instead.
+- **Depth on a pull-out.** A 1.25 pull-out moves the person a long way across a line behind; with `depth=extreme` or
+  `strong` no placement keeps MONSTER readable all the way, with `depth=soft` it does.
+- **Margins.** Extend the sides too (`--sides 20%`): a 16:9 card of a 3:2 photo is limited by the photo's width, so
+  extending only the top gave a 4% pull-out on MONSTER, and the top and sides 25%.
+
+- **Judged** (blind, depth / readability out of 10, `~/sandbox/studio-next/share/photo-cards-staged-*`): MONSTER /
+  OF MAZINAW went from 4 / 9 (every line in front: "a flat lower-third") to 7 / 7 outpainted, and 7 / 7 outpainted,
+  staged and pulling out (`photo-cards-monster-outpaint-720p.mp4`); DOAC's own card 8 / 8. Staging alone: TRAIL
+  RUNNERS 6 / 6 → 7 / 7, ADAM GORDON BELL 7 / 6 → 6 / 7, MONSTER outpainted 7 / 7 → 6 / 7 ("a thin strip behind
+  him"), so it is opt-in.
+
+### What makes a photo good for a card
+
+From MONSTER, TRAIL RUNNERS, ADAM GORDON BELL and DOAC's TYSON / FURY:
+
+- **Headroom.** Clear background above the head, at least the height of a cap line (12–18% of the frame) once the
+  card is framed. MONSTER's runner is cropped at the hair, so a line behind has nowhere to sit but across the head.
+- **Something that crosses a line without filling a letter.** Raised arms, a shoulder, a tree trunk: narrow shapes
+  hide a letter's middle and keep its edges. A bare head as tall as the letters takes a whole letter.
+- **A subject not too big.** TYSON's head is a sixth of the frame; a webcam head is a third and leaves room for
+  nothing.
+- **Open space to one side** for the line in front to move into (FURY's crowd, TRAIL's trail).
+- **A plain, darker background** where the lines go, so off-white type reads without a heavy shadow.
+- When the photo is otherwise right and only the room is missing, outpaint it; when the subject fills the frame,
+  pick another photo.
 
 ## The camera, the depth and the motion blur
 

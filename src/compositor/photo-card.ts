@@ -76,6 +76,9 @@ export interface PhotoCardProps {
   vignette?: { src: string; size: [number, number] };
   /** "bold": one interior letter of a long behind word may be all but hidden, TYSON-style (default: readable) */
   occlude?: "bold";
+  /** depth staging (STAGE, stage=on): the lines behind set this much of the lines in front, further off sideways;
+   *  none or 1 is off */
+  stage?: number;
   /** the near layer: "auto" (the default: drawn when it crosses the lines enough, FG) or "off" */
   fg?: "auto" | "off";
   /** "depth": the lines come in after the photo, each at its own depth (REVEAL); default: with the photo */
@@ -92,6 +95,11 @@ export interface PhotoCardProps {
    *  camera's picture was at the card's start and end (the entrance punches in from the first, the exit returns to
    *  the second) and the picture's own grade, look and teeth (the frozen frame is the raw recording) */
   freeze?: { atMs: number; live?: { in: LiveView; out: LiveView }; effects?: Effect[]; matte?: string };
+  /** compile: an outpainted photo's made pixels (`just prep outpaint`), the mask found beside the image
+   *  (<name>.mask.png, white where made, the image's size): softened (LOOK.madeSoft) */
+  made?: string;
+  /** compile: an outpainted photo's planned move, a pull-out from the real framing (outpaintMove) */
+  pullOut?: boolean;
   /** compile, depth=map: the plate's slices by its depth map, far to near (src/tools/depth-map.ts) */
   slices?: { src: string; near: number; size: [number, number] }[];
   /** before the draw list (./type-shape.ts): each line, shaped by the renderer */
@@ -277,6 +285,57 @@ export function coverCrop(
   return { x: clamp(cx - cw / 2, 0, iw - cw), y: clamp(y, 0, ih - ch), w: cw, h: ch };
 }
 
+/**
+ * An outpainted photo's camera move (`just prep outpaint`; docs/photo-cards.md § Outpainting): its record beside it
+ * says where the real photo sits in it (`placed`, image px). The card starts framed as it would be on the real photo
+ * alone, on real pixels only, and pulls out over the hold by `OUTPAINT.grow` (as far as the image allows) to show
+ * the made margin round it. The extended image is the hard limit: no instant shows past its edges. Returns the crop
+ * (the wide end, as `frame=`'s fractions), the push (start tight, end at 1) and the zoom's centre, the one point
+ * that keeps the start on the real framing.
+ */
+export const OUTPAINT = { grow: 1.25 };
+export function outpaintMove(
+  iw: number,
+  ih: number,
+  W: number,
+  H: number,
+  placed: [number, number, number, number],
+  m?: Pick<StillMatteRef, "person" | "faces">,
+): { frame: [number, number, number]; push: [number, number]; origin: [number, number] } | undefined {
+  const [px, py, pw, ph] = placed;
+  const shift = (b: [number, number, number, number]): [number, number, number, number] => [
+    b[0] - px,
+    b[1] - py,
+    b[2],
+    b[3],
+  ];
+  const own = m && { person: m.person && shift(m.person), faces: m.faces.map(shift) };
+  const r = coverCrop(pw, ph, W, H, own);
+  const real = { x: r.x + px, y: r.y + py, w: r.w, h: r.h };
+  const aspect = W / H;
+  const ww = Math.min(real.w * OUTPAINT.grow, iw, ih * aspect);
+  const wh = ww / aspect;
+  if (ww <= real.w * 1.01) return undefined;
+  // the growth shared out by the room on each side, so it goes where the made margin is (above a head cropped at
+  // the hair, the sky; not the real ground under it)
+  const share = (lo: number, hi: number) => (lo + hi > 0 ? lo / (lo + hi) : 0.5);
+  const fx = share(real.x, iw - real.x - real.w);
+  const fy = share(real.y, ih - real.y - real.h);
+  const wide = {
+    x: clamp(real.x - (ww - real.w) * fx, 0, iw - ww),
+    y: clamp(real.y - (wh - real.h) * fy, 0, ih - wh),
+    w: ww,
+    h: wh,
+  };
+  // the wide crop holds the real one, so the start (s0, about o) shows the real framing exactly
+  wide.x = clamp(wide.x, real.x + real.w - ww, real.x);
+  wide.y = clamp(wide.y, real.y + real.h - wh, real.y);
+  const s0 = ww / real.w;
+  const k = W / ww;
+  const o: [number, number] = [((real.x - wide.x) * k) / (1 - 1 / s0) / W, ((real.y - wide.y) * k) / (1 - 1 / s0) / H];
+  return { frame: [wide.x / iw, wide.y / ih, ww / iw], push: [s0, 1], origin: o };
+}
+
 /** Image px → card px through the crop. */
 const toCard = (b: [number, number, number, number], crop: Rect, W: number): Rect => {
   const k = W / crop.w;
@@ -361,6 +420,16 @@ export const DEFAULT_DEPTH = "strong";
 export const FALLBACKS = { width: 0.5, smallest: 0.45 };
 
 /**
+ * Depth staging (stage=on, docs/photo-cards.md § Depth staging): a card with lines both behind and in front sets
+ * the lines behind smaller, as if they stood further back, and the layout staggers them further from the lines in
+ * front and prefers the person rising into them from below (CARD.stageStagger, CARD.stageClip). Measured on DOAC
+ * (GfzOnhAAk48): TYSON's cap is 0.75-0.78 of FURY's, ANTHONY's 0.72 of JOSHUA's; the widths are about equal (the
+ * names behind have more letters). The farther line already moves less with the camera (DEPTH: behind < person
+ * < front), so the size and the parallax agree.
+ */
+export const STAGE = { ratio: 0.75 };
+
+/**
  * The near layer (fg=auto): objects nearer than the type, as DOAC's crowd heads and cameras in front of FURY, cut
  * from the photo's depth map (src/tools/depth-map.ts ensureNearMatte) and drawn last, over the front lines, with the
  * most parallax (`depth`). Drawn only when it covers at least `cross` of the frame's area inside the lines' boxes:
@@ -375,6 +444,9 @@ export const FG = { depth: 1.5, cross: 0.005, soft: 0.003 };
 export const LOOK = {
   /** the plate's defocus, a Gaussian sigma of H */
   plateSoft: 0.0022,
+  /** an outpainted photo's made pixels (PhotoCardProps.made): softer still, a lens's falloff toward the frame's
+   *  edge, so nobody looks at them closely */
+  madeSoft: 0.008,
   /** big= lines: this much bigger than the others */
   big: 1.4,
   /** whips: a layer's distance grows by this share of its depth's distance from 1 (the parallax on a whip) */
@@ -795,9 +867,12 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
   };
   const [, kb, , kf] = depthOf(p);
   const holdTimes = holdInstants(dur);
+  // an outpainted photo's pull-out (outpaintMove): the lines are placed in what the wide end shows and come into
+  // view as the camera pulls back from the real framing
+  const viewTimes = p.pullOut ? holdTimes.slice(-1) : holdTimes;
   const views = p.freeze
     ? freezeViews(p, crop, origin, dur, info, W, H)
-    : [kb, kf].flatMap((k) => holdTimes.map((t) => view(t, k)));
+    : [kb, kf].flatMap((k) => viewTimes.map((t) => view(t, k)));
   // where each line layer sits against the person (and a front line against the near layer) through the hold, so
   // the layout keeps every letter readable all the way, not only at rest
   const hold: HoldInstant[] = holdTimes.map((t) => {
@@ -835,7 +910,6 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     face: face && toCard(face, crop, W),
     person: m?.person ? toCard(m.person, crop, W) : undefined,
     nudge: p.nudge,
-    scale: p.lines.map((_, i) => (p.big?.includes(i) ? LOOK.big : 1)),
     bold: p.occlude === "bold",
     read: p.freeze ? FREEZE.read : undefined,
     margin: p.freeze ? FREEZE.margin : undefined,
@@ -855,7 +929,7 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
   // the asked-for lines behind; when no placement keeps them readable, the fallbacks in order (FALLBACKS)
   const asked = p.lines.map((_, i) => !!cov && p.backLines.includes(i));
   const other = asked.some(Boolean) && p.lines.length > 1 ? asked.map((b) => !b) : undefined;
-  const passes: { name: string; behind: boolean[]; minWidth?: number; noNear?: boolean }[] = [
+  const passes: { name: string; behind: boolean[]; minWidth?: number; noNear?: boolean; stage?: number }[] = [
     { name: "as asked", behind: asked, minWidth: FALLBACKS.width },
     // the near layer (its leaves cross a letter at some instant of the hold): the line behind keeps its place and
     // the near layer is not drawn, a smaller loss of depth than every line in front
@@ -868,13 +942,25 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     ...(p.freeze ? [{ name: "smaller still", behind: asked, minWidth: FREEZE.smallest }] : []),
     { name: "every line in front", behind: asked.map(() => false) },
   ];
-  let layout = layoutCard(p.shaped, passes[0].behind, cov, { ...opts, minWidth: passes[0].minWidth });
+  const scale = p.lines.map((_, i) => (p.big?.includes(i) ? LOOK.big : 1));
+  const stage = p.stage ?? 1;
+  // staged (STAGE), and when no staged placement keeps a line behind, the same passes unstaged before every line goes
+  // in front: a smaller line behind can lose a letter that the full-size one keeps
+  if (stage < 1)
+    passes.splice(
+      passes.length - 1,
+      0,
+      ...passes.slice(0, -1).map((x) => ({ ...x, name: `${x.name}, not staged`, stage: 1 })),
+    );
+  const run = (o: typeof opts, behind: boolean[], minWidth?: number, st = stage) =>
+    layoutCard(p.shaped!, behind, cov, { ...o, minWidth, scale, stage: st });
+  let layout = run(opts, passes[0].behind, passes[0].minWidth);
   let used = passes[0].name;
   let noNear = false;
   for (const pass of passes.slice(1)) {
     if (!layout.fallback || !asked.some(Boolean)) break;
     const o = pass.noNear ? { ...opts, near: undefined } : opts;
-    layout = layoutCard(p.shaped, pass.behind, cov, { ...o, minWidth: pass.minWidth });
+    layout = run(o, pass.behind, pass.minWidth, pass.stage);
     used = pass.name;
     noNear = !!pass.noNear;
   }
@@ -1096,6 +1182,20 @@ export function photoCardOps(
           crop: round({ x: cr.x * kx, y: cr.y * ky, w: cr.w * kx, h: cr.h * ky }),
           still: true,
         },
+      } satisfies OccluderOp);
+    }
+    // an outpainted photo: its made pixels softer, the plate again through their mask
+    if (p.made) {
+      const { kind: _k, ...pic } = picture(plateSrc, mapRect(cams.plate, frame), [
+        ...own(false),
+        ...look,
+        ...blurOf(sigmaOf("plate", LOOK.madeSoft * H)),
+      ]);
+      pic.opacity = r3(1 - w);
+      out.push({
+        ...pic,
+        kind: "occluder",
+        matte: { name: "made", src: p.made, srcTimeMs: 0, crop: round(L!.crop), still: true },
       } satisfies OccluderOp);
     }
     if (graded && p.vignette && mix > 0)

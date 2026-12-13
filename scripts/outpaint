@@ -1,0 +1,221 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["google-genai", "Pillow", "numpy", "opencv-python-headless", "cryptography<46"]
+# ///
+"""
+outpaint: a photo extended past its edges by Gemini's image model, its own pixels kept; several candidates to pick from.
+
+A photo card (docs/photo-cards.md § Outpainting) needs room above a head for a line behind it, and margin for the
+camera's move; a race photo cropped tight at the hair has neither. This makes the room, once, before the script:
+
+    just prep outpaint media/cards/race-4482.jpg --top 25% -n 4
+    → media/cards/race-4482-ext-1.png … -4.png, each with its made pixels' mask (race-4482-ext-1.mask.png,
+      white where made) and its record (race-4482-ext-1.json: the source, where it sits in the new image, the
+      prompt, model and seed, to trace it or make it again), and race-4482-ext-sheet.jpg to pick from
+
+The script then names the one it wants like any image (`photo-card cards/race-4482-ext-2.png "…"`). Compile and
+render never call Gemini; the card finds the mask beside the image and softens the made pixels.
+
+How: the photo pasted on a grey canvas of the nearest aspect the model takes (the extension grown to fit it), the
+model fills the grey, its answer registered back onto the photo (ECC, scale and shift), and only the made pixels
+kept, feathered into the photo over a seam with their colour matched along it. Needs GEMINI_API_KEY.
+"""
+import argparse
+import json
+import os
+import sys
+import io
+from concurrent.futures import ThreadPoolExecutor
+
+import cv2
+import numpy as np
+from google import genai
+from google.genai import types
+from PIL import Image, ImageDraw
+
+ASPECTS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]
+PROMPT = (
+    "This photograph has empty flat grey placeholder areas at its {where}. Extend the photograph into the grey: "
+    "continue the same scene (the same background, foliage, trees, ground and light) with the same lens blur, "
+    "lighting, colour and grain, so it reads as one uncropped photo taken with a wider lens. Do not change anything "
+    "outside the grey areas: the people and everything else stay exactly as they are. No new people, no text, "
+    "no logos, no borders."
+)
+
+
+def pct(v: str) -> float:
+    return float(v.rstrip("%")) / 100 if v.endswith("%") else float(v)
+
+
+def canvas_for(W, H, top, bottom, left, right):
+    """The extended canvas: the asked-for margins (px), grown to the nearest aspect the model takes."""
+    w2, h2 = W + left + right, H + top + bottom
+    ratio = min(ASPECTS, key=lambda r: abs(np.log(int(r.split(":")[0]) / int(r.split(":")[1]) / (w2 / h2))))
+    rw, rh = map(int, ratio.split(":"))
+    if w2 / h2 < rw / rh:  # too tall: grow sideways, on the sides asked for (both when none)
+        extra = round(h2 * rw / rh) - w2
+        lw = left / (left + right) if left + right else 0.5
+        left += round(extra * lw)
+        right += extra - round(extra * lw)
+    else:  # too wide: grow up and down, on the sides asked for (the top when none)
+        extra = round(w2 * rh / rw) - h2
+        tw = top / (top + bottom) if top + bottom else 1
+        top += round(extra * tw)
+        bottom += extra - round(extra * tw)
+    return ratio, top, bottom, left, right
+
+
+def one(client, model, src, ratio, margins, where, seed):
+    W, H = src.size
+    top, bottom, left, right = margins
+    W2, H2 = W + left + right, H + top + bottom
+    canvas = Image.new("RGB", (W2, H2), (128, 128, 128))
+    canvas.paste(src, (left, top))
+    small = canvas.copy()
+    small.thumbnail((2048, 2048))
+    cfg = types.GenerateContentConfig(
+        response_modalities=["IMAGE"], image_config=types.ImageConfig(aspect_ratio=ratio), seed=seed
+    )
+    resp = client.models.generate_content(model=model, contents=[PROMPT.format(where=where), small], config=cfg)
+    img = None
+    for part in resp.candidates[0].content.parts if resp.candidates else []:
+        if getattr(part, "inline_data", None) and part.inline_data.data:
+            img = Image.open(io.BytesIO(part.inline_data.data)).convert("RGB")
+    if img is None:
+        raise RuntimeError("no image came back")
+    gen = np.asarray(img.resize((W2, H2), Image.LANCZOS)).astype(np.float32)
+    orig = np.asarray(src).astype(np.float32)
+    # where the photo landed in the answer (the model may shift or scale it a little): ECC at a quarter size
+    q = 4
+    g1 = cv2.cvtColor(gen.astype(np.uint8), cv2.COLOR_RGB2GRAY)[::q, ::q].astype(np.float32)
+    g0 = cv2.cvtColor(orig.astype(np.uint8), cv2.COLOR_RGB2GRAY)[::q, ::q].astype(np.float32)
+    warp = np.array([[1, 0, left / q], [0, 1, top / q]], np.float32)
+    try:
+        _, warp = cv2.findTransformECC(
+            g0, g1, warp, cv2.MOTION_AFFINE, (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 200, 1e-6), None, 5
+        )
+    except cv2.error as e:
+        print(f"registration failed, the answer taken as placed: {e}", file=sys.stderr)
+    warp[:, 2] *= q
+    # canvas px -> photo px is a shift by (left, top); photo px -> answer px is warp
+    M = np.vstack([warp, [0, 0, 1]]) @ np.array([[1, 0, -left], [0, 1, -top], [0, 0, 1]], np.float32)
+    gen = cv2.warpAffine(
+        gen, M[:2], (W2, H2), flags=cv2.WARP_INVERSE_MAP | cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT
+    )
+    # the photo's weight: 1 inside, ramping to 0 over a seam at each extended edge
+    feather = max(8, int(0.05 * H))
+    ramp = np.linspace(0, 1, feather, dtype=np.float32)
+    wy = np.ones(H, np.float32)
+    wx = np.ones(W, np.float32)
+    if top:
+        wy[:feather] = np.minimum(wy[:feather], ramp)
+    if bottom:
+        wy[-feather:] = np.minimum(wy[-feather:], ramp[::-1])
+    if left:
+        wx[:feather] = np.minimum(wx[:feather], ramp)
+    if right:
+        wx[-feather:] = np.minimum(wx[-feather:], ramp[::-1])
+    alpha = np.zeros((H2, W2), np.float32)
+    alpha[top : top + H, left : left + W] = wy[:, None] * wx[None, :]
+    base = np.asarray(canvas).astype(np.float32)
+    seam = (alpha > 0.02) & (alpha < 0.98)
+    if seam.any():  # the made pixels' colour matched to the photo's along the seam
+        gen += (base[seam] - gen[seam]).mean(0) * 0.8
+    out = gen * (1 - alpha[..., None]) + base * alpha[..., None]
+    made = np.clip((1 - alpha) * 255, 0, 255).astype(np.uint8)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)), Image.fromarray(made)
+
+
+def sheet(files, path):
+    thumbs = [Image.open(f).convert("RGB") for f in files]
+    tw = 640
+    cells = []
+    for i, t in enumerate(thumbs, 1):
+        t = t.resize((tw, round(t.height * tw / t.width)), Image.LANCZOS)
+        d = ImageDraw.Draw(t)
+        d.rectangle([0, 0, 44, 40], fill=(0, 0, 0))
+        d.text((12, 6), str(i), fill=(255, 220, 0), font_size=28)
+        cells.append(t)
+    cols = min(len(cells), 2)
+    rows = (len(cells) + cols - 1) // cols
+    ch = max(c.height for c in cells)
+    out = Image.new("RGB", (cols * tw + (cols - 1) * 8, rows * ch + (rows - 1) * 8), (20, 20, 20))
+    for i, c in enumerate(cells):
+        out.paste(c, ((i % cols) * (tw + 8), (i // cols) * (ch + 8)))
+    out.save(path, quality=88)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    ap.add_argument("image")
+    ap.add_argument("--top", default="0", help="of the photo's height, e.g. 25%%")
+    ap.add_argument("--bottom", default="0")
+    ap.add_argument("--sides", default="0", help="left and right, of the photo's height")
+    ap.add_argument("--left")
+    ap.add_argument("--right")
+    ap.add_argument("-n", type=int, default=4, help="candidates")
+    ap.add_argument("--out-dir", help="default: beside the image")
+    ap.add_argument("--model", default="gemini-3-pro-image")
+    a = ap.parse_args()
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        sys.exit("GEMINI_API_KEY is not set")
+    src = Image.open(a.image).convert("RGB")
+    W, H = src.size
+    px = lambda v: round(pct(v) * H)
+    top, bottom = px(a.top), px(a.bottom)
+    left, right = px(a.left or a.sides), px(a.right or a.sides)
+    if not (top or bottom or left or right):
+        sys.exit("nothing to extend: give --top, --bottom, --sides, --left or --right")
+    ratio, *margins = canvas_for(W, H, top, bottom, left, right)
+    names = [n for n, m in zip(["top", "bottom", "left", "right"], margins) if m]
+    where = ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1] + (" edge" if len(names) == 1 else " edges")
+    out_dir = a.out_dir or os.path.dirname(os.path.abspath(a.image))
+    stem = os.path.splitext(os.path.basename(a.image))[0]
+    client = genai.Client(api_key=key)  # kept: a client collected mid-call closes its connection
+    print(f"{stem}: {ratio}, +{margins[0]} top, +{margins[1]} bottom, +{margins[2]} left, +{margins[3]} right; "
+          f"{a.n} candidates (Gemini, about 30 s)")
+
+    def record(i):
+        # how it was made: enough to trace it and to make it again (render never needs the original)
+        return {
+            "tool": "studio prep outpaint",
+            "source": os.path.relpath(os.path.abspath(a.image), out_dir),
+            "source_size": [W, H],
+            "placed": [margins[2], margins[0], W, H],
+            "size": [W + margins[2] + margins[3], H + margins[0] + margins[1]],
+            "aspect": ratio,
+            "model": a.model,
+            "prompt": PROMPT.format(where=where),
+            "params": {"top": a.top, "bottom": a.bottom, "sides": a.sides, "left": a.left, "right": a.right},
+            "candidate": i,
+            "seed": i * 7919,
+        }
+
+    def make(i):
+        img, mask = one(client, a.model, src, ratio, margins, where, seed=i * 7919)
+        f = os.path.join(out_dir, f"{stem}-ext-{i}.png")
+        img.save(f)
+        mask.save(os.path.join(out_dir, f"{stem}-ext-{i}.mask.png"))
+        with open(os.path.join(out_dir, f"{stem}-ext-{i}.json"), "w") as fh:
+            json.dump(record(i), fh, indent=1)
+            fh.write("\n")
+        return f
+
+    with ThreadPoolExecutor(max_workers=min(4, a.n)) as ex:
+        files = []
+        for i, fut in enumerate([ex.submit(make, i) for i in range(1, a.n + 1)], 1):
+            try:
+                files.append(fut.result())
+                print(f"  {files[-1]}")
+            except Exception as e:  # one candidate failing leaves the others
+                print(f"  candidate {i}: {e}", file=sys.stderr)
+    if not files:
+        sys.exit("no candidate came back")
+    sheet(files, os.path.join(out_dir, f"{stem}-ext-sheet.jpg"))
+    print(f"  {os.path.join(out_dir, f'{stem}-ext-sheet.jpg')}  (pick one; name it in the script like any image)")
+
+
+if __name__ == "__main__":
+    main()

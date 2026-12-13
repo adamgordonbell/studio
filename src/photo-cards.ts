@@ -12,7 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync } from "node:fs";
 import path from "node:path";
-import { cardGrid, coverCrop, type PhotoCardProps } from "./compositor/photo-card";
+import { cardGrid, coverCrop, outpaintMove, type PhotoCardProps } from "./compositor/photo-card";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
 import { ensureDepthMap, ensureDepthSlices, ensureNearMatte } from "./tools/depth-map";
@@ -30,7 +30,11 @@ export function applyPhotoCards(
   if (!cards.length) return composition;
   const analysisDir = sharedOutDir(o.projectDir, o.outDir, "analysis");
   for (const e of cards) {
-    const p = e.props as unknown as PhotoCardProps & { matteFile?: string; plateFile?: string; subject?: "any" };
+    const p = e.props as unknown as PhotoCardProps & {
+      matteFile?: string;
+      plateFile?: string;
+      subject?: "any";
+    };
     // a freeze card: the camera's frame at the cue becomes the card's image
     let recordingMatte: string | undefined;
     if (p.src === FREEZE_SRC) {
@@ -52,6 +56,10 @@ export function applyPhotoCards(
       o.log?.(`Photo card: ${p.src} is not there`);
       continue;
     }
+    // an outpainted photo (`just prep outpaint`) has its made pixels' mask beside it, <name>.mask.png: the layout
+    // counts no person there, and the card softens them (PhotoCardProps.made)
+    const made = image.replace(/\.[^.]+$/, ".mask.png");
+    const madeMask = made !== image && existsSync(made) ? made : undefined;
     const userMask = p.matteFile ? path.resolve(o.projectDir, p.matteFile) : recordingMatte;
     if (userMask && !existsSync(userMask)) throw new Error(`photo-card matte=${p.matteFile}: no such file`);
     let json: string;
@@ -72,9 +80,31 @@ export function applyPhotoCards(
     const m = JSON.parse(readFileSync(json, "utf-8")) as StillMatte;
     if (faces) m.faces = faces;
     const png = path.join(path.dirname(json), m.file);
+    // an outpainted photo's record (<name>.json): where the real photo sits, for the move, unless the cue sets the framing or the push
+    const record = image.replace(/\.[^.]+$/, ".json");
+    if (madeMask && existsSync(record) && !p.frame && !p.push && !p.zoomOrigin && !p.freeze) {
+      const placed = (JSON.parse(readFileSync(record, "utf-8")) as { placed?: [number, number, number, number] })
+        .placed;
+      const move = placed && outpaintMove(m.size[0], m.size[1], composition.width, composition.height, placed, m);
+      if (move) {
+        p.frame = move.frame;
+        p.push = move.push;
+        p.zoomOrigin = move.origin;
+        p.drift = p.drift ?? [0, 0];
+        p.pullOut = true;
+      }
+    }
     const crop = coverCrop(m.size[0], m.size[1], composition.width, composition.height, m, p.frame);
-    const grid = cardGrid(readGrey(png), crop, composition.width, composition.height);
+    const matteGrey = readGrey(png);
+    // the layout counts no person in made pixels: what hides a letter is the photo's own subject
+    if (madeMask) {
+      const made = readGrey(madeMask);
+      if (made.w === matteGrey.w && made.h === matteGrey.h)
+        matteGrey.px = matteGrey.px.map((v, i) => (made.px[i] > 128 ? 0 : v));
+    }
+    const grid = cardGrid(matteGrey, crop, composition.width, composition.height);
     p.matte = { src: toPublicPath(o.projectDir, png), size: m.size, person: m.person, faces: m.faces };
+    p.made = madeMask ? toPublicPath(o.projectDir, madeMask) : undefined;
     p.grid = { w: grid.w, h: grid.h, cell: grid.cell, px: Buffer.from(grid.px).toString("base64") };
     const userPlate = p.plateFile ? path.resolve(o.projectDir, p.plateFile) : undefined;
     if (userPlate && !existsSync(userPlate)) throw new Error(`photo-card plate=${p.plateFile}: no such file`);

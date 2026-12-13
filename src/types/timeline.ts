@@ -482,6 +482,8 @@ export interface PhotoCardAction extends TimingOffsets {
   occlude?: "bold";
   /** "off": no near layer (`fg=`; default auto) */
   fg?: "off";
+  /** depth staging: the lines behind this much of the lines in front (`stage=on` is STAGE.ratio; off by default) */
+  stage?: number;
   /** "depth": the lines come in after the photo, each at its own depth (`reveal=`; default with the photo) */
   lineReveal?: "depth";
   /** a background plate that replaces the made one (`plate=`) */

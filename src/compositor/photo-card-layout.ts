@@ -90,6 +90,13 @@ export const CARD = {
   nearBonus: 16,
   nearAim: 0.25,
   nearMax: 0.4,
+  /** depth staging (stage=, photo-card.ts STAGE): the line behind set smaller and further off sideways than the
+   *  line in front, as if it stood further back. DOAC's TYSON sits over the boxer's head, FURY 20% of the width to
+   *  the right; ANTHONY / JOSHUA 11%. The stagger it prefers, of W, and what a staged line behind is worth for each
+   *  share of its cap the head or shoulders rise into from below (TYSON's head takes the bottom third of the S and
+   *  the O), so it reads as standing behind them rather than beside them */
+  stageStagger: [0.08, 0.3] as [number, number],
+  stageClip: 6,
   /** the search grid, of W and H */
   stepX: 0.02,
   stepY: 0.01,
@@ -224,6 +231,9 @@ export function layoutCard(
     capMin?: number;
     /** the hold's instants (HoldInstant): the letters' rules hold at each, not only at rest */
     hold?: HoldInstant[];
+    /** depth staging: the lines behind set this much of the biggest line in front, a wider stagger, and the line
+     *  behind clipped from below (CARD.stage*); 1 or none is off */
+    stage?: number;
   },
 ): CardLayout {
   const { W, H } = o;
@@ -339,6 +349,12 @@ export function layoutCard(
       if (!o.bold) score -= 12 * Math.max(0, Math.max(...inked.map((k) => worst[k])) - CARD.letterAim);
       // the head or the raised arms clip it from below, as TYSON's: its middle above the face's middle
       if (o.face && y - capH / 2 > o.face.y + o.face.h / 2) score -= 4;
+      // staged: the person rising into its bottom half (the head, the shoulders) rather than across its top
+      if (o.stage !== undefined && o.stage < 1) {
+        const low = coverOf({ x: ink.x, y: y - capH / 2, w: ink.w, h: capH / 2 });
+        const high = coverOf({ x: ink.x, y: y - capH, w: ink.w, h: capH / 2 });
+        score += CARD.stageClip * Math.min(0.4, Math.max(0, low - high));
+      }
     } else {
       const onFace = face
         ? Math.max(...[IDENTITY, ...(o.hold ?? []).map((h) => h.front)].map((a) => overlapFrac(mapA(a, ink), face)))
@@ -359,7 +375,10 @@ export function layoutCard(
       if (gap < CARD.gapMin) return undefined;
       score -= Math.max(0, gap - CARD.gapFree);
       const dx = Math.abs((ink.x + ink.w / 2 - (prev.line.inkL + prev.line.inkR) / 2) / W);
-      score += dx >= CARD.stagger[0] && dx <= CARD.stagger[1] ? 2 : -2 * Math.max(0, dx - CARD.stagger[1]) * 10;
+      const [s0, s1] =
+        o.stage !== undefined && o.stage < 1 && prev.line.behind !== behind[i] ? CARD.stageStagger : CARD.stagger;
+      const st = s0 === CARD.stageStagger[0];
+      score += dx >= s0 && dx <= s1 ? (st ? 3 : 2) : -2 * Math.max(0, dx - s1) * 10 - (st && dx < s0 ? 2 : 0);
     }
     return { line, hidden, letters, worst: Math.max(0, ...inked.map((k) => worst[k])), score };
   };
@@ -370,12 +389,17 @@ export function layoutCard(
   for (let cap = CARD.capMax; cap >= (o.capMin ?? CARD.capMin) - 1e-9; cap -= CARD.capStep) {
     const capH = cap * unit;
     // a line too wide at this size shrinks on its own (GORDON BELL under ADAM), down to `shrinkMin` of it
-    const capOf = (i: number) => {
+    const fitCap = (i: number) => {
       const [lo, hi] = inkSpanEm(shaped[i]);
       const wmax = (o.scale?.[i] ?? 1) > 1 ? CARD.widthBig : CARD.widthMax;
       return Math.min(capH * (o.scale?.[i] ?? 1), (wmax * W * shaped[i].capEm) / (hi - lo));
     };
-    if (shaped.some((_, i) => capOf(i) < CARD.shrinkMin * capH * (o.scale?.[i] ?? 1))) continue;
+    // staged: a line behind is `stage` of the biggest line in front, as it ends up (TYSON 0.75 of FURY)
+    const fronts = shaped.map((_, i) => i).filter((i) => !behind[i]);
+    const staged = o.stage !== undefined && o.stage < 1 && fronts.length > 0 && fronts.length < shaped.length;
+    const frontCap = staged ? Math.max(...fronts.map(fitCap)) : 0;
+    const capOf = (i: number) => (staged && behind[i] ? Math.min(fitCap(i), o.stage! * frontCap) : fitCap(i));
+    if (shaped.some((_, i) => fitCap(i) < CARD.shrinkMin * capH * (o.scale?.[i] ?? 1))) continue;
     if (o.minWidth !== undefined) {
       const widest = Math.max(
         ...shaped.map((s, i) => {

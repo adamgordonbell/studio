@@ -26,6 +26,8 @@ export const COLLAGE = {
   sideMinW: 0.3,
   sideMaxW: 0.44,
   sideMaxH: 0.62,
+  /** a cut-out's box is its subject, with no picture round it: at most this share of a landscape frame's height */
+  cutoutMaxH: 0.45,
   tuck: 0.15,
   /** place=wide: one picture across the top, 0.74 of the width (measured 0.64–0.74 W, 2.0–2.6 fw); portrait keeps
    *  it within 2.6 fw. A landscape one is 0.68 W, cut to at most `wideMaxH` of the height (its middle kept). */
@@ -92,7 +94,7 @@ export interface CollageOptions {
   place?: "auto" | "wide";
   size?: number;
   stack?: boolean;
-  look?: "flat" | "card";
+  look?: "flat" | "card" | "cutout";
   seed?: number;
   /** the images go behind the person (else the person's matte is only a guide) */
   behind?: boolean;
@@ -207,7 +209,8 @@ export function layoutCollage(
     if (!portrait) {
       let w = Math.max(COLLAGE.sideMinW * W, Math.min(COLLAGE.sideMaxW * W, free(s) + COLLAGE.tuck * face.w)) * size;
       let h = w / a;
-      if (h > COLLAGE.sideMaxH * H * size) [h, w] = [COLLAGE.sideMaxH * H * size, COLLAGE.sideMaxH * H * size * a];
+      const maxH = (opts.look === "cutout" ? COLLAGE.cutoutMaxH : COLLAGE.sideMaxH) * H * size;
+      if (h > maxH) [h, w] = [maxH, maxH * a];
       return { w, h };
     }
     const area = COLLAGE.sideArea * face.w * face.h * size * size;

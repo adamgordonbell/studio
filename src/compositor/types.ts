@@ -71,6 +71,9 @@ export interface LookEffect {
   gain?: [number, number, number];
   lut?: string;
   lutMix?: number;
+  /** 0..1: darkens toward the edges of the drawn part (the crop), that much at its corners (an image collage's
+   *  grade=match, ./collage.ts) */
+  vignette?: number;
 }
 
 /**

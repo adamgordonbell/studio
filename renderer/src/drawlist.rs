@@ -79,6 +79,8 @@ pub struct Look {
     /// a .cube file under --public
     pub lut: Option<String>,
     pub lut_mix: Option<f32>,
+    /// 0..1: darkens toward the edges of the drawn part (look.sksl)
+    pub vignette: Option<f32>,
 }
 
 /// src/compositor/types.ts TeethEffect: `mouth` is x, y pairs in the source's pixels, a closed curve

@@ -34,6 +34,7 @@ import type { TranscriptCaption } from "./compiler/resolve";
 import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask, PipBounds } from "./types/timeline";
 import type { Composition, OverlayEntry, AudioProps, VideoProps, EntryTiming } from "./types/composition";
 import { applyMattes } from "./layers";
+import { applyCutouts } from "./tools/subject-lift";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
 import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
 import { deckSlides } from "./deck/hash";
@@ -625,6 +626,17 @@ function compilePipeline(
     if (vd && maskSrcs[vd.name ?? "default"]) fxByPath[maskSrcs[vd.name ?? "default"]] = fx;
   }
   composition = applyEffects(composition, fxByPath);
+  // look=cutout collages: each image's subject lifted out (docs/image-collage.md), drawn in its place
+  composition = span("cut-outs", () =>
+    applyCutouts(composition, {
+      projectDir,
+      analysisDir: sharedOutDir(projectDir, outDir, "analysis"),
+      publicPath: (abs) => toPublicPath(projectDir, abs),
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
   // Layers behind the person (docs/layers.md): a person matte for the recordings under an entry marked behind=person
   composition = span("person matte", () =>
     applyMattes(composition, {

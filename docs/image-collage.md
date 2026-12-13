@@ -35,6 +35,7 @@ It is the look of Oren John's talking-head Shorts. The numbers come from measuri
 | `stagger=`    | seconds between images no word times (default: spread over the first half of the block)                                                                                                                                       |
 | `look=flat`   | the default: square corners, no edge, no shadow, upright (Oren's talking-head look)                                                                                                                                           |
 | `look=card`   | rounded corners, a white edge, a soft shadow, tilted 1.5–5° (his conference-talk cards); also changes the default `in=` and `out=`                                                                                            |
+| `look=cutout` | each image's subject lifted out of its background (Apple Vision), with a soft shadow under it: Oren's product cut-outs                                                                                                        |
 | `in=cut`      | there at once (the default; every Oren image does this)                                                                                                                                                                       |
 | `in=pop`      | up from nothing in two frames while it settles from 92% (0.2 s; the default with `look=card`)                                                                                                                                 |
 | `in=scale`    | grows from nothing with a little overshoot (0.25 s)                                                                                                                                                                           |
@@ -47,6 +48,7 @@ It is the look of Oren John's talking-head Shorts. The numbers come from measuri
 | `size=`       | a factor on every image's size (0–3, default 1)                                                                                                                                                                               |
 | `stack=yes`   | a pile: each image lands mostly on top of the one before (50–80% of it), offset, and with `look=card` leaning the other way                                                                                                   |
 | `seed=`       | the tilt's seed, with `look=card` (default 7)                                                                                                                                                                                 |
+| `grade=off`   | each image as it is (`grade=match`, the default, sits it in the scene: see below)                                                                                                                                             |
 | `behind=none` | in front of the person instead (`behind=person` is the default)                                                                                                                                                               |
 
 ## How it is placed
@@ -87,6 +89,30 @@ greedily, in the order they enter).
 Each image is a still picture op (`src/compositor/collage.ts`) carrying the entry's `behind`, so the person's
 occluder is drawn after them ([layers.md](layers.md#how-it-draws)). A white flash is a fill op over the image.
 The layer is its own (z 1), right above the camera and under shots, so a cutaway covers it.
+
+## Sitting in the scene
+
+A photo is brighter, crisper and more colourful than a webcam's dim room, and reads as pasted on. With
+`grade=match` (the default) each image is pulled part of the way toward the scene where it sits, kept subtle so it
+still reads (`GRADE` in `src/compositor/collage.ts`):
+
+- **Brightness and contrast.** The scene's brightness under the image's box (the median of a 40 px grid of the
+  camera's picture at the block's first frame, `src/compositor/collage-plate.ts`) and its spread are measured, and
+  so are the image's own. The image moves 40% of the way toward them: an exposure of at most -0.9 to +0.2 stops and a
+  contrast of 0.82–1.05, as a look effect. Darkened, it loses a little saturation (12% per stop), as a dim room does.
+- **Softness.** A 0.5 px blur (at 1080 lines): a camera's picture is never pixel-sharp.
+- **A faint vignette** (16% at the corners), not on a cut-out.
+
+## Cut-outs
+
+`look=cutout` lifts each image's subject out of its background with Vision's subject lift
+(`VNGenerateForegroundInstanceMaskRequest`, macOS 14: `scripts/subject-lift.swift`), the one instance that covers
+the most of the image (the runner nearest the camera, not the ones behind). The cut-out is a PNG cut to the
+subject's box, kept by the image's hash in the analysis folder (`<hash>.lift.png`, `src/tools/subject-lift.ts`),
+and it replaces the image after planning, so the image is still timed by its own file name. It is placed like any
+image (its box), drawn with no edge, and gets two shadows of its own silhouette, black and blurred: a soft blob
+squashed under its base, where it would touch a surface, and a faint one offset behind it. An image Vision finds
+no subject in, or a machine without Vision, keeps its picture (said in the compile's output).
 
 ## Preview
 

@@ -4,7 +4,7 @@ import { behindOf } from "../src/compiler/resolve";
 import type { AnchorRef, Token } from "../src/types/timeline";
 import { COLLAGE_LEAD_MS, nameWords, timeCollage } from "../src/planner/collage-block";
 import { COLLAGE, layoutCollage } from "../src/compositor/collage-layout";
-import { collageOps, type CollageProps } from "../src/compositor/collage";
+import { collageOps, GRADE, matchLook, type CollageProps } from "../src/compositor/collage";
 import type { TypeContext } from "../src/compositor/type";
 import type { DrawOp, FillOp, Rect } from "../src/compositor/types";
 import type { Coverage } from "../src/compositor/type-layout";
@@ -30,6 +30,11 @@ describe("collage verb", () => {
     expect(() => collage({ _target: "a.jpg", in: "wipe" })).toThrow(/in=/);
     expect(() => collage({ _target: "a.jpg", at: "x/y" })).toThrow(/at= has 2 words for 1/);
     expect(() => collage({ _target: "a.jpg", stack: "maybe" })).toThrow(/stack=/);
+  });
+  it("takes look=cutout and grade=match|off", () => {
+    expect(collage({ _target: "a.jpg", look: "cutout" }).look).toBe("cutout");
+    expect(collage({ _target: "a.jpg", grade: "off" }).grade).toBe("off");
+    expect(() => collage({ _target: "a.jpg", grade: "warm" })).toThrow(/grade=/);
   });
   it("comes in front with behind=none", () => {
     expect(behindOf("collage", "none")).toEqual([]);
@@ -264,6 +269,45 @@ describe("collage ops", () => {
     const leaving = pics(e, 3950)[0];
     expect(leaving.dst.y).toBeGreaterThan(settled.dst.y);
     expect(leaving.opacity).toBeLessThan(1);
+  });
+
+  it("matches each image a little to the dim scene under it: darker, flatter, softened, a faint vignette", () => {
+    // a dark room (luma 40/255) under a bright photo (mean 0.6)
+    const plate = { w: 27, h: 48, cell: 40, luma: Buffer.alloc(27 * 48, 40).toString("base64") };
+    const p = { images: [], plate, imageLuma: { "a.jpg": [0.6, 0.25] as [number, number] } } as unknown as CollageProps;
+    const look = matchLook(p, "a.jpg", { x: 100, y: 300, w: 300, h: 200 })!;
+    expect(look.exposure).toBeLessThan(0);
+    expect(look.exposure).toBeGreaterThanOrEqual(GRADE.exposure[0]);
+    expect(look.contrast).toBeLessThan(1);
+    expect(look.contrast).toBeGreaterThanOrEqual(GRADE.contrast[0]);
+    expect(look.saturation).toBeLessThan(1);
+    expect(look.vignette).toBe(GRADE.vignette);
+    // on the ops: the look and a slight softening, and none of it with grade=off
+    const e = entry({ plate, imageLuma: { "a.jpg": [0.6, 0.25] } } as Partial<CollageProps>);
+    const [photo] = pics(e, 1500);
+    expect(photo.effects.map((f) => f.type)).toEqual(["look", "blur"]);
+    const off = entry({ plate, grade: "off", imageLuma: { "a.jpg": [0.6, 0.25] } } as Partial<CollageProps>);
+    expect(pics(off, 1500)[0].effects).toEqual([]);
+  });
+
+  it("gives a cut-out with look=cutout a soft shadow under it, its own silhouette blacked and blurred", () => {
+    const e = entry({ look: "cutout" });
+    const ops = pics(e, 2500);
+    const cut = ops.filter((o) => o.src === "cut.png");
+    // the drop shadow, the contact shadow, then the cut-out
+    expect(cut).toHaveLength(3);
+    const [drop, contact, picture] = cut;
+    for (const s of [drop, contact]) {
+      expect(s.effects[0]).toEqual({ type: "look", gain: [0, 0, 0] });
+      expect(s.effects[1]).toMatchObject({ type: "blur", stage: "layer" });
+      expect(s.opacity).toBeLessThan(1);
+      expect(s.behind).toEqual(["person"]);
+    }
+    expect(contact.dst.h).toBeLessThan(picture.dst.h * 0.2);
+    expect(contact.dst.y + contact.dst.h).toBeGreaterThan(picture.dst.y + picture.dst.h);
+    expect(picture.border).toBeUndefined();
+    // a photo with no alpha in a cutout block is drawn as it is, with no silhouette shadows
+    expect(ops.filter((o) => o.src === "a.jpg")).toHaveLength(1);
   });
 
   it("keeps two up at once: a third image replaces the first, unless stacked", () => {

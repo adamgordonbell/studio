@@ -14,7 +14,8 @@
 import { blockFaces, type TypeContext, type TypeProps } from "./type";
 import { COLLAGE, collageRefFrame, layoutCollage, type CollageLayout } from "./collage-layout";
 import type { MatteGrid } from "./type-matte";
-import type { DrawOp, FillOp, Op, Rect } from "./types";
+import type { PlateGrid } from "./collage-plate";
+import type { DrawOp, Effect, FillOp, LookEffect, Op, Rect } from "./types";
 import type { LayerEntry } from "../types/composition";
 import type { CollageImagePlan } from "../planner/collage-block";
 
@@ -27,7 +28,8 @@ export interface CollageProps {
   faces?: TypeProps["faces"];
   in?: CollageIn;
   out?: CollageOut;
-  look?: "flat" | "card";
+  look?: "flat" | "card" | "cutout";
+  grade?: "match" | "off";
   place?: "auto" | "wide";
   scale?: number;
   stack?: boolean;
@@ -35,6 +37,9 @@ export interface CollageProps {
   behind?: string[];
   /** the person's matte under the block (./type-matte.ts, stamped before the draw list is written) */
   matteGrid?: MatteGrid;
+  /** grade=match: the scene's luma at the layout's frame, and each image's (./collage-plate.ts) */
+  plate?: PlateGrid;
+  imageLuma?: Record<string, [number, number]>;
 }
 
 /** Entrance and exit timings, seconds; the card look's edge, corner and shadow, of the image's shorter side. */
@@ -46,6 +51,25 @@ export const CE = {
   exit: { fadeS: 0.15, dropS: 0.15, dropH: 0.08 },
   card: { radius: 0.045, border: 0.018, borderColor: "#FFFFFF", shadowDy: 0.025, shadowBlur: 0.06 },
   shadowColor: "rgba(0,0,0,0.35)",
+  /** look=cutout's shadows, of the cut-out's size: a soft blob where it meets the ground, and a faint drop shadow */
+  contact: { h: 0.1, inset: 0.08, dy: 0.04, blur: 0.03, opacity: 0.5 },
+  drop: { dx: 0.015, dy: 0.025, blur: 0.02, opacity: 0.28 },
+};
+
+/**
+ * grade=match: how far each image is pulled toward the scene where it sits (its brightness and contrast measured
+ * under its box at the layout's frame), and the softening and vignette that sit it in a camera's picture. Subtle:
+ * the image must still read, so exposure is kept within `exposure` stops and contrast within `contrast`.
+ */
+export const GRADE = {
+  pull: 0.4,
+  exposure: [-0.9, 0.2] as [number, number],
+  contrast: [0.82, 1.05] as [number, number],
+  /** saturation when it is darkened by a stop (a dim room is less colourful), scaled by the darkening */
+  saturation: 0.88,
+  /** the softening, px at a 1080-line frame */
+  blurPx: 0.5,
+  vignette: 0.16,
 };
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -103,6 +127,40 @@ export function collageLayout(entry: LayerEntry, c: TypeContext): CollageLayout 
   return out;
 }
 
+/** grade=match's look for an image placed at `r` (layout px, the layout's frame): toward the scene under it. */
+export function matchLook(p: CollageProps, src: string, r: Rect): LookEffect | undefined {
+  const g = p.plate;
+  const own = p.imageLuma?.[src];
+  if (!g || !own) return undefined;
+  const cells = Buffer.from(g.luma, "base64");
+  const X0 = Math.max(0, Math.floor(r.x / g.cell));
+  const X1 = Math.min(g.w, Math.ceil((r.x + r.w) / g.cell));
+  const Y0 = Math.max(0, Math.floor(r.y / g.cell));
+  const Y1 = Math.min(g.h, Math.ceil((r.y + r.h) / g.cell));
+  const ys: number[] = [];
+  for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) ys.push(cells[y * g.w + x] / 255);
+  if (!ys.length) return undefined;
+  // the scene's typical brightness there (the median: a lamp or the face does not decide it) and its spread
+  ys.sort((a, b) => a - b);
+  const mp = ys[Math.floor(ys.length / 2)];
+  const sp = Math.sqrt(ys.reduce((s, y) => s + (y - mp) ** 2, 0) / ys.length);
+  const [mi, si] = own;
+  const mt = mi + GRADE.pull * (mp - mi);
+  const clamp = (v: number, [lo, hi]: [number, number]) => Math.max(lo, Math.min(hi, v));
+  // gamma-encoded luma to linear stops (about 2.2 per encoded doubling)
+  const exposure = clamp(2.2 * Math.log2(Math.max(0.02, mt) / Math.max(0.02, mi)), GRADE.exposure);
+  const st = si + GRADE.pull * (sp - si);
+  const contrast = clamp(si > 0.01 ? st / si : 1, GRADE.contrast);
+  const saturation = 1 - (1 - GRADE.saturation) * Math.max(0, -exposure);
+  return {
+    type: "look",
+    exposure: r3(exposure),
+    contrast: r3(contrast),
+    saturation: r3(saturation),
+    ...(p.look === "cutout" ? {} : { vignette: GRADE.vignette }),
+  };
+}
+
 /** The biggest moving picture at frame n: the camera. */
 function cameraAt(c: TypeContext, n: number) {
   return c
@@ -131,6 +189,54 @@ function pinAt(entry: LayerEntry, tMs: number, c: TypeContext) {
     ky: ay * cy,
     by: cur.dst.y + (ref.crop.y - ref.dst.y * ay - cur.crop.y) * cy,
   };
+}
+
+/** A cut-out's shadows: its own silhouette, black and blurred, squashed to a blob at its base (where it would
+ *  touch a surface) and, fainter, offset behind it. Drawn before it, behind the person like it. */
+function cutoutShadows(
+  base: { z: number; layer: string; entry: number; component: string },
+  src: string,
+  info: { width: number; height: number },
+  dst: Rect,
+  opacity: number,
+  behind: string[],
+): DrawOp[] {
+  const shadow = (to: Rect, blur: number, k: number): DrawOp => ({
+    ...base,
+    src,
+    srcTimeMs: 0,
+    srcFrame: 0,
+    alpha: true,
+    crop: { x: 0, y: 0, w: info.width, h: info.height },
+    dst: { x: r3(to.x), y: r3(to.y), w: r3(to.w), h: r3(to.h) },
+    cornerRadius: { rx: 0, ry: 0 },
+    opacity: r3(Math.min(1, opacity) * k),
+    effects: [
+      { type: "look", gain: [0, 0, 0] },
+      { type: "blur", sigmaX: r3(blur), sigmaY: r3(blur), stage: "layer" },
+    ],
+    still: true,
+    behind,
+  });
+  const C = CE.contact;
+  const D = CE.drop;
+  return [
+    shadow(
+      { x: dst.x + D.dx * dst.w, y: dst.y + D.dy * dst.h, w: dst.w, h: dst.h },
+      D.blur * Math.max(dst.w, dst.h),
+      D.opacity,
+    ),
+    shadow(
+      {
+        x: dst.x + C.inset * dst.w,
+        y: dst.y + dst.h * (1 - C.h) + C.dy * dst.h,
+        w: dst.w * (1 - 2 * C.inset),
+        h: dst.h * C.h,
+      },
+      C.blur * Math.max(dst.w, dst.h),
+      C.opacity,
+    ),
+  ];
 }
 
 /** The ops of a collage entry at composition time `tMs`. */
@@ -216,6 +322,14 @@ export function collageOps(
       h: r3(r.h * k),
     };
     const short = Math.min(dst.w, dst.h);
+    const effects: Effect[] = [];
+    if (p.grade !== "off") {
+      const look = matchLook(p, im.src, placed);
+      if (look) effects.push(look);
+      const sigma = r3((GRADE.blurPx * c.height) / 1080);
+      effects.push({ type: "blur", sigmaX: sigma, sigmaY: sigma, stage: "content" });
+    }
+    if (p.look === "cutout" && info.alpha) ops.push(...cutoutShadows(base, im.src, info, dst, opacity, behind));
     // a cut-out (a png with alpha) gets no edge, corners or shadow: they would draw its box
     const decorate = card && !info.alpha;
     const radius = decorate ? r3(CE.card.radius * short) : 0;
@@ -234,7 +348,7 @@ export function collageOps(
       dst,
       cornerRadius: { rx: radius, ry: radius },
       opacity: r3(Math.min(1, opacity)),
-      effects: [],
+      effects,
       still: true,
       behind,
       ...(r.rotation ? { rotation: r.rotation } : {}),

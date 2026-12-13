@@ -349,8 +349,11 @@ export interface CollageAction extends TimingOffsets {
   stagger?: number;
   in?: CollageEntrance;
   out?: CollageExit;
-  /** flat (the default: square, no border or shadow, upright) or card (rounded, white edge, shadow, a slight tilt) */
-  look?: "flat" | "card";
+  /** flat (the default: square, no border or shadow, upright), card (rounded, white edge, shadow, a slight tilt) or
+   *  cutout (the subject lifted out of its background, src/tools/subject-lift.ts, with a soft contact shadow) */
+  look?: "flat" | "card" | "cutout";
+  /** match (the default: each image pulled a little toward the scene's brightness and softness) or off */
+  grade?: "match" | "off";
   /** auto (the default: beside and above the head) or wide (one big picture across the top, the head in front) */
   place?: "auto" | "wide";
   /** a factor on every image's size (`size=`, default 1) */

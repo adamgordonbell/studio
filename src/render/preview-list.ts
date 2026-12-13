@@ -21,6 +21,7 @@ import { loadMouthTracks } from "../tools/mouth";
 import { loadMattes } from "../tools/matte";
 import type { MatteIndex } from "../compositor/matte";
 import { measureTypeMattes } from "../compositor/type-matte";
+import { measureCollagePlates } from "../compositor/collage-plate";
 import type { Composition } from "../types/composition";
 import type { CaptionPage } from "../types/timeline";
 
@@ -274,7 +275,10 @@ export class PreviewList {
     const ctx = { sources, fps: FPS, mouths: mouths.tracks, mattes: mattes.indexes };
     // layers behind the person get their occluders, and editorial type and image collages are placed by the matte,
     // as in the export (src/render/native.ts writeDrawList): the preview shows the same frames
-    if (!this.known) measureTypeMattes(composition, ctx, this.publicDir);
+    if (!this.known) {
+      measureTypeMattes(composition, ctx, this.publicDir);
+      measureCollagePlates(composition, ctx, this.publicDir);
+    }
     const header = JSON.stringify(drawListHeader(composition, sources, FPS));
     const inputs = JSON.stringify([sources, mouths.key, mattes.key]);
     const t1 = performance.now();

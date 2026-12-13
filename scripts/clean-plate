@@ -7,7 +7,7 @@
 clean-plate: a photo with its person (or subject) taken out and the background filled in, by Gemini's image model.
 
 A photo card's background plate (docs/photo-cards.md): the card draws the person over it at a different depth,
-so where the person stood has to be background. src/tools/plate.ts runs this once per image and keeps the result
+so where the person stood has to be background. src/tools/photo-plate.ts runs this once per image and keeps the result
 by the image's hash. On its own:
 
     clean-plate photo.jpg plate.png

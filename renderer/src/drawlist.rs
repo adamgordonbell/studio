@@ -137,6 +137,10 @@ pub struct Picture {
     pub rotation: Option<f32>,
     #[serde(default)]
     pub still: bool,
+    /// decoded to its time but not drawn: a recording under something that covers the frame (a photo card), kept
+    /// decoding so it is ready when it shows again
+    #[serde(default)]
+    pub decode_only: bool,
     /// a second clip, in the op's own unrotated space
     pub clip: Option<RoundClip>,
     #[serde(default)]
@@ -237,7 +241,14 @@ pub struct MatteRef {
     pub src: String,
     pub src_time_ms: f64,
     pub crop: R,
-    /// a still image (a photo card's grey PNG), read once like a still picture, not decoded as video
+    /// layout px the matte's edge moves out (dilate, > 0) or in (erode, < 0) before use (docs/parallax.md)
+    #[serde(default)]
+    pub grow: f32,
+    /// a Gaussian blur on the matte after `grow`, sigma in layout px
+    #[serde(default)]
+    pub feather: f32,
+    /// the matte is a still image (a near object's static mask, or a photo card's grey PNG), read like a still
+    /// picture, not decoded
     #[serde(default)]
     pub still: bool,
 }
@@ -251,6 +262,8 @@ pub struct TextShadow {
     pub color: String,
     pub sigma: f32,
     pub dy: f32,
+    #[serde(default)]
+    pub dx: f32,
 }
 /// A run of shaped glyphs with its entrance state (editorial type, type.rs; TextOp in src/compositor/types.ts).
 #[derive(Deserialize, Debug, Clone)]

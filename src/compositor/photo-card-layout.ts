@@ -171,7 +171,7 @@ export function layoutCard(
     letterGone?: number;
     /** kept this far inside `visible`, of H (default CARD.margin) */
     margin?: number;
-    /** the smallest cap height tried, of H (default CARD.capMin) */
+    /** the smallest cap height tried, of the short side (default CARD.capMin) */
     capMin?: number;
   },
 ): CardLayout {
@@ -281,8 +281,11 @@ export function layoutCard(
     return { line, hidden, letters, score };
   };
 
+  // the caps were measured as shares of a landscape frame's height; a portrait frame's height is 1.8× its width, so
+  // there they are shares of the short side (else no line fits the width at any size tried)
+  const unit = Math.min(W, H);
   for (let cap = CARD.capMax; cap >= (o.capMin ?? CARD.capMin) - 1e-9; cap -= CARD.capStep) {
-    const capH = cap * H;
+    const capH = cap * unit;
     // a line too wide at this size shrinks on its own (GORDON BELL under ADAM), down to `shrinkMin` of it
     const capOf = (i: number) => {
       const [lo, hi] = inkSpanEm(shaped[i]);
@@ -332,8 +335,10 @@ export function layoutCard(
     if (best) return finish(best.lines, capH);
   }
 
-  // nothing met the rules: stacked in the middle of what is shown, every line in front
-  const capH = CARD.capMin * 1.6 * H;
+  // nothing met the rules: stacked in the middle of what is shown, every line in front, the widest within
+  // `widthMax` of what is shown
+  const widestEm = Math.max(...shaped.map((s) => (inkSpanEm(s)[1] - inkSpanEm(s)[0]) / s.capEm));
+  const capH = Math.min(CARD.capMin * 1.6 * unit, (CARD.widthMax * vis.w) / widestEm);
   const lines = shaped.map((s, i) => {
     const size = capH / s.capEm;
     const [lo, hi] = inkSpanEm(s);

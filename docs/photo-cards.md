@@ -37,6 +37,7 @@ set in capitals. Without `dur=`, a card holds 2.5 s.
 | `drift=`       | the camera's drift over the card, as fractions of the frame's width and height (default `-0.02,-0.015`: up and to the left, as DOAC's), at the person's depth; the plate's is kept to what leaves the frame covered                                                 |
 | `occlude=bold` | one interior letter of a 5+ letter behind word may be hidden up to 90% (TYSON's O); the default keeps every letter under 60%                                                                                                                                        |
 | `fg=`          | the near layer: `auto` (the default: drawn when it crosses the lines) or `off`                                                                                                                                                                                      |
+| `reveal=depth` | the lines come in after the photo, one at a time, each showing its depth: a line behind rises from behind the person, a line in front slides in over them ([below](#the-lines-coming-in-revealdepth)). Default: the lines come in with the photo                    |
 | `frame=`       | the crop: `full` (the whole photo) or `"x% y% w%"` of it (left, top, width). Default: framed on the person, a medium shot                                                                                                                                           |
 | `origin=`      | the zoom's centre in the frame, `origin="40% 30%"` (default: the face, else the top of the person)                                                                                                                                                                  |
 | `matte=`       | a mask image that replaces Vision's person matte: its alpha if it has one, else its luma. White is the person                                                                                                                                                       |
@@ -68,7 +69,7 @@ pass (`scripts/person-matte-still.swift`, run by `src/tools/still-matte.ts`).
 ## The plate
 
 The person moves at a different depth from the background, so where the person stood has to be background: a
-clean plate. `src/tools/plate.ts` makes one per photo, kept by the image's hash in the analysis cache.
+clean plate. `src/tools/photo-plate.ts` makes one per photo, kept by the image's hash in the analysis cache.
 
 - **Gemini.** `scripts/clean-plate` (a uv script) sends the photo to Gemini's image model with "Remove the person;
   fill in the background", and keeps the answer, cover-cropped back to the photo's size, as `<hash>.plate.png`.
@@ -95,7 +96,9 @@ The layout is done once per card, in card space: the frame's pixels with the cam
 - **The type.** Montserrat Black, all capitals, tracked tight (−0.04 em, the letters nearly touching), white with a
   soft shadow. Every line has the same cap height, from 24% of the frame's height down to 8% (bigger wins). A line
   wider than 60% of the frame (72% for a `big=` line) shrinks on its own, down to 55% of the others' size, and a
-  line near 55% of the width (TYSON's) scores best.
+  line near 55% of the width (TYSON's) scores best. On a portrait frame (`FRAME 9:16`) the sizes are of its width
+  instead, the short side, so the lines still fit; when nothing fits the rules and the lines stack in front in the
+  middle, the widest is kept within 60% of what the camera shows.
 - **Behind lines.** A behind line is placed where the person's matte hides 8–28% of its ink, aiming for 16%. The
   references hide 9–26%. At most one letter of a word may be more than half hidden, and never the word's first or
   last letter; one such letter scores better than none (TY_SON), and the less of it hidden the better. No letter
@@ -148,12 +151,21 @@ share of it: at depth `k`, `p' = o + (p − o)·s_k + d_k`, all about the same c
 - **Depth of field.** The plate is blurred by 0.22% of the frame's height (2.4 px at 1080p), so the person is what
   is sharp. A focus entrance or exit defocuses every layer.
 - **Motion blur.** Each layer's travel across the shutter (270° of a frame, a heavy smear like the references') is
-  measured on its own. When the fastest moves more than 2 px, the card is drawn at N instants across the shutter,
-  one per 7 px of the fastest layer's travel, at most 12. Each instant goes in an opacity layer of `1/(k+1)` over
-  the ones before, which averages them. Each layer at each instant is also blurred by its share of its own smear (a
-  box of that width), so the copies join, and the lines in front, which travel furthest, smear most. A zoom smears
+  measured on its own. While the fastest layer moves less than 8 px a frame (`MOVE.holdBelow`; a hold's push is
+  5–6 px a frame at the frame's corners), the card is drawn once, each layer blurred by its whole smear: against the
+  two instants it used to take, SSIM 0.995+. Faster, the card is drawn at N instants across the shutter, one per
+  7 px of the fastest layer's travel, at most 12. Each instant goes in an opacity layer of `1/(k+1)` over the ones
+  before, which averages them. Each layer at each instant is also blurred by its share of its own smear (a box of
+  that width), so the copies join, and the lines in front, which travel furthest, smear most. A zoom smears
   radially, from nothing at its centre to most at the edges, and a whip along its path. A still frame draws the
-  card once.
+  card once, sharp.
+- **What it covers is not drawn.** While the card holds (past its entrance, before its exit), fully opaque, with
+  its plate over the whole frame by more than the plate's blur reaches in (`cardCovers`), `evaluate()` leaves out
+  every op under it. A recording under it stays in the list as `decodeOnly`: the renderer decodes it to its time,
+  so it is ready when the card leaves, but neither uploads nor draws it. Not decoding it at all was tried: a camera
+  file has keyframes seconds apart (the demo's every 8.3 s), so the frames under a 2 s hold have to be decoded
+  anyway to show the next one, and decoding them all when the card leaves stalled the render more than decoding
+  them alongside the card (decode wait 8–12 ms a frame against 4). The sound is its own track and does not change.
 - **The look.** The plate and the person are graded darker (exposure −0.45, contrast 1.12, saturation 0.88, the
   renderer's `look` effect) with a vignette over the plate (a still with alpha, 72% black at the corners). The lines
   fill with a ramp from white at the cap line to `#C8C8C8` at the baseline (a text op's `gradient`).
@@ -180,6 +192,24 @@ crowd) move more than far parts (the trees, the sky), and the person and the lin
   them together, at the far depth, where their copies would otherwise part.
 - **Cost.** The slices multiply the plate's draws by 6 per instant, so a moving frame costs more.
 - **Without uv**, or if the model fails, the plate is one plane and compile says why.
+
+## The lines coming in (`reveal=depth`)
+
+A card held long enough to look at (4–5 s, a hero card) can bring its lines in after the photo, so the layers are
+seen to be layers before the camera's parallax has to prove it. With `reveal=depth` (`REVEAL` in `photo-card.ts`):
+
+- **Behind lines first**, top to bottom, then the front lines, 0.32 s apart, the first 0.35 s into the card, after
+  the entrance has settled.
+- **A line behind rises** from 0.75 of its cap height below its place over 0.85 s (ease out), fading in over its
+  first 0.12 s, so it arrives solid (a 0.3 s fade read as a cheap dissolve to a blind judge). It is drawn behind
+  the person all the way, so it comes up from behind them and they hide it on the way.
+- **A line in front slides in** from 16% of the frame's width to the right over 0.75 s, over the person.
+- **Each is smeared along its own path** by its own speed over the shutter, on top of the camera's smear.
+- The camera's push and drift carry each line as it comes in, so the parallax is already running when it lands.
+  The layout is the one at rest; a line's reveal only offsets it.
+
+The demo's hero cards are `dur=4.6 in=focus out=zoom depth=extreme zoom=1..1.12 drift="-0.045,-0.01" reveal=depth`:
+a slow push, a sideways drift wide enough that the near leaves pass across the lines, and the plate barely moving.
 
 ## The near layer (`fg=`)
 
@@ -301,6 +331,13 @@ preview now shapes too (`src/commands/preview-native.ts`), so it shows cards and
 - **Rendering.** The 33 s demo with three cards renders at 19 fps at 1080p on the Radeon Pro 5500M, all 992 frames
   in 52 s (35.5 fps before the depth: the plate's blur and grade and the person's grade cost per instant). A held
   frame is a plate, a vignette, one cut-out and two text runs. A moving frame repeats that per instant.
+- **What a held frame cost, and what was done (2026-12-13).** At 1080p a held card cost about 10 ms per instant,
+  two instants a frame, plus the 4K recording under it decoded, uploaded and drawn. Most of an instant was the
+  lines' soft shadow, a blur mask filter on 250 px glyphs; it is now a layer blur (`renderer/src/type.rs`), the
+  same picture. A hold is now one instant, and the recording under it is only decoded. Over the demo's whole draw
+  list (992 frames, 256 of them cards, under a load average of 40–80) the render went from 80–81 s to 70–75 s, about
+  35 ms saved per card frame. Drawing the plate and the photo from copies scaled to the output saved 0.4 ms a
+  frame, so it was not done; the plate's blur costs nothing measurable.
 
 ## Demo
 

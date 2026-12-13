@@ -5,6 +5,7 @@ import type { ShapedLine } from "../src/compositor/type-layout";
 import { CARD, layoutCard, type CardCoverage } from "../src/compositor/photo-card-layout";
 import {
   cameraAt,
+  cardCovers,
   cardGrid,
   cardLayout,
   coverCrop,
@@ -15,10 +16,11 @@ import {
   LOOK,
   MOVE,
   photoCardOps,
+  REVEAL,
   sliceDepth,
   type PhotoCardProps,
 } from "../src/compositor/photo-card";
-import { rowFill } from "../src/tools/plate";
+import { rowFill } from "../src/tools/photo-plate";
 import { evaluateFrame } from "../src/compositor/evaluate";
 import type { Composition, LayerEntry } from "../src/types/composition";
 import type { DrawOp, OccluderOp, TextOp } from "../src/compositor/types";
@@ -105,6 +107,8 @@ describe("photo-card verb", () => {
     expect(card('p.jpg "A / B" fg=off').fg).toBe("off");
     expect(card('p.jpg "A / B" occlude=bold').occlude).toBe("bold");
     expect(() => card('p.jpg "A / B" occlude=all')).toThrow(/occlude=/);
+    expect(card('p.jpg "A / B" reveal=depth').lineReveal).toBe("depth");
+    expect(() => card('p.jpg "A / B" reveal=fly')).toThrow(/reveal=/);
   });
 });
 
@@ -147,6 +151,23 @@ describe("photo-card layout", () => {
   it("without a matte, stacks the lines in front", () => {
     const lay = layoutCard([shaped("A NAME"), shaped("SURNAME")], [false, false], undefined, { W, H, visible });
     expect(lay.lines.every((l) => !l.behind)).toBe(true);
+  });
+  it("on a 9:16 frame keeps every line inside the width, found or fallen back", () => {
+    const pv = { x: 0, y: 0, w: 1080, h: 1920 };
+    for (const behind of [
+      [false, false],
+      [true, false],
+    ]) {
+      const lay = layoutCard([shaped("MONSTER"), shaped("OF MAZINAW")], behind, undefined, {
+        W: 1080,
+        H: 1920,
+        visible: pv,
+      });
+      for (const l of lay.lines) {
+        expect(l.inkL).toBeGreaterThanOrEqual(0);
+        expect(l.inkR).toBeLessThanOrEqual(1080);
+      }
+    }
   });
 });
 
@@ -307,6 +328,35 @@ describe("photo-card ops", () => {
     expect(sliceDepth(p, 0)).toBeLessThan(sliceDepth(p, 1));
     expect(sliceDepth(p, 1)).toBeLessThan(1);
   });
+  it("with reveal=depth, raises the line behind from below and slides the line in front in from the right", () => {
+    const p = props({ push: [1, 1], drift: [0, 0], in: "cut", out: "cut", blur: false, lineReveal: "depth" });
+    const at = (s: number) =>
+      photoCardOps({ ...entry(p), endMs: 5000 } as LayerEntry, where, s * 1000, ctx).filter(
+        (o): o is TextOp => o.kind === "text",
+      );
+    const still = at(4).map((o) => ({ x: o.xs[0], y: o.y }));
+    // before its turn a line is not drawn; the line behind comes first
+    expect(at(REVEAL.start - 0.01)).toHaveLength(0);
+    const early = at(REVEAL.start + 0.1);
+    expect(early).toHaveLength(1);
+    expect(early[0].y).toBeGreaterThan(still[0].y);
+    expect(early[0].xs[0]).toBeCloseTo(still[0].x, 1);
+    expect(early[0].opacity).toBeLessThan(1);
+    expect(early[0].blur![1]).toBeGreaterThan(early[0].blur?.[0] ?? 0);
+    // the line in front, a stagger later, from the right at its own height
+    const mid = at(REVEAL.start + REVEAL.stagger + 0.1);
+    expect(mid).toHaveLength(2);
+    expect(mid[1].xs[0]).toBeGreaterThan(still[1].x);
+    expect(mid[1].y).toBeCloseTo(still[1].y, 1);
+    // landed: where the layout put them, opaque, sharp
+    const done = at(REVEAL.start + REVEAL.stagger + REVEAL.slideS + 0.05);
+    expect(done.map((o) => [o.xs[0], o.y, o.opacity, o.blur])).toEqual(still.map((s) => [s.x, s.y, 1, undefined]));
+    // without it, the lines are there from the start
+    expect(
+      photoCardOps(entry({ ...p, lineReveal: undefined }), where, 100, ctx).filter((o) => o.kind === "text"),
+    ).toHaveLength(2);
+  });
+
   it("falls back when no placement keeps the line behind readable: the other line, then every line in front", () => {
     // a person who covers the whole upper frame: no line behind can keep its letters
     const g = person();
@@ -348,6 +398,62 @@ describe("photo-card ops", () => {
     expect(
       photoCardOps(entry(props({ blur: false })), where, 34, ctx).filter((o) => o.kind === undefined),
     ).toHaveLength(1);
+  });
+  it("draws a hold's push once, blurred by its smear; a whip at several instants", () => {
+    // the default push over 2.5 s: a few px a frame at the corners, under MOVE.holdBelow
+    const hold = photoCardOps(entry(props()), where, 1200, ctx);
+    const pictures = hold.filter((o) => o.kind === undefined) as DrawOp[];
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0].layers ?? []).toHaveLength(0);
+    const front = hold.filter((o) => o.kind === "text").at(-1)!;
+    expect(front.blur?.[0]).toBeGreaterThan(0.3);
+    const whip = photoCardOps(entry(props({ in: "whip" })), where, 100, ctx);
+    expect(whip.filter((o) => o.kind === undefined).length).toBeGreaterThan(3);
+  });
+  it("covers the frame while it holds, not while it comes in, fades or whips out", () => {
+    const e = entry(props({ in: "zoom", out: "whip" }));
+    expect(cardCovers(e, 1200, ctx)).toBe(true);
+    expect(cardCovers(e, 2000, ctx)).toBe(true);
+    // the entrance and the exit
+    expect(cardCovers(e, 100, ctx)).toBe(false);
+    expect(cardCovers(e, 2400, ctx)).toBe(false);
+    // at the start of the push the plate is the frame's size: its soft edge would show what is under it
+    expect(cardCovers(entry(props({ in: "cut", out: "cut", push: [1, 1] })), 1200, ctx)).toBe(false);
+  });
+  it("does not draw what a covering card hides; the recording under it only decodes", () => {
+    const video = {
+      name: "video",
+      zIndex: 0,
+      continuous: true,
+      entries: [
+        {
+          startMs: 0,
+          endMs: 3000,
+          component: "video",
+          props: { src: "v.mp4" },
+        },
+      ],
+    };
+    const composition = {
+      width: W,
+      height: H,
+      durationMs: 3000,
+      theme: { bg: "#000" },
+      layers: [{ name: "cards", zIndex: 8, entries: [entry(props())] }],
+    } as unknown as Composition;
+    const sources = { ...ctx.sources, "v.mp4": { width: 1920, height: 1080, fps: 30, frames: 90 } };
+    const covered = evaluateFrame({ ...composition, layers: [video, ...composition.layers] } as Composition, 36, {
+      sources,
+    });
+    const [under, ...card] = covered.ops;
+    expect(under).toMatchObject({ component: "video", src: "v.mp4", decodeOnly: true });
+    expect(card.every((o) => o.component === "photo-card")).toBe(true);
+    // during the entrance the card does not cover: the recording is drawn under it
+    const entering = evaluateFrame({ ...composition, layers: [video, ...composition.layers] } as Composition, 3, {
+      sources,
+    });
+    expect(entering.ops[0]).toMatchObject({ component: "video" });
+    expect((entering.ops[0] as DrawOp).decodeOnly).toBeUndefined();
   });
   it("is drawn by evaluate(), unshaped cards drawing nothing yet", () => {
     const composition = {

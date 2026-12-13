@@ -309,8 +309,15 @@ export interface TypeAction extends TimingOffsets {
   lines: string[];
   /** front: foreground kinetic type, every line in front in a band over the chest, small lines and big ones */
   style?: "front";
-  /** style=front: the big lines (indexes); the rest are small */
+  /** style=front: the big lines (indexes); the rest are small. Otherwise the *starred* key line, which tight
+   *  framing's word look puts behind the head */
   hero?: number[];
+  /** tight framing: lines keeps the block layout instead of the word look */
+  look?: "lines" | "condensed";
+  /** white type over a bright background: s1 drop shadow, s2 outline, s3 navy glow, s4 warm white; off */
+  contrast?: "s1" | "s2" | "s3" | "s4" | "off";
+  /** the s3 glow's colour (implies contrast=s3): navy, auto (picked from the footage), or a #hex */
+  glow?: string;
   place?: TypePlace;
   /** every line's entrance; without it the block's biggest line pops and the rest wipe */
   in?: TypeEntrance;
@@ -326,6 +333,9 @@ export interface TypeAction extends TimingOffsets {
   shadow?: string;
   /** how much of the behind lines the person may hide: more or less than the default band (type-layout.ts OCCLUSION) */
   occlude?: "more" | "less";
+  /** `gap=head`: in a tight framing, a behind line of two words or more is smaller and opens its word gap round the
+   *  head, so only the head's edges clip it (type-layout.ts TIGHT.gapHead) */
+  gap?: "head";
   /** per line, a shift after the layout, of the frame's width and height: `nudge="0,0/0.05,-0.02"` */
   nudge?: ([number, number] | undefined)[];
   /** the mattes the block's behind lines go behind (docs/layers.md): person, unless place= is above or below */
@@ -369,6 +379,8 @@ export interface PhotoCardAction extends TimingOffsets {
   occlude?: "bold";
   /** "off": no near layer (`fg=`; default auto) */
   fg?: "off";
+  /** "depth": the lines come in after the photo, each at its own depth (`reveal=`; default with the photo) */
+  lineReveal?: "depth";
   /** a background plate that replaces the made one (`plate=`) */
   plateFile?: string;
   /** the camera's drift over the card, of the frame's width and height */
@@ -599,8 +611,69 @@ export type CameraDirective =
       breathe?: boolean;
       /** `period=` in seconds: the breathing cycle, instead of the planner's adaptive one. */
       period?: number;
+      /** `parallax=` / `dof=`: the move as a 2.5D dolly, the person and the room at two depths (docs/parallax.md) */
+      depth?: DepthMove;
     }
   | { preset: "static"; zoom?: number; origin?: string };
+
+/**
+ * A slow zoom made a camera move with depth (docs/parallax.md): the person (the recording through its matte) moves
+ * by the whole zoom, the room behind (a clean plate of it) by `1 − parallax` of it, so a locked-off shot reads as a
+ * camera dollying in. Optionally the room is out of focus (`dof`), coming out of focus over `rackS`.
+ */
+export interface DepthMove {
+  /** 0..1: how much less the room moves than the person. 0 = one plane (the slow zoom as it was); 1 = the room
+   *  holds still */
+  parallax: number;
+  /** how far the person travels across the move, fractions of the frame's width and height (`drift=0.02,0`) */
+  drift?: [number, number];
+  /** the room's blur, a Gaussian sigma in px of a 1080-tall frame; absent or 0 = sharp */
+  dof?: number;
+  /** seconds the room takes to go from sharp to `dof` (a rack focus onto the person); absent = blurred throughout */
+  rackS?: number;
+  /** `near=off`: no near layer, even where the plate found a near object (a mic arm in front of the person);
+   *  absent = `near=auto`, one where there is one */
+  near?: false;
+}
+
+/** Argument values for a DepthMove, from `parallax=`, `dof=`, `rack=`, `drift=` and `near=` (strings as written). Undefined
+ *  when none is given; throws on a value that is not one. */
+export function parseDepthMove(get: (key: string) => string | undefined): DepthMove | undefined {
+  const raw = { parallax: get("parallax"), dof: get("dof"), rack: get("rack"), drift: get("drift"), near: get("near") };
+  if (Object.values(raw).every((v) => v === undefined)) return undefined;
+  const num = (key: string, v: string, lo: number, hi: number): number => {
+    const n = Number(v);
+    if (!/^-?\d*\.?\d+$/.test(v) || n < lo || n > hi)
+      throw new Error(`camera ${key}= wants a number ${lo}–${hi}, got "${v}"`);
+    return n;
+  };
+  const parallax = raw.parallax === undefined ? 0 : num("parallax", raw.parallax, 0, 1);
+  let dof: number | undefined;
+  if (raw.dof === "on") dof = DOF_DEFAULT;
+  else if (raw.dof !== undefined && raw.dof !== "off") dof = num("dof", raw.dof, 0, 40);
+  const rackS = raw.rack === undefined ? undefined : num("rack", raw.rack, 0, 600);
+  if (rackS !== undefined && !dof) throw new Error("camera rack= racks the focus of dof=: give dof=on or a blur");
+  let drift: [number, number] | undefined;
+  if (raw.drift !== undefined) {
+    const parts = raw.drift.split(/[,\s]+/);
+    if (parts.length > 2) throw new Error(`camera drift= wants x or x,y, got "${raw.drift}"`);
+    drift = [num("drift", parts[0], -0.2, 0.2), parts[1] === undefined ? 0 : num("drift", parts[1], -0.2, 0.2)];
+  }
+  if (raw.near !== undefined && raw.near !== "auto" && raw.near !== "off")
+    throw new Error(`camera near= wants auto or off, got "${raw.near}"`);
+  return {
+    parallax,
+    ...(raw.near === "off" ? { near: false as const } : {}),
+    ...(drift ? { drift } : {}),
+    ...(dof ? { dof } : {}),
+    ...(rackS !== undefined ? { rackS } : {}),
+  };
+}
+
+/** `dof=on`: the room's blur, sigma in px of a 1080-tall frame. */
+export const DOF_DEFAULT = 5;
+/** `camera push`'s depth when `amount=` is not given: 1.00 → 1.06. */
+export const PUSH_AMOUNT = 0.06;
 
 export function cameraEqual(a?: CameraDirective, b?: CameraDirective): boolean {
   if (a === b) return true;
@@ -609,7 +682,12 @@ export function cameraEqual(a?: CameraDirective, b?: CameraDirective): boolean {
   if (a.zoom !== b.zoom) return false;
   if (a.origin !== b.origin) return false;
   if (a.preset === "slowZoom" && b.preset === "slowZoom") {
-    return a.amount === b.amount && a.breathe === b.breathe && a.period === b.period;
+    return (
+      a.amount === b.amount &&
+      a.breathe === b.breathe &&
+      a.period === b.period &&
+      JSON.stringify(a.depth) === JSON.stringify(b.depth)
+    );
   }
   return true;
 }
@@ -703,6 +781,10 @@ export interface BreatheSegment {
   /** `breathe=off`: no cycle — scale rises from 1 to 1+amount over this span (the whole camera
    *  window, so pieces split around a jump keep their place in the push). */
   push?: { startMs: number; endMs: number };
+  /** the move with depth (`parallax=`, `dof=`): the person and the room scale apart (docs/parallax.md) */
+  depth?: DepthMove;
+  /** where the camera window began, for a rack focus timed from it (set with depth) */
+  windowStartMs?: number;
 }
 
 export interface JumpSegment {

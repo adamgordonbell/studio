@@ -568,8 +568,12 @@ function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: E
       group: `${layer.name}:smear`,
       centre: slot.centre,
     });
-    // the layer's ops are drawn and smeared as one: each carries the same effect
-    if (effect) for (const o of ops) o.effects.push(effect);
+    // the layer's ops are drawn and smeared as one: each picture-like op carries the same effect, a cut-out over
+    // a picture (an occluder: the person over a push with depth's plate) too, so the renderer smears it with the
+    // rest and nothing stays sharp. An occluder made later for type behind the person (./occlude.ts) copies it.
+    if (effect)
+      for (const o of ops as Op[])
+        if (o.kind === undefined || o.kind === "picture" || o.kind === "occluder") o.effects.push(effect);
   }
   return ops;
 }

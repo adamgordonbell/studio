@@ -1,6 +1,8 @@
 //! A whip's or zoom's sub-frame motion blur (src/compositor/types.ts SmearEffect, docs/transitions.md § Whip and
-//! zoom). The video layer's ops that carry one smear group are drawn `samples` times, each copy moved as the picture
-//! was at one instant across the shutter, and the copies averaged:
+//! zoom). The run of ops that carry one smear group is drawn `samples` times as one layer stack, each copy moved as
+//! the picture was at one instant across the shutter, and the copies averaged. The run is whatever draws the layer:
+//! its pictures, and the cut-outs over them (an occluder: the person over a push with depth's clean plate), so
+//! nothing in it stays sharp while the rest smears:
 //!
 //! ```text
 //! save_layer(normalise + lift)              unpremultiply: the average of the copies that cover a pixel; then the flash
@@ -8,18 +10,18 @@
 //!     for each instant i of N:
 //!       save_layer(Plus, alpha 1/N)         each copy adds a 1/N share, in half floats (no 8-bit rounding per copy)
 //!         concat(the instant's transform)   a shift along (dx, dy), or a scale about (cx, cy)
-//!         the group's pictures              draw.rs `picture()`, as they would be drawn unsmeared
+//!         the group's ops                   draw.rs, as they would be drawn unsmeared
 //! ```
 //!
 //! Near the frame's edge a shifted copy leaves part of the frame uncovered. The average there is taken over the
 //! copies that do cover it (the colour is divided by the coverage), which repeats the edge's own pixels outward as a
-//! clamp would; a pixel more than three quarters uncovered fades out. Everything here is canvas calls, so it records
+//! clamp would; a pixel more than three quarters uncovered fades out. A run of cut-outs alone (an occluder over
+//! type behind the person, away from the picture it cuts) is not divided: its soft edge is its own. Everything here is canvas calls, so it records
 //! (the CPU backend's threads) and runs on the GPU alike.
-use crate::draw::Renderer;
 use crate::drawlist::{Effect, Picture};
 use skia_safe::{
     canvas::{SaveLayerFlags, SaveLayerRec},
-    image_filters, BlendMode, Canvas, Data, Image, Matrix, Paint, RuntimeEffect, TileMode,
+    image_filters, BlendMode, Canvas, Data, Matrix, Paint, RuntimeEffect, TileMode,
 };
 
 /// A smear as the op states it.
@@ -77,18 +79,27 @@ pub fn instant(s: &Smear, i: u32) -> Matrix {
     }
 }
 
-/// The colour filter run on the average: divide by coverage (alpha up to 4× its value, at most 1), then lift toward
-/// white. On a layer restore this filter sees premultiplied colour and returns it premultiplied (the test below
-/// holds it to that), so the division by alpha is done here.
+/// The colour filter run on the average: divide by coverage (alpha up to 4× its value, at most 1) when `normalise`
+/// is on, then lift toward white. On a layer restore this filter sees premultiplied colour and returns it
+/// premultiplied (the test below holds it to that), so the division by alpha is done here.
 const NORMALISE_SKSL: &str = "
 uniform half lift;
+uniform half normalise;
 half4 main(half4 c) {
     // c is premultiplied: dividing by its coverage is the normalisation
     half3 rgb = c.a > 0.0 ? c.rgb / c.a : half3(0.0);
     rgb = rgb + lift * (1.0 - rgb);
-    half a = saturate(c.a * 4.0);
+    half a = normalise > 0.5 ? saturate(c.a * 4.0) : c.a;
     return half4(rgb * a, a);
 }";
+
+/// The filter's uniforms, as SkSL lays them out: two floats.
+fn uniforms(lift: f32, normalise: bool) -> Data {
+    let mut b = Vec::with_capacity(8);
+    b.extend_from_slice(&lift.to_ne_bytes());
+    b.extend_from_slice(&(if normalise { 1.0f32 } else { 0.0 }).to_ne_bytes());
+    Data::new_copy(&b)
+}
 
 pub struct Smearer {
     normalise: RuntimeEffect,
@@ -108,12 +119,12 @@ impl Smearer {
         }
     }
 
-    /// Draw the group's pictures (each with its image) smeared by `s`.
-    pub fn draw(&self, r: &Renderer, canvas: &Canvas, s: &Smear, group: &[(&Picture, &Image)]) {
+    /// Draw the group smeared by `s`: `ops` draws its ops, unsmeared, once per copy. `normalise`: divide the average
+    /// by its coverage (the group has a picture under it all, whose edge a shifted copy pulls off the frame).
+    pub fn draw(&self, canvas: &Canvas, s: &Smear, normalise: bool, ops: impl Fn(&Canvas)) {
         let saved = canvas.save();
         let mut outer = Paint::default();
-        let lift = s.lift.to_ne_bytes();
-        if let Some(cf) = self.normalise.make_color_filter(Data::new_copy(&lift), None) {
+        if let Some(cf) = self.normalise.make_color_filter(uniforms(s.lift, normalise), None) {
             outer.set_color_filter(cf);
         }
         canvas.save_layer(&SaveLayerRec::default().paint(&outer));
@@ -138,9 +149,7 @@ impl Smearer {
         canvas.save_layer(&SaveLayerRec::default().paint(&inner).flags(SaveLayerFlags::F16_COLOR_TYPE));
         accumulate(canvas, n, |canvas, i| {
             canvas.concat(&instant(s, i));
-            for (p, img) in group {
-                r.picture(canvas, p, img, false);
-            }
+            ops(canvas);
         });
         canvas.restore_to_count(saved);
     }
@@ -215,11 +224,11 @@ mod tests {
     #[test]
     fn the_average_is_normalised_by_coverage_then_lifted() {
         use skia_safe::{surfaces, Color, Color4f};
-        let px = |lift: f32| {
+        let px = |lift: f32, normalise: bool| {
             let mut s = surfaces::raster_n32_premul((4, 4)).unwrap();
             let sm = Smearer::new();
             let mut outer = Paint::default();
-            outer.set_color_filter(sm.normalise.make_color_filter(Data::new_copy(&lift.to_ne_bytes()), None).unwrap());
+            outer.set_color_filter(sm.normalise.make_color_filter(uniforms(lift, normalise), None).unwrap());
             let c = s.canvas();
             c.clear(Color::TRANSPARENT);
             c.save_layer(&SaveLayerRec::default().paint(&outer));
@@ -233,10 +242,13 @@ mod tests {
             assert!(s.read_pixels(&info, &mut out, 16, (0, 0)));
             [out[0], out[1], out[2], out[3]]
         };
-        assert_eq!(px(0.0), [255, 0, 0, 255]);
-        let lifted = px(0.5);
+        assert_eq!(px(0.0, true), [255, 0, 0, 255]);
+        let lifted = px(0.5, true);
         assert_eq!((lifted[0], lifted[3]), (255, 255));
         assert!((lifted[1] as i32 - 128).abs() <= 1, "{lifted:?}");
+        // not normalised (a cut-out's own soft edge): the quarter coverage stays a quarter
+        let soft = px(0.0, false);
+        assert!((soft[0] as i32 - 64).abs() <= 1 && (soft[3] as i32 - 64).abs() <= 1, "{soft:?}");
     }
 
     #[test]

@@ -64,7 +64,9 @@ pairing with the existing punch-ins) with the whip's timing.
   scale and opacity at a frame, sampled at frame centres; `smearEffect` gives the frame's smear; `flashShape` the
   lift's curve (fitted to the reference's luma: up in two frames, `((1 − p)/0.81)^1.3` down).
 - **Sub-frame accumulation.** Every op of the video layer in the window carries one `SmearEffect`
-  (`src/compositor/types.ts`). The renderer (`renderer/src/smear.rs`) draws the group once per instant across
+  (`src/compositor/types.ts`), the cut-outs over its pictures (occluders) included. The renderer
+  (`renderer/src/smear.rs`) takes the run of ops with the group, pictures and occluders alike, as one layer stack, so
+  a person cut out over a clean plate smears with it. It draws the stack once per instant across
   the shutter, each copy shifted along the whip (`linear`: evenly over ±½ of the smear) or scaled about the face
   (`radial`: copies only grow, so none uncovers an edge), and averages them: each copy adds a 1/N share with
   `Plus` into a half-float layer, in about √N groups of about √N (in 1/48 shares the CPU backend lost dark

@@ -398,6 +398,7 @@ impl App {
                         studio_render::drawlist::Effect::Blur { stage, group, .. } => {
                             format!("b{stage}{}", group.is_some())
                         }
+                        studio_render::drawlist::Effect::Smear { kind, samples, .. } => format!("s{kind}{samples}"),
                     })
                     .collect();
                 format!(

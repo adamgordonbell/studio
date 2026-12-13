@@ -21,7 +21,7 @@ import type {
   PipTransition,
   VideoSplitLayout,
 } from "../types/composition";
-import type { CameraDirective, FaceBounds, ZoomSegment } from "../types/timeline";
+import type { CameraDirective, FaceBounds, Token, ZoomSegment } from "../types/timeline";
 import { faceObjectPosition, faceObjectPositionStack, faceTargetX } from "../renderer/face-frame";
 import { incomingTrim, planSwitches, type SegmentTiming, type SwitchPhase } from "../renderer/switch-runs";
 import { entryMs, regionAt, regionId, regionMoveAt, type RegionBox } from "../regions/regions";
@@ -34,6 +34,8 @@ import {
   CAPTION_FONT_FILES,
   CAPTION_STYLES,
   EMPHASIS_SCALE,
+  isKeyword,
+  keywordScale,
   captionColors,
   captionEntrance,
   captionPageWindow,
@@ -63,6 +65,7 @@ import { fullFrameCamera } from "./video-geometry";
 import { typeOps } from "./type";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
+import { isSmearType, smearEffect, smearPlace } from "./whip";
 import { mouthAt, type MouthTrack } from "./mouth";
 import { insertOccluders } from "./occlude";
 import type { MatteIndex } from "./matte";
@@ -369,6 +372,7 @@ function videoRunOp(
   composition: Composition,
   ctx: EvalContext,
   pushBlur: Effect[],
+  smear?: SmearSlot,
 ): DrawOp[] {
   const fps = ctx.fps ?? FPS;
   const { width: W, height: H } = composition;
@@ -396,16 +400,32 @@ function videoRunOp(
   let opacity = 1;
   let dx = 0;
   let dy = 0;
-  if (run.outgoing) {
+  // a whip or zoom (./whip.ts): a small shift or a scale about the face, under the layer's smear
+  let zoom = 1;
+  if (placed && smear) smear.centre ??= faceCentre(props, info, placed) ?? undefined;
+  if (run.outgoing && isSmearType(run.outgoing.type)) {
+    const m = smearPlace(run.outgoing, n, "outgoing");
+    [dx, dy, zoom] = [m.dx * W, m.dy * H, m.scale];
+  } else if (run.outgoing) {
     const m = outgoingMotion(run.outgoing, n);
     dx += m.x * W;
     dy += m.y * H;
   }
-  if (run.incoming) {
+  if (run.incoming && isSmearType(run.incoming.type)) {
+    const m = smearPlace(run.incoming, n, "incoming");
+    // before the cut, the incoming shot shows only as far as its source has frames there (cuts=/edits=)
+    const early = run.incoming.cutFrame - n;
+    opacity = early > 0 && early > (run.incoming.handleFrames ?? Infinity) ? 0 : m.opacity;
+    [dx, dy, zoom] = [m.dx * W, m.dy * H, m.scale];
+  } else if (run.incoming) {
     const m = incomingMotion(run.incoming, n);
     if (m.opacity !== undefined) opacity = m.opacity;
     // (an incoming style replaces an outgoing transform on the same run: spread order in VideoRun)
     else [dx, dy] = [m.x * W, m.y * H];
+  }
+  if (placed && zoom !== 1) {
+    const c = faceCentre(props, info, placed) ?? { x: W / 2, y: H / 2 };
+    placed = { crop: placed.crop, dst: scaleRectAbout(placed.dst, zoom, c) };
   }
   if (placed && (dx || dy)) placed = { crop: placed.crop, dst: translate(placed.dst, dx, dy) };
 
@@ -430,6 +450,33 @@ function videoRunOp(
     },
     ctx,
   );
+}
+
+/** Where a whip's or zoom's smear is centred this frame: the face of the shot the frame belongs to, filled in as
+ *  that shot is placed (a zoom streaks out from the face). */
+interface SmearSlot {
+  centre?: { x: number; y: number };
+}
+
+/** The face's centre in layout px where the picture lands, from the entry's median face (fractions of the source). */
+function faceCentre(
+  props: Props,
+  info: SourceInfo,
+  placed: { crop: Rect; dst: Rect },
+): { x: number; y: number } | null {
+  const fb = props.faceBounds as FaceBounds | undefined;
+  if (!fb || !placed.crop.w || !placed.crop.h) return null;
+  const sx = (fb.x + fb.width / 2) * info.width;
+  const sy = (fb.y + fb.height / 2) * info.height;
+  return {
+    x: placed.dst.x + ((sx - placed.crop.x) * placed.dst.w) / placed.crop.w,
+    y: placed.dst.y + ((sy - placed.crop.y) * placed.dst.h) / placed.crop.h,
+  };
+}
+
+/** A rect scaled by `s` about a point. */
+function scaleRectAbout(r: Rect, s: number, c: { x: number; y: number }): Rect {
+  return { x: c.x + (r.x - c.x) * s, y: c.y + (r.y - c.y) * s, w: r.w * s, h: r.h * s };
 }
 
 const plans = new WeakMap<Layer, { fps: number; plan: ReturnType<typeof planSwitches> }>();
@@ -467,7 +514,15 @@ function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: E
     ? [{ type: "blur", ...pushSigmas, stage: "layer", group: `${layer.name}:push` }]
     : [];
 
+  // a whip or zoom in its window: every op of the layer carries one smear, about the face of the shot that owns
+  // the frame (the outgoing one up to the cut, then the incoming one)
+  const smearPhaseAt = phases.findIndex((ph) => ph && isSmearType(ph.type) && inWindow(ph, n));
+  const smearPhase = smearPhaseAt >= 0 ? phases[smearPhaseAt] : undefined;
+  const slot: SmearSlot | undefined = smearPhase ? {} : undefined;
+  const owner = smearPhase ? (n < smearPhase.cutFrame ? smearPhaseAt - 1 : smearPhaseAt) : -1;
+
   const ops: DrawOp[] = [];
+  const slotFor = (ri: number) => (slot && ri === owner ? slot : undefined);
   runs.forEach((run, ri) => {
     const incoming = phases[ri];
     const outgoing = phases[ri + 1];
@@ -476,7 +531,15 @@ function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: E
     if (n < from || n >= to) return;
     const trimBefore = frames[ri].srcFrame + (incoming?.halfFrames ?? 0);
     ops.push(
-      ...videoRunOp(layer, { segIndices: run.segIndices, from, trimBefore, outgoing }, n, composition, ctx, pushBlur),
+      ...videoRunOp(
+        layer,
+        { segIndices: run.segIndices, from, trimBefore, outgoing },
+        n,
+        composition,
+        ctx,
+        pushBlur,
+        slotFor(ri),
+      ),
     );
   });
   runs.forEach((run, ri) => {
@@ -486,9 +549,28 @@ function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: E
     if (n < from || n >= from + 2 * incoming.halfFrames) return;
     const trimBefore = incomingTrim(frames[ri], incoming);
     ops.push(
-      ...videoRunOp(layer, { segIndices: run.segIndices, from, trimBefore, incoming }, n, composition, ctx, pushBlur),
+      ...videoRunOp(
+        layer,
+        { segIndices: run.segIndices, from, trimBefore, incoming },
+        n,
+        composition,
+        ctx,
+        pushBlur,
+        slotFor(ri),
+      ),
     );
   });
+  if (smearPhase && slot) {
+    const effect = smearEffect(smearPhase, n, {
+      width: W,
+      height: H,
+      renderScale: composition.renderScale ?? 1,
+      group: `${layer.name}:smear`,
+      centre: slot.centre,
+    });
+    // the layer's ops are drawn and smeared as one: each carries the same effect
+    if (effect) for (const o of ops) o.effects.push(effect);
+  }
   return ops;
 }
 
@@ -853,6 +935,11 @@ function captionOps(at: EntryAt): CaptionOp[] {
   const colors = captionColors(styleName, p.plate, theme.accent);
   const plated = colors.plateBackground !== undefined;
 
+  // keywords (`*star*`, keywords=) wear the accent from the moment their page shows; where captions have any and
+  // the spoken word's highlight is that same accent, the other words leave it off so the accent means the keyword
+  const keywordOf = (t: Token) => isKeyword(t, p.keywords);
+  const quiet = colors.active === colors.accent && p.pages.some((pg) => pg.tokens.some(keywordOf));
+
   const ops: CaptionOp[] = [];
   p.pages.forEach((page, pageIdx) => {
     const win = captionPageWindow(p.pages, pageIdx, phraseStartMs, fps);
@@ -860,13 +947,30 @@ function captionOps(at: EntryAt): CaptionOp[] {
     const entrance = captionEntrance(config.entrance, frame - win.startFrame, fps);
     if (entrance.opacity <= 0) return;
     const tokens: CaptionToken[] = [];
+
     for (const token of page.tokens) {
       const text = token.displayText ?? token.text;
       if (text === "") continue;
       const state = tokenState(token, phraseTimeMs);
+      if (keywordOf(token)) {
+        const framesIn = Math.floor(((phraseTimeMs - token.startMs) / 1000) * fps);
+        const scale = p.pop === false ? 1 : keywordScale(framesIn, state === "active");
+        tokens.push({
+          text,
+          color: colors.accent,
+          state,
+          startMs: token.startMs,
+          endMs: token.endMs,
+          keyword: true,
+          ...(scale !== 1 ? { scale: r6(scale) } : {}),
+          ...(token.code ? { code: true } : {}),
+          ...(token.badge ? { badge: token.badge } : {}),
+        });
+        continue;
+      }
       tokens.push({
         text,
-        color: state === "active" ? colors.active : colors.base,
+        color: state === "active" && !quiet ? colors.active : colors.base,
         state,
         startMs: token.startMs,
         endMs: token.endMs,

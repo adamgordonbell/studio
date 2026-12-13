@@ -49,7 +49,7 @@ import { materializeGraphics } from "./graphic/materialize";
 import { span } from "./lib/trace";
 import { themePresets } from "./theme-dirs";
 import { resolveFonts } from "./fonts";
-import { projectDirOf, recordingKinds, resolveMedia, resolveScriptPaths } from "./project";
+import { accentOf, projectDirOf, recordingKinds, resolveMedia, resolveScriptPaths } from "./project";
 import { writeCompositionLock } from "./sidecars";
 
 /** Derive the face-bounds JSON filename for a video name. */
@@ -523,6 +523,7 @@ function compilePipeline(
     planComposition({
       timeline,
       presets: themePresets(projectDir),
+      ...(accentOf(projectDir) ? { accent: accentOf(projectDir) } : {}),
       faceSamplesMap,
       width: dimensions.width,
       height: dimensions.height,

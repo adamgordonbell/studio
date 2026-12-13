@@ -48,6 +48,8 @@ export interface Token {
   emphasis?: boolean;
   /** Token is within a `backtick` range — code-styled in captions. */
   code?: boolean;
+  /** Token is within a `*star*` range — a keyword: drawn in the accent colour, popping when spoken. */
+  keyword?: boolean;
   /** Inline badge image filename (from badge verb). */
   badge?: string;
 }
@@ -106,8 +108,9 @@ export type ImgAnimation = "slide-down" | "slide-up" | "fade";
 
 // --- Camera-switch transitions (`> switch`, `> active … anim=`) and PiP entrance/exit ---
 
-/** How one camera switch shows the incoming shot. `cut` is the default and shows it at the cut. */
-export type SwitchType = "cut" | "fade" | "push" | "slide";
+/** How one camera switch shows the incoming shot. `cut` is the default and shows it at the cut. `whip` and `zoom`
+ *  smear the cut with sub-frame motion blur (docs/transitions.md § Whip and zoom). */
+export type SwitchType = "cut" | "fade" | "push" | "slide" | "whip" | "zoom";
 /** Direction the incoming shot moves for `push` and `slide` (`left` = it enters from the right edge). */
 export type SwitchDir = "left" | "right" | "up" | "down";
 /** How the PiP enters and leaves. `scale` (the default) grows from its corner while fading. */
@@ -130,6 +133,8 @@ export interface SwitchDirective {
   /** `pip-gap=`: space between the PiP and a non-cut switch next to it. The PiP leaves before the
    *  switch starts and arrives after it ends, plus this (default 0; negative lets them overlap). */
   pipGap?: number;
+  /** `flash=`: the brightness bump on a whip or zoom, 0..1 (default WHIP_FLASH / ZOOM_FLASH; 0 = none). */
+  flash?: number;
 }
 /** One switch's override, from `anim=<type>[-<dir>][:<ms>]` on `> active`. */
 export interface SwitchAnim {
@@ -484,6 +489,10 @@ interface CaptionStyleAction {
   pos?: string;
   /** a rounded box behind each page, sized to its text: dark (white type) or light (dark type) */
   plate?: "dark" | "light";
+  /** keywords=: automatic keyword rules on top of `*star*` words (bold, numbers); [] = none */
+  keywords?: ("bold" | "numbers")[];
+  /** pop=off: keywords don't pop when spoken */
+  pop?: boolean;
 }
 interface ThemeAction {
   anchor: AnchorRef;

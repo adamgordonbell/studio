@@ -29,6 +29,8 @@ interface ExtractedWord {
   italicGroupId?: number;
   underlineGroupId?: number;
   codeGroupId?: number;
+  /** Inside a `*star*` range: a keyword in the captions (no anchor) */
+  keyword?: boolean;
   /** True for the first word of a rewrite segment */
   isRewriteAnchor?: boolean;
 }
@@ -37,6 +39,20 @@ interface ExtractedWord {
 type ExplicitIndexMap = Map<number, number>;
 
 const REMOVED_DIRECTIVES = new Set(["panel", "heading", "source"]);
+
+/**
+ * A word's `*keyword*` stars: a star before it opens a keyword range, a star after it (before any closing
+ * punctuation: `*Malcolm*.`) closes one. The word comes back without them. `**` is bold and never reaches here.
+ */
+export function keywordStars(raw: string): { word: string; open: boolean; close: boolean } {
+  let word = raw;
+  const open = word.startsWith("*");
+  if (open) word = word.slice(1);
+  const m = /\*([^\w*]*)$/.exec(word);
+  const close = m !== null;
+  if (m) word = word.slice(0, m.index) + m[1];
+  return { word, open, close };
+}
 
 function extractWordsFromSegments(
   segments: AudioSegment[],
@@ -58,6 +74,8 @@ function extractWordsFromSegments(
   let lastClosedBoldGroupId: number | undefined;
   // Track whether we've seen the first word for each open range group
   const firstWordSeen = new Set<number>();
+  // a `*keyword*` range: single stars around one or more words (the grammar leaves single stars in the text)
+  let inKeyword = false;
 
   for (const seg of segments) {
     switch (seg.type) {
@@ -98,7 +116,14 @@ function extractWordsFromSegments(
       case "text": {
         lastClosedBoldGroupId = undefined;
         const rawWords = seg.value.split(/\s+/).filter((w) => w.length > 0);
-        for (const w of rawWords) {
+        for (const raw of rawWords) {
+          if (/^\*+$/.test(raw)) continue; // a star standing alone (`5 * 3`) is not a keyword's
+          const star = keywordStars(raw);
+          const w = star.word;
+          if (star.open) inKeyword = true;
+          const keyword = inKeyword;
+          if (star.close) inKeyword = false;
+          if (w === "") continue;
           const anchorForGroupIds: number[] = [];
           if (inBold && !firstWordSeen.has(boldGroupId!)) {
             firstWordSeen.add(boldGroupId!);
@@ -119,6 +144,7 @@ function extractWordsFromSegments(
             italicGroupId: inItalic ? italicGroupId : undefined,
             underlineGroupId: inUnderline ? underlineGroupId : undefined,
             codeGroupId: inCode ? codeGroupId : undefined,
+            ...(keyword ? { keyword: true } : {}),
           });
         }
         break;
@@ -376,6 +402,7 @@ function matchWordsToTranscript(
           endMs: cap.endMs + globalOffset,
           ...(word.boldGroupId != null ? { emphasis: true } : {}),
           ...(word.codeGroupId != null ? { code: true } : {}),
+          ...(word.keyword ? { keyword: true } : {}),
         });
 
         // Create one anchor per range group that this word is the first of

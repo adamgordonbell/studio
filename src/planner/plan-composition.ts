@@ -70,12 +70,15 @@ interface PlanInput {
   height: number;
   /** The presets `> theme <name>` can name (src/theme-dirs.ts themePresets): Studio's own when not given. */
   presets?: Record<string, Theme>;
+  /** studio.yaml `accent:` (src/project.ts accentOf): the project's accent, over whatever the theme says. */
+  accent?: string;
 }
 
 // --- Plan context (accumulated state threaded through planning steps) ---
 
 interface PlanContext {
   presets?: Record<string, Theme>;
+  accent?: string;
   /** Seams the seam punch toggles at (stamped onto the host entries, PiP included). */
   seamsMs?: number[];
   timeline: Timeline;
@@ -380,6 +383,10 @@ function emitCaptionEntries(
           ...(numberOf(a?.width) !== undefined ? { width: numberOf(a?.width) } : {}),
           ...(typeof a?.pos === "string" ? { pos: a.pos } : {}),
           ...(a?.plate === "dark" || a?.plate === "light" ? { plate: a.plate } : {}),
+          ...(Array.isArray(a?.keywords) && a.keywords.length
+            ? { keywords: a.keywords as ("bold" | "numbers")[] }
+            : {}),
+          ...(a?.pop === false ? { pop: false } : {}),
         },
       });
       run = [];
@@ -406,6 +413,11 @@ function numberOf(v: unknown): number | undefined {
 // --- Step 9: Resolve theme ---
 
 function resolveTheme(ctx: PlanContext): Theme {
+  const theme = resolvePreset(ctx);
+  return ctx.accent ? { ...theme, accent: ctx.accent } : theme;
+}
+
+function resolvePreset(ctx: PlanContext): Theme {
   const { dirIndex, timeline } = ctx;
   // Find the theme name — use latest theme directive
   const themeAction = lookupDirective(dirIndex, "theme", timeline.durationMs);
@@ -656,6 +668,7 @@ export function planComposition(input: PlanInput): Composition {
     resolvedActions,
     dirIndex,
     presets: input.presets,
+    accent: input.accent,
     allEntries: [],
     videoEntries: [],
   };

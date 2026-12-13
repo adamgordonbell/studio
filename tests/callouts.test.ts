@@ -319,7 +319,7 @@ describe("callouts in the draw list", () => {
     const card = c.layers[1].entries[0];
     expect(card.props).toMatchObject({
       ...cardProps,
-      zoom: { atMs: 2000, region: [0.1, 0.5, 0.5, 0.05], textH: 0.05 },
+      zoom: { atMs: 2000, region: [0.1, 0.5, 0.5, 0.09], textH: 0.05 },
     });
     expect((mark.props as MarkProps).card?.props).toBe(card.props);
     const ops: Op[] = evaluateFrame(c, 90, { sources }).ops; // 3 s: the card is up, the mark drawn
@@ -393,7 +393,7 @@ describe("callouts in the draw list", () => {
 describe("zooming to the marks", () => {
   it("goes as far in as puts the text at the height it wants, keeping the region in view", () => {
     // text 3% of a 600 px tall card is 18 px: 2× gives 36 px, 3.4% of 1080
-    const w = zoomWindow({ atMs: 0, region: [0.4, 0.4, 0.2, 0.03], textH: 0.03 }, 600, 1080)!;
+    const w = zoomWindow({ atMs: 0, region: [0.4, 0.4, 0.2, 0.03], textH: 0.03 }, 600, 1080)!.window;
     expect(1 / w[2]).toBeCloseTo((CARD.zoom.textH * 1080) / (0.03 * 600), 3);
     expect(w[0]).toBeLessThan(0.4);
     expect(w[0] + w[2]).toBeGreaterThan(0.6);
@@ -431,8 +431,8 @@ describe("zooming to the marks", () => {
 });
 
 describe("a circle round a word in a line", () => {
-  it("keeps its ring off the words either side", () => {
-    // "More than 40% of": 40% is 100 px wide, 50 tall; "than" ends 14 px to its left, "of" starts 14 px right
+  it("keeps 0.35 text heights clear of the word, and its ring off the lines above and below", () => {
+    // "More than 40% of": 40% is 100 px wide, 50 tall, a line of text 30 px above and below it
     const t = { x: 500, y: 300, w: 100, h: 50 };
     const avoid = [
       { x: 380, y: 300, w: 106, h: 50 },
@@ -440,11 +440,61 @@ describe("a circle round a word in a line", () => {
       { x: 400, y: 380, w: 300, h: 50 },
       { x: 400, y: 220, w: 300, h: 50 },
     ];
-    const { rx, ry } = fitEllipse(t, 8, avoid);
-    // it still holds the word's core
-    expect((48 * 48) / (rx * rx) + (17 * 17) / (ry * ry)).toBeLessThanOrEqual(1.0001);
-    // and is tighter at the sides than the free fit
-    const free = fitEllipse(t, 8, []);
-    expect(rx).toBeLessThan(free.rx);
+    const { rx, ry } = fitEllipse(t, 8, avoid, { textH: 50 });
+    expect(rx).toBeGreaterThanOrEqual(50 + 0.35 * 50 - 1e-9);
+    expect(ry).toBeGreaterThanOrEqual(25 + 0.35 * 50 - 1e-9);
+    // round the corners too
+    expect((56 * 56) / (rx * rx) + (31 * 31) / (ry * ry)).toBeLessThanOrEqual(1.0001);
+    // it does not grow into the lines above and below when it need not
+    expect(cy(t) + ry).toBeLessThan(380 + 25);
+  });
+});
+
+const cy = (t: { y: number; h: number }) => t.y + t.h / 2;
+
+describe("a zoom snapped to whole lines", () => {
+  const lines: [number, number, number, number][] = [
+    [0.05, 0.3, 0.5, 0.04],
+    [0.05, 0.36, 0.35, 0.04],
+    [0.05, 0.42, 0.45, 0.04],
+  ];
+  it("widens to take in the lines it shows whole, with no fade", () => {
+    const z = zoomWindow({ atMs: 0, region: [0.2, 0.36, 0.1, 0.04], textH: 0.03, lines }, 500, 1080)!;
+    const [x, , w] = z.window;
+    expect(z.fade).toBeUndefined();
+    expect(x).toBeLessThanOrEqual(0.05);
+    expect(x + w).toBeGreaterThanOrEqual(0.55);
+  });
+  it("fades the edge that cuts a line too long to fit, keeping the left edge", () => {
+    const long: [number, number, number, number][] = [
+      [0.02, 0.5, 0.96, 0.02],
+      [0.02, 0.53, 0.9, 0.02],
+    ];
+    const z = zoomWindow({ atMs: 0, region: [0.1, 0.5, 0.1, 0.02], textH: 0.02, lines: long }, 500, 1080)!;
+    expect(z.window[0]).toBeLessThanOrEqual(0.02);
+    expect(z.fade?.right).toBe(CARD.zoom.fade);
+    expect(z.fade?.left).toBeUndefined();
+  });
+  it("moves its bottom edge off a line it would cut", () => {
+    const z = zoomWindow({ atMs: 0, region: [0.2, 0.3, 0.1, 0.04], textH: 0.04, lines }, 400, 1080)!;
+    const bottom = z.window[1] + z.window[3];
+    for (const l of lines) expect(bottom > l[1] && bottom < l[1] + l[3]).toBe(false);
+  });
+});
+
+describe("an arrow near the card's edge", () => {
+  it("stays on the card, coming from the side with room", () => {
+    const space = { x: 0, y: 0, w: 900, h: 400 };
+    const p: MarkProps = { kind: "arrow", on: "c", target: [0.82, 0.45, 0.15, 0.06] };
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const s = markShape(p, space, seed)!;
+      for (const st of s.strokes)
+        for (const [x, y] of st.pts) {
+          expect(x).toBeGreaterThan(0);
+          expect(x).toBeLessThan(900);
+          expect(y).toBeGreaterThan(0);
+          expect(y).toBeLessThan(400);
+        }
+    }
   });
 });

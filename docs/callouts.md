@@ -36,7 +36,7 @@ An image file (png, jpg or webp). Paths resolve like `img` and `shot`; a bare `s
 | `radius=` | 14 | Corner radius in px at 1080p. |
 | `shadow=` | `on` | `off` drops both the shadow and the hairline edge. |
 
-**Zoom to the marks.** A card with marks on it zooms to them. The card's frame stays where it is, and the image inside moves in to the region the marks cover. It goes far enough that their text is 3.2% of the frame height, up to 2.4×, keeping the region and some room around it in view. The move takes 0.6 s and lands just as the first mark starts to draw. With less time than that after the card arrives, the card opens already zoomed. Marks whose text is already big enough need no zoom (less than 1.15× is skipped).
+**Zoom to the marks.** A card with marks on it zooms to them. The card's frame stays where it is, and the image inside moves in to the region the marks cover, with room for the marks themselves. It aims for text 3.2% of the frame height (up to 2.4×), then snaps to whole lines using the OCR line boxes. Every line the window takes in is kept whole across, and the window widens (zooming out, down to text 2.4% tall) until they fit. Its top and bottom edges move off any line they would cut. When a line is still too long, the window keeps its left edge and fades out the edge that cuts the line over 5% of the card, so the cut reads as a zoom and not as a crop. The move takes 0.6 s and lands just as the first mark starts to draw. With less time than that after the card arrives, the card opens already zoomed. Less than 1.15× is skipped.
 
 The card is drawn on its own layer, over the camera and under captions. Two cards may overlap in time; the later one draws on top.
 
@@ -57,7 +57,7 @@ The card is drawn on its own layer, over the camera and under captions. Two card
 
 A mark that ends before its card fades out over 0.2 s.
 
-A circle is fitted to the words around its target. It has to hold the word's core (it may graze the first and last letters and the ascenders, as a hand-drawn ring does). Among the ellipses that do, it takes the one whose ring crosses the fewest neighbouring letters, so it slips between the words on the line instead of cutting through them. An arrow's tail likewise picks the direction that keeps its shaft off other words and on the card.
+A circle (or box) keeps at least 0.35 text heights clear of its target. When the text sits on a shape of its own, a pill, badge or button whose fill differs from the page, that shape is the target, so the ring goes round the pill and never through it. Among the ellipses that do, it takes the one whose ring crosses the fewest neighbouring words and stays on the card. In a tight line it may still cross a neighbouring glyph. An arrow stays wholly on the card: its tail tries every direction (so it flips to the side with room), keeps off other words, and is shortened if nothing fits.
 
 ## OCR
 

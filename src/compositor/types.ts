@@ -173,6 +173,8 @@ export interface DrawOp {
   rotation?: number;
   /** `src` is a still image (png, jpeg): srcFrame and srcTimeMs are 0 */
   still?: boolean;
+  /** edges faded out, each a fraction of the picture's width or height (a zoomed screenshot whose lines run on) */
+  fade?: { left?: number; right?: number; top?: number; bottom?: number };
   /** a second clip, in the op's own unrotated space: the picture shows only inside it as well as inside dst */
   clip?: RoundClip;
   /** the opacity layers the op is drawn in, outermost first (see OpLayer) */

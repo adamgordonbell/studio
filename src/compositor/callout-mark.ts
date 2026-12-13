@@ -36,6 +36,8 @@ export interface MarkProps {
   card?: CardEntry;
   /** what is under the target is light (a white page): a highlighter multiplies there */
   light?: boolean;
+  /** the text's own height when the target is the shape it sits on (a pill): fractions of the space */
+  textH?: number;
   /** the other words round it (OCR, fractions of the space): an arrow keeps its shaft off them, a circle its ring */
   avoid?: [number, number, number, number][];
 }
@@ -114,10 +116,18 @@ interface Target {
  * does); among the ellipses that do, the one whose ring (pen width included) crosses the fewest neighbouring
  * letters wins, and then the one closest to a natural fit: a pad of about half the text height all round.
  */
-export function fitEllipse(t: Target, w: number, avoid: Target[]): { rx: number; ry: number } {
+export function fitEllipse(
+  t: Target,
+  w: number,
+  avoid: Target[],
+  o: { textH?: number; space?: Target } = {},
+): { rx: number; ry: number } {
   const cx = t.x + t.w / 2;
   const cy = t.y + t.h / 2;
-  const h = t.h;
+  // the text's height: given when the target is a shape round the text (a pill), else most of the box OCR gives
+  // (Vision's line boxes run from the ascenders to the descenders and a little past)
+  const h = o.textH ?? 0.75 * t.h;
+  const space = o.space;
   const near = avoid.filter(
     (a) =>
       !(a.x >= t.x - 1 && a.x + a.w <= t.x + t.w + 1 && a.y >= t.y - 1 && a.y + a.h <= t.y + t.h + 1) &&
@@ -125,40 +135,54 @@ export function fitEllipse(t: Target, w: number, avoid: Target[]): { rx: number;
       !(cx > a.x && cx < a.x + a.w && cy > a.y && cy < a.y + a.h) &&
       a.x < cx + t.w + 3 * h &&
       a.x + a.w > cx - t.w - 3 * h &&
-      a.y < cy + 3 * h &&
-      a.y + a.h > cy - 3 * h,
+      a.y < cy + t.h / 2 + 3 * h &&
+      a.y + a.h > cy - t.h / 2 - 3 * h,
   );
-  // the word's core: a ring may just graze its first and last letters and its ascenders, as a hand does
-  const core = { x: 0.48 * t.w, y: 0.34 * h };
+  // at least 0.35 text heights clear of the target's box at its sides, top and bottom, and round its corners
+  const clear = 0.35 * h;
+  const core = { x: t.w / 2 + 0.12 * h, y: t.h / 2 + 0.12 * h };
   const half = w / 2 + 1;
   let best: { rx: number; ry: number; cost: number } | undefined;
   for (let i = 0; i <= 20; i++) {
-    const rx = t.w / 2 + Math.max(4, h * (0.04 + 0.06 * i));
+    const rx = t.w / 2 + Math.max(clear, 4) + h * 0.06 * i;
     // the smallest ry that holds the core's corners at this rx
     const q = 1 - (core.x * core.x) / (rx * rx);
     if (q <= 0.05) continue;
     const ryMin = core.y / Math.sqrt(q);
     for (let j = 0; j <= 14; j++) {
-      const ry = Math.max(ryMin, h / 2 + 4) * (1 + 0.05 * j);
+      const ry = Math.max(ryMin, t.h / 2 + clear) * (1 + 0.05 * j);
       let hits = 0;
+      let off = 0;
       for (let k = 0; k < 72; k++) {
         const a = (k / 72) * 2 * Math.PI;
         const x = cx + rx * Math.cos(a);
         const y = cy + ry * Math.sin(a);
         if (near.some((b) => x > b.x - half && x < b.x + b.w + half && y > b.y - half && y < b.y + b.h + half)) hits++;
+        // off the card: the ring would be cut by its edge
+        if (
+          space &&
+          (x < space.x + half || x > space.x + space.w - half || y < space.y + half || y > space.y + space.h - half)
+        )
+          off++;
       }
-      const natural = Math.abs(rx - t.w / 2 - 0.5 * h) / h + Math.abs(ry - h / 2 - 0.45 * h) / h;
-      const cost = hits + 1.5 * natural;
+      const natural = Math.abs(rx - t.w / 2 - 0.45 * h) / h + Math.abs(ry - t.h / 2 - 0.4 * h) / h;
+      const cost = hits + 5 * off + 1.5 * natural;
       if (!best || cost < best.cost) best = { rx, ry, cost };
     }
   }
-  return best ?? { rx: t.w / 2 + 0.6 * h, ry: h / 2 + 0.45 * h };
+  return best ?? { rx: t.w / 2 + 0.6 * h, ry: t.h / 2 + 0.45 * h };
 }
 
-function circleShape(t: Target, w: number, avoid: Target[], r: () => number): Shape {
+function circleShape(
+  t: Target,
+  w: number,
+  avoid: Target[],
+  fit: { textH?: number; space?: Target },
+  r: () => number,
+): Shape {
   const cx = t.x + t.w / 2;
   const cy = t.y + t.h / 2;
-  const { rx, ry } = fitEllipse(t, w, avoid);
+  const { rx, ry } = fitEllipse(t, w, avoid, fit);
   const start = (-150 + (r() - 0.5) * 30) * (Math.PI / 180);
   const sweep = (2 * Math.PI * (380 + r() * 25)) / 360;
   const n = 120;
@@ -266,24 +290,51 @@ function edgeToward(t: Target, from: Pt, gap: number): Pt {
  * shaft off other text (`avoid`, the OCR lines round it) and inside the space, a little preferring a level
  * approach. Each candidate direction is scored; the best one wins.
  */
-function arrowTail(t: Target, space: Target, avoid: Target[], len: number, gap: number): Pt {
+function arrowTail(t: Target, space: Target, avoid: Target[], len: number, gap: number, w: number): Pt {
+  // the whole arrow stays on the card, a margin in from its edge: one hanging off reads as a mistake. Every
+  // direction is tried (so it flips to the side with room); when none fits, it is shortened and tried again
+  let best = tailToward(t, space, avoid, len, gap, w);
+  for (let i = 0; i < 3 && best.out > 0; i++) {
+    len *= 0.75;
+    const shorter = tailToward(t, space, avoid, len, gap, w);
+    if (shorter.out < best.out || shorter.out === 0) best = shorter;
+  }
+  return best.tail;
+}
+
+function tailToward(
+  t: Target,
+  space: Target,
+  avoid: Target[],
+  len: number,
+  gap: number,
+  w: number,
+): { tail: Pt; out: number } {
   const cx = t.x + t.w / 2;
   const cy = t.y + t.h / 2;
   const size = Math.max(space.w, space.h);
-  // the tail stays on the card: one hanging off its edge reads as a mistake
-  const slack = 0.02 * size;
+  const slack = -(0.03 * size + w);
   const others = avoid.filter((a) => !(a.x < t.x + t.w && t.x < a.x + a.w && a.y < t.y + t.h && t.y < a.y + a.h));
-  let best: { tail: Pt; score: number } | undefined;
+  let best: { tail: Pt; score: number; out: number } | undefined;
   for (const deg of [-30, 30, -50, 50, 0, 150, -150, 130, -130, 180, -90, 90, -70, 70, -110, 110]) {
     const a = (deg * Math.PI) / 180;
     const dir: Pt = [Math.cos(a), Math.sin(a)];
     const start = edgeToward(t, [cx + dir[0] * 1e4, cy + dir[1] * 1e4], gap);
     const tail: Pt = [start[0] + dir[0] * len, start[1] + dir[1] * len];
+    // the tail, and the shaft's bow (its middle pushed out a sixth of its length, either way)
+    const outOf = (q: Pt) =>
+      Math.max(0, space.x - slack - q[0]) +
+      Math.max(0, q[0] - (space.x + space.w + slack)) +
+      Math.max(0, space.y - slack - q[1]) +
+      Math.max(0, q[1] - (space.y + space.h + slack));
+    const mid: Pt = [(start[0] + tail[0]) / 2, (start[1] + tail[1]) / 2];
+    const bow = 0.08 * len;
     const out =
-      Math.max(0, space.x - slack - tail[0]) +
-      Math.max(0, tail[0] - (space.x + space.w + slack)) +
-      Math.max(0, space.y - slack - tail[1]) +
-      Math.max(0, tail[1] - (space.y + space.h + slack));
+      outOf(tail) +
+      Math.min(
+        outOf([mid[0] - dir[1] * bow, mid[1] + dir[0] * bow]),
+        outOf([mid[0] + dir[1] * bow, mid[1] - dir[0] * bow]),
+      );
     let crossings = 0;
     for (let i = 1; i <= 12; i++) {
       const x = start[0] + ((tail[0] - start[0]) * i) / 12;
@@ -291,9 +342,9 @@ function arrowTail(t: Target, space: Target, avoid: Target[], len: number, gap: 
       if (others.some((o) => x > o.x - 4 && x < o.x + o.w + 4 && y > o.y - 4 && y < o.y + o.h + 4)) crossings++;
     }
     const score = out * 10 + crossings * 3 + 0.4 * Math.abs(Math.sin(a)) + (Math.abs(deg) === 90 ? 1 : 0);
-    if (!best || score < best.score) best = { tail, score };
+    if (!best || score < best.score) best = { tail, score, out };
   }
-  return best!.tail;
+  return { tail: best!.tail, out: best!.out };
 }
 
 function arrowShape(
@@ -309,14 +360,24 @@ function arrowShape(
   const reach = Math.min(Math.max(0.24 * size, 110), 300);
   const gap = t ? Math.max(10, 0.35 * t.h) : 0;
   const aim: Pt = tip0 ?? [t!.x + t!.w / 2, t!.y + t!.h / 2];
-  const tail: Pt = from ?? (t ? arrowTail(t, space, avoid, reach, gap) : [aim[0] - reach * 0.8, aim[1] - reach * 0.6]);
+  const tail: Pt =
+    from ?? (t ? arrowTail(t, space, avoid, reach, gap, w) : [aim[0] - reach * 0.8, aim[1] - reach * 0.6]);
   const tip: Pt = tip0 ?? edgeToward(t!, tail, gap);
   const dx = tip[0] - tail[0];
   const dy = tip[1] - tail[1];
   const len = Math.hypot(dx, dy) || 1;
-  // a gentle curve: the control point off the middle, to the side the arrow bends
-  const bend = (r() < 0.5 ? -1 : 1) * 0.16 * len;
-  const ctrl: Pt = [tail[0] + dx / 2 - (dy / len) * bend, tail[1] + dy / 2 + (dx / len) * bend];
+  // a gentle curve, bowing to whichever side keeps the shaft on the card
+  const ctrlFor = (sign: number): Pt => [
+    tail[0] + dx / 2 - (dy / len) * sign * 0.16 * len,
+    tail[1] + dy / 2 + (dx / len) * sign * 0.16 * len,
+  ];
+  const onCard = (q: Pt) => {
+    const bulge: Pt = [(q[0] + (tail[0] + tip[0]) / 2) / 2, (q[1] + (tail[1] + tip[1]) / 2) / 2];
+    return bulge[0] > space.x && bulge[0] < space.x + space.w && bulge[1] > space.y && bulge[1] < space.y + space.h;
+  };
+  let sign = r() < 0.5 ? -1 : 1;
+  if (!onCard(ctrlFor(sign)) && onCard(ctrlFor(-sign))) sign = -sign;
+  const ctrl = ctrlFor(sign);
   const wob = wobble(r, 1.3);
   const n = 60;
   const shaft: Pt[] = [];
@@ -380,7 +441,13 @@ export function markShape(p: MarkProps, space: Target, seed: number): Shape | un
   if (!t) return undefined;
   switch (p.kind) {
     case "circle":
-      return circleShape(t, p.width ?? MARK.width.circle * scale, (p.avoid ?? []).map(map), r);
+      return circleShape(
+        t,
+        p.width ?? MARK.width.circle * scale,
+        (p.avoid ?? []).map(map),
+        { space, ...(p.textH ? { textH: p.textH * space.h } : {}) },
+        r,
+      );
     case "underline":
       return underlineShape(t, p.width ?? MARK.width.underline * scale, r);
     case "box":
@@ -433,6 +500,7 @@ function inView(p: MarkProps, v: [number, number, number, number]): MarkProps {
     ...(p.to ? { to: pt(p.to) } : {}),
     ...(p.from ? { from: pt(p.from) } : {}),
     ...(p.avoid ? { avoid: p.avoid.map(box) } : {}),
+    ...(p.textH ? { textH: p.textH / v[3] } : {}),
   };
 }
 

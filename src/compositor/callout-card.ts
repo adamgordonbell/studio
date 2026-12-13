@@ -43,7 +43,13 @@ export interface CardProps {
   faces?: Record<string, TypeFaceSample[]>;
   /** zoom to the marks: when the first starts (composition ms), the region they cover and their smallest text
    *  height, both fractions of the shown part (src/callouts/resolve.ts) */
-  zoom?: { atMs: number; region: [number, number, number, number]; textH: number };
+  zoom?: {
+    atMs: number;
+    region: [number, number, number, number];
+    textH: number;
+    /** the text lines OCR read in the shown part (fractions of it): the window snaps to whole lines */
+    lines?: [number, number, number, number][];
+  };
 }
 
 /** Just what the card's geometry needs of its entry: a mark carries a copy of its card's (src/callouts/resolve.ts). */
@@ -82,7 +88,7 @@ export const CARD = {
   slideBlur: { scale: 0.35, max: 14 },
   /** zoom to the marks: text this tall of the frame's height, at most `max`×, not for less than `min`×; the
    *  region kept in view with `pad` (of the shown part, or `padText` text heights if more) round it; `s` to move */
-  zoom: { textH: 0.032, max: 2.4, min: 1.15, pad: 0.05, padText: 2.2, s: 0.6 },
+  zoom: { textH: 0.032, minTextH: 0.024, max: 2.4, min: 1.15, pad: 0.05, padText: 2.2, s: 0.6, fade: 0.05 },
   fade: { s: 0.25 },
   popOut: { s: 0.2, to: 0.94 },
 } as const;
@@ -95,6 +101,8 @@ export interface CardLayout {
   side: "left" | "right" | "center";
   /** the part of the shown image in view once zoomed to the marks (fractions of it), when it zooms */
   zoomTo?: [number, number, number, number];
+  /** the zoomed card's edges that cut lines of text, faded out (fractions of the card) */
+  zoomFade?: EdgeFade;
 }
 
 export interface CardState {
@@ -114,6 +122,15 @@ export interface CardState {
   scale: number;
   /** the part of the layout's crop in view this frame (fractions of it): [0,0,1,1] until it zooms to its marks */
   view: [number, number, number, number];
+  /** the edges faded out this frame (a zoom that cuts lines) */
+  fade?: EdgeFade;
+}
+
+export interface EdgeFade {
+  left?: number;
+  right?: number;
+  top?: number;
+  bottom?: number;
 }
 
 const layouts = new WeakMap<object, CardLayout>();
@@ -129,7 +146,13 @@ export function cardLayout(e: CardEntry, c: CardContext): CardLayout | undefined
   const [fx, fy, fw, fh] = p.crop ?? [0, 0, 1, 1];
   const crop = rect(fx * info.width, fy * info.height, fw * info.width, fh * info.height);
   const lay = layoutCard(p, crop, faceBox(p, e, c), c.width, c.height);
-  if (p.zoom) lay.zoomTo = zoomWindow(p.zoom, lay.box.h, c.height);
+  if (p.zoom) {
+    const z = zoomWindow(p.zoom, lay.box.h, c.height);
+    if (z) {
+      lay.zoomTo = z.window;
+      if (z.fade) lay.zoomFade = z.fade;
+    }
+  }
   layouts.set(e.props, lay);
   return lay;
 }
@@ -194,39 +217,87 @@ export function layoutCard(p: CardProps, crop: Rect, face: Rect | undefined, W: 
 }
 
 /**
- * The window to zoom to: the marks' region in the middle, as far in as puts their text at CARD.zoom.textH of the
- * frame's height while the region and its padding stay in view. Undefined when that is hardly a zoom.
+ * The window to zoom to: about the marks' region, as far in as puts their text at CARD.zoom.textH of the frame's
+ * height, then snapped to whole lines. Each line the window takes in is kept whole across, the window widening
+ * (zooming out, down to text CARD.zoom.minTextH tall) until they fit; above and below, its edges move off any line
+ * they would cut. When even the widest window cuts a line, that edge is faded out. Undefined when that is hardly a
+ * zoom.
  */
 export function zoomWindow(
   z: NonNullable<CardProps["zoom"]>,
   boxH: number,
   H: number,
-): [number, number, number, number] | undefined {
+): { window: [number, number, number, number]; fade?: EdgeFade } | undefined {
   const Z = CARD.zoom;
   const [rx, ry, rw, rh] = z.region;
   const pad = Math.max(Z.pad, Z.padText * z.textH);
   const fit = Math.min(1 / (rw + 2 * pad), 1 / (rh + 2 * pad));
-  const want = (Z.textH * H) / Math.max(1e-6, z.textH * boxH);
-  const k = Math.min(Z.max, want, fit);
-  if (k < Z.min) return undefined;
-  const w = 1 / k;
-  // text runs left to right from a margin: when the region fits with the left edge in view, keep that edge, so
-  // lines are cut only where they run on (on the right), never mid-word at both ends
-  const x = rx + rw + pad <= w ? 0 : Math.min(Math.max(rx + rw / 2 - w / 2, 0), 1 - w);
-  const y = Math.min(Math.max(ry + rh / 2 - w / 2, 0), 1 - w);
-  return [x, y, w, w];
+  const scaleFor = (textH: number) => (textH * H) / Math.max(1e-6, z.textH * boxH);
+  const kWant = Math.min(Z.max, scaleFor(Z.textH), fit);
+  if (kWant < Z.min) return undefined;
+  const kLeast = Math.max(Z.min, Math.min(kWant, scaleFor(Z.minTextH)));
+  const lines = z.lines ?? [];
+  const clampTo = (v: number, w: number) => Math.min(Math.max(v, 0), 1 - w);
+  let last: { window: [number, number, number, number]; fade?: EdgeFade } | undefined;
+  for (let k = kWant; k >= kLeast - 1e-9; k *= 0.96) {
+    const w = 1 / k;
+    const y = snapY(clampTo(ry + rh / 2 - w / 2, w), w, lines, [ry, ry + rh]);
+    // the lines the window takes in (most of their height inside it), and how wide they run
+    const taken = lines.filter((l) => Math.min(l[1] + l[3], y + w) - Math.max(l[1], y) > 0.5 * l[3]);
+    const left = Math.min(rx, ...taken.map((l) => l[0]));
+    const right = Math.max(rx + rw, ...taken.map((l) => l[0] + l[2]));
+    const margin = 0.01;
+    if (right - left + 2 * margin <= w) {
+      const x = clampTo(Math.min(Math.max(rx + rw / 2 - w / 2, right + margin - w), left - margin), w);
+      return { window: [x, y, w, w] };
+    }
+    // too long to fit: keep the left edge in view when the region allows, fade the edges that cut a line
+    const x = rx + rw + pad <= w ? clampTo(left - margin, w) : clampTo(rx + rw / 2 - w / 2, w);
+    const fade: EdgeFade = {};
+    if (taken.some((l) => l[0] < x - 1e-3)) fade.left = Z.fade;
+    if (taken.some((l) => l[0] + l[2] > x + w + 1e-3)) fade.right = Z.fade;
+    last = { window: [x, y, w, w], ...(fade.left || fade.right ? { fade } : {}) };
+  }
+  return last;
 }
 
-/** The part of the shown image in view at `tMs`: all of it, then easing in to the marks' window. */
-function cardView(e: CardEntry, lay: CardLayout, tMs: number): [number, number, number, number] {
+/**
+ * The window's top moved so that neither of its edges cuts through a line of text, if it can be without losing
+ * the marks' rows `[top, bottom]`: off a cut line at the bottom by moving up above it (or down past it), then the
+ * same at the top. Unchanged when no move works.
+ */
+function snapY(y: number, w: number, lines: [number, number, number, number][], keep: [number, number]): number {
+  const gap = 0.004;
+  const cuts = (yy: number, edge: number) => lines.find((l) => l[1] < edge - 1e-4 && l[1] + l[3] > edge + 1e-4);
+  const ok = (yy: number) => yy >= 0 && yy + w <= 1 && keep[0] >= yy && keep[1] <= yy + w;
+  let out = y;
+  const bottom = cuts(out, out + w);
+  if (bottom) {
+    const up = bottom[1] - gap - w;
+    const down = bottom[1] + bottom[3] + gap - w;
+    if (ok(up) && !cuts(up, up)) out = up;
+    else if (ok(down) && !cuts(down, down)) out = down;
+  }
+  const top = cuts(out, out);
+  if (top) {
+    const down = top[1] + top[3] + gap;
+    const up = top[1] - gap;
+    if (ok(down) && !cuts(down, down + w)) out = down;
+    else if (ok(up) && !cuts(up, up + w)) out = up;
+  }
+  return out;
+}
+
+/** How far the card has zoomed to its marks at `tMs` (0..1), and the part of the shown image in view then. */
+function cardZoom(e: CardEntry, lay: CardLayout, tMs: number): { k: number; view: [number, number, number, number] } {
   const to = lay.zoomTo;
   const z = e.props.zoom;
-  if (!to || !z) return [0, 0, 1, 1];
+  if (!to || !z) return { k: 0, view: [0, 0, 1, 1] };
   const t1 = z.atMs - 50;
   const t0 = Math.max(e.startMs + CARD.pop.s * 1000, t1 - CARD.zoom.s * 1000);
   // too little time to move before the mark: open zoomed
   const k = t1 - t0 < 250 ? 1 : easeInOutCubic(clamp01((tMs - t0) / (t1 - t0)));
-  return [to[0] * k, to[1] * k, 1 + (to[2] - 1) * k, 1 + (to[3] - 1) * k];
+  return { k, view: [to[0] * k, to[1] * k, 1 + (to[2] - 1) * k, 1 + (to[3] - 1) * k] };
 }
 
 /** The card at composition time `tMs`, or null when it is not on screen. */
@@ -292,14 +363,30 @@ export function cardState(e: CardEntry, tMs: number, c: CardContext): CardState 
     blur = sig && { sigmaX: Math.min(B.max, sig.sigmaX), sigmaY: Math.min(B.max, sig.sigmaY) };
   }
   const dim = (p.dim ?? 0) * Math.min(inP, outP);
-  const view = cardView(e, lay, tMs);
+  const { k: zk, view } = cardZoom(e, lay, tMs);
+  const zf = lay.zoomFade;
+  const fade: EdgeFade | undefined =
+    zf && zk > 0
+      ? Object.fromEntries(Object.entries(zf).map(([side, v]) => [side, Math.round(v * zk * 1000) / 1000]))
+      : undefined;
   const crop = rect(
     lay.crop.x + view[0] * lay.crop.w,
     lay.crop.y + view[1] * lay.crop.h,
     view[2] * lay.crop.w,
     view[3] * lay.crop.h,
   );
-  return { dst, box: lay.box, crop, rotation, opacity: clamp01(opacity), blur, dim, scale, view };
+  return {
+    dst,
+    box: lay.box,
+    crop,
+    rotation,
+    opacity: clamp01(opacity),
+    blur,
+    dim,
+    scale,
+    view,
+    ...(fade ? { fade } : {}),
+  };
 }
 
 /** How far the card is moved off its place at slide progress k (0 at rest, 1 fully off the frame). */
@@ -376,8 +463,10 @@ export function cardOps(
             blur: r3(CARD.shadow.blur * s.scale),
             color: CARD.shadow.color,
           },
-          border: { width: CARD.edge.width, color: CARD.edge.color },
+          // a faded edge has no hairline: the line would show where the picture has gone
+          ...(s.fade ? {} : { border: { width: CARD.edge.width, color: CARD.edge.color } }),
         }),
+    ...(s.fade ? { fade: s.fade } : {}),
     ...(s.rotation ? { rotation: r3(s.rotation) } : {}),
     still: true,
   };

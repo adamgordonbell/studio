@@ -16,7 +16,16 @@ import { msToFrame } from "../compositor/frames";
 import { probeSource, probeSources } from "../compositor/probe";
 import type { DrawOp, Sources } from "../compositor/types";
 import { sharedOutDir } from "../paths";
-import { findText, meanLuma, ocrFrame, ocrImage, OcrUnavailableError, textSummary, type Box } from "../tools/ocr";
+import {
+  backdrop,
+  findText,
+  meanLuma,
+  ocrFrame,
+  ocrImage,
+  OcrUnavailableError,
+  textSummary,
+  type Box,
+} from "../tools/ocr";
 import type { Composition, LayerEntry } from "../types/composition";
 
 type Props = Record<string, unknown>;
@@ -93,7 +102,10 @@ export function applyCallouts(composition: Composition, o: CalloutOptions): Comp
             b[2] / crop[2],
             b[3] / crop[3],
           ];
-          p.target = shown(found);
+          // a ring or box goes round the shape the text sits on (a pill, a button), never through it
+          const round = p.kind === "circle" || p.kind === "box" ? backdrop(file, found, ocr) : found;
+          p.target = shown(round);
+          if (round !== found) p.textH = Math.round(shown(found)[3] * 1e4) / 1e4;
           if (p.kind === "arrow" || p.kind === "circle")
             p.avoid = nearby(ocr.lines.flatMap((l) => l.words.map((w) => shown(w.box))));
           o.log?.(`Callouts: ${where} found "${text}" on ${on}`);
@@ -138,7 +150,9 @@ export function applyCallouts(composition: Composition, o: CalloutOptions): Comp
     }
     if (p.kind === "highlight" && p.light === undefined) p.light = false;
   }
-  for (const [card, ms] of onCard) zoomToMarks(card, ms);
+  // the card's lines, to snap its zoom to, when OCR has read it already (a mark found text on it)
+  for (const [card, ms] of onCard)
+    zoomToMarks(card, ms, ms.some(({ p }) => p.text) ? cardLines(card, o, analysisDir) : []);
   return composition;
 }
 
@@ -175,8 +189,30 @@ function autoWidth(c: LayerEntry, o: CalloutOptions, analysisDir: () => string):
   }
 }
 
-/** Stamp a card's zoom to its marks (compositor/callout-card.ts): when the first draws, the region they cover. */
-function zoomToMarks(card: LayerEntry, ms: { startMs: number; p: Props }[]): void {
+/** The text lines OCR reads in a card's shown part, as fractions of it (none without OCR). */
+function cardLines(card: LayerEntry, o: CalloutOptions, analysisDir: () => string): Box[] {
+  const cp = card.props as Props;
+  const crop = (cp.crop as Box | undefined) ?? [0, 0, 1, 1];
+  try {
+    const ocr = ocrImage(path.resolve(o.projectDir, cp.src as string), analysisDir());
+    const r = (n: number) => Math.round(n * 1e4) / 1e4;
+    return ocr.lines
+      .filter((l) => inside(l.box, crop))
+      .map((l) => {
+        const b = l.box;
+        return [(b[0] - crop[0]) / crop[2], (b[1] - crop[1]) / crop[3], b[2] / crop[2], b[3] / crop[3]].map(r) as Box;
+      });
+  } catch (err) {
+    if (!(err instanceof OcrUnavailableError)) throw err;
+    return [];
+  }
+}
+
+/**
+ * Stamp a card's zoom to its marks (compositor/callout-card.ts): when the first draws, the region they cover, and
+ * the card's lines of text, which the zoom snaps to.
+ */
+function zoomToMarks(card: LayerEntry, ms: { startMs: number; p: Props }[], lines: Box[]): void {
   const cp = card.props as Props;
   if (cp.markZoom === false) return;
   const boxes: Box[] = [];
@@ -184,8 +220,12 @@ function zoomToMarks(card: LayerEntry, ms: { startMs: number; p: Props }[]): voi
   for (const { p } of ms) {
     const t = p.target as Box | undefined;
     if (t) {
-      boxes.push(t);
-      textH = Math.min(textH, t[3]);
+      const th = (p.textH as number | undefined) ?? t[3];
+      // room for the mark itself round its target: a ring's clearance, an underline's drop below
+      const ring = p.kind === "circle" || p.kind === "box" ? 0.6 * th : 0;
+      const below = p.kind === "underline" ? 0.8 * th : ring;
+      boxes.push([t[0] - ring, t[1] - ring, t[2] + 2 * ring, t[3] + ring + below]);
+      textH = Math.min(textH, th);
     }
     for (const q of [p.to, p.from] as ([number, number] | undefined)[]) if (q) boxes.push([q[0], q[1], 0, 0]);
   }
@@ -198,7 +238,7 @@ function zoomToMarks(card: LayerEntry, ms: { startMs: number; p: Props }[]): voi
   const r = (n: number) => Math.round(n * 1e4) / 1e4;
   const props = {
     ...cp,
-    zoom: { atMs, region: [r(x0), r(y0), r(x1 - x0), r(y1 - y0)], textH: r(textH) },
+    zoom: { atMs, region: [r(x0), r(y0), r(x1 - x0), r(y1 - y0)], textH: r(textH), ...(lines.length ? { lines } : {}) },
   };
   card.props = props;
   for (const { p } of ms) (p.card as { props: Props }).props = props;

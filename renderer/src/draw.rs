@@ -5,14 +5,16 @@
 //! numbers (sigmas, radii, the grade's levels) are stated that way.
 use crate::color;
 use crate::decode::{Pool, Shown};
-use crate::drawlist::{Border, Caption, Effect, Fill, Frame, Header, Op, OpLayer, Picture, Radius, Shadow, R};
+use crate::drawlist::{
+    Border, Caption, EdgeFade, Effect, Fill, Frame, Header, Op, OpLayer, Picture, Radius, Shadow, R,
+};
 use crate::gpu::Backend;
 use crate::text::{self, Fonts};
 use anyhow::{anyhow, Result};
 use skia_safe::{
     canvas::{SaveLayerRec, SrcRectConstraint},
-    color_filters, image_filters, BlendMode, BlurStyle, Canvas, ClipOp, FilterMode, Image, MaskFilter, MipmapMode,
-    Paint, RRect, Rect, SamplingOptions, TileMode,
+    color_filters, image_filters, BlendMode, BlurStyle, Canvas, ClipOp, Color, FilterMode, Image, MaskFilter,
+    MipmapMode, Paint, Point, RRect, Rect, SamplingOptions, TileMode,
 };
 use std::collections::HashMap;
 
@@ -362,6 +364,10 @@ impl Renderer {
         } else {
             canvas.clip_rect(dst, ClipOp::Intersect, true);
         }
+        let fade = p.fade.as_ref().filter(|f| f.left > 0.0 || f.right > 0.0 || f.top > 0.0 || f.bottom > 0.0);
+        if fade.is_some() {
+            canvas.save_layer(&SaveLayerRec::default());
+        }
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
         if let Some(m) = &fx.grade {
@@ -412,6 +418,9 @@ impl Renderer {
                 &paint,
             );
         }
+        if let Some(f) = fade {
+            fade_edges(canvas, dst, f);
+        }
         canvas.restore_to_count(saved);
     }
 
@@ -427,6 +436,35 @@ impl Renderer {
         let laid = text::layout(c, &mut self.fonts, &mut |b| badges.get(b).cloned().flatten())?;
         text::draw(canvas, c, &laid);
         Ok(())
+    }
+}
+
+/// Fades what is drawn in the layer below out toward the box's edges: each faded side a ramp from clear at the edge
+/// to opaque a fraction of the box in.
+pub(crate) fn fade_edges(canvas: &Canvas, r: Rect, f: &EdgeFade) {
+    let sides = [
+        (f.left, Point::new(r.left, 0.0), Point::new(r.left + f.left * r.width(), 0.0)),
+        (f.right, Point::new(r.right, 0.0), Point::new(r.right - f.right * r.width(), 0.0)),
+        (f.top, Point::new(0.0, r.top), Point::new(0.0, r.top + f.top * r.height())),
+        (f.bottom, Point::new(0.0, r.bottom), Point::new(0.0, r.bottom - f.bottom * r.height())),
+    ];
+    for (amount, edge, inner) in sides {
+        if amount <= 0.0 {
+            continue;
+        }
+        let mut m = Paint::default();
+        m.set_blend_mode(BlendMode::DstIn);
+        #[allow(deprecated)]
+        m.set_shader(skia_safe::gradient_shader::linear(
+            (edge, inner),
+            &[Color::TRANSPARENT, Color::BLACK][..],
+            None,
+            TileMode::Clamp,
+            None,
+            None,
+        ));
+        // everywhere: past the ramp the shader is opaque, and DstIn leaves alone what it does not cover
+        canvas.draw_rect(Rect::from_ltrb(-1e5, -1e5, 1e5, 1e5), &m);
     }
 }
 
@@ -455,4 +493,33 @@ fn fill(canvas: &Canvas, f: &Fill) {
     p.set_anti_alias(true);
     canvas.draw_rrect(rrect(dst, &f.corner_radius, 0.0), &p);
     canvas.restore_to_count(saved);
+}
+
+#[cfg(test)]
+mod fade_tests {
+    use super::*;
+
+    #[test]
+    fn a_faded_edge_goes_clear_at_the_edge_and_stays_solid_inside() {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((40, 10)).unwrap();
+        let canvas = surface.canvas();
+        canvas.save_layer(&SaveLayerRec::default());
+        canvas.draw_rect(
+            Rect::from_xywh(0.0, 0.0, 40.0, 10.0),
+            &Paint::new(skia_safe::Color4f::new(1.0, 0.0, 0.0, 1.0), None),
+        );
+        fade_edges(canvas, Rect::from_xywh(0.0, 0.0, 40.0, 10.0), &EdgeFade { right: 0.25, ..Default::default() });
+        canvas.restore();
+        let img = surface.image_snapshot();
+        let alpha = |x: i32| {
+            let mut px = [0u8; 4];
+            let info = skia_safe::ImageInfo::new_n32_premul((1, 1), None);
+            assert!(img.read_pixels(&info, &mut px, 4, (x, 5), skia_safe::image::CachingHint::Allow));
+            px[3]
+        };
+        assert_eq!(alpha(5), 255);
+        assert_eq!(alpha(29), 255);
+        assert!(alpha(35) > 40 && alpha(35) < 215);
+        assert!(alpha(39) < 30);
+    }
 }

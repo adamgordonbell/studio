@@ -141,6 +141,21 @@ pub struct Picture {
     pub clip: Option<RoundClip>,
     #[serde(default)]
     pub layers: Vec<OpLayer>,
+    /// the picture's edges faded out, each this fraction of its width or height (a zoomed screenshot whose lines
+    /// run on past its edge)
+    pub fade: Option<EdgeFade>,
+}
+
+#[derive(Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct EdgeFade {
+    #[serde(default)]
+    pub left: f32,
+    #[serde(default)]
+    pub right: f32,
+    #[serde(default)]
+    pub top: f32,
+    #[serde(default)]
+    pub bottom: f32,
 }
 
 /// An opacity layer consecutive ops are drawn into together (CSS opacity on a container), outermost first on an op.

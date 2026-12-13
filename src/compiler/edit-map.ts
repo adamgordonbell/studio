@@ -121,6 +121,27 @@ export class EditMap implements TimeMap {
     return null;
   }
 
+  /**
+   * Per-time samples of the recording (face bounds, …) in composition time: one copy for each keep that plays it
+   * (a stretch played twice has its samples twice), none for the parts the cut leaves out, in composition order
+   * even when the keeps play the recording out of order. Each is stamped with its keep's composition range.
+   */
+  samplesToComposition<T extends { timeMs: number }>(samples: T[]): (T & { keepMs: [number, number] })[] {
+    const out: (T & { keepMs: [number, number] })[] = [];
+    // keeps are in composition order and their composition ranges are disjoint, so keep by keep, each keep's
+    // samples sorted, is composition order
+    const sorted = [...samples].sort((a, b) => a.timeMs - b.timeMs);
+    for (const k of this.keeps) {
+      const keepMs: [number, number] = [k.compositionStartMs, k.compositionEndMs];
+      for (const s of sorted) {
+        if (s.timeMs < k.sourceStartMs) continue;
+        if (s.timeMs >= k.sourceEndMs) break;
+        out.push({ ...s, timeMs: k.compositionStartMs + (s.timeMs - k.sourceStartMs), keepMs });
+      }
+    }
+    return out;
+  }
+
   /** Remap transcript captions through keeps. Words in gaps are dropped. Output is in composition order. */
   applyToTranscript(captions: TranscriptCaption[]): TranscriptCaption[] {
     const result: TranscriptCaption[] = [];

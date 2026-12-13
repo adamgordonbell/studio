@@ -221,11 +221,17 @@ function faceDelta(prev: FaceBoundsSample, curr: FaceBoundsSample): number {
   return Math.max(dx, dy);
 }
 
-/** Median face-centre movement between consecutive samples that both have a face; 0 when there are none. */
+/** Two samples either side of a cut's seam: different takes, so the face moving between them is the cut. */
+function acrossSeam(prev: FaceBoundsSample, curr: FaceBoundsSample): boolean {
+  return prev.keepMs?.[0] !== curr.keepMs?.[0];
+}
+
+/** Median face-centre movement between consecutive samples of one take that both have a face; 0 when there are none. */
 export function faceMotionMedian(samples: FaceBoundsSample[]): number {
   const deltas: number[] = [];
   for (let i = 1; i < samples.length; i++) {
     if (samples[i - 1].faces.length === 0 || samples[i].faces.length === 0) continue;
+    if (acrossSeam(samples[i - 1], samples[i])) continue;
     deltas.push(faceDelta(samples[i - 1], samples[i]));
   }
   if (deltas.length === 0) return 0;
@@ -339,6 +345,7 @@ export function detectFaceJumps(
       const curr = samples[i];
 
       if (prev.faces.length === 0 || curr.faces.length === 0) continue;
+      if (acrossSeam(prev, curr)) continue;
 
       const delta = faceDelta(prev, curr);
 

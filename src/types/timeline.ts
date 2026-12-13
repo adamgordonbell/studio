@@ -632,6 +632,9 @@ export type ZoomSegment = BreatheSegment | JumpSegment;
 export interface FaceBoundsSample {
   timeMs: number;
   faces: FaceBounds[];
+  /** After a cut: the stretch of output time [start, end) its piece of the recording plays in. A face is never
+   *  looked up, or compared, across the edge of that stretch: on the other side is another take. */
+  keepMs?: [number, number];
 }
 
 export interface FaceBoundsFile {

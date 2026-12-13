@@ -9,10 +9,10 @@ import { getDeckCacheDir, getOutDir } from "../paths";
 import { loadScript } from "../project";
 import path from "node:path";
 import { resolveExample, UsageError } from "../commands/common";
-import { faceBoundsFilename } from "../pipeline";
+import { loadFaceSamples } from "../pipeline";
 import { lintComposition } from "../planner/lint";
 import type { Composition } from "../types/composition";
-import type { FaceBoundsFile, FaceBoundsSample, Timeline } from "../types/timeline";
+import type { Timeline } from "../types/timeline";
 import { cmdDeckLayout } from "./deck-layout";
 
 /** motion lint <example> [--sheet f] [--json]: the deck options pass through to the deck checks. */
@@ -28,11 +28,9 @@ export function cmdLint(args: string[]): void {
   }
   const composition = JSON.parse(readFileSync(compPath, "utf-8")) as Composition;
   const timeline = JSON.parse(readFileSync(timelinePath, "utf-8")) as Timeline;
-  const faces: Record<string, FaceBoundsSample[]> = {};
-  for (const name of Object.keys(timeline.videos ?? {})) {
-    const f = path.join(outDir, faceBoundsFilename(name));
-    if (existsSync(f)) faces[name] = (JSON.parse(readFileSync(f, "utf-8")) as FaceBoundsFile).samples;
-  }
+  // the face bounds are in recording time and the composition in output time: a cut video's go through its cut
+  const projectDir = resolveExample(target);
+  const faces = loadFaceSamples(loadScript(projectDir).ast.videos, projectDir, outDir);
   const json = args.includes("--json");
   const warnings = lintComposition(composition, timeline.actions, faces);
   if (json) console.log(JSON.stringify({ composition: warnings }));

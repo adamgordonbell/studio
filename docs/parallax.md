@@ -32,6 +32,11 @@ evaluate(): the camera op ─▶ parallaxOps (src/compositor/parallax.ts)
            (+ 3 blur sigmas) and feathered 4 px; graded as the recording, × the window's match gain
    person  the camera's picture at the person's scale, through the matte       occluder, plane "person"
            eroded 1.5 px and feathered 1 px
+ with a near object (§ Near):
+   hide    the far plate at the room's geometry, through the near mask grown    occluder, plane "plate",
+           8 px and feathered 3, between room and plate                         after room
+   near    the plate as built, through the near mask eroded 1 px, at the        occluder, plane "near", last
+           near scale
 ```
 
 - **Scales.** The slow zoom's part of the scale (`breath`, from `zoomPartsAt` in `src/zoom.ts`) is split: the person
@@ -56,6 +61,9 @@ evaluate(): the camera op ─▶ parallaxOps (src/compositor/parallax.ts)
 - **Layers behind the person** (`behind=person`, [layers.md](layers.md)) sit between the room and the person: the
   occluder over them is the person plane again (`insertOccluders`), so text set behind the person rides at the room's
   depth. Captions and type in front ride with nothing: they are on the screen, not in the room.
+- **Near.** A static object in front of the person (a mic arm) is a third plane, in front of the person, at
+  `1 + (breath − 1)(1 + parallax)` and `1 + parallax` times the person's drift: as far past the person as the room
+  falls short of them, so at `parallax=0.3` it moves 1.3× the person. § Near.
 - **No plate, no matte frame, mid-switch:** the frame is the camera's one op, as the slow zoom drew it. Nothing
   breaks where analysis is missing; it just has no depth.
 
@@ -100,6 +108,33 @@ script: numpy, OpenCV) does the work.
    follows exposure drift over a long take. A new window only adds a match (`parallax-plate.py match`), it does not
    rebuild the plate.
 
+## Near
+
+A mic arm on a boom in front of the desk is nearer than the person, but the person matte leaves it in the room, so
+with two planes it moves less than the person: backwards. With `near=auto` (the default on any move with depth) the
+plate is searched for such a thing once, when it is built, by `scripts/plate-near.py`:
+
+1. **Depth** on the plate: Depth Anything V2 Small (relative depth; only a near/far split is used). The plate has no
+   person in it, so the nearest things left are in front of where they sit.
+2. **Near objects** are the parts past halfway from the room's median depth to its nearest point, kept when each is
+   at least 1% of the frame, was seen by the plate's samples (coverage > 0 over 80% of it: not something the image
+   model drew where the person sat), and is an object rather than a wall coming toward the camera: across its edge
+   the depth falls by at least 30% of the room-to-nearest range (a near wall ramps instead). On the pulumi take the mic
+   arm is kept (6.6% of the frame, step 0.52); on kubecon the side wall at the left edge is left in the room (step 0.05).
+3. **The room behind it**: the plate with the object painted out, a little past the mask (1% of the width), filled as
+   the plate's holes are, by the image model ("remove the microphone, its arm and mount") aligned and colour-matched,
+   else OpenCV. The pulumi fill came back 1.4 levels from the plate around it.
+
+Files, beside the plate: `<hash>.near.json` (what was found, or nothing), `<hash>.near.png` (the mask, grey, the
+plate's size) and `<hash>.plate.far.png` (the plate without it). Found again when the plate changes. Your own mask,
+white on the near object, goes beside the recording as `<recording>.near.png` and is used as it is (still painted
+out). `near=off` on the camera line keeps the object in the room.
+
+The near layer is a still (the plate's picture of the object), so an object that moves or that the person touches
+does not belong here; a static mic arm does. Its mask is a still matte (`MatteRef.still`), read once like a still
+picture. A layer behind the person is drawn under it too: the near layer comes again after the person
+(`insertOccluders`).
+
 ## Cost
 
 Measured 2026-12-12 on the Intel i9 / Radeon Pro 5500M, with other agents' renders running (load average 50–110),
@@ -120,6 +155,10 @@ Render, native, a clip at 1920 × 1080 from the proxy, end to end (pipeline chec
 | kubecon shot 1, 581 frames | 45 s (12.9 fps) | 59 s (9.8 fps)       | 70 s (8.3 fps)         |
 | pulumi shot 2, 574 frames  | 29 s (19.8 fps) | 32 s (17.9 fps)      | 42 s (13.7 fps)        |
 
+Near (once per plate, pulumi): Depth Anything V2 Small 15–60 s on the CPU (model load and the machine's load; 6 s
+unloaded), the image model's fill 17 s; 40 s at compile in all. A near layer adds two still-masked plate draws per
+frame; the pulumi shot's clips (238 frames) took 30–41 s for every variant under load, the near layer in the noise.
+
 A move with depth draws the camera's picture twice (room and person), a still plate, and a matte frame twice through
 morphology filters; `dof=` adds a content blur on two full-frame layers. Roughly 10–30% more render time for B and
 45–60% for C on these clips; the 238-frame pulumi shot 1 took 13 s in all three. A 4K render pays the same ratios
@@ -137,10 +176,24 @@ moving through the room, or a flat zoom" 1–5) on one shot from each demo take,
 | D `camera push amount=0.10 parallax=0.6`    | 4       | 3      |
 | E `camera push parallax=0.3 drift=0.025`    | 2–3     | 2      |
 
-No artefacts seen in any. On kubecon the order is the one the planes predict. On pulumi it is not: the judge read the
-mic arm as the nearest thing and scored scale by it, and the mic is in the room plane (see Limits), so the stills
-rewarded the flat zoom. A drift with no turn read as a pan. The defaults stay at 0.06 and 0.3, the subtle end; for a
-move people should notice, `amount=0.10 parallax=0.6` held up with no artefacts on both takes.
+No artefacts seen in any. On kubecon the order is the one the planes predict. On pulumi it was not: the judge read the
+mic arm as the nearest thing and scored scale by it, and the mic was then in the room plane, so the stills rewarded
+the flat zoom. A drift with no turn read as a pan.
+
+Pulumi again with the mic arm as a near layer (§ Near), the same judge, five samples shuffled, the v1 renders as
+controls:
+
+| Variant                       | realism | artefacts                                                      |
+| ----------------------------- | ------- | -------------------------------------------------------------- |
+| A slow zoom                   | 2–3     | none                                                           |
+| B parallax 0.3, no near layer | 1–2     | none                                                           |
+| B parallax 0.3 + near         | 3       | none                                                           |
+| D parallax 0.6, no near layer | 2       | none ("the nearest thing moves no more than in the flat zoom") |
+| D parallax 0.6 + near         | 4       | the arm's strap leaving the frame edge (real, not a defect)    |
+
+D + near was its pick: "the only one where near things clearly move more than far things". With the near layer D
+wins on both takes. The defaults stay at 0.06 and 0.3, the subtle end the brief asked for; for a move people should
+notice, `camera push amount=0.10 parallax=0.6` held up with no artefacts on both.
 
 ## Preview
 
@@ -152,13 +205,13 @@ clips and renders draw it in depth. Adding mattes to the preview means a decoder
 ## Limits
 
 - **Locked-off shots only.** A camera that moved, a handheld shot or a pan is refused (drawn flat), not tracked.
-- **Two planes.** The room is one flat plane; a desk in the foreground or a near shelf moves with the far wall.
-  § Depth below.
+- **Two planes and a near one.** The room is one flat plane; a near shelf moves with the far wall. Only an object
+  clearly in front of the room becomes the near plane. § Depth below.
 - **One person.** Vision's person matte takes everyone in frame as one person; an object the person holds is in or out
   of the matte as Vision decides (a mug usually in, a mic arm usually out).
-- **A near object the matte leaves out** (the pulumi take's mic arm, at the frame's left edge) is part of the room:
-  it moves less than the person and goes out of focus with the room under `dof=`, though it is nearer than they are.
-  A mic matte (SAM 3, docs/layers.md § Limits) would let it ride at its own depth.
+- **Near objects are stills.** A mic arm found on the plate moves as its own plane (§ Near), but from the plate's
+  picture of it: a mic that is moved during the take, or a hand on it, is wrong in that stretch. A near object
+  joined to the person (a desk under their arms) is not searched for in the person's area.
 - **The person's shadow on the wall** moves with the room, not with the person. Small at 30% parallax.
 - **Plate band.** Without `dof=`, a band a few px wide around the person shows plate rather than live room; where the
   room is busy (a monitor playing video behind the person) that band is still. Under `dof=` it is soft and wider.

@@ -502,12 +502,13 @@ The numbers are plain numbers. Each `caption-style` line is the whole state, lik
 
 On a locked-off desk shot, `parallax=` makes the slow zoom a 2.5D dolly: the person (the recording through its person matte) takes the whole zoom and the room behind (the recording, with a clean plate of the room where the person is) takes `1 − parallax` of it, so the person comes forward against the room. Native engine only; Remotion and the native preview draw it as the plain slow zoom. How it works, what it costs and what it cannot do: [parallax.md](parallax.md).
 
-| Argument           | Does                                                                                                                                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `parallax=`        | 0–1: how much less the room moves than the person (0.2–0.4 reads as a camera move; 0 is one plane)                                       |
-| `dof=on\|off\|<n>` | the room out of focus: `on` is a Gaussian sigma of 5 px on a 1080-tall frame, a number sets it (0–40)                                    |
-| `rack=<s>`         | the room starts sharp and goes out of focus over this many seconds from the start of the camera window (needs `dof=`)                    |
-| `drift=x[,y]`      | the person travels this fraction of the frame across the move, the room `1 − parallax` as far; held so neither uncovers the frame's edge |
+| Argument           | Does                                                                                                                                                                                                                         |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parallax=`        | 0–1: how much less the room moves than the person (0.2–0.4 reads as a camera move; 0 is one plane)                                                                                                                           |
+| `dof=on\|off\|<n>` | the room out of focus: `on` is a Gaussian sigma of 5 px on a 1080-tall frame, a number sets it (0–40)                                                                                                                        |
+| `rack=<s>`         | the room starts sharp and goes out of focus over this many seconds from the start of the camera window (needs `dof=`)                                                                                                        |
+| `drift=x[,y]`      | the person travels this fraction of the frame across the move, the room `1 − parallax` as far; held so neither uncovers the frame's edge                                                                                     |
+| `near=auto\|off`   | a static object nearer than the person (a mic arm), found on the plate, moves `1 + parallax` as far as the person, in front of them; `auto` (the default) when one over 1% of the frame is found, `off` keeps it in the room |
 
 They go on `camera push` and `camera slowZoom` (breathing or `breathe=off`), as a directive or as a cue; `camera push amount=0 dof=on` blurs the room with no move. A camera window with any of them asks compile for the person matte over the stretches it plays and for a clean plate of the room (both cached per recording). A recording whose camera moved during the take is drawn as the plain slow zoom, with a warning.
 

@@ -309,7 +309,7 @@ If a bold phrase can't be found in the transcript, the compiler should error (or
 
 Verbs attach to anchors with the syntax `[n]: verb target key=value...`. The canonical list of verbs and their parameters is the `Action` union type in [`src/types/timeline.ts`](../src/types/timeline.ts) and the verb registry in [`src/verb-registry.ts`](../src/verb-registry.ts).
 
-Available verbs: `shot`, `sync`, `focus`, `img`, `overlay`, `sfx`, `jump`, `jump-hold`, `title`, `type` ([editorial type](editorial-type.md)), `name-card`, `lower-third`, `info-card`, `confetti`, `speedometer`, `title-card`, `sequence`, `compare`, `transition`, `stack`, `list`, `LIST`, `list-section-intro`, `definition`, `gauge`, `badge`, the deck verbs `slide`, `step` and `click` ([Slide decks](#slide-decks)), and the kit verbs `graphic` and `beat` ([Word-timed graphics](#word-timed-graphics-kit-graphic-beat)).
+Available verbs: `shot`, `sync`, `focus`, `img`, `overlay`, `sfx`, `jump`, `jump-hold`, `title`, `type` ([editorial type](editorial-type.md)), `stat`, `tag` and `title … style=` ([stat counters, title cards and lower thirds](titles-stats.md)), `name-card`, `lower-third`, `info-card`, `confetti`, `speedometer`, `title-card`, `sequence`, `compare`, `transition`, `stack`, `list`, `LIST`, `list-section-intro`, `definition`, `gauge`, `badge`, the deck verbs `slide`, `step` and `click` ([Slide decks](#slide-decks)), and the kit verbs `graphic` and `beat` ([Word-timed graphics](#word-timed-graphics-kit-graphic-beat)).
 
 Three compiler aliases exist — `fullscreen` (rewrites to `img pos=full` + `captions off`, or `shot pos=full` for a video file), `card` (rewrites to `img pos=center anim=slide-down`) and `lower-third` with `name=` or `title=` (rewrites to `name-card`). The compiler expands them before verb lookup.
 
@@ -433,6 +433,9 @@ I have to catch a plane back to **Toronto**
 | `jump`                         | a quick punch-in on the camera (a jump cut's cover); `amount=`                                                                                                                                          |
 | `jump-hold`                    | a punch-in that holds for its `dur=`; `amount=`                                                                                                                                                         |
 | `type "<LINE / LINE>"`         | word-timed big type ([editorial-type.md](editorial-type.md)): `style=front` is recommended (all in front, small lines round a big one); without it, the experimental masked layout (`place=`, `in=`, …) |
+| `stat "<NUMBER>"`              | a number that counts up beside the person, then its `label=` ([titles-stats.md](titles-stats.md)) |
+| `title "<TEXT>" style=…`       | `chapter`, `terminal`, `stamp` or `later`: the typed-title family ([titles-stats.md](titles-stats.md)) |
+| `tag "<TAG / TAG>"`            | callout chips beside the person; `name=` and `role=` make a lower third ([titles-stats.md](titles-stats.md)) |
 | `title "<text>"`               | a text pill; `pos=` (`left`, `right`, `center`, `top`), `icon=` (`check`, `cross`, `shield`, `lightning`, `warning`, `rocket`)                                                                          |
 | `name-card name="…" title="…"` | the speaker's name card; `logo=`, `pos=top`                                                                                                                                                             |
 | `lower-third "<text>"`         | a one-line lower third; `logo=`, `pos=top`                                                                                                                                                              |

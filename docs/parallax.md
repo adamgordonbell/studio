@@ -77,7 +77,10 @@ script: numpy, OpenCV) does the work.
    drawn in. The whole recording, not just the windows: in ten seconds a desk talker barely moves, but over a take
    they lean, turn and sit back, uncovering most of what is behind them. Each sample is cut out by the Vision person
    matte of that one frame (`scripts/person-matte.swift` on a 30 ms stretch), grown by 2.5% of the width for hair,
-   motion blur and the person's shadow.
+   motion blur and the person's shadow. A blank sample (one flat colour: the camera off, a black lead-in before the
+   take) is left out: the matte finds no person in it, so it would pass for room everywhere and paint the plate near
+   black where the person always sits. (The kubecon agents take opens on 141 s of flat dark frame: a third of its
+   samples, and the dark halo round the head of the first cookbook check.)
 2. **Camera positions.** Each sample's room is registered to the first by phase correlation on the pixels neither
    one's person covers, and samples within 2 px (at 1920 wide) of each other are one camera position. A camera bumped
    mid-take makes two. The plate is built from the position the windows were shot in (the one holding most of their
@@ -99,13 +102,19 @@ script: numpy, OpenCV) does the work.
      never uncovered in 33 s) the Pro fill came back in about 20 s and sat 5 grey levels from the plate around the
      holes after matching; on pulumi 4 levels.
    - **OpenCV's inpaint** (Telea) otherwise, or with `STUDIO_PLATE_INPAINT=cv`. Blurry, but the holes are mostly where
-     the person always is, so only their edge ever shows.
+     the person always is, so only their edge ever shows. When the image model was tried and failed (out of credit,
+     no image, a fill too far from the plate), compile warns with the reason (`fillFailed` in plate.json) and uses
+     this.
    - **Your own plate:** `<recording>.plate.png` beside the recording (`media/head.plate.png` for `media/head.mp4`)
      is used as it is, in place of all of the above. A photo of the empty room from the same camera, or a plate
      cleaned up by hand. Its content hash is in the cache key, so changing it rebuilds.
 5. **Matches.** For each window, the gain per channel that brings the plate to the recording there, read on a ring of
    room 1.2–6% of the width around the person, where the plate shows. It goes into the plate op's grade, so the plate
-   follows exposure drift over a long take. A new window only adds a match (`parallax-plate.py match`), it does not
+   follows exposure drift over a long take. A window where the plate is not clean just inside the person's outline,
+   the 3% band the move uncovers, goes in `unusable`, gets no match, and is drawn as the plain slow zoom with a
+   warning instead of with a halo: there, the plate (median over the band) is more than 15 grey levels darker or
+   lighter than the room just outside, carried inwards by a blur. A clean plate measures 4–7; the blank-sample plate
+   of the agents take measured 20–41. A new window only adds a match (`parallax-plate.py match`), it does not
    rebuild the plate.
 
 ## Near

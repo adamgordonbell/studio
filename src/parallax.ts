@@ -8,7 +8,7 @@ import path from "node:path";
 import { isDeckSrc } from "./deck/materialize";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
-import { ensureNear, ensurePlate, matchFor, type Near } from "./tools/plate";
+import { ensureNear, ensurePlate, flatReason, matchFor, type Near } from "./tools/plate";
 import type { PlateRef } from "./compositor/parallax";
 import type { Composition } from "./types/composition";
 import type { BreatheSegment, ZoomSegment } from "./types/timeline";
@@ -105,11 +105,15 @@ export function applyParallax(
           ? { far: toPublicPath(o.projectDir, near.far), mask: toPublicPath(o.projectDir, near.mask) }
           : undefined;
       let flat = 0;
+      let unclean = 0;
       for (const d of ds) {
-        // a stretch with no match was shot after the camera moved off the plate's position: flat
+        // a stretch with no match is flat: shot after the camera moved off the plate's position, or the plate is not
+        // clean round the person there (it would show as a halo)
         const gain = matchFor(plate.meta, d.range[0], d.range[1]);
-        if (!gain) flat++;
-        else if (d.near && nearRef)
+        if (!gain) {
+          if (flatReason(plate.meta, d.range[0], d.range[1]) === "unusable") unclean++;
+          else flat++;
+        } else if (d.near && nearRef)
           // the room is the plate with the near object painted out; the near layer is the plate as built
           stamps.set(`${d.layer}/${d.entry}`, {
             src: nearRef.far,
@@ -122,6 +126,12 @@ export function applyParallax(
         o.log?.(
           `⚠ Parallax: ${path.basename(src)}: ${flat} of ${ds.length} stretches were shot with the camera off the ` +
             `plate's position (moved mid-take): they are a plain slow zoom`,
+        );
+      if (unclean)
+        o.log?.(
+          `⚠ Parallax: ${path.basename(src)}: ${unclean} of ${ds.length} stretches would show the plate unclean ` +
+            `round the person (a halo${plate.meta.fillFailed ? `; the generated fill failed: ${plate.meta.fillFailed}` : ""}): ` +
+            `they are a plain slow zoom`,
         );
     } catch (err) {
       if (!(err instanceof MatteUnavailableError)) throw err;

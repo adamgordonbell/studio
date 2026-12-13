@@ -17,7 +17,9 @@ src/tools/plate.ts runs it at compile; it is not a command of its own. Two modes
 belonging to `--times`[i] (ms of the recording). The frames themselves are read from `--video` at those times.
 
 build:
-  1. Read each sample and its matte. The person, grown by 2.5% of the width (hair, motion blur, their shadow on
+  1. Read each sample and its matte. A blank sample (one flat colour: the camera off, a black lead-in before the
+     take) is dropped: no person is found in it, so it would pass for room everywhere and paint the plate black
+     where the person sits. The person, grown by 2.5% of the width (hair, motion blur, their shadow on
      the wall), is left out of each.
   2. Camera positions: each sample's room is registered to the first (phase correlation on the pixels neither
      covers) and samples within a couple of px of each other are one position (a bumped camera makes two). The
@@ -30,7 +32,10 @@ build:
      only the holes taken from it), else OpenCV's inpaint. `--override` is the user's own plate: it is used as it
      is, nothing measured but the lock and the matches.
   5. Matches: for each window (ms of the recording, from --windows), the gain per channel that makes the plate
-     match the recording there, read on the ring of room just around the person (where the plate shows).
+     match the recording there, read on the ring of room just around the person (where the plate shows). A window
+     where the plate is not clean just inside the person's outline (the part the move uncovers: too far from the
+     room around it, as a hole filled dark or smeared would be) goes in `unusable` and gets no match, so it is drawn
+     as a plain slow zoom rather than with a halo round the person.
 match: step 5 only, against an existing plate; the windows are added to plate.json.
 
 Everything is 8-bit gamma-encoded RGB, as the renderer's grade is (the gains multiply into it).
@@ -42,7 +47,11 @@ import cv2
 GROW = 0.025          # the person, grown by this much of the width, is never taken as room
 LOCK_PX = 2.0         # a sample further than this (px at 1920 wide) from the first: the camera moved
 RING = (0.012, 0.06)  # the ring of room around the person a window's match is read on, fractions of the width
-VERSION = "parallax-plate@2"
+BLANK_STD = 3.0       # a sample whose grey varies less than this (levels) is no picture (camera off, a black lead-in)
+EDGE_BAND = 0.03      # the band inside the person's outline the move uncovers, fraction of the width
+EDGE_LIMIT = 15.0     # the plate there this much darker or lighter (levels, median) than the room round it: not
+                      # clean, drawn flat (a clean plate measures 4-7, the blank-sample one 20-41)
+VERSION = "parallax-plate@3"
 
 
 def probe(video):
@@ -97,6 +106,32 @@ def offset(ref, ref_keep, img, keep, w):
     return np.array([dx, dy]) / k * (1920 / w)
 
 
+def blank(frame):
+    """A frame with no picture in it: one flat colour (the camera off, a black lead-in)."""
+    small = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY), (160, 90), interpolation=cv2.INTER_AREA)
+    return float(small.std()) < BLANK_STD
+
+
+def edge_error(plate, m, w):
+    """How much darker or lighter the plate is just inside the person's outline (where the move uncovers it) than the
+    room around them: the median difference (grey levels, absolute) between the plate there and the room just
+    outside, carried inwards by a blur. A clean plate continues the room, so the texture averages out; a hole filled
+    black or smeared reads as a halo, one sign all round. None when the person is not in the frame."""
+    inside = m > 0.5
+    band = inside & ~(cv2.erode(inside.astype(np.uint8), disc(EDGE_BAND * w)) > 0)
+    ring = person(m, w, RING[1]) & ~person(m, w, RING[0])
+    if band.sum() < 2000 or ring.sum() < 2000:
+        return None
+    grey = cv2.cvtColor(np.clip(plate, 0, 255).astype(np.uint8), cv2.COLOR_RGB2GRAY).astype(np.float32)
+    sigma = 2 * EDGE_BAND * w
+    num = cv2.GaussianBlur(grey * ring, (0, 0), sigma)
+    den = cv2.GaussianBlur(ring.astype(np.float32), (0, 0), sigma)
+    seen = band & (den > 0.02)
+    if seen.sum() < 1000:
+        return None
+    return abs(float(np.median(grey[seen] - num[seen] / den[seen])))
+
+
 def positions(sh):
     """Group samples into camera positions: a sample joins the first position whose middle is within LOCK_PX."""
     groups = []
@@ -147,8 +182,9 @@ def generated_fill(frame, plate, valid, cmd, workdir, log):
     t = time.time()
     r = subprocess.run(cmd + ["-i", src, "-o", out], capture_output=True, text=True)
     if r.returncode != 0 or not os.path.exists(out):
+        why = (r.stderr or r.stdout).strip().splitlines()
         log(f"generated fill failed: {(r.stderr or r.stdout).strip()[-300:]}")
-        return None
+        return why[-1][-200:] if why else f"exit {r.returncode}"
     log(f"generated fill: {time.time() - t:.0f} s")
     h, w = plate.shape[:2]
     gen = cv2.cvtColor(cv2.imread(out), cv2.COLOR_BGR2RGB)
@@ -191,6 +227,9 @@ def fill_holes(plate, valid, frame, mode, cmd, log):
     if mode in ("auto", "gemini") and cmd:
         with tempfile.TemporaryDirectory() as d:
             got = generated_fill(frame, plate, valid, cmd, d, log)
+        if isinstance(got, str):
+            info["fillFailed"] = got
+            got = None
         if got is not None and got[1] < 25:
             gen, err, warp = got
             # feathered in over the holes and a little past them, so the seam sits on known room
@@ -200,6 +239,7 @@ def fill_holes(plate, valid, frame, mode, cmd, log):
             out = out * (1 - soft) + gen * soft
             return out, "generated", {"inpaintError": round(err, 1), "inpaintWarp": warp}
         if got is not None:
+            info["fillFailed"] = f"the generated room was {got[1]:.0f} levels from the plate"
             log(f"generated fill: too far from the plate ({got[1]:.0f} levels), inpainted instead")
     # OpenCV: at a quarter size (large holes), then the holes only
     k = 4
@@ -216,16 +256,19 @@ def fill_holes(plate, valid, frame, mode, cmd, log):
 def match_windows(video, times, mattes, plate, windows, w, h, log):
     """Per window: the plate's gain to the recording there, on the ring of room round the person; or, when the
     window's frames sit off the plate (the camera was moved), the window in `moved`."""
-    out, moved = {}, []
+    out, moved, unusable = {}, [], []
     everywhere = np.ones((h, w), bool)
     for a, b in windows:
         key = f"{int(a)}-{int(b)}"
         idx = [i for i, t in enumerate(times) if a - 1 <= t <= b + 1]
         if not idx:
             continue
-        gs, offs = [], []
+        gs, offs, edges = [], [], []
         for i in idx:
             f = frame_at(video, times[i], w, h)
+            e = edge_error(plate, mattes[i], w)
+            if e is not None:
+                edges.append(e)
             offs.append(np.hypot(*offset(plate, everywhere, f, ~person(mattes[i], w), w)))
             near = person(mattes[i], w, RING[0])
             far = person(mattes[i], w, RING[1])
@@ -236,11 +279,16 @@ def match_windows(video, times, mattes, plate, windows, w, h, log):
         if np.median(offs) > LOCK_PX:
             moved.append(key)
             log(f"window {key}: the picture sits {np.median(offs):.1f} px off the plate: the camera was moved")
+        elif edges and max(edges) > EDGE_LIMIT:
+            unusable.append(key)
+            log(f"window {key}: the plate just inside the person's outline is {max(edges):.0f} levels from the room "
+                f"round it (over {EDGE_LIMIT:.0f}): not clean, drawn flat")
         elif gs:
             g = np.median(np.array(gs), axis=0)
             out[key] = [round(float(x), 4) for x in g]
-    log(f"matched {len(out)} windows" + (f", {len(moved)} off the plate" if moved else ""))
-    return out, moved
+    log(f"matched {len(out)} windows" + (f", {len(moved)} off the plate" if moved else "")
+        + (f", {len(unusable)} not clean round the person" if unusable else ""))
+    return out, moved, unusable
 
 
 def main():
@@ -275,15 +323,29 @@ def main():
         plate = cv2.cvtColor(cv2.imread(a.plate), cv2.COLOR_BGR2RGB).astype(np.float32)
         plate = cv2.resize(plate, (w, h), interpolation=cv2.INTER_AREA)
         meta = json.load(open(a.json))
-        matches, moved = match_windows(a.video, times, mattes, plate, windows, w, h, log)
+        matches, moved, unusable = match_windows(a.video, times, mattes, plate, windows, w, h, log)
         meta.setdefault("matches", {}).update(matches)
         meta["moved"] = sorted(set(meta.get("moved", [])) | set(moved))
+        meta["unusable"] = sorted(set(meta.get("unusable", [])) | set(unusable))
         json.dump(meta, open(a.json, "w"), indent=1)
         return
 
     t1 = time.time()
     frames = np.stack([frame_at(a.video, t, w, h) for t in times])  # uint8, adjusted in place
     decode_s = time.time() - t1
+    # blank samples (the camera off, a black lead-in) show no person, so would pass for room everywhere
+    keep = [i for i, f in enumerate(frames) if not blank(f)]
+    blanks = len(times) - len(keep)
+    if blanks:
+        log(f"{blanks} of {len(times)} samples are blank (one flat colour: no picture), left out")
+        if not keep:
+            raise SystemExit("plate: every sample is blank: the recording shows no picture to build a room from")
+        frames = frames[keep]
+        mattes_all, times_all = mattes, times
+        mattes = [mattes[i] for i in keep]
+        times = [times[i] for i in keep]
+    else:
+        mattes_all, times_all = mattes, times
     people = [person(m, w) for m in mattes]
     stage = {"decode": decode_s}
     mark = time.time()
@@ -341,12 +403,14 @@ def main():
     cv2.imwrite(a.out, cv2.cvtColor(plate8, cv2.COLOR_RGB2BGR))
     if a.coverage:
         cv2.imwrite(a.coverage, coverage)
-    matches, moved = match_windows(a.video, times, mattes, plate8.astype(np.float32), windows, w, h, log)
+    matches, moved, unusable = match_windows(a.video, times_all, mattes_all, plate8.astype(np.float32), windows, w,
+                                             h, log)
     meta = {
         "analyser": VERSION,
         "video": os.path.basename(a.video),
         "size": [w, h],
-        "samples": len(times),
+        "samples": len(times_all),
+        "blank": blanks,
         "locked": locked,
         "shiftPx": {"median": round(float(np.median(dist)), 2), "p90": round(float(np.percentile(dist, 90)), 2),
                     "max": round(float(dist.max()), 2)},
@@ -357,6 +421,7 @@ def main():
         "plateSamples": len(times_used),
         "matches": matches,
         "moved": moved,
+        "unusable": unusable,
         "seconds": {**{k: round(v, 1) for k, v in stage.items()}, "total": round(time.time() - t0, 1)},
     }
     json.dump(meta, open(a.json, "w"), indent=1)

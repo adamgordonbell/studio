@@ -11,7 +11,7 @@ import { resolve } from "../src/compiler/resolve";
 import { VERB_REGISTRY } from "../src/verb-registry";
 import { depthWindows } from "../src/parallax";
 import { planZoomTrack } from "../src/planner/zoom";
-import { matchFor, sampleTimes, windowTimes, type PlateMeta } from "../src/tools/plate";
+import { fillFailedWarning, flatReason, matchFor, sampleTimes, windowTimes, type PlateMeta } from "../src/tools/plate";
 import { parseDepthMove, type ZoomSegment } from "../src/types/timeline";
 import { zoomPartsAt } from "../src/zoom";
 import type { Composition, Layer } from "../src/types/composition";
@@ -290,5 +290,18 @@ describe("compile", () => {
     const meta = { matches: { "0-5000": [1, 1, 1], "5000-9000": [1.1, 1, 0.9] } } as unknown as PlateMeta;
     expect(matchFor(meta, 6000, 8000)).toEqual([1.1, 1, 0.9]);
     expect(matchFor(meta, 20_000, 21_000)).toBeUndefined();
+  });
+
+  it("draws flat, with its own reason, a stretch where the plate is not clean round the person", () => {
+    const meta = {
+      matches: { "0-5000": [1, 1, 1] },
+      moved: ["5000-9000"],
+      unusable: ["9000-12000"],
+      fillFailed: "402 RESOURCE_EXHAUSTED",
+    } as unknown as PlateMeta;
+    expect(flatReason(meta, 1000, 4000)).toBeUndefined();
+    expect(flatReason(meta, 6000, 8000)).toBe("moved");
+    expect(flatReason(meta, 9500, 11_000)).toBe("unusable");
+    expect(fillFailedWarning("head.mp4", meta.fillFailed!)).toMatch(/head\.mp4.*generated fill failed \(402/);
   });
 });

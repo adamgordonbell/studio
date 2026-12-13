@@ -31,7 +31,7 @@ const NEAR_SCRIPT = path.join(STUDIO_ROOT, "scripts", "plate-near.py");
 export const NEAR_ANALYSER = "plate-near@1";
 
 /** What makes the plate; a change to the sampling or the maths gets a new version. Matches scripts/parallax-plate.py. */
-export const PLATE_ANALYSER = "parallax-plate@2";
+export const PLATE_ANALYSER = "parallax-plate@3";
 /** Samples over the whole recording: one every SAMPLE_EVERY_S, at least MIN and at most MAX. */
 const SAMPLE_EVERY_S = 4;
 const MIN_SAMPLES = 24;
@@ -54,6 +54,13 @@ export interface PlateMeta {
   plateSamples?: number;
   /** windows ("a-b") whose picture sits off the plate: the camera was moved, so they are drawn flat */
   moved?: string[];
+  /** windows ("a-b") where the plate is not clean just inside the person's outline (the part the move uncovers):
+   * drawn as a plain slow zoom rather than with a halo round the person */
+  unusable?: string[];
+  /** samples left out as blank (one flat colour: the camera off, a black lead-in) */
+  blank?: number;
+  /** why the generated fill was not used, when it was tried (out of credit, no image, too far from the plate) */
+  fillFailed?: string;
   /** the part of the frame no sample saw (the person never moved off it) */
   holes: number;
   /** how the holes were filled: "generated" (an image model), "inpaint" (OpenCV), "override" (your own plate) */
@@ -148,7 +155,8 @@ export function ensurePlate(
     (!!ownHash || meta.filled !== "inpaint" || mode === "cv" || meta.inpaint === mode) &&
     existsSync(file);
   const windows = mergeRanges(o.windowsMs);
-  const known = (w: [number, number]) => windowKey(w) in meta!.matches || !!meta!.moved?.includes(windowKey(w));
+  const known = (w: [number, number]) =>
+    windowKey(w) in meta!.matches || !!meta!.moved?.includes(windowKey(w)) || !!meta!.unusable?.includes(windowKey(w));
   const want = current ? windows.filter((w) => !known(w)) : windows;
   if (current && !want.length) return { file, meta: meta! };
 
@@ -219,6 +227,7 @@ export function ensurePlate(
       );
       renameSync(out, file);
       const m = JSON.parse(readFileSync(jsonFile, "utf-8")) as PlateMeta;
+      if (m.fillFailed) o.log?.(fillFailedWarning(path.basename(video), m.fillFailed));
       m.inpaint = mode;
       m.video = path.basename(video);
       if (ownHash) m.override = ownHash;
@@ -236,9 +245,30 @@ export function ensurePlate(
       `${meta.positions ?? 1} camera position(s), the plate's ${meta.locked ? "locked" : "NOT locked"} ` +
       `(${meta.shiftPx.p90} px), holes ${(meta.holes * 100).toFixed(1)}% (${meta.filled}), ` +
       `${Object.keys(meta.matches).length} windows matched` +
-      (meta.moved?.length ? `, ${meta.moved.length} off the plate` : ""),
+      (meta.moved?.length ? `, ${meta.moved.length} off the plate` : "") +
+      (meta.unusable?.length ? `, ${meta.unusable.length} not clean round the person` : "") +
+      (meta.blank ? `; ${meta.blank} blank samples left out` : ""),
   );
   return { file, meta };
+}
+
+/** The warning when the image model's fill of the plate's holes failed and OpenCV filled them instead. */
+export function fillFailedWarning(video: string, why: string): string {
+  return (
+    `⚠ Plate: ${video}: the generated fill failed (${why}), so the holes behind the person were inpainted by ` +
+    `OpenCV; stretches where that leaves the plate unclean round the person are drawn as a plain slow zoom`
+  );
+}
+
+/** Why a stretch of the recording is drawn flat: the camera moved off the plate, or the plate is not clean round the
+ * person there; undefined when it has a match. */
+export function flatReason(meta: PlateMeta, fromMs: number, toMs: number): "moved" | "unusable" | undefined {
+  if (matchFor(meta, fromMs, toMs)) return undefined;
+  const overlaps = (k: string) => {
+    const [a, b] = k.split("-").map(Number);
+    return Math.min(b, toMs) > Math.max(a, fromMs);
+  };
+  return meta.unusable?.some(overlaps) ? "unusable" : "moved";
 }
 
 /** The match for a stretch of the recording: the matched window that overlaps it most. */
@@ -264,6 +294,8 @@ export interface NearMeta {
   objects: { area: number; step?: number; seen?: number; box?: [number, number, number, number] }[];
   /** how the room behind it was filled: "generated", "inpaint" */
   filled?: string;
+  /** why the generated fill was not used, when it was tried */
+  fillFailed?: string;
   seconds: Record<string, number>;
 }
 
@@ -336,6 +368,7 @@ export function ensureNear(video: string, plate: Plate, o: { analysisDir: string
     throw new Error(`near: ${path.basename(video)}: ${(err as Error).message.split("\n")[0]}`);
   }
   meta = JSON.parse(readFileSync(jsonFile, "utf-8")) as NearMeta;
+  if (meta.fillFailed) o.log?.(fillFailedWarning(`${path.basename(video)} (near layer)`, meta.fillFailed));
   meta.plate = plateHash;
   meta.inpaint = mode;
   if (ownHash) meta.override = ownHash;

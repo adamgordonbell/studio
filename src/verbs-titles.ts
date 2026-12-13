@@ -121,7 +121,7 @@ export function titleStyleFromArgs(anchor: AnchorRef, args: Args): TitleStyleAct
  * `lower-third name="…" role="…"`).
  */
 export function tagFromArgs(anchor: AnchorRef, args: Args): TagAction {
-  only(args, "tag", ["style", "name", "role", "side", "tone", "look", "accent"]);
+  only(args, "tag", ["style", "name", "role", "side", "tone", "look", "font", "accent"]);
   const named = args.name !== undefined || args.role !== undefined;
   const style = pick(args, "style", ["chip", "name"] as const, "tag") ?? (named ? "name" : "chip");
   const lines = named ? [args.name ?? "", args.role ?? ""].filter(Boolean) : linesOf(args._target);
@@ -130,6 +130,8 @@ export function tagFromArgs(anchor: AnchorRef, args: Args): TagAction {
   if (style === "name" && lines.length > 2)
     throw new Error(`tag style=name takes a name and a role, got ${lines.length} lines`);
   if (style === "chip" && lines.length > 4) throw new Error(`tag takes at most 4 chips, got ${lines.length}`);
+  const font = pick(args, "font", ["serif"] as const, "tag");
+  if (font && style === "name") throw new Error(`tag font= is for chips, not the lower third (style=name)`);
   return {
     anchor,
     verb: "tag",
@@ -139,6 +141,7 @@ export function tagFromArgs(anchor: AnchorRef, args: Args): TagAction {
       side: sideOf(args, "tag"),
       tone: pick(args, "tone", ["light", "dark"] as const, "tag"),
       look: pick(args, "look", ["edge", "pill", "bare"] as const, "tag"),
+      font,
       accent: args.accent,
     }),
   };

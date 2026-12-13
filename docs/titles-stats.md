@@ -95,6 +95,10 @@ that it sits centred low in the frame. Keep a command short (about 30 characters
   after the one before. It fades in, scaling up from 90% and sharpening out of a slight blur, over 0.22 s.
   `look=edge` gives dark chips with an accent bar on the outer edge, `look=bare` text with a shadow and no plate;
   `tone=dark` or `tone=light` flips a chip's plate. A blind judge picked the white chip over both.
+  `font=serif` sets the chips in DM Serif Display (bundled, SIL OFL) on a plate with a little more room, since a
+  serif's ascenders and descenders reach further past its caps. It is not the default: a blind judge rated serif tags
+  (Ali Abdaal's) highest, and in a blind check on the kubecon demo the roomier serif chip beat the default; on the
+  default plate it lost, as cramped.
 - **The lower third** (`style=name`, or `name=` and `role=`) is the name in Montserrat Bold (cap 3.65% of the height) over the role in Medium (2.4%),
   on a soft dark plate (62% opaque) with an accent bar on its outer edge. It goes in a bottom corner at the title-safe
   margin. That is the freer side, or the other corner if the head reaches the first. On the left the plate wipes out
@@ -109,6 +113,8 @@ that it sits centred low in the frame. Keep a command short (about 30 characters
 | `name=`, `role=`     | the lower third's two lines                             |
 | `side=`              | `left` or `right`                                       |
 | `tone=`              | chips: `light` (the default) or `dark`                  |
+| `look=`              | chips: `pill` (the default), `edge` or `bare`           |
+| `font=serif`         | chips: DM Serif Display instead of Montserrat Bold      |
 | `accent=`            | the lower third's bar (default the theme's accent)      |
 
 ## How it is placed

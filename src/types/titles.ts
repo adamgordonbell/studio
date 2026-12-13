@@ -73,6 +73,8 @@ export interface TagAction extends Timing {
   /** chips: pill (a bold white chip, the default), edge (a dark chip with an accent edge) or bare (text and a
    * shadow, no plate) */
   look?: "edge" | "pill" | "bare";
+  /** chips: serif sets the text in DM Serif Display instead of Montserrat Bold */
+  font?: "serif";
   accent?: string;
 }
 

@@ -288,6 +288,19 @@ describe("beside the person, never over the face", () => {
       expect(os.some((o) => o.kind === "fill")).toBe(look !== "bare");
     }
   });
+  it("font=serif sets chips in DM Serif Display, on a roomier plate, and is for chips only", () => {
+    expect(act("tag", { _target: "A", font: "serif" }).font).toBe("serif");
+    expect(act("tag", { _target: "A" }).font).toBeUndefined();
+    expect(() => act("tag", { _target: "A", font: "script" })).toThrow(/font=/);
+    expect(() => act("tag", { name: "A", role: "B", font: "serif" })).toThrow(/font=/);
+    const lines = ["KubeCon NA 2026"];
+    const sans = ops(entry("tag", { style: "chip", lines, faces }), 2000);
+    const serif = ops(entry("tag", { style: "chip", lines, faces, font: "serif" }), 2000);
+    const fontOf = (os: typeof sans) => os.filter((o) => o.kind === "text").map((o) => (o as { font: string }).font);
+    expect(fontOf(sans)).toEqual(["Montserrat-Bold.ttf"]);
+    expect(fontOf(serif)).toEqual(["DMSerifDisplay-Regular.ttf"]);
+    for (const o of serif) expect(hits(box(o), faceRect)).toBe(false);
+  });
   it("draws nothing before its entry is shaped, and the components are native", () => {
     const e = {
       component: "stat",

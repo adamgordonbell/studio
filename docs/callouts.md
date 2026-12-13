@@ -42,7 +42,7 @@ The card is drawn on its own layer, over the camera and under captions. Two card
 
 ## `mark <kind>`
 
-`arrow`, `circle`, `underline`, `box` or `highlight`. Each one draws on over a fraction of a second, from its word. The shapes are hand-drawn but deterministic: a circle goes a little past round and spirals out slightly; an underline rises a touch and sits just under the baseline (0.15 text heights below it, never at the card's edge); a box overshoots at its corners; an arrow has a gently curved shaft, then two barbs. Every render of the same cue draws the same stroke.
+`arrow`, `circle`, `underline`, `box` or `highlight`. Each one draws on over a fraction of a second, from its word. The shapes are hand-drawn but deterministic: a circle goes a little past round and spirals out slightly; an underline rises a touch and sits just under the baseline (0.15 text heights below it, never at the card's edge); a box fits its target with 0.3 text heights of air (6 to 16 px, however tall the target), stays on the card, and overshoots at its corners; an arrow has a gently curved shaft, then two barbs. Every render of the same cue draws the same stroke.
 
 | Argument | What it does |
 |---|---|
@@ -57,7 +57,7 @@ The card is drawn on its own layer, over the camera and under captions. Two card
 
 A mark that ends before its card fades out over 0.2 s.
 
-A circle (or box) keeps at least 0.35 text heights clear of its target. When the text sits on a shape of its own, a pill, badge or button whose fill differs from the page, that shape is the target, so the ring goes round the pill and never through it. Among the ellipses that do, it takes the one whose ring crosses the fewest neighbouring words and stays on the card. In a tight line it may still cross a neighbouring glyph. An arrow stays wholly on the card: its tail tries every direction (so it flips to the side with room), keeps off other words, and is shortened if nothing fits.
+A circle keeps at least 0.35 text heights clear of its target. When the text sits on a shape of its own, a pill, badge or button whose fill differs from the page, that shape is the target, so the ring goes round the pill and never through it. Among the ellipses that do, it takes the one whose ring crosses the fewest neighbouring words and stays on the card. In a tight line it may still cross a neighbouring glyph. An arrow stays wholly on the card: its tail tries every direction (so it flips to the side with room), keeps off other words, and is shortened if nothing fits.
 
 ## OCR
 

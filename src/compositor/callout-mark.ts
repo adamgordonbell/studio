@@ -56,6 +56,9 @@ export const MARK = {
   shadow: { color: "rgba(0,0,0,0.35)", sigma: 2.5, dy: 1.5 },
 } as const;
 
+/** A box's fit round its target (px at 1080p): see boxShape. */
+export const BOX = { pad: 0.3, minPad: 6, maxPad: 16, maxOver: 10, jitter: 4 } as const;
+
 type Pt = [number, number];
 interface Stroke {
   pts: Pt[];
@@ -225,14 +228,23 @@ function underlineShape(t: Target, w: number, space: Target, r: () => number, te
   return { strokes: [{ pts, widths, span: [0, 1] }], cap: "round" };
 }
 
-function boxShape(t: Target, w: number, r: () => number): Shape {
-  const pad = Math.max(6, 0.22 * t.h);
-  const x0 = t.x - pad;
-  const y0 = t.y - pad;
-  const x1 = t.x + t.w + pad;
-  const y1 = t.y + t.h + pad;
-  const j = () => (r() - 0.5) * 2 * Math.min(4, 0.04 * Math.min(t.w, t.h) + 1.5);
-  const over = Math.min(10, 0.04 * Math.max(t.w, t.h) + 3);
+/**
+ * A box fits its target: a pad of BOX.pad text heights all round (the target's own height when it is the text, its
+ * `textH` when it is the shape the text sits on), between BOX.minPad and BOX.maxPad px, so a tall rect gets the
+ * same few px of air as a word and not a fraction of its own height. It stays on the space (the card), its pen
+ * inside the edge.
+ */
+function boxShape(t: Target, w: number, space: Target, r: () => number, textH?: number): Shape {
+  const pad = Math.min(BOX.maxPad, Math.max(BOX.minPad, BOX.pad * (textH ?? t.h)));
+  const inset = w / 2 + BOX.jitter;
+  const x0 = Math.max(space.x + inset, t.x - pad);
+  const y0 = Math.max(space.y + inset, t.y - pad);
+  const x1 = Math.min(space.x + space.w - inset, t.x + t.w + pad);
+  const y1 = Math.min(space.y + space.h - inset, t.y + t.h + pad);
+  const j = () => (r() - 0.5) * 2 * Math.min(BOX.jitter, 0.04 * Math.min(t.w, t.h) + 1.5);
+  // the run past each corner, kept off the card's edge
+  const room = Math.min(x0 - space.x, y0 - space.y, space.x + space.w - x1, space.y + space.h - y1) - w / 2;
+  const over = Math.max(0, Math.min(BOX.maxOver, 0.04 * Math.max(t.w, t.h) + 3, room));
   // corners, clockwise from top left, each side running a little past its corner
   const corners: Pt[] = [
     [x0 + j(), y0 + j()],
@@ -462,7 +474,7 @@ export function markShape(p: MarkProps, space: Target, seed: number): Shape | un
         p.textH ? p.textH * space.h : undefined,
       );
     case "box":
-      return boxShape(t, p.width ?? MARK.width.box * scale, r);
+      return boxShape(t, p.width ?? MARK.width.box * scale, space, r, p.textH ? p.textH * space.h : undefined);
     case "highlight":
       return highlightShape(t, r);
   }

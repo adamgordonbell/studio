@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { VERB_REGISTRY } from "../src/verb-registry";
 import type { AnchorRef } from "../src/types/timeline";
 import { CARD, cardPoint, cardState, layoutCard, zoomWindow, type CardEntry } from "../src/compositor/callout-card";
-import { fitEllipse, markShape, trimStroke, hashSeed, type MarkProps } from "../src/compositor/callout-mark";
+import { BOX, fitEllipse, markShape, trimStroke, hashSeed, type MarkProps } from "../src/compositor/callout-mark";
 import { evaluateFrame } from "../src/compositor/evaluate";
 import { findText, readingRows, type OcrResult } from "../src/tools/ocr";
 import { applyCallouts } from "../src/callouts/resolve";
@@ -260,6 +260,44 @@ describe("mark shapes", () => {
     const s = markShape(p("highlight"), space, 1)!;
     expect(s.cap).toBe("butt");
     expect(new Set(s.strokes[0].widths).size).toBe(1);
+  });
+  it("fits a box round its target plus a few px, however tall the target, and keeps it on the card", () => {
+    // how far the stroke reaches past the target (space px) on each side: left, top, right, bottom
+    const reach = (target: [number, number, number, number], extra: Partial<MarkProps> = {}) => {
+      const pts = markShape(p("box", { target, ...extra }), space, 5)!.strokes.flatMap((k) => k.pts);
+      const xs = pts.map((q) => q[0]);
+      const ys = pts.map((q) => q[1]);
+      const t = { x: space.x + target[0] * space.w, y: space.y + target[1] * space.h };
+      const w = target[2] * space.w;
+      const h = target[3] * space.h;
+      return {
+        sides: [t.x - Math.min(...xs), t.y - Math.min(...ys), Math.max(...xs) - t.x - w, Math.max(...ys) - t.y - h],
+        xs,
+        ys,
+      };
+    };
+    // the most a side reaches: the pad, the run past a corner, the hand's jitter
+    const most = BOX.maxPad + BOX.maxOver + BOX.jitter;
+    for (const target of [
+      [0.4, 0.4, 0.2, 0.06], // a word
+      [0.55, 0.2, 0.3, 0.35], // a rect round two rows
+      [0.15, 0.15, 0.7, 0.7], // most of the card
+    ] as [number, number, number, number][]) {
+      const { sides } = reach(target);
+      for (const d of sides) {
+        expect(d, JSON.stringify(target)).toBeGreaterThan(0);
+        expect(d, JSON.stringify(target)).toBeLessThanOrEqual(most);
+      }
+    }
+    // the shape a word sits on (a pill) is padded by the word's height, not the pill's
+    const pill = reach([0.3, 0.3, 0.3, 0.3], { textH: 0.04 }).sides;
+    expect(Math.min(...pill)).toBeLessThan(BOX.maxPad);
+    // a target at the card's edge: the box stays on the card
+    const edge = reach([0, 0, 1, 1]);
+    expect(Math.min(...edge.xs)).toBeGreaterThanOrEqual(space.x);
+    expect(Math.max(...edge.xs)).toBeLessThanOrEqual(space.x + space.w);
+    expect(Math.min(...edge.ys)).toBeGreaterThanOrEqual(space.y);
+    expect(Math.max(...edge.ys)).toBeLessThanOrEqual(space.y + space.h);
   });
   it("trims a stroke by arc length", () => {
     const pts: [number, number][] = [

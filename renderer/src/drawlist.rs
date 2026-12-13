@@ -273,6 +273,38 @@ pub struct TextRun {
     pub layers: Vec<OpLayer>,
 }
 
+#[derive(Deserialize, Debug, Clone)]
+pub struct StrokeShadow {
+    pub color: String,
+    pub sigma: f32,
+    pub dy: f32,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct StrokePath {
+    pub points: Vec<f32>,
+    #[serde(default)]
+    pub widths: Option<Vec<f32>>,
+    pub width: f32,
+}
+/// Hand-drawn strokes, already trimmed to how far they are drawn (stroke.rs; StrokeOp in src/compositor/types.ts).
+#[derive(Deserialize, Debug, Clone)]
+pub struct Stroke {
+    pub paths: Vec<StrokePath>,
+    pub color: String,
+    pub opacity: f32,
+    #[serde(default)]
+    pub blend: Option<String>,
+    #[serde(default = "round")]
+    pub cap: String,
+    #[serde(default)]
+    pub shadow: Option<StrokeShadow>,
+    #[serde(default)]
+    pub layers: Vec<OpLayer>,
+}
+fn round() -> String {
+    "round".into()
+}
+
 #[derive(Debug, Clone)]
 pub enum Op {
     Picture(Picture),
@@ -280,6 +312,7 @@ pub enum Op {
     Caption(Caption),
     Occluder(Occluder),
     Text(TextRun),
+    Stroke(Stroke),
 }
 
 impl Op {
@@ -290,6 +323,7 @@ impl Op {
             Op::Fill(f) => &f.layers,
             Op::Caption(_) => &[],
             Op::Text(t) => &t.layers,
+            Op::Stroke(s) => &s.layers,
         }
     }
     /// The frame of a source this op shows: a picture's, or an occluder's own picture.
@@ -313,6 +347,7 @@ impl<'de> Deserialize<'de> for Op {
             "caption" => serde_json::from_value(v).map(Op::Caption),
             "occluder" => serde_json::from_value(v).map(Op::Occluder),
             "text" => serde_json::from_value(v).map(Op::Text),
+            "stroke" => serde_json::from_value(v).map(Op::Stroke),
             other => return Err(D::Error::custom(format!("unknown op kind \"{other}\""))),
         };
         r.map_err(D::Error::custom)

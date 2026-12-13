@@ -326,6 +326,7 @@ impl Renderer {
                     }
                 }
                 Op::Text(t) => crate::r#type::draw(canvas, &mut self.fonts, t)?,
+                Op::Stroke(s) => crate::stroke::draw(canvas, s),
             }
             i += 1;
         }

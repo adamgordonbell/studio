@@ -19,7 +19,7 @@ const same = (a: string[] | undefined, b: string[]): boolean =>
 
 /** Where an op can paint, for skipping occluders it cannot touch; undefined when not known (assume anywhere). */
 function bounds(o: Op): Rect | undefined {
-  if (o.kind === "caption") return undefined; // the text can run out of its box
+  if (o.kind === "caption" || o.kind === "stroke") return undefined; // the text can run out of its box
   if (o.kind === "text") {
     // editorial type (./type.ts): its glyphs' row, an em either side, grown by its stretch and three blur sigmas
     const grow = 3 * Math.max(o.blur?.[0] ?? 0, o.blur?.[1] ?? 0);

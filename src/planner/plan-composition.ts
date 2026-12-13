@@ -198,6 +198,9 @@ function emitOverlayEntries(ctx: PlanContext): OverlayEntry[] {
         faces: typeFaces(ctx.faceSamplesByPath, action.startMs, endMs),
       });
     }
+    // a screenshot card placed beside the face (docs/callouts.md): the faces over its window, as type has them
+    if (action.verb === "screenshot")
+      Object.assign(rest, { faces: typeFaces(ctx.faceSamplesByPath, action.startMs, endMs) });
 
     // A kit graphic that leaves part of the frame for the host claims that part for the video.
     const host = (rest as { host?: { side: "left" | "right"; widthFrac: number } }).host;

@@ -34,6 +34,7 @@ import type { TranscriptCaption } from "./compiler/resolve";
 import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask, PipBounds } from "./types/timeline";
 import type { Composition, OverlayEntry, AudioProps, VideoProps, EntryTiming } from "./types/composition";
 import { applyMattes } from "./layers";
+import { applyCallouts } from "./callouts/resolve";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
 import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
 import { deckSlides } from "./deck/hash";
@@ -662,6 +663,16 @@ function compilePipeline(
 
   stampAudioChannels(composition, projectDir);
   stampCoverFrac(composition, projectDir);
+  // Marks on screenshot cards and the frame (docs/callouts.md): each tied to its card, its text found by OCR
+  composition = span("callouts", () =>
+    applyCallouts(composition, {
+      projectDir,
+      outDir,
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
   // the font files the text is drawn in, with their hashes (docs/fonts.md)
   Object.assign(composition, resolveFonts(projectDir));
 

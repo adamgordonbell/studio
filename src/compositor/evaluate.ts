@@ -61,6 +61,8 @@ import { shotClock, shotFade, shotFocus, shotSlideX, shotZoomScale } from "./sho
 import { STACK_CARD, stackBackground, stackCardAt, stackCards, stackCardSize, stackOpacity } from "./stack-geometry";
 import { fullFrameCamera } from "./video-geometry";
 import { typeOps } from "./type";
+import { cardOps, type CardEntry } from "./callout-card";
+import { markOps } from "./callout-mark";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import { mouthAt, type MouthTrack } from "./mouth";
@@ -104,7 +106,19 @@ export interface EvalContext {
 type Props = Record<string, unknown>;
 
 /** Components evaluate() turns into draw ops, and audio (a track, not an op). */
-export const SUPPORTED = new Set(["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type"]);
+export const SUPPORTED = new Set([
+  "video",
+  "pip",
+  "deck-over",
+  "shot",
+  "overlay",
+  "caption",
+  "stack",
+  "audio",
+  "type",
+  "screenshot",
+  "mark",
+]);
 
 // --- time ---
 
@@ -1025,8 +1039,8 @@ export function evaluateFrame(composition: Composition, frame: number, ctx: Eval
   return frameOps(composition, frame, ctx, true);
 }
 
-/** The pictures on screen at output frame `frame`, editorial type left out (./type-matte.ts reads the matte under
- *  a block through them). */
+/** The pictures on screen at output frame `frame`, editorial type and the callouts left out (./type-matte.ts reads
+ *  the matte under a block through them). */
 export function picturesAtFrame(composition: Composition, frame: number, ctx: EvalContext): DrawOp[] {
   return frameOps(composition, frame, ctx, false).ops.filter(
     (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
@@ -1045,8 +1059,9 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
       continue;
     }
     layer.entries.forEach((entry, index) => {
-      if (entry.component === "type") {
-        // editorial type (./type.ts): laid out once per block around the face the pictures under it show
+      if (entry.component === "type" || entry.component === "screenshot" || entry.component === "mark") {
+        // editorial type (./type.ts) and screenshot cards (./callout-card.ts): laid out once per entry around the
+        // face the pictures under it show; marks (./callout-mark.ts) draw on a card or the frame
         if (!withType || !localFrame(entry, frame, fps)) return;
         const tctx = {
           width: composition.width,
@@ -1058,7 +1073,15 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
               (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
             ),
         };
-        ops.push(...typeOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
+        const where = { z: layer.zIndex, layer: layer.name, entry: index };
+        const tMs = frameToMs(frame, fps);
+        if (entry.component === "type") ops.push(...typeOps(entry, where, tMs, tctx));
+        else if (entry.component === "screenshot")
+          ops.push(...cardOps(entry as unknown as CardEntry, where, tMs, tctx));
+        else
+          ops.push(
+            ...markOps(entry as { startMs: number; endMs: number; props: Record<string, unknown> }, where, tMs, tctx),
+          );
         return;
       }
       const fn = ENTRY_OPS[entry.component];

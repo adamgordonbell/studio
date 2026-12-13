@@ -391,7 +391,42 @@ export interface TextOp {
   behind?: string[];
 }
 
-export type Op = DrawOp | FillOp | CaptionOp | OccluderOp | TextOp;
+/**
+ * Hand-drawn strokes (a mark, src/compositor/callout-mark.ts, docs/callouts.md): polylines already trimmed to how far
+ * they are drawn this frame, in layout px. Each path is drawn with round joins; with `widths` (one per point) each
+ * segment is its own line of the mean of its two ends' widths, so the stroke tapers. The paths are drawn opaque into
+ * one layer, which is put down at `opacity` with `blend` (overlaps do not darken). `shadow` goes under them, in the
+ * same layer.
+ */
+export interface StrokeOp {
+  kind: "stroke";
+  z: number;
+  layer: string;
+  component: string;
+  entry: number;
+  paths: StrokePath[];
+  /** CSS colour */
+  color: string;
+  opacity: number;
+  /** CSS mix-blend-mode of the layer when not normal (a highlighter on a light page: multiply) */
+  blend?: string;
+  /** round (a pen) or butt (a highlighter's flat ends) */
+  cap: "round" | "butt";
+  /** a soft shadow under the strokes: colour, Gaussian sigma and y offset (layout px) */
+  shadow?: { color: string; sigma: number; dy: number };
+  layers?: OpLayer[];
+  behind?: string[];
+}
+
+export interface StrokePath {
+  /** x, y, x, y, … layout px */
+  points: number[];
+  /** the width at each point (layout px); absent: `width` all along */
+  widths?: number[];
+  width: number;
+}
+
+export type Op = DrawOp | FillOp | CaptionOp | OccluderOp | TextOp | StrokeOp;
 
 export interface DrawList {
   frame: number;

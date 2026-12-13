@@ -83,6 +83,10 @@ greedily, in the order they enter).
 - **Any framing.** A 9:16 Short gets Oren's images above the shoulders; a landscape webcam gets the free space either
   side of the head, from one top line. If nowhere is clear, the image goes at half size in a top corner, away from
   the image before.
+- **A close face on a 9:16 frame** (a webcam take cropped to portrait, where the room beside the head is under a
+  quarter of the width): nothing behind the person would read, so the images go **in front**, as Oren's card look
+  does in `qkybC0n9uvs`: a pile over the chest, half the frame wide, its top just under the chin, each later image
+  offset and (with `look=card`) tilted the other way.
 - `STUDIO_COLLAGE_DEBUG=1` prints each block's places: box, hidden share, scale, tilt and the word each image
   entered on.
 

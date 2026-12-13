@@ -63,6 +63,16 @@ export const COLLAGE = {
   /** the search: grid steps of the frame, and the scales tried */
   step: 0.0125,
   scales: [1, 0.9, 0.8, 0.7, 0.6, 0.5],
+  /** a portrait frame with a close face (a webcam take cropped to 9:16): when the room beside the head, plus the
+   *  tuck, is under `frontRoom` of the width, no place behind the person reads (the images shrink into the top
+   *  corners), so they go in front, as Oren's card look does (`qkybC0n9uvs`): a pile over the chest, `frontW` of the
+   *  width, the top `frontChin` face heights under the chin, each later image offset by `frontStep` (of W, H), and
+   *  the bottom above `frontBottom` of the height */
+  frontRoom: 0.25,
+  frontW: 0.5,
+  frontChin: 0.03,
+  frontStep: [0.06, 0.015] as [number, number],
+  frontBottom: 0.96,
   /** look=card: the tilt, degrees, at least and at most */
   tilt: [1.5, 5] as [number, number],
   /** look=cutout on a surface in the room (a shelf, a desk edge): how much a place resting on one is preferred, for
@@ -104,6 +114,8 @@ export interface PlacedImage extends Rect {
   crop?: Rect;
   /** the share of the image the person hides, at the worst frame sampled */
   hidden: number;
+  /** drawn in front of the person (a portrait frame with no room behind: COLLAGE.frontRoom) */
+  front?: boolean;
   scale: number;
   /** look=cutout: the row of the room's surface it stands on (layout px), when it rests on one */
   surface?: number;
@@ -270,6 +282,31 @@ export function layoutCollage(
   const scales = opts.look === "cutout" ? COLLAGE.cutoutScales : COLLAGE.scales;
 
   const placed: PlacedImage[] = [];
+  // a close face on a portrait frame: no room behind, so a pile in front over the chest (COLLAGE.frontRoom)
+  const room = Math.max(free(-1), free(1)) + COLLAGE.tuck * face.w;
+  if (portrait && !wide && opts.look !== "cutout" && faces.length && room < COLLAGE.frontRoom * W) {
+    const y0 = face.y + face.h + COLLAGE.frontChin * face.h;
+    imgs.forEach((im, i) => {
+      const a = im.w / Math.max(1, im.h);
+      const dy = i * COLLAGE.frontStep[1] * H;
+      let w = COLLAGE.frontW * W * size;
+      let h = w / a;
+      // every image of the pile the same height room, the pile's offsets included
+      const maxH = Math.max(
+        COLLAGE.minH * H,
+        COLLAGE.frontBottom * H - y0 - (imgs.length - 1) * COLLAGE.frontStep[1] * H,
+      );
+      if (h > maxH) [h, w] = [maxH, maxH * a];
+      const dx = i === 0 ? 0 : (i % 2 ? 1 : -1) * COLLAGE.frontStep[0] * W;
+      const x = Math.min(Math.max((W - w) / 2 + dx, side), W - side - w);
+      const y = Math.min(y0 + dy, COLLAGE.frontBottom * H - h);
+      const tilt = COLLAGE.tilt[0] + (COLLAGE.tilt[1] - COLLAGE.tilt[0]) * rand();
+      const rotation = opts.look === "card" ? (i % 2 ? 1 : -1) * tilt : 0;
+      const r3 = (n: number) => Math.round(n * 1000) / 1000;
+      placed.push({ x: r3(x), y: r3(y), w: r3(w), h: r3(h), rotation: r3(rotation), hidden: 0, scale: 1, front: true });
+    });
+    return { images: placed, face };
+  }
   const stepX = COLLAGE.step * W;
   const stepY = COLLAGE.step * H;
   // a landscape side image is sized by its side's free space, so each side is its own search

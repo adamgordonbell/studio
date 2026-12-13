@@ -260,6 +260,32 @@ describe("collage layout", () => {
     const three = layoutCollage(four.slice(0, 3), [face], W, H, { matte, behind: true });
     expect(three.images.slice(0, 2)).toEqual(two.images);
   });
+
+  it("on a 9:16 frame with a close face, piles the images in front over the chest, big and on the frame", () => {
+    // a webcam take cropped to 9:16: the face box half the width, no room beside the head
+    const close = { x: 270, y: 380, w: 540, h: 560 };
+    const lay = layoutCollage(four.slice(0, 2), [close], W, H, {
+      matte: personMatte(close, W, H),
+      behind: true,
+      look: "card",
+    });
+    for (const r of lay.images) {
+      expect(r.front).toBe(true);
+      expect(r.w).toBeGreaterThanOrEqual(0.4 * W);
+      expect(r.y).toBeGreaterThan(close.y + close.h);
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.w).toBeLessThanOrEqual(W);
+      expect(r.y + r.h).toBeLessThanOrEqual(COLLAGE.frontBottom * H + 1);
+    }
+    // a pile: the second offset from the first, tilted the other way
+    const [a, b] = lay.images;
+    expect(a.x).not.toBe(b.x);
+    expect(Math.sign(a.rotation)).not.toBe(Math.sign(b.rotation));
+    // Oren's framing still goes behind, beside the head
+    expect(layoutCollage(four.slice(0, 2), [face], W, H, { matte, behind: true }).images.some((r) => r.front)).toBe(
+      false,
+    );
+  });
 });
 
 describe("collage ops", () => {
@@ -291,6 +317,24 @@ describe("collage ops", () => {
     }) as unknown as LayerEntry;
   const where = { z: 3, layer: "l", entry: 0 };
   const pics = (e: LayerEntry, t: number) => collageOps(e, where, t, ctx).filter((o): o is DrawOp => !o.kind);
+
+  it("draws an image placed in front (a close face on a 9:16 frame) over the person", () => {
+    const close = { "host.mp4": [{ tMs: 0, x: 0.25, y: 0.2, w: 0.5, h: 0.29 }] };
+    const pic = {
+      src: "host.mp4",
+      dst: { x: 0, y: 0, w: W, h: H },
+      crop: { x: 0, y: 0, w: W, h: H },
+    } as unknown as DrawOp;
+    const c2: TypeContext = {
+      ...ctx,
+      sources: { ...ctx.sources, "host.mp4": { width: W, height: H, fps: 30 } },
+      picturesAt: () => [pic],
+    };
+    const e = entry({ faces: close } as Partial<CollageProps>);
+    const ops = collageOps(e, where, 2500, c2).filter((o): o is DrawOp => !o.kind);
+    expect(ops.length).toBeGreaterThan(0);
+    for (const o of ops) expect(o.behind).toEqual([]);
+  });
 
   it("cuts each image in on its time and all out at the block's end, every op behind the person", () => {
     const e = entry({});

@@ -424,7 +424,7 @@ export function collageOps(
       opacity: r3(Math.min(1, opacity)),
       effects,
       still: true,
-      behind,
+      behind: placed.front ? [] : behind,
       ...(r.rotation ? { rotation: r.rotation } : {}),
       ...(decorate
         ? {
@@ -447,7 +447,7 @@ export function collageOps(
         cornerRadius: { rx: radius, ry: radius },
         color: "#FFFFFF",
         opacity: r3(flash * Math.min(1, opacity)),
-        behind,
+        behind: placed.front ? [] : behind,
         ...(r.rotation ? { rotation: r.rotation } : {}),
       };
       ops.push(f);

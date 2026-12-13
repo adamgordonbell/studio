@@ -42,6 +42,8 @@ A project with no `fonts:`, and every old-layout example, gets what Studio drew 
 
 ## The bundled emoji font
 
+`src/renderer/fonts/DMSerifDisplay-Regular.ttf` is DM Serif Display (SIL OFL 1.1, `OFL-DMSerifDisplay.txt`), from the google/fonts repository (`ofl/dmserifdisplay`), unchanged. Only a tag chip's `font=serif` draws with it ([titles-stats.md](titles-stats.md)); it is not one of a project's families.
+
 `src/renderer/fonts/NotoColorEmoji-sbix.ttf` is Noto Color Emoji (SIL OFL 1.1, `OFL-NotoColorEmoji.txt`), 10.8 MB, renamed Studio Noto Emoji inside as a modified version. `scripts/emoji-font-sbix.py` makes it from a pinned upstream commit, and the same input gives the same bytes. The PNGs are Google's, unchanged, moved from the `CBDT` table into an `sbix` table. The em is also set to the bitmap's width, so an emoji takes 1 em, as Apple Color Emoji's do, instead of upstream's 1.245 em. A caption that was laid out around the system emoji keeps its line breaks. At 1.245 em, the `Pulumi 🤖 Neo` page of `deploy-in-5/short` wrapped onto a fifth line in Chrome. The repacking is needed because each upstream format fails one of the renderers:
 
 | Format | Chrome (Remotion) | Skia on macOS (CoreText) | Skia on Linux (FreeType) |

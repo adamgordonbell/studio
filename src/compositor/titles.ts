@@ -55,6 +55,8 @@ const F = {
   semi: "Montserrat-SemiBold.ttf",
   medium: "Montserrat-Medium.ttf",
   mono: "JetBrainsMono-SemiBold.ttf",
+  /** a chip's `font=serif` */
+  serif: "DMSerifDisplay-Regular.ttf",
 };
 
 const STAT = {
@@ -95,7 +97,15 @@ const CHIP = {
   staggerS: 4 / 30,
   inS: 0.22,
 };
-const chipLook = (p: { look?: string }) => CHIP[(p.look ?? "pill") as "edge" | "pill" | "bare"];
+/** A serif's ascenders and descenders reach further past its caps than Montserrat's: its plate gets more room. */
+const SERIF_ROOM = { h: 0.4, padX: 0.2 };
+function chipLook(p: { look?: string; font?: string }) {
+  const L = CHIP[(p.look ?? "pill") as "edge" | "pill" | "bare"];
+  if (p.font !== "serif" || p.look === "bare") return L;
+  return { ...L, h: L.h + SERIF_ROOM.h, padX: L.padX + SERIF_ROOM.padX };
+}
+/** A chip's face: the look's, or DM Serif Display with `font=serif`. */
+const chipFont = (p: { look?: string; font?: string }) => (p.font === "serif" ? F.serif : chipLook(p).font);
 const LOWER = {
   name: { font: F.bold, trackingEm: 0, cap: 0.0365 },
   role: { font: F.medium, trackingEm: 0.01, cap: 0.024 },
@@ -234,7 +244,7 @@ export function titleRuns(entry: LayerEntry): TitleRun[] {
         runOf(LOWER.name.font, LOWER.name.trackingEm, p.lines[0]),
         ...(p.lines[1] ? [runOf(LOWER.role.font, LOWER.role.trackingEm, p.lines[1])] : []),
       ];
-    return p.lines.map((l) => runOf(chipLook(p).font, CHIP.trackingEm, l));
+    return p.lines.map((l) => runOf(chipFont(p), CHIP.trackingEm, l));
   }
   const p = entry.props as unknown as TitleProps;
   if (p.style === "chapter") {
@@ -574,7 +584,7 @@ function chipOps(
   const H = c.height;
   const look = p.look ?? "pill";
   const L = chipLook(p);
-  const shaped = p.lines.map((l) => p.shapes![keyOf(L.font, CHIP.trackingEm, l)]);
+  const shaped = p.lines.map((l) => p.shapes![keyOf(chipFont(p), CHIP.trackingEm, l)]);
   if (shaped.some((s) => !s)) return [];
   // beside the face box (chips may cover hair or a shoulder, never the face), on the freer side; a stack too wide
   // for its band shrinks, down to CHIP.minCap
@@ -640,7 +650,7 @@ function chipOps(
     const tx = x + padX + (barLeft ? edgeW : 0) - inkEm(s).l * size;
     const ink = light ? "#15171A" : "#FFFFFF";
     ops.push(
-      text(s, L.font, size, tx, y + chipH / 2 + cap / 2, ink, op, {
+      text(s, chipFont(p), size, tx, y + chipH / 2 + cap / 2, ink, op, {
         blur: (1 - e) * 0.18 * cap,
         scale: { k, cx, cy: cyc },
         shadow: look === "bare",

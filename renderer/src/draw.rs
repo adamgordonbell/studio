@@ -301,7 +301,8 @@ impl Renderer {
                 Op::Fill(fl) => fill(canvas, fl),
                 Op::Caption(c) => self.caption(canvas, c)?,
                 Op::Occluder(o) => {
-                    if let (Some(img), Some(m)) = (&images[i], &self.mattes[i]) {
+                    // the preview brings its own pictures and no mattes: there the layer stays in front
+                    if let (Some(img), Some(Some(m))) = (&images[i], self.mattes.get(i)) {
                         crate::layers::occluder(self, canvas, o, img, m);
                     }
                 }

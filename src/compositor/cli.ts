@@ -69,7 +69,12 @@ function main(): void {
   const outPath = arg("out");
   const out = outPath ? createWriteStream(outPath) : process.stdout;
   const publicDir = arg("public-dir");
-  const ctx = { sources, fps: FPS, mouths: publicDir ? loadMouthTracks(composition, publicDir) : {}, mattes: publicDir ? loadMattes(composition, publicDir) : {} };
+  const ctx = {
+    sources,
+    fps: FPS,
+    mouths: publicDir ? loadMouthTracks(composition, publicDir) : {},
+    mattes: publicDir ? loadMattes(composition, publicDir) : {},
+  };
   out.write(JSON.stringify({ ...drawListHeader(composition, sources, FPS), fromFrame: from, toFrame: to }) + "\n");
   for (const f of wanted) out.write(JSON.stringify(evaluateFrame(composition, f, ctx)) + "\n");
   if (outPath) {

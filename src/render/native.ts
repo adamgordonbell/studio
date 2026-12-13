@@ -247,7 +247,12 @@ export function writeDrawList(
   known?: Sources,
 ): void {
   const sources = known ?? span("probe sources", () => probeSources(sourcesIn(composition).video, publicDir));
-  const ctx = { sources, fps: FPS, mouths: loadMouthTracks(composition, publicDir), mattes: loadMattes(composition, publicDir) };
+  const ctx = {
+    sources,
+    fps: FPS,
+    mouths: loadMouthTracks(composition, publicDir),
+    mattes: loadMattes(composition, publicDir),
+  };
   // where each editorial type block's lines go depends on how much of them the person hides (compositor/type-matte.ts)
   span("type mattes", () => {
     measureTypeMattes(composition, ctx, publicDir);

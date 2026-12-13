@@ -3,10 +3,12 @@
 //! drawn by draw.rs's own `picture()` (same crop, dst, corners, clip, rotation, grade, look), the cutout lands on the
 //! picture below to the pixel and follows its PiP box, zoom and moves with no geometry of its own.
 //!
-//!     save_layer(opacity, the picture's layer blur, blend)
-//!       picture()                    the recording, as the op below it drew it (opacity 1, no border or shadow)
-//!       DstIn: matte → alpha         the matte's luma as coverage, mapped by the same crop → dst, same clip
-//!     restore
+//! ```text
+//! save_layer(opacity, the picture's layer blur, blend)
+//!   picture()                    the recording, as the op below it drew it (opacity 1, no border or shadow)
+//!   DstIn: matte → alpha         the matte's luma as coverage, mapped by the same crop → dst, same clip
+//! restore
+//! ```
 //!
 //! The matte is a grey H.264 decoded like any source (decode.rs), so on Metal it is a GPU texture; luma becomes
 //! alpha in the paint's colour filter, on the GPU. Soft: the value is used as it is, with no threshold.

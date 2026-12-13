@@ -5,11 +5,13 @@
 //! em, so the TypeScript layout (src/compositor/type-layout.ts) fits lines with the very metrics drawn here. Then
 //! the text op: a run of those glyphs at their placed xs, with its entrance state at this frame:
 //!
-//!     save_layer(opacity, blur)              the run fades and blurs as one
-//!       [stretch: scale y about the line]
-//!       draw_glyphs_at                        glyph ids at their pen xs on the baseline
-//!       [wipe: DstIn a horizontal ramp]       shown left of x0, gone right of x1
-//!     restore
+//! ```text
+//! save_layer(opacity, blur)              the run fades and blurs as one
+//!   [stretch: scale y about the line]
+//!   draw_glyphs_at                        glyph ids at their pen xs on the baseline
+//!   [wipe: DstIn a horizontal ramp]       shown left of x0, gone right of x1
+//! restore
+//! ```
 use crate::color;
 use crate::drawlist::TextRun;
 use crate::text::Fonts;

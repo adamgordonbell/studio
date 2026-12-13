@@ -25,6 +25,9 @@ its images by the matte.
   value on every op the entry makes, unless the op already names its own. So a text block can put some lines in
   front (`behind: []`) and some behind (`behind: ["person"]`), as R6 needs for its per-line occlusion.
 
+A camera move with depth (`camera push parallax=`, [parallax.md](parallax.md)) uses the same matte: it asks for it
+over the windows it is drawn in, and a layer behind the person sits between its room plane and its person plane.
+
 ## Mattes
 
 Each recording gets one named matte (`person`). The design leaves room for `mic` and other objects, from SAM 3 and a
@@ -193,6 +196,14 @@ misses the frame's small zoom. The `.balanced` edge is smooth, and the glasses a
   text it doesn't show.
 - **Flicker.** In consecutive frames of the clip, through fast head movement, the cap edge holds with no halo and no
   shimmer. This was judged by eye; there is no metric.
+
+## Stills
+
+A photo card's photo has a matte of its own: one grey PNG from Vision at `.accurate`, keyed by the image's hash
+([photo-cards.md](photo-cards.md)). Its occluder carries `matte.still: true`, and `draw.rs` reads both the photo and
+the matte from its still cache rather than the decode pool, so the native preview draws the cut-out too. The card
+makes its occluders itself, inside its own opacity layers (its motion blur draws the card several times), rather
+than through `insertOccluders`.
 
 ## Limits
 

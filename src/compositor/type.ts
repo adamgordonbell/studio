@@ -15,7 +15,8 @@
 //
 // Lines hold to the block's end, then the block fades out over 0.15 s.
 import type { BlockLayout, FaceBox, PlacedLine, Place, ShapedLine } from "./type-layout";
-import { layoutBlock, layoutFront } from "./type-layout";
+import { layoutBlock, layoutFront, tightFraming } from "./type-layout";
+import { layoutWord } from "./type-word";
 import type { MatteGrid } from "./type-matte";
 import type { DrawOp, Rect, Sources, TextOp } from "./types";
 import type { LayerEntry } from "../types/composition";
@@ -28,10 +29,15 @@ export interface TypeProps {
   lines: TypeLinePlan[];
   /** front: foreground kinetic type (./type-layout.ts layoutFront) */
   style?: "front";
-  /** style=front: the big lines */
+  /** style=front: the big lines; otherwise the starred key line (tight framing's word look puts it behind) */
   hero?: number[];
+  /** tight framing: "lines" keeps the block's own layout (no word look); "condensed" sets the word look in a
+   *  condensed heavy sans with a dark outline (R14's F, Dee Nimmin's FREE APP) */
+  look?: "lines" | "condensed";
   /** per line, from `studio-render --shape` (stamped before the draw list is written) */
   shaped?: ShapedLine[];
+  /** the same lines in TYPE_FONTS.word, for tight framing's word look (./type-word.ts) */
+  shapedWord?: ShapedLine[];
   faces?: Record<string, TypeFaceSample[]>;
   place?: Place;
   in?: Entrance;
@@ -42,9 +48,18 @@ export interface TypeProps {
   shadow?: string;
   behind?: string[];
   occlude?: "more" | "less";
+  gap?: "head";
+  /** a bright background's treatment (CONTRAST): a style, or off */
+  contrast?: ContrastStyle | "off";
+  /** S3's glow colour: navy (the default), auto (picked from the footage, GLOW), or a #hex; implies contrast=s3 */
+  glow?: string;
   nudge?: ([number, number] | undefined)[];
   /** the person's matte under the block (./type-matte.ts, stamped before the draw list is written) */
   matteGrid?: MatteGrid;
+  /** the picture's luma on the same grid and frames, for CONTRAST */
+  lumaGrid?: MatteGrid;
+  /** glow=auto: the picture's colour on the same grid and frames, 3 bytes (RGB) per cell, for GLOW */
+  colorGrid?: MatteGrid;
 }
 
 export const TYPE_FONTS: Record<string, { file: string; trackingEm: number; wordSpaceEm: number }> = {
@@ -53,7 +68,21 @@ export const TYPE_FONTS: Record<string, { file: string; trackingEm: number; word
   /** style=front: a geometric sans, Bold for the small lines, Black for the big ones, at their own spacing */
   frontSmall: { file: "Montserrat-Bold.ttf", trackingEm: 0, wordSpaceEm: 0.26 },
   frontHero: { file: "Montserrat-Black.ttf", trackingEm: -0.01, wordSpaceEm: 0.24 },
+  /** tight framing's word look (R14's G and H): a heavy geometric sans at an open, even spacing */
+  word: { file: "Montserrat-Black.ttf", trackingEm: 0.01, wordSpaceEm: 0.26 },
+  /** look=condensed (R14's F): Anton, a condensed heavy sans (SIL OFL, OFL-Anton.txt) */
+  condensed: { file: "Anton-Regular.ttf", trackingEm: 0.01, wordSpaceEm: 0.22 },
 };
+
+/** The word look's font for a block. */
+export const wordFont = (p: TypeProps): (typeof TYPE_FONTS)[string] =>
+  p.look === "condensed" ? TYPE_FONTS.condensed : TYPE_FONTS.word;
+/** look=condensed's outline, em of the line */
+const CONDENSED_STROKE = { color: "#111111", widthEm: 0.06 };
+
+/** Whether a block gets its lines shaped in TYPE_FONTS.word too (it may land in tight framing). */
+export const wantsWordLook = (p: TypeProps): boolean =>
+  p.style !== "front" && p.look !== "lines" && !!p.behind?.includes("person") && !p.gap;
 
 /** The font of line `i` of a block. */
 export function typeLineFont(p: TypeProps, i: number): (typeof TYPE_FONTS)[string] {
@@ -83,6 +112,268 @@ const E = {
 /** the outline's width and the shadow's softness and drop, in em of the line */
 const STROKE_EM = 0.035;
 const SHADOW = { sigmaEm: 0.05, dyEm: 0.025 };
+
+/**
+ * Automatic contrast: white type over a bright background (a sky) loses its edges. A line whose visible ink sits
+ * on more than `brightShare` of bright cells (luma over `light`, the picture under it, the person's cells left out
+ * for a behind line, the median over the sampled frames) gets a soft dark halo, unless the block sets its own
+ * shadow= or stroke=. Dark backgrounds get nothing.
+ */
+export const CONTRAST = {
+  light: 175,
+  brightShare: 0.3,
+  /** the automatic treatment by size and brightness: a line under `smallCapH` of the frame's height gets the
+   *  outline (a soft shadow does nothing at that size); a big one over a background brighter than `veryBright`
+   *  (mean luma 0-1 under its visible ink) gets the default's stronger, tighter shadow */
+  smallCapH: 0.08,
+  smallStyle: "s2" as ContrastStyle,
+  veryBright: 0.8,
+  /** the style a bright background gets unless the block says contrast= (Adam to pick; STUDIO_TYPE_CONTRAST
+   *  overrides it for a sheet) */
+  default: "s1" as ContrastStyle,
+  styles: {
+    /** a soft drop shadow, down and right, half black */
+    s1: { shadow: { color: "rgba(0,0,0,0.5)", sigmaEm: 0.035, dxEm: 0.025, dyEm: 0.035 } },
+    /** a thin near-black navy outline: 0.035 em stroked under the fill shows 0.0175 em, 2.5% of a 0.7 em cap */
+    s2: { stroke: { color: "#0B1220", widthEm: 0.035 } },
+    /** a dark navy glow all round */
+    s3: { shadow: { color: "rgba(11,31,58,0.95)", sigmaEm: 0.06, dxEm: 0, dyEm: 0.01 } },
+    /** a warm off-white with a faint shadow */
+    s4: { color: "#F2E4C4", shadow: { color: "rgba(0,0,0,0.35)", sigmaEm: 0.05, dxEm: 0.01, dyEm: 0.02 } },
+    /** S1 over a very bright background: darker and tighter */
+    s1strong: { shadow: { color: "rgba(0,0,0,0.62)", sigmaEm: 0.022, dxEm: 0.02, dyEm: 0.028 } },
+  } as Record<
+    ContrastStyle | "s1strong",
+    {
+      color?: string;
+      stroke?: { color: string; widthEm: number };
+      shadow?: { color: string; sigmaEm: number; dxEm: number; dyEm: number };
+    }
+  >,
+};
+export type ContrastStyle = "s1" | "s2" | "s3" | "s4";
+
+/** The glow a block asks for (its glow=, else STUDIO_TYPE_GLOW for a sheet): "navy", "auto", a #hex, or none. */
+export function glowOf(p: TypeProps): string | undefined {
+  if (p.glow) return p.glow;
+  const env = process.env.STUDIO_TYPE_GLOW?.trim().toLowerCase();
+  return env === "" ? undefined : env;
+}
+/** Whether a block's glow is picked from the footage (./type-matte.ts reads the picture's colour for it). */
+export const wantsAutoGlow = (p: TypeProps): boolean => glowOf(p) === "auto";
+
+/** The contrast style a block asks for (its contrast=, else a glow= (S3), else STUDIO_TYPE_CONTRAST), "auto" for
+ *  none, or undefined for off. */
+function contrastStyle(p: TypeProps): ContrastStyle | "auto" | undefined {
+  const want = p.contrast ?? (glowOf(p) ? "s3" : process.env.STUDIO_TYPE_CONTRAST?.toLowerCase());
+  if (want === undefined) return "auto";
+  return want in CONTRAST.styles && want !== "s1strong" ? (want as ContrastStyle) : undefined;
+}
+
+/**
+ * glow=auto: S3's glow in a colour from the footage, so a navy that suits a street shot's sky becomes, over other
+ * footage, that footage's own dark tone. The hue is the background's dominant one (the cells under and round the
+ * block's lines, the person's left out): the peak of a hue histogram, each cell weighted by its chroma and lightness,
+ * so a street's blue sky and red brick give one of the two, not a grey between them. The colour is that hue at S3
+ * navy's lightness, its chroma held to a muted band, then darkened until white type has `minContrast` against it. A
+ * grey background (too little agreed chroma at the peak) gets navy.
+ * One colour per block, from every sampled frame at once: it is fixed for the block's life, so it cannot flicker.
+ */
+export const GLOW = {
+  navy: "#0B1F3A",
+  alpha: 0.95,
+  /** OKLab lightness of the glow (S3 navy's is 0.24) */
+  lightness: 0.24,
+  /** OKLCH chroma band of the glow: navy's is 0.064 */
+  chroma: [0.035, 0.08] as [number, number],
+  /** the glow's chroma, as a multiple of the background's mean (agreed) chroma */
+  chromaGain: 1.6,
+  /** below this agreed chroma (OKLab) at the dominant hue the background is grey and the hue is noise: navy */
+  minChroma: 0.006,
+  /** the dominant hue's cells: within this many degrees of the histogram's peak */
+  windowDeg: 45,
+  /** cells darker or brighter than this (OKLab L) say little about hue: left out */
+  usableL: [0.12, 0.98] as [number, number],
+  /** WCAG contrast of white against the glow, at least */
+  minContrast: 12,
+  /** how far round a line's ink the background counts, in cap heights */
+  padCaps: 0.5,
+};
+
+const srgbToLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const linearToSrgb = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+/** sRGB bytes to OKLab. */
+export function toOklab([r, g, b]: number[]): [number, number, number] {
+  const [R, G, B] = [r, g, b].map((v) => srgbToLinear(v / 255));
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+/** OKLab to sRGB bytes, clipped. */
+export function fromOklab([L, a, b]: number[]): [number, number, number] {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const rgb = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+  return rgb.map((v) => Math.round(clamp01(linearToSrgb(clamp01(v))) * 255)) as [number, number, number];
+}
+/** WCAG relative luminance of sRGB bytes. */
+function luminance(rgb: number[]): number {
+  return rgb.map((v) => srgbToLinear(v / 255)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+}
+const hex = (rgb: number[]) => `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+
+/** The glow colour (#RRGGBB) for a background, from its cells' sRGB bytes (GLOW). */
+export function pickGlow(cells: number[][]): string {
+  // each usable cell's hue, weighted by chroma times lightness, into 10° bins
+  const bins = new Array<number>(36).fill(0);
+  const labs: { a: number; b: number; w: number; deg: number }[] = [];
+  let total = 0;
+  for (const c of cells) {
+    const [L, a, b] = toOklab(c);
+    if (L < GLOW.usableL[0] || L > GLOW.usableL[1]) continue;
+    const w = Math.hypot(a, b) * L;
+    const deg = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+    bins[Math.min(35, Math.floor(deg / 10))] += w;
+    labs.push({ a, b, w, deg });
+    total += w;
+  }
+  if (!(total > 0)) return GLOW.navy;
+  // the dominant hue: the peak of the histogram smoothed over ±30°, so two colours behind the type give one of them
+  // (the bigger), not a grey or a third hue between them
+  let peak = 0;
+  let best = -1;
+  for (let i = 0; i < 36; i++) {
+    let v = 0;
+    for (let k = -3; k <= 3; k++) v += bins[(i + k + 36) % 36];
+    if (v > best) [best, peak] = [v, i * 10 + 5];
+  }
+  let sa = 0;
+  let sb = 0;
+  let sw = 0;
+  for (const q of labs)
+    if (Math.abs(((q.deg - peak + 540) % 360) - 180) < GLOW.windowDeg) {
+      sa += q.a * q.w;
+      sb += q.b * q.w;
+      sw += q.w;
+    }
+  // the peak's agreed chroma: its cells' weighted mean vector's length
+  const agreed = sw > 0 ? Math.hypot(sa, sb) / sw : 0;
+  if (agreed < GLOW.minChroma) return GLOW.navy;
+  const h = Math.atan2(sb, sa);
+  const C = Math.min(GLOW.chroma[1], Math.max(GLOW.chroma[0], agreed * GLOW.chromaGain));
+  let L = GLOW.lightness;
+  let rgb = fromOklab([L, C * Math.cos(h), C * Math.sin(h)]);
+  while (1.05 / (luminance(rgb) + 0.05) < GLOW.minContrast && L > 0.05) {
+    L -= 0.01;
+    rgb = fromOklab([L, C * Math.cos(h), C * Math.sin(h)]);
+  }
+  return hex(rgb);
+}
+
+/** The background cells round a layout's lines, every sampled frame, the person's cells left out (GLOW). */
+function glowCells(lay: BlockLayout, shaped: ShapedLine[], cg: MatteGrid, mattes: Uint8Array[]): number[][] {
+  const out: number[][] = [];
+  const frames = cg.frames.map((f) => new Uint8Array(Buffer.from(f, "base64")));
+  const seen = new Set<number>();
+  lay.lines.forEach((L, i) => {
+    const s = shaped[i];
+    if (!L || !s) return;
+    const pad = GLOW.padCaps * L.capH;
+    const inked = s.glyphs.flatMap((g, k) => (g.ink ? [{ g: g.ink, x: L.xs[k] }] : []));
+    if (!inked.length) return;
+    const x0 = Math.max(0, Math.floor((Math.min(...inked.map((q) => q.x + q.g[0] * L.size)) - pad) / cg.cell));
+    const x1 = Math.min(
+      cg.w,
+      Math.ceil((Math.max(...inked.map((q) => q.x + (q.g[0] + q.g[2]) * L.size)) + pad) / cg.cell),
+    );
+    const y0 = Math.max(0, Math.floor((L.baseline - L.capH - pad) / cg.cell));
+    const y1 = Math.min(cg.h, Math.ceil((L.baseline + pad) / cg.cell));
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) seen.add(y * cg.w + x);
+  });
+  frames.forEach((rgb, f) => {
+    for (const c of seen) {
+      if (mattes[f] && mattes[f][c] > 127) continue;
+      out.push([rgb[c * 3], rgb[c * 3 + 1], rgb[c * 3 + 2]]);
+    }
+  });
+  return out;
+}
+
+/** The colour a block's glow is drawn in (rgba, GLOW.alpha), or undefined for S3's own navy. */
+function glowColor(lay: BlockLayout, shaped: ShapedLine[], p: TypeProps, mattes: Uint8Array[]): string | undefined {
+  const g = glowOf(p);
+  if (!g || g === "navy") return undefined;
+  let pick: string | undefined;
+  if (g === "auto")
+    pick = p.colorGrid?.frames.length ? pickGlow(glowCells(lay, shaped, p.colorGrid, mattes)) : undefined;
+  else if (/^#[0-9a-f]{6}$/i.test(g)) pick = g.toUpperCase();
+  else if (/^#[0-9a-f]{3}$/i.test(g)) pick = `#${g.slice(1).replace(/./g, (c) => c + c)}`.toUpperCase();
+  if (!pick) return undefined;
+  lay.glow = pick;
+  const [r, gg, b] = [1, 3, 5].map((i) => parseInt(pick.slice(i, i + 2), 16));
+  return `rgba(${r},${gg},${b},${GLOW.alpha})`;
+}
+
+/** Mark each line of a layout whose background is bright (CONTRAST), from the block's luma and matte grids. */
+export function markContrast(lay: BlockLayout, shaped: ShapedLine[], p: TypeProps): void {
+  const lg = p.lumaGrid;
+  if (!lg?.frames.length || p.shadow || p.stroke || p.look === "condensed" || !contrastStyle(p)) return;
+  const lumas = lg.frames.map((f) => new Uint8Array(Buffer.from(f, "base64")));
+  const mg = p.matteGrid;
+  const mattes = mg?.w === lg.w ? mg.frames.map((f) => new Uint8Array(Buffer.from(f, "base64"))) : [];
+  const glow = glowColor(lay, shaped, p, mattes);
+  lay.lines.forEach((L, i) => {
+    const s = shaped[i];
+    if (!L || !s) return;
+    const H = lg.h * lg.cell;
+    const stats = lumas.map((lum, f) => {
+      let bright = 0;
+      let seen = 0;
+      let sum = 0;
+      s.glyphs.forEach((g, k) => {
+        if (!g.ink) return;
+        const [l, t, w, h] = g.ink;
+        const x0 = Math.max(0, Math.floor((L.xs[k] + l * L.size) / lg.cell));
+        const x1 = Math.min(lg.w, Math.ceil((L.xs[k] + (l + w) * L.size) / lg.cell));
+        const y0 = Math.max(0, Math.floor((L.baseline - t * L.size) / lg.cell));
+        const y1 = Math.min(lg.h, Math.ceil((L.baseline - (t - h) * L.size) / lg.cell));
+        for (let y = y0; y < y1; y++)
+          for (let x = x0; x < x1; x++) {
+            const c = y * lg.w + x;
+            if (L.behind && mattes[f] && mattes[f][c] > 127) continue;
+            seen++;
+            sum += lum[c];
+            if (lum[c] > CONTRAST.light) bright++;
+          }
+      });
+      return seen ? { share: bright / seen, mean: sum / seen / 255 } : { share: 0, mean: 0 };
+    });
+    const mid = [...stats].sort((a, b) => a.share - b.share)[Math.floor(stats.length / 2)];
+    // STUDIO_TYPE_CONTRAST_SHARE replaces the threshold for a sheet (-1: every line)
+    const share = Number(process.env.STUDIO_TYPE_CONTRAST_SHARE ?? CONTRAST.brightShare);
+    if (mid.share <= share) return;
+    const asked = contrastStyle(p);
+    L.contrast =
+      asked && asked !== "auto"
+        ? asked
+        : L.capH < CONTRAST.smallCapH * H
+          ? CONTRAST.smallStyle
+          : mid.mean > CONTRAST.veryBright
+            ? "s1strong"
+            : CONTRAST.default;
+    if (glow && L.contrast === "s3") L.glow = glow;
+  });
+}
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -150,14 +441,26 @@ export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | und
   const matte = g
     ? { w: g.w, h: g.h, cell: g.cell, frames: g.frames.map((f) => new Uint8Array(Buffer.from(f, "base64"))) }
     : undefined;
+  const place = p.place ?? "auto";
+  const behindOk = !!p.behind?.includes("person");
+  const word =
+    p.style !== "front" &&
+    wantsWordLook(p) &&
+    p.shapedWord?.length === p.lines.length &&
+    tightFraming(faces, c.width, c.height, place, behindOk).tight
+      ? layoutWord(p.shapedWord, p.hero ?? [], faces, c.width, c.height, wordFont(p).file, matte)
+      : undefined;
   const lay =
-    p.style === "front"
+    word ??
+    (p.style === "front"
       ? layoutFront(p.shaped, p.hero ?? [], faces, c.width, c.height, p.nudge)
-      : layoutBlock(p.shaped, faces, c.width, c.height, p.place ?? "auto", !!p.behind?.includes("person"), {
+      : layoutBlock(p.shaped, faces, c.width, c.height, place, behindOk, {
           matte,
           occlude: p.occlude,
+          gap: p.gap,
           nudge: p.nudge,
-        });
+        }));
+  markContrast(lay, lay.font && p.shapedWord ? p.shapedWord : p.shaped, p);
   layouts.set(entry, lay);
   if (process.env.STUDIO_TYPE_DEBUG)
     console.error(
@@ -166,7 +469,7 @@ export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | und
         lay.report
           .map(
             (r, i) =>
-              `\n  ${r.text}: ${lay.lines[i].group}${r.behind ? ` behind ${pct(r.hidden)}` : ""} cap ${lay.lines[i].capH.toFixed(0)}` +
+              `\n  ${r.text}: ${lay.lines[i].group}${r.behind ? ` behind ${pct(r.hidden)}` : ""} cap ${lay.lines[i].capH.toFixed(0)}${lay.lines[i].contrast ? ` contrast ${lay.lines[i].contrast}` : ""}${lay.lines[i].glow ? ` glow ${lay.glow}` : ""}` +
               (r.behind
                 ? ` [${r.words.map((w) => `${w.text} ${pct(w.hidden)}`).join(", ")}] depth ${pct(r.depth)} letters ${r.letters.join(" ") || "none"}${r.hero ? " hero" : ""}`
                 : ""),
@@ -196,6 +499,8 @@ export function typeOps(
   const p = entry.props as unknown as TypeProps;
   const lay = typeLayout(entry, c);
   if (!lay || !p.shaped) return [];
+  // the word look's lines are shaped in its own font
+  const shapedLines = lay.font && p.shapedWord ? p.shapedWord : p.shaped;
   const front = p.style === "front";
   const color = p.color ?? TYPE_COLOR;
   const exit = clamp01((entry.endMs - tMs) / 1000 / E.exitS);
@@ -205,7 +510,7 @@ export function typeOps(
   const biggest = lay.lines.reduce((b, L, i) => (L.capH > lay.lines[b].capH ? i : b), 0);
   p.lines.forEach((plan, li) => {
     const L = lay.lines[li];
-    const s = p.shaped![li];
+    const s = shapedLines[li];
     if (!L || !s) return;
     const entrance: Entrance = front
       ? p.hero?.includes(li)
@@ -213,7 +518,7 @@ export function typeOps(
         : "reveal"
       : (p.in ?? (li === biggest && lay.lines.length > 1 ? "pop" : "wipe"));
     const onset = front ? E.frontOnsetS : E.onsetS;
-    const font = typeLineFont(p, li).file;
+    const font = lay.font ?? typeLineFont(p, li).file;
     const words = wordGlyphs(s);
     // the units that enter on their own: the line, or each word on its spoken time
     const units =
@@ -260,6 +565,10 @@ export function typeOps(
         ...(p.stroke ? { stroke: { color: p.stroke, width: r2(STROKE_EM * size) } } : {}),
         ...(p.shadow
           ? { shadow: { color: p.shadow, sigma: r2(SHADOW.sigmaEm * size), dy: r2(SHADOW.dyEm * size) } }
+          : {}),
+        ...(L.contrast ? contrastFor(size, L.contrast, L.glow) : {}),
+        ...(p.look === "condensed" && lay!.font && L.behind
+          ? { stroke: { color: CONDENSED_STROKE.color, width: r2(CONDENSED_STROKE.widthEm * size) } }
           : {}),
         ...extra,
       } as TextOp;
@@ -356,8 +665,26 @@ export function typeOps(
     ];
   }
 
+  function contrastFor(size: number, st: string, glow?: string): Partial<TextOp> {
+    const c = CONTRAST.styles[st as ContrastStyle];
+    if (!c) return {};
+    return {
+      ...(c.color ? { color: c.color } : {}),
+      ...(c.stroke ? { stroke: { color: c.stroke.color, width: r2(c.stroke.widthEm * size) } } : {}),
+      ...(c.shadow
+        ? {
+            shadow: {
+              color: glow ?? c.shadow.color,
+              sigma: r2(c.shadow.sigmaEm * size),
+              dy: r2(c.shadow.dyEm * size),
+              ...(c.shadow.dxEm ? { dx: r2(c.shadow.dxEm * size) } : {}),
+            },
+          }
+        : {}),
+    };
+  }
   function shapedOf(L: PlacedLine): ShapedLine | undefined {
-    return p.shaped![lay!.lines.indexOf(L)];
+    return shapedLines[lay!.lines.indexOf(L)];
   }
   function inkRight(L: PlacedLine, i: number): number | undefined {
     const g = shapedOf(L)?.glyphs[i];

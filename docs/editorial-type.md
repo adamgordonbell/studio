@@ -97,6 +97,8 @@ Each line enters as its first word is spoken.
 | `gap=head`              | in a tight framing, a behind line of two words or more goes smaller and opens its word gap round the head (below)                                                                 |
 | `*LINE*`                | a starred line is the block's key line: in a tight framing the word look puts it behind the head and the rest small in front (below)                                              |
 | `look=lines`            | in a tight framing, keep the block layout instead of the word look                                                                                                                |
+| `look=condensed`        | in a tight framing, the word look in Anton (condensed) with a dark outline: R14's F                                                                                               |
+| `contrast=`             | white type over a bright background: `s1` soft drop shadow (the default, automatic), `s2` outline, `s3` navy glow, `s4` warm white, `off`                                         |
 | `nudge=`                | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.05,0/0,-0.02"` (an empty part leaves a line where it is)                              |
 | `behind=`               | the mattes a behind line goes behind ([layers.md](layers.md)). It defaults to `person` except with `place=above` or `below`                                                       |
 
@@ -171,8 +173,16 @@ follows G and H, with E as the fallback:
   centred from the eyes to the chin. The gap is at least the head's extent over the block, and at least 1.0× the
   person's median width in that band of rows. It is centred on the head, and no ink is hidden (2% at most).
 - **Neither fits:** the whole block goes in front (`style=front`'s layout, with the key line big).
-- **The rest of the block** goes small in front, at the bottom (`style=front`'s layout for the small lines). The
-  key line stays above it.
+- **The rest of the block** goes small in front, in speech order round the key line (`style=front`'s layout for
+  the small lines). Lines said before the key line stack down from the top margin. Lines said after it stack up
+  from the bottom band. The key line is searched only between the two stacks, so the block reads top to bottom in
+  the order it is spoken (DEV / STAGING / PRODUCTION: DEV small at the top, STAGING big, PRODUCTION small below).
+- **A starred line of 3+ words** keeps only its strongest word starred. That is the last word of 4+ letters that
+  isn't a function word, since English puts the weight at the end of a phrase. The words before and after it
+  become lines of their own: `*AN AI RUNNING COACH*` becomes `AN AI RUNNING` / `*COACH*`.
+- **`look=condensed`** (R14's F, Dee Nimmin's FREE APP) sets the word look in Anton, a condensed heavy sans
+  bundled under the SIL OFL (`src/renderer/fonts/OFL-Anton.txt`, from google/fonts `ofl/anton`). It gets a
+  near-black outline 0.06 em wide, and automatic contrast is left off. It is an option, not the default.
 - **For a feedback sheet,** `STUDIO_TYPE_WORD="look=G"` or `"look=E"` forces a look (its best spot, even past
   the rules), and any number key of `WORD` can be replaced the same way.
 

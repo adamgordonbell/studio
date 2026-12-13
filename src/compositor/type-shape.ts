@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Composition } from "../types/composition";
-import { TYPE_FONTS, typeLineFont, wantsWordLook, type TypeProps } from "./type";
+import { TYPE_FONTS, typeLineFont, wantsWordLook, wordFont, type TypeProps } from "./type";
 import type { ShapedLine } from "./type-layout";
 
 /** The lines as drawn: editorial type is set in capitals. */
@@ -27,7 +27,7 @@ export function shapeTypeBlocks(composition: Composition, bin: string, fontsDir:
   const request = entries.flatMap((e) => {
     const p = e.props as unknown as TypeProps;
     const own = p.lines.map((l, i) => ask(l.text, typeLineFont(p, i)));
-    return wantsWordLook(p) ? [...own, ...p.lines.map((l) => ask(l.text, TYPE_FONTS.word))] : own;
+    return wantsWordLook(p) ? [...own, ...p.lines.map((l) => ask(l.text, wordFont(p)))] : own;
   });
   const dir = mkdtempSync(path.join(os.tmpdir(), "studio-type-"));
   try {

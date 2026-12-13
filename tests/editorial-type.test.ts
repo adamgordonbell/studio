@@ -304,3 +304,54 @@ describe("type automatic contrast", () => {
     expect(b.lines[0].contrast).toBeUndefined();
   });
 });
+
+describe("type tight framing, speech order", () => {
+  const heavy = (text: string): ShapedLine => {
+    let x = 0;
+    const glyphs = Array.from(text).map((ch, i) => {
+      const g =
+        ch === " " ? { id: 3, x } : { id: 40 + i, x, ink: [0, 0.7, 0.62, 0.7] as [number, number, number, number] };
+      x += ch === " " ? 0.26 : 0.68;
+      return g;
+    });
+    return { text, font: "f.ttf", capEm: 0.7, glyphs };
+  };
+  const face = { x: 830, y: 330, w: 260, h: 300 };
+  it("puts the front lines said before the key word above it and the ones after below, top to bottom", () => {
+    const L = layoutWord(["DEV", "STAGING", "PRODUCTION"].map(heavy), [1], [face], 1920, 1080, "w.ttf")!;
+    expect(L.chosen.look).toBe("G");
+    expect(L.chosen.key).toBe(1);
+    const top = (i: number) => L.lines[i].baseline - L.lines[i].capH;
+    expect(L.lines[0].baseline).toBeLessThanOrEqual(top(1));
+    expect(L.lines[1].baseline).toBeLessThanOrEqual(top(2));
+    expect(L.lines[0].behind).toBe(false);
+    expect(L.lines[2].behind).toBe(false);
+  });
+  it("keeps the key word's place in speech order when it comes first or last", () => {
+    for (const lines of [
+      ["MIGRATION", "DATA SYSTEM"],
+      ["DATA SYSTEM", "MIGRATION"],
+    ]) {
+      const L = layoutWord(lines.map(heavy), [lines.indexOf("MIGRATION")], [face], 1920, 1080, "w.ttf")!;
+      if (L.chosen.look === "front") continue;
+      expect(L.lines[0].baseline).toBeLessThan(L.lines[1].baseline);
+    }
+  });
+});
+
+describe("type starred lines", () => {
+  const act = (args: Record<string, string>) =>
+    VERB_REGISTRY.type.toAction(anchor, args) as unknown as Record<string, unknown>;
+  it("keeps a long starred line's strongest word starred, the words round it lines of their own", () => {
+    const a = act({ _target: "LAST YEAR I BUILT / *AN AI RUNNING COACH*" });
+    expect(a.lines).toEqual(["LAST YEAR I BUILT", "AN AI RUNNING", "COACH"]);
+    expect(a.hero).toEqual([2]);
+    const b = act({ _target: "*MIGRATION IS THE KEY*" });
+    expect(b.lines).toEqual(["MIGRATION", "IS THE KEY"]);
+    expect(b.hero).toEqual([0]);
+    expect(act({ _target: "*BEAT MALCOLM*" }).lines).toEqual(["BEAT MALCOLM"]);
+  });
+  it("takes look=condensed for the condensed word look", () => {
+    expect(act({ _target: "FREE APP", look: "condensed" }).look).toBe("condensed");
+  });
+});

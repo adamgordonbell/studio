@@ -31,8 +31,9 @@ export interface TypeProps {
   style?: "front";
   /** style=front: the big lines; otherwise the starred key line (tight framing's word look puts it behind) */
   hero?: number[];
-  /** tight framing: "lines" keeps the block's own layout (no word look) */
-  look?: "lines";
+  /** tight framing: "lines" keeps the block's own layout (no word look); "condensed" sets the word look in a
+   *  condensed heavy sans with a dark outline (R14's F, Dee Nimmin's FREE APP) */
+  look?: "lines" | "condensed";
   /** per line, from `studio-render --shape` (stamped before the draw list is written) */
   shaped?: ShapedLine[];
   /** the same lines in TYPE_FONTS.word, for tight framing's word look (./type-word.ts) */
@@ -65,7 +66,15 @@ export const TYPE_FONTS: Record<string, { file: string; trackingEm: number; word
   frontHero: { file: "Montserrat-Black.ttf", trackingEm: -0.01, wordSpaceEm: 0.24 },
   /** tight framing's word look (R14's G and H): a heavy geometric sans at an open, even spacing */
   word: { file: "Montserrat-Black.ttf", trackingEm: 0.01, wordSpaceEm: 0.26 },
+  /** look=condensed (R14's F): Anton, a condensed heavy sans (SIL OFL, OFL-Anton.txt) */
+  condensed: { file: "Anton-Regular.ttf", trackingEm: 0.01, wordSpaceEm: 0.22 },
 };
+
+/** The word look's font for a block. */
+export const wordFont = (p: TypeProps): (typeof TYPE_FONTS)[string] =>
+  p.look === "condensed" ? TYPE_FONTS.condensed : TYPE_FONTS.word;
+/** look=condensed's outline, em of the line */
+const CONDENSED_STROKE = { color: "#111111", widthEm: 0.06 };
 
 /** Whether a block gets its lines shaped in TYPE_FONTS.word too (it may land in tight framing). */
 export const wantsWordLook = (p: TypeProps): boolean =>
@@ -141,7 +150,7 @@ function contrastStyle(p: TypeProps): ContrastStyle | undefined {
 /** Mark each line of a layout whose background is bright (CONTRAST), from the block's luma and matte grids. */
 export function markContrast(lay: BlockLayout, shaped: ShapedLine[], p: TypeProps): void {
   const lg = p.lumaGrid;
-  if (!lg?.frames.length || p.shadow || p.stroke || !contrastStyle(p)) return;
+  if (!lg?.frames.length || p.shadow || p.stroke || p.look === "condensed" || !contrastStyle(p)) return;
   const lumas = lg.frames.map((f) => new Uint8Array(Buffer.from(f, "base64")));
   const mg = p.matteGrid;
   const mattes = mg?.w === lg.w ? mg.frames.map((f) => new Uint8Array(Buffer.from(f, "base64"))) : [];
@@ -247,7 +256,7 @@ export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | und
     wantsWordLook(p) &&
     p.shapedWord?.length === p.lines.length &&
     tightFraming(faces, c.width, c.height, place, behindOk).tight
-      ? layoutWord(p.shapedWord, p.hero ?? [], faces, c.width, c.height, TYPE_FONTS.word.file, matte)
+      ? layoutWord(p.shapedWord, p.hero ?? [], faces, c.width, c.height, wordFont(p).file, matte)
       : undefined;
   const lay =
     word ??
@@ -366,6 +375,9 @@ export function typeOps(
           ? { shadow: { color: p.shadow, sigma: r2(SHADOW.sigmaEm * size), dy: r2(SHADOW.dyEm * size) } }
           : {}),
         ...(L.contrast ? contrastFor(size) : {}),
+        ...(p.look === "condensed" && lay!.font && L.behind
+          ? { stroke: { color: CONDENSED_STROKE.color, width: r2(CONDENSED_STROKE.widthEm * size) } }
+          : {}),
         ...extra,
       } as TextOp;
     };

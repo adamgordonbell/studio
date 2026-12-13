@@ -313,7 +313,7 @@ export interface TypeAction extends TimingOffsets {
    *  framing's word look puts behind the head */
   hero?: number[];
   /** tight framing: lines keeps the block layout instead of the word look */
-  look?: "lines";
+  look?: "lines" | "condensed";
   /** white type over a bright background: s1 drop shadow, s2 outline, s3 navy glow, s4 warm white; off */
   contrast?: "s1" | "s2" | "s3" | "s4" | "off";
   place?: TypePlace;

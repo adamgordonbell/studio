@@ -348,7 +348,7 @@
                 ]
               },
               {
-                "text": "AN AI RUNNING COACH",
+                "text": "AN AI RUNNING",
                 "startMs": 9280,
                 "words": [
                   {
@@ -365,7 +365,13 @@
                     "text": "RUNNING",
                     "startMs": 9920,
                     "matched": true
-                  },
+                  }
+                ]
+              },
+              {
+                "text": "COACH",
+                "startMs": 10260,
+                "words": [
                   {
                     "text": "COACH",
                     "startMs": 10260,
@@ -375,7 +381,7 @@
               }
             ],
             "hero": [
-              1
+              2
             ],
             "behind": [
               "person"

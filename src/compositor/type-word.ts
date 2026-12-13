@@ -158,18 +158,44 @@ export function layoutWord(
     return { hidden: worst(all), glyph, words: words[i].map((w) => worst(w.glyphs)) };
   };
 
-  // the small lines in front: where they start, so the word stays above them
-  const restTop = (key: number) => {
-    const rest = shaped.flatMap((_, i) => (i === key ? [] : [i]));
-    if (!rest.length) return H;
-    const f = layoutFront(
-      rest.map((i) => shaped[i]),
-      [],
-      faces,
-      W,
-      H,
-    );
-    return Math.min(...f.lines.map((L) => L.baseline - L.capH));
+  /**
+   * The small lines in front, in speech order round the key line: the lines before it stacked down from the top
+   * margin, the lines after it stacked up from the bottom band (style=front's layout for both). The word goes between,
+   * so the block reads top to bottom in the order it is said.
+   */
+  const frontAround = (key: number) => {
+    const before = shaped.flatMap((_, i) => (i < key ? [i] : []));
+    const after = shaped.flatMap((_, i) => (i > key ? [i] : []));
+    const lines = new Map<number, PlacedLine>();
+    let top = P.topMargin * H;
+    let bottom = H;
+    if (before.length) {
+      const f = layoutFront(
+        before.map((i) => shaped[i]),
+        [],
+        faces,
+        W,
+        H,
+      );
+      const dy = P.topMargin * H - (f.lines[0].baseline - f.lines[0].capH);
+      before.forEach((i, j) => {
+        const L = f.lines[j];
+        lines.set(i, { ...L, baseline: L.baseline + dy });
+      });
+      top = Math.max(...before.map((i) => lines.get(i)!.baseline)) + P.clearH * H;
+    }
+    if (after.length) {
+      const f = layoutFront(
+        after.map((i) => shaped[i]),
+        [],
+        faces,
+        W,
+        H,
+      );
+      after.forEach((i, j) => lines.set(i, f.lines[j]));
+      bottom = Math.min(...f.lines.map((L) => L.baseline - L.capH)) - P.clearH * H;
+    }
+    return { lines, top, bottom };
   };
 
   /** G: the rules for one word through the face; the cost (lower wins) and why it fails */
@@ -208,7 +234,7 @@ export function layoutWord(
     hero.length ? hero.includes(i) : words[i].length === 1 || (words[i].length === 2 && chars[i].length <= P.phraseMax);
   for (let i = 0; i < shaped.length; i++) {
     const [lo, hi] = spans[i];
-    const top0 = restTop(i);
+    const around = frontAround(i);
     // G
     if (eligible(i)) {
       const full = Math.min((P.maxW * W) / (hi - lo), (P.capMaxH * H) / shaped[i].capEm);
@@ -219,7 +245,7 @@ export function layoutWord(
         let best: Candidate | undefined;
         for (let c = P.centreFh[0]; c <= P.centreFh[1] + 1e-9; c += P.stepFh) {
           const baseline = head.fy + c * head.fh + capH / 2;
-          if (baseline - capH < P.topMargin * H || baseline > top0 - P.clearH * H) continue;
+          if (baseline - capH < around.top || baseline > around.bottom) continue;
           for (let x0 = P.sideMargin * W; x0 + inkW <= (1 - P.sideMargin) * W + 1e-6; x0 += P.stepW * W) {
             const origin = x0 - lo * size;
             const m = measure(i, size, origin, baseline);
@@ -244,7 +270,7 @@ export function layoutWord(
         const capH = capFrac * H;
         for (let c = P.gapCentreFh[0]; c <= P.gapCentreFh[1] + 1e-9; c += P.stepFh) {
           const baseline = head.fy + c * head.fh + capH / 2;
-          if (baseline - capH < P.topMargin * H || baseline > top0 - P.clearH * H) continue;
+          if (baseline - capH < around.top || baseline > around.bottom) continue;
           const ext = personIn(cover, baseline - capH, baseline, head.cx);
           if (!ext) continue;
           const gapW = Math.max(ext.union[1] - ext.union[0], P.gapK[0] * ext.width);
@@ -309,17 +335,7 @@ export function layoutWord(
     return { ...f, font, chosen: { ...f.chosen, look: "front", tight: true } };
   }
   const i = best.line;
-  const rest = shaped.flatMap((_, k) => (k === i ? [] : [k]));
-  if (rest.length) {
-    const f = layoutFront(
-      rest.map((k) => shaped[k]),
-      [],
-      faces,
-      W,
-      H,
-    );
-    rest.forEach((k, j) => (lines[k] = f.lines[j]));
-  }
+  for (const [k, L] of frontAround(i).lines) lines[k] = L;
   const xs = shaped[i].glyphs.map(
     (gl, g) => best.origin + gl.x * best.size + (best.gapAt !== undefined && g >= best.gapAt ? best.gapPx! : 0),
   );

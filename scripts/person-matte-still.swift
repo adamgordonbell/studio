@@ -2,8 +2,10 @@
 // one frame, so the slow level costs about a second) and face rectangles, for photo cards (docs/photo-cards.md).
 // src/tools/still-matte.ts runs it and keeps the result under .studio/analysis/<image hash>.person.still.*.
 //
-//   person-matte-still <image> --out <matte.png>
+//   person-matte-still <image> --out <matte.png> [--subject person|any]
 //
+// --subject any: Vision's subject lift instead (VNGenerateForegroundInstanceMaskRequest, macOS 14), every
+// foreground instance, for a photo whose subject is not a person (an object, an animal); faces as before.
 // The matte is a greyscale PNG at the image's own size (Vision's mask scaled back up, high-quality resampling):
 // luma is person coverage, 0..255. stdout is one JSON line:
 //   {"size": [w, h], "mask": [mw, mh], "person": [x, y, w, h] | null, "faces": [[x, y, w, h], ...], "seconds": s}
@@ -24,12 +26,14 @@ var args = Array(CommandLine.arguments.dropFirst())
 guard let input = args.first, !input.hasPrefix("--") else { fail("usage: person-matte-still <image> --out <matte.png>") }
 args.removeFirst()
 var outPath = ""
+var subject = "person"
 while !args.isEmpty {
     let flag = args.removeFirst()
     guard let value = args.first else { fail("\(flag) wants a value") }
     args.removeFirst()
     switch flag {
     case "--out": outPath = value
+    case "--subject": subject = value
     default: fail("unknown flag \(flag)")
     }
 }
@@ -42,26 +46,48 @@ else { fail("\(input): not an image") }
 let W = image.width
 let H = image.height
 
-let seg = VNGeneratePersonSegmentationRequest()
-seg.qualityLevel = .accurate
-seg.outputPixelFormat = kCVPixelFormatType_OneComponent8
 let faces = VNDetectFaceRectanglesRequest()
 let handler = VNImageRequestHandler(cgImage: image, options: [:])
-do { try handler.perform([seg, faces]) } catch { fail("Vision: \(error)") }
-guard let mask = seg.results?.first?.pixelBuffer else { fail("Vision returned no mask") }
-
-// the mask, scaled to the image's size
-CVPixelBufferLockBaseAddress(mask, .readOnly)
-let MW = CVPixelBufferGetWidth(mask)
-let MH = CVPixelBufferGetHeight(mask)
-var src = vImage_Buffer(data: CVPixelBufferGetBaseAddress(mask)!, height: vImagePixelCount(MH),
-                        width: vImagePixelCount(MW), rowBytes: CVPixelBufferGetBytesPerRow(mask))
 var px = [UInt8](repeating: 0, count: W * H)
-px.withUnsafeMutableBufferPointer { raw in
-    var dst = vImage_Buffer(data: raw.baseAddress!, height: vImagePixelCount(H), width: vImagePixelCount(W), rowBytes: W)
-    _ = vImageScale_Planar8(&src, &dst, nil, vImage_Flags(kvImageHighQualityResampling))
+var MW = W, MH = H
+if subject == "any" {
+    guard #available(macOS 14.0, *) else { fail("--subject any needs macOS 14") }
+    let lift = VNGenerateForegroundInstanceMaskRequest()
+    do { try handler.perform([lift, faces]) } catch { fail("Vision: \(error)") }
+    if let obs = lift.results?.first {
+        // every instance, at the image's size (Vision scales it), coverage 0..1 as float
+        guard let mask = try? obs.generateScaledMaskForImage(forInstances: obs.allInstances, from: handler)
+        else { fail("Vision returned no subject mask") }
+        CVPixelBufferLockBaseAddress(mask, .readOnly)
+        MW = CVPixelBufferGetWidth(mask)
+        MH = CVPixelBufferGetHeight(mask)
+        let rb = CVPixelBufferGetBytesPerRow(mask)
+        let base = CVPixelBufferGetBaseAddress(mask)!
+        for y in 0..<min(H, MH) {
+            let row = base.advanced(by: y * rb).assumingMemoryBound(to: Float32.self)
+            for x in 0..<min(W, MW) { px[y * W + x] = UInt8(max(0, min(255, (row[x] * 255).rounded()))) }
+        }
+        CVPixelBufferUnlockBaseAddress(mask, .readOnly)
+    }
+} else {
+    let seg = VNGeneratePersonSegmentationRequest()
+    seg.qualityLevel = .accurate
+    seg.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    do { try handler.perform([seg, faces]) } catch { fail("Vision: \(error)") }
+    guard let mask = seg.results?.first?.pixelBuffer else { fail("Vision returned no mask") }
+
+    // the mask, scaled to the image's size
+    CVPixelBufferLockBaseAddress(mask, .readOnly)
+    MW = CVPixelBufferGetWidth(mask)
+    MH = CVPixelBufferGetHeight(mask)
+    var src = vImage_Buffer(data: CVPixelBufferGetBaseAddress(mask)!, height: vImagePixelCount(MH),
+                            width: vImagePixelCount(MW), rowBytes: CVPixelBufferGetBytesPerRow(mask))
+    px.withUnsafeMutableBufferPointer { raw in
+        var dst = vImage_Buffer(data: raw.baseAddress!, height: vImagePixelCount(H), width: vImagePixelCount(W), rowBytes: W)
+        _ = vImageScale_Planar8(&src, &dst, nil, vImage_Flags(kvImageHighQualityResampling))
+    }
+    CVPixelBufferUnlockBaseAddress(mask, .readOnly)
 }
-CVPixelBufferUnlockBaseAddress(mask, .readOnly)
 
 // the person's box: pixels at least half covered
 var x0 = W, y0 = H, x1 = -1, y1 = -1

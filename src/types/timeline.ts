@@ -350,8 +350,19 @@ export interface PhotoCardAction extends TimingOffsets {
   out?: PhotoCardMove;
   /** false: no motion blur (`blur=off`) */
   blur?: boolean;
-  /** how much less the photo moves than the person and the lines, 0..0.9 */
-  parallax?: number;
+  /** each layer's share of the camera's move: a preset (flat, soft, strong, extreme, map) or [plate, behind,
+   *  person, front] */
+  depth?: string | [number, number, number, number];
+  /** the lines drawn bigger (indexes; `big=` counts from 1) */
+  big?: number[];
+  /** the type's ramp colour at the baseline, "" for none (`ramp=off`) */
+  ramp?: string;
+  /** false: no grade or vignette on the photo (`grade=off`) */
+  grade?: boolean;
+  /** "any": Vision's subject lift instead of its person segmentation (an object, an animal) */
+  subject?: "any";
+  /** a background plate that replaces the made one (`plate=`) */
+  plateFile?: string;
   /** the camera's drift over the card, of the frame's width and height */
   drift?: [number, number];
   /** the zoom's centre, 0..1 of the frame */

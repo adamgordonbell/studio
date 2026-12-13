@@ -137,7 +137,16 @@ export function layoutCard(
   shaped: ShapedLine[],
   behind: boolean[],
   cov: CardCoverage | undefined,
-  o: { W: number; H: number; visible: Rect; face?: Rect; person?: Rect; nudge?: ([number, number] | undefined)[] },
+  o: {
+    W: number;
+    H: number;
+    visible: Rect;
+    face?: Rect;
+    person?: Rect;
+    nudge?: ([number, number] | undefined)[];
+    /** each line's size against the others (a big surname: 1.4) */
+    scale?: number[];
+  },
 ): CardLayout {
   const { W, H } = o;
   const t = cov ? table(cov) : undefined;
@@ -222,9 +231,9 @@ export function layoutCard(
     // a line too wide at this size shrinks on its own (GORDON BELL under ADAM), down to `shrinkMin` of it
     const capOf = (i: number) => {
       const [lo, hi] = inkSpanEm(shaped[i]);
-      return Math.min(capH, (CARD.widthMax * W * shaped[i].capEm) / (hi - lo));
+      return Math.min(capH * (o.scale?.[i] ?? 1), (CARD.widthMax * W * shaped[i].capEm) / (hi - lo));
     };
-    if (shaped.some((_, i) => capOf(i) < CARD.shrinkMin * capH)) continue;
+    if (shaped.some((_, i) => capOf(i) < CARD.shrinkMin * capH * (o.scale?.[i] ?? 1))) continue;
     let beams: { lines: Cand[]; score: number }[] = [{ lines: [], score: 0 }];
     for (let i = 0; i < shaped.length; i++) {
       const next: { lines: Cand[]; score: number }[] = [];

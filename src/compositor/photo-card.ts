@@ -1,16 +1,19 @@
 // Photo cards (docs/photo-cards.md): a still photo cut into layers by its person matte, with big lines between
-// them, and a camera move on the whole card. At a frame, the card is
+// them, and a camera that dollies past the layers. At a frame, the card is, back to front,
 //
-//   the photo                          a picture op, the whole frame, the camera's transform (less, with parallax)
-//   the lines marked behind            text ops, the camera's transform
+//   the plate                          the photo with the person taken out (src/tools/plate.ts), soft, graded
+//   the vignette                       a still with alpha, fixed to the frame
+//   the lines marked behind            text ops
 //   the person                         an occluder op: the photo again through its still matte (a PNG)
 //   the other lines                    text ops
 //
-// all moved together by one camera: a push-in over the hold (zoom=a..b, drift=), an entrance and an exit (in=,
-// out=: a fast zoom, a whip, a focus pull or a cut). When the camera moves fast, the card is drawn at several
-// instants across the shutter and averaged (each instant in an opacity layer of 1/(k+1) over the ones before), so
-// a zoom smears radially and a whip along its path, as a camera's motion blur does; each instant is also blurred a
-// little, by its share of the smear, so the copies join. Still frames draw the card once.
+// each moved by the camera at its own depth (depth=, DEPTH): a push-in over the hold (zoom=a..b, drift=), an
+// entrance and an exit (in=, out=: a fast zoom, a whip, a focus pull or a cut), scaled per layer, so the plate
+// lags, the lines behind lag the person and the lines in front run ahead of it: 2.5D parallax. When the camera
+// moves fast, the card is drawn at several instants across the shutter and averaged (each instant in an opacity
+// layer of 1/(k+1) over the ones before), so a zoom smears radially and a whip along its path; each layer at each
+// instant is also blurred by its share of its own smear, so the copies join and the fast layers smear most.
+// Still frames draw the card once.
 import { easeInCubic, easeOutCubic } from "./ease";
 import { layoutCard, type CardCoverage, type CardLayout } from "./photo-card-layout";
 import type { PlacedLine, ShapedLine } from "./type-layout";
@@ -31,8 +34,14 @@ export interface PhotoCardProps {
   out?: CardMove;
   /** motion blur by speed (default on) */
   blur?: boolean;
-  /** how much less the photo moves than the person and the lines (0: one plane) */
-  parallax?: number;
+  /** each layer's share of the camera's move: a DEPTH preset or [plate, back, person, front] (default "strong") */
+  depth?: string | [number, number, number, number];
+  /** the lines drawn LOOK.big times bigger (indexes) */
+  big?: number[];
+  /** the type's ramp to this colour at the baseline; "" for none (default LOOK.ramp, none with color=) */
+  ramp?: string;
+  /** the photo's grade and vignette (default on) */
+  grade?: boolean;
   /** the camera's drift over the card, of W and H */
   drift?: [number, number];
   /** the zoom's centre, 0..1 of the frame (default: the face) */
@@ -45,6 +54,9 @@ export interface PhotoCardProps {
   /** compile (src/photo-cards.ts): the still's matte and boxes, and its coverage over card space */
   matte?: StillMatteRef;
   grid?: { w: number; h: number; cell: number; px: string };
+  /** compile: the clean plate (public path; the photo's size) and the vignette still */
+  plate?: { src: string; how: string };
+  vignette?: { src: string; size: [number, number] };
   /** before the draw list (./type-shape.ts): each line, shaped by the renderer */
   shaped?: ShapedLine[];
 }
@@ -65,7 +77,8 @@ const STROKE_EM = 0.035;
 
 /**
  * The motion. DOAC's cards come in over 6 frames at 24 fps (0.25 s) and leave over 4 (0.17 s), smeared heavily;
- * between, the card pushes in about 1.0 → 1.3 over 2 s. A little longer here, so the move reads at 30 fps.
+ * between, the photo pushes in about 1.0 → 1.27 over 1.4 s and drifts up and to the left. A little longer here, so
+ * the move reads at 30 fps. These are the person's (depth 1); the other layers take their share (DEPTH).
  */
 export const MOVE = {
   inS: 0.3,
@@ -82,8 +95,9 @@ export const MOVE = {
   /** the fade at a zoom or focus entrance and exit, s */
   fadeIn: 0.07,
   fadeOut: 0.1,
-  /** the default push over the card */
-  zoom: [1, 1.12] as [number, number],
+  /** the default push over the card, and its drift (of W and H) */
+  zoom: [1, 1.2] as [number, number],
+  drift: [-0.02, -0.015] as [number, number],
   /** the shutter, of a frame (270°: a heavy smear, as the references), the instants per px of smear, and their most */
   shutter: 0.75,
   pxPerSample: 7,
@@ -156,18 +170,6 @@ export function cardGrid(
   return { w, h, cell, px };
 }
 
-/** The camera at one instant: card space → frame, p' = o + (p − o)·s + d (the photo's own s and d with parallax). */
-export interface Camera {
-  o: [number, number];
-  s: number;
-  d: [number, number];
-  sBg: number;
-  dBg: [number, number];
-  /** defocus, a Gaussian sigma in frame px */
-  sigma: number;
-  opacity: number;
-}
-
 /** The zoom's centre in card space: origin=, else the face, else the person's top part, else the middle. */
 export function cardOrigin(p: PhotoCardProps, crop: Rect, W: number, H: number): [number, number] {
   if (p.zoomOrigin) return [p.zoomOrigin[0] * W, p.zoomOrigin[1] * H];
@@ -183,18 +185,80 @@ export function cardOrigin(p: PhotoCardProps, crop: Rect, W: number, H: number):
   }
   return [W / 2, H / 2];
 }
+/** The card's layers, back to front. Each has a depth: how strongly the camera's move carries it (see DEPTH). */
+export const CARD_LAYERS = ["plate", "back", "person", "front"] as const;
+export type CardLayer = (typeof CARD_LAYERS)[number];
+
+/**
+ * depth= presets: each layer's share of the camera's move, [plate, back, person, front]. The person is the
+ * reference (1); a layer at 0.5 grows and travels half as much as the person, one at 1.35 a third more. A dolly
+ * past cut-outs: the plate barely moves, the lines behind lag the person, the lines in front run ahead of it, so
+ * the person slides across the lines behind and the lines in front sweep over the person. DOAC's TYSON / FURY,
+ * measured over the hold: the photo grows 1.27, FURY (in front) 1.25, TYSON (behind) 1.19, and its exit zoom
+ * takes FURY to 1.40 and TYSON to 1.30. "strong" spreads that wider, as Adam asked: the lines' scale differs from
+ * the person's by about a third of the push, not a quarter.
+ */
+export const DEPTH: Record<string, [number, number, number, number]> = {
+  flat: [1, 1, 1, 1],
+  soft: [0.75, 0.9, 1, 1.15],
+  strong: [0.5, 0.75, 1, 1.35],
+  extreme: [0.3, 0.6, 1, 1.6],
+};
+export const DEFAULT_DEPTH = "strong";
+
+/**
+ * The look of the layers: the photo graded darker and a vignette over the plate (so the white lines carry), the
+ * plate a little out of focus (the person is what is sharp), the type a white-to-grey ramp from its cap line to
+ * its baseline.
+ */
+export const LOOK = {
+  grade: { type: "look" as const, exposure: -0.45, contrast: 1.12, saturation: 0.88 },
+  /** the plate's defocus, a Gaussian sigma of H */
+  plateSoft: 0.0022,
+  /** the type's ramp: white at the cap line to this at the baseline */
+  ramp: "#B4B4B4",
+  /** big= lines: this much bigger than the others */
+  big: 1.4,
+  /** whips: a layer's distance grows by this share of its depth's distance from 1 (the parallax on a whip) */
+  whipSpread: 0.5,
+};
+
+/** The camera at one instant, before depth: the push (with the entrance's and exit's zoom), drift, whip, defocus. */
+export interface Camera {
+  /** the zoom's centre, card px */
+  o: [number, number];
+  /** the push over the hold, and the entrance's or exit's zoom on top of it */
+  hold: number;
+  fx: number;
+  /** the drift so far (px, before depth) and the whip (px, before depth) */
+  drift: [number, number];
+  whip: [number, number];
+  /** defocus, a Gaussian sigma in frame px */
+  sigma: number;
+  opacity: number;
+}
+
+/** One layer's transform: card space → frame, p' = o + (p − o)·s + d. */
+export interface LayerCam {
+  o: [number, number];
+  s: number;
+  d: [number, number];
+}
+
+export function depthOf(p: PhotoCardProps): [number, number, number, number] {
+  if (Array.isArray(p.depth)) return p.depth;
+  return DEPTH[p.depth === undefined || p.depth === "map" ? DEFAULT_DEPTH : p.depth] ?? DEPTH[DEFAULT_DEPTH];
+}
 
 /** The camera at `t` s into a card `dur` s long. */
 export function cameraAt(p: PhotoCardProps, t: number, dur: number, o: [number, number], W: number, H: number): Camera {
   const [z0, z1] = p.push ?? MOVE.zoom;
   const u = dur > 0 ? clamp01(t / dur) : 0;
   const hold = z0 + (z1 - z0) * u;
-  const par = clamp(p.parallax ?? 0, 0, 0.9);
-  // the drift, kept to what leaves the frame covered at the hold's scale (and the photo's, with parallax)
-  const keep = (d: number, s: number, at: number, size: number) => clamp(d, -(size - at) * (s - 1), at * (s - 1));
-  const sBgHold = 1 + (hold - 1) * (1 - par);
-  let dx = keep((p.drift?.[0] ?? 0) * u * W, Math.min(hold, sBgHold) || 1, o[0], W);
-  let dy = keep((p.drift?.[1] ?? 0) * u * H, Math.min(hold, sBgHold) || 1, o[1], H);
+  const drift = p.drift ?? MOVE.drift;
+  // the slowest layer drawn has to clear the frame on a whip, so the base distance is that much further
+  const k = depthOf(p);
+  const slowest = 1 + (Math.min(...(p.matte ? k : [k[1], k[2], k[3]])) - 1) * LOOK.whipSpread;
   let fx = 1;
   let sigma = 0;
   let opacity = 1;
@@ -210,7 +274,7 @@ export function cameraAt(p: PhotoCardProps, t: number, dur: number, o: [number, 
         opacity *= clamp01(t / MOVE.fadeIn);
         break;
       case "whip":
-        wy += MOVE.whipIn * H * e;
+        wy += (MOVE.whipIn * H * e) / slowest;
         break;
       case "focus":
         sigma = Math.max(sigma, MOVE.focusSigma * H * e);
@@ -229,7 +293,7 @@ export function cameraAt(p: PhotoCardProps, t: number, dur: number, o: [number, 
         opacity *= clamp01((dur - t) / MOVE.fadeOut);
         break;
       case "whip":
-        wx -= MOVE.whipOut * W * e;
+        wx -= (MOVE.whipOut * W * e) / slowest;
         break;
       case "focus":
         sigma = Math.max(sigma, MOVE.focusSigma * H * e);
@@ -239,24 +303,48 @@ export function cameraAt(p: PhotoCardProps, t: number, dur: number, o: [number, 
         break;
     }
   }
-  const s = hold * fx;
-  const sBg = 1 + (s - 1) * (1 - par);
-  const dBg: [number, number] = [dx * (1 - par) + wx, dy * (1 - par) + wy];
-  dx += wx;
-  dy += wy;
-  return { o, s, d: [dx, dy], sBg, dBg, sigma, opacity };
+  return { o, hold, fx, drift: [drift[0] * u * W, drift[1] * u * H], whip: [wx, wy], sigma, opacity };
 }
 
-const mapX = (c: Camera, x: number, bg = false) => c.o[0] + (x - c.o[0]) * (bg ? c.sBg : c.s) + (bg ? c.dBg : c.d)[0];
-const mapY = (c: Camera, y: number, bg = false) => c.o[1] + (y - c.o[1]) * (bg ? c.sBg : c.s) + (bg ? c.dBg : c.d)[1];
-const mapRect = (c: Camera, r: Rect, bg = false): Rect => {
-  const x = mapX(c, r.x, bg);
-  const y = mapY(c, r.y, bg);
-  return { x, y, w: mapX(c, r.x + r.w, bg) - x, h: mapY(c, r.y + r.h, bg) - y };
+/**
+ * A layer's transform at depth `k`: the push and the zoom scaled by k about the same centre, the drift and the
+ * whip carried k times (the whip less spread, see LOOK.whipSpread). `cover`: the plate, whose drift is kept to what
+ * leaves the frame covered at its hold scale.
+ */
+export function layerCam(c: Camera, k: number, W: number, H: number, cover = false): LayerCam {
+  const sHold = 1 + (c.hold - 1) * k;
+  const s = sHold * (1 + (c.fx - 1) * k);
+  const keep = (d: number, at: number, size: number) =>
+    cover ? clamp(d, -(size - at) * (sHold - 1), at * (sHold - 1)) : d;
+  const w = 1 + (k - 1) * LOOK.whipSpread;
+  return {
+    o: c.o,
+    s,
+    d: [keep(c.drift[0] * k, c.o[0], W) + c.whip[0] * w, keep(c.drift[1] * k, c.o[1], H) + c.whip[1] * w],
+  };
+}
+
+/** Every layer's transform at one instant. Without a matte the photo is one plane with the person. */
+function layerCams(p: PhotoCardProps, c: Camera, W: number, H: number): Record<CardLayer, LayerCam> {
+  const [kp, kb, kh, kf] = depthOf(p);
+  return {
+    plate: layerCam(c, p.matte ? kp : kh, W, H, true),
+    back: layerCam(c, kb, W, H),
+    person: layerCam(c, kh, W, H),
+    front: layerCam(c, kf, W, H),
+  };
+}
+
+const mapX = (c: LayerCam, x: number) => c.o[0] + (x - c.o[0]) * c.s + c.d[0];
+const mapY = (c: LayerCam, y: number) => c.o[1] + (y - c.o[1]) * c.s + c.d[1];
+const mapRect = (c: LayerCam, r: Rect): Rect => {
+  const x = mapX(c, r.x);
+  const y = mapY(c, r.y);
+  return { x, y, w: mapX(c, r.x + r.w) - x, h: mapY(c, r.y + r.h) - y };
 };
 
-/** How far the card's corners and centre move between two instants, px (the larger of the two planes). */
-function travel(a: Camera, b: Camera, W: number, H: number): number {
+/** How far a layer's corners and centre move between two instants, px. */
+function travel(a: LayerCam, b: LayerCam, W: number, H: number): number {
   let most = 0;
   for (const [x, y] of [
     [0, 0],
@@ -265,8 +353,7 @@ function travel(a: Camera, b: Camera, W: number, H: number): number {
     [W, H],
     [W / 2, H / 2],
   ])
-    for (const bg of [false, true])
-      most = Math.max(most, Math.hypot(mapX(a, x, bg) - mapX(b, x, bg), mapY(a, y, bg) - mapY(b, y, bg)));
+    most = Math.max(most, Math.hypot(mapX(a, x) - mapX(b, x), mapY(a, y) - mapY(b, y)));
   return most;
 }
 
@@ -297,22 +384,22 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
   const crop = coverCrop(info.width, info.height, W, H, p.matte);
   const origin = cardOrigin(p, crop, W, H);
   const dur = (entry.endMs - entry.startMs) / 1000;
-  // what the camera shows all through the hold (the entrance and exit are too quick to read the lines in)
-  const view = (t: number): Rect => {
-    const cam = cameraAt({ ...p, in: "cut", out: "cut" }, t, dur, origin, W, H);
+  // what the camera shows of a line layer all through the hold (the entrance and exit are too quick to read in)
+  const view = (t: number, k: number): Rect => {
+    const cam = layerCam(cameraAt({ ...p, in: "cut", out: "cut" }, t, dur, origin, W, H), k, W, H);
     const x0 = (0 - cam.d[0] - cam.o[0]) / cam.s + cam.o[0];
     const y0 = (0 - cam.d[1] - cam.o[1]) / cam.s + cam.o[1];
     return { x: x0, y: y0, w: W / cam.s, h: H / cam.s };
   };
-  const a = view(MOVE.inS);
-  const b = view(Math.max(MOVE.inS, dur - MOVE.outS));
-  const vx0 = Math.max(a.x, b.x, 0);
-  const vy0 = Math.max(a.y, b.y, 0);
+  const [, kb, , kf] = depthOf(p);
+  const views = [kb, kf].flatMap((k) => [view(MOVE.inS, k), view(Math.max(MOVE.inS, dur - MOVE.outS), k)]);
+  const vx0 = Math.max(0, ...views.map((v) => v.x));
+  const vy0 = Math.max(0, ...views.map((v) => v.y));
   const visible = {
     x: vx0,
     y: vy0,
-    w: Math.min(a.x + a.w, b.x + b.w, W) - vx0,
-    h: Math.min(a.y + a.h, b.y + b.h, H) - vy0,
+    w: Math.min(W, ...views.map((v) => v.x + v.w)) - vx0,
+    h: Math.min(H, ...views.map((v) => v.y + v.h)) - vy0,
   };
   const g = p.grid;
   const cov: CardCoverage | undefined = g
@@ -328,6 +415,7 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     face: face && toCard(face, crop, W),
     person: m?.person ? toCard(m.person, crop, W) : undefined,
     nudge: p.nudge,
+    scale: p.lines.map((_, i) => (p.big?.includes(i) ? LOOK.big : 1)),
   });
   const out = { crop, origin, layout };
   laid.set(entry, out);
@@ -363,13 +451,18 @@ export function photoCardOps(
   const now = cam(t);
   if (now.opacity <= 0) return [];
 
-  // the shutter: the card at N instants across it when it moves far enough for a smear
+  // the shutter: the card at N instants across it when its fastest layer moves far enough for a smear
   const half = (MOVE.shutter / c.fps) * 0.5;
-  const smear = p.blur === false ? 0 : travel(cam(t - half), cam(t + half), W, H);
-  const n = smear < MOVE.minSmear ? 1 : clamp(Math.ceil(smear / MOVE.pxPerSample) + 1, 2, MOVE.maxSamples);
+  const a = layerCams(p, cam(t - half), W, H);
+  const b = layerCams(p, cam(t + half), W, H);
+  const smear = Object.fromEntries(
+    CARD_LAYERS.map((l) => [l, p.blur === false ? 0 : travel(a[l], b[l], W, H)]),
+  ) as Record<CardLayer, number>;
+  const most = Math.max(...CARD_LAYERS.map((l) => smear[l]));
+  const n = most < MOVE.minSmear ? 1 : clamp(Math.ceil(most / MOVE.pxPerSample) + 1, 2, MOVE.maxSamples);
   const instants = n === 1 ? [t] : Array.from({ length: n }, (_, k) => t - half + (2 * half * k) / (n - 1));
-  // each instant blurred by its share of the smear (a box of that width: sigma = w / √12), so the copies join
-  const share = n > 1 ? smear / (n - 1) / Math.sqrt(12) : 0;
+  // each instant's layer blurred by its own share of its own smear (a box of that width: sigma = w / √12)
+  const share = (l: CardLayer) => (n > 1 ? smear[l] / (n - 1) / Math.sqrt(12) : 0);
   const outer: OpLayer[] =
     now.opacity < 1 ? [{ id: `card-${where.layer}-${where.entry}`, opacity: r3(now.opacity) }] : [];
   const ops: Op[] = [];
@@ -379,35 +472,51 @@ export function photoCardOps(
       ...outer,
       ...(n > 1 ? [{ id: `card-${where.layer}-${where.entry}-s${k}`, opacity: r3(1 / (k + 1)) }] : []),
     ];
-    ops.push(...instantOps(cm, Math.hypot(share, cm.sigma), layers));
+    ops.push(...instantOps(layerCams(p, cm, W, H), cm.sigma, layers));
   });
   return ops;
 
-  function instantOps(cm: Camera, sigma: number, layers: OpLayer[]): Op[] {
+  function instantOps(cams: Record<CardLayer, LayerCam>, defocus: number, layers: OpLayer[]): Op[] {
     const frame: Rect = { x: 0, y: 0, w: W, h: H };
-    const blur: Effect[] = sigma > 0.3 ? [{ type: "blur", sigmaX: r2(sigma), sigmaY: r2(sigma), stage: "layer" }] : [];
-    const picture = (dst: Rect): DrawOp => ({
+    const sigmaOf = (l: CardLayer, extra = 0) => Math.hypot(share(l), defocus, extra);
+    const blurOf = (s: number): Effect[] =>
+      s > 0.3 ? [{ type: "blur", sigmaX: r2(s), sigmaY: r2(s), stage: "layer" }] : [];
+    const graded = p.grade !== false && !!p.matte;
+    const picture = (src: string, dst: Rect, effects: Effect[], alpha = !!info.alpha, crop = L!.crop): DrawOp => ({
       z: where.z,
       layer: where.layer,
       component: "photo-card",
       entry: where.entry,
-      src: p.src,
+      src,
       srcTimeMs: 0,
       srcFrame: 0,
-      alpha: !!info.alpha,
-      crop: round(L!.crop),
+      alpha,
+      crop: round(crop),
       dst: round(dst),
       cornerRadius: { rx: 0, ry: 0 },
       opacity: 1,
-      effects: blur,
+      effects,
       still: true,
       ...(layers.length ? { layers } : {}),
     });
-    const bg = picture(mapRect(cm, frame, true));
-    const text = (line: PlacedLine, i: number): TextOp => {
+    const m = p.matte;
+    const out: Op[] = [];
+    // the plate: the clean plate when there is one, a little soft, graded; the vignette over it
+    const plateSoft = m ? LOOK.plateSoft * H : 0;
+    out.push(
+      picture(p.plate?.src ?? p.src, mapRect(cams.plate, frame), [
+        ...(graded ? [LOOK.grade] : []),
+        ...blurOf(sigmaOf("plate", plateSoft)),
+      ]),
+    );
+    if (graded && p.vignette)
+      out.push(picture(p.vignette.src, frame, [], true, { x: 0, y: 0, w: p.vignette.size[0], h: p.vignette.size[1] }));
+    const text = (line: PlacedLine, i: number, cm: LayerCam, sigma: number): TextOp => {
       const s = p.shaped![i];
       const size = line.size * cm.s;
       const inked = s.glyphs.map((g, k) => (g.ink ? k : -1)).filter((k) => k >= 0);
+      const y = mapY(cm, line.baseline);
+      const ramp = p.ramp === undefined ? (p.color ? undefined : LOOK.ramp) : p.ramp || undefined;
       return {
         kind: "text",
         ...where,
@@ -415,6 +524,7 @@ export function photoCardOps(
         font: CARD_FONT.file,
         size: r2(size),
         color: p.color ?? CARD_COLOR,
+        ...(ramp ? { gradient: { color: ramp, from: [0, r2(y - line.capH * cm.s)], to: [0, r2(y)] } } : {}),
         ...(p.stroke ? { stroke: { color: p.stroke, width: r2(STROKE_EM * size) } } : {}),
         ...(p.shadow !== "off"
           ? {
@@ -427,24 +537,24 @@ export function photoCardOps(
           : {}),
         glyphs: inked.map((k) => s.glyphs[k].id),
         xs: inked.map((k) => r2(mapX(cm, line.xs[k]))),
-        y: r2(mapY(cm, line.baseline)),
+        y: r2(y),
         opacity: 1,
         ...(sigma > 0.3 ? { blur: [r2(sigma), r2(sigma)] as [number, number] } : {}),
         ...(layers.length ? { layers } : {}),
       };
     };
-    const lines = L!.layout.lines.map((line, i) => ({ line, op: text(line, i) }));
-    const back = lines.filter((l) => l.line.behind).map((l) => l.op);
-    const front = lines.filter((l) => !l.line.behind).map((l) => l.op);
-    const m = p.matte;
-    // the person over the lines behind (or over the photo, when it moves apart from them)
-    const person: OccluderOp[] = [];
-    if (m && (back.length || (p.parallax ?? 0) > 0)) {
-      const { kind: _k, ...pic } = picture(mapRect(cm, frame));
+    const lines = L!.layout.lines.map((line, i) => ({ line, i }));
+    for (const { line, i } of lines.filter((l) => l.line.behind)) out.push(text(line, i, cams.back, sigmaOf("back")));
+    // the person over the lines behind and the plate: the photo again, through its matte, at the person's depth
+    if (m) {
+      const { kind: _k, ...pic } = picture(p.src, mapRect(cams.person, frame), [
+        ...(graded ? [LOOK.grade] : []),
+        ...blurOf(sigmaOf("person")),
+      ]);
       const kx = m.size[0] / info.width;
       const ky = m.size[1] / info.height;
       const cr = L!.crop;
-      person.push({
+      out.push({
         ...pic,
         kind: "occluder",
         matte: {
@@ -454,9 +564,11 @@ export function photoCardOps(
           crop: round({ x: cr.x * kx, y: cr.y * ky, w: cr.w * kx, h: cr.h * ky }),
           still: true,
         },
-      });
+      } satisfies OccluderOp);
     }
-    return [bg, ...back, ...person, ...front];
+    for (const { line, i } of lines.filter((l) => !l.line.behind))
+      out.push(text(line, i, cams.front, sigmaOf("front")));
+    return out;
   }
 }
 

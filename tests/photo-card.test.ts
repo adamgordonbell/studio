@@ -3,10 +3,22 @@ import { VERB_REGISTRY, parseCueArgs } from "../src/verb-registry";
 import type { AnchorRef } from "../src/types/timeline";
 import type { ShapedLine } from "../src/compositor/type-layout";
 import { CARD, layoutCard, type CardCoverage } from "../src/compositor/photo-card-layout";
-import { cameraAt, cardGrid, coverCrop, MOVE, photoCardOps, type PhotoCardProps } from "../src/compositor/photo-card";
+import {
+  cameraAt,
+  cardGrid,
+  coverCrop,
+  DEPTH,
+  depthOf,
+  layerCam,
+  LOOK,
+  MOVE,
+  photoCardOps,
+  type PhotoCardProps,
+} from "../src/compositor/photo-card";
+import { rowFill } from "../src/tools/plate";
 import { evaluateFrame } from "../src/compositor/evaluate";
 import type { Composition, LayerEntry } from "../src/types/composition";
-import type { OccluderOp, TextOp } from "../src/compositor/types";
+import type { DrawOp, OccluderOp, TextOp } from "../src/compositor/types";
 
 const anchor = { phrase: 0, index: 0 } as unknown as AnchorRef;
 const W = 1920;
@@ -55,13 +67,19 @@ describe("photo-card verb", () => {
   });
   it("reads behind= as line numbers, zoom= as a range, the moves and the rest", () => {
     const a = card(
-      'p.jpg "ANTHONY / JOSHUA" behind=1,2 zoom=1.05..1.2 in=whip out=focus parallax=0.2 drift=0.02,-0.01 origin="40% 30%" blur=off',
+      'p.jpg "ANTHONY / JOSHUA" behind=1,2 zoom=1.05..1.2 in=whip out=focus depth=soft drift=0.02,-0.01 origin="40% 30%" blur=off big=2 ramp=off grade=off plate=clean.png subject=any',
     );
     expect(a.backLines).toEqual([0, 1]);
     expect(a.push).toEqual([1.05, 1.2]);
     expect(a.in).toBe("whip");
     expect(a.out).toBe("focus");
-    expect(a.parallax).toBe(0.2);
+    expect(a.depth).toBe("soft");
+    expect(a.big).toEqual([1]);
+    expect(a.ramp).toBe("");
+    expect(a.grade).toBe(false);
+    expect(a.plateFile).toBe("clean.png");
+    expect(a.subject).toBe("any");
+    expect(card('p.jpg "A / B" depth="0.4 0.7 1 1.5"').depth).toEqual([0.4, 0.7, 1, 1.5]);
     expect(a.drift).toEqual([0.02, -0.01]);
     expect(a.zoomOrigin).toEqual([0.4, 0.3]);
     expect(a.blur).toBe(false);
@@ -73,7 +91,10 @@ describe("photo-card verb", () => {
     expect(() => card('p.jpg "A / B" behind=3')).toThrow(/behind=/);
     expect(() => card('p.jpg "A / B" in=spin')).toThrow(/in=/);
     expect(() => card('p.jpg "A / B" zoom=big')).toThrow(/zoom=/);
-    expect(() => card('p.jpg "A / B" parallax=2')).toThrow(/parallax=/);
+    expect(() => card('p.jpg "A / B" depth=deep')).toThrow(/depth=/);
+    expect(() => card('p.jpg "A / B" depth="1 2"')).toThrow(/depth=/);
+    expect(() => card('p.jpg "A / B" big=5')).toThrow(/big=/);
+    expect(() => card('p.jpg "A / B" subject=dog')).toThrow(/subject=/);
   });
 });
 
@@ -120,32 +141,43 @@ describe("photo-card layout", () => {
 });
 
 describe("photo-card camera", () => {
-  const p: PhotoCardProps = { src: "p.jpg", lines: ["A"], backLines: [0], push: [1, 1.2] };
+  const matte = { src: "m.png", size: [1920, 1080] as [number, number], person: null, faces: [] };
+  const p: PhotoCardProps = { src: "p.jpg", lines: ["A"], backLines: [0], push: [1, 1.2], drift: [0, 0], matte };
   const o: [number, number] = [960, 400];
+  const at = (q: PhotoCardProps, t: number, dur: number, k = 1, cover = false) =>
+    layerCam(cameraAt(q, t, dur, o, W, H), k, W, H, cover);
 
   it("pushes in over the card and settles from the entrance", () => {
-    const mid = cameraAt(p, 1.25, 2.5, o, W, H);
-    expect(mid.s).toBeCloseTo(1.1, 5);
+    expect(at(p, 1.25, 2.5).s).toBeCloseTo(1.1, 5);
     const start = cameraAt(p, 0, 2.5, o, W, H);
-    expect(start.s).toBeCloseTo(1 + MOVE.zoomIn, 5);
+    expect(start.fx).toBeCloseTo(1 + MOVE.zoomIn, 5);
     expect(start.opacity).toBe(0);
-    const out = cameraAt(p, 2.5 - 0.01, 2.5, o, W, H);
-    expect(out.s).toBeGreaterThan(1.2);
+    expect(at(p, 2.5 - 0.01, 2.5).s).toBeGreaterThan(1.2);
   });
-  it("whips in from below and out to the left", () => {
+  it("whips in from below and out to the left, the slowest layer clearing the frame", () => {
     const q = { ...p, in: "whip" as const, out: "whip" as const };
-    expect(cameraAt(q, 0, 2, o, W, H).d[1]).toBeCloseTo(MOVE.whipIn * H, 3);
-    expect(cameraAt(q, 2, 2, o, W, H).d[0]).toBeCloseTo(-MOVE.whipOut * W, 3);
+    const plate = DEPTH.strong[0];
+    expect(at(q, 0, 2, plate).d[1]).toBeCloseTo(MOVE.whipIn * H, 3);
+    expect(at(q, 2, 2, plate).d[0]).toBeCloseTo(-MOVE.whipOut * W, 3);
+    // the lines in front travel further than the plate on the same whip
+    expect(at(q, 0, 2, DEPTH.strong[3]).d[1]).toBeGreaterThan(MOVE.whipIn * H);
     expect(cameraAt(q, 1, 2, o, W, H).opacity).toBe(1);
   });
-  it("keeps the drift to what leaves the frame covered", () => {
-    const c = cameraAt({ ...p, in: "cut", out: "cut", drift: [0.5, 0] }, 2, 2, o, W, H);
+  it("keeps the plate's drift to what leaves the frame covered", () => {
+    const c = at({ ...p, in: "cut", out: "cut", drift: [0.5, 0] }, 2, 2, 1, true);
     // at scale 1.2 about x 960 the picture reaches 192 px past each side: no more drift than that
     expect(c.d[0]).toBeLessThanOrEqual(0.2 * 960 + 1e-6);
   });
-  it("moves the photo less than the person with parallax", () => {
-    const c = cameraAt({ ...p, parallax: 0.5, in: "cut", out: "cut" }, 2, 2, o, W, H);
-    expect(c.sBg - 1).toBeCloseTo((c.s - 1) * 0.5, 6);
+  it("carries each layer by its depth: the plate least, the lines in front most", () => {
+    const q = { ...p, in: "cut" as const, out: "cut" as const };
+    const [kp, kb, kh, kf] = depthOf(q);
+    const s = [kp, kb, kh, kf].map((k) => at(q, 2, 2, k).s);
+    expect(s[0]).toBeLessThan(s[1]);
+    expect(s[1]).toBeLessThan(s[2]);
+    expect(s[2]).toBeLessThan(s[3]);
+    expect(s[0] - 1).toBeCloseTo((s[2] - 1) * kp, 6);
+    expect(depthOf({ ...q, depth: "flat" })).toEqual([1, 1, 1, 1]);
+    expect(depthOf({ ...q, depth: [0.2, 0.5, 1, 2] })).toEqual([0.2, 0.5, 1, 2]);
   });
 });
 
@@ -172,13 +204,34 @@ describe("photo-card ops", () => {
     ({ startMs: 0, endMs: 2500, component: "photo-card", props: p }) as unknown as LayerEntry;
   const where = { z: 8, layer: "cards", entry: 0 };
 
-  it("draws the photo, the line behind, the person (a still matte), then the line in front", () => {
-    const ops = photoCardOps(entry(props()), where, 1200, ctx);
-    expect(ops.map((o) => o.kind ?? "picture")).toEqual(["picture", "text", "occluder", "text"]);
-    const occ = ops[2] as OccluderOp;
+  it("draws the plate, the vignette, the line behind, the person (a still matte), then the line in front", () => {
+    const p = props({
+      plate: { src: "plate.png", how: "gemini" },
+      vignette: { src: "v.png", size: [480, 270] },
+      push: [1.1, 1.1],
+      in: "cut",
+      out: "cut",
+    });
+    const ops = photoCardOps(entry(p), where, 1200, ctx);
+    expect(ops.map((o) => o.kind ?? "picture")).toEqual(["picture", "picture", "text", "occluder", "text"]);
+    const [plate, vignette] = ops as DrawOp[];
+    expect(plate.src).toBe("plate.png");
+    expect(plate.effects.map((e) => e.type)).toEqual(["look", "blur"]);
+    expect(vignette).toMatchObject({ src: "v.png", alpha: true, dst: { x: 0, y: 0, w: W, h: H } });
+    const occ = ops[3] as OccluderOp;
     expect(occ.matte).toMatchObject({ src: "m.png", still: true, name: "person" });
-    expect(occ.dst).toEqual((ops[0] as { dst: unknown }).dst);
-    expect((ops[1] as TextOp).font).toBe("Montserrat-Black.ttf");
+    expect(occ.src).toBe("p.jpg");
+    // the plate at its depth, the person at its own: the person bigger under the same push
+    expect(occ.dst.w).toBeGreaterThan(plate.dst.w);
+    const back = ops[2] as TextOp;
+    const front = ops[4] as TextOp;
+    expect(back.font).toBe("Montserrat-Black.ttf");
+    expect(back.gradient?.color).toBe(LOOK.ramp);
+    expect(front.gradient!.to[1]).toBe(front.y);
+    // no ramp with ramp=off, no grade with grade=off
+    const plain = photoCardOps(entry({ ...p, ramp: "", grade: false }), where, 1200, ctx);
+    expect(plain.some((o) => o.kind === "text" && o.gradient)).toBe(false);
+    expect(plain.map((o) => o.kind ?? "picture")).toEqual(["picture", "text", "occluder", "text"]);
   });
   it("draws several instants in averaging layers while the camera moves fast, once when it holds", () => {
     const moving = photoCardOps(entry(props()), where, 34, ctx);
@@ -224,5 +277,22 @@ describe("photo-card crop and grid", () => {
     const g = cardGrid(m, { x: 0, y: 0, w: 200, h: 100 }, 200, 100, 10);
     expect(g.px[0]).toBe(0);
     expect(g.px[g.w - 1]).toBe(255);
+  });
+});
+
+describe("photo-card plate fallback", () => {
+  it("fills the masked run of a row with a ramp between the colours beyond it", () => {
+    const w = 12;
+    const rgb = new Uint8Array(w * 3);
+    for (let x = 0; x < w; x++) rgb.set(x < 6 ? [0, 0, 0] : [240, 240, 240], x * 3);
+    const mask = new Uint8Array(w);
+    for (let x = 4; x < 8; x++) mask[x] = 255;
+    // a red person in the hole, which must not survive
+    for (let x = 4; x < 8; x++) rgb.set([255, 0, 0], x * 3);
+    const out = rowFill(rgb, mask, w, 1);
+    const reds = [4, 5, 6, 7].map((x) => out[x * 3]);
+    const greens = [4, 5, 6, 7].map((x) => out[x * 3 + 1]);
+    expect(reds).toEqual(greens);
+    expect(greens[0]).toBeLessThan(greens[3]);
   });
 });

@@ -5,6 +5,8 @@
 //   <cache>/analysis/<image hash>.person.still.png            the matte (luma = person coverage)
 //   <cache>/analysis/<image hash>.person.still.json           StillMatte: sizes, person box, faces
 //
+//   <cache>/analysis/<image hash>.subject.still.*             subject=any: Vision's subject lift (any foreground)
+//
 // A mask the user gives (`matte=<file>` on the cue) replaces Vision's: its luma (or its alpha, when it has one) is
 // the person. Its boxes are measured from it here, so nothing else changes.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -100,12 +102,13 @@ export function personBox(m: { w: number; h: number; px: Uint8Array }): [number,
  */
 export function ensureStillMatte(
   image: string,
-  o: { analysisDir: string; userMask?: string; log?: (s: string) => void },
+  o: { analysisDir: string; userMask?: string; subject?: "any"; log?: (s: string) => void },
 ): string {
   const hash = imageHash(image);
   const tag = o.userMask ? `user-${imageHash(o.userMask)}` : "still";
-  const json = path.join(o.analysisDir, `${hash}.person.${tag}.json`);
-  const png = path.join(o.analysisDir, `${hash}.person.${tag}.png`);
+  const kind = o.subject === "any" && !o.userMask ? "subject" : "person";
+  const json = path.join(o.analysisDir, `${hash}.${kind}.${tag}.json`);
+  const png = path.join(o.analysisDir, `${hash}.${kind}.${tag}.png`);
   if (existsSync(json) && existsSync(png)) {
     try {
       const known = JSON.parse(readFileSync(json, "utf-8")) as StillMatte;
@@ -141,8 +144,12 @@ export function ensureStillMatte(
       user: path.basename(o.userMask),
     };
   } else {
-    o.log?.(`Photo card: person matte of ${path.basename(image)} (Apple Vision, .accurate)`);
-    const out = execFileSync(stillMatteBinary(), [image, "--out", `${png}.tmp.png`], { encoding: "utf-8" });
+    o.log?.(`Photo card: ${kind} matte of ${path.basename(image)} (Apple Vision)`);
+    const out = execFileSync(
+      stillMatteBinary(),
+      [image, "--out", `${png}.tmp.png`, ...(kind === "subject" ? ["--subject", "any"] : [])],
+      { encoding: "utf-8" },
+    );
     renameSync(`${png}.tmp.png`, png);
     const r = JSON.parse(out.trim().split("\n").pop() ?? "{}") as {
       size: [number, number];

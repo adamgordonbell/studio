@@ -465,6 +465,34 @@ function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Ac
 }
 
 const CARD_MOVES = ["zoom", "whip", "focus", "cut"] as const;
+/** depth= presets (src/compositor/photo-card.ts DEPTH has their numbers); "map" adds the photo's depth map */
+export const CARD_DEPTHS = ["flat", "soft", "strong", "extreme", "map"] as const;
+
+/** 1-based line numbers (`1`, `1,2`), all or none, as indexes. */
+function lineList(v: string, key: string, count: number): number[] {
+  if (v === "none") return [];
+  if (v === "all") return Array.from({ length: count }, (_, i) => i);
+  return v.split(",").map((x) => {
+    const n = Number(x);
+    if (!Number.isInteger(n) || n < 1 || n > count)
+      throw new Error(`photo-card ${key}= takes line numbers 1-${count}, all or none, got "${v}"`);
+    return n - 1;
+  });
+}
+
+/** depth=: a preset name, or four numbers (plate, behind, person, front). */
+function parseDepth(v: string): string | [number, number, number, number] {
+  if ((CARD_DEPTHS as readonly string[]).includes(v)) return v;
+  const k = v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map(Number);
+  if (k.length !== 4 || k.some((x) => !Number.isFinite(x) || x < 0 || x > 3))
+    throw new Error(
+      `photo-card depth= takes ${CARD_DEPTHS.join(" | ")} or four numbers 0-3 (plate, behind, person, front), got "${v}"`,
+    );
+  return [k[0], k[1], k[2], k[3]];
+}
 
 /** `a..b` or `a` (then 1..a): two positive numbers. */
 function parseRange(v: string, key: string): [number, number] {
@@ -505,21 +533,11 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
     );
   if (lines.length > 4) throw new Error(`photo-card takes at most 4 lines, got ${lines.length}`);
   // behind= names lines here (1-based), not mattes: `behind=1`, `behind=1,2`, `behind=none`; the first by default
-  const b = args.behind ?? "1";
-  const backLines =
-    b === "none"
-      ? []
-      : b === "all"
-        ? lines.map((_, i) => i)
-        : b.split(",").map((x) => {
-            const n = Number(x);
-            if (!Number.isInteger(n) || n < 1 || n > lines.length)
-              throw new Error(`photo-card behind= takes line numbers 1-${lines.length}, all or none, got "${b}"`);
-            return n - 1;
-          });
-  const parallax = num(args, "parallax", "photo-card");
-  if (parallax !== undefined && (parallax < 0 || parallax > 0.9))
-    throw new Error(`photo-card parallax= takes 0 to 0.9, got ${parallax}`);
+  const backLines = lineList(args.behind ?? "1", "behind", lines.length);
+  if (args.grade !== undefined && args.grade !== "on" && args.grade !== "off")
+    throw new Error(`photo-card grade= takes on | off, got "${args.grade}"`);
+  if (args.subject !== undefined && args.subject !== "person" && args.subject !== "any")
+    throw new Error(`photo-card subject= takes person | any, got "${args.subject}"`);
   if (args.blur !== undefined && args.blur !== "auto" && args.blur !== "off")
     throw new Error(`photo-card blur= takes auto | off, got "${args.blur}"`);
   return {
@@ -533,7 +551,12 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
       in: oneOf(args, "in", CARD_MOVES, "photo-card"),
       out: oneOf(args, "out", CARD_MOVES, "photo-card"),
       blur: args.blur === "off" ? false : undefined,
-      parallax,
+      depth: args.depth ? parseDepth(args.depth) : undefined,
+      big: args.big ? lineList(args.big, "big", lines.length) : undefined,
+      ramp: args.ramp === "off" ? "" : args.ramp,
+      grade: args.grade === "off" ? false : undefined,
+      subject: args.subject === "any" ? "any" : undefined,
+      plateFile: args.plate,
       drift: args.drift ? parsePair(args.drift, "drift", false) : undefined,
       zoomOrigin: args.origin ? parsePair(args.origin, "origin", true) : undefined,
       matteFile: args.matte,
@@ -1148,7 +1171,7 @@ export function takesMedia(verb: string): boolean {
 }
 
 /** Cue arguments that name media whatever the verb (`name-card logo=…`, `info-card photo=…`); `none` is not a file. */
-export const MEDIA_ARGS = ["logo", "photo", "matte"];
+export const MEDIA_ARGS = ["logo", "photo", "matte", "plate"];
 
 /** Apply verb aliases: rewrite verb + args + directives. Returns null if no alias matched. */
 export function applyVerbAlias(

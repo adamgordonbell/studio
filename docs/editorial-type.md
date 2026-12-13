@@ -48,15 +48,21 @@ The layout is the planner's, done once per block, so nothing follows the head (`
   15% top margin (6% on landscape).
 - **Below:** the chest group starts under the chin (0.32 face heights; 0.12 on landscape). A group that does not
   fit its room shrinks as one.
-- **How much the person hides** (`OCCLUSION` in `type-layout.ts`, one place for the numbers): before the draw list
-  is written, six frames of the person's matte over the block's lifetime are read onto a 10 px grid
-  (`src/compositor/type-matte.ts`; the reads are cached beside the matte). For each candidate placement — which
-  lines go up, the upper group lowered by 0–12% of H, scaled to 100/90/80%, shifted aside up to 32% of W — each
-  behind line's ink and each of its words is measured against the matte, the worst frame counting. A behind line
-  aims for 15–40% hidden; no word may be more than 50% hidden; the key word (the line's longest) keeps its first
-  two letters seen. A line hidden under 3% is in clear space and needs no band. Bigger type scores higher, and a
-  block with a line in the band and lines in front gets a bonus. Without a matte the face boxes stand in.
-  `STUDIO_TYPE_DEBUG=1` prints each block's choice and the hidden share per word.
+- **How much the person hides** (`OCCLUSION` in `type-layout.ts`, one place for the numbers; they are R13's
+  measures of 52 lines from Oren John's blocks and DOAC cold opens, `~/sandbox/studio-next/reference/measure/`).
+  The block is placed by face-relative rules first, then nudged. The behind line (the last one up) has its bottom
+  0.1–0.5 face heights above the face top and its centre 0.5–0.75 above; a hero word (one word, cap at least 0.7
+  face heights) may drop to 0.2 below the face top, and nothing reaches the eyes. Lines above it stack into clear
+  space. Before the draw list is written, six frames of the person's matte over the block are read onto a 10 px
+  grid (`src/compositor/type-matte.ts`, cached beside the matte), and the nudge (the bottom in 0.1 face-height
+  steps, scale 100/90/80%, sideways up to 12% of W freely and 24% at a cost) is scored against it at the worst
+  frame: a behind line 5–15% hidden (a hero 16–26%), never over 27%; no word over 27% (15% under four letters);
+  the covered height in any column at most 0.45 of the cap (0.8 for a hero), so the head clips letters from
+  below; the line's first and last letters never more than half hidden; at most one interior letter of a word
+  gone. Front lines stay under the chin, at most 0.9 face heights tall (1.1 for one big word). The window above
+  the face is a preference: a big face high in a landscape frame leaves no room there, and the block then goes
+  mostly in front. `STUDIO_TYPE_DEBUG=1` prints each block's choice, and per behind line its coverage, depth and
+  hidden letters.
 - **Metrics:** the renderer shapes the lines (`studio-render --shape`, HarfBuzz) before the draw list is
   written, and the layout fits those numbers. The renderer then draws the same glyph ids at the placed
   positions, so the two agree to the pixel.

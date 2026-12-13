@@ -49,13 +49,19 @@ export interface LineReport {
   /** the whole line's ink */
   hidden: number;
   words: { text: string; hidden: number }[];
+  /** the deepest covered column, of the cap height */
+  depth: number;
+  /** letters more than half hidden, as "R(3)" (the letter and its place in the line, from 1) */
+  letters: string[];
+  hero: boolean;
 }
 
 export interface BlockLayout {
   lines: PlacedLine[];
   report: LineReport[];
   /** the placement the search chose: lines up, the upper group's shift (px) and scale */
-  chosen: { split: number; dx: number; dy: number; scale: number; score: number };
+  /** the placement chosen: lines up, the behind line's bottom (px, and in fh above the face top), shift, scale */
+  chosen: { split: number; base: number; aboveFace?: number; dx: number; scale: number; score: number };
   /** what it was placed around, for a debug overlay */
   head?: { brow: number; chin: number; union: Rect };
   column: { x: number; w: number };
@@ -65,10 +71,10 @@ export interface BlockLayout {
 
 export const RULES = {
   /** column width, of the frame's width; landscape also keeps it within this many face widths */
-  columnFrac: 0.75,
+  columnFrac: 0.79,
   columnFaces: 2.6,
   /** a block that goes behind the head: a wider column, so the head clips its lines rather than hiding them */
-  columnFracBehind: 0.9,
+  columnFracBehind: 0.79,
   columnFacesBehind: 3.6,
   /** the most of a line's ink the head may hide for it to go behind (the head: the face box ± 8%) */
   maxHidden: 0.45,
@@ -93,27 +99,51 @@ export const RULES = {
 };
 
 /**
- * How much of a behind line the person may hide, measured on the person's matte over the block (./type-matte.ts:
- * `samples` frames of its lifetime on a `cellPx` grid), the worst frame counting. One place for these: they are to
- * be calibrated on real examples.
+ * Where a behind line goes and how much of it the person may hide: R13's measures of 52 lines (11 Oren John blocks,
+ * 13 DOAC cold opens; ~/sandbox/studio-next/reference/measure/all.json). The block is placed by these face-relative
+ * rules first (fy, fh: the face box's top and height), then nudged within them so the matte (./type-matte.ts:
+ * `samples` frames of the block on a `cellPx` grid, the worst frame counting) lands in the band. One place for them.
  */
 export const OCCLUSION = {
   samples: 6,
   cellPx: 10,
-  /** a behind line's ink hidden, the band aimed for; occlude=more|less moves it */
-  band: { normal: [0.15, 0.4], more: [0.3, 0.55], less: [0.05, 0.25] } as Record<string, [number, number]>,
-  /** no word hidden more than this */
-  wordMax: 0.5,
-  /** the key word (a line's longest) keeps its first letters: these glyphs hidden at most this */
-  keyLeadGlyphs: 2,
-  keyLeadMax: 0.25,
-  /** a line hidden less than this is in clear space (above the head, beside it): no band */
-  clear: 0.03,
-  /** the search: the upper group's bottom baseline moved down by these (of H), scaled by these, shifted by dx steps */
-  dys: [0, 0.04, 0.08, 0.12],
+  /** a behind line's text hidden: the band aimed for (median measured 9.5%), and never past `lineMax` */
+  band: { normal: [0.05, 0.15], more: [0.12, 0.24], less: [0.02, 0.08] } as Record<string, [number, number]>,
+  lineMax: 0.27,
+  /** a hero line (one word, cap height 0.7-1.1 fh) may go deeper */
+  heroBand: [0.16, 0.26] as [number, number],
+  heroCapFh: 0.7,
+  /** per word: hidden at most this (a word under 4 letters: `shortWordMax`) */
+  wordMax: 0.27,
+  shortWordMax: 0.15,
+  /** the head clips the bottom of the letters: the covered height in any column, of the cap height */
+  depthMax: 0.45,
+  heroDepthMax: 0.8,
+  /** a glyph more than this hidden counts as hidden; the line's first and last never are */
+  letterHidden: 0.5,
+  /** a glyph more than this hidden is gone: at most one a word, never its first or last */
+  letterGone: 0.9,
+  /** the behind line's centre sits this far above the face top, of fh (median 0.65); its bottom 0.1-0.5 fh above */
+  centreAboveFace: [0.5, 0.75] as [number, number],
+  bottomAboveFace: [0.1, 0.5] as [number, number],
+  /** a hero word may drop to forehead level: its bottom this far below the face top (never to the eyes) */
+  heroBottomBelowFace: 0.2,
+  /** a line hidden less than this is in clear space (the line above the behind one): no band */
+  clear: 0.02,
+  /** front lines: cap height at most this of fh (a single big word: `frontHeroCapFh`) */
+  frontCapFh: 0.9,
+  frontHeroCapFh: 1.1,
+  /** the nudge: the behind line's bottom tried at these steps (of fh) inside its window, scales, sideways steps */
+  bottomStepFh: 0.1,
   scales: [1, 0.9, 0.8],
-  dxStep: 0.04,
-  dxMax: 0.32,
+  dxStep: 0.02,
+  /** a spot for the behind line with less room than this above it (of H) is not tried */
+  minRoomH: 0.1,
+  /** the score per unit of the smallest line's cap height, of H: bigger type wins */
+  sizeWeight: 20,
+  /** sideways: small is the template's (0.12 W); further, to clear a big face, costs more */
+  dxMax: 0.24,
+  dxFree: 0.12,
 };
 
 /** The person over the block: `frames` grids of w×h cells, `cell` px each, 0–255. */
@@ -208,6 +238,8 @@ function frozenHead(faces: FaceBox[]) {
     chin,
     faceH,
     faceW: median(faces.map((f) => f.w)),
+    fy: median(faces.map((f) => f.y)),
+    fh: median(faces.map((f) => f.h)),
     cx: median(faces.map((f) => f.x + f.w / 2)),
     union: { x: x0, y: y0, w: x1 - x0, h: chin - y0 },
     moved: unionRatio > RULES.maxUnionRatio,
@@ -321,19 +353,59 @@ export function layoutBlock(
     size: number;
   }
   const originOf = (i: number, s: Spot) => s.cx - ((fit[i].lo + fit[i].hi) / 2) * s.size;
-  /** a line's hidden fraction (whole, per word, the key word's lead) at its worst frame */
+  /** the covered height of a rect in any one column of cells, px, at its worst frame (the head clips letters from below) */
+  const depthIn = (r: Rect): number => {
+    if (!cover) return 0;
+    const c = cover.cell;
+    const x0 = Math.max(0, Math.floor(r.x / c));
+    const x1 = Math.min(cover.w, Math.ceil((r.x + r.w) / c));
+    const y0 = Math.max(0, Math.floor(r.y / c));
+    const y1 = Math.min(cover.h, Math.ceil((r.y + r.h) / c));
+    let worst = 0;
+    for (const f of cover.frames)
+      for (let x = x0; x < x1; x++) {
+        let k = 0;
+        for (let y = y0; y < y1; y++) if (f[y * cover.w + x] > 127) k++;
+        worst = Math.max(worst, k);
+      }
+    return Math.min(worst * c, r.h);
+  };
+  /** a line at a spot against the matte, worst frame: the whole, each word, each glyph, the deepest column */
   const measure = (i: number, s: Spot) => {
     const o = originOf(i, s);
     const all = words[i].flatMap((w) => w.glyphs);
     const line = Math.max(...hiddenIn(glyphRects(i, o, s.size, s.baseline, all)));
     const per = words[i].map((w) => Math.max(...hiddenIn(glyphRects(i, o, s.size, s.baseline, w.glyphs))));
-    const key = words[i].reduce((b, w, k) => (w.text.length > words[i][b].text.length ? k : b), 0);
-    const lead = words[i][key]
-      ? Math.max(
-          ...hiddenIn(glyphRects(i, o, s.size, s.baseline, words[i][key].glyphs.slice(0, OCCLUSION.keyLeadGlyphs))),
-        )
-      : 0;
-    return { line, per, lead };
+    const glyph = new Map<number, number>();
+    for (const g of all) glyph.set(g, Math.max(...hiddenIn(glyphRects(i, o, s.size, s.baseline, [g]))));
+    const capH = fit[i].l.capEm * s.size;
+    const depth = Math.max(0, ...glyphRects(i, o, s.size, s.baseline, all).map(depthIn)) / Math.max(1, capH);
+    return { line, per, glyph, depth };
+  };
+  const isHero = (i: number, capH: number) => words[i].length === 1 && !!head && capH >= OCCLUSION.heroCapFh * head.fh;
+  /** how far a behind line at a spot is from R13's rules: 0 inside them; whether it is in its band */
+  const judge = (i: number, s: Spot) => {
+    const m = measure(i, s);
+    const capH = fit[i].l.capEm * s.size;
+    const hero = isHero(i, capH);
+    const [lo, hi] = hero ? OCCLUSION.heroBand : band;
+    let pen = 0;
+    if (m.line <= OCCLUSION.clear) return { pen: 0, inBand: false, clear: true, m };
+    pen += 8 * Math.max(0, lo - m.line, m.line - hi);
+    if (m.line > OCCLUSION.lineMax) pen += 5 + 20 * (m.line - OCCLUSION.lineMax);
+    words[i].forEach((w, k) => {
+      const max = w.text.length < 4 ? OCCLUSION.shortWordMax : OCCLUSION.wordMax;
+      if (m.per[k] > max && !hero) pen += 3 + 20 * (m.per[k] - max);
+      // at most one letter gone a word, and never its first or last
+      const gone = w.glyphs.filter((g) => (m.glyph.get(g) ?? 0) > OCCLUSION.letterGone);
+      if (gone.length > 1) pen += 3 * (gone.length - 1);
+      if (gone.includes(w.glyphs[0]) || gone.includes(w.glyphs[w.glyphs.length - 1])) pen += 3;
+    });
+    const all = words[i].flatMap((w) => w.glyphs);
+    for (const g of [all[0], all[all.length - 1]]) if ((m.glyph.get(g) ?? 0) > OCCLUSION.letterHidden) pen += 5;
+    const dmax = hero ? OCCLUSION.heroDepthMax : OCCLUSION.depthMax;
+    if (m.depth > dmax) pen += 3 + 10 * (m.depth - dmax);
+    return { pen, inBand: m.line >= lo && m.line <= hi, clear: false, m };
   };
 
   // the upper group's spots: stacked up from `bottomBase`, centred on `centre` (each line kept inside the frame)
@@ -350,12 +422,18 @@ export function layoutBlock(
     }
     return spots;
   };
+  // front lines: no bigger than R13's chest sizes
+  const lowerFactor = (i: number, fd: number) => {
+    if (!head) return fd;
+    const capFh = words[i].length === 1 ? OCCLUSION.frontHeroCapFh : OCCLUSION.frontCapFh;
+    return Math.min(fd, (capFh * head.fh) / (fit[i].l.capEm * fit[i].size));
+  };
 
-  let best: { score: number; split: number; dx: number; dy: number; scale: number; fu: number; fd: number } = {
+  let best: { score: number; split: number; dx: number; base: number; scale: number; fu: number; fd: number } = {
     score: -Infinity,
     split: place === "below" ? 0 : n,
     dx: 0,
-    dy: 0,
+    base: browBase,
     scale: 1,
     fu: 1,
     fd: 1,
@@ -363,44 +441,64 @@ export function layoutBlock(
   const all = fit.map((_, i) => i);
   const fixedSplit = place === "below" ? 0 : place === "above" || place === "behind" || moved ? n : undefined;
   const splits = fixedSplit !== undefined ? [fixedSplit] : all.map((k) => k).concat([n]);
-  const searching = behindOk && place !== "above" && place !== "below" && !!cover;
+  const searching = behindOk && place !== "above" && place !== "below" && !!cover && !!head;
   for (const k of splits) {
     const up = all.slice(0, k);
     const down = all.slice(k);
     const fd = factor(down, bottom - lowerTop);
-    const lowerSmall = down.length ? Math.min(...down.map((i) => fit[i].l.capEm * fit[i].size * fd)) : Infinity;
-    const dys = searching && up.length ? OCCLUSION.dys : [0];
+    const lowerSmall = down.length
+      ? Math.min(...down.map((i) => fit[i].l.capEm * fit[i].size * lowerFactor(i, fd)))
+      : Infinity;
+    // the template: the behind line (the last one up) has its bottom 0.1-0.5 fh above the face top (a hero word
+    // down to 0.2 fh below it); the lines above it stack up into clear space. Then nudged: scale, sideways.
+    const bases: number[] = [];
+    if (searching && up.length) {
+      const b1 = OCCLUSION.bottomAboveFace[1];
+      for (let a = b1; a >= -OCCLUSION.heroBottomBelowFace - 1e-9; a -= OCCLUSION.bottomStepFh)
+        if (head.fy - a * head.fh - topMargin >= OCCLUSION.minRoomH * H) bases.push(head.fy - a * head.fh);
+    } else bases.push(browBase);
     const scales = searching && up.length ? OCCLUSION.scales : [1];
     const dxs: number[] = [0];
     if (searching && up.length)
       for (let d = OCCLUSION.dxStep; d <= OCCLUSION.dxMax + 1e-9; d += OCCLUSION.dxStep) dxs.push(d * W, -d * W);
-    for (const dyF of dys)
+    for (const base of bases)
       for (const sc of scales) {
-        const bottomBase = browBase + dyF * H;
-        const fu = factor(up, bottomBase - topMargin) * sc;
+        const fu = factor(up, base - topMargin) * sc;
         for (const dx of dxs) {
-          const spots = upperSpots(up, fu, bottomBase, cx + dx);
+          const spots = upperSpots(up, fu, base, cx + dx);
           const smallest = Math.min(lowerSmall, ...up.map((i) => fit[i].l.capEm * fit[i].size * fu));
-          if (!Number.isFinite(smallest)) continue;
-          let score = (10 * smallest) / H;
+          if (!Number.isFinite(smallest) || smallest <= 0) continue;
+          let score = (OCCLUSION.sizeWeight * smallest) / H;
           let inBand = 0;
-          if (searching)
+          if (searching && up.length) {
+            const last = up[up.length - 1];
+            const spot = spots[spots.length - 1];
+            const capH = fit[last].l.capEm * spot.size;
+            const hero = isHero(last, capH);
+            // outside the template's window (a regular line's bottom below 0.1 fh above the face; its centre off
+            // 0.5-0.75 fh above the face top): out
+            // the template's window is a preference (a big face high in a landscape frame leaves no room above
+            // it); only the eyes are a hard limit
+            const above = (head.fy - base) / head.fh;
+            if (above < -OCCLUSION.heroBottomBelowFace - 1e-9) continue;
+            if (!hero) score -= 2 * Math.max(0, OCCLUSION.bottomAboveFace[0] - above);
+            const centre = (head.fy - (base - capH / 2)) / head.fh;
+            score -= Math.max(0, OCCLUSION.centreAboveFace[0] - centre, centre - OCCLUSION.centreAboveFace[1]);
             up.forEach((i, j) => {
-              const m = measure(i, spots[j]);
-              if (m.line > OCCLUSION.clear) {
-                score -= 8 * Math.max(0, band[0] - m.line, m.line - band[1]);
-                if (m.line >= band[0] && m.line <= band[1]) inBand++;
-              }
-              for (const w of m.per) if (w > OCCLUSION.wordMax) score -= 2 + 20 * (w - OCCLUSION.wordMax);
-              if (m.lead > OCCLUSION.keyLeadMax) score -= 1 + 10 * (m.lead - OCCLUSION.keyLeadMax);
+              const v = judge(i, spots[j]);
+              score -= v.pen;
+              if (v.inBand) inBand++;
+              // the lines above the behind one stay clear
+              if (i !== last && !v.clear) score -= 2 + 10 * v.m.line;
             });
-          // the look: a line behind the head, then lines in front
-          if (searching && inBand && down.length) score += 1;
-          score -= (0.5 * Math.abs(dx)) / W + 0.5 * dyF;
+            // the look: a line behind the head, then lines in front
+            if (inBand && down.length) score += 1;
+            score -= (0.5 * Math.abs(dx)) / W + 4 * Math.max(0, Math.abs(dx) / W - OCCLUSION.dxFree);
+          }
           // without a search (no head, or above/below): the old rule, the most lines up that fit above the brow
           if (!searching && fixedSplit === undefined)
             score = up.length && capsAt(up, 1) > browBase - topMargin ? -k : k;
-          if (score > best.score) best = { score, split: k, dx, dy: dyF * H, scale: sc, fu, fd };
+          if (score > best.score) best = { score, split: k, dx, base, scale: sc, fu, fd };
         }
       }
   }
@@ -409,7 +507,7 @@ export function layoutBlock(
   const upper = all.slice(0, split);
   const lower = all.slice(split);
   for (const i of upper) fit[i].size *= best.fu;
-  for (const i of lower) fit[i].size *= best.fd;
+  for (const i of lower) fit[i].size *= lowerFactor(i, best.fd);
 
   const out: PlacedLine[] = Array.from({ length: n });
   const placed = (i: number, s: Spot, group: "upper" | "lower"): PlacedLine => {
@@ -428,7 +526,7 @@ export function layoutBlock(
       behind: false,
     };
   };
-  const ups = upperSpots(upper, 1, browBase + best.dy, cx + best.dx);
+  const ups = upperSpots(upper, 1, best.base, cx + best.dx);
   upper.forEach((i, j) => (out[i] = placed(i, { ...ups[j], size: fit[i].size }, "upper")));
   let y = lowerTop;
   for (const i of lower) {
@@ -441,20 +539,43 @@ export function layoutBlock(
   if (behindOk && head && place !== "above") for (const i of upper) out[i].behind = true;
 
   const report: LineReport[] = out.map((L, i) => {
-    const m = cover
-      ? measure(i, { cx: (L.inkL + L.inkR) / 2, baseline: L.baseline, size: L.size })
-      : { line: 0, per: words[i].map(() => 0), lead: 0 };
+    const text = shaped[i].text;
+    if (!cover || !L.behind)
+      return {
+        text,
+        behind: L.behind,
+        hidden: 0,
+        words: words[i].map((w) => ({ text: w.text, hidden: 0 })),
+        depth: 0,
+        letters: [],
+        hero: false,
+      };
+    const m = measure(i, { cx: (L.inkL + L.inkR) / 2, baseline: L.baseline, size: L.size });
+    const chars = Array.from(text.replace(/\s+/g, ""));
+    const all = words[i].flatMap((w) => w.glyphs);
     return {
-      text: shaped[i].text,
-      behind: L.behind,
-      hidden: r2(L.behind ? m.line : 0),
-      words: words[i].map((w, k) => ({ text: w.text, hidden: r2(L.behind ? m.per[k] : 0) })),
+      text,
+      behind: true,
+      hidden: r2(m.line),
+      words: words[i].map((w, k) => ({ text: w.text, hidden: r2(m.per[k]) })),
+      depth: r2(m.depth),
+      letters: all.flatMap((g, k) =>
+        (m.glyph.get(g) ?? 0) > OCCLUSION.letterHidden ? [`${chars[k] ?? "?"}(${k + 1})`] : [],
+      ),
+      hero: isHero(i, L.capH),
     };
   });
   return {
     lines: out,
     report,
-    chosen: { split, dx: Math.round(best.dx), dy: Math.round(best.dy), scale: best.scale, score: r2(best.score) },
+    chosen: {
+      split,
+      base: Math.round(best.base),
+      ...(head ? { aboveFace: r2((head.fy - best.base) / head.fh) } : {}),
+      dx: Math.round(best.dx),
+      scale: best.scale,
+      score: r2(best.score),
+    },
     column: { x: cx - cw / 2, w: cw },
     moved,
     ...(head ? { head: { brow, chin, union: head.union } } : {}),

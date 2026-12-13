@@ -5,6 +5,10 @@
 //   wipe     left to right behind a soft edge half a cap height wide, clearing a slight blur (0.3 s)
 //   blur     letters arrive left to right, each fading in out of a Gaussian blur (the fixture's "wipe", 0.29 s)
 //   stretch  the line arrives stretched 1.9x tall and smeared vertically, and settles (0.21 s)
+//   pop      the line is there, at once (two frames up from nothing)
+//
+// Without in=, the block's keyword line (its biggest) pops and the rest wipe (R13's measures of Oren's blocks), each
+// unit 0.05 s after its word starts.
 //
 // Lines hold to the block's end, then the block fades out over 0.15 s.
 import type { BlockLayout, FaceBox, PlacedLine, Place, ShapedLine } from "./type-layout";
@@ -14,7 +18,7 @@ import type { DrawOp, Rect, Sources, TextOp } from "./types";
 import type { LayerEntry } from "../types/composition";
 import type { TypeLinePlan, TypeFaceSample } from "../planner/type-block";
 
-export type Entrance = "wipe" | "blur" | "stretch";
+export type Entrance = "wipe" | "blur" | "stretch" | "pop";
 
 /** A type entry's props, as the planner (src/planner/type-block.ts) and ./type-shape.ts leave them. */
 export interface TypeProps {
@@ -47,6 +51,9 @@ const E = {
   blur: { s: 0.2917, glyphFadeS: 0.125, blurCaps: 0.05 },
   stretch: { s: 0.2083, from: 1.9, smearCaps: 0.6, fadeIn: 0.4 },
   exitS: 0.15,
+  pop: { s: 0.067 },
+  /** a unit enters this long after its word starts (R13: word start + 0.05 s) */
+  onsetS: 0.05,
   /** a word's own wipe, by=word: shorter, as a word is a fraction of the line */
   wordWipeS: 0.2,
 };
@@ -134,7 +141,9 @@ export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | und
           .map(
             (r, i) =>
               `\n  ${r.text}: ${lay.lines[i].group}${r.behind ? ` behind ${pct(r.hidden)}` : ""} cap ${lay.lines[i].capH.toFixed(0)}` +
-              (r.behind ? ` [${r.words.map((w) => `${w.text} ${pct(w.hidden)}`).join(", ")}]` : ""),
+              (r.behind
+                ? ` [${r.words.map((w) => `${w.text} ${pct(w.hidden)}`).join(", ")}] depth ${pct(r.depth)} letters ${r.letters.join(" ") || "none"}${r.hero ? " hero" : ""}`
+                : ""),
           )
           .join(""),
     );
@@ -167,11 +176,12 @@ export function typeOps(
   const behindOps: TextOp[] = [];
   const frontOps: TextOp[] = [];
 
+  const biggest = lay.lines.reduce((b, L, i) => (L.capH > lay.lines[b].capH ? i : b), 0);
   p.lines.forEach((plan, li) => {
     const L = lay.lines[li];
     const s = p.shaped![li];
     if (!L || !s) return;
-    const entrance: Entrance = p.in ?? (L.behind ? "stretch" : "wipe");
+    const entrance: Entrance = p.in ?? (li === biggest && lay.lines.length > 1 ? "pop" : "wipe");
     const words = wordGlyphs(s);
     // the units that enter on their own: the line, or each word on its spoken time
     const units =
@@ -179,7 +189,7 @@ export function typeOps(
         ? words.map((g, i) => ({ glyphs: g, startMs: plan.words[i].startMs, word: true }))
         : [{ glyphs: words.flat(), startMs: plan.startMs, word: false }];
     const out = L.behind ? behindOps : frontOps;
-    for (const u of units) out.push(...unitOps(u, L, (tMs - u.startMs) / 1000, entrance, exit));
+    for (const u of units) out.push(...unitOps(u, L, (tMs - u.startMs) / 1000 - E.onsetS, entrance, exit));
   });
 
   const base = { kind: "text" as const, ...where, component: "type", font: font.file, color };
@@ -232,6 +242,10 @@ export function typeOps(
           ...(sigma > 0.3 ? { blur: [r2(sigma), r2(sigma)] } : {}),
         }),
       ];
+    }
+    if (entrance === "pop") {
+      const pr = clamp01(t / E.pop.s);
+      return pr >= 1 ? settled() : [{ ...run(u.glyphs, {}), opacity: r2(pr * exitK) }];
     }
     if (entrance === "blur") {
       const n = u.glyphs.length;

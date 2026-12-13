@@ -86,13 +86,15 @@ describe("type layout", () => {
     const behind = lay.report.filter((r) => r.behind);
     expect(behind.length).toBeGreaterThan(0);
     for (const r of behind) {
-      expect(r.hidden).toBeGreaterThanOrEqual(0.15);
-      expect(r.hidden).toBeLessThanOrEqual(0.4);
-      for (const w of r.words) expect(w.hidden).toBeLessThanOrEqual(0.5);
+      // R13: 5-15% hidden, never past 27% a word, the head clipping only the bottom of the letters
+      expect(r.hidden).toBeGreaterThanOrEqual(0.05);
+      expect(r.hidden).toBeLessThanOrEqual(0.15);
+      for (const w of r.words) expect(w.hidden).toBeLessThanOrEqual(0.27);
+      expect(r.depth).toBeLessThanOrEqual(0.45);
     }
     // occlude=less aims lower
     const less = layoutBlock(["MIGRATION", "SYSTEM"].map(shaped), narrow, W, H, "auto", true, { occlude: "less" });
-    for (const r of less.report.filter((x) => x.behind)) expect(r.hidden).toBeLessThanOrEqual(0.25);
+    for (const r of less.report.filter((x) => x.behind)) expect(r.hidden).toBeLessThanOrEqual(0.08);
   });
   it("keeps everything in front without a matte, and below with place=below", () => {
     const front = layoutBlock(["IS AN", "EPIDEMIC"].map(shaped), faces, W, H, "auto", false);

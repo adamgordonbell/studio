@@ -415,7 +415,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
       place,
       // a line over the head goes behind the speaker (docs/layers.md); a written behind= replaces this
       behind: place === "above" || place === "below" ? undefined : ["person"],
-      in: oneOf(args, "in", ["wipe", "blur", "stretch"] as const, "type"),
+      in: oneOf(args, "in", ["wipe", "blur", "stretch", "pop"] as const, "type"),
       by: oneOf(args, "by", ["line", "word"] as const, "type"),
       font: oneOf(args, "font", ["serif", "sans"] as const, "type"),
       color: args.color,

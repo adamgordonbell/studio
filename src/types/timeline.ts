@@ -300,7 +300,7 @@ interface TitleAction extends TimingOffsets {
 /** Where an editorial type block sits around the speaker's face (docs/editorial-type.md). */
 export type TypePlace = "auto" | "above" | "behind" | "below";
 /** How a line of an editorial type block arrives: a soft-edged wipe, letters out of a blur, or a vertical stretch. */
-export type TypeEntrance = "wipe" | "blur" | "stretch";
+export type TypeEntrance = "wipe" | "blur" | "stretch" | "pop";
 /** `type "LINE / LINE / LINE"`: an editorial block of big type around the face, timed to its words. */
 export interface TypeAction extends TimingOffsets {
   anchor: AnchorRef;
@@ -308,7 +308,7 @@ export interface TypeAction extends TimingOffsets {
   /** the block's lines, top to bottom, as written (`/` between them) */
   lines: string[];
   place?: TypePlace;
-  /** every line's entrance; without it the line behind the head stretches and the rest wipe */
+  /** every line's entrance; without it the block's biggest line pops and the rest wipe */
   in?: TypeEntrance;
   /** line (the default): a line enters on its first word; word: each word on its own */
   by?: "line" | "word";

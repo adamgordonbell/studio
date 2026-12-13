@@ -219,6 +219,18 @@ describe("photo-card @freeze, the move", () => {
     // and nothing after its end
     expect(photoCardOps(entry(props()), where, DUR, ctx)).toEqual([]);
   });
+  it("keeps the lines title-safe through the whole hold, not only at its ends", () => {
+    const p = props({ blur: false });
+    const e = entry(p);
+    for (let t = Math.max(FREEZE.inS, FREEZE.linesAt + FREEZE.linesS); t <= DUR / 1000 - FREEZE.outS; t += 1 / 30) {
+      for (const o of photoCardOps(e, where, t * 1000, ctx)) {
+        if (o.kind !== "text") continue;
+        // the test's capitals are 0.7 em tall
+        expect(o.y - 0.7 * o.size).toBeGreaterThanOrEqual(FREEZE.margin * H - 0.5);
+        expect(o.y).toBeLessThanOrEqual((1 - FREEZE.margin) * H + 0.5);
+      }
+    }
+  });
   it("leaves a photo card's camera alone", () => {
     const c = cameraAt(props({ freeze: undefined, in: "cut", out: "cut" }), 0.1, 2.2, [960, 540], W, H);
     expect(c.live).toBeUndefined();

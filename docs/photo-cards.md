@@ -234,12 +234,18 @@ touches, so the voice runs on under the frozen picture.
 - **The framing.** The auto-framing is the photo's. A webcam's face is big (the kubecon-promo take's is 39% of the
   frame's height against FRAMING's 17%), so the crop comes out as the whole frame, and the punch-in is the card's
   own push. A wide shot with a small face gets a tighter crop and a bigger punch.
-- **The push.** A head that fills the frame leaves little room for the lines: a line behind it has to sit at the
-  top of the head, where the hair clips it from below, and a line in front over the chest. So a freeze card pushes
-  less (`FREEZE.zoom`, 1..1.1, unless `zoom=` says), drifts sideways only (`FREEZE.drift`), and pushes in about the
-  top of the face rather than its middle, so the push crops the chest a little and keeps the top of the head in
-  view. With the photo card's 1..1.2 about the face's middle, both demo cards fell back to every line in front, and
-  ADAM / GORDON BELL to the stack in the middle, over the face.
+- **The push and the margin.** A head that fills the frame leaves little room for the lines: a line behind it has
+  to sit at the top of the head, where the hair clips it from below, and a line in front over the chest. So a
+  freeze card pushes less (`FREEZE.zoom`, 1..1.06, unless `zoom=` says), drifts sideways only (`FREEZE.drift`), and
+  pushes in about the top of the face rather than its middle, so the push crops the chest a little and keeps the top
+  of the head in view. Its lines stay 5% inside the frame (`FREEZE.margin`, title-safe; a photo card's is 3.5%) at
+  every frame from the lines' landing to the exit's start, the push's far end included (`freezeViews`), not only at
+  the hold's two ends. If the line behind then cannot keep every letter under 40% hidden, the block shrinks, past a
+  photo card's floor (the widest line down to 32% of the width, `FREEZE.smallest`, and caps down to 5% of the
+  height, `FREEZE.capMin`), before every line goes in front. With the photo card's 1..1.2 about the face's middle,
+  both demo cards fell back to every line in front, and ADAM / GORDON BELL to the stack in the middle, over the
+  face; at 1..1.1 with the 5% margin, GORDON BELL went over the hair. Measured on the demo's render, the type's top
+  is 5.9–6.9% below the frame's top through both holds.
 - **In: `in=freeze`** (the default with `@freeze`). The card's first frame is the live frame: every layer at the
   camera picture's framing (`liveCam`: card space through the card's crop to the image, through the camera's crop
   to its box), the frozen frame drawn whole under the plate, the camera's own grade and none of the card's. Over
@@ -256,7 +262,8 @@ touches, so the voice runs on under the frozen picture.
   takes the photo moves.
 - **Demo.** `~/sandbox/studio-next/projects-freeze/kubecon-freeze/kubecon-freeze.md` is the KubeCon promo with
   two freeze cards, RUNS ON / KUBERNETES and ADAM / GORDON BELL (`at=0.7`, for open eyes); the render is
-  `~/sandbox/studio-next/share/freeze-card-720p.mp4` and `freeze-card-sheet.jpg`. A blind judge scored six of its
+  `~/sandbox/studio-next/share/freeze-card-v2-720p.mp4` and `freeze-card-v2-sheet.jpg` (the first version's, without
+  the title-safe margin, are `freeze-card-720p.mp4` and `freeze-card-sheet.jpg`). A blind judge scored six of its
   frames against six of DOAC's at 3.7 / 3.0 / 3.7 (professional, depth, readability) against 4.2 / 2.7 / 4.3; the
   first try (AI RUNNING / COACH, a letter of the line behind up to 60% hidden) had readability 2.8.
 - **`at=` and the first frame.** With `at=` the frozen frame is not the one on screen at the cue, so the first frame

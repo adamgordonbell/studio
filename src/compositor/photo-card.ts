@@ -144,9 +144,16 @@ export const MOVE = {
 export const FREEZE = {
   /** the push over a freeze card: a webcam's head fills the frame already, and a smaller push leaves the chest
    *  and the top of the head in view for the lines */
-  zoom: [1, 1.1] as [number, number],
+  zoom: [1, 1.06] as [number, number],
   /** no letter of the line behind covered more than this (a photo card's CARD.letterGone is 0.6) */
   letterGone: 0.4,
+  /** the lines kept this far inside the frame, of H, at every instant they are fully shown (a photo card's
+   *  CARD.margin is 0.035, at the hold's two ends): title-safe at the top, where the line behind the head goes */
+  margin: 0.05,
+  /** before every line goes in front, the block may shrink until its widest line is this of W */
+  smallest: 0.32,
+  /** and its cap height down to this, of H (a photo card's CARD.capMin is 0.08) */
+  capMin: 0.05,
   /** and its drift sideways only: the top of the head, where a line behind it goes, stays in view */
   drift: [-0.015, 0] as [number, number],
   inS: 0.42,
@@ -579,6 +586,42 @@ interface Laid {
 }
 const laid = new WeakMap<LayerEntry, Laid>();
 
+/**
+ * What a freeze card's camera shows of each line layer at every instant from the lines' landing (their zoom in
+ * done) to the exit's start, the live pull and the push's far end included (FREEZE), every 1/30 s. The layout keeps
+ * its lines inside all of them, so no instant of the hold crops a word; the lines' fast zoom in and out, as a photo
+ * card's entrance and exit, may cross the margin.
+ */
+export function freezeViews(
+  p: PhotoCardProps,
+  crop: Rect,
+  origin: [number, number],
+  dur: number,
+  info: { width: number; height: number },
+  W: number,
+  H: number,
+): Rect[] {
+  const whole: LiveView = { crop: { x: 0, y: 0, w: info.width, h: info.height }, dst: { x: 0, y: 0, w: W, h: H } };
+  const live = {
+    in: liveCam(p.freeze?.live?.in ?? whole, crop, W),
+    out: liveCam(p.freeze?.live?.out ?? p.freeze?.live?.in ?? whole, crop, W),
+  };
+  const from = p.in === "freeze" ? Math.max(FREEZE.inS, FREEZE.linesAt + FREEZE.linesS) : MOVE.inS;
+  const to = Math.max(from, dur - (p.out === "unfreeze" ? FREEZE.outS : MOVE.outS));
+  const out: Rect[] = [];
+  for (let t = from; t <= to + 1e-9; t += 1 / 30) {
+    const c = cameraAt(p, t, dur, origin, W, H, live);
+    if ((c.lineOpacity ?? 1) < 0.99) continue;
+    const cams = layerCams(p, c, W, H);
+    for (const cam of [cams.back, cams.front]) {
+      const x0 = (0 - cam.d[0] - cam.o[0]) / cam.s + cam.o[0];
+      const y0 = (0 - cam.d[1] - cam.o[1]) / cam.s + cam.o[1];
+      out.push({ x: x0, y: y0, w: W / cam.s, h: H / cam.s });
+    }
+  }
+  return out;
+}
+
 /** The card's crop, zoom centre and line layout, once per entry. Undefined until its lines are shaped. */
 export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined {
   const known = laid.get(entry);
@@ -600,7 +643,9 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     return { x: x0, y: y0, w: W / cam.s, h: H / cam.s };
   };
   const [, kb, , kf] = depthOf(p);
-  const views = [kb, kf].flatMap((k) => [view(MOVE.inS, k), view(Math.max(MOVE.inS, dur - MOVE.outS), k)]);
+  const views = p.freeze
+    ? freezeViews(p, crop, origin, dur, info, W, H)
+    : [kb, kf].flatMap((k) => [view(MOVE.inS, k), view(Math.max(MOVE.inS, dur - MOVE.outS), k)]);
   const vx0 = Math.max(0, ...views.map((v) => v.x));
   const vy0 = Math.max(0, ...views.map((v) => v.y));
   const visible = {
@@ -627,6 +672,9 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     // a freeze card's line behind sits on the top of a big head, which takes a letter's whole lower half: kept
     // lower than a photo's, as a blind judge could not read AI R_NNING with its U 55% hidden
     letterGone: p.freeze ? FREEZE.letterGone : undefined,
+    margin: p.freeze ? FREEZE.margin : undefined,
+    // the shrinking passes may go below a photo card's smallest cap, so the line behind keeps its place
+    capMin: p.freeze ? FREEZE.capMin : undefined,
     near:
       p.near && p.fg !== "off"
         ? {
@@ -645,6 +693,9 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     ...(other ? [{ name: "the other line behind", behind: other, minWidth: FALLBACKS.width }] : []),
     { name: "smaller", behind: asked, minWidth: FALLBACKS.smallest },
     ...(other ? [{ name: "the other line behind, smaller", behind: other, minWidth: FALLBACKS.smallest }] : []),
+    // a freeze card's line behind is squeezed between the frame's top and a big head: smaller still, before
+    // giving up its depth
+    ...(p.freeze ? [{ name: "smaller still", behind: asked, minWidth: FREEZE.smallest }] : []),
     { name: "every line in front", behind: asked.map(() => false) },
   ];
   let layout = layoutCard(p.shaped, passes[0].behind, cov, { ...opts, minWidth: passes[0].minWidth });

@@ -169,6 +169,10 @@ export function layoutCard(
     bold?: boolean;
     /** no letter of a behind word covered more than this (default CARD.letterGone; a freeze card's is lower) */
     letterGone?: number;
+    /** kept this far inside `visible`, of H (default CARD.margin) */
+    margin?: number;
+    /** the smallest cap height tried, of H (default CARD.capMin) */
+    capMin?: number;
   },
 ): CardLayout {
   const { W, H } = o;
@@ -176,7 +180,7 @@ export function layoutCard(
   const coverOf = (r: Rect) => (cov && t ? meanOf(cov, t, r) : 0);
   const nt = o.near ? table(o.near) : undefined;
   const nearOf = (r: Rect) => (o.near && nt ? meanOf(o.near, nt, r) : 0);
-  const m = CARD.margin * H;
+  const m = (o.margin ?? CARD.margin) * H;
   const vis = { x: o.visible.x + m, y: o.visible.y + m, w: o.visible.w - 2 * m, h: o.visible.h - 2 * m };
   const face = o.face && {
     x: o.face.x - CARD.faceGrow * o.face.w,
@@ -277,7 +281,7 @@ export function layoutCard(
     return { line, hidden, letters, score };
   };
 
-  for (let cap = CARD.capMax; cap >= CARD.capMin - 1e-9; cap -= CARD.capStep) {
+  for (let cap = CARD.capMax; cap >= (o.capMin ?? CARD.capMin) - 1e-9; cap -= CARD.capStep) {
     const capH = cap * H;
     // a line too wide at this size shrinks on its own (GORDON BELL under ADAM), down to `shrinkMin` of it
     const capOf = (i: number) => {

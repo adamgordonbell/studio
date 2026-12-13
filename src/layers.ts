@@ -6,6 +6,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { isDeckSrc } from "./deck/materialize";
+import { depthWindows } from "./parallax";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { ensureMatte, matteQualityFor, MatteUnavailableError } from "./tools/matte";
 import type { Composition } from "./types/composition";
@@ -103,10 +104,14 @@ export function applyMattes(
 ): Composition {
   composition = blurBackdropsBehind(composition);
   const windows = behindWindows(composition);
+  // a camera move with depth needs the person matte too (src/parallax.ts)
+  const depth = depthWindows(composition);
+  if (depth.length) windows.person = [...(windows.person ?? []), ...depth];
   if (!Object.keys(windows).length) return composition;
-  o.log?.(
-    "Behind: layers behind the person are drawn by the native engine (--engine=native); Remotion draws them in front",
-  );
+  if (Object.values(windows).flat().length > depth.length)
+    o.log?.(
+      "Behind: layers behind the person are drawn by the native engine (--engine=native); Remotion draws them in front",
+    );
   const bySrc: Record<string, Record<string, string>> = {};
   for (const [name, w] of Object.entries(windows)) {
     if (name !== "person") continue; // the only matte made so far (src/compositor/matte.ts MATTE_NAMES)

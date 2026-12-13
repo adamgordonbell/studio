@@ -25,6 +25,9 @@ its images by the matte.
   value on every op the entry makes, unless the op already names its own. So a text block can put some lines in
   front (`behind: []`) and some behind (`behind: ["person"]`), as R6 needs for its per-line occlusion.
 
+A camera move with depth (`camera push parallax=`, [parallax.md](parallax.md)) uses the same matte: it asks for it
+over the windows it is drawn in, and a layer behind the person sits between its room plane and its person plane.
+
 ## Mattes
 
 Each recording gets one named matte (`person`). The design leaves room for `mic` and other objects, from SAM 3 and a

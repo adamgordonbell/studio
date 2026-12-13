@@ -249,10 +249,20 @@ impl Renderer {
         self.images.retain(|id, _| live.contains(id));
         self.mattes =
             matte_at.iter().map(|w| w.and_then(|i| self.images.get(&shown[i].track)).map(|e| e.2.clone())).collect();
+        // a still matte (a near object's mask, docs/parallax.md) is read once, like a still picture
+        for (i, op) in f.ops.iter().enumerate() {
+            if let Op::Occluder(o) = op {
+                if o.matte.still {
+                    self.mattes[i] = self.still(&o.matte.src);
+                }
+            }
+        }
         let mut out = Vec::with_capacity(f.ops.len());
         for (op, w) in f.ops.iter().zip(&which) {
             out.push(match (op, w) {
                 (Op::Picture(p), None) => self.still(&p.src),
+                // a clean plate through a matte (docs/parallax.md)
+                (Op::Occluder(o), None) if o.picture.still => self.still(&o.picture.src),
                 (_, Some(i)) => self.images.get(&shown[*i].track).map(|e| e.2.clone()),
                 _ => None,
             });

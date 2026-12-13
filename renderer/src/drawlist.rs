@@ -239,7 +239,13 @@ pub struct MatteRef {
     pub src: String,
     pub src_time_ms: f64,
     pub crop: R,
-    /// a still image (a photo card's grey PNG), read once like a still picture, not decoded as video
+    /// layout px the matte's edge moves out (dilate, > 0) or in (erode, < 0) before use (docs/parallax.md)
+    #[serde(default)]
+    pub grow: f32,
+    /// a Gaussian blur on the matte after `grow`, sigma in layout px
+    #[serde(default)]
+    pub feather: f32,
+    /// the matte is a still image (a near object's static mask, a photo card's person), read like a still picture, not decoded
     #[serde(default)]
     pub still: bool,
 }

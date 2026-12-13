@@ -32,6 +32,13 @@ The line in `*stars*` is the big one; the other blocks leave it out, so their mi
 is big. `pad=-0.1,0.4` starts a block 0.1 s before its first word and holds it 0.4 s past the last; keep the holds
 short enough that one block is gone before the next begins. Type is drawn only by the native engine, the default.
 
+## Stat counters, title cards and lower thirds: `kubecon-titles.md`
+
+`../../bin/studio --dev render kubecon-titles` renders the same take with each verb of
+[docs/titles-stats.md](../../docs/titles-stats.md) once, on the words it goes with: a chapter card, a `100%` that
+counts up beside the head, a `kubectl` line typed in a terminal panel, a "one year later" time jump, a lower third
+for the name, two callout tags on "KubeCon" and "talking", and a "Salt Lake City · Nov 2026" stamp.
+
 ## Charts: `kubecon-charts.md`
 
 The promo's take, cut and camera moves, with three `chart` cues ([docs/charts.md](../../docs/charts.md)), each on

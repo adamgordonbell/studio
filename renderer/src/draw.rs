@@ -5,14 +5,16 @@
 //! numbers (sigmas, radii, the grade's levels) are stated that way.
 use crate::color;
 use crate::decode::{Pool, Shown};
-use crate::drawlist::{Border, Caption, Effect, Fill, Frame, Header, Op, OpLayer, Picture, Radius, Shadow, R};
+use crate::drawlist::{
+    Border, Caption, EdgeFade, Effect, Fill, Frame, Header, Op, OpLayer, Picture, Radius, Shadow, R,
+};
 use crate::gpu::Backend;
 use crate::text::{self, Fonts};
 use anyhow::{anyhow, Result};
 use skia_safe::{
     canvas::{SaveLayerRec, SrcRectConstraint},
-    color_filters, image_filters, BlendMode, BlurStyle, Canvas, ClipOp, FilterMode, Image, MaskFilter, MipmapMode,
-    Paint, RRect, Rect, SamplingOptions, TileMode,
+    color_filters, image_filters, BlendMode, BlurStyle, Canvas, ClipOp, Color, FilterMode, Image, MaskFilter,
+    MipmapMode, Paint, Point, RRect, Rect, SamplingOptions, TileMode,
 };
 use std::collections::HashMap;
 
@@ -204,6 +206,8 @@ impl Renderer {
         let mut demands: Vec<(String, bool, f64)> = Vec::new();
         let mut which: Vec<Option<usize>> = Vec::new();
         let mut mips: Vec<bool> = Vec::new();
+        // a demand some drawn op needs (not only decode_only ones): only those are uploaded
+        let mut drawn: Vec<bool> = Vec::new();
         for op in &f.ops {
             let Some(p) = op.picture() else {
                 which.push(None);
@@ -218,13 +222,19 @@ impl Renderer {
             let i = at.unwrap_or_else(|| {
                 demands.push((p.src.clone(), p.alpha, p.src_time_ms));
                 mips.push(false);
+                drawn.push(false);
                 demands.len() - 1
             });
             mips[i] |= small;
+            drawn[i] |= !p.decode_only;
             which.push(Some(i));
         }
         // an occluder's matte is one more source (layers.rs)
         let matte_at = crate::layers::demands(f, self.k, &mut demands, &mut mips);
+        drawn.resize(demands.len(), true);
+        for i in matte_at.iter().flatten() {
+            drawn[*i] = true;
+        }
         let shown: Vec<Shown> = self.pool.resolve(&demands)?;
         // two demands can land on one track (two times inside one source frame): it wants mips if either does
         let mut want_mips: HashMap<u64, bool> = HashMap::new();
@@ -232,7 +242,14 @@ impl Renderer {
             *want_mips.entry(s.track).or_default() |= *m;
         }
         let t = std::time::Instant::now();
+        let mut upload: HashMap<u64, bool> = HashMap::new();
+        for (s, d) in shown.iter().zip(&drawn) {
+            *upload.entry(s.track).or_default() |= *d;
+        }
         for s in &shown {
+            if !upload[&s.track] {
+                continue;
+            }
             let m = want_mips[&s.track];
             let fresh =
                 matches!(self.images.get(&s.track), Some((serial, has, _)) if *serial == s.serial && (*has || !m));
@@ -249,10 +266,20 @@ impl Renderer {
         self.images.retain(|id, _| live.contains(id));
         self.mattes =
             matte_at.iter().map(|w| w.and_then(|i| self.images.get(&shown[i].track)).map(|e| e.2.clone())).collect();
+        // a still matte (a near object's mask, docs/parallax.md) is read once, like a still picture
+        for (i, op) in f.ops.iter().enumerate() {
+            if let Op::Occluder(o) = op {
+                if o.matte.still {
+                    self.mattes[i] = self.still(&o.matte.src);
+                }
+            }
+        }
         let mut out = Vec::with_capacity(f.ops.len());
         for (op, w) in f.ops.iter().zip(&which) {
             out.push(match (op, w) {
                 (Op::Picture(p), None) => self.still(&p.src),
+                // a clean plate through a matte (docs/parallax.md)
+                (Op::Occluder(o), None) if o.picture.still => self.still(&o.picture.src),
                 (_, Some(i)) => self.images.get(&shown[*i].track).map(|e| e.2.clone()),
                 _ => None,
             });
@@ -263,6 +290,11 @@ impl Renderer {
     /// The picture is drawn well under its size, so its image needs mipmaps.
     pub fn wants_mips(&self, p: &Picture) -> bool {
         p.crop.w > 0.0 && p.dst.w * self.k / p.crop.w < MIP_BELOW
+    }
+
+    /// The preview brings its own frames: this frame's matte images, by op index (an occluder's alpha, layers.rs).
+    pub fn set_mattes(&mut self, mattes: Vec<Option<Image>>) {
+        self.mattes = mattes;
     }
 
     pub fn draw(&mut self, canvas: &Canvas, h: &Header, f: &Frame) -> Result<()> {
@@ -292,6 +324,7 @@ impl Renderer {
                 open.push(l);
             }
             match &f.ops[i] {
+                Op::Picture(p) if p.decode_only => {}
                 Op::Picture(p) => {
                     let fx = effects(p);
                     // ops that share a blur group are blurred as one layer (a push switch: both shots together)
@@ -320,12 +353,24 @@ impl Renderer {
                 Op::Fill(fl) => fill(canvas, fl),
                 Op::Caption(c) => self.caption(canvas, c)?,
                 Op::Occluder(o) => {
-                    // the preview brings its own pictures and no mattes: there the layer stays in front
-                    if let (Some(img), Some(Some(m))) = (&images[i], self.mattes.get(i)) {
-                        crate::layers::occluder(self, canvas, o, img, m);
+                    // `pictures` fills the picture and the matte (a still one read once, like a still picture). The
+                    // preview brings its own pictures and video mattes (set_mattes): there a still picture and a
+                    // still matte (a photo card, docs/photo-cards.md) are read here. With no matte the layer stays
+                    // in front.
+                    let img =
+                        images[i].clone().or_else(|| o.picture.still.then(|| self.still(&o.picture.src)).flatten());
+                    let m = self
+                        .mattes
+                        .get(i)
+                        .cloned()
+                        .flatten()
+                        .or_else(|| o.matte.still.then(|| self.still(&o.matte.src)).flatten());
+                    if let (Some(img), Some(m)) = (img, m) {
+                        crate::layers::occluder(self, canvas, o, &img, &m);
                     }
                 }
                 Op::Text(t) => crate::r#type::draw(canvas, &mut self.fonts, t)?,
+                Op::Stroke(s) => crate::stroke::draw(canvas, s),
                 Op::Path(pa) => crate::path::draw(canvas, pa),
             }
             i += 1;
@@ -361,6 +406,10 @@ impl Renderer {
             canvas.clip_rrect(rrect(dst, &p.corner_radius, 0.0), ClipOp::Intersect, true);
         } else {
             canvas.clip_rect(dst, ClipOp::Intersect, true);
+        }
+        let fade = p.fade.as_ref().filter(|f| f.left > 0.0 || f.right > 0.0 || f.top > 0.0 || f.bottom > 0.0);
+        if fade.is_some() {
+            canvas.save_layer(&SaveLayerRec::default());
         }
         let mut paint = Paint::default();
         paint.set_anti_alias(true);
@@ -412,6 +461,9 @@ impl Renderer {
                 &paint,
             );
         }
+        if let Some(f) = fade {
+            fade_edges(canvas, dst, f);
+        }
         canvas.restore_to_count(saved);
     }
 
@@ -427,6 +479,35 @@ impl Renderer {
         let laid = text::layout(c, &mut self.fonts, &mut |b| badges.get(b).cloned().flatten())?;
         text::draw(canvas, c, &laid);
         Ok(())
+    }
+}
+
+/// Fades what is drawn in the layer below out toward the box's edges: each faded side a ramp from clear at the edge
+/// to opaque a fraction of the box in.
+pub(crate) fn fade_edges(canvas: &Canvas, r: Rect, f: &EdgeFade) {
+    let sides = [
+        (f.left, Point::new(r.left, 0.0), Point::new(r.left + f.left * r.width(), 0.0)),
+        (f.right, Point::new(r.right, 0.0), Point::new(r.right - f.right * r.width(), 0.0)),
+        (f.top, Point::new(0.0, r.top), Point::new(0.0, r.top + f.top * r.height())),
+        (f.bottom, Point::new(0.0, r.bottom), Point::new(0.0, r.bottom - f.bottom * r.height())),
+    ];
+    for (amount, edge, inner) in sides {
+        if amount <= 0.0 {
+            continue;
+        }
+        let mut m = Paint::default();
+        m.set_blend_mode(BlendMode::DstIn);
+        #[allow(deprecated)]
+        m.set_shader(skia_safe::gradient_shader::linear(
+            (edge, inner),
+            &[Color::TRANSPARENT, Color::BLACK][..],
+            None,
+            TileMode::Clamp,
+            None,
+            None,
+        ));
+        // everywhere: past the ramp the shader is opaque, and DstIn leaves alone what it does not cover
+        canvas.draw_rect(Rect::from_ltrb(-1e5, -1e5, 1e5, 1e5), &m);
     }
 }
 
@@ -455,4 +536,33 @@ fn fill(canvas: &Canvas, f: &Fill) {
     p.set_anti_alias(true);
     canvas.draw_rrect(rrect(dst, &f.corner_radius, 0.0), &p);
     canvas.restore_to_count(saved);
+}
+
+#[cfg(test)]
+mod fade_tests {
+    use super::*;
+
+    #[test]
+    fn a_faded_edge_goes_clear_at_the_edge_and_stays_solid_inside() {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((40, 10)).unwrap();
+        let canvas = surface.canvas();
+        canvas.save_layer(&SaveLayerRec::default());
+        canvas.draw_rect(
+            Rect::from_xywh(0.0, 0.0, 40.0, 10.0),
+            &Paint::new(skia_safe::Color4f::new(1.0, 0.0, 0.0, 1.0), None),
+        );
+        fade_edges(canvas, Rect::from_xywh(0.0, 0.0, 40.0, 10.0), &EdgeFade { right: 0.25, ..Default::default() });
+        canvas.restore();
+        let img = surface.image_snapshot();
+        let alpha = |x: i32| {
+            let mut px = [0u8; 4];
+            let info = skia_safe::ImageInfo::new_n32_premul((1, 1), None);
+            assert!(img.read_pixels(&info, &mut px, 4, (x, 5), skia_safe::image::CachingHint::Allow));
+            px[3]
+        };
+        assert_eq!(alpha(5), 255);
+        assert_eq!(alpha(29), 255);
+        assert!(alpha(35) > 40 && alpha(35) < 215);
+        assert!(alpha(39) < 30);
+    }
 }

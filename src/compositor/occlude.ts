@@ -19,7 +19,7 @@ const same = (a: string[] | undefined, b: string[]): boolean =>
 
 /** Where an op can paint, for skipping occluders it cannot touch; undefined when not known (assume anywhere). */
 function bounds(o: Op): Rect | undefined {
-  if (o.kind === "caption") return undefined; // the text can run out of its box
+  if (o.kind === "caption" || o.kind === "stroke") return undefined; // the text can run out of its box
   if (o.kind === "text") {
     // editorial type (./type.ts): its glyphs' row, an em either side, grown by its stretch and three blur sigmas
     const grow = 3 * Math.max(o.blur?.[0] ?? 0, o.blur?.[1] ?? 0);
@@ -103,9 +103,27 @@ export function insertOccluders(ops: Op[], composition: Composition, ctx: Occlud
     const reach = run.map(bounds);
     for (let j = 0; j < runStart; j++) {
       const p = ops[j];
-      if (!isPicture(p) || p.behind?.length) continue;
+      if (!isPicture(p) || p.behind?.length || p.decodeOnly) continue;
       if (reach.every((b) => b && !overlaps(b, p.dst))) continue;
       if (ops.slice(j + 1, runStart).some((k) => covers(k, p, composition.width, composition.height))) continue;
+      if (p.plane === "room") {
+        // a move with depth (./parallax.ts): the person is already cut out, at their own plane, just above the
+        // room; between the room and the person is where a layer behind them sits, so the person comes again
+        const person = ops.find(
+          (q): q is OccluderOp =>
+            q.kind === "occluder" && q.plane === "person" && q.layer === p.layer && q.entry === p.entry,
+        );
+        if (person && names.includes(person.matte.name)) {
+          out.push({ ...person, z: o.z });
+          // and the near object in front of them again
+          const near = ops.find(
+            (q): q is OccluderOp =>
+              q.kind === "occluder" && q.plane === "near" && q.layer === p.layer && q.entry === p.entry,
+          );
+          if (near) out.push({ ...near, z: o.z });
+        }
+        continue;
+      }
       for (const name of names) {
         const occ = occluderFor(p, name, o, composition, ctx);
         if (occ) out.push(occ);

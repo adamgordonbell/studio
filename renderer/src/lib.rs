@@ -11,6 +11,7 @@ pub mod gpu;
 pub mod layers;
 pub mod overlay;
 pub mod path;
+pub mod stroke;
 pub mod text;
 pub mod r#type;
 #[cfg(target_os = "macos")]

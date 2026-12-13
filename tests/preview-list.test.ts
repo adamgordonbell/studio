@@ -68,6 +68,7 @@ function sourcesFor(...cs: Composition[]): Sources {
   const out: Sources = {};
   for (const c of cs)
     for (const s of sourcesIn(c).video) out[s] = { width: 1920, height: 1080, fps: 30, frames: 30000 };
+  out["shot.png"] = { width: 1600, height: 900, fps: 0, still: true };
   return out;
 }
 
@@ -136,6 +137,45 @@ const edits: [string, (c: Composition) => void][] = [
   [
     "a push switch",
     (c) => Object.assign(layer(c, "video").entries[3].props, { enter: { type: "push", durationMs: 600, dir: "left" } }),
+  ],
+  [
+    "a screenshot card and a mark drawn on it",
+    (c) =>
+      c.layers.push({
+        name: "screenshot",
+        zIndex: 6.4,
+        entries: [
+          {
+            startMs: 10000,
+            endMs: 18000,
+            component: "screenshot",
+            props: { src: "shot.png", id: "s", tilt: -2, dim: 0.3 },
+          },
+          {
+            startMs: 12000,
+            endMs: 18000,
+            component: "mark",
+            props: {
+              kind: "circle",
+              on: "s",
+              target: [0.2, 0.3, 0.3, 0.1],
+              card: { startMs: 10000, endMs: 18000, props: { src: "shot.png", id: "s", tilt: -2, dim: 0.3 } },
+            },
+          },
+        ],
+      }),
+  ],
+  [
+    "the card turned the other way",
+    (c) => {
+      const [card, mark] = layer(c, "screenshot").entries;
+      Object.assign(card.props, { tilt: 3 });
+      Object.assign((mark.props as { card: { props: object } }).card.props, { tilt: 3 });
+    },
+  ],
+  [
+    "the mark moved to another word",
+    (c) => Object.assign(layer(c, "screenshot").entries[1].props, { target: [0.5, 0.6, 0.2, 0.08] }),
   ],
   ["nothing", () => undefined],
   ["the theme", (c) => (c.theme = { ...c.theme, bg: "#202020" })],

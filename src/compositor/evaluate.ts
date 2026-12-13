@@ -96,6 +96,7 @@ import type {
   Sources,
   TeethEffect,
 } from "./types";
+import { isPicture } from "./types";
 
 /** Must match src/renderer/Root.tsx */
 export const FPS = 30;
@@ -1189,9 +1190,7 @@ export function evaluateFrame(composition: Composition, frame: number, ctx: Eval
 /** The pictures on screen at output frame `frame`, the laid-out components (laidOut) left out (./type-matte.ts
  *  reads the matte under a block through them). */
 export function picturesAtFrame(composition: Composition, frame: number, ctx: EvalContext): DrawOp[] {
-  return frameOps(composition, frame, ctx, false).ops.filter(
-    (o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.decodeOnly,
-  );
+  return frameOps(composition, frame, ctx, false).ops.filter((o): o is DrawOp => isPicture(o) && !o.decodeOnly);
 }
 
 /** The frame's ops; `withType` false leaves editorial type out (what its layout reads the pictures from). */
@@ -1220,10 +1219,7 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
           fps,
           sources: ctx.sources,
           accent: composition.theme.accent,
-          picturesAt: (n: number) =>
-            frameOps(composition, n, ctx, false).ops.filter(
-              (o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.decodeOnly,
-            ),
+          picturesAt: (n: number) => picturesAtFrame(composition, n, ctx),
         };
         const where = { z: layer.zIndex, layer: layer.name, entry: index };
         const tMs = frameToMs(frame, fps);
@@ -1270,7 +1266,7 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
     ops = [
       ...ops
         .slice(0, coveredBelow)
-        .filter((o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.still)
+        .filter((o): o is DrawOp => isPicture(o) && !o.still)
         .map((o) => ({ ...o, decodeOnly: true })),
       ...ops.slice(coveredBelow),
     ];

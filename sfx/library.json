@@ -52,9 +52,9 @@
   },
   "click": {
    "file": "library/click.wav",
-   "durationMs": 40.0,
-   "peakMs": 10.0,
-   "hitLufs": -25.4,
+   "durationMs": 60.0,
+   "peakMs": 10.2,
+   "hitLufs": -14.62,
    "peakDbfs": -1.0,
    "use": "a click, a step in a list"
   },

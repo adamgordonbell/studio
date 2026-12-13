@@ -4,7 +4,7 @@
 // the layers behind them exactly where the picture shows them: in a PiP, zoomed, moving, fading.
 import type { Composition } from "../types/composition";
 import { matteFrameAt, type MatteIndex } from "./matte";
-import type { DrawOp, Op, OccluderOp, Rect, Sources } from "./types";
+import { isPicture, type DrawOp, type Op, type OccluderOp, type Rect, type Sources } from "./types";
 
 export interface OccludeContext {
   sources: Sources;
@@ -12,7 +12,6 @@ export interface OccludeContext {
   mattes?: Record<string, MatteIndex>;
 }
 
-const isPicture = (o: Op): o is DrawOp => o.kind === undefined || o.kind === "picture";
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
 const same = (a: string[] | undefined, b: string[]): boolean =>
   !!a && a.length === b.length && a.every((x, i) => x === b[i]);

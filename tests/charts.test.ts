@@ -166,6 +166,13 @@ describe("chart planner", () => {
     expect(() => chartProps({ highlight: "x", at: "malcolm" }, tk, {}, 0, 3000)).toThrow(/not spoken/);
     expect(chartProps({ place: "full" }, tk, {}, 0, 3000).faces).toBeUndefined();
   });
+  it("refuses a highlight that lands after the chart has gone", () => {
+    const tk = tokens(["every", "year", "consistently", "he", "beat", "me"]);
+    // the word search looks 1.5 s past the end: "beat" (1.6 s) is found, but the chart is gone by 1.0 s
+    expect(() => chartProps({ highlight: "x", at: "beat" }, tk, {}, 0, 1000)).toThrow(/after the chart ends at 1.00s/);
+    expect(() => chartProps({ highlight: "x", at: "3" }, tk, {}, 0, 3000)).toThrow(/after the chart ends/);
+    expect(chartProps({ highlight: "x", at: "2.9" }, tk, {}, 0, 3000).highlightMs).toBe(2900);
+  });
   it("fills in a CSV's table at compile", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "chart-csv-"));
     writeFileSync(path.join(dir, "deploys.csv"), "Month,Deploys\nJan,4\nApr,11\n");

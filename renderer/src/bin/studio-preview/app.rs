@@ -349,25 +349,26 @@ impl App {
                 continue;
             }
             let mut images = Vec::with_capacity(f.ops.len());
+            // this frame's own mattes: grey stand-ins for an occluder's video matte (a still one compose reads
+            // itself), never the last rendered frame's, which set_mattes left by op index
+            let mut mattes = Vec::with_capacity(f.ops.len());
             for op in &f.ops {
-                images.push(match op {
-                    Op::Picture(p) if p.still => self.r.still(&p.src),
-                    Op::Picture(p) => {
+                let (pic, matte) = match op {
+                    Op::Picture(p) => (Some(p), None),
+                    Op::Occluder(o) => (Some(&o.picture), (!o.matte.still).then_some(&o.matte.src)),
+                    _ => (None, None),
+                };
+                images.push(match pic {
+                    Some(p) if p.still => self.r.still(&p.src),
+                    Some(p) => {
                         let mips = self.r.wants_mips(p);
-                        let key = (p.src.clone(), mips);
-                        if !greys.contains_key(&key) {
-                            if let Some(d) = self.decoders.get(&p.src) {
-                                let grey = vec![128u8; d.meta.plane_bytes()];
-                                if let Some(img) = self.r.backend.picture(&d.meta, &grey, mips) {
-                                    greys.insert(key.clone(), img);
-                                }
-                            }
-                        }
-                        greys.get(&key).cloned()
+                        grey(&mut self.r, &self.decoders, &mut greys, &p.src, mips)
                     }
-                    _ => None,
+                    None => None,
                 });
+                mattes.push(matte.and_then(|src| grey(&mut self.r, &self.decoders, &mut greys, src, false)));
             }
+            self.r.set_mattes(mattes);
             let f = &self.list.frames[fi];
             if let Err(e) = self.r.compose(self.surface.canvas(), &self.list.header, f, &images) {
                 eprintln!("⚠ preview: warm-up of frame {}: {e:#}", f.frame);
@@ -378,6 +379,8 @@ impl App {
         if let Backend::Metal(g) = &mut self.r.backend {
             let _ = g.ctx.flush_submit_and_sync_cpu();
         }
+        // the next render sets its own; until then no stand-in is left by op index
+        self.r.set_mattes(Vec::new());
         self.warmed = seen;
         self.stats.warm_ms += t.elapsed().as_secs_f64() * 1e3;
         self.stats.warm_kinds += kinds;
@@ -1196,4 +1199,23 @@ mod tests {
     fn times() {
         assert_eq!(iso8601(1_765_555_200), "2025-12-12T16:00:00Z");
     }
+}
+
+/// A mid-grey frame of source `src` (a picture's or a matte's) for the warm-up, uploaded once per source and mip
+/// choice.
+fn grey(
+    r: &mut Renderer,
+    decoders: &HashMap<String, Decoder>,
+    greys: &mut HashMap<(String, bool), Image>,
+    src: &str,
+    mips: bool,
+) -> Option<Image> {
+    let key = (src.to_string(), mips);
+    if !greys.contains_key(&key) {
+        let d = decoders.get(src)?;
+        let grey = vec![128u8; d.meta.plane_bytes()];
+        let img = r.backend.picture(&d.meta, &grey, mips)?;
+        greys.insert(key.clone(), img);
+    }
+    greys.get(&key).cloned()
 }

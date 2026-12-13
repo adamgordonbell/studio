@@ -57,7 +57,7 @@ decimals and thousands commas from the values written, and count-ups and axis ti
 | `title=`     | the card's heading. One line, shrunk to fit, else split into the two most even lines                                         |
 | `sub=`       | a small line under it: the units, the source                                                                                 |
 | `highlight=` | the row (a bar, a point along x) or, on a line chart, the series to accent. One the data does not have is a compile error     |
-| `at=`        | the spoken word the highlight lands on, looked for forward from the chart's start; or seconds into the chart (`at=2.5`). Without it, the highlight comes 0.35 s after the build settles |
+| `at=`        | the spoken word the highlight lands on, looked for forward from the chart's start; or seconds into the chart (`at=2.5`). One that lands after the chart ends is a compile error. Without it, the highlight comes 0.35 s after the build settles |
 | `place=`     | `auto` (the default: beside the head, on the side with more room), `left`, `right`, or `full`, a card over the whole frame    |
 | `theme=`     | `dark` (the default) or `light`                                                                                              |
 | `accent=`    | the accent colour; the project theme's accent otherwise                                                                      |

@@ -4,6 +4,7 @@ import type { AnchorRef, Token } from "../src/types/timeline";
 import { timeTypeWords, typeFaces } from "../src/planner/type-block";
 import { FRONT, layoutBlock, layoutFront, type ShapedLine } from "../src/compositor/type-layout";
 import { layoutWord } from "../src/compositor/type-word";
+import { markContrast, type TypeProps } from "../src/compositor/type";
 
 const anchor = { phrase: 0, index: 0 } as unknown as AnchorRef;
 
@@ -271,5 +272,35 @@ describe("type tight framing, the word look", () => {
     expect(a.lines).toEqual(["RAN IT", "AGAIN"]);
     expect(a.hero).toEqual([1]);
     expect(a.look).toBe("lines");
+  });
+});
+
+describe("type automatic contrast", () => {
+  const line: ShapedLine = shaped("SKY");
+  const grid = (v: number) => ({
+    w: 192,
+    h: 108,
+    cell: 10,
+    tMs: [0],
+    frames: [Buffer.alloc(192 * 108, v).toString("base64")],
+  });
+  const lay = () => layoutFront([line], [0], [], 1920, 1080);
+  const props = (v: number, extra: Partial<TypeProps> = {}) =>
+    ({ lines: [], lumaGrid: grid(v), ...extra }) as unknown as TypeProps;
+  it("marks a line over a bright background, and not over a dark one", () => {
+    const bright = lay();
+    markContrast(bright, [line], props(230));
+    expect(bright.lines[0].contrast).toBe(true);
+    const dark = lay();
+    markContrast(dark, [line], props(40));
+    expect(dark.lines[0].contrast).toBeUndefined();
+  });
+  it("leaves a block with its own shadow, or contrast=off, alone", () => {
+    const a = lay();
+    markContrast(a, [line], props(230, { shadow: "#000" }));
+    expect(a.lines[0].contrast).toBeUndefined();
+    const b = lay();
+    markContrast(b, [line], props(230, { contrast: "off" }));
+    expect(b.lines[0].contrast).toBeUndefined();
   });
 });

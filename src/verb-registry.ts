@@ -422,6 +422,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
       place,
       hero: starred.some(Boolean) ? starred.flatMap((s, i) => (s ? [i] : [])) : undefined,
       look: oneOf(args, "look", ["lines"] as const, "type"),
+      contrast: oneOf(args, "contrast", ["s1", "s2", "s3", "s4", "off"] as const, "type"),
       // a line over the head goes behind the speaker (docs/layers.md); a written behind= replaces this
       behind: place === "above" || place === "below" ? undefined : ["person"],
       in: oneOf(args, "in", TYPE_ENTRANCES, "type"),

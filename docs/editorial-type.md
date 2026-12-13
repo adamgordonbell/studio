@@ -198,9 +198,47 @@ The G candidates that fail:
 - Our head is about 30% of the frame's width, against about 13% in G and H. So only a short word, set huge, loses
   just one letter, and even then the letters either side are clipped.
 - The vowel rule is a heuristic, not a dictionary check.
-- White type over a bright sky has little contrast (DATA). G and H were shot against dark rooms.
+- White type over a bright sky has little contrast (DATA). G and H were shot against dark rooms. Automatic
+  contrast (below) handles it.
 - The gap is static over the block, so E's gap is wider than the head on most frames.
 - F (condensed with a stroke) is not implemented: no condensed sans is bundled.
+
+### Automatic contrast
+
+White type over a bright background loses its edges, so on a sheet a letter over the sky looks half transparent.
+Measured against a render with no type, every glyph is drawn fully opaque. Only the matte's soft edge at the head
+is partial. The faded look is low contrast, plus one still (3E, AGAIN) caught mid-wipe, 0.15 s into a 0.2 s
+entrance. Sheets now sample a block after its last word has settled.
+
+- **What it measures.** `type-matte.ts` reads the picture's luma on the matte's grid at the same sampled frames
+  (`props.lumaGrid`). A line gets `contrast` when, at the median frame, more than 30% of the cells under its
+  visible ink have luma over 175. For a behind line, the person's cells are left out. Dark backgrounds get
+  nothing: on the desk takes, no line was marked.
+- **What it draws** (`CONTRAST.styles` in `type.ts`):
+  - **S1 (the default):** a soft drop shadow, down and right, 50% black.
+  - **S2:** a 0.035 em near-black navy outline.
+  - **S3:** a dark navy glow.
+  - **S4:** a warm off-white with a faint shadow.
+- **Overrides.**
+  - `contrast=s1|s2|s3|s4|off` on the cue picks a style or turns it off.
+  - A block that sets its own `shadow=` or `stroke=` is left alone.
+  - `STUDIO_TYPE_CONTRAST` overrides the default style. `STUDIO_TYPE_CONTRAST_SHARE=-1` marks every line, for a
+    sheet.
+- **Why S1.** It is the lightest style that matches Oren John's readability. A blind Claude judge, shown
+  shuffled, unlabelled 720p frames, rated readability 1–5 and over-the-top 1–5. Four Oren behind-head frames
+  scored a mean readability of 3.5, over-the-top 1. On the two sky frames:
+
+  | Style | Readability | Over the top                               |
+  | ----- | ----------- | ------------------------------------------ |
+  | none  | 1.5         | 1                                          |
+  | S1    | 3.5         | 2                                          |
+  | S2    | 5           | 3                                          |
+  | S3    | 4           | 3.5 (called a "cheap smudged drop shadow") |
+  | S4    | 3           | 1                                          |
+
+  Vision OCR at accurate level can't decode a partly hidden word, Oren's included (CHILD read as "CHUD", FLEX as
+  "FAIX", both 0.3). On the sky frames it reads more only with S2. Data and sheet:
+  `~/sandbox/studio-next/oren-work/contrast/`, `~/sandbox/studio-next/share/masked-type-contrast.jpg`.
 
 ### The block layout (`look=lines`)
 

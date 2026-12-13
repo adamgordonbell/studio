@@ -48,9 +48,13 @@ export interface TypeProps {
   behind?: string[];
   occlude?: "more" | "less";
   gap?: "head";
+  /** a bright background's treatment (CONTRAST): a style, or off */
+  contrast?: ContrastStyle | "off";
   nudge?: ([number, number] | undefined)[];
   /** the person's matte under the block (./type-matte.ts, stamped before the draw list is written) */
   matteGrid?: MatteGrid;
+  /** the picture's luma on the same grid and frames, for CONTRAST */
+  lumaGrid?: MatteGrid;
 }
 
 export const TYPE_FONTS: Record<string, { file: string; trackingEm: number; wordSpaceEm: number }> = {
@@ -95,6 +99,81 @@ const E = {
 /** the outline's width and the shadow's softness and drop, in em of the line */
 const STROKE_EM = 0.035;
 const SHADOW = { sigmaEm: 0.05, dyEm: 0.025 };
+
+/**
+ * Automatic contrast: white type over a bright background (a sky) loses its edges. A line whose visible ink sits
+ * on more than `brightShare` of bright cells (luma over `light`, the picture under it, the person's cells left out
+ * for a behind line, the median over the sampled frames) gets a soft dark halo, unless the block sets its own
+ * shadow= or stroke=. Dark backgrounds get nothing.
+ */
+export const CONTRAST = {
+  light: 175,
+  brightShare: 0.3,
+  /** the style a bright background gets unless the block says contrast= (Adam to pick; STUDIO_TYPE_CONTRAST
+   *  overrides it for a sheet) */
+  default: "s1" as ContrastStyle,
+  styles: {
+    /** a soft drop shadow, down and right, half black */
+    s1: { shadow: { color: "rgba(0,0,0,0.5)", sigmaEm: 0.035, dxEm: 0.025, dyEm: 0.035 } },
+    /** a thin near-black navy outline: 0.035 em stroked under the fill shows 0.0175 em, 2.5% of a 0.7 em cap */
+    s2: { stroke: { color: "#0B1220", widthEm: 0.035 } },
+    /** a dark navy glow all round */
+    s3: { shadow: { color: "rgba(11,31,58,0.95)", sigmaEm: 0.06, dxEm: 0, dyEm: 0.01 } },
+    /** a warm off-white with a faint shadow */
+    s4: { color: "#F2E4C4", shadow: { color: "rgba(0,0,0,0.35)", sigmaEm: 0.05, dxEm: 0.01, dyEm: 0.02 } },
+  } as Record<
+    ContrastStyle,
+    {
+      color?: string;
+      stroke?: { color: string; widthEm: number };
+      shadow?: { color: string; sigmaEm: number; dxEm: number; dyEm: number };
+    }
+  >,
+};
+export type ContrastStyle = "s1" | "s2" | "s3" | "s4";
+
+/** The contrast style of a block: its contrast=, else STUDIO_TYPE_CONTRAST, else CONTRAST.default; or none. */
+function contrastStyle(p: TypeProps): ContrastStyle | undefined {
+  const want = p.contrast ?? process.env.STUDIO_TYPE_CONTRAST?.toLowerCase() ?? CONTRAST.default;
+  return want in CONTRAST.styles ? (want as ContrastStyle) : undefined;
+}
+
+/** Mark each line of a layout whose background is bright (CONTRAST), from the block's luma and matte grids. */
+export function markContrast(lay: BlockLayout, shaped: ShapedLine[], p: TypeProps): void {
+  const lg = p.lumaGrid;
+  if (!lg?.frames.length || p.shadow || p.stroke || !contrastStyle(p)) return;
+  const lumas = lg.frames.map((f) => new Uint8Array(Buffer.from(f, "base64")));
+  const mg = p.matteGrid;
+  const mattes = mg?.w === lg.w ? mg.frames.map((f) => new Uint8Array(Buffer.from(f, "base64"))) : [];
+  lay.lines.forEach((L, i) => {
+    const s = shaped[i];
+    if (!L || !s) return;
+    const shares = lumas.map((lum, f) => {
+      let bright = 0;
+      let seen = 0;
+      s.glyphs.forEach((g, k) => {
+        if (!g.ink) return;
+        const [l, t, w, h] = g.ink;
+        const x0 = Math.max(0, Math.floor((L.xs[k] + l * L.size) / lg.cell));
+        const x1 = Math.min(lg.w, Math.ceil((L.xs[k] + (l + w) * L.size) / lg.cell));
+        const y0 = Math.max(0, Math.floor((L.baseline - t * L.size) / lg.cell));
+        const y1 = Math.min(lg.h, Math.ceil((L.baseline - (t - h) * L.size) / lg.cell));
+        for (let y = y0; y < y1; y++)
+          for (let x = x0; x < x1; x++) {
+            const c = y * lg.w + x;
+            if (L.behind && mattes[f] && mattes[f][c] > 127) continue;
+            seen++;
+            if (lum[c] > CONTRAST.light) bright++;
+          }
+      });
+      return seen ? bright / seen : 0;
+    });
+    const sorted = [...shares].sort((a, b) => a - b);
+    // STUDIO_TYPE_CONTRAST_SHARE replaces the threshold for a sheet (-1: every line)
+    const share = Number(process.env.STUDIO_TYPE_CONTRAST_SHARE ?? CONTRAST.brightShare);
+    if (sorted[Math.floor(sorted.length / 2)] > share) L.contrast = true;
+  });
+}
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -180,6 +259,7 @@ export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | und
           gap: p.gap,
           nudge: p.nudge,
         }));
+  markContrast(lay, lay.font && p.shapedWord ? p.shapedWord : p.shaped, p);
   layouts.set(entry, lay);
   if (process.env.STUDIO_TYPE_DEBUG)
     console.error(
@@ -188,7 +268,7 @@ export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | und
         lay.report
           .map(
             (r, i) =>
-              `\n  ${r.text}: ${lay.lines[i].group}${r.behind ? ` behind ${pct(r.hidden)}` : ""} cap ${lay.lines[i].capH.toFixed(0)}` +
+              `\n  ${r.text}: ${lay.lines[i].group}${r.behind ? ` behind ${pct(r.hidden)}` : ""} cap ${lay.lines[i].capH.toFixed(0)}${lay.lines[i].contrast ? " contrast" : ""}` +
               (r.behind
                 ? ` [${r.words.map((w) => `${w.text} ${pct(w.hidden)}`).join(", ")}] depth ${pct(r.depth)} letters ${r.letters.join(" ") || "none"}${r.hero ? " hero" : ""}`
                 : ""),
@@ -285,6 +365,7 @@ export function typeOps(
         ...(p.shadow
           ? { shadow: { color: p.shadow, sigma: r2(SHADOW.sigmaEm * size), dy: r2(SHADOW.dyEm * size) } }
           : {}),
+        ...(L.contrast ? contrastFor(size) : {}),
         ...extra,
       } as TextOp;
     };
@@ -380,6 +461,25 @@ export function typeOps(
     ];
   }
 
+  function contrastFor(size: number): Partial<TextOp> {
+    const st = contrastStyle(p);
+    const c = st ? CONTRAST.styles[st] : undefined;
+    if (!c) return {};
+    return {
+      ...(c.color ? { color: c.color } : {}),
+      ...(c.stroke ? { stroke: { color: c.stroke.color, width: r2(c.stroke.widthEm * size) } } : {}),
+      ...(c.shadow
+        ? {
+            shadow: {
+              color: c.shadow.color,
+              sigma: r2(c.shadow.sigmaEm * size),
+              dy: r2(c.shadow.dyEm * size),
+              ...(c.shadow.dxEm ? { dx: r2(c.shadow.dxEm * size) } : {}),
+            },
+          }
+        : {}),
+    };
+  }
   function shapedOf(L: PlacedLine): ShapedLine | undefined {
     return shapedLines[lay!.lines.indexOf(L)];
   }

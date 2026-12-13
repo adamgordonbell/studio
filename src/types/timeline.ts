@@ -314,6 +314,8 @@ export interface TypeAction extends TimingOffsets {
   hero?: number[];
   /** tight framing: lines keeps the block layout instead of the word look */
   look?: "lines";
+  /** white type over a bright background: s1 drop shadow, s2 outline, s3 navy glow, s4 warm white; off */
+  contrast?: "s1" | "s2" | "s3" | "s4" | "off";
   place?: TypePlace;
   /** every line's entrance; without it the block's biggest line pops and the rest wipe */
   in?: TypeEntrance;

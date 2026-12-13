@@ -22,24 +22,28 @@ describe("VERB_REGISTRY", () => {
           ? { title: "t" }
           : verb === "mark"
             ? { _target: "box", rect: "0,0,1,1" }
-            : {
-                _target:
-                  verb === "slide"
-                    ? "7"
-                    : verb === "click"
-                      ? "1"
-                      : verb === "step"
-                        ? "approve"
-                        : verb === "switch"
-                          ? "fade"
-                          : verb === "sync"
-                            ? "1.5"
-                            : verb === "focus"
-                              ? "50% 50%"
-                              : verb === "photo-card"
-                                ? "test.png A / B"
-                                : "test.png",
-              };
+            : verb === "title-style"
+              ? { _target: "x", style: "chapter" }
+              : {
+                  _target:
+                    verb === "slide"
+                      ? "7"
+                      : verb === "click"
+                        ? "1"
+                        : verb === "step"
+                          ? "approve"
+                          : verb === "switch"
+                            ? "fade"
+                            : verb === "sync"
+                              ? "1.5"
+                              : verb === "focus"
+                                ? "50% 50%"
+                                : verb === "photo-card"
+                                  ? "test.png A / B"
+                                  : verb === "stat"
+                                    ? "3.2x"
+                                    : "test.png",
+                };
       const action = def.toAction(anchor, args);
       expect(action.verb).toBe(verb);
       expect(action.anchor).toBe(anchor);
@@ -53,26 +57,30 @@ describe("VERB_REGISTRY", () => {
           ? { title: "t" }
           : verb === "mark"
             ? { _target: "box", rect: "0,0,1,1" }
-            : {
-                _target:
-                  verb === "slide"
-                    ? "7"
-                    : verb === "click"
-                      ? "1"
-                      : verb === "step"
-                        ? "approve"
-                        : verb === "switch"
-                          ? "fade"
-                          : verb === "sync"
-                            ? "1.5"
-                            : verb === "focus"
-                              ? "50% 50%"
-                              : verb === "screenshot"
-                                ? "x.png"
-                                : verb === "photo-card"
-                                  ? "x.png A / B"
-                                  : "x",
-              };
+            : verb === "title-style"
+              ? { _target: "x", style: "chapter" }
+              : {
+                  _target:
+                    verb === "slide"
+                      ? "7"
+                      : verb === "click"
+                        ? "1"
+                        : verb === "step"
+                          ? "approve"
+                          : verb === "switch"
+                            ? "fade"
+                            : verb === "sync"
+                              ? "1.5"
+                              : verb === "focus"
+                                ? "50% 50%"
+                                : verb === "screenshot"
+                                  ? "x.png"
+                                  : verb === "photo-card"
+                                    ? "x.png A / B"
+                                    : verb === "stat"
+                                      ? "3.2x"
+                                      : "x",
+                };
       const action = def.toAction(anchor, { ...args, pad: "-0.2", dur: "2" }) as unknown as Record<string, unknown>;
       expect(action.padStart, verb).toBeUndefined();
       expect(action.padEnd, verb).toBeUndefined();

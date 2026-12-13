@@ -210,7 +210,9 @@ export function zoomWindow(
   const k = Math.min(Z.max, want, fit);
   if (k < Z.min) return undefined;
   const w = 1 / k;
-  const x = Math.min(Math.max(rx + rw / 2 - w / 2, 0), 1 - w);
+  // text runs left to right from a margin: when the region fits with the left edge in view, keep that edge, so
+  // lines are cut only where they run on (on the right), never mid-word at both ends
+  const x = rx + rw + pad <= w ? 0 : Math.min(Math.max(rx + rw / 2 - w / 2, 0), 1 - w);
   const y = Math.min(Math.max(ry + rh / 2 - w / 2, 0), 1 - w);
   return [x, y, w, w];
 }

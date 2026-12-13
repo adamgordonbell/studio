@@ -442,7 +442,7 @@ describe("a circle round a word in a line", () => {
     ];
     const { rx, ry } = fitEllipse(t, 8, avoid);
     // it still holds the word's core
-    expect((44 * 44) / (rx * rx) + (15 * 15) / (ry * ry)).toBeLessThanOrEqual(1.0001);
+    expect((48 * 48) / (rx * rx) + (17 * 17) / (ry * ry)).toBeLessThanOrEqual(1.0001);
     // and is tighter at the sides than the free fit
     const free = fitEllipse(t, 8, []);
     expect(rx).toBeLessThan(free.rx);

@@ -128,8 +128,8 @@ export function fitEllipse(t: Target, w: number, avoid: Target[]): { rx: number;
       a.y < cy + 3 * h &&
       a.y + a.h > cy - 3 * h,
   );
-  // the word's core: a ring may graze its first and last letters' outer edges and its ascenders, as a hand does
-  const core = { x: 0.44 * t.w, y: 0.3 * h };
+  // the word's core: a ring may just graze its first and last letters and its ascenders, as a hand does
+  const core = { x: 0.48 * t.w, y: 0.34 * h };
   const half = w / 2 + 1;
   let best: { rx: number; ry: number; cost: number } | undefined;
   for (let i = 0; i <= 20; i++) {
@@ -148,7 +148,7 @@ export function fitEllipse(t: Target, w: number, avoid: Target[]): { rx: number;
         if (near.some((b) => x > b.x - half && x < b.x + b.w + half && y > b.y - half && y < b.y + b.h + half)) hits++;
       }
       const natural = Math.abs(rx - t.w / 2 - 0.5 * h) / h + Math.abs(ry - h / 2 - 0.45 * h) / h;
-      const cost = hits + 0.6 * natural;
+      const cost = hits + 1.5 * natural;
       if (!best || cost < best.cost) best = { rx, ry, cost };
     }
   }

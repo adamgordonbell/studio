@@ -265,6 +265,11 @@ impl Renderer {
         p.crop.w > 0.0 && p.dst.w * self.k / p.crop.w < MIP_BELOW
     }
 
+    /// The preview brings its own frames: this frame's matte images, by op index (an occluder's alpha, layers.rs).
+    pub fn set_mattes(&mut self, mattes: Vec<Option<Image>>) {
+        self.mattes = mattes;
+    }
+
     pub fn draw(&mut self, canvas: &Canvas, h: &Header, f: &Frame) -> Result<()> {
         let images = self.pictures(f)?;
         self.compose(canvas, h, f, &images)
@@ -320,7 +325,7 @@ impl Renderer {
                 Op::Fill(fl) => fill(canvas, fl),
                 Op::Caption(c) => self.caption(canvas, c)?,
                 Op::Occluder(o) => {
-                    // the preview brings its own pictures and no mattes: there the layer stays in front
+                    // the preview brings its own pictures and mattes (set_mattes); with no matte the layer stays in front
                     if let (Some(img), Some(Some(m))) = (&images[i], self.mattes.get(i)) {
                         crate::layers::occluder(self, canvas, o, img, m);
                     }

@@ -195,6 +195,7 @@ Everything generated lives in a cache, never beside the sources: for an example 
   foreground-<video>.webm, mask-<video>.mp4   # when bg=blur is used
   proxies/                 # 1080p fast-keyframe proxies of the recordings that need one (§ Proxies)
   audio/                   # a cut recording's pre-cut sound, cut-<hash>.wav
+  sfx/                     # the sound-effect bus sfx-<hash>.wav, cues.json, the voice's loudness and mono copy (docs/sfx.md)
   deck-<name>/             # a deck track: <name>.mp4, clicks.json, state.json
   composition.json         # planner output (layers, entries, theme); names the recordings
   composition.proxied.json # the same with proxies swapped in, for the commands that read them

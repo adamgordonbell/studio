@@ -224,6 +224,8 @@ export function toCameraDirective(action: ResolvedAction): CameraDirective {
   const { preset, zoom, amount, breathe, period, depth } = action;
   // `origin="59% 53%"` on a cue; commas stand for spaces, as `> camera origin=` allows
   const origin = typeof action.origin === "string" ? action.origin.replace(/,/g, " ") : action.origin;
+  // `sfx=` on the cue: the sound on this camera change (src/sfx/cues.ts, docs/sfx.md)
+  const sfx = typeof action.sfx === "string" ? { sfx: action.sfx } : {};
   if (preset === "slowZoom") {
     return {
       preset: "slowZoom",
@@ -233,11 +235,13 @@ export function toCameraDirective(action: ResolvedAction): CameraDirective {
       ...(depth != null ? { depth: depth as DepthMove } : {}),
       ...(zoom != null ? { zoom } : {}),
       ...(origin != null ? { origin } : {}),
+      ...sfx,
     };
   }
   return {
     preset: "static" as const,
     ...(zoom != null ? { zoom } : {}),
     ...(origin != null ? { origin } : {}),
+    ...sfx,
   };
 }

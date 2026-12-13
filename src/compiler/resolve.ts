@@ -7,6 +7,7 @@ import { parseDepthMove, PUSH_AMOUNT } from "../types/timeline";
 import type { ScriptAST, AudioSegment, VideoDeclaration, CueNode } from "./ast";
 import { VERB_REGISTRY, applyVerbAlias, parseCueArgs, verbKey } from "../verb-registry";
 import type { Args, VerbDef } from "../verb-registry";
+import { isLibrarySound, libraryNames } from "../sfx/library";
 import { normalizeWord } from "./sync";
 
 // --- Transcript caption type (from Whisper) ---
@@ -231,6 +232,12 @@ export function behindOf(verb: string, raw: string | undefined): string[] | unde
   return names;
 }
 
+/** A cue's `sfx=`: auto, off, or a sound in the built-in library (sfx/library.json). */
+function sfxSetting(value: string, verb: string): string {
+  if (value === "auto" || value === "off" || isLibrarySound(value)) return value;
+  throw new Error(`${verb} sfx=${value}: auto, off, or a library sound (${libraryNames().join(", ")}) (docs/sfx.md)`);
+}
+
 function toAction(parsed: ParsedAction): Action | null {
   if (parsed.verb === "pop") return null; // pop verb removed — skip silently
 
@@ -247,19 +254,27 @@ function toAction(parsed: ParsedAction): Action | null {
     return result as unknown as Action;
   }
 
-  const action = reg.toAction(parsed.anchor, parsed.args);
-  stampTiming(action, parsed.verb, reg, parsed.args);
-  const behind = reg.ownBehind ? undefined : behindOf(parsed.verb, parsed.args.behind);
-  // any verb can carry it: the planner copies an action's fields onto its entry's props, where evaluate() reads it
-  return behind ? ({ ...action, behind } as unknown as Action) : action;
+  // `sfx=` (docs/sfx.md): any verb can carry it, like behind=; the verb's own parser never sees it
+  const { sfx: sfxArg, ...args } = parsed.args;
+  const action = reg.toAction(parsed.anchor, args);
+  stampTiming(action, parsed.verb, reg, args);
+  const behind = reg.ownBehind ? undefined : behindOf(parsed.verb, args.behind);
+  const sfx = sfxArg !== undefined ? sfxSetting(sfxArg, parsed.verb) : undefined;
+  // any verb can carry these: the planner copies an action's fields onto its entry's props, where evaluate() and
+  // the sound cues (src/sfx/cues.ts) read them
+  return behind || sfx
+    ? ({ ...action, ...(behind ? { behind } : {}), ...(sfx ? { sfx } : {}) } as unknown as Action)
+    : action;
 }
 
 function parseCamera(value: string): CameraDirective {
   const zoomMatch = /zoom=(\d+\.?\d*)/.exec(value);
   const originMatch = /origin=([^\s]+)/.exec(value);
+  const sfxMatch = /(?:^|\s)sfx=(\S+)/.exec(value);
   const extras = {
     ...(zoomMatch ? { zoom: parseFloat(zoomMatch[1]) } : {}),
     ...(originMatch ? { origin: originMatch[1].replace(/,/g, " ") } : {}),
+    ...(sfxMatch ? { sfx: sfxSetting(sfxMatch[1], "camera") } : {}),
   };
 
   // `camera push` is `camera slowZoom breathe=off`, 6% unless amount= says otherwise (docs/parallax.md)

@@ -253,6 +253,8 @@ impl Renderer {
         for (op, w) in f.ops.iter().zip(&which) {
             out.push(match (op, w) {
                 (Op::Picture(p), None) => self.still(&p.src),
+                // a clean plate through a matte (docs/parallax.md)
+                (Op::Occluder(o), None) if o.picture.still => self.still(&o.picture.src),
                 (_, Some(i)) => self.images.get(&shown[*i].track).map(|e| e.2.clone()),
                 _ => None,
             });

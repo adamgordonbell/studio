@@ -237,6 +237,12 @@ pub struct MatteRef {
     pub src: String,
     pub src_time_ms: f64,
     pub crop: R,
+    /// layout px the matte's edge moves out (dilate, > 0) or in (erode, < 0) before use (docs/parallax.md)
+    #[serde(default)]
+    pub grow: f32,
+    /// a Gaussian blur on the matte after `grow`, sigma in layout px
+    #[serde(default)]
+    pub feather: f32,
 }
 #[derive(Deserialize, Debug, Clone)]
 pub struct TextStroke {

@@ -12,6 +12,9 @@ So **last year I built an AI running coach.**
 > [1]: type "LAST YEAR I BUILT / *AN AI RUNNING COACH*" style=front pad=-0.1,0.4
 ```
 
+For big lines on a still photo instead of the speaker (a name card, as DOAC cuts to a photo of the guest), see
+[photo-cards.md](photo-cards.md): the same shaping and the same person-matte occluder, with the photo's own matte.
+
 A worked example, four blocks on a 33 s webcam promo: [`examples/kubecon-promo/kubecon-type.md`](../examples/kubecon-promo/kubecon-type.md)
 ([README](../examples/kubecon-promo/README.md)).
 

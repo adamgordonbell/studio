@@ -6,6 +6,8 @@
 *.wav
 # …except the small committed snap-label fixture clips (real-audio label tests)
 !descript/test/fixtures/snap/*.wav
+# …and the built-in sound-effect library, synthesised by sfx/generate.py (docs/sfx.md)
+!sfx/library/*.wav
 
 # Keys (src/env.ts reads a project's .env; .env.example is the list)
 .env

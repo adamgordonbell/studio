@@ -103,6 +103,8 @@ describe("photo-card verb", () => {
     expect(() => card('p.jpg "A / B" frame="1 2"')).toThrow(/frame=/);
     expect(() => card('p.jpg "A / B" fg=maybe')).toThrow(/fg=/);
     expect(card('p.jpg "A / B" fg=off').fg).toBe("off");
+    expect(card('p.jpg "A / B" occlude=bold').occlude).toBe("bold");
+    expect(() => card('p.jpg "A / B" occlude=all')).toThrow(/occlude=/);
   });
 });
 
@@ -145,6 +147,44 @@ describe("photo-card layout", () => {
   it("without a matte, stacks the lines in front", () => {
     const lay = layoutCard([shaped("A NAME"), shaped("SURNAME")], [false, false], undefined, { W, H, visible });
     expect(lay.lines.every((l) => !l.behind)).toBe(true);
+  });
+});
+
+describe("photo-card occlude=bold", () => {
+  /** A pole: a column 150 px wide down the whole frame, so a behind word is hidden one letter's width. */
+  function pole(): CardCoverage {
+    const cell = 10;
+    const w = W / cell;
+    const h = H / cell;
+    const px = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.abs(x * cell + 5 - 960) < 75) px[y * w + x] = 255;
+    return { w, h, cell, px };
+  }
+  /** each letter's share hidden by the pole, from where the layout put the line */
+  const covers = (lay: ReturnType<typeof layoutCard>, line: ShapedLine) => {
+    const l = lay.lines[0];
+    return line.glyphs.map((g, k) => {
+      const a = l.xs[k] + g.ink![0] * l.size;
+      const b = a + g.ink![2] * l.size;
+      return Math.max(0, Math.min(b, 1035) - Math.max(a, 885)) / (b - a);
+    });
+  };
+  it("lets one interior letter of a 5+ letter word go past 60%, the others under 30%; the default does not", () => {
+    const visible = { x: 0, y: 0, w: W, h: H };
+    const o = { W, H, visible };
+    const word = shaped("MONSTER");
+    const plain = layoutCard([word, shaped("FURY")], [true, false], pole(), o);
+    const bold = layoutCard([word, shaped("FURY")], [true, false], pole(), { ...o, bold: true });
+    expect(plain.report[0].behind && bold.report[0].behind).toBe(true);
+    const p = covers(plain, word);
+    const b = covers(bold, word).sort((x, y) => y - x);
+    expect(Math.max(...p)).toBeLessThanOrEqual(CARD.letterGone + 0.02);
+    expect(b[0]).toBeGreaterThan(CARD.letterGone);
+    expect(b[0]).toBeLessThanOrEqual(CARD.boldGone + 0.02);
+    expect(b[1]).toBeLessThanOrEqual(CARD.boldOthers + 0.02);
+    const c = covers(bold, word);
+    expect(c[0]).toBe(0);
+    expect(c[c.length - 1]).toBe(0);
   });
 });
 

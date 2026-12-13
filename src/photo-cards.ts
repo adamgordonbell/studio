@@ -12,7 +12,7 @@ import { cardGrid, coverCrop, type PhotoCardProps } from "./compositor/photo-car
 import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
 import { ensureDepthMap, ensureDepthSlices, ensureNearMatte } from "./tools/depth-map";
-import { ensurePlate } from "./tools/plate";
+import { ensurePlate, nearPlate } from "./tools/plate";
 import { ensureStillMatte, readGrey, type StillMatte } from "./tools/still-matte";
 import type { Composition } from "./types/composition";
 
@@ -67,9 +67,13 @@ export function applyPhotoCards(
       const near = depth ? ensureNearMatte(depth, png, face, analysisDir) : undefined;
       if (near) {
         const g = cardGrid(readGrey(near.file), crop, composition.width, composition.height);
+        // the plate with the near objects taken out as well: the near layer moves ahead of them, and would
+        // otherwise leave their copy on the plate showing at its edge
+        const clean = nearPlate(plate.file, near.file, { analysisDir, log: o.log });
         p.near = {
           src: toPublicPath(o.projectDir, near.file),
           personOnly: toPublicPath(o.projectDir, near.personOnly),
+          plate: toPublicPath(o.projectDir, clean),
           grid: { w: g.w, h: g.h, cell: g.cell, px: Buffer.from(g.px).toString("base64") },
         };
       }

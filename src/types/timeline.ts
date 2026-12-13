@@ -363,6 +363,8 @@ export interface PhotoCardAction extends TimingOffsets {
   subject?: "any";
   /** the crop: "full" or [x, y, w] fractions of the image (`frame=`; default: framed on the person) */
   frame?: "full" | [number, number, number];
+  /** "bold": one interior letter of a long behind word may be all but hidden (`occlude=`; default readable) */
+  occlude?: "bold";
   /** "off": no near layer (`fg=`; default auto) */
   fg?: "off";
   /** a background plate that replaces the made one (`plate=`) */

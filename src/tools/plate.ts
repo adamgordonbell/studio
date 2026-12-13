@@ -4,6 +4,7 @@
 //
 //   <cache>/analysis/<image hash>.plate.png              Gemini's (scripts/clean-plate), at the photo's size
 //   <cache>/analysis/<image hash>.plate-blur-<m>.png     without Gemini: the photo blurred where the matte is
+//   <cache>/analysis/<plate hash>.plate-nonear-<n>.png   the plate without the near layer's objects (nearPlate)
 //
 // A plate the user gives (`plate=<file>` on the cue) is used as it is. The fallback hides the person in a smear
 // of the colours around them, which reads as background once the card's depth of field softens it.
@@ -55,14 +56,59 @@ export function ensurePlate(
 }
 
 /**
- * Without Gemini: the person filled in from the colours around them (rowFill), at an eighth of the size, then
- * blurred, scaled up and merged over the photo through the matte (grown and feathered). A soft smear of the background
- * where the person was, with none of the person's own colour in it.
+ * The plate with the near layer's objects taken out as well (leaves in front of the person), for a card that draws
+ * the near layer: it moves ahead of the plate, and would otherwise leave their copy showing at its edge. Gemini
+ * fills what the near mask covers; its answer is merged over the plate only there (the mask grown and feathered),
+ * so the rest of the plate is unchanged. Without Gemini, or if it fails, the stretch fill of blurPlate.
  */
-function blurPlate(image: string, matte: string, dir: string, hash: string): string {
-  const out = path.join(dir, `${hash}.plate-blur-${imageHash(matte).slice(0, 8)}.png`);
+export function nearPlate(plate: string, near: string, o: { analysisDir: string; log?: (s: string) => void }): string {
+  const hash = imageHash(plate);
+  const out = path.join(o.analysisDir, `${hash}.plate-nonear-${imageHash(near).slice(0, 8)}.png`);
   if (existsSync(out)) return out;
-  const [iw, ih] = execFileSync(
+  const problem = plateProblem();
+  if (!problem) {
+    o.log?.(`Photo card: the plate without the near objects (Gemini, about 15 s, once)`);
+    const gem = `${out}.gemini.png`;
+    const r = spawnSync(path.join(STUDIO_ROOT, "scripts", "clean-plate"), [plate, gem, "--mask", near], {
+      encoding: "utf-8",
+      timeout: 180_000,
+    });
+    if (r.status === 0 && existsSync(gem)) {
+      mergeThrough(plate, gem, near, `${out}.tmp.png`);
+      renameSync(`${out}.tmp.png`, out);
+      return out;
+    }
+    o.log?.(`Photo card: no near-free plate from Gemini (${(r.stderr ?? "").trim().slice(-300)}), so a stretch fill`);
+  }
+  return blurPlate(plate, near, o.analysisDir, hash);
+}
+
+/** `fill` over `base` where `mask` is (grown a little and feathered), at base's size, into `out`. */
+function mergeThrough(base: string, fill: string, mask: string, out: string): void {
+  const [iw, ih] = sizeOf(base);
+  execFileSync("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-i",
+    base,
+    "-i",
+    fill,
+    "-i",
+    mask,
+    "-filter_complex",
+    // maskedmerge works plane by plane, so all three in planar RGB at the base's size
+    `[0:v]format=gbrp[a];[1:v]scale=${iw}:${ih}:flags=bicubic,format=gbrp[f];` +
+      `[2:v]format=gray,scale=${iw}:${ih},lut=y='if(gt(val,12),255,0)',dilation,dilation,dilation,gblur=sigma=${Math.round(iw / 300)},lut=y='min(255,val*3)',format=gbrp[m];` +
+      "[a][f][m]maskedmerge,format=rgb24",
+    "-frames:v",
+    "1",
+    out,
+  ]);
+}
+
+function sizeOf(image: string): [number, number] {
+  const [w, h] = execFileSync(
     "ffprobe",
     ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", image],
     { encoding: "utf-8" },
@@ -70,6 +116,18 @@ function blurPlate(image: string, matte: string, dir: string, hash: string): str
     .trim()
     .split(",")
     .map(Number);
+  return [w, h];
+}
+
+/**
+ * Without Gemini: the person filled in from the colours around them (rowFill), at an eighth of the size, then
+ * blurred, scaled up and merged over the photo through the matte (grown and feathered). A soft smear of the background
+ * where the person was, with none of the person's own colour in it.
+ */
+export function blurPlate(image: string, matte: string, dir: string, hash: string): string {
+  const out = path.join(dir, `${hash}.plate-blur-${imageHash(matte).slice(0, 8)}.png`);
+  if (existsSync(out)) return out;
+  const [iw, ih] = sizeOf(image);
   const w = Math.max(8, Math.round(iw / 8));
   const h = Math.max(8, Math.round(ih / 8));
   const raw = (file: string, fmt: string, extra = "") =>

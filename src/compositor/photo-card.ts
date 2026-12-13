@@ -59,10 +59,18 @@ export interface PhotoCardProps {
   /** compile: the clean plate (public path; the photo's size) and the vignette still */
   plate?: { src: string; how: string };
   vignette?: { src: string; size: [number, number] };
+  /** "bold": one interior letter of a long behind word may be all but hidden, TYSON-style (default: readable) */
+  occlude?: "bold";
   /** the near layer: "auto" (the default: drawn when it crosses the lines enough, FG) or "off" */
   fg?: "auto" | "off";
-  /** compile: the near mask (image size), the person's matte less it, and the mask's coverage over card space */
-  near?: { src: string; personOnly: string; grid: { w: number; h: number; cell: number; px: string } };
+  /** compile: the near mask (image size), the person's matte less it, the mask's coverage over card space, and the
+   *  plate with the near objects filled in too (drawn when the near layer is, so they are not there twice) */
+  near?: {
+    src: string;
+    personOnly: string;
+    grid: { w: number; h: number; cell: number; px: string };
+    plate?: string;
+  };
   /** compile, depth=map: the plate's slices by its depth map, far to near (src/tools/depth-map.ts) */
   slices?: { src: string; near: number; size: [number, number] }[];
   /** before the draw list (./type-shape.ts): each line, shaped by the renderer */
@@ -486,6 +494,7 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     person: m?.person ? toCard(m.person, crop, W) : undefined,
     nudge: p.nudge,
     scale: p.lines.map((_, i) => (p.big?.includes(i) ? LOOK.big : 1)),
+    bold: p.occlude === "bold",
     near:
       p.near && p.fg !== "off"
         ? {
@@ -621,10 +630,11 @@ export function photoCardOps(
     });
     const m = p.matte;
     const out: Op[] = [];
+    const plateSrc = L!.fg && p.near?.plate ? p.near.plate : (p.plate?.src ?? p.src);
     // the plate: the clean plate when there is one, a little soft, graded; the vignette over it
     const plateSoft = m ? LOOK.plateSoft * H : 0;
     out.push(
-      picture(p.plate?.src ?? p.src, mapRect(cams.plate, frame), [
+      picture(plateSrc, mapRect(cams.plate, frame), [
         ...(graded ? [LOOK.grade] : []),
         ...blurOf(sigmaOf("plate", plateSoft)),
       ]),
@@ -633,7 +643,7 @@ export function photoCardOps(
     for (const [i, sl] of (p.slices ?? []).entries()) {
       const k = sliceDepth(p, sl.near);
       const cm = layerCam(sliceCam, k, W, H, true, sliceDepth(p, 0));
-      const { kind: _k, ...pic } = picture(p.plate?.src ?? p.src, mapRect(cm, frame), [
+      const { kind: _k, ...pic } = picture(plateSrc, mapRect(cm, frame), [
         ...(graded ? [LOOK.grade] : []),
         ...blurOf(sigmaOf("plate", plateSoft)),
       ]);

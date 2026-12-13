@@ -42,6 +42,11 @@ export const CARD = {
   /** and no letter is covered more than this, so the word still reads (a blind judge read MONSTER with its E
    *  mostly behind the head as "MONST R"); a card with no such placement falls back (photo-card.ts FALLBACKS) */
   letterGone: 0.6,
+  /** occlude=bold, TYSON's O: one interior letter of a word of `boldMinLetters`+ may go to `boldGone`, every
+   *  other letter under `boldOthers` */
+  boldGone: 0.9,
+  boldOthers: 0.3,
+  boldMinLetters: 5,
   /** the line's first and last letters are covered at most this much: the word's ends always read */
   endMax: 0.25,
   /** a front line may cover this much of the face box (grown by `faceGrow`) at most */
@@ -160,6 +165,8 @@ export function layoutCard(
     minWidth?: number;
     /** the near layer's coverage, when the photo has one: a front line crossed by a little of it scores better */
     near?: CardCoverage;
+    /** occlude=bold: one interior letter of a long behind word may be all but gone (CARD.boldGone) */
+    bold?: boolean;
   },
 ): CardLayout {
   const { W, H } = o;
@@ -225,7 +232,15 @@ export function layoutCard(
       if (glyphCover[inked[0]] > CARD.endMax || glyphCover[inked[inked.length - 1]] > CARD.endMax) return undefined;
       for (const w of wordsOf(s)) {
         // one letter of a word at most is lost (TYSON's O), never its first or last
-        if (w.some((k) => glyphCover[k] > CARD.letterGone)) return undefined;
+        if (o.bold && w.length >= CARD.boldMinLetters) {
+          // bold: one interior letter up to boldGone, the rest under boldOthers
+          const order = [...w].sort((a, b) => glyphCover[b] - glyphCover[a]);
+          if (
+            glyphCover[order[0]] > CARD.boldGone ||
+            (order[1] !== undefined && glyphCover[order[1]] > CARD.boldOthers)
+          )
+            return undefined;
+        } else if (w.some((k) => glyphCover[k] > CARD.letterGone)) return undefined;
         const lost = w.filter((k) => glyphCover[k] > CARD.letterHidden);
         if (lost.length > 1 || lost.includes(w[0]) || lost.includes(w[w.length - 1])) return undefined;
       }
@@ -234,7 +249,7 @@ export function layoutCard(
       const gone = inked.filter((k) => glyphCover[k] > CARD.letterHidden).length;
       score += gone === 1 ? 3 : 0;
       // and the lost letter better half gone than wholly: the more of it shows, the better the word reads
-      score -= 12 * Math.max(0, Math.max(...inked.map((k) => glyphCover[k])) - 0.6);
+      if (!o.bold) score -= 12 * Math.max(0, Math.max(...inked.map((k) => glyphCover[k])) - 0.6);
       // the head or the raised arms clip it from below, as TYSON's: its middle above the face's middle
       if (o.face && y - capH / 2 > o.face.y + o.face.h / 2) score -= 4;
     } else {

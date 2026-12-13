@@ -125,6 +125,23 @@ morphology filters; `dof=` adds a content blur on two full-frame layers. Roughly
 45–60% for C on these clips; the 238-frame pulumi shot 1 took 13 s in all three. A 4K render pays the same ratios
 on four times the pixels.
 
+## How strong
+
+A blind judge (a fresh model, start/end stills and four-frame strips, shuffled and unlabelled, scoring "a real camera
+moving through the room, or a flat zoom" 1–5) on one shot from each demo take, 2026-12-13:
+
+| Variant                                     | kubecon | pulumi |
+| ------------------------------------------- | ------- | ------ |
+| A `camera slowZoom amount=0.06 breathe=off` | 2       | 4      |
+| B `camera push parallax=0.3`                | 3       | 1      |
+| D `camera push amount=0.10 parallax=0.6`    | 4       | 3      |
+| E `camera push parallax=0.3 drift=0.025`    | 2–3     | 2      |
+
+No artefacts seen in any. On kubecon the order is the one the planes predict. On pulumi it is not: the judge read the
+mic arm as the nearest thing and scored scale by it, and the mic is in the room plane (see Limits), so the stills
+rewarded the flat zoom. A drift with no turn read as a pan. The defaults stay at 0.06 and 0.3, the subtle end; for a
+move people should notice, `amount=0.10 parallax=0.6` held up with no artefacts on both takes.
+
 ## Preview
 
 The native preview (`preview --engine=native`) and Remotion draw the move as the plain slow zoom: neither decodes

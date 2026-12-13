@@ -75,6 +75,24 @@ function readMatteFresh(
   );
 }
 
+/** One frame of the picture itself, its `crop` (source px) scaled to `w`×`h`, grey bytes (luma), cached beside the
+ *  matte `near`: how bright the background is under the type (./type.ts contrast). */
+function readLuma(
+  near: string,
+  file: string,
+  timeMs: number,
+  crop: { x: number; y: number; w: number; h: number },
+  w: number,
+  h: number,
+) {
+  const cache = cacheFor(near);
+  const key = `luma:${path.basename(file)}@${timeMs.toFixed(1)}:${[crop.x, crop.y, crop.w, crop.h].map(Math.round).join(",")}:${w}x${h}`;
+  if (cache[key]) return Buffer.from(cache[key], "base64");
+  const got = readMatteFresh(file, timeMs, crop, w, h);
+  cache[key] = got.toString("base64");
+  return got;
+}
+
 /** Stamp props.matteGrid on each type block that may go behind the person. */
 export function measureTypeMattes(composition: Composition, ctx: EvalContext, publicDir: string): void {
   const fps = ctx.fps ?? FPS;
@@ -86,12 +104,13 @@ export function measureTypeMattes(composition: Composition, ctx: EvalContext, pu
   for (const layer of composition.layers)
     for (const entry of layer.entries) {
       if (entry.component !== "type") continue;
-      const p = entry.props as unknown as TypeProps & { matteGrid?: MatteGrid };
+      const p = entry.props as unknown as TypeProps & { matteGrid?: MatteGrid; lumaGrid?: MatteGrid };
       if (!p.behind?.includes("person")) continue;
       const n = OCCLUSION.samples;
       const t0 = entry.startMs + 150;
       const t1 = entry.endMs - 200;
       const grid: MatteGrid = { w: gw, h: gh, cell, tMs: [], frames: [] };
+      const luma: MatteGrid = { w: gw, h: gh, cell, tMs: [], frames: [] };
       for (let k = 0; k < n; k++) {
         const tMs = t1 > t0 ? t0 + ((t1 - t0) * k) / Math.max(1, n - 1) : entry.startMs;
         const frame = Math.round((tMs / 1000) * fps);
@@ -99,7 +118,9 @@ export function measureTypeMattes(composition: Composition, ctx: EvalContext, pu
           .filter((o) => !o.still && o.dst.w > 0 && o.dst.h > 0)
           .sort((a, b) => b.dst.w * b.dst.h - a.dst.w * a.dst.h);
         const out = new Uint8Array(gw * gh);
+        const lum = new Uint8Array(gw * gh);
         let any = false;
+        let lit = false;
         for (const pic of pics) {
           const props = composition.layers.find((l) => l.name === pic.layer)?.entries[pic.entry]?.props as
             | { mattes?: Record<string, string> }
@@ -130,21 +151,34 @@ export function measureTypeMattes(composition: Composition, ctx: EvalContext, pu
           } catch {
             continue;
           }
+          let picLuma: Buffer | undefined;
+          try {
+            picLuma = readLuma(file, path.resolve(publicDir, pic.src), pic.srcTimeMs, pic.crop, dw, dh);
+          } catch {
+            picLuma = undefined;
+          }
           for (let y = 0; y < dh; y++)
             for (let x = 0; x < dw; x++) {
               const X = gx0 + x;
               const Y = gy0 + y;
               if (X < 0 || Y < 0 || X >= gw || Y >= gh) continue;
               out[Y * gw + X] = Math.max(out[Y * gw + X], bytes[y * dw + x] ?? 0);
+              if (picLuma) lum[Y * gw + X] = picLuma[y * dw + x] ?? 0;
             }
           any = true;
+          lit = !!picLuma;
           break; // the biggest picture with a matte: the speaker
         }
         if (!any) continue;
         grid.tMs.push(Math.round(tMs));
         grid.frames.push(Buffer.from(out).toString("base64"));
+        if (lit) {
+          luma.tMs.push(Math.round(tMs));
+          luma.frames.push(Buffer.from(lum).toString("base64"));
+        }
       }
       if (grid.frames.length) p.matteGrid = grid;
+      if (luma.frames.length) p.lumaGrid = luma;
     }
   saveCaches();
 }

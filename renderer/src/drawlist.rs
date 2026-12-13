@@ -251,6 +251,8 @@ pub struct TextShadow {
     pub color: String,
     pub sigma: f32,
     pub dy: f32,
+    #[serde(default)]
+    pub dx: f32,
 }
 /// A run of shaped glyphs with its entrance state (editorial type, type.rs; TextOp in src/compositor/types.ts).
 #[derive(Deserialize, Debug, Clone)]

@@ -21,26 +21,26 @@ The image comes first. It is a media name like any other (`cards/runner` finds `
 path cannot contain spaces. The lines follow in quotes with `/` between them, top to bottom, at most four. They are
 set in capitals. Without `dur=`, a card holds 2.5 s.
 
-| Argument      | Does                                                                                                                                                                                                                |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `behind=`     | the lines that go behind the person, counted from 1: `behind=1` (the default), `behind=1,2`, `behind=all`, `behind=none`. On this verb it names lines, not mattes                                                   |
-| `zoom=`       | the camera's push over the card, `a..b` (default `1..1.2`), at the person's depth. One number `b` means `1..b`                                                                                                      |
-| `depth=`      | each layer's share of the move: `flat`, `soft`, `strong` (the default) or `extreme`, or four numbers for the plate, the lines behind, the person and the lines in front (`depth="0.5 0.75 1 1.35"`, `strong`'s)     |
-| `big=`        | lines set 1.4× the others, counted from 1 (`big=2`: a big surname, as FURY under TYSON)                                                                                                                             |
-| `plate=`      | a background plate that replaces the made one: the photo without its person, at the photo's size                                                                                                                    |
-| `subject=any` | Vision's subject lift instead of its person segmentation, for a photo whose subject is an object or an animal                                                                                                       |
-| `ramp=`       | the lines' fill fades from white at the cap line to this at the baseline (default `#B4B4B4`; `ramp=off`, and none with `color=`)                                                                                    |
-| `grade=off`   | no darker grade or vignette on the photo                                                                                                                                                                            |
-| `in=`         | the entrance: `zoom` (the default: it rushes in from 1.5× and settles), `whip` (up from below), `focus` (it sharpens out of a blur, settling from 108%) or `cut`                                                    |
-| `out=`        | the exit: `zoom` (the default: it rushes on to 1.6× and fades), `whip` (off to the left), `focus` (it blurs and fades) or `cut`                                                                                     |
-| `blur=off`    | no motion blur                                                                                                                                                                                                      |
-| `drift=`      | the camera's drift over the card, as fractions of the frame's width and height (default `-0.02,-0.015`: up and to the left, as DOAC's), at the person's depth; the plate's is kept to what leaves the frame covered |
-| `origin=`     | the zoom's centre in the frame, `origin="40% 30%"` (default: the face, else the top of the person)                                                                                                                  |
-| `matte=`      | a mask image that replaces Vision's person matte: its alpha if it has one, else its luma. White is the person                                                                                                       |
-| `color=`      | CSS colour of the lines (default white)                                                                                                                                                                             |
-| `shadow=`     | the lines' soft shadow colour, or `off` (default black at 45%)                                                                                                                                                      |
-| `stroke=`     | an outline round each letter in this colour; `stroke=on` is near-black                                                                                                                                              |
-| `nudge=`      | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.02,0/0,-0.03"`                                                                                                          |
+| Argument      | Does                                                                                                                                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `behind=`     | the lines that go behind the person, counted from 1: `behind=1` (the default), `behind=1,2`, `behind=all`, `behind=none`. On this verb it names lines, not mattes                                                                                                   |
+| `zoom=`       | the camera's push over the card, `a..b` (default `1..1.2`), at the person's depth. One number `b` means `1..b`                                                                                                                                                      |
+| `depth=`      | each layer's share of the move: `flat`, `soft`, `strong` (the default), `extreme` or `map` (`strong`, the plate moved by its depth map), or four numbers for the plate, the lines behind, the person and the lines in front (`depth="0.5 0.75 1 1.35"`, `strong`'s) |
+| `big=`        | lines set 1.4× the others, counted from 1 (`big=2`: a big surname, as FURY under TYSON)                                                                                                                                                                             |
+| `plate=`      | a background plate that replaces the made one: the photo without its person, at the photo's size                                                                                                                                                                    |
+| `subject=any` | Vision's subject lift instead of its person segmentation, for a photo whose subject is an object or an animal                                                                                                                                                       |
+| `ramp=`       | the lines' fill fades from white at the cap line to this at the baseline (default `#B4B4B4`; `ramp=off`, and none with `color=`)                                                                                                                                    |
+| `grade=off`   | no darker grade or vignette on the photo                                                                                                                                                                                                                            |
+| `in=`         | the entrance: `zoom` (the default: it rushes in from 1.5× and settles), `whip` (up from below), `focus` (it sharpens out of a blur, settling from 108%) or `cut`                                                                                                    |
+| `out=`        | the exit: `zoom` (the default: it rushes on to 1.6× and fades), `whip` (off to the left), `focus` (it blurs and fades) or `cut`                                                                                                                                     |
+| `blur=off`    | no motion blur                                                                                                                                                                                                                                                      |
+| `drift=`      | the camera's drift over the card, as fractions of the frame's width and height (default `-0.02,-0.015`: up and to the left, as DOAC's), at the person's depth; the plate's is kept to what leaves the frame covered                                                 |
+| `origin=`     | the zoom's centre in the frame, `origin="40% 30%"` (default: the face, else the top of the person)                                                                                                                                                                  |
+| `matte=`      | a mask image that replaces Vision's person matte: its alpha if it has one, else its luma. White is the person                                                                                                                                                       |
+| `color=`      | CSS colour of the lines (default white)                                                                                                                                                                                                                             |
+| `shadow=`     | the lines' soft shadow colour, or `off` (default black at 45%)                                                                                                                                                                                                      |
+| `stroke=`     | an outline round each letter in this colour; `stroke=on` is near-black                                                                                                                                                                                              |
+| `nudge=`      | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.02,0/0,-0.03"`                                                                                                                                                          |
 
 ## The matte
 
@@ -113,7 +113,8 @@ share of it: at depth `k`, `p' = o + (p − o)·s_k + d_k`, all about the same c
 - **The depths.** `strong` is plate 0.5, lines behind 0.75, person 1, lines in front 1.35. Over a 1..1.2 push the
   plate grows 10%, the line behind 15%, the person 20% and the line in front 27%. The person slides across the
   line behind and the line in front sweeps over the person, so which letters are hidden changes during the hold.
-  `soft` is 0.75 / 0.9 / 1 / 1.15, `extreme` 0.3 / 0.6 / 1 / 1.6, `flat` is one plane.
+  `soft` is 0.75 / 0.9 / 1 / 1.15, `extreme` 0.3 / 0.6 / 1 / 1.6, `flat` is one plane. `map` is `strong` with the
+  plate cut by its depth map (below).
 - **What DOAC does.** TYSON / FURY, tracked over the hold (frames 18 to 51 at 24 fps): the photo grows 1.27 about a
   point near the raised gloves and drifts up and to the left, FURY (in front) grows 1.25 and TYSON (behind) 1.19,
   and on the exit zoom FURY reaches 1.40 against TYSON's 1.30. The photo is one plane there: no plate, so the
@@ -137,12 +138,36 @@ share of it: at depth `k`, `p' = o + (p − o)·s_k + d_k`, all about the same c
   renderer's `look` effect) with a vignette over the plate (a still with alpha, 72% black at the corners). The lines
   fill with a ramp from white at the cap line to `#B4B4B4` at the baseline (a text op's `gradient`).
 
+## Depth-map parallax (`depth=map`)
+
+With `depth=map` the plate is not one plane. Near parts of the background (the trail at the runner's feet, the
+crowd) move more than far parts (the trees, the sky), and the person and the lines move as with `strong`.
+
+- **The depth.** `scripts/depth-map` runs Depth Anything V2 (Base) through Hugging Face transformers on the CPU, on
+  the clean plate, not the photo, because the person is a layer of its own. It writes a grey PNG at the plate's size,
+  white near (`<plate hash>.depth-depth-anything-v2-base.png`). One image takes about a minute on the Intel i9,
+  model load included, once; the model downloads (390 MB) on first use. torch 2.2.2 is the last with Intel Mac
+  wheels, so the script pins it and Python 3.12. Apple's Depth Pro was the other candidate: it is a 1.9 GB model
+  and slower on a CPU, for edges a soft plate does not need.
+- **Slices, not a mesh.** `src/tools/depth-map.ts` cuts the depth into 5 nested masks at its sextiles (each
+  "nearer than this"), feathered over 6% of the depth's range, at half the plate's size. The card draws the plate
+  whole at the far depth, then each slice over it as the plate through its mask (an occluder with a still matte, as
+  the person is), nearer slices at nearer depths (`sliceDepth`: 0.8 × the plate's depth at the far end, 35% of the way to the person's at the near end; with `strong`, the trees take 0.4 of the person's move and the near ground 0.675). No new renderer op: six plate draws instead of one.
+- **No tearing.** The whole plate is always under the slices, so where a slice moves off what was under it the
+  plate shows, a little displaced, never a hole. What a slice's soft edge shows as it moves is a slight doubling,
+  under the plate's depth of field. A first try at 0.3 to 0.85 doubled a sapling's stem at the end of the hold, so
+  the spread is kept small. The slices take the hold's parallax only: the entrance's and exit's zoom and whip move
+  them together, at the far depth, where their copies would otherwise part.
+- **Cost.** The slices multiply the plate's draws by 6 per instant, so a moving frame costs more.
+- **Without uv**, or if the model fails, the plate is one plane and compile says why.
+
 ## What it draws
 
 At a frame, each instant of a card is:
 
 ```
 picture   the plate (still, its depth's transform; graded, soft)
+occluder  depth=map: each slice, the plate through its depth mask, far to near
 picture   the vignette (still with alpha, the whole frame)
 text      the behind lines (their depth's transform, the ramp)
 occluder  the photo again through its still matte (matte.still: a PNG), at the person's depth
@@ -170,7 +195,8 @@ preview now shapes too (`src/commands/preview-native.ts`), so it shows cards and
 `~/sandbox/studio-next/projects-cards/kubecon-cards/kubecon-cards.md` is the KubeCon promo
 (`examples/kubecon-promo`) with three cards. The renders and sheets are in `~/sandbox/studio-next/share/`:
 `photo-cards-v2-720p.mp4` and `photo-cards-v2-vs-doac.jpg` (card B against TYSON / FURY, frame by frame across the
-entrance, the hold and the exit). The first version's are `photo-cards-demo-720p.mp4`, `photo-cards-sheet.jpg` and
+entrance, the hold and the exit), and `photo-cards-layered-vs-depthmap.mp4` / `.jpg` / `-detail.jpg` (card A with
+`depth=strong` against `depth=map`; the detail crops the background, where they differ). The first version's are `photo-cards-demo-720p.mp4`, `photo-cards-sheet.jpg` and
 `photo-cards-vs-doac.jpg`.
 
 - **MONSTER / OF MAZINAW.** Adam on the trail at the Monster of Mazinaw 30K (race photographer's SUE_4482). The cue

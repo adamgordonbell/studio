@@ -57,6 +57,8 @@ export interface PhotoCardProps {
   /** compile: the clean plate (public path; the photo's size) and the vignette still */
   plate?: { src: string; how: string };
   vignette?: { src: string; size: [number, number] };
+  /** compile, depth=map: the plate's slices by its depth map, far to near (src/tools/depth-map.ts) */
+  slices?: { src: string; near: number; size: [number, number] }[];
   /** before the draw list (./type-shape.ts): each line, shaped by the renderer */
   shaped?: ShapedLine[];
 }
@@ -223,6 +225,23 @@ export const LOOK = {
   whipSpread: 0.5,
 };
 
+/**
+ * depth=map: the plate is a stack of slices by its depth map, the far end at DEPTH_MAP.far × the plate's depth and
+ * the near end `near` of the way from the plate's depth to the person's. With strong's depths, the far trees move
+ * 0.4 and the near ground 0.675 of the person's move: a spread kept small, as slices that part too far double
+ * what crosses their edges (a sapling's stem). Each slice is a soft mask over the whole plate, which is under
+ * it at the far depth, so what a slice uncovers is plate: no holes.
+ */
+export const DEPTH_MAP = { far: 0.8, near: 0.35 };
+
+/** The depth of a plate slice at nearness `near` (0..1), and of the plate under the slices. */
+export function sliceDepth(p: PhotoCardProps, near: number): number {
+  const [kp, , kh] = depthOf(p);
+  const far = kp * DEPTH_MAP.far;
+  const close = kp + (kh - kp) * DEPTH_MAP.near;
+  return far + (close - far) * clamp01(near);
+}
+
 /** The camera at one instant, before depth: the push (with the entrance's and exit's zoom), drift, whip, defocus. */
 export interface Camera {
   /** the zoom's centre, card px */
@@ -309,14 +328,15 @@ export function cameraAt(p: PhotoCardProps, t: number, dur: number, o: [number, 
 /**
  * A layer's transform at depth `k`: the push and the zoom scaled by k about the same centre, the drift and the
  * whip carried k times (the whip less spread, see LOOK.whipSpread). `cover`: the plate, whose drift is kept to what
- * leaves the frame covered at its hold scale.
+ * leaves the frame covered at its hold scale. `kFast`: the depth the entrance's and exit's zoom and whip use, when
+ * it is not k (a depth map's slices take the hold's parallax only: their copies would part on a fast zoom).
  */
-export function layerCam(c: Camera, k: number, W: number, H: number, cover = false): LayerCam {
+export function layerCam(c: Camera, k: number, W: number, H: number, cover = false, kFast = k): LayerCam {
   const sHold = 1 + (c.hold - 1) * k;
-  const s = sHold * (1 + (c.fx - 1) * k);
+  const s = sHold * (1 + (c.fx - 1) * kFast);
   const keep = (d: number, at: number, size: number) =>
     cover ? clamp(d, -(size - at) * (sHold - 1), at * (sHold - 1)) : d;
-  const w = 1 + (k - 1) * LOOK.whipSpread;
+  const w = 1 + (kFast - 1) * LOOK.whipSpread;
   return {
     o: c.o,
     s,
@@ -327,8 +347,9 @@ export function layerCam(c: Camera, k: number, W: number, H: number, cover = fal
 /** Every layer's transform at one instant. Without a matte the photo is one plane with the person. */
 function layerCams(p: PhotoCardProps, c: Camera, W: number, H: number): Record<CardLayer, LayerCam> {
   const [kp, kb, kh, kf] = depthOf(p);
+  const plate = !p.matte ? kh : p.slices?.length ? sliceDepth(p, 0) : kp;
   return {
-    plate: layerCam(c, p.matte ? kp : kh, W, H, true),
+    plate: layerCam(c, plate, W, H, true),
     back: layerCam(c, kb, W, H),
     person: layerCam(c, kh, W, H),
     front: layerCam(c, kf, W, H),
@@ -472,11 +493,12 @@ export function photoCardOps(
       ...outer,
       ...(n > 1 ? [{ id: `card-${where.layer}-${where.entry}-s${k}`, opacity: r3(1 / (k + 1)) }] : []),
     ];
-    ops.push(...instantOps(layerCams(p, cm, W, H), cm.sigma, layers));
+    ops.push(...instantOps(layerCams(p, cm, W, H), cm, layers));
   });
   return ops;
 
-  function instantOps(cams: Record<CardLayer, LayerCam>, defocus: number, layers: OpLayer[]): Op[] {
+  function instantOps(cams: Record<CardLayer, LayerCam>, sliceCam: Camera, layers: OpLayer[]): Op[] {
+    const defocus = sliceCam.sigma;
     const frame: Rect = { x: 0, y: 0, w: W, h: H };
     const sigmaOf = (l: CardLayer, extra = 0) => Math.hypot(share(l), defocus, extra);
     const blurOf = (s: number): Effect[] =>
@@ -509,6 +531,29 @@ export function photoCardOps(
         ...blurOf(sigmaOf("plate", plateSoft)),
       ]),
     );
+    // depth=map: the slices over it, far to near, each the plate through its mask at its own depth
+    for (const [i, sl] of (p.slices ?? []).entries()) {
+      const k = sliceDepth(p, sl.near);
+      const cm = layerCam(sliceCam, k, W, H, true, sliceDepth(p, 0));
+      const { kind: _k, ...pic } = picture(p.plate?.src ?? p.src, mapRect(cm, frame), [
+        ...(graded ? [LOOK.grade] : []),
+        ...blurOf(sigmaOf("plate", plateSoft)),
+      ]);
+      const kx = sl.size[0] / info.width;
+      const ky = sl.size[1] / info.height;
+      const cr = L!.crop;
+      out.push({
+        ...pic,
+        kind: "occluder",
+        matte: {
+          name: `depth-${i + 1}`,
+          src: sl.src,
+          srcTimeMs: 0,
+          crop: round({ x: cr.x * kx, y: cr.y * ky, w: cr.w * kx, h: cr.h * ky }),
+          still: true,
+        },
+      } satisfies OccluderOp);
+    }
     if (graded && p.vignette)
       out.push(picture(p.vignette.src, frame, [], true, { x: 0, y: 0, w: p.vignette.size[0], h: p.vignette.size[1] }));
     const text = (line: PlacedLine, i: number, cm: LayerCam, sigma: number): TextOp => {

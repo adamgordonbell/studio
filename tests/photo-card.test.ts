@@ -13,6 +13,7 @@ import {
   LOOK,
   MOVE,
   photoCardOps,
+  sliceDepth,
   type PhotoCardProps,
 } from "../src/compositor/photo-card";
 import { rowFill } from "../src/tools/plate";
@@ -232,6 +233,32 @@ describe("photo-card ops", () => {
     const plain = photoCardOps(entry({ ...p, ramp: "", grade: false }), where, 1200, ctx);
     expect(plain.some((o) => o.kind === "text" && o.gradient)).toBe(false);
     expect(plain.map((o) => o.kind ?? "picture")).toEqual(["picture", "text", "occluder", "text"]);
+  });
+  it("with depth=map, draws the plate's slices over it, far to near, each at its own depth", () => {
+    const p = props({
+      depth: "map",
+      plate: { src: "plate.png", how: "gemini" },
+      slices: [
+        { src: "s1.png", near: 0.3, size: [960, 540] },
+        { src: "s2.png", near: 0.8, size: [960, 540] },
+      ],
+      push: [1, 1.2],
+      in: "cut",
+      out: "cut",
+      blur: false,
+    });
+    const ops = photoCardOps(entry(p), where, 2400, ctx);
+    expect(ops.map((o) => o.kind ?? "picture").slice(0, 4)).toEqual(["picture", "occluder", "occluder", "text"]);
+    const [plate, s1, s2] = ops as (DrawOp | OccluderOp)[];
+    expect([s1, s2].map((o) => (o as OccluderOp).matte.src)).toEqual(["s1.png", "s2.png"]);
+    expect([s1, s2].every((o) => o.src === "plate.png")).toBe(true);
+    // nearer slices grow more under the push, and all less than the person
+    expect(s1.dst.w).toBeGreaterThan(plate.dst.w);
+    expect(s2.dst.w).toBeGreaterThan(s1.dst.w);
+    const person = ops.find((o) => o.kind === "occluder" && o.matte.name === "person") as OccluderOp;
+    expect(person.dst.w).toBeGreaterThan(s2.dst.w);
+    expect(sliceDepth(p, 0)).toBeLessThan(sliceDepth(p, 1));
+    expect(sliceDepth(p, 1)).toBeLessThan(1);
   });
   it("draws several instants in averaging layers while the camera moves fast, once when it holds", () => {
     const moving = photoCardOps(entry(props()), where, 34, ctx);

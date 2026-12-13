@@ -2,7 +2,8 @@
 // subject=any for its subject lift, or the cue's matte= mask; src/tools/still-matte.ts, cached by the image's
 // hash), stamped on the entry as props.matte (the PNG's public path, its size, the person's and the faces' boxes)
 // and props.grid (the person's coverage over card space, for the layout: src/compositor/photo-card.ts cardGrid);
-// its clean background plate (src/tools/plate.ts, or plate=) as props.plate; and the vignette still as
+// its clean background plate (src/tools/plate.ts, or plate=) as props.plate, with depth=map the plate's slices
+// by its depth map (src/tools/depth-map.ts) as props.slices; and the vignette still as
 // props.vignette. Without a matte (not a Mac), the card is one plane with every line in front.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync } from "node:fs";
@@ -10,6 +11,7 @@ import path from "node:path";
 import { cardGrid, coverCrop, type PhotoCardProps } from "./compositor/photo-card";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
+import { ensureDepthMap, ensureDepthSlices } from "./tools/depth-map";
 import { ensurePlate } from "./tools/plate";
 import { ensureStillMatte, readGrey, type StillMatte } from "./tools/still-matte";
 import type { Composition } from "./types/composition";
@@ -48,6 +50,16 @@ export function applyPhotoCards(
     if (userPlate && !existsSync(userPlate)) throw new Error(`photo-card plate=${p.plateFile}: no such file`);
     const plate = ensurePlate(image, { analysisDir, matte: png, userPlate, log: o.log });
     p.plate = { src: toPublicPath(o.projectDir, plate.file), how: plate.how };
+    if (p.depth === "map") {
+      const depth = ensureDepthMap(plate.file, { analysisDir, log: o.log });
+      p.slices = depth
+        ? ensureDepthSlices(depth, analysisDir).map((sl) => ({
+            src: toPublicPath(o.projectDir, sl.file),
+            near: sl.near,
+            size: sl.size,
+          }))
+        : undefined;
+    }
     const vignette = ensureVignette(analysisDir);
     p.vignette = { src: toPublicPath(o.projectDir, vignette), size: VIGNETTE.size };
   }

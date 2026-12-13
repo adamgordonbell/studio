@@ -1,0 +1,46 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11,<3.13"
+# dependencies = ["torch==2.2.2", "transformers==4.45.2", "Pillow", "numpy<2"]
+# ///
+"""
+depth-map: a photo's relative depth, by Depth Anything V2 on the CPU, as a grey PNG at the photo's size.
+
+White is near, black is far (the model's inverse depth, stretched to 0..255 between its 1st and 99th percentile).
+A photo card's depth=map (docs/photo-cards.md) cuts its plate into slices by this; src/tools/depth-map.ts runs it
+once per plate and keeps it by the plate's hash. On its own:
+
+    depth-map plate.png depth.png
+    depth-map plate.png depth.png --model depth-anything/Depth-Anything-V2-Small-hf
+
+torch 2.2.2 is the last release with Intel Mac wheels, hence the pins. The model (Base: 390 MB) downloads into
+the Hugging Face cache on first use.
+"""
+import argparse
+import sys
+import time
+
+import numpy as np
+from PIL import Image
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    ap.add_argument("image")
+    ap.add_argument("out")
+    ap.add_argument("--model", default="depth-anything/Depth-Anything-V2-Base-hf")
+    a = ap.parse_args()
+    from transformers import pipeline
+
+    started = time.time()
+    img = Image.open(a.image).convert("RGB")
+    pipe = pipeline("depth-estimation", model=a.model, device="cpu")
+    d = pipe(img)["predicted_depth"].squeeze().numpy().astype(np.float32)
+    lo, hi = np.percentile(d, 1), np.percentile(d, 99)
+    d = np.clip((d - lo) / max(hi - lo, 1e-6), 0, 1)
+    Image.fromarray((d * 255).round().astype(np.uint8)).resize(img.size, Image.BICUBIC).save(a.out)
+    print(f"depth-map: {a.model} {d.shape[1]}x{d.shape[0]} in {time.time() - started:.1f}s", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

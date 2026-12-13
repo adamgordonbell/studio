@@ -75,41 +75,43 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 
 ## Specs & architecture
 
-| Doc | What it covers |
-|-----|----------------|
-| [architecture.md](architecture.md) | Pipeline stages, `studio pull`, the project layout (`studio.yaml`, `media/`, `lock/`, the pin), proxies, lip sync, grade, where outputs live, partial renders, the render lock |
-| [design-principles.md](design-principles.md) | Philosophy: thin compiler, smart planner, dumb renderer; drawn things in the deck, the camera in the script; the layers upstream of the script |
-| [composition-model-v2.md](composition-model-v2.md) | Composition format, planner internals, z-order, entry typing |
-| [msm-spec.md](msm-spec.md) | Motion Script Markup — syntax, verbs, directives, anchors |
-| [deck-spec.md](deck-spec.md) | Slide decks as word-anchored tracks: notation, materialize, the over pass, segment caching, `render --changed` |
-| [native-renderer-parity.md](native-renderer-parity.md) | The native renderer against Remotion: sample frames of every real composition, full renders, what a native render does differently, the parity harness |
-| [native-renderer-coverage.md](native-renderer-coverage.md) | What the real compositions use, what the draw list covers, and how each variant scores against Remotion |
-| [transitions.md](transitions.md) | Camera switches and PiP transitions: behaviour, timing, motion blur (notation is in msm-spec) |
-| [descript/docs/](../descript/docs/) | Descript integration — edit maps, transcription, CRDT editing, sync workflow |
+| Doc                                                        | What it covers                                                                                                                                                                 |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [architecture.md](architecture.md)                         | Pipeline stages, `studio pull`, the project layout (`studio.yaml`, `media/`, `lock/`, the pin), proxies, lip sync, grade, where outputs live, partial renders, the render lock |
+| [design-principles.md](design-principles.md)               | Philosophy: thin compiler, smart planner, dumb renderer; drawn things in the deck, the camera in the script; the layers upstream of the script                                 |
+| [composition-model-v2.md](composition-model-v2.md)         | Composition format, planner internals, z-order, entry typing                                                                                                                   |
+| [msm-spec.md](msm-spec.md)                                 | Motion Script Markup — syntax, verbs, directives, anchors                                                                                                                      |
+| [deck-spec.md](deck-spec.md)                               | Slide decks as word-anchored tracks: notation, materialize, the over pass, segment caching, `render --changed`                                                                 |
+| [native-renderer-parity.md](native-renderer-parity.md)     | The native renderer against Remotion: sample frames of every real composition, full renders, what a native render does differently, the parity harness                         |
+| [native-renderer-coverage.md](native-renderer-coverage.md) | What the real compositions use, what the draw list covers, and how each variant scores against Remotion                                                                        |
+| [parallax.md](parallax.md)                                 | The push with depth (`camera push parallax= dof=`): a desk shot as two planes, the clean plate per recording, cost, limits, a monocular-depth trial                            |
+| [transitions.md](transitions.md)                           | Camera switches and PiP transitions: behaviour, timing, motion blur (notation is in msm-spec)                                                                                  |
+| [photo-cards.md](photo-cards.md)                           | `photo-card`: a still cut into layers by its person matte, big lines between them, one camera move with motion blur                                                            |
+| [descript/docs/](../descript/docs/)                        | Descript integration — edit maps, transcription, CRDT editing, sync workflow                                                                                                   |
 
 ## Operations & reference
 
-| Doc | What it covers |
-|-----|----------------|
-| [render-performance.md](render-performance.md) | Where time goes (`STUDIO_TRACE`), the native engine, reading recordings vs proxies, keyframe limits, the render box's settings, dead ends |
-| [../renderer/README.md](../renderer/README.md) | The native renderer: building it (the pinned toolchain), running it, how it works, what it does to match Remotion |
-| [../render-box/README.md](../render-box/README.md) | Rendering on an EC2 box instead of the laptop: `just box`, cost, setup, the Remotion settings it needs |
-| [../capture/README.md](../capture/README.md) | Scripted screen recordings: a browser driven by a script, a drawn cursor, the cursor log behind `zoom=auto` |
-| [assets.md](assets.md) | Source video storage — DVC, adding new videos, freeing disk space |
-| [callouts.md](callouts.md) | `screenshot` cards beside the face and hand-drawn `mark`s on them, targeted by OCR'd text |
-| [themes.md](themes.md) | Themes, brand assets and shared clips: what a theme folder is, where Studio looks (`theme_dir:`, `STUDIO_THEMES_DIR`), the neutral default |
-| [fonts.md](fonts.md) | Fonts: `fonts:` in studio.yaml or a theme, the fallback chain, what compile writes into the composition, the bundled emoji |
-| [background-plates.md](background-plates.md) | `prep plate` / `prep fill`: panorama room plates, removing a mic from a shot, storing a plate |
-| [showcase-cookbook.md](showcase-cookbook.md) | Recipes: regions, the camera's hole, clips, screen recordings in a deck |
-| [frame-pair-rubric.md](frame-pair-rubric.md) | For an agent judging a rebuild against a reference, pair by pair |
-| [upstream-issues.md](upstream-issues.md) | Known bugs in third-party tools |
+| Doc                                                | What it covers                                                                                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| [render-performance.md](render-performance.md)     | Where time goes (`STUDIO_TRACE`), the native engine, reading recordings vs proxies, keyframe limits, the render box's settings, dead ends  |
+| [../renderer/README.md](../renderer/README.md)     | The native renderer: building it (the pinned toolchain), running it, how it works, what it does to match Remotion                          |
+| [../render-box/README.md](../render-box/README.md) | Rendering on an EC2 box instead of the laptop: `just box`, cost, setup, the Remotion settings it needs                                     |
+| [../capture/README.md](../capture/README.md)       | Scripted screen recordings: a browser driven by a script, a drawn cursor, the cursor log behind `zoom=auto`                                |
+| [assets.md](assets.md)                             | Source video storage — DVC, adding new videos, freeing disk space                                                                          |
+| [callouts.md](callouts.md)                         | `screenshot` cards beside the face and hand-drawn `mark`s on them, targeted by OCR'd text                                                  |
+| [themes.md](themes.md)                             | Themes, brand assets and shared clips: what a theme folder is, where Studio looks (`theme_dir:`, `STUDIO_THEMES_DIR`), the neutral default |
+| [fonts.md](fonts.md)                               | Fonts: `fonts:` in studio.yaml or a theme, the fallback chain, what compile writes into the composition, the bundled emoji                 |
+| [background-plates.md](background-plates.md)       | `prep plate` / `prep fill`: panorama room plates, removing a mic from a shot, storing a plate                                              |
+| [showcase-cookbook.md](showcase-cookbook.md)       | Recipes: regions, the camera's hole, clips, screen recordings in a deck                                                                    |
+| [frame-pair-rubric.md](frame-pair-rubric.md)       | For an agent judging a rebuild against a reference, pair by pair                                                                           |
+| [upstream-issues.md](upstream-issues.md)           | Known bugs in third-party tools                                                                                                            |
 
 ## Future / design explorations
 
 These are designs or explorations — not descriptions of current behavior.
 
-| Doc | Status |
-|-----|--------|
-| [future/native-renderer-roadmap.md](future/native-renderer-roadmap.md) | What comes after the native renderer: native preview, effects, extracted layers, editorial type; nothing built unless it says so |
-| [future/multi-speaker.md](future/multi-speaker.md) | Named video sources work; speaker labels and split-screen are design-only |
-| [layout-problem-statement.md](layout-problem-statement.md) | Overlay layout: how overlays are placed today, why per-component offsets break at other aspect ratios, and a proposed solver (not built) |
+| Doc                                                                    | Status                                                                                                                                   |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [future/native-renderer-roadmap.md](future/native-renderer-roadmap.md) | What comes after the native renderer: native preview, effects, extracted layers, editorial type; nothing built unless it says so         |
+| [future/multi-speaker.md](future/multi-speaker.md)                     | Named video sources work; speaker labels and split-screen are design-only                                                                |
+| [layout-problem-statement.md](layout-problem-statement.md)             | Overlay layout: how overlays are placed today, why per-component offsets break at other aspect ratios, and a proposed solver (not built) |

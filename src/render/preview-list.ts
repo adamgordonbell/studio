@@ -18,6 +18,10 @@ import { msToFrame } from "../compositor/frames";
 import { incomingTrim, planSwitches } from "../renderer/switch-runs";
 import type { MouthTrack } from "../compositor/mouth";
 import { loadMouthTracks } from "../tools/mouth";
+import { loadMattes } from "../tools/matte";
+import type { MatteIndex } from "../compositor/matte";
+import { measureTypeMattes } from "../compositor/type-matte";
+import { measureCollagePlates } from "../compositor/collage-plate";
 import type { Composition } from "../types/composition";
 import type { CaptionPage } from "../types/timeline";
 
@@ -264,14 +268,33 @@ export class PreviewList {
     return this.mouths;
   }
 
+  /** The person mattes the composition's pictures name (docs/layers.md), read again when one of their files changed. */
+  private matteIndexes(composition: Composition): { key: string; indexes: Record<string, MatteIndex> } {
+    if (this.known) return { key: "", indexes: {} };
+    const indexes = loadMattes(composition, this.publicDir);
+    const key = JSON.stringify(
+      Object.keys(indexes)
+        .sort()
+        .map((k) => [k, fileKey(path.resolve(this.publicDir, k))]),
+    );
+    return { key, indexes };
+  }
+
   update(cur: Built, opts: { full?: boolean } = {}): PreviewUpdate {
     const t0 = performance.now();
     const composition = cur.composition;
     const sources = this.probe(composition);
     const mouths = this.mouthTracks(composition);
-    const ctx = { sources, fps: FPS, mouths: mouths.tracks };
+    const mattes = this.matteIndexes(composition);
+    const ctx = { sources, fps: FPS, mouths: mouths.tracks, mattes: mattes.indexes };
+    // layers behind the person get their occluders, and editorial type and image collages are placed by the matte,
+    // as in the export (src/render/native.ts writeDrawList): the preview shows the same frames
+    if (!this.known) {
+      measureTypeMattes(composition, ctx, this.publicDir);
+      measureCollagePlates(composition, ctx, this.publicDir);
+    }
     const header = JSON.stringify(drawListHeader(composition, sources, FPS));
-    const inputs = JSON.stringify([sources, mouths.key]);
+    const inputs = JSON.stringify([sources, mouths.key, mattes.key]);
     const t1 = performance.now();
     const total = Math.ceil((composition.durationMs / 1000) * FPS);
 

@@ -34,6 +34,10 @@ import type { TranscriptCaption } from "./compiler/resolve";
 import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask, PipBounds } from "./types/timeline";
 import type { Composition, OverlayEntry, AudioProps, VideoProps, EntryTiming } from "./types/composition";
 import { applyMattes } from "./layers";
+import { applyPhotoCards } from "./photo-cards";
+import { FREEZE_SRC } from "./verb-registry";
+import { applyParallax } from "./parallax";
+import { applyCutouts } from "./tools/subject-lift";
 import { applyCallouts } from "./callouts/resolve";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
 import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
@@ -626,12 +630,44 @@ function compilePipeline(
     if (vd && maskSrcs[vd.name ?? "default"]) fxByPath[maskSrcs[vd.name ?? "default"]] = fx;
   }
   composition = applyEffects(composition, fxByPath);
+  // look=cutout collages: each image's subject lifted out (docs/image-collage.md), drawn in its place
+  composition = span("cut-outs", () =>
+    applyCutouts(composition, {
+      projectDir,
+      analysisDir: sharedOutDir(projectDir, outDir, "analysis"),
+      publicPath: (abs) => toPublicPath(projectDir, abs),
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
   // Layers behind the person (docs/layers.md): a person matte for the recordings under an entry marked behind=person
   composition = span("person matte", () =>
     applyMattes(composition, {
       projectDir,
       outDir,
       // its proxy, when one is already made (a full-quality render's compile makes none: the recording is read)
+      readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
+  // Photo cards (docs/photo-cards.md): each photo's person matte, and its coverage for the layout
+  composition = span("photo cards", () =>
+    applyPhotoCards(composition, {
+      projectDir,
+      outDir,
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
+  // The camera move with depth (docs/parallax.md): a clean plate of the room for the recordings it moves
+  composition = span("parallax plate", () =>
+    applyParallax(composition, {
+      projectDir,
+      outDir,
       readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
       log: (s) => {
         console.log(s);
@@ -1286,9 +1322,11 @@ export function validateAssets(timeline: Timeline, projectDir: string): void {
   if (timeline.mask) paths.add(timeline.mask);
 
   for (const action of timeline.actions) {
-    if ("src" in action && typeof action.src === "string") {
+    // a freeze card's frame comes from the camera at compile (src/photo-cards.ts)
+    if ("src" in action && typeof action.src === "string" && action.src !== FREEZE_SRC) {
       paths.add(action.src);
     }
+    if (action.verb === "collage") for (const img of action.images ?? []) paths.add(img);
   }
 
   const missing = [...paths].filter((p) => !existsSync(path.resolve(projectDir, p)));

@@ -19,8 +19,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use skia_safe::shaper::run_handler::{Buffer, RunHandler, RunInfo};
 use skia_safe::{
-    canvas::SaveLayerRec, image_filters, shaper::Feature, BlendMode, BlurStyle, Canvas, Color, Font, FontMgr, GlyphId,
-    MaskFilter, Paint, PaintStyle, Point, Rect, Shaper, TileMode, Typeface,
+    canvas::SaveLayerRec, image_filters, shaper::Feature, BlendMode, Canvas, Color, Font, FontMgr, GlyphId, Paint,
+    PaintStyle, Point, Rect, Shaper, TileMode, Typeface,
 };
 
 const UPEM: f32 = 1000.0;
@@ -32,6 +32,9 @@ struct ShapeLine {
     text: String,
     tracking_em: f32,
     word_space_em: f32,
+    /// extra OpenType features, on for the whole line (`tnum`: tabular figures, for a count-up that must not jitter)
+    #[serde(default)]
+    features: Vec<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,10 +103,15 @@ fn shape_line(shaper: &Shaper, tf: &Typeface, l: &ShapeLine) -> ShapedLine {
     let font = em_font(tf);
     let text = l.text.as_str();
     let n = text.len();
-    let feats = [
+    let mut feats = vec![
         Feature { tag: tag(b"kern"), value: 1, start: 0, end: n },
         Feature { tag: tag(b"liga"), value: 0, start: 0, end: n },
     ];
+    for f in &l.features {
+        if let Ok(t) = <[u8; 4]>::try_from(f.as_bytes()) {
+            feats.push(Feature { tag: tag(&t), value: 1, start: 0, end: n });
+        }
+    }
     let mut h = Collect::default();
     shaper.shape_with_iterators_and_features(
         text,
@@ -182,14 +190,20 @@ pub fn draw(canvas: &Canvas, fonts: &mut Fonts, t: &TextRun) -> Result<()> {
     if let Some(sh) = &t.shadow {
         let mut p = Paint::new(color::parse(&sh.color), None);
         p.set_anti_alias(true);
+        // The blur as an image filter (the run drawn into a layer, then blurred), not a blur mask filter: on a
+        // photo card's 250 px capitals, whose size changes every frame, the mask filter cost about 4 ms a line, most
+        // of the card's draw time. Same Gaussian (SSIM 0.9999 against it); sigma stays in device px, as the mask
+        // filter's was (respect_ctm false).
         if sh.sigma > 0.0 {
-            p.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, sh.sigma, false));
+            let m = canvas.local_to_device_as_3x3();
+            let k = (m.scale_x().powi(2) + m.skew_y().powi(2)).sqrt().max(1e-6);
+            p.set_image_filter(image_filters::blur((sh.sigma / k, sh.sigma / k), TileMode::Decal, None, None));
         }
         if let Some(st) = &t.stroke {
             p.set_style(PaintStyle::StrokeAndFill);
             p.set_stroke_width(st.width);
         }
-        canvas.draw_glyphs_at(&t.glyphs, pts.as_slice(), (0.0, t.y + sh.dy), &font, &p);
+        canvas.draw_glyphs_at(&t.glyphs, pts.as_slice(), (sh.dx, t.y + sh.dy), &font, &p);
     }
     if let Some(st) = &t.stroke {
         let mut p = Paint::new(color::parse(&st.color), None);
@@ -201,6 +215,17 @@ pub fn draw(canvas: &Canvas, fonts: &mut Fonts, t: &TextRun) -> Result<()> {
     }
     let mut paint = Paint::new(color::parse(&t.color), None);
     paint.set_anti_alias(true);
+    if let Some(g) = &t.gradient {
+        #[allow(deprecated)]
+        paint.set_shader(skia_safe::gradient_shader::linear(
+            (Point::new(g.from[0], g.from[1]), Point::new(g.to[0], g.to[1])),
+            &[color::parse(&t.color).to_color(), color::parse(&g.color).to_color()][..],
+            None,
+            TileMode::Clamp,
+            None,
+            None,
+        ));
+    }
     canvas.draw_glyphs_at(&t.glyphs, pts.as_slice(), (0.0, t.y), &font, &paint);
     canvas.restore_to_count(saved);
     if let Some([x0, x1]) = t.wipe {

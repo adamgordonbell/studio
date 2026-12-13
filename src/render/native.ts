@@ -12,7 +12,9 @@ import { probeSources } from "../compositor/probe";
 import { loadMouthTracks } from "../tools/mouth";
 import { finalMattes, loadMattes } from "../tools/matte";
 import { shapeTypeBlocks } from "../compositor/type-shape";
+import { shapeTitleBlocks } from "../compositor/titles-shape";
 import { measureTypeMattes } from "../compositor/type-matte";
+import { measureCollagePlates } from "../compositor/collage-plate";
 import type { Sources } from "../compositor/types";
 import type { Composition } from "../types/composition";
 import { span } from "../lib/trace";
@@ -236,6 +238,7 @@ const crfFor = (fast: boolean | undefined): number => (fast ? 18 : 14);
 /** Shape the composition's text with the renderer's binary (written into it): evaluate() lays type out from it. */
 export function shapeText(composition: Composition, bin: string, fontsDir: string): void {
   shapeTypeBlocks(composition, bin, fontsDir);
+  shapeTitleBlocks(composition, bin, fontsDir);
 }
 
 /**
@@ -254,6 +257,10 @@ export function drawListContext(composition: Composition, publicDir: string, kno
   // where each editorial type block's lines go depends on how much of them the person hides (compositor/type-matte.ts)
   span("type mattes", () => {
     measureTypeMattes(composition, ctx, publicDir);
+  });
+  // an image collage's grade=match: the scene's brightness under each image (compositor/collage-plate.ts)
+  span("collage plates", () => {
+    measureCollagePlates(composition, ctx, publicDir);
   });
   return ctx;
 }

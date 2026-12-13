@@ -71,6 +71,9 @@ export interface LookEffect {
   gain?: [number, number, number];
   lut?: string;
   lutMix?: number;
+  /** 0..1: darkens toward the edges of the drawn part (the crop), that much at its corners (an image collage's
+   *  grade=match, ./collage.ts) */
+  vignette?: number;
 }
 
 /**
@@ -175,12 +178,17 @@ export interface DrawOp {
   still?: boolean;
   /** edges faded out, each a fraction of the picture's width or height (a zoomed screenshot whose lines run on) */
   fade?: { left?: number; right?: number; top?: number; bottom?: number };
+  /** decoded to srcTimeMs but not drawn: a recording a photo card covers, kept decoding for when it shows again */
+  decodeOnly?: boolean;
   /** a second clip, in the op's own unrotated space: the picture shows only inside it as well as inside dst */
   clip?: RoundClip;
   /** the opacity layers the op is drawn in, outermost first (see OpLayer) */
   layers?: OpLayer[];
   /** the mattes this op sits behind ("person"): an occluder op follows it (see OccluderOp, docs/layers.md) */
   behind?: string[];
+  /** a camera move with depth (docs/parallax.md): which of its planes this op is. The room's picture op is followed
+   *  by the plate and the person (occluders); a layer behind the person is cut out by the person's plane */
+  plane?: "room" | "plate" | "person" | "near";
 }
 
 /**
@@ -204,6 +212,13 @@ export interface MatteRef {
   srcTimeMs: number;
   /** the picture op's crop, in the matte's pixels (the matte is smaller than the recording) */
   crop: Rect;
+  /** layout px the matte's edge is moved out (dilate, > 0) or in (erode, < 0) before it is used; absent = 0 */
+  grow?: number;
+  /** a Gaussian blur on the matte, sigma in layout px, after `grow`; absent = 0 */
+  feather?: number;
+  /** the matte is an image (grey PNG, white = keep), not a matte video: a static mask (a near object's, or a photo
+   * card's person, docs/photo-cards.md) */
+  still?: boolean;
 }
 
 /** A flat colour in a rounded rect (a panel's background, the card behind a contained picture). */
@@ -374,8 +389,8 @@ export interface TextOp {
   color: string;
   /** an outline under the fill: colour and width (layout px, centred on the letter's edge) */
   stroke?: { color: string; width: number };
-  /** a soft drop shadow: colour, Gaussian sigma and y offset (layout px) */
-  shadow?: { color: string; sigma: number; dy: number };
+  /** a soft drop shadow: colour, Gaussian sigma, y offset and (optional) x offset (layout px) */
+  shadow?: { color: string; sigma: number; dy: number; dx?: number };
   glyphs: number[];
   /** each glyph's pen x, layout px */
   xs: number[];
@@ -388,6 +403,8 @@ export interface TextOp {
   stretch?: [number, number];
   /** [x0, x1]: shown fully left of x0, not at all right of x1, a linear ramp between (the wipe's soft edge) */
   wipe?: [number, number];
+  /** the fill as a linear ramp from `color` at `from` to this colour at `to` (layout px) */
+  gradient?: { color: string; from: [number, number]; to: [number, number] };
   layers?: OpLayer[];
   /** the mattes it sits behind ("person"): an occluder follows it (docs/layers.md) */
   behind?: string[];

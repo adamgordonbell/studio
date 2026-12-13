@@ -40,8 +40,8 @@ export interface PlacedLine {
   inkR: number;
   group: "upper" | "lower";
   behind: boolean;
-  /** the background under the line is bright: draw it with a soft dark halo (./type.ts CONTRAST) */
-  contrast?: boolean;
+  /** the background under the line is bright: the treatment it gets (./type.ts CONTRAST, a key of its styles) */
+  contrast?: string;
 }
 
 /** How much of each word the person hides at the block's worst sampled frame, as laid out (0–1). */

@@ -37,9 +37,11 @@ export const WORD = {
   centreAimFh: 0.35,
   stepFh: 0.05,
   stepW: 0.005,
-  /** the frame's margins, of W and H */
+  /** the frame's margins, of W and H (the big word); the small lines in front keep a title-safe margin, `safeTop`
+   *  from the top (style=front's layout keeps 5% of the sides and its last baseline at 90%) */
   sideMargin: 0.02,
   topMargin: 0.02,
+  safeTop: 0.05,
   /** a candidate line: one word, or a short phrase (at most 2 words, this many letters) */
   phraseMax: 9,
   /** E: a two-word line (each word at most `gapWordMax` letters), cap heights tried (of H; R14: 18-26%), the gap
@@ -177,7 +179,7 @@ export function layoutWord(
         W,
         H,
       );
-      const dy = P.topMargin * H - (f.lines[0].baseline - f.lines[0].capH);
+      const dy = P.safeTop * H - (f.lines[0].baseline - f.lines[0].capH);
       before.forEach((i, j) => {
         const L = f.lines[j];
         lines.set(i, { ...L, baseline: L.baseline + dy });

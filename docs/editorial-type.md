@@ -174,7 +174,7 @@ follows G and H, with E as the fallback:
   person's median width in that band of rows. It is centred on the head, and no ink is hidden (2% at most).
 - **Neither fits:** the whole block goes in front (`style=front`'s layout, with the key line big).
 - **The rest of the block** goes small in front, in speech order round the key line (`style=front`'s layout for
-  the small lines). Lines said before the key line stack down from the top margin. Lines said after it stack up
+  the small lines). Lines said before the key line stack down from a title-safe margin (5% from the top; style=front keeps 5% of the sides and its last baseline at 90%). Lines said after it stack up
   from the bottom band. The key line is searched only between the two stacks, so the block reads top to bottom in
   the order it is spoken (DEV / STAGING / PRODUCTION: DEV small at the top, STAGING big, PRODUCTION small below).
 - **A starred line of 3+ words** keeps only its strongest word starred. That is the last word of 4+ letters that
@@ -229,6 +229,13 @@ entrance. Sheets now sample a block after its last word has settled.
   - **S2:** a 0.035 em near-black navy outline.
   - **S3:** a dark navy glow.
   - **S4:** a warm off-white with a faint shadow.
+- **Which style, automatically.** A soft shadow does nothing at small sizes, so the treatment scales with size and
+  brightness:
+  - A line under 8% of the frame's height gets S2 (the outline).
+  - A big word over a very bright background (mean luma under its visible ink above 0.8) gets a darker, tighter
+    S1 shadow.
+  - Any other big word gets S1.
+  - A block's `contrast=` overrides all three.
 - **Overrides.**
   - `contrast=s1|s2|s3|s4|off` on the cue picks a style or turns it off.
   - A block that sets its own `shadow=` or `stroke=` is left alone.

@@ -118,6 +118,12 @@ const SHADOW = { sigmaEm: 0.05, dyEm: 0.025 };
 export const CONTRAST = {
   light: 175,
   brightShare: 0.3,
+  /** the automatic treatment by size and brightness: a line under `smallCapH` of the frame's height gets the
+   *  outline (a soft shadow does nothing at that size); a big one over a background brighter than `veryBright`
+   *  (mean luma 0-1 under its visible ink) gets the default's stronger, tighter shadow */
+  smallCapH: 0.08,
+  smallStyle: "s2" as ContrastStyle,
+  veryBright: 0.8,
   /** the style a bright background gets unless the block says contrast= (Adam to pick; STUDIO_TYPE_CONTRAST
    *  overrides it for a sheet) */
   default: "s1" as ContrastStyle,
@@ -130,8 +136,10 @@ export const CONTRAST = {
     s3: { shadow: { color: "rgba(11,31,58,0.95)", sigmaEm: 0.06, dxEm: 0, dyEm: 0.01 } },
     /** a warm off-white with a faint shadow */
     s4: { color: "#F2E4C4", shadow: { color: "rgba(0,0,0,0.35)", sigmaEm: 0.05, dxEm: 0.01, dyEm: 0.02 } },
+    /** S1 over a very bright background: darker and tighter */
+    s1strong: { shadow: { color: "rgba(0,0,0,0.62)", sigmaEm: 0.022, dxEm: 0.02, dyEm: 0.028 } },
   } as Record<
-    ContrastStyle,
+    ContrastStyle | "s1strong",
     {
       color?: string;
       stroke?: { color: string; widthEm: number };
@@ -141,10 +149,12 @@ export const CONTRAST = {
 };
 export type ContrastStyle = "s1" | "s2" | "s3" | "s4";
 
-/** The contrast style of a block: its contrast=, else STUDIO_TYPE_CONTRAST, else CONTRAST.default; or none. */
-function contrastStyle(p: TypeProps): ContrastStyle | undefined {
-  const want = p.contrast ?? process.env.STUDIO_TYPE_CONTRAST?.toLowerCase() ?? CONTRAST.default;
-  return want in CONTRAST.styles ? (want as ContrastStyle) : undefined;
+/** The contrast style a block asks for (its contrast=, else STUDIO_TYPE_CONTRAST), "auto" for none, or undefined
+ *  for off. */
+function contrastStyle(p: TypeProps): ContrastStyle | "auto" | undefined {
+  const want = p.contrast ?? process.env.STUDIO_TYPE_CONTRAST?.toLowerCase();
+  if (want === undefined) return "auto";
+  return want in CONTRAST.styles && want !== "s1strong" ? (want as ContrastStyle) : undefined;
 }
 
 /** Mark each line of a layout whose background is bright (CONTRAST), from the block's luma and matte grids. */
@@ -157,9 +167,11 @@ export function markContrast(lay: BlockLayout, shaped: ShapedLine[], p: TypeProp
   lay.lines.forEach((L, i) => {
     const s = shaped[i];
     if (!L || !s) return;
-    const shares = lumas.map((lum, f) => {
+    const H = lg.h * lg.cell;
+    const stats = lumas.map((lum, f) => {
       let bright = 0;
       let seen = 0;
+      let sum = 0;
       s.glyphs.forEach((g, k) => {
         if (!g.ink) return;
         const [l, t, w, h] = g.ink;
@@ -172,15 +184,25 @@ export function markContrast(lay: BlockLayout, shaped: ShapedLine[], p: TypeProp
             const c = y * lg.w + x;
             if (L.behind && mattes[f] && mattes[f][c] > 127) continue;
             seen++;
+            sum += lum[c];
             if (lum[c] > CONTRAST.light) bright++;
           }
       });
-      return seen ? bright / seen : 0;
+      return seen ? { share: bright / seen, mean: sum / seen / 255 } : { share: 0, mean: 0 };
     });
-    const sorted = [...shares].sort((a, b) => a - b);
+    const mid = [...stats].sort((a, b) => a.share - b.share)[Math.floor(stats.length / 2)];
     // STUDIO_TYPE_CONTRAST_SHARE replaces the threshold for a sheet (-1: every line)
     const share = Number(process.env.STUDIO_TYPE_CONTRAST_SHARE ?? CONTRAST.brightShare);
-    if (sorted[Math.floor(sorted.length / 2)] > share) L.contrast = true;
+    if (mid.share <= share) return;
+    const asked = contrastStyle(p);
+    L.contrast =
+      asked && asked !== "auto"
+        ? asked
+        : L.capH < CONTRAST.smallCapH * H
+          ? CONTRAST.smallStyle
+          : mid.mean > CONTRAST.veryBright
+            ? "s1strong"
+            : CONTRAST.default;
   });
 }
 
@@ -277,7 +299,7 @@ export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | und
         lay.report
           .map(
             (r, i) =>
-              `\n  ${r.text}: ${lay.lines[i].group}${r.behind ? ` behind ${pct(r.hidden)}` : ""} cap ${lay.lines[i].capH.toFixed(0)}${lay.lines[i].contrast ? " contrast" : ""}` +
+              `\n  ${r.text}: ${lay.lines[i].group}${r.behind ? ` behind ${pct(r.hidden)}` : ""} cap ${lay.lines[i].capH.toFixed(0)}${lay.lines[i].contrast ? ` contrast ${lay.lines[i].contrast}` : ""}` +
               (r.behind
                 ? ` [${r.words.map((w) => `${w.text} ${pct(w.hidden)}`).join(", ")}] depth ${pct(r.depth)} letters ${r.letters.join(" ") || "none"}${r.hero ? " hero" : ""}`
                 : ""),
@@ -374,7 +396,7 @@ export function typeOps(
         ...(p.shadow
           ? { shadow: { color: p.shadow, sigma: r2(SHADOW.sigmaEm * size), dy: r2(SHADOW.dyEm * size) } }
           : {}),
-        ...(L.contrast ? contrastFor(size) : {}),
+        ...(L.contrast ? contrastFor(size, L.contrast) : {}),
         ...(p.look === "condensed" && lay!.font && L.behind
           ? { stroke: { color: CONDENSED_STROKE.color, width: r2(CONDENSED_STROKE.widthEm * size) } }
           : {}),
@@ -473,9 +495,8 @@ export function typeOps(
     ];
   }
 
-  function contrastFor(size: number): Partial<TextOp> {
-    const st = contrastStyle(p);
-    const c = st ? CONTRAST.styles[st] : undefined;
+  function contrastFor(size: number, st: string): Partial<TextOp> {
+    const c = CONTRAST.styles[st as ContrastStyle];
     if (!c) return {};
     return {
       ...(c.color ? { color: c.color } : {}),

@@ -289,11 +289,23 @@ describe("type automatic contrast", () => {
     ({ lines: [], lumaGrid: grid(v), ...extra }) as unknown as TypeProps;
   it("marks a line over a bright background, and not over a dark one", () => {
     const bright = lay();
-    markContrast(bright, [line], props(230));
-    expect(bright.lines[0].contrast).toBe(true);
+    markContrast(bright, [line], props(190));
+    expect(bright.lines[0].contrast).toBe("s1");
     const dark = lay();
     markContrast(dark, [line], props(40));
     expect(dark.lines[0].contrast).toBeUndefined();
+  });
+  it("scales the treatment: a small line gets the outline, a big one over a very bright sky the stronger shadow", () => {
+    const small = layoutFront([line], [], [], 1920, 1080);
+    expect(small.lines[0].capH).toBeLessThan(0.08 * 1080);
+    markContrast(small, [line], props(190));
+    expect(small.lines[0].contrast).toBe("s2");
+    const big = lay();
+    markContrast(big, [line], props(240));
+    expect(big.lines[0].contrast).toBe("s1strong");
+    const asked = lay();
+    markContrast(asked, [line], props(240, { contrast: "s3" }));
+    expect(asked.lines[0].contrast).toBe("s3");
   });
   it("leaves a block with its own shadow, or contrast=off, alone", () => {
     const a = lay();
@@ -326,6 +338,9 @@ describe("type tight framing, speech order", () => {
     expect(L.lines[1].baseline).toBeLessThanOrEqual(top(2));
     expect(L.lines[0].behind).toBe(false);
     expect(L.lines[2].behind).toBe(false);
+    // the small lines keep a title-safe margin
+    expect(L.lines[0].baseline - L.lines[0].capH).toBeGreaterThanOrEqual(0.05 * 1080 - 0.5);
+    expect(L.lines[2].baseline).toBeLessThanOrEqual(0.95 * 1080);
   });
   it("keeps the key word's place in speech order when it comes first or last", () => {
     for (const lines of [

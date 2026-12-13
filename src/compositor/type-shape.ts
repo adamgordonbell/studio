@@ -7,27 +7,34 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Composition } from "../types/composition";
+import { CARD_FONT, type PhotoCardProps } from "./photo-card";
 import { typeLineFont, type TypeProps } from "./type";
 import type { ShapedLine } from "./type-layout";
 
 /** The lines as drawn: editorial type is set in capitals. */
 export const typeText = (line: string): string => line.toUpperCase();
 
-/** Stamp `props.shaped` on every type entry (in place). One renderer run for the whole composition. */
+/** Stamp `props.shaped` on every type and photo-card entry (in place). One renderer run for the whole composition. */
 export function shapeTypeBlocks(composition: Composition, bin: string, fontsDir: string): void {
-  const entries = composition.layers.flatMap((l) => l.entries).filter((e) => e.component === "type");
+  const entries = composition.layers
+    .flatMap((l) => l.entries)
+    .filter((e) => e.component === "type" || e.component === "photo-card");
   if (!entries.length) return;
-  const request = entries.flatMap((e) => {
+  // each entry's lines as text in a font: a type block's per line, a photo card's all in CARD_FONT
+  const linesOf = (e: (typeof entries)[number]) => {
+    if (e.component === "photo-card")
+      return (e.props as unknown as PhotoCardProps).lines.map((text) => ({ text, font: CARD_FONT }));
     const p = e.props as unknown as TypeProps;
-    return p.lines
-      .map((l, i) => ({ l, font: typeLineFont(p, i) }))
-      .map(({ l, font }) => ({
-        font: font.file,
-        text: typeText(l.text),
-        trackingEm: font.trackingEm,
-        wordSpaceEm: font.wordSpaceEm,
-      }));
-  });
+    return p.lines.map((l, i) => ({ text: l.text, font: typeLineFont(p, i) }));
+  };
+  const request = entries.flatMap((e) =>
+    linesOf(e).map(({ text, font }) => ({
+      font: font.file,
+      text: typeText(text),
+      trackingEm: font.trackingEm,
+      wordSpaceEm: font.wordSpaceEm,
+    })),
+  );
   const dir = mkdtempSync(path.join(os.tmpdir(), "studio-type-"));
   try {
     const file = path.join(dir, "shape.json");
@@ -36,8 +43,8 @@ export function shapeTypeBlocks(composition: Composition, bin: string, fontsDir:
     const shaped = JSON.parse(out) as ShapedLine[];
     let i = 0;
     for (const e of entries) {
-      const p = e.props as unknown as TypeProps;
-      p.shaped = p.lines.map(() => shaped[i++]);
+      const p = e.props as { shaped?: ShapedLine[] };
+      p.shaped = linesOf(e).map(() => shaped[i++]);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

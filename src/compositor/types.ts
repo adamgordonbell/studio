@@ -202,6 +202,8 @@ export interface MatteRef {
   srcTimeMs: number;
   /** the picture op's crop, in the matte's pixels (the matte is smaller than the recording) */
   crop: Rect;
+  /** the matte is a still image (a grey PNG: a photo card's person, docs/photo-cards.md), not a frame of a video */
+  still?: boolean;
 }
 
 /** A flat colour in a rounded rect (a panel's background, the card behind a contained picture). */
@@ -386,6 +388,8 @@ export interface TextOp {
   stretch?: [number, number];
   /** [x0, x1]: shown fully left of x0, not at all right of x1, a linear ramp between (the wipe's soft edge) */
   wipe?: [number, number];
+  /** the fill as a linear ramp from `color` at `from` to this colour at `to` (layout px) */
+  gradient?: { color: string; from: [number, number]; to: [number, number] };
   layers?: OpLayer[];
   /** the mattes it sits behind ("person"): an occluder follows it (docs/layers.md) */
   behind?: string[];

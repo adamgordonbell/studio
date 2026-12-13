@@ -1,0 +1,71 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["google-genai", "Pillow", "cryptography<46"]
+# ///
+"""
+clean-plate: a photo with its person (or subject) taken out and the background filled in, by Gemini's image model.
+
+A photo card's background plate (docs/photo-cards.md): the card draws the person over it at a different depth,
+so where the person stood has to be background. src/tools/plate.ts runs this once per image and keeps the result
+by the image's hash. On its own:
+
+    clean-plate photo.jpg plate.png
+    clean-plate photo.jpg plate.png --model gemini-3-pro-image --prompt "Remove the dog; fill in the background."
+    clean-plate plate.png plate-nonear.png --mask near.png   # take out what the mask's white covers
+
+Writes the plate at the photo's own size. Needs GEMINI_API_KEY.
+"""
+import argparse
+import io
+import os
+import sys
+
+from google import genai
+from PIL import Image
+
+PROMPT = (
+    "Remove the person; fill in the background. Keep everything else exactly as it is: "
+    "same framing, same perspective, same lighting, same colours."
+)
+MASK_PROMPT = (
+    "The second image is a mask of the first. Remove everything under the mask's white area (leaves, branches, "
+    "people, any foreground object) and fill in the background behind it. Keep everything else exactly as it is: "
+    "same framing, same perspective, same lighting, same colours."
+)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    ap.add_argument("image")
+    ap.add_argument("out")
+    ap.add_argument("--model", default="gemini-3.1-flash-image")
+    ap.add_argument("--prompt")
+    ap.add_argument("--mask", help="a mask the size of the image: what its white covers is taken out")
+    a = ap.parse_args()
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        sys.exit("GEMINI_API_KEY is not set")
+    src = Image.open(a.image).convert("RGB")
+    client = genai.Client(api_key=key)  # kept: a client collected mid-call closes its connection
+    contents = [a.prompt or (MASK_PROMPT if a.mask else PROMPT), src]
+    if a.mask:
+        contents.append(Image.open(a.mask).convert("L").resize(src.size).convert("RGB"))
+    resp = client.models.generate_content(model=a.model, contents=contents)
+    for part in resp.candidates[0].content.parts if resp.candidates else []:
+        if getattr(part, "inline_data", None) and part.inline_data.data:
+            img = Image.open(io.BytesIO(part.inline_data.data)).convert("RGB")
+            # the model answers at its own size and often its own aspect: back to the photo's, by a cover crop
+            sw, sh = src.size
+            k = max(sw / img.width, sh / img.height)
+            img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
+            x, y = (img.width - sw) // 2, (img.height - sh) // 2
+            img.crop((x, y, x + sw, y + sh)).save(a.out)
+            return
+        if getattr(part, "text", None):
+            print(part.text, file=sys.stderr)
+    sys.exit("no image came back")
+
+
+if __name__ == "__main__":
+    main()

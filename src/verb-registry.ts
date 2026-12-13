@@ -327,6 +327,8 @@ export interface VerbDef {
   occupies?: string[];
   /** When active, suppress picture-in-picture overlay. */
   suppressesPip?: boolean;
+  /** `behind=` is the verb's own argument (photo-card: line numbers), not the mattes every verb may sit behind. */
+  ownBehind?: boolean;
   /** Component name used in composition entries, when it differs from the verb key. */
   component?: string;
 }
@@ -462,6 +464,129 @@ function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Ac
   } as Action;
 }
 
+const CARD_MOVES = ["zoom", "whip", "focus", "cut"] as const;
+/** depth= presets (src/compositor/photo-card.ts DEPTH has their numbers); "map" adds the photo's depth map */
+export const CARD_DEPTHS = ["flat", "soft", "strong", "extreme", "map"] as const;
+
+/** 1-based line numbers (`1`, `1,2`), all or none, as indexes. */
+function lineList(v: string, key: string, count: number): number[] {
+  if (v === "none") return [];
+  if (v === "all") return Array.from({ length: count }, (_, i) => i);
+  return v.split(",").map((x) => {
+    const n = Number(x);
+    if (!Number.isInteger(n) || n < 1 || n > count)
+      throw new Error(`photo-card ${key}= takes line numbers 1-${count}, all or none, got "${v}"`);
+    return n - 1;
+  });
+}
+
+/** frame=: "full", or `"x% y% w%"` of the image (left, top, width). */
+function parseFrame(v: string): "full" | [number, number, number] {
+  if (v === "full") return "full";
+  const k = v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((x) => (x.endsWith("%") ? Number(x.slice(0, -1)) / 100 : Number(x)));
+  if (k.length !== 3 || k.some((x) => !Number.isFinite(x) || x < 0 || x > 1) || k[2] <= 0)
+    throw new Error(`photo-card frame= takes full or "x% y% w%" of the image (left, top, width), got "${v}"`);
+  return [k[0], k[1], k[2]];
+}
+
+/** depth=: a preset name, or four numbers (plate, behind, person, front). */
+function parseDepth(v: string): string | [number, number, number, number] {
+  if ((CARD_DEPTHS as readonly string[]).includes(v)) return v;
+  const k = v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map(Number);
+  if (k.length !== 4 || k.some((x) => !Number.isFinite(x) || x < 0 || x > 3))
+    throw new Error(
+      `photo-card depth= takes ${CARD_DEPTHS.join(" | ")} or four numbers 0-3 (plate, behind, person, front), got "${v}"`,
+    );
+  return [k[0], k[1], k[2], k[3]];
+}
+
+/** `a..b` or `a` (then 1..a): two positive numbers. */
+function parseRange(v: string, key: string): [number, number] {
+  const parts = v.split("..").map((x) => Number(x.trim()));
+  const pair: number[] = parts.length === 1 ? [1, parts[0]] : parts;
+  if (pair.length !== 2 || pair.some((x) => !Number.isFinite(x) || x <= 0))
+    throw new Error(`photo-card ${key}= takes a..b (or one number), got "${v}"`);
+  return [pair[0], pair[1]];
+}
+
+/** `x,y` (fractions), or `"x% y%"`. */
+function parsePair(v: string, key: string, percent: boolean): [number, number] {
+  const xy = v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((x) => (percent && x.endsWith("%") ? Number(x.slice(0, -1)) / 100 : Number(x)));
+  if (xy.length !== 2 || xy.some((x) => !Number.isFinite(x)))
+    throw new Error(`photo-card ${key}= takes two numbers, got "${v}"`);
+  return [xy[0], xy[1]];
+}
+
+/**
+ * `photo-card media/fury.jpg "TYSON / FURY" behind=1 zoom=1..1.15 in=zoom out=whip` (docs/photo-cards.md): a still
+ * cut into layers by its person matte, the lines marked behind between the photo and the person, the rest in front,
+ * under one camera move. The image is the first word (no spaces in its path), the lines the rest.
+ */
+function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
+  const [src, ...rest] = (args._target ?? "").split(/\s+/).filter(Boolean);
+  const lines = rest
+    .join(" ")
+    .split("/")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  // the image is a file name (media names resolve to one before this: src/project.ts resolveMedia)
+  if (!src || !/\.(png|jpe?g|webp)$/i.test(src) || !lines.length)
+    throw new Error(
+      `photo-card needs an image (png, jpg, webp) and its lines: photo-card <image> "LINE / LINE" (docs/photo-cards.md)`,
+    );
+  if (lines.length > 4) throw new Error(`photo-card takes at most 4 lines, got ${lines.length}`);
+  // behind= names lines here (1-based), not mattes: `behind=1`, `behind=1,2`, `behind=none`; the first by default
+  const backLines = lineList(args.behind ?? "1", "behind", lines.length);
+  if (args.grade !== undefined && args.grade !== "on" && args.grade !== "off")
+    throw new Error(`photo-card grade= takes on | off, got "${args.grade}"`);
+  if (args.occlude !== undefined && args.occlude !== "readable" && args.occlude !== "bold")
+    throw new Error(`photo-card occlude= takes readable | bold, got "${args.occlude}"`);
+  if (args.fg !== undefined && args.fg !== "auto" && args.fg !== "off")
+    throw new Error(`photo-card fg= takes auto | off, got "${args.fg}"`);
+  if (args.subject !== undefined && args.subject !== "person" && args.subject !== "any")
+    throw new Error(`photo-card subject= takes person | any, got "${args.subject}"`);
+  if (args.blur !== undefined && args.blur !== "auto" && args.blur !== "off")
+    throw new Error(`photo-card blur= takes auto | off, got "${args.blur}"`);
+  return {
+    anchor,
+    verb: "photo-card",
+    src,
+    lines,
+    backLines,
+    ...definedOnly({
+      push: args.zoom ? parseRange(args.zoom, "zoom") : undefined,
+      in: oneOf(args, "in", CARD_MOVES, "photo-card"),
+      out: oneOf(args, "out", CARD_MOVES, "photo-card"),
+      blur: args.blur === "off" ? false : undefined,
+      depth: args.depth ? parseDepth(args.depth) : undefined,
+      big: args.big ? lineList(args.big, "big", lines.length) : undefined,
+      ramp: args.ramp === "off" ? "" : args.ramp,
+      grade: args.grade === "off" ? false : undefined,
+      subject: args.subject === "any" ? "any" : undefined,
+      fg: args.fg === "off" ? "off" : undefined,
+      occlude: args.occlude === "bold" ? "bold" : undefined,
+      plateFile: args.plate,
+      drift: args.drift ? parsePair(args.drift, "drift", false) : undefined,
+      zoomOrigin: args.origin ? parsePair(args.origin, "origin", true) : undefined,
+      frame: args.frame ? parseFrame(args.frame) : undefined,
+      matteFile: args.matte,
+      color: args.color,
+      shadow: args.shadow === "on" ? undefined : args.shadow,
+      stroke: args.stroke === "on" ? "#111111" : args.stroke === "off" ? undefined : args.stroke,
+      nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
+    }),
+  } as Action;
+}
+
 export const VERB_REGISTRY: Record<string, VerbDef> = {
   shot: {
     planning: "duration",
@@ -577,6 +702,16 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     maxDurationMs: 6000,
     occupies: ["text"],
     toAction: typeFromArgs,
+  },
+  "photo-card": {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 8,
+    defaultDurationMs: 2500,
+    occupies: ["text"],
+    suppressesPip: true,
+    ownBehind: true,
+    toAction: photoCardFromArgs,
   },
   confetti: {
     planning: "duration",
@@ -1045,7 +1180,7 @@ const VERB_ALIASES: Record<string, VerbAlias[]> = {
 };
 
 /** Verbs whose positional target is a media file (a folder, for `stack`). */
-const MEDIA_VERBS = new Set(["shot", "img", "overlay", "stack", "sfx", "badge", "logo"]);
+const MEDIA_VERBS = new Set(["shot", "img", "overlay", "stack", "sfx", "badge", "logo", "photo-card"]);
 
 /** Whether a cue's first argument names media: a media verb, or an alias (`card`, `fullscreen`) of only media verbs. */
 export function takesMedia(verb: string): boolean {
@@ -1055,7 +1190,7 @@ export function takesMedia(verb: string): boolean {
 }
 
 /** Cue arguments that name media whatever the verb (`name-card logo=…`, `info-card photo=…`); `none` is not a file. */
-export const MEDIA_ARGS = ["logo", "photo"];
+export const MEDIA_ARGS = ["logo", "photo", "matte", "plate"];
 
 /** Apply verb aliases: rewrite verb + args + directives. Returns null if no alias matched. */
 export function applyVerbAlias(

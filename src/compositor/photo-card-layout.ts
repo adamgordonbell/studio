@@ -1,0 +1,379 @@
+// Photo cards, the layout (docs/photo-cards.md): where a card's big lines go on its photo, once per card, in card
+// space (the frame's pixels with the camera at rest). The lines marked behind sit where the person's matte clips
+// them (the raised arms, the top of the head) and the rest go in front, staggered, clear of the face, as Diary of
+// a CEO's name cards do (TYSON behind the raised arm with its O hidden, FURY in front over the chest).
+//
+// Pure: the matte comes in as a coverage grid over card space (./photo-card.ts cardGrid, stamped at compile), the
+// metrics from the renderer's own shaper (`studio-render --shape`, as editorial type's: ./type-shape.ts).
+import type { PlacedLine, ShapedLine } from "./type-layout";
+import type { Rect } from "./types";
+
+/** The person over card space: w×h cells of `cell` px, 0-255 coverage. */
+export interface CardCoverage {
+  w: number;
+  h: number;
+  cell: number;
+  px: Uint8Array;
+}
+
+/**
+ * The numbers, one place. Measured on DOAC's TYSON / FURY and ANTHONY / JOSHUA cards (GfzOnhAAk48, 11.5-16.4 s;
+ * ~/sandbox/studio-next/reference/occlusion-reel clips 8-9): each name about half the frame wide, cap height
+ * 8-14% of the height, the second line set off sideways by 5-20% of the width; the behind line 9-26% hidden, one
+ * interior letter at most gone (TYSON's O, ANTHONY's H, JOSHUA's U), the first and last letters always seen.
+ */
+export const CARD = {
+  /** cap height, of H: tried from big to small (TYSON's is 14% with the frame pushed in) */
+  capMax: 0.24,
+  capMin: 0.08,
+  capStep: 0.01,
+  /** a line's ink at most this of W (a big= line: `widthBig`); TYSON is 55%, FURY 60% */
+  widthMax: 0.6,
+  widthBig: 0.72,
+  /** a line's ink this wide, of W, scores best: the references' half-frame names */
+  widthAim: 0.55,
+  /** kept this far inside what the camera shows at the end of its move, of H */
+  margin: 0.035,
+  /** a behind line's ink hidden by the person: the window (references 9-26%) and the aim */
+  hidden: [0.08, 0.28] as [number, number],
+  hiddenAim: 0.16,
+  /** a letter more than this covered is lost: at most one a word, never its first or last */
+  letterHidden: 0.5,
+  /** and no letter is covered more than this, so the word still reads (a blind judge read MONSTER with its E
+   *  mostly behind the head as "MONST R"); a card with no such placement falls back (photo-card.ts FALLBACKS) */
+  letterGone: 0.6,
+  /** occlude=bold, TYSON's O: one interior letter of a word of `boldMinLetters`+ may go to `boldGone`, every
+   *  other letter under `boldOthers` */
+  boldGone: 0.9,
+  boldOthers: 0.3,
+  boldMinLetters: 5,
+  /** the line's first and last letters are covered at most this much: the word's ends always read */
+  endMax: 0.25,
+  /** a front line may cover this much of the face box (grown by `faceGrow`) at most */
+  faceMax: 0.04,
+  faceGrow: 0.12,
+  /** the gap from one baseline to the next, in caps: at least, and beyond this it costs */
+  gapMin: 1.25,
+  gapFree: 2.4,
+  gapMax: 6,
+  /** a line may shrink to this much of the block's cap to fit the width */
+  shrinkMin: 0.55,
+  /** the sideways stagger between consecutive lines that reads as the reference's, of W */
+  stagger: [0.04, 0.24] as [number, number],
+  /** what a front line above the chin costs (a line over the chest reads as the references' do) */
+  aboveFaceCost: 4,
+  /** a front line crossed by the near layer: worth up to `nearAim` of its box, costly past `nearMax` */
+  nearBonus: 16,
+  nearAim: 0.25,
+  nearMax: 0.4,
+  /** the search grid, of W and H */
+  stepX: 0.02,
+  stepY: 0.01,
+  /** candidates kept per line (a beam) */
+  beam: 6,
+};
+
+export interface CardLayout {
+  lines: PlacedLine[];
+  /** per line, how much of its ink the person hides (behind lines), and its letters more than half hidden */
+  report: { text: string; behind: boolean; hidden: number; letters: string[] }[];
+  /** the cap height chosen, px */
+  capH: number;
+  /** no placement met the rules: the lines are stacked in the middle, in front */
+  fallback?: boolean;
+}
+
+/** Summed-area table of the grid, for the mean coverage of a rect. */
+function table(c: CardCoverage): Float64Array {
+  const t = new Float64Array((c.w + 1) * (c.h + 1));
+  for (let y = 0; y < c.h; y++) {
+    let row = 0;
+    for (let x = 0; x < c.w; x++) {
+      row += c.px[y * c.w + x] / 255;
+      t[(y + 1) * (c.w + 1) + x + 1] = t[y * (c.w + 1) + x + 1] + row;
+    }
+  }
+  return t;
+}
+
+/** Mean coverage of a rect (card px), by whole cells; outside the grid counts as uncovered. */
+function meanOf(c: CardCoverage, t: Float64Array, r: Rect): number {
+  const x0 = Math.max(0, Math.round(r.x / c.cell));
+  const y0 = Math.max(0, Math.round(r.y / c.cell));
+  const x1 = Math.min(c.w, Math.max(x0 + 1, Math.round((r.x + r.w) / c.cell)));
+  const y1 = Math.min(c.h, Math.max(y0 + 1, Math.round((r.y + r.h) / c.cell)));
+  const cells = Math.max(1, Math.round(r.w / c.cell)) * Math.max(1, Math.round(r.h / c.cell));
+  if (x1 <= x0 || y1 <= y0) return 0;
+  const W1 = c.w + 1;
+  const sum = t[y1 * W1 + x1] - t[y0 * W1 + x1] - t[y1 * W1 + x0] + t[y0 * W1 + x0];
+  return Math.min(1, sum / cells);
+}
+
+const overlapFrac = (a: Rect, b: Rect): number => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? (w * h) / Math.max(1, b.w * b.h) : 0;
+};
+
+/** The words of a shaped line, as glyph indexes (spaces split them). */
+function wordsOf(s: ShapedLine): number[][] {
+  const out: number[][] = [[]];
+  s.glyphs.forEach((g, i) => {
+    if (!g.ink) {
+      if (out[out.length - 1].length) out.push([]);
+    } else out[out.length - 1].push(i);
+  });
+  return out.filter((w) => w.length);
+}
+
+function inkSpanEm(s: ShapedLine): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const g of s.glyphs)
+    if (g.ink) {
+      lo = Math.min(lo, g.x + g.ink[0]);
+      hi = Math.max(hi, g.x + g.ink[0] + g.ink[2]);
+    }
+  return lo < hi ? [lo, hi] : [0, 1];
+}
+
+interface Cand {
+  line: PlacedLine;
+  hidden: number;
+  letters: string[];
+  score: number;
+}
+
+/**
+ * Lay out a card's lines in card space (W×H). `behind[i]`: line i goes behind the person. `visible` is the part of
+ * card space the camera shows all through its move; `face` and `person` are boxes in card space (or none).
+ */
+export function layoutCard(
+  shaped: ShapedLine[],
+  behind: boolean[],
+  cov: CardCoverage | undefined,
+  o: {
+    W: number;
+    H: number;
+    visible: Rect;
+    face?: Rect;
+    person?: Rect;
+    nudge?: ([number, number] | undefined)[];
+    /** each line's size against the others (a big surname: 1.4) */
+    scale?: number[];
+    /** no smaller than this: the widest line's ink at least this of W (a fallback pass lowers it) */
+    minWidth?: number;
+    /** the near layer's coverage, when the photo has one: a front line crossed by a little of it scores better */
+    near?: CardCoverage;
+    /** occlude=bold: one interior letter of a long behind word may be all but gone (CARD.boldGone) */
+    bold?: boolean;
+  },
+): CardLayout {
+  const { W, H } = o;
+  const t = cov ? table(cov) : undefined;
+  const coverOf = (r: Rect) => (cov && t ? meanOf(cov, t, r) : 0);
+  const nt = o.near ? table(o.near) : undefined;
+  const nearOf = (r: Rect) => (o.near && nt ? meanOf(o.near, nt, r) : 0);
+  const m = CARD.margin * H;
+  const vis = { x: o.visible.x + m, y: o.visible.y + m, w: o.visible.w - 2 * m, h: o.visible.h - 2 * m };
+  const face = o.face && {
+    x: o.face.x - CARD.faceGrow * o.face.w,
+    y: o.face.y - CARD.faceGrow * o.face.h,
+    w: o.face.w * (1 + 2 * CARD.faceGrow),
+    h: o.face.h * (1 + 2 * CARD.faceGrow),
+  };
+  const personCx = o.person ? o.person.x + o.person.w / 2 : W / 2;
+
+  /** Line i placed with cap `capH`, its ink's left edge at x and its baseline at y; scored, or undefined. */
+  const place = (i: number, capH: number, x: number, y: number, prev?: Cand): Cand | undefined => {
+    const s = shaped[i];
+    const size = capH / s.capEm;
+    const [lo, hi] = inkSpanEm(s);
+    const left = x - lo * size;
+    const xs = s.glyphs.map((g) => left + g.x * size);
+    const ink: Rect = { x, y: y - capH, w: (hi - lo) * size, h: capH };
+    if (ink.x < vis.x || ink.x + ink.w > vis.x + vis.w || ink.y < vis.y || y > vis.y + vis.h) return undefined;
+    const line: PlacedLine = {
+      size,
+      xs,
+      baseline: y,
+      capH,
+      inkL: ink.x,
+      inkR: ink.x + ink.w,
+      group: "upper",
+      behind: behind[i],
+    };
+    let score = 30 * (capH / H) - 8 * Math.abs(ink.w / W - CARD.widthAim * (o.scale?.[i] ?? 1));
+    // the glyphs' cover: the cap band over each letter's ink
+    const glyphCover = s.glyphs.map((g, k) =>
+      g.ink ? coverOf({ x: xs[k] + g.ink[0] * size, y: y - capH, w: g.ink[2] * size, h: capH }) : 0,
+    );
+    let area = 0;
+    let hiddenArea = 0;
+    s.glyphs.forEach((g, k) => {
+      if (!g.ink) return;
+      area += g.ink[2];
+      hiddenArea += g.ink[2] * glyphCover[k];
+    });
+    const hidden = area ? hiddenArea / area : 0;
+    const letters: string[] = [];
+    const inked = s.glyphs.map((g, k) => (g.ink ? k : -1)).filter((k) => k >= 0);
+    // the near layer is drawn over every line: it may cross a word's middle, never hide its ends
+    if (o.near) {
+      const glyphNear = (k: number) => {
+        const g = s.glyphs[k];
+        return g.ink ? nearOf({ x: xs[k] + g.ink[0] * size, y: y - capH, w: g.ink[2] * size, h: capH }) : 0;
+      };
+      for (const w of wordsOf(s))
+        if (glyphNear(w[0]) > CARD.endMax || glyphNear(w[w.length - 1]) > CARD.endMax) return undefined;
+    }
+    if (behind[i]) {
+      if (hidden < CARD.hidden[0] || hidden > CARD.hidden[1]) return undefined;
+      if (glyphCover[inked[0]] > CARD.endMax || glyphCover[inked[inked.length - 1]] > CARD.endMax) return undefined;
+      for (const w of wordsOf(s)) {
+        // one letter of a word at most is lost (TYSON's O), never its first or last
+        if (o.bold && w.length >= CARD.boldMinLetters) {
+          // bold: one interior letter up to boldGone, the rest under boldOthers
+          const order = [...w].sort((a, b) => glyphCover[b] - glyphCover[a]);
+          if (
+            glyphCover[order[0]] > CARD.boldGone ||
+            (order[1] !== undefined && glyphCover[order[1]] > CARD.boldOthers)
+          )
+            return undefined;
+        } else if (w.some((k) => glyphCover[k] > CARD.letterGone)) return undefined;
+        const lost = w.filter((k) => glyphCover[k] > CARD.letterHidden);
+        if (lost.length > 1 || lost.includes(w[0]) || lost.includes(w[w.length - 1])) return undefined;
+      }
+      score += 10 - 40 * Math.abs(hidden - CARD.hiddenAim) + 3 * (1 - y / H);
+      // one interior letter gone, as TY_SON: the word still reads and the person is plainly in front of it
+      const gone = inked.filter((k) => glyphCover[k] > CARD.letterHidden).length;
+      score += gone === 1 ? 3 : 0;
+      // and the lost letter better half gone than wholly: the more of it shows, the better the word reads
+      if (!o.bold) score -= 12 * Math.max(0, Math.max(...inked.map((k) => glyphCover[k])) - 0.6);
+      // the head or the raised arms clip it from below, as TYSON's: its middle above the face's middle
+      if (o.face && y - capH / 2 > o.face.y + o.face.h / 2) score -= 4;
+    } else {
+      const onFace = face ? overlapFrac(ink, face) : 0;
+      if (onFace > CARD.faceMax) return undefined;
+      score += 5 + 2 * Math.min(hidden, 0.5);
+      // crossed by the near layer, as FURY by the crowd's heads: a little reads as depth, a lot hides the word
+      const nc = nearOf(ink);
+      score += CARD.nearBonus * Math.min(nc, CARD.nearAim) - 2 * CARD.nearBonus * Math.max(0, nc - CARD.nearMax);
+      // a front line under the face, over the chest (FURY), rather than over the hair
+      if (o.face && ink.y < o.face.y + o.face.h * 0.9) score -= CARD.aboveFaceCost;
+    }
+    inked.forEach((k) => {
+      if (glyphCover[k] > CARD.letterHidden) letters.push(`${s.text[k] ?? "?"}(${k + 1})`);
+    });
+    if (prev) {
+      const gap = (y - prev.line.baseline) / Math.max(capH, prev.line.capH);
+      if (gap < CARD.gapMin) return undefined;
+      score -= Math.max(0, gap - CARD.gapFree);
+      const dx = Math.abs((ink.x + ink.w / 2 - (prev.line.inkL + prev.line.inkR) / 2) / W);
+      score += dx >= CARD.stagger[0] && dx <= CARD.stagger[1] ? 2 : -2 * Math.max(0, dx - CARD.stagger[1]) * 10;
+    }
+    return { line, hidden, letters, score };
+  };
+
+  for (let cap = CARD.capMax; cap >= CARD.capMin - 1e-9; cap -= CARD.capStep) {
+    const capH = cap * H;
+    // a line too wide at this size shrinks on its own (GORDON BELL under ADAM), down to `shrinkMin` of it
+    const capOf = (i: number) => {
+      const [lo, hi] = inkSpanEm(shaped[i]);
+      const wmax = (o.scale?.[i] ?? 1) > 1 ? CARD.widthBig : CARD.widthMax;
+      return Math.min(capH * (o.scale?.[i] ?? 1), (wmax * W * shaped[i].capEm) / (hi - lo));
+    };
+    if (shaped.some((_, i) => capOf(i) < CARD.shrinkMin * capH * (o.scale?.[i] ?? 1))) continue;
+    if (o.minWidth !== undefined) {
+      const widest = Math.max(
+        ...shaped.map((s, i) => {
+          const [lo, hi] = inkSpanEm(s);
+          return ((hi - lo) * capOf(i)) / s.capEm;
+        }),
+      );
+      if (widest < o.minWidth * W) break;
+    }
+    let beams: { lines: Cand[]; score: number }[] = [{ lines: [], score: 0 }];
+    for (let i = 0; i < shaped.length; i++) {
+      const next: { lines: Cand[]; score: number }[] = [];
+      for (const b of beams) {
+        const prev = b.lines[b.lines.length - 1];
+        const ci = capOf(i);
+        const y0 = prev ? prev.line.baseline + CARD.gapMin * Math.max(ci, prev.line.capH) : vis.y + ci;
+        const y1 = prev ? Math.min(vis.y + vis.h, prev.line.baseline + CARD.gapMax * ci) : vis.y + vis.h;
+        const found: Cand[] = [];
+        for (let y = y0; y <= y1; y += CARD.stepY * H)
+          for (let x = vis.x; x <= vis.x + vis.w; x += CARD.stepX * W) {
+            const c = place(i, ci, x, y, prev);
+            if (c) found.push(c);
+          }
+        found.sort((a, b2) => b2.score - a.score);
+        for (const c of found.slice(0, CARD.beam)) next.push({ lines: [...b.lines, c], score: b.score + c.score });
+      }
+      next.sort((a, b2) => b2.score - a.score);
+      beams = next.slice(0, CARD.beam);
+      if (!beams.length) break;
+    }
+    const best = beams
+      .filter((b) => b.lines.length === shaped.length)
+      .map((b) => {
+        // the block centred on the person, as the references are
+        const l = Math.min(...b.lines.map((c) => c.line.inkL));
+        const r = Math.max(...b.lines.map((c) => c.line.inkR));
+        return { ...b, score: b.score - (6 * Math.abs((l + r) / 2 - personCx)) / W };
+      })
+      .sort((a, b2) => b2.score - a.score)[0];
+    if (best) return finish(best.lines, capH);
+  }
+
+  // nothing met the rules: stacked in the middle of what is shown, every line in front
+  const capH = CARD.capMin * 1.6 * H;
+  const lines = shaped.map((s, i) => {
+    const size = capH / s.capEm;
+    const [lo, hi] = inkSpanEm(s);
+    const x = vis.x + (vis.w - (hi - lo) * size) / 2;
+    const y = vis.y + vis.h / 2 + (i - (shaped.length - 1) / 2) * 1.4 * capH + capH / 2;
+    return {
+      line: {
+        size,
+        xs: s.glyphs.map((g) => x - lo * size + g.x * size),
+        baseline: y,
+        capH,
+        inkL: x,
+        inkR: x + (hi - lo) * size,
+        group: "upper" as const,
+        behind: false,
+      },
+      hidden: 0,
+      letters: [],
+      score: 0,
+    };
+  });
+  return { ...finish(lines, capH), fallback: true };
+
+  function finish(cands: Cand[], capH: number): CardLayout {
+    const lines = cands.map((c, i) => {
+      const n = o.nudge?.[i];
+      if (!n) return c.line;
+      const dx = n[0] * W;
+      const dy = n[1] * H;
+      return {
+        ...c.line,
+        xs: c.line.xs.map((x) => x + dx),
+        baseline: c.line.baseline + dy,
+        inkL: c.line.inkL + dx,
+        inkR: c.line.inkR + dx,
+      };
+    });
+    return {
+      lines,
+      capH,
+      report: cands.map((c, i) => ({
+        text: shaped[i].text,
+        behind: c.line.behind,
+        hidden: c.hidden,
+        letters: c.letters,
+      })),
+    };
+  }
+}

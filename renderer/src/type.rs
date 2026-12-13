@@ -201,6 +201,17 @@ pub fn draw(canvas: &Canvas, fonts: &mut Fonts, t: &TextRun) -> Result<()> {
     }
     let mut paint = Paint::new(color::parse(&t.color), None);
     paint.set_anti_alias(true);
+    if let Some(g) = &t.gradient {
+        #[allow(deprecated)]
+        paint.set_shader(skia_safe::gradient_shader::linear(
+            (Point::new(g.from[0], g.from[1]), Point::new(g.to[0], g.to[1])),
+            &[color::parse(&t.color).to_color(), color::parse(&g.color).to_color()][..],
+            None,
+            TileMode::Clamp,
+            None,
+            None,
+        ));
+    }
     canvas.draw_glyphs_at(&t.glyphs, pts.as_slice(), (0.0, t.y), &font, &paint);
     canvas.restore_to_count(saved);
     if let Some([x0, x1]) = t.wipe {

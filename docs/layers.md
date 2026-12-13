@@ -191,6 +191,14 @@ misses the frame's small zoom. The `.balanced` edge is smooth, and the glasses a
 - **Flicker.** In consecutive frames of the clip, through fast head movement, the cap edge holds with no halo and no
   shimmer. This was judged by eye; there is no metric.
 
+## Stills
+
+A photo card's photo has a matte of its own: one grey PNG from Vision at `.accurate`, keyed by the image's hash
+([photo-cards.md](photo-cards.md)). Its occluder carries `matte.still: true`, and `draw.rs` reads both the photo and
+the matte from its still cache rather than the decode pool, so the native preview draws the cut-out too. The card
+makes its occluders itself, inside its own opacity layers (its motion blur draws the card several times), rather
+than through `insertOccluders`.
+
 ## Limits
 
 - **The person is cut out in front of everything between their picture and the layer marked behind.** For example,

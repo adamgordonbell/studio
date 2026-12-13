@@ -1,0 +1,263 @@
+# Photo cards
+
+A photo card is a still photo cut into layers, with big lines placed between them and one camera move over the
+whole card that carries each layer at its own depth. The model is Diary of a CEO's name cards. In TYSON / FURY,
+the first name sits behind the boxer's raised arm with its O hidden and the surname sits in front over his chest.
+The card comes in fast and blurred, pushes in while it holds, and leaves fast. As the camera pushes, the layers
+move apart: the background lags, the line behind lags the person and the line in front runs ahead of it, so the
+card reads as a 2.5D move past cut-outs rather than a zoom on a flat photo. Only the native engine draws photo cards (the default). Remotion leaves
+them out and says so.
+
+```
+I'm **Adam** Gordon-Bell
+> [1]: photo-card cards/race-6689.jpg "ADAM / GORDON BELL" big=2 in=whip out=whip
+```
+
+The card covers the frame. It hides captions and the picture-in-picture while it is up, as `title-card` does.
+
+## Writing a card
+
+The image comes first. It is a media name like any other (`cards/runner` finds `media/cards/runner.jpg`), and its
+path cannot contain spaces. The lines follow in quotes with `/` between them, top to bottom, at most four. They are
+set in capitals. Without `dur=`, a card holds 2.5 s.
+
+| Argument       | Does                                                                                                                                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `behind=`      | the lines that go behind the person, counted from 1: `behind=1` (the default), `behind=1,2`, `behind=all`, `behind=none`. On this verb it names lines, not mattes                                                                                                   |
+| `zoom=`        | the camera's push over the card, `a..b` (default `1..1.2`), at the person's depth. One number `b` means `1..b`                                                                                                                                                      |
+| `depth=`       | each layer's share of the move: `flat`, `soft`, `strong` (the default), `extreme` or `map` (`strong`, the plate moved by its depth map), or four numbers for the plate, the lines behind, the person and the lines in front (`depth="0.5 0.75 1 1.35"`, `strong`'s) |
+| `big=`         | lines set 1.4× the others, counted from 1 (`big=2`: a big surname, as FURY under TYSON)                                                                                                                                                                             |
+| `plate=`       | a background plate that replaces the made one: the photo without its person, at the photo's size                                                                                                                                                                    |
+| `subject=any`  | Vision's subject lift instead of its person segmentation, for a photo whose subject is an object or an animal                                                                                                                                                       |
+| `ramp=`        | the lines' fill fades from white at the cap line to this at the baseline (default `#C8C8C8`; `ramp=off`, and none with `color=`)                                                                                                                                    |
+| `grade=off`    | no darker grade or vignette on the photo                                                                                                                                                                                                                            |
+| `in=`          | the entrance: `zoom` (the default: it rushes in from 1.5× and settles), `whip` (up from below), `focus` (it sharpens out of a blur, settling from 108%) or `cut`                                                                                                    |
+| `out=`         | the exit: `zoom` (the default: it rushes on to 1.6× and fades), `whip` (off to the left), `focus` (it blurs and fades) or `cut`                                                                                                                                     |
+| `blur=off`     | no motion blur                                                                                                                                                                                                                                                      |
+| `drift=`       | the camera's drift over the card, as fractions of the frame's width and height (default `-0.02,-0.015`: up and to the left, as DOAC's), at the person's depth; the plate's is kept to what leaves the frame covered                                                 |
+| `occlude=bold` | one interior letter of a 5+ letter behind word may be hidden up to 90% (TYSON's O); the default keeps every letter under 60%                                                                                                                                        |
+| `fg=`          | the near layer: `auto` (the default: drawn when it crosses the lines) or `off`                                                                                                                                                                                      |
+| `frame=`       | the crop: `full` (the whole photo) or `"x% y% w%"` of it (left, top, width). Default: framed on the person, a medium shot                                                                                                                                           |
+| `origin=`      | the zoom's centre in the frame, `origin="40% 30%"` (default: the face, else the top of the person)                                                                                                                                                                  |
+| `matte=`       | a mask image that replaces Vision's person matte: its alpha if it has one, else its luma. White is the person                                                                                                                                                       |
+| `color=`       | CSS colour of the lines (default white)                                                                                                                                                                                                                             |
+| `shadow=`      | the lines' soft shadow colour, or `off` (default black at 45%)                                                                                                                                                                                                      |
+| `stroke=`      | an outline round each letter in this colour; `stroke=on` is near-black                                                                                                                                                                                              |
+| `nudge=`       | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.02,0/0,-0.03"`                                                                                                                                                          |
+
+## The matte
+
+Compile runs Apple Vision's person segmentation on the photo at `.accurate`. A still is one frame, so this takes
+about a second, and the slow level costs nothing that matters. Vision's face rectangles are measured in the same
+pass (`scripts/person-matte-still.swift`, run by `src/tools/still-matte.ts`).
+
+- **Cache.** The matte is a grey PNG at the image's own size, with the person's coverage in luma. It is kept with a
+  JSON of the image's size, the box of pixels at least half covered and the face boxes, under the project's
+  analysis cache, keyed by a hash of the image's bytes: `<hash>.person.still.png` and `.json`. A renamed image keeps
+  its matte, and an edited one gets a new matte. A mask given with `matte=` is kept under its own hash
+  (`<hash>.person.user-<mask hash>.*`).
+- **Stamped on the entry.** `src/photo-cards.ts` writes `props.matte` (the PNG's public path and the boxes) and
+  `props.grid`. The grid is the person's coverage over card space, in 10 px cells, read through the card's crop,
+  which the layout scores against.
+- **Subject lift.** `subject=any` runs `VNGenerateForegroundInstanceMaskRequest` (macOS 14) instead: every
+  foreground instance, whatever it is. On a person it is often cleaner than the person segmentation (it took only
+  the front runner where segmentation took the runner behind too), and it is kept as `<hash>.subject.still.*`.
+- **Not on a Mac.** The card is one plane with every line in front, and compile says why.
+
+## The plate
+
+The person moves at a different depth from the background, so where the person stood has to be background: a
+clean plate. `src/tools/plate.ts` makes one per photo, kept by the image's hash in the analysis cache.
+
+- **Gemini.** `scripts/clean-plate` (a uv script) sends the photo to Gemini's image model with "Remove the person;
+  fill in the background", and keeps the answer, cover-cropped back to the photo's size, as `<hash>.plate.png`.
+  About 15 s, once. It needs `GEMINI_API_KEY` ([.env.example](../.env.example)). The model removes everyone, so a
+  second runner the matte also covers goes from the plate and stays on the person layer.
+- **Without it** (no key, no uv, or the call failed): each masked run of each row is filled with a ramp between the
+  colours beyond it, at an eighth of the size, smoothed down the columns, blurred, scaled up and merged through the
+  grown matte (`<hash>.plate-blur-<matte hash>.png`). A soft stretch of the background, with none of the person's
+  colour. It shows only where the parallax uncovers it, under the plate's depth of field.
+- **`plate=`** uses a plate made some other way.
+
+## How a card is laid out
+
+The layout is done once per card, in card space: the frame's pixels with the camera at rest
+(`src/compositor/photo-card-layout.ts`, constants in `CARD`).
+
+- **The crop: auto-framing.** DOAC's cards are medium shots: TYSON's face is about 17% of the frame's height,
+  its middle in the upper third, his body off the bottom edge. `coverCrop` crops and zooms the photo to the same:
+  the face 17% of the height, its middle at a third, centred sideways (constants in `FRAMING`). Without a face, the
+  person's box fills 85% of the height. The crop stays inside the image and is never narrower than 35% of it, so a
+  small face in a big photo is not blown up past that. `frame=full` keeps the whole photo; `frame="x% y% w%"`
+  names the crop (left, top, width, of the image). A wide finish-line shot (SUE_6689, a 150 px face in 3200 px)
+  becomes a waist-up shot.
+- **The type.** Montserrat Black, all capitals, tracked tight (−0.04 em, the letters nearly touching), white with a
+  soft shadow. Every line has the same cap height, from 24% of the frame's height down to 8% (bigger wins). A line
+  wider than 60% of the frame (72% for a `big=` line) shrinks on its own, down to 55% of the others' size, and a
+  line near 55% of the width (TYSON's) scores best.
+- **Behind lines.** A behind line is placed where the person's matte hides 8–28% of its ink, aiming for 16%. The
+  references hide 9–26%. At most one letter of a word may be more than half hidden, and never the word's first or
+  last letter; one such letter scores better than none (TY_SON), and the less of it hidden the better. No letter
+  may be more than 60% covered, so the word still reads. This is the default because readability wins over depth.
+- **`occlude=bold`.** TYSON's O is all but gone, and that reads as depth. With `occlude=bold`, one interior letter
+  of a behind word of five or more letters may be hidden up to 90%; every other letter of it stays under 30%, and
+  its first and last letters show. Shorter words keep the default rule. The fallbacks below still apply.
+- **Fallbacks.** When no placement keeps the lines behind readable, the card tries, in order: the other line
+  behind; the same lines smaller, down to the widest line at 45% of the width (the first try stops at 50%); the
+  other line smaller; and last, every line in front (`FALLBACKS` in `photo-card.ts`). Each try searches every
+  height in the frame. The one used is printed on stderr: `photo-card 2.24s "MONSTER / OF MAZINAW": no readable
+placement as asked, so every line in front`. Behind a head alone, a big word usually cannot keep 40% of each
+  letter, so such a card ends with its lines in front rather than shipping "MONST R". The line's first and last letters are at most a quarter covered. It prefers to sit high, with its
+  middle above the face's middle, so the head or the raised arms clip it from below. TYSON's O, ANTHONY's H and
+  JOSHUA's U are hidden the same way.
+- **Front lines.** A front line may not cover the face (the face box, grown by 12%). It costs to put one above the
+  chin, so a front line lands over the chest, as FURY does.
+- **Between lines.** Consecutive baselines are at least 1.25 caps apart, and gaps past 2.4 caps cost a little. A
+  sideways stagger of 4–24% of the width is preferred. The block is pulled towards the person's middle.
+- **What the camera shows.** Every line stays 3.5% inside the part of the card the camera shows through the whole
+  hold, so the push never crops a word. The entrance and exit are too quick to read in and may crop.
+- **The search.** The search tries cap sizes from big to small. For each size it searches every line on a grid
+  (2% of W by 1% of H), top to bottom, keeping the best 6 partial blocks. The first size where every line meets the
+  rules wins. If none does, the lines stack in the middle, in front. `STUDIO_TYPE_DEBUG=1` prints each card's cap,
+  and for each line how much is hidden and which letters.
+
+## The camera, the depth and the motion blur
+
+`src/compositor/photo-card.ts` (constants in `MOVE`, `DEPTH` and `LOOK`) runs one camera, and each layer takes its
+share of it: at depth `k`, `p' = o + (p − o)·s_k + d_k`, all about the same centre.
+
+- **The push.** The person's scale goes linearly from `zoom=`'s first value to its second over the card, with the
+  drift. A layer at depth `k` scales by `1 + (s − 1)·k` and drifts `k` times as far. The plate's drift is kept to
+  what leaves the frame covered.
+- **The depths.** `strong` is plate 0.5, lines behind 0.75, person 1, lines in front 1.35. Over a 1..1.2 push the
+  plate grows 10%, the line behind 15%, the person 20% and the line in front 27%. The person slides across the
+  line behind and the line in front sweeps over the person, so which letters are hidden changes during the hold.
+  `soft` is 0.75 / 0.9 / 1 / 1.15, `extreme` 0.3 / 0.6 / 1 / 1.6, `flat` is one plane. `map` is `strong` with the
+  plate cut by its depth map (below).
+- **What DOAC does.** TYSON / FURY, tracked over the hold (frames 18 to 51 at 24 fps): the photo grows 1.27 about a
+  point near the raised gloves and drifts up and to the left, FURY (in front) grows 1.25 and TYSON (behind) 1.19,
+  and on the exit zoom FURY reaches 1.40 against TYSON's 1.30. The photo is one plane there: no plate, so the
+  background moves with the boxer. `strong` keeps that order for the lines and widens the spread, and adds the
+  plate lagging behind.
+- **The entrance and exit** multiply into it, each layer by its depth too: a zoom entrance starts the lines in front
+  bigger than the plate. `zoom` and `focus` fade over 0.07 s in and 0.1 s out; `whip` slides with no fade. A whip
+  carries each layer `1 + (k − 1)/2` times, so the layers separate along the whip, and its distance is set so the
+  slowest layer still clears the frame. The entrance takes 0.3 s (ease out) and the exit 0.25 s (ease in). DOAC's
+  take 6 frames and 4 frames at 24 fps.
+- **Depth of field.** The plate is blurred by 0.22% of the frame's height (2.4 px at 1080p), so the person is what
+  is sharp. A focus entrance or exit defocuses every layer.
+- **Motion blur.** Each layer's travel across the shutter (270° of a frame, a heavy smear like the references') is
+  measured on its own. When the fastest moves more than 2 px, the card is drawn at N instants across the shutter,
+  one per 7 px of the fastest layer's travel, at most 12. Each instant goes in an opacity layer of `1/(k+1)` over
+  the ones before, which averages them. Each layer at each instant is also blurred by its share of its own smear (a
+  box of that width), so the copies join, and the lines in front, which travel furthest, smear most. A zoom smears
+  radially, from nothing at its centre to most at the edges, and a whip along its path. A still frame draws the
+  card once.
+- **The look.** The plate and the person are graded darker (exposure −0.45, contrast 1.12, saturation 0.88, the
+  renderer's `look` effect) with a vignette over the plate (a still with alpha, 72% black at the corners). The lines
+  fill with a ramp from white at the cap line to `#C8C8C8` at the baseline (a text op's `gradient`).
+
+## Depth-map parallax (`depth=map`)
+
+With `depth=map` the plate is not one plane. Near parts of the background (the trail at the runner's feet, the
+crowd) move more than far parts (the trees, the sky), and the person and the lines move as with `strong`.
+
+- **The depth.** `scripts/depth-map` runs Depth Anything V2 (Base) through Hugging Face transformers on the CPU, on
+  the clean plate, not the photo, because the person is a layer of its own. It writes a grey PNG at the plate's size,
+  white near (`<plate hash>.depth-depth-anything-v2-base.png`). One image takes about a minute on the Intel i9,
+  model load included, once; the model downloads (390 MB) on first use. torch 2.2.2 is the last with Intel Mac
+  wheels, so the script pins it and Python 3.12. Apple's Depth Pro was the other candidate: it is a 1.9 GB model
+  and slower on a CPU, for edges a soft plate does not need.
+- **Slices, not a mesh.** `src/tools/depth-map.ts` cuts the depth into 5 nested masks at its sextiles (each
+  "nearer than this"), feathered over 6% of the depth's range, at half the plate's size. The card draws the plate
+  whole at the far depth, then each slice over it as the plate through its mask (an occluder with a still matte, as
+  the person is), nearer slices at nearer depths (`sliceDepth`: 0.8 × the plate's depth at the far end, 35% of the way to the person's at the near end; with `strong`, the trees take 0.4 of the person's move and the near ground 0.675). No new renderer op: six plate draws instead of one.
+- **No tearing.** The whole plate is always under the slices, so where a slice moves off what was under it the
+  plate shows, a little displaced, never a hole. What a slice's soft edge shows as it moves is a slight doubling,
+  under the plate's depth of field. A first try at 0.3 to 0.85 doubled a sapling's stem at the end of the hold, so
+  the spread is kept small. The slices take the hold's parallax only: the entrance's and exit's zoom and whip move
+  them together, at the far depth, where their copies would otherwise part.
+- **Cost.** The slices multiply the plate's draws by 6 per instant, so a moving frame costs more.
+- **Without uv**, or if the model fails, the plate is one plane and compile says why.
+
+## The near layer (`fg=`)
+
+DOAC's FURY is crossed by the crowd's heads and cameras in front of it: a third plane, nearer than the type. A card
+gets one from the photo's own depth map (`scripts/depth-map` on the photo, not the plate) and its person matte
+(`ensureNearMatte` in `src/tools/depth-map.ts`):
+
+- **What is near.** Pixels nearer than the person by 15% of the depth's range anywhere (a branch over the lens),
+  or by 6% in the lower band (below 55% of the height) or the side bands (20% of the width each side). The
+  person's depth is the median over the main person: the matte's connected part under the largest face, which is
+  never near, so their own hands stay with them. Worked at a quarter size, feathered, scaled back up, and kept by
+  the depth's and the matte's hashes. Under 0.4% of the image, there is none.
+- **Drawn last.** Over the front lines, the photo through the near mask, at the most parallax (1.5 with
+  `strong`, scaled with the other presets), a little soft. The person is then drawn through their matte less the
+  near mask, and the plate with the near objects taken out as well, so nothing is drawn twice and the leaves leave
+  no copy behind as they move ahead. Gemini fills what the near mask covers (`scripts/clean-plate --mask`), and its
+  answer is merged over the plate only there, so the rest of the plate is unchanged; it is kept as
+  `<plate hash>.plate-nonear-<near hash>.png`. Without Gemini it is the stretch fill of [The plate](#the-plate).
+- **Only when it matters.** With `fg=auto` (the default) it is drawn when it covers at least 1% of the frame's
+  area inside the lines' boxes (`FG`); `STUDIO_TYPE_DEBUG=1` prints the share. The layout knows the near layer: a
+  front line crossed by up to a quarter of it scores better, past 40% costs, and no word's first or last letter
+  may be more than a quarter under it. `fg=off` turns it off.
+- **Which photos.** The race photos of Adam have no foreground: the spectators in the finish shots are behind
+  him by the depth. The demo's fourth card uses a trail shot from the photographer's other folder (SUE_4447), with
+  leaves between the lens and the runner; they cross TRAIL's T and RUNNERS' R.
+
+## What it draws
+
+At a frame, each instant of a card is:
+
+```
+picture   the plate (still, its depth's transform; graded, soft)
+occluder  depth=map: each slice, the plate through its depth mask, far to near
+picture   the vignette (still with alpha, the whole frame)
+text      the behind lines (their depth's transform, the ramp)
+occluder  the photo again through its still matte (matte.still: a PNG), at the person's depth
+text      the front lines (their depth's transform, the ramp)
+occluder  fg: the photo through the near mask, at the near depth
+```
+
+The occluder is the one from [layers.md](layers.md) (`renderer/src/layers.rs`), with the matte read once as a still
+image instead of decoded from a matte video. In `draw.rs`, an occluder whose matte is `still` gets both its photo
+and its matte from the still cache, so the export and the native preview draw it the same way. For a recording's
+occluder, the preview has no mattes and leaves the layer in front. A card's text ops come from the renderer's own
+shaping (`studio-render --shape`), stamped before the draw list is written, as editorial type's are. The native
+preview now shapes too (`src/commands/preview-native.ts`), so it shows cards and type blocks.
+
+## Cost
+
+- **Analysis.** About a second per photo, once (Intel i9; 0.6–1.0 s for three photos at 1376×768 and 1920×1080).
+- **Layout.** A few tens of milliseconds per card, once per draw list.
+- **Plate.** About 15 s per photo with Gemini, once; the fallback well under a second.
+- **Rendering.** The 33 s demo with three cards renders at 19 fps at 1080p on the Radeon Pro 5500M, all 992 frames
+  in 52 s (35.5 fps before the depth: the plate's blur and grade and the person's grade cost per instant). A held
+  frame is a plate, a vignette, one cut-out and two text runs. A moving frame repeats that per instant.
+
+## Demo
+
+`~/sandbox/studio-next/projects-cards/kubecon-cards/kubecon-cards.md` is the KubeCon promo
+(`examples/kubecon-promo`) with three cards. The renders and sheets are in `~/sandbox/studio-next/share/`:
+`photo-cards-v4b-720p.mp4` (the near layer's plate without the leaves), `photo-cards-occlude-bold.jpg` (card A,
+the default against `occlude=bold`), `photo-cards-v4-720p.mp4` and `photo-cards-v4-vs-doac.jpg` (the fallbacks and
+the near layer; v3's,
+`photo-cards-v3-720p.mp4` and `photo-cards-v3-vs-doac.jpg`, added auto-framing and DOAC's type scale; v2's are
+`photo-cards-v2-720p.mp4` and `photo-cards-v2-vs-doac.jpg`) (card B against TYSON / FURY, frame by frame across the
+entrance, the hold and the exit), and `photo-cards-layered-vs-depthmap.mp4` / `.jpg` / `-detail.jpg` (card A with
+`depth=strong` against `depth=map`; the detail crops the background, where they differ). The first version's are `photo-cards-demo-720p.mp4`, `photo-cards-sheet.jpg` and
+`photo-cards-vs-doac.jpg`.
+
+- **MONSTER / OF MAZINAW.** Adam on the trail at the Monster of Mazinaw 30K (race photographer's SUE_4482). The cue
+  is `in=zoom out=zoom`.
+- **ADAM / GORDON BELL.** Adam at the finish, flags behind (SUE_6689). The cue is `in=whip out=whip big=2`.
+- **KUBECON / SALT LAKE CITY.** A generated edit of an Adam frame on a keynote stage. The cue is
+  `in=focus zoom=1..1.18`.
+
+## Not done yet
+
+- **Layout at rest.** The lines are laid out with every layer at rest. With depth, what the person hides of a
+  behind line changes over the hold; the layout does not check the end of the hold.
+- **A narrow head.** Behind a head alone (no raised arms) a big word loses most of a letter, so such a photo falls
+  back to every line in front: readable, with less depth. Raised arms, as TYSON's, hide a letter's middle and keep
+  its edges.

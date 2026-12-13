@@ -26,6 +26,8 @@ const TARGETS: Record<string, string> = {
   theme: "corporate",
   logo: "logo.png",
   gauge: "",
+  stat: '"3.2x"',
+  "title-style": '"x" style=chapter',
   "photo-card": 'p.jpg "A / B"',
 };
 

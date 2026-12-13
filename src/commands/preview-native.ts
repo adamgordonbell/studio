@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sourcesIn } from "../compositor/evaluate";
+import { shapeTitleBlocks } from "../compositor/titles-shape";
 import { shapeTypeBlocks } from "../compositor/type-shape";
 import { span } from "../lib/trace";
 import { getOutDir, publicDirFor } from "../paths";
@@ -61,11 +62,14 @@ function updatePreviewList(
 ): PreviewUpdate {
   const propsPath = propsFor(projectDir, "proxy");
   const composition = JSON.parse(readFileSync(propsPath, "utf-8")) as Composition;
-  // editorial type and photo cards are laid out from the renderer's own shaping, as for a render
+  // text the renderer shapes before it is drawn, as a render does (src/render/native.ts): editorial type, photo
+  // cards, and stat counters, title cards and lower thirds
   const bin = nativeBinaryPath(ROOT);
   if (existsSync(bin))
-    span("shape type", () => {
-      shapeTypeBlocks(composition, bin, path.join(ROOT, "src", "renderer", "fonts"));
+    span("shape text", () => {
+      const fonts = path.join(ROOT, "src", "renderer", "fonts");
+      shapeTypeBlocks(composition, bin, fonts);
+      shapeTitleBlocks(composition, bin, fonts);
     });
   const f = files(outDir);
   const u = span("preview draw list", () => list.update({ composition, decks: {} }));

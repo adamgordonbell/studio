@@ -94,7 +94,9 @@ The layout is done once per card, in card space: the frame's pixels with the cam
 - **The type.** Montserrat Black, all capitals, tracked tight (−0.04 em, the letters nearly touching), white with a
   soft shadow. Every line has the same cap height, from 24% of the frame's height down to 8% (bigger wins). A line
   wider than 60% of the frame (72% for a `big=` line) shrinks on its own, down to 55% of the others' size, and a
-  line near 55% of the width (TYSON's) scores best.
+  line near 55% of the width (TYSON's) scores best. On a portrait frame (`FRAME 9:16`) the sizes are of its width
+  instead, the short side, so the lines still fit; when nothing fits the rules and the lines stack in front in the
+  middle, the widest is kept within 60% of what the camera shows.
 - **Behind lines.** A behind line is placed where the person's matte hides 8–28% of its ink, aiming for 16%. The
   references hide 9–26%. At most one letter of a word may be more than half hidden, and never the word's first or
   last letter; one such letter scores better than none (TY_SON), and the less of it hidden the better. No letter

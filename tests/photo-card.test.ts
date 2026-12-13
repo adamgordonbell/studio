@@ -148,6 +148,23 @@ describe("photo-card layout", () => {
     const lay = layoutCard([shaped("A NAME"), shaped("SURNAME")], [false, false], undefined, { W, H, visible });
     expect(lay.lines.every((l) => !l.behind)).toBe(true);
   });
+  it("on a 9:16 frame keeps every line inside the width, found or fallen back", () => {
+    const pv = { x: 0, y: 0, w: 1080, h: 1920 };
+    for (const behind of [
+      [false, false],
+      [true, false],
+    ]) {
+      const lay = layoutCard([shaped("MONSTER"), shaped("OF MAZINAW")], behind, undefined, {
+        W: 1080,
+        H: 1920,
+        visible: pv,
+      });
+      for (const l of lay.lines) {
+        expect(l.inkL).toBeGreaterThanOrEqual(0);
+        expect(l.inkR).toBeLessThanOrEqual(1080);
+      }
+    }
+  });
 });
 
 describe("photo-card occlude=bold", () => {

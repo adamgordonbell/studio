@@ -27,6 +27,10 @@ export interface CameraDepth {
   /** how far each plane has drifted, fractions of the frame's width and height */
   personShift: [number, number];
   bgShift: [number, number];
+  /** the near layer's scale and drift (a mic arm in front of the person): as far past the person's as the room's
+   *  falls short of it, so `parallax=0.3` moves it 1.3× the person (docs/parallax.md § Near) */
+  nearScale: number;
+  nearShift: [number, number];
   /** the room's blur now, sigma in px of a 1080-tall frame (0 = sharp) */
   blur: number;
 }
@@ -67,6 +71,7 @@ export function cameraDepth(
   rest: number,
 ): CameraDepth {
   const k = 1 - d.move.parallax;
+  const kn = 1 + d.move.parallax;
   const drift = d.move.drift ?? [0, 0];
   const person: [number, number] = [drift[0] * d.progress, drift[1] * d.progress];
   const dof = d.move.dof ?? 0;
@@ -75,6 +80,8 @@ export function cameraDepth(
     bgScale: (1 + (breath - 1) * k) * rest,
     personShift: person,
     bgShift: [person[0] * k, person[1] * k],
+    nearScale: (1 + (breath - 1) * kn) * rest,
+    nearShift: [person[0] * kn, person[1] * kn],
     blur: dof * rack,
   };
 }

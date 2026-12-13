@@ -4,8 +4,11 @@
 // comes forward against the room and the shot reads as a camera dollying in. The room can be out of focus (`dof=`).
 //
 //   room     the camera's picture op at the room's scale (and blur)                  what is around the person live
+//   (hide)   the clean plate, same geometry, through the near mask grown             the room behind a near object
 //   plate    the clean plate, same geometry, through the matte grown and feathered   the room behind the person
 //   person   the camera's picture op at the person's scale, through the matte eroded the person, in front
+//   near     the plate as built (the near object in it), through the near mask, at   a mic arm in front of the person
+//            the near scale (past the person's as far as the room's falls short)
 //
 // The person's plane is the camera op evaluate() has always drawn (the slow zoom as it was): with no matte frame or
 // no plate at this time the frame is that op alone, so nothing breaks where the analysis is missing.
@@ -20,12 +23,25 @@ export interface PlateRef {
   /** per channel, what the plate is multiplied by to match this entry's stretch of the recording (exposure drifts
    *  over a take); absent = 1 */
   gain?: [number, number, number];
+  /** a static object nearer than the person (a mic arm), found on the plate (scripts/plate-near.py): `src` is the
+   *  plate with it still in (`src` above has it painted out), `mask` a grey image the plate's size, white on it */
+  near?: { src: string; mask: string };
 }
 
 /** Matte edges, px of a 1080-tall frame. The person's edge is pulled in a little, so the room the matte's soft edge
  *  carries (it sits a few px off where the room plane now is) shows less; the plate's is pushed out past the room's
  *  own picture of the person, plus three blur sigmas when the room is blurred (the person smears that far). */
-export const EDGES = { personErode: 1.5, personFeather: 1, plateGrow: 12, plateFeather: 4 };
+export const EDGES = {
+  personErode: 1.5,
+  personFeather: 1,
+  plateGrow: 12,
+  plateFeather: 4,
+  /** the near object: its own edge pulled in a little, and the room's picture of it covered a little past it */
+  nearErode: 1,
+  nearFeather: 1.5,
+  hideGrow: 8,
+  hideFeather: 3,
+};
 
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
 const scaleRect = (r: Rect, kx: number, ky: number): Rect => ({
@@ -68,6 +84,8 @@ export interface ParallaxInput {
   person: DrawOp;
   /** the same picture placed at the room's scale */
   room: { crop: Rect; dst: Rect };
+  /** and at the near layer's */
+  near?: { crop: Rect; dst: Rect };
   depth: CameraDepth;
   /** the entry's props: mattes.person, plate */
   props: Record<string, unknown>;
@@ -140,5 +158,34 @@ export function parallaxOps(o: ParallaxInput): Op[] {
       feather: r3(EDGES.personFeather * unit),
     },
   };
-  return [room, plateOp, personOp];
+  const near = plate.near;
+  const nearInfo = near ? o.sources[near.mask] : undefined;
+  if (!near || !o.near || !nearInfo) return [room, plateOp, personOp];
+
+  // the mask is the plate's size
+  const nk = [plateInfo.width / info.width, plateInfo.height / info.height] as const;
+  const stillMatte = (crop: Rect, grow: number, feather: number) => ({
+    name: "near",
+    src: near.mask,
+    srcTimeMs: 0,
+    still: true,
+    crop: scaleRect(crop, nk[0], nk[1]),
+    grow: r3(grow * unit),
+    feather: r3(feather * unit),
+  });
+  const hide: OccluderOp = {
+    ...plateOp,
+    plane: "plate",
+    matte: stillMatte(o.room.crop, EDGES.hideGrow + 3 * depth.blur, EDGES.hideFeather),
+  };
+  const nearDst = shiftCovering(o.near.dst, depth.nearShift[0] * W, depth.nearShift[1] * H, W, H);
+  const nearOp: OccluderOp = {
+    ...plateOp,
+    src: near.src,
+    crop: scaleRect(o.near.crop, nk[0], nk[1]),
+    dst: { x: r3(nearDst.x), y: r3(nearDst.y), w: r3(nearDst.w), h: r3(nearDst.h) },
+    plane: "near",
+    matte: stillMatte(o.near.crop, -EDGES.nearErode, EDGES.nearFeather),
+  };
+  return [room, hide, plateOp, personOp, nearOp];
 }

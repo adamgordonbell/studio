@@ -567,12 +567,15 @@ export interface DepthMove {
   dof?: number;
   /** seconds the room takes to go from sharp to `dof` (a rack focus onto the person); absent = blurred throughout */
   rackS?: number;
+  /** `near=off`: no near layer, even where the plate found a near object (a mic arm in front of the person);
+   *  absent = `near=auto`, one where there is one */
+  near?: false;
 }
 
-/** Argument values for a DepthMove, from `parallax=`, `dof=`, `rack=` and `drift=` (strings as written). Undefined
+/** Argument values for a DepthMove, from `parallax=`, `dof=`, `rack=`, `drift=` and `near=` (strings as written). Undefined
  *  when none is given; throws on a value that is not one. */
 export function parseDepthMove(get: (key: string) => string | undefined): DepthMove | undefined {
-  const raw = { parallax: get("parallax"), dof: get("dof"), rack: get("rack"), drift: get("drift") };
+  const raw = { parallax: get("parallax"), dof: get("dof"), rack: get("rack"), drift: get("drift"), near: get("near") };
   if (Object.values(raw).every((v) => v === undefined)) return undefined;
   const num = (key: string, v: string, lo: number, hi: number): number => {
     const n = Number(v);
@@ -592,8 +595,11 @@ export function parseDepthMove(get: (key: string) => string | undefined): DepthM
     if (parts.length > 2) throw new Error(`camera drift= wants x or x,y, got "${raw.drift}"`);
     drift = [num("drift", parts[0], -0.2, 0.2), parts[1] === undefined ? 0 : num("drift", parts[1], -0.2, 0.2)];
   }
+  if (raw.near !== undefined && raw.near !== "auto" && raw.near !== "off")
+    throw new Error(`camera near= wants auto or off, got "${raw.near}"`);
   return {
     parallax,
+    ...(raw.near === "off" ? { near: false as const } : {}),
     ...(drift ? { drift } : {}),
     ...(dof ? { dof } : {}),
     ...(rackS !== undefined ? { rackS } : {}),

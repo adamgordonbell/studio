@@ -402,6 +402,10 @@ function videoRunOp(
     lay.depth && boxed
       ? { crop: boxed.crop, dst: scaleAbout(boxed.dst, lay.depth.bgScale, lay.box, lay.origin) }
       : null;
+  let near =
+    lay.depth && boxed
+      ? { crop: boxed.crop, dst: scaleAbout(boxed.dst, lay.depth.nearScale, lay.box, lay.origin) }
+      : null;
 
   // the switch transitions at the run's ends: a shift by a part of the frame, or a fade
   let opacity = 1;
@@ -420,6 +424,7 @@ function videoRunOp(
   }
   if (placed && (dx || dy)) placed = { crop: placed.crop, dst: translate(placed.dst, dx, dy) };
   if (room && (dx || dy)) room = { crop: room.crop, dst: translate(room.dst, dx, dy) };
+  if (near && (dx || dy)) near = { crop: near.crop, dst: translate(near.dst, dx, dy) };
 
   // A sliding shot is blurred on its own; a push blurs both shots as one layer (pushBlur, from the caller)
   const slide = run.incoming?.type === "slide" ? motionBlurSigmas(switchVelocity(run.incoming, n, W, H)) : null;
@@ -447,6 +452,7 @@ function videoRunOp(
   return parallaxOps({
     person: made[0],
     room,
+    ...(near ? { near } : {}),
     depth: lay.depth,
     props,
     sources: ctx.sources,
@@ -1154,8 +1160,8 @@ export function sourcesIn(composition: Composition): { video: string[]; audio: s
         continue;
       }
       // a move with depth draws the recording's clean plate (./parallax.ts)
-      const plate = (props.plate as { src?: string } | undefined)?.src;
-      if (typeof plate === "string") stills.add(plate);
+      const plate = props.plate as { src?: string; near?: { src?: string; mask?: string } } | undefined;
+      for (const s of [plate?.src, plate?.near?.src, plate?.near?.mask]) if (typeof s === "string") stills.add(s);
       const src = props.src;
       if (typeof src !== "string") continue;
       if (entry.component === "audio") audio.add(src);

@@ -8,16 +8,23 @@ import path from "node:path";
 import { isDeckSrc } from "./deck/materialize";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
-import { ensurePlate, matchFor } from "./tools/plate";
+import { ensureNear, ensurePlate, matchFor, type Near } from "./tools/plate";
 import type { PlateRef } from "./compositor/parallax";
 import type { Composition } from "./types/composition";
-import type { ZoomSegment } from "./types/timeline";
+import type { BreatheSegment, ZoomSegment } from "./types/timeline";
 
 type Props = Record<string, unknown>;
 
 /** The camera entries a move with depth is drawn on, with the stretch of the recording (ms) each plays under it. */
 function depthEntries(composition: Composition) {
-  const out: { layer: number; entry: number; src: string; range: [number, number]; at: [number, number] }[] = [];
+  const out: {
+    layer: number;
+    entry: number;
+    src: string;
+    range: [number, number];
+    at: [number, number];
+    near: boolean;
+  }[] = [];
   composition.layers.forEach((layer, li) => {
     layer.entries.forEach((e, ei) => {
       if (e.component !== "video") return;
@@ -25,13 +32,22 @@ function depthEntries(composition: Composition) {
       const src = p.src as string | undefined;
       const from = p.sourceStartMs as number | undefined;
       if (!src || isDeckSrc(src) || p.layout !== "full") return;
-      const segs = ((p.zoomSegments as ZoomSegment[] | undefined) ?? []).filter((z) => z.type === "breathe" && z.depth);
+      const segs = ((p.zoomSegments as ZoomSegment[] | undefined) ?? []).filter(
+        (z): z is BreatheSegment => z.type === "breathe" && !!z.depth,
+      );
       for (const z of segs) {
         const lo = Math.max(z.startMs, e.startMs);
         const hi = Math.min(z.endMs, e.endMs);
         if (hi <= lo) continue;
         const base = (from ?? 0) - ((p.atMs as number | undefined) ?? e.startMs);
-        out.push({ layer: li, entry: ei, src, range: [base + lo, base + hi], at: [lo, hi] });
+        out.push({
+          layer: li,
+          entry: ei,
+          src,
+          range: [base + lo, base + hi],
+          at: [lo, hi],
+          near: z.depth?.near !== false,
+        });
       }
     });
   });
@@ -64,8 +80,9 @@ export function applyParallax(
     if (!existsSync(abs)) continue;
     const readFrom = o.readFrom?.(src);
     try {
+      const analysisDir = sharedOutDir(o.projectDir, o.outDir, "analysis");
       const plate = ensurePlate(abs, {
-        analysisDir: sharedOutDir(o.projectDir, o.outDir, "analysis"),
+        analysisDir,
         windowsMs: ds.map((d) => d.range),
         readFrom: readFrom && path.resolve(o.projectDir, readFrom),
         log: o.log,
@@ -79,12 +96,27 @@ export function applyParallax(
         continue;
       }
       const publicPlate = toPublicPath(o.projectDir, plate.file);
+      // a mic arm in front of the person moves as a third, nearer layer (near=auto, the default)
+      const near: Near | undefined = ds.some((d) => d.near)
+        ? ensureNear(abs, plate, { analysisDir, log: o.log })
+        : undefined;
+      const nearRef =
+        near?.mask && near.far
+          ? { far: toPublicPath(o.projectDir, near.far), mask: toPublicPath(o.projectDir, near.mask) }
+          : undefined;
       let flat = 0;
       for (const d of ds) {
         // a stretch with no match was shot after the camera moved off the plate's position: flat
         const gain = matchFor(plate.meta, d.range[0], d.range[1]);
-        if (gain) stamps.set(`${d.layer}/${d.entry}`, { src: publicPlate, gain });
-        else flat++;
+        if (!gain) flat++;
+        else if (d.near && nearRef)
+          // the room is the plate with the near object painted out; the near layer is the plate as built
+          stamps.set(`${d.layer}/${d.entry}`, {
+            src: nearRef.far,
+            gain,
+            near: { src: publicPlate, mask: nearRef.mask },
+          });
+        else stamps.set(`${d.layer}/${d.entry}`, { src: publicPlate, gain });
       }
       if (flat)
         o.log?.(

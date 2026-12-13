@@ -32,6 +32,8 @@ const sources: Sources = {
   "head.mp4": { width: 3840, height: 2160, fps: 30, frames: 90000 },
   "plate.png": { width: 1920, height: 1080, fps: 0, still: true },
   "text.png": { width: 1920, height: 1080, fps: 0, still: true },
+  "far.png": { width: 1920, height: 1080, fps: 0, still: true },
+  "near.png": { width: 1920, height: 1080, fps: 0, still: true },
 };
 const INDEX = ".studio/analysis/abc.person.balanced.json";
 const index: MatteIndex = {
@@ -97,6 +99,9 @@ describe("markup", () => {
     expect(() => parseDepthMove(get({ parallax: "1.5" }))).toThrow(/parallax=/);
     expect(() => parseDepthMove(get({ parallax: "30%" }))).toThrow(/parallax=/);
     expect(() => parseDepthMove(get({ rack: "2" }))).toThrow(/rack= racks the focus/);
+    expect(parseDepthMove(get({ parallax: "0.3", near: "off" }))).toEqual({ parallax: 0.3, near: false });
+    expect(parseDepthMove(get({ parallax: "0.3", near: "auto" }))).toEqual({ parallax: 0.3 });
+    expect(() => parseDepthMove(get({ near: "yes" }))).toThrow(/near=/);
   });
 
   it("`camera push` is a slowZoom push of 6%, as a directive and as a cue", () => {
@@ -162,6 +167,9 @@ describe("the planes", () => {
     const drift = cameraDepth(1.06, { move: { parallax: 0.5, drift: [0.02, 0] }, progress: 1, sinceMs: 0 }, 1);
     expect(drift.personShift).toEqual([0.02, 0]);
     expect(drift.bgShift).toEqual([0.01, 0]);
+    // the near layer: as far past the person as the room falls short
+    expect(drift.nearShift[0]).toBeCloseTo(0.03);
+    expect(d.nearScale).toBeCloseTo((1 + 0.06 * 1.3) * 1.1);
   });
 
   it("a plane shifted past the frame's edge is held back so it still covers the frame", () => {
@@ -220,6 +228,50 @@ describe("evaluate", () => {
     const again = ops[4] as OccluderOp;
     expect(again.dst).toEqual(person.dst);
     expect(again.z).toBe(4);
+  });
+});
+
+describe("near", () => {
+  const withNear = () =>
+    camera({ plate: { src: "far.png", gain: [1, 1, 1], near: { src: "plate.png", mask: "near.png" } } });
+
+  it("hides the room's own picture of a near object and draws it in front of the person, nearer still", () => {
+    const ops = evaluateFrame(comp([withNear()]), 150, ctx).ops;
+    expect(kinds(ops)).toEqual([
+      "picture:room",
+      "occluder:plate",
+      "occluder:plate",
+      "occluder:person",
+      "occluder:near",
+    ]);
+    const [room, hide, plate, person, near] = ops as [DrawOp, OccluderOp, OccluderOp, OccluderOp, OccluderOp];
+    // the room behind both is the plate with the near object painted out
+    expect(hide).toMatchObject({ src: "far.png", dst: room.dst });
+    expect(plate.src).toBe("far.png");
+    expect(hide.matte).toMatchObject({ src: "near.png", still: true, srcTimeMs: 0 });
+    expect(hide.matte.grow).toBeGreaterThan(0);
+    // the near layer is the plate as built, through the mask, bigger than the person
+    expect(near).toMatchObject({ src: "plate.png", still: true });
+    expect(near.matte).toMatchObject({ src: "near.png", still: true });
+    expect(near.matte.grow).toBeLessThan(0);
+    expect(near.dst.w).toBeGreaterThan(person.dst.w);
+  });
+
+  it("comes in front of a layer behind the person too", () => {
+    const text: Layer = {
+      name: "overlay",
+      zIndex: 4,
+      entries: [
+        {
+          startMs: 0,
+          endMs: 10_000,
+          component: "overlay",
+          props: { src: "text.png", pos: "full", behind: ["person"] },
+        },
+      ],
+    };
+    const ops = evaluateFrame(comp([withNear(), text]), 150, ctx).ops;
+    expect(kinds(ops).slice(-3)).toEqual(["picture", "occluder:person", "occluder:near"]);
   });
 });
 

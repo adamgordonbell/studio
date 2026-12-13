@@ -4,6 +4,9 @@
 //   <cache>/analysis/<picture hash>.plate.png            the plate (RGB, the recording's aspect, up to 1920 wide)
 //   <cache>/analysis/<picture hash>.plate.coverage.png   how many samples saw each pixel of room (black: filled)
 //   <cache>/analysis/<picture hash>.plate.json           locked or not, holes, how they were filled, the matches
+//   <cache>/analysis/<picture hash>.near.json            a near object (a mic arm) found on the plate, or none
+//   <cache>/analysis/<picture hash>.near.png             its mask (grey, the plate's size), when there is one
+//   <cache>/analysis/<picture hash>.plate.far.png        the plate with it painted out
 //
 // Built from samples spread over the whole recording (the person leans and shifts over a take, uncovering the room
 // behind them), each cut out with the Vision person matte of that one frame (scripts/person-matte.swift), by
@@ -23,6 +26,9 @@ import { matteBinary, MatteUnavailableError, mergeRanges, runMatte } from "./mat
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = path.join(STUDIO_ROOT, "scripts", "parallax-plate.py");
 const INPAINT = path.join(STUDIO_ROOT, "scripts", "plate-inpaint");
+const NEAR_SCRIPT = path.join(STUDIO_ROOT, "scripts", "plate-near.py");
+/** What finds the near object; matches scripts/plate-near.py. */
+export const NEAR_ANALYSER = "plate-near@1";
 
 /** What makes the plate; a change to the sampling or the maths gets a new version. Matches scripts/parallax-plate.py. */
 export const PLATE_ANALYSER = "parallax-plate@2";
@@ -245,4 +251,102 @@ export function matchFor(meta: PlateMeta, fromMs: number, toMs: number): [number
     if (overlap > bestOverlap) [best, bestOverlap] = [g, overlap];
   }
   return best;
+}
+
+export interface NearMeta {
+  version: string;
+  /** the plate it was found on (its content hash), and the user's mask when one was used */
+  plate: string;
+  override?: string;
+  inpaint?: string;
+  found: boolean;
+  how: "depth" | "override";
+  objects: { area: number; step?: number; seen?: number; box?: [number, number, number, number] }[];
+  /** how the room behind it was filled: "generated", "inpaint" */
+  filled?: string;
+  seconds: Record<string, number>;
+}
+
+export interface Near {
+  meta: NearMeta;
+  /** the mask and the plate with the object painted out, when one was found */
+  mask?: string;
+  far?: string;
+}
+
+/** Your own near mask beside the recording (white = in front of the person): `media/head.near.png`. */
+export const nearOverrideFile = (video: string) => video.replace(/\.[^./]+$/, "") + ".near.png";
+
+const contentHash = (file: string) => crypto.createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 16);
+
+/**
+ * The static object in front of the person on the recording's plate, if there is one (a mic arm): found by a depth
+ * model on the plate (scripts/plate-near.py), or given as `<recording>.near.png`. Cached beside the plate, and
+ * found again when the plate changes.
+ */
+export function ensureNear(video: string, plate: Plate, o: { analysisDir: string; log?: (s: string) => void }): Near {
+  const hash = pictureHash(video);
+  const jsonFile = path.join(o.analysisDir, `${hash}.near.json`);
+  const mask = path.join(o.analysisDir, `${hash}.near.png`);
+  const far = path.join(o.analysisDir, `${hash}.plate.far.png`);
+  const own = nearOverrideFile(video);
+  const ownHash = existsSync(own) ? contentHash(own) : undefined;
+  const plateHash = contentHash(plate.file);
+  const mode = inpaintMode();
+  const files = (meta: NearMeta): Near => (meta.found ? { meta, mask, far } : { meta });
+  let meta: NearMeta | undefined;
+  try {
+    meta = JSON.parse(readFileSync(jsonFile, "utf-8")) as NearMeta;
+  } catch {
+    meta = undefined;
+  }
+  if (
+    meta?.version === NEAR_ANALYSER &&
+    meta.plate === plateHash &&
+    meta.override === ownHash &&
+    (meta.filled !== "inpaint" || mode === "cv" || meta.inpaint === mode) &&
+    (!meta.found || (existsSync(mask) && existsSync(far)))
+  )
+    return files(meta);
+
+  const useModel = mode !== "cv" && !!process.env.GEMINI_API_KEY;
+  const coverage = plate.file.replace(/\.png$/, ".coverage.png");
+  const t0 = Date.now();
+  try {
+    execFileSync(
+      NEAR_SCRIPT,
+      [
+        "--plate",
+        plate.file,
+        ...(existsSync(coverage) ? ["--coverage", coverage] : []),
+        "--mask",
+        mask,
+        "--far",
+        far,
+        "--json",
+        jsonFile,
+        "--inpaint",
+        useModel ? "gemini" : "cv",
+        ...(useModel ? ["--inpaint-cmd", INPAINT] : []),
+        ...(ownHash ? ["--override", own] : []),
+      ],
+      { stdio: ["ignore", "inherit", "inherit"], env: process.env },
+    );
+  } catch (err) {
+    throw new Error(`near: ${path.basename(video)}: ${(err as Error).message.split("\n")[0]}`);
+  }
+  meta = JSON.parse(readFileSync(jsonFile, "utf-8")) as NearMeta;
+  meta.plate = plateHash;
+  meta.inpaint = mode;
+  if (ownHash) meta.override = ownHash;
+  writeFileSync(jsonFile, JSON.stringify(meta, null, 1) + "\n");
+  const area = meta.objects.reduce((a, x) => a + x.area, 0);
+  o.log?.(
+    `Near: ${path.basename(video)} in ${((Date.now() - t0) / 1000).toFixed(0)} s: ` +
+      (meta.found
+        ? `${meta.objects.length} object(s) in front of the person, ${(area * 100).toFixed(1)}% of the frame ` +
+          `(${meta.how === "override" ? path.basename(own) : "depth"}), the room behind ${meta.filled}`
+        : "nothing in front of the person"),
+  );
+  return files(meta);
 }

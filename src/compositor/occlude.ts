@@ -112,7 +112,15 @@ export function insertOccluders(ops: Op[], composition: Composition, ctx: Occlud
           (q): q is OccluderOp =>
             q.kind === "occluder" && q.plane === "person" && q.layer === p.layer && q.entry === p.entry,
         );
-        if (person && names.includes(person.matte.name)) out.push({ ...person, z: o.z });
+        if (person && names.includes(person.matte.name)) {
+          out.push({ ...person, z: o.z });
+          // and the near object in front of them again
+          const near = ops.find(
+            (q): q is OccluderOp =>
+              q.kind === "occluder" && q.plane === "near" && q.layer === p.layer && q.entry === p.entry,
+          );
+          if (near) out.push({ ...near, z: o.z });
+        }
         continue;
       }
       for (const name of names) {

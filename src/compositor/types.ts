@@ -181,7 +181,7 @@ export interface DrawOp {
   behind?: string[];
   /** a camera move with depth (docs/parallax.md): which of its planes this op is. The room's picture op is followed
    *  by the plate and the person (occluders); a layer behind the person is cut out by the person's plane */
-  plane?: "room" | "plate" | "person";
+  plane?: "room" | "plate" | "person" | "near";
 }
 
 /**
@@ -209,6 +209,8 @@ export interface MatteRef {
   grow?: number;
   /** a Gaussian blur on the matte, sigma in layout px, after `grow`; absent = 0 */
   feather?: number;
+  /** the matte is an image (grey PNG, white = keep), not a matte video: a static mask (a near object's) */
+  still?: boolean;
 }
 
 /** A flat colour in a rounded rect (a panel's background, the card behind a contained picture). */

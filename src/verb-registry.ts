@@ -5,6 +5,7 @@
  * Pure data — no heavy dependencies.
  */
 
+import { parseDepthMove, PUSH_AMOUNT } from "./types/timeline";
 import type {
   Action,
   AnchorRef,
@@ -977,15 +978,19 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
       if (breathe != null && breathe !== "on" && breathe !== "off") {
         throw new Error(`camera breathe= needs on or off, got "${breathe}"`);
       }
+      // `camera push` is `camera slowZoom breathe=off` at 6% (docs/parallax.md)
+      const push = args._target === "push";
+      const depth = parseDepthMove((k) => args[k]);
       return {
         anchor,
         verb: "camera",
-        preset: args._target ?? "static",
+        preset: push ? "slowZoom" : (args._target ?? "static"),
         ...(zoom != null ? { zoom } : {}),
         ...(args.origin != null ? { origin: args.origin } : {}),
-        ...(amount != null ? { amount } : {}),
-        ...(breathe != null ? { breathe: breathe === "on" } : {}),
+        ...(amount != null ? { amount } : push ? { amount: PUSH_AMOUNT } : {}),
+        ...(push ? { breathe: false } : breathe != null ? { breathe: breathe === "on" } : {}),
         ...(period != null ? { period } : {}),
+        ...(depth ? { depth } : {}),
       };
     },
   },

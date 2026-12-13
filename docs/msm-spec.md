@@ -477,7 +477,7 @@ Directives are defined in the `Directives` interface in [`src/types/timeline.ts`
 
 The numbers are plain numbers. Each `caption-style` line is the whole state, like `camera`: an argument it leaves out goes back to the style's default, not to the line before. As a cue on a word it moves or resizes the captions from the next page on, so captions can step out of the way of a layout. `motion frame-use <script> --place captions=67,12@…` says where there is room ([architecture.md § Frame use](architecture.md#frame-use)).
 
-### Camera: `static` and `slowZoom`
+### Camera: `static`, `slowZoom` and `push`
 
 ```
 > camera slowZoom                          breathe in and out; the planner picks the cycle and depth from the window's length
@@ -490,6 +490,27 @@ The numbers are plain numbers. Each `caption-style` line is the whole state, lik
 - `period=` is the breathing cycle in seconds (zoom in and back out once).
 - `breathe=off` fits one push to the window: it eases in over the first fifth, then moves at a constant speed until the next camera change, so it is still moving when that change cuts it. A `jump` inside the window punches in on top without restarting the push.
 - `just motion zoom-graph <example>` draws the resulting scale over time.
+
+#### A push with depth: `camera push`, `parallax=`, `dof=`
+
+```
+> camera push                                   slowZoom breathe=off amount=0.06: one push from 1.00 to 1.06
+> camera push parallax=0.3                      the person comes forward; the room behind moves 30% less
+> camera push parallax=0.3 dof=on rack=2        and the room goes out of focus over the first 2 s
+> camera slowZoom amount=0.08 parallax=0.4 drift=0.02,0   breathing, with the person drifting 2% to the right
+```
+
+On a locked-off desk shot, `parallax=` makes the slow zoom a 2.5D dolly: the person (the recording through its person matte) takes the whole zoom and the room behind (the recording, with a clean plate of the room where the person is) takes `1 − parallax` of it, so the person comes forward against the room. Native engine only; Remotion and the native preview draw it as the plain slow zoom. How it works, what it costs and what it cannot do: [parallax.md](parallax.md).
+
+| Argument           | Does                                                                                                                                                                                                                         |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parallax=`        | 0–1: how much less the room moves than the person (0.2–0.4 reads as a camera move; 0 is one plane)                                                                                                                           |
+| `dof=on\|off\|<n>` | the room out of focus: `on` is a Gaussian sigma of 5 px on a 1080-tall frame, a number sets it (0–40)                                                                                                                        |
+| `rack=<s>`         | the room starts sharp and goes out of focus over this many seconds from the start of the camera window (needs `dof=`)                                                                                                        |
+| `drift=x[,y]`      | the person travels this fraction of the frame across the move, the room `1 − parallax` as far; held so neither uncovers the frame's edge                                                                                     |
+| `near=auto\|off`   | a static object nearer than the person (a mic arm), found on the plate, moves `1 + parallax` as far as the person, in front of them; `auto` (the default) when one over 1% of the frame is found, `off` keeps it in the room |
+
+They go on `camera push` and `camera slowZoom` (breathing or `breathe=off`), as a directive or as a cue; `camera push amount=0 dof=on` blurs the room with no move. A camera window with any of them asks compile for the person matte over the stretches it plays and for a clean plate of the room (both cached per recording). A recording whose camera moved during the take is drawn as the plain slow zoom, with a warning.
 
 ### Camera switches: `active` and `switch`
 

@@ -1,10 +1,12 @@
 # kubecon-promo
 
 A 33-second 4K speaker promo made from one webcam take. It is the smallest whole project: one recording, no deck,
-and two scripts over the same take and cut.
+and three scripts over the same take and cut.
 
 - `kubecon-promo.md`: the promo. A slow zoom in, then a pop back out and a punch-in, each on a word.
 - `kubecon-type.md`: the same video with foreground kinetic type (below).
+- `kubecon-sfx.md`: `kubecon-type.md` with sound effects under the type and the punch-in: `sfx=auto` on each of
+  those cues ([docs/sfx.md](../../docs/sfx.md)).
 - `media/host.mp4`: the take (in DVC; `dvc pull -R examples/kubecon-promo` fetches it). `host.words.json` and `host.faces.json` are its word
   timings and face positions, kept in git so a compile needs no transcription.
 - `media/host.cuts`: one dropped range, a pause that held a jump cut.
@@ -13,6 +15,7 @@ and two scripts over the same take and cut.
 cd examples/kubecon-promo
 ../../bin/studio --dev render kubecon-promo     # out/kubecon-promo.mp4
 ../../bin/studio --dev render kubecon-type      # out/kubecon-type.mp4
+../../bin/studio --dev render kubecon-sfx       # out/kubecon-sfx.mp4
 ```
 
 ## Kinetic type: `kubecon-type.md`

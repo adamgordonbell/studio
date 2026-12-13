@@ -65,7 +65,9 @@ sfx/measure.py <out>/sfx/cues.json [--mix out/<script>.mp4] [--json report.json]
 
 This prints the voice's and the bus's integrated loudness, and for each cue the bus's 3 s short-term loudness against the voice, its loudest 100 ms against the voice's loudest 100 ms nearby, and the density (closest pair, most hits in 2 s and 5 s). With `--mix` it also prints what the effects add to the render's loudness.
 
-On `examples/kubecon-promo/kubecon-type.md` (four `type style=front` blocks and one punch-in, 33 s; voice -14.2 LUFS), the default gives 10 sounds. One whoosh is left out, 173 ms before a pop. Two pops are turned down 3 dB to clear the speech.
+The worked example is `examples/kubecon-promo/kubecon-sfx.md`. It is `kubecon-type.md` with `sfx=auto` on its four `type style=front` blocks and its punch-in, while the project leaves `sfx:` off, so the example's other scripts stay silent. Render it with `just motion render kubecon-promo` and `STUDIO_SCRIPT=kubecon-sfx` (or `studio render kubecon-sfx` inside the project). `sfx: auto` in `studio.yaml` would give every script the same defaults.
+
+On that script (33 s; voice -14.2 LUFS), the defaults give 10 sounds. One whoosh is left out, 173 ms before a pop. Two pops are turned down 3 dB to clear the speech.
 
 - **Level.** The lone punch-in hit measures -19.3 dB short-term against the voice. Where type cues come two or three to a 3 s window they sum louder: -15.0 to -20.2 against the voice's own short-term loudness there, median -17.2.
 - **Speech.** Each hit's loudest 100 ms sits 9.0 to 14.0 dB under the loudest speech within 300 ms of it.

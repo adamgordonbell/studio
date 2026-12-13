@@ -326,6 +326,7 @@ impl Renderer {
                     }
                 }
                 Op::Text(t) => crate::r#type::draw(canvas, &mut self.fonts, t)?,
+                Op::Path(pa) => crate::path::draw(canvas, pa),
             }
             i += 1;
         }

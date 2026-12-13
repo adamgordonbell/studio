@@ -423,6 +423,8 @@ impl App {
             // an occluder and a text run: the preview draws neither specially (no mattes here; text through type.rs)
             Op::Occluder(_) => "o".to_string(),
             Op::Text(t) => format!("t{}{}", t.stroke.is_some(), t.shadow.is_some()),
+            // a chart's line or area (path.rs)
+            Op::Path(p) => format!("p{}{}{}", p.stroke.is_some(), p.fill.is_some(), p.blur.is_some()),
         }
     }
 

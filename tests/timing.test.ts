@@ -26,6 +26,8 @@ const TARGETS: Record<string, string> = {
   theme: "corporate",
   logo: "logo.png",
   gauge: "",
+  stat: '"3.2x"',
+  "title-style": '"x" style=chapter',
 };
 
 /** "Hello **world** again" with one anchored cue on [1]; words 200 ms apart, so [1] is at 200 ms. */

@@ -65,6 +65,8 @@ import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, t
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import { mouthAt, type MouthTrack } from "./mouth";
 import { insertOccluders } from "./occlude";
+import { parallaxOps } from "./parallax";
+import type { CameraDepth } from "./video-geometry";
 import type { MatteIndex } from "./matte";
 import type {
   AudioTrack,
@@ -248,6 +250,8 @@ interface VideoLayout {
   origin: { x: number; y: number };
   /** object-position, fractions */
   pos: { x: number; y: number };
+  /** the slow zoom with depth: the room's plane (docs/parallax.md) */
+  depth?: CameraDepth;
 }
 
 function splitBox(side: "left" | "right", widthFrac: number, W: number, H: number): Rect {
@@ -284,6 +288,7 @@ function videoLayout(props: Props, timeMs: number, seamPunch: number | undefined
     scale: cam.scale,
     origin: { x: cam.originX / 100, y: cam.originY / 100 },
     pos: cam.objectPosition ? parsePosition(cam.objectPosition) : centre,
+    ...(cam.depth ? { depth: cam.depth } : {}),
   };
 }
 
@@ -369,7 +374,7 @@ function videoRunOp(
   composition: Composition,
   ctx: EvalContext,
   pushBlur: Effect[],
-): DrawOp[] {
+): Op[] {
   const fps = ctx.fps ?? FPS;
   const { width: W, height: H } = composition;
   const segments = run.segIndices.map((i) => layer.entries[i].props as Props);
@@ -388,9 +393,15 @@ function videoRunOp(
     videoLayout(props, timeMs, composition.theme.seamPunch, W, H);
   const info = sourceOf(src, ctx);
   // the picture covers its box and is clipped to it; the box then scales about its origin
-  let placed = clipTo(fit(info.width, info.height, lay.box, "cover", lay.pos), lay.box);
+  const boxed = clipTo(fit(info.width, info.height, lay.box, "cover", lay.pos), lay.box);
+  let placed = boxed;
   if (placed && lay.scale !== 1)
     placed = { crop: placed.crop, dst: scaleAbout(placed.dst, lay.scale, lay.box, lay.origin) };
+  // a move with depth: the room's plane, at its own scale (./parallax.ts)
+  let room =
+    lay.depth && boxed
+      ? { crop: boxed.crop, dst: scaleAbout(boxed.dst, lay.depth.bgScale, lay.box, lay.origin) }
+      : null;
 
   // the switch transitions at the run's ends: a shift by a part of the frame, or a fade
   let opacity = 1;
@@ -408,6 +419,7 @@ function videoRunOp(
     else [dx, dy] = [m.x * W, m.y * H];
   }
   if (placed && (dx || dy)) placed = { crop: placed.crop, dst: translate(placed.dst, dx, dy) };
+  if (room && (dx || dy)) room = { crop: room.crop, dst: translate(room.dst, dx, dy) };
 
   // A sliding shot is blurred on its own; a push blurs both shots as one layer (pushBlur, from the caller)
   const slide = run.incoming?.type === "slide" ? motionBlurSigmas(switchVelocity(run.incoming, n, W, H)) : null;
@@ -416,7 +428,7 @@ function videoRunOp(
     ...(slide ? [{ type: "blur" as const, ...slide, stage: "layer" as const }] : []),
     ...pushBlur,
   ];
-  return op(
+  const made = op(
     {
       z: layer.zIndex,
       layer: layer.name,
@@ -430,12 +442,24 @@ function videoRunOp(
     },
     ctx,
   );
+  // mid-switch (moving or fading) the camera is one picture, as before
+  if (!room || !lay.depth || made.length !== 1 || dx || dy || opacity < 1) return made;
+  return parallaxOps({
+    person: made[0],
+    room,
+    depth: lay.depth,
+    props,
+    sources: ctx.sources,
+    mattes: ctx.mattes,
+    W,
+    H,
+  });
 }
 
 const plans = new WeakMap<Layer, { fps: number; plan: ReturnType<typeof planSwitches> }>();
 
 /** ContinuousVideo: the layer's runs and the switch transitions between them, at absolute frame n. */
-function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: EvalContext): DrawOp[] {
+function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: EvalContext): Op[] {
   const fps = ctx.fps ?? FPS;
   if (n < 0 || n >= msToFrame(composition.durationMs, fps)) return [];
   let cached = plans.get(layer);
@@ -467,7 +491,7 @@ function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: E
     ? [{ type: "blur", ...pushSigmas, stage: "layer", group: `${layer.name}:push` }]
     : [];
 
-  const ops: DrawOp[] = [];
+  const ops: Op[] = [];
   runs.forEach((run, ri) => {
     const incoming = phases[ri];
     const outgoing = phases[ri + 1];
@@ -1129,6 +1153,9 @@ export function sourcesIn(composition: Composition): { video: string[]; audio: s
           for (const token of page.tokens) if (token.badge) stills.add(token.badge);
         continue;
       }
+      // a move with depth draws the recording's clean plate (./parallax.ts)
+      const plate = (props.plate as { src?: string } | undefined)?.src;
+      if (typeof plate === "string") stills.add(plate);
       const src = props.src;
       if (typeof src !== "string") continue;
       if (entry.component === "audio") audio.add(src);

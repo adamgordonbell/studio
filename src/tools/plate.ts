@@ -1,0 +1,248 @@
+// A recording's clean plate: the room with the person removed, for the 2.5D camera move (docs/parallax.md). Measured
+// once per recording and kept as an analysis sidecar beside its person matte:
+//
+//   <cache>/analysis/<picture hash>.plate.png            the plate (RGB, the recording's aspect, up to 1920 wide)
+//   <cache>/analysis/<picture hash>.plate.coverage.png   how many samples saw each pixel of room (black: filled)
+//   <cache>/analysis/<picture hash>.plate.json           locked or not, holes, how they were filled, the matches
+//
+// Built from samples spread over the whole recording (the person leans and shifts over a take, uncovering the room
+// behind them), each cut out with the Vision person matte of that one frame (scripts/person-matte.swift), by
+// scripts/parallax-plate.py. What the person never moves off is filled by an image model when a key is there
+// (scripts/plate-inpaint), else by OpenCV. A plate of your own, `<recording>.plate.png` beside the recording, is
+// used instead. Each window the move is drawn in gets a match: the gain that brings the plate to the recording's
+// exposure there, read just around the person, where the plate shows.
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { pictureHash } from "../lib/cache";
+import { matteBinary, MatteUnavailableError, mergeRanges, runMatte } from "./matte";
+
+const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const SCRIPT = path.join(STUDIO_ROOT, "scripts", "parallax-plate.py");
+const INPAINT = path.join(STUDIO_ROOT, "scripts", "plate-inpaint");
+
+/** What makes the plate; a change to the sampling or the maths gets a new version. Matches scripts/parallax-plate.py. */
+export const PLATE_ANALYSER = "parallax-plate@2";
+/** Samples over the whole recording: one every SAMPLE_EVERY_S, at least MIN and at most MAX. */
+const SAMPLE_EVERY_S = 4;
+const MIN_SAMPLES = 24;
+const MAX_SAMPLES = 60;
+/** Each sample is this long a stretch of the matte analyser (one frame at 30 fps). */
+const SAMPLE_MS = 30;
+
+export interface PlateMeta {
+  analyser: string;
+  video: string;
+  /** the plate's size */
+  size: [number, number];
+  samples: number;
+  /** the plate's camera position held still across its samples (else the move is drawn without depth) */
+  locked: boolean;
+  /** the spread of the plate's samples about their position, px at 1920 wide */
+  shiftPx: { median: number; p90: number; max: number };
+  /** camera positions among the samples (a camera bumped mid-take makes two); the plate is the windows' one */
+  positions?: number;
+  plateSamples?: number;
+  /** windows ("a-b") whose picture sits off the plate: the camera was moved, so they are drawn flat */
+  moved?: string[];
+  /** the part of the frame no sample saw (the person never moved off it) */
+  holes: number;
+  /** how the holes were filled: "generated" (an image model), "inpaint" (OpenCV), "override" (your own plate) */
+  filled: string;
+  /** per window ("a-b", ms of the recording), the gain per channel that matches the plate to it */
+  matches: Record<string, [number, number, number]>;
+  /** wall time by stage (decode, lock, median, fill) and in total */
+  seconds: Record<string, number>;
+  /** the override's content hash, when one was used */
+  override?: string;
+  /** the inpaint setting it was built with */
+  inpaint?: string;
+}
+
+export interface Plate {
+  file: string;
+  meta: PlateMeta;
+}
+
+/** A plate of your own beside the recording: `media/head.plate.png` for `media/head.mp4`. */
+export const overrideFile = (video: string) => video.replace(/\.[^./]+$/, "") + ".plate.png";
+
+/** STUDIO_PLATE_INPAINT: `auto` (the image model when GEMINI_API_KEY is set, else OpenCV), `gemini`, or `cv`. */
+export function inpaintMode(env: NodeJS.ProcessEnv = process.env): "auto" | "gemini" | "cv" {
+  const v = env.STUDIO_PLATE_INPAINT;
+  return v === "gemini" || v === "cv" ? v : "auto";
+}
+
+const windowKey = ([a, b]: [number, number]) => `${Math.round(a)}-${Math.round(b)}`;
+
+function probeDurationMs(video: string): number {
+  const out = execFileSync(
+    "ffprobe",
+    ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", video],
+    { encoding: "utf-8" },
+  );
+  return Math.round(parseFloat(out) * 1000);
+}
+
+/** `n` sample times spread evenly over a recording `durMs` long, half a second in from each end. */
+export function sampleTimes(durMs: number): number[] {
+  const n = Math.min(MAX_SAMPLES, Math.max(MIN_SAMPLES, Math.round(durMs / 1000 / SAMPLE_EVERY_S)));
+  const a = Math.min(500, durMs / 4);
+  const b = durMs - a - SAMPLE_MS;
+  return Array.from({ length: n }, (_, i) => Math.round(a + ((b - a) * i) / Math.max(1, n - 1)));
+}
+
+/** Three samples in each window, for its match. */
+export function windowTimes(windows: [number, number][]): number[] {
+  return windows.flatMap(([a, b]) => [0.15, 0.5, 0.85].map((f) => Math.round(a + (b - a) * f)));
+}
+
+/** The matte of single frames at `times` (ms), through the Vision analyser: its file and each frame's own time. */
+function sampleMattes(readFrom: string, times: number[], dir: string): { matte: string; times: string; n: number } {
+  const matte = path.join(dir, "samples.matte.mp4");
+  const got = runMatte(readFrom, matte, mergeRanges(times.map((t) => [t, t + SAMPLE_MS])), "balanced");
+  const timesFile = path.join(dir, "samples.times.json");
+  writeFileSync(timesFile, JSON.stringify(got.t));
+  return { matte, times: timesFile, n: got.frames };
+}
+
+function runScript(args: string[], env: NodeJS.ProcessEnv): void {
+  execFileSync(SCRIPT, args, { stdio: ["ignore", "inherit", "inherit"], env });
+}
+
+/**
+ * The recording's plate, with a match for every window (ms of the recording) in `windowsMs`: built, extended or
+ * read from the cache. `readFrom` is the file to measure on (the recording's proxy: the same timestamps).
+ */
+export function ensurePlate(
+  video: string,
+  o: { analysisDir: string; windowsMs: [number, number][]; readFrom?: string; log?: (s: string) => void },
+): Plate {
+  matteBinary(); // throws MatteUnavailableError off macOS, before anything is decoded
+  const hash = pictureHash(video);
+  const file = path.join(o.analysisDir, `${hash}.plate.png`);
+  const jsonFile = path.join(o.analysisDir, `${hash}.plate.json`);
+  const own = overrideFile(video);
+  const ownHash = existsSync(own)
+    ? crypto.createHash("sha256").update(readFileSync(own)).digest("hex").slice(0, 16)
+    : undefined;
+  const mode = inpaintMode();
+  let meta: PlateMeta | undefined;
+  try {
+    meta = JSON.parse(readFileSync(jsonFile, "utf-8")) as PlateMeta;
+  } catch {
+    meta = undefined;
+  }
+  const current =
+    meta?.analyser === PLATE_ANALYSER &&
+    meta.override === ownHash &&
+    (!!ownHash || meta.filled !== "inpaint" || mode === "cv" || meta.inpaint === mode) &&
+    existsSync(file);
+  const windows = mergeRanges(o.windowsMs);
+  const known = (w: [number, number]) => windowKey(w) in meta!.matches || !!meta!.moved?.includes(windowKey(w));
+  const want = current ? windows.filter((w) => !known(w)) : windows;
+  if (current && !want.length) return { file, meta: meta! };
+
+  const readFrom = o.readFrom ?? video;
+  mkdirSync(o.analysisDir, { recursive: true });
+  const tmp = path.join(os.tmpdir(), `studio-plate-${hash.slice(0, 12)}-${process.pid}`);
+  mkdirSync(tmp, { recursive: true });
+  const t0 = Date.now();
+  try {
+    const windowsFile = path.join(tmp, "windows.json");
+    writeFileSync(windowsFile, JSON.stringify(want));
+    if (current) {
+      o.log?.(`Plate: ${path.basename(video)}, matching ${want.length} new windows`);
+      const s = sampleMattes(readFrom, windowTimes(want), tmp);
+      runScript(
+        [
+          "match",
+          "--video",
+          readFrom,
+          "--matte",
+          s.matte,
+          "--times",
+          s.times,
+          "--plate",
+          file,
+          "--json",
+          jsonFile,
+          "--windows",
+          windowsFile,
+        ],
+        process.env,
+      );
+    } else {
+      const samples = [...sampleTimes(probeDurationMs(readFrom)), ...windowTimes(want)].sort((a, b) => a - b);
+      o.log?.(
+        `Plate: ${path.basename(video)}, ${samples.length} frames sampled over the recording (Apple Vision matte, ` +
+          `.balanced)${ownHash ? `; your plate ${path.basename(own)}` : ""}`,
+      );
+      const s = sampleMattes(readFrom, samples, tmp);
+      const useModel = !ownHash && mode !== "cv" && !!process.env.GEMINI_API_KEY;
+      if (mode === "gemini" && !process.env.GEMINI_API_KEY)
+        o.log?.("Plate: STUDIO_PLATE_INPAINT=gemini but GEMINI_API_KEY is not set: holes are inpainted by OpenCV");
+      const out = file.replace(/\.png$/, ".tmp.png");
+      const coverage = file.replace(/\.png$/, ".coverage.png");
+      runScript(
+        [
+          "build",
+          "--video",
+          readFrom,
+          "--matte",
+          s.matte,
+          "--times",
+          s.times,
+          "--out",
+          out,
+          "--coverage",
+          coverage,
+          "--json",
+          jsonFile,
+          "--windows",
+          windowsFile,
+          "--inpaint",
+          useModel ? "gemini" : "cv",
+          ...(useModel ? ["--inpaint-cmd", INPAINT] : []),
+          ...(ownHash ? ["--override", own] : []),
+        ],
+        process.env,
+      );
+      renameSync(out, file);
+      const m = JSON.parse(readFileSync(jsonFile, "utf-8")) as PlateMeta;
+      m.inpaint = mode;
+      m.video = path.basename(video);
+      if (ownHash) m.override = ownHash;
+      writeFileSync(jsonFile, JSON.stringify(m, null, 1) + "\n");
+    }
+  } catch (err) {
+    if (err instanceof MatteUnavailableError) throw err;
+    throw new Error(`plate: ${path.basename(video)}: ${(err as Error).message.split("\n")[0]}`);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  meta = JSON.parse(readFileSync(jsonFile, "utf-8")) as PlateMeta;
+  o.log?.(
+    `Plate: ${path.basename(video)} in ${((Date.now() - t0) / 1000).toFixed(0)} s: ` +
+      `${meta.positions ?? 1} camera position(s), the plate's ${meta.locked ? "locked" : "NOT locked"} ` +
+      `(${meta.shiftPx.p90} px), holes ${(meta.holes * 100).toFixed(1)}% (${meta.filled}), ` +
+      `${Object.keys(meta.matches).length} windows matched` +
+      (meta.moved?.length ? `, ${meta.moved.length} off the plate` : ""),
+  );
+  return { file, meta };
+}
+
+/** The match for a stretch of the recording: the matched window that overlaps it most. */
+export function matchFor(meta: PlateMeta, fromMs: number, toMs: number): [number, number, number] | undefined {
+  let best: [number, number, number] | undefined;
+  let bestOverlap = 0;
+  for (const [k, g] of Object.entries(meta.matches)) {
+    const [a, b] = k.split("-").map(Number);
+    const overlap = Math.min(b, toMs) - Math.max(a, fromMs);
+    if (overlap > bestOverlap) [best, bestOverlap] = [g, overlap];
+  }
+  return best;
+}

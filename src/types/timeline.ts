@@ -547,8 +547,10 @@ export type CameraDirective =
       breathe?: boolean;
       /** `period=` in seconds: the breathing cycle, instead of the planner's adaptive one. */
       period?: number;
+      /** `sfx=off|auto|<name>`: the sound on this camera change (docs/sfx.md) */
+      sfx?: string;
     }
-  | { preset: "static"; zoom?: number; origin?: string };
+  | { preset: "static"; zoom?: number; origin?: string; sfx?: string };
 
 export function cameraEqual(a?: CameraDirective, b?: CameraDirective): boolean {
   if (a === b) return true;

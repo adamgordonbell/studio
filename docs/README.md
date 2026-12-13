@@ -84,6 +84,7 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | [deck-spec.md](deck-spec.md) | Slide decks as word-anchored tracks: notation, materialize, the over pass, segment caching, `render --changed` |
 | [native-renderer-parity.md](native-renderer-parity.md) | The native renderer against Remotion: sample frames of every real composition, full renders, what a native render does differently, the parity harness |
 | [native-renderer-coverage.md](native-renderer-coverage.md) | What the real compositions use, what the draw list covers, and how each variant scores against Remotion |
+| [sfx.md](sfx.md) | Sound effects cued by graphics: `sfx: auto`, the default sound per graphic event, `sfx=` per cue, the synthesised library, levels under the voice, spacing |
 | [transitions.md](transitions.md) | Camera switches and PiP transitions: behaviour, timing, motion blur (notation is in msm-spec) |
 | [descript/docs/](../descript/docs/) | Descript integration — edit maps, transcription, CRDT editing, sync workflow |
 

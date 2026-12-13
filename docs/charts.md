@@ -93,8 +93,9 @@ Beside the head, the card goes in the clear room on one side of the face boxes o
 of every recording, mapped through the picture on screen, as editorial type reads them), between 34% and 44% of the
 frame's width, centred a little below the eyes. A room narrower than that lets the card overlap the shoulder
 rather than shrink the type past reading. The place is chosen once per chart, so nothing follows the head. A
-portrait frame has no room beside a head: the card goes across the lower part of the frame. `place=full` is a
-card over the whole frame, for a chart that should have the viewer's full attention.
+portrait frame has no room beside a head: the card goes across the lower part of the frame, from 52% of the
+height, or from under the chin when the face reaches lower (a close webcam take cropped to 9:16), shortened to fit.
+`place=full` is a card over the whole frame, for a chart that should have the viewer's full attention.
 
 Type sizes are of the frame's short side, so a chart reads the same at any output size. On a 1080-tall frame,
 the full card's title is 58 px and its labels and values 36 px; beside the head, 46 px and 36 px, with ticks and

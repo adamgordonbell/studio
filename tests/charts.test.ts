@@ -15,6 +15,7 @@ import {
   monotoneCurve,
   niceTicks,
   placeCard,
+  ROOM,
   sweepTo,
 } from "../src/compositor/chart-layout";
 import { CHART_T, chartOps, chartRuns, type ChartContext } from "../src/compositor/chart";
@@ -135,6 +136,19 @@ describe("chart geometry", () => {
     expect(placeCard("full", head, 1920, 1080, () => 500).box).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
     const portrait = placeCard("auto", undefined, 1080, 1920, () => 700);
     expect(portrait.box.y).toBeGreaterThan(960);
+  });
+  it("on a 9:16 frame with a close face, keeps the card under the chin and inside the frame", () => {
+    // a webcam take cropped to 9:16: the face box runs down to 0.52 of the height
+    const head = headOf([{ x: 300, y: 420, w: 480, h: 580 }])!;
+    const p = placeCard("auto", head, 1080, 1920, () => 800);
+    expect(p.box.y).toBeGreaterThanOrEqual(head.y1);
+    expect(p.box.y + p.box.h).toBeLessThanOrEqual(1920 - ROOM.marginY * 1920 + 1e-6);
+    expect(p.box.h).toBeGreaterThanOrEqual(0.22 * 1920);
+    // a face high in the frame (Oren's framing) leaves the card where it was
+    const high = headOf([{ x: 380, y: 300, w: 320, h: 380 }])!;
+    expect(placeCard("auto", high, 1080, 1920, () => 700).box).toEqual(
+      placeCard("auto", undefined, 1080, 1920, () => 700).box,
+    );
   });
   it("mixes colours", () => {
     expect(mix("#000000", "#ffffff", 0.5)).toBe("rgba(128,128,128,1)");

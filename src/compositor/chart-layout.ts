@@ -193,6 +193,10 @@ export const ROOM = {
   maxW: 0.44,
 };
 
+/** a portrait frame: the card across the frame, its top at `top` of the height (or under the chin), at most `maxH`
+ *  of the height tall, and no shorter than `minH` when it moves under the chin */
+export const PORTRAIT = { top: 0.52, maxH: 0.42, minH: 0.22 };
+
 export function headOf(faces: Rect[]): Head | undefined {
   if (!faces.length) return undefined;
   const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
@@ -225,8 +229,15 @@ export function placeCard(
   const my = ROOM.marginY * H;
   if (H > W) {
     const w = W - 2 * mx;
-    const h = Math.min(wantH(w), 0.42 * H);
-    return { box: { x: mx, y: Math.min(H - my - h, 0.52 * H), w, h }, full: false };
+    const h = Math.min(wantH(w), PORTRAIT.maxH * H);
+    // under the chin when the head reaches below the card's usual top (a close webcam framing), shorter to fit
+    // above the bottom margin; when that leaves too little, back to the usual place over the chest
+    const under = head ? head.y1 + ROOM.gap * H : 0;
+    if (under > PORTRAIT.top * H) {
+      const room = H - my - under;
+      if (room >= PORTRAIT.minH * H) return { box: { x: mx, y: under, w, h: Math.min(h, room) }, full: false };
+    }
+    return { box: { x: mx, y: Math.min(H - my - h, PORTRAIT.top * H), w, h }, full: false };
   }
   const gap = ROOM.gap * W;
   const left = head ? head.x0 - gap - mx : 0.45 * W;

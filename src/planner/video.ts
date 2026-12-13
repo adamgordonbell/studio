@@ -84,8 +84,17 @@ function layoutEqual(a: "full" | VideoSplitLayout, b: "full" | VideoSplitLayout)
   return false;
 }
 
-/** Get face bounds at a given time from samples (uses first face). */
+/**
+ * Get face bounds at a given time from samples (uses first face). Samples mapped through a cut carry the stretch
+ * their take plays in (keepMs): the closest sample is taken from the take on screen at `timeMs`, not from across a
+ * seam, and from anywhere only when that take has none.
+ */
 export function getFaceBoundsAtTime(samples: FaceBoundsSample[], timeMs: number): FaceBounds | undefined {
+  const inTake = samples.filter((s) => !s.keepMs || (timeMs >= s.keepMs[0] && timeMs < s.keepMs[1]));
+  return nearestFace(inTake.length > 0 ? inTake : samples, timeMs);
+}
+
+function nearestFace(samples: FaceBoundsSample[], timeMs: number): FaceBounds | undefined {
   if (samples.length === 0) return undefined;
 
   // Find the closest sample

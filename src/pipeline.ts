@@ -52,6 +52,88 @@ import { projectDirOf, recordingKinds, resolveMedia, resolveScriptPaths } from "
 import { writeCompositionLock } from "./sidecars";
 
 /** Derive the face-bounds JSON filename for a video name. */
+/**
+ * A recording's face samples, from recording time to output time through its cut: in output order (a cut can play
+ * a later take first), once per time a stretch plays, none from the parts cut away, each stamped with the stretch
+ * of output its take plays in (keepMs) so no lookup reaches across a seam into another take.
+ */
+export function faceSamplesToOutputTime(samples: FaceBoundsSample[], editMap: EditMap): FaceBoundsSample[] {
+  return editMap.samplesToComposition(samples);
+}
+
+interface CutVideo {
+  name?: string | null;
+  src: string;
+  edits?: string | null;
+  cuts?: string | null;
+}
+
+/**
+ * Each cut video's EditMap, by video name: its `edits=` keeps, or its `cuts=` drops over a recording
+ * `sourceDurationMs` long (the last keep runs to there). `log` says what was loaded.
+ */
+export function loadEditMaps(
+  videos: CutVideo[],
+  projectDir: string,
+  sourceDurationMs: number,
+  log = false,
+): Record<string, EditMap> {
+  const editMaps: Record<string, EditMap> = {};
+  for (const vd of videos) {
+    const name = vd.name ?? "default";
+
+    // Mutual exclusion check
+    if (vd.edits && vd.cuts) {
+      throw new Error(`VIDEO ${name} has both edits= and cuts=, use one or the other`);
+    }
+
+    if (vd.edits) {
+      const editsPath = path.resolve(projectDir, vd.edits);
+      if (existsSync(editsPath)) {
+        editMaps[name] = EditMap.parseEditsFile(readFileSync(editsPath, "utf-8"));
+        if (log) console.log(`Loaded edit map for ${name} from ${vd.edits} (${editMaps[name].keeps.length} keeps)`);
+      } else {
+        console.warn(`Warning: edits file not found: ${vd.edits}`);
+      }
+    } else if (vd.cuts) {
+      const cutsPath = path.resolve(projectDir, vd.cuts);
+      if (existsSync(cutsPath)) {
+        const drops = parseCutsFile(readFileSync(cutsPath, "utf-8"));
+        if (drops.length > 0) {
+          editMaps[name] = EditMap.fromDrops(drops, sourceDurationMs);
+          if (log) console.log(`Loaded ${drops.length} cut range(s) for ${name} from ${vd.cuts}`);
+        }
+      } else {
+        console.warn(`Warning: cuts file not found: ${vd.cuts}`);
+      }
+    }
+  }
+  return editMaps;
+}
+
+/**
+ * Each video's face samples (out/<face bounds file>, recording time) in output time, keyed by video name: the
+ * samples of a cut video mapped through its cut (faceSamplesToOutputTime). For the commands that read a compile's
+ * composition beside the face bounds (lint, face-jumps); compile maps its own.
+ */
+export function loadFaceSamples(
+  videos: CutVideo[],
+  projectDir: string,
+  outDir: string,
+): Record<string, FaceBoundsSample[]> {
+  // a recording's samples stop where it does, so a cuts= list's last keep can run on without its length
+  const editMaps = loadEditMaps(videos, projectDir, Number.MAX_SAFE_INTEGER);
+  const out: Record<string, FaceBoundsSample[]> = {};
+  for (const vd of videos) {
+    const name = vd.name ?? "default";
+    const fbPath = path.join(outDir, faceBoundsFilename(name));
+    if (!existsSync(fbPath)) continue;
+    const samples = (JSON.parse(readFileSync(fbPath, "utf-8")) as FaceBoundsFile).samples;
+    out[name] = editMaps[name] ? faceSamplesToOutputTime(samples, editMaps[name]) : samples;
+  }
+  return out;
+}
+
 export function faceBoundsFilename(name: string): string {
   return name === "default" ? "face-bounds.json" : `face-bounds-${name}.json`;
 }
@@ -155,36 +237,7 @@ function compilePipeline(
   // Load edit/cut files and build EditMaps per video
   const lastWordEndMs = transcript.length > 0 ? transcript[transcript.length - 1].endMs : 0;
   const sourceDurationMs = Math.max(lastWordEndMs, options.videoDurationMs ?? 0);
-  const editMaps: Record<string, EditMap> = {};
-  for (const vd of ast.videos) {
-    const name = vd.name ?? "default";
-
-    // Mutual exclusion check
-    if (vd.edits && vd.cuts) {
-      throw new Error(`VIDEO ${name} has both edits= and cuts=, use one or the other`);
-    }
-
-    if (vd.edits) {
-      const editsPath = path.resolve(projectDir, vd.edits);
-      if (existsSync(editsPath)) {
-        editMaps[name] = EditMap.parseEditsFile(readFileSync(editsPath, "utf-8"));
-        console.log(`Loaded edit map for ${name} from ${vd.edits} (${editMaps[name].keeps.length} keeps)`);
-      } else {
-        console.warn(`Warning: edits file not found: ${vd.edits}`);
-      }
-    } else if (vd.cuts) {
-      const cutsPath = path.resolve(projectDir, vd.cuts);
-      if (existsSync(cutsPath)) {
-        const drops = parseCutsFile(readFileSync(cutsPath, "utf-8"));
-        if (drops.length > 0) {
-          editMaps[name] = EditMap.fromDrops(drops, sourceDurationMs);
-          console.log(`Loaded ${drops.length} cut range(s) for ${name} from ${vd.cuts}`);
-        }
-      } else {
-        console.warn(`Warning: cuts file not found: ${vd.cuts}`);
-      }
-    }
-  }
+  const editMaps = loadEditMaps(ast.videos, projectDir, sourceDurationMs, true);
 
   // Apply edits to transcript before resolve — filter dropped words, remap timestamps.
   // Skip if transcript was already derived from source-transcript + edits by the caller.
@@ -459,18 +512,9 @@ function compilePipeline(
   // Remap face bounds from source time → composition time via EditMap. The planner looks them up in composition
   // time; it was also handed a composition → source lookup until 2026-11-25, so a cut recording's faces were
   // looked up at the wrong time (mapped twice).
-  if (Object.keys(editMaps).length > 0) {
-    for (const [videoName, samples] of Object.entries(faceSamplesMap)) {
-      const editMap = editMaps[videoName];
-      if (!editMap) continue;
-      faceSamplesMap[videoName] = samples
-        .map((sample) => {
-          const compTime = editMap.sourceToComposition(sample.timeMs);
-          if (compTime === null) return null; // in a gap, drop it
-          return { ...sample, timeMs: compTime };
-        })
-        .filter((s): s is FaceBoundsSample => s !== null);
-    }
+  for (const [videoName, samples] of Object.entries(faceSamplesMap)) {
+    const editMap = editMaps[videoName];
+    if (editMap) faceSamplesMap[videoName] = faceSamplesToOutputTime(samples, editMap);
   }
 
   // Plan: timeline → composition

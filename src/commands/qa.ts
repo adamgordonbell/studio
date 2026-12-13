@@ -7,12 +7,12 @@ import path from "node:path";
 import { parse } from "../compiler/parse";
 import { deckCues, deckIndex, isDeckSrc, stateLabel } from "../deck/materialize";
 import { getOutDir, publicDirFor } from "../paths";
-import { faceBoundsFilename } from "../pipeline";
+import { faceBoundsFilename, loadEditMaps, loadFaceSamples } from "../pipeline";
 import { classifySnaps, detectFaceJumps, type Snap } from "../planner/lint";
 import { collectBuilt } from "../render/built";
 import { chooseEngine, nativeStills, type Engine } from "../render/native";
 import type { Composition } from "../types/composition";
-import type { FaceBoundsSample, Timeline } from "../types/timeline";
+import type { Timeline } from "../types/timeline";
 import { DECK_PAD_MS } from "../verb-registry";
 import { generateZoomGraph } from "../zoom-graph";
 import { ROOT, resolveExample } from "./common";
@@ -446,15 +446,8 @@ export function cmdFaceJumps(example: string, sampleFps?: number): void {
     }
   }
 
-  const faceSamplesMap: Record<string, FaceBoundsSample[]> = {};
-  for (const vd of ast.videos) {
-    const name = vd.name ?? "default";
-    const fbPath = path.join(outDir, faceBoundsFilename(name));
-    if (existsSync(fbPath)) {
-      const fbData = JSON.parse(readFileSync(fbPath, "utf-8")) as { samples: FaceBoundsSample[] };
-      faceSamplesMap[name] = fbData.samples;
-    }
-  }
+  // in output time, as the composition is: a cut video's samples go through its cut
+  const faceSamplesMap = loadFaceSamples(ast.videos, projectDir, outDir);
   // Load composition for fullscreen/overlay info
   const compositionPath = path.join(outDir, "composition.json");
   if (!existsSync(compositionPath)) {
@@ -479,11 +472,12 @@ export function cmdFaceJumps(example: string, sampleFps?: number): void {
 }
 
 function reportSnaps(
-  videos: { name?: string | null; src: string }[],
+  videos: { name?: string | null; src: string; edits?: string | null; cuts?: string | null }[],
   projectDir: string,
   outDir: string,
   composition: Composition,
 ): void {
+  const editMaps = loadEditMaps(videos, projectDir, Number.MAX_SAFE_INTEGER);
   for (const vd of videos) {
     const name = vd.name ?? "default";
     const videoPath = path.resolve(projectDir, vd.src);
@@ -496,7 +490,16 @@ function reportSnaps(
         { stdio: "inherit", cwd: ROOT },
       );
     }
-    const { fps, snaps } = JSON.parse(readFileSync(snapsPath, "utf-8")) as { fps: number; snaps: Snap[] };
+    const found = JSON.parse(readFileSync(snapsPath, "utf-8")) as { fps: number; snaps: Snap[] };
+    const fps = found.fps;
+    // found in the recording; the composition is in output time: a cut video's snaps go through its cut (the ones
+    // in parts cut away are gone, and their frames become the output's)
+    const editMap = editMaps[name];
+    const snaps = editMap
+      ? editMap
+          .samplesToComposition(found.snaps)
+          .map(({ keepMs: _keep, ...s }) => ({ ...s, frame: Math.round((s.timeMs * fps) / 1000) }))
+      : found.snaps;
     if (snaps.length === 0) {
       console.log(`No expression snaps in ${name}.`);
       continue;

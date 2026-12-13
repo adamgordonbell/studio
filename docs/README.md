@@ -87,6 +87,7 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | [sfx.md](sfx.md)                                           | Sound effects cued by graphics: `sfx: auto`, the default sound per graphic event, `sfx=` per cue, the synthesised library, levels under the voice, spacing                     |
 | [parallax.md](parallax.md)                                 | The push with depth (`camera push parallax= dof=`): a desk shot as two planes, the clean plate per recording, cost, limits, a monocular-depth trial                            |
 | [transitions.md](transitions.md)                           | Camera switches and PiP transitions: behaviour, timing, motion blur (notation is in msm-spec)                                                                                  |
+| [charts.md](charts.md)                                     | Animated bar and line charts: data inline or from a CSV, draw-on, a highlight on a spoken word, beside the head or full frame                                                  |
 | [photo-cards.md](photo-cards.md)                           | `photo-card`: a still cut into layers by its person matte, big lines between them, one camera move with motion blur                                                            |
 | [descript/docs/](../descript/docs/)                        | Descript integration — edit maps, transcription, CRDT editing, sync workflow                                                                                                   |
 

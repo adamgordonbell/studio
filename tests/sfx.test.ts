@@ -160,7 +160,7 @@ describe("cues for the other feature branches' graphics (integration)", () => {
     props,
   });
   it("give photo cards, collages, screenshots, marks, stats, titles and tags a default", () => {
-    const names = ["photo-card", "collage", "screenshot", "mark", "stat", "title-style", "tag"];
+    const names = ["photo-card", "collage", "screenshot", "mark", "stat", "title-style", "tag", "chart"];
     for (const n of names) {
       const cues = graphicCues(comp([{ name: n, entries: [card(n)] }]), { defaultOn: true });
       expect(cues.length, n).toBe(1);

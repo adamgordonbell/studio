@@ -66,6 +66,7 @@ import { collageOps } from "./collage";
 import { TITLE_COMPONENTS, titleOps } from "./titles";
 import { cardOps, type CardEntry } from "./callout-card";
 import { markOps } from "./callout-mark";
+import { chartOps } from "./chart";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import { mouthAt, type MouthTrack } from "./mouth";
@@ -116,6 +117,8 @@ export const SUPPORTED = new Set([
   ...["screenshot", "mark"],
   // stat counters, title cards and lower thirds (./titles.ts)
   ...TITLE_COMPONENTS,
+  // animated bar and line charts (./chart.ts)
+  "chart",
 ]);
 
 // --- time ---
@@ -1127,6 +1130,23 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
         ops.push(
           ...photoCardOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), cctx),
         );
+        return;
+      }
+      if (entry.component === "chart") {
+        // animated charts (./chart.ts): laid out once per chart beside the face the pictures under it show
+        if (!withType || !localFrame(entry, frame, fps)) return;
+        const cctx = {
+          width: composition.width,
+          height: composition.height,
+          fps,
+          sources: ctx.sources,
+          accent: composition.theme.accent,
+          picturesAt: (n: number) =>
+            frameOps(composition, n, ctx, false).ops.filter(
+              (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
+            ),
+        };
+        ops.push(...chartOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), cctx));
         return;
       }
       const fn = ENTRY_OPS[entry.component];

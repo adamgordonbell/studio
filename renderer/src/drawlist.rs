@@ -342,6 +342,42 @@ fn round() -> String {
     "round".into()
 }
 
+#[derive(Deserialize, Debug, Clone)]
+pub struct PathStroke {
+    pub color: String,
+    pub width: f32,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct PathGradient {
+    pub y0: f32,
+    pub y1: f32,
+    pub color2: String,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct PathFill {
+    pub color: String,
+    #[serde(default)]
+    pub gradient: Option<PathGradient>,
+}
+/// A polyline or polygon, already smoothed and trimmed (a chart's line and its area; path.rs, PathOp in
+/// src/compositor/types.ts).
+#[derive(Deserialize, Debug, Clone)]
+pub struct PathRun {
+    pub points: Vec<f32>,
+    #[serde(default)]
+    pub closed: bool,
+    #[serde(default)]
+    pub stroke: Option<PathStroke>,
+    #[serde(default)]
+    pub fill: Option<PathFill>,
+    #[serde(default)]
+    pub blur: Option<f32>,
+    #[serde(default = "one")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub layers: Vec<OpLayer>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Op {
     Picture(Picture),
@@ -350,6 +386,7 @@ pub enum Op {
     Occluder(Occluder),
     Text(TextRun),
     Stroke(Stroke),
+    Path(PathRun),
 }
 
 impl Op {
@@ -361,6 +398,7 @@ impl Op {
             Op::Caption(_) => &[],
             Op::Text(t) => &t.layers,
             Op::Stroke(s) => &s.layers,
+            Op::Path(p) => &p.layers,
         }
     }
     /// The frame of a source this op shows: a picture's, or an occluder's own picture.
@@ -385,6 +423,7 @@ impl<'de> Deserialize<'de> for Op {
             "occluder" => serde_json::from_value(v).map(Op::Occluder),
             "text" => serde_json::from_value(v).map(Op::Text),
             "stroke" => serde_json::from_value(v).map(Op::Stroke),
+            "path" => serde_json::from_value(v).map(Op::Path),
             other => return Err(D::Error::custom(format!("unknown op kind \"{other}\""))),
         };
         r.map_err(D::Error::custom)
@@ -423,6 +462,26 @@ mod tests {
         assert!(f.ops[0].layers().is_empty());
         assert_eq!(f.ops[1].layers().iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["stack:0", "stack:0:card:1"]);
         assert!(matches!(&f.ops[2], Op::Caption(c) if c.tokens.len() == 1 && c.bx.h == 300.0));
+    }
+
+    #[test]
+    fn a_path_is_points_with_a_stroke_or_a_fill() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[
+              {"kind":"path","z":9,"layer":"l","component":"chart","entry":0,"points":[0,0,10,5,20,0],
+               "stroke":{"color":"#A78BFA","width":6},"opacity":1,"layers":[{"id":"chart:l:0","opacity":0.5}]},
+              {"kind":"path","z":9,"layer":"l","component":"chart","entry":0,"points":[0,0,10,5,10,20,0,20],"closed":true,
+               "fill":{"color":"rgba(167,139,250,0.26)","gradient":{"y0":0,"y1":20,"color2":"rgba(167,139,250,0)"}},
+               "blur":4,"opacity":1}]}"##,
+        )
+        .unwrap();
+        let Op::Path(a) = &f.ops[0] else { panic!("not a path") };
+        assert_eq!(a.points.len(), 6);
+        assert!(a.stroke.is_some() && a.fill.is_none() && !a.closed);
+        assert_eq!(f.ops[0].layers()[0].id, "chart:l:0");
+        let Op::Path(b) = &f.ops[1] else { panic!("not a path") };
+        assert!(b.closed && b.fill.as_ref().unwrap().gradient.is_some());
+        assert_eq!(b.blur, Some(4.0));
     }
 
     #[test]

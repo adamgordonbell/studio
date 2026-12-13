@@ -2,6 +2,7 @@
 // Used by both the compiler (output) and renderer (input).
 
 import type { TitleFamilyAction } from "./titles";
+import type { ChartAction } from "./chart";
 
 export type PipShape = "wide" | "square" | "circle";
 
@@ -672,6 +673,7 @@ export type Action =
   | CollageAction
   | ScreenshotAction
   | MarkAction
+  | ChartAction
   | NameCardAction
   | InfoCardAction
   | LowerThirdAction

@@ -107,6 +107,7 @@ const CARD_SOUND: Record<string, string> = {
   stat: "whoosh-short",
   "title-style": "whoosh-short",
   tag: "pop",
+  chart: "whoosh-short",
 };
 /** where in a card's entrance its whoosh peaks: most entrances run 0.2–0.4 s */
 const CARD_PEAK_MS = 120;

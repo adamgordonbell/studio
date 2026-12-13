@@ -425,6 +425,8 @@ impl App {
             Op::Text(t) => format!("t{}{}", t.stroke.is_some(), t.shadow.is_some()),
             // a mark's strokes (stroke.rs): what changes the pipeline is the blend, the shadow and the cap
             Op::Stroke(s) => format!("s{}{}{}", s.blend.as_deref().unwrap_or(""), s.shadow.is_some(), s.cap),
+            // a chart's line or area (path.rs)
+            Op::Path(p) => format!("p{}{}{}", p.stroke.is_some(), p.fill.is_some(), p.blur.is_some()),
         }
     }
 

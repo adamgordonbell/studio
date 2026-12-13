@@ -31,6 +31,7 @@ const TARGETS: Record<string, string> = {
   "title-style": '"x" style=chapter',
   screenshot: "x.png",
   mark: "box rect=0,0,1,1",
+  chart: 'bar "A=1 / B=2"',
 };
 
 /** "Hello **world** again" with one anchored cue on [1]; words 200 ms apart, so [1] is at 200 ms. */

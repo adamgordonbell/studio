@@ -12,7 +12,7 @@
 // The images all leave together at the block's end: at once (cut, Oren's), fading (fade) or dropping away (drop,
 // the card collages': down and out in 0.15 s).
 import { blockFaces, type TypeContext, type TypeProps } from "./type";
-import { COLLAGE, collageRefFrame, layoutCollage, type CollageLayout } from "./collage-layout";
+import { COLLAGE, collageRefFrame, layoutCollage, type CollageLayout, type LayoutSurface } from "./collage-layout";
 import type { MatteGrid } from "./type-matte";
 import type { PlateGrid } from "./collage-plate";
 import type { DrawOp, Effect, FillOp, LookEffect, Op, Rect } from "./types";
@@ -40,6 +40,11 @@ export interface CollageProps {
   /** grade=match: the scene's luma at the layout's frame, and each image's (./collage-plate.ts) */
   plate?: PlateGrid;
   imageLuma?: Record<string, [number, number]>;
+  /** look=cutout: the room's surfaces in layout px, where a cast shadow falls, and how soft the room is (0 sharp,
+   *  1 well out of focus) (./collage-plate.ts) */
+  surfaces?: LayoutSurface[];
+  light?: { dx: number; dy: number };
+  soft?: number;
 }
 
 /** Entrance and exit timings, seconds; the card look's edge, corner and shadow, of the image's shorter side. */
@@ -51,9 +56,20 @@ export const CE = {
   exit: { fadeS: 0.15, dropS: 0.15, dropH: 0.08 },
   card: { radius: 0.045, border: 0.018, borderColor: "#FFFFFF", shadowDy: 0.025, shadowBlur: 0.06 },
   shadowColor: "rgba(0,0,0,0.35)",
-  /** look=cutout's shadows, of the cut-out's size: a soft blob where it meets the ground, and a faint drop shadow */
-  contact: { h: 0.1, inset: 0.08, dy: 0.04, blur: 0.03, opacity: 0.5 },
-  drop: { dx: 0.015, dy: 0.025, blur: 0.02, opacity: 0.28 },
+  /**
+   * look=cutout's shadows, of the cut-out's size, each its own silhouette blacked and blurred. Standing on a surface:
+   * `contact`, the bottom `rows` of it squashed to a tight dark line where it touches; `occlusion`, a wider, softer
+   * pool round the base; `cast`, the whole silhouette pushed along the room's light onto what is behind it, cut off
+   * at the surface. The base shadows reach `below` of their height under the foot (on the surface in front of it),
+   * the rest hidden behind the cut-out. Floating (no surface under it): `float`, a blob on an imagined ground below, and `drop`.
+   */
+  contact: { rows: 0.12, h: 0.045, below: 0.7, inset: 0.04, blur: 0.006, opacity: 0.9 },
+  occlusion: { rows: 0.3, h: 0.1, below: 0.6, grow: 0.12, blur: 0.022, opacity: 0.6 },
+  cast: { dx: 0.09, dy: 0.05, blur: 0.02, opacity: 0.5 },
+  float: { h: 0.09, inset: 0.1, dy: 0.07, blur: 0.035, opacity: 0.6 },
+  drop: { dx: 0.02, dy: 0.03, blur: 0.02, opacity: 0.35 },
+  /** a cast shadow's direction when the room's light is not known: down and to the right */
+  light: { dx: 0.45, dy: 0.89 },
 };
 
 /**
@@ -63,6 +79,12 @@ export const CE = {
  */
 export const GRADE = {
   pull: 0.4,
+  /** a cut-out has no frame to read as a picture, so it is pulled further into the room, and may darken more */
+  cutoutPull: 0.75,
+  cutoutExposure: [-1.5, 0.1] as [number, number],
+  cutoutContrast: [0.75, 1.05] as [number, number],
+  /** a cut-out in a soft (out of focus) room is as soft: up to this much more blur, px at 1080 lines, at soft=1 */
+  cutoutDefocusPx: 3.5,
   exposure: [-0.9, 0.2] as [number, number],
   contrast: [0.82, 1.05] as [number, number],
   /** saturation when it is darkened by a stop (a dim room is less colourful), scaled by the darkening */
@@ -99,7 +121,12 @@ export function collageLayout(entry: LayerEntry, c: TypeContext): CollageLayout 
   const order = p.images.map((_, i) => i).sort((a, b) => p.images[a].startMs - p.images[b].startMs || a - b);
   const sized = order.map((i) => {
     const info = c.sources[p.images[i].src];
-    return { w: info?.width ?? 4, h: info?.height ?? 3 };
+    return {
+      w: info?.width ?? 4,
+      h: info?.height ?? 3,
+      cutBottom: !!p.images[i].cut?.includes("bottom"),
+      foot: p.images[i].foot,
+    };
   });
   const lay = layoutCollage(sized, faces, c.width, c.height, {
     matte,
@@ -109,6 +136,7 @@ export function collageLayout(entry: LayerEntry, c: TypeContext): CollageLayout 
     look: p.look,
     seed: p.seed,
     behind: !!p.behind?.length,
+    surfaces: p.surfaces,
   });
   const images = new Array<CollageLayout["images"][number]>(p.images.length);
   order.forEach((i, k) => (images[i] = lay.images[k]));
@@ -120,7 +148,7 @@ export function collageLayout(entry: LayerEntry, c: TypeContext): CollageLayout 
         p.images
           .map((im, i) => {
             const r = images[i];
-            return `\n  ${im.src} @${(im.startMs / 1000).toFixed(2)}s${im.word ? ` "${im.word}"` : ""}: ${[r.x, r.y, r.w, r.h].map(Math.round).join(",")} hidden ${Math.round(r.hidden * 100)}% scale ${r.scale}${r.rotation ? ` tilt ${r.rotation}°` : ""}`;
+            return `\n  ${im.src} @${(im.startMs / 1000).toFixed(2)}s${im.word ? ` "${im.word}"` : ""}: ${[r.x, r.y, r.w, r.h].map(Math.round).join(",")} hidden ${Math.round(r.hidden * 100)}% scale ${r.scale}${r.rotation ? ` tilt ${r.rotation}°` : ""}${r.surface !== undefined ? ` on the surface at y ${Math.round(r.surface)}` : p.look === "cutout" ? " floating" : ""}`;
           })
           .join(""),
     );
@@ -145,12 +173,16 @@ export function matchLook(p: CollageProps, src: string, r: Rect): LookEffect | u
   const mp = ys[Math.floor(ys.length / 2)];
   const sp = Math.sqrt(ys.reduce((s, y) => s + (y - mp) ** 2, 0) / ys.length);
   const [mi, si] = own;
-  const mt = mi + GRADE.pull * (mp - mi);
+  const cutout = p.look === "cutout";
+  const mt = mi + (cutout ? GRADE.cutoutPull : GRADE.pull) * (mp - mi);
   const clamp = (v: number, [lo, hi]: [number, number]) => Math.max(lo, Math.min(hi, v));
   // gamma-encoded luma to linear stops (about 2.2 per encoded doubling)
-  const exposure = clamp(2.2 * Math.log2(Math.max(0.02, mt) / Math.max(0.02, mi)), GRADE.exposure);
-  const st = si + GRADE.pull * (sp - si);
-  const contrast = clamp(si > 0.01 ? st / si : 1, GRADE.contrast);
+  const exposure = clamp(
+    2.2 * Math.log2(Math.max(0.02, mt) / Math.max(0.02, mi)),
+    cutout ? GRADE.cutoutExposure : GRADE.exposure,
+  );
+  const st = si + (cutout ? GRADE.cutoutPull : GRADE.pull) * (sp - si);
+  const contrast = clamp(si > 0.01 ? st / si : 1, cutout ? GRADE.cutoutContrast : GRADE.contrast);
   const saturation = 1 - (1 - GRADE.saturation) * Math.max(0, -exposure);
   return {
     type: "look",
@@ -191,50 +223,85 @@ function pinAt(entry: LayerEntry, tMs: number, c: TypeContext) {
   };
 }
 
-/** A cut-out's shadows: its own silhouette, black and blurred, squashed to a blob at its base (where it would
- *  touch a surface) and, fainter, offset behind it. Drawn before it, behind the person like it. */
-function cutoutShadows(
+/** A cut-out's shadows, drawn before it and behind the person like it, each its own silhouette (the rows `rows` of
+ *  its source, 0–1 from the top) blacked and blurred. On a surface (`grounded`): a tight contact line and a soft
+ *  pool at its base, and a cast shadow along the room's light (`light`) cut off at the surface; else a blob on an
+ *  imagined ground below it and a drop shadow. */
+export function cutoutShadows(
   base: { z: number; layer: string; entry: number; component: string },
   src: string,
   info: { width: number; height: number },
   dst: Rect,
   opacity: number,
   behind: string[],
+  grounded: boolean,
+  light: { dx: number; dy: number } = CE.light,
+  footShare = 1,
 ): DrawOp[] {
-  const shadow = (to: Rect, blur: number, k: number): DrawOp => ({
+  const big = Math.max(dst.w, dst.h);
+  const shadow = (to: Rect, blur: number, k: number, rows: [number, number] = [0, 1]): DrawOp => ({
     ...base,
     src,
     srcTimeMs: 0,
     srcFrame: 0,
     alpha: true,
-    crop: { x: 0, y: 0, w: info.width, h: info.height },
+    crop: { x: 0, y: r3(rows[0] * info.height), w: info.width, h: r3((rows[1] - rows[0]) * info.height) },
     dst: { x: r3(to.x), y: r3(to.y), w: r3(to.w), h: r3(to.h) },
     cornerRadius: { rx: 0, ry: 0 },
     opacity: r3(Math.min(1, opacity) * k),
     effects: [
       { type: "look", gain: [0, 0, 0] },
-      { type: "blur", sigmaX: r3(blur), sigmaY: r3(blur), stage: "layer" },
+      { type: "blur", sigmaX: r3(blur * big), sigmaY: r3(blur * big), stage: "layer" },
     ],
     still: true,
     behind,
   });
+  // where the subject ends (the cut-out keeps a margin under it), and the rows of the source above that
+  const foot = dst.y + footShare * dst.h;
+  const end = footShare;
+  if (!grounded) {
+    const F = CE.float;
+    const D = CE.drop;
+    return [
+      shadow({ x: dst.x + D.dx * dst.w, y: dst.y + D.dy * dst.h, w: dst.w, h: dst.h }, D.blur, D.opacity),
+      shadow(
+        {
+          x: dst.x + F.inset * dst.w,
+          y: foot + (F.dy - F.h / 2) * dst.h,
+          w: dst.w * (1 - 2 * F.inset),
+          h: dst.h * F.h,
+        },
+        F.blur,
+        F.opacity,
+      ),
+    ];
+  }
   const C = CE.contact;
-  const D = CE.drop;
+  const O = CE.occlusion;
+  const K = CE.cast;
+  // the cast shadow, on what is behind: pushed along the light, and only down to the surface (its rows past the
+  // surface would be on the shelf's lip, in front of it)
+  const sx = light.dx * K.dx * dst.w;
+  const sy = Math.max(0, light.dy * K.dy * dst.h);
+  const keep = Math.max(0.05, footShare - sy / dst.h);
   return [
+    shadow({ x: dst.x + sx, y: dst.y + sy, w: dst.w, h: dst.h * keep }, K.blur, K.opacity, [0, keep]),
     shadow(
-      { x: dst.x + D.dx * dst.w, y: dst.y + D.dy * dst.h, w: dst.w, h: dst.h },
-      D.blur * Math.max(dst.w, dst.h),
-      D.opacity,
+      { x: dst.x - O.grow * dst.w, y: foot - (1 - O.below) * O.h * dst.h, w: dst.w * (1 + 2 * O.grow), h: dst.h * O.h },
+      O.blur,
+      O.opacity,
+      [end - O.rows, end],
     ),
     shadow(
       {
         x: dst.x + C.inset * dst.w,
-        y: dst.y + dst.h * (1 - C.h) + C.dy * dst.h,
+        y: foot - (1 - C.below) * C.h * dst.h,
         w: dst.w * (1 - 2 * C.inset),
         h: dst.h * C.h,
       },
-      C.blur * Math.max(dst.w, dst.h),
+      C.blur,
       C.opacity,
+      [end - C.rows, end],
     ),
   ];
 }
@@ -326,10 +393,17 @@ export function collageOps(
     if (p.grade !== "off") {
       const look = matchLook(p, im.src, placed);
       if (look) effects.push(look);
-      const sigma = r3((GRADE.blurPx * c.height) / 1080);
+      // a cut-out stands in the room, so it is as out of focus as the room is
+      const px = GRADE.blurPx + (p.look === "cutout" && info.alpha ? GRADE.cutoutDefocusPx * (p.soft ?? 0) : 0);
+      const sigma = r3((px * c.height) / 1080);
       effects.push({ type: "blur", sigmaX: sigma, sigmaY: sigma, stage: "content" });
     }
-    if (p.look === "cutout" && info.alpha) ops.push(...cutoutShadows(base, im.src, info, dst, opacity, behind));
+    if (p.look === "cutout" && info.alpha) {
+      const grounded = placed.surface !== undefined;
+      const shadows = cutoutShadows(base, im.src, info, dst, opacity, behind, grounded, p.light, im.foot);
+      // a subject the photo cuts off at the bottom fades out there: no shadow under what is not drawn
+      ops.push(...(im.cut?.includes("bottom") ? shadows.slice(0, 1) : shadows));
+    }
     // a cut-out (a png with alpha) gets no edge, corners or shadow: they would draw its box
     const decorate = card && !info.alpha;
     const radius = decorate ? r3(CE.card.radius * short) : 0;

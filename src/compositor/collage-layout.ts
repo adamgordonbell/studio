@@ -65,12 +65,36 @@ export const COLLAGE = {
   scales: [1, 0.9, 0.8, 0.7, 0.6, 0.5],
   /** look=card: the tilt, degrees, at least and at most */
   tilt: [1.5, 5] as [number, number],
+  /** look=cutout on a surface in the room (a shelf, a desk edge): how much a place resting on one is preferred, for
+   *  a surface scored `sure` or more (a weaker one, in proportion); the base sinks `sink` of the height into the edge so it stands on the
+   *  lip, not above it; `support` of the base's middle (inset `baseInset` each side) must be over the surface; a
+   *  cut-out taller than `fit` times the height up to the shelf above costs more (a thing on a shelf is about the
+   *  shelf's size: a bottle twice the height of the books beside it reads as pasted on) */
+  ground: { bonus: 1.6, sure: 0.5, sink: 0.004, support: 0.75, baseInset: 0.1, fit: 1.4 },
+  /** a landscape cut-out's width at most (Oren's are 0.18–0.29 of the width): a product, not a backdrop */
+  cutoutMaxW: 0.3,
+  /** the scales a cut-out may take: smaller than a photo's, so it can fit a shelf */
+  cutoutScales: [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42],
 };
+
+/** A level edge in the room a cut-out could stand on, layout px (src/tools/collage-surfaces.ts via
+ *  ./collage-plate.ts): its row, its run, how sure (0–1), and the height up to the surface above it. */
+export interface LayoutSurface {
+  y: number;
+  x0: number;
+  x1: number;
+  score: number;
+  gap: number | null;
+}
 
 export interface CollageImageIn {
   /** natural size, px */
   w: number;
   h: number;
+  /** a cut-out whose photo cuts it off at the bottom (a runner at the waist): it stands on nothing */
+  cutBottom?: boolean;
+  /** where a cut-out's subject ends, a share of its height from the top (the rest is margin); default 1 */
+  foot?: number;
 }
 
 export interface PlacedImage extends Rect {
@@ -81,6 +105,8 @@ export interface PlacedImage extends Rect {
   /** the share of the image the person hides, at the worst frame sampled */
   hidden: number;
   scale: number;
+  /** look=cutout: the row of the room's surface it stands on (layout px), when it rests on one */
+  surface?: number;
 }
 
 export interface CollageLayout {
@@ -98,6 +124,8 @@ export interface CollageOptions {
   seed?: number;
   /** the images go behind the person (else the person's matte is only a guide) */
   behind?: boolean;
+  /** look=cutout: the room's surfaces, where a cut-out is preferred to stand */
+  surfaces?: LayoutSurface[];
 }
 
 const median = (xs: number[]): number => {
@@ -207,7 +235,8 @@ export function layoutCollage(
       return { w, h };
     }
     if (!portrait) {
-      let w = Math.max(COLLAGE.sideMinW * W, Math.min(COLLAGE.sideMaxW * W, free(s) + COLLAGE.tuck * face.w)) * size;
+      const maxW = (opts.look === "cutout" ? COLLAGE.cutoutMaxW : COLLAGE.sideMaxW) * W;
+      let w = Math.max(Math.min(COLLAGE.sideMinW * W, maxW), Math.min(maxW, free(s) + COLLAGE.tuck * face.w)) * size;
       let h = w / a;
       const maxH = (opts.look === "cutout" ? COLLAGE.cutoutMaxH : COLLAGE.sideMaxH) * H * size;
       if (h > maxH) [h, w] = [maxH, maxH * a];
@@ -221,21 +250,47 @@ export function layoutCollage(
     return { w, h };
   };
 
+  // look=cutout: the surfaces a cut-out may rest on (only those off the face: the face is never covered anyway)
+  const grounds = opts.look === "cutout" ? (opts.surfaces ?? []) : [];
+  const sink = COLLAGE.ground.sink * H;
+  /** the surface a place at (x, y, w, h) stands on: its base (`foot` of the way down) on the edge, sunk a little,
+   *  and over it */
+  const restsOn = (x: number, y: number, w: number, h: number, foot = 1): LayoutSurface | undefined => {
+    const b0 = x + COLLAGE.ground.baseInset * w;
+    const b1 = x + (1 - COLLAGE.ground.baseInset) * w;
+    let best: LayoutSurface | undefined;
+    for (const g of grounds) {
+      if (Math.abs(y + foot * h - (g.y + sink)) > 1) continue;
+      const over = Math.max(0, Math.min(b1, g.x1) - Math.max(b0, g.x0)) / (b1 - b0);
+      if (over < COLLAGE.ground.support) continue;
+      if (!best || g.score > best.score) best = g;
+    }
+    return best;
+  };
+  const scales = opts.look === "cutout" ? COLLAGE.cutoutScales : COLLAGE.scales;
+
   const placed: PlacedImage[] = [];
   const stepX = COLLAGE.step * W;
   const stepY = COLLAGE.step * H;
   // a landscape side image is sized by its side's free space, so each side is its own search
   const sides = portrait || wide ? [0] : [-1, 1];
   for (const im of imgs) {
-    let best: { r: Rect; pen: number; hidden: number; scale: number; crop?: Rect } | undefined;
+    let best: { r: Rect; pen: number; hidden: number; scale: number; crop?: Rect; surface?: number } | undefined;
     const prev = placed[placed.length - 1];
     const prevSide = prev ? Math.sign(prev.x + prev.w / 2 - faceCx) : 0;
     for (const onSide of sides)
-      for (const scale of COLLAGE.scales) {
+      for (const scale of scales) {
         const b = baseSize(im, onSide);
         const w = b.w * scale;
         const h = b.h * scale;
-        for (let y = top; y + h <= bottom + 1e-6; y += stepY)
+        // the grid's rows, and for a cut-out each row that stands it on a surface
+        const ys: number[] = [];
+        for (let y = top; y + h <= bottom + 1e-6; y += stepY) ys.push(y);
+        for (const g of grounds) {
+          const y = g.y + sink - (im.foot ?? 1) * h;
+          if (y >= top - 1e-6 && y + h <= bottom + 1e-6) ys.push(y);
+        }
+        for (const y of ys)
           for (let x = side; x + w <= W - side + 1e-6; x += stepX) {
             if (onSide && Math.sign(x + w / 2 - faceCx) !== onSide) continue;
             const r = { x, y, w, h };
@@ -276,7 +331,13 @@ export function layoutCollage(
             // big rather than small
             pen += 1.2 * (1 - scale);
             if (wide) pen += (3 * Math.abs(x + w / 2 - faceCx)) / W;
-            if (!best || pen < best.pen) best = { r, pen, hidden, scale, crop: b.crop };
+            // a cut-out standing on a shelf or a desk edge, no taller than the room above it allows
+            const g = grounds.length && !im.cutBottom ? restsOn(x, y, w, h, im.foot) : undefined;
+            if (g) {
+              pen -= COLLAGE.ground.bonus * Math.min(1, g.score / COLLAGE.ground.sure);
+              if (g.gap && h > COLLAGE.ground.fit * g.gap) pen += 3 * (h / (COLLAGE.ground.fit * g.gap) - 1);
+            }
+            if (!best || pen < best.pen) best = { r, pen, hidden, scale, crop: b.crop, surface: g?.y };
           }
       }
     if (!best) {
@@ -303,6 +364,7 @@ export function layoutCollage(
       ...(best.crop ? { crop: best.crop } : {}),
       hidden: r3(best.hidden),
       scale: best.scale,
+      ...(best.surface !== undefined ? { surface: best.surface } : {}),
     });
   }
   return { images: placed, face };

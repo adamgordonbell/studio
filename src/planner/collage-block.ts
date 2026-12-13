@@ -11,6 +11,10 @@ export interface CollageImagePlan {
   startMs: number;
   /** the word it was timed to, if any */
   word?: string;
+  /** look=cutout: the edges of the photo that cut its subject off (src/tools/subject-lift.ts, after planning) */
+  cut?: string[];
+  /** look=cutout: where the subject ends, a share of the cut-out's height from its top (a margin is under it) */
+  foot?: number;
 }
 
 /** An image enters this long before the start of its word (R15: median −0.03 s). */

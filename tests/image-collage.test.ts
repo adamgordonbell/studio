@@ -4,7 +4,8 @@ import { behindOf } from "../src/compiler/resolve";
 import type { AnchorRef, Token } from "../src/types/timeline";
 import { COLLAGE_LEAD_MS, nameWords, timeCollage } from "../src/planner/collage-block";
 import { COLLAGE, layoutCollage } from "../src/compositor/collage-layout";
-import { collageOps, GRADE, matchLook, type CollageProps } from "../src/compositor/collage";
+import { collageOps, cutoutShadows, GRADE, matchLook, type CollageProps } from "../src/compositor/collage";
+import { surfacesInFrame } from "../src/compositor/collage-plate";
 import type { TypeContext } from "../src/compositor/type";
 import type { DrawOp, FillOp, Rect } from "../src/compositor/types";
 import type { Coverage } from "../src/compositor/type-layout";
@@ -199,6 +200,61 @@ describe("collage layout", () => {
     expect(wide.hidden).toBeLessThanOrEqual(COLLAGE.wideBandMax);
   });
 
+  it("stands a cut-out on a shelf in the room with look=cutout, no taller than the shelf above allows", () => {
+    const lw = 1920;
+    const lh = 1080;
+    const big = { x: 820, y: 330, w: 420, h: 420 };
+    const m = personMatte(big, lw, lh);
+    // two shelves left of the head, 215 px apart, and one right of it
+    const surfaces = [
+      { y: 430, x0: 540, x1: 860, score: 0.8, gap: 215 },
+      { y: 645, x0: 540, x1: 860, score: 0.7, gap: 215 },
+      { y: 450, x0: 1290, x1: 1650, score: 0.8, gap: 215 },
+    ];
+    const items = [
+      { w: 400, h: 900 },
+      { w: 1000, h: 500 },
+    ];
+    const lay = layoutCollage(items, [big], lw, lh, { matte: m, behind: true, look: "cutout", surfaces });
+    for (const r of lay.images) {
+      expect(r.surface).toBeDefined();
+      const g = surfaces.find((s) => s.y === r.surface)!;
+      expect(r.y + r.h).toBeCloseTo(g.y + COLLAGE.ground.sink * lh, 0);
+      // its base (the middle of its width) over the surface
+      const b0 = r.x + COLLAGE.ground.baseInset * r.w;
+      const b1 = r.x + (1 - COLLAGE.ground.baseInset) * r.w;
+      expect((Math.min(b1, g.x1) - Math.max(b0, g.x0)) / (b1 - b0)).toBeGreaterThanOrEqual(
+        COLLAGE.ground.support - 0.01,
+      );
+      expect(r.h).toBeLessThanOrEqual(COLLAGE.ground.fit * g.gap * 1.1);
+      expect(intersects(r, { x: big.x + 42, y: big.y + 84, w: 336, h: 336 })).toBe(false);
+    }
+    // either side of the head, as without surfaces
+    const [a, b] = lay.images;
+    expect(Math.sign(a.x + a.w / 2 - 1030)).not.toBe(Math.sign(b.x + b.w / 2 - 1030));
+    // no surfaces (or not a cut-out): placed as before, resting on nothing
+    const free = layoutCollage(items, [big], lw, lh, { matte: m, behind: true, look: "cutout" });
+    expect(free.images.every((r) => r.surface === undefined)).toBe(true);
+    const flat = layoutCollage(items, [big], lw, lh, { matte: m, behind: true, surfaces });
+    expect(flat.images.every((r) => r.surface === undefined)).toBe(true);
+    // a subject the photo cuts off at the bottom (a runner at the waist) stands on nothing
+    const cropped = layoutCollage([{ ...items[0], cutBottom: true }], [big], lw, lh, {
+      matte: m,
+      behind: true,
+      look: "cutout",
+      surfaces,
+    });
+    expect(cropped.images[0].surface).toBeUndefined();
+    // a cut-out with a margin under its subject stands on the subject's foot, not on the margin
+    const [margin] = layoutCollage([{ ...items[0], foot: 0.9 }], [big], lw, lh, {
+      matte: m,
+      behind: true,
+      look: "cutout",
+      surfaces,
+    }).images;
+    expect(margin.y + 0.9 * margin.h).toBeCloseTo(margin.surface! + COLLAGE.ground.sink * lh, 0);
+  });
+
   it("keeps the same place for an image when a later one is added", () => {
     const two = layoutCollage(four.slice(0, 2), [face], W, H, { matte, behind: true });
     const three = layoutCollage(four.slice(0, 3), [face], W, H, { matte, behind: true });
@@ -290,24 +346,90 @@ describe("collage ops", () => {
     expect(pics(off, 1500)[0].effects).toEqual([]);
   });
 
-  it("gives a cut-out with look=cutout a soft shadow under it, its own silhouette blacked and blurred", () => {
+  it("gives a floating cut-out with look=cutout a drop shadow and a blob on an imagined ground below it", () => {
     const e = entry({ look: "cutout" });
     const ops = pics(e, 2500);
     const cut = ops.filter((o) => o.src === "cut.png");
-    // the drop shadow, the contact shadow, then the cut-out
+    // the drop shadow, the ground blob, then the cut-out
     expect(cut).toHaveLength(3);
-    const [drop, contact, picture] = cut;
-    for (const s of [drop, contact]) {
+    const [drop, blob, picture] = cut;
+    for (const s of [drop, blob]) {
       expect(s.effects[0]).toEqual({ type: "look", gain: [0, 0, 0] });
       expect(s.effects[1]).toMatchObject({ type: "blur", stage: "layer" });
       expect(s.opacity).toBeLessThan(1);
       expect(s.behind).toEqual(["person"]);
     }
-    expect(contact.dst.h).toBeLessThan(picture.dst.h * 0.2);
-    expect(contact.dst.y + contact.dst.h).toBeGreaterThan(picture.dst.y + picture.dst.h);
+    expect(blob.dst.h).toBeLessThan(picture.dst.h * 0.2);
+    expect(blob.dst.y).toBeGreaterThan(picture.dst.y + picture.dst.h);
     expect(picture.border).toBeUndefined();
     // a photo with no alpha in a cutout block is drawn as it is, with no silhouette shadows
     expect(ops.filter((o) => o.src === "a.jpg")).toHaveLength(1);
+  });
+
+  it("grounds a cut-out on a surface: a tight contact line and a pool at its base, a cast shadow along the light", () => {
+    const dst = { x: 100, y: 200, w: 200, h: 300 };
+    const base = { z: 3, layer: "l", entry: 0, component: "collage" };
+    const info = { width: 600, height: 900 };
+    // the light from the left: the shadow falls right, and down onto the wall, cut off at the surface
+    const [cast, pool, contact] = cutoutShadows(base, "cut.png", info, dst, 1, ["person"], true, { dx: 0.6, dy: 0.8 });
+    expect(cast.dst.x).toBeGreaterThan(dst.x);
+    expect(cast.dst.y).toBeGreaterThan(dst.y);
+    expect(cast.dst.y + cast.dst.h).toBeCloseTo(dst.y + dst.h, 1);
+    expect(cast.crop.h).toBeLessThan(info.height);
+    // the base: the bottom rows of the silhouette, squashed across the foot and mostly under it (on the surface in
+    // front), the contact darker and tighter
+    for (const s of [pool, contact]) {
+      expect(s.crop.y + s.crop.h).toBeCloseTo(info.height, 3);
+      expect(s.dst.y).toBeLessThan(dst.y + dst.h);
+      expect(s.dst.y + s.dst.h / 2).toBeGreaterThan(dst.y + dst.h);
+    }
+    expect(contact.dst.h).toBeLessThan(pool.dst.h);
+    expect(contact.opacity).toBeGreaterThan(pool.opacity);
+    expect(contact.opacity).toBeGreaterThan(cast.opacity);
+    // light from the right: the shadow falls left
+    const [left] = cutoutShadows(base, "cut.png", info, dst, 1, [], true, { dx: -0.6, dy: 0.8 });
+    expect(left.dst.x).toBeLessThan(dst.x);
+  });
+
+  it("softens a cut-out as much as the room is out of focus, and shadows only what a cropped subject shows", () => {
+    const blurOf = (e: LayerEntry) => {
+      const pic = pics(e, 2500)
+        .filter((o) => o.src === "cut.png")
+        .pop()!;
+      return pic.effects.find((f) => f.type === "blur") as { sigmaX: number };
+    };
+    const sharp = blurOf(entry({ look: "cutout" }));
+    const soft = blurOf(entry({ look: "cutout", soft: 1 }));
+    expect(soft.sigmaX).toBeGreaterThan(sharp.sigmaX * 3);
+    // the photo cut the runner off at the bottom: the drop shadow only, no blob under the faded-out legs
+    const cropped = entry({
+      look: "cutout",
+      images: [
+        { src: "a.jpg", startMs: 1000 },
+        { src: "cut.png", startMs: 2000, cut: ["bottom"] },
+      ],
+    });
+    expect(pics(cropped, 2500).filter((o) => o.src === "cut.png")).toHaveLength(2);
+  });
+
+  it("pulls a cut-out further into the room than a photo", () => {
+    const plate = { w: 27, h: 48, cell: 40, luma: Buffer.alloc(27 * 48, 40).toString("base64") };
+    const own = { "a.jpg": [0.6, 0.25] as [number, number] };
+    const photo = matchLook({ images: [], plate, imageLuma: own } as unknown as CollageProps, "a.jpg", {
+      x: 100,
+      y: 300,
+      w: 300,
+      h: 200,
+    })!;
+    const cut = matchLook({ images: [], plate, imageLuma: own, look: "cutout" } as unknown as CollageProps, "a.jpg", {
+      x: 100,
+      y: 300,
+      w: 300,
+      h: 200,
+    })!;
+    expect(cut.exposure!).toBeLessThan(photo.exposure!);
+    expect(cut.exposure!).toBeGreaterThanOrEqual(GRADE.cutoutExposure[0]);
+    expect(cut.vignette).toBeUndefined();
   });
 
   it("keeps two up at once: a third image replaces the first, unless stacked", () => {
@@ -357,5 +479,25 @@ describe("collage ops", () => {
   it("names its images as stills the renderer has to load", () => {
     const comp = { layers: [{ name: "l", zIndex: 3, entries: [entry({})] }] } as unknown as Composition;
     expect(sourcesIn(comp).stills).toEqual(["a.jpg", "cut.png"]);
+  });
+});
+
+describe("collage surfaces", () => {
+  it("maps the room's surfaces through the camera's picture into the frame, dropping what falls outside", () => {
+    // a 3840×2160 recording, its middle half shown full frame on a 1920×1080 frame (a 2× zoom)
+    const info = { width: 3840, height: 2160 };
+    const pic = { crop: { x: 960, y: 540, w: 1920, h: 1080 }, dst: { x: 0, y: 0, w: 1920, h: 1080 } };
+    const got = surfacesInFrame(
+      [
+        { y: 0.5, x0: 0.3, x1: 0.45, score: 0.9, gap: 0.2 },
+        { y: 0.1, x0: 0.3, x1: 0.45, score: 0.9, gap: null },
+        { y: 0.6, x0: 0.05, x1: 0.26, score: 0.9, gap: null },
+      ],
+      info,
+      pic,
+      1920,
+    );
+    expect(got).toHaveLength(1);
+    expect(got[0]).toEqual({ y: 540, x0: 192, x1: 768, score: 0.9, gap: 432 });
   });
 });

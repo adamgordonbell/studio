@@ -5,6 +5,9 @@
 //   props.plate        the camera's picture at the block's first frame (the frame the layout is made in), on a
 //                      grid of PLATE.cell layout px: luma 0–255 per cell
 //   props.imageLuma    per image src: [mean, standard deviation] of its luma, 0–1 (alpha-weighted for a cut-out)
+//   props.surfaces     look=cutout: the room's level edges a cut-out can rest on (src/tools/collage-surfaces.ts),
+//                      in layout px through the same picture; props.light, where a cast shadow falls; and
+//                      props.soft, how out of focus the room is
 //
 // Reads are cached by file, time and crop in ~/.cache/studio/collage-plate.json (a seek into a recording costs a
 // second).
@@ -14,7 +17,8 @@ import os from "node:os";
 import path from "node:path";
 import type { Composition } from "../types/composition";
 import { type EvalContext, FPS, picturesAtFrame } from "./evaluate";
-import { collageRefFrame } from "./collage-layout";
+import { collageRefFrame, type LayoutSurface } from "./collage-layout";
+import { roomSurfaces } from "../tools/collage-surfaces";
 
 export const PLATE = { cell: 40 };
 
@@ -74,7 +78,40 @@ function imageLuma(file: string): [number, number] {
   return [m, Math.sqrt(Math.max(0, (sw ? s2 / sw : 0) - m * m))];
 }
 
-/** Stamp props.plate and props.imageLuma on each collage with grade=match (the default). */
+/** The room's surfaces (shares of the recording) in layout px, through the picture `pic` draws of it: the part of
+ *  each inside the picture, kept when at least `minW` of the frame's width of it is left. */
+export function surfacesInFrame(
+  surfaces: { y: number; x0: number; x1: number; score: number; gap: number | null }[],
+  info: { width: number; height: number },
+  pic: { crop: { x: number; y: number; w: number; h: number }; dst: { x: number; y: number; w: number; h: number } },
+  frameW: number,
+  minW = 0.03,
+): LayoutSurface[] {
+  const kx = pic.dst.w / pic.crop.w;
+  const ky = pic.dst.h / pic.crop.h;
+  const X = (nx: number) => pic.dst.x + (nx * info.width - pic.crop.x) * kx;
+  const Y = (ny: number) => pic.dst.y + (ny * info.height - pic.crop.y) * ky;
+  const out: LayoutSurface[] = [];
+  for (const s of surfaces) {
+    const y = Y(s.y);
+    if (y < pic.dst.y || y > pic.dst.y + pic.dst.h) continue;
+    const x0 = Math.max(pic.dst.x, X(s.x0));
+    const x1 = Math.min(pic.dst.x + pic.dst.w, X(s.x1));
+    if (x1 - x0 < minW * frameW) continue;
+    const r1 = (n: number) => Math.round(n * 10) / 10;
+    out.push({
+      y: r1(y),
+      x0: r1(x0),
+      x1: r1(x1),
+      score: s.score,
+      gap: s.gap == null ? null : r1(s.gap * info.height * ky),
+    });
+  }
+  return out;
+}
+
+/** Stamp props.plate and props.imageLuma on each collage with grade=match (the default), and props.surfaces and
+ *  props.light on each with look=cutout. */
 export function measureCollagePlates(composition: Composition, ctx: EvalContext, publicDir: string): void {
   const fps = ctx.fps ?? FPS;
   const cell = PLATE.cell;
@@ -85,11 +122,30 @@ export function measureCollagePlates(composition: Composition, ctx: EvalContext,
       if (entry.component !== "collage") continue;
       const p = entry.props as {
         grade?: string;
+        look?: string;
         images?: { src: string }[];
         plate?: PlateGrid;
         imageLuma?: Record<string, [number, number]>;
+        surfaces?: LayoutSurface[];
+        light?: { dx: number; dy: number };
+        soft?: number;
       };
-      if (p.grade === "off" || !p.images) continue;
+      if (!p.images) continue;
+      const pic = picturesAtFrame(composition, collageRefFrame(entry, fps), ctx)
+        .filter((o) => !o.still && o.dst.w > 0 && o.dst.h > 0)
+        .sort((a, b) => b.dst.w * b.dst.h - a.dst.w * a.dst.h)[0];
+      if (p.look === "cutout" && pic) {
+        const info = ctx.sources[pic.src];
+        const room = info
+          ? roomSurfaces(path.resolve(publicDir, pic.src), (info.frames ?? 0) / Math.max(1, info.fps))
+          : undefined;
+        if (room && info) {
+          p.surfaces = surfacesInFrame(room.surfaces, info, pic, composition.width);
+          p.light = room.light;
+          p.soft = room.soft;
+        }
+      }
+      if (p.grade === "off") continue;
       const lum: Record<string, [number, number]> = {};
       for (const im of p.images) {
         const file = path.resolve(publicDir, im.src);
@@ -100,9 +156,6 @@ export function measureCollagePlates(composition: Composition, ctx: EvalContext,
         }
       }
       p.imageLuma = lum;
-      const pic = picturesAtFrame(composition, collageRefFrame(entry, fps), ctx)
-        .filter((o) => !o.still && o.dst.w > 0 && o.dst.h > 0)
-        .sort((a, b) => b.dst.w * b.dst.h - a.dst.w * a.dst.h)[0];
       if (!pic) continue;
       const file = path.resolve(publicDir, pic.src);
       const dw = Math.max(1, Math.round(pic.dst.w / cell));

@@ -7,7 +7,8 @@
 // --pick largest (the default): the one foreground instance that covers the most of the image (the runner nearest
 // the camera, not the ones behind); all: every instance. The PNG is the image with the mask as its alpha (Vision's
 // soft edge, scaled to the image), cut to the subject's box plus a 2% margin. stdout is one JSON line:
-//   {"size": [w, h], "box": [x, y, w, h] | null, "instances": n, "seconds": s}
+//   {"size": [w, h], "box": [x, y, w, h] | null, "instances": n, "cut": ["bottom", …], "foot": f, "seconds": s}
+// where f is the subject's lowest row as a share of the cut-out's height (the 2% margin is under it)
 // with the box in the image's pixels, y down; box null (and no file) when Vision found no subject.
 //
 // The mask is choked a little (coverage below 0.25 dropped, the rest stretched), so the background's colour in the
@@ -53,9 +54,14 @@ let handler = VNImageRequestHandler(cgImage: image, options: [:])
 let lift = VNGenerateForegroundInstanceMaskRequest()
 do { try handler.perform([lift]) } catch { fail("Vision: \(error)") }
 
+/// the edges of the photo that cut the subject off ("bottom", "left", "right"), once known
+var cutEdges: [String] = []
+/// the subject's lowest row, as a share of the cut-out's height, once known
+var footShare = 1.0
+
 func emit(_ box: Any, _ n: Int) {
     let result: [String: Any] = [
-        "size": [W, H], "box": box, "instances": n,
+        "size": [W, H], "box": box, "instances": n, "cut": cutEdges, "foot": footShare,
         "seconds": (Date().timeIntervalSince(started) * 1000).rounded() / 1000,
     ]
     let json = try! JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
@@ -117,8 +123,11 @@ if x1 < x0 {
     exit(0)
 }
 let pad = Int(0.02 * Double(max(W, H)))
+let footY = y1
 x0 = max(0, x0 - pad); y0 = max(0, y0 - pad); x1 = min(W - 1, x1 + pad); y1 = min(H - 1, y1 + pad)
 let bw = x1 - x0 + 1, bh = y1 - y0 + 1
+// where the subject ends, as a share of the cut-out's height from its top (the margin is under it)
+footShare = (Double(footY - y0 + 1) / Double(bh) * 1000).rounded() / 1000
 
 // a subject the photo cuts off fades out toward that edge (bottom, left, right; a head cut at the top is rare)
 let edge = 3
@@ -126,6 +135,9 @@ var cutB = false, cutL = false, cutR = false
 for x in 0..<W where m[(H - 1 - edge) * W + x] >= 0.5 { cutB = true; break }
 for y in 0..<H where m[y * W + edge] >= 0.5 { cutL = true; break }
 for y in 0..<H where m[y * W + W - 1 - edge] >= 0.5 { cutR = true; break }
+if cutB { cutEdges.append("bottom") }
+if cutL { cutEdges.append("left") }
+if cutR { cutEdges.append("right") }
 let fade = 0.15
 func ramp(_ d: Double, _ span: Double) -> Float { Float(max(0, min(1, d / span))) }
 for y in y0...y1 {

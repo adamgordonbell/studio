@@ -32,6 +32,9 @@ struct ShapeLine {
     text: String,
     tracking_em: f32,
     word_space_em: f32,
+    /// extra OpenType features, on for the whole line (`tnum`: tabular figures, for a count-up that must not jitter)
+    #[serde(default)]
+    features: Vec<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,10 +103,15 @@ fn shape_line(shaper: &Shaper, tf: &Typeface, l: &ShapeLine) -> ShapedLine {
     let font = em_font(tf);
     let text = l.text.as_str();
     let n = text.len();
-    let feats = [
+    let mut feats = vec![
         Feature { tag: tag(b"kern"), value: 1, start: 0, end: n },
         Feature { tag: tag(b"liga"), value: 0, start: 0, end: n },
     ];
+    for f in &l.features {
+        if let Ok(t) = <[u8; 4]>::try_from(f.as_bytes()) {
+            feats.push(Feature { tag: tag(&t), value: 1, start: 0, end: n });
+        }
+    }
     let mut h = Collect::default();
     shaper.shape_with_iterators_and_features(
         text,

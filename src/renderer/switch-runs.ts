@@ -28,6 +28,8 @@ export interface SwitchPhase {
   /** whip, zoom: source frames the incoming shot has before the cut (cuts=/edits=); its crossfade starts no
    *  earlier than that. The window itself is not shortened: these show the incoming shot only after the cut. */
   handleFrames?: number;
+  /** zoom: one side has no face (a slide or a screen, likely text), so the smear is shorter and lighter */
+  text?: boolean;
 }
 
 /** A contiguous source run: consecutive segments one video element can play without seeking. */
@@ -115,6 +117,9 @@ export function planSwitches(
       smears ? Infinity : handle,
     );
     if (halfFrames <= 0) return undefined;
+    // a zoom to or from a shot with no face: a slide or a screen, where a full radial smear stripes the letters
+    const faceless = (i: number | undefined) => i !== undefined && !segments[i]?.faceBounds;
+    const text = run.enter.type === "zoom" && (faceless(runs[ri - 1].segIndices.at(-1)) || faceless(run.segIndices[0]));
     return {
       type: run.enter.type,
       dir: run.enter.dir,
@@ -123,6 +128,7 @@ export function planSwitches(
       ...(run.enter.blur === false ? { blur: false } : {}),
       ...(run.enter.flash != null ? { flash: run.enter.flash } : {}),
       ...(smears && handle < halfFrames ? { handleFrames: handle } : {}),
+      ...(text ? { text: true } : {}),
     };
   });
   return { runs, frames, phases };

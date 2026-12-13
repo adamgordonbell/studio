@@ -7,7 +7,15 @@ import { parseSwitchAnim, parseSwitchSpec, VERB_REGISTRY, WHIP_DEFAULT_MS } from
 import { buildDirectiveIndex } from "../src/planner/directives";
 import { resolveSwitchEnter } from "../src/planner/video";
 import { evaluateFrame } from "../src/compositor/evaluate";
-import { flashShape, incomingOpacity, smearBell, smearEffect, smearPlace, smearProgress } from "../src/compositor/whip";
+import {
+  flashShape,
+  incomingOpacity,
+  smearBell,
+  smearEffect,
+  smearPlace,
+  smearProgress,
+  smearStrength,
+} from "../src/compositor/whip";
 import { planSwitches, type SwitchPhase } from "../src/renderer/switch-runs";
 import { isKeyword, keywordScale, KEYWORD_POP } from "../src/compositor/caption";
 import { parse } from "../src/compiler/parse";
@@ -102,6 +110,38 @@ describe("whip geometry", () => {
     });
     expect(e).toMatchObject({ kind: "radial", cx: 900, cy: 400 });
     expect(e!.amount).toBeGreaterThan(0.15);
+  });
+
+  it("the crossfade at the cut is an eighth of the window: no ghost of one shot over the other off the cut", () => {
+    expect(incomingOpacity(0.43)).toBe(0);
+    expect(incomingOpacity(0.57)).toBe(1);
+  });
+
+  it("a zoom to or from a shot with no face (a slide) smears lighter and only about the cut; a whip does not", () => {
+    const face = { x: 0.4, y: 0.3, width: 0.2, height: 0.3 };
+    const plan = (type: string, aFace?: object, bFace?: object) =>
+      planSwitches(
+        [
+          { src: "a.mp4", sourceStartMs: 0, faceBounds: aFace },
+          { src: "b.mp4", sourceStartMs: 0, faceBounds: bFace, enter: { type, durationMs: 300 } },
+        ],
+        [
+          { startMs: 0, endMs: 2000 },
+          { startMs: 2000, endMs: 6000 },
+        ],
+        30,
+      ).phases[1]!;
+    expect(plan("zoom", face, undefined).text).toBe(true);
+    expect(plan("zoom", undefined, face).text).toBe(true);
+    expect(plan("zoom", face, face).text).toBeUndefined();
+    expect(plan("whip", face, undefined).text).toBeUndefined();
+    const z: SwitchPhase = { ...phase, type: "zoom", dir: undefined };
+    const t: SwitchPhase = { ...z, text: true };
+    expect(smearStrength(t, 0.5)).toBe(1);
+    expect(smearStrength(t, 0.2)).toBe(0);
+    expect(smearStrength(z, 0.2)).toBeGreaterThan(0.5);
+    const o = { width: 1920, height: 1080, renderScale: 1, group: "g" };
+    expect(smearEffect(t, 100, o)!.amount).toBeLessThan(smearEffect(z, 100, o)!.amount / 2);
   });
 
   it("a whip's window is not shortened by a short handle under cuts=: the incoming shot just waits for the cut", () => {

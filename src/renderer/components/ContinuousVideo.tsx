@@ -11,7 +11,7 @@ import { frameToMs, msToFrame } from "../utils";
 import { STILL, useMotionBlur } from "../motion-blur";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "../../compositor/switch-geometry";
 import { incomingTrim, planSwitches, type SegmentTiming, type SwitchPhase } from "../switch-runs";
-import { isSmearType, smearBell, smearPlace, smearProgress } from "../../compositor/whip";
+import { isSmearType, smearPlace, smearProgress, smearStrength } from "../../compositor/whip";
 
 /** A shot's offset (fractions of the frame, src/compositor/switch-geometry.ts) as a CSS transform. */
 function shift(dir: SwitchDir | undefined, at: { x: number; y: number }): string {
@@ -22,7 +22,7 @@ function shift(dir: SwitchDir | undefined, at: { x: number; y: number }): string
  *  Only the native renderer draws the sub-frame smear and the flash. */
 function smearStyle(phase: SwitchPhase, absoluteFrame: number, role: "outgoing" | "incoming"): React.CSSProperties {
   const m = smearPlace(phase, absoluteFrame, role);
-  const bell = phase.blur === false ? 0 : smearBell(smearProgress(phase, absoluteFrame));
+  const bell = smearStrength(phase, smearProgress(phase, absoluteFrame));
   return {
     transform: `translate(${m.dx * 100}%, ${m.dy * 100}%) scale(${m.scale})`,
     opacity: m.opacity,

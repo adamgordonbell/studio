@@ -1,10 +1,13 @@
 # kubecon-promo
 
 A 33-second 4K speaker promo made from one webcam take. It is the smallest whole project: one recording, no deck,
-and several scripts over the same take and cut.
+and six scripts over the same take and cut.
 
 - `kubecon-promo.md`: the promo. A slow zoom in, then a pop back out and a punch-in, each on a word.
 - `kubecon-type.md`: the same video with foreground kinetic type (below).
+- `kubecon-masked.md`: the same video with the type behind the speaker, the layout choosing the look per block
+  ([docs/editorial-type.md](../../docs/editorial-type.md)).
+- `kubecon-titles.md`: the same video with a stat counter, title cards, a lower third and tags (below).
 - `kubecon-charts.md`: the same video with three animated charts (below).
 - `kubecon-sfx.md`: `kubecon-type.md` with sound effects under the type and the punch-in: `sfx=auto` on each of
   those cues ([docs/sfx.md](../../docs/sfx.md)).
@@ -16,6 +19,8 @@ and several scripts over the same take and cut.
 cd examples/kubecon-promo
 ../../bin/studio --dev render kubecon-promo     # out/kubecon-promo.mp4
 ../../bin/studio --dev render kubecon-type      # out/kubecon-type.mp4
+../../bin/studio --dev render kubecon-masked    # out/kubecon-masked.mp4
+../../bin/studio --dev render kubecon-titles    # out/kubecon-titles.mp4
 ../../bin/studio --dev render kubecon-charts    # out/kubecon-charts.mp4
 ../../bin/studio --dev render kubecon-sfx       # out/kubecon-sfx.mp4
 ```

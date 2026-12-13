@@ -6,7 +6,7 @@ import type { AnchorRef, Timeline } from "../src/types/timeline";
 import type { ShapedLine } from "../src/compositor/type-layout";
 import {
   FREEZE,
-  LOOK,
+  CARD_THEME,
   cameraAt,
   liveCam,
   photoCardOps,
@@ -186,7 +186,12 @@ describe("photo-card @freeze, the move", () => {
     const plate = hold.find((o) => o.kind !== "text" && (o as DrawOp).src === "plate.png") as DrawOp;
     expect(plate.opacity).toBe(1);
     expect(looks(plate)).toEqual([
-      { type: "look", exposure: LOOK.grade.exposure, contrast: LOOK.grade.contrast, saturation: LOOK.grade.saturation },
+      {
+        type: "look",
+        exposure: CARD_THEME.grade.exposure,
+        contrast: CARD_THEME.grade.contrast,
+        saturation: CARD_THEME.grade.saturation,
+      },
     ]);
     // the frame whole is gone once the layers have parted
     expect(hold.some((o) => o.kind !== "text" && (o as DrawOp).src === "freeze.png" && o.kind !== "occluder")).toBe(

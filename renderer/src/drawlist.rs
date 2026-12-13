@@ -293,6 +293,9 @@ pub struct TextShadow {
     pub dy: f32,
     #[serde(default)]
     pub dx: f32,
+    /// grown by this much all round before the blur (layout px): a heavier shadow that stays soft, not an outline
+    #[serde(default)]
+    pub spread: f32,
 }
 /// A run of shaped glyphs with its entrance state (editorial type, type.rs; TextOp in src/compositor/types.ts).
 #[derive(Deserialize, Debug, Clone)]

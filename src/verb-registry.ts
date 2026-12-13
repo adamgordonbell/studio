@@ -7,6 +7,8 @@
 
 import { chartFromArgs } from "./verbs-chart";
 import { cameraFromArgs } from "./camera-moves";
+import { isGlow } from "./compositor/type";
+import { RAMP_ON } from "./compositor/photo-card";
 import type {
   Action,
   AnchorRef,
@@ -436,14 +438,14 @@ function oneOf<T extends string>(args: Args, key: string, allowed: readonly T[],
 
 /**
  * type glow=: S3's glow, in navy (S3 as it was), auto (a dark tone picked from the footage behind the type), or a
- * #rgb / #rrggbb colour. It is S3's colour, so with contrast= anything but s3 it is a mistake.
+ * #rgb / #rrggbb colour. It is S3's colour, so with contrast= anything but s3 it is a mistake. off: no glow, over the
+ * look's video-wide one (src/look.ts).
  */
 function typeGlow(args: Args): string | undefined {
   const v = args.glow?.trim().toLowerCase();
   if (v === undefined) return undefined;
-  if (v !== "navy" && v !== "auto" && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(v))
-    throw new Error(`type glow= takes navy | auto | #rrggbb, got "${args.glow}"`);
-  if (args.contrast !== undefined && args.contrast !== "s3")
+  if (!isGlow(v)) throw new Error(`type glow= takes navy | auto | #rrggbb | off, got "${args.glow}"`);
+  if (v !== "off" && args.contrast !== undefined && args.contrast !== "s3")
     throw new Error(`type glow= is the s3 glow's colour; it cannot go with contrast=${args.contrast}`);
   return v;
 }
@@ -725,7 +727,7 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
       blur: args.blur === "off" ? false : undefined,
       depth: args.depth ? parseDepth(args.depth) : undefined,
       big: args.big ? lineList(args.big, "big", lines.length) : undefined,
-      ramp: args.ramp === "off" ? "" : args.ramp,
+      ramp: args.ramp === "off" ? "" : args.ramp === "on" ? RAMP_ON : args.ramp,
       grade: args.grade === "off" ? false : undefined,
       subject: args.subject === "any" ? "any" : undefined,
       fg: args.fg === "off" ? "off" : undefined,

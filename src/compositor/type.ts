@@ -51,7 +51,8 @@ export interface TypeProps {
   gap?: "head";
   /** a bright background's treatment (CONTRAST): a style, or off */
   contrast?: ContrastStyle | "off";
-  /** S3's glow colour: navy (the default), auto (picked from the footage, GLOW), or a #hex; implies contrast=s3 */
+  /** S3's glow colour: navy (the default), auto (picked from the footage, GLOW), or a #hex; implies contrast=s3.
+   *  off: none (over a video-wide glow, src/look.ts) */
   glow?: string;
   nudge?: ([number, number] | undefined)[];
   /** the person's matte under the block (./type-matte.ts, stamped before the draw list is written) */
@@ -60,7 +61,34 @@ export interface TypeProps {
   lumaGrid?: MatteGrid;
   /** glow=auto: the picture's colour on the same grid and frames, 3 bytes (RGB) per cell, for GLOW */
   colorGrid?: MatteGrid;
+  /** compile (src/look.ts): the project's theme, where it differs from TYPE_THEME (docs/themes.md § Look) */
+  theme?: Partial<TypeTheme>;
 }
+
+/** Masked type's colours, from the project's theme (docs/themes.md § Look): the built-in default theme's look.yaml
+ *  holds these, and a test holds them equal. A block's color=, shadow=, contrast= and glow= win. */
+export interface TypeTheme {
+  /** the type's fill */
+  color: string;
+  /** S1's soft shadow (the automatic contrast's default), colour and strength */
+  shadow: string;
+  /** the strong shadow a big line over a very bright background gets (CONTRAST.veryBright) */
+  strongShadow: string;
+  /** S3's glow, when a block asks for it without a colour (navy) */
+  glowColor: string;
+}
+export const TYPE_THEME: TypeTheme = {
+  color: "#FAF8F2",
+  shadow: "rgba(0,0,0,0.5)",
+  strongShadow: "rgba(0,0,0,0.85)",
+  glowColor: "rgba(11,31,58,0.95)",
+};
+export const typeTheme = (p: TypeProps): TypeTheme => ({ ...TYPE_THEME, ...p.theme });
+
+/** navy | auto | off | #rgb | #rrggbb: what type glow= takes (src/verb-registry.ts), and the look's video-wide glow
+ *  (src/look.ts). */
+export const isGlow = (v: string): boolean =>
+  v === "navy" || v === "auto" || v === "off" || /^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(v);
 
 export const TYPE_FONTS: Record<string, { file: string; trackingEm: number; wordSpaceEm: number }> = {
   serif: { file: "NotoSerifDisplay-ExtraCondensedBlack.ttf", trackingEm: -0.04, wordSpaceEm: 0.24 },
@@ -89,7 +117,6 @@ export function typeLineFont(p: TypeProps, i: number): (typeof TYPE_FONTS)[strin
   if (p.style === "front") return p.hero?.includes(i) ? TYPE_FONTS.frontHero : TYPE_FONTS.frontSmall;
   return TYPE_FONTS[p.font ?? "serif"] ?? TYPE_FONTS.serif;
 }
-export const TYPE_COLOR = "#FAF8F2";
 
 const E = {
   wipe: { s: 0.3, softCaps: 0.5, blurCaps: 0.03 },
@@ -132,22 +159,26 @@ export const CONTRAST = {
    *  overrides it for a sheet) */
   default: "s1" as ContrastStyle,
   styles: {
-    /** a soft drop shadow, down and right, half black */
-    s1: { shadow: { color: "rgba(0,0,0,0.5)", sigmaEm: 0.035, dxEm: 0.025, dyEm: 0.035 } },
+    /** a soft drop shadow, down and right, half black (its colour: the theme's, TypeTheme.shadow) */
+    s1: { shadow: { sigmaEm: 0.035, dxEm: 0.025, dyEm: 0.035 } },
     /** a thin near-black navy outline: 0.035 em stroked under the fill shows 0.0175 em, 2.5% of a 0.7 em cap */
     s2: { stroke: { color: "#0B1220", widthEm: 0.035 } },
-    /** a dark navy glow all round */
-    s3: { shadow: { color: "rgba(11,31,58,0.95)", sigmaEm: 0.06, dxEm: 0, dyEm: 0.01 } },
+    /** a dark navy glow all round (its colour: the theme's, TypeTheme.glowColor) */
+    s3: { shadow: { sigmaEm: 0.06, dxEm: 0, dyEm: 0.01 } },
     /** a warm off-white with a faint shadow */
     s4: { color: "#F2E4C4", shadow: { color: "rgba(0,0,0,0.35)", sigmaEm: 0.05, dxEm: 0.01, dyEm: 0.02 } },
-    /** S1 over a very bright background: darker and tighter */
-    s1strong: { shadow: { color: "rgba(0,0,0,0.62)", sigmaEm: 0.022, dxEm: 0.02, dyEm: 0.028 } },
+    /** S1 over a very bright background: a heavier shadow, still soft (its colour: TypeTheme.strongShadow). The
+     *  letters grown by `spreadEm` before the blur, so the dark reaches the edge on every side of a white letter
+     *  over a white sky; the first, darker and tighter (0.62 black, sigma 0.022 em, no spread) left GREAT's R
+     *  faint against the sky */
+    s1strong: { shadow: { sigmaEm: 0.05, dxEm: 0.006, dyEm: 0.012, spreadEm: 0.03 } },
   } as Record<
     ContrastStyle | "s1strong",
     {
       color?: string;
       stroke?: { color: string; widthEm: number };
-      shadow?: { color: string; sigmaEm: number; dxEm: number; dyEm: number };
+      /** no colour: the theme's (TypeTheme: s1 shadow, s1strong strongShadow, s3 glowColor) */
+      shadow?: { color?: string; sigmaEm: number; dxEm: number; dyEm: number; spreadEm?: number };
     }
   >,
 };
@@ -155,19 +186,22 @@ export type ContrastStyle = "s1" | "s2" | "s3" | "s4";
 
 /** The glow a block asks for (its glow=, else STUDIO_TYPE_GLOW for a sheet): "navy", "auto", a #hex, or none. */
 export function glowOf(p: TypeProps): string | undefined {
-  if (p.glow) return p.glow;
   const env = process.env.STUDIO_TYPE_GLOW?.trim().toLowerCase();
-  return env === "" ? undefined : env;
+  const g = p.glow ?? (env === "" ? undefined : env);
+  return g === "off" ? undefined : g;
 }
 /** Whether a block's glow is picked from the footage (./type-matte.ts reads the picture's colour for it). */
 export const wantsAutoGlow = (p: TypeProps): boolean => glowOf(p) === "auto";
 
 /** The contrast style a block asks for (its contrast=, else a glow= (S3), else STUDIO_TYPE_CONTRAST), "auto" for
  *  none, or undefined for off. */
-function contrastStyle(p: TypeProps): ContrastStyle | "auto" | undefined {
-  const want = p.contrast ?? (glowOf(p) ? "s3" : process.env.STUDIO_TYPE_CONTRAST?.toLowerCase());
+function contrastStyle(p: TypeProps): ContrastStyle | "s1strong" | "auto" | undefined {
+  const env = process.env.STUDIO_TYPE_CONTRAST?.toLowerCase();
+  const want = p.contrast ?? (glowOf(p) ? "s3" : env);
   if (want === undefined) return "auto";
-  return want in CONTRAST.styles && want !== "s1strong" ? (want as ContrastStyle) : undefined;
+  // s1strong is the automatic pick's; only STUDIO_TYPE_CONTRAST forces it, for a sheet
+  if (want === "s1strong") return want === env ? want : undefined;
+  return want in CONTRAST.styles ? (want as ContrastStyle) : undefined;
 }
 
 /**
@@ -322,6 +356,29 @@ function glowColor(lay: BlockLayout, shaped: ShapedLine[], p: TypeProps, mattes:
   lay.glow = pick;
   const [r, gg, b] = [1, 3, 5].map((i) => parseInt(pick.slice(i, i + 2), 16));
   return `rgba(${r},${gg},${b},${GLOW.alpha})`;
+}
+
+/** A contrast style's paint for a line of font size `size` (CONTRAST.styles): its shadow in the theme's colour for
+ *  that style (TypeTheme), or `glow`'s. */
+export function contrastFor(size: number, st: string, theme: TypeTheme, glow?: string): Partial<TextOp> {
+  const c = CONTRAST.styles[st as ContrastStyle];
+  if (!c) return {};
+  const themed: Record<string, string> = { s1: theme.shadow, s1strong: theme.strongShadow, s3: theme.glowColor };
+  return {
+    ...(c.color ? { color: c.color } : {}),
+    ...(c.stroke ? { stroke: { color: c.stroke.color, width: r2(c.stroke.widthEm * size) } } : {}),
+    ...(c.shadow
+      ? {
+          shadow: {
+            color: glow ?? c.shadow.color ?? themed[st],
+            sigma: r2(c.shadow.sigmaEm * size),
+            dy: r2(c.shadow.dyEm * size),
+            ...(c.shadow.dxEm ? { dx: r2(c.shadow.dxEm * size) } : {}),
+            ...(c.shadow.spreadEm ? { spread: r2(c.shadow.spreadEm * size) } : {}),
+          },
+        }
+      : {}),
+  };
 }
 
 /** Mark each line of a layout whose background is bright (CONTRAST), from the block's luma and matte grids. */
@@ -502,7 +559,8 @@ export function typeOps(
   // the word look's lines are shaped in its own font
   const shapedLines = lay.font && p.shapedWord ? p.shapedWord : p.shaped;
   const front = p.style === "front";
-  const color = p.color ?? TYPE_COLOR;
+  const theme = typeTheme(p);
+  const color = p.color ?? theme.color;
   const exit = clamp01((entry.endMs - tMs) / 1000 / E.exitS);
   const behindOps: TextOp[] = [];
   const frontOps: TextOp[] = [];
@@ -566,7 +624,7 @@ export function typeOps(
         ...(p.shadow
           ? { shadow: { color: p.shadow, sigma: r2(SHADOW.sigmaEm * size), dy: r2(SHADOW.dyEm * size) } }
           : {}),
-        ...(L.contrast ? contrastFor(size, L.contrast, L.glow) : {}),
+        ...(L.contrast ? contrastFor(size, L.contrast, theme, L.glow) : {}),
         ...(p.look === "condensed" && lay!.font && L.behind
           ? { stroke: { color: CONDENSED_STROKE.color, width: r2(CONDENSED_STROKE.widthEm * size) } }
           : {}),
@@ -665,24 +723,6 @@ export function typeOps(
     ];
   }
 
-  function contrastFor(size: number, st: string, glow?: string): Partial<TextOp> {
-    const c = CONTRAST.styles[st as ContrastStyle];
-    if (!c) return {};
-    return {
-      ...(c.color ? { color: c.color } : {}),
-      ...(c.stroke ? { stroke: { color: c.stroke.color, width: r2(c.stroke.widthEm * size) } } : {}),
-      ...(c.shadow
-        ? {
-            shadow: {
-              color: glow ?? c.shadow.color,
-              sigma: r2(c.shadow.sigmaEm * size),
-              dy: r2(c.shadow.dyEm * size),
-              ...(c.shadow.dxEm ? { dx: r2(c.shadow.dxEm * size) } : {}),
-            },
-          }
-        : {}),
-    };
-  }
   function shapedOf(L: PlacedLine): ShapedLine | undefined {
     return shapedLines[lay!.lines.indexOf(L)];
   }

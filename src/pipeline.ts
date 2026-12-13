@@ -57,6 +57,7 @@ import { materializeGraphics } from "./graphic/materialize";
 import { span } from "./lib/trace";
 import { themePresets } from "./theme-dirs";
 import { resolveFonts } from "./fonts";
+import { applyLook, readLook } from "./look";
 import { accentOf, projectDirOf, recordingKinds, resolveMedia, resolveScriptPaths } from "./project";
 import { writeCompositionLock } from "./sidecars";
 
@@ -569,6 +570,9 @@ function compilePipeline(
     if (shifts[vd.src] && maskSrcs[name]) shiftsByPath[maskSrcs[name]] = shifts[vd.src];
   }
   composition = applyPictureShifts(composition, shiftsByPath);
+  // The look (src/look.ts, docs/themes.md § Look): the brand theme's and studio.yaml's photo-card and type colours,
+  // and the video-wide glow, stamped on those entries
+  composition = applyLook(composition, readLook(projectDir));
   // Sound effects cued by graphics (src/sfx/, docs/sfx.md): off unless studio.yaml has `sfx: auto` or a cue asks
   composition = span(
     "sfx",

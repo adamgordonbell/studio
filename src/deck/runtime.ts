@@ -15,7 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { outsideDeckThemes, themeHash } from "../theme-dirs";
+import { LOOK_FILE, outsideDeckThemes, themeHash } from "../theme-dirs";
 
 export const DECK_RUNTIME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../deck");
 const RUNTIME_MODULES = path.join(DECK_RUNTIME, "node_modules");
@@ -157,7 +157,7 @@ export function runtimeHash(): string {
   const h = crypto.createHash("sha256");
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (e.name.startsWith(".") || e.name === "node_modules") continue;
+      if (e.name.startsWith(".") || e.name === "node_modules" || e.name === LOOK_FILE) continue;
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
       else if (e.isFile()) h.update(path.relative(DECK_RUNTIME, p)).update(fs.readFileSync(p));

@@ -223,11 +223,16 @@ export function outsideDeckThemes(deckDir: string): Record<string, string> {
 }
 
 /** The files of a theme folder, sorted, without dotfiles, node_modules or DVC pointers. */
+/** A theme's look.yaml (src/look.ts): photo-card and type colours, nothing a deck draws, so not part of a deck's hash
+ *  (else a theme's colour change would re-capture its decks). */
+export const LOOK_FILE = "look.yaml";
+
 export function themeFiles(dir: string): string[] {
   const out: string[] = [];
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (e.name.startsWith(".") || e.name === "node_modules" || e.name.endsWith(".dvc")) continue;
+      if (e.name.startsWith(".") || e.name === "node_modules" || e.name.endsWith(".dvc") || e.name === LOOK_FILE)
+        continue;
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
       else if (e.isFile()) out.push(p);

@@ -416,8 +416,9 @@ export interface TextOp {
   color: string;
   /** an outline under the fill: colour and width (layout px, centred on the letter's edge) */
   stroke?: { color: string; width: number };
-  /** a soft drop shadow: colour, Gaussian sigma, y offset and (optional) x offset (layout px) */
-  shadow?: { color: string; sigma: number; dy: number; dx?: number };
+  /** a soft drop shadow: colour, Gaussian sigma, y offset, (optional) x offset and spread, the letters grown by
+   *  that much all round before the blur (layout px) */
+  shadow?: { color: string; sigma: number; dy: number; dx?: number; spread?: number };
   glyphs: number[];
   /** each glyph's pen x, layout px */
   xs: number[];

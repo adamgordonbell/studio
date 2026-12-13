@@ -114,8 +114,9 @@ export function applyPhotoCards(
   return composition;
 }
 
-/** The vignette over a card's plate: black, clear in the middle, VIGNETTE.alpha at the corners (a still, stretched). */
-const VIGNETTE = { size: [480, 270] as [number, number], alpha: 0.72, inner: 0.35, version: 1 };
+/** The vignette over a card's plate: black, clear in the middle, opaque at the corners (a still, stretched); drawn at
+ *  the theme's vignette (CardTheme.vignette: 0.72 by default) */
+const VIGNETTE = { size: [480, 270] as [number, number], alpha: 1, inner: 0.35, version: 2 };
 
 function ensureVignette(dir: string): string {
   const out = path.join(dir, `photo-card-vignette-${VIGNETTE.version}.png`);

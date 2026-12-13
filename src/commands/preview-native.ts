@@ -9,11 +9,9 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sourcesIn } from "../compositor/evaluate";
-import { shapeTitleBlocks } from "../compositor/titles-shape";
-import { shapeTypeBlocks } from "../compositor/type-shape";
 import { span } from "../lib/trace";
 import { getOutDir, publicDirFor } from "../paths";
-import { nativeBinaryPath } from "../render/native";
+import { nativeBinaryPath, shapeText } from "../render/native";
 import { previewProxies } from "../render/preview-proxy";
 import { PreviewList, type PreviewUpdate } from "../render/preview-list";
 import type { Composition } from "../types/composition";
@@ -62,14 +60,12 @@ function updatePreviewList(
 ): PreviewUpdate {
   const propsPath = propsFor(projectDir, "proxy");
   const composition = JSON.parse(readFileSync(propsPath, "utf-8")) as Composition;
-  // text the renderer shapes before it is drawn, as a render does (src/render/native.ts): editorial type, photo
-  // cards, and stat counters, title cards and lower thirds
+  // the text the renderer shapes before it is drawn (editorial type, photo cards, stat counters, title cards, lower
+  // thirds), as a render does (src/render/native.ts shapeText)
   const bin = nativeBinaryPath(ROOT);
   if (existsSync(bin))
     span("shape text", () => {
-      const fonts = path.join(ROOT, "src", "renderer", "fonts");
-      shapeTypeBlocks(composition, bin, fonts);
-      shapeTitleBlocks(composition, bin, fonts);
+      shapeText(composition, bin, path.join(ROOT, "src", "renderer", "fonts"));
     });
   const f = files(outDir);
   const u = span("preview draw list", () => list.update({ composition, decks: {} }));

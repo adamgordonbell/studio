@@ -62,6 +62,8 @@ import { shotClock, shotFade, shotFocus, shotSlideX, shotZoomScale } from "./sho
 import { STACK_CARD, stackBackground, stackCardAt, stackCards, stackCardSize, stackOpacity } from "./stack-geometry";
 import { fullFrameCamera } from "./video-geometry";
 import { typeOps } from "./type";
+import { cardOps, type CardEntry } from "./callout-card";
+import { markOps } from "./callout-mark";
 import { TITLE_COMPONENTS, titleOps } from "./titles";
 import { collageOps } from "./collage";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
@@ -108,9 +110,19 @@ export interface EvalContext {
 
 type Props = Record<string, unknown>;
 
+/** The components laid out once per block around the face the pictures under them show, and so left out of the
+ *  pictures they are laid out from (frameOps' `withType`). */
+const laidOut = (component: string): boolean =>
+  component === "type" ||
+  component === "collage" ||
+  component === "screenshot" ||
+  component === "mark" ||
+  TITLE_COMPONENTS.has(component);
+
 /** Components evaluate() turns into draw ops, and audio (a track, not an op). */
 export const SUPPORTED = new Set([
   ...["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type", "collage", "photo-card"],
+  ...["screenshot", "mark"],
   // stat counters, title cards and lower thirds (./titles.ts)
   ...TITLE_COMPONENTS,
 ]);
@@ -1062,8 +1074,8 @@ export function evaluateFrame(composition: Composition, frame: number, ctx: Eval
   return frameOps(composition, frame, ctx, true);
 }
 
-/** The pictures on screen at output frame `frame`, editorial type left out (./type-matte.ts reads the matte under
- *  a block through them). */
+/** The pictures on screen at output frame `frame`, the laid-out components (laidOut) left out (./type-matte.ts
+ *  reads the matte under a block through them). */
 export function picturesAtFrame(composition: Composition, frame: number, ctx: EvalContext): DrawOp[] {
   return frameOps(composition, frame, ctx, false).ops.filter(
     (o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.decodeOnly,
@@ -1084,36 +1096,10 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
       continue;
     }
     layer.entries.forEach((entry, index) => {
-      if (entry.component === "type" || entry.component === "collage") {
-        // editorial type (./type.ts) and image collages (./collage.ts): laid out once per block around the face the
-        // pictures under it show (so left out of those pictures)
-        if (!withType || !localFrame(entry, frame, fps)) return;
-        const tctx = {
-          width: composition.width,
-          height: composition.height,
-          fps,
-          sources: ctx.sources,
-          picturesAt: (n: number) =>
-            frameOps(composition, n, ctx, false).ops.filter(
-              (o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.decodeOnly,
-            ),
-        };
-        const where = { z: layer.zIndex, layer: layer.name, entry: index };
-        if (entry.component === "collage") ops.push(...collageOps(entry, where, frameToMs(frame, fps), tctx));
-        else ops.push(...typeOps(entry, where, frameToMs(frame, fps), tctx));
-        return;
-      }
-      if (entry.component === "photo-card") {
-        // a photo cut into layers with lines between them, under one camera (./photo-card.ts)
-        if (!localFrame(entry, frame, fps)) return;
-        const cctx = { width: composition.width, height: composition.height, fps, sources: ctx.sources };
-        const tMs = frameToMs(frame, fps);
-        if (cardCovers(entry, tMs, cctx)) coveredBelow = ops.length;
-        ops.push(...photoCardOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, tMs, cctx));
-        return;
-      }
-      if (TITLE_COMPONENTS.has(entry.component)) {
-        // stat counters, title cards and lower thirds (./titles.ts): placed once per block beside the face
+      if (laidOut(entry.component)) {
+        // editorial type (./type.ts), image collages (./collage.ts), screenshot cards (./callout-card.ts), and stat
+        // counters, title cards and lower thirds (./titles.ts): laid out once per block around the face the pictures
+        // under it show (so left out of those pictures); marks (./callout-mark.ts) draw on a card or the frame
         if (!withType || !localFrame(entry, frame, fps)) return;
         const tctx = {
           width: composition.width,
@@ -1126,7 +1112,26 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
               (o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.decodeOnly,
             ),
         };
-        ops.push(...titleOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
+        const where = { z: layer.zIndex, layer: layer.name, entry: index };
+        const tMs = frameToMs(frame, fps);
+        if (entry.component === "type") ops.push(...typeOps(entry, where, tMs, tctx));
+        else if (entry.component === "collage") ops.push(...collageOps(entry, where, tMs, tctx));
+        else if (entry.component === "screenshot")
+          ops.push(...cardOps(entry as unknown as CardEntry, where, tMs, tctx));
+        else if (entry.component === "mark")
+          ops.push(
+            ...markOps(entry as { startMs: number; endMs: number; props: Record<string, unknown> }, where, tMs, tctx),
+          );
+        else ops.push(...titleOps(entry, where, tMs, tctx));
+        return;
+      }
+      if (entry.component === "photo-card") {
+        // a photo cut into layers with lines between them, under one camera (./photo-card.ts)
+        if (!localFrame(entry, frame, fps)) return;
+        const cctx = { width: composition.width, height: composition.height, fps, sources: ctx.sources };
+        const tMs = frameToMs(frame, fps);
+        if (cardCovers(entry, tMs, cctx)) coveredBelow = ops.length;
+        ops.push(...photoCardOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, tMs, cctx));
         return;
       }
       const fn = ENTRY_OPS[entry.component];

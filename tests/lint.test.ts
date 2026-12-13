@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { classifySnaps, faceMotionMedian, lintComposition } from "../src/planner/lint";
+import { classifySnaps, faceCoverShare, faceMotionMedian, lintComposition } from "../src/planner/lint";
+import { faceCoverSamples } from "../src/compositor/face-cover";
+import type { Sources } from "../src/compositor/types";
 import type { Composition, Layer, OverlayEntry } from "../src/types/composition";
 import type { FaceBoundsSample, FlatAction } from "../src/types/timeline";
 
@@ -358,5 +360,112 @@ describe("classifySnaps", () => {
     comp.layers.push(makeLayer("panel", [{ component: "title-card", startMs: 29000, endMs: 32000, props: {} }]));
     const [s] = classifySnaps([snap], comp, fps);
     expect(s.cover.kind).toBe("masked");
+  });
+});
+
+describe("face-covered", () => {
+  // a 1920×1080 talking head, the face a little right of the middle (as in the delivery desk take)
+  const face = { x: 0.47, y: 0.21, width: 0.18, height: 0.31 };
+  const samples: FaceBoundsSample[] = Array.from({ length: 50 }, (_, i) => ({ timeMs: i * 200, faces: [face] }));
+  const faceSources: Sources = {
+    "head.mp4": { width: 1920, height: 1080, fps: 30, frames: 9000 },
+    "shot.png": { width: 1600, height: 450, fps: 0, still: true },
+    "logo.png": { width: 400, height: 400, fps: 0, still: true },
+    "wide.png": { width: 1920, height: 1080, fps: 0, still: true },
+  };
+  const camera: Layer = {
+    name: "video",
+    zIndex: 0,
+    continuous: true,
+    entries: [
+      { startMs: 0, endMs: 10_000, component: "video", props: { src: "head.mp4", layout: "full", sourceStartMs: 0 } },
+    ],
+  };
+  const card = (props: Record<string, unknown>): Layer => ({
+    name: "screenshot",
+    zIndex: 6,
+    entries: [
+      { startMs: 1000, endMs: 5000, component: "screenshot", props: { src: "shot.png", id: "pipe", ...props } },
+    ],
+  });
+  const lint = (layers: Layer[], size?: { width: number; height: number }) => {
+    const comp = { ...makeComposition([camera, ...layers]), durationMs: 10_000, ...size };
+    const cover = faceCoverSamples(comp, { sources: faceSources, fps: 30 }, { "head.mp4": samples });
+    return lintComposition(comp, [], undefined, {
+      samples: cover,
+      cueLine: (e) => (e.component === "screenshot" ? "part-b.md:17" : undefined),
+    }).filter((w) => w.rule === "face-covered");
+  };
+
+  it("measures the share of the face box and of its eyes-to-mouth band", () => {
+    const f = { x: 100, y: 100, w: 100, h: 100 };
+    expect(faceCoverShare(f, { x: 0, y: 0, w: 150, h: 300 })).toEqual({ face: 0.5, core: expect.closeTo(0.5, 5) });
+    // over the chin only: below the band
+    expect(faceCoverShare(f, { x: 0, y: 190, w: 400, h: 100 })).toEqual({ face: 0.1, core: 0 });
+  });
+
+  it("flags a card forced wide over the face, naming the cue, the time and the fix", () => {
+    const w = lint([card({ place: "left", cardWidth: 0.5 })]);
+    expect(w).toHaveLength(1);
+    expect(w[0].startMs).toBeGreaterThanOrEqual(1000);
+    expect(w[0].endMs).toBeLessThanOrEqual(5000);
+    expect(w[0].message).toMatch(/screenshot "shot.png" \(id=pipe\) \[part-b.md:17\] covers the face/);
+    expect(w[0].message).toMatch(/drop size=0.5/);
+  });
+
+  it("is quiet for the card the layout sizes itself beside the face, and for a card that dims the frame", () => {
+    const faces = {
+      "head.mp4": samples.map((s) => ({ tMs: s.timeMs, x: face.x, y: face.y, w: face.width, h: face.height })),
+    };
+    expect(lint([card({ faces })])).toEqual([]);
+    expect(lint([card({ place: "center", cardWidth: 0.62, dim: 0.5 })])).toEqual([]);
+  });
+
+  it("is quiet for a graphic behind the person, and for a cutaway", () => {
+    const overlay = (pos: string, extra: Record<string, unknown> = {}): Layer => ({
+      name: "overlay",
+      zIndex: 5,
+      entries: [{ startMs: 1000, endMs: 5000, component: "overlay", props: { src: "logo.png", pos, ...extra } }],
+    });
+    // in the middle, over the face: flagged in front, not behind
+    expect(lint([overlay("center")])).toHaveLength(1);
+    expect(lint([overlay("center", { behind: ["person"] })])).toEqual([]);
+    // a full-frame picture is a cutaway: the person is meant to be gone
+    const full: Layer = {
+      name: "shot",
+      zIndex: 5,
+      entries: [{ startMs: 1000, endMs: 5000, component: "overlay", props: { src: "wide.png", pos: "full" } }],
+    };
+    expect(lint([full])).toEqual([]);
+    // and what is drawn over a cutaway (a title card's words on its backdrop) is not over the face
+    expect(lint([full, { ...overlay("center"), zIndex: 6 }])).toEqual([]);
+  });
+
+  it("is quiet for a card under the chin on a 9:16 frame, whatever size or side was asked", () => {
+    const faces = {
+      "head.mp4": samples.map((s) => ({ tMs: s.timeMs, x: face.x, y: face.y, w: face.width, h: face.height })),
+    };
+    const portrait = { width: 1080, height: 1920 };
+    expect(lint([card({ faces })], portrait)).toEqual([]);
+    expect(lint([card({ faces, place: "left", cardWidth: 0.9 })], portrait)).toEqual([]);
+    // the face is found on the portrait frame: a card in its middle is flagged
+    expect(lint([card({ src: "logo.png", place: "center" })], portrait)).toHaveLength(1);
+  });
+
+  it("ignores a graphic that only passes over the face", () => {
+    const comp = makeComposition([camera, card({})]);
+    const box = { x: 0, y: 0, w: 1920, h: 1080 };
+    const faceBox = { x: 900, y: 230, w: 340, h: 330 };
+    const pass = [1000, 1100, 1200].map((tMs) => ({
+      tMs,
+      layer: "screenshot",
+      entry: 0,
+      component: "screenshot",
+      face: faceBox,
+      box,
+    }));
+    expect(lintComposition(comp, [], undefined, { samples: pass })).toEqual([]);
+    const held = [...pass, { ...pass[0], tMs: 1300 }];
+    expect(lintComposition(comp, [], undefined, { samples: held }).map((w) => w.rule)).toEqual(["face-covered"]);
   });
 });

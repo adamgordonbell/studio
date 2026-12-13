@@ -386,6 +386,20 @@ function oneOf<T extends string>(args: Args, key: string, allowed: readonly T[],
   return v as T;
 }
 
+/**
+ * type glow=: S3's glow, in navy (S3 as it was), auto (a dark tone picked from the footage behind the type), or a
+ * #rgb / #rrggbb colour. It is S3's colour, so with contrast= anything but s3 it is a mistake.
+ */
+function typeGlow(args: Args): string | undefined {
+  const v = args.glow?.trim().toLowerCase();
+  if (v === undefined) return undefined;
+  if (v !== "navy" && v !== "auto" && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(v))
+    throw new Error(`type glow= takes navy | auto | #rrggbb, got "${args.glow}"`);
+  if (args.contrast !== undefined && args.contrast !== "s3")
+    throw new Error(`type glow= is the s3 glow's colour; it cannot go with contrast=${args.contrast}`);
+  return v;
+}
+
 /** `nudge="0,0/0.05,-0.02"`: per line (`/` between), x,y of the frame's width and height; an empty part is none. */
 function parseNudge(v: string, n: number): ([number, number] | undefined)[] {
   const parts = v.split("/").map((p) => p.trim());
@@ -401,6 +415,21 @@ function parseNudge(v: string, n: number): ([number, number] | undefined)[] {
 
 const TYPE_ENTRANCES = ["wipe", "blur", "stretch", "pop", "focus"] as const;
 
+/** Words a key word is never: the strongest word of a long line is a content word. */
+const TYPE_STOP = new Set(
+  "A AN THE AND OR BUT OF TO IN ON AT FOR WITH BY FROM IS ARE WAS WERE BE IT I YOU WE THEY HE SHE MY YOUR OUR THIS THAT IF SO".split(
+    " ",
+  ),
+);
+/** The strongest word of a line: the last content word of 4+ letters (English puts the weight at the end of a
+ *  phrase: AN AI RUNNING COACH → COACH), else its longest word. */
+export function strongestWord(words: string[]): number {
+  const clean = (w: string) => w.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  for (let i = words.length - 1; i >= 0; i--)
+    if (clean(words[i]).length >= 4 && !TYPE_STOP.has(clean(words[i]))) return i;
+  return words.reduce((b, w, i) => (clean(w).length > clean(words[b]).length ? i : b), 0);
+}
+
 /** `type "KID ADULTS / IS AN / EPIDEMIC" place=auto in=wipe by=line font=serif` (docs/editorial-type.md). */
 function typeFromArgs(anchor: AnchorRef, args: Args): Action {
   const written = (args._target ?? "")
@@ -411,7 +440,26 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
   if (written.length > 5) throw new Error(`type takes at most 5 lines, got ${written.length}: "${args._target}"`);
   const style = oneOf(args, "style", ["front"] as const, "type");
   if (style === "front") return frontTypeFromArgs(anchor, args, written);
-  const lines = written;
+  // a *starred* line is the key line: tight framing's word look puts it behind, the rest small in front. A starred
+  // line of 3+ words keeps only its strongest word starred; the words before and after it become lines of their own
+  const parts = written.flatMap((l) => {
+    if (!(/^\*.*\*$/.test(l) && l.length > 2)) return [{ text: l, star: false }];
+    const inner = l.slice(1, -1).trim();
+    const ws = inner.split(/\s+/);
+    if (ws.length < 3) return [{ text: inner, star: true }];
+    const k = strongestWord(ws);
+    return [
+      ...(k > 0 ? [{ text: ws.slice(0, k).join(" "), star: false }] : []),
+      { text: ws[k], star: true },
+      ...(k < ws.length - 1 ? [{ text: ws.slice(k + 1).join(" "), star: false }] : []),
+    ];
+  });
+  const split =
+    parts.length <= 5
+      ? parts
+      : written.map((l) => ({ text: l.replace(/^\*(.*)\*$/, "$1").trim(), star: /^\*.*\*$/.test(l) }));
+  const starred = split.map((p) => p.star);
+  const lines = split.map((p) => p.text);
   const place = oneOf(args, "place", ["auto", "above", "behind", "below"] as const, "type");
   return {
     anchor,
@@ -419,6 +467,10 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
     lines,
     ...definedOnly({
       place,
+      hero: starred.some(Boolean) ? starred.flatMap((s, i) => (s ? [i] : [])) : undefined,
+      look: oneOf(args, "look", ["lines", "condensed"] as const, "type"),
+      contrast: oneOf(args, "contrast", ["s1", "s2", "s3", "s4", "off"] as const, "type"),
+      glow: typeGlow(args),
       // a line over the head goes behind the speaker (docs/layers.md); a written behind= replaces this
       behind: place === "above" || place === "below" ? undefined : ["person"],
       in: oneOf(args, "in", TYPE_ENTRANCES, "type"),
@@ -428,6 +480,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
       stroke: args.stroke === "on" ? "#111111" : args.stroke === "off" ? undefined : args.stroke,
       shadow: args.shadow === "on" ? "rgba(0,0,0,0.55)" : args.shadow === "off" ? undefined : args.shadow,
       occlude: oneOf(args, "occlude", ["more", "less"] as const, "type"),
+      gap: oneOf(args, "gap", ["head"] as const, "type"),
       nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
     }),
   };
@@ -440,7 +493,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
  * big lines' entrance). Nothing goes behind the person, so no matte is made.
  */
 function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Action {
-  for (const k of ["place", "font", "occlude", "behind"])
+  for (const k of ["place", "font", "occlude", "gap", "behind", "look", "glow"])
     if (args[k] !== undefined) throw new Error(`type style=front sets its own ${k}=; leave it out`);
   const starred = written.map((l) => /^\*.*\*$/.test(l) && l.length > 2);
   const lines = written.map((l, i) => (starred[i] ? l.slice(1, -1).trim() : l));

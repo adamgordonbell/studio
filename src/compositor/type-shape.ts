@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Composition } from "../types/composition";
-import { typeLineFont, type TypeProps } from "./type";
+import { TYPE_FONTS, typeLineFont, wantsWordLook, wordFont, type TypeProps } from "./type";
 import type { ShapedLine } from "./type-layout";
 
 /** The lines as drawn: editorial type is set in capitals. */
@@ -17,16 +17,17 @@ export const typeText = (line: string): string => line.toUpperCase();
 export function shapeTypeBlocks(composition: Composition, bin: string, fontsDir: string): void {
   const entries = composition.layers.flatMap((l) => l.entries).filter((e) => e.component === "type");
   if (!entries.length) return;
+  const ask = (text: string, font: (typeof TYPE_FONTS)[string]) => ({
+    font: font.file,
+    text: typeText(text),
+    trackingEm: font.trackingEm,
+    wordSpaceEm: font.wordSpaceEm,
+  });
+  // each block's lines in its own fonts, then (a block that may land in tight framing) in the word look's font
   const request = entries.flatMap((e) => {
     const p = e.props as unknown as TypeProps;
-    return p.lines
-      .map((l, i) => ({ l, font: typeLineFont(p, i) }))
-      .map(({ l, font }) => ({
-        font: font.file,
-        text: typeText(l.text),
-        trackingEm: font.trackingEm,
-        wordSpaceEm: font.wordSpaceEm,
-      }));
+    const own = p.lines.map((l, i) => ask(l.text, typeLineFont(p, i)));
+    return wantsWordLook(p) ? [...own, ...p.lines.map((l) => ask(l.text, wordFont(p)))] : own;
   });
   const dir = mkdtempSync(path.join(os.tmpdir(), "studio-type-"));
   try {
@@ -38,6 +39,7 @@ export function shapeTypeBlocks(composition: Composition, bin: string, fontsDir:
     for (const e of entries) {
       const p = e.props as unknown as TypeProps;
       p.shaped = p.lines.map(() => shaped[i++]);
+      if (wantsWordLook(p)) p.shapedWord = p.lines.map(() => shaped[i++]);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

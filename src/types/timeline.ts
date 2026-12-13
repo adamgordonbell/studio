@@ -309,8 +309,15 @@ export interface TypeAction extends TimingOffsets {
   lines: string[];
   /** front: foreground kinetic type, every line in front in a band over the chest, small lines and big ones */
   style?: "front";
-  /** style=front: the big lines (indexes); the rest are small */
+  /** style=front: the big lines (indexes); the rest are small. Otherwise the *starred* key line, which tight
+   *  framing's word look puts behind the head */
   hero?: number[];
+  /** tight framing: lines keeps the block layout instead of the word look */
+  look?: "lines" | "condensed";
+  /** white type over a bright background: s1 drop shadow, s2 outline, s3 navy glow, s4 warm white; off */
+  contrast?: "s1" | "s2" | "s3" | "s4" | "off";
+  /** the s3 glow's colour (implies contrast=s3): navy, auto (picked from the footage), or a #hex */
+  glow?: string;
   place?: TypePlace;
   /** every line's entrance; without it the block's biggest line pops and the rest wipe */
   in?: TypeEntrance;
@@ -326,6 +333,9 @@ export interface TypeAction extends TimingOffsets {
   shadow?: string;
   /** how much of the behind lines the person may hide: more or less than the default band (type-layout.ts OCCLUSION) */
   occlude?: "more" | "less";
+  /** `gap=head`: in a tight framing, a behind line of two words or more is smaller and opens its word gap round the
+   *  head, so only the head's edges clip it (type-layout.ts TIGHT.gapHead) */
+  gap?: "head";
   /** per line, a shift after the layout, of the frame's width and height: `nudge="0,0/0.05,-0.02"` */
   nudge?: ([number, number] | undefined)[];
   /** the mattes the block's behind lines go behind (docs/layers.md): person, unless place= is above or below */

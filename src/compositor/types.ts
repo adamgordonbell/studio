@@ -381,8 +381,8 @@ export interface TextOp {
   color: string;
   /** an outline under the fill: colour and width (layout px, centred on the letter's edge) */
   stroke?: { color: string; width: number };
-  /** a soft drop shadow: colour, Gaussian sigma and y offset (layout px) */
-  shadow?: { color: string; sigma: number; dy: number };
+  /** a soft drop shadow: colour, Gaussian sigma, y offset and (optional) x offset (layout px) */
+  shadow?: { color: string; sigma: number; dy: number; dx?: number };
   glyphs: number[];
   /** each glyph's pen x, layout px */
   xs: number[];

@@ -309,7 +309,7 @@ If a bold phrase can't be found in the transcript, the compiler should error (or
 
 Verbs attach to anchors with the syntax `[n]: verb target key=value...`. The canonical list of verbs and their parameters is the `Action` union type in [`src/types/timeline.ts`](../src/types/timeline.ts) and the verb registry in [`src/verb-registry.ts`](../src/verb-registry.ts).
 
-Available verbs: `shot`, `sync`, `focus`, `img`, `overlay`, `sfx`, `jump`, `jump-hold`, `title`, `type` ([editorial type](editorial-type.md)), `name-card`, `lower-third`, `info-card`, `confetti`, `speedometer`, `title-card`, `sequence`, `compare`, `transition`, `stack`, `list`, `LIST`, `list-section-intro`, `definition`, `gauge`, `badge`, the deck verbs `slide`, `step` and `click` ([Slide decks](#slide-decks)), and the kit verbs `graphic` and `beat` ([Word-timed graphics](#word-timed-graphics-kit-graphic-beat)).
+Available verbs: `shot`, `sync`, `focus`, `img`, `overlay`, `sfx`, `jump`, `jump-hold`, `title`, `type` ([editorial type](editorial-type.md)), `chart` ([charts](charts.md)), `name-card`, `lower-third`, `info-card`, `confetti`, `speedometer`, `title-card`, `sequence`, `compare`, `transition`, `stack`, `list`, `LIST`, `list-section-intro`, `definition`, `gauge`, `badge`, the deck verbs `slide`, `step` and `click` ([Slide decks](#slide-decks)), and the kit verbs `graphic` and `beat` ([Word-timed graphics](#word-timed-graphics-kit-graphic-beat)).
 
 Three compiler aliases exist — `fullscreen` (rewrites to `img pos=full` + `captions off`, or `shot pos=full` for a video file), `card` (rewrites to `img pos=center anim=slide-down`) and `lower-third` with `name=` or `title=` (rewrites to `name-card`). The compiler expands them before verb lookup.
 

@@ -46,17 +46,17 @@ function entry(component: string, props: Record<string, unknown>, startMs = 0, e
 const W = 1920;
 const H = 1080;
 /** A full-frame camera; with `face`, its one face box (0..1 of the recording) for the whole block. */
-function ctx(): TitleContext {
+function ctx(fw = W, fh = H): TitleContext {
   const pic = {
     src: "host.mp4",
-    dst: { x: 0, y: 0, w: W, h: H },
-    crop: { x: 0, y: 0, w: W, h: H },
+    dst: { x: 0, y: 0, w: fw, h: fh },
+    crop: { x: 0, y: 0, w: fw, h: fh },
   } as unknown as DrawOp;
   return {
-    width: W,
-    height: H,
+    width: fw,
+    height: fh,
     fps: 30,
-    sources: { "host.mp4": { width: W, height: H, fps: 30 } },
+    sources: { "host.mp4": { width: fw, height: fh, fps: 30 } },
     accent: "#A78BFA",
     picturesAt: () => [pic],
   };
@@ -310,5 +310,52 @@ describe("beside the person, never over the face", () => {
     } as unknown as LayerEntry;
     expect(ops(e, 1000)).toEqual([]);
     for (const c of ["stat", "tag", "title-style"]) expect(SUPPORTED.has(c)).toBe(true);
+  });
+});
+
+describe("a vertical (9:16) frame with a close face", () => {
+  // a webcam take cropped to 9:16: the face fills the middle of the frame, with no room beside it
+  const PW = 1080;
+  const PH = 1920;
+  const PF = { x: 0.24, y: 0.2, w: 0.52, h: 0.3 };
+  const pfaces = { "host.mp4": [0, 1000, 2000, 3000].map((tMs) => ({ tMs, ...PF })) };
+  const pface = { x0: PF.x * PW, x1: (PF.x + PF.w) * PW, y0: PF.y * PH, y1: (PF.y + PF.h) * PH };
+  const pops = (e: LayerEntry, tMs: number): Op[] => titleOps(e, where, tMs, ctx(PW, PH));
+  const blocks: [string, LayerEntry][] = [
+    [
+      "stat",
+      entry("stat", { number: parseStatNumber("100%"), from: 0, label: "of races won by Malcolm", faces: pfaces }),
+    ],
+    [
+      "lower third",
+      entry("tag", { style: "name", lines: ["Adam Gordon Bell", "Developer Advocate, Pulumi"], faces: pfaces }),
+    ],
+  ];
+  for (const [name, e] of blocks)
+    it(`${name}: inside the frame and off the face, at any frame`, () => {
+      let drawn = 0;
+      for (let f = 0; f < 90; f += 2)
+        for (const o of pops(e, (f / 30) * 1000)) {
+          drawn++;
+          const b = box(o);
+          expect(hits(b, pface)).toBe(false);
+          expect(b.x0).toBeGreaterThanOrEqual(0);
+          expect(b.x1).toBeLessThanOrEqual(PW);
+          expect(b.y1).toBeLessThanOrEqual(PH);
+        }
+      expect(drawn).toBeGreaterThan(0);
+    });
+  it("puts the stat under the chin, centred, still big", () => {
+    const e = entry("stat", {
+      number: parseStatNumber("100%"),
+      from: 0,
+      label: "of races won by Malcolm",
+      faces: pfaces,
+    });
+    const num = pops(e, 2500).find((o) => o.kind === "text")!;
+    const b = box(num);
+    expect(b.y0).toBeGreaterThan(pface.y1);
+    expect(Math.abs((b.x0 + b.x1) / 2 - PW / 2)).toBeLessThan(0.12 * PW);
+    expect(0.7 * num.size).toBeGreaterThanOrEqual(0.07 * PH - 1);
   });
 });

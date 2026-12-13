@@ -43,7 +43,8 @@ side, so a path or a URL keeps its slashes.
   and the label rises in under it, in tracked capitals.
 - **Size and place.** The number's cap height is 13% of the frame, and it shrinks (down to 7%) to fit the clear room
   beside the head. The block is centred in that room, with its text hanging from the edge nearer the person, and
-  sits about level with the mouth.
+  sits about level with the mouth. A portrait frame (`FRAME 9:16`) has no room beside the head, so there the block
+  is centred under the chin, and shrinks (to the same 7%) to fit above the bottom margin.
 
 | Argument  | Does                                                                    |
 | --------- | ----------------------------------------------------------------------- |
@@ -103,7 +104,8 @@ that it sits centred low in the frame. Keep a command short (about 30 characters
   on a soft dark plate (62% opaque) with an accent bar on its outer edge. It goes in a bottom corner at the title-safe
   margin. That is the freer side, or the other corner if the head reaches the first. On the left the plate wipes out
   of its corner over 10 frames with the text wiped in behind its edge. On the right the text slides and fades in.
-  It leaves over 8 frames.
+  It leaves over 8 frames. When the plate would be wider than the frame's margins allow (a long name on a 9:16
+  frame, where 3.65% of the height is large), name and role shrink together to fit.
 - `lower-third name="…" role="…"` is the same lower third. `lower-third name="…" title="…"` is still the older name
   card.
 

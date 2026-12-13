@@ -78,6 +78,9 @@ const STAT = {
   pop: 0.08,
   popS: 0.24,
   inS: 0.15,
+  /** a portrait frame has no room beside the head: the block goes centred under the chin, its top this many face
+   *  heights below the face box (R13's front lines: at least 0.05 fh below the chin) */
+  chinGap: 0.25,
 };
 
 const CHIP = {
@@ -456,8 +459,8 @@ interface StatLayout {
   ruleY: number;
   ruleW: number;
   ruleH: number;
-  /** text hangs from the edge next to the person */
-  align: "left" | "right";
+  /** text hangs from the edge next to the person; centred under the chin on a portrait frame */
+  align: "left" | "right" | "center";
 }
 const statLayouts = new WeakMap<object, StatLayout>();
 
@@ -469,7 +472,11 @@ function statLayout(p: StatProps, head: Head | undefined, c: TitleContext): Stat
   const lab = p.label ? p.shapes![keyOf(STAT.label.font, STAT.label.trackingEm, p.label.toUpperCase())] : undefined;
   const W = c.width;
   const H = c.height;
-  const room = roomBeside(head, W, p.side);
+  // a portrait frame (9:16) has no room beside the head: the whole width, under the chin
+  const portrait = H > W;
+  const room = portrait
+    ? { side: "right" as const, x0: ROOM.marginX * W, x1: W - ROOM.marginX * W, inner: ROOM.marginX * W }
+    : roomBeside(head, W, p.side);
   const roomW = room.x1 - room.x0;
   let cap = STAT.cap * H;
   let labelCap = STAT.label.cap * H;
@@ -478,20 +485,37 @@ function statLayout(p: StatProps, head: Head | undefined, c: TitleContext): Stat
   // shrink the number to the room, then the label with it below its own floor
   cap = clamp(cap * Math.min(1, roomW / numW(cap)), STAT.minCap * H, cap);
   if (labW(labelCap) > roomW) labelCap = Math.max(0.6 * labelCap, labelCap * (roomW / labW(labelCap)));
+  const heightOf = (cp: number, lc: number) =>
+    cp + (lab ? STAT.ruleGap * cp + Math.max(3, STAT.ruleH * cp) + STAT.labelGap * cp + lc : 0);
+  const chin = head ? head.face.y1 + STAT.chinGap * head.h : 0.5 * H;
+  if (portrait) {
+    // under the chin and above the bottom margin: the block shrinks to the space there (not below its floor)
+    const space = H - ROOM.marginY * H - chin;
+    const k = Math.min(1, space / heightOf(cap, labelCap));
+    if (k < 1) {
+      const capK = Math.max(STAT.minCap * H, cap * k);
+      labelCap *= capK / cap;
+      cap = capK;
+    }
+  }
   const size = cap / fin.capEm;
   const labelSize = lab ? labelCap / lab.capEm : 0;
   const nw = numW(cap);
   const lw = labW(labelCap);
   const bw = Math.max(nw, lw);
   const ruleH = Math.max(3, STAT.ruleH * cap);
-  const blockH = cap + (lab ? STAT.ruleGap * cap + ruleH + STAT.labelGap * cap + labelCap : 0);
+  const blockH = heightOf(cap, labelCap);
   const cy = head ? head.cy + 0.15 * head.h : 0.5 * H;
-  const top = clamp(cy - blockH / 2, ROOM.marginY * H, H - ROOM.marginY * H - blockH);
-  const align = room.side === "right" ? "left" : "right";
-  // the block centred in the room, its text hanging from the edge nearer the person
+  const top = portrait
+    ? clamp(chin, ROOM.marginY * H, H - ROOM.marginY * H - blockH)
+    : clamp(cy - blockH / 2, ROOM.marginY * H, H - ROOM.marginY * H - blockH);
+  const align = portrait ? "center" : room.side === "right" ? "left" : "right";
+  // the block centred in the room, its text hanging from the edge nearer the person (centred lines on a portrait
+  // frame)
   const bx0 = clamp((room.x0 + room.x1) / 2 - bw / 2, ROOM.marginX * W, W - ROOM.marginX * W - bw);
-  const edge = align === "left" ? bx0 : bx0 + bw;
-  const numX0 = align === "left" ? edge : edge - nw;
+  const edge = align === "left" ? bx0 : align === "right" ? bx0 + bw : bx0 + bw / 2;
+  const startOf = (w: number) => (align === "left" ? edge : align === "right" ? edge - w : edge - w / 2);
+  const numX0 = startOf(nw);
   const baseline = top + cap;
   const ruleY = baseline + STAT.ruleGap * cap;
   const ruleW = STAT.ruleW * cap;
@@ -503,9 +527,9 @@ function statLayout(p: StatProps, head: Head | undefined, c: TitleContext): Stat
     baseline,
     labelSize,
     labelCap,
-    labelX: lab ? (align === "left" ? edge : edge - lw) - inkEm(lab).l * labelSize : 0,
+    labelX: lab ? startOf(lw) - inkEm(lab).l * labelSize : 0,
     labelBaseline: ruleY + ruleH + STAT.labelGap * cap + labelCap,
-    ruleX: align === "left" ? edge : edge - ruleW,
+    ruleX: startOf(ruleW),
     ruleY,
     ruleW,
     ruleH,
@@ -549,7 +573,15 @@ function statOps(
     const g = easeOut(prog(t, land - 0.35, 0.3));
     const rw = L.ruleW * g;
     ops.push(
-      fill(L.align === "left" ? L.ruleX : L.ruleX + L.ruleW - rw, L.ruleY, rw, L.ruleH, accent, exit, L.ruleH / 2),
+      fill(
+        L.align === "left" ? L.ruleX : L.align === "right" ? L.ruleX + L.ruleW - rw : L.ruleX + (L.ruleW - rw) / 2,
+        L.ruleY,
+        rw,
+        L.ruleH,
+        accent,
+        exit,
+        L.ruleH / 2,
+      ),
     );
     const k = prog(t, land - 0.25, 0.35);
     ops.push(
@@ -675,13 +707,23 @@ function lowerThirdOps(
   const name = p.shapes![keyOf(LOWER.name.font, LOWER.name.trackingEm, p.lines[0])];
   const role = p.lines[1] ? p.shapes![keyOf(LOWER.role.font, LOWER.role.trackingEm, p.lines[1])] : undefined;
   if (!name) return [];
-  const nc = LOWER.name.cap * H;
-  const rc = LOWER.role.cap * H;
+  // sized by the height, which a portrait frame (9:16) makes 1.8× the width: the plate shrinks to fit between the
+  // frame margins
+  const fitW = W - 2 * ROOM.marginX * W;
+  const natural = (() => {
+    const n = LOWER.name.cap * H;
+    const r = LOWER.role.cap * H;
+    const tw = Math.max(widthEm(name) * (n / name.capEm), role ? widthEm(role) * (r / role.capEm) : 0);
+    return Math.max(3, LOWER.bar * H) + 2 * LOWER.padX * n + tw;
+  })();
+  const fit = Math.min(1, fitW / natural);
+  const nc = LOWER.name.cap * H * fit;
+  const rc = LOWER.role.cap * H * fit;
   const ns = nc / name.capEm;
   const rs = role ? rc / role.capEm : 0;
   const padX = LOWER.padX * nc;
   const padY = LOWER.padY * nc;
-  const bar = Math.max(3, LOWER.bar * H);
+  const bar = Math.max(3, LOWER.bar * H * fit);
   const textW = Math.max(widthEm(name) * ns, role ? widthEm(role) * rs : 0);
   const plateW = bar + padX + textW + padX;
   // the role's descenders want a little more room below than a cap

@@ -319,6 +319,14 @@ impl Renderer {
                 }
                 Op::Fill(fl) => fill(canvas, fl),
                 Op::Caption(c) => self.caption(canvas, c)?,
+                Op::Occluder(o) if o.matte.still => {
+                    // a photo card (docs/photo-cards.md): the photo and its matte are stills, read once and kept,
+                    // so the render and the preview both draw the person
+                    let img = if o.picture.still { self.still(&o.picture.src) } else { images[i].clone() };
+                    if let (Some(img), Some(m)) = (img, self.still(&o.matte.src)) {
+                        crate::layers::occluder(self, canvas, o, &img, &m);
+                    }
+                }
                 Op::Occluder(o) => {
                     // the preview brings its own pictures and no mattes: there the layer stays in front
                     if let (Some(img), Some(Some(m))) = (&images[i], self.mattes.get(i)) {

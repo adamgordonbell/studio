@@ -237,6 +237,9 @@ pub struct MatteRef {
     pub src: String,
     pub src_time_ms: f64,
     pub crop: R,
+    /// a still image (a photo card's grey PNG), read once like a still picture, not decoded as video
+    #[serde(default)]
+    pub still: bool,
 }
 #[derive(Deserialize, Debug, Clone)]
 pub struct TextStroke {
@@ -367,6 +370,26 @@ mod tests {
         assert_eq!(o.picture.opacity, 0.5);
         assert_eq!(o.matte.src, "a/h.person.0.mp4");
         assert_eq!(o.matte.crop.w, 1920.0);
+        assert!(!o.matte.still);
         assert!(f.ops[0].picture().is_some());
+    }
+
+    #[test]
+    fn a_photo_cards_occluder_has_a_still_matte() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[{"kind":"occluder","z":8,"layer":"cards","component":"photo-card","entry":0,
+              "src":"media/p.jpg","srcTimeMs":0,"srcFrame":0,"alpha":false,"still":true,"crop":{"x":0,"y":0,"w":1376,"h":768},
+              "dst":{"x":-96,"y":-54,"w":2112,"h":1188},"cornerRadius":{"rx":0,"ry":0},"opacity":1,"effects":[],
+              "layers":[{"id":"card-s1","opacity":0.5}],
+              "matte":{"name":"person","src":"out/analysis/a.person.still.png","srcTimeMs":0,"crop":{"x":0,"y":0,"w":1376,"h":768},"still":true}}]}"##,
+        )
+        .unwrap();
+        let Op::Occluder(o) = &f.ops[0] else { panic!("not an occluder") };
+        assert!(o.matte.still && o.picture.still);
+        assert_eq!(f.ops[0].layers()[0].opacity, 0.5);
+        // a still matte is no decode demand: draw.rs reads it once, as a still picture
+        let (mut d, mut m) = (Vec::new(), Vec::new());
+        assert_eq!(crate::layers::demands(&f, 1.0, &mut d, &mut m), vec![None]);
+        assert!(d.is_empty());
     }
 }

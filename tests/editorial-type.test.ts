@@ -1,0 +1,175 @@
+import { describe, it, expect } from "vitest";
+import { VERB_REGISTRY } from "../src/verb-registry";
+import type { AnchorRef, Token } from "../src/types/timeline";
+import { timeTypeWords, typeFaces } from "../src/planner/type-block";
+import { FRONT, layoutBlock, layoutFront, type ShapedLine } from "../src/compositor/type-layout";
+
+const anchor = { phrase: 0, index: 0 } as unknown as AnchorRef;
+
+/** A line of N capitals 0.6 em wide each, with a space between words (no ink). */
+function shaped(text: string): ShapedLine {
+  let x = 0;
+  const glyphs = Array.from(text).map((ch, i) => {
+    const g =
+      ch === " " ? { id: 3, x } : { id: 40 + i, x, ink: [0, 0.714, 0.6, 0.714] as [number, number, number, number] };
+    x += ch === " " ? 0.16 : 0.6;
+    return g;
+  });
+  return { text, font: "f.ttf", capEm: 0.714, glyphs };
+}
+
+describe("type verb", () => {
+  it("splits its lines on / and defaults behind to person", () => {
+    const a = VERB_REGISTRY.type.toAction(anchor, { _target: "KID ADULTS / IS AN / EPIDEMIC" }) as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(a.lines).toEqual(["KID ADULTS", "IS AN", "EPIDEMIC"]);
+    expect(a.behind).toEqual(["person"]);
+  });
+  it("puts nothing behind above or below, and rejects an unknown place", () => {
+    const a = VERB_REGISTRY.type.toAction(anchor, { _target: "A / B", place: "below" }) as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(a.behind).toBeUndefined();
+    expect(() => VERB_REGISTRY.type.toAction(anchor, { _target: "A", place: "left" })).toThrow(/place=/);
+  });
+});
+
+describe("type style=front", () => {
+  const front = (args: Record<string, string>) =>
+    VERB_REGISTRY.type.toAction(anchor, args) as unknown as Record<string, unknown>;
+  it("puts nothing behind, makes the middle line big, and reveals word by word", () => {
+    const a = front({ _target: "THEY RAN IT / AGAIN / AND IT FAILED", style: "front" });
+    expect(a.behind).toBeUndefined();
+    expect(a.style).toBe("front");
+    expect(a.hero).toEqual([1]);
+    expect(a.by).toBe("word");
+    expect(a.color).toBe("#FFFFFF");
+    expect(front({ _target: "IT WORKED / GREAT", style: "front" }).hero).toEqual([1]);
+  });
+  it("takes the big lines from *stars*, and refuses the arguments it sets itself", () => {
+    const a = front({ _target: "*MOMENT* / FOR ME / *NOW*", style: "front" });
+    expect(a.lines).toEqual(["MOMENT", "FOR ME", "NOW"]);
+    expect(a.hero).toEqual([0, 2]);
+    expect(() => front({ _target: "A / B", style: "front", place: "auto" })).toThrow(/place=/);
+  });
+});
+
+describe("type words", () => {
+  const tok = (text: string, startMs: number): Token => ({ text, startMs, endMs: startMs + 200 });
+  const tokens = [
+    tok("so", 900),
+    tok("kid", 1000),
+    tok("adults", 1300),
+    tok("is", 1700),
+    tok("an", 1800),
+    tok("epidemic", 2000),
+  ];
+  it("times each line on its first spoken word, ignoring case and punctuation", () => {
+    const lines = timeTypeWords(["KID ADULTS", "IS AN", "EPIDEMIC!"], tokens, 1000, 2400);
+    expect(lines.map((l) => l.startMs)).toEqual([1000, 1700, 2000]);
+    expect(lines.every((l) => l.words.every((w) => w.matched))).toBe(true);
+  });
+  it("times a word the speaker didn't say just after the one before", () => {
+    const [l] = timeTypeWords(["KID GLOVES"], tokens, 1000, 2400);
+    expect(l.words[1].matched).toBe(false);
+    expect(l.words[1].startMs).toBeGreaterThan(1000);
+  });
+});
+
+describe("type faces", () => {
+  const face = (x: number) => [{ x, y: 0.2, width: 0.2, height: 0.3 }];
+  it("takes each step's face from the take on screen, never across a seam (keepMs)", () => {
+    // two takes meet at 1000 ms; take A's last sample is nearer 1000 than take B's first
+    const samples = [
+      { timeMs: 800, faces: face(0.1), keepMs: [0, 1000] as [number, number] },
+      { timeMs: 990, faces: face(0.1), keepMs: [0, 1000] as [number, number] },
+      { timeMs: 1100, faces: face(0.6), keepMs: [1000, 2000] as [number, number] },
+      { timeMs: 1300, faces: face(0.6), keepMs: [1000, 2000] as [number, number] },
+    ];
+    const got = typeFaces({ "host.mp4": samples }, 800, 1200)["host.mp4"];
+    expect(got.map((f) => [f.tMs, f.x])).toEqual([
+      [800, 0.1],
+      [1000, 0.6],
+      [1200, 0.6],
+    ]);
+  });
+});
+
+describe("type layout", () => {
+  const W = 1080;
+  const H = 1920;
+  // the fixture's head: face box roughly x 330-690, y 750-1040
+  const faces = [{ x: 330, y: 750, w: 360, h: 290 }];
+  it("fits every line to the column and splits around the face", () => {
+    const lay = layoutBlock(["KID ADULTS", "IS AN", "EPIDEMIC", "OF SORTS"].map(shaped), faces, W, H, "auto", true);
+    // a block that may go behind gets the wider column (90%), so the head clips its lines rather than hiding them
+    for (const l of lay.lines) expect(Math.round(l.inkR - l.inkL)).toBeLessThanOrEqual(972);
+    const upper = lay.lines.filter((l) => l.group === "upper");
+    const lower = lay.lines.filter((l) => l.group === "lower");
+    expect(upper.length).toBeGreaterThan(0);
+    expect(lower.length).toBeGreaterThan(0);
+    // up by the head (a behind line may sit as low as the brow plus 12% of H), below the chin
+    for (const l of upper) expect(l.baseline).toBeLessThan(750 + 0.12 * 290 + 0.12 * H + 1);
+    for (const l of lower) expect(l.baseline - l.capH).toBeGreaterThan(1040);
+    // the line just over the brow crosses the hair: behind; lines on the chest never are
+    expect(upper[upper.length - 1].behind).toBe(true);
+    expect(lower.some((l) => l.behind)).toBe(false);
+  });
+  it("places a behind line so the person hides part of it but no word mostly (OCCLUSION)", () => {
+    // a narrower head than the fixture's: one that covers 43% of a full-column line can't be in the band
+    const narrow = [{ x: 360, y: 750, w: 300, h: 290 }];
+    const lay = layoutBlock(["MIGRATION", "SYSTEM"].map(shaped), narrow, W, H, "auto", true);
+    const behind = lay.report.filter((r) => r.behind);
+    expect(behind.length).toBeGreaterThan(0);
+    for (const r of behind) {
+      // R13: 5-15% hidden, never past 27% a word, the head clipping only the bottom of the letters
+      expect(r.hidden).toBeGreaterThanOrEqual(0.05);
+      expect(r.hidden).toBeLessThanOrEqual(0.15);
+      for (const w of r.words) expect(w.hidden).toBeLessThanOrEqual(0.27);
+      expect(r.depth).toBeLessThanOrEqual(0.45);
+    }
+    // occlude=less aims lower
+    const less = layoutBlock(["MIGRATION", "SYSTEM"].map(shaped), narrow, W, H, "auto", true, { occlude: "less" });
+    for (const r of less.report.filter((x) => x.behind)) expect(r.hidden).toBeLessThanOrEqual(0.08);
+  });
+  it("keeps everything in front without a matte, and below with place=below", () => {
+    const front = layoutBlock(["IS AN", "EPIDEMIC"].map(shaped), faces, W, H, "auto", false);
+    expect(front.lines.some((l) => l.behind)).toBe(false);
+    const below = layoutBlock(["IS AN", "EPIDEMIC"].map(shaped), faces, W, H, "below", true);
+    expect(below.lines.every((l) => l.group === "lower")).toBe(true);
+  });
+});
+
+describe("type layout, style=front", () => {
+  const W = 1920;
+  const H = 1080;
+  it("stacks small, BIG, small up from the bottom band, centred, all in front, no wider than the frame allows", () => {
+    const lay = layoutFront(["I WORKED ON THIS", "DATA MIGRATION", "SYSTEM"].map(shaped), [1], [], W, H);
+    const [a, b, c] = lay.lines;
+    expect(c.baseline).toBeCloseTo(FRONT.bottom * H);
+    expect(a.baseline).toBeLessThan(b.baseline - b.capH);
+    expect(b.baseline).toBeLessThan(c.baseline - c.capH);
+    expect(b.capH / a.capH).toBeGreaterThan(1.5);
+    expect(a.capH).toBeCloseTo(c.capH);
+    for (const l of lay.lines) {
+      expect(l.behind).toBe(false);
+      expect(l.inkR - l.inkL).toBeLessThanOrEqual(FRONT.maxW * W + 0.5);
+      expect((l.inkL + l.inkR) / 2).toBeCloseTo(W / 2);
+    }
+  });
+  it("leans toward the face and shrinks rather than cover the mouth", () => {
+    // a big face low in frame: the face box's lower part reaches into the band
+    const faces = [{ x: 1000, y: 380, w: 420, h: 420 }];
+    const lay = layoutFront(["THEY RAN IT", "AGAIN", "AND IT FAILED"].map(shaped), [1], faces, W, H);
+    expect(lay.chosen.scale).toBeLessThan(1);
+    expect(lay.chosen.scale).toBeGreaterThanOrEqual(FRONT.minScale);
+    const top = lay.lines[0].baseline - lay.lines[0].capH;
+    // clear of the mouth, unless it would have had to shrink past minScale
+    expect(lay.chosen.scale === FRONT.minScale || top >= 380 + FRONT.clearFaceFh * 420 - 1).toBe(true);
+    const mid = (lay.lines[1].inkL + lay.lines[1].inkR) / 2;
+    expect(mid).toBeGreaterThan(W / 2);
+  });
+});

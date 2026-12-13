@@ -223,19 +223,81 @@ pub struct Plate {
     pub color: String,
 }
 
+/// A recording cut out by its matte (layers.rs): the picture op it belongs to, again, with the matte as alpha.
+#[derive(Deserialize, Debug, Clone)]
+pub struct Occluder {
+    #[serde(flatten)]
+    pub picture: Picture,
+    pub matte: MatteRef,
+}
+/// A frame of a grey matte video: luma is coverage, 0..255 = 0..1 (full range). `crop` is in the matte's pixels.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct MatteRef {
+    pub src: String,
+    pub src_time_ms: f64,
+    pub crop: R,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct TextStroke {
+    pub color: String,
+    pub width: f32,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct TextShadow {
+    pub color: String,
+    pub sigma: f32,
+    pub dy: f32,
+}
+/// A run of shaped glyphs with its entrance state (editorial type, type.rs; TextOp in src/compositor/types.ts).
+#[derive(Deserialize, Debug, Clone)]
+pub struct TextRun {
+    pub font: String,
+    pub size: f32,
+    pub color: String,
+    #[serde(default)]
+    pub stroke: Option<TextStroke>,
+    #[serde(default)]
+    pub shadow: Option<TextShadow>,
+    pub glyphs: Vec<u16>,
+    pub xs: Vec<f32>,
+    pub y: f32,
+    pub opacity: f32,
+    #[serde(default)]
+    pub blur: Option<[f32; 2]>,
+    #[serde(default)]
+    pub stretch: Option<[f32; 2]>,
+    #[serde(default)]
+    pub wipe: Option<[f32; 2]>,
+    #[serde(default)]
+    pub layers: Vec<OpLayer>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Op {
     Picture(Picture),
     Fill(Fill),
     Caption(Caption),
+    Occluder(Occluder),
+    Text(TextRun),
 }
 
 impl Op {
     pub fn layers(&self) -> &[OpLayer] {
         match self {
             Op::Picture(p) => &p.layers,
+            Op::Occluder(o) => &o.picture.layers,
             Op::Fill(f) => &f.layers,
             Op::Caption(_) => &[],
+            Op::Text(t) => &t.layers,
+        }
+    }
+    /// The frame of a source this op shows: a picture's, or an occluder's own picture.
+    pub fn picture(&self) -> Option<&Picture> {
+        match self {
+            Op::Picture(p) => Some(p),
+            Op::Occluder(o) => Some(&o.picture),
+            _ => None,
         }
     }
 }
@@ -249,6 +311,8 @@ impl<'de> Deserialize<'de> for Op {
             "picture" => serde_json::from_value(v).map(Op::Picture),
             "fill" => serde_json::from_value(v).map(Op::Fill),
             "caption" => serde_json::from_value(v).map(Op::Caption),
+            "occluder" => serde_json::from_value(v).map(Op::Occluder),
+            "text" => serde_json::from_value(v).map(Op::Text),
             other => return Err(D::Error::custom(format!("unknown op kind \"{other}\""))),
         };
         r.map_err(D::Error::custom)
@@ -287,5 +351,22 @@ mod tests {
         assert!(f.ops[0].layers().is_empty());
         assert_eq!(f.ops[1].layers().iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["stack:0", "stack:0:card:1"]);
         assert!(matches!(&f.ops[2], Op::Caption(c) if c.tokens.len() == 1 && c.bx.h == 300.0));
+    }
+
+    #[test]
+    fn an_occluder_is_its_picture_and_a_matte() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[{"kind":"occluder","z":4,"layer":"pip","component":"pip","entry":2,
+              "src":"head.mp4","srcTimeMs":1000,"srcFrame":30,"alpha":false,"crop":{"x":0,"y":0,"w":3840,"h":2160},
+              "dst":{"x":1400,"y":800,"w":400,"h":225},"cornerRadius":{"rx":12,"ry":12},"opacity":0.5,"effects":[],
+              "matte":{"name":"person","src":"a/h.person.0.mp4","srcTimeMs":16.667,"crop":{"x":0,"y":0,"w":1920,"h":1080}}}]}"##,
+        )
+        .unwrap();
+        let Op::Occluder(o) = &f.ops[0] else { panic!("not an occluder") };
+        assert_eq!(o.picture.src, "head.mp4");
+        assert_eq!(o.picture.opacity, 0.5);
+        assert_eq!(o.matte.src, "a/h.person.0.mp4");
+        assert_eq!(o.matte.crop.w, 1920.0);
+        assert!(f.ops[0].picture().is_some());
     }
 }

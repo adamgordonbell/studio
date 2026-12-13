@@ -376,6 +376,92 @@ function captionPos(pos: string | undefined): string | undefined {
   return pos;
 }
 
+/** One of `allowed`, or undefined when absent; throws on anything else. */
+function oneOf<T extends string>(args: Args, key: string, allowed: readonly T[], verb: string): T | undefined {
+  const v = args[key];
+  if (v === undefined) return undefined;
+  if (!(allowed as readonly string[]).includes(v))
+    throw new Error(`${verb} ${key}= takes ${allowed.join(" | ")}, got "${v}"`);
+  return v as T;
+}
+
+/** `nudge="0,0/0.05,-0.02"`: per line (`/` between), x,y of the frame's width and height; an empty part is none. */
+function parseNudge(v: string, n: number): ([number, number] | undefined)[] {
+  const parts = v.split("/").map((p) => p.trim());
+  if (parts.length > n) throw new Error(`type nudge= has ${parts.length} parts for ${n} lines: "${v}"`);
+  return parts.map((p) => {
+    if (!p) return undefined;
+    const xy = p.split(",").map(Number);
+    if (xy.length !== 2 || xy.some((x) => !Number.isFinite(x)))
+      throw new Error(`type nudge= takes x,y per line (fractions of the frame), got "${p}"`);
+    return [xy[0], xy[1]];
+  });
+}
+
+const TYPE_ENTRANCES = ["wipe", "blur", "stretch", "pop", "focus"] as const;
+
+/** `type "KID ADULTS / IS AN / EPIDEMIC" place=auto in=wipe by=line font=serif` (docs/editorial-type.md). */
+function typeFromArgs(anchor: AnchorRef, args: Args): Action {
+  const written = (args._target ?? "")
+    .split("/")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (!written.length) throw new Error(`type needs its lines in quotes, "LINE / LINE" (docs/editorial-type.md)`);
+  if (written.length > 5) throw new Error(`type takes at most 5 lines, got ${written.length}: "${args._target}"`);
+  const style = oneOf(args, "style", ["front"] as const, "type");
+  if (style === "front") return frontTypeFromArgs(anchor, args, written);
+  const lines = written;
+  const place = oneOf(args, "place", ["auto", "above", "behind", "below"] as const, "type");
+  return {
+    anchor,
+    verb: "type",
+    lines,
+    ...definedOnly({
+      place,
+      // a line over the head goes behind the speaker (docs/layers.md); a written behind= replaces this
+      behind: place === "above" || place === "below" ? undefined : ["person"],
+      in: oneOf(args, "in", TYPE_ENTRANCES, "type"),
+      by: oneOf(args, "by", ["line", "word"] as const, "type"),
+      font: oneOf(args, "font", ["serif", "sans"] as const, "type"),
+      color: args.color,
+      stroke: args.stroke === "on" ? "#111111" : args.stroke === "off" ? undefined : args.stroke,
+      shadow: args.shadow === "on" ? "rgba(0,0,0,0.55)" : args.shadow === "off" ? undefined : args.shadow,
+      occlude: oneOf(args, "occlude", ["more", "less"] as const, "type"),
+      nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
+    }),
+  };
+}
+
+/**
+ * `type "I WORKED ON THIS / *DATA MIGRATION* / SYSTEM" style=front`: foreground kinetic type, all in front, small
+ * lines and a big one. A line in `*stars*` is big; with none marked, the middle line is (the second of two). Each word
+ * enters on its own spoken word: the small ones rise in, the big ones pop (`in=focus`: out of a blur; `in=` sets the
+ * big lines' entrance). Nothing goes behind the person, so no matte is made.
+ */
+function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Action {
+  for (const k of ["place", "font", "occlude", "behind"])
+    if (args[k] !== undefined) throw new Error(`type style=front sets its own ${k}=; leave it out`);
+  const starred = written.map((l) => /^\*.*\*$/.test(l) && l.length > 2);
+  const lines = written.map((l, i) => (starred[i] ? l.slice(1, -1).trim() : l));
+  const hero = starred.some(Boolean) ? starred.flatMap((s, i) => (s ? [i] : [])) : [Math.floor(lines.length / 2)];
+  return {
+    anchor,
+    verb: "type",
+    lines,
+    style: "front",
+    hero,
+    color: args.color ?? "#FFFFFF",
+    // a soft shadow by default: the type has to read over a bright sky as well as a dark shirt
+    ...definedOnly({
+      shadow: args.shadow === "off" ? undefined : args.shadow && args.shadow !== "on" ? args.shadow : "rgba(0,0,0,0.5)",
+      stroke: args.stroke === "on" ? "#111111" : args.stroke === "off" ? undefined : args.stroke,
+      in: oneOf(args, "in", TYPE_ENTRANCES, "type"),
+      by: oneOf(args, "by", ["line", "word"] as const, "type") ?? "word",
+      nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
+    }),
+  } as Action;
+}
+
 export const VERB_REGISTRY: Record<string, VerbDef> = {
   shot: {
     planning: "duration",
@@ -483,6 +569,14 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
       pos: args.pos as "left" | "right" | "center" | "top" | undefined,
       icon: args.icon as "check" | "cross" | "shield" | "lightning" | "warning" | "rocket" | undefined,
     }),
+  },
+  type: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 7,
+    maxDurationMs: 6000,
+    occupies: ["text"],
+    toAction: typeFromArgs,
   },
   confetti: {
     planning: "duration",

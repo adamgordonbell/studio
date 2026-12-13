@@ -36,6 +36,7 @@ import type {
 import { VERB_REGISTRY, COMPONENT_TO_VERB, PIP_ENTER_MS, PIP_EXIT_MS } from "../verb-registry";
 import { LAYOUT_HANDOFF } from "./policy";
 import { planCaptionPages } from "./captions";
+import { timeTypeWords, typeFaces } from "./type-block";
 import { DEFAULT_THEME, THEME_PRESETS } from "../themes";
 
 // --- Sibling modules ---
@@ -189,6 +190,14 @@ function emitOverlayEntries(ctx: PlanContext): OverlayEntry[] {
     const endMs = Math.min(action.endMs, windowEnd);
 
     const { verb: _v, startMs: _s, endMs: _e, ...rest } = action;
+    // editorial type: each word's spoken time, and the faces to place the lines around (./type-block.ts)
+    if (action.verb === "type") {
+      const lines = (rest as { lines: string[] }).lines;
+      Object.assign(rest, {
+        lines: timeTypeWords(lines, ctx.timeline.tokens, action.startMs, endMs),
+        faces: typeFaces(ctx.faceSamplesByPath, action.startMs, endMs),
+      });
+    }
 
     // A kit graphic that leaves part of the frame for the host claims that part for the video.
     const host = (rest as { host?: { side: "left" | "right"; widthFrac: number } }).host;

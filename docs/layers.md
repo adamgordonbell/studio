@@ -1,0 +1,210 @@
+# Layers behind the person
+
+Any layer can sit behind the person in the recording: an image, an overlay or a stack now; editorial text later.
+The person comes from a matte, computed once per recording, and the native renderer cuts them out when it composites
+the frame. It does not bake a foreground file. The cutout is the camera's own picture op drawn a second time, so it
+follows a PiP, a zoom, a deck region's morph and a fade without any geometry of its own. Native engine only;
+Remotion draws these layers in front, and says so at compile.
+
+## Declaring it
+
+Put `behind=person` on any cue. The planner copies it onto the entry as `props.behind: ["person"]`:
+
+```
+> [3]: overlay media/layers/idempotent.png pos=full behind=person
+> [4]: img photos/plant.png pos=right behind=person
+```
+
+- **Format.** `behind=` takes a comma list of matte names (`behind=person,mic`). `person` is the only matte made so far
+  (`MATTE_NAMES` in `src/compositor/matte.ts`), and any other name stops the compile (`behindOf` in
+  `src/compiler/resolve.ts`).
+- **Any op can carry it.** `behind?: string[]` is on picture, fill and caption ops. evaluate() stamps the entry's
+  value on every op the entry makes, unless the op already names its own. So a text block can put some lines in
+  front (`behind: []`) and some behind (`behind: ["person"]`), as R6 needs for its per-line occlusion.
+
+## Mattes
+
+Each recording gets one named matte (`person`). The design leaves room for `mic` and other objects, from SAM 3 and a
+text prompt; each would be another name and another analyser.
+
+- **Analysis.** `scripts/person-matte.swift`, run by `src/tools/matte.ts`:
+  - It runs Apple Vision `VNGeneratePersonSegmentationRequest` through a `VNSequenceRequestHandler`, on every frame
+    of the stretches asked for, at the quality level asked for (§ Quality).
+  - ffmpeg decodes, as the renderer does: `-copyts`, and showinfo gives each frame its own timestamp. Frames are
+    scaled to 1920 wide for Vision. Compile reads the recording's proxy where one is made (the same timestamps, a
+    quarter of the pixels to decode), else the recording.
+  - Vision returns its mask at its own size whatever the input's aspect (2016 × 1512 at `.accurate`, 512 × 384 at
+    `.balanced`, 256 × 192 at `.fast`), so the mask is scaled non-uniformly back to 1920 × 1080.
+- **Smoothing.** Each pixel takes the median of its value in three consecutive frames. This removes one-frame
+  flicker, and an edge that moves steadily stays where this frame has it. An average ([1 2 1]) was tried first. On
+  this walking, handheld footage it left a stepped double edge 10–15 px wide, because the silhouette moves between
+  frames.
+- **Storage.** Grey H.264: `yuv420p`, full range, the matte in luma and neutral chroma, CRF 18, a keyframe every 30
+  frames. It costs 125 KB a second at 1080p, about 0.45 GB an hour. Any decoder reads it, VideoToolbox included.
+- **Index.** The matte files are numbered frames at a nominal 30 fps. An index ties each matte frame to the
+  recording's own timestamp, so the matte follows the picture by time, as R5 asks:
+  - The index is `<cache>/analysis/<picture hash>.person.<quality>.json`, and the matte files are
+    `….person.<quality>.<n>.mp4` beside it.
+  - `matteFrameAt` (`src/compositor/matte.ts`) picks the matte frame the way the picture is picked: the last at or
+    before the time, a millisecond late.
+- **Cache key.** The key is the picture hash, as the mouth track's is (docs/effects.md): a remux keeps the matte, and
+  a new picture gets a new one. Each quality level has its own index, which names its analyser
+  (`apple-vision-person/balanced@1`); a new version re-analyses.
+- **What is analysed.** Analysis runs only when some entry is marked behind, and only for the stretches of each
+  recording that are on screen under such an entry, padded by 0.5 s (`applyMattes` in `src/layers.ts`). It covers
+  every picture entry of the recording, the camera and its PiPs. When the cut or the cues grow, only the new
+  stretches are analysed, into a new file added to the index; nothing made earlier is re-encoded.
+- **Where it runs.** On a Mac only, at compile (and before a final render, when `.accurate` is asked for).
+  Elsewhere it says why, and the layers are drawn in front.
+
+## Quality
+
+Vision has three levels. **`.balanced` is the default** for everything: compile makes it, and previews, stills,
+clips and renders draw it. `.accurate` is opt-in for a final render: with `STUDIO_MATTE_FINAL=accurate`, a
+full-quality native render first makes `.accurate` over the same stretches (`finalMattes` in `src/tools/matte.ts`,
+from `nativeRender`), then draws it. Both are cached. Whatever draws takes the best level made that covers the
+stretches the composition names (`loadMattes`), so once `.accurate` exists, stills show it too.
+`STUDIO_MATTE=fast|balanced|accurate` sets compile's level.
+
+Measured on 2 s (60 frames) of a full-frame stretch of temporal-video, recording 768.8–770.8 s, from the 4K
+recording. The sheet is `~/sandbox/studio-next/share/layers-matte-quality-levels.jpg`.
+
+| Level       | Mask        | In Vision, ms a frame | Wall, ms a frame | Edge                                                                  |
+| ----------- | ----------- | --------------------- | ---------------- | --------------------------------------------------------------------- |
+| `.fast`     | 256 × 192   | 171                   | 376              | Blocky: stair-steps along the shoulder, the lenses a white patch      |
+| `.balanced` | 512 × 384   | 238                   | 525              | Close to `.accurate`: a slightly softer edge (2–4 px), the same shape |
+| `.accurate` | 2016 × 1512 | 854                   | 1189             | The sharpest; the cap mesh and the glasses arm are followed           |
+
+The load average ran from 100 to 250 across the three runs, so the absolute times are noisy. The ratio holds in
+the larger runs: 21 s of the demo stretch took 214 ms a frame at `.balanced` (105 in Vision) and 20 s took
+631 ms a frame at `.accurate` (490 in Vision). `.balanced` is about 3× faster in total and 3.5–5× faster in
+Vision. `.fast` is not worth its edge.
+
+Tried and not kept:
+
+- **Every second frame, interpolated.** On this handheld, walking footage, a frame made from the mean of its
+  neighbours had 1.9% of the frame (`.balanced`) and 2.1% (`.accurate`) off by more than a quarter of full
+  coverage, and up to 4.5% on one frame. That is the whole edge band: the silhouette moves several pixels between
+  frames, so the mean is a double edge, the same fault the [1 2 1] average had. A locked-off camera would do
+  better; nothing in Studio knows which one a recording is.
+- **A guided upsample of `.balanced` against the full-resolution frame** (a grey-guided filter, radius 4–16).
+  It moved the edge further from `.accurate`, not closer: 33–45 grey levels of mean error on the edge band
+  against 22 for `.balanced` as it is. It pulls the edge towards strong edges in the background, such as
+  buildings and the cap's brim against sky.
+- **A smaller input to Vision.** Vision scales its input to its own size at every level, so a smaller frame does
+  not change the mask. What it would save is the decode and the copy, which the proxy saves already.
+
+**Apple Silicon.** These numbers are from an Intel Mac, where Vision runs on the CPU and GPU. On Apple Silicon
+Vision's segmentation runs on the Neural Engine, so the M3 Pro should be much faster at every level. It has not
+been measured.
+
+## How it draws
+
+```
+cue behind=person ─▶ entry props.behind ─▶ compile: applyMattes ─▶ picture entries get props.mattes.person (index path)
+                                                     │
+evaluate(): ops in paint order ─▶ insertOccluders (src/compositor/occlude.ts)
+   … camera picture op … [ops marked behind] [occluder = the camera op again + matte frame] … ops above …
+                                                     │
+studio-render: layers.rs ─▶ save_layer(opacity, blur, blend)
+                              picture()       the same call draw.rs makes, so the same crop, dst, clip, grade, look
+                              matte, DstIn    luma → alpha in a colour filter; same crop (scaled), clip and rotation
+                            restore
+```
+
+- **The occluder op** (`OccluderOp` in `src/compositor/types.ts`) is the picture op it belongs to, copied, plus
+  `kind: "occluder"` and a `matte: { name, src, srcTimeMs, crop }`.
+  - It keeps the picture's source frame, crop, dst, corners, clip, rotation, opacity and effects.
+  - It drops the border and the shadow, which are drawn once, under it. A push switch's shared blur group becomes a
+    blur of its own.
+  - `matte.crop` is the picture's crop scaled into the matte's pixels.
+- **Where occluders go.** After each run of consecutive ops marked behind the same mattes, there is one occluder for
+  every picture under the run that shows a recording with that matte. Three cases are skipped:
+  - a picture the run cannot reach (their rects don't meet);
+  - a picture covered by an opaque, unrounded picture between the two (a cutaway): the person is hidden, so nothing
+    is cut out;
+  - a frame outside what was analysed.
+    Ops after the run are drawn over the person, as before.
+- **The renderer** (`renderer/src/layers.rs`) draws the picture with draw.rs's own `picture()`, at opacity 1, inside a
+  layer that carries the op's opacity, layer blur and blend. It then draws the matte with `DstIn`: luma becomes alpha
+  in a colour-matrix filter, on the GPU. The matte goes through the same rotation and clips, mapped by an image
+  shader from `matte.crop` to the rect `picture()` used, including its whole-pixel snap. The rect drawn is the clip
+  grown by 2 px, so anything the matte does not cover is cleared.
+- **The alpha is soft.** The matte's value is used as it is, with no threshold, so hair, glasses arms and motion blur
+  keep their partial coverage.
+- **The draw.rs hook is small.** `pictures()` asks `layers::demands` for the mattes, one more source each. The draw
+  loop has one more match arm. `rect`, `rrect`, `blend_mode`, `unscaled` and `picture` became `pub(crate)`.
+- **Effects.** A look or teeth whitening (native-effects) apply to the cutout too, since it is drawn by `picture()`.
+
+## The existing cutout
+
+- **How it works now.**
+  - `stack … bg=blur` makes compile run `scripts/generate-mask.py`: MediaPipe's 256 px selfie segmenter, cut at 0.5
+    to black or white, then the recording re-encoded as `foreground-<name>.webm`, VP9 with alpha at 2 Mb/s.
+  - The planner adds `mask` entries (z 10) over each `bg=blur` interval, and `MaskLayer` plays the webm full frame on
+    top.
+  - It ignores zooms, PiPs and regions. None of the 20 real compositions uses it (`baseline.md`).
+- **On the native engine,** compile marks every `bg: "blur"` entry `behind: ["person"]` (`blurBackdropsBehind`).
+  The stack's 30% dim and cards are then under the person, as before, but with the soft Vision matte. The cutout
+  follows the camera wherever it is, and comes from the recording itself rather than a 2 Mb/s re-encode. The native
+  evaluator never drew `mask` entries; it still counts them in the header's `unsupported`.
+- **Remotion keeps the old path unchanged** (`generate-mask.py`, `MaskLayer`), because that is simplest. Retiring it
+  goes with retiring Remotion.
+
+## Measured
+
+On 2026-12-12, on the temporal-video head (3840 × 2160 HEVC 10-bit, 29.97 fps), on the Intel i9 with a Radeon Pro
+5500M. Load average 50–340, so read the times as upper bounds.
+
+|                                                                     |                                                            |
+| ------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `.accurate`, 20 s in 3 stretches, through `ensureMatte` (load ~300) | 631 ms a frame wall, 490 in Vision: 603 frames in 381 s    |
+| `.balanced`, 21 s in 3 stretches, through `ensureMatte`             | 214 ms a frame wall, 105 in Vision: 617 frames in 132 s    |
+| Per minute of 30 fps footage, `.accurate`                           | 12–19 min, once per recording, only for the stretches used |
+| Per minute of 30 fps footage, `.balanced` (what compile makes)      | **about 6.5 min**, again only for the stretches used       |
+| Matte size                                                          | 125 KB/s at 1080p (0.45 GB an hour)                        |
+| 10 s at 720p with an occluder on every frame                        | 6.8 fps end to end (decode, draw, x264), Metal             |
+
+At `.accurate` Vision is about 80% of the analysis; at `.balanced` it is about half, and decoding the 4K HEVC
+recording and the median filter make up most of the rest (a proxy, where one is made, cuts the decode).
+
+**Only what is needed is analysed.** A video with a few seconds of text behind the head analyses a few seconds,
+padded by 0.5 s at each end (§ Mattes, What is analysed). In temporal-video, ten seconds of text across five jump
+cuts came to 21 s of recording in three stretches: two minutes of `.balanced` on this Mac.
+
+### Edge quality against the old cutout
+
+Both cutouts were made on the same frame: 215.0 s of temporal-frame, recording 769.34 s, walking and handheld. The old
+one was rebuilt as `generate-mask.py` makes it: MediaPipe 0.10.21's selfie segmenter, the 0.5 cut, the mp4v mask,
+then VP9 alpha at 2 Mb/s. The sheet with these notes (an earlier version, at `.accurate`) is not kept.
+`~/sandbox/studio-next/share/layers-old-cutout-vs-soft-matte.jpg` now shows a full-frame talking-head frame
+(360.0 s, recording 1496.78 s) with amber text behind the head, old cutout against the default `.balanced` matte.
+There the old cutout's edge is ragged, with stair-steps and sky down the cap and the side of the face, and it also
+misses the frame's small zoom. The `.balanced` edge is smooth, and the glasses arm and ear sit in front of the text.
+
+- **The old cutout's errors are large.** It keeps a slab of sky about 40 px wide down the cheek and nose, cuts off the
+  glasses arm, and leaves loose specks of the arm floating in the background.
+- **Vision follows the cheek, the cap's mesh and the glasses arm.** The lenses come out part-transparent, so what is
+  behind shows faintly through them, as it would through glass.
+- **A faint light fringe of a pixel or two remains** along the cap's top edge against a bright sky. Against the cream
+  text it doesn't show.
+- **Flicker.** In consecutive frames of the clip, through fast head movement, the cap edge holds with no halo and no
+  shimmer. This was judged by eye; there is no metric.
+
+## Limits
+
+- **The person is cut out in front of everything between their picture and the layer marked behind.** For example,
+  a deck region's own graphics drawn between the camera and the overlay would be covered. Only a full, opaque
+  cutaway is detected. This needs a cue's layer to sit right above the picture, which it does in every real
+  composition so far.
+- **One matte, `person`.** Vision has no prompt, so a mic, a laptop or a second person is either all in or all out.
+  The mic needs SAM 3 and a second name.
+- **Vision's matte is per frame.** The median removes one-frame flicker but not slower wobble, and a fast hand gets a
+  soft, smeared edge. Its edge is soft but not hair-accurate (R5).
+- **macOS only for analysis.** A Linux render box can draw a matte made on a Mac and carried with the project. An
+  open-model analyser for Linux (RVM, BiRefNet) would be another analyser name.
+- **A sub-pixel step.** On a frame drawn neither at its own size nor at a mip size, the picture is not snapped, and
+  neither is the matte.
+- **Analysis is slow on this Mac:** about 6.5 min per minute of footage at `.balanced`, 12–19 at `.accurate`, but
+  only for the stretches under a layer marked behind. The M3 Pro, with its Neural Engine, has not been measured.
+- **`.accurate` costs a first final render the wait,** when it is asked for. The default never waits past compile.

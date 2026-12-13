@@ -420,6 +420,9 @@ impl App {
                 format!("f{}{}{}{}", f.corner_radius.rx > 0.0, f.border.is_some(), f.shadow.is_some(), f.layers.len())
             }
             Op::Caption(c) => format!("c{}{}{}", c.plate.is_some(), c.stroke_ratio.is_some(), c.text_shadow.is_some()),
+            // an occluder and a text run: the preview draws neither specially (no mattes here; text through type.rs)
+            Op::Occluder(_) => "o".to_string(),
+            Op::Text(t) => format!("t{}{}", t.stroke.is_some(), t.shadow.is_some()),
         }
     }
 

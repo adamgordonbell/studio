@@ -60,9 +60,12 @@ import {
 import { shotClock, shotFade, shotFocus, shotSlideX, shotZoomScale } from "./shot-geometry";
 import { STACK_CARD, stackBackground, stackCardAt, stackCards, stackCardSize, stackOpacity } from "./stack-geometry";
 import { fullFrameCamera } from "./video-geometry";
+import { typeOps } from "./type";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import { mouthAt, type MouthTrack } from "./mouth";
+import { insertOccluders } from "./occlude";
+import type { MatteIndex } from "./matte";
 import type {
   AudioTrack,
   CaptionOp,
@@ -93,12 +96,15 @@ export interface EvalContext {
   /** the mouth tracks the composition's teeth effects name (props.teeth.track), by that path (src/tools/mouth.ts
    *  loadMouthTracks). A teeth effect whose track is not here draws nothing. */
   mouths?: Record<string, MouthTrack>;
+  /** the matte indexes the composition's pictures name (props.mattes), by that path (src/tools/matte.ts
+   *  loadMattes). A layer behind a matte that is not here is drawn in front. */
+  mattes?: Record<string, MatteIndex>;
 }
 
 type Props = Record<string, unknown>;
 
 /** Components evaluate() turns into draw ops, and audio (a track, not an op). */
-export const SUPPORTED = new Set(["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio"]);
+export const SUPPORTED = new Set(["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type"]);
 
 // --- time ---
 
@@ -1016,6 +1022,19 @@ const ENTRY_OPS: Record<string, (at: EntryAt) => Op[]> = {
 
 /** The draw list for output frame `frame` (0-based). */
 export function evaluateFrame(composition: Composition, frame: number, ctx: EvalContext): DrawList {
+  return frameOps(composition, frame, ctx, true);
+}
+
+/** The pictures on screen at output frame `frame`, editorial type left out (./type-matte.ts reads the matte under
+ *  a block through them). */
+export function picturesAtFrame(composition: Composition, frame: number, ctx: EvalContext): DrawOp[] {
+  return frameOps(composition, frame, ctx, false).ops.filter(
+    (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
+  );
+}
+
+/** The frame's ops; `withType` false leaves editorial type out (what its layout reads the pictures from). */
+function frameOps(composition: Composition, frame: number, ctx: EvalContext, withType: boolean): DrawList {
   const fps = ctx.fps ?? FPS;
   const ops: Op[] = [];
   // CompositionRenderer: layers in zIndex order (a stable sort), entries in order within each
@@ -1026,14 +1045,38 @@ export function evaluateFrame(composition: Composition, frame: number, ctx: Eval
       continue;
     }
     layer.entries.forEach((entry, index) => {
+      if (entry.component === "type") {
+        // editorial type (./type.ts): laid out once per block around the face the pictures under it show
+        if (!withType || !localFrame(entry, frame, fps)) return;
+        const tctx = {
+          width: composition.width,
+          height: composition.height,
+          fps,
+          sources: ctx.sources,
+          picturesAt: (n: number) =>
+            frameOps(composition, n, ctx, false).ops.filter(
+              (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
+            ),
+        };
+        ops.push(...typeOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
+        return;
+      }
       const fn = ENTRY_OPS[entry.component];
       if (!fn) return;
       const local = localFrame(entry, frame, fps);
       if (!local) return;
-      ops.push(...fn({ layer, entry, index, n: frame, ...local, composition, ctx }));
+      const made = fn({ layer, entry, index, n: frame, ...local, composition, ctx });
+      // `behind: [person]` on the entry (docs/layers.md): an occluder follows its ops (./occlude.ts). An op that
+      // says for itself (a text block's lines: some in front, some behind) keeps its own.
+      const behind = (entry.props as Props).behind as string[] | undefined;
+      ops.push(
+        ...(behind?.length
+          ? made.map((o) => (o.kind !== "occluder" && o.behind !== undefined ? o : { ...o, behind }))
+          : made),
+      );
     });
   }
-  return { frame, tMs: r3(frameToMs(frame, fps)), ops };
+  return { frame, tMs: r3(frameToMs(frame, fps)), ops: insertOccluders(ops, composition, ctx) };
 }
 
 /** The draw list for the output frame at composition time `tMs` (the frame nearest it). */

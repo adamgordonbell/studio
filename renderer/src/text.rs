@@ -17,6 +17,8 @@ pub struct Fonts {
     mgr: FontMgr,
     dir: String,
     faces: HashMap<u32, Typeface>,
+    /// fonts named by file (editorial type, type.rs)
+    files: HashMap<String, Typeface>,
     mono: Option<Typeface>,
     shaper: Shaper,
     /// the draw list's own font files (fonts.rs): when set, the only faces used
@@ -87,7 +89,7 @@ impl Fonts {
         let mgr = FontMgr::new();
         let shaper =
             skia_safe::shapers::hb::shape_dont_wrap_or_reorder(mgr.clone()).unwrap_or_else(|| Shaper::new(None));
-        Fonts { mgr, dir: dir.into(), faces: HashMap::new(), mono: None, shaper, set: None }
+        Fonts { mgr, dir: dir.into(), faces: HashMap::new(), files: HashMap::new(), mono: None, shaper, set: None }
     }
 
     /// The draw list's fonts from its header line (none in a list from before: --fonts and the system, as before).
@@ -111,6 +113,24 @@ impl Fonts {
             .new_from_data(skia_safe::Data::new_copy(&bytes), None)
             .ok_or_else(|| anyhow!("{path}: not a font Skia can read"))?;
         self.faces.insert(w, tf.clone());
+        Ok(tf)
+    }
+
+    /// A font file in the fonts folder, by name (editorial type: type.rs).
+    pub fn file(&mut self, name: &str) -> Result<Typeface> {
+        if let Some(t) = self.files.get(name) {
+            return Ok(t.clone());
+        }
+        if name.contains('/') || name.contains("..") {
+            return Err(anyhow!("font {name}: a file name in the fonts folder, not a path"));
+        }
+        let path = format!("{}/{}", self.dir, name);
+        let bytes = std::fs::read(&path).map_err(|e| anyhow!("font {path}: {e} (pass --fonts <dir>)"))?;
+        let tf = self
+            .mgr
+            .new_from_data(skia_safe::Data::new_copy(&bytes), None)
+            .ok_or_else(|| anyhow!("{path}: not a font Skia can read"))?;
+        self.files.insert(name.into(), tf.clone());
         Ok(tf)
     }
 

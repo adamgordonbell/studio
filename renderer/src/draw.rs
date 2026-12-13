@@ -34,12 +34,14 @@ pub struct Renderer {
     pub upload_s: f64,
     /// the look and teeth shaders (effects.rs)
     fx: crate::effects::Effects,
+    /// this frame's matte images, by op index (layers.rs: an occluder's alpha)
+    mattes: Vec<Option<Image>>,
 }
 
-fn rect(r: &R) -> Rect {
+pub(crate) fn rect(r: &R) -> Rect {
     Rect::from_xywh(r.x, r.y, r.w, r.h)
 }
-fn rrect(r: Rect, rad: &Radius, grow: f32) -> RRect {
+pub(crate) fn rrect(r: Rect, rad: &Radius, grow: f32) -> RRect {
     let r = r.with_outset((grow, grow));
     RRect::new_rect_xy(r, (rad.rx + grow).max(0.0), (rad.ry + grow).max(0.0))
 }
@@ -56,7 +58,7 @@ fn grade_matrix(gain: &[f32; 3], black: f32, scale: f32) -> [f32; 20] {
     m
 }
 
-fn blend_mode(name: &str) -> Option<BlendMode> {
+pub(crate) fn blend_mode(name: &str) -> Option<BlendMode> {
     Some(match name {
         "multiply" => BlendMode::Multiply,
         "screen" => BlendMode::Screen,
@@ -158,6 +160,7 @@ impl Renderer {
             k,
             upload_s: 0.0,
             fx,
+            mattes: Vec::new(),
         }
     }
 
@@ -202,7 +205,7 @@ impl Renderer {
         let mut which: Vec<Option<usize>> = Vec::new();
         let mut mips: Vec<bool> = Vec::new();
         for op in &f.ops {
-            let Op::Picture(p) = op else {
+            let Some(p) = op.picture() else {
                 which.push(None);
                 continue;
             };
@@ -220,6 +223,8 @@ impl Renderer {
             mips[i] |= small;
             which.push(Some(i));
         }
+        // an occluder's matte is one more source (layers.rs)
+        let matte_at = crate::layers::demands(f, self.k, &mut demands, &mut mips);
         let shown: Vec<Shown> = self.pool.resolve(&demands)?;
         // two demands can land on one track (two times inside one source frame): it wants mips if either does
         let mut want_mips: HashMap<u64, bool> = HashMap::new();
@@ -242,6 +247,8 @@ impl Renderer {
         self.upload_s += t.elapsed().as_secs_f64();
         let live = self.pool.live_tracks();
         self.images.retain(|id, _| live.contains(id));
+        self.mattes =
+            matte_at.iter().map(|w| w.and_then(|i| self.images.get(&shown[i].track)).map(|e| e.2.clone())).collect();
         let mut out = Vec::with_capacity(f.ops.len());
         for (op, w) in f.ops.iter().zip(&which) {
             out.push(match (op, w) {
@@ -312,6 +319,13 @@ impl Renderer {
                 }
                 Op::Fill(fl) => fill(canvas, fl),
                 Op::Caption(c) => self.caption(canvas, c)?,
+                Op::Occluder(o) => {
+                    // the preview brings its own pictures and no mattes: there the layer stays in front
+                    if let (Some(img), Some(Some(m))) = (&images[i], self.mattes.get(i)) {
+                        crate::layers::occluder(self, canvas, o, img, m);
+                    }
+                }
+                Op::Text(t) => crate::r#type::draw(canvas, &mut self.fonts, t)?,
             }
             i += 1;
         }
@@ -321,7 +335,7 @@ impl Renderer {
 
     /// One picture op: shadow and border, the picture (graded, content-blurred) clipped to the rounded rect, then
     /// the layer's blur, opacity and blend. `own_blur`: apply the op's layer blur here (false inside a blur group).
-    fn picture(&self, canvas: &Canvas, p: &Picture, img: &Image, own_blur: bool) {
+    pub(crate) fn picture(&self, canvas: &Canvas, p: &Picture, img: &Image, own_blur: bool) {
         if p.opacity <= 0.0 || p.dst.w <= 0.0 || p.dst.h <= 0.0 || p.crop.w <= 0.0 || p.crop.h <= 0.0 {
             return;
         }
@@ -418,7 +432,7 @@ impl Renderer {
 /// A scale that leaves the picture at its own size, or at exactly a half, a quarter or an eighth of it (to within
 /// a hundredth of a pixel across a 4K frame): the sizes of its mip levels, which the browser also draws unscaled.
 /// STUDIO_RENDER_NO_SNAP turns the snapping off, to measure what it does.
-fn unscaled(s: f32) -> bool {
+pub(crate) fn unscaled(s: f32) -> bool {
     [1.0, 0.5, 0.25, 0.125].iter().any(|level| (s / level - 1.0).abs() < 3e-6)
         && std::env::var_os("STUDIO_RENDER_NO_SNAP").is_none()
 }

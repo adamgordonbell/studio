@@ -8,7 +8,8 @@ use anyhow::{anyhow, Context, Result};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
-use studio_render::drawlist::{Frame, Header, Op};
+use studio_render::drawlist::{Frame, Header};
+use studio_render::needs::{frame_videos, Need};
 
 /// The size of a source as the composition knows it (the header's `sources`): the draw list's crops are in these
 /// pixels, whatever size the file decoded is (a preview proxy is smaller).
@@ -115,19 +116,15 @@ impl List {
         (n.saturating_sub(first) as usize).min(self.frames.len() - 1)
     }
 
-    /// Each source a picture op shows, with whether it has alpha.
+    /// Each video the list decodes (a picture's or an occluder's matte), with whether it has alpha: what the
+    /// export decodes for the same frames (studio_render::needs).
     pub fn videos(&self) -> Vec<(String, bool)> {
         let mut out: Vec<(String, bool)> = Vec::new();
         for f in &self.frames {
-            for op in &f.ops {
-                // the pictures, and the mattes occluders cut them out with (docs/layers.md): grey videos, no alpha
-                let (src, alpha) = match op {
-                    Op::Picture(p) if !p.still => (&p.src, p.alpha),
-                    Op::Occluder(o) => (&o.matte.src, false),
-                    _ => continue,
-                };
+            for n in frame_videos(f, 1.0) {
+                let Need::Video { src, alpha, .. } = n else { continue };
                 if !out.iter().any(|(s, _)| s == src) {
-                    out.push((src.clone(), alpha));
+                    out.push((src.to_string(), alpha));
                 }
             }
         }
@@ -173,6 +170,7 @@ impl Patch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use studio_render::drawlist::Op;
 
     /// A frame of one fill, `w` wide.
     fn frame(n: u32, w: u32) -> String {

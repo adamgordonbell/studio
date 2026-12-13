@@ -2,20 +2,14 @@
 // studio-render (Rust + Skia). The default engine; `--engine=remotion` renders with Remotion (./remotion.ts).
 // Takes the same options as remotionRender and writes the same file: H.264 as Remotion's renders are, with the
 // composition's sound, so the callers' partial files, .built.json records and splices do not know the difference.
+// The draw list is made as the native preview's is (./draw-context.ts).
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { drawListHeader, evaluateFrame, FPS, sourcesIn, SUPPORTED, type EvalContext } from "../compositor/evaluate";
-import { probeSources } from "../compositor/probe";
-import { loadMouthTracks } from "../tools/mouth";
-import { finalMattes, loadMattes } from "../tools/matte";
-import { shapeTypeBlocks } from "../compositor/type-shape";
-import { shapeChartBlocks } from "../compositor/chart-shape";
-import { shapeTitleBlocks } from "../compositor/titles-shape";
-import { measureTypeMattes } from "../compositor/type-matte";
-import { measureCollagePlates } from "../compositor/collage-plate";
+import { drawListHeader, evaluateFrame, FPS, SUPPORTED } from "../compositor/evaluate";
+import { drawListContext, prepareDraw, QUALITY } from "./draw-context";
 import type { Sources } from "../compositor/types";
 import type { Composition } from "../types/composition";
 import { span } from "../lib/trace";
@@ -236,38 +230,6 @@ export function chooseEngine(asked: Engine | undefined, composition: Composition
  */
 const crfFor = (fast: boolean | undefined): number => (fast ? 18 : 14);
 
-/** Shape the composition's text with the renderer's binary (written into it): evaluate() lays type out from it. */
-export function shapeText(composition: Composition, bin: string, fontsDir: string): void {
-  shapeTypeBlocks(composition, bin, fontsDir);
-  shapeTitleBlocks(composition, bin, fontsDir);
-  // charts: their labels and every count-up string (docs/charts.md)
-  shapeChartBlocks(composition, bin, fontsDir);
-}
-
-/**
- * evaluate()'s context for a composition (sources read with ffprobe unless `known`), after measuring into the
- * composition what its layout reads from the pictures: how much of each editorial type block the person hides.
- * With shapeText first, evaluate() then makes the frames the native render draws (studio lint reads them too).
- */
-export function drawListContext(composition: Composition, publicDir: string, known?: Sources): EvalContext {
-  const sources = known ?? span("probe sources", () => probeSources(sourcesIn(composition).video, publicDir));
-  const ctx = {
-    sources,
-    fps: FPS,
-    mouths: loadMouthTracks(composition, publicDir),
-    mattes: loadMattes(composition, publicDir),
-  };
-  // where each editorial type block's lines go depends on how much of them the person hides (compositor/type-matte.ts)
-  span("type mattes", () => {
-    measureTypeMattes(composition, ctx, publicDir);
-  });
-  // an image collage's grade=match: the scene's brightness under each image (compositor/collage-plate.ts)
-  span("collage plates", () => {
-    measureCollagePlates(composition, ctx, publicDir);
-  });
-  return ctx;
-}
-
 /**
  * Write the draw list of `frames` (any frames, in the order given) to `file`: the header, then a line per frame.
  * `fromFrame`/`toFrame` in the header are the window the list covers when it is one run of frames: the renderer
@@ -281,7 +243,7 @@ export function writeDrawList(
   /** each source's size and rate, in place of reading them with ffprobe */
   known?: Sources,
 ): void {
-  const ctx = drawListContext(composition, publicDir, known);
+  const ctx = drawListContext(composition, publicDir, { sources: known });
   const contiguous = frames.every((f, i) => i === 0 || f === frames[i - 1] + 1);
   const window = contiguous && frames.length ? { fromFrame: frames[0], toFrame: frames[frames.length - 1] + 1 } : {};
   mkdirSync(path.dirname(file), { recursive: true });
@@ -330,16 +292,12 @@ export function nativeRender(o: RemotionRenderOptions, review?: ReviewStamp): vo
   const frames = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const bin = nativeBinary(o.cwd);
   warnUnsupported(composition);
-  // layers behind the person: the final matte level, made once (docs/layers.md § Quality)
-  if (!o.fast)
-    span("person matte", () => {
-      finalMattes(composition, publicDir, (s) => {
-        console.log(s);
-      });
-    });
+  // the text shaped, and the final person matte level made once (docs/layers.md § Quality): the matte is the only
+  // thing a full render prepares that a fast one, a still and the preview do not (./draw-context.ts QUALITY)
+  const fontsDir = path.join(o.cwd, "src", "renderer", "fonts");
+  prepareDraw(composition, publicDir, o.fast ? QUALITY.fast : QUALITY.render, { bin, fontsDir });
 
   const list = `${output}.drawlist.jsonl`;
-  shapeText(composition, bin, path.join(o.cwd, "src", "renderer", "fonts"));
   span("draw list", () => {
     writeDrawList(composition, publicDir, frames, list);
   });
@@ -388,7 +346,7 @@ export function nativeStills(o: {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const list = path.join(dir, "drawlist.jsonl");
-  shapeText(composition, bin, path.join(o.cwd, "src", "renderer", "fonts"));
+  prepareDraw(composition, o.publicDir, QUALITY.still, { bin, fontsDir: path.join(o.cwd, "src", "renderer", "fonts") });
   // in time order: each source then decodes forward
   const order = [...new Set(o.frames.map((f) => f.frame))].sort((a, b) => a - b);
   writeDrawList(composition, o.publicDir, order, list);

@@ -25,6 +25,7 @@ const USAGE: &str =
     "studio-preview --drawlist <file.jsonl> --public <dir> [--out-dir <dir>] [--timeline <timeline.json>]
                [--status <file>] [--proxies <map.json>] [--fonts <dir>] [--scale <k>] [--width <points>]
                [--volume 0..1] [--threads n] [--title <text>] [--no-focus] [--script <commands>]
+               [--dump-frames <a,b,c> --png-dir <dir>]
 
   --drawlist  the whole composition's draw list (tsx src/compositor/cli.ts); reloaded when it changes
   --public    the folder the list's src paths are relative to
@@ -34,6 +35,8 @@ const USAGE: &str =
   --proxies   JSON {src: file}: decode these files in place of the list's (smaller preview proxies)
   --scale     draw at this fraction of the composition's size (default 1: what the export draws)
   --script    a scripted session for measuring (bench.rs), e.g. \"wait 2000; play; wait 10000; stats s.json; quit\"
+  --dump-frames  no window: draw these composition frames as the window draws them and save them to --png-dir as
+              frame-NNNNNN.png (studio-render --png-dir's names), then exit
 
 keys: space play/pause · ←/→ a frame · shift ←/→ a second · home/end · y (or ⌘C) copy frame and time
       · c comment (type, enter saves) · q, esc or ⌘W quit · click the bar to scrub, the picture to play";
@@ -184,7 +187,22 @@ mod mac {
             threads: a.num("--threads", 0.0)? as i32,
             title: a.get("--title").unwrap_or("Studio preview").to_string(),
         };
+        let dump = a.get("--dump-frames").map(|v| {
+            v.split(',')
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().parse::<u32>())
+                .collect::<Result<Vec<_>, _>>()
+        });
         let mut b = EventLoop::<()>::with_user_event();
+        if let Some(frames) = dump {
+            let frames = frames.map_err(|_| anyhow::anyhow!("--dump-frames: frame numbers, comma separated"))?;
+            let dir = a.get("--png-dir").ok_or_else(|| anyhow::anyhow!("--dump-frames needs --png-dir"))?.to_string();
+            b.with_activation_policy(ActivationPolicy::Prohibited);
+            let el = b.build()?;
+            let mut app = app::App::new(cfg, None, el.create_proxy())?;
+            app.audio.pause();
+            return app.dump(&frames, &dir);
+        }
         if !cfg.focus {
             // a measuring run: no Dock icon, never takes the keyboard
             b.with_activation_policy(ActivationPolicy::Accessory).with_activate_ignoring_other_apps(false);

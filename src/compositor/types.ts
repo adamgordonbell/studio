@@ -173,6 +173,8 @@ export interface DrawOp {
   rotation?: number;
   /** `src` is a still image (png, jpeg): srcFrame and srcTimeMs are 0 */
   still?: boolean;
+  /** decoded to srcTimeMs but not drawn: a recording a photo card covers, kept decoding for when it shows again */
+  decodeOnly?: boolean;
   /** a second clip, in the op's own unrotated space: the picture shows only inside it as well as inside dst */
   clip?: RoundClip;
   /** the opacity layers the op is drawn in, outermost first (see OpLayer) */
@@ -209,7 +211,8 @@ export interface MatteRef {
   grow?: number;
   /** a Gaussian blur on the matte, sigma in layout px, after `grow`; absent = 0 */
   feather?: number;
-  /** the matte is an image (grey PNG, white = keep), not a matte video: a static mask (a near object's) */
+  /** the matte is an image (grey PNG, white = keep), not a matte video: a static mask (a near object's, or a photo
+   * card's person, docs/photo-cards.md) */
   still?: boolean;
 }
 
@@ -395,6 +398,8 @@ export interface TextOp {
   stretch?: [number, number];
   /** [x0, x1]: shown fully left of x0, not at all right of x1, a linear ramp between (the wipe's soft edge) */
   wipe?: [number, number];
+  /** the fill as a linear ramp from `color` at `from` to this colour at `to` (layout px) */
+  gradient?: { color: string; from: [number, number]; to: [number, number] };
   layers?: OpLayer[];
   /** the mattes it sits behind ("person"): an occluder follows it (docs/layers.md) */
   behind?: string[];

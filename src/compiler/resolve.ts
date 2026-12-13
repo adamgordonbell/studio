@@ -247,7 +247,7 @@ function toAction(parsed: ParsedAction): Action | null {
 
   const action = reg.toAction(parsed.anchor, parsed.args);
   stampTiming(action, parsed.verb, reg, parsed.args);
-  const behind = behindOf(parsed.verb, parsed.args.behind);
+  const behind = reg.ownBehind ? undefined : behindOf(parsed.verb, parsed.args.behind);
   // any verb can carry it: the planner copies an action's fields onto its entry's props, where evaluate() reads it
   return behind ? ({ ...action, behind } as unknown as Action) : action;
 }

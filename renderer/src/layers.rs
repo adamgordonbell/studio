@@ -34,7 +34,7 @@ pub fn demands(f: &Frame, k: f32, demands: &mut Vec<(String, bool, f64)>, mips: 
             let Op::Occluder(o) = op else { return None };
             let m = &o.matte;
             if m.still {
-                return None;
+                return None; // a still matte is read once, by draw.rs (Renderer::still)
             }
             let at = demands.iter().position(|d| d.0 == m.src && (d.2 - m.src_time_ms).abs() < 1e-6);
             let i = at.unwrap_or_else(|| {

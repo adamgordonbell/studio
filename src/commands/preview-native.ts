@@ -9,8 +9,10 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sourcesIn } from "../compositor/evaluate";
+import { shapeTypeBlocks } from "../compositor/type-shape";
 import { span } from "../lib/trace";
 import { getOutDir, publicDirFor } from "../paths";
+import { nativeBinaryPath } from "../render/native";
 import { previewProxies } from "../render/preview-proxy";
 import { PreviewList, type PreviewUpdate } from "../render/preview-list";
 import type { Composition } from "../types/composition";
@@ -59,6 +61,12 @@ function updatePreviewList(
 ): PreviewUpdate {
   const propsPath = propsFor(projectDir, "proxy");
   const composition = JSON.parse(readFileSync(propsPath, "utf-8")) as Composition;
+  // editorial type and photo cards are laid out from the renderer's own shaping, as for a render
+  const bin = nativeBinaryPath(ROOT);
+  if (existsSync(bin))
+    span("shape type", () => {
+      shapeTypeBlocks(composition, bin, path.join(ROOT, "src", "renderer", "fonts"));
+    });
   const f = files(outDir);
   const u = span("preview draw list", () => list.update({ composition, decks: {} }));
   const proxies = opts.previewProxy

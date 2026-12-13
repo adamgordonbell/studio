@@ -102,7 +102,7 @@ export function insertOccluders(ops: Op[], composition: Composition, ctx: Occlud
     const reach = run.map(bounds);
     for (let j = 0; j < runStart; j++) {
       const p = ops[j];
-      if (!isPicture(p) || p.behind?.length) continue;
+      if (!isPicture(p) || p.behind?.length || p.decodeOnly) continue;
       if (reach.every((b) => b && !overlaps(b, p.dst))) continue;
       if (ops.slice(j + 1, runStart).some((k) => covers(k, p, composition.width, composition.height))) continue;
       if (p.plane === "room") {

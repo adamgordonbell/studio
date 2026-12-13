@@ -6,7 +6,8 @@
 //                 word; a big (hero) line: a pop on its first word
 //   punch-in      a cut to a tighter camera (`camera static zoom=`), or a `jump`: a low hit
 //   cutaways      shot, img, overlay, stack: a whoosh peaking on the entrance; a picture-in-picture: a low pop
-//   cards         title, title-card, name-card, lower-third, info-card, badge, …: a short whoosh
+//   cards         title, title-card, name-card, lower-third, info-card, stat, chart, …: a short whoosh; badge,
+//                 logo, collage, tag: a pop; a mark: a click; any graphic not in the table: a short whoosh
 //   transitions   a switch between recordings that is not a cut, a `transition`: a swipe
 //   deck          a slide change: a whoosh; a click or step: a click
 // A cue's `sfx=` overrides: `off` silences the block, a library name plays that sound instead, `auto` turns the
@@ -75,31 +76,66 @@ const PRIORITY: Record<string, number> = {
 const TRIM: Record<string, number> = { "tick-1": -5, "tick-2": -5, "tick-3": -5, click: -3, "whoosh-long": -2 };
 const TICKS = ["tick-1", "tick-2", "tick-3"];
 
-/** The cards: things that slide or pop in over the picture. */
-const CARD_SOUND: Record<string, string> = {
-  shot: "whoosh",
-  img: "whoosh",
-  overlay: "whoosh",
-  stack: "whoosh",
-  sequence: "whoosh",
-  compare: "whoosh",
-  graphic: "whoosh-short",
-  title: "whoosh-short",
-  "title-card": "whoosh-short",
-  "name-card": "whoosh-short",
-  "lower-third": "whoosh-short",
-  "info-card": "whoosh-short",
-  "list-panel": "whoosh-short",
-  "list-section-intro": "whoosh",
-  "definition-run": "whoosh-short",
-  "gauge-run": "whoosh-short",
-  speedometer: "whoosh-short",
+/** What a graphic is, for its default sound. Each kind has one sound (KIND_SOUND). */
+type CardKind = "cutaway" | "card" | "pop" | "pip" | "mark" | "switch";
+
+const KIND_SOUND: Record<CardKind, string> = {
+  cutaway: "whoosh",
+  card: "whoosh-short",
+  pop: "pop",
+  pip: "pop-low",
+  mark: "click",
+  switch: "swipe",
+};
+
+/**
+ * The graphics by kind. Names only, no imports: some are components of other feature branches (photo cards,
+ * collages, callouts, titles and stats, charts), listed here so they sound when they land.
+ */
+const CARD_KIND: Record<string, CardKind> = {
+  shot: "cutaway",
+  img: "cutaway",
+  overlay: "cutaway",
+  stack: "cutaway",
+  sequence: "cutaway",
+  compare: "cutaway",
+  "photo-card": "cutaway",
+  screenshot: "cutaway",
+  graphic: "card",
+  title: "card",
+  "title-card": "card",
+  "title-style": "card",
+  "name-card": "card",
+  "lower-third": "card",
+  "info-card": "card",
+  "list-panel": "card",
+  "list-section-intro": "cutaway",
+  "definition-run": "card",
+  "gauge-run": "card",
+  speedometer: "card",
+  stat: "card",
+  chart: "card",
   badge: "pop",
   logo: "pop",
   confetti: "pop",
-  pip: "pop-low",
-  transition: "swipe",
+  collage: "pop",
+  tag: "pop",
+  pip: "pip",
+  mark: "mark",
+  transition: "switch",
 };
+
+/**
+ * What is not a graphic entrance: the recording, its sound, captions, mattes, the deck (deckCues) and type
+ * (typeCues). Any other component, one this table has never heard of included, enters over the picture like a card.
+ */
+const NOT_A_CARD = new Set(["video", "audio", "caption", "mask", "deck-over", "type"]);
+
+/** A component's default sound, or none. */
+export function cardSound(component: string): string | undefined {
+  if (NOT_A_CARD.has(component)) return undefined;
+  return KIND_SOUND[CARD_KIND[component] ?? "card"];
+}
 /** where in a card's entrance its whoosh peaks: most entrances run 0.2–0.4 s */
 const CARD_PEAK_MS = 120;
 
@@ -212,11 +248,11 @@ function videoCues(ctx: Ctx, entries: LayerEntry[]): void {
 }
 
 function cardCues(ctx: Ctx, e: LayerEntry): void {
-  const sound = CARD_SOUND[e.component];
-  if (!sound) return;
   const how = decide(ctx, setting(e.props as Record<string, unknown>));
   if (how === "off") return;
-  const name = typeof how === "object" ? how.name : sound;
+  // a block's own `sfx=<name>` plays on any component, one with no default included
+  const name = typeof how === "object" ? how.name : cardSound(e.component);
+  if (!name) return;
   const peak = name.startsWith("whoosh") || name === "swipe";
   push(ctx, {
     atMs: e.startMs + (peak ? CARD_PEAK_MS : 0),
@@ -264,7 +300,8 @@ export function graphicCues(
     if (entries.some((e) => e.component === "video")) videoCues(ctx, entries);
     for (const e of entries) {
       if (e.component === "type") typeCues(ctx, e, fps);
-      else cardCues(ctx, e);
+      // the recording's own sounds (punch-ins, switches) are videoCues'
+      else if (e.component !== "video") cardCues(ctx, e);
     }
   }
   deckCues(ctx, opts.deck ?? []);

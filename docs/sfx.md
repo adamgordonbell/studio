@@ -31,7 +31,7 @@ sfx-level: -20 # optional: each sound's level against the voice, in dB (the defa
 | deck: a `slide` change                                                           | `whoosh`                                                     | peaks 120 ms after the cue fires                                                        |
 | deck: a `click` or `step`                                                        | `click`                                                      | on the cue                                                                              |
 
-A cut back to a wider camera, a slow zoom, captions and the type's exit make no sound. The table is `src/sfx/cues.ts`.
+A cut back to a wider camera, a slow zoom, captions and the type's exit make no sound. The table is `src/sfx/cues.ts`, by kind: a photo card or screenshot whooshes like a cutaway, a stat, typed title or chart gets the short whoosh of a card, a collage or tag pops, a `mark` clicks. A graphic the table does not name gets the short whoosh. A block's own `sfx=<name>` plays on any component.
 
 ## Overrides
 

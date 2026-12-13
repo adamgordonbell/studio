@@ -8,7 +8,7 @@ import { parse } from "../src/compiler/parse";
 import { resolve } from "../src/compiler/resolve";
 import { flatten } from "../src/compiler/flatten";
 import { applySfx, parseSfxConfig } from "../src/sfx";
-import { graphicCues, MIN_GAP_MS, placeCues, type Cue } from "../src/sfx/cues";
+import { cardSound, graphicCues, MIN_GAP_MS, placeCues, type Cue } from "../src/sfx/cues";
 import { integratedLufs, library, loudnessSeries, readWav, SR, shortTermLufs } from "../src/sfx/library";
 import { clearSpeech, cueGainDb, DEFAULT_LEVEL_DB, mixBus, SPEECH_CLEARANCE_DB } from "../src/sfx/mix";
 import type { Composition, LayerEntry } from "../src/types/composition";
@@ -149,6 +149,44 @@ describe("cues from graphic events", () => {
       ["whoosh", "slide"],
       ["click", "click"],
     ]);
+  });
+});
+
+describe("cues for graphics by kind", () => {
+  const card = (component: string, props: Record<string, unknown> = {}): LayerEntry => ({
+    startMs: 1000,
+    endMs: 3000,
+    component,
+    props,
+  });
+  const sounds = (component: string, props: Record<string, unknown> = {}, defaultOn = true) =>
+    graphicCues(comp([{ name: "x", entries: [card(component, props)] }]), { defaultOn }).map((c) => c.sound);
+
+  it("give the other branches' graphics a default by kind: cutaways whoosh, cards whoosh short, pops pop, marks click", () => {
+    expect(cardSound("photo-card")).toBe("whoosh");
+    expect(cardSound("screenshot")).toBe("whoosh");
+    expect(cardSound("stat")).toBe("whoosh-short");
+    expect(cardSound("title-style")).toBe("whoosh-short");
+    expect(cardSound("chart")).toBe("whoosh-short");
+    expect(cardSound("collage")).toBe("pop");
+    expect(cardSound("tag")).toBe("pop");
+    expect(cardSound("mark")).toBe("click");
+    for (const n of ["photo-card", "collage", "screenshot", "mark", "stat", "title-style", "tag", "chart"]) {
+      expect(sounds(n), n).toHaveLength(1);
+    }
+  });
+
+  it("give a graphic it has never heard of a short whoosh, and the recording, captions and mattes none", () => {
+    expect(sounds("some-future-graphic")).toEqual(["whoosh-short"]);
+    for (const n of ["video", "audio", "caption", "mask", "deck-over"]) expect(cardSound(n), n).toBeUndefined();
+  });
+
+  it("never drop a block's own sfx=<name>, whatever the component, defaults on or off", () => {
+    for (const n of ["photo-card", "chart", "caption", "mask", "no-such-graphic"]) {
+      expect(sounds(n, { sfx: "ding" }, false), n).toEqual(["ding"]);
+      expect(sounds(n, { sfx: "ding" }, true), n).toEqual(["ding"]);
+    }
+    expect(sounds("photo-card", { sfx: "off" })).toEqual([]);
   });
 });
 

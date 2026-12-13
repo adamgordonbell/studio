@@ -117,6 +117,28 @@ describe("type layout", () => {
     // the line just over the brow crosses the hair: behind; lines on the chest never are
     expect(upper[upper.length - 1].behind).toBe(true);
     expect(lower.some((l) => l.behind)).toBe(false);
+    // Oren's framing (room above the face) keeps R13's profile
+    expect(lay.chosen.tight).toBeUndefined();
+  });
+  it("puts a line behind the head in a tight framing, more of it hidden (TIGHT)", () => {
+    // a selfie: landscape, the face about half the frame's height, its top a quarter of the way down
+    const selfie = [{ x: 790, y: 260, w: 490, h: 500 }];
+    const lay = layoutBlock(["KEY", "CONFLICTS"].map(shaped), selfie, 1920, 1080, "auto", true);
+    expect(lay.chosen.tight).toBe(true);
+    const [key, conflicts] = lay.lines;
+    expect(key.behind).toBe(true);
+    // up by the head: its centre from 0.3 fh above the face top to 0.45 below (with the box stand-in for a matte,
+    // the head's square edge makes the corner win: the line goes top-left, the head clipping its end)
+    const centre = (260 - (key.baseline - key.capH / 2)) / 500;
+    expect(centre).toBeGreaterThanOrEqual(-0.6 - 1e-6);
+    expect(centre).toBeLessThanOrEqual(0.3 + 1e-6);
+    // the head cuts through it, but its first and last letters are seen
+    const r = lay.report[0];
+    expect(r.hidden).toBeGreaterThan(0.15);
+    expect(r.hidden).toBeLessThanOrEqual(0.4);
+    expect(r.letters.every((l) => !/\((1|3)\)/.test(l))).toBe(true);
+    expect(conflicts.behind).toBe(false);
+    expect(conflicts.baseline - conflicts.capH).toBeGreaterThanOrEqual(760 - 1);
   });
   it("places a behind line so the person hides part of it but no word mostly (OCCLUSION)", () => {
     // a narrower head than the fixture's: one that covers 43% of a full-column line can't be in the band

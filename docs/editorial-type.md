@@ -122,8 +122,76 @@ The layout is the planner's, done once per block, so nothing follows the head (`
   below; the line's first and last letters never more than half hidden; at most one interior letter of a word
   gone. Front lines stay under the chin, at most 0.9 face heights tall (1.1 for one big word). The window above
   the face is a preference: a big face high in a landscape frame leaves no room there, and the block then goes
-  mostly in front. `STUDIO_TYPE_DEBUG=1` prints each block's choice, and per behind line its coverage, depth and
-  hidden letters.
+  mostly in front, unless the framing is tight (next). `STUDIO_TYPE_DEBUG=1` prints each block's choice (with
+  `tight` and `room`, the room above the face in face heights), and per behind line its coverage, depth and hidden
+  letters. `STUDIO_TYPE_DEBUG=2` also prints every candidate the search scored at no sideways shift.
+- **Tight framing** (`TIGHT` in `type-layout.ts`). A selfie or a close-up has the face box taller than 30% of the
+  frame (Oren John's is 15–20% in Vision's box), or less than 0.6 face heights of room above it, and R13's window
+  above the face is off the frame. Then the behind line goes across the head, as the rules below describe.
+
+## Tight framing
+
+R13 was measured on Oren John's framing. In the temporal-video selfie the face is 40–50% of the frame's height
+and its top is 15–30% down from the top edge. A behind line can't sit 0.1–0.5 face heights above the face there.
+To find out what the look becomes in a framing like that, an image generator (Gemini 3 Pro Image and 3.1 Flash
+Image, through `nano-edit`) was given five of our frames with no type and two Oren John frames as a style
+reference, and asked to add the spoken lines with some behind the head. The best target for each moment was
+measured the same way R13 measured Oren: Vision's `.balanced` person matte and face box on the target, with the
+text found by comparing against the clean frame. The work is in `~/sandbox/studio-next/oren-work/` (`gen/`,
+`measure/targets*.json`).
+
+What the generator did, over 7 behind lines in 6 targets. fh is Vision's face height. Our detector's box is about
+1.2× taller, and `TIGHT` is in our detector's units.
+
+| Measure                                    | Tight targets                                                                                                                                                 | R13 (Oren John)                         |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Behind line cap height                     | 0.48–1.32 fh, **22–55% of H** (one word: 42–55%)                                                                                                              | 0.4–1.1 fh, 6–20% of H                  |
+| Width                                      | 59–93% of W, the head in the middle third                                                                                                                     | 79% column                              |
+| Share of the line box under the person     | **22–38%**, median 29%                                                                                                                                        | 5–15%, max 27%                          |
+| Depth (covered height in the worst column) | **0.9–1.0**: the head cuts through the whole line                                                                                                             | at most 0.45 (hero 0.8)                 |
+| Centre vs the face top                     | 0.24 fh above to 0.46 below (the cap, the brow, the eyes)                                                                                                     | 0.5–0.75 fh above                       |
+| What the head hides                        | a word gap (DATA ‖ MIGRATION, RAN IT ‖ AGAIN) or one or two interior letters (K_Y, MA_E IT, W**KED, MI**ATION). The line's first and last letters always show | the bottom of one or two middle letters |
+| Behind lines per block                     | 1, sometimes 2 stacked (the second at eye level)                                                                                                              | 1, under one clear line                 |
+| Front lines                                | cap 0.54–0.78 fh (22–29% of H), from the chin to the bottom edge                                                                                              | 0.25–0.9 fh, under the chin             |
+
+**Smaller type doesn't work, and the generator never used it.** It made the behind line big even when the prompt
+asked for "small type, about a third of the frame wide, top-left and top-right". The layout search shows why.
+The head is about a quarter of the frame wide, so making a line smaller makes the head hide _more_ of it. For IT
+WORKED over the real matte, 34% is hidden at full size and 80% at 60%. The top-left and top-right idea still
+holds, as the two pieces of one big line: what is left of the line on each side of the head, with the word gap or
+one interior letter behind it. A small line wholly in a corner, with the head clipping its end, does come out
+when the head's edge is square (the box stand-in for a matte in the unit test puts KEY top-left, 17% hidden), but
+over a real matte the big crossing line wins every time.
+
+The rules that follow (`TIGHT`; anything not listed is OCCLUSION's):
+
+- **When:** the face box is taller than 30% of H, or the room above its top is under 0.6 fh. Oren John's frames
+  have 15–20% faces (about 25% in our box) and 0.9–1.6 fh of room, so they keep R13.
+- **Size:** a behind line is fitted to a 90% column and may be up to 32% of H tall (one word: 50%). Scales down
+  to 60% are also tried and scored like the rest. Bigger usually wins, as above.
+- **Where:** the behind line's centre goes from 0.3 fh above the face top to 0.45 below it. That is a limit, not
+  a preference, because a line any lower is behind the mouth. The top margin is 2% and the bottom 98.5%.
+- **How much:** 15–36% of the line's glyphs are hidden (`more` 25–40%, `less` 8–18%), never over 40%. That is
+  measured on the glyph boxes, so the box share comes out at 28–32%, like the targets. The head may pass
+  through the whole line (depth 1). A word may lose 45% (a two- or three-letter word 40%, its middle letter
+  gone). Coverage is measured against the line, not the face.
+- **Letters:** the line's first and last letters never more than half hidden, and a word's first and last never
+  gone. One interior letter per word may be gone, two in a word of six letters or more. Each gone letter costs a
+  little (0.3) and each one past those costs 1.5 (R13: 3), so a word gap behind the head beats a letter. The
+  worst of the six sampled frames counts, so a handheld head's sway is included.
+- **Stacking:** lines above the behind line may also cross the head. They are judged like it, instead of having
+  to stay clear.
+- **The look** (a behind line, then front lines) is worth 2 in the score, against R13's 1. Crossing the head is
+  the only way to get a line behind in this framing.
+- **Front lines** start at the chin (collar drop 0) and may reach 98.5% of H.
+
+How close it gets on the temporal-video intro (`~/sandbox/studio-next/share/masked-type-target-vs-ours.jpg`):
+KEY / CONFLICTS and MAKE IT / RERUNNABLE land within a few points of their targets in size, coverage and
+height. IT WORKED is smaller than its target (cap 22% against 29% of H), because Noto Serif Display
+ExtraCondensed is wider than the generator's type, and it sits lower. RAN IT / AGAIN / IT FAILED, where the head
+almost touches the top edge and a big smile fills the frame, stays in front: no spot for RAN IT clears the
+letter rules.
+
 - **Metrics:** the renderer shapes the lines (`studio-render --shape`, HarfBuzz) before the draw list is
   written, and the layout fits those numbers. The renderer then draws the same glyph ids at the placed
   positions, so the two agree to the pixel.

@@ -61,7 +61,16 @@ export interface BlockLayout {
   report: LineReport[];
   /** the placement the search chose: lines up, the upper group's shift (px) and scale */
   /** the placement chosen: lines up, the behind line's bottom (px, and in fh above the face top), shift, scale */
-  chosen: { split: number; base: number; aboveFace?: number; dx: number; scale: number; score: number };
+  chosen: {
+    split: number;
+    base: number;
+    aboveFace?: number;
+    dx: number;
+    scale: number;
+    score: number;
+    tight?: boolean;
+    room?: number;
+  };
   /** what it was placed around, for a debug overlay */
   head?: { brow: number; chin: number; union: Rect };
   column: { x: number; w: number };
@@ -144,6 +153,53 @@ export const OCCLUSION = {
   /** sideways: small is the template's (0.12 W); further, to clear a big face, costs more */
   dxMax: 0.24,
   dxFree: 0.12,
+};
+
+/**
+ * Tight framing (a selfie or a close-up: the face a third of the frame's height or more, the head near the top edge).
+ * R13's window above the face is off the frame there, so the behind line goes across the head instead: big, at the
+ * crown and brow, the head cutting through its full height and splitting it into a left and a right piece, like the
+ * targets an image generator made from our frames (docs/editorial-type.md § Tight framing). What the head hides is a
+ * word gap or an interior letter, so each piece still reads. Only the keys named here change; the rest is OCCLUSION.
+ */
+export const TIGHT = {
+  /** tight when the face box is taller than this of the frame (Oren John's: 15-20% Vision, about 25% in our
+   *  detector's bigger box; our selfie: 45-50%), or the room above its top (to the top margin) is under `roomFh` face
+   *  heights (Oren's: 0.9-1.6) */
+  faceFrac: 0.3,
+  roomFh: 0.6,
+  band: { normal: [0.15, 0.36], more: [0.25, 0.4], less: [0.08, 0.18] } as Record<string, [number, number]>,
+  lineMax: 0.4,
+  heroBand: [0.22, 0.38] as [number, number],
+  /** a word may lose this much (it shows on both sides of the head); a 2-3 letter word too, its middle letter gone */
+  wordMax: 0.45,
+  shortWordMax: 0.4,
+  /** the head passes through the whole line */
+  depthMax: 1,
+  heroDepthMax: 1,
+  /** interior letters gone a word: one, two in a word of `longWord` letters or more; each costs a little (the gap wins) */
+  gonePerWord: 1,
+  gonePerLongWord: 2,
+  longWord: 6,
+  goneCost: 0.3,
+  /** each letter gone past those (R13: 3) */
+  goneExtra: 1.5,
+  /** the look (a line behind the head, then lines in front) is worth this in the score (R13: 1); bigger here, since
+   *  crossing the head is the only way behind */
+  lookBonus: 2,
+  /** the behind line's centre from 0.3 fh above the face top to 0.45 below it (the cap down to the eyes) */
+  centreAboveFace: [-0.45, 0.3] as [number, number],
+  bottomAboveFace: [-1, 0.3] as [number, number],
+  heroBottomBelowFace: 1,
+  /** smaller type is tried too, and scored like the rest */
+  scales: [1, 0.9, 0.8, 0.7, 0.6],
+  /** frame rules that change: cap height (a behind hero word, a front line), the margins, the column, the collar */
+  capMaxFrac: 0.32,
+  heroCapMaxFrac: 0.5,
+  topMarginFrac: 0.02,
+  bottomFrac: 0.985,
+  columnFracBehind: 0.9,
+  collarDrop: 0,
 };
 
 /** The person over the block: `frames` grids of w×h cells, `cell` px each, 0–255. */
@@ -263,13 +319,26 @@ export function layoutBlock(
 ): BlockLayout {
   const portrait = H > W;
   const head = faces.length ? frozenHead(faces) : undefined;
-  const topMargin = (portrait ? RULES.topMarginPortrait : RULES.topMarginLandscape) * H;
-  const bottom = (portrait ? RULES.bottomPortrait : RULES.bottomLandscape) * H;
+  // tight framing: the face too big and too high for R13's window above it (TIGHT)
+  const room0 = head ? (head.fy - (portrait ? RULES.topMarginPortrait : RULES.topMarginLandscape) * H) / head.fh : 9;
+  const tight =
+    !!head &&
+    behindOk &&
+    place !== "above" &&
+    place !== "below" &&
+    (room0 < TIGHT.roomFh || head.fh > TIGHT.faceFrac * H);
+  const O = tight
+    ? { ...OCCLUSION, ...TIGHT }
+    : { ...OCCLUSION, gonePerWord: 1, gonePerLongWord: 1, longWord: 99, goneCost: 0, goneExtra: 3, lookBonus: 1 };
+  const topMargin = tight
+    ? TIGHT.topMarginFrac * H
+    : (portrait ? RULES.topMarginPortrait : RULES.topMarginLandscape) * H;
+  const bottom = tight ? TIGHT.bottomFrac * H : (portrait ? RULES.bottomPortrait : RULES.bottomLandscape) * H;
   const gap = RULES.lineGapFrac * H;
 
   // rule 3: one column, every line fitted to it
   const wide = behindOk && place !== "above" && place !== "below";
-  let cw = (wide ? RULES.columnFracBehind : RULES.columnFrac) * W;
+  let cw = (wide ? (tight ? TIGHT.columnFracBehind : RULES.columnFracBehind) : RULES.columnFrac) * W;
   let cx = W / 2;
   if (!portrait && head) {
     cw = Math.min(cw, (wide ? RULES.columnFacesBehind : RULES.columnFaces) * head.faceW);
@@ -279,7 +348,9 @@ export function layoutBlock(
   const fit = shaped.map((l) => {
     const [lo, hi] = inkSpan(l);
     let size = cw / (hi - lo);
-    size = Math.min(size, (RULES.capMaxFrac * H) / l.capEm);
+    // tight: a one-word line may go hero-sized (it goes up, behind the head); the rest to TIGHT.capMaxFrac
+    const capMax = tight ? (/\s/.test(l.text.trim()) ? TIGHT.capMaxFrac : TIGHT.heroCapMaxFrac) : RULES.capMaxFrac;
+    size = Math.min(size, (capMax * H) / l.capEm);
     return { l, lo, hi, size };
   });
   const n = fit.length;
@@ -291,7 +362,7 @@ export function layoutBlock(
   const chin = head ? head.chin : 0.62 * H;
   const faceH = head ? head.faceH : 0.15 * H;
   const browBase = brow - RULES.browClearanceFrac * H;
-  const lowerTop = chin + (portrait ? RULES.collarDrop : RULES.collarDropLandscape) * faceH;
+  const lowerTop = chin + (tight ? TIGHT.collarDrop : portrait ? RULES.collarDrop : RULES.collarDropLandscape) * faceH;
   const capsAt = (k: number[], f: number) =>
     k.reduce((s, i) => s + fit[i].l.capEm * fit[i].size * f, 0) + gap * Math.max(0, k.length - 1);
   // a group that does not fit its room shrinks as one, so its lines keep their proportions
@@ -344,7 +415,7 @@ export function layoutBlock(
       const [l, t, w, h] = gl.ink;
       return [{ x: origin + (gl.x + l) * size, y: baseline - t * size, w: w * size, h: h * size }];
     });
-  const band = OCCLUSION.band[opts.occlude ?? "normal"];
+  const band = O.band[opts.occlude ?? "normal"];
 
   /** where a line sits: centre x, baseline, size */
   interface Spot {
@@ -382,28 +453,30 @@ export function layoutBlock(
     const depth = Math.max(0, ...glyphRects(i, o, s.size, s.baseline, all).map(depthIn)) / Math.max(1, capH);
     return { line, per, glyph, depth };
   };
-  const isHero = (i: number, capH: number) => words[i].length === 1 && !!head && capH >= OCCLUSION.heroCapFh * head.fh;
+  const isHero = (i: number, capH: number) => words[i].length === 1 && !!head && capH >= O.heroCapFh * head.fh;
   /** how far a behind line at a spot is from R13's rules: 0 inside them; whether it is in its band */
   const judge = (i: number, s: Spot) => {
     const m = measure(i, s);
     const capH = fit[i].l.capEm * s.size;
     const hero = isHero(i, capH);
-    const [lo, hi] = hero ? OCCLUSION.heroBand : band;
+    const [lo, hi] = hero ? O.heroBand : band;
     let pen = 0;
-    if (m.line <= OCCLUSION.clear) return { pen: 0, inBand: false, clear: true, m };
+    if (m.line <= O.clear) return { pen: 0, inBand: false, clear: true, m };
     pen += 8 * Math.max(0, lo - m.line, m.line - hi);
-    if (m.line > OCCLUSION.lineMax) pen += 5 + 20 * (m.line - OCCLUSION.lineMax);
+    if (m.line > O.lineMax) pen += 5 + 20 * (m.line - O.lineMax);
     words[i].forEach((w, k) => {
-      const max = w.text.length < 4 ? OCCLUSION.shortWordMax : OCCLUSION.wordMax;
+      const max = w.text.length < 4 ? O.shortWordMax : O.wordMax;
       if (m.per[k] > max && !hero) pen += 3 + 20 * (m.per[k] - max);
       // at most one letter gone a word, and never its first or last
-      const gone = w.glyphs.filter((g) => (m.glyph.get(g) ?? 0) > OCCLUSION.letterGone);
-      if (gone.length > 1) pen += 3 * (gone.length - 1);
+      const gone = w.glyphs.filter((g) => (m.glyph.get(g) ?? 0) > O.letterGone);
+      const goneOk = w.glyphs.length >= O.longWord ? O.gonePerLongWord : O.gonePerWord;
+      if (gone.length > goneOk) pen += O.goneExtra * (gone.length - goneOk);
+      pen += O.goneCost * gone.length;
       if (gone.includes(w.glyphs[0]) || gone.includes(w.glyphs[w.glyphs.length - 1])) pen += 3;
     });
     const all = words[i].flatMap((w) => w.glyphs);
-    for (const g of [all[0], all[all.length - 1]]) if ((m.glyph.get(g) ?? 0) > OCCLUSION.letterHidden) pen += 5;
-    const dmax = hero ? OCCLUSION.heroDepthMax : OCCLUSION.depthMax;
+    for (const g of [all[0], all[all.length - 1]]) if ((m.glyph.get(g) ?? 0) > O.letterHidden) pen += 5;
+    const dmax = hero ? O.heroDepthMax : O.depthMax;
     if (m.depth > dmax) pen += 3 + 10 * (m.depth - dmax);
     return { pen, inBand: m.line >= lo && m.line <= hi, clear: false, m };
   };
@@ -425,7 +498,7 @@ export function layoutBlock(
   // front lines: no bigger than R13's chest sizes
   const lowerFactor = (i: number, fd: number) => {
     if (!head) return fd;
-    const capFh = words[i].length === 1 ? OCCLUSION.frontHeroCapFh : OCCLUSION.frontCapFh;
+    const capFh = words[i].length === 1 ? O.frontHeroCapFh : O.frontCapFh;
     return Math.min(fd, (capFh * head.fh) / (fit[i].l.capEm * fit[i].size));
   };
 
@@ -453,14 +526,13 @@ export function layoutBlock(
     // down to 0.2 fh below it); the lines above it stack up into clear space. Then nudged: scale, sideways.
     const bases: number[] = [];
     if (searching && up.length) {
-      const b1 = OCCLUSION.bottomAboveFace[1];
-      for (let a = b1; a >= -OCCLUSION.heroBottomBelowFace - 1e-9; a -= OCCLUSION.bottomStepFh)
-        if (head.fy - a * head.fh - topMargin >= OCCLUSION.minRoomH * H) bases.push(head.fy - a * head.fh);
+      const b1 = O.bottomAboveFace[1];
+      for (let a = b1; a >= -O.heroBottomBelowFace - 1e-9; a -= O.bottomStepFh)
+        if (head.fy - a * head.fh - topMargin >= O.minRoomH * H) bases.push(head.fy - a * head.fh);
     } else bases.push(browBase);
-    const scales = searching && up.length ? OCCLUSION.scales : [1];
+    const scales = searching && up.length ? O.scales : [1];
     const dxs: number[] = [0];
-    if (searching && up.length)
-      for (let d = OCCLUSION.dxStep; d <= OCCLUSION.dxMax + 1e-9; d += OCCLUSION.dxStep) dxs.push(d * W, -d * W);
+    if (searching && up.length) for (let d = O.dxStep; d <= O.dxMax + 1e-9; d += O.dxStep) dxs.push(d * W, -d * W);
     for (const base of bases)
       for (const sc of scales) {
         const fu = factor(up, base - topMargin) * sc;
@@ -468,7 +540,7 @@ export function layoutBlock(
           const spots = upperSpots(up, fu, base, cx + dx);
           const smallest = Math.min(lowerSmall, ...up.map((i) => fit[i].l.capEm * fit[i].size * fu));
           if (!Number.isFinite(smallest) || smallest <= 0) continue;
-          let score = (OCCLUSION.sizeWeight * smallest) / H;
+          let score = (O.sizeWeight * smallest) / H;
           let inBand = 0;
           if (searching && up.length) {
             const last = up[up.length - 1];
@@ -480,20 +552,30 @@ export function layoutBlock(
             // the template's window is a preference (a big face high in a landscape frame leaves no room above
             // it); only the eyes are a hard limit
             const above = (head.fy - base) / head.fh;
-            if (above < -OCCLUSION.heroBottomBelowFace - 1e-9) continue;
-            if (!hero) score -= 2 * Math.max(0, OCCLUSION.bottomAboveFace[0] - above);
+            if (above < -O.heroBottomBelowFace - 1e-9) continue;
+            if (!hero) score -= 2 * Math.max(0, O.bottomAboveFace[0] - above);
             const centre = (head.fy - (base - capH / 2)) / head.fh;
-            score -= Math.max(0, OCCLUSION.centreAboveFace[0] - centre, centre - OCCLUSION.centreAboveFace[1]);
+            // tight: the line crosses the head, so its window is a limit, not a preference (lower, it is behind the mouth)
+            if (tight && centre < O.centreAboveFace[0] - (hero ? 0.15 : 0) - 1e-9) continue;
+            score -= Math.max(0, O.centreAboveFace[0] - centre, centre - O.centreAboveFace[1]);
             up.forEach((i, j) => {
               const v = judge(i, spots[j]);
               score -= v.pen;
               if (v.inBand) inBand++;
               // the lines above the behind one stay clear
-              if (i !== last && !v.clear) score -= 2 + 10 * v.m.line;
+              // (tight: they cross the head too, judged like it)
+              if (i !== last && !v.clear && !tight) score -= 2 + 10 * v.m.line;
             });
             // the look: a line behind the head, then lines in front
-            if (inBand && down.length) score += 1;
-            score -= (0.5 * Math.abs(dx)) / W + 4 * Math.max(0, Math.abs(dx) / W - OCCLUSION.dxFree);
+            if (inBand && down.length) score += O.lookBonus;
+            score -= (0.5 * Math.abs(dx)) / W + 4 * Math.max(0, Math.abs(dx) / W - O.dxFree);
+            if (process.env.STUDIO_TYPE_DEBUG === "2" && dx === 0) {
+              const v = judge(last, spot);
+              console.log(
+                `   k=${k} above=${r2(above)} centre=${r2(centre)} sc=${sc} cap=${Math.round(capH)} line=${r2(v.m.line)} ` +
+                  `words=${v.m.per.map(r2).join(",")} depth=${r2(v.m.depth)} pen=${r2(v.pen)} score=${r2(score)}`,
+              );
+            }
           }
           // without a search (no head, or above/below): the old rule, the most lines up that fit above the brow
           if (!searching && fixedSplit === undefined)
@@ -559,9 +641,7 @@ export function layoutBlock(
       hidden: r2(m.line),
       words: words[i].map((w, k) => ({ text: w.text, hidden: r2(m.per[k]) })),
       depth: r2(m.depth),
-      letters: all.flatMap((g, k) =>
-        (m.glyph.get(g) ?? 0) > OCCLUSION.letterHidden ? [`${chars[k] ?? "?"}(${k + 1})`] : [],
-      ),
+      letters: all.flatMap((g, k) => ((m.glyph.get(g) ?? 0) > O.letterHidden ? [`${chars[k] ?? "?"}(${k + 1})`] : [])),
       hero: isHero(i, L.capH),
     };
   });
@@ -575,6 +655,8 @@ export function layoutBlock(
       dx: Math.round(best.dx),
       scale: best.scale,
       score: r2(best.score),
+      ...(tight ? { tight } : {}),
+      ...(head ? { room: r2(room0) } : {}),
     },
     column: { x: cx - cw / 2, w: cw },
     moved,

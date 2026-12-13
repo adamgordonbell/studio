@@ -394,8 +394,9 @@ export interface TypeContext {
 }
 
 /** The face boxes over the block in frame px: each sample of the recording the biggest picture shows, mapped through
- *  that picture's crop and box at the sample's time. */
-export function blockFaces(p: TypeProps, startMs: number, endMs: number, c: TypeContext): FaceBox[] {
+ *  that picture's crop and box at the sample's time (or, given `atFrame`, at that frame: the head where it is in the
+ *  scene as that frame frames it, for a layout pinned to the scene, ./collage.ts). */
+export function blockFaces(p: TypeProps, startMs: number, endMs: number, c: TypeContext, atFrame?: number): FaceBox[] {
   const out: FaceBox[] = [];
   const lists = Object.entries(p.faces ?? {});
   if (!lists.length) return out;
@@ -405,7 +406,7 @@ export function blockFaces(p: TypeProps, startMs: number, endMs: number, c: Type
   const step = Math.max(1, Math.floor(use.length / 12));
   for (let i = 0; i < use.length; i += step) {
     const { src, s } = use[i];
-    const n = Math.round((Math.min(Math.max(s.tMs, startMs), endMs - 1) / 1000) * c.fps);
+    const n = atFrame ?? Math.round((Math.min(Math.max(s.tMs, startMs), endMs - 1) / 1000) * c.fps);
     const pics = c
       .picturesAt(n)
       .filter((o) => !o.still && o.dst.w > 0 && o.dst.h > 0)

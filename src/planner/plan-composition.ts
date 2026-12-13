@@ -37,6 +37,7 @@ import { VERB_REGISTRY, COMPONENT_TO_VERB, PIP_ENTER_MS, PIP_EXIT_MS } from "../
 import { LAYOUT_HANDOFF } from "./policy";
 import { planCaptionPages } from "./captions";
 import { timeTypeWords, typeFaces } from "./type-block";
+import { timeCollage } from "./collage-block";
 import { DEFAULT_THEME, THEME_PRESETS } from "../themes";
 
 // --- Sibling modules ---
@@ -197,6 +198,16 @@ function emitOverlayEntries(ctx: PlanContext): OverlayEntry[] {
         lines: timeTypeWords(lines, ctx.timeline.tokens, action.startMs, endMs),
         faces: typeFaces(ctx.faceSamplesByPath, action.startMs, endMs),
       });
+    }
+
+    // image collage: when each image enters, and the faces to place the images around (./collage-block.ts)
+    if (action.verb === "collage") {
+      const c = rest as { images: string[]; at?: (string | undefined)[]; stagger?: number };
+      Object.assign(rest, {
+        images: timeCollage(c.images, c.at, c.stagger, ctx.timeline.tokens, action.startMs, endMs),
+        faces: typeFaces(ctx.faceSamplesByPath, action.startMs, endMs),
+      });
+      delete (rest as { at?: unknown }).at;
     }
 
     // A kit graphic that leaves part of the frame for the host claims that part for the video.

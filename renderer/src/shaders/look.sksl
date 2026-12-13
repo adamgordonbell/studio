@@ -11,6 +11,8 @@ uniform float3 gammaInv;
 uniform float3 gain;
 uniform float lutN;
 uniform float lutMix;
+uniform float vignette;   // 0 = none: darkens toward the drawn part's edges, `vignette` of the way at its corners
+uniform float4 area;      // the drawn part (the op's crop), source px: x, y, w, h
 
 float3 toLinear(float3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4)), step(0.04045, c)); }
 float3 toGamma(float3 c) { return mix(c * 12.92, 1.055 * pow(c, float3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -39,5 +41,10 @@ half4 main(float2 p) {
     x = gain * (x + lift * (1.0 - x));
     x = pow(clamp(x, 0.0, 1.0), gammaInv);
     if (lutMix > 0.0) x = mix(x, lutAt(x), lutMix);
+    if (vignette > 0.0) {
+        float2 uv = (p - area.xy) / area.zw - 0.5;
+        float d = length(uv) * 1.4142;
+        x *= 1.0 - vignette * smoothstep(0.35, 1.0, d);
+    }
     return half4(clamp(x, 0.0, 1.0) * a, a);
 }

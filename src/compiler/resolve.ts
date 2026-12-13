@@ -220,6 +220,8 @@ function stampTiming(action: Action, verb: string, reg: VerbDef, args: Args): vo
  */
 export function behindOf(verb: string, raw: string | undefined): string[] | undefined {
   if (raw === undefined) return undefined;
+  // behind=none: in front, for a verb that goes behind by itself (collage)
+  if (raw.trim() === "none") return [];
   const names = [...new Set(raw.split(",").map((s) => s.trim()))].filter(Boolean);
   const unknown = names.filter((n) => !MATTE_NAMES.includes(n));
   if (!names.length || unknown.length)

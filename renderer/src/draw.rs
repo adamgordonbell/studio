@@ -290,6 +290,11 @@ impl Renderer {
         p.crop.w > 0.0 && p.dst.w * self.k / p.crop.w < MIP_BELOW
     }
 
+    /// The preview brings its own frames: this frame's matte images, by op index (an occluder's alpha, layers.rs).
+    pub fn set_mattes(&mut self, mattes: Vec<Option<Image>>) {
+        self.mattes = mattes;
+    }
+
     pub fn draw(&mut self, canvas: &Canvas, h: &Header, f: &Frame) -> Result<()> {
         let images = self.pictures(f)?;
         self.compose(canvas, h, f, &images)
@@ -347,8 +352,9 @@ impl Renderer {
                 Op::Caption(c) => self.caption(canvas, c)?,
                 Op::Occluder(o) => {
                     // `pictures` fills the picture and the matte (a still one read once, like a still picture). The
-                    // preview brings its own pictures and no mattes: there a still picture and a still matte (a
-                    // photo card, docs/photo-cards.md) are read here, and a video matte's layer stays in front.
+                    // preview brings its own pictures and video mattes (set_mattes): there a still picture and a
+                    // still matte (a photo card, docs/photo-cards.md) are read here. With no matte the layer stays
+                    // in front.
                     let img =
                         images[i].clone().or_else(|| o.picture.still.then(|| self.still(&o.picture.src)).flatten());
                     let m = self

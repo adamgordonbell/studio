@@ -24,6 +24,7 @@ import type {
   SwitchType,
 } from "./types/timeline";
 import { statFromArgs, tagFromArgs, titleStyleFromArgs } from "./verbs-titles";
+import { markFromArgs, screenshotFromArgs } from "./callouts/args";
 
 /** A cue's parsed arguments, every value as written (`parseCueArgs`). `_target` is the positional part. */
 export type Args = Partial<Record<string, string>>;
@@ -804,6 +805,26 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     maxDurationMs: 8000,
     toAction: collageFromArgs,
   },
+  // A screenshot, tweet or document card over the frame, and hand-drawn marks on it or on the frame
+  // (docs/callouts.md). Both are drawn by the native engine only. A mark on a card without dur= holds as long as
+  // the card (src/callouts/resolve.ts stretches it).
+  screenshot: {
+    planning: "duration",
+    timing: "pad+dur",
+    // their own layers, over the camera and under the captions: cards, then the marks drawn on them
+    layer: 6.4,
+    maxDurationMs: 12000,
+    defaultDurationMs: 4000,
+    toAction: screenshotFromArgs,
+  },
+  mark: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 6.6,
+    maxDurationMs: 12000,
+    defaultDurationMs: 2500,
+    toAction: markFromArgs,
+  },
   confetti: {
     planning: "duration",
     timing: "pad+dur",
@@ -1310,7 +1331,7 @@ const VERB_ALIASES: Record<string, VerbAlias[]> = {
 };
 
 /** Verbs whose positional target is a media file (a folder, for `stack`). */
-const MEDIA_VERBS = new Set(["shot", "img", "overlay", "stack", "sfx", "badge", "logo", "photo-card"]);
+const MEDIA_VERBS = new Set(["shot", "img", "overlay", "stack", "sfx", "badge", "logo", "photo-card", "screenshot"]);
 
 /** Whether a cue's first argument names media: a media verb, or an alias (`card`, `fullscreen`) of only media verbs. */
 export function takesMedia(verb: string): boolean {

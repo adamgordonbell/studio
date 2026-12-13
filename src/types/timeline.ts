@@ -425,6 +425,67 @@ export interface CollageAction extends TimingOffsets {
   behind?: string[];
   dur?: number;
 }
+/** How a screenshot card comes on and goes off (docs/callouts.md). */
+export type CardMotion = "pop" | "slide" | "cut" | "fade";
+/** Where a screenshot card sits: beside the face (auto), a side, or the middle. */
+export type CardPlace = "auto" | "left" | "right" | "center";
+/** `screenshot <image>`: a screenshot, tweet or document card over the frame (docs/callouts.md). */
+export interface ScreenshotAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "screenshot";
+  src: string;
+  /** the name marks use to draw on it (`mark … on=<id>`); the file's name without its extension by default */
+  id: string;
+  place?: CardPlace;
+  in?: CardMotion;
+  out?: CardMotion;
+  /** `size=`: the card's width as a fraction of the frame's (it is also kept within 80% of the height), or auto:
+   *  from the text OCR reads in it (compile settles it to a number) */
+  cardWidth?: number | "auto";
+  /** zoom=on: the card zooms to its marks (off by default) */
+  markZoom?: boolean;
+  /** the scale the card has grown to by its end (the slow push), 1 for none */
+  push?: number;
+  /** the part of the image shown, fractions of it: x, y, w, h */
+  crop?: [number, number, number, number];
+  /** the point of the card the push grows about, fractions of the shown part */
+  focus?: [number, number];
+  /** degrees clockwise */
+  tilt?: number;
+  /** 0..1: the frame behind the card darkened by this much while it is up */
+  dim?: number;
+  /** corner radius, layout px */
+  radius?: number;
+  shadow?: boolean;
+  dur?: number;
+}
+/** What a mark draws (docs/callouts.md). */
+export type MarkKind = "arrow" | "circle" | "underline" | "box" | "highlight";
+/** `mark <kind>`: a hand-drawn stroke drawn on over time, on a screenshot card or the frame (docs/callouts.md). */
+export interface MarkAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "mark";
+  kind: MarkKind;
+  /** a screenshot's id, or "frame" (the default) */
+  on: string;
+  /** the target as fractions of the card's shown part (or of the frame): x, y, w, h */
+  rect?: [number, number, number, number];
+  /** the target found by OCR (Apple Vision) on the card's image, or on the picture under a frame mark */
+  text?: string;
+  /** which match of `text` (1 = the first, reading order) */
+  nth?: number;
+  /** arrow: where it points and where it starts, fractions like rect */
+  to?: [number, number];
+  from?: [number, number];
+  color?: string;
+  /** stroke width, layout px */
+  width?: number;
+  /** seconds the stroke takes to draw on */
+  draw?: number;
+  /** a mark on a card without dur= holds as long as the card */
+  untilCard?: boolean;
+  dur?: number;
+}
 interface NameCardAction extends TimingOffsets {
   anchor: AnchorRef;
   verb: "name-card";
@@ -609,6 +670,8 @@ export type Action =
   | TypeAction
   | PhotoCardAction
   | CollageAction
+  | ScreenshotAction
+  | MarkAction
   | NameCardAction
   | InfoCardAction
   | LowerThirdAction

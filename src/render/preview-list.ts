@@ -32,6 +32,9 @@ type Entry = Layer["entries"][number];
  *  with the segment before's layout. Only read here as a margin. */
 const LAYOUT_TRANSITION_FRAMES = 15;
 
+/** Components whose layout is decided once for the whole entry from the pictures under it (evaluate.ts). */
+const LAID_OUT = new Set(["type", "screenshot", "mark"]);
+
 export type FrameChanges = { full: string } | { full?: undefined; frames: number[] };
 
 /** The frames of a composition-time window, rounded outward and padded a frame each side. */
@@ -140,6 +143,17 @@ export function changedFrames(prev: Built, cur: Built, fps = FPS): FrameChanges 
   }
   const frames = new Set<number>();
   for (const [s, e] of spans) for (let f = Math.max(0, s); f < Math.min(total, e); f++) frames.add(f);
+  // an entry laid out once against what is under it (editorial type and screenshot cards beside the face, the
+  // marks drawn on a card) draws every one of its frames from that layout: a change under any of them is a change
+  // to all of them
+  for (const l of c.layers)
+    for (const e of l.entries) {
+      if (!LAID_OUT.has(e.component)) continue;
+      const [s, t] = framesOf([e.startMs, e.endMs], total, fps);
+      let hit = false;
+      for (let f = s; f < t && !hit; f++) hit = frames.has(f);
+      if (hit) for (let f = s; f < t; f++) frames.add(f);
+    }
   return { frames: [...frames].sort((x, y) => x - y) };
 }
 

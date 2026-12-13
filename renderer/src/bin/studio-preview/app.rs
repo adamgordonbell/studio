@@ -423,6 +423,8 @@ impl App {
             // an occluder: the picture and its matte (layers.rs); a text run through type.rs
             Op::Occluder(_) => "o".to_string(),
             Op::Text(t) => format!("t{}{}", t.stroke.is_some(), t.shadow.is_some()),
+            // a mark's strokes (stroke.rs): what changes the pipeline is the blend, the shadow and the cap
+            Op::Stroke(s) => format!("s{}{}{}", s.blend.as_deref().unwrap_or(""), s.shadow.is_some(), s.cap),
         }
     }
 

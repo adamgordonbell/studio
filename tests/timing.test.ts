@@ -29,6 +29,8 @@ const TARGETS: Record<string, string> = {
   "photo-card": 'p.jpg "A / B"',
   stat: '"3.2x"',
   "title-style": '"x" style=chapter',
+  screenshot: "x.png",
+  mark: "box rect=0,0,1,1",
 };
 
 /** "Hello **world** again" with one anchored cue on [1]; words 200 ms apart, so [1] is at 200 ms. */

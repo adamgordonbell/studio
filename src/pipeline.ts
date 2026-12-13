@@ -39,6 +39,7 @@ import { applyMattes } from "./layers";
 import { applyPhotoCards } from "./photo-cards";
 import { applyCutouts } from "./tools/subject-lift";
 import { applyParallax } from "./parallax";
+import { applyCallouts } from "./callouts/resolve";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
 import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
 import { deckSlides } from "./deck/hash";
@@ -719,6 +720,16 @@ function compilePipeline(
 
   stampAudioChannels(composition, projectDir);
   stampCoverFrac(composition, projectDir);
+  // Marks on screenshot cards and the frame (docs/callouts.md): each tied to its card, its text found by OCR
+  composition = span("callouts", () =>
+    applyCallouts(composition, {
+      projectDir,
+      outDir,
+      log: (s) => {
+        console.log(s);
+      },
+    }),
+  );
   // the font files the text is drawn in, with their hashes (docs/fonts.md)
   Object.assign(composition, resolveFonts(projectDir));
 

@@ -243,6 +243,9 @@ pub struct MatteRef {
     /// a Gaussian blur on the matte after `grow`, sigma in layout px
     #[serde(default)]
     pub feather: f32,
+    /// the matte is a still image (a near object's static mask), read like a still picture, not decoded
+    #[serde(default)]
+    pub still: bool,
 }
 #[derive(Deserialize, Debug, Clone)]
 pub struct TextStroke {

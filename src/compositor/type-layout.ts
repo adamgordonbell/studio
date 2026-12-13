@@ -72,12 +72,20 @@ export interface BlockLayout {
     room?: number;
     gapPx?: number;
     sway?: number;
+    /** ./type-word.ts: G (one word through the face), E (two words, the gap round the head), front (neither fits) */
+    look?: "G" | "E" | "front";
+    /** ./type-word.ts: the line behind, whether it passed the rules, the letters the head takes */
+    key?: number;
+    pass?: boolean;
+    gapRatio?: number;
   };
   /** what it was placed around, for a debug overlay */
   head?: { brow: number; chin: number; union: Rect };
   column: { x: number; w: number };
   /** the face moved too much over the block: everything is in front, above */
   moved?: boolean;
+  /** tight framing's word look (./type-word.ts): the lines are `props.shapedWord`, drawn in this font */
+  font?: string;
 }
 
 export const RULES = {
@@ -220,7 +228,7 @@ export const TIGHT = {
 };
 
 /** TIGHT with the number keys `STUDIO_TYPE_TIGHT` names ("key=value,…") replaced. */
-function tightProfile(): typeof TIGHT {
+export function tightProfile(): typeof TIGHT {
   const t: Record<string, unknown> = { ...TIGHT };
   for (const kv of (process.env.STUDIO_TYPE_TIGHT ?? "").split(",").filter(Boolean)) {
     const [k, v] = kv.split("=");
@@ -228,6 +236,23 @@ function tightProfile(): typeof TIGHT {
     else throw new Error(`STUDIO_TYPE_TIGHT: ${kv} is not a number key of TIGHT`);
   }
   return t as typeof TIGHT;
+}
+
+/** Whether a block is in tight framing (TIGHT.faceFrac, TIGHT.roomFh), and the room above the face, in fh. */
+export function tightFraming(
+  faces: FaceBox[],
+  W: number,
+  H: number,
+  place: Place,
+  behindOk: boolean,
+  T: typeof TIGHT = tightProfile(),
+): { room: number; tight: boolean } {
+  const head = faces.length ? frozenHead(faces) : undefined;
+  const portrait = H > W;
+  const room = head ? (head.fy - (portrait ? RULES.topMarginPortrait : RULES.topMarginLandscape) * H) / head.fh : 9;
+  const tight =
+    !!head && behindOk && place !== "above" && place !== "below" && (room < T.roomFh || head.fh > T.faceFrac * H);
+  return { room, tight };
 }
 
 /** The person over the block: `frames` grids of w×h cells, `cell` px each, 0–255. */
@@ -249,7 +274,7 @@ export interface LayoutOptions {
 }
 
 /** Summed-area tables of each frame, for the mean coverage of any rect in O(1). */
-function areaTables(c: Coverage): Float64Array[] {
+export function areaTables(c: Coverage): Float64Array[] {
   return c.frames.map((f) => {
     const t = new Float64Array((c.w + 1) * (c.h + 1));
     for (let y = 0; y < c.h; y++) {
@@ -264,7 +289,7 @@ function areaTables(c: Coverage): Float64Array[] {
 }
 
 /** The face boxes as a stand-in matte: the head (hair to chin, the box ± 8%) and the shoulders under it. */
-function faceMatte(faces: FaceBox[], W: number, H: number): Coverage {
+export function faceMatte(faces: FaceBox[], W: number, H: number): Coverage {
   const cell = OCCLUSION.cellPx;
   const w = Math.ceil(W / cell);
   const h = Math.ceil(H / cell);
@@ -292,7 +317,7 @@ const pct = (xs: number[], p: number): number => {
 };
 const median = (xs: number[]): number => pct(xs, 50);
 
-function inkSpan(line: ShapedLine): [number, number] {
+export function inkSpan(line: ShapedLine): [number, number] {
   let lo = Infinity;
   let hi = -Infinity;
   for (const g of line.glyphs)
@@ -304,7 +329,7 @@ function inkSpan(line: ShapedLine): [number, number] {
 }
 
 /** The frozen head over the block (rule 1): brow at its lowest, chin at its lowest, the union of the head boxes. */
-function frozenHead(faces: FaceBox[]) {
+export function frozenHead(faces: FaceBox[]) {
   const brow = pct(
     faces.map((f) => f.y + RULES.browInBox * f.h),
     90,
@@ -351,9 +376,7 @@ export function layoutBlock(
   const head = faces.length ? frozenHead(faces) : undefined;
   // tight framing: the face too big and too high for R13's window above it (TIGHT)
   const T = tightProfile();
-  const room0 = head ? (head.fy - (portrait ? RULES.topMarginPortrait : RULES.topMarginLandscape) * H) / head.fh : 9;
-  const tight =
-    !!head && behindOk && place !== "above" && place !== "below" && (room0 < T.roomFh || head.fh > T.faceFrac * H);
+  const { room: room0, tight } = tightFraming(faces, W, H, place, behindOk, T);
   // R13's profile carries TIGHT's keys too, set so they change nothing (OCCLUSION's own values win)
   const O = tight
     ? { ...OCCLUSION, gonePerWord: 1, gonePerLongWord: 1, longWord: 99, goneExtra: 3, ...T }
@@ -830,7 +853,7 @@ export function layoutBlock(
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /** A line's words: their text and glyph indexes (a space has no ink and splits them). */
-function wordsOf(l: ShapedLine): { text: string; glyphs: number[] }[] {
+export function wordsOf(l: ShapedLine): { text: string; glyphs: number[] }[] {
   const texts = l.text.split(/\s+/).filter(Boolean);
   const groups: number[][] = [[]];
   l.glyphs.forEach((g, i) => {

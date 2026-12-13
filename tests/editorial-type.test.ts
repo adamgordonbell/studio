@@ -3,6 +3,7 @@ import { VERB_REGISTRY } from "../src/verb-registry";
 import type { AnchorRef, Token } from "../src/types/timeline";
 import { timeTypeWords, typeFaces } from "../src/planner/type-block";
 import { FRONT, layoutBlock, layoutFront, type ShapedLine } from "../src/compositor/type-layout";
+import { layoutWord } from "../src/compositor/type-word";
 
 const anchor = { phrase: 0, index: 0 } as unknown as AnchorRef;
 
@@ -201,5 +202,74 @@ describe("type layout, style=front", () => {
     expect(lay.chosen.scale === FRONT.minScale || top >= 380 + FRONT.clearFaceFh * 420 - 1).toBe(true);
     const mid = (lay.lines[1].inkL + lay.lines[1].inkR) / 2;
     expect(mid).toBeGreaterThan(W / 2);
+  });
+});
+
+describe("type tight framing, the word look", () => {
+  /** capitals 0.68 em apart, 0.62 em of ink each: a heavy sans's proportions */
+  const heavy = (text: string): ShapedLine => {
+    let x = 0;
+    const glyphs = Array.from(text).map((ch, i) => {
+      const g =
+        ch === " " ? { id: 3, x } : { id: 40 + i, x, ink: [0, 0.7, 0.62, 0.7] as [number, number, number, number] };
+      x += ch === " " ? 0.26 : 0.68;
+      return g;
+    });
+    return { text, font: "f.ttf", capEm: 0.7, glyphs };
+  };
+  const face = { x: 830, y: 300, w: 260, h: 300 };
+  it("puts one word across the face, the head taking one interior letter, the rest small in front", () => {
+    const L = layoutWord(["DATA", "MIGRATION", "SYSTEM"].map(heavy), [], [face], 1920, 1080, "w.ttf")!;
+    expect(L.font).toBe("w.ttf");
+    expect(L.chosen.look).toBe("G");
+    expect(L.chosen.pass).toBe(true);
+    const k = L.chosen.key!;
+    const r = L.report[k];
+    expect(r.behind).toBe(true);
+    expect(r.hidden).toBeGreaterThanOrEqual(0.06);
+    expect(r.hidden).toBeLessThanOrEqual(0.25);
+    expect(r.letters.length).toBeLessThanOrEqual(1);
+    for (const l of r.letters) {
+      const at = Number(/\((\d+)\)/.exec(l)![1]);
+      expect(at).toBeGreaterThan(1);
+      expect(at).toBeLessThan(r.text.length);
+    }
+    for (const [i, line] of L.lines.entries()) if (i !== k) expect(line.behind).toBe(false);
+    for (const [i, line] of L.lines.entries()) if (i !== k) expect(line.capH).toBeLessThan(L.lines[k].capH / 2);
+  });
+  it("takes the starred line as the key word", () => {
+    const L = layoutWord(["DATA", "MIGRATION", "SYSTEM"].map(heavy), [2], [face], 1920, 1080, "w.ttf")!;
+    expect([2, undefined]).toContain(L.chosen.look === "front" ? undefined : L.chosen.key);
+  });
+  it("never hides a short word: a three-letter word keeps every letter, a two-word line opens its gap instead", () => {
+    const L = layoutWord(["KEY"].map(heavy), [], [face], 1920, 1080, "w.ttf")!;
+    if (L.chosen.look === "G") {
+      expect(L.report[0].hidden).toBeLessThanOrEqual(0.12);
+      expect(L.report[0].letters).toEqual([]);
+    }
+    process.env.STUDIO_TYPE_WORD = "look=E";
+    try {
+      const E = layoutWord(["IT RAN"].map(heavy), [], [face], 1920, 1080, "w.ttf")!;
+      expect(E.chosen.look).toBe("E");
+      expect(E.report[0].hidden).toBeLessThanOrEqual(0.02);
+      expect(E.chosen.gapRatio).toBeGreaterThanOrEqual(1);
+      // the gap holds the head box
+      const L0 = E.lines[0];
+      const gapL = L0.xs[1] + 0.62 * L0.size;
+      const gapR = L0.xs[3];
+      expect(gapL).toBeLessThanOrEqual(face.x);
+      expect(gapR).toBeGreaterThanOrEqual(face.x + face.w);
+    } finally {
+      delete process.env.STUDIO_TYPE_WORD;
+    }
+  });
+  it("is asked for with stars and look=lines", () => {
+    const a = VERB_REGISTRY.type.toAction(anchor, { _target: "RAN IT / *AGAIN*", look: "lines" }) as unknown as Record<
+      string,
+      unknown
+    >;
+    expect(a.lines).toEqual(["RAN IT", "AGAIN"]);
+    expect(a.hero).toEqual([1]);
+    expect(a.look).toBe("lines");
   });
 });

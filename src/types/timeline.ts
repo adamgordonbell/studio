@@ -309,8 +309,11 @@ export interface TypeAction extends TimingOffsets {
   lines: string[];
   /** front: foreground kinetic type, every line in front in a band over the chest, small lines and big ones */
   style?: "front";
-  /** style=front: the big lines (indexes); the rest are small */
+  /** style=front: the big lines (indexes); the rest are small. Otherwise the *starred* key line, which tight
+   *  framing's word look puts behind the head */
   hero?: number[];
+  /** tight framing: lines keeps the block layout instead of the word look */
+  look?: "lines";
   place?: TypePlace;
   /** every line's entrance; without it the block's biggest line pops and the rest wipe */
   in?: TypeEntrance;

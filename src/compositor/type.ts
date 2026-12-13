@@ -15,7 +15,8 @@
 //
 // Lines hold to the block's end, then the block fades out over 0.15 s.
 import type { BlockLayout, FaceBox, PlacedLine, Place, ShapedLine } from "./type-layout";
-import { layoutBlock, layoutFront } from "./type-layout";
+import { layoutBlock, layoutFront, tightFraming } from "./type-layout";
+import { layoutWord } from "./type-word";
 import type { MatteGrid } from "./type-matte";
 import type { DrawOp, Rect, Sources, TextOp } from "./types";
 import type { LayerEntry } from "../types/composition";
@@ -28,10 +29,14 @@ export interface TypeProps {
   lines: TypeLinePlan[];
   /** front: foreground kinetic type (./type-layout.ts layoutFront) */
   style?: "front";
-  /** style=front: the big lines */
+  /** style=front: the big lines; otherwise the starred key line (tight framing's word look puts it behind) */
   hero?: number[];
+  /** tight framing: "lines" keeps the block's own layout (no word look) */
+  look?: "lines";
   /** per line, from `studio-render --shape` (stamped before the draw list is written) */
   shaped?: ShapedLine[];
+  /** the same lines in TYPE_FONTS.word, for tight framing's word look (./type-word.ts) */
+  shapedWord?: ShapedLine[];
   faces?: Record<string, TypeFaceSample[]>;
   place?: Place;
   in?: Entrance;
@@ -54,7 +59,13 @@ export const TYPE_FONTS: Record<string, { file: string; trackingEm: number; word
   /** style=front: a geometric sans, Bold for the small lines, Black for the big ones, at their own spacing */
   frontSmall: { file: "Montserrat-Bold.ttf", trackingEm: 0, wordSpaceEm: 0.26 },
   frontHero: { file: "Montserrat-Black.ttf", trackingEm: -0.01, wordSpaceEm: 0.24 },
+  /** tight framing's word look (R14's G and H): a heavy geometric sans at an open, even spacing */
+  word: { file: "Montserrat-Black.ttf", trackingEm: 0.01, wordSpaceEm: 0.26 },
 };
+
+/** Whether a block gets its lines shaped in TYPE_FONTS.word too (it may land in tight framing). */
+export const wantsWordLook = (p: TypeProps): boolean =>
+  p.style !== "front" && p.look !== "lines" && !!p.behind?.includes("person") && !p.gap;
 
 /** The font of line `i` of a block. */
 export function typeLineFont(p: TypeProps, i: number): (typeof TYPE_FONTS)[string] {
@@ -150,15 +161,25 @@ export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | und
   const matte = g
     ? { w: g.w, h: g.h, cell: g.cell, frames: g.frames.map((f) => new Uint8Array(Buffer.from(f, "base64"))) }
     : undefined;
+  const place = p.place ?? "auto";
+  const behindOk = !!p.behind?.includes("person");
+  const word =
+    p.style !== "front" &&
+    wantsWordLook(p) &&
+    p.shapedWord?.length === p.lines.length &&
+    tightFraming(faces, c.width, c.height, place, behindOk).tight
+      ? layoutWord(p.shapedWord, p.hero ?? [], faces, c.width, c.height, TYPE_FONTS.word.file, matte)
+      : undefined;
   const lay =
-    p.style === "front"
+    word ??
+    (p.style === "front"
       ? layoutFront(p.shaped, p.hero ?? [], faces, c.width, c.height, p.nudge)
-      : layoutBlock(p.shaped, faces, c.width, c.height, p.place ?? "auto", !!p.behind?.includes("person"), {
+      : layoutBlock(p.shaped, faces, c.width, c.height, place, behindOk, {
           matte,
           occlude: p.occlude,
           gap: p.gap,
           nudge: p.nudge,
-        });
+        }));
   layouts.set(entry, lay);
   if (process.env.STUDIO_TYPE_DEBUG)
     console.error(
@@ -197,6 +218,8 @@ export function typeOps(
   const p = entry.props as unknown as TypeProps;
   const lay = typeLayout(entry, c);
   if (!lay || !p.shaped) return [];
+  // the word look's lines are shaped in its own font
+  const shapedLines = lay.font && p.shapedWord ? p.shapedWord : p.shaped;
   const front = p.style === "front";
   const color = p.color ?? TYPE_COLOR;
   const exit = clamp01((entry.endMs - tMs) / 1000 / E.exitS);
@@ -206,7 +229,7 @@ export function typeOps(
   const biggest = lay.lines.reduce((b, L, i) => (L.capH > lay.lines[b].capH ? i : b), 0);
   p.lines.forEach((plan, li) => {
     const L = lay.lines[li];
-    const s = p.shaped![li];
+    const s = shapedLines[li];
     if (!L || !s) return;
     const entrance: Entrance = front
       ? p.hero?.includes(li)
@@ -214,7 +237,7 @@ export function typeOps(
         : "reveal"
       : (p.in ?? (li === biggest && lay.lines.length > 1 ? "pop" : "wipe"));
     const onset = front ? E.frontOnsetS : E.onsetS;
-    const font = typeLineFont(p, li).file;
+    const font = lay.font ?? typeLineFont(p, li).file;
     const words = wordGlyphs(s);
     // the units that enter on their own: the line, or each word on its spoken time
     const units =
@@ -358,7 +381,7 @@ export function typeOps(
   }
 
   function shapedOf(L: PlacedLine): ShapedLine | undefined {
-    return p.shaped![lay!.lines.indexOf(L)];
+    return shapedLines[lay!.lines.indexOf(L)];
   }
   function inkRight(L: PlacedLine, i: number): number | undefined {
     const g = shapedOf(L)?.glyphs[i];

@@ -410,7 +410,9 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
   if (written.length > 5) throw new Error(`type takes at most 5 lines, got ${written.length}: "${args._target}"`);
   const style = oneOf(args, "style", ["front"] as const, "type");
   if (style === "front") return frontTypeFromArgs(anchor, args, written);
-  const lines = written;
+  // a *starred* line is the key line: tight framing's word look puts it behind, the rest small in front
+  const starred = written.map((l) => /^\*.*\*$/.test(l) && l.length > 2);
+  const lines = written.map((l, i) => (starred[i] ? l.slice(1, -1).trim() : l));
   const place = oneOf(args, "place", ["auto", "above", "behind", "below"] as const, "type");
   return {
     anchor,
@@ -418,6 +420,8 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
     lines,
     ...definedOnly({
       place,
+      hero: starred.some(Boolean) ? starred.flatMap((s, i) => (s ? [i] : [])) : undefined,
+      look: oneOf(args, "look", ["lines"] as const, "type"),
       // a line over the head goes behind the speaker (docs/layers.md); a written behind= replaces this
       behind: place === "above" || place === "below" ? undefined : ["person"],
       in: oneOf(args, "in", TYPE_ENTRANCES, "type"),
@@ -440,7 +444,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
  * big lines' entrance). Nothing goes behind the person, so no matte is made.
  */
 function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Action {
-  for (const k of ["place", "font", "occlude", "gap", "behind"])
+  for (const k of ["place", "font", "occlude", "gap", "behind", "look"])
     if (args[k] !== undefined) throw new Error(`type style=front sets its own ${k}=; leave it out`);
   const starred = written.map((l) => /^\*.*\*$/.test(l) && l.length > 2);
   const lines = written.map((l, i) => (starred[i] ? l.slice(1, -1).trim() : l));

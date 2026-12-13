@@ -95,6 +95,8 @@ Each line enters as its first word is spoken.
 | `shadow=`               | a soft drop shadow (0.05 em blur, 0.025 em down) in this colour; `shadow=on` is black at 55%. The reference uses only a faint one, over a plain wall                              |
 | `occlude=more` / `less` | let the person hide more (30–55%) or less (5–25%) of a behind line than the default 15–40%                                                                                        |
 | `gap=head`              | in a tight framing, a behind line of two words or more goes smaller and opens its word gap round the head (below)                                                                 |
+| `*LINE*`                | a starred line is the block's key line: in a tight framing the word look puts it behind the head and the rest small in front (below)                                              |
+| `look=lines`            | in a tight framing, keep the block layout instead of the word look                                                                                                                |
 | `nudge=`                | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.05,0/0,-0.02"` (an empty part leaves a line where it is)                              |
 | `behind=`               | the mattes a behind line goes behind ([layers.md](layers.md)). It defaults to `person` except with `place=above` or `below`                                                       |
 
@@ -139,6 +141,68 @@ baseline, with the entrance state at that frame (opacity, blur, stretch and wipe
 marked `behind: [person]`, so the person's occluder follows them.
 
 ## Tight framing
+
+**The default in a tight framing is the word look** (below, `src/compositor/type-word.ts`). The block layout this
+section goes on to describe is what `look=lines` and `gap=head` get.
+
+### The word look: one big word through the face
+
+Adam's pick from R14's close-framing references
+(`~/sandbox/studio-next/share/close-framing-reference-sheet.jpg`,
+`~/para/projects/studio-next/research/r14-close-framing-reference.md`) was G and H, reelkalakaar's TE[X]T and
+CAP[C]UT. They are the most readable, because the head takes one letter the word doesn't need. E (a word gap
+round the head) and F (a big condensed word with a stroke) are acceptable but less easy to read. The word look
+follows G and H, with E as the fallback:
+
+- **G, one word through the face.** The key line goes behind in Montserrat Black (`TYPE_FONTS.word`, white, no
+  outline). That is the starred line, or else whichever one-word line, or two-word line of 9 letters or fewer,
+  sits best. It is sized to 92% of the frame's width, with the cap at most 36% of the frame's height. Its centre
+  is searched from 0.4 face heights above the face top to 0.55 below, which is forehead to eye level, and across
+  the frame. Each spot is judged on the worst of the six sampled matte frames.
+- **The rules a G spot must pass:**
+  - 6–25% of the ink hidden, aiming for 10–20%.
+  - At most one letter more than half hidden. It must be inside a word of 4+ letters, never a word's first or
+    last letter, and never the word's only vowel.
+  - Every other letter at most 35% hidden.
+  - The line's first and last letters at most 5% hidden.
+  - A word under 4 letters at most 12% hidden.
+  - Among passing spots, a smaller word costs, and so does a taken letter far from the middle of its word.
+- **E, the fallback for a two-word line** (each word at most 8 letters). The cap is 14–26% of the frame's height,
+  centred from the eyes to the chin. The gap is at least the head's extent over the block, and at least 1.0× the
+  person's median width in that band of rows. It is centred on the head, and no ink is hidden (2% at most).
+- **Neither fits:** the whole block goes in front (`style=front`'s layout, with the key line big).
+- **The rest of the block** goes small in front, at the bottom (`style=front`'s layout for the small lines). The
+  key line stays above it.
+- **For a feedback sheet,** `STUDIO_TYPE_WORD="look=G"` or `"look=E"` forces a look (its best spot, even past
+  the rules), and any number key of `WORD` can be replaced the same way.
+
+**On the temporal intro** (`masked-type-v3.jpg`, `masked-type-temporal-v3-720p.mp4` in
+`~/sandbox/studio-next/share/`):
+
+| Moment | Chosen            | Hidden | Cap (of H) | Taken letter                              |
+| ------ | ----------------- | ------ | ---------- | ----------------------------------------- |
+| 1      | G: DATA           | 20%    | 36%        | A(2)                                      |
+| 2      | G: GREAT          | 22%    | 32%        | E(3)                                      |
+| 3      | E: RAN \_\_\_ IT  | 1%     | 17%        | none; the gap is 1.19× the person's width |
+| 4      | front             | –      | –          | –                                         |
+| 5      | E: MAKE \_\_\_ IT | 1%     | 14%        | none; 1.24×                               |
+
+The G candidates that fail:
+
+- AGAIN: 28% hidden.
+- CONFLICTS and RERUNNABLE: at their width-fitted size the head takes 3 letters.
+- KEY: a word that short is never hidden.
+
+**Limits.**
+
+- Our head is about 30% of the frame's width, against about 13% in G and H. So only a short word, set huge, loses
+  just one letter, and even then the letters either side are clipped.
+- The vowel rule is a heuristic, not a dictionary check.
+- White type over a bright sky has little contrast (DATA). G and H were shot against dark rooms.
+- The gap is static over the block, so E's gap is wider than the head on most frames.
+- F (condensed with a stroke) is not implemented: no condensed sans is bundled.
+
+### The block layout (`look=lines`)
 
 R13 was measured on Oren John's framing. In the temporal-video selfie the face is 40–50% of the frame's height
 and its top is 15–30% down from the top edge. A behind line can't sit 0.1–0.5 face heights above the face there.

@@ -22,19 +22,21 @@ describe("VERB_REGISTRY", () => {
           ? { title: "t" }
           : {
               _target:
-                verb === "slide"
-                  ? "7"
-                  : verb === "click"
-                    ? "1"
-                    : verb === "step"
-                      ? "approve"
-                      : verb === "switch"
-                        ? "fade"
-                        : verb === "sync"
-                          ? "1.5"
-                          : verb === "focus"
-                            ? "50% 50%"
-                            : "test.png",
+                verb === "chart"
+                  ? "bar A=1 / B=2"
+                  : verb === "slide"
+                    ? "7"
+                    : verb === "click"
+                      ? "1"
+                      : verb === "step"
+                        ? "approve"
+                        : verb === "switch"
+                          ? "fade"
+                          : verb === "sync"
+                            ? "1.5"
+                            : verb === "focus"
+                              ? "50% 50%"
+                              : "test.png",
             };
       const action = def.toAction(anchor, args);
       expect(action.verb).toBe(verb);
@@ -49,19 +51,21 @@ describe("VERB_REGISTRY", () => {
           ? { title: "t" }
           : {
               _target:
-                verb === "slide"
-                  ? "7"
-                  : verb === "click"
-                    ? "1"
-                    : verb === "step"
-                      ? "approve"
-                      : verb === "switch"
-                        ? "fade"
-                        : verb === "sync"
-                          ? "1.5"
-                          : verb === "focus"
-                            ? "50% 50%"
-                            : "x",
+                verb === "chart"
+                  ? "bar A=1 / B=2"
+                  : verb === "slide"
+                    ? "7"
+                    : verb === "click"
+                      ? "1"
+                      : verb === "step"
+                        ? "approve"
+                        : verb === "switch"
+                          ? "fade"
+                          : verb === "sync"
+                            ? "1.5"
+                            : verb === "focus"
+                              ? "50% 50%"
+                              : "x",
             };
       const action = def.toAction(anchor, { ...args, pad: "-0.2", dur: "2" }) as unknown as Record<string, unknown>;
       expect(action.padStart, verb).toBeUndefined();

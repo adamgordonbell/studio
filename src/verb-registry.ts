@@ -5,6 +5,7 @@
  * Pure data — no heavy dependencies.
  */
 
+import { chartFromArgs } from "./verbs-chart";
 import type {
   Action,
   AnchorRef,
@@ -577,6 +578,17 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     maxDurationMs: 6000,
     occupies: ["text"],
     toAction: typeFromArgs,
+  },
+  // animated bar and line charts (docs/charts.md, ./verbs-chart.ts): native engine only. A chart holds until its
+  // range anchor ends (or dur=); a point anchor gets 6 s, as long as it takes to draw on and read.
+  chart: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 9,
+    maxDurationMs: 20000,
+    defaultDurationMs: 6000,
+    occupies: ["text"],
+    toAction: chartFromArgs,
   },
   confetti: {
     planning: "duration",

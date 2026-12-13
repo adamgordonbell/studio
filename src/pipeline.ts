@@ -4,6 +4,7 @@
 import { ffprobe } from "./lib/ffprobe-memo";
 import { snapToSeams } from "./compiler/seam-snap";
 import { foldShotSyncs, stampLiveShots, stampShotLengths, stampShotZooms, videoLengthMs } from "./compiler/shot-sync";
+import { stampChartData } from "./compiler/chart-data";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { parse, ParseError } from "./compiler/parse";
@@ -299,6 +300,8 @@ function compilePipeline(
     ast.videos.map((v) => ({ ...v, faces: faceSamplesMap[v.name ?? "default"] })),
   );
   stampShotZooms(compilerTimeline.phrases, projectDir);
+  // charts whose data is a CSV next to the script (docs/charts.md)
+  stampChartData(compilerTimeline.phrases, projectDir);
 
   // Resolve per-video masks: read .json files into structured data, keep .webm as paths.
   const rawMasks = compilerTimeline.rawMasks;

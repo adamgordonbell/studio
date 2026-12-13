@@ -317,7 +317,7 @@ Common timing parameters across verbs: `pad` (shift timing), `dur` (explicit dur
 
 | Takes       | Verbs                                                                                                                                                                                                                                                                                                                                                |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pad`+`dur` | the overlays the planner gives a duration: `shot`, `graphic`, `img`, `overlay`, `name-card`, `lower-third`, `info-card`, `title`, `type`, `confetti`, `speedometer`, `title-card`, `sequence`, `compare`, `transition`, `stack`, `jump-hold` (and the aliases `fullscreen`, `card`)                                                                  |
+| `pad`+`dur` | the overlays the planner gives a duration: `shot`, `graphic`, `img`, `overlay`, `name-card`, `lower-third`, `info-card`, `title`, `type`, `chart`, `confetti`, `speedometer`, `title-card`, `sequence`, `compare`, `transition`, `stack`, `jump-hold` (and the aliases `fullscreen`, `card`)                                                                  |
 | `pad` only  | verbs whose end is someone else's: `LIST`, `list`, `list-section-intro`, `definition`, `gauge`, `sfx`, `sync`, `focus`, `beat`, `jump` (its pop length is the planner's), the deck verbs `slide`, `step` and `click`, and every persistent directive as an anchored cue (`camera`, `active`, `switch`, `captions`, `caption-style`, `theme`, `logo`) |
 | neither     | `badge` — it marks a word in the captions and has no time of its own                                                                                                                                                                                                                                                                                 |
 
@@ -440,6 +440,7 @@ I have to catch a plane back to **Toronto**
 | `speedometer`                  | `value=`                                                                                                                                                                                                |
 | `transition`                   | over a jump cut inside one shot: `type=` (`iris`, the default; `dip`; `gradient`), `colors=`                                                                                                            |
 | `list-section-intro "<title>"` | a full-frame section heading before a list                                                                                                                                                              |
+| `chart bar "<A=1 / B=2>"`      | an animated bar or line chart (`chart line`), beside the head or `place=full`; `highlight=` a row on a spoken word (`at=`), data inline or a CSV ([charts.md](charts.md)) |
 
 ## Global directives
 

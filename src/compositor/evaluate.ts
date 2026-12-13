@@ -61,6 +61,7 @@ import { shotClock, shotFade, shotFocus, shotSlideX, shotZoomScale } from "./sho
 import { STACK_CARD, stackBackground, stackCardAt, stackCards, stackCardSize, stackOpacity } from "./stack-geometry";
 import { fullFrameCamera } from "./video-geometry";
 import { typeOps } from "./type";
+import { chartOps } from "./chart";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import { mouthAt, type MouthTrack } from "./mouth";
@@ -105,6 +106,8 @@ type Props = Record<string, unknown>;
 
 /** Components evaluate() turns into draw ops, and audio (a track, not an op). */
 export const SUPPORTED = new Set(["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type"]);
+// animated bar and line charts (./chart.ts)
+SUPPORTED.add("chart");
 
 // --- time ---
 
@@ -1059,6 +1062,23 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
             ),
         };
         ops.push(...typeOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
+        return;
+      }
+      if (entry.component === "chart") {
+        // animated charts (./chart.ts): laid out once per chart beside the face the pictures under it show
+        if (!withType || !localFrame(entry, frame, fps)) return;
+        const cctx = {
+          width: composition.width,
+          height: composition.height,
+          fps,
+          sources: ctx.sources,
+          accent: composition.theme.accent,
+          picturesAt: (n: number) =>
+            frameOps(composition, n, ctx, false).ops.filter(
+              (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
+            ),
+        };
+        ops.push(...chartOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), cctx));
         return;
       }
       const fn = ENTRY_OPS[entry.component];

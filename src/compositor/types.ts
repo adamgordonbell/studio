@@ -391,7 +391,33 @@ export interface TextOp {
   behind?: string[];
 }
 
-export type Op = DrawOp | FillOp | CaptionOp | OccluderOp | TextOp;
+/**
+ * A polyline or polygon in layout px (a chart's line, the area under it: ./chart.ts). The planner has already
+ * smoothed and trimmed it, so the renderer only strokes or fills the points it is given (renderer/src/path.rs).
+ */
+export interface PathOp {
+  kind: "path";
+  z: number;
+  layer: string;
+  component: string;
+  entry: number;
+  /** x, y, x, y, … in layout px */
+  points: number[];
+  /** close the shape (a filled area) */
+  closed?: boolean;
+  /** a stroke along the points: round caps and joins, `width` layout px */
+  stroke?: { color: string; width: number };
+  /** fill the shape: a flat colour, or a vertical ramp from `color` at y0 to `color2` at y1 (clamped beyond) */
+  fill?: { color: string; gradient?: { y0: number; y1: number; color2: string } };
+  /** a Gaussian blur of the whole path, sigma in layout px (a glow drawn under the line) */
+  blur?: number;
+  opacity: number;
+  layers?: OpLayer[];
+  /** the mattes it sits behind (see DrawOp.behind) */
+  behind?: string[];
+}
+
+export type Op = DrawOp | FillOp | CaptionOp | OccluderOp | TextOp | PathOp;
 
 export interface DrawList {
   frame: number;

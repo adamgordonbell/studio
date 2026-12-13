@@ -37,6 +37,7 @@ import { VERB_REGISTRY, COMPONENT_TO_VERB, PIP_ENTER_MS, PIP_EXIT_MS } from "../
 import { LAYOUT_HANDOFF } from "./policy";
 import { planCaptionPages } from "./captions";
 import { timeTypeWords, typeFaces } from "./type-block";
+import { chartProps } from "./chart-block";
 import { DEFAULT_THEME, THEME_PRESETS } from "../themes";
 
 // --- Sibling modules ---
@@ -198,6 +199,10 @@ function emitOverlayEntries(ctx: PlanContext): OverlayEntry[] {
         faces: typeFaces(ctx.faceSamplesByPath, action.startMs, endMs),
       });
     }
+
+    // charts: the faces to stand beside, and when the highlight lands (./chart-block.ts)
+    if (action.verb === "chart")
+      Object.assign(rest, chartProps(rest, ctx.timeline.tokens, ctx.faceSamplesByPath, action.startMs, endMs));
 
     // A kit graphic that leaves part of the frame for the host claims that part for the video.
     const host = (rest as { host?: { side: "left" | "right"; widthFrac: number } }).host;

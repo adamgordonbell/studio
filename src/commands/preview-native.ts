@@ -9,7 +9,9 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sourcesIn } from "../compositor/evaluate";
+import { shapeChartBlocks } from "../compositor/chart-shape";
 import { span } from "../lib/trace";
+import { nativeBinary } from "../render/native";
 import { getOutDir, publicDirFor } from "../paths";
 import { previewProxies } from "../render/preview-proxy";
 import { PreviewList, type PreviewUpdate } from "../render/preview-list";
@@ -59,6 +61,10 @@ function updatePreviewList(
 ): PreviewUpdate {
   const propsPath = propsFor(projectDir, "proxy");
   const composition = JSON.parse(readFileSync(propsPath, "utf-8")) as Composition;
+  // charts draw text the renderer shapes first, as a render does (src/render/native.ts, docs/charts.md)
+  span("shape charts", () => {
+    shapeChartBlocks(composition, nativeBinary(ROOT), path.join(ROOT, "src", "renderer", "fonts"));
+  });
   const f = files(outDir);
   const u = span("preview draw list", () => list.update({ composition, decks: {} }));
   const proxies = opts.previewProxy

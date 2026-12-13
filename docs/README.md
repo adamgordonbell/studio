@@ -85,6 +85,7 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | [native-renderer-parity.md](native-renderer-parity.md) | The native renderer against Remotion: sample frames of every real composition, full renders, what a native render does differently, the parity harness |
 | [native-renderer-coverage.md](native-renderer-coverage.md) | What the real compositions use, what the draw list covers, and how each variant scores against Remotion |
 | [transitions.md](transitions.md) | Camera switches and PiP transitions: behaviour, timing, motion blur (notation is in msm-spec) |
+| [charts.md](charts.md) | Animated bar and line charts: data inline or from a CSV, draw-on, a highlight on a spoken word, beside the head or full frame |
 | [descript/docs/](../descript/docs/) | Descript integration — edit maps, transcription, CRDT editing, sync workflow |
 
 ## Operations & reference

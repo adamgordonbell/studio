@@ -52,8 +52,9 @@ export function extractSpokenWords(script: string): string[] {
   // Handle inline rewrites [spoken|shown] → extract "spoken"
   text = text.replace(/\[([^|]*)\|[^\]]*\]/g, "$1");
 
-  // Strip bold markers and code markers
+  // Strip bold markers, code markers and *keyword* stars
   text = text.replace(/\*\*/g, "");
+  text = text.replace(/\*/g, "");
   text = text.replace(/`/g, "");
 
   return text.split(/\s+/).filter((w) => w.length > 0);

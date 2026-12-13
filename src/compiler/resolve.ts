@@ -3,6 +3,7 @@
 
 import { MATTE_NAMES } from "../compositor/matte";
 import type { CompilerTimeline, Phrase, Token, Anchor, Action, Directives, CameraDirective } from "../types/timeline";
+import { parseDepthMove, PUSH_AMOUNT } from "../types/timeline";
 import type { ScriptAST, AudioSegment, VideoDeclaration, CueNode } from "./ast";
 import { VERB_REGISTRY, applyVerbAlias, parseCueArgs, verbKey } from "../verb-registry";
 import type { Args, VerbDef } from "../verb-registry";
@@ -30,6 +31,8 @@ interface ExtractedWord {
   italicGroupId?: number;
   underlineGroupId?: number;
   codeGroupId?: number;
+  /** Inside a `*star*` range: a keyword in the captions (no anchor) */
+  keyword?: boolean;
   /** True for the first word of a rewrite segment */
   isRewriteAnchor?: boolean;
 }
@@ -38,6 +41,20 @@ interface ExtractedWord {
 type ExplicitIndexMap = Map<number, number>;
 
 const REMOVED_DIRECTIVES = new Set(["panel", "heading", "source"]);
+
+/**
+ * A word's `*keyword*` stars: a star before it opens a keyword range, a star after it (before any closing
+ * punctuation: `*Malcolm*.`) closes one. The word comes back without them. `**` is bold and never reaches here.
+ */
+export function keywordStars(raw: string): { word: string; open: boolean; close: boolean } {
+  let word = raw;
+  const open = word.startsWith("*");
+  if (open) word = word.slice(1);
+  const m = /\*([^\w*]*)$/.exec(word);
+  const close = m !== null;
+  if (m) word = word.slice(0, m.index) + m[1];
+  return { word, open, close };
+}
 
 function extractWordsFromSegments(
   segments: AudioSegment[],
@@ -59,6 +76,8 @@ function extractWordsFromSegments(
   let lastClosedBoldGroupId: number | undefined;
   // Track whether we've seen the first word for each open range group
   const firstWordSeen = new Set<number>();
+  // a `*keyword*` range: single stars around one or more words (the grammar leaves single stars in the text)
+  let inKeyword = false;
 
   for (const seg of segments) {
     switch (seg.type) {
@@ -99,7 +118,14 @@ function extractWordsFromSegments(
       case "text": {
         lastClosedBoldGroupId = undefined;
         const rawWords = seg.value.split(/\s+/).filter((w) => w.length > 0);
-        for (const w of rawWords) {
+        for (const raw of rawWords) {
+          if (/^\*+$/.test(raw)) continue; // a star standing alone (`5 * 3`) is not a keyword's
+          const star = keywordStars(raw);
+          const w = star.word;
+          if (star.open) inKeyword = true;
+          const keyword = inKeyword;
+          if (star.close) inKeyword = false;
+          if (w === "") continue;
           const anchorForGroupIds: number[] = [];
           if (inBold && !firstWordSeen.has(boldGroupId!)) {
             firstWordSeen.add(boldGroupId!);
@@ -120,6 +146,7 @@ function extractWordsFromSegments(
             italicGroupId: inItalic ? italicGroupId : undefined,
             underlineGroupId: inUnderline ? underlineGroupId : undefined,
             codeGroupId: inCode ? codeGroupId : undefined,
+            ...(keyword ? { keyword: true } : {}),
           });
         }
         break;
@@ -220,6 +247,8 @@ function stampTiming(action: Action, verb: string, reg: VerbDef, args: Args): vo
  */
 export function behindOf(verb: string, raw: string | undefined): string[] | undefined {
   if (raw === undefined) return undefined;
+  // behind=none: in front, for a verb that goes behind by itself (collage)
+  if (raw.trim() === "none") return [];
   const names = [...new Set(raw.split(",").map((s) => s.trim()))].filter(Boolean);
   const unknown = names.filter((n) => !MATTE_NAMES.includes(n));
   if (!names.length || unknown.length)
@@ -255,7 +284,8 @@ function toAction(parsed: ParsedAction): Action | null {
   const { sfx: sfxArg, ...args } = parsed.args;
   const action = reg.toAction(parsed.anchor, args);
   stampTiming(action, parsed.verb, reg, args);
-  const behind = behindOf(parsed.verb, args.behind);
+  // a verb with its own behind= (photo-card's line numbers) reads it itself
+  const behind = reg.ownBehind ? undefined : behindOf(parsed.verb, args.behind);
   const sfx = sfxArg !== undefined ? sfxSetting(sfxArg, parsed.verb) : undefined;
   // any verb can carry these: the planner copies an action's fields onto its entry's props, where evaluate() and
   // the sound cues (src/sfx/cues.ts) read them
@@ -274,15 +304,19 @@ function parseCamera(value: string): CameraDirective {
     ...(sfxMatch ? { sfx: sfxSetting(sfxMatch[1], "camera") } : {}),
   };
 
-  if (value.startsWith("slowZoom")) {
+  // `camera push` is `camera slowZoom breathe=off`, 6% unless amount= says otherwise (docs/parallax.md)
+  const push = /^push(\s|$)/.test(value);
+  if (value.startsWith("slowZoom") || push) {
     const amountMatch = /amount=(\d+\.?\d*)/.exec(value);
     const breatheMatch = /breathe=(on|off)/.exec(value);
     const periodMatch = /period=(\d+\.?\d*)/.exec(value);
+    const depth = parseDepthMove((k) => new RegExp(`(?:^|\\s)${k}=(\\S+)`).exec(value)?.[1]);
     return {
       preset: "slowZoom",
-      ...(amountMatch ? { amount: parseFloat(amountMatch[1]) } : {}),
-      ...(breatheMatch ? { breathe: breatheMatch[1] === "on" } : {}),
+      ...(amountMatch ? { amount: parseFloat(amountMatch[1]) } : push ? { amount: PUSH_AMOUNT } : {}),
+      ...(push ? { breathe: false } : breatheMatch ? { breathe: breatheMatch[1] === "on" } : {}),
       ...(periodMatch ? { period: parseFloat(periodMatch[1]) } : {}),
+      ...(depth ? { depth } : {}),
       ...extras,
     };
   }
@@ -391,6 +425,7 @@ function matchWordsToTranscript(
           endMs: cap.endMs + globalOffset,
           ...(word.boldGroupId != null ? { emphasis: true } : {}),
           ...(word.codeGroupId != null ? { code: true } : {}),
+          ...(word.keyword ? { keyword: true } : {}),
         });
 
         // Create one anchor per range group that this word is the first of

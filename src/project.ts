@@ -114,6 +114,19 @@ export function brandOf(projectDir: string): string {
   return m ? m[1] : "default";
 }
 
+/**
+ * The project's accent colour: `accent:` in studio.yaml (`accent: "#FFC400"`), laid over the theme's accent for
+ * the whole project: caption keywords, the spoken word, and anything else drawn in the accent. Undefined when it
+ * names none (or the project is an old-layout one).
+ */
+export function accentOf(projectDir: string): string | undefined {
+  if (!isNewLayout(projectDir)) return undefined;
+  const m = /^accent:\s*(?:"([^"]+)"|'([^']+)'|([^\s#]+))/m.exec(
+    readFileSync(path.join(projectDir, STUDIO_YAML), "utf-8"),
+  );
+  return m ? (m[1] ?? m[2] ?? m[3]) : undefined;
+}
+
 /** What a recording is: a camera's picture is graded at render (src/tools/grade.ts), a screen's never. */
 export type RecordingKind = "camera" | "screen";
 
@@ -203,7 +216,13 @@ export function resolveScriptPaths(ast: ScriptAST, projectDir: string): ScriptAS
     for (const item of b.items) {
       const cues = item.type === "cue" ? [item] : item.cues;
       for (const c of cues) {
-        if (takesMedia(c.verb)) {
+        if (c.verb === "collage") {
+          // every image before the first key=value
+          const parts = c.rawArgs.trim().split(/\s+/);
+          const k = parts.findIndex((x) => x.includes("="));
+          const n = k < 0 ? parts.length : k;
+          c.rawArgs = [...parts.slice(0, n).map((x) => resolveMedia(projectDir, x)), ...parts.slice(n)].join(" ");
+        } else if (takesMedia(c.verb)) {
           const m = /^(\S+)(.*)$/s.exec(c.rawArgs.trim());
           if (m && !m[1].includes("=")) c.rawArgs = resolveMedia(projectDir, m[1]) + m[2];
         }

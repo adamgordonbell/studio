@@ -61,6 +61,18 @@ pub enum Effect {
         stage: String,
         group: Option<String>,
     },
+    /// a whip's or zoom's sub-frame motion blur over the ops of its group (smear.rs)
+    Smear {
+        group: String,
+        kind: String,
+        samples: u32,
+        dx: Option<f32>,
+        dy: Option<f32>,
+        cx: Option<f32>,
+        cy: Option<f32>,
+        amount: Option<f32>,
+        lift: Option<f32>,
+    },
 }
 
 /// src/compositor/types.ts LookEffect
@@ -79,6 +91,8 @@ pub struct Look {
     /// a .cube file under --public
     pub lut: Option<String>,
     pub lut_mix: Option<f32>,
+    /// 0..1: darkens toward the edges of the drawn part (look.sksl)
+    pub vignette: Option<f32>,
 }
 
 /// src/compositor/types.ts TeethEffect: `mouth` is x, y pairs in the source's pixels, a closed curve
@@ -137,10 +151,29 @@ pub struct Picture {
     pub rotation: Option<f32>,
     #[serde(default)]
     pub still: bool,
+    /// decoded to its time but not drawn: a recording under something that covers the frame (a photo card), kept
+    /// decoding so it is ready when it shows again
+    #[serde(default)]
+    pub decode_only: bool,
     /// a second clip, in the op's own unrotated space
     pub clip: Option<RoundClip>,
     #[serde(default)]
     pub layers: Vec<OpLayer>,
+    /// the picture's edges faded out, each this fraction of its width or height (a zoomed screenshot whose lines
+    /// run on past its edge)
+    pub fade: Option<EdgeFade>,
+}
+
+#[derive(Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct EdgeFade {
+    #[serde(default)]
+    pub left: f32,
+    #[serde(default)]
+    pub right: f32,
+    #[serde(default)]
+    pub top: f32,
+    #[serde(default)]
+    pub bottom: f32,
 }
 
 /// An opacity layer consecutive ops are drawn into together (CSS opacity on a container), outermost first on an op.
@@ -237,6 +270,16 @@ pub struct MatteRef {
     pub src: String,
     pub src_time_ms: f64,
     pub crop: R,
+    /// layout px the matte's edge moves out (dilate, > 0) or in (erode, < 0) before use (docs/parallax.md)
+    #[serde(default)]
+    pub grow: f32,
+    /// a Gaussian blur on the matte after `grow`, sigma in layout px
+    #[serde(default)]
+    pub feather: f32,
+    /// the matte is a still image (a near object's static mask, or a photo card's grey PNG), read like a still
+    /// picture, not decoded
+    #[serde(default)]
+    pub still: bool,
 }
 #[derive(Deserialize, Debug, Clone)]
 pub struct TextStroke {
@@ -248,6 +291,8 @@ pub struct TextShadow {
     pub color: String,
     pub sigma: f32,
     pub dy: f32,
+    #[serde(default)]
+    pub dx: f32,
 }
 /// A run of shaped glyphs with its entrance state (editorial type, type.rs; TextOp in src/compositor/types.ts).
 #[derive(Deserialize, Debug, Clone)]
@@ -269,6 +314,83 @@ pub struct TextRun {
     pub stretch: Option<[f32; 2]>,
     #[serde(default)]
     pub wipe: Option<[f32; 2]>,
+    /// the fill as a linear ramp from `color` at `from` to `gradient.color` at `to` (layout px)
+    #[serde(default)]
+    pub gradient: Option<TextGradient>,
+    #[serde(default)]
+    pub layers: Vec<OpLayer>,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct TextGradient {
+    pub color: String,
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct StrokeShadow {
+    pub color: String,
+    pub sigma: f32,
+    pub dy: f32,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct StrokePath {
+    pub points: Vec<f32>,
+    #[serde(default)]
+    pub widths: Option<Vec<f32>>,
+    pub width: f32,
+}
+/// Hand-drawn strokes, already trimmed to how far they are drawn (stroke.rs; StrokeOp in src/compositor/types.ts).
+#[derive(Deserialize, Debug, Clone)]
+pub struct Stroke {
+    pub paths: Vec<StrokePath>,
+    pub color: String,
+    pub opacity: f32,
+    #[serde(default)]
+    pub blend: Option<String>,
+    #[serde(default = "round")]
+    pub cap: String,
+    #[serde(default)]
+    pub shadow: Option<StrokeShadow>,
+    #[serde(default)]
+    pub layers: Vec<OpLayer>,
+}
+fn round() -> String {
+    "round".into()
+}
+
+#[derive(Deserialize, Debug, Clone)]
+pub struct PathStroke {
+    pub color: String,
+    pub width: f32,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct PathGradient {
+    pub y0: f32,
+    pub y1: f32,
+    pub color2: String,
+}
+#[derive(Deserialize, Debug, Clone)]
+pub struct PathFill {
+    pub color: String,
+    #[serde(default)]
+    pub gradient: Option<PathGradient>,
+}
+/// A polyline or polygon, already smoothed and trimmed (a chart's line and its area; path.rs, PathOp in
+/// src/compositor/types.ts).
+#[derive(Deserialize, Debug, Clone)]
+pub struct PathRun {
+    pub points: Vec<f32>,
+    #[serde(default)]
+    pub closed: bool,
+    #[serde(default)]
+    pub stroke: Option<PathStroke>,
+    #[serde(default)]
+    pub fill: Option<PathFill>,
+    #[serde(default)]
+    pub blur: Option<f32>,
+    #[serde(default = "one")]
+    pub opacity: f32,
     #[serde(default)]
     pub layers: Vec<OpLayer>,
 }
@@ -280,6 +402,8 @@ pub enum Op {
     Caption(Caption),
     Occluder(Occluder),
     Text(TextRun),
+    Stroke(Stroke),
+    Path(PathRun),
 }
 
 impl Op {
@@ -290,6 +414,8 @@ impl Op {
             Op::Fill(f) => &f.layers,
             Op::Caption(_) => &[],
             Op::Text(t) => &t.layers,
+            Op::Stroke(s) => &s.layers,
+            Op::Path(p) => &p.layers,
         }
     }
     /// The frame of a source this op shows: a picture's, or an occluder's own picture.
@@ -313,6 +439,8 @@ impl<'de> Deserialize<'de> for Op {
             "caption" => serde_json::from_value(v).map(Op::Caption),
             "occluder" => serde_json::from_value(v).map(Op::Occluder),
             "text" => serde_json::from_value(v).map(Op::Text),
+            "stroke" => serde_json::from_value(v).map(Op::Stroke),
+            "path" => serde_json::from_value(v).map(Op::Path),
             other => return Err(D::Error::custom(format!("unknown op kind \"{other}\""))),
         };
         r.map_err(D::Error::custom)
@@ -354,6 +482,26 @@ mod tests {
     }
 
     #[test]
+    fn a_path_is_points_with_a_stroke_or_a_fill() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[
+              {"kind":"path","z":9,"layer":"l","component":"chart","entry":0,"points":[0,0,10,5,20,0],
+               "stroke":{"color":"#A78BFA","width":6},"opacity":1,"layers":[{"id":"chart:l:0","opacity":0.5}]},
+              {"kind":"path","z":9,"layer":"l","component":"chart","entry":0,"points":[0,0,10,5,10,20,0,20],"closed":true,
+               "fill":{"color":"rgba(167,139,250,0.26)","gradient":{"y0":0,"y1":20,"color2":"rgba(167,139,250,0)"}},
+               "blur":4,"opacity":1}]}"##,
+        )
+        .unwrap();
+        let Op::Path(a) = &f.ops[0] else { panic!("not a path") };
+        assert_eq!(a.points.len(), 6);
+        assert!(a.stroke.is_some() && a.fill.is_none() && !a.closed);
+        assert_eq!(f.ops[0].layers()[0].id, "chart:l:0");
+        let Op::Path(b) = &f.ops[1] else { panic!("not a path") };
+        assert!(b.closed && b.fill.as_ref().unwrap().gradient.is_some());
+        assert_eq!(b.blur, Some(4.0));
+    }
+
+    #[test]
     fn an_occluder_is_its_picture_and_a_matte() {
         let f: Frame = serde_json::from_str(
             r##"{"frame":0,"tMs":0,"ops":[{"kind":"occluder","z":4,"layer":"pip","component":"pip","entry":2,
@@ -367,6 +515,52 @@ mod tests {
         assert_eq!(o.picture.opacity, 0.5);
         assert_eq!(o.matte.src, "a/h.person.0.mp4");
         assert_eq!(o.matte.crop.w, 1920.0);
+        assert!(!o.matte.still);
         assert!(f.ops[0].picture().is_some());
+    }
+
+    #[test]
+    fn a_whips_ops_carry_a_smear() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[{"z":0,"layer":"video","component":"video","entry":1,"src":"b.mp4",
+              "srcTimeMs":0,"srcFrame":0,"alpha":false,"crop":{"x":0,"y":0,"w":1920,"h":1080},
+              "dst":{"x":0,"y":0,"w":1920,"h":1080},"cornerRadius":{"rx":0,"ry":0},"opacity":1,
+              "effects":[{"type":"smear","group":"video:smear","kind":"linear","samples":20,"dx":-400,"dy":0,"lift":0.2}]}]}"##,
+        )
+        .unwrap();
+        let s = crate::smear::of(f.ops[0].picture().unwrap()).unwrap();
+        assert_eq!((s.radial, s.samples, s.dx, s.lift), (false, 20, -400.0, 0.2));
+    }
+
+    #[test]
+    fn a_photo_cards_occluder_has_a_still_matte() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[{"kind":"occluder","z":8,"layer":"cards","component":"photo-card","entry":0,
+              "src":"media/p.jpg","srcTimeMs":0,"srcFrame":0,"alpha":false,"still":true,"crop":{"x":0,"y":0,"w":1376,"h":768},
+              "dst":{"x":-96,"y":-54,"w":2112,"h":1188},"cornerRadius":{"rx":0,"ry":0},"opacity":1,"effects":[],
+              "layers":[{"id":"card-s1","opacity":0.5}],
+              "matte":{"name":"person","src":"out/analysis/a.person.still.png","srcTimeMs":0,"crop":{"x":0,"y":0,"w":1376,"h":768},"still":true}}]}"##,
+        )
+        .unwrap();
+        let Op::Occluder(o) = &f.ops[0] else { panic!("not an occluder") };
+        assert!(o.matte.still && o.picture.still);
+        assert_eq!(f.ops[0].layers()[0].opacity, 0.5);
+        // a still matte is no decode demand: draw.rs reads it once, as a still picture
+        let (mut d, mut m) = (Vec::new(), Vec::new());
+        assert_eq!(crate::layers::demands(&f, 1.0, &mut d, &mut m), vec![None]);
+        assert!(d.is_empty());
+    }
+
+    #[test]
+    fn a_photo_cards_line_has_a_gradient() {
+        let f: Frame = serde_json::from_str(
+            r##"{"frame":0,"tMs":0,"ops":[{"kind":"text","z":8,"layer":"cards","component":"photo-card","entry":0,
+              "font":"Montserrat-Black.ttf","size":200,"color":"#FFFFFF","glyphs":[40],"xs":[100],"y":500,"opacity":1,
+              "gradient":{"color":"#B4B4B4","from":[0,360],"to":[0,500]}}]}"##,
+        )
+        .unwrap();
+        let Op::Text(t) = &f.ops[0] else { panic!("not text") };
+        let g = t.gradient.as_ref().unwrap();
+        assert_eq!((g.color.as_str(), g.from, g.to), ("#B4B4B4", [0.0, 360.0], [0.0, 500.0]));
     }
 }

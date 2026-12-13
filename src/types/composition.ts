@@ -117,6 +117,8 @@ export interface SwitchEnter {
   dir?: SwitchDir;
   /** false: no motion blur on the moving frames (`> switch … blur=off`). */
   blur?: boolean;
+  /** whip, zoom: the brightness bump's peak, 0..1 (absent: the type's default). */
+  flash?: number;
   /** The handle: how much source runs before this entry's start inside the kept range it starts in
    *  (cuts=/edits=). The incoming half of the transition shows at most this much; unset = unbounded. */
   handleMs?: number;
@@ -156,6 +158,10 @@ export interface CaptionProps {
   pos?: string;
   /** a rounded box behind each page, sized to its text: dark (white type) or light (dark type) */
   plate?: "dark" | "light";
+  /** keywords= rules: which words are keywords besides `*star*` ones (bold, numbers) */
+  keywords?: ("bold" | "numbers")[];
+  /** pop=off: keywords keep their colour but don't pop when spoken */
+  pop?: boolean;
   regionKeys?: unknown;
   regionFromMs?: number;
 }

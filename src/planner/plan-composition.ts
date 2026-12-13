@@ -37,6 +37,9 @@ import { VERB_REGISTRY, COMPONENT_TO_VERB, PIP_ENTER_MS, PIP_EXIT_MS } from "../
 import { LAYOUT_HANDOFF } from "./policy";
 import { planCaptionPages } from "./captions";
 import { timeTypeWords, typeFaces } from "./type-block";
+import { TITLE_FAMILY, titleFamilyProps } from "./titles-block";
+import { timeCollage } from "./collage-block";
+import { chartProps } from "./chart-block";
 import { DEFAULT_THEME, THEME_PRESETS } from "../themes";
 
 // --- Sibling modules ---
@@ -70,12 +73,15 @@ interface PlanInput {
   height: number;
   /** The presets `> theme <name>` can name (src/theme-dirs.ts themePresets): Studio's own when not given. */
   presets?: Record<string, Theme>;
+  /** studio.yaml `accent:` (src/project.ts accentOf): the project's accent, over whatever the theme says. */
+  accent?: string;
 }
 
 // --- Plan context (accumulated state threaded through planning steps) ---
 
 interface PlanContext {
   presets?: Record<string, Theme>;
+  accent?: string;
   /** Seams the seam punch toggles at (stamped onto the host entries, PiP included). */
   seamsMs?: number[];
   timeline: Timeline;
@@ -198,6 +204,30 @@ function emitOverlayEntries(ctx: PlanContext): OverlayEntry[] {
         faces: typeFaces(ctx.faceSamplesByPath, action.startMs, endMs),
       });
     }
+    // a screenshot card placed beside the face (docs/callouts.md): the faces over its window, as type has them
+    if (action.verb === "screenshot")
+      Object.assign(rest, { faces: typeFaces(ctx.faceSamplesByPath, action.startMs, endMs) });
+
+    // image collage: when each image enters, and the faces to place the images around (./collage-block.ts)
+    if (action.verb === "collage") {
+      const c = rest as { images: string[]; at?: (string | undefined)[]; stagger?: number };
+      Object.assign(rest, {
+        images: timeCollage(c.images, c.at, c.stagger, ctx.timeline.tokens, action.startMs, endMs),
+        faces: typeFaces(ctx.faceSamplesByPath, action.startMs, endMs),
+      });
+      delete (rest as { at?: unknown }).at;
+    }
+
+    // stat counters, title cards and lower thirds: the faces to stand beside, and a chip's spoken word
+    if (TITLE_FAMILY.has(action.verb))
+      Object.assign(
+        rest,
+        titleFamilyProps(action.verb, rest, ctx.timeline.tokens, ctx.faceSamplesByPath, action.startMs, endMs),
+      );
+
+    // charts: the faces to stand beside, and when the highlight lands (./chart-block.ts)
+    if (action.verb === "chart")
+      Object.assign(rest, chartProps(rest, ctx.timeline.tokens, ctx.faceSamplesByPath, action.startMs, endMs));
 
     // A kit graphic that leaves part of the frame for the host claims that part for the video.
     const host = (rest as { host?: { side: "left" | "right"; widthFrac: number } }).host;
@@ -380,6 +410,10 @@ function emitCaptionEntries(
           ...(numberOf(a?.width) !== undefined ? { width: numberOf(a?.width) } : {}),
           ...(typeof a?.pos === "string" ? { pos: a.pos } : {}),
           ...(a?.plate === "dark" || a?.plate === "light" ? { plate: a.plate } : {}),
+          ...(Array.isArray(a?.keywords) && a.keywords.length
+            ? { keywords: a.keywords as ("bold" | "numbers")[] }
+            : {}),
+          ...(a?.pop === false ? { pop: false } : {}),
         },
       });
       run = [];
@@ -406,6 +440,11 @@ function numberOf(v: unknown): number | undefined {
 // --- Step 9: Resolve theme ---
 
 function resolveTheme(ctx: PlanContext): Theme {
+  const theme = resolvePreset(ctx);
+  return ctx.accent ? { ...theme, accent: ctx.accent } : theme;
+}
+
+function resolvePreset(ctx: PlanContext): Theme {
   const { dirIndex, timeline } = ctx;
   // Find the theme name — use latest theme directive
   const themeAction = lookupDirective(dirIndex, "theme", timeline.durationMs);
@@ -656,6 +695,7 @@ export function planComposition(input: PlanInput): Composition {
     resolvedActions,
     dirIndex,
     presets: input.presets,
+    accent: input.accent,
     allEntries: [],
     videoEntries: [],
   };

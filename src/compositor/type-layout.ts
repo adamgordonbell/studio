@@ -40,6 +40,10 @@ export interface PlacedLine {
   inkR: number;
   group: "upper" | "lower";
   behind: boolean;
+  /** the background under the line is bright: the treatment it gets (./type.ts CONTRAST, a key of its styles) */
+  contrast?: string;
+  /** S3's glow colour for this line (rgba), when the block's glow= is not navy */
+  glow?: string;
 }
 
 /** How much of each word the person hides at the block's worst sampled frame, as laid out (0–1). */
@@ -61,12 +65,33 @@ export interface BlockLayout {
   report: LineReport[];
   /** the placement the search chose: lines up, the upper group's shift (px) and scale */
   /** the placement chosen: lines up, the behind line's bottom (px, and in fh above the face top), shift, scale */
-  chosen: { split: number; base: number; aboveFace?: number; dx: number; scale: number; score: number };
+  chosen: {
+    split: number;
+    base: number;
+    aboveFace?: number;
+    dx: number;
+    scale: number;
+    score: number;
+    tight?: boolean;
+    room?: number;
+    gapPx?: number;
+    sway?: number;
+    /** ./type-word.ts: G (one word through the face), E (two words, the gap round the head), front (neither fits) */
+    look?: "G" | "E" | "front";
+    /** ./type-word.ts: the line behind, whether it passed the rules, the letters the head takes */
+    key?: number;
+    pass?: boolean;
+    gapRatio?: number;
+  };
   /** what it was placed around, for a debug overlay */
   head?: { brow: number; chin: number; union: Rect };
   column: { x: number; w: number };
   /** the face moved too much over the block: everything is in front, above */
   moved?: boolean;
+  /** tight framing's word look (./type-word.ts): the lines are `props.shapedWord`, drawn in this font */
+  font?: string;
+  /** glow= not navy: the block's glow colour, #RRGGBB (./type.ts GLOW), for the debug log and a sheet */
+  glow?: string;
 }
 
 export const RULES = {
@@ -146,6 +171,96 @@ export const OCCLUSION = {
   dxFree: 0.12,
 };
 
+/**
+ * Tight framing (a selfie or a close-up: the face box over 30% of the frame's height, the head near the top edge).
+ * R13's window above the face is off the frame there. The behind line goes as high as the frame allows instead, so
+ * the head clips the lower part of its letters, Oren John's look at a bigger scale: fitted to the column like every
+ * line, 0.7-1.0 face heights tall, at most 30% hidden (docs/editorial-type.md § Tight framing). Only the keys named
+ * here change; the rest is OCCLUSION. `STUDIO_TYPE_TIGHT="behindCapFh=0.71,depthSoft=0.9"` overrides any number
+ * key for a feedback round.
+ */
+export const TIGHT = {
+  /** tight when the face box is taller than this of the frame (Oren John's: 15-20% Vision, about 25% in our
+   *  detector's bigger box; our selfie: 45-50%), or the room above its top (to the top margin) is under `roomFh` face
+   *  heights (Oren's: 0.9-1.6) */
+  faceFrac: 0.3,
+  roomFh: 0.6,
+  /** a behind line at most this many of our face boxes tall, and no bigger than its column allows (a line wider
+   *  than the column is smaller). Our detector's box is smaller than Vision's on this footage: 1.06 measures
+   *  0.72-1.07 Vision face heights, the middle of the 0.7-1.0 asked for */
+  behindCapFh: 1.06,
+  /** the behind line's top at the top margin: as high as the frame allows */
+  pinTop: 1,
+  /** at least this many lines go up (1: a behind line even past the limits, for a feedback round) */
+  minUp: 0,
+  /** gap=head (1): a behind line of two words or more is smaller, may sit as low as the eyes, and opens its word
+   *  gap round the head so only the head's edges clip letters, in Oren's band. A one-word line keeps the rest of
+   *  TIGHT. The gap is static over the block: the head's extent over the sampled frames, the worst frame judged */
+  gapHead: 0,
+  gapCapFh: 0.62,
+  /** smaller still when the line and its gap don't fit the frame */
+  gapScales: [1, 0.85, 0.7, 0.6, 0.5],
+  gapBand: [0.05, 0.15] as [number, number],
+  gapLineMax: 0.27,
+  gapDepthMax: 0.6,
+  /** the head's edge reaches this far into each piece, of the cap height */
+  gapEdges: [0, 0.15, 0.3, 0.45, 0.6, 0.8, 1],
+  /** the line's centre at most this far below the face top, of fh (eye level) */
+  gapLowestFh: 0.45,
+  band: { normal: [0.05, 0.3], more: [0.15, 0.3], less: [0.02, 0.15] } as Record<string, [number, number]>,
+  lineMax: 0.3,
+  heroBand: [0.05, 0.3] as [number, number],
+  /** a word may lose this much; a 2-3 letter word too (its middle letter gone) */
+  wordMax: 0.4,
+  shortWordMax: 0.4,
+  /** the covered height of a column, of the cap: past `depthSoft` costs (4 a unit), past `depthMax` more (R13's) */
+  depthSoft: 0.6,
+  depthMax: 0.9,
+  heroDepthMax: 0.9,
+  /** one interior letter a word may be gone; each costs a little, so a word gap behind the head wins */
+  goneCost: 0.3,
+  /** the look (a line behind the head, then lines in front) is worth this in the score (R13: 1) */
+  lookBonus: 2,
+  scales: [1, 0.9, 0.8],
+  /** sideways at most the template's nudge: a line slid off the head to dodge it reads as a mistake */
+  dxMax: 0.12,
+  /** frame rules that change: cap height (fitting; a front line, a one-word line), margins, column, collar */
+  capMaxFrac: 0.32,
+  heroCapMaxFrac: 0.5,
+  topMarginFrac: 0.02,
+  bottomFrac: 0.985,
+  columnFracBehind: 0.9,
+  collarDrop: 0,
+};
+
+/** TIGHT with the number keys `STUDIO_TYPE_TIGHT` names ("key=value,…") replaced. */
+export function tightProfile(): typeof TIGHT {
+  const t: Record<string, unknown> = { ...TIGHT };
+  for (const kv of (process.env.STUDIO_TYPE_TIGHT ?? "").split(",").filter(Boolean)) {
+    const [k, v] = kv.split("=");
+    if (typeof t[k] === "number" && Number.isFinite(Number(v))) t[k] = Number(v);
+    else throw new Error(`STUDIO_TYPE_TIGHT: ${kv} is not a number key of TIGHT`);
+  }
+  return t as typeof TIGHT;
+}
+
+/** Whether a block is in tight framing (TIGHT.faceFrac, TIGHT.roomFh), and the room above the face, in fh. */
+export function tightFraming(
+  faces: FaceBox[],
+  W: number,
+  H: number,
+  place: Place,
+  behindOk: boolean,
+  T: typeof TIGHT = tightProfile(),
+): { room: number; tight: boolean } {
+  const head = faces.length ? frozenHead(faces) : undefined;
+  const portrait = H > W;
+  const room = head ? (head.fy - (portrait ? RULES.topMarginPortrait : RULES.topMarginLandscape) * H) / head.fh : 9;
+  const tight =
+    !!head && behindOk && place !== "above" && place !== "below" && (room < T.roomFh || head.fh > T.faceFrac * H);
+  return { room, tight };
+}
+
 /** The person over the block: `frames` grids of w×h cells, `cell` px each, 0–255. */
 export interface Coverage {
   w: number;
@@ -158,12 +273,14 @@ export interface LayoutOptions {
   /** the person's matte under the block (none: the face boxes stand in) */
   matte?: Coverage;
   occlude?: "more" | "less";
+  /** `gap=head` (TIGHT.gapHead) */
+  gap?: "head";
   /** per line, a shift after the search, of W and H */
   nudge?: ([number, number] | undefined)[];
 }
 
 /** Summed-area tables of each frame, for the mean coverage of any rect in O(1). */
-function areaTables(c: Coverage): Float64Array[] {
+export function areaTables(c: Coverage): Float64Array[] {
   return c.frames.map((f) => {
     const t = new Float64Array((c.w + 1) * (c.h + 1));
     for (let y = 0; y < c.h; y++) {
@@ -178,7 +295,7 @@ function areaTables(c: Coverage): Float64Array[] {
 }
 
 /** The face boxes as a stand-in matte: the head (hair to chin, the box ± 8%) and the shoulders under it. */
-function faceMatte(faces: FaceBox[], W: number, H: number): Coverage {
+export function faceMatte(faces: FaceBox[], W: number, H: number): Coverage {
   const cell = OCCLUSION.cellPx;
   const w = Math.ceil(W / cell);
   const h = Math.ceil(H / cell);
@@ -206,7 +323,7 @@ const pct = (xs: number[], p: number): number => {
 };
 const median = (xs: number[]): number => pct(xs, 50);
 
-function inkSpan(line: ShapedLine): [number, number] {
+export function inkSpan(line: ShapedLine): [number, number] {
   let lo = Infinity;
   let hi = -Infinity;
   for (const g of line.glyphs)
@@ -218,7 +335,7 @@ function inkSpan(line: ShapedLine): [number, number] {
 }
 
 /** The frozen head over the block (rule 1): brow at its lowest, chin at its lowest, the union of the head boxes. */
-function frozenHead(faces: FaceBox[]) {
+export function frozenHead(faces: FaceBox[]) {
   const brow = pct(
     faces.map((f) => f.y + RULES.browInBox * f.h),
     90,
@@ -263,13 +380,33 @@ export function layoutBlock(
 ): BlockLayout {
   const portrait = H > W;
   const head = faces.length ? frozenHead(faces) : undefined;
-  const topMargin = (portrait ? RULES.topMarginPortrait : RULES.topMarginLandscape) * H;
-  const bottom = (portrait ? RULES.bottomPortrait : RULES.bottomLandscape) * H;
+  // tight framing: the face too big and too high for R13's window above it (TIGHT)
+  const T = tightProfile();
+  const { room: room0, tight } = tightFraming(faces, W, H, place, behindOk, T);
+  // R13's profile carries TIGHT's keys too, set so they change nothing (OCCLUSION's own values win)
+  const O = tight
+    ? { ...OCCLUSION, gonePerWord: 1, gonePerLongWord: 1, longWord: 99, goneExtra: 3, ...T }
+    : {
+        ...T,
+        ...OCCLUSION,
+        gonePerWord: 1,
+        gonePerLongWord: 1,
+        longWord: 99,
+        goneCost: 0,
+        goneExtra: 3,
+        lookBonus: 1,
+        depthSoft: 9,
+        pinTop: 0,
+        minUp: 0,
+        gapHead: 0,
+      };
+  const topMargin = tight ? T.topMarginFrac * H : (portrait ? RULES.topMarginPortrait : RULES.topMarginLandscape) * H;
+  const bottom = tight ? T.bottomFrac * H : (portrait ? RULES.bottomPortrait : RULES.bottomLandscape) * H;
   const gap = RULES.lineGapFrac * H;
 
   // rule 3: one column, every line fitted to it
   const wide = behindOk && place !== "above" && place !== "below";
-  let cw = (wide ? RULES.columnFracBehind : RULES.columnFrac) * W;
+  let cw = (wide ? (tight ? T.columnFracBehind : RULES.columnFracBehind) : RULES.columnFrac) * W;
   let cx = W / 2;
   if (!portrait && head) {
     cw = Math.min(cw, (wide ? RULES.columnFacesBehind : RULES.columnFaces) * head.faceW);
@@ -279,7 +416,9 @@ export function layoutBlock(
   const fit = shaped.map((l) => {
     const [lo, hi] = inkSpan(l);
     let size = cw / (hi - lo);
-    size = Math.min(size, (RULES.capMaxFrac * H) / l.capEm);
+    // tight: a one-word line may go hero-sized (it goes up, behind the head); the rest to T.capMaxFrac
+    const capMax = tight ? (/\s/.test(l.text.trim()) ? T.capMaxFrac : T.heroCapMaxFrac) : RULES.capMaxFrac;
+    size = Math.min(size, (capMax * H) / l.capEm);
     return { l, lo, hi, size };
   });
   const n = fit.length;
@@ -291,7 +430,7 @@ export function layoutBlock(
   const chin = head ? head.chin : 0.62 * H;
   const faceH = head ? head.faceH : 0.15 * H;
   const browBase = brow - RULES.browClearanceFrac * H;
-  const lowerTop = chin + (portrait ? RULES.collarDrop : RULES.collarDropLandscape) * faceH;
+  const lowerTop = chin + (tight ? T.collarDrop : portrait ? RULES.collarDrop : RULES.collarDropLandscape) * faceH;
   const capsAt = (k: number[], f: number) =>
     k.reduce((s, i) => s + fit[i].l.capEm * fit[i].size * f, 0) + gap * Math.max(0, k.length - 1);
   // a group that does not fit its room shrinks as one, so its lines keep their proportions
@@ -337,22 +476,38 @@ export function layoutBlock(
       return area > 0 ? got / area : 0;
     });
   };
-  const glyphRects = (i: number, origin: number, size: number, baseline: number, gs: number[]): Rect[] =>
+  /** a glyph's pen x at a spot: past a spot's opened gap, shifted by it */
+  const penX = (i: number, s: Spot, g: number) =>
+    originOf(i, s) + fit[i].l.glyphs[g].x * s.size + (s.gapAt !== undefined && g >= s.gapAt ? (s.gapPx ?? 0) : 0);
+  const glyphRects = (i: number, s: Spot, gs: number[]): Rect[] =>
     gs.flatMap((g) => {
       const gl = fit[i].l.glyphs[g];
       if (!gl.ink) return [];
       const [l, t, w, h] = gl.ink;
-      return [{ x: origin + (gl.x + l) * size, y: baseline - t * size, w: w * size, h: h * size }];
+      return [{ x: penX(i, s, g) + l * s.size, y: s.baseline - t * s.size, w: w * s.size, h: h * s.size }];
     });
-  const band = OCCLUSION.band[opts.occlude ?? "normal"];
+  const band = O.band[opts.occlude ?? "normal"];
+  // gap=head: Oren's band for a line that opens its gap round the head
+  const OG: typeof O = {
+    ...O,
+    band: { normal: O.gapBand },
+    heroBand: O.gapBand,
+    lineMax: O.gapLineMax,
+    depthSoft: O.gapDepthMax,
+    depthMax: O.gapDepthMax,
+    heroDepthMax: O.gapDepthMax,
+  };
 
-  /** where a line sits: centre x, baseline, size */
+  /** where a line sits: centre x (of its ink with the gap opened), baseline, size; and a gap opened before glyph
+   *  `gapAt`, `gapPx` wide (TIGHT.gapHead: the head sits in it) */
   interface Spot {
     cx: number;
     baseline: number;
     size: number;
+    gapAt?: number;
+    gapPx?: number;
   }
-  const originOf = (i: number, s: Spot) => s.cx - ((fit[i].lo + fit[i].hi) / 2) * s.size;
+  const originOf = (i: number, s: Spot) => s.cx - ((fit[i].lo + fit[i].hi) / 2) * s.size - (s.gapPx ?? 0) / 2;
   /** the covered height of a rect in any one column of cells, px, at its worst frame (the head clips letters from below) */
   const depthIn = (r: Rect): number => {
     if (!cover) return 0;
@@ -372,40 +527,77 @@ export function layoutBlock(
   };
   /** a line at a spot against the matte, worst frame: the whole, each word, each glyph, the deepest column */
   const measure = (i: number, s: Spot) => {
-    const o = originOf(i, s);
     const all = words[i].flatMap((w) => w.glyphs);
-    const line = Math.max(...hiddenIn(glyphRects(i, o, s.size, s.baseline, all)));
-    const per = words[i].map((w) => Math.max(...hiddenIn(glyphRects(i, o, s.size, s.baseline, w.glyphs))));
+    const line = Math.max(...hiddenIn(glyphRects(i, s, all)));
+    const per = words[i].map((w) => Math.max(...hiddenIn(glyphRects(i, s, w.glyphs))));
     const glyph = new Map<number, number>();
-    for (const g of all) glyph.set(g, Math.max(...hiddenIn(glyphRects(i, o, s.size, s.baseline, [g]))));
+    for (const g of all) glyph.set(g, Math.max(...hiddenIn(glyphRects(i, s, [g]))));
     const capH = fit[i].l.capEm * s.size;
-    const depth = Math.max(0, ...glyphRects(i, o, s.size, s.baseline, all).map(depthIn)) / Math.max(1, capH);
+    const depth = Math.max(0, ...glyphRects(i, s, all).map(depthIn)) / Math.max(1, capH);
     return { line, per, glyph, depth };
   };
-  const isHero = (i: number, capH: number) => words[i].length === 1 && !!head && capH >= OCCLUSION.heroCapFh * head.fh;
+  const isHero = (i: number, capH: number) => words[i].length === 1 && !!head && capH >= O.heroCapFh * head.fh;
   /** how far a behind line at a spot is from R13's rules: 0 inside them; whether it is in its band */
-  const judge = (i: number, s: Spot) => {
+  const judge = (i: number, s: Spot, P: typeof O = O) => {
     const m = measure(i, s);
     const capH = fit[i].l.capEm * s.size;
     const hero = isHero(i, capH);
-    const [lo, hi] = hero ? OCCLUSION.heroBand : band;
+    const [lo, hi] = hero ? P.heroBand : P === O ? band : P.band.normal;
     let pen = 0;
-    if (m.line <= OCCLUSION.clear) return { pen: 0, inBand: false, clear: true, m };
+    if (m.line <= P.clear) return { pen: 0, inBand: false, clear: true, m };
     pen += 8 * Math.max(0, lo - m.line, m.line - hi);
-    if (m.line > OCCLUSION.lineMax) pen += 5 + 20 * (m.line - OCCLUSION.lineMax);
+    if (m.line > P.lineMax) pen += 5 + 20 * (m.line - P.lineMax);
     words[i].forEach((w, k) => {
-      const max = w.text.length < 4 ? OCCLUSION.shortWordMax : OCCLUSION.wordMax;
+      const max = w.text.length < 4 ? P.shortWordMax : P.wordMax;
       if (m.per[k] > max && !hero) pen += 3 + 20 * (m.per[k] - max);
       // at most one letter gone a word, and never its first or last
-      const gone = w.glyphs.filter((g) => (m.glyph.get(g) ?? 0) > OCCLUSION.letterGone);
-      if (gone.length > 1) pen += 3 * (gone.length - 1);
+      const gone = w.glyphs.filter((g) => (m.glyph.get(g) ?? 0) > P.letterGone);
+      const goneOk = w.glyphs.length >= P.longWord ? P.gonePerLongWord : P.gonePerWord;
+      if (gone.length > goneOk) pen += P.goneExtra * (gone.length - goneOk);
+      pen += P.goneCost * gone.length;
       if (gone.includes(w.glyphs[0]) || gone.includes(w.glyphs[w.glyphs.length - 1])) pen += 3;
     });
     const all = words[i].flatMap((w) => w.glyphs);
-    for (const g of [all[0], all[all.length - 1]]) if ((m.glyph.get(g) ?? 0) > OCCLUSION.letterHidden) pen += 5;
-    const dmax = hero ? OCCLUSION.heroDepthMax : OCCLUSION.depthMax;
+    for (const g of [all[0], all[all.length - 1]]) if ((m.glyph.get(g) ?? 0) > P.letterHidden) pen += 5;
+    if (m.depth > P.depthSoft) pen += 4 * (m.depth - P.depthSoft);
+    const dmax = hero ? P.heroDepthMax : P.depthMax;
     if (m.depth > dmax) pen += 3 + 10 * (m.depth - dmax);
     return { pen, inBand: m.line >= lo && m.line <= hi, clear: false, m };
+  };
+
+  /** the head's columns in rows y0-y1, over the sampled frames: the run of covered columns nearest `near` in each
+   *  frame, their union (the gap is static over the block), and how much wider that is than one frame's (the sway) */
+  const headExtent = (y0: number, y1: number, near: number) => {
+    if (!cover) return undefined;
+    const c = cover.cell;
+    const r0 = Math.max(0, Math.floor(y0 / c));
+    const r1 = Math.min(cover.h, Math.ceil(y1 / c));
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    const widths: number[] = [];
+    const dist = (a: number, b: number) => (near < a ? a - near : near > b ? near - b : 0);
+    for (const f of cover.frames) {
+      const on = (x: number) => {
+        for (let y = r0; y < r1; y++) if (f[y * cover.w + x] > 127) return true;
+        return false;
+      };
+      let run: [number, number] | undefined;
+      for (let x = 0; x < cover.w; ) {
+        if (!on(x)) {
+          x++;
+          continue;
+        }
+        const a = x;
+        while (x < cover.w && on(x)) x++;
+        if (!run || dist(a * c, x * c) < dist(run[0], run[1])) run = [a * c, x * c];
+      }
+      if (!run) continue;
+      x0 = Math.min(x0, run[0]);
+      x1 = Math.max(x1, run[1]);
+      widths.push(run[1] - run[0]);
+    }
+    if (!widths.length) return undefined;
+    return { x0, x1, sway: (x1 - x0) / Math.max(1, median(widths)) };
   };
 
   // the upper group's spots: stacked up from `bottomBase`, centred on `centre` (each line kept inside the frame)
@@ -425,11 +617,21 @@ export function layoutBlock(
   // front lines: no bigger than R13's chest sizes
   const lowerFactor = (i: number, fd: number) => {
     if (!head) return fd;
-    const capFh = words[i].length === 1 ? OCCLUSION.frontHeroCapFh : OCCLUSION.frontCapFh;
+    const capFh = words[i].length === 1 ? O.frontHeroCapFh : O.frontCapFh;
     return Math.min(fd, (capFh * head.fh) / (fit[i].l.capEm * fit[i].size));
   };
 
-  let best: { score: number; split: number; dx: number; base: number; scale: number; fu: number; fd: number } = {
+  let best: {
+    score: number;
+    split: number;
+    dx: number;
+    base: number;
+    scale: number;
+    fu: number;
+    fd: number;
+    spots?: Spot[];
+    gap?: { px: number; sway: number };
+  } = {
     score: -Infinity,
     split: place === "below" ? 0 : n,
     dx: 0,
@@ -443,6 +645,9 @@ export function layoutBlock(
   const splits = fixedSplit !== undefined ? [fixedSplit] : all.map((k) => k).concat([n]);
   const searching = behindOk && place !== "above" && place !== "below" && !!cover && !!head;
   for (const k of splits) {
+    if (tight && k < O.minUp && splits.some((x) => x >= O.minUp)) continue;
+    // tight: something stays in front (all lines up would stack them across the face)
+    if (tight && n > 1 && k === n && fixedSplit === undefined) continue;
     const up = all.slice(0, k);
     const down = all.slice(k);
     const fd = factor(down, bottom - lowerTop);
@@ -452,23 +657,76 @@ export function layoutBlock(
     // the template: the behind line (the last one up) has its bottom 0.1-0.5 fh above the face top (a hero word
     // down to 0.2 fh below it); the lines above it stack up into clear space. Then nudged: scale, sideways.
     const bases: number[] = [];
-    if (searching && up.length) {
-      const b1 = OCCLUSION.bottomAboveFace[1];
-      for (let a = b1; a >= -OCCLUSION.heroBottomBelowFace - 1e-9; a -= OCCLUSION.bottomStepFh)
-        if (head.fy - a * head.fh - topMargin >= OCCLUSION.minRoomH * H) bases.push(head.fy - a * head.fh);
+    const pinned = tight && O.pinTop > 0 && searching && up.length > 0;
+    if (pinned)
+      bases.push(NaN); // per scale, below: the top line's top at the top margin
+    else if (searching && up.length) {
+      const b1 = O.bottomAboveFace[1];
+      for (let a = b1; a >= -O.heroBottomBelowFace - 1e-9; a -= O.bottomStepFh)
+        if (head.fy - a * head.fh - topMargin >= O.minRoomH * H) bases.push(head.fy - a * head.fh);
     } else bases.push(browBase);
-    const scales = searching && up.length ? OCCLUSION.scales : [1];
+    // gap=head: the behind line (two words or more) smaller, from the top down to eye level, its gap round the head
+    const lastUp = up[up.length - 1];
+    const gapMode =
+      tight && (O.gapHead > 0 || opts.gap === "head") && searching && up.length > 0 && words[lastUp].length >= 2;
+    const scales = gapMode ? O.gapScales : searching && up.length ? O.scales : [1];
     const dxs: number[] = [0];
-    if (searching && up.length)
-      for (let d = OCCLUSION.dxStep; d <= OCCLUSION.dxMax + 1e-9; d += OCCLUSION.dxStep) dxs.push(d * W, -d * W);
-    for (const base of bases)
+    if (searching && up.length) for (let d = O.dxStep; d <= O.dxMax + 1e-9; d += O.dxStep) dxs.push(d * W, -d * W);
+    for (const base0 of bases)
       for (const sc of scales) {
-        const fu = factor(up, base - topMargin) * sc;
-        for (const dx of dxs) {
-          const spots = upperSpots(up, fu, base, cx + dx);
+        // pinned (tight): the upper lines no taller than behindCapFh, stacked down from the top margin
+        const capFh = gapMode ? O.gapCapFh : O.behindCapFh;
+        const fuS = pinned
+          ? Math.min(1, ...up.map((i) => (capFh * head.fh) / (fit[i].l.capEm * fit[i].size))) * sc
+          : factor(up, base0 - topMargin) * sc;
+        const fu = fuS;
+        const top = pinned ? topMargin + capsAt(up, fu) : base0;
+        // the candidates: sideways shifts, or (gap=head) for each height, word gap and edge, the gap round the head
+        const cands: { dx: number; base: number; spots: Spot[]; gap?: { px: number; sway: number }; fu?: number }[] =
+          [];
+        if (!gapMode) for (const dx of dxs) cands.push({ dx, base: top, spots: upperSpots(up, fu, top, cx + dx) });
+        else {
+          const size = fit[lastUp].size * fu;
+          const capH = fit[lastUp].l.capEm * size;
+          const lowest = head.fy + O.gapLowestFh * head.fh + capH / 2;
+          const g = fit[lastUp].l.glyphs;
+          const ws = words[lastUp];
+          for (let base = top; base <= lowest + 1e-6; base += O.bottomStepFh * head.fh) {
+            const ext = headExtent(base - capH, base, head.cx);
+            if (!ext) continue;
+            for (let w = 1; w < ws.length; w++) {
+              const ink = (k: number) => g[k].ink ?? [0, 0, 0, 0];
+              const inkR = Math.max(
+                ...ws.slice(0, w).flatMap((x) => x.glyphs.map((k) => g[k].x + ink(k)[0] + ink(k)[2])),
+              );
+              const inkL = Math.min(...ws.slice(w).flatMap((x) => x.glyphs.map((k) => g[k].x + ink(k)[0])));
+              for (const e of O.gapEdges) {
+                const origin = ext.x0 + e * capH - inkR * size;
+                const px = Math.max(0, ext.x1 - e * capH - (origin + inkL * size));
+                const left = origin + fit[lastUp].lo * size;
+                const right = origin + fit[lastUp].hi * size + px;
+                if (left < 0.03 * W || right > 0.97 * W) continue;
+                const spot: Spot = { cx: (left + right) / 2, baseline: base, size, gapAt: ws[w].glyphs[0], gapPx: px };
+                const spots = upperSpots(up, fu, base, cx);
+                spots[spots.length - 1] = spot;
+                cands.push({ dx: spot.cx - cx, base, spots, gap: { px, sway: ext.sway } });
+              }
+            }
+          }
+        }
+        // no room for the gap at this size: the line as the rest of TIGHT places it
+        if (gapMode && !cands.length) {
+          const fb = Math.min(1, ...up.map((i) => (O.behindCapFh * head.fh) / (fit[i].l.capEm * fit[i].size))) * sc;
+          const t = topMargin + capsAt(up, fb);
+          for (const dx of dxs) cands.push({ dx, base: t, spots: upperSpots(up, fb, t, cx + dx), fu: fb });
+        }
+        if (gapMode && process.env.STUDIO_TYPE_DEBUG === "2")
+          console.log(`   gap k=${k} sc=${sc} candidates=${cands.length} top=${Math.round(top)} fu=${r2(fu)}`);
+        for (const { dx, base, spots, gap: gapInfo, fu: fuC } of cands) {
+          const fu = fuC ?? fuS;
           const smallest = Math.min(lowerSmall, ...up.map((i) => fit[i].l.capEm * fit[i].size * fu));
           if (!Number.isFinite(smallest) || smallest <= 0) continue;
-          let score = (OCCLUSION.sizeWeight * smallest) / H;
+          let score = (O.sizeWeight * smallest) / H;
           let inBand = 0;
           if (searching && up.length) {
             const last = up[up.length - 1];
@@ -480,25 +738,38 @@ export function layoutBlock(
             // the template's window is a preference (a big face high in a landscape frame leaves no room above
             // it); only the eyes are a hard limit
             const above = (head.fy - base) / head.fh;
-            if (above < -OCCLUSION.heroBottomBelowFace - 1e-9) continue;
-            if (!hero) score -= 2 * Math.max(0, OCCLUSION.bottomAboveFace[0] - above);
             const centre = (head.fy - (base - capH / 2)) / head.fh;
-            score -= Math.max(0, OCCLUSION.centreAboveFace[0] - centre, centre - OCCLUSION.centreAboveFace[1]);
+            // pinned to the top, the window above the face is no rule: depth and coverage judge it
+            if (!pinned) {
+              if (above < -O.heroBottomBelowFace - 1e-9) continue;
+              if (!hero) score -= 2 * Math.max(0, O.bottomAboveFace[0] - above);
+              score -= Math.max(0, O.centreAboveFace[0] - centre, centre - O.centreAboveFace[1]);
+            }
             up.forEach((i, j) => {
-              const v = judge(i, spots[j]);
+              const v = judge(i, spots[j], gapMode && i === last ? OG : O);
               score -= v.pen;
               if (v.inBand) inBand++;
               // the lines above the behind one stay clear
-              if (i !== last && !v.clear) score -= 2 + 10 * v.m.line;
+              // (tight: they cross the head too, judged like it)
+              if (i !== last && !v.clear && !tight) score -= 2 + 10 * v.m.line;
             });
             // the look: a line behind the head, then lines in front
-            if (inBand && down.length) score += 1;
-            score -= (0.5 * Math.abs(dx)) / W + 4 * Math.max(0, Math.abs(dx) / W - OCCLUSION.dxFree);
+            if (inBand && down.length) score += O.lookBonus;
+            // a shift costs (the gap's own placement is free; a wider gap costs a little)
+            if (gapInfo) score -= (0.5 * gapInfo.px) / W;
+            else score -= (0.5 * Math.abs(dx)) / W + 4 * Math.max(0, Math.abs(dx) / W - O.dxFree);
+            if (process.env.STUDIO_TYPE_DEBUG === "2" && (dx === 0 || gapInfo)) {
+              const v = judge(last, spot);
+              console.log(
+                `   k=${k}${gapInfo ? ` gap=${Math.round(gapInfo.px)}` : ""} above=${r2(above)} centre=${r2(centre)} sc=${sc} cap=${Math.round(capH)} line=${r2(v.m.line)} ` +
+                  `words=${v.m.per.map(r2).join(",")} depth=${r2(v.m.depth)} pen=${r2(v.pen)} score=${r2(score)}`,
+              );
+            }
           }
           // without a search (no head, or above/below): the old rule, the most lines up that fit above the brow
           if (!searching && fixedSplit === undefined)
             score = up.length && capsAt(up, 1) > browBase - topMargin ? -k : k;
-          if (score > best.score) best = { score, split: k, dx, base, scale: sc, fu, fd };
+          if (score > best.score) best = { score, split: k, dx, base, scale: sc, fu, fd, spots, gap: gapInfo };
         }
       }
   }
@@ -510,23 +781,25 @@ export function layoutBlock(
   for (const i of lower) fit[i].size *= lowerFactor(i, best.fd);
 
   const out: PlacedLine[] = Array.from({ length: n });
+  const spotOf: Spot[] = [];
   const placed = (i: number, s: Spot, group: "upper" | "lower"): PlacedLine => {
     const nudge = opts.nudge?.[i];
     const spot = nudge ? { ...s, cx: s.cx + nudge[0] * W, baseline: s.baseline + nudge[1] * H } : s;
     const { l, lo, hi, size } = fit[i];
     const origin = originOf(i, spot);
+    spotOf[i] = spot;
     return {
       size,
-      xs: l.glyphs.map((g) => origin + g.x * size),
+      xs: l.glyphs.map((_, g) => penX(i, spot, g)),
       baseline: spot.baseline,
       capH: l.capEm * size,
       inkL: origin + lo * size,
-      inkR: origin + hi * size,
+      inkR: origin + hi * size + (spot.gapPx ?? 0),
       group,
       behind: false,
     };
   };
-  const ups = upperSpots(upper, 1, best.base, cx + best.dx);
+  const ups = best.spots ?? upperSpots(upper, 1, best.base, cx + best.dx);
   upper.forEach((i, j) => (out[i] = placed(i, { ...ups[j], size: fit[i].size }, "upper")));
   let y = lowerTop;
   for (const i of lower) {
@@ -550,7 +823,7 @@ export function layoutBlock(
         letters: [],
         hero: false,
       };
-    const m = measure(i, { cx: (L.inkL + L.inkR) / 2, baseline: L.baseline, size: L.size });
+    const m = measure(i, spotOf[i]);
     const chars = Array.from(text.replace(/\s+/g, ""));
     const all = words[i].flatMap((w) => w.glyphs);
     return {
@@ -559,9 +832,7 @@ export function layoutBlock(
       hidden: r2(m.line),
       words: words[i].map((w, k) => ({ text: w.text, hidden: r2(m.per[k]) })),
       depth: r2(m.depth),
-      letters: all.flatMap((g, k) =>
-        (m.glyph.get(g) ?? 0) > OCCLUSION.letterHidden ? [`${chars[k] ?? "?"}(${k + 1})`] : [],
-      ),
+      letters: all.flatMap((g, k) => ((m.glyph.get(g) ?? 0) > O.letterHidden ? [`${chars[k] ?? "?"}(${k + 1})`] : [])),
       hero: isHero(i, L.capH),
     };
   });
@@ -575,6 +846,9 @@ export function layoutBlock(
       dx: Math.round(best.dx),
       scale: best.scale,
       score: r2(best.score),
+      ...(best.gap ? { gapPx: Math.round(best.gap.px), sway: r2(best.gap.sway) } : {}),
+      ...(tight ? { tight } : {}),
+      ...(head ? { room: r2(room0) } : {}),
     },
     column: { x: cx - cw / 2, w: cw },
     moved,
@@ -585,7 +859,7 @@ export function layoutBlock(
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /** A line's words: their text and glyph indexes (a space has no ink and splits them). */
-function wordsOf(l: ShapedLine): { text: string; glyphs: number[] }[] {
+export function wordsOf(l: ShapedLine): { text: string; glyphs: number[] }[] {
   const texts = l.text.split(/\s+/).filter(Boolean);
   const groups: number[][] = [[]];
   l.glyphs.forEach((g, i) => {

@@ -1,0 +1,49 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11,<3.13"
+# dependencies = ["google-genai", "pillow", "cryptography<46"]
+# ///
+"""plate-inpaint — the room behind a person, from an image model (docs/parallax.md).
+
+  plate-inpaint -i frame.png -o room.png [--flash] [--prompt "..."]
+
+One frame of a locked-off shot in, the same frame with the person removed and the room filled in out. The clean
+plate builder (scripts/parallax-plate.py) takes only the parts the person never moved off from it, aligned and
+colour-matched to the plate. Needs GEMINI_API_KEY (Studio's key loader, src/env.ts, passes it in).
+Models: gemini-3-pro-image (the default: it keeps the shot's defocus) or gemini-3.1-flash-image (--flash: faster, but
+it redraws the room in focus, which no talking-head shot shows); STUDIO_INPAINT_MODEL names another. cryptography is pinned under 46: later versions have no wheel for Intel Macs.
+"""
+import argparse, io, os, sys
+from google import genai
+from PIL import Image
+
+FLASH = "gemini-3.1-flash-image"
+PRO = "gemini-3-pro-image"
+PROMPT = ("Remove the person; fill in the background. Keep the camera, framing, lighting, colours and every other "
+          "object exactly as they are. Same image size.")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-i", "--input", required=True)
+    ap.add_argument("-o", "--output", required=True)
+    ap.add_argument("--flash", action="store_true")
+    ap.add_argument("--prompt", default=PROMPT)
+    a = ap.parse_args()
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        sys.exit("plate-inpaint: GEMINI_API_KEY is not set")
+    model = os.environ.get("STUDIO_INPAINT_MODEL") or (FLASH if a.flash else PRO)
+    img = Image.open(a.input)
+    client = genai.Client(api_key=key)  # kept: a client collected mid-call closes its connection
+    resp = client.models.generate_content(model=model, contents=[a.prompt, img])
+    for part in resp.candidates[0].content.parts:
+        if getattr(part, "inline_data", None) and part.inline_data.data:
+            Image.open(io.BytesIO(part.inline_data.data)).convert("RGB").save(a.output)
+            print(f"plate-inpaint: {model} → {a.output}", file=sys.stderr)
+            return
+    sys.exit(f"plate-inpaint: {model} returned no image")
+
+
+if __name__ == "__main__":
+    main()

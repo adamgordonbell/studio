@@ -18,6 +18,10 @@ import { msToFrame } from "../compositor/frames";
 import { incomingTrim, planSwitches } from "../renderer/switch-runs";
 import type { MouthTrack } from "../compositor/mouth";
 import { loadMouthTracks } from "../tools/mouth";
+import { loadMattes } from "../tools/matte";
+import type { MatteIndex } from "../compositor/matte";
+import { measureTypeMattes } from "../compositor/type-matte";
+import { measureCollagePlates } from "../compositor/collage-plate";
 import type { Composition } from "../types/composition";
 import type { CaptionPage } from "../types/timeline";
 
@@ -27,6 +31,9 @@ type Entry = Layer["entries"][number];
 /** Frames of the transition at a split ↔ full layout change (evaluate.ts LAYOUT_TRANSITION_FRAMES), which draws
  *  with the segment before's layout. Only read here as a margin. */
 const LAYOUT_TRANSITION_FRAMES = 15;
+
+/** Components whose layout is decided once for the whole entry from the pictures under it (evaluate.ts). */
+const LAID_OUT = new Set(["type", "screenshot", "mark"]);
 
 export type FrameChanges = { full: string } | { full?: undefined; frames: number[] };
 
@@ -136,6 +143,17 @@ export function changedFrames(prev: Built, cur: Built, fps = FPS): FrameChanges 
   }
   const frames = new Set<number>();
   for (const [s, e] of spans) for (let f = Math.max(0, s); f < Math.min(total, e); f++) frames.add(f);
+  // an entry laid out once against what is under it (editorial type and screenshot cards beside the face, the
+  // marks drawn on a card) draws every one of its frames from that layout: a change under any of them is a change
+  // to all of them
+  for (const l of c.layers)
+    for (const e of l.entries) {
+      if (!LAID_OUT.has(e.component)) continue;
+      const [s, t] = framesOf([e.startMs, e.endMs], total, fps);
+      let hit = false;
+      for (let f = s; f < t && !hit; f++) hit = frames.has(f);
+      if (hit) for (let f = s; f < t; f++) frames.add(f);
+    }
   return { frames: [...frames].sort((x, y) => x - y) };
 }
 
@@ -250,14 +268,33 @@ export class PreviewList {
     return this.mouths;
   }
 
+  /** The person mattes the composition's pictures name (docs/layers.md), read again when one of their files changed. */
+  private matteIndexes(composition: Composition): { key: string; indexes: Record<string, MatteIndex> } {
+    if (this.known) return { key: "", indexes: {} };
+    const indexes = loadMattes(composition, this.publicDir);
+    const key = JSON.stringify(
+      Object.keys(indexes)
+        .sort()
+        .map((k) => [k, fileKey(path.resolve(this.publicDir, k))]),
+    );
+    return { key, indexes };
+  }
+
   update(cur: Built, opts: { full?: boolean } = {}): PreviewUpdate {
     const t0 = performance.now();
     const composition = cur.composition;
     const sources = this.probe(composition);
     const mouths = this.mouthTracks(composition);
-    const ctx = { sources, fps: FPS, mouths: mouths.tracks };
+    const mattes = this.matteIndexes(composition);
+    const ctx = { sources, fps: FPS, mouths: mouths.tracks, mattes: mattes.indexes };
+    // layers behind the person get their occluders, and editorial type and image collages are placed by the matte,
+    // as in the export (src/render/native.ts writeDrawList): the preview shows the same frames
+    if (!this.known) {
+      measureTypeMattes(composition, ctx, this.publicDir);
+      measureCollagePlates(composition, ctx, this.publicDir);
+    }
     const header = JSON.stringify(drawListHeader(composition, sources, FPS));
-    const inputs = JSON.stringify([sources, mouths.key]);
+    const inputs = JSON.stringify([sources, mouths.key, mattes.key]);
     const t1 = performance.now();
     const total = Math.ceil((composition.durationMs / 1000) * FPS);
 

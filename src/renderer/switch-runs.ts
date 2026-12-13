@@ -23,6 +23,13 @@ export interface SwitchPhase {
   halfFrames: number;
   /** false: the moving frames are not motion-blurred */
   blur?: boolean;
+  /** whip, zoom: the brightness bump's peak (absent: the type's default) */
+  flash?: number;
+  /** whip, zoom: source frames the incoming shot has before the cut (cuts=/edits=); its crossfade starts no
+   *  earlier than that. The window itself is not shortened: these show the incoming shot only after the cut. */
+  handleFrames?: number;
+  /** zoom: one side has no face (a slide or a screen, likely text), so the smear is shorter and lighter */
+  text?: boolean;
 }
 
 /** A contiguous source run: consecutive segments one video element can play without seeking. */
@@ -102,19 +109,26 @@ export function planSwitches(
       Math.floor(frames[ri].srcFrame),
       run.enter.handleMs != null ? msToFrame(run.enter.handleMs, fps) : Infinity,
     );
+    const smears = run.enter.type === "whip" || run.enter.type === "zoom";
     const halfFrames = Math.min(
       msToFrame(run.enter.durationMs / 2, fps),
       Math.floor(prevLen / 2),
       Math.floor(thisLen / 2),
-      handle,
+      smears ? Infinity : handle,
     );
     if (halfFrames <= 0) return undefined;
+    // a zoom to or from a shot with no face: a slide or a screen, where a full radial smear stripes the letters
+    const faceless = (i: number | undefined) => i !== undefined && !segments[i]?.faceBounds;
+    const text = run.enter.type === "zoom" && (faceless(runs[ri - 1].segIndices.at(-1)) || faceless(run.segIndices[0]));
     return {
       type: run.enter.type,
       dir: run.enter.dir,
       cutFrame: frames[ri].startFrame,
       halfFrames,
       ...(run.enter.blur === false ? { blur: false } : {}),
+      ...(run.enter.flash != null ? { flash: run.enter.flash } : {}),
+      ...(smears && handle < halfFrames ? { handleFrames: handle } : {}),
+      ...(text ? { text: true } : {}),
     };
   });
   return { runs, frames, phases };
@@ -122,5 +136,7 @@ export function planSwitches(
 
 /** The source frame the incoming shot starts on: half the window before the run's first, never before frame 0. */
 export function incomingTrim(frames: RunFrames, phase: SwitchPhase): number {
+  // a whip or zoom keeps the source's own timing even before frame 0: those frames are simply not drawn
+  if (phase.type === "whip" || phase.type === "zoom") return frames.srcFrame - phase.halfFrames;
   return Math.max(0, frames.srcFrame - phase.halfFrames);
 }

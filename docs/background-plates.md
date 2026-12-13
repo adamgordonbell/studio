@@ -1,5 +1,7 @@
 # Background plates: removing a mic (or anything) from a shot
 
+(The 2.5D camera move builds a plate of its own at compile, from the take itself: [parallax.md](parallax.md).)
+
 Two prep tools, upstream of Descript like `whiten` and `lut`:
 
 - **`just prep plate`** (`scripts/bg-plate.py`) builds a person-free picture of the room from a
@@ -78,12 +80,12 @@ Flaws to expect, seen in a real build:
 The plate replaces the room recording: the recording needn't be kept, so the PNG is the asset. Keep it with your
 own media, not in Studio:
 
-| File | What | Storage |
-|---|---|---|
-| `plate.png` | The panorama plate (about 5000×2500 RGBA from a 4K camera) | DVC |
-| `plate.coverage.png` | Which position / how many frames made each pixel | DVC |
-| `plate.json` | Sidecar: source (ffprobe summary), positions, vignetting, camera, date, limits | git |
-| `preview.jpg` | Small preview of the plate and coverage | git |
+| File                 | What                                                                           | Storage |
+| -------------------- | ------------------------------------------------------------------------------ | ------- |
+| `plate.png`          | The panorama plate (about 5000×2500 RGBA from a 4K camera)                     | DVC     |
+| `plate.coverage.png` | Which position / how many frames made each pixel                               | DVC     |
+| `plate.json`         | Sidecar: source (ffprobe summary), positions, vignetting, camera, date, limits | git     |
+| `preview.jpg`        | Small preview of the plate and coverage                                        | git     |
 
 A build from a 69 s 4K room recording:
 

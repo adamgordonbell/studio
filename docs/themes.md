@@ -47,11 +47,11 @@ A brand found nowhere gets the built-in `default`, with a warning.
 
 The three things a theme gives a video resolve like this:
 
-| What | Order |
-|---|---|
-| `brand/` (logo, sounds, fonts, brand videos) | a real `brand/` folder in the project; else the brand theme's `public/`; else the built-in default's `public/` |
-| `shared/` (stock clips) | a real `shared/` folder in the project; else the brand theme's `shared/`; else `$STUDIO_SHARED_DIR`. Studio ships no stock clips: with neither, there is no `shared/`, and compile warns when the script reaches for it |
-| `> theme <name>` preset | `<project>/presets.json`; else the brand theme's `presets.json`; else any theme in `$STUDIO_THEMES_DIR` or the built-ins that defines the name; else Studio's own presets (`src/themes.ts`) |
+| What                                         | Order                                                                                                                                                                                                                   |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `brand/` (logo, sounds, fonts, brand videos) | a real `brand/` folder in the project; else the brand theme's `public/`; else the built-in default's `public/`                                                                                                          |
+| `shared/` (stock clips)                      | a real `shared/` folder in the project; else the brand theme's `shared/`; else `$STUDIO_SHARED_DIR`. Studio ships no stock clips: with neither, there is no `shared/`, and compile warns when the script reaches for it |
+| `> theme <name>` preset                      | `<project>/presets.json`; else the brand theme's `presets.json`; else any theme in `$STUDIO_THEMES_DIR` or the built-ins that defines the name; else Studio's own presets (`src/themes.ts`)                             |
 
 `brand/` and `shared/` are symlinks the compile makes, and only for a script that uses them. A real folder of that
 name is the project's own and is never touched. A link left by another brand or another Studio checkout is
@@ -96,6 +96,15 @@ brand: acme
 ```
 
 Or keep the theme with the project: put it in `<project>/theme/`, or point `theme_dir:` at it.
+
+A project can change just the accent, which captions use for the spoken word in `tiktok` and `subtitle` and for
+`*keywords*` in every style ([msm-spec § caption-style](msm-spec.md)):
+
+```yaml
+# studio.yaml
+brand: acme
+accent: "#FFC21A"
+```
 
 `studio new <name> --brand acme --deck` scaffolds a deck on the brand's Slidev theme when the brand has one, else
 on `studio`.

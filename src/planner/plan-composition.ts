@@ -37,6 +37,7 @@ import { VERB_REGISTRY, COMPONENT_TO_VERB, PIP_ENTER_MS, PIP_EXIT_MS } from "../
 import { LAYOUT_HANDOFF } from "./policy";
 import { planCaptionPages } from "./captions";
 import { timeTypeWords, typeFaces } from "./type-block";
+import { TITLE_FAMILY, titleFamilyProps } from "./titles-block";
 import { DEFAULT_THEME, THEME_PRESETS } from "../themes";
 
 // --- Sibling modules ---
@@ -198,6 +199,13 @@ function emitOverlayEntries(ctx: PlanContext): OverlayEntry[] {
         faces: typeFaces(ctx.faceSamplesByPath, action.startMs, endMs),
       });
     }
+
+    // stat counters, title cards and lower thirds: the faces to stand beside, and a chip's spoken word
+    if (TITLE_FAMILY.has(action.verb))
+      Object.assign(
+        rest,
+        titleFamilyProps(action.verb, rest, ctx.timeline.tokens, ctx.faceSamplesByPath, action.startMs, endMs),
+      );
 
     // A kit graphic that leaves part of the frame for the host claims that part for the video.
     const host = (rest as { host?: { side: "left" | "right"; widthFrac: number } }).host;

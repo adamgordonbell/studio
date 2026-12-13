@@ -22,6 +22,7 @@ import type {
   SwitchDirective,
   SwitchType,
 } from "./types/timeline";
+import { statFromArgs, tagFromArgs, titleStyleFromArgs } from "./verbs-titles";
 
 /** A cue's parsed arguments, every value as written (`parseCueArgs`). `_target` is the positional part. */
 export type Args = Partial<Record<string, string>>;
@@ -1005,6 +1006,37 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   },
 };
 
+// Stat counters, title cards and lower thirds (docs/titles-stats.md, ./verbs-titles.ts). Native engine only; their
+// own layers, above editorial type and the cards, so a title family entry never renames another verb's layer.
+Object.assign(VERB_REGISTRY, {
+  stat: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 10,
+    maxDurationMs: 6000,
+    defaultDurationMs: 3000,
+    toAction: statFromArgs,
+  },
+  tag: {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 10,
+    maxDurationMs: 6000,
+    defaultDurationMs: 3500,
+    toAction: tagFromArgs,
+  },
+  // reached as `title "…" style=…` (the alias below); a title without style= is still the text pill
+  "title-style": {
+    planning: "duration",
+    timing: "pad+dur",
+    layer: 11,
+    maxDurationMs: 6000,
+    defaultDurationMs: 3000,
+    occupies: ["text"],
+    toAction: titleStyleFromArgs,
+  },
+} satisfies Record<string, VerbDef>);
+
 /** Reverse lookup: component name → verb key, derived from VerbDef.component fields. */
 export const COMPONENT_TO_VERB: Record<string, string> = Object.fromEntries(
   Object.entries(VERB_REGISTRY)
@@ -1036,7 +1068,11 @@ const VERB_ALIASES: Record<string, VerbAlias[]> = {
       defaults: { pos: "center", anim: "slide-down" },
     },
   ],
+  // the typed-title family (docs/titles-stats.md): `title "…" style=chapter|terminal|stamp|later`
+  title: [{ target: "title-style", whenArgs: ["style"] }],
   "lower-third": [
+    // the native lower third: `lower-third name="…" role="…"` is `tag style=name`
+    { target: "tag", whenArgs: ["role"] },
     {
       target: "name-card",
       whenArgs: ["name", "title"],

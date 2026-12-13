@@ -12,6 +12,7 @@ import { probeSources } from "../compositor/probe";
 import { loadMouthTracks } from "../tools/mouth";
 import { finalMattes, loadMattes } from "../tools/matte";
 import { shapeTypeBlocks } from "../compositor/type-shape";
+import { shapeTitleBlocks } from "../compositor/titles-shape";
 import { measureTypeMattes } from "../compositor/type-matte";
 import type { Sources } from "../compositor/types";
 import type { Composition } from "../types/composition";
@@ -315,6 +316,7 @@ export function nativeRender(o: RemotionRenderOptions, review?: ReviewStamp): vo
 
   const list = `${output}.drawlist.jsonl`;
   shapeTypeBlocks(composition, bin, path.join(o.cwd, "src", "renderer", "fonts"));
+  shapeTitleBlocks(composition, bin, path.join(o.cwd, "src", "renderer", "fonts"));
   span("draw list", () => {
     writeDrawList(composition, publicDir, frames, list);
   });
@@ -364,6 +366,7 @@ export function nativeStills(o: {
   mkdirSync(dir, { recursive: true });
   const list = path.join(dir, "drawlist.jsonl");
   shapeTypeBlocks(composition, bin, path.join(o.cwd, "src", "renderer", "fonts"));
+  shapeTitleBlocks(composition, bin, path.join(o.cwd, "src", "renderer", "fonts"));
   // in time order: each source then decodes forward
   const order = [...new Set(o.frames.map((f) => f.frame))].sort((a, b) => a - b);
   writeDrawList(composition, o.publicDir, order, list);

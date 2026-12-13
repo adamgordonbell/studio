@@ -61,6 +61,7 @@ import { shotClock, shotFade, shotFocus, shotSlideX, shotZoomScale } from "./sho
 import { STACK_CARD, stackBackground, stackCardAt, stackCards, stackCardSize, stackOpacity } from "./stack-geometry";
 import { fullFrameCamera } from "./video-geometry";
 import { typeOps } from "./type";
+import { TITLE_COMPONENTS, titleOps } from "./titles";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, type Placed } from "./rect";
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import { mouthAt, type MouthTrack } from "./mouth";
@@ -104,7 +105,11 @@ export interface EvalContext {
 type Props = Record<string, unknown>;
 
 /** Components evaluate() turns into draw ops, and audio (a track, not an op). */
-export const SUPPORTED = new Set(["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type"]);
+export const SUPPORTED = new Set([
+  ...["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type"],
+  // stat counters, title cards and lower thirds (./titles.ts)
+  ...TITLE_COMPONENTS,
+]);
 
 // --- time ---
 
@@ -1059,6 +1064,23 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
             ),
         };
         ops.push(...typeOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
+        return;
+      }
+      if (TITLE_COMPONENTS.has(entry.component)) {
+        // stat counters, title cards and lower thirds (./titles.ts): placed once per block beside the face
+        if (!withType || !localFrame(entry, frame, fps)) return;
+        const tctx = {
+          width: composition.width,
+          height: composition.height,
+          fps,
+          sources: ctx.sources,
+          accent: composition.theme.accent,
+          picturesAt: (n: number) =>
+            frameOps(composition, n, ctx, false).ops.filter(
+              (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
+            ),
+        };
+        ops.push(...titleOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
         return;
       }
       const fn = ENTRY_OPS[entry.component];

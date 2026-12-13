@@ -1,6 +1,8 @@
 // Shared types for timeline.json
 // Used by both the compiler (output) and renderer (input).
 
+import type { TitleFamilyAction } from "./titles";
+
 export type PipShape = "wide" | "square" | "circle";
 
 export interface Theme {
@@ -533,7 +535,8 @@ export type Action =
   | CaptionsAction
   | CaptionStyleAction
   | ThemeAction
-  | LogoAction;
+  | LogoAction
+  | TitleFamilyAction;
 
 // --- Directives: typed interface ---
 

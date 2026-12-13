@@ -1,53 +1,33 @@
 # Editorial type
 
-Big words around the speaker's head, timed to what they say: a block of two to four lines, each fitted to one
-column, so short lines come out huge. The upper lines go behind the person, placed so the head hides part of
-them but every word still reads; the rest come in front, on the chest, leaving the face clear. It is the look of Oren John's Shorts; the research is in
-`~/para/projects/studio-next/research/r6-editorial-type.md`. Only the native engine draws it (`--engine=native`).
-Remotion leaves it out and says so.
+Big words on screen, timed to what the speaker says: `type` is a verb like `title`, with two to four lines in
+quotes. Only the native engine draws it (the default; Remotion leaves it out and says so).
+
+**Use `style=front`.** It is the recommended preset and the stable one: every line in front of the person, small
+lines around a BIG one, each word landing on its spoken word. It needs no matte and works on any framing. The
+other look, lines partly hidden behind the speaker's head, is [experimental](#experimental-masked-type).
 
 ```
-**Software has gotten a lot easier**, but getting infrastructure changes into production can still be quite challenging.
-> [1]: type "SOFTWARE / GOT / EASIER"
+So **last year I built an AI running coach.**
+> [1]: type "LAST YEAR I BUILT / *AN AI RUNNING COACH*" style=front pad=-0.1,0.4
 ```
 
-`type` is a verb like `title`. Its lines go in quotes, with `/` between them, top to bottom. Each line enters
-as its first word is spoken. Words are matched against the transcript forward from the cue, so a line may use
-the speaker's words in its own order or leave some out. A written word the speaker didn't say enters just after
-the word before it. A range anchor (several bold words) is the natural length: the block holds until the last
-bold word ends, then fades out over 0.15 s. `dur=` and `pad=` work as on any overlay. Captions are hidden while a
-block is up.
+A worked example, four blocks on a 33 s webcam promo: [`examples/kubecon-promo/kubecon-type.md`](../examples/kubecon-promo/kubecon-type.md)
+([README](../examples/kubecon-promo/README.md)).
 
-| Argument                | Does                                                                                                                                                                              |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `place=auto`            | the default: the leading lines go up by the head and behind the person, the rest on the chest in front. Which lines go up, how low, how big and how far aside is searched (below) |
-| `place=above`           | every line above the brow, in front                                                                                                                                               |
-| `place=behind`          | every line up by the head, behind the person                                                                                                                                      |
-| `place=below`           | every line on the chest, in front                                                                                                                                                 |
-| `in=wipe`               | left to right behind a soft edge, clearing a slight blur (0.3 s). The default, except for a line behind the head                                                                  |
-| `in=stretch`            | the line arrives stretched 1.9× tall and smeared, and settles (0.2 s). The default for a line behind the head                                                                     |
-| `in=blur`               | letters arrive left to right, each out of a blur (0.3 s)                                                                                                                          |
-| `in=focus`              | the line (or word) sharpens out of a blur, settling from 108% (0.23 s)                                                                                                            |
-| `style=front`           | foreground kinetic type: all in front, small lines and a big one, word by word (below)                                                                                            |
-| `by=word`               | each word enters on its own spoken word, instead of the whole line on its first                                                                                                   |
-| `font=serif`            | the default: Noto Serif Display ExtraCondensed Black, −0.04 em tracking. `font=sans`: Montserrat Black                                                                            |
-| `color=`                | CSS colour (default `#FAF8F2`, an off-white)                                                                                                                                      |
-| `stroke=`               | an outline round each letter, 0.035 em wide, in this colour; `stroke=on` is near-black. For type that has to read over both a bright sky and a dark shirt                         |
-| `shadow=`               | a soft drop shadow (0.05 em blur, 0.025 em down) in this colour; `shadow=on` is black at 55%. The reference uses only a faint one, over a plain wall                              |
-| `occlude=more` / `less` | let the person hide more (30–55%) or less (5–25%) of a behind line than the default 15–40%                                                                                        |
-| `nudge=`                | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.05,0/0,-0.02"` (an empty part leaves a line where it is)                              |
-| `behind=`               | the mattes a behind line goes behind ([layers.md](layers.md)). It defaults to `person` except with `place=above` or `below`                                                       |
+## Writing a block
+
+The lines go in quotes, with `/` between them, top to bottom. Words are matched against the transcript forward
+from the cue, so a line may use the speaker's words in its own order or leave some out. A written word the speaker
+didn't say enters just after the word before it. A range anchor (several bold words) is the natural length: the
+block holds until the last bold word ends, then fades out over 0.15 s. `dur=` and `pad=` work as on any overlay
+(`pad=-0.1,0.4`: in 0.1 s early, out 0.4 s late). Captions are hidden while a block is up. Two blocks on one layer
+must not overlap; lint says so when they do.
 
 ## Foreground kinetic type: `style=front`
 
-A second look, for interview and talking-head footage: every line in front, in a band over the chest, small lines
-around a BIG one, each word landing on its spoken word. Nothing goes behind the person, so no matte is made or
-read; it is cheap and works on any framing, a seated interview or a tight selfie.
-
-```
-**I worked on this data migration system** It was a big data script …
-> [1]: type "I WORKED ON THIS / DATA MIGRATION / SYSTEM" style=front pad=-0.1,0.5
-```
+Every line in front, in a band over the chest. Nothing goes behind the person, so no matte is made or read; it is
+cheap and works on any framing, a seated interview or a tight selfie.
 
 - **Big and small.** A line in `*stars*` is big (`"*MOMENT* / FOR ME"`). With none marked, the middle line is big
   (the second of two, the third of four). Big lines are Montserrat Black, small ones Montserrat Bold, all capitals,
@@ -61,8 +41,16 @@ read; it is cheap and works on any framing, a seated interview or a tight selfie
 - **Entrances**: each word enters on its own spoken word, a frame early. Small words rise in out of a slight blur
   (0.15 s). Big words pop, scaling down from 125% (0.17 s). `in=focus` makes them sharpen out of a blur instead
   (0.23 s), and any other `in=` sets the big lines' entrance. `by=line` brings in each line on its first word.
-- `color=`, `shadow=` (`off` to drop it), `stroke=` and `nudge=` work as above. `place=`, `font=`, `occlude=` and
-  `behind=` are the style's own and are refused.
+- `place=`, `font=`, `occlude=` and `behind=` belong to the masked layout and are refused.
+
+| Argument  | Does                                                                                                                                                 |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `in=`     | the big lines' entrance (`focus`, `wipe`, `stretch`, `blur`: as in the masked table below); small lines always rise in                               |
+| `by=line` | each line enters on its first spoken word, instead of word by word                                                                                   |
+| `color=`  | CSS colour (default white)                                                                                                                           |
+| `shadow=` | a soft drop shadow in this colour; on by default (black at 50%), `shadow=off` drops it                                                               |
+| `stroke=` | an outline round each letter, 0.035 em wide, in this colour; `stroke=on` is near-black                                                               |
+| `nudge=`  | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.05,0/0,-0.02"` (an empty part leaves a line where it is) |
 
 The numbers come from three target frames made with an image model (Gemini 3 Pro image) and measured: the
 temporal-video intro with the spoken words added in the style of a well-known interview show's kinetic text.
@@ -72,7 +60,44 @@ The constants are `FRONT` in `src/compositor/type-layout.ts`.
 Not done yet: a big word and small words on one line (`MOMENT for me`), and an accent colour or highlight box on
 the big word.
 
-## How it is placed
+## Experimental: masked type
+
+> **Experimental.** The masked layout is still being tuned, tight framing (a head that fills the frame) in
+> particular, and its numbers and defaults may change. For a video going out, use `style=front`.
+
+Without `style=front`, `type` is the masked look: big lines around the speaker's head, each fitted to one column so
+short lines come out huge. The upper lines go behind the person, placed so the head hides part of them but every
+word still reads; the rest come in front, on the chest, leaving the face clear. It is the look of Oren John's
+Shorts; the research is in `~/para/projects/studio-next/research/r6-editorial-type.md`. The person matte it reads is
+[layers.md](layers.md)'s.
+
+```
+**Software has gotten a lot easier**, but getting infrastructure changes into production can still be quite challenging.
+> [1]: type "SOFTWARE / GOT / EASIER"
+```
+
+Each line enters as its first word is spoken.
+
+| Argument                | Does                                                                                                                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `place=auto`            | the default: the leading lines go up by the head and behind the person, the rest on the chest in front. Which lines go up, how low, how big and how far aside is searched (below) |
+| `place=above`           | every line above the brow, in front                                                                                                                                               |
+| `place=behind`          | every line up by the head, behind the person                                                                                                                                      |
+| `place=below`           | every line on the chest, in front                                                                                                                                                 |
+| `in=wipe`               | left to right behind a soft edge, clearing a slight blur (0.3 s). The default, except for a line behind the head                                                                  |
+| `in=stretch`            | the line arrives stretched 1.9× tall and smeared, and settles (0.2 s). The default for a line behind the head                                                                     |
+| `in=blur`               | letters arrive left to right, each out of a blur (0.3 s)                                                                                                                          |
+| `in=focus`              | the line (or word) sharpens out of a blur, settling from 108% (0.23 s)                                                                                                            |
+| `by=word`               | each word enters on its own spoken word, instead of the whole line on its first                                                                                                   |
+| `font=serif`            | the default: Noto Serif Display ExtraCondensed Black, −0.04 em tracking. `font=sans`: Montserrat Black                                                                            |
+| `color=`                | CSS colour (default `#FAF8F2`, an off-white)                                                                                                                                      |
+| `stroke=`               | an outline round each letter, 0.035 em wide, in this colour; `stroke=on` is near-black. For type that has to read over both a bright sky and a dark shirt                         |
+| `shadow=`               | a soft drop shadow (0.05 em blur, 0.025 em down) in this colour; `shadow=on` is black at 55%. The reference uses only a faint one, over a plain wall                              |
+| `occlude=more` / `less` | let the person hide more (30–55%) or less (5–25%) of a behind line than the default 15–40%                                                                                        |
+| `nudge=`                | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.05,0/0,-0.02"` (an empty part leaves a line where it is)                              |
+| `behind=`               | the mattes a behind line goes behind ([layers.md](layers.md)). It defaults to `person` except with `place=above` or `below`                                                       |
+
+### How the masked layout is placed
 
 The layout is the planner's, done once per block, so nothing follows the head (`src/compositor/type-layout.ts`).
 

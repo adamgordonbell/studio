@@ -32,8 +32,8 @@ zoom](#whip-and-zoom)). Notation — `> switch <type> [ms] [pip=<type>] [blur=of
 
 A whip is a fast pan between two shots; a zoom flies into the outgoing shot and out of the incoming one. Neither
 moves one shot across the other the way `push` does. The outgoing shot speeds up toward the cut (a whip slides 12%
-of the frame in its direction, a zoom grows to 1.45× about the face), the cut lands in the middle of a two-frame
-crossfade, and the incoming shot arrives already moving and settles (a whip from 12% behind, a zoom from 1.3×).
+of the frame in its direction, a zoom grows to 1.45× about the face), the cut lands in a crossfade an eighth of
+the window long (about one frame: wider, the outgoing face showed as a ghost over a dark incoming slide), and the incoming shot arrives already moving and settles (a whip from 12% behind, a zoom from 1.3×).
 Every frame of the window is heavily motion-blurred, and a brief lift toward white peaks early in it.
 
 ### What the references do
@@ -78,6 +78,10 @@ pairing with the existing punch-ins) with the whip's timing.
   and at 4K reaches 32 sooner. A radial one gets one per 5 px at the corner furthest from its centre, up to 48.
 - **Faces.** A zoom is centred on the face of the shot that owns the frame (the entry's median face bounds,
   mapped through its crop), else on the frame's centre.
+- **Text.** A zoom to or from a shot with no face bounds (a slide or a screen recording, most likely text) smears
+  0.08 instead of 0.2 and only over the middle half of the window, about the cut: at full strength the radial
+  copies of big letters showed as stripes. The planner marks the phase (`text` on `SwitchPhase`, from the two
+  sides' `faceBounds`). For a slide, `anim=whip-<dir>` is the other choice: its linear smear does not stripe.
 - **Remotion** (`--engine=remotion`) gets an approximation: the same shift, scale and opacity with a plain CSS
   blur, no flash.
 - **Sound.** The transition itself is silent. Its event is the incoming video entry's `enter` in

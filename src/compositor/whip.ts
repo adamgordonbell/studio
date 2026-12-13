@@ -28,11 +28,16 @@ export const ZOOM = {
   /** the longest radial smear: copies grow by up to this much about the centre */
   smear: 0.2,
   flash: 0.15,
+  /** a zoom to or from a shot with no face (a slide, a screen): big letters smeared radially show as stripes, so
+   *  the smear is this much lighter and runs only over the middle `textSpan` of the window, about the cut */
+  textSmear: 0.08,
+  textSpan: 0.5,
 };
 
-/** The window's shape: where the crossfade at the cut runs (of the window) and where the lift peaks. */
-const FADE_FROM = 0.375;
-const FADE_TO = 0.625;
+/** The window's shape: where the crossfade at the cut runs (of the window) and where the lift peaks. Kept to an
+ *  eighth of the window: wider, the outgoing face showed as a ghost over a dark incoming slide. */
+const FADE_FROM = 0.4375;
+const FADE_TO = 0.5625;
 const FLASH_PEAK = 0.19;
 /** Output px between two sub-frame copies. A linear smear is then blurred along its line by half that (smear.rs),
  *  so 12 px joins; a radial one is not, so its copies sit closer (at the corner furthest from the centre). */
@@ -53,6 +58,15 @@ export function smearProgress(phase: SwitchPhase, absoluteFrame: number): number
 /** The smear's strength over the window, 0..1: already strong on the first frame, strongest at the cut. */
 export function smearBell(p: number): number {
   return Math.sin(Math.PI * Math.min(1, Math.max(0, p))) ** 0.6;
+}
+
+/** The smear's strength for this phase at p: the bell, nothing with blur=off, and for a zoom with a faceless
+ *  side (`text`) a shorter bell about the cut. */
+export function smearStrength(phase: SwitchPhase, p: number): number {
+  if (phase.blur === false) return 0;
+  if (phase.type !== "zoom" || !phase.text) return smearBell(p);
+  const half = ZOOM.textSpan / 2;
+  return Math.abs(p - 0.5) >= half ? 0 : smearBell((p - 0.5 + half) / ZOOM.textSpan);
 }
 
 /** The lift toward white over the window, 0..1 of the peak: up in two frames, then down to nothing by the end
@@ -121,7 +135,7 @@ export function smearEffect(
   if (absoluteFrame < phase.cutFrame - phase.halfFrames || absoluteFrame >= phase.cutFrame + phase.halfFrames)
     return null;
   const p = smearProgress(phase, absoluteFrame);
-  const bell = phase.blur === false ? 0 : smearBell(p);
+  const bell = smearStrength(phase, p);
   const peak = phase.flash ?? (phase.type === "zoom" ? ZOOM.flash : WHIP.flash);
   const lift = r3(peak * flashShape(p));
   if (bell <= 0 && lift <= 0) return null;
@@ -129,7 +143,7 @@ export function smearEffect(
     Math.max(MIN_SAMPLES, Math.min(MAX_SAMPLES[kind], Math.ceil((px * o.renderScale) / PX_PER_SAMPLE[kind])));
   if (phase.type === "zoom") {
     const c = o.centre ?? { x: o.width / 2, y: o.height / 2 };
-    const amount = ZOOM.smear * bell;
+    const amount = (phase.text ? ZOOM.textSmear : ZOOM.smear) * bell;
     // the longest streak is at the frame's corner furthest from the centre
     const reach = Math.hypot(Math.max(c.x, o.width - c.x), Math.max(c.y, o.height - c.y));
     return {

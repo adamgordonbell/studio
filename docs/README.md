@@ -96,6 +96,7 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | [../render-box/README.md](../render-box/README.md) | Rendering on an EC2 box instead of the laptop: `just box`, cost, setup, the Remotion settings it needs |
 | [../capture/README.md](../capture/README.md) | Scripted screen recordings: a browser driven by a script, a drawn cursor, the cursor log behind `zoom=auto` |
 | [assets.md](assets.md) | Source video storage — DVC, adding new videos, freeing disk space |
+| [callouts.md](callouts.md) | `screenshot` cards beside the face and hand-drawn `mark`s on them, targeted by OCR'd text |
 | [themes.md](themes.md) | Themes, brand assets and shared clips: what a theme folder is, where Studio looks (`theme_dir:`, `STUDIO_THEMES_DIR`), the neutral default |
 | [fonts.md](fonts.md) | Fonts: `fonts:` in studio.yaml or a theme, the fallback chain, what compile writes into the composition, the bundled emoji |
 | [background-plates.md](background-plates.md) | `prep plate` / `prep fill`: panorama room plates, removing a mic from a shot, storing a plate |

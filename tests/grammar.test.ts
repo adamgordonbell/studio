@@ -536,11 +536,57 @@ describe("stray text after cue arguments", () => {
     expect(error(cue)).toBeUndefined();
   });
 
-  it("leaves a verb that declares no count alone: it takes any number of positional arguments", () => {
-    // `title` declares no `positional`, so verbs on other branches (photo-card, collage, chart) are not refused
-    // before they opt in
-    expect(error('> [1]: title "LAST YEAR" "AN AI COACH" big   and more words')).toBeUndefined();
-    expect(strayCueText("title", '"A" "B" c d')).toBeUndefined();
+  it.each([
+    ["> [1]: title Rolling Back", "title", "Back"],
+    ['> [1]: title "Rolling Back"   the second act', "title", "the second act"],
+    ['> [1]: lower-third "Adam" a note', "lower-third", "a note"],
+    ['> [1]: title-card "Quality Gates" big', "title-card", "big"],
+    ['> [1]: sequence "Move Faster" again', "sequence", "again"],
+    ["> [1]: shot clips/a.mp4 the PR page", "shot", "the PR page"],
+    ["> [1]: overlay layers/a.png faded", "overlay", "faded"],
+    ["> [1]: stack shots/ three of them", "stack", "three of them"],
+    ['> [1]: info-card stray title="X"', "info-card", "stray"],
+    ["> [1]: slide 6 the diagram", "slide", "the diagram"],
+    ["> [1]: step approve now", "step", "now"],
+    ["> [1]: click              ← next click", "click", "next click"],
+    ["> [1]: graphic panel-stages the panel", "graphic", "the panel"],
+    ["> [1]: beat end here", "beat", "here"],
+    ["> [1]: sync 11.2 the merge", "sync", "the merge"],
+    ['> [1]: list-section-intro "Tools" first', "list-section-intro", "first"],
+    ['> [1]: definition "Postmortem" blameless', "definition", "blameless"],
+    ['> [1]: LIST "Checklist" right', "LIST", "right"],
+    ["> [1]: badge img/a.png the logo", "badge", "the logo"],
+    ["> captions off for now", "captions", "for now"],
+    ["> caption-style clean the quiet one", "caption-style", "the quiet one"],
+    ["> theme acme-head dark", "theme", "dark"],
+    ["> logo img/a.png corner", "logo", "corner"],
+    // the lines go in one quoted argument: unquoted, the words after the image are stray (docs/photo-cards.md)
+    ["> [1]: photo-card cards/race.jpg ADAM / GORDON BELL", "photo-card", "/ GORDON BELL"],
+  ])("refuses %s (every verb declares its count)", (cue, verb, stray) => {
+    const e = error(cue);
+    expect(e).toBeInstanceOf(ParseError);
+    expect((e as ParseError).message).toContain(`${verb}": "${stray}"`);
+  });
+
+  it.each([
+    '> [1]: title "Rolling Back" dur=1',
+    "> [1]: shot ./resources/click.mp4 pad=-0.2",
+    "> [1]: slide 2:1 deck=show",
+    "> [1]: click deck=one",
+    "> [1]: click 2",
+    '> [1]: LIST "Checklist" side=right style=check',
+    '> [1]: info-card icon=📬 title="Queues redeliver" pos=left',
+    "> captions off",
+    "> caption-style clean y=20 font=64",
+    "> [1]: photo-card cards/race.jpg ADAM",
+  ])("accepts %s", (cue) => {
+    expect(error(cue)).toBeUndefined();
+  });
+
+  it("counts a quoted argument with spaces as one", () => {
+    expect(strayCueText("title", '"A B" c')).toBe("c");
     expect(strayCueText("type", '"A" b')).toBe("b");
+    expect(strayCueText("photo-card", 'x.jpg "A / B"')).toBeUndefined();
+    expect(strayCueText("photo-card", "x.jpg A / B")).toBe("/ B");
   });
 });

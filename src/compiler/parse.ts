@@ -100,7 +100,7 @@ function validateCueArgs(ast: ScriptAST): void {
         const anchor = cue.anchor === "^" ? "" : `[${cue.anchor}]: `;
         throw new ParseError(
           `Stray text after the arguments of "> ${anchor}${cue.verb}": "${stray}". ` +
-            `A cue line takes no notes; put a note on its own "> //" line`,
+            `A cue line takes no notes; put a note on its own "> //" line, and quote an argument with spaces ("…")`,
           cue.location.start.line,
           cue.location.start.column,
         );

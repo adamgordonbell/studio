@@ -18,8 +18,8 @@ The card covers the frame. It hides captions and the picture-in-picture while it
 ## Writing a card
 
 The image comes first. It is a media name like any other (`cards/runner` finds `media/cards/runner.jpg`), and its
-path cannot contain spaces. `@freeze` is the camera's own frame at the cue ([Freeze cards](#freeze-cards-freeze)). The lines follow in quotes with `/` between them, top to bottom, at most four. They are
-set in capitals. Without `dur=`, a card holds 2.5 s.
+path cannot contain spaces. `@freeze` is the camera's own frame at the cue ([Freeze cards](#freeze-cards-freeze)). The lines follow in one quoted argument with `/` between them, top to bottom, at most four (unquoted, the words
+after the first are stray text and a compile error). They are set in capitals. Without `dur=`, a card holds 2.5 s.
 
 | Argument       | Does                                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -353,11 +353,11 @@ export interface VerbDef {
   /** Component name used in composition entries, when it differs from the verb key. */
   component?: string;
   /**
-   * How many positional (not `key=value`) arguments the verb takes. More is a compile error naming the stray text
-   * (`strayCueText`), so a note written after a cue's arguments is never read as part of them. Undeclared: any
-   * number (no check); a verb opts in by declaring its count.
+   * How many positional (not `key=value`) arguments the verb takes; a quoted argument with spaces is one. More is a
+   * compile error naming the stray text (`strayCueText`), so a note written after a cue's arguments is never read
+   * as part of them.
    */
-  positional?: number;
+  positional: number;
 }
 
 // Matches a leading emoji (Unicode emoji sequences) at the start of text
@@ -673,7 +673,7 @@ function parsePair(v: string, key: string, percent: boolean): [number, number] {
 /**
  * `photo-card media/fury.jpg "TYSON / FURY" behind=1 zoom=1..1.15 in=zoom out=whip` (docs/photo-cards.md): a still
  * cut into layers by its person matte, the lines marked behind between the photo and the person, the rest in front,
- * under one camera move. The image is the first word (no spaces in its path), the lines the rest.
+ * under one camera move. The image is the first argument (no spaces in its path), the lines the second, quoted.
  */
 function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
   const [src, ...rest] = (args._target ?? "").split(/\s+/).filter(Boolean);
@@ -746,6 +746,7 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
 
 export const VERB_REGISTRY: Record<string, VerbDef> = {
   shot: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 2,
@@ -799,6 +800,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   overlay: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 4,
@@ -827,6 +829,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   "lower-third": {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 5,
@@ -841,6 +844,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   title: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 6,
@@ -944,6 +948,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   "title-card": {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 8,
@@ -964,6 +969,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     },
   },
   sequence: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 8,
@@ -1006,6 +1012,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   stack: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 3,
@@ -1020,6 +1027,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   // A themed side card in the img's slot (icon + title + sub, or a photo with a caption): what
   // an earlier video hand-built as HTML → PNG → img. Holds a fixed 3 s like the other cards.
   "info-card": {
+    positional: 0,
     planning: "duration",
     timing: "pad+dur",
     layer: 3,
@@ -1042,6 +1050,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   // Deck verbs: timing-only, like jump. Materialize folds them into clicks and renders the deck
   // track (src/deck/). They fire DECK_PAD_MS early unless the cue gives its own pad=.
   slide: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     defaultPadMs: DECK_PAD_MS,
@@ -1065,6 +1074,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   },
   // Go to a named step on the current slide (its `steps:` frontmatter): `step approve`. Forward or back.
   step: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     defaultPadMs: DECK_PAD_MS,
@@ -1076,6 +1086,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     },
   },
   click: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     defaultPadMs: DECK_PAD_MS,
@@ -1097,6 +1108,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   // graphic and plays it as an overlay (alpha), or as a shot with as=shot; `beat <name>` times one of
   // its moments to a word, `beat end` its length. Both are gone by the time flatten runs.
   graphic: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 4,
@@ -1116,6 +1128,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     },
   },
   beat: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     defaultPadMs: DECK_PAD_MS,
@@ -1128,6 +1141,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   },
   // `sync <seconds>`: the shot above's clip moment lands on this word (src/compiler/shot-sync.ts).
   sync: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1192,6 +1206,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     },
   },
   "list-section-intro": {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1203,6 +1218,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   definition: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1228,6 +1244,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   LIST: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1248,6 +1265,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
 
   // A badge marks its anchor word in the captions; it has no time of its own to shift.
   badge: {
+    positional: 1,
     planning: "start-only",
     timing: "none",
     layer: -1,
@@ -1310,6 +1328,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     toAction: (anchor, args) => ({ anchor, verb: "switch", ...switchFromArgs(args) }),
   },
   captions: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1321,6 +1340,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   captionStyle: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1342,6 +1362,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   theme: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1353,6 +1374,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   logo: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1483,15 +1505,14 @@ export function applyVerbAlias(
  * The positional arguments a cue has beyond what its verb takes, as one string (`> [1]: sfx riser builds up` →
  * `builds up`), or undefined when there are none. A cue line has no trailing comment: text after the arguments was
  * being read as content (`type`, `stat`), a file name (`sfx`) or nothing at all (`camera`), so the parser refuses
- * it (src/compiler/parse.ts). Only verbs that declare `positional` are checked; one that does not takes any
- * number. An alias counts as the verb it resolves to; an unknown verb is left to the compiler's own error.
+ * it (src/compiler/parse.ts). An alias counts as the verb it resolves to; an unknown verb is left to the compiler's
+ * own error.
  */
 export function strayCueText(verb: string, rawArgs: string): string | undefined {
   // an alias counts as the verb it stands for with these arguments (`title … style=` is title-style, a plain
   // `title` is title), as the compiler resolves it (src/compiler/resolve.ts)
   const def = VERB_REGISTRY[applyVerbAlias(verb, parseCueArgs(rawArgs))?.verb ?? verbKey(verb)];
-  // a verb that declares no count takes any number
-  if (def?.positional === undefined) return undefined;
+  if (!def) return undefined;
   const allowed = def.positional;
   const parts = rawArgs.match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
   const positional = parts.filter((p) => !/^([\w-]+)=(.+)$/.test(p));

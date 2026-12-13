@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { VERB_REGISTRY } from "../src/verb-registry";
 import type { AnchorRef, Token } from "../src/types/timeline";
 import { timeTypeWords } from "../src/planner/type-block";
-import { layoutBlock, type ShapedLine } from "../src/compositor/type-layout";
+import { FRONT, layoutBlock, layoutFront, type ShapedLine } from "../src/compositor/type-layout";
 
 const anchor = { phrase: 0, index: 0 } as unknown as AnchorRef;
 
@@ -34,6 +34,26 @@ describe("type verb", () => {
     >;
     expect(a.behind).toBeUndefined();
     expect(() => VERB_REGISTRY.type.toAction(anchor, { _target: "A", place: "left" })).toThrow(/place=/);
+  });
+});
+
+describe("type style=front", () => {
+  const front = (args: Record<string, string>) =>
+    VERB_REGISTRY.type.toAction(anchor, args) as unknown as Record<string, unknown>;
+  it("puts nothing behind, makes the middle line big, and reveals word by word", () => {
+    const a = front({ _target: "THEY RAN IT / AGAIN / AND IT FAILED", style: "front" });
+    expect(a.behind).toBeUndefined();
+    expect(a.style).toBe("front");
+    expect(a.hero).toEqual([1]);
+    expect(a.by).toBe("word");
+    expect(a.color).toBe("#FFFFFF");
+    expect(front({ _target: "IT WORKED / GREAT", style: "front" }).hero).toEqual([1]);
+  });
+  it("takes the big lines from *stars*, and refuses the arguments it sets itself", () => {
+    const a = front({ _target: "*MOMENT* / FOR ME / *NOW*", style: "front" });
+    expect(a.lines).toEqual(["MOMENT", "FOR ME", "NOW"]);
+    expect(a.hero).toEqual([0, 2]);
+    expect(() => front({ _target: "A / B", style: "front", place: "auto" })).toThrow(/place=/);
   });
 });
 
@@ -101,5 +121,36 @@ describe("type layout", () => {
     expect(front.lines.some((l) => l.behind)).toBe(false);
     const below = layoutBlock(["IS AN", "EPIDEMIC"].map(shaped), faces, W, H, "below", true);
     expect(below.lines.every((l) => l.group === "lower")).toBe(true);
+  });
+});
+
+describe("type layout, style=front", () => {
+  const W = 1920;
+  const H = 1080;
+  it("stacks small, BIG, small up from the bottom band, centred, all in front, no wider than the frame allows", () => {
+    const lay = layoutFront(["I WORKED ON THIS", "DATA MIGRATION", "SYSTEM"].map(shaped), [1], [], W, H);
+    const [a, b, c] = lay.lines;
+    expect(c.baseline).toBeCloseTo(FRONT.bottom * H);
+    expect(a.baseline).toBeLessThan(b.baseline - b.capH);
+    expect(b.baseline).toBeLessThan(c.baseline - c.capH);
+    expect(b.capH / a.capH).toBeGreaterThan(1.5);
+    expect(a.capH).toBeCloseTo(c.capH);
+    for (const l of lay.lines) {
+      expect(l.behind).toBe(false);
+      expect(l.inkR - l.inkL).toBeLessThanOrEqual(FRONT.maxW * W + 0.5);
+      expect((l.inkL + l.inkR) / 2).toBeCloseTo(W / 2);
+    }
+  });
+  it("leans toward the face and shrinks rather than cover the mouth", () => {
+    // a big face low in frame: the face box's lower part reaches into the band
+    const faces = [{ x: 1000, y: 380, w: 420, h: 420 }];
+    const lay = layoutFront(["THEY RAN IT", "AGAIN", "AND IT FAILED"].map(shaped), [1], faces, W, H);
+    expect(lay.chosen.scale).toBeLessThan(1);
+    expect(lay.chosen.scale).toBeGreaterThanOrEqual(FRONT.minScale);
+    const top = lay.lines[0].baseline - lay.lines[0].capH;
+    // clear of the mouth, unless it would have had to shrink past minScale
+    expect(lay.chosen.scale === FRONT.minScale || top >= 380 + FRONT.clearFaceFh * 420 - 1).toBe(true);
+    const mid = (lay.lines[1].inkL + lay.lines[1].inkR) / 2;
+    expect(mid).toBeGreaterThan(W / 2);
   });
 });

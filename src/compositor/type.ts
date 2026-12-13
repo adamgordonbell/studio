@@ -5,24 +5,31 @@
 //   wipe     left to right behind a soft edge half a cap height wide, clearing a slight blur (0.3 s)
 //   blur     letters arrive left to right, each fading in out of a Gaussian blur (the fixture's "wipe", 0.29 s)
 //   stretch  the line arrives stretched 1.9x tall and smeared vertically, and settles (0.21 s)
-//   pop      the line is there, at once (two frames up from nothing)
+//   pop      the line is there, at once (two frames up from nothing); style=front: scaling down from 125% too
+//   focus    the unit sharpens out of a blur, settling from 108% (0.23 s)
+//   reveal   style=front's small words: each rises a little out of a slight blur (0.15 s)
 //
 // Without in=, the block's keyword line (its biggest) pops and the rest wipe (R13's measures of Oren's blocks), each
-// unit 0.05 s after its word starts.
+// unit 0.05 s after its word starts. style=front (foreground kinetic type): each word on its own word, a frame early
+// (R13: DOAC lands within a frame), small words reveal, big ones pop (in= sets the big lines' entrance).
 //
 // Lines hold to the block's end, then the block fades out over 0.15 s.
 import type { BlockLayout, FaceBox, PlacedLine, Place, ShapedLine } from "./type-layout";
-import { layoutBlock } from "./type-layout";
+import { layoutBlock, layoutFront } from "./type-layout";
 import type { MatteGrid } from "./type-matte";
 import type { DrawOp, Rect, Sources, TextOp } from "./types";
 import type { LayerEntry } from "../types/composition";
 import type { TypeLinePlan, TypeFaceSample } from "../planner/type-block";
 
-export type Entrance = "wipe" | "blur" | "stretch" | "pop";
+export type Entrance = "wipe" | "blur" | "stretch" | "pop" | "focus" | "reveal";
 
 /** A type entry's props, as the planner (src/planner/type-block.ts) and ./type-shape.ts leave them. */
 export interface TypeProps {
   lines: TypeLinePlan[];
+  /** front: foreground kinetic type (./type-layout.ts layoutFront) */
+  style?: "front";
+  /** style=front: the big lines */
+  hero?: number[];
   /** per line, from `studio-render --shape` (stamped before the draw list is written) */
   shaped?: ShapedLine[];
   faces?: Record<string, TypeFaceSample[]>;
@@ -43,7 +50,16 @@ export interface TypeProps {
 export const TYPE_FONTS: Record<string, { file: string; trackingEm: number; wordSpaceEm: number }> = {
   serif: { file: "NotoSerifDisplay-ExtraCondensedBlack.ttf", trackingEm: -0.04, wordSpaceEm: 0.24 },
   sans: { file: "Montserrat-Black.ttf", trackingEm: -0.05, wordSpaceEm: 0.2 },
+  /** style=front: a geometric sans, Bold for the small lines, Black for the big ones, at their own spacing */
+  frontSmall: { file: "Montserrat-Bold.ttf", trackingEm: 0, wordSpaceEm: 0.26 },
+  frontHero: { file: "Montserrat-Black.ttf", trackingEm: -0.01, wordSpaceEm: 0.24 },
 };
+
+/** The font of line `i` of a block. */
+export function typeLineFont(p: TypeProps, i: number): (typeof TYPE_FONTS)[string] {
+  if (p.style === "front") return p.hero?.includes(i) ? TYPE_FONTS.frontHero : TYPE_FONTS.frontSmall;
+  return TYPE_FONTS[p.font ?? "serif"] ?? TYPE_FONTS.serif;
+}
 export const TYPE_COLOR = "#FAF8F2";
 
 const E = {
@@ -52,6 +68,12 @@ const E = {
   stretch: { s: 0.2083, from: 1.9, smearCaps: 0.6, fadeIn: 0.4 },
   exitS: 0.15,
   pop: { s: 0.067 },
+  /** style=front: the pop also scales down from this, over `frontPopS` */
+  frontPop: { from: 1.25, s: 0.167 },
+  focus: { s: 0.233, blurCaps: 0.22, from: 1.08 },
+  reveal: { s: 0.15, riseCaps: 0.18, blurCaps: 0.06 },
+  /** style=front: a unit enters this long after its word starts (R13: DOAC's median is 0.04 s early) */
+  frontOnsetS: -0.033,
   /** a unit enters this long after its word starts (R13: word start + 0.05 s) */
   onsetS: 0.05,
   /** a word's own wipe, by=word: shorter, as a word is a fraction of the line */
@@ -127,11 +149,14 @@ export function typeLayout(entry: LayerEntry, c: TypeContext): BlockLayout | und
   const matte = g
     ? { w: g.w, h: g.h, cell: g.cell, frames: g.frames.map((f) => new Uint8Array(Buffer.from(f, "base64"))) }
     : undefined;
-  const lay = layoutBlock(p.shaped, faces, c.width, c.height, p.place ?? "auto", !!p.behind?.includes("person"), {
-    matte,
-    occlude: p.occlude,
-    nudge: p.nudge,
-  });
+  const lay =
+    p.style === "front"
+      ? layoutFront(p.shaped, p.hero ?? [], faces, c.width, c.height, p.nudge)
+      : layoutBlock(p.shaped, faces, c.width, c.height, p.place ?? "auto", !!p.behind?.includes("person"), {
+          matte,
+          occlude: p.occlude,
+          nudge: p.nudge,
+        });
   layouts.set(entry, lay);
   if (process.env.STUDIO_TYPE_DEBUG)
     console.error(
@@ -170,7 +195,7 @@ export function typeOps(
   const p = entry.props as unknown as TypeProps;
   const lay = typeLayout(entry, c);
   if (!lay || !p.shaped) return [];
-  const font = TYPE_FONTS[p.font ?? "serif"] ?? TYPE_FONTS.serif;
+  const front = p.style === "front";
   const color = p.color ?? TYPE_COLOR;
   const exit = clamp01((entry.endMs - tMs) / 1000 / E.exitS);
   const behindOps: TextOp[] = [];
@@ -181,7 +206,13 @@ export function typeOps(
     const L = lay.lines[li];
     const s = p.shaped![li];
     if (!L || !s) return;
-    const entrance: Entrance = p.in ?? (li === biggest && lay.lines.length > 1 ? "pop" : "wipe");
+    const entrance: Entrance = front
+      ? p.hero?.includes(li)
+        ? (p.in ?? "pop")
+        : "reveal"
+      : (p.in ?? (li === biggest && lay.lines.length > 1 ? "pop" : "wipe"));
+    const onset = front ? E.frontOnsetS : E.onsetS;
+    const font = typeLineFont(p, li).file;
     const words = wordGlyphs(s);
     // the units that enter on their own: the line, or each word on its spoken time
     const units =
@@ -189,13 +220,14 @@ export function typeOps(
         ? words.map((g, i) => ({ glyphs: g, startMs: plan.words[i].startMs, word: true }))
         : [{ glyphs: words.flat(), startMs: plan.startMs, word: false }];
     const out = L.behind ? behindOps : frontOps;
-    for (const u of units) out.push(...unitOps(u, L, (tMs - u.startMs) / 1000 - E.onsetS, entrance, exit));
+    for (const u of units)
+      out.push(...unitOps(u, L, (tMs - u.startMs) / 1000 - onset, entrance, exit).map((o) => ({ ...o, font })));
   });
 
-  const base = { kind: "text" as const, ...where, component: "type", font: font.file, color };
+  const base = { kind: "text" as const, ...where, component: "type", color };
   const stamp = (o: TextOp, behind: boolean): TextOp => ({
-    ...o,
     ...base,
+    ...o,
     // explicit on every op: the entry's behind= is for its behind lines only (docs/layers.md)
     behind: behind && p.behind?.length ? p.behind : [],
   });
@@ -210,19 +242,27 @@ export function typeOps(
     exitK: number,
   ): TextOp[] {
     if (t < 0 || !u.glyphs.length || exitK <= 0) return [];
-    const run = (gs: number[], extra: Partial<TextOp>): TextOp =>
-      ({
-        size: r2(L.size),
+    // the unit's middle, for a scale about it
+    const ux0 = Math.min(...u.glyphs.map((i) => L.xs[i]));
+    const ux1 = Math.max(...u.glyphs.map((i) => L.xs[i] + (inkRight(L, i) ?? 0)));
+    const ucx = (ux0 + ux1) / 2;
+    const ucy = L.baseline - L.capH / 2;
+    /** a run of the unit's glyphs, `k` times its size about the unit's middle and `dy` px down */
+    const run = (gs: number[], extra: Partial<TextOp>, k = 1, dy = 0): TextOp => {
+      const size = L.size * k;
+      return {
+        size: r2(size),
         glyphs: gs.map((i) => shapedOf(L)!.glyphs[i].id),
-        xs: gs.map((i) => r2(L.xs[i])),
-        y: r2(L.baseline),
+        xs: gs.map((i) => r2(ucx + (L.xs[i] - ucx) * k)),
+        y: r2(ucy + (L.baseline - ucy) * k + dy),
         opacity: r2(exitK),
-        ...(p.stroke ? { stroke: { color: p.stroke, width: r2(STROKE_EM * L.size) } } : {}),
+        ...(p.stroke ? { stroke: { color: p.stroke, width: r2(STROKE_EM * size) } } : {}),
         ...(p.shadow
-          ? { shadow: { color: p.shadow, sigma: r2(SHADOW.sigmaEm * L.size), dy: r2(SHADOW.dyEm * L.size) } }
+          ? { shadow: { color: p.shadow, sigma: r2(SHADOW.sigmaEm * size), dy: r2(SHADOW.dyEm * size) } }
           : {}),
         ...extra,
-      }) as TextOp;
+      } as TextOp;
+    };
     const exitBlur = (1 - exitK) * 0.04 * L.capH;
     const settled = (): TextOp[] => [run(u.glyphs, exitBlur > 0.3 ? { blur: [r2(exitBlur), r2(exitBlur)] } : {})];
 
@@ -245,7 +285,41 @@ export function typeOps(
     }
     if (entrance === "pop") {
       const pr = clamp01(t / E.pop.s);
-      return pr >= 1 ? settled() : [{ ...run(u.glyphs, {}), opacity: r2(pr * exitK) }];
+      if (!front) return pr >= 1 ? settled() : [{ ...run(u.glyphs, {}), opacity: r2(pr * exitK) }];
+      const ps = clamp01(t / E.frontPop.s);
+      if (ps >= 1) return settled();
+      const k = 1 + (E.frontPop.from - 1) * (1 - easeOut(ps));
+      return [{ ...run(u.glyphs, {}, k), opacity: r2(pr * exitK) }];
+    }
+    if (entrance === "focus") {
+      const pr = clamp01(t / E.focus.s);
+      if (pr >= 1) return settled();
+      const e = easeOut(pr);
+      const sigma = (1 - e) * E.focus.blurCaps * L.capH;
+      const k = 1 + (E.focus.from - 1) * (1 - e);
+      return [
+        {
+          ...run(u.glyphs, sigma > 0.3 ? { blur: [r2(sigma), r2(sigma)] } : {}, k),
+          opacity: r2(clamp01(pr * 2) * exitK),
+        },
+      ];
+    }
+    if (entrance === "reveal") {
+      const pr = clamp01(t / E.reveal.s);
+      if (pr >= 1) return settled();
+      const e = easeOut(pr);
+      const sigma = (1 - e) * E.reveal.blurCaps * L.capH;
+      return [
+        {
+          ...run(
+            u.glyphs,
+            sigma > 0.3 ? { blur: [r2(sigma), r2(sigma)] } : {},
+            1,
+            (1 - e) * E.reveal.riseCaps * L.capH,
+          ),
+          opacity: r2(smooth(pr) * exitK),
+        },
+      ];
     }
     if (entrance === "blur") {
       const n = u.glyphs.length;

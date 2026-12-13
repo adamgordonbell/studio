@@ -398,14 +398,19 @@ function parseNudge(v: string, n: number): ([number, number] | undefined)[] {
   });
 }
 
+const TYPE_ENTRANCES = ["wipe", "blur", "stretch", "pop", "focus"] as const;
+
 /** `type "KID ADULTS / IS AN / EPIDEMIC" place=auto in=wipe by=line font=serif` (docs/editorial-type.md). */
 function typeFromArgs(anchor: AnchorRef, args: Args): Action {
-  const lines = (args._target ?? "")
+  const written = (args._target ?? "")
     .split("/")
     .map((l) => l.trim())
     .filter(Boolean);
-  if (!lines.length) throw new Error(`type needs its lines in quotes, "LINE / LINE" (docs/editorial-type.md)`);
-  if (lines.length > 5) throw new Error(`type takes at most 5 lines, got ${lines.length}: "${args._target}"`);
+  if (!written.length) throw new Error(`type needs its lines in quotes, "LINE / LINE" (docs/editorial-type.md)`);
+  if (written.length > 5) throw new Error(`type takes at most 5 lines, got ${written.length}: "${args._target}"`);
+  const style = oneOf(args, "style", ["front"] as const, "type");
+  if (style === "front") return frontTypeFromArgs(anchor, args, written);
+  const lines = written;
   const place = oneOf(args, "place", ["auto", "above", "behind", "below"] as const, "type");
   return {
     anchor,
@@ -415,7 +420,7 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
       place,
       // a line over the head goes behind the speaker (docs/layers.md); a written behind= replaces this
       behind: place === "above" || place === "below" ? undefined : ["person"],
-      in: oneOf(args, "in", ["wipe", "blur", "stretch", "pop"] as const, "type"),
+      in: oneOf(args, "in", TYPE_ENTRANCES, "type"),
       by: oneOf(args, "by", ["line", "word"] as const, "type"),
       font: oneOf(args, "font", ["serif", "sans"] as const, "type"),
       color: args.color,
@@ -425,6 +430,36 @@ function typeFromArgs(anchor: AnchorRef, args: Args): Action {
       nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
     }),
   };
+}
+
+/**
+ * `type "I WORKED ON THIS / *DATA MIGRATION* / SYSTEM" style=front`: foreground kinetic type, all in front, small
+ * lines and a big one. A line in `*stars*` is big; with none marked, the middle line is (the second of two). Each word
+ * enters on its own spoken word: the small ones rise in, the big ones pop (`in=focus`: out of a blur; `in=` sets the
+ * big lines' entrance). Nothing goes behind the person, so no matte is made.
+ */
+function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Action {
+  for (const k of ["place", "font", "occlude", "behind"])
+    if (args[k] !== undefined) throw new Error(`type style=front sets its own ${k}=; leave it out`);
+  const starred = written.map((l) => /^\*.*\*$/.test(l) && l.length > 2);
+  const lines = written.map((l, i) => (starred[i] ? l.slice(1, -1).trim() : l));
+  const hero = starred.some(Boolean) ? starred.flatMap((s, i) => (s ? [i] : [])) : [Math.floor(lines.length / 2)];
+  return {
+    anchor,
+    verb: "type",
+    lines,
+    style: "front",
+    hero,
+    color: args.color ?? "#FFFFFF",
+    // a soft shadow by default: the type has to read over a bright sky as well as a dark shirt
+    ...definedOnly({
+      shadow: args.shadow === "off" ? undefined : args.shadow && args.shadow !== "on" ? args.shadow : "rgba(0,0,0,0.5)",
+      stroke: args.stroke === "on" ? "#111111" : args.stroke === "off" ? undefined : args.stroke,
+      in: oneOf(args, "in", TYPE_ENTRANCES, "type"),
+      by: oneOf(args, "by", ["line", "word"] as const, "type") ?? "word",
+      nudge: args.nudge ? parseNudge(args.nudge, lines.length) : undefined,
+    }),
+  } as Action;
 }
 
 export const VERB_REGISTRY: Record<string, VerbDef> = {

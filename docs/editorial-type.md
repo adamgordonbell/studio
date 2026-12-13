@@ -27,6 +27,8 @@ block is up.
 | `in=wipe`               | left to right behind a soft edge, clearing a slight blur (0.3 s). The default, except for a line behind the head                                                                  |
 | `in=stretch`            | the line arrives stretched 1.9× tall and smeared, and settles (0.2 s). The default for a line behind the head                                                                     |
 | `in=blur`               | letters arrive left to right, each out of a blur (0.3 s)                                                                                                                          |
+| `in=focus`              | the line (or word) sharpens out of a blur, settling from 108% (0.23 s)                                                                                                            |
+| `style=front`           | foreground kinetic type: all in front, small lines and a big one, word by word (below)                                                                                            |
 | `by=word`               | each word enters on its own spoken word, instead of the whole line on its first                                                                                                   |
 | `font=serif`            | the default: Noto Serif Display ExtraCondensed Black, −0.04 em tracking. `font=sans`: Montserrat Black                                                                            |
 | `color=`                | CSS colour (default `#FAF8F2`, an off-white)                                                                                                                                      |
@@ -35,6 +37,40 @@ block is up.
 | `occlude=more` / `less` | let the person hide more (30–55%) or less (5–25%) of a behind line than the default 15–40%                                                                                        |
 | `nudge=`                | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.05,0/0,-0.02"` (an empty part leaves a line where it is)                              |
 | `behind=`               | the mattes a behind line goes behind ([layers.md](layers.md)). It defaults to `person` except with `place=above` or `below`                                                       |
+
+## Foreground kinetic type: `style=front`
+
+A second look, for interview and talking-head footage: every line in front, in a band over the chest, small lines
+around a BIG one, each word landing on its spoken word. Nothing goes behind the person, so no matte is made or
+read; it is cheap and works on any framing, a seated interview or a tight selfie.
+
+```
+**I worked on this data migration system** It was a big data script …
+> [1]: type "I WORKED ON THIS / DATA MIGRATION / SYSTEM" style=front pad=-0.1,0.5
+```
+
+- **Big and small.** A line in `*stars*` is big (`"*MOMENT* / FOR ME"`). With none marked, the middle line is big
+  (the second of two, the third of four). Big lines are Montserrat Black, small ones Montserrat Bold, all capitals,
+  centred, white with a soft shadow.
+- **Sizes are of the frame, not the face**: a big line's cap height is 12% of the frame's height, and it shrinks to
+  stay within 80% of the width (86% on a portrait frame). Small lines are 0.56 of it, kept between 4.5% and 7.2% of
+  the height. The gap between a baseline and the next cap top is 0.24 of the bigger cap.
+- **The band**: the last baseline sits at 90% of the height (80% on a portrait frame), and the block stacks up from
+  there. It moves halfway from the frame's centre toward the face. If its top would reach above 0.85 face heights
+  down the face box (about the chin, below the mouth; the median over the block), it shrinks to as little as 80%.
+- **Entrances**: each word enters on its own spoken word, a frame early. Small words rise in out of a slight blur
+  (0.15 s). Big words pop, scaling down from 125% (0.17 s). `in=focus` makes them sharpen out of a blur instead
+  (0.23 s), and any other `in=` sets the big lines' entrance. `by=line` brings in each line on its first word.
+- `color=`, `shadow=` (`off` to drop it), `stroke=` and `nudge=` work as above. `place=`, `font=`, `occlude=` and
+  `behind=` are the style's own and are refused.
+
+The numbers come from three target frames made with an image model (Gemini 3 Pro image) and measured: the
+temporal-video intro with the spoken words added in the style of a well-known interview show's kinetic text.
+They agree with 28 interview lines measured in R13 (`~/para/projects/studio-next/research/r13-occlusion-reference.md`).
+The constants are `FRONT` in `src/compositor/type-layout.ts`.
+
+Not done yet: a big word and small words on one line (`MOMENT for me`), and an accent colour or highlight box on
+the big word.
 
 ## How it is placed
 

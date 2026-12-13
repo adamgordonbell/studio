@@ -595,3 +595,114 @@ function wordsOf(l: ShapedLine): { text: string; glyphs: number[] }[] {
   const gs = groups.filter((g) => g.length);
   return gs.map((glyphs, k) => ({ text: texts[k] ?? "", glyphs }));
 }
+
+/**
+ * Foreground kinetic type (`style=front`, docs/editorial-type.md): a block of 2-4 lines in front of everything, in a
+ * band over the chest, small lines and a BIG one (or two), centred. Nothing goes behind the person, so there is no
+ * matte to read: the face boxes only move the block sideways and shrink it clear of the mouth. Sizes are of the frame, not
+ * the face, so the look holds on a seated interview and a selfie alike. The numbers are the image-generated targets'
+ * (three frames of the temporal-video intro, measured) checked against 28 interview lines of R13
+ * (~/para/projects/studio-next/research/r13-occlusion-reference.md): small lines 4.6-7.4% of H, the big one 9.8-12%,
+ * 1.6-2.1x the small; a gap of about a fifth of the bigger cap; the last baseline at 89.6-91% of H.
+ */
+export const FRONT = {
+  /** the big line's cap height, of H, before the width fit; the small lines' cap, of the big line's */
+  heroCapH: 0.12,
+  smallOfHero: 0.56,
+  /** a small line's cap stays in this range, of H (a block with no big line takes the top) */
+  smallCapH: [0.045, 0.072] as [number, number],
+  /** no line wider than this, of W (portrait: `maxWPortrait`) */
+  maxW: 0.8,
+  maxWPortrait: 0.86,
+  /** between a baseline and the next cap top, of the larger of the two caps */
+  gapCaps: 0.24,
+  /** the last baseline, of H (portrait: above a phone's caption and UI area) */
+  bottom: 0.9,
+  bottomPortrait: 0.8,
+  /** the widest line keeps this margin from the frame's sides, of W */
+  sideMargin: 0.05,
+  /** the block's top stays this far down the face box (its median over the block, of fh: under the mouth, at about
+   *  the chin); it shrinks (down to `minScale`) rather than cover the mouth. A tight selfie's head bobs over most of
+   *  the frame, so the chin at its lowest would shrink every block */
+  clearFaceFh: 0.85,
+  minScale: 0.8,
+  /** of the way from the frame's centre to the face's centre that the block moves */
+  followFace: 0.5,
+};
+
+/** The foreground block: `hero` lines big, the rest small, stacked up from the bottom band and centred under the face. */
+export function layoutFront(
+  shaped: ShapedLine[],
+  hero: number[],
+  faces: FaceBox[],
+  W: number,
+  H: number,
+  nudge?: ([number, number] | undefined)[],
+): BlockLayout {
+  const portrait = H > W;
+  const maxW = (portrait ? FRONT.maxWPortrait : FRONT.maxW) * W;
+  const span = shaped.map(inkSpan);
+  const isHero = (i: number) => hero.includes(i);
+  const fitW = (i: number, cap: number) => Math.min(cap, (maxW / (span[i][1] - span[i][0])) * shaped[i].capEm);
+  // the big lines first: their cap, then the small ones as a share of it
+  const heroCaps = shaped.map((_, i) => (isHero(i) ? fitW(i, FRONT.heroCapH * H) : 0));
+  const heroCap = Math.max(0, ...heroCaps);
+  const smallTarget = heroCap
+    ? Math.min(FRONT.smallCapH[1] * H, Math.max(FRONT.smallCapH[0] * H, FRONT.smallOfHero * heroCap))
+    : FRONT.smallCapH[1] * H;
+  let caps = shaped.map((_, i) => (isHero(i) ? heroCaps[i] : fitW(i, smallTarget)));
+
+  const head = faces.length ? frozenHead(faces) : undefined;
+  const bottom = (portrait ? FRONT.bottomPortrait : FRONT.bottom) * H;
+  const heightOf = (cs: number[]) =>
+    cs.reduce((s, c) => s + c, 0) + cs.slice(1).reduce((s, c, k) => s + FRONT.gapCaps * Math.max(c, cs[k]), 0);
+  // off the face: shrink the block (as one) until its top clears the chin
+  let scale = 1;
+  if (head) {
+    const top = median(faces.map((f) => f.y + FRONT.clearFaceFh * f.h));
+    const room = bottom - top;
+    const need = heightOf(caps);
+    if (need > room) scale = Math.max(FRONT.minScale, room / need);
+  }
+  caps = caps.map((c) => c * scale);
+
+  const widths = caps.map((c, i) => ((span[i][1] - span[i][0]) * c) / shaped[i].capEm);
+  const widest = Math.max(...widths);
+  const m = FRONT.sideMargin * W;
+  const want = head ? W / 2 + FRONT.followFace * (head.cx - W / 2) : W / 2;
+  const cx = Math.min(Math.max(want, m + widest / 2), W - m - widest / 2);
+
+  const lines: PlacedLine[] = Array.from({ length: shaped.length });
+  let baseline = bottom;
+  for (let i = shaped.length - 1; i >= 0; i--) {
+    const size = caps[i] / shaped[i].capEm;
+    const [nx, ny] = nudge?.[i] ?? [0, 0];
+    const origin = cx + nx * W - ((span[i][0] + span[i][1]) / 2) * size;
+    lines[i] = {
+      size,
+      xs: shaped[i].glyphs.map((g) => origin + g.x * size),
+      baseline: baseline + ny * H,
+      capH: caps[i],
+      inkL: origin + span[i][0] * size,
+      inkR: origin + span[i][1] * size,
+      group: "lower",
+      behind: false,
+    };
+    if (i > 0) baseline -= caps[i] + FRONT.gapCaps * Math.max(caps[i], caps[i - 1]);
+  }
+  return {
+    lines,
+    report: shaped.map((l) => ({
+      text: l.text,
+      behind: false,
+      hidden: 0,
+      words: wordsOf(l).map((w) => ({ text: w.text, hidden: 0 })),
+      depth: 0,
+      letters: [],
+      hero: false,
+    })),
+    chosen: { split: 0, base: Math.round(bottom), dx: Math.round(cx - W / 2), scale: r2(scale), score: 0 },
+    column: { x: cx - widest / 2, w: widest },
+    ...(head ? { head: { brow: head.brow, chin: head.chin, union: head.union } } : {}),
+  };
+}

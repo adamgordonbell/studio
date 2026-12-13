@@ -462,3 +462,45 @@ describe("errors", () => {
     );
   });
 });
+
+// --- Stray text after a cue's arguments ---
+
+describe("stray text after cue arguments", () => {
+  const script = (cue: string) => `VIDEO host.mp4\n\nSo **last year** I built it.\n${cue}\n`;
+  const error = (cue: string) => {
+    try {
+      parseWithValidation(script(cue));
+    } catch (e) {
+      return e;
+    }
+    return undefined;
+  };
+
+  it.each([
+    ['> [1]: type "EVERY SEPTEMBER / I RACE" style=front   silence this block', "type", "silence this block"],
+    ["> [1]: sfx whoosh                one-off, builds up", "sfx", "one-off, builds up"],
+    ["> camera static zoom=1.2   the strong one", "camera", "the strong one"],
+    ["> switch fade 300   every switch after this", "switch", "every switch after this"],
+    ["> active main pip=head   this cut only", "active", "this cut only"],
+    ["> [1]: jump note", "jump", "note"],
+    ["> [1]: card cards/x.png   a note", "card", "a note"],
+  ])("refuses %s, naming the cue and the text", (cue, verb, stray) => {
+    const e = error(cue);
+    expect(e).toBeInstanceOf(ParseError);
+    expect((e as ParseError).message).toContain(`${verb}": "${stray}"`);
+    expect((e as ParseError).line).toBe(4);
+  });
+
+  it.each([
+    '> [1]: type "EVERY SEPTEMBER / I RACE" style=front',
+    "> switch fade 300 blur=off",
+    '> [1]: list "Dig through the logs" reveal',
+    "> [1]: focus 30% 60%",
+    "> camera slowZoom amount=0.12 period=20",
+    "> [1]: click",
+    "> // a note on its own line is a comment",
+    "> [1]: someverb any words at all",
+  ])("accepts %s", (cue) => {
+    expect(error(cue)).toBeUndefined();
+  });
+});

@@ -545,10 +545,8 @@ mod tests {
         let Op::Occluder(o) = &f.ops[0] else { panic!("not an occluder") };
         assert!(o.matte.still && o.picture.still);
         assert_eq!(f.ops[0].layers()[0].opacity, 0.5);
-        // a still matte is no decode demand: draw.rs reads it once, as a still picture
-        let (mut d, mut m) = (Vec::new(), Vec::new());
-        assert_eq!(crate::layers::demands(&f, 1.0, &mut d, &mut m), vec![None]);
-        assert!(d.is_empty());
+        // a still matte is no decode demand: draw.rs reads it once, as a still picture (needs.rs)
+        assert_eq!(crate::needs::frame_videos(&f, 1.0).count(), 0);
     }
 
     #[test]

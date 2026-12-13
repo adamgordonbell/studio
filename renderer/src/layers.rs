@@ -13,40 +13,16 @@
 //! The matte is a grey H.264 decoded like any source (decode.rs), so on Metal it is a GPU texture; luma becomes
 //! alpha in the paint's colour filter, on the GPU. Soft: the value is used as it is, with no threshold.
 use crate::draw::{rect, rrect, unscaled, Renderer};
-use crate::drawlist::{Effect, Frame, Occluder, Op, Picture};
+use crate::drawlist::{Effect, Occluder, Picture};
 use skia_safe::{
     canvas::SaveLayerRec, color_filters, image_filters, BlendMode, Canvas, ClipOp, FilterMode, Image, ImageFilter,
     Matrix, MipmapMode, Paint, RRect, Rect, SamplingOptions, TileMode,
 };
 
-/// As draw.rs: below this scale the matte is read from mipmaps.
-const MIP_BELOW: f32 = 0.5 + 1e-4;
+use crate::needs::MIP_BELOW;
 
 /// Luma (R of the decoded grey) as alpha; the colour is not used (DstIn keeps the picture's).
 const LUMA_TO_ALPHA: [f32; 20] = [0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 1., 0., 0., 0., 0.];
-
-/// Add the frame's mattes to the decode demands (src, alpha, time); returns, by op index, the demand each
-/// occluder's matte is.
-pub fn demands(f: &Frame, k: f32, demands: &mut Vec<(String, bool, f64)>, mips: &mut Vec<bool>) -> Vec<Option<usize>> {
-    f.ops
-        .iter()
-        .map(|op| {
-            let Op::Occluder(o) = op else { return None };
-            let m = &o.matte;
-            if m.still {
-                return None; // a still matte is read once, by draw.rs (Renderer::still)
-            }
-            let at = demands.iter().position(|d| d.0 == m.src && (d.2 - m.src_time_ms).abs() < 1e-6);
-            let i = at.unwrap_or_else(|| {
-                demands.push((m.src.clone(), false, m.src_time_ms));
-                mips.push(false);
-                demands.len() - 1
-            });
-            mips[i] |= m.crop.w > 0.0 && o.picture.dst.w * k / m.crop.w < MIP_BELOW;
-            Some(i)
-        })
-        .collect()
-}
 
 /// Where draw.rs's `picture()` puts the crop: dst, moved onto whole output pixels when it draws the picture unscaled.
 fn landed(r: &Renderer, p: &Picture, content_blur: bool) -> Rect {

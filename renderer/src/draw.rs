@@ -18,9 +18,9 @@ use skia_safe::{
 };
 use std::collections::HashMap;
 
-/// Below this scale a picture is drawn from mipmaps (a 4K recording in a corner PiP is a tenth of its size:
-/// plain bilinear would alias).
-const MIP_BELOW: f32 = 0.5 + 1e-4;
+// Below MIP_BELOW a picture is drawn from mipmaps (a 4K recording in a corner PiP is a tenth of its size: plain
+// bilinear would alias).
+use crate::needs::{op_needs, Need, OpNeeds, MIP_BELOW};
 
 pub struct Renderer {
     pub backend: Backend,
@@ -210,39 +210,32 @@ impl Renderer {
         img
     }
 
-    /// Decode and upload what the frame's pictures show. Returns each op's image, by op index.
+    /// Decode and upload what the frame's ops need (needs.rs: the same function the preview asks). Returns each
+    /// op's picture by op index, and leaves each occluder's matte in `self.mattes`.
     fn pictures(&mut self, f: &Frame) -> Result<Vec<Option<Image>>> {
         let mut demands: Vec<(String, bool, f64)> = Vec::new();
-        let mut which: Vec<Option<usize>> = Vec::new();
         let mut mips: Vec<bool> = Vec::new();
         // a demand some drawn op needs (not only decode_only ones): only those are uploaded
         let mut drawn: Vec<bool> = Vec::new();
-        for op in &f.ops {
-            let Some(p) = op.picture() else {
-                which.push(None);
-                continue;
-            };
-            if p.still {
-                which.push(None);
-                continue;
-            }
-            let small = self.wants_mips(p);
-            let at = demands.iter().position(|d| d.0 == p.src && (d.2 - p.src_time_ms).abs() < 1e-6);
+        let mut demand = |n: &Need, is_drawn: bool| -> Option<usize> {
+            let Need::Video { src, alpha, time_ms, mips: m } = *n else { return None };
+            let at = demands.iter().position(|d| d.0 == src && (d.2 - time_ms).abs() < 1e-6);
             let i = at.unwrap_or_else(|| {
-                demands.push((p.src.clone(), p.alpha, p.src_time_ms));
+                demands.push((src.to_string(), alpha, time_ms));
                 mips.push(false);
                 drawn.push(false);
                 demands.len() - 1
             });
-            mips[i] |= small;
-            drawn[i] |= !p.decode_only;
-            which.push(Some(i));
-        }
-        // an occluder's matte is one more source (layers.rs)
-        let matte_at = crate::layers::demands(f, self.k, &mut demands, &mut mips);
-        drawn.resize(demands.len(), true);
-        for i in matte_at.iter().flatten() {
-            drawn[*i] = true;
+            mips[i] |= m;
+            drawn[i] |= is_drawn;
+            Some(i)
+        };
+        let needs: Vec<OpNeeds> = f.ops.iter().map(|op| op_needs(op, self.k)).collect();
+        let mut which: Vec<Option<usize>> = Vec::with_capacity(needs.len());
+        let mut matte_at: Vec<Option<usize>> = Vec::with_capacity(needs.len());
+        for n in &needs {
+            which.push(n.picture.as_ref().and_then(|p| demand(p, n.drawn)));
+            matte_at.push(n.matte.as_ref().and_then(|m| demand(m, true)));
         }
         let shown: Vec<Shown> = self.pool.resolve(&demands)?;
         // two demands can land on one track (two times inside one source frame): it wants mips if either does
@@ -273,32 +266,31 @@ impl Renderer {
         self.upload_s += t.elapsed().as_secs_f64();
         let live = self.pool.live_tracks();
         self.images.retain(|id, _| live.contains(id));
-        self.mattes =
-            matte_at.iter().map(|w| w.and_then(|i| self.images.get(&shown[i].track)).map(|e| e.2.clone())).collect();
-        // a still matte (a near object's mask, docs/parallax.md) is read once, like a still picture
-        for (i, op) in f.ops.iter().enumerate() {
-            if let Op::Occluder(o) = op {
-                if o.matte.still {
-                    self.mattes[i] = self.still(&o.matte.src);
-                }
-            }
-        }
-        let mut out = Vec::with_capacity(f.ops.len());
-        for (op, w) in f.ops.iter().zip(&which) {
-            out.push(match (op, w) {
-                (Op::Picture(p), None) => self.still(&p.src),
-                // a clean plate through a matte (docs/parallax.md)
-                (Op::Occluder(o), None) if o.picture.still => self.still(&o.picture.src),
-                (_, Some(i)) => self.images.get(&shown[*i].track).map(|e| e.2.clone()),
-                _ => None,
+        let video = |i: Option<usize>, images: &HashMap<u64, (u64, bool, Image)>| {
+            i.and_then(|i| images.get(&shown[i].track)).map(|e| e.2.clone())
+        };
+        let mut mattes = Vec::with_capacity(needs.len());
+        let mut out = Vec::with_capacity(needs.len());
+        for (k, n) in needs.iter().enumerate() {
+            // a still (a clean plate, a photo, a near object's mask) is read once and kept
+            out.push(match &n.picture {
+                Some(Need::Still(src)) => self.still(src),
+                Some(Need::Video { .. }) => video(which[k], &self.images),
+                None => None,
+            });
+            mattes.push(match &n.matte {
+                Some(Need::Still(src)) => self.still(src),
+                Some(Need::Video { .. }) => video(matte_at[k], &self.images),
+                None => None,
             });
         }
+        self.mattes = mattes;
         Ok(out)
     }
 
     /// The picture is drawn well under its size, so its image needs mipmaps.
     pub fn wants_mips(&self, p: &Picture) -> bool {
-        p.crop.w > 0.0 && p.dst.w * self.k / p.crop.w < MIP_BELOW
+        crate::needs::wants_mips(p, self.k)
     }
 
     /// The preview brings its own frames: this frame's matte images, by op index (an occluder's alpha, layers.rs).

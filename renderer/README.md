@@ -91,6 +91,8 @@ font).
   file's own matrix and range; on the CPU they are converted the same way (bilinear chroma, rounded) before they
   are drawn. The CPU backend records each frame's ops and rasterises several frames at once, one thread each;
   frames reach the encoder in order, a few frames after they are drawn.
+- `needs.rs`: what each op needs before it is drawn (a still read once, or a video frame at a time, for its picture
+  and its matte). The export's decode demands and the preview's decoders both come from it.
 - `draw.rs`: the ops, drawn back to front.
 - `text.rs`: caption layout and drawing.
 - `fonts.rs`: the header's font files and fallback chain.
@@ -147,6 +149,7 @@ scrubs, and follows edits: when `script.md` or the deck changes it recompiles an
 takes the new frames in where it is, playing or not.
 
     motion preview <project> --engine=native [--preview-proxy] [--scale 0.5] [--width 800]
+    studio-preview --drawlist <list> --public <dir> --dump-frames <a,b,c> --png-dir <dir>   (no window)
 
     space          play / pause (or click the picture)
     ← →            a frame;  shift ← →  a second;  home / end
@@ -165,8 +168,22 @@ playhead (the word being said in brackets), and what the compile is doing.
   ffmpeg's libraries and `pkg-config` to build). A process per seek, as the export reads, is too slow to scrub. A
   decoder thread per source keeps the frames around the playhead and reads ahead while playing; frames are picked
   by their timestamps exactly as `decode.rs` picks them.
-- **The same draw code.** Each frame is drawn by `draw::Renderer::compose` at the composition's size (1080p), then
-  scaled into the window; still images and captions come from the export's code too.
+- **The same pipeline.** The draw list is evaluated with the export's context (`src/render/draw-context.ts`:
+  `prepareDraw` shapes the text and makes what the quality asks for, `drawListContext` loads sources, mouth tracks
+  and person mattes), and each op's inputs, a still or a video frame for its picture and its matte, come from the
+  export's own `needs::op_needs` (`src/needs.rs`), which the window's decoders, read-ahead, cache checks and frame
+  images all ask. Each frame is drawn by `draw::Renderer::compose` at the composition's size (1080p), then scaled
+  into the window. So a frame the export draws, the preview draws: `tests/preview-parity.test.ts` holds the two
+  draw lists to each other frame for frame on a camera move with depth.
+- **What the preview leaves out**, all of it (`QUALITY` in `src/render/draw-context.ts`): it reads the 1080p proxy
+  where a full render reads the recording, and draws the person matte compile made (`.balanced`) where a render
+  under `STUDIO_MATTE_FINAL=accurate` makes a sharper one first. In the window, `--scale` draws at a fraction of the
+  size and `--preview-proxy` decodes a half-size copy. Nothing else differs: the planes of a camera move, its depth
+  of field and its motion blur are drawn as rendered.
+- **Checking it.** `studio-preview --drawlist <list> --public <dir> --dump-frames 99,348,900 --png-dir <dir>` draws
+  those frames as the window would, with no window, waiting for each frame's pictures, and saves them as
+  `frame-NNNNNN.png`, the names `studio-render --png-dir` writes, so the two can be diffed. On the pulumi camera demo
+  (cam-moves, cam-exits, 15 frames across every move) the preview's frames equal `studio still`'s exactly.
 - **An edit re-evaluates only what it changed** (`src/render/preview-list.ts`). The list stays in memory between
   compiles. The old and new compositions are diffed: entry by entry and by index, because an op names its entry's
   index; a continuous video layer frame by frame, by the run and segment each frame draws; a caption phrase page by

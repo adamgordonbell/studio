@@ -18,6 +18,7 @@ use studio_render::decode::{Meta, PICK_LEAD_MS};
 use studio_render::draw::Renderer;
 use studio_render::drawlist::{Frame, Op};
 use studio_render::gpu::Backend;
+use studio_render::needs::{frame_videos, op_needs, Need};
 use studio_render::overlay::{clock, timecode, Script};
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
@@ -349,24 +350,18 @@ impl App {
                 continue;
             }
             let mut images = Vec::with_capacity(f.ops.len());
-            // this frame's own mattes: grey stand-ins for an occluder's video matte (a still one compose reads
-            // itself), never the last rendered frame's, which set_mattes left by op index
+            // this frame's own mattes, never the last rendered frame's, which set_mattes left by op index: grey
+            // stand-ins for every video, the real image for a still (as render() does)
             let mut mattes = Vec::with_capacity(f.ops.len());
             for op in &f.ops {
-                let (pic, matte) = match op {
-                    Op::Picture(p) => (Some(p), None),
-                    Op::Occluder(o) => (Some(&o.picture), (!o.matte.still).then_some(&o.matte.src)),
-                    _ => (None, None),
-                };
-                images.push(match pic {
-                    Some(p) if p.still => self.r.still(&p.src),
-                    Some(p) => {
-                        let mips = self.r.wants_mips(p);
-                        grey(&mut self.r, &self.decoders, &mut greys, &p.src, mips)
-                    }
+                let n = op_needs(op, self.r.k);
+                let mut input = |need: Option<Need>| match need {
+                    Some(Need::Still(src)) => self.r.still(src),
+                    Some(Need::Video { src, mips, .. }) => grey(&mut self.r, &self.decoders, &mut greys, src, mips),
                     None => None,
-                });
-                mattes.push(matte.and_then(|src| grey(&mut self.r, &self.decoders, &mut greys, src, false)));
+                };
+                images.push(input(n.picture));
+                mattes.push(input(n.matte));
             }
             self.r.set_mattes(mattes);
             let f = &self.list.frames[fi];
@@ -456,13 +451,9 @@ impl App {
         let idxs = idxs.start.min(self.len())..idxs.end.min(self.len());
         let mut wanted: HashMap<&str, Vec<f64>> = HashMap::new();
         for i in idxs {
-            for op in &self.list.frames[i].ops {
-                // a picture's frame, and an occluder's matte frame (its picture is a picture op of its own)
-                let (src, t) = match op {
-                    Op::Picture(p) if !p.still => (p.src.as_str(), p.src_time_ms + PICK_LEAD_MS),
-                    Op::Occluder(o) => (o.matte.src.as_str(), o.matte.src_time_ms + PICK_LEAD_MS),
-                    _ => continue,
-                };
+            // every video frame the export decodes for this frame: pictures and mattes (studio_render::needs)
+            for (src, t) in frame_videos(&self.list.frames[i], self.r.k).filter_map(|n| n.video()) {
+                let t = t + PICK_LEAD_MS;
                 let v = wanted.entry(src).or_default();
                 if !v.iter().any(|x| (x - t).abs() < 1e-6) {
                     v.push(t);
@@ -472,14 +463,9 @@ impl App {
         let cur = &self.list.frames[self.cur];
         for (src, d) in &self.decoders {
             let w = wanted.remove(src.as_str()).unwrap_or_default();
-            let center = cur
-                .ops
-                .iter()
-                .find_map(|o| match o {
-                    Op::Picture(p) if &p.src == src => Some(p.src_time_ms + PICK_LEAD_MS),
-                    Op::Occluder(o) if &o.matte.src == src => Some(o.matte.src_time_ms + PICK_LEAD_MS),
-                    _ => None,
-                })
+            let center = frame_videos(cur, self.r.k)
+                .filter_map(|n| n.video())
+                .find_map(|(s, t)| (s == src).then_some(t + PICK_LEAD_MS))
                 .or(w.first().copied());
             match center {
                 Some(c) => d.want(w, c),
@@ -489,15 +475,9 @@ impl App {
     }
 
     pub fn all_cached(&self, i: usize) -> bool {
-        self.list.frames[i].ops.iter().all(|op| match op {
-            Op::Picture(p) if !p.still => {
-                self.decoders.get(&p.src).map(|d| d.has(p.src_time_ms + PICK_LEAD_MS)).unwrap_or(true)
-            }
-            Op::Occluder(o) => {
-                self.decoders.get(&o.matte.src).map(|d| d.has(o.matte.src_time_ms + PICK_LEAD_MS)).unwrap_or(true)
-            }
-            _ => true,
-        })
+        frame_videos(&self.list.frames[i], self.r.k)
+            .filter_map(|n| n.video())
+            .all(|(src, t)| self.decoders.get(src).map(|d| d.has(t + PICK_LEAD_MS)).unwrap_or(true))
     }
 
     // ---- transport ----
@@ -991,56 +971,53 @@ impl App {
         // a preview proxy is smaller than the file the list's crops are measured in: scale them to it
         let mut scaled: Option<Frame> = None;
         for oi in 0..n_ops {
-            // a picture, or an occluder (docs/layers.md): the picture again, cut out by a frame of its matte
-            let (p, matte) = match &self.list.frames[fi].ops[oi] {
-                Op::Picture(p) => (p.clone(), None),
-                Op::Occluder(o) => (o.picture.clone(), Some(o.matte.clone())),
-                _ => {
-                    images.push(None);
-                    continue;
+            // what the export's draw.rs decodes for this op (studio_render::needs): a picture, and an occluder's
+            // matte (docs/layers.md, docs/parallax.md), each a still or a video frame
+            let op = self.list.frames[fi].ops[oi].clone();
+            let n = op_needs(&op, self.r.k);
+            let image = match &n.picture {
+                Some(Need::Still(src)) => self.r.still(src),
+                Some(Need::Video { src, time_ms, mips, .. }) if self.decoders.contains_key(*src) => {
+                    let p = op.picture().expect("a video need is a picture's");
+                    // a preview proxy is smaller than the file the list's crops are measured in: scale them to it
+                    let d = &self.decoders[*src];
+                    let (mw, mh) = (d.meta.width as f32, d.meta.height as f32);
+                    let mut mips = *mips;
+                    if let Some(sz) = self.list.sources.get(&p.src) {
+                        if (sz.width - mw).abs() > 0.5 || (sz.height - mh).abs() > 0.5 {
+                            let (sx, sy) = (mw / sz.width, mh / sz.height);
+                            let mut q = p.clone();
+                            q.crop.x *= sx;
+                            q.crop.w *= sx;
+                            q.crop.y *= sy;
+                            q.crop.h *= sy;
+                            mips = self.r.wants_mips(&q);
+                            let f = scaled.get_or_insert_with(|| Frame {
+                                frame: self.list.frames[fi].frame,
+                                ops: self.list.frames[fi].ops.clone(),
+                            });
+                            match &mut f.ops[oi] {
+                                Op::Occluder(o) => o.picture = q,
+                                op => *op = Op::Picture(q),
+                            }
+                        }
+                    }
+                    let (img, hit) = self.frame_image(src, time_ms + PICK_LEAD_MS, mips, &mut used);
+                    exact &= hit;
+                    img
                 }
+                _ => None,
             };
-            if p.still {
-                images.push(self.r.still(&p.src));
-                continue;
-            }
-            let Some(d) = self.decoders.get(&p.src) else {
-                images.push(None);
-                continue;
+            images.push(image);
+            mattes[oi] = match &n.matte {
+                Some(Need::Still(src)) => self.r.still(src),
+                Some(Need::Video { src, time_ms, mips, .. }) => {
+                    let (mi, hit) = self.frame_image(src, time_ms + PICK_LEAD_MS, *mips, &mut used);
+                    exact &= hit;
+                    mi
+                }
+                None => None,
             };
-            let (mw, mh) = (d.meta.width as f32, d.meta.height as f32);
-            let mut p2 = None;
-            if let Some(sz) = self.list.sources.get(&p.src) {
-                if (sz.width - mw).abs() > 0.5 || (sz.height - mh).abs() > 0.5 {
-                    let (sx, sy) = (mw / sz.width, mh / sz.height);
-                    let mut q = p.clone();
-                    q.crop.x *= sx;
-                    q.crop.w *= sx;
-                    q.crop.y *= sy;
-                    q.crop.h *= sy;
-                    p2 = Some(q);
-                }
-            }
-            let mips = self.r.wants_mips(p2.as_ref().unwrap_or(&p));
-            let (img, hit) = self.frame_image(&p.src, p.src_time_ms + PICK_LEAD_MS, mips, &mut used);
-            exact &= hit;
-            if let Some(q) = p2 {
-                let f = scaled.get_or_insert_with(|| Frame {
-                    frame: self.list.frames[fi].frame,
-                    ops: self.list.frames[fi].ops.clone(),
-                });
-                match &mut f.ops[oi] {
-                    Op::Occluder(o) => o.picture = q,
-                    op => *op = Op::Picture(q),
-                }
-            }
-            if let Some(m) = matte {
-                let small = m.crop.w > 0.0 && p.dst.w * self.r.k / m.crop.w < 0.5 + 1e-4;
-                let (mi, mhit) = self.frame_image(&m.src, m.src_time_ms + PICK_LEAD_MS, small, &mut used);
-                exact &= mhit;
-                mattes[oi] = mi;
-            }
-            images.push(img);
         }
         self.uploads.retain(|k, _| used.contains(k));
         self.r.set_mattes(mattes);
@@ -1049,6 +1026,35 @@ impl App {
             eprintln!("⚠ preview: frame {}: {e:#}", f.frame);
         }
         exact
+    }
+
+    /// Headless: draw composition frames `frames` exactly as the window would (render(), at the composition's size
+    /// times --scale, no window and no bar) and save each as `<dir>/frame-NNNNNN.png`, the names studio-render's
+    /// --png-dir writes, so the two can be held side by side. Waits for each frame's pictures to decode (up to 20 s;
+    /// a frame saved with a neighbouring picture is reported).
+    pub fn dump(&mut self, frames: &[u32], dir: &str) -> Result<()> {
+        std::fs::create_dir_all(dir)?;
+        for &n in frames {
+            let Some(i) = (0..self.len()).find(|&i| self.frame_no(i) == n) else {
+                eprintln!("⚠ dump: frame {n} is not in the list");
+                continue;
+            };
+            self.cur = i;
+            self.plan(i..i + 1);
+            let t = Instant::now();
+            while !self.all_cached(i) && t.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let exact = self.render();
+            self.r.backend.flush();
+            if let Backend::Metal(g) = &mut self.r.backend {
+                let _ = g.ctx.flush_submit_and_sync_cpu();
+            }
+            let path = format!("{dir}/frame-{n:06}.png");
+            save_png(&mut self.surface, &path)?;
+            eprintln!("{path}{}", if exact { "" } else { " (a picture not decoded in time: a neighbouring frame)" });
+        }
+        Ok(())
     }
 
     /// Source `src`'s frame at `t` ms, uploaded (once per frame and mip choice), or the nearest decoded meanwhile;
@@ -1138,12 +1144,9 @@ impl App {
         let hi = (self.cur + 120).min(n);
         for i in lo..hi {
             let f = &self.list.frames[i];
-            let ok = f.ops.iter().all(|op| match op {
-                Op::Picture(p) if !p.still => {
-                    let t = p.src_time_ms + PICK_LEAD_MS;
-                    spans.get(&p.src).map(|s| s.iter().any(|(a, b)| *a <= t && t < *b)).unwrap_or(true)
-                }
-                _ => true,
+            let ok = frame_videos(f, self.r.k).filter_map(|n| n.video()).all(|(src, t)| {
+                let t = t + PICK_LEAD_MS;
+                spans.get(&src.to_string()).map(|s| s.iter().any(|(a, b)| *a <= t && t < *b)).unwrap_or(true)
             });
             if ok {
                 out[(i * columns / n).min(columns - 1)] = true;

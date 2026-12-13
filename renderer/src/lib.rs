@@ -9,6 +9,7 @@ pub mod encode;
 pub mod fonts;
 pub mod gpu;
 pub mod layers;
+pub mod needs;
 pub mod overlay;
 pub mod path;
 pub mod smear;

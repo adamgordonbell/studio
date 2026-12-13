@@ -5,6 +5,11 @@ Three verbs for the graphics talking-head creators put over a speaker, ranked #4
 and lower thirds and tags. Only the native engine draws them (the default; Remotion leaves them out). The stat,
 the tags, the terminal and the lower third are placed from the face track, so they never cover the face.
 
+On a portrait frame (`FRAME 9:16`) there is no room beside the head, so everything that stands beside it on a
+landscape frame (the stat, chips, `later` and the terminal) goes centred under the chin instead, its top a quarter
+of a face height below the face box, shrinking to fit the width and the room above the bottom margin. The lower
+third and the stamp keep their bottom corner and shrink to fit the width.
+
 ```
 **every year consistently he has beat me.**
 > [1]: stat "100%" label="of races won by Malcolm" pad=-0.2,0.5

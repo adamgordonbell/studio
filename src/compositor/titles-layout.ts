@@ -101,6 +101,30 @@ export function bandBeside(
     : { side, x0: edge * W, x1: head.face.x0 - faceGap * W, inner: head.face.x0 - faceGap * W };
 }
 
+/**
+ * A portrait frame (9:16) has no room beside a head: what stands beside it on a landscape frame (a stat, chips, a
+ * time jump, a terminal) goes centred under the chin instead, its top `chinGap` face heights below the face box.
+ */
+export const UNDER = { chinGap: 0.25 };
+
+/** Whether a W × H frame is portrait, where the blocks beside the head go under the chin (`underChin`). */
+export const isPortrait = (W: number, H: number): boolean => H > W;
+
+/** The band under the chin on a portrait frame: across the frame between the margins, from under the face box down
+ *  to the bottom margin (with no faces, from the middle of the frame). */
+export function underChin(
+  head: Head | undefined,
+  W: number,
+  H: number,
+): { x0: number; x1: number; top: number; bottom: number } {
+  return {
+    x0: ROOM.marginX * W,
+    x1: W - ROOM.marginX * W,
+    top: head ? head.face.y1 + UNDER.chinGap * head.h : 0.5 * H,
+    bottom: H - ROOM.marginY * H,
+  };
+}
+
 /** Whether two rects overlap. */
 export const overlaps = (a: Rect, b: { x0: number; x1: number; y0: number; y1: number }): boolean =>
   a.x < b.x1 && a.x + a.w > b.x0 && a.y < b.y1 && a.y + a.h > b.y0;

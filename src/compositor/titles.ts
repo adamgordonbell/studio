@@ -18,7 +18,7 @@ import type { StatAction, StatNumber, TagAction, TitleStyleAction } from "../typ
 import type { TypeFaceSample } from "../planner/type-block";
 import type { ShapedLine } from "./type-layout";
 import { blockFaces, type TypeContext, type TypeProps } from "./type";
-import { bandBeside, bottomCorner, headOf, roomBeside, ROOM, type Head } from "./titles-layout";
+import { bandBeside, bottomCorner, headOf, isPortrait, roomBeside, ROOM, underChin, type Head } from "./titles-layout";
 
 export const TITLE_COMPONENTS = new Set(["stat", "tag", "title-style"]);
 
@@ -78,9 +78,6 @@ const STAT = {
   pop: 0.08,
   popS: 0.24,
   inS: 0.15,
-  /** a portrait frame has no room beside the head: the block goes centred under the chin, its top this many face
-   *  heights below the face box (R13's front lines: at least 0.05 fh below the chin) */
-  chinGap: 0.25,
 };
 
 const CHIP = {
@@ -473,7 +470,7 @@ function statLayout(p: StatProps, head: Head | undefined, c: TitleContext): Stat
   const W = c.width;
   const H = c.height;
   // a portrait frame (9:16) has no room beside the head: the whole width, under the chin
-  const portrait = H > W;
+  const portrait = isPortrait(W, H);
   const room = portrait
     ? { side: "right" as const, x0: ROOM.marginX * W, x1: W - ROOM.marginX * W, inner: ROOM.marginX * W }
     : roomBeside(head, W, p.side);
@@ -487,7 +484,7 @@ function statLayout(p: StatProps, head: Head | undefined, c: TitleContext): Stat
   if (labW(labelCap) > roomW) labelCap = Math.max(0.6 * labelCap, labelCap * (roomW / labW(labelCap)));
   const heightOf = (cp: number, lc: number) =>
     cp + (lab ? STAT.ruleGap * cp + Math.max(3, STAT.ruleH * cp) + STAT.labelGap * cp + lc : 0);
-  const chin = head ? head.face.y1 + STAT.chinGap * head.h : 0.5 * H;
+  const chin = underChin(head, W, H).top;
   if (portrait) {
     // under the chin and above the bottom margin: the block shrinks to the space there (not below its floor)
     const space = H - ROOM.marginY * H - chin;
@@ -620,10 +617,15 @@ function chipOps(
   if (shaped.some((s) => !s)) return [];
   // beside the face box (chips may cover hair or a shoulder, never the face), on the freer side; a stack too wide
   // for its band shrinks, down to CHIP.minCap
-  const room = bandBeside(head, W, p.side, CHIP.faceGap, CHIP.frameGap);
+  // a portrait frame: no band beside the face, so the stack goes centred under the chin, shrinking to the width
+  const under = isPortrait(W, H) ? underChin(head, W, H) : undefined;
+  const room = under
+    ? { side: "left" as const, x0: under.x0, x1: under.x1, inner: under.x0 }
+    : bandBeside(head, W, p.side, CHIP.faceGap, CHIP.frameGap);
   const wEm = (s: ShapedLine) => widthEm(s) / s.capEm + 2 * L.padX + (look === "edge" ? CHIP.edgeW : 0);
   const widestEm = Math.max(...shaped.map(wEm));
-  const cap = Math.max(CHIP.minCap * H, Math.min(CHIP.cap * H, (room.x1 - room.x0) / widestEm));
+  const fitCap = (room.x1 - room.x0) / widestEm;
+  const cap = under ? Math.min(CHIP.cap * H, fitCap) : Math.max(CHIP.minCap * H, Math.min(CHIP.cap * H, fitCap));
   const chipH = L.h * cap;
   const edgeW = look === "edge" ? CHIP.edgeW * cap : 0;
   const padX = L.padX * cap;
@@ -631,7 +633,9 @@ function chipOps(
   const widths = shaped.map((s) => wEm(s) * cap);
   const stackH = shaped.length * chipH + (shaped.length - 1) * gap;
   const cy = head ? head.cy + 0.25 * head.h : 0.45 * H;
-  const top = clamp(cy - stackH / 2, ROOM.marginY * H, H - ROOM.marginY * H - stackH);
+  const top = under
+    ? clamp(under.top, ROOM.marginY * H, under.bottom - stackH)
+    : clamp(cy - stackH / 2, ROOM.marginY * H, H - ROOM.marginY * H - stackH);
   // a light plate with dark text, or a dark plate with white text (a pill is light, an edge chip dark, unless tone=)
   const light = look !== "bare" && (p.tone ?? (look === "pill" ? "light" : "dark")) === "light";
   // each chip on its spoken word, else 4 frames after the one before
@@ -647,8 +651,9 @@ function chipOps(
     if (pr <= 0) return;
     const e = easeOut(pr);
     const w = widths[i];
-    const x =
-      room.side === "right"
+    const x = under
+      ? (W - w) / 2
+      : room.side === "right"
         ? clamp(room.inner + Math.max(...widths) - w, CHIP.frameGap * W, W - CHIP.frameGap * W - w)
         : clamp(room.inner - Math.max(...widths), CHIP.frameGap * W, W - w);
     const y = top + i * (chipH + gap) + (1 - e) * 0.3 * cap;
@@ -846,7 +851,8 @@ function stampOps(p: TitleProps, t: number, exit: number, head: Head | undefined
   const line = p.lines.join(" · ").toUpperCase();
   const s = p.shapes![keyOf(STAMP.font, STAMP.trackingEm, line)];
   if (!s) return [];
-  const cap = STAMP.cap * H;
+  // sized by the height, so on a portrait frame a long stamp could outrun the width: it shrinks to the margins
+  const cap = Math.min(STAMP.cap * H, ((W - 2 * ROOM.marginX * W) * s.capEm) / widthEm(s));
   const size = cap / s.capEm;
   const w = widthEm(s) * size;
   const at = bottomCorner(head, W, H, w, cap, STAMP.bottom, p.side);
@@ -874,30 +880,39 @@ function laterOps(p: TitleProps, t: number, exit: number, head: Head | undefined
   const card = p.bg === "card";
   const color = p.color ?? "#FFFFFF";
   const accent = p.accent ?? c.accent;
-  const beside = !card && !!head;
+  // a portrait frame: no room beside the head, so centred under the chin
+  const under = !card && !!head && isPortrait(W, H) ? underChin(head, W, H) : undefined;
+  const beside = !card && !!head && !under;
+  const ruled = beside || !!under;
   const room = roomBeside(head, W, p.side);
-  // the lines and their cap: on a card, one line centred; beside the head, one line or two, whichever is bigger
-  const maxW = beside ? room.x1 - room.x0 : 0.84 * W;
+  // the lines and their cap: on a card, one line centred; beside the head (or under it), one line or two, whichever
+  // is bigger
+  const maxW = beside ? room.x1 - room.x0 : under ? under.x1 - under.x0 : 0.84 * W;
   let best: { lines: ShapedLine[]; cap: number } | undefined;
-  for (const brk of beside ? laterBreaks(p.lines[0]) : laterBreaks(p.lines[0]).slice(0, 1)) {
+  for (const brk of ruled ? laterBreaks(p.lines[0]) : laterBreaks(p.lines[0]).slice(0, 1)) {
     const lines = brk.map(shapedOf);
     if (lines.some((l) => !l)) continue;
     const wEm = Math.max(...lines.map((l) => widthEm(l) / l.capEm));
-    const cap = Math.min((beside ? LATER.besideCap : LATER.main.cap) * H, maxW / wEm);
+    const cap = Math.min((ruled ? LATER.besideCap : LATER.main.cap) * H, maxW / wEm);
     if (!best || cap > best.cap * 1.08) best = { lines, cap };
   }
   if (!best) return [];
-  const mc = best.cap;
-  const lead = 1.22 * mc;
+  const n = best.lines.length;
   const sc = LATER.sub.cap * H;
+  // under the chin, the main cap shrinks to fit above the bottom margin: the group is this many main caps tall
+  // (rule, gaps and lines), plus the subtitle's own cap
+  const capsTall = (ruled ? 0.05 + 0.45 : 0) + 1 + (n - 1) * 1.22 + (sub ? 0.55 : 0);
+  const mc = under ? Math.min(best.cap, (under.bottom - under.top - (sub ? sc : 0)) / capsTall) : best.cap;
+  const lead = 1.22 * mc;
   const ss = sub ? sc / sub.capEm : 0;
   const ruleH = Math.max(3, 0.05 * mc);
   const ruleGap = 0.45 * mc;
   const subGap = 0.55 * mc;
-  const n = best.lines.length;
-  const groupH = (beside ? ruleH + ruleGap : 0) + mc + (n - 1) * lead + (sub ? subGap + sc : 0);
+  const groupH = (ruled ? ruleH + ruleGap : 0) + mc + (n - 1) * lead + (sub ? subGap + sc : 0);
   const cy = beside ? head.cy + 0.1 * head.h : H / 2;
-  const top = clamp(cy - groupH / 2, ROOM.marginY * H, H - ROOM.marginY * H - groupH);
+  const top = under
+    ? clamp(under.top, ROOM.marginY * H, under.bottom - groupH)
+    : clamp(cy - groupH / 2, ROOM.marginY * H, H - ROOM.marginY * H - groupH);
   const ops: (Text | Fill | undefined)[] = [];
   if (card) ops.push(fill(0, 0, W, H, LATER.card, smooth(prog(t, 0, 0.12)) * exit));
   // beside the head the text hangs from the edge nearer the person, the block centred in the room
@@ -910,9 +925,9 @@ function laterOps(p: TitleProps, t: number, exit: number, head: Head | undefined
     return towardLeft ? bx0 - k.l * size : bx0 + blockW - k.r * size;
   };
   let y = top;
-  if (beside) {
+  if (ruled) {
     const rw = 0.9 * mc * easeOut(prog(t, 0.05, 0.3));
-    const rx = towardLeft ? bx0 : bx0 + blockW - rw;
+    const rx = under ? W / 2 - rw / 2 : towardLeft ? bx0 : bx0 + blockW - rw;
     ops.push(fill(rx, y, rw, ruleH, accent, exit, ruleH / 2));
     y += ruleH + ruleGap;
   }
@@ -1028,8 +1043,17 @@ function terminalOps(p: TitleProps, t: number, exit: number, head: Head | undefi
   const side = p.side ?? (right >= left ? "right" : "left");
   const band = side === "right" ? right : left;
   let cap = full;
-  let mode: "beside" | "below" | "low" = head ? "beside" : "low";
-  if (head && widthAt(cap) > band) {
+  let mode: "beside" | "below" | "low" | "under" = head ? "beside" : "low";
+  const under = head && isPortrait(W, H) ? underChin(head, W, H) : undefined;
+  if (under) {
+    // a portrait frame: no band beside the face, so centred under the chin, shrunk to the width and to the room
+    // above the bottom margin (the width wins over TERM.minCap: a terminal off the frame reads worse than a small one)
+    mode = "under";
+    const fitW = (W - 2 * TERM.edge * W) / textW(full);
+    const fitH = (under.bottom - under.top) / heightAt(full);
+    cap = full * Math.min(1, fitW, Math.max(fitH, min / full));
+    cap = Math.min(cap, full * fitW);
+  } else if (head && widthAt(cap) > band) {
     cap = Math.max(min, full * (band / textW(full)));
     if (widthAt(cap) > band) {
       // under the chin on that side, over the body; else centred low
@@ -1054,6 +1078,9 @@ function terminalOps(p: TitleProps, t: number, exit: number, head: Head | undefi
   } else if (mode === "below") {
     px = side === "right" ? W - TERM.edge * W - pw : TERM.edge * W;
     py = head!.face.y1 + 0.015 * H;
+  } else if (under) {
+    px = W / 2 - pw / 2;
+    py = clamp(under.top, mY, under.bottom - ph);
   } else {
     px = W / 2 - pw / 2;
     py = clamp(0.76 * H - ph / 2, mY, H - mY - ph);

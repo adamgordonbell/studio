@@ -321,6 +321,27 @@ describe("a vertical (9:16) frame with a close face", () => {
   const pfaces = { "host.mp4": [0, 1000, 2000, 3000].map((tMs) => ({ tMs, ...PF })) };
   const pface = { x0: PF.x * PW, x1: (PF.x + PF.w) * PW, y0: PF.y * PH, y1: (PF.y + PF.h) * PH };
   const pops = (e: LayerEntry, tMs: number): Op[] => titleOps(e, where, tMs, ctx(PW, PH));
+  // the blocks that stand beside the head on a landscape frame: on a portrait one, centred under the chin
+  const chips = ["KubeCon NA 2026", "Talk: an AI coach on Kubernetes"];
+  const under: [string, LayerEntry][] = [
+    ...["pill", "edge", "bare"].map((look): [string, LayerEntry] => [
+      `chips (${look})`,
+      entry("tag", { style: "chip", lines: chips, faces: pfaces, look }),
+    ]),
+    ["later", entry("title-style", { style: "later", lines: ["2 hours later", "Salt Lake City"], faces: pfaces })],
+    [
+      "terminal",
+      entry("title-style", {
+        style: "terminal",
+        lines: ["$ kubectl apply -f coach.yaml", "deployment.apps/coach created"],
+        faces: pfaces,
+      }),
+    ],
+    [
+      "terminal (panel=off)",
+      entry("title-style", { style: "terminal", lines: ["$ kubectl get pods"], faces: pfaces, panel: false }),
+    ],
+  ];
   const blocks: [string, LayerEntry][] = [
     [
       "stat",
@@ -330,7 +351,18 @@ describe("a vertical (9:16) frame with a close face", () => {
       "lower third",
       entry("tag", { style: "name", lines: ["Adam Gordon Bell", "Developer Advocate, Pulumi"], faces: pfaces }),
     ],
+    ...under,
+    ["stamp", entry("title-style", { style: "stamp", lines: ["Salt Lake City", "Nov 2026"], faces: pfaces })],
   ];
+  for (const [name, e] of under)
+    it(`${name}: centred under the chin`, () => {
+      const os = pops(e, 2500);
+      expect(os.length).toBeGreaterThan(0);
+      const bs = os.map(box);
+      for (const b of bs) expect(b.y0).toBeGreaterThan(pface.y1);
+      const mid = (Math.min(...bs.map((b) => b.x0)) + Math.max(...bs.map((b) => b.x1))) / 2;
+      expect(Math.abs(mid - PW / 2)).toBeLessThan(0.1 * PW);
+    });
   for (const [name, e] of blocks)
     it(`${name}: inside the frame and off the face, at any frame`, () => {
       let drawn = 0;

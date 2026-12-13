@@ -70,7 +70,8 @@ export interface ProjectWatch {
 export function watchProject(
   example: string,
   projectDir: string,
-  after: () => void,
+  /** with how long the compile took, ms */
+  after: (compileMs: number) => void,
   status: (line: string) => void = () => undefined,
 ): ProjectWatch {
   const scriptPath = scriptFor(projectDir);
@@ -95,8 +96,9 @@ export function watchProject(
     console.log("\n→ script or deck changed, recompiling…");
     status("recompiling…");
     try {
+      const t0 = Date.now();
       ensurePipeline(example);
-      after();
+      after(Date.now() - t0);
       status("");
     } catch (err: unknown) {
       console.error("→ compile error:", (err as Error).message);

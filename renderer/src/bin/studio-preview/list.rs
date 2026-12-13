@@ -1,6 +1,9 @@
 //! What the preview plays: the whole composition's draw list (the export's format, drawlist.rs), held in memory.
-//! (The script's words and cues at the playhead come from timeline.json: overlay::Script.) `motion preview --engine=native` rewrites
-//! both files on each recompile (by rename), and the player reloads them when they change.
+//! (The script's words and cues at the playhead come from timeline.json: overlay::Script.) `motion preview
+//! --engine=native` rewrites both files on each recompile (by rename). After an edit it also writes a patch beside
+//! the list (<list>.patch.jsonl: `{"patch": {"base", "gen"}}` and the frames that changed,
+//! src/render/preview-list.ts): the player applies a patch to the gen it shows, and reads the whole list only when
+//! the list's gen is one it has not got.
 use anyhow::{anyhow, Context, Result};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -23,6 +26,7 @@ struct Extra {
     #[serde(default)]
     unsupported: HashMap<String, u32>,
     duration_ms: Option<f64>,
+    gen: Option<u64>,
 }
 
 pub struct List {
@@ -31,8 +35,10 @@ pub struct List {
     pub unsupported: HashMap<String, u32>,
     /// the header line as written: a change in its audio means the sound is mixed again
     pub audio_key: String,
-    /// the header line itself: its `fonts` are the faces text is drawn in (text.rs Fonts::use_header)
+    /// the header line itself, less its gen: its `fonts` are the faces text is drawn in (text.rs Fonts::use_header)
     pub header_line: String,
+    /// which writing of the list this is (0: one with none); a patch applies to the gen it names as its base
+    pub gen: u64,
     pub frames: Vec<Frame>,
     pub duration_ms: f64,
 }
@@ -44,7 +50,12 @@ impl List {
         let first = lines.next().ok_or_else(|| anyhow!("{path}: empty draw list"))??;
         let header: Header = serde_json::from_str(&first).context("the draw list's header line")?;
         let extra: Extra = serde_json::from_str(&first).unwrap_or_default();
-        let audio_key = serde_json::to_string(&serde_json::from_str::<serde_json::Value>(&first)?["audio"])?;
+        let mut value = serde_json::from_str::<serde_json::Value>(&first)?;
+        let audio_key = serde_json::to_string(&value["audio"])?;
+        if let Some(o) = value.as_object_mut() {
+            o.remove("gen");
+        }
+        let header_line = serde_json::to_string(&value)?;
         let mut frames = Vec::new();
         for (n, line) in lines.enumerate() {
             let line = line?;
@@ -63,10 +74,39 @@ impl List {
             sources: extra.sources,
             unsupported: extra.unsupported,
             audio_key,
-            header_line: first,
+            header_line,
+            gen: extra.gen.unwrap_or(0),
             frames,
             duration_ms,
         })
+    }
+
+    /// Replace the frames a patch carries, in place. False (and nothing changed) when the patch is not for this
+    /// gen or names a frame the list does not have: the whole list is read instead.
+    pub fn apply(&mut self, patch: Patch) -> bool {
+        if patch.base != self.gen {
+            return false;
+        }
+        let first = self.frames[0].frame;
+        let len = self.frames.len() as u32;
+        if patch.frames.iter().any(|f| f.frame < first || f.frame - first >= len) {
+            return false;
+        }
+        for f in patch.frames {
+            let i = (f.frame - first) as usize;
+            self.frames[i] = f;
+        }
+        self.gen = patch.gen;
+        true
+    }
+
+    /// The gen written on a list file's first line, without reading the rest.
+    pub fn gen_of(path: &str) -> Option<u64> {
+        let f = std::fs::File::open(path).ok()?;
+        let mut first = String::new();
+        BufReader::new(f).read_line(&mut first).ok()?;
+        let extra: Extra = serde_json::from_str(&first).ok()?;
+        Some(extra.gen.unwrap_or(0))
     }
 
     /// The index of composition frame `n` (the list need not start at 0).
@@ -88,5 +128,88 @@ impl List {
             }
         }
         out
+    }
+}
+
+/// The frames one edit changed (src/render/preview-list.ts), for the list of gen `base`; applied, the list is `gen`.
+pub struct Patch {
+    pub base: u64,
+    pub gen: u64,
+    pub frames: Vec<Frame>,
+}
+
+#[derive(Deserialize)]
+struct PatchHead {
+    patch: PatchGens,
+}
+#[derive(Deserialize)]
+struct PatchGens {
+    base: u64,
+    gen: u64,
+}
+
+impl Patch {
+    pub fn load(path: &str) -> Result<Patch> {
+        let f = std::fs::File::open(path).with_context(|| format!("opening {path}"))?;
+        let mut lines = BufReader::with_capacity(1 << 20, f).lines();
+        let first = lines.next().ok_or_else(|| anyhow!("{path}: empty patch"))??;
+        let head: PatchHead = serde_json::from_str(&first).context("the patch's header line")?;
+        let mut frames = Vec::new();
+        for (n, line) in lines.enumerate() {
+            let line = line?;
+            if line.trim().is_empty() {
+                continue;
+            }
+            frames.push(serde_json::from_str(&line).with_context(|| format!("patch line {}", n + 2))?);
+        }
+        Ok(Patch { base: head.patch.base, gen: head.patch.gen, frames })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A frame of one fill, `w` wide.
+    fn frame(n: u32, w: u32) -> String {
+        let fill = format!(
+            r#"{{"kind":"fill","z":0,"layer":"l","component":"c","entry":0,"dst":{{"x":0,"y":0,"w":{w},"h":10}},"color":"white","opacity":1}}"#
+        );
+        format!(r#"{{"frame":{n},"tMs":{},"ops":[{fill}]}}"#, n * 33)
+    }
+    fn width(f: &Frame) -> f32 {
+        match &f.ops[0] {
+            Op::Fill(x) => x.dst.w,
+            _ => panic!("not a fill"),
+        }
+    }
+
+    #[test]
+    fn a_patch_replaces_its_frames_for_its_base_gen_only() {
+        let dir = std::env::temp_dir().join(format!("preview-list-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("l.jsonl");
+        let head = r#"{"gen":3,"version":1,"width":1920,"height":1080,"fps":30,"background":"black","audio":[]}"#;
+        let body: Vec<String> = (0..5).map(|n| frame(n, 10)).collect();
+        std::fs::write(&list, format!("{head}\n{}\n", body.join("\n"))).unwrap();
+        let mut l = List::load(list.to_str().unwrap()).unwrap();
+        assert_eq!(l.gen, 3);
+        assert!(!l.header_line.contains("gen"));
+        assert_eq!(List::gen_of(list.to_str().unwrap()), Some(3));
+
+        let patch = dir.join("p.jsonl");
+        std::fs::write(&patch, format!("{{\"patch\":{{\"base\":3,\"gen\":4}}}}\n{}\n", frame(2, 7))).unwrap();
+        assert!(l.apply(Patch::load(patch.to_str().unwrap()).unwrap()));
+        assert_eq!(l.gen, 4);
+        assert_eq!(l.frames[2].frame, 2);
+        assert_eq!(width(&l.frames[2]), 7.0);
+        assert_eq!(width(&l.frames[1]), 10.0);
+        // the same patch again is for a gen the list has left
+        assert!(!l.apply(Patch::load(patch.to_str().unwrap()).unwrap()));
+        // a frame past the end: refused whole
+        std::fs::write(&patch, format!("{{\"patch\":{{\"base\":4,\"gen\":5}}}}\n{}\n", frame(9, 1))).unwrap();
+        assert!(!l.apply(Patch::load(patch.to_str().unwrap()).unwrap()));
+        assert_eq!(l.gen, 4);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

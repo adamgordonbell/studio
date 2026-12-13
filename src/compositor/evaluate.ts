@@ -28,6 +28,7 @@ import { entryMs, regionAt, regionId, regionMoveAt, type RegionBox } from "../re
 import { viewAt, type ZoomKeyframe } from "../screen-zoom/camera";
 import { scaleAt, seamPunchAt } from "../zoom";
 import { motionBlurSigmas } from "./blur";
+import { photoCardOps } from "./photo-card";
 import {
   CAPTION_CODE_FONT,
   CAPTION_FIT_WEIGHT,
@@ -104,7 +105,18 @@ export interface EvalContext {
 type Props = Record<string, unknown>;
 
 /** Components evaluate() turns into draw ops, and audio (a track, not an op). */
-export const SUPPORTED = new Set(["video", "pip", "deck-over", "shot", "overlay", "caption", "stack", "audio", "type"]);
+export const SUPPORTED = new Set([
+  "video",
+  "pip",
+  "deck-over",
+  "shot",
+  "overlay",
+  "caption",
+  "stack",
+  "audio",
+  "type",
+  "photo-card",
+]);
 
 // --- time ---
 
@@ -1059,6 +1071,15 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
             ),
         };
         ops.push(...typeOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
+        return;
+      }
+      if (entry.component === "photo-card") {
+        // a photo cut into layers with lines between them, under one camera (./photo-card.ts)
+        if (!localFrame(entry, frame, fps)) return;
+        const cctx = { width: composition.width, height: composition.height, fps, sources: ctx.sources };
+        ops.push(
+          ...photoCardOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), cctx),
+        );
         return;
       }
       const fn = ENTRY_OPS[entry.component];

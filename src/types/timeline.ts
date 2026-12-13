@@ -332,6 +332,38 @@ export interface TypeAction extends TimingOffsets {
   behind?: string[];
   dur?: number;
 }
+/** How a photo card's camera arrives and leaves (docs/photo-cards.md). */
+export type PhotoCardMove = "zoom" | "whip" | "focus" | "cut";
+/** `photo-card <image> "LINE / LINE"`: a still cut into layers, lines between them, under one camera move. */
+export interface PhotoCardAction extends TimingOffsets {
+  anchor: AnchorRef;
+  verb: "photo-card";
+  /** the image, resolved like any media name */
+  src: string;
+  /** the lines, top to bottom */
+  lines: string[];
+  /** the lines that go behind the person (indexes; `behind=` counts from 1) */
+  backLines: number[];
+  /** the camera's scale at the card's start and end: the push over the hold */
+  push?: [number, number];
+  in?: PhotoCardMove;
+  out?: PhotoCardMove;
+  /** false: no motion blur (`blur=off`) */
+  blur?: boolean;
+  /** how much less the photo moves than the person and the lines, 0..0.9 */
+  parallax?: number;
+  /** the camera's drift over the card, of the frame's width and height */
+  drift?: [number, number];
+  /** the zoom's centre, 0..1 of the frame */
+  zoomOrigin?: [number, number];
+  /** a mask image that replaces Vision's person matte (`matte=`) */
+  matteFile?: string;
+  color?: string;
+  shadow?: string;
+  stroke?: string;
+  nudge?: ([number, number] | undefined)[];
+  dur?: number;
+}
 interface NameCardAction extends TimingOffsets {
   anchor: AnchorRef;
   verb: "name-card";
@@ -514,6 +546,7 @@ export type Action =
   | ListOpenAction
   | TitleAction
   | TypeAction
+  | PhotoCardAction
   | NameCardAction
   | InfoCardAction
   | LowerThirdAction

@@ -202,6 +202,8 @@ export interface MatteRef {
   srcTimeMs: number;
   /** the picture op's crop, in the matte's pixels (the matte is smaller than the recording) */
   crop: Rect;
+  /** the matte is a still image (a grey PNG: a photo card's person, docs/photo-cards.md), not a frame of a video */
+  still?: boolean;
 }
 
 /** A flat colour in a rounded rect (a panel's background, the card behind a contained picture). */

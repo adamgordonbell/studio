@@ -500,6 +500,9 @@ export interface PathOp {
 
 export type Op = DrawOp | FillOp | CaptionOp | OccluderOp | TextOp | StrokeOp | PathOp;
 
+/** A picture op (a recording's frame or a still); ops from before `kind` existed have none. */
+export const isPicture = (o: Op): o is DrawOp => o.kind === undefined || o.kind === "picture";
+
 export interface DrawList {
   frame: number;
   /** the frame's composition time, ms */

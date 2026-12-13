@@ -9,7 +9,7 @@ import type { Composition } from "../types/composition";
 import type { FaceBoundsSample } from "../types/timeline";
 import { evaluateFrame, FPS, type EvalContext } from "./evaluate";
 import { msToFrame } from "./frames";
-import type { DrawOp, Op, Rect } from "./types";
+import { isPicture, type Op, type Rect } from "./types";
 
 /** One graphic over one face at one frame, frame px. */
 export interface CoverSample {
@@ -41,8 +41,6 @@ const CUTAWAY_SHARE = 0.85;
 /** A graphic fainter than this (fading in or out) is not counted. */
 const MIN_OPACITY = 0.3;
 
-const isPicture = (o: Op): o is DrawOp => o.kind === undefined || o.kind === "picture";
-
 /** Where a graphic op is on the frame, unrotated; undefined for what is not a box (captions, marks' strokes). */
 export function opBox(o: Op): Rect | undefined {
   if (o.kind === "caption" || o.kind === "stroke" || o.kind === "occluder") return undefined;
@@ -59,10 +57,9 @@ export function opBox(o: Op): Rect | undefined {
   }
   if (o.kind === undefined || o.kind === "picture" || o.kind === "fill") return o.dst;
   // a drawn shape (a chart's line or area): its points' bounds
-  if ("points" in o && Array.isArray(o.points) && o.points.length >= 4) {
-    const pts = (o.points as unknown[]).map(Number);
-    const xs = pts.filter((_, i) => i % 2 === 0);
-    const ys = pts.filter((_, i) => i % 2 === 1);
+  if (o.kind === "path" && o.points.length >= 4) {
+    const xs = o.points.filter((_, i) => i % 2 === 0);
+    const ys = o.points.filter((_, i) => i % 2 === 1);
     const x0 = Math.min(...xs);
     const y0 = Math.min(...ys);
     return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };

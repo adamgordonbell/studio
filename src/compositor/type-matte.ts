@@ -77,11 +77,11 @@ function readMatteFresh(
   );
 }
 
-/** The biggest moving picture at frame n (the camera, as a rule). */
-function biggestPicture(composition: Composition, n: number, ctx: EvalContext) {
+/** The moving pictures at frame n, biggest first (the camera, as a rule). */
+function movingPictures(composition: Composition, n: number, ctx: EvalContext) {
   return picturesAtFrame(composition, n, ctx)
     .filter((o) => !o.still && o.dst.w > 0 && o.dst.h > 0)
-    .sort((a, b) => b.dst.w * b.dst.h - a.dst.w * a.dst.h)[0];
+    .sort((a, b) => b.dst.w * b.dst.h - a.dst.w * a.dst.h);
 }
 
 /** One frame of the picture itself, its `crop` (source px) scaled to `w`×`h`, grey bytes (luma) or RGB, cached
@@ -126,15 +126,13 @@ export function measureTypeMattes(composition: Composition, ctx: EvalContext, pu
       // a collage is pinned to the scene as its first frame frames it (./collage.ts): the person's moves over the
       // block, seen through that frame's crop and box, not the camera's
       const ref =
-        entry.component === "collage" ? biggestPicture(composition, collageRefFrame(entry, fps), ctx) : undefined;
+        entry.component === "collage" ? movingPictures(composition, collageRefFrame(entry, fps), ctx)[0] : undefined;
       const luma: MatteGrid = { w: gw, h: gh, cell, tMs: [], frames: [] };
       const color: MatteGrid = { w: gw, h: gh, cell, tMs: [], frames: [] };
       for (let k = 0; k < n; k++) {
         const tMs = t1 > t0 ? t0 + ((t1 - t0) * k) / Math.max(1, n - 1) : entry.startMs;
         const frame = Math.round((tMs / 1000) * fps);
-        const pics = picturesAtFrame(composition, frame, ctx)
-          .filter((o) => !o.still && o.dst.w > 0 && o.dst.h > 0)
-          .sort((a, b) => b.dst.w * b.dst.h - a.dst.w * a.dst.h);
+        const pics = movingPictures(composition, frame, ctx);
         const out = new Uint8Array(gw * gh);
         const lum = new Uint8Array(gw * gh);
         const rgb = new Uint8Array(gw * gh * 3);
@@ -191,7 +189,8 @@ export function measureTypeMattes(composition: Composition, ctx: EvalContext, pu
               if (X < 0 || Y < 0 || X >= gw || Y >= gh) continue;
               out[Y * gw + X] = Math.max(out[Y * gw + X], bytes[y * dw + x] ?? 0);
               if (picLuma) lum[Y * gw + X] = picLuma[y * dw + x] ?? 0;
-              if (picRgb) for (let k = 0; k < 3; k++) rgb[(Y * gw + X) * 3 + k] = picRgb[(y * dw + x) * 3 + k] ?? 0;
+              if (picRgb)
+                for (let ch = 0; ch < 3; ch++) rgb[(Y * gw + X) * 3 + ch] = picRgb[(y * dw + x) * 3 + ch] ?? 0;
             }
           any = true;
           lit = !!picLuma;

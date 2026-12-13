@@ -71,7 +71,7 @@ Four stages, each with a clear job:
 
 [building-a-video.md](building-a-video.md): how a video is built now. The deck is the frame; what is drawn goes in the slides, what is filmed goes in the script. Worked from a product-launch video, with the tricks that came out of it.
 
-Two projects in this repo to read and render: [`examples/kubecon-promo`](../examples/kubecon-promo/) (one webcam take, one script, no deck) and [`examples/morph`](../examples/morph/) (the camera in a hole the deck moves).
+Two projects in this repo to read and render: [`examples/kubecon-promo`](../examples/kubecon-promo/) (one webcam take, no deck; a second script adds `type style=front` kinetic type) and [`examples/morph`](../examples/morph/) (the camera in a hole the deck moves).
 
 ## Specs & architecture
 

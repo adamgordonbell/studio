@@ -29,20 +29,20 @@ after the first are stray text and a compile error). They are set in capitals. W
 | `big=`         | lines set 1.4× the others, counted from 1 (`big=2`: a big surname, as FURY under TYSON)                                                                                                                                                                             |
 | `plate=`       | a background plate that replaces the made one: the photo without its person, at the photo's size                                                                                                                                                                    |
 | `subject=any`  | Vision's subject lift instead of its person segmentation, for a photo whose subject is an object or an animal                                                                                                                                                       |
-| `ramp=`        | the lines' fill fades from white at the cap line to this at the baseline (default `#C8C8C8`; `ramp=off`, and none with `color=`)                                                                                                                                    |
+| `ramp=`        | the lines' fill fades from its colour at the cap line to this at the baseline; `ramp=on` is the old white-to-grey (`#C8C8C8`), `ramp=off` flat. Default: the theme's, flat ([Look](#the-look-and-the-theme))                                                        |
 | `grade=off`    | no darker grade or vignette on the photo                                                                                                                                                                                                                            |
 | `in=`          | the entrance: `zoom` (the default: it rushes in from 1.5× and settles), `whip` (up from below), `focus` (it sharpens out of a blur, settling from 108%), `cut`, or `freeze` (`@freeze` only, and its default)                                                       |
 | `out=`         | the exit: `zoom` (the default: it rushes on to 1.6× and fades), `whip` (off to the left), `focus` (it blurs and fades), `cut`, or `unfreeze` (`@freeze` only, and its default)                                                                                      |
 | `blur=off`     | no motion blur                                                                                                                                                                                                                                                      |
 | `drift=`       | the camera's drift over the card, as fractions of the frame's width and height (default `-0.02,-0.015`: up and to the left, as DOAC's), at the person's depth; the plate's is kept to what leaves the frame covered                                                 |
-| `occlude=bold` | one interior letter of a 5+ letter behind word may be hidden up to 90% (TYSON's O); the default keeps every letter under 60%                                                                                                                                        |
+| `occlude=bold` | one interior letter of a 5+ letter behind word may be hidden up to 90% (TYSON's O); the default keeps every letter under 40% at every instant of the hold                                                                                                           |
 | `fg=`          | the near layer: `auto` (the default: drawn when it crosses the lines) or `off`                                                                                                                                                                                      |
 | `reveal=depth` | the lines come in after the photo, one at a time, each showing its depth: a line behind rises from behind the person, a line in front slides in over them ([below](#the-lines-coming-in-revealdepth)). Default: the lines come in with the photo                    |
 | `frame=`       | the crop: `full` (the whole photo) or `"x% y% w%"` of it (left, top, width). Default: framed on the person, a medium shot                                                                                                                                           |
 | `origin=`      | the zoom's centre in the frame, `origin="40% 30%"` (default: the face, else the top of the person)                                                                                                                                                                  |
 | `matte=`       | a mask image that replaces Vision's person matte: its alpha if it has one, else its luma. White is the person                                                                                                                                                       |
-| `color=`       | CSS colour of the lines (default white)                                                                                                                                                                                                                             |
-| `shadow=`      | the lines' soft shadow colour, or `off` (default black at 45%)                                                                                                                                                                                                      |
+| `color=`       | CSS colour of the lines (default the theme's, a cool off-white `#EFEFF0`)                                                                                                                                                                                           |
+| `shadow=`      | the lines' soft shadow colour, or `off` (default the theme's, black at 45%)                                                                                                                                                                                         |
 | `stroke=`      | an outline round each letter in this colour; `stroke=on` is near-black                                                                                                                                                                                              |
 | `at=`          | `@freeze` only: the frame this many seconds after the cue's start (default 0)                                                                                                                                                                                       |
 | `nudge=`       | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.02,0/0,-0.03"`                                                                                                                                                          |
@@ -96,33 +96,45 @@ The layout is done once per card, in card space: the frame's pixels with the cam
   small face in a big photo is not blown up past that. `frame=full` keeps the whole photo; `frame="x% y% w%"`
   names the crop (left, top, width, of the image). A wide finish-line shot (SUE_6689, a 150 px face in 3200 px)
   becomes a waist-up shot.
-- **The type.** Montserrat Black, all capitals, tracked tight (−0.04 em, the letters nearly touching), white with a
-  soft shadow. Every line has the same cap height, from 24% of the frame's height down to 8% (bigger wins). A line
+- **The type.** Montserrat Black, all capitals, tracked tight (−0.04 em, the letters nearly touching), a flat
+  off-white with a soft shadow (the theme's colours: [Look](#the-look-and-the-theme)). Every line has the same cap height, from 24% of the frame's height down to 8% (bigger wins). A line
   wider than 60% of the frame (72% for a `big=` line) shrinks on its own, down to 55% of the others' size, and a
   line near 55% of the width (TYSON's) scores best. On a portrait frame (`FRAME 9:16`) the sizes are of its width
   instead, the short side, so the lines still fit; when nothing fits the rules and the lines stack in front in the
   middle, the widest is kept within 60% of what the camera shows.
 - **Behind lines.** A behind line is placed where the person's matte hides 8–28% of its ink, aiming for 16%. The
-  references hide 9–26%. At most one letter of a word may be more than half hidden, and never the word's first or
-  last letter; one such letter scores better than none (TY_SON), and the less of it hidden the better. No letter
-  may be more than 60% covered, so the word still reads. This is the default because readability wins over depth.
+  references hide 9–26%. No letter may be more than 40% covered, nor any quarter of a letter's box more than 70%
+  (a leg or a bowl gone turns R into P), and never the word's first or last letter more than a quarter. The less
+  the most-hidden letter loses past 35%, the better. This is the default because readability wins over depth: the
+  first cut read "TR IL" with the runner's head over the A and "A DAM" with Adam's over the D.
+- **Over the whole hold, not only at rest.** The camera drifts and pushes through the hold, and each layer moves at
+  its own depth, so a line behind slides over the person. The rules above are checked at five instants from the
+  end of the entrance to the start of the exit, each line's place mapped into the person's (and the near
+  layer's) layer at that instant; at least 6% of the line stays hidden at every instant, so the depth never
+  vanishes. A placement that is fine at rest and loses a letter halfway through the drift is refused.
 - **`occlude=bold`.** TYSON's O is all but gone, and that reads as depth. With `occlude=bold`, one interior letter
   of a behind word of five or more letters may be hidden up to 90%; every other letter of it stays under 30%, and
   its first and last letters show. Shorter words keep the default rule. The fallbacks below still apply.
-- **Fallbacks.** When no placement keeps the lines behind readable, the card tries, in order: the other line
+- **Fallbacks.** When no placement keeps the lines behind readable, the card tries, in order: the same lines
+  without the near layer (when its leaves were the trouble; the near layer is then not drawn); the other line
   behind; the same lines smaller, down to the widest line at 45% of the width (the first try stops at 50%); the
   other line smaller; and last, every line in front (`FALLBACKS` in `photo-card.ts`). Each try searches every
   height in the frame. The one used is printed on stderr: `photo-card 2.24s "MONSTER / OF MAZINAW": no readable
-placement as asked, so every line in front`. Behind a head alone, a big word usually cannot keep 40% of each
-  letter, so such a card ends with its lines in front rather than shipping "MONST R". The line's first and last letters are at most a quarter covered. It prefers to sit high, with its
-  middle above the face's middle, so the head or the raised arms clip it from below. TYSON's O, ANTHONY's H and
-  JOSHUA's U are hidden the same way.
+placement as asked, so every line in front`. Behind a head alone, a big word often cannot keep 60% of each
+  letter through the whole drift, so such a card ends with its lines in front rather than shipping "MONST R". A
+  line behind prefers to sit high, with its middle above the face's middle, so the head or the raised arms clip
+  it from below. TYSON's O, ANTHONY's H and JOSHUA's U are hidden the same way.
+- **The near layer.** Where it crosses any line, no letter may be more than 25% under it, nor a quarter of one
+  45%: its leaves are opaque where its mask is soft and hide more than their share (RUNNERS read "R JNNERS").
 - **Front lines.** A front line may not cover the face (the face box, grown by 12%). It costs to put one above the
   chin, so a front line lands over the chest, as FURY does.
 - **Between lines.** Consecutive baselines are at least 1.25 caps apart, and gaps past 2.4 caps cost a little. A
-  sideways stagger of 4–24% of the width is preferred. The block is pulled towards the person's middle.
-- **What the camera shows.** Every line stays 3.5% inside the part of the card the camera shows through the whole
-  hold, so the push never crops a word. The entrance and exit are too quick to read in and may crop.
+  sideways stagger of 4–24% of the width is preferred. The block is pulled towards halfway between the person's
+  middle and the frame's, so a person off to one side does not drag the type to the edge.
+- **Title-safe.** Every line stays inside title-safe, 5% of the width in from the sides and 5% of the height from
+  the top and bottom, of the part of the card the camera shows through the whole hold, so the push never crops a
+  word. A line that slides in (`reveal=depth`) slides from whichever side keeps it inside. The exit is too quick to
+  read in and may crop.
 - **The search.** The search tries cap sizes from big to small. For each size it searches every line on a grid
   (2% of W by 1% of H), top to bottom, keeping the best 6 partial blocks. The first size where every line meets the
   rules wins. If none does, the lines stack in the middle, in front. `STUDIO_TYPE_DEBUG=1` prints each card's cap,
@@ -151,6 +163,10 @@ share of it: at depth `k`, `p' = o + (p − o)·s_k + d_k`, all about the same c
   carries each layer `1 + (k − 1)/2` times, so the layers separate along the whip, and its distance is set so the
   slowest layer still clears the frame. The entrance takes 0.3 s (ease out) and the exit 0.25 s (ease in). DOAC's
   take 6 frames and 4 frames at 24 fps.
+- **The zoom exit moves the lines together.** With each layer's full depth in the exit's zoom, the line in front
+  ran far ahead of the line behind and smeared while the other stayed sharp, which read as a mistake. The exit's
+  zoom takes 35% of each layer's depth spread (`LOOK.exitSpread`), about DOAC's 1.40 against 1.30, and every line
+  takes the same defocus (up to 2% of the frame's height, `LOOK.exitLineBlur`) and fades out together.
 - **Depth of field.** The plate is blurred by 0.22% of the frame's height (2.4 px at 1080p), so the person is what
   is sharp. A focus entrance or exit defocuses every layer.
 - **Motion blur.** Each layer's travel across the shutter (270° of a frame, a heavy smear like the references') is
@@ -206,13 +222,17 @@ seen to be layers before the camera's parallax has to prove it. With `reveal=dep
 - **A line behind rises** from 0.75 of its cap height below its place over 0.85 s (ease out), fading in over its
   first 0.12 s, so it arrives solid (a 0.3 s fade read as a cheap dissolve to a blind judge). It is drawn behind
   the person all the way, so it comes up from behind them and they hide it on the way.
-- **A line in front slides in** from 16% of the frame's width to the right over 0.75 s, over the person.
+- **A line in front slides in** over the person over 0.75 s, from 16% of the frame's width to the right, or from
+  the left when the right has no room inside title-safe; with room on neither side, only as far as keeps it inside
+  (`slideOf`).
 - **Each is smeared along its own path** by its own speed over the shutter, on top of the camera's smear.
 - The camera's push and drift carry each line as it comes in, so the parallax is already running when it lands.
   The layout is the one at rest; a line's reveal only offsets it.
 
-The demo's hero cards are `dur=4.6 in=focus out=zoom depth=extreme zoom=1..1.12 drift="-0.045,-0.01" reveal=depth`:
-a slow push, a sideways drift wide enough that the near leaves pass across the lines, and the plate barely moving.
+The demo's hero cards (`projects-cards/trail-hero-v2`) are `dur=4.6 in=focus out=zoom frame=full depth=extreme
+reveal=depth` with a slow push and a drift the layout can keep readable: TRAIL RUNNERS `zoom=1..1.12
+drift="-0.045,-0.01"` (its near leaves crossed RUNNERS, so it fell back to no near layer), ADAM / GORDON BELL
+`zoom=1..1.06 drift="0.015,0.01" big=2`. A wider drift than the layout can hold puts every line in front.
 
 ## The near layer (`fg=`)
 
@@ -305,6 +325,24 @@ touches, so the voice runs on under the frozen picture.
   PiP's box, so it grows to fill the frame. The camera's moves under the card keep running (a slow zoom carries
   on), which the exit follows by ending where the camera is then.
 
+## The look and the theme
+
+A card's colours come from the project's theme, not from the code: the lines' fill and ramp, their shadow, the
+photo's grade and the vignette's strength. They are the `photo-card:` part of the look ([themes.md §
+Look](themes.md#look)); the built-in default theme's `look.yaml` holds the defaults below, and a test keeps them
+equal to `CARD_THEME` in `photo-card.ts`. A cue's `color=`, `ramp=`, `shadow=` and `grade=off` still win.
+
+| Key        | Default                                        | Does                                                                         |
+| ---------- | ---------------------------------------------- | ---------------------------------------------------------------------------- |
+| `color`    | `#EFEFF0`                                      | the lines' fill, a cool off-white                                            |
+| `ramp`     | `off`                                          | flat; a colour fades the fill to it at the baseline (`#C8C8C8` was the look) |
+| `shadow`   | `rgba(0,0,0,0.45)`                             | the lines' soft shadow                                                       |
+| `grade`    | exposure −0.45, contrast 1.12, saturation 0.88 | the photo's grade; any of exposure, contrast, saturation, temperature, tint  |
+| `vignette` | `0.72`                                         | the vignette's opacity, 0 to 1                                               |
+
+Flat is the default since a blind judge preferred it in four pairs of four against the white-to-grey ramp, which
+read as "a dated metallic template"; DOAC's lettering is flat, measured 239–242 grey.
+
 ## What it draws
 
 At a frame, each instant of a card is:
@@ -312,10 +350,10 @@ At a frame, each instant of a card is:
 ```
 picture   the plate (still, its depth's transform; graded, soft)
 occluder  depth=map: each slice, the plate through its depth mask, far to near
-picture   the vignette (still with alpha, the whole frame)
-text      the behind lines (their depth's transform, the ramp)
+picture   the vignette (still with alpha, the whole frame, at the theme's opacity)
+text      the behind lines (their depth's transform, the theme's fill)
 occluder  the photo again through its still matte (matte.still: a PNG), at the person's depth
-text      the front lines (their depth's transform, the ramp)
+text      the front lines (their depth's transform, the theme's fill)
 occluder  fg: the photo through the near mask, at the near depth
 ```
 
@@ -353,7 +391,9 @@ the near layer; v3's,
 `photo-cards-v2-720p.mp4` and `photo-cards-v2-vs-doac.jpg`) (card B against TYSON / FURY, frame by frame across the
 entrance, the hold and the exit), and `photo-cards-layered-vs-depthmap.mp4` / `.jpg` / `-detail.jpg` (card A with
 `depth=strong` against `depth=map`; the detail crops the background, where they differ). The first version's are `photo-cards-demo-720p.mp4`, `photo-cards-sheet.jpg` and
-`photo-cards-vs-doac.jpg`.
+`photo-cards-vs-doac.jpg`. The hero cards' second pass (readable over the hold, title-safe, flat type, the
+coordinated exit) is `photo-cards-hero-v2-720p.mp4` and `photo-cards-hero-v2-sheet.jpg` (old against new against
+DOAC, lettered).
 
 - **MONSTER / OF MAZINAW.** Adam on the trail at the Monster of Mazinaw 30K (race photographer's SUE_4482). The cue
   is `in=zoom out=zoom`.
@@ -363,8 +403,6 @@ entrance, the hold and the exit), and `photo-cards-layered-vs-depthmap.mp4` / `.
 
 ## Not done yet
 
-- **Layout at rest.** The lines are laid out with every layer at rest. With depth, what the person hides of a
-  behind line changes over the hold; the layout does not check the end of the hold.
 - **A narrow head.** Behind a head alone (no raised arms) a big word loses most of a letter, so such a photo falls
   back to every line in front: readable, with less depth. Raised arms, as TYSON's, hide a letter's middle and keep
   its edges.

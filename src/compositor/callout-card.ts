@@ -9,8 +9,12 @@
 //   cut    there at once
 //
 // The push is linear over the card's whole life, about its focus point (the middle unless focus= says).
+//
+// A card with marks on it zooms to them (src/callouts/resolve.ts stamps `zoom`): the card's frame stays put and
+// the image inside it moves in to the marked region, so its text is CARD.zoom.textH of the frame's height, landing
+// just as the first mark starts to draw. With too little time before that mark, the card opens already zoomed.
 import { motionBlurSigmas } from "./blur";
-import { easeInCubic, easeOutCubic, ramp } from "./ease";
+import { easeInCubic, easeInOutCubic, easeOutCubic, ramp } from "./ease";
 import { rect, scaleAbout } from "./rect";
 import { spring } from "./spring";
 import { blockFaces, type TypeContext } from "./type";
@@ -25,7 +29,10 @@ export interface CardProps {
   place?: CardPlace;
   in?: CardMotion;
   out?: CardMotion;
-  cardWidth?: number;
+  cardWidth?: number | "auto";
+  /** cardWidth came from size=auto (src/callouts/resolve.ts): it keeps to the room beside the face */
+  autoSized?: boolean;
+  markZoom?: false;
   push?: number;
   crop?: [number, number, number, number];
   focus?: [number, number];
@@ -34,6 +41,9 @@ export interface CardProps {
   radius?: number;
   shadow?: boolean;
   faces?: Record<string, TypeFaceSample[]>;
+  /** zoom to the marks: when the first starts (composition ms), the region they cover and their smallest text
+   *  height, both fractions of the shown part (src/callouts/resolve.ts) */
+  zoom?: { atMs: number; region: [number, number, number, number]; textH: number };
 }
 
 /** Just what the card's geometry needs of its entry: a mark carries a copy of its card's (src/callouts/resolve.ts). */
@@ -48,15 +58,17 @@ export type CardContext = TypeContext;
 /** The look's numbers, in one place. Lengths are layout px of a 1920-wide frame unless said otherwise. */
 export const CARD = {
   /** width as a fraction of the frame's: beside the face, and in the middle */
-  sideWidth: 0.48,
-  centerWidth: 0.6,
+  sideWidth: 0.56,
+  centerWidth: 0.62,
   /** never narrower than this beside the face (it overlaps the face's edge rather than shrink further) */
-  minSideWidth: 0.36,
+  minSideWidth: 0.42,
+  /** how far past its room a size=auto card may reach toward the face, of the frame's width */
+  autoReach: 0,
   /** the tallest a card may be, of the frame's height */
   maxHeight: 0.8,
   /** space kept from the frame's edge and from the face box, of the frame's width */
   margin: 0.045,
-  faceGap: 0.025,
+  faceGap: 0.03,
   /** where the card's centre sits, of the frame's height */
   centerY: 0.48,
   radius: 14,
@@ -65,7 +77,12 @@ export const CARD = {
   edge: { width: 1, color: "rgba(255,255,255,0.14)" },
   push: 1.05,
   pop: { s: 0.3, from: 0.86, fadeS: 0.12, turn: 3.5, spring: { damping: 12, stiffness: 170, mass: 0.9 } },
-  slide: { s: 0.38, outS: 0.3 },
+  slide: { s: 0.45, outS: 0.3 },
+  /** the slide's motion blur, at most this sigma in px (more smears the card into a grey slab) */
+  slideBlur: { scale: 0.35, max: 14 },
+  /** zoom to the marks: text this tall of the frame's height, at most `max`×, not for less than `min`×; the
+   *  region kept in view with `pad` (of the shown part, or `padText` text heights if more) round it; `s` to move */
+  zoom: { textH: 0.032, max: 2.4, min: 1.15, pad: 0.05, padText: 2.2, s: 0.6 },
   fade: { s: 0.25 },
   popOut: { s: 0.2, to: 0.94 },
 } as const;
@@ -76,6 +93,8 @@ export interface CardLayout {
   /** the shown part of the image, in its pixels */
   crop: Rect;
   side: "left" | "right" | "center";
+  /** the part of the shown image in view once zoomed to the marks (fractions of it), when it zooms */
+  zoomTo?: [number, number, number, number];
 }
 
 export interface CardState {
@@ -93,6 +112,8 @@ export interface CardState {
   dim: number;
   /** the card's overall scale this frame (marks scale their widths with it) */
   scale: number;
+  /** the part of the layout's crop in view this frame (fractions of it): [0,0,1,1] until it zooms to its marks */
+  view: [number, number, number, number];
 }
 
 const layouts = new WeakMap<object, CardLayout>();
@@ -108,6 +129,7 @@ export function cardLayout(e: CardEntry, c: CardContext): CardLayout | undefined
   const [fx, fy, fw, fh] = p.crop ?? [0, 0, 1, 1];
   const crop = rect(fx * info.width, fy * info.height, fw * info.width, fh * info.height);
   const lay = layoutCard(p, crop, faceBox(p, e, c), c.width, c.height);
+  if (p.zoom) lay.zoomTo = zoomWindow(p.zoom, lay.box.h, c.height);
   layouts.set(e.props, lay);
   return lay;
 }
@@ -152,17 +174,57 @@ export function layoutCard(p: CardProps, crop: Rect, face: Rect | undefined, W: 
     side = place as "left" | "right";
     room = side === "left" ? [margin, W / 2 - CARD.faceGap * W] : [W / 2 + CARD.faceGap * W, W - margin];
   }
-  const want = (p.cardWidth ?? (side === "center" ? CARD.centerWidth : CARD.sideWidth)) * W;
-  let w = Math.min(want, p.cardWidth ? want : room[1] - room[0]);
+  const asked = typeof p.cardWidth === "number" ? p.cardWidth : undefined;
+  const want = (asked ?? (side === "center" ? CARD.centerWidth : CARD.sideWidth)) * W;
+  // a size=auto card may reach a little past its room toward the face (over the shoulder), never past the frame
+  const reach = p.autoSized && side !== "center" ? CARD.autoReach * W : 0;
+  let w = Math.min(want, asked && !p.autoSized ? want : room[1] - room[0] + reach, W - 2 * margin);
   let h = w / aspect;
   const maxH = CARD.maxHeight * H;
   if (h > maxH) {
     h = maxH;
     w = h * aspect;
   }
-  const cx = (room[0] + room[1]) / 2;
+  // centred in its room; a card wider than the room holds the frame's edge and reaches toward the middle
+  let cx = (room[0] + room[1]) / 2;
+  if (w > room[1] - room[0]) cx = side === "right" ? W - margin - w / 2 : side === "left" ? margin + w / 2 : cx;
+  cx = Math.min(Math.max(cx, margin + w / 2), W - margin - w / 2);
   const cy = Math.min(Math.max(CARD.centerY * H, h / 2 + margin * 0.5), H - h / 2 - margin * 0.5);
   return { box: rect(cx - w / 2, cy - h / 2, w, h), crop, side };
+}
+
+/**
+ * The window to zoom to: the marks' region in the middle, as far in as puts their text at CARD.zoom.textH of the
+ * frame's height while the region and its padding stay in view. Undefined when that is hardly a zoom.
+ */
+export function zoomWindow(
+  z: NonNullable<CardProps["zoom"]>,
+  boxH: number,
+  H: number,
+): [number, number, number, number] | undefined {
+  const Z = CARD.zoom;
+  const [rx, ry, rw, rh] = z.region;
+  const pad = Math.max(Z.pad, Z.padText * z.textH);
+  const fit = Math.min(1 / (rw + 2 * pad), 1 / (rh + 2 * pad));
+  const want = (Z.textH * H) / Math.max(1e-6, z.textH * boxH);
+  const k = Math.min(Z.max, want, fit);
+  if (k < Z.min) return undefined;
+  const w = 1 / k;
+  const x = Math.min(Math.max(rx + rw / 2 - w / 2, 0), 1 - w);
+  const y = Math.min(Math.max(ry + rh / 2 - w / 2, 0), 1 - w);
+  return [x, y, w, w];
+}
+
+/** The part of the shown image in view at `tMs`: all of it, then easing in to the marks' window. */
+function cardView(e: CardEntry, lay: CardLayout, tMs: number): [number, number, number, number] {
+  const to = lay.zoomTo;
+  const z = e.props.zoom;
+  if (!to || !z) return [0, 0, 1, 1];
+  const t1 = z.atMs - 50;
+  const t0 = Math.max(e.startMs + CARD.pop.s * 1000, t1 - CARD.zoom.s * 1000);
+  // too little time to move before the mark: open zoomed
+  const k = t1 - t0 < 250 ? 1 : easeInOutCubic(clamp01((tMs - t0) / (t1 - t0)));
+  return [to[0] * k, to[1] * k, 1 + (to[2] - 1) * k, 1 + (to[3] - 1) * k];
 }
 
 /** The card at composition time `tMs`, or null when it is not on screen. */
@@ -222,10 +284,20 @@ export function cardState(e: CardEntry, tMs: number, c: CardContext): CardState 
   if (into === "slide" || out === "slide") {
     const a = offset(f - 0.5);
     const b = offset(f + 0.5);
-    blur = motionBlurSigmas({ dx: b[0] - a[0], dy: b[1] - a[1] }) ?? undefined;
+    const B = CARD.slideBlur;
+    const v = { dx: (b[0] - a[0]) * B.scale, dy: (b[1] - a[1]) * B.scale };
+    const sig = motionBlurSigmas(v) ?? undefined;
+    blur = sig && { sigmaX: Math.min(B.max, sig.sigmaX), sigmaY: Math.min(B.max, sig.sigmaY) };
   }
   const dim = (p.dim ?? 0) * Math.min(inP, outP);
-  return { dst, box: lay.box, crop: lay.crop, rotation, opacity: clamp01(opacity), blur, dim, scale };
+  const view = cardView(e, lay, tMs);
+  const crop = rect(
+    lay.crop.x + view[0] * lay.crop.w,
+    lay.crop.y + view[1] * lay.crop.h,
+    view[2] * lay.crop.w,
+    view[3] * lay.crop.h,
+  );
+  return { dst, box: lay.box, crop, rotation, opacity: clamp01(opacity), blur, dim, scale, view };
 }
 
 /** How far the card is moved off its place at slide progress k (0 at rest, 1 fully off the frame). */

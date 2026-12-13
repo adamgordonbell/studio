@@ -36,7 +36,7 @@ export interface MarkProps {
   card?: CardEntry;
   /** what is under the target is light (a white page): a highlighter multiplies there */
   light?: boolean;
-  /** the other words round it (OCR, fractions of the space): an arrow keeps its shaft off them */
+  /** the other words round it (OCR, fractions of the space): an arrow keeps its shaft off them, a circle its ring */
   avoid?: [number, number, number, number][];
 }
 
@@ -108,26 +108,70 @@ interface Target {
   h: number;
 }
 
-function circleShape(t: Target, w: number, r: () => number): Shape {
+/**
+ * The ellipse round a target: its two radii, chosen to touch the words round it (`avoid`) as little as it can.
+ * The ring must hold the word's core (its box, less a little of the ascenders and descenders, as a hand-drawn ring
+ * does); among the ellipses that do, the one whose ring (pen width included) crosses the fewest neighbouring
+ * letters wins, and then the one closest to a natural fit: a pad of about half the text height all round.
+ */
+export function fitEllipse(t: Target, w: number, avoid: Target[]): { rx: number; ry: number } {
   const cx = t.x + t.w / 2;
   const cy = t.y + t.h / 2;
-  const pad = Math.max(13, 0.45 * t.h);
-  // wider at the sides than at top and bottom, so the ring clears the letters either side of the word
-  const rx = t.w / 2 + Math.max(pad * 1.5, 0.8 * t.h);
-  const ry = t.h / 2 + pad;
+  const h = t.h;
+  const near = avoid.filter(
+    (a) =>
+      !(a.x >= t.x - 1 && a.x + a.w <= t.x + t.w + 1 && a.y >= t.y - 1 && a.y + a.h <= t.y + t.h + 1) &&
+      // the word the target is part of (a match inside a longer word) is not a neighbour
+      !(cx > a.x && cx < a.x + a.w && cy > a.y && cy < a.y + a.h) &&
+      a.x < cx + t.w + 3 * h &&
+      a.x + a.w > cx - t.w - 3 * h &&
+      a.y < cy + 3 * h &&
+      a.y + a.h > cy - 3 * h,
+  );
+  // the word's core: a ring may graze its first and last letters' outer edges and its ascenders, as a hand does
+  const core = { x: 0.44 * t.w, y: 0.3 * h };
+  const half = w / 2 + 1;
+  let best: { rx: number; ry: number; cost: number } | undefined;
+  for (let i = 0; i <= 20; i++) {
+    const rx = t.w / 2 + Math.max(4, h * (0.04 + 0.06 * i));
+    // the smallest ry that holds the core's corners at this rx
+    const q = 1 - (core.x * core.x) / (rx * rx);
+    if (q <= 0.05) continue;
+    const ryMin = core.y / Math.sqrt(q);
+    for (let j = 0; j <= 14; j++) {
+      const ry = Math.max(ryMin, h / 2 + 4) * (1 + 0.05 * j);
+      let hits = 0;
+      for (let k = 0; k < 72; k++) {
+        const a = (k / 72) * 2 * Math.PI;
+        const x = cx + rx * Math.cos(a);
+        const y = cy + ry * Math.sin(a);
+        if (near.some((b) => x > b.x - half && x < b.x + b.w + half && y > b.y - half && y < b.y + b.h + half)) hits++;
+      }
+      const natural = Math.abs(rx - t.w / 2 - 0.5 * h) / h + Math.abs(ry - h / 2 - 0.45 * h) / h;
+      const cost = hits + 0.6 * natural;
+      if (!best || cost < best.cost) best = { rx, ry, cost };
+    }
+  }
+  return best ?? { rx: t.w / 2 + 0.6 * h, ry: h / 2 + 0.45 * h };
+}
+
+function circleShape(t: Target, w: number, avoid: Target[], r: () => number): Shape {
+  const cx = t.x + t.w / 2;
+  const cy = t.y + t.h / 2;
+  const { rx, ry } = fitEllipse(t, w, avoid);
   const start = (-150 + (r() - 0.5) * 30) * (Math.PI / 180);
   const sweep = (2 * Math.PI * (380 + r() * 25)) / 360;
   const n = 120;
   const wob = wobble(r, 1.2);
-  const amp = Math.min(0.06, 6 / Math.min(rx, ry));
+  const amp = Math.min(0.04, 4 / Math.min(rx, ry));
   const pts: Pt[] = [];
   const widths: number[] = [];
   for (let i = 0; i <= n; i++) {
     const s = i / n;
     const a = start + s * sweep;
     // the loop closes a little outside where it began, and leans
-    const k = 1 + amp * wob(s) + 0.07 * s;
-    pts.push([cx + rx * k * Math.cos(a) + 0.04 * rx * Math.sin(a) * s, cy + ry * k * Math.sin(a)]);
+    const k = 1 + amp * wob(s) + 0.035 * s;
+    pts.push([cx + rx * k * Math.cos(a) + 0.03 * rx * Math.sin(a) * s, cy + ry * k * Math.sin(a)]);
     widths.push(taper(s, w, 0.05, 0.12));
   }
   return { strokes: [{ pts, widths, span: [0, 1] }], cap: "round" };
@@ -336,7 +380,7 @@ export function markShape(p: MarkProps, space: Target, seed: number): Shape | un
   if (!t) return undefined;
   switch (p.kind) {
     case "circle":
-      return circleShape(t, p.width ?? MARK.width.circle * scale, r);
+      return circleShape(t, p.width ?? MARK.width.circle * scale, (p.avoid ?? []).map(map), r);
     case "underline":
       return underlineShape(t, p.width ?? MARK.width.underline * scale, r);
     case "box":
@@ -373,6 +417,25 @@ export function trimStroke(pts: Pt[], widths: number[], f: number): { pts: Pt[];
 /** A hand's speed along a stroke: quick off the mark, easing in to the end. */
 const drawEase = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 2.2) * (1 - 0.15 * t));
 
+/** The mark's fractions of the card's shown part, as fractions of what is in view (the card zoomed to its marks). */
+function inView(p: MarkProps, v: [number, number, number, number]): MarkProps {
+  if (v[0] === 0 && v[1] === 0 && v[2] === 1 && v[3] === 1) return p;
+  const box = (b: [number, number, number, number]): [number, number, number, number] => [
+    (b[0] - v[0]) / v[2],
+    (b[1] - v[1]) / v[3],
+    b[2] / v[2],
+    b[3] / v[3],
+  ];
+  const pt = (q: [number, number]): [number, number] => [(q[0] - v[0]) / v[2], (q[1] - v[1]) / v[3]];
+  return {
+    ...p,
+    ...(p.target ? { target: box(p.target) } : {}),
+    ...(p.to ? { to: pt(p.to) } : {}),
+    ...(p.from ? { from: pt(p.from) } : {}),
+    ...(p.avoid ? { avoid: p.avoid.map(box) } : {}),
+  };
+}
+
 const shapes = new WeakMap<object, { key: string; shape: Shape | undefined }>();
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -389,11 +452,12 @@ export function markOps(
   if (p.card && !card) return [];
   // the space: the card at rest (its box), or the frame
   const space = card ? card.box : { x: 0, y: 0, w: c.width, h: c.height };
-  const key = JSON.stringify(space);
+  const view = card?.view ?? [0, 0, 1, 1];
+  const key = JSON.stringify([space, view.map((v) => Math.round(v * 1e4))]);
   let hit = shapes.get(e.props);
   if (hit?.key !== key) {
     const seed = hashSeed(`${p.kind}|${e.startMs}|${JSON.stringify(p.target ?? p.to ?? [])}`);
-    hit = { key, shape: markShape(p, space, seed) };
+    hit = { key, shape: markShape(inView(p, view), space, seed) };
     shapes.set(e.props, hit);
   }
   const shape = hit.shape;

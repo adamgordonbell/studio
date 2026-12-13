@@ -6,8 +6,8 @@
 import { describe, it, expect } from "vitest";
 import { VERB_REGISTRY } from "../src/verb-registry";
 import type { AnchorRef } from "../src/types/timeline";
-import { CARD, cardPoint, cardState, layoutCard, type CardEntry } from "../src/compositor/callout-card";
-import { markShape, trimStroke, hashSeed, type MarkProps } from "../src/compositor/callout-mark";
+import { CARD, cardPoint, cardState, layoutCard, zoomWindow, type CardEntry } from "../src/compositor/callout-card";
+import { fitEllipse, markShape, trimStroke, hashSeed, type MarkProps } from "../src/compositor/callout-mark";
 import { evaluateFrame } from "../src/compositor/evaluate";
 import { findText, readingRows, type OcrResult } from "../src/tools/ocr";
 import { applyCallouts } from "../src/callouts/resolve";
@@ -52,7 +52,12 @@ describe("screenshot verb", () => {
     expect(() => act("screenshot", { _target: "clip.mp4" })).toThrow(/image/);
     expect(() => act("screenshot", { _target: "a.png", place: "top" })).toThrow(/place=/);
     expect(() => act("screenshot", { _target: "a.png", crop: "0,0,1" })).toThrow(/crop=/);
-    expect(() => act("screenshot", { _target: "a.png", zoom: "2" })).toThrow(/no zoom=/);
+    expect(() => act("screenshot", { _target: "a.png", scale: "2" })).toThrow(/no scale=/);
+    expect(() => act("screenshot", { _target: "a.png", zoom: "2" })).toThrow(/zoom= takes auto \| off/);
+    expect(act("screenshot", { _target: "a.png", size: "auto", zoom: "off" })).toMatchObject({
+      cardWidth: "auto",
+      markZoom: false,
+    });
   });
   it("is timed like an overlay, holding 4 s by default", () => {
     expect(VERB_REGISTRY.screenshot.timing).toBe("pad+dur");
@@ -310,7 +315,13 @@ describe("callouts in the draw list", () => {
     );
     const mark = c.layers[1].entries[1];
     expect(mark.endMs).toBe(5000);
-    expect((mark.props as MarkProps).card?.props).toEqual(cardProps);
+    // the card zooms to its mark, landing as the mark starts; the mark carries the same props
+    const card = c.layers[1].entries[0];
+    expect(card.props).toMatchObject({
+      ...cardProps,
+      zoom: { atMs: 2000, region: [0.1, 0.5, 0.5, 0.05], textH: 0.05 },
+    });
+    expect((mark.props as MarkProps).card?.props).toBe(card.props);
     const ops: Op[] = evaluateFrame(c, 90, { sources }).ops; // 3 s: the card is up, the mark drawn
     expect(ops.map((o) => `${o.kind ?? "picture"}:${o.component}`)).toEqual([
       "picture:video",
@@ -328,7 +339,9 @@ describe("callouts in the draw list", () => {
     // the underline is under the target, in the card's box
     const xs = stroke.paths[0].points.filter((_, i) => i % 2 === 0);
     expect(Math.min(...xs)).toBeGreaterThan(pic.dst.x);
-    expect(Math.max(...xs)).toBeLessThan(pic.dst.x + pic.dst.w * 0.7);
+    expect(Math.max(...xs)).toBeLessThan(pic.dst.x + pic.dst.w);
+    // zoomed in: the picture shows only part of the image
+    expect(pic.crop.w).toBeLessThan(1600);
     expect(stroke.shadow).toBeDefined();
     // before the mark's word, only the card
     expect(evaluateFrame(c, 45, { sources }).ops.some((o) => o.kind === "stroke")).toBe(false);
@@ -374,5 +387,64 @@ describe("callouts in the draw list", () => {
     const at = (n: number) => evaluateFrame(c, n, { sources }).ops.find((o) => o.kind === "stroke");
     expect(at(30)!.opacity).toBe(1);
     expect(at(58)!.opacity).toBeLessThan(1);
+  });
+});
+
+describe("zooming to the marks", () => {
+  it("goes as far in as puts the text at the height it wants, keeping the region in view", () => {
+    // text 3% of a 600 px tall card is 18 px: 2× gives 36 px, 3.4% of 1080
+    const w = zoomWindow({ atMs: 0, region: [0.4, 0.4, 0.2, 0.03], textH: 0.03 }, 600, 1080)!;
+    expect(1 / w[2]).toBeCloseTo((CARD.zoom.textH * 1080) / (0.03 * 600), 3);
+    expect(w[0]).toBeLessThan(0.4);
+    expect(w[0] + w[2]).toBeGreaterThan(0.6);
+    // a wide region holds the zoom back
+    const wide = zoomWindow({ atMs: 0, region: [0.05, 0.4, 0.9, 0.03], textH: 0.03 }, 600, 1080);
+    expect(wide).toBeUndefined();
+    // big text needs none
+    expect(zoomWindow({ atMs: 0, region: [0.4, 0.4, 0.1, 0.1], textH: 0.1 }, 600, 1080)).toBeUndefined();
+  });
+  it("eases in before the mark and holds; with no time before it, opens zoomed", () => {
+    const zoom = { atMs: 3000, region: [0.6, 0.7, 0.2, 0.04] as [number, number, number, number], textH: 0.03 };
+    const e: CardEntry = { startMs: 1000, endMs: 6000, props: { src: "shot.png", id: "z", place: "right", zoom } };
+    expect(cardState(e, 1500, ctx)!.view).toEqual([0, 0, 1, 1]);
+    const mid = cardState(e, 2650, ctx)!.view;
+    expect(mid[2]).toBeLessThan(1);
+    const held = cardState(e, 3000, ctx)!;
+    const later = cardState(e, 5000, ctx)!;
+    expect(held.view).toEqual(later.view);
+    expect(held.view[2]).toBeLessThan(mid[2]);
+    expect(held.crop.w).toBeCloseTo(1600 * held.view[2]);
+    const early: CardEntry = { ...e, props: { ...e.props, zoom: { ...zoom, atMs: 1200 } } };
+    expect(cardState(early, 1000, ctx)!.view[2]).toBeLessThan(1);
+  });
+  it("blurs a slide only a little", () => {
+    const e: CardEntry = {
+      startMs: 1000,
+      endMs: 5000,
+      props: { src: "shot.png", id: "s", place: "right", in: "slide" },
+    };
+    for (let t = 1000; t < 1500; t += 33) {
+      const b = cardState(e, t, ctx)!.blur;
+      if (b) expect(Math.max(b.sigmaX, b.sigmaY)).toBeLessThanOrEqual(CARD.slideBlur.max);
+    }
+  });
+});
+
+describe("a circle round a word in a line", () => {
+  it("keeps its ring off the words either side", () => {
+    // "More than 40% of": 40% is 100 px wide, 50 tall; "than" ends 14 px to its left, "of" starts 14 px right
+    const t = { x: 500, y: 300, w: 100, h: 50 };
+    const avoid = [
+      { x: 380, y: 300, w: 106, h: 50 },
+      { x: 614, y: 300, w: 50, h: 50 },
+      { x: 400, y: 380, w: 300, h: 50 },
+      { x: 400, y: 220, w: 300, h: 50 },
+    ];
+    const { rx, ry } = fitEllipse(t, 8, avoid);
+    // it still holds the word's core
+    expect((44 * 44) / (rx * rx) + (15 * 15) / (ry * ry)).toBeLessThanOrEqual(1.0001);
+    // and is tighter at the sides than the free fit
+    const free = fitEllipse(t, 8, []);
+    expect(rx).toBeLessThan(free.rx);
   });
 });

@@ -30,13 +30,18 @@ export interface CalloutOptions {
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
 
-/** Tie every mark to its card and find its target. Throws on a mark whose card or text is not there. */
+/**
+ * Size the size=auto cards from their text, tie every mark to its card and find its target, then have each card
+ * zoom to its marks. Throws on a mark whose card or text is not there.
+ */
 export function applyCallouts(composition: Composition, o: CalloutOptions): Composition {
   const all = composition.layers.flatMap((l) => l.entries);
   const marks = all.filter((e) => e.component === "mark");
-  if (!marks.length) return composition;
   const cards = all.filter((e) => e.component === "screenshot");
+  if (!marks.length && !cards.length) return composition;
   const analysisDir = () => sharedOutDir(o.projectDir, o.outDir, "analysis");
+  for (const c of cards) if ((c.props as Props).cardWidth === "auto") autoWidth(c, o, analysisDir);
+  const onCard = new Map<LayerEntry, { startMs: number; p: Props }[]>();
   let sources: Sources | undefined;
   const sourcesNow = () => (sources ??= probeSources(sourcesIn(composition).video, o.projectDir));
 
@@ -62,6 +67,7 @@ export function applyCallouts(composition: Composition, o: CalloutOptions): Comp
         );
       }
       p.card = { startMs: card.startMs, endMs: card.endMs, props: card.props };
+      onCard.set(card, [...(onCard.get(card) ?? []), { startMs: m.startMs, p }]);
       if (p.untilCard || m.endMs > card.endMs) m.endMs = card.endMs;
       p.durationMs = m.endMs - m.startMs;
     }
@@ -88,7 +94,8 @@ export function applyCallouts(composition: Composition, o: CalloutOptions): Comp
             b[3] / crop[3],
           ];
           p.target = shown(found);
-          if (p.kind === "arrow") p.avoid = nearby(ocr.lines.flatMap((l) => l.words.map((w) => shown(w.box))));
+          if (p.kind === "arrow" || p.kind === "circle")
+            p.avoid = nearby(ocr.lines.flatMap((l) => l.words.map((w) => shown(w.box))));
           o.log?.(`Callouts: ${where} found "${text}" on ${on}`);
         }
         if (p.kind === "highlight" && p.target) {
@@ -118,7 +125,8 @@ export function applyCallouts(composition: Composition, o: CalloutOptions): Comp
           const found = findText(ocr, text, (p.nth as number | undefined) ?? 1);
           if (!found) throw new Error(`${where}: "${text}" is not on screen (${pic.src} reads: ${textSummary(ocr)})`);
           p.target = toFrame(found);
-          if (p.kind === "arrow") p.avoid = nearby(ocr.lines.flatMap((l) => l.words.map((w) => toFrame(w.box))));
+          if (p.kind === "arrow" || p.kind === "circle")
+            p.avoid = nearby(ocr.lines.flatMap((l) => l.words.map((w) => toFrame(w.box))));
           o.log?.(`Callouts: ${where} found "${text}" in ${pic.src}`);
           if (p.kind === "highlight") p.light = meanLuma(ocr.image, found, ocr) > 0.5;
         }
@@ -130,7 +138,70 @@ export function applyCallouts(composition: Composition, o: CalloutOptions): Comp
     }
     if (p.kind === "highlight" && p.light === undefined) p.light = false;
   }
+  for (const [card, ms] of onCard) zoomToMarks(card, ms);
   return composition;
+}
+
+/** The text on screen at least this tall, of the frame's height, for a size=auto card. */
+const AUTO_TEXT_H = 0.024;
+
+/**
+ * size=auto: the width that makes the card's text (the median line height OCR reads in its crop) AUTO_TEXT_H of
+ * the frame's height, between 0.36 and 0.66 of its width. Without OCR, or text, the default width.
+ */
+function autoWidth(c: LayerEntry, o: CalloutOptions, analysisDir: () => string): void {
+  const cp = { ...(c.props as Props) };
+  c.props = cp;
+  delete cp.cardWidth;
+  const crop = (cp.crop as Box | undefined) ?? [0, 0, 1, 1];
+  try {
+    const ocr = ocrImage(path.resolve(o.projectDir, cp.src as string), analysisDir());
+    const hs = ocr.lines
+      .filter((l) => inside(l.box, crop))
+      .map((l) => l.box[3])
+      .sort((a, b) => a - b);
+    if (!hs.length) return;
+    const lineH = hs[Math.floor(hs.length / 2)];
+    // text px = lineH / crop.h × card height, card height = card width × (crop px aspect)⁻¹
+    const aspect = (crop[2] * ocr.width) / (crop[3] * ocr.height);
+    const W = 1920;
+    const H = 1080;
+    const cardW = ((AUTO_TEXT_H * H) / (lineH / crop[3])) * aspect;
+    cp.cardWidth = Math.round(Math.min(0.66, Math.max(0.36, cardW / W)) * 1000) / 1000;
+    cp.autoSized = true;
+    o.log?.(`Callouts: screenshot ${cp.id as string} size=auto → ${cp.cardWidth as number}`);
+  } catch (err) {
+    if (!(err instanceof OcrUnavailableError)) throw err;
+  }
+}
+
+/** Stamp a card's zoom to its marks (compositor/callout-card.ts): when the first draws, the region they cover. */
+function zoomToMarks(card: LayerEntry, ms: { startMs: number; p: Props }[]): void {
+  const cp = card.props as Props;
+  if (cp.markZoom === false) return;
+  const boxes: Box[] = [];
+  let textH = Infinity;
+  for (const { p } of ms) {
+    const t = p.target as Box | undefined;
+    if (t) {
+      boxes.push(t);
+      textH = Math.min(textH, t[3]);
+    }
+    for (const q of [p.to, p.from] as ([number, number] | undefined)[]) if (q) boxes.push([q[0], q[1], 0, 0]);
+  }
+  if (!boxes.length || !Number.isFinite(textH)) return;
+  const x0 = Math.min(...boxes.map((b) => b[0]));
+  const y0 = Math.min(...boxes.map((b) => b[1]));
+  const x1 = Math.max(...boxes.map((b) => b[0] + b[2]));
+  const y1 = Math.max(...boxes.map((b) => b[1] + b[3]));
+  const atMs = Math.min(...ms.filter(({ p }) => p.target ?? p.to).map((m) => m.startMs));
+  const r = (n: number) => Math.round(n * 1e4) / 1e4;
+  const props = {
+    ...cp,
+    zoom: { atMs, region: [r(x0), r(y0), r(x1 - x0), r(y1 - y0)], textH: r(textH) },
+  };
+  card.props = props;
+  for (const { p } of ms) (p.card as { props: Props }).props = props;
 }
 
 /** Whether a box is (mostly) inside the crop: its middle is. */

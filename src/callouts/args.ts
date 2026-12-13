@@ -21,6 +21,7 @@ const CARD_KEYS = new Set([
   "dim",
   "radius",
   "shadow",
+  "zoom",
 ]);
 const MARK_KEYS = new Set([
   "_target",
@@ -96,7 +97,7 @@ export function screenshotFromArgs(anchor: AnchorRef, args: Args): ScreenshotAct
   const place = oneOf(args, "place", PLACES, "screenshot");
   const into = oneOf(args, "in", MOTIONS, "screenshot");
   const out = oneOf(args, "out", MOTIONS, "screenshot");
-  const size = number(args, "size", "screenshot", 0.1, 1);
+  const size = args.size === "auto" ? "auto" : number(args, "size", "screenshot", 0.1, 1);
   const push = number(args, "push", "screenshot", 0.8, 1.5);
   const crop = fractions(args, "crop", 4, "screenshot") as ScreenshotAction["crop"];
   const focus = fractions(args, "focus", 2, "screenshot") as ScreenshotAction["focus"];
@@ -112,6 +113,10 @@ export function screenshotFromArgs(anchor: AnchorRef, args: Args): ScreenshotAct
   if (tilt !== undefined) action.tilt = tilt;
   if (dim !== undefined) action.dim = dim;
   if (radius !== undefined) action.radius = radius;
+  if (args.zoom !== undefined) {
+    if (args.zoom !== "auto" && args.zoom !== "off") throw new Error(`screenshot zoom= takes auto | off`);
+    if (args.zoom === "off") action.markZoom = false;
+  }
   if (args.shadow !== undefined) {
     if (args.shadow !== "on" && args.shadow !== "off") throw new Error(`screenshot shadow= takes on | off`);
     action.shadow = args.shadow === "on";

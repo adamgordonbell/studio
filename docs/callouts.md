@@ -26,7 +26,8 @@ An image file (png, jpg or webp). Paths resolve like `img` and `shot`; a bare `s
 | `id=` | the file's name | The name a `mark on=` uses. |
 | `place=` | `auto` | `left`, `right`, `center` or `auto`. With `auto`, the card goes beside the face, on the side with more room. It uses the median face box over the card's time, mapped through whatever is drawing the camera at that moment (full frame, a PiP or a split). With no face it goes in the centre. |
 | `in=` / `out=` | `pop` | `pop`: a quick spring from 86% with a small turn. `slide`: in from the card's own side (from below when centred), with motion blur. `fade`: a plain fade. `cut`: no motion. |
-| `size=` | 0.48 beside, 0.6 centred | The card's width as a fraction of the frame. A side card shrinks to keep clear of the face, but never below 0.36. Every card stays within 80% of the frame height. |
+| `size=` | 0.56 beside, 0.62 centred | The card's width as a fraction of the frame, or `auto`. A side card shrinks to keep clear of the face, but never below 0.42. Every card stays inside the frame and within 80% of its height. `auto` reads the image's text with OCR and picks the width that makes its median line 2.4% of the frame height (0.36 to 0.66 wide), still keeping to the room beside the face. |
+| `zoom=` | `auto` | `off` stops the card zooming to its marks (below). |
 | `crop=x,y,w,h` | the whole image | The part of the image to show, as fractions of it. |
 | `push=` | 1.05 | How far the slow push-in gets by the end (1 = none). |
 | `focus=x,y` | the centre | The point the push-in moves toward, as fractions of the crop. |
@@ -34,6 +35,8 @@ An image file (png, jpg or webp). Paths resolve like `img` and `shot`; a bare `s
 | `dim=` | off | Darkens the frame behind the card: `on` (0.45) or a value from 0 to 1. It fades with the card. |
 | `radius=` | 14 | Corner radius in px at 1080p. |
 | `shadow=` | `on` | `off` drops both the shadow and the hairline edge. |
+
+**Zoom to the marks.** A card with marks on it zooms to them. The card's frame stays where it is, and the image inside moves in to the region the marks cover. It goes far enough that their text is 3.2% of the frame height, up to 2.4×, keeping the region and some room around it in view. The move takes 0.6 s and lands just as the first mark starts to draw. With less time than that after the card arrives, the card opens already zoomed. Marks whose text is already big enough need no zoom (less than 1.15× is skipped).
 
 The card is drawn on its own layer, over the camera and under captions. Two cards may overlap in time; the later one draws on top.
 
@@ -53,6 +56,8 @@ The card is drawn on its own layer, over the camera and under captions. Two card
 | `draw=` | Seconds to draw on (about 0.3 to 0.55 by kind). |
 
 A mark that ends before its card fades out over 0.2 s.
+
+A circle is fitted to the words around its target. It has to hold the word's core (it may graze the first and last letters and the ascenders, as a hand-drawn ring does). Among the ellipses that do, it takes the one whose ring crosses the fewest neighbouring letters, so it slips between the words on the line instead of cutting through them. An arrow's tail likewise picks the direction that keeps its shaft off other words and on the card.
 
 ## OCR
 

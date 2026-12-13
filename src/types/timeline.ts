@@ -346,8 +346,11 @@ export interface ScreenshotAction extends TimingOffsets {
   place?: CardPlace;
   in?: CardMotion;
   out?: CardMotion;
-  /** `size=`: the card's width as a fraction of the frame's (it is also kept within 80% of the height) */
-  cardWidth?: number;
+  /** `size=`: the card's width as a fraction of the frame's (it is also kept within 80% of the height), or auto:
+   *  from the text OCR reads in it (compile settles it to a number) */
+  cardWidth?: number | "auto";
+  /** zoom=off: the card does not zoom to its marks */
+  markZoom?: false;
   /** the scale the card has grown to by its end (the slow push), 1 for none */
   push?: number;
   /** the part of the image shown, fractions of it: x, y, w, h */

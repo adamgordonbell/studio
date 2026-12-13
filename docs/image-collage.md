@@ -35,7 +35,7 @@ It is the look of Oren John's talking-head Shorts. The numbers come from measuri
 | `stagger=`    | seconds between images no word times (default: spread over the first half of the block)                                                                                                                                       |
 | `look=flat`   | the default: square corners, no edge, no shadow, upright (Oren's talking-head look)                                                                                                                                           |
 | `look=card`   | rounded corners, a white edge, a soft shadow, tilted 1.5–5° (his conference-talk cards); also changes the default `in=` and `out=`                                                                                            |
-| `look=cutout` | each image's subject lifted out of its background (Apple Vision), with a soft shadow under it: Oren's product cut-outs                                                                                                        |
+| `look=cutout` | **experimental**: each image's subject lifted out of its background (Apple Vision), with a soft shadow under it: Oren's product cut-outs                                                                                      |
 | `in=cut`      | there at once (the default; every Oren image does this)                                                                                                                                                                       |
 | `in=pop`      | up from nothing in two frames while it settles from 92% (0.2 s; the default with `look=card`)                                                                                                                                 |
 | `in=scale`    | grows from nothing with a little overshoot (0.25 s)                                                                                                                                                                           |
@@ -103,7 +103,12 @@ still reads (`GRADE` in `src/compositor/collage.ts`):
 - **Softness.** A 0.5 px blur (at 1080 lines): a camera's picture is never pixel-sharp.
 - **A faint vignette** (16% at the corners), not on a cut-out.
 
-## Cut-outs
+## Cut-outs (experimental)
+
+**Experimental.** The cut-outs float. In a blind review they scored 2 of 5 for sitting in the scene (Oren's scored
+4): a lifted object in mid-air, with nothing under it, reads as pasted on, and the contact shadow is too faint to
+ground it. Oren's sit on the shelves behind him. Next: find a surface in the room (a shelf, a desk edge) under each
+cut-out's place and rest it there, and make the contact shadow stronger.
 
 `look=cutout` lifts each image's subject out of its background with Vision's subject lift
 (`VNGenerateForegroundInstanceMaskRequest`, macOS 14: `scripts/subject-lift.swift`), the one instance that covers

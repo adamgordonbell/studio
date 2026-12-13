@@ -3,7 +3,7 @@
 
 import { MATTE_NAMES } from "../compositor/matte";
 import type { CompilerTimeline, Phrase, Token, Anchor, Action, Directives, CameraDirective } from "../types/timeline";
-import { parseDepthMove, PUSH_AMOUNT } from "../types/timeline";
+import { cameraFromArgs } from "../camera-moves";
 import type { ScriptAST, AudioSegment, VideoDeclaration, CueNode } from "./ast";
 import { VERB_REGISTRY, applyVerbAlias, parseCueArgs, verbKey } from "../verb-registry";
 import type { Args, VerbDef } from "../verb-registry";
@@ -294,33 +294,12 @@ function toAction(parsed: ParsedAction): Action | null {
     : action;
 }
 
+/** `> camera …` as a block directive: the cue's own parser (src/camera-moves.ts), so the two forms read alike
+ *  (`origin="55% 30%"`, a negative `amount=`), plus the camera change's `sfx=`. */
 function parseCamera(value: string): CameraDirective {
-  const zoomMatch = /zoom=(\d+\.?\d*)/.exec(value);
-  const originMatch = /origin=([^\s]+)/.exec(value);
-  const sfxMatch = /(?:^|\s)sfx=(\S+)/.exec(value);
-  const extras = {
-    ...(zoomMatch ? { zoom: parseFloat(zoomMatch[1]) } : {}),
-    ...(originMatch ? { origin: originMatch[1].replace(/,/g, " ") } : {}),
-    ...(sfxMatch ? { sfx: sfxSetting(sfxMatch[1], "camera") } : {}),
-  };
-
-  // `camera push` is `camera slowZoom breathe=off`, 6% unless amount= says otherwise (docs/parallax.md)
-  const push = /^push(\s|$)/.test(value);
-  if (value.startsWith("slowZoom") || push) {
-    const amountMatch = /amount=(\d+\.?\d*)/.exec(value);
-    const breatheMatch = /breathe=(on|off)/.exec(value);
-    const periodMatch = /period=(\d+\.?\d*)/.exec(value);
-    const depth = parseDepthMove((k) => new RegExp(`(?:^|\\s)${k}=(\\S+)`).exec(value)?.[1]);
-    return {
-      preset: "slowZoom",
-      ...(amountMatch ? { amount: parseFloat(amountMatch[1]) } : push ? { amount: PUSH_AMOUNT } : {}),
-      ...(push ? { breathe: false } : breatheMatch ? { breathe: breatheMatch[1] === "on" } : {}),
-      ...(periodMatch ? { period: parseFloat(periodMatch[1]) } : {}),
-      ...(depth ? { depth } : {}),
-      ...extras,
-    };
-  }
-  return { preset: "static", ...extras };
+  const args = parseCueArgs(value);
+  const camera = cameraFromArgs(args);
+  return args.sfx !== undefined ? { ...camera, sfx: sfxSetting(args.sfx, "camera") } : camera;
 }
 
 function toDirectives(raw: Record<string, string>): Directives {

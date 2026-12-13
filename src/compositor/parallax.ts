@@ -104,15 +104,24 @@ export function parallaxOps(o: ParallaxInput): Op[] {
   const info = o.sources[person.src];
   const plateInfo = plate ? o.sources[plate.src] : undefined;
   const f = index ? matteFrameAt(index, person.srcTimeMs) : undefined;
-  if (!key || !index || !f || !plate || !plateInfo || !info || person.still) return [person];
-
   const unit = H / 1080;
+  // motion blur per plane (`mblur=`): a layer blur on each, as long as its travel in a frame
+  const mb = (p: [number, number] | undefined): Effect[] =>
+    p && (p[0] > 0.3 || p[1] > 0.3)
+      ? [{ type: "blur", sigmaX: r3(p[0] * unit), sigmaY: r3(p[1] * unit), stage: "layer" }]
+      : [];
+  if (!key || !index || !f || !plate || !plateInfo || !info || person.still)
+    return [{ ...person, effects: [...person.effects, ...mb(depth.mblur?.person)] }];
+
   const sigma = r3(depth.blur * unit);
   const blur: Effect[] = sigma > 0 ? [{ type: "blur", sigmaX: sigma, sigmaY: sigma, stage: "content" }] : [];
   const matteSrc = `${key.slice(0, key.lastIndexOf("/") + 1)}${f.file}`;
   const mk = [index.size[0] / info.width, index.size[1] / info.height] as const;
 
-  const personDst = shiftCovering(person.dst, depth.personShift[0] * W, depth.personShift[1] * H, W, H);
+  // free (an arc): the person goes where the drift takes them, the plate filling the strip they leave
+  const personDst = depth.free
+    ? { ...person.dst, x: person.dst.x + depth.personShift[0] * W, y: person.dst.y + depth.personShift[1] * H }
+    : shiftCovering(person.dst, depth.personShift[0] * W, depth.personShift[1] * H, W, H);
   const roomDst = shiftCovering(o.room.dst, depth.bgShift[0] * W, depth.bgShift[1] * H, W, H);
   const { kind: _k, behind: _b, border: _bo, shadow: _s, ...picture } = person;
 
@@ -120,7 +129,7 @@ export function parallaxOps(o: ParallaxInput): Op[] {
     ...person,
     crop: o.room.crop,
     dst: { x: r3(roomDst.x), y: r3(roomDst.y), w: r3(roomDst.w), h: r3(roomDst.h) },
-    effects: [...person.effects.filter((e) => e.type !== "teeth"), ...blur],
+    effects: [...person.effects.filter((e) => e.type !== "teeth"), ...blur, ...mb(depth.mblur?.room)],
     plane: "room",
   };
   const plateOp: OccluderOp = {
@@ -133,7 +142,7 @@ export function parallaxOps(o: ParallaxInput): Op[] {
     still: true,
     crop: scaleRect(o.room.crop, plateInfo.width / info.width, plateInfo.height / info.height),
     dst: room.dst,
-    effects: [...plateEffects(person.effects, plate.gain), ...blur],
+    effects: [...plateEffects(person.effects, plate.gain), ...blur, ...mb(depth.mblur?.room)],
     plane: "plate",
     matte: {
       name: "person",
@@ -148,6 +157,7 @@ export function parallaxOps(o: ParallaxInput): Op[] {
     ...picture,
     kind: "occluder",
     dst: { x: r3(personDst.x), y: r3(personDst.y), w: r3(personDst.w), h: r3(personDst.h) },
+    effects: [...person.effects, ...mb(depth.mblur?.person)],
     plane: "person",
     matte: {
       name: "person",
@@ -185,6 +195,8 @@ export function parallaxOps(o: ParallaxInput): Op[] {
     crop: scaleRect(o.near.crop, nk[0], nk[1]),
     dst: { x: r3(nearDst.x), y: r3(nearDst.y), w: r3(nearDst.w), h: r3(nearDst.h) },
     plane: "near",
+    // the plate's grade and dof, not the room's motion blur: the near layer has its own
+    effects: [...plateOp.effects.filter((e) => !(e.type === "blur" && e.stage === "layer")), ...mb(depth.mblur?.near)],
     matte: stillMatte(o.near.crop, -EDGES.nearErode, EDGES.nearFeather),
   };
   return [room, hide, plateOp, personOp, nearOp];

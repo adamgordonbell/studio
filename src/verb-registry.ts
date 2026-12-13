@@ -6,7 +6,7 @@
  */
 
 import { chartFromArgs } from "./verbs-chart";
-import { parseDepthMove, PUSH_AMOUNT } from "./types/timeline";
+import { cameraFromArgs } from "./camera-moves";
 import type {
   Action,
   AnchorRef,
@@ -1285,30 +1285,8 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     layer: -1,
     persistent: true,
     occupies: ["layout"],
-    toAction: (anchor, args) => {
-      // pad= puts a punch-in on the exact frame of a cut between words
-      const zoom = num(args, "zoom", "camera");
-      const amount = num(args, "amount", "camera");
-      const period = num(args, "period", "camera");
-      const breathe = args.breathe;
-      if (breathe != null && breathe !== "on" && breathe !== "off") {
-        throw new Error(`camera breathe= needs on or off, got "${breathe}"`);
-      }
-      // `camera push` is `camera slowZoom breathe=off` at 6% (docs/parallax.md)
-      const push = args._target === "push";
-      const depth = parseDepthMove((k) => args[k]);
-      return {
-        anchor,
-        verb: "camera",
-        preset: push ? "slowZoom" : (args._target ?? "static"),
-        ...(zoom != null ? { zoom } : {}),
-        ...(args.origin != null ? { origin: args.origin } : {}),
-        ...(amount != null ? { amount } : push ? { amount: PUSH_AMOUNT } : {}),
-        ...(push ? { breathe: false } : breathe != null ? { breathe: breathe === "on" } : {}),
-        ...(period != null ? { period } : {}),
-        ...(depth ? { depth } : {}),
-      };
-    },
+    // the one parser for the cue and the block directive (src/camera-moves.ts)
+    toAction: (anchor, args) => ({ anchor, verb: "camera", ...cameraFromArgs(args) }),
   },
   active: {
     positional: 1,

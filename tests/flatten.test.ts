@@ -331,6 +331,31 @@ describe("flatten", () => {
     expect(activeAction!.name).toBe("main");
   });
 
+  it("a camera line over a paragraph that also has a camera cue fires at the paragraph and the cue both", () => {
+    const punch = { anchor: 1, verb: "camera", preset: "slowZoom", amount: 0.35, move: "punch" };
+    const phrases: Phrase[] = [
+      makePhrase({ startMs: 0, endMs: 900, directives: { camera: { preset: "slowZoom", amount: 0.15 } } }),
+      makePhrase({
+        startMs: 1000,
+        endMs: 1900,
+        directives: { camera: { preset: "static" } },
+        anchors: [{ index: 1, startMs: 1500, endMs: 1600 }] as never,
+        actions: [punch] as never,
+      }),
+      // the next paragraph starts where the cue left it (a repeat of the same camera, which the planner merges)
+      makePhrase({ startMs: 2000, endMs: 2900, directives: { camera: punch as never } }),
+    ];
+    const cams = flatten(phrases, { default: "host.mp4" }, 3000)
+      .actions.filter((a) => a.verb === "camera")
+      .map((a) => [a.startMs, a.preset]);
+    expect(cams).toEqual([
+      [0, "slowZoom"],
+      [1500, "slowZoom"],
+      [1000, "static"],
+      [2000, "slowZoom"],
+    ]);
+  });
+
   it("typed verb actions have startMs matching phrase startMs", () => {
     const phrases: Phrase[] = [
       makePhrase({

@@ -143,7 +143,9 @@ export function flatten(
       // a cue changed this key partway through the last phrase: this phrase's value is a change even when it
       // equals what the last phrase started with (`> [1]: camera slowZoom`, then `> [^]: camera static`)
       if ((!directiveValueEqual(key, prevVal, currVal) || changedMidPhrase.has(key)) && currVal !== undefined) {
-        if (cueVerbs.has(cueVerb)) continue;
+        // a cue in this phrase sets the key too: skip only a repeat of the last value (it was changed mid-phrase
+        // last time), never a new one, or `> camera static` over a paragraph with `> [2]: camera punch` was lost
+        if (cueVerbs.has(cueVerb) && directiveValueEqual(key, prevVal, currVal)) continue;
         const action = emitDirectiveAction(phrase.startMs, key, currVal);
         // Map tracked key back to raw directive name for pad lookup
         const padKey = key === "captionStyle" ? "caption-style" : key === "themeName" ? "theme" : key;

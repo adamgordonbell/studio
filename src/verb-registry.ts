@@ -330,8 +330,9 @@ export interface VerbDef {
   /** Component name used in composition entries, when it differs from the verb key. */
   component?: string;
   /**
-   * How many positional (not `key=value`) arguments the verb takes; default 1. More is a compile error naming the
-   * stray text (`strayCueText`), so a note written after a cue's arguments is never read as part of them.
+   * How many positional (not `key=value`) arguments the verb takes. More is a compile error naming the stray text
+   * (`strayCueText`), so a note written after a cue's arguments is never read as part of them. Undeclared: any
+   * number (no check); a verb opts in by declaring its count.
    */
   positional?: number;
 }
@@ -507,6 +508,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   img: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 3,
@@ -533,6 +535,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   "name-card": {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 5,
@@ -576,6 +579,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     }),
   },
   type: {
+    positional: 1,
     planning: "duration",
     timing: "pad+dur",
     layer: 7,
@@ -692,6 +696,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     toAction: infoCardFromArgs,
   },
   sfx: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -924,6 +929,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
   // --- Persistent verbs (directive behavior: state accumulates until overridden) ---
   // As anchored cues they take pad= like the block directive does (`> active main pad=-0.2`).
   camera: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -951,6 +957,7 @@ export const VERB_REGISTRY: Record<string, VerbDef> = {
     },
   },
   active: {
+    positional: 1,
     planning: "start-only",
     timing: "pad",
     layer: -1,
@@ -1100,13 +1107,16 @@ export function applyVerbAlias(
  * The positional arguments a cue has beyond what its verb takes, as one string (`> [1]: sfx riser builds up` →
  * `builds up`), or undefined when there are none. A cue line has no trailing comment: text after the arguments was
  * being read as content (`type`, `stat`), a file name (`sfx`) or nothing at all (`camera`), so the parser refuses
- * it (src/compiler/parse.ts). An alias counts as its targets; an unknown verb is left to the compiler's own error.
+ * it (src/compiler/parse.ts). Only verbs that declare `positional` are checked; one that does not takes any
+ * number. An alias counts as its targets; an unknown verb is left to the compiler's own error.
  */
 export function strayCueText(verb: string, rawArgs: string): string | undefined {
   const aliasTargets = VERB_ALIASES[verb]?.map((r) => r.target);
   const defs = (aliasTargets ?? [verbKey(verb)]).map((v) => VERB_REGISTRY[v]).filter(Boolean);
   if (!defs.length) return undefined;
-  const allowed = Math.max(...defs.map((d) => d.positional ?? 1));
+  // a verb that declares no count takes any number (an alias counts only when every target declares one)
+  if (defs.some((d) => d.positional === undefined)) return undefined;
+  const allowed = Math.max(...defs.map((d) => d.positional!));
   const parts = rawArgs.match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
   const positional = parts.filter((p) => !/^([\w-]+)=(.+)$/.test(p));
   return positional.length > allowed ? positional.slice(allowed).join(" ") : undefined;

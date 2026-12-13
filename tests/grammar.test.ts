@@ -4,6 +4,7 @@ import { parse as rawParse } from "../src/compiler/grammar/msm-parser.js";
 import { parse as parseWithValidation, ParseError } from "../src/compiler/parse";
 import type { ScriptAST, ScriptRow, CueNode, AudioSegment } from "../src/compiler/ast";
 import { frameSize } from "../src/pipeline";
+import { strayCueText } from "../src/verb-registry";
 
 // Use raw parser for grammar-level tests, parseWithValidation for validation tests
 const parse = rawParse;
@@ -502,5 +503,13 @@ describe("stray text after cue arguments", () => {
     "> [1]: someverb any words at all",
   ])("accepts %s", (cue) => {
     expect(error(cue)).toBeUndefined();
+  });
+
+  it("leaves a verb that declares no count alone: it takes any number of positional arguments", () => {
+    // `title` declares no `positional`, so verbs on other branches (photo-card, collage, chart) are not refused
+    // before they opt in
+    expect(error('> [1]: title "LAST YEAR" "AN AI COACH" big   and more words')).toBeUndefined();
+    expect(strayCueText("title", '"A" "B" c d')).toBeUndefined();
+    expect(strayCueText("type", '"A" b')).toBe("b");
   });
 });

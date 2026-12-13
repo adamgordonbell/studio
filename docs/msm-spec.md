@@ -161,6 +161,8 @@ Comments have no effect on timing or rendering.
 
 A comment takes a line of its own. A cue line has no trailing comment: text after a cue's arguments is a compile error naming the cue and the stray text, so put the note on a `> //` line above it.
 
+The check covers the verbs that declare how many positional (not `key=value`) arguments they take: `type`, `sfx`, `camera`, `active`, `img`, `name-card` (and `card`) take 1, `switch`, `list` and `focus` 2, and `confetti`, `speedometer`, `compare`, `transition`, `jump`, `jump-hold` and `gauge` none. A verb that declares no count takes any number and is not checked. A verb opts in with one line in its `VERB_REGISTRY` entry (`src/verb-registry.ts`): `positional: 1,`.
+
 ## Example 1: TikTok captions + b-roll shots
 
 ```

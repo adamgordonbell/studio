@@ -18,7 +18,7 @@ The card covers the frame. It hides captions and the picture-in-picture while it
 ## Writing a card
 
 The image comes first. It is a media name like any other (`cards/runner` finds `media/cards/runner.jpg`), and its
-path cannot contain spaces. The lines follow in quotes with `/` between them, top to bottom, at most four. They are
+path cannot contain spaces. `@freeze` is the camera's own frame at the cue ([Freeze cards](#freeze-cards-freeze)). The lines follow in quotes with `/` between them, top to bottom, at most four. They are
 set in capitals. Without `dur=`, a card holds 2.5 s.
 
 | Argument       | Does                                                                                                                                                                                                                                                                |
@@ -31,8 +31,8 @@ set in capitals. Without `dur=`, a card holds 2.5 s.
 | `subject=any`  | Vision's subject lift instead of its person segmentation, for a photo whose subject is an object or an animal                                                                                                                                                       |
 | `ramp=`        | the lines' fill fades from white at the cap line to this at the baseline (default `#C8C8C8`; `ramp=off`, and none with `color=`)                                                                                                                                    |
 | `grade=off`    | no darker grade or vignette on the photo                                                                                                                                                                                                                            |
-| `in=`          | the entrance: `zoom` (the default: it rushes in from 1.5× and settles), `whip` (up from below), `focus` (it sharpens out of a blur, settling from 108%) or `cut`                                                                                                    |
-| `out=`         | the exit: `zoom` (the default: it rushes on to 1.6× and fades), `whip` (off to the left), `focus` (it blurs and fades) or `cut`                                                                                                                                     |
+| `in=`          | the entrance: `zoom` (the default: it rushes in from 1.5× and settles), `whip` (up from below), `focus` (it sharpens out of a blur, settling from 108%), `cut`, or `freeze` (`@freeze` only, and its default)                                                       |
+| `out=`         | the exit: `zoom` (the default: it rushes on to 1.6× and fades), `whip` (off to the left), `focus` (it blurs and fades), `cut`, or `unfreeze` (`@freeze` only, and its default)                                                                                      |
 | `blur=off`     | no motion blur                                                                                                                                                                                                                                                      |
 | `drift=`       | the camera's drift over the card, as fractions of the frame's width and height (default `-0.02,-0.015`: up and to the left, as DOAC's), at the person's depth; the plate's is kept to what leaves the frame covered                                                 |
 | `occlude=bold` | one interior letter of a 5+ letter behind word may be hidden up to 90% (TYSON's O); the default keeps every letter under 60%                                                                                                                                        |
@@ -43,6 +43,7 @@ set in capitals. Without `dur=`, a card holds 2.5 s.
 | `color=`       | CSS colour of the lines (default white)                                                                                                                                                                                                                             |
 | `shadow=`      | the lines' soft shadow colour, or `off` (default black at 45%)                                                                                                                                                                                                      |
 | `stroke=`      | an outline round each letter in this colour; `stroke=on` is near-black                                                                                                                                                                                              |
+| `at=`          | `@freeze` only: the frame this many seconds after the cue's start (default 0)                                                                                                                                                                                       |
 | `nudge=`       | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.02,0/0,-0.03"`                                                                                                                                                          |
 
 ## The matte
@@ -204,6 +205,65 @@ gets one from the photo's own depth map (`scripts/depth-map` on the photo, not t
 - **Which photos.** The race photos of Adam have no foreground: the spectators in the finish shots are behind
   him by the depth. The demo's fourth card uses a trail shot from the photographer's other folder (SUE_4447), with
   leaves between the lens and the runner; they cross TRAIL's T and RUNNERS' R.
+
+## Freeze cards (`@freeze`)
+
+A card can be made from the video itself: the talking head freezes, the lines layer in behind and in front of the
+person with the card's 2.5D move, and then the picture unfreezes back to the live shot. It is Diary of a CEO's intro
+move, and it needs no photo. The image is `@freeze`, the camera's frame at the cue:
+
+```
+I'm **Adam** Gordon-Bell
+> [1]: photo-card @freeze "ADAM / GORDON BELL" big=2 dur=2.2 pad=-0.1
+```
+
+`at=` takes the frame that many seconds after the cue's start (`at=0.3`, or negative), for a better expression than
+the one on the word. Every other argument works as on a photo. The sound is the recording's, which a card never
+touches, so the voice runs on under the frozen picture.
+
+- **The frame.** Compile (`src/tools/freeze-frame.ts`) evaluates the composition at the card's start plus `at=` and
+  takes the biggest recording picture on screen: the camera, wherever it is, with the cut, the lip-sync offset and
+  the camera's zoom already in. That source frame is read out of the recording at full size (an accurate seek to
+  its own timestamp) into the analysis cache as `<picture hash>.freeze.<frame>.png`, and becomes the card's image.
+  Where the camera's picture is (its crop and its box) is kept for the card's start and for its end, with its
+  grade, look and teeth, since the frozen frame is the raw recording.
+- **The matte.** When the recording has a per-frame person matte at that time ([layers.md](layers.md); any level,
+  best first), its frame is the card's matte (`….freeze.<frame>.matte-<level>.png`), so the cut-out is the one the
+  live layers use; Vision's still pass still gives the face boxes for the framing. Otherwise the still matte is
+  run on the frame, as on a photo. The plate, the near layer and `depth=map` are made from the frame as from a photo.
+- **The framing.** The auto-framing is the photo's. A webcam's face is big (the kubecon-promo take's is 39% of the
+  frame's height against FRAMING's 17%), so the crop comes out as the whole frame, and the punch-in is the card's
+  own push. A wide shot with a small face gets a tighter crop and a bigger punch.
+- **The push.** A head that fills the frame leaves little room for the lines: a line behind it has to sit at the
+  top of the head, where the hair clips it from below, and a line in front over the chest. So a freeze card pushes
+  less (`FREEZE.zoom`, 1..1.1, unless `zoom=` says), drifts sideways only (`FREEZE.drift`), and pushes in about the
+  top of the face rather than its middle, so the push crops the chest a little and keeps the top of the head in
+  view. With the photo card's 1..1.2 about the face's middle, both demo cards fell back to every line in front, and
+  ADAM / GORDON BELL to the stack in the middle, over the face.
+- **In: `in=freeze`** (the default with `@freeze`). The card's first frame is the live frame: every layer at the
+  camera picture's framing (`liveCam`: card space through the card's crop to the image, through the camera's crop
+  to its box), the frozen frame drawn whole under the plate, the camera's own grade and none of the card's. Over
+  `FREEZE.inS` (0.42 s) the layers part as they ease from that framing to the card's, each at its depth; an
+  exposure flash (+1.1 stops, peak on the second frame, gone in 0.2 s) with the colour drained to 15% and a white
+  wash (40% at the peak) marks the freeze; the card's darker look, its vignette and the plate's softness come in; the plate fades in over the
+  frozen frame as the layers part. The lines come in from 1.45× bigger, each by its depth, from 0.12 s.
+- **The hold** is the photo card's push, drift and parallax.
+- **Out: `out=unfreeze`** (the default with `@freeze`). Over the last `FREEZE.outS` (0.36 s) the lines zoom on past
+  the lens and fade, and the layers close back to one plane where the camera's picture is at the card's end, in its
+  own grade. The last frame (`FREEZE.dissolveS`, 0.04 s) dissolves the frozen frame into the live picture under
+  it. The head has moved by then, so it is a matched cut: same framing, a new expression. A 0.1 s dissolve was
+  tried first and showed two heads. `out=whip` (or any exit) works too, and `in=` likewise
+  takes the photo moves.
+- **Demo.** `~/sandbox/studio-next/projects-freeze/kubecon-freeze/kubecon-freeze.md` is the KubeCon promo with
+  two freeze cards, RUNS ON / KUBERNETES and ADAM / GORDON BELL (`at=0.7`, for open eyes); the render is
+  `~/sandbox/studio-next/share/freeze-card-720p.mp4` and `freeze-card-sheet.jpg`. A blind judge scored six of its
+  frames against six of DOAC's at 3.7 / 3.0 / 3.7 (professional, depth, readability) against 4.2 / 2.7 / 4.3; the
+  first try (AI RUNNING / COACH, a letter of the line behind up to 60% hidden) had readability 2.8.
+- **`at=` and the first frame.** With `at=` the frozen frame is not the one on screen at the cue, so the first frame
+  jumps from one expression to the other, under the flash.
+- **Not done.** A freeze of a picture-in-picture freezes its frame to the whole card; the entrance starts from the
+  PiP's box, so it grows to fill the frame. The camera's moves under the card keep running (a slow zoom carries
+  on), which the exit follows by ending where the camera is then.
 
 ## What it draws
 

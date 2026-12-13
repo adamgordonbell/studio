@@ -167,6 +167,8 @@ export function layoutCard(
     near?: CardCoverage;
     /** occlude=bold: one interior letter of a long behind word may be all but gone (CARD.boldGone) */
     bold?: boolean;
+    /** no letter of a behind word covered more than this (default CARD.letterGone; a freeze card's is lower) */
+    letterGone?: number;
   },
 ): CardLayout {
   const { W, H } = o;
@@ -240,7 +242,7 @@ export function layoutCard(
             (order[1] !== undefined && glyphCover[order[1]] > CARD.boldOthers)
           )
             return undefined;
-        } else if (w.some((k) => glyphCover[k] > CARD.letterGone)) return undefined;
+        } else if (w.some((k) => glyphCover[k] > (o.letterGone ?? CARD.letterGone))) return undefined;
         const lost = w.filter((k) => glyphCover[k] > CARD.letterHidden);
         if (lost.length > 1 || lost.includes(w[0]) || lost.includes(w[w.length - 1])) return undefined;
       }

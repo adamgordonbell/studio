@@ -465,6 +465,8 @@ function frontTypeFromArgs(anchor: AnchorRef, args: Args, written: string[]): Ac
 }
 
 const CARD_MOVES = ["zoom", "whip", "focus", "cut"] as const;
+/** photo-card's source for a frozen frame of the camera at the cue (docs/photo-cards.md § Freeze cards) */
+export const FREEZE_SRC = "@freeze";
 /** depth= presets (src/compositor/photo-card.ts DEPTH has their numbers); "map" adds the photo's depth map */
 export const CARD_DEPTHS = ["flat", "soft", "strong", "extreme", "map"] as const;
 
@@ -538,11 +540,20 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
     .split("/")
     .map((l) => l.trim())
     .filter(Boolean);
-  // the image is a file name (media names resolve to one before this: src/project.ts resolveMedia)
-  if (!src || !/\.(png|jpe?g|webp)$/i.test(src) || !lines.length)
+  // the image is a file name (media names resolve to one before this: src/project.ts resolveMedia), or @freeze:
+  // the camera's own frame at the cue (docs/photo-cards.md § Freeze cards)
+  const freeze = src === FREEZE_SRC;
+  if (!src || (!freeze && !/\.(png|jpe?g|webp)$/i.test(src)) || !lines.length)
     throw new Error(
-      `photo-card needs an image (png, jpg, webp) and its lines: photo-card <image> "LINE / LINE" (docs/photo-cards.md)`,
+      `photo-card needs an image (png, jpg, webp) or @freeze, and its lines: photo-card <image> "LINE / LINE" (docs/photo-cards.md)`,
     );
+  if (!freeze && args.at !== undefined) throw new Error(`photo-card at= is for @freeze (the camera's frame)`);
+  const atS = args.at === undefined ? 0 : Number(args.at);
+  if (!Number.isFinite(atS)) throw new Error(`photo-card at= takes seconds after the cue's start, got "${args.at}"`);
+  const cardIn = oneOf(args, "in", [...CARD_MOVES, "freeze"] as const, "photo-card");
+  const cardOut = oneOf(args, "out", [...CARD_MOVES, "unfreeze"] as const, "photo-card");
+  if (!freeze && (cardIn === "freeze" || cardOut === "unfreeze"))
+    throw new Error(`photo-card in=freeze and out=unfreeze are for @freeze (the camera's frame)`);
   if (lines.length > 4) throw new Error(`photo-card takes at most 4 lines, got ${lines.length}`);
   // behind= names lines here (1-based), not mattes: `behind=1`, `behind=1,2`, `behind=none`; the first by default
   const backLines = lineList(args.behind ?? "1", "behind", lines.length);
@@ -564,8 +575,9 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
     backLines,
     ...definedOnly({
       push: args.zoom ? parseRange(args.zoom, "zoom") : undefined,
-      in: oneOf(args, "in", CARD_MOVES, "photo-card"),
-      out: oneOf(args, "out", CARD_MOVES, "photo-card"),
+      in: cardIn ?? (freeze ? "freeze" : undefined),
+      out: cardOut ?? (freeze ? "unfreeze" : undefined),
+      freeze: freeze ? { atMs: Math.round(atS * 1000) } : undefined,
       blur: args.blur === "off" ? false : undefined,
       depth: args.depth ? parseDepth(args.depth) : undefined,
       big: args.big ? lineList(args.big, "big", lines.length) : undefined,

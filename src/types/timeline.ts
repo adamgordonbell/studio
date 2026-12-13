@@ -333,13 +333,15 @@ export interface TypeAction extends TimingOffsets {
   dur?: number;
 }
 /** How a photo card's camera arrives and leaves (docs/photo-cards.md). */
-export type PhotoCardMove = "zoom" | "whip" | "focus" | "cut";
+export type PhotoCardMove = "zoom" | "whip" | "focus" | "cut" | "freeze" | "unfreeze";
 /** `photo-card <image> "LINE / LINE"`: a still cut into layers, lines between them, under one camera move. */
 export interface PhotoCardAction extends TimingOffsets {
   anchor: AnchorRef;
   verb: "photo-card";
-  /** the image, resolved like any media name */
+  /** the image, resolved like any media name, or "@freeze": the camera's frame at the cue */
   src: string;
+  /** @freeze: the frame is the camera's at the cue's start plus atMs (`at=`, seconds) */
+  freeze?: { atMs: number };
   /** the lines, top to bottom */
   lines: string[];
   /** the lines that go behind the person (indexes; `behind=` counts from 1) */

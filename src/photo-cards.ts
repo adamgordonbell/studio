@@ -5,6 +5,10 @@
 // its clean background plate (src/tools/plate.ts, or plate=) as props.plate, with depth=map the plate's slices
 // by its depth map (src/tools/depth-map.ts) as props.slices; and the vignette still as
 // props.vignette. Without a matte (not a Mac), the card is one plane with every line in front.
+//
+// A freeze card (`photo-card @freeze`, docs/photo-cards.md § Freeze cards) first gets its image: the camera's frame
+// at the cue, read from the recording (src/tools/freeze-frame.ts), with the recording's own matte at that frame when
+// it has one; then it is a photo card like any other.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync } from "node:fs";
 import path from "node:path";
@@ -13,7 +17,9 @@ import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
 import { ensureDepthMap, ensureDepthSlices, ensureNearMatte } from "./tools/depth-map";
 import { ensurePlate, nearPlate } from "./tools/plate";
+import { ensureFreezeFrame } from "./tools/freeze-frame";
 import { ensureStillMatte, readGrey, type StillMatte } from "./tools/still-matte";
+import { FREEZE_SRC } from "./verb-registry";
 import type { Composition } from "./types/composition";
 
 export function applyPhotoCards(
@@ -25,22 +31,46 @@ export function applyPhotoCards(
   const analysisDir = sharedOutDir(o.projectDir, o.outDir, "analysis");
   for (const e of cards) {
     const p = e.props as unknown as PhotoCardProps & { matteFile?: string; plateFile?: string; subject?: "any" };
+    // a freeze card: the camera's frame at the cue becomes the card's image
+    let recordingMatte: string | undefined;
+    if (p.src === FREEZE_SRC) {
+      const f = ensureFreezeFrame(composition, e, p.freeze?.atMs ?? 0, {
+        projectDir: o.projectDir,
+        analysisDir,
+        log: o.log,
+      });
+      if (!f) {
+        o.log?.(`Photo card @freeze at ${(e.startMs / 1000).toFixed(2)}s: no camera picture on screen there to freeze`);
+        continue;
+      }
+      p.src = toPublicPath(o.projectDir, f.file);
+      p.freeze = { atMs: p.freeze?.atMs ?? 0, live: f.live, effects: f.effects };
+      recordingMatte = f.matte;
+    }
     const image = path.resolve(o.projectDir, p.src);
     if (!existsSync(image)) {
       o.log?.(`Photo card: ${p.src} is not there`);
       continue;
     }
-    const userMask = p.matteFile ? path.resolve(o.projectDir, p.matteFile) : undefined;
+    const userMask = p.matteFile ? path.resolve(o.projectDir, p.matteFile) : recordingMatte;
     if (userMask && !existsSync(userMask)) throw new Error(`photo-card matte=${p.matteFile}: no such file`);
     let json: string;
+    let faces: StillMatte["faces"] | undefined;
     try {
       json = ensureStillMatte(image, { analysisDir, userMask, subject: p.subject, log: o.log });
+      // the recording's matte has no face boxes, and the framing and the layout want them: Vision's, on the frame
+      if (recordingMatte && !p.matteFile) {
+        const still = ensureStillMatte(image, { analysisDir, subject: p.subject, log: o.log });
+        faces = (JSON.parse(readFileSync(still, "utf-8")) as StillMatte).faces;
+        if (p.freeze) p.freeze.matte = toPublicPath(o.projectDir, recordingMatte);
+      }
     } catch (err) {
       if (!(err instanceof MatteUnavailableError)) throw err;
       o.log?.(`Photo card: ${path.basename(p.src)} has no person matte, so its lines are all in front: ${err.message}`);
       continue;
     }
     const m = JSON.parse(readFileSync(json, "utf-8")) as StillMatte;
+    if (faces) m.faces = faces;
     const png = path.join(path.dirname(json), m.file);
     const crop = coverCrop(m.size[0], m.size[1], composition.width, composition.height, m, p.frame);
     const grid = cardGrid(readGrey(png), crop, composition.width, composition.height);

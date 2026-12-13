@@ -10,9 +10,9 @@ pub mod fonts;
 pub mod gpu;
 pub mod layers;
 pub mod overlay;
-pub mod stroke;
 pub mod path;
 pub mod smear;
+pub mod stroke;
 pub mod text;
 pub mod r#type;
 #[cfg(target_os = "macos")]

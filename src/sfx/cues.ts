@@ -2,8 +2,9 @@
 // with their times out. The mixer (mix.ts) turns the list into one sound file.
 //
 // Each graphic event the planner placed maps to a default sound, timed against what the picture does:
-//   type          the block's first word: a short whoosh peaking as it lands; each later line: a tick on its first
-//                 word; a big (hero) line: a pop on its first word
+//   type          none: text coming in is silent unless the block's own `sfx=` asks. With `sfx=auto`: the first
+//                 word gets a short whoosh peaking as it lands, each later line a tick on its first word, a big
+//                 (hero) line a pop on its first word
 //   punch-in      a cut to a tighter camera (`camera static zoom=`), or a `jump`: a low hit
 //   cutaways      shot, img, overlay, stack: a whoosh peaking on the entrance; a picture-in-picture: a low pop
 //   cards         title, title-card, name-card, lower-third, info-card, stat, chart, …: a short whoosh; badge,
@@ -11,7 +12,7 @@
 //   transitions   a switch between recordings that is not a cut, a `transition`: a swipe
 //   deck          a slide change: a whoosh; a click or step: a click
 // A cue's `sfx=` overrides: `off` silences the block, a library name plays that sound instead, `auto` turns the
-// defaults on for that block when the project has them off.
+// defaults on for that block when the project has them off (and, on a `type` block, at all).
 import type { Composition, LayerEntry } from "../types/composition";
 
 /** Sounds no closer than this (between the instants they hit): the brief's 150 ms, so two never smear into one. */
@@ -168,7 +169,10 @@ function typeCues(ctx: Ctx, e: LayerEntry, fps: number): void {
     hero?: number[];
     sfx?: string;
   };
-  const how = decide(ctx, setting(p));
+  // text coming in makes no sound by default, `sfx: auto` or not: only the block's own sfx=auto or sfx=<name>
+  const own = setting(p);
+  if (own === undefined) return;
+  const how = decide(ctx, own);
   if (how === "off" || !p.lines?.length) return;
   const frame = 1000 / fps;
   // each word (or line) enters on its spoken word, a frame early (docs/editorial-type.md)

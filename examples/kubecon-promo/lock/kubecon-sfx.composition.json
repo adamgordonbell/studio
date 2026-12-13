@@ -206,7 +206,6 @@
             "color": "#FFFFFF",
             "shadow": "rgba(0,0,0,0.5)",
             "by": "word",
-            "sfx": "auto",
             "faces": {
               "media/host.mp4": [
                 {
@@ -378,7 +377,6 @@
             "color": "#FFFFFF",
             "shadow": "rgba(0,0,0,0.5)",
             "by": "word",
-            "sfx": "auto",
             "faces": {
               "media/host.mp4": [
                 {
@@ -560,7 +558,6 @@
             "color": "#FFFFFF",
             "shadow": "rgba(0,0,0,0.5)",
             "by": "word",
-            "sfx": "auto",
             "faces": {
               "media/host.mp4": [
                 {
@@ -703,7 +700,6 @@
             "color": "#FFFFFF",
             "shadow": "rgba(0,0,0,0.5)",
             "by": "word",
-            "sfx": "auto",
             "faces": {
               "media/host.mp4": [
                 {
@@ -827,7 +823,7 @@
           "endMs": 33066,
           "component": "audio",
           "props": {
-            "src": ".studio/sfx/sfx-a736c1b2a95bb254.wav",
+            "src": ".studio/sfx/sfx-66b63043dac83404.wav",
             "channels": 1
           }
         }

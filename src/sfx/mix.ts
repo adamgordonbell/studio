@@ -4,8 +4,12 @@
 import type { PlacedCue } from "./cues";
 import { type LibrarySound, SR } from "./library";
 
-/** Where the default puts each sound: its 3 s short-term loudness this far under the voice's integrated loudness. */
-export const DEFAULT_LEVEL_DB = -20;
+/**
+ * Where the default puts each sound: its 3 s short-term loudness this far under the voice's integrated loudness.
+ * -12 is the surveyed creators' level (docs/sfx.md § Against the reference videos); SPEECH_CLEARANCE_DB still holds
+ * a sound under the speech right beside it.
+ */
+export const DEFAULT_LEVEL_DB = -12;
 /** The bus never peaks over this (dBFS); past it a soft limiter rounds the top off. */
 const CEILING = 10 ** (-1 / 20);
 

@@ -84,8 +84,15 @@ describe("cues from graphic events", () => {
     expect(on.length).toBeGreaterThan(0);
   });
 
-  it("give a type block a whoosh into its first word, a pop on the big line, a tick on each later line", () => {
-    const cues = graphicCues(comp([{ name: "type", entries: [typeEntry()] }]), { defaultOn: true });
+  it("leave text coming in silent: a type block sounds only when its own sfx= asks, the project's sfx: auto or not", () => {
+    expect(graphicCues(comp([{ name: "type", entries: [typeEntry()] }]), { defaultOn: true })).toEqual([]);
+    const card = { startMs: 500, endMs: 3000, component: "lower-third", props: {} };
+    const cues = graphicCues(comp([{ name: "x", entries: [typeEntry(), card] }]), { defaultOn: true });
+    expect(cues.map((c) => c.kind)).toEqual(["lower-third"]);
+  });
+
+  it("give a type block with sfx=auto a whoosh into its first word, a pop on the big line, a tick on each later line", () => {
+    const cues = graphicCues(comp([{ name: "type", entries: [typeEntry({ sfx: "auto" })] }]), { defaultOn: true });
     expect(cues.map((c) => [c.sound.replace(/-\d$/, ""), c.kind])).toEqual([
       ["whoosh-short", "type"],
       ["pop", "type-hero"],
@@ -280,7 +287,34 @@ describe("the mix", () => {
     const at = Math.round((placed[0].hitMs / 1000) * SR);
     const st = shortTermLufs(samples.subarray(at - 1.5 * SR, at + 1.5 * SR));
     expect(st).toBeCloseTo(voice + DEFAULT_LEVEL_DB + placed[0].jitterDb, 0);
-    expect(Math.max(...loudnessSeries(samples, 3000, 100))).toBeLessThan(voice - 15);
+    expect(Math.max(...loudnessSeries(samples, 3000, 100))).toBeLessThan(voice + DEFAULT_LEVEL_DB + 3);
+  });
+
+  it("levels every library sound to the same short-term loudness, whatever its own level", () => {
+    const lib = library();
+    const voice = -30; // quiet enough that no sound reaches the bus's ceiling
+    const names = [...lib.keys()];
+    const cues = names.map((sound, i) => ({
+      atMs: 2000 + i * 4000,
+      sound,
+      kind: "t",
+      source: "auto" as const,
+      align: "onset" as const,
+      trimDb: 0,
+    }));
+    // at their own pitch and level: the variation moves a sound's loudness a little on purpose
+    const placed = placeCues(cues, lib, { durationMs: 2000 + names.length * 4000 }).placed.map((c) => ({
+      ...c,
+      rate: 1,
+      jitterDb: 0,
+    }));
+    expect(placed).toHaveLength(names.length);
+    const { samples } = mixBus(placed, lib, { durationMs: 2000 + names.length * 4000, voiceLufs: voice, levelDb: -12 });
+    for (const c of placed) {
+      const at = Math.round((c.hitMs / 1000) * SR);
+      const st = shortTermLufs(samples.subarray(at - 1.5 * SR, at + 1.5 * SR));
+      expect(st, c.sound).toBeCloseTo(voice - 12, 1);
+    }
   });
 });
 
@@ -343,10 +377,10 @@ describe("compile's sfx step", () => {
 
   it("adds one mono audio entry on an sfx layer, and writes the bus and the cue table", () => {
     const dir = out();
-    const r = applySfx(base([{ name: "type", entries: [typeEntry()] }]), {
+    const r = applySfx(base([{ name: "type", entries: [typeEntry({ sfx: "auto" })] }]), {
       projectDir: dir,
       outDir: dir,
-      config: { auto: true, levelDb: -20 },
+      config: { auto: true, levelDb: DEFAULT_LEVEL_DB },
       explicit: [{ startMs: 8000, sound: "riser" }],
       deck: [],
       toPublicPath: (p) => p,

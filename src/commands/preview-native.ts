@@ -1,18 +1,18 @@
 // `motion preview --engine=native`: the composition in a native window (renderer/'s studio-preview), drawn by the
 // export's own code, playing in real time with its sound. The composition is evaluated to a draw list for every
-// frame, against the proxies the preview reads (propsFor); on each recompile the list is written again and the
-// window reloads it, keeping the playhead. The window says what the compile is doing through a one-line status
-// file. Frame comments (`c` in the window) go to out/preview-comments.jsonl (renderer/README.md § Preview).
+// frame, against the proxies the preview reads (propsFor); on each recompile only the frames the edit changed are
+// evaluated again and sent to the window as a patch it applies while playing (src/render/preview-list.ts). The
+// window says what the compile is doing through a one-line status file. Frame comments (`c` in the window) go to
+// out/preview-comments.jsonl (renderer/README.md § Preview).
 
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sourcesIn } from "../compositor/evaluate";
 import { span } from "../lib/trace";
 import { getOutDir, publicDirFor } from "../paths";
-import { writeDrawList } from "../render/native";
 import { previewProxies } from "../render/preview-proxy";
-import { propsFrameCount } from "../render/remotion";
+import { PreviewList, type PreviewUpdate } from "../render/preview-list";
 import type { Composition } from "../types/composition";
 import { resolveExample, ROOT } from "./common";
 import { ensurePipeline, propsFor } from "./pipeline";
@@ -48,26 +48,36 @@ function files(outDir: string) {
 }
 
 /**
- * Evaluate the whole composition the preview reads to a draw list, written whole and then renamed over the last,
- * so the window never reads half of one. Returns how long it took, ms.
+ * Bring the draw list up to the composition the preview reads: the first time every frame, after a recompile only
+ * the frames the edit changed, sent to the window as a patch (src/render/preview-list.ts). Returns what it did.
  */
-function writePreviewList(projectDir: string, outDir: string, opts: NativePreviewOptions): number {
-  const t0 = Date.now();
+function updatePreviewList(
+  list: PreviewList,
+  projectDir: string,
+  outDir: string,
+  opts: NativePreviewOptions,
+): PreviewUpdate {
   const propsPath = propsFor(projectDir, "proxy");
   const composition = JSON.parse(readFileSync(propsPath, "utf-8")) as Composition;
-  const publicDir = publicDirFor(projectDir);
   const f = files(outDir);
-  const total = propsFrameCount(propsPath);
-  const frames = Array.from({ length: total }, (_, i) => i);
-  span("preview draw list", () => {
-    writeDrawList(composition, publicDir, frames, `${f.list}.partial`);
-  });
-  renameSync(`${f.list}.partial`, f.list);
+  const u = span("preview draw list", () => list.update({ composition, decks: {} }));
   const proxies = opts.previewProxy
-    ? previewProxies(sourcesIn(composition).video, projectDir, outDir, publicDir, { build: true })
+    ? previewProxies(sourcesIn(composition).video, projectDir, outDir, publicDirFor(projectDir), { build: true })
     : {};
   writeFileSync(f.proxies, JSON.stringify(proxies, null, 2) + "\n");
-  return Date.now() - t0;
+  return u;
+}
+
+/** "patch: 52 frames changed, 1499 of 3365 evaluated; 1255 ms (probe 21 · diff 51 · evaluate 1112 · write 71)" */
+function describe(u: PreviewUpdate, total: number): string {
+  const what =
+    u.kind === "full"
+      ? `whole list (${u.reason})`
+      : u.kind === "same"
+        ? `no frame changed (${u.evaluated} evaluated)`
+        : `patch: ${u.changed} frames changed, ${u.evaluated} of ${total} evaluated`;
+  const ms = u.ms;
+  return `${what}; ${ms.total} ms (probe ${ms.probe} · diff ${ms.diff} · evaluate ${ms.evaluate} · write ${ms.write})`;
 }
 
 export function cmdPreviewNative(example: string, opts: NativePreviewOptions = {}): void {
@@ -83,15 +93,16 @@ export function cmdPreviewNative(example: string, opts: NativePreviewOptions = {
     writeFileSync(f.status, line + "\n");
   };
   setStatus("");
-  const ms = writePreviewList(projectDir, outDir, opts);
-  console.log(`→ draw list: ${f.list} (${ms} ms)`);
+  const list = new PreviewList(f.list, publicDirFor(projectDir));
+  const first = updatePreviewList(list, projectDir, outDir, opts);
+  console.log(`→ draw list: ${f.list} (${describe(first, list.frames().length)})`);
 
   const watch = watchProject(
     example,
     projectDir,
-    () => {
-      const ms = writePreviewList(projectDir, outDir, opts);
-      console.log(`→ recompiled; the window reloads (draw list ${ms} ms)`);
+    (compileMs) => {
+      const u = updatePreviewList(list, projectDir, outDir, opts);
+      console.log(`→ recompiled in ${compileMs} ms; draw list: ${describe(u, list.frames().length)}`);
     },
     setStatus,
   );

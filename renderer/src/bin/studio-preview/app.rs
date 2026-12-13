@@ -2,7 +2,7 @@
 //! draw code (draw::Renderer::compose), the window, input, frame comments, and reloading after a recompile.
 use crate::audio::{Audio, Pcm};
 use crate::bench::{Bench, Stats};
-use crate::list::List;
+use crate::list::{List, Patch};
 use crate::media::{self, Decoder};
 use crate::ui;
 use anyhow::{anyhow, Context, Result};
@@ -81,6 +81,9 @@ pub struct App {
     status_stamp: Option<(SystemTime, u64)>,
     last_poll: Instant,
     reloading: Option<(Instant, Receiver<Result<List>>)>,
+    patch_stamp: Option<(SystemTime, u64)>,
+    /// a patch being read: when its file change was seen
+    patching: Option<(Instant, Receiver<Result<Patch>>)>,
     /// a reload swapped in, waiting for its first exact frame: when the file change was seen
     reload_shown: Option<Instant>,
     mixing: Option<Receiver<Result<Pcm>>>,
@@ -158,6 +161,12 @@ impl App {
             status_stamp: None,
             last_poll: Instant::now(),
             reloading: None,
+            // a patch left from before this window opened is not for its list
+            patch_stamp: stamp(&format!(
+                "{}.patch.jsonl",
+                cfg.drawlist.strip_suffix(".jsonl").unwrap_or(&cfg.drawlist)
+            )),
+            patching: None,
             reload_shown: None,
             mixing: None,
             r,
@@ -324,11 +333,16 @@ impl App {
     /// pipelines now rather than in the middle of playback (a first graded, blurred, rounded picture stalls for as
     /// long as its shaders take to compile).
     fn warm(&mut self) {
+        self.warm_frames(0..self.list.frames.len());
+    }
+
+    /// warm, for these frames only (a patch's)
+    fn warm_frames(&mut self, idxs: impl IntoIterator<Item = usize>) {
         let t = Instant::now();
         let mut greys: HashMap<(String, bool), Image> = HashMap::new();
         let mut seen = std::mem::take(&mut self.warmed);
         let mut kinds = 0;
-        for fi in 0..self.list.frames.len() {
+        for fi in idxs {
             let f = &self.list.frames[fi];
             let sig: Vec<String> = f.ops.iter().map(|o| self.signature(o)).collect();
             if !seen.insert(sig) {
@@ -694,9 +708,10 @@ impl App {
 
     // ---- reload ----
 
-    /// Every 300 ms: has the compile rewritten the draw list, the timeline or the status line?
+    /// Every 100 ms (a stat of four files): has the compile rewritten the draw list, the timeline or the status
+    /// line, or written a patch?
     fn poll_files(&mut self) {
-        if self.last_poll.elapsed() < Duration::from_millis(300) {
+        if self.last_poll.elapsed() < Duration::from_millis(100) {
             return;
         }
         self.last_poll = Instant::now();
@@ -716,9 +731,26 @@ impl App {
                 self.dirty = true;
             }
         }
+        // a patch first: the compile writes it before the whole list, which then names the gen the patch made
+        let patch = self.patch_path();
+        let s = stamp(&patch);
+        if s.is_some() && s != self.patch_stamp && self.patching.is_none() && self.reloading.is_none() {
+            self.patch_stamp = s;
+            let (tx, rx) = channel();
+            let p = self.proxy.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Patch::load(&patch));
+                let _ = p.send_event(());
+            });
+            self.patching = Some((Instant::now(), rx));
+        }
         let s = stamp(&self.cfg.drawlist);
-        if s.is_some() && s != self.list_stamp && self.reloading.is_none() {
+        if s.is_some() && s != self.list_stamp && self.reloading.is_none() && self.patching.is_none() {
             self.list_stamp = s;
+            // the list a patch already made: nothing to read
+            if List::gen_of(&self.cfg.drawlist) == Some(self.list.gen) && self.list.gen > 0 {
+                return;
+            }
             let (tx, rx) = channel();
             let (path, p) = (self.cfg.drawlist.clone(), self.proxy.clone());
             std::thread::spawn(move || {
@@ -727,6 +759,56 @@ impl App {
             });
             self.reloading = Some((Instant::now(), rx));
         }
+    }
+
+    fn patch_path(&self) -> String {
+        format!("{}.patch.jsonl", self.cfg.drawlist.strip_suffix(".jsonl").unwrap_or(&self.cfg.drawlist))
+    }
+
+    /// Apply a patch read in the background: its frames replace the list's in place, while playing. Pictures
+    /// already decoded and uploaded stay; a source whose file changed (a deck rendered again) is opened again.
+    fn take_patch(&mut self) {
+        let Some((seen, rx)) = &self.patching else { return };
+        let seen = *seen;
+        let Ok(got) = rx.try_recv() else { return };
+        self.patching = None;
+        let patch = match got {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("⚠ preview: the patch did not load ({e:#}); reading the whole list");
+                self.list_stamp = None;
+                return;
+            }
+        };
+        let t = Instant::now();
+        let first = self.list.frames[0].frame;
+        let idxs: Vec<usize> = patch.frames.iter().map(|f| f.frame.saturating_sub(first) as usize).collect();
+        let n = idxs.len();
+        if !self.list.apply(patch) {
+            // for another gen than the one shown (one was missed): the whole list, which names its gen
+            self.list_stamp = None;
+            return;
+        }
+        if let Err(e) = self.open_decoders() {
+            eprintln!("⚠ preview: {e:#}");
+        }
+        self.r.forget_changed_stills();
+        self.warm_frames(idxs.iter().copied());
+        if self.playing {
+            let from = self.cur.max(self.lead_until.min(self.len() - 1));
+            self.plan(from..from + AHEAD_PLAY);
+        } else {
+            self.plan(self.cur..self.cur + 8);
+        }
+        if idxs.contains(&self.cur) {
+            self.shown = None;
+            self.dirty = true;
+        }
+        self.stats.patch_swap_ms.push(t.elapsed().as_secs_f64() * 1e3);
+        self.stats.patch_frames.push(n);
+        self.reload_shown = Some(seen);
+        self.flash = Some((format!("{n} frames changed"), Instant::now()));
+        self.dirty = true;
     }
 
     fn take_reload(&mut self) {
@@ -787,6 +869,7 @@ impl App {
             self.bench = Some(b);
         }
         self.poll_files();
+        self.take_patch();
         self.take_reload();
         if let Some(rx) = &self.mixing {
             if let Ok(got) = rx.try_recv() {
@@ -866,6 +949,7 @@ impl App {
                 }
                 if let Some(seen) = self.reload_shown.take() {
                     self.stats.reload_shown_ms.push(seen.elapsed().as_secs_f64() * 1e3);
+                    self.stats.reload_shown_at.push(crate::bench::epoch_ms());
                 }
                 if let Some(i) = self.drag_to.take() {
                     self.seek(i, Kind::Drag);

@@ -37,6 +37,16 @@ pub struct Stats {
     /// file change seen → new list swapped in, and → its first exact frame presented
     pub reload_swap_ms: Vec<f64>,
     pub reload_shown_ms: Vec<f64>,
+    /// the wall clock (ms since 1970) of each of those first exact frames, to hold against when the script was saved
+    pub reload_shown_at: Vec<f64>,
+    /// a patch's frames swapped into the list, ms, and how many frames each carried
+    pub patch_swap_ms: Vec<f64>,
+    pub patch_frames: Vec<usize>,
+}
+
+/// Now, ms since 1970.
+pub fn epoch_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1e3).unwrap_or(0.0)
 }
 
 impl Stats {
@@ -106,7 +116,9 @@ pub fn report(app: &App) -> serde_json::Value {
             "clockIntoFrameMs": summary(&s.after_off), "clockInsideShownFrame": r1(100.0 * inside as f64 / s.after_off.len().max(1) as f64),
         },
         "latencyMs": lat, "decoders": dec,
-        "reload": {"swapMs": s.reload_swap_ms.iter().map(|x| r1(*x)).collect::<Vec<_>>(), "shownMs": s.reload_shown_ms.iter().map(|x| r1(*x)).collect::<Vec<_>>()},
+        "reload": {"swapMs": s.reload_swap_ms.iter().map(|x| r1(*x)).collect::<Vec<_>>(), "shownMs": s.reload_shown_ms.iter().map(|x| r1(*x)).collect::<Vec<_>>(),
+                   "shownAt": s.reload_shown_at.iter().map(|x| x.round()).collect::<Vec<_>>(),
+                   "patchSwapMs": s.patch_swap_ms.iter().map(|x| r1(*x)).collect::<Vec<_>>(), "patchFrames": s.patch_frames},
         "loadAvg": load,
     })
 }

@@ -12,7 +12,7 @@
 // `> [n]: focus 70% 40%` works the same way for the part of the clip a narrower hole keeps: from [n] the
 // crop slides to that point (a 16:9 capture in a 9:16 frame shows a third of its width).
 
-import { execFileSync } from "node:child_process";
+import { ffprobe } from "../lib/ffprobe-memo";
 import path from "node:path";
 import type { Action, FaceBoundsSample, Phrase, ShotAction, SyncAction } from "../types/timeline";
 import { getFaceBoundsOver } from "../planner/video";
@@ -63,9 +63,7 @@ export function foldShotSyncs(phrases: Phrase[]): void {
 /** A video file's length in ms (ffprobe), or undefined when it can't be read. */
 export function videoLengthMs(file: string): number | undefined {
   try {
-    const out = execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], {
-      encoding: "utf-8",
-    });
+    const out = ffprobe(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"], file);
     const secs = Number(out.trim());
     return secs > 0 ? Math.floor(secs * 1000) : undefined;
   } catch {

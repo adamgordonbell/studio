@@ -1,10 +1,10 @@
 // Motion Script pipeline orchestration
 // Connects compiler stages (parse → resolve → flatten) with planner
 
+import { ffprobe } from "./lib/ffprobe-memo";
 import { snapToSeams } from "./compiler/seam-snap";
 import { foldShotSyncs, stampLiveShots, stampShotLengths, stampShotZooms, videoLengthMs } from "./compiler/shot-sync";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from "node:fs";
-import { execFileSync, execSync } from "node:child_process";
 import path from "node:path";
 import { parse, ParseError } from "./compiler/parse";
 import type { ScriptAST } from "./compiler/ast";
@@ -721,10 +721,12 @@ function stampCoverFrac(composition: Composition, projectDir: string): void {
 
 function videoAspect(file: string): number | undefined {
   try {
-    const out = execFileSync(
-      "ffprobe",
-      ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file],
-      { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
+    const out = ffprobe(
+      ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0"],
+      file,
+      {
+        quiet: true,
+      },
     );
     const [w, h] = out.trim().split(",").map(Number);
     return w > 0 && h > 0 ? w / h : undefined;
@@ -735,10 +737,12 @@ function videoAspect(file: string): number | undefined {
 
 function audioChannels(file: string): number | undefined {
   try {
-    const out = execFileSync(
-      "ffprobe",
-      ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0", file],
-      { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
+    const out = ffprobe(
+      ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0"],
+      file,
+      {
+        quiet: true,
+      },
     );
     const n = parseInt(out, 10);
     return n > 0 ? n : undefined;
@@ -1120,9 +1124,9 @@ export function compile(scriptPath: string, opts: { proxies?: boolean } = {}): v
   let videoHeight = 1920;
   let videoDurationMs: number | undefined;
   try {
-    const probe = execSync(
-      `ffprobe -v error -select_streams v:0 -show_entries stream=width,height:format=duration -of json "${videoAbsPath}"`,
-      { encoding: "utf-8" },
+    const probe = ffprobe(
+      ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json"],
+      videoAbsPath,
     );
     const { streams, format } = JSON.parse(probe) as {
       streams?: { width: number; height: number }[];

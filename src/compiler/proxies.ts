@@ -145,6 +145,15 @@ function probe(absPath: string, proxyDir: string): Probe | undefined {
 }
 
 /** Why a recording gets a proxy, or undefined: it is read directly everywhere. */
+/**
+ * Mark a cached file used (commands/cache.ts keeps what was used lately) by its access time, leaving its
+ * modification time alone: that says when its content was written, and the native preview reopens a source whose
+ * modification time moved (a decoder reopened on every recompile threw away what it had decoded).
+ */
+function touch(file: string, now: Date): void {
+  utimesSync(file, now, statSync(file).mtime);
+}
+
 export function proxyReason(absPath: string, proxyDir: string): string | undefined {
   const p = probe(absPath, proxyDir);
   if (!p) return undefined;
@@ -192,7 +201,7 @@ export function ensureProxies(
     const current = entry?.mtime === mtime && entry.size === size && existsSync(path.join(proxyDir, entry.proxy));
     if (current) {
       // in use: the cache keeps proxies something has touched lately (commands/cache.ts)
-      utimesSync(path.join(proxyDir, entry.proxy), now, now);
+      touch(path.join(proxyDir, entry.proxy), now);
       proxyMap[relPath] = toPublicPath(projectDir, path.join(proxyDir, entry.proxy));
       continue;
     }
@@ -228,7 +237,7 @@ export function ensureProxies(
       // only a finished transcode takes the cache name: an interrupted one would be a "cache hit" that ends early
       renameSync(`${proxyAbs}.partial`, proxyAbs);
     } else {
-      utimesSync(proxyAbs, now, now);
+      touch(proxyAbs, now);
     }
     manifest[relPath] = { mtime, size, hash, proxy: proxyFilename };
     proxyMap[relPath] = toPublicPath(projectDir, proxyAbs);
@@ -273,8 +282,7 @@ export function ensureCutAudio(
     .digest("hex");
   const file = path.join(dir, `cut-${key}.wav`);
   if (existsSync(file)) {
-    const now = new Date();
-    utimesSync(file, now, now);
+    touch(file, new Date());
     return toPublicPath(projectDir, file);
   }
   const audioStreams = execFileSync(

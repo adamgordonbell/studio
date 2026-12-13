@@ -27,6 +27,8 @@ pub struct Renderer {
     /// uploaded frames by track: (the frame's serial, has mipmaps, image)
     images: HashMap<u64, (u64, bool, Image)>,
     stills: HashMap<String, Option<Image>>,
+    /// each still's file modification time when it was read
+    still_stamps: HashMap<String, Option<std::time::SystemTime>>,
     /// the canvas scale: output px per layout px
     pub k: f32,
     pub upload_s: f64,
@@ -154,6 +156,7 @@ impl Renderer {
             fonts: Fonts::new(fonts_dir),
             images: HashMap::new(),
             stills: HashMap::new(),
+            still_stamps: HashMap::new(),
             k,
             upload_s: 0.0,
             fx,
@@ -164,6 +167,21 @@ impl Renderer {
     /// Read still images again when next drawn (the preview, after a recompile may have rewritten them).
     pub fn forget_stills(&mut self) {
         self.stills.clear();
+        self.still_stamps.clear();
+    }
+
+    /// Forget the still images whose files changed since they were read (the rest stay uploaded).
+    pub fn forget_changed_stills(&mut self) {
+        let changed: Vec<String> = self
+            .still_stamps
+            .iter()
+            .filter(|(src, t)| std::fs::metadata(self.pool.path(src)).and_then(|m| m.modified()).ok() != **t)
+            .map(|(src, _)| src.clone())
+            .collect();
+        for src in changed {
+            self.stills.remove(&src);
+            self.still_stamps.remove(&src);
+        }
     }
 
     /// A still image op's picture, read once and kept.
@@ -176,6 +194,7 @@ impl Renderer {
         if img.is_none() {
             eprintln!("⚠ {path}: not an image Skia can read; not drawn");
         }
+        self.still_stamps.insert(src.into(), std::fs::metadata(&path).and_then(|m| m.modified()).ok());
         self.stills.insert(src.into(), img.clone());
         img
     }

@@ -53,11 +53,12 @@ describe("screenshot verb", () => {
     expect(() => act("screenshot", { _target: "a.png", place: "top" })).toThrow(/place=/);
     expect(() => act("screenshot", { _target: "a.png", crop: "0,0,1" })).toThrow(/crop=/);
     expect(() => act("screenshot", { _target: "a.png", scale: "2" })).toThrow(/no scale=/);
-    expect(() => act("screenshot", { _target: "a.png", zoom: "2" })).toThrow(/zoom= takes auto \| off/);
-    expect(act("screenshot", { _target: "a.png", size: "auto", zoom: "off" })).toMatchObject({
+    expect(() => act("screenshot", { _target: "a.png", zoom: "2" })).toThrow(/zoom= takes on \| off/);
+    expect(act("screenshot", { _target: "a.png", size: "auto", zoom: "on" })).toMatchObject({
       cardWidth: "auto",
-      markZoom: false,
+      markZoom: true,
     });
+    expect(act("screenshot", { _target: "a.png" }).markZoom).toBeUndefined();
   });
   it("is timed like an overlay, holding 4 s by default", () => {
     expect(VERB_REGISTRY.screenshot.timing).toBe("pad+dur");
@@ -296,7 +297,7 @@ const camera: Layer = {
     { startMs: 0, endMs: 10_000, component: "video", props: { src: "head.mp4", layout: "full", sourceStartMs: 0 } },
   ],
 };
-const cardProps = { src: "shot.png", id: "pr", place: "right", dim: 0.4 };
+const cardProps = { src: "shot.png", id: "pr", place: "right", dim: 0.4, markZoom: true };
 const callouts = (markProps: Record<string, unknown>): Layer => ({
   name: "screenshot",
   zIndex: 6,
@@ -391,6 +392,15 @@ describe("callouts in the draw list", () => {
 });
 
 describe("zooming to the marks", () => {
+  it("only when asked: by default a card shows its crop as it is", () => {
+    const plain = { ...cardProps, markZoom: undefined };
+    const layer: Layer = {
+      ...callouts({ kind: "underline", on: "pr", rect: [0.1, 0.5, 0.5, 0.05], untilCard: true }),
+    };
+    layer.entries[0] = { ...layer.entries[0], props: plain };
+    const c = applyCallouts(comp([camera, layer]), { projectDir: "/nowhere", outDir: "/nowhere/out" });
+    expect((c.layers[1].entries[0].props as { zoom?: unknown }).zoom).toBeUndefined();
+  });
   it("goes as far in as puts the text at the height it wants, keeping the region in view", () => {
     // text 3% of a 600 px tall card is 18 px: 2× gives 36 px, 3.4% of 1080
     const w = zoomWindow({ atMs: 0, region: [0.4, 0.4, 0.2, 0.03], textH: 0.03 }, 600, 1080)!.window;
@@ -496,5 +506,22 @@ describe("an arrow near the card's edge", () => {
           expect(y).toBeLessThan(400);
         }
     }
+  });
+});
+
+describe("an underline", () => {
+  it("sits tight under the text, and never down at the card's edge", () => {
+    const space = { x: 0, y: 0, w: 1000, h: 500 };
+    const ys = (target: [number, number, number, number]) =>
+      markShape({ kind: "underline", on: "c", target }, space, 3)!.strokes[0].pts.map((p) => p[1]);
+    // a 40 px box at y 200..240: baseline near 232, the line about 0.15 text heights below it
+    const mid = ys([0.1, 0.4, 0.3, 0.08]);
+    const y = mid.reduce((a, b) => a + b, 0) / mid.length;
+    expect(y).toBeGreaterThan(232);
+    expect(y).toBeLessThan(250);
+    // text on the card's last row: the line stays inside the card
+    for (const v of ys([0.1, 0.88, 0.3, 0.08])) expect(v).toBeLessThan(500 - 5);
+    // with no room below, it still stays under the baseline rather than striking through the text
+    for (const v of ys([0.1, 0.92, 0.3, 0.08])) expect(v).toBeGreaterThan(460 + 0.8 * 40);
   });
 });

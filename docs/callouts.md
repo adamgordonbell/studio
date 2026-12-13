@@ -27,7 +27,7 @@ An image file (png, jpg or webp). Paths resolve like `img` and `shot`; a bare `s
 | `place=` | `auto` | `left`, `right`, `center` or `auto`. With `auto`, the card goes beside the face, on the side with more room. It uses the median face box over the card's time, mapped through whatever is drawing the camera at that moment (full frame, a PiP or a split). With no face it goes in the centre. |
 | `in=` / `out=` | `pop` | `pop`: a quick spring from 86% with a small turn. `slide`: in from the card's own side (from below when centred), with motion blur. `fade`: a plain fade. `cut`: no motion. |
 | `size=` | 0.56 beside, 0.62 centred | The card's width as a fraction of the frame, or `auto`. A side card shrinks to keep clear of the face, but never below 0.42. Every card stays inside the frame and within 80% of its height. `auto` reads the image's text with OCR and picks the width that makes its median line 2.4% of the frame height (0.36 to 0.66 wide), still keeping to the room beside the face. |
-| `zoom=` | `auto` | `off` stops the card zooming to its marks (below). |
+| `zoom=` | `off` | `on` makes the card zoom to its marks (below). |
 | `crop=x,y,w,h` | the whole image | The part of the image to show, as fractions of it. |
 | `push=` | 1.05 | How far the slow push-in gets by the end (1 = none). |
 | `focus=x,y` | the centre | The point the push-in moves toward, as fractions of the crop. |
@@ -36,13 +36,13 @@ An image file (png, jpg or webp). Paths resolve like `img` and `shot`; a bare `s
 | `radius=` | 14 | Corner radius in px at 1080p. |
 | `shadow=` | `on` | `off` drops both the shadow and the hairline edge. |
 
-**Zoom to the marks.** A card with marks on it zooms to them. The card's frame stays where it is, and the image inside moves in to the region the marks cover, with room for the marks themselves. It aims for text 3.2% of the frame height (up to 2.4×), then snaps to whole lines using the OCR line boxes. Every line the window takes in is kept whole across, and the window widens (zooming out, down to text 2.4% tall) until they fit. Its top and bottom edges move off any line they would cut. When a line is still too long, the window keeps its left edge and fades out the edge that cuts the line over 5% of the card, so the cut reads as a zoom and not as a crop. The move takes 0.6 s and lands just as the first mark starts to draw. With less time than that after the card arrives, the card opens already zoomed. Less than 1.15× is skipped.
+**Zoom to the marks.** With `zoom=on`, a card with marks on it zooms to them. By default it does not: a zoom that cuts lines reads worse than smaller text. The card's frame stays where it is, and the image inside moves in to the region the marks cover, with room for the marks themselves. It aims for text 3.2% of the frame height (up to 2.4×), then snaps to whole lines using the OCR line boxes. Every line the window takes in is kept whole across, and the window widens (zooming out, down to text 2.4% tall) until they fit. Its top and bottom edges move off any line they would cut. When a line is still too long, the window keeps its left edge and fades out the edge that cuts the line over 5% of the card, so the cut reads as a zoom and not as a crop. The move takes 0.6 s and lands just as the first mark starts to draw. With less time than that after the card arrives, the card opens already zoomed. Less than 1.15× is skipped.
 
 The card is drawn on its own layer, over the camera and under captions. Two cards may overlap in time; the later one draws on top.
 
 ## `mark <kind>`
 
-`arrow`, `circle`, `underline`, `box` or `highlight`. Each one draws on over a fraction of a second, from its word. The shapes are hand-drawn but deterministic: a circle goes a little past round and spirals out slightly; an underline rises a touch; a box overshoots at its corners; an arrow has a gently curved shaft, then two barbs. Every render of the same cue draws the same stroke.
+`arrow`, `circle`, `underline`, `box` or `highlight`. Each one draws on over a fraction of a second, from its word. The shapes are hand-drawn but deterministic: a circle goes a little past round and spirals out slightly; an underline rises a touch and sits just under the baseline (0.15 text heights below it, never at the card's edge); a box overshoots at its corners; an arrow has a gently curved shaft, then two barbs. Every render of the same cue draws the same stroke.
 
 | Argument | What it does |
 |---|---|

@@ -214,7 +214,8 @@ function cardLines(card: LayerEntry, o: CalloutOptions, analysisDir: () => strin
  */
 function zoomToMarks(card: LayerEntry, ms: { startMs: number; p: Props }[], lines: Box[]): void {
   const cp = card.props as Props;
-  if (cp.markZoom === false) return;
+  // zooming to the marks is asked for (zoom=on): by default the card shows its crop as it is
+  if (cp.markZoom !== true) return;
   const boxes: Box[] = [];
   let textH = Infinity;
   for (const { p } of ms) {

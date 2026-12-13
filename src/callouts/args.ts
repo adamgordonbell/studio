@@ -114,8 +114,8 @@ export function screenshotFromArgs(anchor: AnchorRef, args: Args): ScreenshotAct
   if (dim !== undefined) action.dim = dim;
   if (radius !== undefined) action.radius = radius;
   if (args.zoom !== undefined) {
-    if (args.zoom !== "auto" && args.zoom !== "off") throw new Error(`screenshot zoom= takes auto | off`);
-    if (args.zoom === "off") action.markZoom = false;
+    if (args.zoom !== "on" && args.zoom !== "off") throw new Error(`screenshot zoom= takes on | off`);
+    if (args.zoom === "on") action.markZoom = true;
   }
   if (args.shadow !== undefined) {
     if (args.shadow !== "on" && args.shadow !== "off") throw new Error(`screenshot shadow= takes on | off`);

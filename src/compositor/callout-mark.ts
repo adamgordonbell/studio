@@ -201,12 +201,17 @@ function circleShape(
   return { strokes: [{ pts, widths, span: [0, 1] }], cap: "round" };
 }
 
-function underlineShape(t: Target, w: number, r: () => number): Shape {
-  // clear of the descenders (OCR boxes stop near the baseline), the pen's half width below that
-  const gap = Math.max(5, 0.32 * t.h) + w / 2;
+function underlineShape(t: Target, w: number, space: Target, r: () => number, textH?: number): Shape {
+  // tight under the text: OCR's box runs from the ascenders to the descenders, the baseline about a fifth of its
+  // height up from the bottom; the line's centre sits 0.15 text heights below the baseline
+  const h = textH ?? 0.75 * t.h;
+  const baseline = t.y + 0.8 * t.h;
   const x0 = t.x - 0.03 * t.w - 2;
   const x1 = t.x + t.w * 1.04 + 2;
-  const y0 = t.y + t.h + gap;
+  // never down at the card's edge
+  const floor = space.y + space.h - w - 0.012 * Math.max(space.w, space.h);
+  // but never up through the letters: below the baseline wins over the card's edge
+  const y0 = Math.max(Math.min(baseline + 0.15 * h + w / 2, floor), baseline + w / 2);
   const rise = Math.min(0.012 * t.w, 6) * (0.6 + r() * 0.8);
   const wob = wobble(r, 1.1);
   const n = 48;
@@ -449,7 +454,13 @@ export function markShape(p: MarkProps, space: Target, seed: number): Shape | un
         r,
       );
     case "underline":
-      return underlineShape(t, p.width ?? MARK.width.underline * scale, r);
+      return underlineShape(
+        t,
+        p.width ?? MARK.width.underline * scale,
+        space,
+        r,
+        p.textH ? p.textH * space.h : undefined,
+      );
     case "box":
       return boxShape(t, p.width ?? MARK.width.box * scale, r);
     case "highlight":

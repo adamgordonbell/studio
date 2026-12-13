@@ -32,7 +32,7 @@ export interface CardProps {
   cardWidth?: number | "auto";
   /** cardWidth came from size=auto (src/callouts/resolve.ts): it keeps to the room beside the face */
   autoSized?: boolean;
-  markZoom?: false;
+  markZoom?: boolean;
   push?: number;
   crop?: [number, number, number, number];
   focus?: [number, number];

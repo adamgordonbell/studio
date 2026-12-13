@@ -149,12 +149,21 @@ share of it: at depth `k`, `p' = o + (p − o)·s_k + d_k`, all about the same c
 - **Depth of field.** The plate is blurred by 0.22% of the frame's height (2.4 px at 1080p), so the person is what
   is sharp. A focus entrance or exit defocuses every layer.
 - **Motion blur.** Each layer's travel across the shutter (270° of a frame, a heavy smear like the references') is
-  measured on its own. When the fastest moves more than 2 px, the card is drawn at N instants across the shutter,
-  one per 7 px of the fastest layer's travel, at most 12. Each instant goes in an opacity layer of `1/(k+1)` over
-  the ones before, which averages them. Each layer at each instant is also blurred by its share of its own smear (a
-  box of that width), so the copies join, and the lines in front, which travel furthest, smear most. A zoom smears
+  measured on its own. While the fastest layer moves less than 8 px a frame (`MOVE.holdBelow`; a hold's push is
+  5–6 px a frame at the frame's corners), the card is drawn once, each layer blurred by its whole smear: against the
+  two instants it used to take, SSIM 0.995+. Faster, the card is drawn at N instants across the shutter, one per
+  7 px of the fastest layer's travel, at most 12. Each instant goes in an opacity layer of `1/(k+1)` over the ones
+  before, which averages them. Each layer at each instant is also blurred by its share of its own smear (a box of
+  that width), so the copies join, and the lines in front, which travel furthest, smear most. A zoom smears
   radially, from nothing at its centre to most at the edges, and a whip along its path. A still frame draws the
-  card once.
+  card once, sharp.
+- **What it covers is not drawn.** While the card holds (past its entrance, before its exit), fully opaque, with
+  its plate over the whole frame by more than the plate's blur reaches in (`cardCovers`), `evaluate()` leaves out
+  every op under it. A recording under it stays in the list as `decodeOnly`: the renderer decodes it to its time,
+  so it is ready when the card leaves, but neither uploads nor draws it. Not decoding it at all was tried: a camera
+  file has keyframes seconds apart (the demo's every 8.3 s), so the frames under a 2 s hold have to be decoded
+  anyway to show the next one, and decoding them all when the card leaves stalled the render more than decoding
+  them alongside the card (decode wait 8–12 ms a frame against 4). The sound is its own track and does not change.
 - **The look.** The plate and the person are graded darker (exposure −0.45, contrast 1.12, saturation 0.88, the
   renderer's `look` effect) with a vignette over the plate (a still with alpha, 72% black at the corners). The lines
   fill with a ramp from white at the cap line to `#C8C8C8` at the baseline (a text op's `gradient`).
@@ -236,6 +245,13 @@ preview now shapes too (`src/commands/preview-native.ts`), so it shows cards and
 - **Rendering.** The 33 s demo with three cards renders at 19 fps at 1080p on the Radeon Pro 5500M, all 992 frames
   in 52 s (35.5 fps before the depth: the plate's blur and grade and the person's grade cost per instant). A held
   frame is a plate, a vignette, one cut-out and two text runs. A moving frame repeats that per instant.
+- **What a held frame cost, and what was done (2026-12-13).** At 1080p a held card cost about 10 ms per instant,
+  two instants a frame, plus the 4K recording under it decoded, uploaded and drawn. Most of an instant was the
+  lines' soft shadow, a blur mask filter on 250 px glyphs; it is now a layer blur (`renderer/src/type.rs`), the
+  same picture. A hold is now one instant, and the recording under it is only decoded. Over the demo's whole draw
+  list (992 frames, 256 of them cards, under a load average of 40–80) the render went from 80–81 s to 70–75 s, about
+  35 ms saved per card frame. Drawing the plate and the photo from copies scaled to the output saved 0.4 ms a
+  frame, so it was not done; the plate's blur costs nothing measurable.
 
 ## Demo
 

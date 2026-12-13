@@ -28,7 +28,7 @@ import { entryMs, regionAt, regionId, regionMoveAt, type RegionBox } from "../re
 import { viewAt, type ZoomKeyframe } from "../screen-zoom/camera";
 import { scaleAt, seamPunchAt } from "../zoom";
 import { motionBlurSigmas } from "./blur";
-import { photoCardOps } from "./photo-card";
+import { cardCovers, photoCardOps } from "./photo-card";
 import {
   CAPTION_CODE_FONT,
   CAPTION_FIT_WEIGHT,
@@ -1041,14 +1041,16 @@ export function evaluateFrame(composition: Composition, frame: number, ctx: Eval
  *  a block through them). */
 export function picturesAtFrame(composition: Composition, frame: number, ctx: EvalContext): DrawOp[] {
   return frameOps(composition, frame, ctx, false).ops.filter(
-    (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
+    (o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.decodeOnly,
   );
 }
 
 /** The frame's ops; `withType` false leaves editorial type out (what its layout reads the pictures from). */
 function frameOps(composition: Composition, frame: number, ctx: EvalContext, withType: boolean): DrawList {
   const fps = ctx.fps ?? FPS;
-  const ops: Op[] = [];
+  let ops: Op[] = [];
+  // a photo card that covers the whole frame hides what was drawn before it (./photo-card.ts cardCovers)
+  let coveredBelow = 0;
   // CompositionRenderer: layers in zIndex order (a stable sort), entries in order within each
   const layers = [...composition.layers].sort((a, b) => a.zIndex - b.zIndex);
   for (const layer of layers) {
@@ -1067,7 +1069,7 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
           sources: ctx.sources,
           picturesAt: (n: number) =>
             frameOps(composition, n, ctx, false).ops.filter(
-              (o): o is DrawOp => o.kind === undefined || o.kind === "picture",
+              (o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.decodeOnly,
             ),
         };
         ops.push(...typeOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), tctx));
@@ -1077,9 +1079,9 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
         // a photo cut into layers with lines between them, under one camera (./photo-card.ts)
         if (!localFrame(entry, frame, fps)) return;
         const cctx = { width: composition.width, height: composition.height, fps, sources: ctx.sources };
-        ops.push(
-          ...photoCardOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, frameToMs(frame, fps), cctx),
-        );
+        const tMs = frameToMs(frame, fps);
+        if (cardCovers(entry, tMs, cctx)) coveredBelow = ops.length;
+        ops.push(...photoCardOps(entry, { z: layer.zIndex, layer: layer.name, entry: index }, tMs, cctx));
         return;
       }
       const fn = ENTRY_OPS[entry.component];
@@ -1097,6 +1099,17 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
       );
     });
   }
+  // what the card covers is not drawn. A recording under it is still decoded (decodeOnly), so it is ready when the
+  // card leaves: a camera file's keyframes are seconds apart, and decoding the hold's frames then, all at once,
+  // stalls the render longer than decoding them alongside the card. The sound is a track of its own, untouched.
+  if (coveredBelow > 0)
+    ops = [
+      ...ops
+        .slice(0, coveredBelow)
+        .filter((o): o is DrawOp => (o.kind === undefined || o.kind === "picture") && !o.still)
+        .map((o) => ({ ...o, decodeOnly: true })),
+      ...ops.slice(coveredBelow),
+    ];
   return { frame, tMs: r3(frameToMs(frame, fps)), ops: insertOccluders(ops, composition, ctx) };
 }
 

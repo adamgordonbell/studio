@@ -5,6 +5,7 @@ import type { ShapedLine } from "../src/compositor/type-layout";
 import { CARD, layoutCard, type CardCoverage } from "../src/compositor/photo-card-layout";
 import {
   cameraAt,
+  cardCovers,
   cardGrid,
   cardLayout,
   coverCrop,
@@ -365,6 +366,62 @@ describe("photo-card ops", () => {
     expect(
       photoCardOps(entry(props({ blur: false })), where, 34, ctx).filter((o) => o.kind === undefined),
     ).toHaveLength(1);
+  });
+  it("draws a hold's push once, blurred by its smear; a whip at several instants", () => {
+    // the default push over 2.5 s: a few px a frame at the corners, under MOVE.holdBelow
+    const hold = photoCardOps(entry(props()), where, 1200, ctx);
+    const pictures = hold.filter((o) => o.kind === undefined) as DrawOp[];
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0].layers ?? []).toHaveLength(0);
+    const front = hold.filter((o) => o.kind === "text").at(-1)!;
+    expect(front.blur?.[0]).toBeGreaterThan(0.3);
+    const whip = photoCardOps(entry(props({ in: "whip" })), where, 100, ctx);
+    expect(whip.filter((o) => o.kind === undefined).length).toBeGreaterThan(3);
+  });
+  it("covers the frame while it holds, not while it comes in, fades or whips out", () => {
+    const e = entry(props({ in: "zoom", out: "whip" }));
+    expect(cardCovers(e, 1200, ctx)).toBe(true);
+    expect(cardCovers(e, 2000, ctx)).toBe(true);
+    // the entrance and the exit
+    expect(cardCovers(e, 100, ctx)).toBe(false);
+    expect(cardCovers(e, 2400, ctx)).toBe(false);
+    // at the start of the push the plate is the frame's size: its soft edge would show what is under it
+    expect(cardCovers(entry(props({ in: "cut", out: "cut", push: [1, 1] })), 1200, ctx)).toBe(false);
+  });
+  it("does not draw what a covering card hides; the recording under it only decodes", () => {
+    const video = {
+      name: "video",
+      zIndex: 0,
+      continuous: true,
+      entries: [
+        {
+          startMs: 0,
+          endMs: 3000,
+          component: "video",
+          props: { src: "v.mp4" },
+        },
+      ],
+    };
+    const composition = {
+      width: W,
+      height: H,
+      durationMs: 3000,
+      theme: { bg: "#000" },
+      layers: [{ name: "cards", zIndex: 8, entries: [entry(props())] }],
+    } as unknown as Composition;
+    const sources = { ...ctx.sources, "v.mp4": { width: 1920, height: 1080, fps: 30, frames: 90 } };
+    const covered = evaluateFrame({ ...composition, layers: [video, ...composition.layers] } as Composition, 36, {
+      sources,
+    });
+    const [under, ...card] = covered.ops;
+    expect(under).toMatchObject({ component: "video", src: "v.mp4", decodeOnly: true });
+    expect(card.every((o) => o.component === "photo-card")).toBe(true);
+    // during the entrance the card does not cover: the recording is drawn under it
+    const entering = evaluateFrame({ ...composition, layers: [video, ...composition.layers] } as Composition, 3, {
+      sources,
+    });
+    expect(entering.ops[0]).toMatchObject({ component: "video" });
+    expect((entering.ops[0] as DrawOp).decodeOnly).toBeUndefined();
   });
   it("is drawn by evaluate(), unshaped cards drawing nothing yet", () => {
     const composition = {

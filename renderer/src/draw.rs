@@ -204,6 +204,8 @@ impl Renderer {
         let mut demands: Vec<(String, bool, f64)> = Vec::new();
         let mut which: Vec<Option<usize>> = Vec::new();
         let mut mips: Vec<bool> = Vec::new();
+        // a demand some drawn op needs (not only decode_only ones): only those are uploaded
+        let mut drawn: Vec<bool> = Vec::new();
         for op in &f.ops {
             let Some(p) = op.picture() else {
                 which.push(None);
@@ -218,13 +220,19 @@ impl Renderer {
             let i = at.unwrap_or_else(|| {
                 demands.push((p.src.clone(), p.alpha, p.src_time_ms));
                 mips.push(false);
+                drawn.push(false);
                 demands.len() - 1
             });
             mips[i] |= small;
+            drawn[i] |= !p.decode_only;
             which.push(Some(i));
         }
         // an occluder's matte is one more source (layers.rs)
         let matte_at = crate::layers::demands(f, self.k, &mut demands, &mut mips);
+        drawn.resize(demands.len(), true);
+        for i in matte_at.iter().flatten() {
+            drawn[*i] = true;
+        }
         let shown: Vec<Shown> = self.pool.resolve(&demands)?;
         // two demands can land on one track (two times inside one source frame): it wants mips if either does
         let mut want_mips: HashMap<u64, bool> = HashMap::new();
@@ -232,7 +240,14 @@ impl Renderer {
             *want_mips.entry(s.track).or_default() |= *m;
         }
         let t = std::time::Instant::now();
+        let mut upload: HashMap<u64, bool> = HashMap::new();
+        for (s, d) in shown.iter().zip(&drawn) {
+            *upload.entry(s.track).or_default() |= *d;
+        }
         for s in &shown {
+            if !upload[&s.track] {
+                continue;
+            }
             let m = want_mips[&s.track];
             let fresh =
                 matches!(self.images.get(&s.track), Some((serial, has, _)) if *serial == s.serial && (*has || !m));
@@ -292,6 +307,7 @@ impl Renderer {
                 open.push(l);
             }
             match &f.ops[i] {
+                Op::Picture(p) if p.decode_only => {}
                 Op::Picture(p) => {
                     let fx = effects(p);
                     // ops that share a blur group are blurred as one layer (a push switch: both shots together)

@@ -137,6 +137,10 @@ pub struct Picture {
     pub rotation: Option<f32>,
     #[serde(default)]
     pub still: bool,
+    /// decoded to its time but not drawn: a recording under something that covers the frame (a photo card), kept
+    /// decoding so it is ready when it shows again
+    #[serde(default)]
+    pub decode_only: bool,
     /// a second clip, in the op's own unrotated space
     pub clip: Option<RoundClip>,
     #[serde(default)]

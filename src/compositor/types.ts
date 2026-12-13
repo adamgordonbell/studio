@@ -173,6 +173,8 @@ export interface DrawOp {
   rotation?: number;
   /** `src` is a still image (png, jpeg): srcFrame and srcTimeMs are 0 */
   still?: boolean;
+  /** decoded to srcTimeMs but not drawn: a recording a photo card covers, kept decoding for when it shows again */
+  decodeOnly?: boolean;
   /** a second clip, in the op's own unrotated space: the picture shows only inside it as well as inside dst */
   clip?: RoundClip;
   /** the opacity layers the op is drawn in, outermost first (see OpLayer) */

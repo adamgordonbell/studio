@@ -119,8 +119,12 @@ export const MOVE = {
   shutter: 0.75,
   pxPerSample: 7,
   maxSamples: 12,
-  /** a smear under this many px is no blur */
-  minSmear: 2,
+  /**
+   * One instant, blurred by its whole smear, while the fastest layer moves less than this many px per frame (a
+   * smear of 6 px): a hold's push, 5–6 px a frame at the frame's corners. It matches the two instants it replaces
+   * (SSIM 0.995+); faster than this, copies apart by more than their blur would show, so the shutter is sampled.
+   */
+  holdBelow: 8,
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -560,6 +564,57 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
   return out;
 }
 
+/**
+ * The shutter at `t` s into the card: how many instants it is drawn at, when, and how far each layer travels across
+ * the shutter. One instant while the fastest layer moves less than MOVE.holdBelow px over a frame; faster, one per
+ * MOVE.pxPerSample px of its smear, 2 to MOVE.maxSamples.
+ */
+function shutterAt(p: PhotoCardProps, L: Laid, t: number, dur: number, c: CardContext) {
+  const W = c.width;
+  const H = c.height;
+  const cam = (at: number) => cameraAt(p, at, dur, L.origin, W, H);
+  const moving = (span: number): Record<CardLayer, number> => {
+    const a = layerCams(p, cam(t - span / 2), W, H);
+    const b = layerCams(p, cam(t + span / 2), W, H);
+    return Object.fromEntries(
+      CARD_LAYERS.map((l) => [l, p.blur === false || (l === "near" && !L.fg) ? 0 : travel(a[l], b[l], W, H)]),
+    ) as Record<CardLayer, number>;
+  };
+  const half = (MOVE.shutter / c.fps) * 0.5;
+  const perFrame = Math.max(...Object.values(moving(1 / c.fps)));
+  const smear = moving(2 * half);
+  const most = Math.max(...Object.values(smear));
+  const n = perFrame < MOVE.holdBelow ? 1 : clamp(Math.ceil(most / MOVE.pxPerSample) + 1, 2, MOVE.maxSamples);
+  const instants = n === 1 ? [t] : Array.from({ length: n }, (_, k) => t - half + (2 * half * k) / (n - 1));
+  return { n, instants, smear, cam };
+}
+
+/**
+ * The card hides everything under it at `tMs`: it is up, past its entrance and before its exit, fully opaque, and
+ * at every instant drawn its plate covers the frame by more than the plate's blur reaches in. evaluate() then
+ * leaves out what is under it, so the recording it covers is neither decoded nor drawn.
+ */
+export function cardCovers(entry: LayerEntry, tMs: number, c: CardContext): boolean {
+  const p = entry.props as unknown as PhotoCardProps;
+  const L = cardLayout(entry, c);
+  if (!L || !c.sources[p.src]) return false;
+  const W = c.width;
+  const H = c.height;
+  const dur = (entry.endMs - entry.startMs) / 1000;
+  const t = (tMs - entry.startMs) / 1000;
+  if (t < MOVE.inS || t > dur - MOVE.outS) return false;
+  const { n, instants, smear, cam } = shutterAt(p, L, t, dur, c);
+  const share = smear.plate / Math.max(1, n - 1) / Math.sqrt(12);
+  const soft = p.matte ? LOOK.plateSoft * H : 0;
+  return instants.every((at) => {
+    const cm = cam(at);
+    if (cm.opacity < 1 || cm.whip[0] !== 0 || cm.whip[1] !== 0) return false;
+    const r = mapRect(layerCams(p, cm, W, H).plate, { x: 0, y: 0, w: W, h: H });
+    const m = 3 * Math.hypot(share, soft, cm.sigma) + 1;
+    return r.x <= -m && r.y <= -m && r.x + r.w >= W + m && r.y + r.h >= H + m;
+  });
+}
+
 /** The ops of a photo-card entry at composition time `tMs`. */
 export function photoCardOps(
   entry: LayerEntry,
@@ -575,22 +630,12 @@ export function photoCardOps(
   const H = c.height;
   const dur = (entry.endMs - entry.startMs) / 1000;
   const t = (tMs - entry.startMs) / 1000;
-  const cam = (at: number) => cameraAt(p, at, dur, L.origin, W, H);
+  const { n, instants, smear, cam } = shutterAt(p, L, t, dur, c);
   const now = cam(t);
   if (now.opacity <= 0) return [];
-
-  // the shutter: the card at N instants across it when its fastest layer moves far enough for a smear
-  const half = (MOVE.shutter / c.fps) * 0.5;
-  const a = layerCams(p, cam(t - half), W, H);
-  const b = layerCams(p, cam(t + half), W, H);
-  const smear = Object.fromEntries(
-    CARD_LAYERS.map((l) => [l, p.blur === false || (l === "near" && !L.fg) ? 0 : travel(a[l], b[l], W, H)]),
-  ) as Record<CardLayer, number>;
-  const most = Math.max(...CARD_LAYERS.map((l) => smear[l]));
-  const n = most < MOVE.minSmear ? 1 : clamp(Math.ceil(most / MOVE.pxPerSample) + 1, 2, MOVE.maxSamples);
-  const instants = n === 1 ? [t] : Array.from({ length: n }, (_, k) => t - half + (2 * half * k) / (n - 1));
-  // each instant's layer blurred by its own share of its own smear (a box of that width: sigma = w / √12)
-  const share = (l: CardLayer) => (n > 1 ? smear[l] / (n - 1) / Math.sqrt(12) : 0);
+  // each instant's layer blurred by its own share of its own smear (a box of that width: sigma = w / √12); one
+  // instant takes the whole smear
+  const share = (l: CardLayer) => smear[l] / Math.max(1, n - 1) / Math.sqrt(12);
   const outer: OpLayer[] =
     now.opacity < 1 ? [{ id: `card-${where.layer}-${where.entry}`, opacity: r3(now.opacity) }] : [];
   const ops: Op[] = [];

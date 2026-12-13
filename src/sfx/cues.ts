@@ -7,10 +7,12 @@
 //                 (hero) line a pop on its first word
 //   punch-in      a cut to a tighter camera (`camera static zoom=`), or a `jump`: a low hit
 //   cutaways      shot, img, overlay, stack: a whoosh peaking on the entrance; a picture-in-picture: a low pop
-//   cards         title, title-card, name-card, lower-third, info-card, stat, chart, …: a short whoosh; badge,
-//                 logo, collage, tag: a pop; a mark: a click; any graphic not in the table: a short whoosh
+//   cards         chart, graphic, gauge-run, speedometer: a short whoosh; badge, logo, confetti, collage: a pop;
+//                 a mark: a click; any graphic not in the table: a short whoosh
+//   words         none: on-screen words (title, name-card, lower-third, stat, tag, …) are silent, as subtitles are,
+//                 unless the block's own `sfx=` asks (`auto`: a short whoosh, a pop for a tag)
 //   transitions   a switch between recordings that is not a cut, a `transition`: a swipe
-//   deck          a slide change: a whoosh; a click or step: a click
+//   deck          a slide change: a whoosh; a click or step: none (it mostly reveals text), a click with `sfx=auto`
 // A cue's `sfx=` overrides: `off` silences the block, a library name plays that sound instead, `auto` turns the
 // defaults on for that block when the project has them off (and, on a `type` block, at all).
 import type { Composition, LayerEntry } from "../types/composition";
@@ -132,9 +134,28 @@ const CARD_KIND: Record<string, CardKind> = {
  */
 const NOT_A_CARD = new Set(["video", "audio", "caption", "mask", "deck-over", "type"]);
 
-/** A component's default sound, or none. */
-export function cardSound(component: string): string | undefined {
+/**
+ * On-screen words: silent by default, the way subtitles are. A block's own `sfx=auto` gives it its kind's sound
+ * (CARD_KIND), `sfx=<name>` that sound.
+ */
+const ON_SCREEN_WORDS = new Set([
+  "title",
+  "title-card",
+  "title-style",
+  "name-card",
+  "lower-third",
+  "info-card",
+  "list-panel",
+  "list-section-intro",
+  "definition-run",
+  "stat",
+  "tag",
+]);
+
+/** A component's default sound, or none. `asked`: the block's own `sfx=auto`, which on-screen words need. */
+export function cardSound(component: string, asked = false): string | undefined {
   if (NOT_A_CARD.has(component)) return undefined;
+  if (ON_SCREEN_WORDS.has(component) && !asked) return undefined;
   return KIND_SOUND[CARD_KIND[component] ?? "card"];
 }
 /** where in a card's entrance its whoosh peaks: most entrances run 0.2–0.4 s */
@@ -252,10 +273,11 @@ function videoCues(ctx: Ctx, entries: LayerEntry[]): void {
 }
 
 function cardCues(ctx: Ctx, e: LayerEntry): void {
-  const how = decide(ctx, setting(e.props as Record<string, unknown>));
+  const own = setting(e.props as Record<string, unknown>);
+  const how = decide(ctx, own);
   if (how === "off") return;
   // a block's own `sfx=<name>` plays on any component, one with no default included
-  const name = typeof how === "object" ? how.name : cardSound(e.component);
+  const name = typeof how === "object" ? how.name : cardSound(e.component, own === "auto");
   if (!name) return;
   const peak = name.startsWith("whoosh") || name === "swipe";
   push(ctx, {
@@ -276,6 +298,8 @@ export interface DeckCue {
 function deckCues(ctx: Ctx, cues: DeckCue[]): void {
   for (const c of cues) {
     if (c.verb !== "slide" && c.verb !== "click" && c.verb !== "step") continue;
+    // a click or step mostly reveals text, and the cue cannot say whether it does: silent unless it asks
+    if (c.verb !== "slide" && c.sfx === undefined) continue;
     const how = decide(ctx, c.sfx);
     if (how === "off") continue;
     const slide = c.verb === "slide";

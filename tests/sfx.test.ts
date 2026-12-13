@@ -86,9 +86,9 @@ describe("cues from graphic events", () => {
 
   it("leave text coming in silent: a type block sounds only when its own sfx= asks, the project's sfx: auto or not", () => {
     expect(graphicCues(comp([{ name: "type", entries: [typeEntry()] }]), { defaultOn: true })).toEqual([]);
-    const card = { startMs: 500, endMs: 3000, component: "lower-third", props: {} };
+    const card = { startMs: 500, endMs: 3000, component: "shot", props: {} };
     const cues = graphicCues(comp([{ name: "x", entries: [typeEntry(), card] }]), { defaultOn: true });
-    expect(cues.map((c) => c.kind)).toEqual(["lower-third"]);
+    expect(cues.map((c) => c.kind)).toEqual(["shot"]);
   });
 
   it("give a type block with sfx=auto a whoosh into its first word, a pop on the big line, a tick on each later line", () => {
@@ -132,12 +132,13 @@ describe("cues from graphic events", () => {
     ]);
   });
 
-  it("whoosh under cards and cutaways, peaking into their entrance; deck slides whoosh and clicks click", () => {
+  it("whoosh under cards and cutaways, peaking into their entrance; deck slides whoosh, clicks only when asked", () => {
     const layers = [
       {
         name: "overlay",
         entries: [
-          { startMs: 2000, endMs: 4000, component: "lower-third", props: {} },
+          { startMs: 1000, endMs: 4000, component: "lower-third", props: {} },
+          { startMs: 2000, endMs: 4000, component: "chart", props: {} },
           { startMs: 6000, endMs: 8000, component: "shot", props: { sfx: "off" } },
           { startMs: 9000, endMs: 9500, component: "caption", props: {} },
         ] as LayerEntry[],
@@ -147,14 +148,16 @@ describe("cues from graphic events", () => {
       defaultOn: true,
       deck: [
         { verb: "slide", startMs: 10000 },
-        { verb: "click", startMs: 12000 },
+        { verb: "click", startMs: 11000 },
+        { verb: "step", startMs: 11500 },
+        { verb: "click", startMs: 12000, sfx: "auto" },
         { verb: "click", startMs: 13000, sfx: "off" },
       ],
     });
-    expect(cues.map((c) => [c.sound, c.kind])).toEqual([
-      ["whoosh-short", "lower-third"],
-      ["whoosh", "slide"],
-      ["click", "click"],
+    expect(cues.map((c) => [c.sound, c.kind, c.atMs])).toEqual([
+      ["whoosh-short", "chart", 2120],
+      ["whoosh", "slide", 10120],
+      ["click", "click", 12000],
     ]);
   });
 });
@@ -172,15 +175,37 @@ describe("cues for graphics by kind", () => {
   it("give the other branches' graphics a default by kind: cutaways whoosh, cards whoosh short, pops pop, marks click", () => {
     expect(cardSound("photo-card")).toBe("whoosh");
     expect(cardSound("screenshot")).toBe("whoosh");
-    expect(cardSound("stat")).toBe("whoosh-short");
-    expect(cardSound("title-style")).toBe("whoosh-short");
     expect(cardSound("chart")).toBe("whoosh-short");
     expect(cardSound("collage")).toBe("pop");
-    expect(cardSound("tag")).toBe("pop");
     expect(cardSound("mark")).toBe("click");
-    for (const n of ["photo-card", "collage", "screenshot", "mark", "stat", "title-style", "tag", "chart"]) {
+    for (const n of ["photo-card", "collage", "screenshot", "mark", "chart", "badge", "logo", "confetti", "pip"]) {
       expect(sounds(n), n).toHaveLength(1);
     }
+  });
+
+  it("leave on-screen words silent, as subtitles are, unless the block asks", () => {
+    const words = [
+      "title",
+      "title-card",
+      "title-style",
+      "name-card",
+      "lower-third",
+      "info-card",
+      "list-panel",
+      "list-section-intro",
+      "definition-run",
+      "stat",
+      "tag",
+    ];
+    for (const n of words) {
+      expect(cardSound(n), n).toBeUndefined();
+      expect(sounds(n), n).toEqual([]);
+    }
+    // sfx=auto gives them their kind's sound, the project's defaults on or off
+    expect(sounds("stat", { sfx: "auto" }, false)).toEqual(["whoosh-short"]);
+    expect(sounds("tag", { sfx: "auto" })).toEqual(["pop"]);
+    expect(sounds("list-section-intro", { sfx: "auto" })).toEqual(["whoosh"]);
+    expect(sounds("lower-third", { sfx: "pop" })).toEqual(["pop"]);
   });
 
   it("give a graphic it has never heard of a short whoosh, and the recording, captions and mattes none", () => {
@@ -189,7 +214,7 @@ describe("cues for graphics by kind", () => {
   });
 
   it("never drop a block's own sfx=<name>, whatever the component, defaults on or off", () => {
-    for (const n of ["photo-card", "chart", "caption", "mask", "no-such-graphic"]) {
+    for (const n of ["photo-card", "chart", "title", "caption", "mask", "no-such-graphic"]) {
       expect(sounds(n, { sfx: "ding" }, false), n).toEqual(["ding"]);
       expect(sounds(n, { sfx: "ding" }, true), n).toEqual(["ding"]);
     }

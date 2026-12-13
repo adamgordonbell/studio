@@ -35,6 +35,7 @@ import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask,
 import type { Composition, OverlayEntry, AudioProps, VideoProps, EntryTiming } from "./types/composition";
 import { applyMattes } from "./layers";
 import { applyPhotoCards } from "./photo-cards";
+import { FREEZE_SRC } from "./verb-registry";
 import { applyParallax } from "./parallax";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
 import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
@@ -1298,7 +1299,8 @@ export function validateAssets(timeline: Timeline, projectDir: string): void {
   if (timeline.mask) paths.add(timeline.mask);
 
   for (const action of timeline.actions) {
-    if ("src" in action && typeof action.src === "string") {
+    // a freeze card's frame comes from the camera at compile (src/photo-cards.ts)
+    if ("src" in action && typeof action.src === "string" && action.src !== FREEZE_SRC) {
       paths.add(action.src);
     }
   }

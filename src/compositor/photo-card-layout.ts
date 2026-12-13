@@ -167,6 +167,12 @@ export function layoutCard(
     near?: CardCoverage;
     /** occlude=bold: one interior letter of a long behind word may be all but gone (CARD.boldGone) */
     bold?: boolean;
+    /** no letter of a behind word covered more than this (default CARD.letterGone; a freeze card's is lower) */
+    letterGone?: number;
+    /** kept this far inside `visible`, of H (default CARD.margin) */
+    margin?: number;
+    /** the smallest cap height tried, of the short side (default CARD.capMin) */
+    capMin?: number;
   },
 ): CardLayout {
   const { W, H } = o;
@@ -174,7 +180,7 @@ export function layoutCard(
   const coverOf = (r: Rect) => (cov && t ? meanOf(cov, t, r) : 0);
   const nt = o.near ? table(o.near) : undefined;
   const nearOf = (r: Rect) => (o.near && nt ? meanOf(o.near, nt, r) : 0);
-  const m = CARD.margin * H;
+  const m = (o.margin ?? CARD.margin) * H;
   const vis = { x: o.visible.x + m, y: o.visible.y + m, w: o.visible.w - 2 * m, h: o.visible.h - 2 * m };
   const face = o.face && {
     x: o.face.x - CARD.faceGrow * o.face.w,
@@ -240,7 +246,7 @@ export function layoutCard(
             (order[1] !== undefined && glyphCover[order[1]] > CARD.boldOthers)
           )
             return undefined;
-        } else if (w.some((k) => glyphCover[k] > CARD.letterGone)) return undefined;
+        } else if (w.some((k) => glyphCover[k] > (o.letterGone ?? CARD.letterGone))) return undefined;
         const lost = w.filter((k) => glyphCover[k] > CARD.letterHidden);
         if (lost.length > 1 || lost.includes(w[0]) || lost.includes(w[w.length - 1])) return undefined;
       }
@@ -278,7 +284,7 @@ export function layoutCard(
   // the caps were measured as shares of a landscape frame's height; a portrait frame's height is 1.8× its width, so
   // there they are shares of the short side (else no line fits the width at any size tried)
   const unit = Math.min(W, H);
-  for (let cap = CARD.capMax; cap >= CARD.capMin - 1e-9; cap -= CARD.capStep) {
+  for (let cap = CARD.capMax; cap >= (o.capMin ?? CARD.capMin) - 1e-9; cap -= CARD.capStep) {
     const capH = cap * unit;
     // a line too wide at this size shrinks on its own (GORDON BELL under ADAM), down to `shrinkMin` of it
     const capOf = (i: number) => {

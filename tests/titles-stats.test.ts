@@ -227,6 +227,22 @@ describe("tag verb", () => {
     );
     expect(p.lineStartMs).toEqual([1200, 2400]);
   });
+
+  it("refuses a chip whose word is spoken after its block ends, naming the chip and the word", () => {
+    // the cookbook's KubeCon chips under "I'm Adam…, I work for Pulumi,": both words come after the phrase
+    const tokens = [
+      { text: "Pulumi,", startMs: 1000, endMs: 1400 },
+      { text: "KubeCon", startMs: 1900, endMs: 2300 },
+      { text: "talking", startMs: 2900, endMs: 3200 },
+    ] as Token[];
+    const props = (endMs: number) =>
+      titleFamilyProps("tag", { style: "chip", lines: ["KubeCon NA 2026", "Talk: agents"] }, tokens, {}, 0, endMs);
+    expect(() => props(2000)).toThrow(/tag chip "KubeCon NA 2026": its word "KubeCon" is spoken at 1\.90s/);
+    expect(() => props(3000)).toThrow(/tag chip "Talk: agents": its word "Talk:" is spoken at 2\.90s/);
+    expect(props(4000).lineStartMs).toEqual([1900, 2900]);
+    // a word not spoken near the block at all (here past the look-ahead) still shows the chip with the block
+    expect(props(300).lineStartMs).toEqual([null, null]);
+  });
 });
 
 describe("beside the person, never over the face", () => {

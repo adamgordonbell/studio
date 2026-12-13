@@ -98,7 +98,9 @@ that it sits centred low in the frame. Keep a command short (about 30 characters
   of the height. They are stacked beside the face on the freer side, lined up on their outer edge, centred a little
   below the eyes. They may cover hair, an ear or a shoulder, never the face box; a stack too wide for that band
   shrinks, down to a 2.1% cap. Each chip enters on its own spoken word when the transcript has it, otherwise 4 frames
-  after the one before. It fades in, scaling up from 90% and sharpening out of a slight blur, over 0.22 s.
+  after the one before. A word heard after the block (or in its last 0.4 s) stops compile, naming the chip and the
+  word: bold a phrase that covers it, or lengthen `pad=`. It fades in, scaling up from 90% and sharpening out of a
+  slight blur, over 0.22 s.
   `look=edge` gives dark chips with an accent bar on the outer edge, `look=bare` text with a shadow and no plate;
   `tone=dark` or `tone=light` flips a chip's plate. A blind judge picked the white chip over both.
   `font=serif` sets the chips in DM Serif Display (bundled, SIL OFL) on a plate with a little more room, since a

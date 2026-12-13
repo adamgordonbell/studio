@@ -61,7 +61,7 @@ export const CHART_THEMES = {
     grid: "rgba(255,255,255,0.075)",
     axis: "rgba(255,255,255,0.22)",
     track: "rgba(255,255,255,0.06)",
-    dim: "#4B5262",
+    dim: "#6A7791",
     shadow: "rgba(0,0,0,0.5)",
     border: "rgba(255,255,255,0.08)",
     series: ["#FF8A65", "#5ED3F3", "#F7D154"],

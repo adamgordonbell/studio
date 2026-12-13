@@ -30,6 +30,8 @@ import type { TimeMap } from "./compiler/edit-map.js";
 import { parseCutsFile } from "./compiler/cuts.js";
 import { extractSpokenWords, syncResult, applyAlignment, loadCompositionTranscript } from "./compiler/sync";
 import { planComposition } from "./planner/plan-composition";
+import { applySfx, readSfxConfig } from "./sfx";
+import { isLibrarySound } from "./sfx/library";
 import { lintComposition, type LintWarning } from "./planner/lint";
 import type { TranscriptCaption } from "./compiler/resolve";
 import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask, PipBounds } from "./types/timeline";
@@ -515,6 +517,10 @@ function compilePipeline(
   // Resolve stack folders → image lists
   resolveStackFolders(timeline, projectDir);
 
+  // Sound effects (docs/sfx.md): an `sfx <name>` naming no file of the project's but a library sound is played by
+  // the sfx bus (applySfx, below), not as an audio entry of its own
+  const librarySfx = takeLibrarySfx(timeline, projectDir);
+
   // Validate all referenced assets exist on disk
   validateAssets(timeline, projectDir);
 
@@ -563,6 +569,22 @@ function compilePipeline(
     if (shifts[vd.src] && maskSrcs[name]) shiftsByPath[maskSrcs[name]] = shifts[vd.src];
   }
   composition = applyPictureShifts(composition, shiftsByPath);
+  // Sound effects cued by graphics (src/sfx/, docs/sfx.md): off unless studio.yaml has `sfx: auto` or a cue asks
+  composition = span(
+    "sfx",
+    () =>
+      applySfx(composition, {
+        projectDir,
+        outDir,
+        config: readSfxConfig(projectDir),
+        explicit: librarySfx,
+        deck: timeline.actions
+          .filter((a) => a.verb === "slide" || a.verb === "click" || a.verb === "step")
+          .map((a) => ({ verb: a.verb, startMs: firesAt(a), ...(typeof a.sfx === "string" ? { sfx: a.sfx } : {}) })),
+        reservedMs: timeline.actions.filter((a) => a.verb === "sfx").map(firesAt),
+        toPublicPath: (abs) => toPublicPath(projectDir, abs),
+      }).composition,
+  );
   // Grade: a recording with a <video>.grade.json (`motion grade --write`), or one studio.yaml calls a camera
   // (measured here when it has none), is played through its colour curve, on every entry that plays it and on the
   // mask cut from it; `grade=off` on its VIDEO line plays it as it is (src/tools/grade.ts gradeAction)
@@ -1317,6 +1339,27 @@ export class MissingAssetsError extends Error {
     super(`Missing ${missing.length} asset(s):\n${missing.map((m) => `  ${m}`).join("\n")}`);
     this.name = "MissingAssetsError";
   }
+}
+
+/** When a cue fires: its anchor's time with its pad applied, as the planner reads it (resolveActionEndTimes). */
+const firesAt = (a: FlatAction) => a.startMs + (typeof a.padStart === "number" ? a.padStart : 0);
+
+/**
+ * The script's `sfx <name>` cues whose name is no file of the project's but a sound in the built-in library: taken
+ * out of the timeline (the planner would give each an audio entry of its own) and returned for the sfx bus.
+ */
+export function takeLibrarySfx(
+  timeline: Timeline,
+  projectDir: string,
+): { startMs: number; sound: string; vol?: number }[] {
+  const taken: { startMs: number; sound: string; vol?: number }[] = [];
+  timeline.actions = timeline.actions.filter((a) => {
+    if (a.verb !== "sfx" || typeof a.src !== "string") return true;
+    if (existsSync(path.resolve(projectDir, a.src)) || !isLibrarySound(a.src)) return true;
+    taken.push({ startMs: firesAt(a), sound: a.src, ...(typeof a.vol === "number" ? { vol: a.vol } : {}) });
+    return false;
+  });
+  return taken;
 }
 
 export function validateAssets(timeline: Timeline, projectDir: string): void {

@@ -725,8 +725,10 @@ export type CameraDirective =
       period?: number;
       /** `parallax=` / `dof=`: the move as a 2.5D dolly, the person and the room at two depths (docs/parallax.md) */
       depth?: DepthMove;
+      /** `sfx=off|auto|<name>`: the sound on this camera change (docs/sfx.md) */
+      sfx?: string;
     }
-  | { preset: "static"; zoom?: number; origin?: string };
+  | { preset: "static"; zoom?: number; origin?: string; sfx?: string };
 
 /**
  * A slow zoom made a camera move with depth (docs/parallax.md): the person (the recording through its matte) moves

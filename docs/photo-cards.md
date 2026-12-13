@@ -64,6 +64,9 @@ pass (`scripts/person-matte-still.swift`, run by `src/tools/still-matte.ts`).
 - **Subject lift.** `subject=any` runs `VNGenerateForegroundInstanceMaskRequest` (macOS 14) instead: every
   foreground instance, whatever it is. On a person it is often cleaner than the person segmentation (it took only
   the front runner where segmentation took the runner behind too), and it is kept as `<hash>.subject.still.*`.
+- **Noise.** A GPU that makes Vision return noise is caught, and the matte and its faces made again on the CPU (or,
+  for subject lift, a low-power GPU), with a line saying so:
+  [layers.md § When the matte is noise](layers.md#when-the-matte-is-noise).
 - **Not on a Mac.** The card is one plane with every line in front, and compile says why.
 
 ## The plate

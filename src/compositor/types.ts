@@ -95,7 +95,32 @@ export interface TeethEffect {
   mouth: number[];
 }
 
-export type Effect = GradeEffect | LookEffect | TeethEffect | BlurEffect;
+/**
+ * Sub-frame motion blur on a whip or zoom switch (src/compositor/whip.ts, docs/transitions.md § Whip and zoom).
+ * Consecutive picture ops carrying the same `group` (both shots of the video layer) are drawn as one layer; the
+ * layer is then drawn `samples` times, each copy moved as the picture moved at one instant across the shutter, and
+ * the copies averaged with equal weight (renderer/src/smear.rs).
+ *   linear: copy i is offset by t·(dx, dy) layout px, t evenly spaced over [−½, ½]: a streak along (dx, dy). The
+ *           average is then blurred along the same line by half the spacing, so the copies join.
+ *   radial: copy i is scaled by 1 + t·amount about (cx, cy) layout px, t evenly spaced over [0, 1]: streaks out
+ *           from the centre. Copies only grow, so none uncovers the frame's edge.
+ * Copies read past the layer's edge by repeating its edge pixels (clamp). `lift` (0..1) then moves every pixel
+ * that far toward white: out = c + lift × (1 − c), the whip's flash. `samples` 1 is the lift alone.
+ */
+export interface SmearEffect {
+  type: "smear";
+  group: string;
+  kind: "linear" | "radial";
+  samples: number;
+  dx?: number;
+  dy?: number;
+  cx?: number;
+  cy?: number;
+  amount?: number;
+  lift?: number;
+}
+
+export type Effect = GradeEffect | LookEffect | TeethEffect | BlurEffect | SmearEffect;
 
 /**
  * CSS opacity on a container (an image stack fading as a whole, a card inside it popping in). Consecutive ops that
@@ -360,6 +385,8 @@ export interface CaptionToken {
   emphasis?: boolean;
   /** scale about the token's own centre (an emphasised word while it is spoken: 1.08) */
   scale?: number;
+  /** a keyword (`*word*` in the script): drawn in the accent from the moment its page shows, popping when spoken */
+  keyword?: boolean;
   /** an emphasised token carries an underline bar below it (a block 0.1 × fontSize high, radius 0.05 × fontSize,
    *  0.01 × fontSize under the text) which takes up its height whether or not it is drawn; `shown` once the word
    *  is spoken, with a glow (box-shadow 0 0 0.08 × fontSize) of the same colour */

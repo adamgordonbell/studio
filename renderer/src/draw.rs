@@ -38,6 +38,13 @@ pub struct Renderer {
     fx: crate::effects::Effects,
     /// this frame's matte images, by op index (layers.rs: an occluder's alpha)
     mattes: Vec<Option<Image>>,
+    /// a whip's or zoom's sub-frame accumulation (smear.rs)
+    smearer: crate::smear::Smearer,
+}
+
+/// The smear an op carries (a whip or zoom, smear.rs): a picture's, or a cut-out's, from its picture.
+fn smear_of(op: &Op) -> Option<crate::smear::Smear> {
+    op.picture().and_then(crate::smear::of)
 }
 
 pub(crate) fn rect(r: &R) -> Rect {
@@ -102,6 +109,7 @@ fn effects(p: &Picture) -> Fx<'_> {
                 }
             }
             Effect::Blur { .. } | Effect::Look(_) | Effect::Teeth(_) => {} // look, teeth: effects.rs
+            Effect::Smear { .. } => {}                                     // the group's: smear.rs
         }
     }
     fx
@@ -163,6 +171,7 @@ impl Renderer {
             upload_s: 0.0,
             fx,
             mattes: Vec::new(),
+            smearer: crate::smear::Smearer::new(),
         }
     }
 
@@ -324,6 +333,29 @@ impl Renderer {
                 open.push(l);
             }
             match &f.ops[i] {
+                op if smear_of(op).is_some() => {
+                    // a whip or zoom: the run of ops that carry its smear, pictures and the cut-outs over them (the
+                    // person over a push with depth's plate), is drawn as one layer stack and smeared (smear.rs)
+                    let s = smear_of(op).unwrap();
+                    let layers = op.layers();
+                    let mut j = i;
+                    while j < f.ops.len()
+                        && f.ops[j].layers() == layers
+                        && smear_of(&f.ops[j]).is_some_and(|t| t.group == s.group)
+                    {
+                        j += 1;
+                    }
+                    // a picture under the run: its edge, pulled off the frame by a shifted copy, is filled back in
+                    let normalise = f.ops[i..j].iter().any(|o| matches!(o, Op::Picture(_)));
+                    let inputs: Vec<_> = (i..j).map(|k| self.inputs(&f.ops[k], images[k].as_ref(), k)).collect();
+                    self.smearer.draw(canvas, &s, normalise, |c| {
+                        for (k, (img, m)) in (i..j).zip(&inputs) {
+                            self.unsmeared(c, &f.ops[k], img.as_ref(), m.as_ref());
+                        }
+                    });
+                    i = j;
+                    continue;
+                }
                 Op::Picture(p) if p.decode_only => {}
                 Op::Picture(p) => {
                     let fx = effects(p);
@@ -353,19 +385,8 @@ impl Renderer {
                 Op::Fill(fl) => fill(canvas, fl),
                 Op::Caption(c) => self.caption(canvas, c)?,
                 Op::Occluder(o) => {
-                    // `pictures` fills the picture and the matte (a still one read once, like a still picture). The
-                    // preview brings its own pictures and video mattes (set_mattes): there a still picture and a
-                    // still matte (a photo card, docs/photo-cards.md) are read here. With no matte the layer stays
-                    // in front.
-                    let img =
-                        images[i].clone().or_else(|| o.picture.still.then(|| self.still(&o.picture.src)).flatten());
-                    let m = self
-                        .mattes
-                        .get(i)
-                        .cloned()
-                        .flatten()
-                        .or_else(|| o.matte.still.then(|| self.still(&o.matte.src)).flatten());
-                    if let (Some(img), Some(m)) = (img, m) {
+                    // with no matte (the preview, a video matte not decoded yet) the layer stays in front
+                    if let (Some(img), Some(m)) = self.inputs(&f.ops[i], images[i].as_ref(), i) {
                         crate::layers::occluder(self, canvas, o, &img, &m);
                     }
                 }
@@ -377,6 +398,32 @@ impl Renderer {
         }
         canvas.restore_to_count(base);
         Ok(())
+    }
+
+    /// One op of a smear's run, as it would be drawn with no smear: a picture, or a cut-out through its matte.
+    fn unsmeared(&self, canvas: &Canvas, op: &Op, img: Option<&Image>, matte: Option<&Image>) {
+        let Some(img) = img else { return };
+        match op {
+            Op::Picture(p) if p.decode_only => {}
+            Op::Picture(p) => self.picture(canvas, p, img, false),
+            Op::Occluder(o) => {
+                if let Some(m) = matte {
+                    crate::layers::occluder(self, canvas, o, img, m);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Op i's picture and, for an occluder, its matte. `pictures` fills both (a still matte read once, like a still
+    /// picture). The preview brings its own pictures and video mattes (set_mattes): there a still picture and a still
+    /// matte (a photo card, docs/photo-cards.md) are read here.
+    fn inputs(&mut self, op: &Op, img: Option<&Image>, i: usize) -> (Option<Image>, Option<Image>) {
+        let Op::Occluder(o) = op else { return (img.cloned(), None) };
+        let img = img.cloned().or_else(|| o.picture.still.then(|| self.still(&o.picture.src)).flatten());
+        let m =
+            self.mattes.get(i).cloned().flatten().or_else(|| o.matte.still.then(|| self.still(&o.matte.src)).flatten());
+        (img, m)
     }
 
     /// One picture op: shadow and border, the picture (graded, content-blurred) clipped to the rounded rect, then
@@ -536,6 +583,64 @@ fn fill(canvas: &Canvas, f: &Fill) {
     p.set_anti_alias(true);
     canvas.draw_rrect(rrect(dst, &f.corner_radius, 0.0), &p);
     canvas.restore_to_count(saved);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skia_safe::{surfaces, Color, ColorType, ImageInfo};
+
+    fn solid(w: i32, h: i32, draw: impl Fn(&Canvas)) -> Image {
+        let mut s = surfaces::raster_n32_premul((w, h)).unwrap();
+        draw(s.canvas());
+        s.image_snapshot()
+    }
+
+    /// A whip during a push with depth: the clean plate and the person cut out over it carry one smear. The
+    /// person is smeared with the plate, not drawn sharp on top of it.
+    #[test]
+    fn a_smear_takes_in_the_cut_out_over_the_picture() {
+        let (w, h) = (64, 16);
+        let smear = r#"{"type":"smear","group":"video:smear","kind":"linear","samples":9,"dx":-24,"dy":0}"#;
+        let picture = r#""z":0,"layer":"video","component":"video","entry":0,"srcTimeMs":0,"srcFrame":0,
+            "alpha":false,"crop":{"x":0,"y":0,"w":64,"h":16},"dst":{"x":0,"y":0,"w":64,"h":16},
+            "cornerRadius":{"rx":0,"ry":0},"opacity":1"#;
+        let list = format!(
+            r#"{{"frame":0,"tMs":0,"ops":[{{{picture},"src":"plate.png","effects":[{smear}]}},
+            {{"kind":"occluder",{picture},"src":"take.mp4","effects":[{smear}],
+              "matte":{{"name":"person","src":"take.person.mp4","srcTimeMs":0,"crop":{{"x":0,"y":0,"w":64,"h":16}}}}}}]}}"#
+        );
+        let f: Frame = serde_json::from_str(&list).unwrap();
+        let header: Header =
+            serde_json::from_str(r##"{"width":64,"height":16,"fps":30,"background":"#000000"}"##).unwrap();
+        // the plate black, the person white, the matte the left half
+        let plate = solid(w, h, |c| {
+            c.clear(Color::BLACK);
+        });
+        let person = solid(w, h, |c| {
+            c.clear(Color::WHITE);
+        });
+        let matte = solid(w, h, |c| {
+            c.clear(Color::BLACK);
+            c.draw_rect(Rect::from_wh(32.0, 16.0), &Paint::new(skia_safe::Color4f::new(1.0, 1.0, 1.0, 1.0), None));
+        });
+        let dir = std::env::temp_dir();
+        let mut r = Renderer::new(Backend::Cpu, dir.to_str().unwrap(), dir.to_str().unwrap(), 1.0);
+        r.mattes = vec![None, Some(matte)];
+        let mut s = surfaces::raster_n32_premul((w, h)).unwrap();
+        r.compose(s.canvas(), &header, &f, &[Some(plate), Some(person)]).unwrap();
+        let info = ImageInfo::new((w, h), ColorType::RGBA8888, skia_safe::AlphaType::Premul, None);
+        let mut px = vec![0u8; (4 * w * h) as usize];
+        assert!(s.read_pixels(&info, &mut px, (4 * w) as usize, (0, 0)));
+        let at = |x: i32| px[(4 * (8 * w + x)) as usize] as i32;
+        // well inside the person: white; well past them: black
+        assert!(at(4) > 240, "inside {}", at(4));
+        assert!(at(60) < 15, "outside {}", at(60));
+        // the person's edge is smeared across the shutter's 24 px, both sides of it
+        for x in [26, 29, 35, 38] {
+            assert!(at(x) > 25 && at(x) < 230, "the edge at x={x} is {}: sharp", at(x));
+        }
+    }
 }
 
 #[cfg(test)]

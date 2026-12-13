@@ -6,6 +6,7 @@ import { CARD, layoutCard, type CardCoverage } from "../src/compositor/photo-car
 import {
   cameraAt,
   cardGrid,
+  cardLayout,
   coverCrop,
   DEPTH,
   FRAMING,
@@ -100,6 +101,8 @@ describe("photo-card verb", () => {
     expect(() => card('p.jpg "A / B" big=5')).toThrow(/big=/);
     expect(() => card('p.jpg "A / B" subject=dog')).toThrow(/subject=/);
     expect(() => card('p.jpg "A / B" frame="1 2"')).toThrow(/frame=/);
+    expect(() => card('p.jpg "A / B" fg=maybe')).toThrow(/fg=/);
+    expect(card('p.jpg "A / B" fg=off').fg).toBe("off");
   });
 });
 
@@ -263,6 +266,35 @@ describe("photo-card ops", () => {
     expect(person.dst.w).toBeGreaterThan(s2.dst.w);
     expect(sliceDepth(p, 0)).toBeLessThan(sliceDepth(p, 1));
     expect(sliceDepth(p, 1)).toBeLessThan(1);
+  });
+  it("falls back when no placement keeps the line behind readable: the other line, then every line in front", () => {
+    // a person who covers the whole upper frame: no line behind can keep its letters
+    const g = person();
+    for (let i = 0; i < (g.px.length * 2) / 3; i++) g.px[i] = 255;
+    const grid = { w: g.w, h: g.h, cell: g.cell, px: Buffer.from(g.px).toString("base64") };
+    const lay = cardLayout(entry(props({ grid, in: "cut", out: "cut" })), ctx)!;
+    expect(lay.layout.fallback).toBeUndefined();
+    expect(lay.layout.lines.every((l) => !l.behind)).toBe(true);
+  });
+  it("draws the near layer last, over the front line, when it crosses the lines; the person less it", () => {
+    const full = { w: W / 10, h: H / 10, cell: 10, px: Buffer.alloc((W / 10) * (H / 10), 255).toString("base64") };
+    const near = { src: "near.png", personOnly: "person-only.png", grid: full };
+    const p = props({ near, push: [1, 1.2], in: "cut", out: "cut", blur: false });
+    const ops = photoCardOps(entry(p), where, 2400, ctx);
+    const last = ops.at(-1) as OccluderOp;
+    expect(last.kind).toBe("occluder");
+    expect(last.matte).toMatchObject({ name: "near", src: "near.png", still: true });
+    const who = ops.find((o) => o.kind === "occluder" && o.matte.name === "person") as OccluderOp;
+    expect(who.matte.src).toBe("person-only.png");
+    // the most parallax: bigger than the person under the push
+    expect(last.dst.w).toBeGreaterThan(who.dst.w);
+    // fg=off, or a near layer that crosses nothing: not drawn, the whole matte for the person
+    const off = photoCardOps(entry({ ...p, fg: "off" }), where, 2400, ctx);
+    expect(off.some((o) => o.kind === "occluder" && o.matte.name === "near")).toBe(false);
+    const empty = { ...near, grid: { ...full, px: Buffer.alloc((W / 10) * (H / 10), 0).toString("base64") } };
+    const none = photoCardOps(entry({ ...p, near: empty }), where, 2400, ctx);
+    expect(none.some((o) => o.kind === "occluder" && o.matte.name === "near")).toBe(false);
+    expect(none.find((o) => o.kind === "occluder")!.matte.src).toBe("m.png");
   });
   it("draws several instants in averaging layers while the camera moves fast, once when it holds", () => {
     const moving = photoCardOps(entry(props()), where, 34, ctx);

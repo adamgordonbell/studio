@@ -548,6 +548,8 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
   const backLines = lineList(args.behind ?? "1", "behind", lines.length);
   if (args.grade !== undefined && args.grade !== "on" && args.grade !== "off")
     throw new Error(`photo-card grade= takes on | off, got "${args.grade}"`);
+  if (args.fg !== undefined && args.fg !== "auto" && args.fg !== "off")
+    throw new Error(`photo-card fg= takes auto | off, got "${args.fg}"`);
   if (args.subject !== undefined && args.subject !== "person" && args.subject !== "any")
     throw new Error(`photo-card subject= takes person | any, got "${args.subject}"`);
   if (args.blur !== undefined && args.blur !== "auto" && args.blur !== "off")
@@ -568,6 +570,7 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
       ramp: args.ramp === "off" ? "" : args.ramp,
       grade: args.grade === "off" ? false : undefined,
       subject: args.subject === "any" ? "any" : undefined,
+      fg: args.fg === "off" ? "off" : undefined,
       plateFile: args.plate,
       drift: args.drift ? parsePair(args.drift, "drift", false) : undefined,
       zoomOrigin: args.origin ? parsePair(args.origin, "origin", true) : undefined,

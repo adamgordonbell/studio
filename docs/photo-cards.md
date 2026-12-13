@@ -35,6 +35,7 @@ set in capitals. Without `dur=`, a card holds 2.5 s.
 | `out=`        | the exit: `zoom` (the default: it rushes on to 1.6× and fades), `whip` (off to the left), `focus` (it blurs and fades) or `cut`                                                                                                                                     |
 | `blur=off`    | no motion blur                                                                                                                                                                                                                                                      |
 | `drift=`      | the camera's drift over the card, as fractions of the frame's width and height (default `-0.02,-0.015`: up and to the left, as DOAC's), at the person's depth; the plate's is kept to what leaves the frame covered                                                 |
+| `fg=`         | the near layer: `auto` (the default: drawn when it crosses the lines) or `off`                                                                                                                                                                                      |
 | `frame=`      | the crop: `full` (the whole photo) or `"x% y% w%"` of it (left, top, width). Default: framed on the person, a medium shot                                                                                                                                           |
 | `origin=`     | the zoom's centre in the frame, `origin="40% 30%"` (default: the face, else the top of the person)                                                                                                                                                                  |
 | `matte=`      | a mask image that replaces Vision's person matte: its alpha if it has one, else its luma. White is the person                                                                                                                                                       |
@@ -96,7 +97,13 @@ The layout is done once per card, in card space: the frame's pixels with the cam
 - **Behind lines.** A behind line is placed where the person's matte hides 8–28% of its ink, aiming for 16%. The
   references hide 9–26%. At most one letter of a word may be more than half hidden, and never the word's first or
   last letter; one such letter scores better than none (TY_SON), and the less of it hidden the better. No letter
-  may be more than 90% covered. The line's first and last letters are at most a quarter covered. It prefers to sit high, with its
+  may be more than 60% covered, so the word still reads.
+- **Fallbacks.** When no placement keeps the lines behind readable, the card tries, in order: the other line
+  behind; the same lines smaller, down to the widest line at 45% of the width (the first try stops at 50%); the
+  other line smaller; and last, every line in front (`FALLBACKS` in `photo-card.ts`). Each try searches every
+  height in the frame. The one used is printed on stderr: `photo-card 2.24s "MONSTER / OF MAZINAW": no readable
+placement as asked, so every line in front`. Behind a head alone, a big word usually cannot keep 40% of each
+  letter, so such a card ends with its lines in front rather than shipping "MONST R". The line's first and last letters are at most a quarter covered. It prefers to sit high, with its
   middle above the face's middle, so the head or the raised arms clip it from below. TYSON's O, ANTHONY's H and
   JOSHUA's U are hidden the same way.
 - **Front lines.** A front line may not cover the face (the face box, grown by 12%). It costs to put one above the
@@ -169,6 +176,28 @@ crowd) move more than far parts (the trees, the sky), and the person and the lin
 - **Cost.** The slices multiply the plate's draws by 6 per instant, so a moving frame costs more.
 - **Without uv**, or if the model fails, the plate is one plane and compile says why.
 
+## The near layer (`fg=`)
+
+DOAC's FURY is crossed by the crowd's heads and cameras in front of it: a third plane, nearer than the type. A card
+gets one from the photo's own depth map (`scripts/depth-map` on the photo, not the plate) and its person matte
+(`ensureNearMatte` in `src/tools/depth-map.ts`):
+
+- **What is near.** Pixels nearer than the person by 15% of the depth's range anywhere (a branch over the lens),
+  or by 6% in the lower band (below 55% of the height) or the side bands (20% of the width each side). The
+  person's depth is the median over the main person: the matte's connected part under the largest face, which is
+  never near, so their own hands stay with them. Worked at a quarter size, feathered, scaled back up, and kept by
+  the depth's and the matte's hashes. Under 0.4% of the image, there is none.
+- **Drawn last.** Over the front lines, the photo through the near mask, at the most parallax (1.5 with
+  `strong`, scaled with the other presets), a little soft. The person is then drawn through their matte less the
+  near mask, so nothing is drawn twice.
+- **Only when it matters.** With `fg=auto` (the default) it is drawn when it covers at least 1% of the frame's
+  area inside the lines' boxes (`FG`); `STUDIO_TYPE_DEBUG=1` prints the share. The layout knows the near layer: a
+  front line crossed by up to a quarter of it scores better, past 40% costs, and no word's first or last letter
+  may be more than a quarter under it. `fg=off` turns it off.
+- **Which photos.** The race photos of Adam have no foreground: the spectators in the finish shots are behind
+  him by the depth. The demo's fourth card uses a trail shot from the photographer's other folder (SUE_4447), with
+  leaves between the lens and the runner; they cross TRAIL's T and RUNNERS' R.
+
 ## What it draws
 
 At a frame, each instant of a card is:
@@ -180,6 +209,7 @@ picture   the vignette (still with alpha, the whole frame)
 text      the behind lines (their depth's transform, the ramp)
 occluder  the photo again through its still matte (matte.still: a PNG), at the person's depth
 text      the front lines (their depth's transform, the ramp)
+occluder  fg: the photo through the near mask, at the near depth
 ```
 
 The occluder is the one from [layers.md](layers.md) (`renderer/src/layers.rs`), with the matte read once as a still
@@ -202,7 +232,8 @@ preview now shapes too (`src/commands/preview-native.ts`), so it shows cards and
 
 `~/sandbox/studio-next/projects-cards/kubecon-cards/kubecon-cards.md` is the KubeCon promo
 (`examples/kubecon-promo`) with three cards. The renders and sheets are in `~/sandbox/studio-next/share/`:
-`photo-cards-v3-720p.mp4` and `photo-cards-v3-vs-doac.jpg` (auto-framing and DOAC's type scale; v2's are
+`photo-cards-v4-720p.mp4` and `photo-cards-v4-vs-doac.jpg` (the fallbacks and the near layer; v3's,
+`photo-cards-v3-720p.mp4` and `photo-cards-v3-vs-doac.jpg`, added auto-framing and DOAC's type scale; v2's are
 `photo-cards-v2-720p.mp4` and `photo-cards-v2-vs-doac.jpg`) (card B against TYSON / FURY, frame by frame across the
 entrance, the hold and the exit), and `photo-cards-layered-vs-depthmap.mp4` / `.jpg` / `-detail.jpg` (card A with
 `depth=strong` against `depth=map`; the detail crops the background, where they differ). The first version's are `photo-cards-demo-720p.mp4`, `photo-cards-sheet.jpg` and
@@ -218,7 +249,8 @@ entrance, the hold and the exit), and `photo-cards-layered-vs-depthmap.mp4` / `.
 
 - **Layout at rest.** The lines are laid out with every layer at rest. With depth, what the person hides of a
   behind line changes over the hold; the layout does not check the end of the hold.
-- **A narrow head.** Behind a head alone (no raised arms), a big word loses a letter almost wholly, and a blind
-  judge read MONSTER as "MONST R". The layout prefers a letter half hidden, but on that photo it has no better
-  place at that size. Raised arms, as TYSON's, hide a letter's middle and keep its edges.
-- **No foreground.** DOAC's FURY is crossed by crowd heads in front of it. Cards here have one cut-out, the person.
+- **A narrow head.** Behind a head alone (no raised arms) a big word loses most of a letter, so such a photo falls
+  back to every line in front: readable, with less depth. Raised arms, as TYSON's, hide a letter's middle and keep
+  its edges.
+- **The near layer's copy.** The plate still holds the near objects (Gemini takes out people, not leaves), so as
+  the near layer moves ahead, its own copy on the plate shows at its edge, softened by the plate's focus.

@@ -59,6 +59,10 @@ export interface PhotoCardProps {
   /** compile: the clean plate (public path; the photo's size) and the vignette still */
   plate?: { src: string; how: string };
   vignette?: { src: string; size: [number, number] };
+  /** the near layer: "auto" (the default: drawn when it crosses the lines enough, FG) or "off" */
+  fg?: "auto" | "off";
+  /** compile: the near mask (image size), the person's matte less it, and the mask's coverage over card space */
+  near?: { src: string; personOnly: string; grid: { w: number; h: number; cell: number; px: string } };
   /** compile, depth=map: the plate's slices by its depth map, far to near (src/tools/depth-map.ts) */
   slices?: { src: string; near: number; size: [number, number] }[];
   /** before the draw list (./type-shape.ts): each line, shaped by the renderer */
@@ -214,7 +218,7 @@ export function cardOrigin(p: PhotoCardProps, crop: Rect, W: number, H: number):
   return [W / 2, H / 2];
 }
 /** The card's layers, back to front. Each has a depth: how strongly the camera's move carries it (see DEPTH). */
-export const CARD_LAYERS = ["plate", "back", "person", "front"] as const;
+export const CARD_LAYERS = ["plate", "back", "person", "front", "near"] as const;
 export type CardLayer = (typeof CARD_LAYERS)[number];
 
 /**
@@ -233,6 +237,22 @@ export const DEPTH: Record<string, [number, number, number, number]> = {
   extreme: [0.3, 0.6, 1, 1.6],
 };
 export const DEFAULT_DEPTH = "strong";
+
+/**
+ * When no placement of the lines behind keeps them readable (CARD's rules: no letter more than 60% hidden, the
+ * word's ends seen), the card tries, in order: the other line behind; the same lines smaller, down to the widest
+ * line at `smallest` of the width (the first try stops at `width`); the other line smaller; and last, every line in
+ * front. Each try searches every height in the frame. Which one was used goes to stderr.
+ */
+export const FALLBACKS = { width: 0.5, smallest: 0.45 };
+
+/**
+ * The near layer (fg=auto): objects nearer than the type, as DOAC's crowd heads and cameras in front of FURY, cut
+ * from the photo's depth map (src/tools/depth-map.ts ensureNearMatte) and drawn last, over the front lines, with the
+ * most parallax (`depth`). Drawn only when it covers at least `cross` of the frame's area inside the lines' boxes:
+ * a near layer that crosses no line adds a doubling at the edge and nothing else.
+ */
+export const FG = { depth: 1.5, cross: 0.01, soft: 0.003 };
 
 /**
  * The look of the layers: the photo graded darker and a vignette over the plate (so the white lines carry), the
@@ -379,6 +399,8 @@ function layerCams(p: PhotoCardProps, c: Camera, W: number, H: number): Record<C
     back: layerCam(c, kb, W, H),
     person: layerCam(c, kh, W, H),
     front: layerCam(c, kf, W, H),
+    // the near layer, as far beyond the front lines as strong puts it (1.5), scaled with the others; flat stays flat
+    near: layerCam(c, 1 + ((FG.depth - 1) * (kf - 1)) / (DEPTH.strong[3] - 1), W, H),
   };
 }
 
@@ -415,6 +437,8 @@ interface Laid {
   crop: Rect;
   origin: [number, number];
   layout: CardLayout;
+  /** the near layer is drawn (it crosses the lines enough) */
+  fg: boolean;
 }
 const laid = new WeakMap<LayerEntry, Laid>();
 
@@ -454,8 +478,7 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     : undefined;
   const m = p.matte;
   const face = m?.faces.length ? [...m.faces].sort((x, y) => y[2] * y[3] - x[2] * x[3])[0] : undefined;
-  const behind = p.lines.map((_, i) => !!cov && p.backLines.includes(i));
-  const layout = layoutCard(p.shaped, behind, cov, {
+  const opts = {
     W,
     H,
     visible,
@@ -463,8 +486,57 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     person: m?.person ? toCard(m.person, crop, W) : undefined,
     nudge: p.nudge,
     scale: p.lines.map((_, i) => (p.big?.includes(i) ? LOOK.big : 1)),
-  });
-  const out = { crop, origin, layout };
+    near:
+      p.near && p.fg !== "off"
+        ? {
+            w: p.near.grid.w,
+            h: p.near.grid.h,
+            cell: p.near.grid.cell,
+            px: new Uint8Array(Buffer.from(p.near.grid.px, "base64")),
+          }
+        : undefined,
+  };
+  // the asked-for lines behind; when no placement keeps them readable, the fallbacks in order (FALLBACKS)
+  const asked = p.lines.map((_, i) => !!cov && p.backLines.includes(i));
+  const other = asked.some(Boolean) && p.lines.length > 1 ? asked.map((b) => !b) : undefined;
+  const passes: { name: string; behind: boolean[]; minWidth?: number }[] = [
+    { name: "as asked", behind: asked, minWidth: FALLBACKS.width },
+    ...(other ? [{ name: "the other line behind", behind: other, minWidth: FALLBACKS.width }] : []),
+    { name: "smaller", behind: asked, minWidth: FALLBACKS.smallest },
+    ...(other ? [{ name: "the other line behind, smaller", behind: other, minWidth: FALLBACKS.smallest }] : []),
+    { name: "every line in front", behind: asked.map(() => false) },
+  ];
+  let layout = layoutCard(p.shaped, passes[0].behind, cov, { ...opts, minWidth: passes[0].minWidth });
+  let used = passes[0].name;
+  for (const pass of passes.slice(1)) {
+    if (!layout.fallback || !asked.some(Boolean)) break;
+    layout = layoutCard(p.shaped, pass.behind, cov, { ...opts, minWidth: pass.minWidth });
+    used = pass.name;
+  }
+  if (used !== passes[0].name)
+    console.error(
+      `photo-card ${(entry.startMs / 1000).toFixed(2)}s "${p.lines.join(" / ")}": no readable placement as asked, ` +
+        `so ${used}${layout.fallback ? " (and even that failed: stacked in the middle)" : ""}`,
+    );
+  // the near layer, when it crosses the lines enough to matter
+  let fg = false;
+  if (p.near && p.fg !== "off") {
+    const g = p.near.grid;
+    const px = Buffer.from(g.px, "base64");
+    let crossed = 0;
+    for (const line of layout.lines) {
+      const r = { x: line.inkL, y: line.baseline - line.capH, w: line.inkR - line.inkL, h: line.capH };
+      for (let cy = Math.max(0, Math.floor(r.y / g.cell)); cy < Math.min(g.h, Math.ceil((r.y + r.h) / g.cell)); cy++)
+        for (let cx = Math.max(0, Math.floor(r.x / g.cell)); cx < Math.min(g.w, Math.ceil((r.x + r.w) / g.cell)); cx++)
+          crossed += (px[cy * g.w + cx] / 255) * g.cell * g.cell;
+    }
+    fg = crossed / (W * H) >= FG.cross;
+    if (process.env.STUDIO_TYPE_DEBUG)
+      console.error(
+        `photo-card near layer: ${((100 * crossed) / (W * H)).toFixed(1)}% of the frame over the lines, ${fg ? "on" : "off"}`,
+      );
+  }
+  const out = { crop, origin, layout, fg };
   laid.set(entry, out);
   if (process.env.STUDIO_TYPE_DEBUG)
     console.error(
@@ -503,7 +575,7 @@ export function photoCardOps(
   const a = layerCams(p, cam(t - half), W, H);
   const b = layerCams(p, cam(t + half), W, H);
   const smear = Object.fromEntries(
-    CARD_LAYERS.map((l) => [l, p.blur === false ? 0 : travel(a[l], b[l], W, H)]),
+    CARD_LAYERS.map((l) => [l, p.blur === false || (l === "near" && !L.fg) ? 0 : travel(a[l], b[l], W, H)]),
   ) as Record<CardLayer, number>;
   const most = Math.max(...CARD_LAYERS.map((l) => smear[l]));
   const n = most < MOVE.minSmear ? 1 : clamp(Math.ceil(most / MOVE.pxPerSample) + 1, 2, MOVE.maxSamples);
@@ -630,7 +702,7 @@ export function photoCardOps(
         kind: "occluder",
         matte: {
           name: "person",
-          src: m.src,
+          src: L!.fg && p.near ? p.near.personOnly : m.src,
           srcTimeMs: 0,
           crop: round({ x: cr.x * kx, y: cr.y * ky, w: cr.w * kx, h: cr.h * ky }),
           still: true,
@@ -639,6 +711,26 @@ export function photoCardOps(
     }
     for (const { line, i } of lines.filter((l) => !l.line.behind))
       out.push(text(line, i, cams.front, sigmaOf("front")));
+    if (L!.fg && p.near && m) {
+      const { kind: _k, ...pic } = picture(p.src, mapRect(cams.near, frame), [
+        ...(graded ? [LOOK.grade] : []),
+        ...blurOf(sigmaOf("near", FG.soft * H)),
+      ]);
+      const kx = m.size[0] / info.width;
+      const ky = m.size[1] / info.height;
+      const cr = L!.crop;
+      out.push({
+        ...pic,
+        kind: "occluder",
+        matte: {
+          name: "near",
+          src: p.near.src,
+          srcTimeMs: 0,
+          crop: round({ x: cr.x * kx, y: cr.y * ky, w: cr.w * kx, h: cr.h * ky }),
+          still: true,
+        },
+      } satisfies OccluderOp);
+    }
     return out;
   }
 }

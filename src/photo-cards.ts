@@ -11,7 +11,7 @@ import path from "node:path";
 import { cardGrid, coverCrop, type PhotoCardProps } from "./compositor/photo-card";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
-import { ensureDepthMap, ensureDepthSlices } from "./tools/depth-map";
+import { ensureDepthMap, ensureDepthSlices, ensureNearMatte } from "./tools/depth-map";
 import { ensurePlate } from "./tools/plate";
 import { ensureStillMatte, readGrey, type StillMatte } from "./tools/still-matte";
 import type { Composition } from "./types/composition";
@@ -59,6 +59,20 @@ export function applyPhotoCards(
             size: sl.size,
           }))
         : undefined;
+    }
+    // the near layer (fg=auto): what is nearer than the person, from the photo's own depth map
+    if (p.fg !== "off") {
+      const depth = ensureDepthMap(image, { analysisDir, log: o.log });
+      const face = m.faces.length ? [...m.faces].sort((a, b) => b[2] * b[3] - a[2] * a[3])[0] : undefined;
+      const near = depth ? ensureNearMatte(depth, png, face, analysisDir) : undefined;
+      if (near) {
+        const g = cardGrid(readGrey(near.file), crop, composition.width, composition.height);
+        p.near = {
+          src: toPublicPath(o.projectDir, near.file),
+          personOnly: toPublicPath(o.projectDir, near.personOnly),
+          grid: { w: g.w, h: g.h, cell: g.cell, px: Buffer.from(g.px).toString("base64") },
+        };
+      }
     }
     const vignette = ensureVignette(analysisDir);
     p.vignette = { src: toPublicPath(o.projectDir, vignette), size: VIGNETTE.size };

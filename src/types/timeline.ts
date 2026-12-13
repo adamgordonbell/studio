@@ -363,6 +363,8 @@ export interface PhotoCardAction extends TimingOffsets {
   subject?: "any";
   /** the crop: "full" or [x, y, w] fractions of the image (`frame=`; default: framed on the person) */
   frame?: "full" | [number, number, number];
+  /** "off": no near layer (`fg=`; default auto) */
+  fg?: "off";
   /** a background plate that replaces the made one (`plate=`) */
   plateFile?: string;
   /** the camera's drift over the card, of the frame's width and height */

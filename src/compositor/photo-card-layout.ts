@@ -39,9 +39,9 @@ export const CARD = {
   hiddenAim: 0.16,
   /** a letter more than this covered is lost: at most one a word, never its first or last */
   letterHidden: 0.5,
-  /** and no letter is covered more than this: a sliver of each shows, so the word still reads (a blind judge read
-   *  MONSTER with its E wholly behind the head as "MONST R") */
-  letterGone: 0.9,
+  /** and no letter is covered more than this, so the word still reads (a blind judge read MONSTER with its E
+   *  mostly behind the head as "MONST R"); a card with no such placement falls back (photo-card.ts FALLBACKS) */
+  letterGone: 0.6,
   /** the line's first and last letters are covered at most this much: the word's ends always read */
   endMax: 0.25,
   /** a front line may cover this much of the face box (grown by `faceGrow`) at most */
@@ -57,6 +57,10 @@ export const CARD = {
   stagger: [0.04, 0.24] as [number, number],
   /** what a front line above the chin costs (a line over the chest reads as the references' do) */
   aboveFaceCost: 4,
+  /** a front line crossed by the near layer: worth up to `nearAim` of its box, costly past `nearMax` */
+  nearBonus: 16,
+  nearAim: 0.25,
+  nearMax: 0.4,
   /** the search grid, of W and H */
   stepX: 0.02,
   stepY: 0.01,
@@ -152,11 +156,17 @@ export function layoutCard(
     nudge?: ([number, number] | undefined)[];
     /** each line's size against the others (a big surname: 1.4) */
     scale?: number[];
+    /** no smaller than this: the widest line's ink at least this of W (a fallback pass lowers it) */
+    minWidth?: number;
+    /** the near layer's coverage, when the photo has one: a front line crossed by a little of it scores better */
+    near?: CardCoverage;
   },
 ): CardLayout {
   const { W, H } = o;
   const t = cov ? table(cov) : undefined;
   const coverOf = (r: Rect) => (cov && t ? meanOf(cov, t, r) : 0);
+  const nt = o.near ? table(o.near) : undefined;
+  const nearOf = (r: Rect) => (o.near && nt ? meanOf(o.near, nt, r) : 0);
   const m = CARD.margin * H;
   const vis = { x: o.visible.x + m, y: o.visible.y + m, w: o.visible.w - 2 * m, h: o.visible.h - 2 * m };
   const face = o.face && {
@@ -201,6 +211,15 @@ export function layoutCard(
     const hidden = area ? hiddenArea / area : 0;
     const letters: string[] = [];
     const inked = s.glyphs.map((g, k) => (g.ink ? k : -1)).filter((k) => k >= 0);
+    // the near layer is drawn over every line: it may cross a word's middle, never hide its ends
+    if (o.near) {
+      const glyphNear = (k: number) => {
+        const g = s.glyphs[k];
+        return g.ink ? nearOf({ x: xs[k] + g.ink[0] * size, y: y - capH, w: g.ink[2] * size, h: capH }) : 0;
+      };
+      for (const w of wordsOf(s))
+        if (glyphNear(w[0]) > CARD.endMax || glyphNear(w[w.length - 1]) > CARD.endMax) return undefined;
+    }
     if (behind[i]) {
       if (hidden < CARD.hidden[0] || hidden > CARD.hidden[1]) return undefined;
       if (glyphCover[inked[0]] > CARD.endMax || glyphCover[inked[inked.length - 1]] > CARD.endMax) return undefined;
@@ -222,6 +241,9 @@ export function layoutCard(
       const onFace = face ? overlapFrac(ink, face) : 0;
       if (onFace > CARD.faceMax) return undefined;
       score += 5 + 2 * Math.min(hidden, 0.5);
+      // crossed by the near layer, as FURY by the crowd's heads: a little reads as depth, a lot hides the word
+      const nc = nearOf(ink);
+      score += CARD.nearBonus * Math.min(nc, CARD.nearAim) - 2 * CARD.nearBonus * Math.max(0, nc - CARD.nearMax);
       // a front line under the face, over the chest (FURY), rather than over the hair
       if (o.face && ink.y < o.face.y + o.face.h * 0.9) score -= CARD.aboveFaceCost;
     }
@@ -247,6 +269,15 @@ export function layoutCard(
       return Math.min(capH * (o.scale?.[i] ?? 1), (wmax * W * shaped[i].capEm) / (hi - lo));
     };
     if (shaped.some((_, i) => capOf(i) < CARD.shrinkMin * capH * (o.scale?.[i] ?? 1))) continue;
+    if (o.minWidth !== undefined) {
+      const widest = Math.max(
+        ...shaped.map((s, i) => {
+          const [lo, hi] = inkSpanEm(s);
+          return ((hi - lo) * capOf(i)) / s.capEm;
+        }),
+      );
+      if (widest < o.minWidth * W) break;
+    }
     let beams: { lines: Cand[]; score: number }[] = [{ lines: [], score: 0 }];
     for (let i = 0; i < shaped.length; i++) {
       const next: { lines: Cand[]; score: number }[] = [];

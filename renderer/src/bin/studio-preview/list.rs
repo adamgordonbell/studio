@@ -120,10 +120,14 @@ impl List {
         let mut out: Vec<(String, bool)> = Vec::new();
         for f in &self.frames {
             for op in &f.ops {
-                if let Op::Picture(p) = op {
-                    if !p.still && !out.iter().any(|(s, _)| s == &p.src) {
-                        out.push((p.src.clone(), p.alpha));
-                    }
+                // the pictures, and the mattes occluders cut them out with (docs/layers.md): grey videos, no alpha
+                let (src, alpha) = match op {
+                    Op::Picture(p) if !p.still => (&p.src, p.alpha),
+                    Op::Occluder(o) => (&o.matte.src, false),
+                    _ => continue,
+                };
+                if !out.iter().any(|(s, _)| s == src) {
+                    out.push((src.clone(), alpha));
                 }
             }
         }

@@ -9,6 +9,7 @@ import type { Composition } from "../types/composition";
 import { type EvalContext, FPS, picturesAtFrame } from "./evaluate";
 import { matteFrameAt } from "./matte";
 import { OCCLUSION } from "./type-layout";
+import { collageRefFrame } from "./collage-layout";
 import type { TypeProps } from "./type";
 
 /** A block's matte samples: `frames` grids of `w`×`h` cells (each `cell` output px square), 0–255 person coverage. */
@@ -93,6 +94,13 @@ function readLuma(
   return got;
 }
 
+/** The biggest moving picture at frame n (the camera, as a rule). */
+function biggestPicture(composition: Composition, n: number, ctx: EvalContext) {
+  return picturesAtFrame(composition, n, ctx)
+    .filter((o) => !o.still && o.dst.w > 0 && o.dst.h > 0)
+    .sort((a, b) => b.dst.w * b.dst.h - a.dst.w * a.dst.h)[0];
+}
+
 /** Stamp props.matteGrid on each type block that may go behind the person. */
 export function measureTypeMattes(composition: Composition, ctx: EvalContext, publicDir: string): void {
   const fps = ctx.fps ?? FPS;
@@ -103,7 +111,8 @@ export function measureTypeMattes(composition: Composition, ctx: EvalContext, pu
   const gh = Math.ceil(H / cell);
   for (const layer of composition.layers)
     for (const entry of layer.entries) {
-      if (entry.component !== "type") continue;
+      // editorial type and image collages (./collage-layout.ts) both place by the matte
+      if (entry.component !== "type" && entry.component !== "collage") continue;
       const p = entry.props as unknown as TypeProps & { matteGrid?: MatteGrid; lumaGrid?: MatteGrid };
       if (!p.behind?.includes("person")) continue;
       const n = OCCLUSION.samples;
@@ -111,6 +120,10 @@ export function measureTypeMattes(composition: Composition, ctx: EvalContext, pu
       const t1 = entry.endMs - 200;
       const grid: MatteGrid = { w: gw, h: gh, cell, tMs: [], frames: [] };
       const luma: MatteGrid = { w: gw, h: gh, cell, tMs: [], frames: [] };
+      // a collage is pinned to the scene as its first frame frames it (./collage.ts): the person's moves over the
+      // block, seen through that frame's crop and box, not the camera's
+      const ref =
+        entry.component === "collage" ? biggestPicture(composition, collageRefFrame(entry, fps), ctx) : undefined;
       for (let k = 0; k < n; k++) {
         const tMs = t1 > t0 ? t0 + ((t1 - t0) * k) / Math.max(1, n - 1) : entry.startMs;
         const frame = Math.round((tMs / 1000) * fps);
@@ -131,32 +144,35 @@ export function measureTypeMattes(composition: Composition, ctx: EvalContext, pu
           if (!key || !index || !info) continue;
           const f = matteFrameAt(index, pic.srcTimeMs);
           if (!f) continue;
+          const view = ref?.src === pic.src ? ref : pic;
           const kx = index.size[0] / info.width;
           const ky = index.size[1] / info.height;
           // the picture's box on the grid, clipped to the frame
-          const gx0 = Math.round(pic.dst.x / cell);
-          const gy0 = Math.round(pic.dst.y / cell);
-          const dw = Math.max(1, Math.round(pic.dst.w / cell));
-          const dh = Math.max(1, Math.round(pic.dst.h / cell));
+          const gx0 = Math.round(view.dst.x / cell);
+          const gy0 = Math.round(view.dst.y / cell);
+          const dw = Math.max(1, Math.round(view.dst.w / cell));
+          const dh = Math.max(1, Math.round(view.dst.h / cell));
           const file = path.resolve(publicDir, `${key.slice(0, key.lastIndexOf("/") + 1)}${f.file}`);
           let bytes: Buffer;
           try {
             bytes = readMatte(
               file,
               f.timeMs,
-              { x: pic.crop.x * kx, y: pic.crop.y * ky, w: pic.crop.w * kx, h: pic.crop.h * ky },
+              { x: view.crop.x * kx, y: view.crop.y * ky, w: view.crop.w * kx, h: view.crop.h * ky },
               dw,
               dh,
             );
           } catch {
             continue;
           }
+          // the background's brightness, for type's automatic contrast (./type.ts); a collage has no use for it
           let picLuma: Buffer | undefined;
-          try {
-            picLuma = readLuma(file, path.resolve(publicDir, pic.src), pic.srcTimeMs, pic.crop, dw, dh);
-          } catch {
-            picLuma = undefined;
-          }
+          if (entry.component === "type")
+            try {
+              picLuma = readLuma(file, path.resolve(publicDir, pic.src), pic.srcTimeMs, pic.crop, dw, dh);
+            } catch {
+              picLuma = undefined;
+            }
           for (let y = 0; y < dh; y++)
             for (let x = 0; x < dw; x++) {
               const X = gx0 + x;

@@ -151,12 +151,15 @@ export function measureTypeMattes(composition: Composition, ctx: EvalContext, pu
           } catch {
             continue;
           }
+          // the background's brightness, for type's automatic contrast (./type.ts): type blocks only, so another
+          // component measured here for its matte (a collage, say) does not read a picture frame it has no use for
           let picLuma: Buffer | undefined;
-          try {
-            picLuma = readLuma(file, path.resolve(publicDir, pic.src), pic.srcTimeMs, pic.crop, dw, dh);
-          } catch {
-            picLuma = undefined;
-          }
+          if (entry.component === "type")
+            try {
+              picLuma = readLuma(file, path.resolve(publicDir, pic.src), pic.srcTimeMs, pic.crop, dw, dh);
+            } catch {
+              picLuma = undefined;
+            }
           for (let y = 0; y < dh; y++)
             for (let x = 0; x < dw; x++) {
               const X = gx0 + x;

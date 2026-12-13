@@ -23,19 +23,25 @@ export interface CardCoverage {
  * interior letter at most gone (TYSON's O, ANTHONY's H, JOSHUA's U), the first and last letters always seen.
  */
 export const CARD = {
-  /** cap height, of H: tried from big to small */
-  capMax: 0.15,
-  capMin: 0.07,
+  /** cap height, of H: tried from big to small (TYSON's is 14% with the frame pushed in) */
+  capMax: 0.24,
+  capMin: 0.08,
   capStep: 0.01,
-  /** a line's ink at most this of W */
-  widthMax: 0.66,
+  /** a line's ink at most this of W (a big= line: `widthBig`); TYSON is 55%, FURY 60% */
+  widthMax: 0.6,
+  widthBig: 0.72,
+  /** a line's ink this wide, of W, scores best: the references' half-frame names */
+  widthAim: 0.55,
   /** kept this far inside what the camera shows at the end of its move, of H */
   margin: 0.035,
   /** a behind line's ink hidden by the person: the window (references 9-26%) and the aim */
-  hidden: [0.07, 0.3] as [number, number],
+  hidden: [0.08, 0.28] as [number, number],
   hiddenAim: 0.16,
   /** a letter more than this covered is lost: at most one a word, never its first or last */
   letterHidden: 0.5,
+  /** and no letter is covered more than this: a sliver of each shows, so the word still reads (a blind judge read
+   *  MONSTER with its E wholly behind the head as "MONST R") */
+  letterGone: 0.9,
   /** the line's first and last letters are covered at most this much: the word's ends always read */
   endMax: 0.25,
   /** a front line may cover this much of the face box (grown by `faceGrow`) at most */
@@ -180,7 +186,7 @@ export function layoutCard(
       group: "upper",
       behind: behind[i],
     };
-    let score = 30 * (capH / H);
+    let score = 30 * (capH / H) - 8 * Math.abs(ink.w / W - CARD.widthAim * (o.scale?.[i] ?? 1));
     // the glyphs' cover: the cap band over each letter's ink
     const glyphCover = s.glyphs.map((g, k) =>
       g.ink ? coverOf({ x: xs[k] + g.ink[0] * size, y: y - capH, w: g.ink[2] * size, h: capH }) : 0,
@@ -200,10 +206,16 @@ export function layoutCard(
       if (glyphCover[inked[0]] > CARD.endMax || glyphCover[inked[inked.length - 1]] > CARD.endMax) return undefined;
       for (const w of wordsOf(s)) {
         // one letter of a word at most is lost (TYSON's O), never its first or last
+        if (w.some((k) => glyphCover[k] > CARD.letterGone)) return undefined;
         const lost = w.filter((k) => glyphCover[k] > CARD.letterHidden);
         if (lost.length > 1 || lost.includes(w[0]) || lost.includes(w[w.length - 1])) return undefined;
       }
       score += 10 - 40 * Math.abs(hidden - CARD.hiddenAim) + 3 * (1 - y / H);
+      // one interior letter gone, as TY_SON: the word still reads and the person is plainly in front of it
+      const gone = inked.filter((k) => glyphCover[k] > CARD.letterHidden).length;
+      score += gone === 1 ? 3 : 0;
+      // and the lost letter better half gone than wholly: the more of it shows, the better the word reads
+      score -= 12 * Math.max(0, Math.max(...inked.map((k) => glyphCover[k])) - 0.6);
       // the head or the raised arms clip it from below, as TYSON's: its middle above the face's middle
       if (o.face && y - capH / 2 > o.face.y + o.face.h / 2) score -= 4;
     } else {
@@ -231,7 +243,8 @@ export function layoutCard(
     // a line too wide at this size shrinks on its own (GORDON BELL under ADAM), down to `shrinkMin` of it
     const capOf = (i: number) => {
       const [lo, hi] = inkSpanEm(shaped[i]);
-      return Math.min(capH * (o.scale?.[i] ?? 1), (CARD.widthMax * W * shaped[i].capEm) / (hi - lo));
+      const wmax = (o.scale?.[i] ?? 1) > 1 ? CARD.widthBig : CARD.widthMax;
+      return Math.min(capH * (o.scale?.[i] ?? 1), (wmax * W * shaped[i].capEm) / (hi - lo));
     };
     if (shaped.some((_, i) => capOf(i) < CARD.shrinkMin * capH * (o.scale?.[i] ?? 1))) continue;
     let beams: { lines: Cand[]; score: number }[] = [{ lines: [], score: 0 }];

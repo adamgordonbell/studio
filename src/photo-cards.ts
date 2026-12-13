@@ -42,7 +42,7 @@ export function applyPhotoCards(
     }
     const m = JSON.parse(readFileSync(json, "utf-8")) as StillMatte;
     const png = path.join(path.dirname(json), m.file);
-    const crop = coverCrop(m.size[0], m.size[1], composition.width, composition.height, m);
+    const crop = coverCrop(m.size[0], m.size[1], composition.width, composition.height, m, p.frame);
     const grid = cardGrid(readGrey(png), crop, composition.width, composition.height);
     p.matte = { src: toPublicPath(o.projectDir, png), size: m.size, person: m.person, faces: m.faces };
     p.grid = { w: grid.w, h: grid.h, cell: grid.cell, px: Buffer.from(grid.px).toString("base64") };

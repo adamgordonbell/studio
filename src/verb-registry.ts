@@ -480,6 +480,18 @@ function lineList(v: string, key: string, count: number): number[] {
   });
 }
 
+/** frame=: "full", or `"x% y% w%"` of the image (left, top, width). */
+function parseFrame(v: string): "full" | [number, number, number] {
+  if (v === "full") return "full";
+  const k = v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((x) => (x.endsWith("%") ? Number(x.slice(0, -1)) / 100 : Number(x)));
+  if (k.length !== 3 || k.some((x) => !Number.isFinite(x) || x < 0 || x > 1) || k[2] <= 0)
+    throw new Error(`photo-card frame= takes full or "x% y% w%" of the image (left, top, width), got "${v}"`);
+  return [k[0], k[1], k[2]];
+}
+
 /** depth=: a preset name, or four numbers (plate, behind, person, front). */
 function parseDepth(v: string): string | [number, number, number, number] {
   if ((CARD_DEPTHS as readonly string[]).includes(v)) return v;
@@ -559,6 +571,7 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
       plateFile: args.plate,
       drift: args.drift ? parsePair(args.drift, "drift", false) : undefined,
       zoomOrigin: args.origin ? parsePair(args.origin, "origin", true) : undefined,
+      frame: args.frame ? parseFrame(args.frame) : undefined,
       matteFile: args.matte,
       color: args.color,
       shadow: args.shadow === "on" ? undefined : args.shadow,

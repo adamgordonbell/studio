@@ -8,6 +8,7 @@ import {
   cardGrid,
   coverCrop,
   DEPTH,
+  FRAMING,
   depthOf,
   layerCam,
   LOOK,
@@ -81,6 +82,8 @@ describe("photo-card verb", () => {
     expect(a.plateFile).toBe("clean.png");
     expect(a.subject).toBe("any");
     expect(card('p.jpg "A / B" depth="0.4 0.7 1 1.5"').depth).toEqual([0.4, 0.7, 1, 1.5]);
+    expect(card('p.jpg "A / B" frame=full').frame).toBe("full");
+    expect(card('p.jpg "A / B" frame="10% 20% 50%"').frame).toEqual([0.1, 0.2, 0.5]);
     expect(a.drift).toEqual([0.02, -0.01]);
     expect(a.zoomOrigin).toEqual([0.4, 0.3]);
     expect(a.blur).toBe(false);
@@ -96,6 +99,7 @@ describe("photo-card verb", () => {
     expect(() => card('p.jpg "A / B" depth="1 2"')).toThrow(/depth=/);
     expect(() => card('p.jpg "A / B" big=5')).toThrow(/big=/);
     expect(() => card('p.jpg "A / B" subject=dog')).toThrow(/subject=/);
+    expect(() => card('p.jpg "A / B" frame="1 2"')).toThrow(/frame=/);
   });
 });
 
@@ -292,6 +296,22 @@ describe("photo-card ops", () => {
 });
 
 describe("photo-card crop and grid", () => {
+  it("frames on the face: a medium shot, the face in the upper third, inside the image", () => {
+    // a wide shot: a 150 px face in a 3200 x 2133 photo
+    const c = coverCrop(3200, 2133, W, H, { person: [800, 250, 600, 1800], faces: [[900, 300, 150, 150]] });
+    expect(c.w / c.h).toBeCloseTo(W / H, 5);
+    expect(150 / c.h).toBeCloseTo(FRAMING.face, 1);
+    expect((300 + 75 - c.y) / c.h).toBeCloseTo(FRAMING.faceY, 2);
+    // never past the image, never smaller than minWidth of it
+    expect(c.w).toBeGreaterThanOrEqual(FRAMING.minWidth * 3200 - 1e-6);
+    const tiny = coverCrop(3200, 2133, W, H, { person: null, faces: [[10, 10, 20, 20]] });
+    expect(tiny.x).toBe(0);
+    expect(tiny.y).toBe(0);
+    expect(tiny.w).toBeCloseTo(FRAMING.minWidth * 3200, 5);
+    // frame=full is the whole image; frame=[x, y, w] is that part
+    expect(coverCrop(3200, 1800, W, H, undefined, "full")).toEqual({ x: 0, y: 0, w: 3200, h: 1800 });
+    expect(coverCrop(3200, 1800, W, H, undefined, [0.25, 0.1, 0.5])).toMatchObject({ x: 800, y: 180, w: 1600 });
+  });
   it("covers the frame, centred on the face", () => {
     const c = coverCrop(4000, 3000, W, H, { person: null, faces: [[3000, 1000, 400, 400]] });
     expect(c.w / c.h).toBeCloseTo(W / H, 5);

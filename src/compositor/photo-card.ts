@@ -46,6 +46,8 @@ export interface PhotoCardProps {
   drift?: [number, number];
   /** the zoom's centre, 0..1 of the frame (default: the face) */
   zoomOrigin?: [number, number];
+  /** the crop: "full" (the whole photo) or [x, y, w] fractions of it (default: framed on the person, FRAMING) */
+  frame?: "full" | [number, number, number];
   color?: string;
   shadow?: string;
   stroke?: string;
@@ -72,7 +74,8 @@ export interface StillMatteRef {
 }
 
 /** The type: a heavy geometric sans, all capitals, white with a soft shadow. */
-export const CARD_FONT = { file: "Montserrat-Black.ttf", trackingEm: -0.01, wordSpaceEm: 0.22 };
+/** Tracking tight, as DOAC's: the letters nearly touch. */
+export const CARD_FONT = { file: "Montserrat-Black.ttf", trackingEm: -0.04, wordSpaceEm: 0.2 };
 export const CARD_COLOR = "#FFFFFF";
 const SHADOW = { sigmaEm: 0.06, dyEm: 0.03, color: "rgba(0,0,0,0.45)" };
 const STROKE_EM = 0.035;
@@ -113,28 +116,51 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const clamp01 = (v: number) => clamp(v, 0, 1);
 
-/** The part of the image the card shows at rest (image px): the frame's aspect, covering it, around the person. */
+/**
+ * Auto-framing, from DOAC's cards: a medium shot, the person filling the frame. TYSON's face is about 17% of the
+ * frame's height with its middle in the upper third, and his body runs off the bottom edge. Without a face, the
+ * person's box fills 85% of the height. The crop never leaves the image, and never goes below `minWidth` of its
+ * width (a small face in a big photo is not blown up past that).
+ */
+export const FRAMING = { face: 0.17, faceY: 0.33, person: 0.85, minWidth: 0.35 };
+
+/**
+ * The part of the image the card shows at rest (image px): the frame's aspect, framed on the person (FRAMING), or
+ * `frame`: "full" (the whole image, covering) or [x, y, w] fractions of the image (left, top, width).
+ */
 export function coverCrop(
   iw: number,
   ih: number,
   W: number,
   H: number,
   m?: Pick<StillMatteRef, "person" | "faces">,
+  frame?: "full" | [number, number, number],
 ): Rect {
-  const k = Math.max(W / iw, H / ih);
-  const cw = W / k;
-  const ch = H / k;
+  const aspect = W / H;
+  // the largest crop of the frame's aspect inside the image
+  const maxW = Math.min(iw, ih * aspect);
+  if (Array.isArray(frame)) {
+    const cw = clamp(frame[2] * iw, 16, maxW);
+    const ch = cw / aspect;
+    return { x: clamp(frame[0] * iw, 0, iw - cw), y: clamp(frame[1] * ih, 0, ih - ch), w: cw, h: ch };
+  }
   const face = m?.faces.length ? [...m.faces].sort((a, b) => b[2] * b[3] - a[2] * a[3])[0] : undefined;
   const p = m?.person ?? undefined;
+  let ch = maxW / aspect;
+  if (frame !== "full") {
+    if (face) ch = face[3] / FRAMING.face;
+    else if (p) ch = p[3] / FRAMING.person;
+  }
+  const cw = clamp(ch * aspect, Math.min(maxW, FRAMING.minWidth * iw), maxW);
+  ch = cw / aspect;
   const cx = face ? face[0] + face[2] / 2 : p ? p[0] + p[2] / 2 : iw / 2;
-  // the face a little above the middle; without one, the person's top part
-  const fy = face ? face[1] + face[3] / 2 : p ? p[1] + 0.3 * p[3] : ih / 2;
-  return {
-    x: clamp(cx - cw / 2, 0, iw - cw),
-    y: clamp(fy - 0.4 * ch, 0, ih - ch),
-    w: cw,
-    h: ch,
-  };
+  // the face in the upper third; without one, the person's box centred, its top a little below the frame's
+  const y = face
+    ? face[1] + face[3] / 2 - FRAMING.faceY * ch
+    : p
+      ? p[1] - ((1 - FRAMING.person) / 2) * ch
+      : (ih - ch) / 2;
+  return { x: clamp(cx - cw / 2, 0, iw - cw), y: clamp(y, 0, ih - ch), w: cw, h: ch };
 }
 
 /** Image px → card px through the crop. */
@@ -218,7 +244,7 @@ export const LOOK = {
   /** the plate's defocus, a Gaussian sigma of H */
   plateSoft: 0.0022,
   /** the type's ramp: white at the cap line to this at the baseline */
-  ramp: "#B4B4B4",
+  ramp: "#C8C8C8",
   /** big= lines: this much bigger than the others */
   big: 1.4,
   /** whips: a layer's distance grows by this share of its depth's distance from 1 (the parallax on a whip) */
@@ -402,7 +428,7 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
   if (!info) return undefined;
   const W = c.width;
   const H = c.height;
-  const crop = coverCrop(info.width, info.height, W, H, p.matte);
+  const crop = coverCrop(info.width, info.height, W, H, p.matte, p.frame);
   const origin = cardOrigin(p, crop, W, H);
   const dur = (entry.endMs - entry.startMs) / 1000;
   // what the camera shows of a line layer all through the hold (the entrance and exit are too quick to read in)

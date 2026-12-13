@@ -361,6 +361,8 @@ export interface PhotoCardAction extends TimingOffsets {
   grade?: boolean;
   /** "any": Vision's subject lift instead of its person segmentation (an object, an animal) */
   subject?: "any";
+  /** the crop: "full" or [x, y, w] fractions of the image (`frame=`; default: framed on the person) */
+  frame?: "full" | [number, number, number];
   /** a background plate that replaces the made one (`plate=`) */
   plateFile?: string;
   /** the camera's drift over the card, of the frame's width and height */

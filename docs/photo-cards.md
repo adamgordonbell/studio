@@ -29,12 +29,13 @@ set in capitals. Without `dur=`, a card holds 2.5 s.
 | `big=`        | lines set 1.4× the others, counted from 1 (`big=2`: a big surname, as FURY under TYSON)                                                                                                                                                                             |
 | `plate=`      | a background plate that replaces the made one: the photo without its person, at the photo's size                                                                                                                                                                    |
 | `subject=any` | Vision's subject lift instead of its person segmentation, for a photo whose subject is an object or an animal                                                                                                                                                       |
-| `ramp=`       | the lines' fill fades from white at the cap line to this at the baseline (default `#B4B4B4`; `ramp=off`, and none with `color=`)                                                                                                                                    |
+| `ramp=`       | the lines' fill fades from white at the cap line to this at the baseline (default `#C8C8C8`; `ramp=off`, and none with `color=`)                                                                                                                                    |
 | `grade=off`   | no darker grade or vignette on the photo                                                                                                                                                                                                                            |
 | `in=`         | the entrance: `zoom` (the default: it rushes in from 1.5× and settles), `whip` (up from below), `focus` (it sharpens out of a blur, settling from 108%) or `cut`                                                                                                    |
 | `out=`        | the exit: `zoom` (the default: it rushes on to 1.6× and fades), `whip` (off to the left), `focus` (it blurs and fades) or `cut`                                                                                                                                     |
 | `blur=off`    | no motion blur                                                                                                                                                                                                                                                      |
 | `drift=`      | the camera's drift over the card, as fractions of the frame's width and height (default `-0.02,-0.015`: up and to the left, as DOAC's), at the person's depth; the plate's is kept to what leaves the frame covered                                                 |
+| `frame=`      | the crop: `full` (the whole photo) or `"x% y% w%"` of it (left, top, width). Default: framed on the person, a medium shot                                                                                                                                           |
 | `origin=`     | the zoom's centre in the frame, `origin="40% 30%"` (default: the face, else the top of the person)                                                                                                                                                                  |
 | `matte=`      | a mask image that replaces Vision's person matte: its alpha if it has one, else its luma. White is the person                                                                                                                                                       |
 | `color=`      | CSS colour of the lines (default white)                                                                                                                                                                                                                             |
@@ -81,14 +82,21 @@ clean plate. `src/tools/plate.ts` makes one per photo, kept by the image's hash 
 The layout is done once per card, in card space: the frame's pixels with the camera at rest
 (`src/compositor/photo-card-layout.ts`, constants in `CARD`).
 
-- **The crop.** The photo covers the frame. It is centred sideways on the face and set so the face sits a little
-  above the middle (`coverCrop`).
-- **The type.** Montserrat Black, all capitals, white with a soft shadow. Every line has the same cap height, from
-  15% of the frame's height down to 7% (bigger wins). A line wider than 66% of the frame shrinks on its own, down to
-  55% of the others' size (GORDON BELL under ADAM).
-- **Behind lines.** A behind line is placed where the person's matte hides 7–30% of its ink, aiming for 16%. The
+- **The crop: auto-framing.** DOAC's cards are medium shots: TYSON's face is about 17% of the frame's height,
+  its middle in the upper third, his body off the bottom edge. `coverCrop` crops and zooms the photo to the same:
+  the face 17% of the height, its middle at a third, centred sideways (constants in `FRAMING`). Without a face, the
+  person's box fills 85% of the height. The crop stays inside the image and is never narrower than 35% of it, so a
+  small face in a big photo is not blown up past that. `frame=full` keeps the whole photo; `frame="x% y% w%"`
+  names the crop (left, top, width, of the image). A wide finish-line shot (SUE_6689, a 150 px face in 3200 px)
+  becomes a waist-up shot.
+- **The type.** Montserrat Black, all capitals, tracked tight (−0.04 em, the letters nearly touching), white with a
+  soft shadow. Every line has the same cap height, from 24% of the frame's height down to 8% (bigger wins). A line
+  wider than 60% of the frame (72% for a `big=` line) shrinks on its own, down to 55% of the others' size, and a
+  line near 55% of the width (TYSON's) scores best.
+- **Behind lines.** A behind line is placed where the person's matte hides 8–28% of its ink, aiming for 16%. The
   references hide 9–26%. At most one letter of a word may be more than half hidden, and never the word's first or
-  last letter. The line's first and last letters are at most a quarter covered. It prefers to sit high, with its
+  last letter; one such letter scores better than none (TY_SON), and the less of it hidden the better. No letter
+  may be more than 90% covered. The line's first and last letters are at most a quarter covered. It prefers to sit high, with its
   middle above the face's middle, so the head or the raised arms clip it from below. TYSON's O, ANTHONY's H and
   JOSHUA's U are hidden the same way.
 - **Front lines.** A front line may not cover the face (the face box, grown by 12%). It costs to put one above the
@@ -136,7 +144,7 @@ share of it: at depth `k`, `p' = o + (p − o)·s_k + d_k`, all about the same c
   card once.
 - **The look.** The plate and the person are graded darker (exposure −0.45, contrast 1.12, saturation 0.88, the
   renderer's `look` effect) with a vignette over the plate (a still with alpha, 72% black at the corners). The lines
-  fill with a ramp from white at the cap line to `#B4B4B4` at the baseline (a text op's `gradient`).
+  fill with a ramp from white at the cap line to `#C8C8C8` at the baseline (a text op's `gradient`).
 
 ## Depth-map parallax (`depth=map`)
 
@@ -194,7 +202,8 @@ preview now shapes too (`src/commands/preview-native.ts`), so it shows cards and
 
 `~/sandbox/studio-next/projects-cards/kubecon-cards/kubecon-cards.md` is the KubeCon promo
 (`examples/kubecon-promo`) with three cards. The renders and sheets are in `~/sandbox/studio-next/share/`:
-`photo-cards-v2-720p.mp4` and `photo-cards-v2-vs-doac.jpg` (card B against TYSON / FURY, frame by frame across the
+`photo-cards-v3-720p.mp4` and `photo-cards-v3-vs-doac.jpg` (auto-framing and DOAC's type scale; v2's are
+`photo-cards-v2-720p.mp4` and `photo-cards-v2-vs-doac.jpg`) (card B against TYSON / FURY, frame by frame across the
 entrance, the hold and the exit), and `photo-cards-layered-vs-depthmap.mp4` / `.jpg` / `-detail.jpg` (card A with
 `depth=strong` against `depth=map`; the detail crops the background, where they differ). The first version's are `photo-cards-demo-720p.mp4`, `photo-cards-sheet.jpg` and
 `photo-cards-vs-doac.jpg`.
@@ -209,5 +218,7 @@ entrance, the hold and the exit), and `photo-cards-layered-vs-depthmap.mp4` / `.
 
 - **Layout at rest.** The lines are laid out with every layer at rest. With depth, what the person hides of a
   behind line changes over the hold; the layout does not check the end of the hold.
-- **The type's size.** DOAC's TYSON is about half the frame's width. Here a photo with a big face in the middle
-  leaves little room, and the lines come out smaller.
+- **A narrow head.** Behind a head alone (no raised arms), a big word loses a letter almost wholly, and a blind
+  judge read MONSTER as "MONST R". The layout prefers a letter half hidden, but on that photo it has no better
+  place at that size. Raised arms, as TYSON's, hide a letter's middle and keep its edges.
+- **No foreground.** DOAC's FURY is crossed by crowd heads in front of it. Cards here have one cut-out, the person.

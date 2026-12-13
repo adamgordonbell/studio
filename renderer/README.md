@@ -143,8 +143,8 @@ renderer would not do by default.
 `studio-preview` is the same drawing code in a window: `motion preview <project> --engine=native` (or
 `STUDIO_ENGINE=native`) compiles the project, evaluates every frame of the composition to a draw list against the
 proxies the preview reads (`out/preview.drawlist.jsonl`), and opens it. It plays in real time with the sound,
-scrubs, and follows edits: when `script.md` or the deck changes it recompiles, rewrites the list, and the window
-reloads it at the same frame.
+scrubs, and follows edits: when `script.md` or the deck changes it recompiles and updates the list, and the window
+takes the new frames in where it is, playing or not.
 
     motion preview <project> --engine=native [--preview-proxy] [--scale 0.5] [--width 800]
 
@@ -167,6 +167,20 @@ playhead (the word being said in brackets), and what the compile is doing.
   by their timestamps exactly as `decode.rs` picks them.
 - **The same draw code.** Each frame is drawn by `draw::Renderer::compose` at the composition's size (1080p), then
   scaled into the window; still images and captions come from the export's code too.
+- **An edit re-evaluates only what it changed** (`src/render/preview-list.ts`). The list stays in memory between
+  compiles. The old and new compositions are diffed: entry by entry and by index, because an op names its entry's
+  index; a continuous video layer frame by frame, by the run and segment each frame draws; a caption phrase page by
+  page. Only those frames are evaluated again, and only the lines that came out different go to the window, as
+  `preview.drawlist.patch.jsonl` (a `{"patch": {"base", "gen"}}` line and the frames). The window replaces those
+  frames in place without stopping, keeps its decoders, uploads and stills, and warms only the new frames. The whole
+  list is still written after each patch, carrying its `gen`, so the file is always what a full evaluation gives; a
+  window that missed a patch reads it. Anything outside the layers (theme, fonts, size, duration, a layer's
+  settings, the layers' order), a source's size or a mouth track evaluates everything again. `tests/preview-list.test.ts`
+  holds the incremental list to a full evaluation, frame for frame, across a sequence of edits.
+- **Sources are probed once** per file version, in the preview's process; the compile's own ffprobes are kept the
+  same way for its recompiles (`src/lib/ffprobe-memo.ts`). A compile marks the cached proxies and pre-cut sound it
+  uses by their access time, not their modification time, so a recompile no longer looks like a new file to the
+  window (it used to reopen every decoder and drop what they held, a stall of seconds under load).
 - **`--preview-proxy`** makes, once per recording, a half-size 8-bit copy with a keyframe every 6 frames
   (`src/render/preview-proxy.ts`), and decodes it in place of the recording, with the composition's crops scaled
   to it. Its picture is softer, not different. It is only for scrubbing: nothing a render reads changes. Its cost,
@@ -179,8 +193,23 @@ Measured on delivery-short (1080×1920, 112 s, captions, PiP, deck with an over 
 average 110–290, Dec 2026: playback 28.6–29.0 fps of 30 with 28–34 frames dropped in 25–30 s and no stall; the
 frame on screen is the one for the sound being heard 91% of the time (clock into the shown frame p50 13–19 ms,
 p95 42–47 ms); a random seek shows its frame in 164–181 ms (p50), a drag in 183–215 ms, a cached step in
-15–17 ms. A save of the script to the new list in place: 10.8 s (compile 6.5 s, list 4.2 s); the window swaps it
-in 21–32 ms and shows the new frame 330–410 ms later, while playing.
+15–17 ms.
+
+A save of the script to the new frame on screen, while playing (delivery-short, Dec 12 2026, same laptop, load
+average 7–60; the window's `--script` stats, `reload.shownAt`, against the time of the save):
+
+| edit | before | after |
+|---|---|---|
+| one cue (`sync 5.66` → `5.9` on a shot: 52 frames change, 1499 evaluated) | 10.6 s | 2.0 s |
+| the captions' size (`font=58` → `64`: 3315 of 3365 frames change) | 10.5 s | 2.3 s |
+
+Before, a save was a compile (~5 s), the whole list (3.5 s, most of it probing the 17 sources with ffprobe) and a reload
+that showed the first exact frame 1.7–1.8 s after the window saw the list, 1.5 s of it reopening every decoder (the
+compile had touched the proxies' mtimes). After, the recompile in the preview's process takes 1.5 s, the patch 140–290
+ms (probe 0, diff 5 ms, evaluate 110–250 ms, write 20–33 ms), and the window swaps it in 13–16 ms and shows the frame
+20–200 ms later, with no frame dropped. At load 30–130 the same edits took 14–31 s before and 2.0–4.0 s after. The first
+recompile of a session is 3–5 s: its ffprobes are not kept yet. What is left of the recompile is mostly the Descript
+check (1.2 s of 1.4 s: `descript sync-edits` asks Descript whether the cut changed, a process and a round trip).
 
 ### Frame comments
 

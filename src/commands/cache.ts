@@ -89,7 +89,11 @@ export function findDead(projectDir: string, days = 0): { dead: Dead[]; unknown:
   const cache = getDeckCacheDir(projectDir);
   const projectCache = path.dirname(cache);
   const now = Date.now();
-  const old = (p: string, ms: number) => now - statSync(p).mtimeMs > ms;
+  // used lately: written, or touched by a compile that used it (its access time, compiler/proxies.ts touch)
+  const old = (p: string, ms: number) => {
+    const s = statSync(p);
+    return now - Math.max(s.mtimeMs, s.atimeMs) > ms;
+  };
   const grace = Math.max(IN_FLIGHT_MS, days * 86_400_000);
   const videos = deckVideos(projectCache);
   const unknown = videos.filter((v) => !v.use).map((v) => v.video);

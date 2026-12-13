@@ -101,25 +101,38 @@ const NO_TEXT = new Set(["video", "pip", "audio", "mask", "stack", "img", "confe
  *  which a compile now writes out, so the first render after it re-renders the text once. */
 const fontsKey = (c: Composition) => JSON.stringify([c.fonts ?? null, c.fontFallback ?? null]);
 
-export function changedWindows(prev: Built, cur: Built): Changes {
+/** Why everything changed between two builds, or undefined when the change can be found piece by piece (also the
+ *  native preview's test before it re-evaluates only some frames, src/render/preview-list.ts). */
+export function fullChange(prev: Built, cur: Built): string | undefined {
   const p = prev.composition;
   const c = cur.composition;
-  if (p.durationMs !== c.durationMs) return { full: `duration changed (${p.durationMs} → ${c.durationMs} ms)` };
-  if (p.width !== c.width || p.height !== c.height) return { full: "size changed" };
-  if (JSON.stringify(p.theme) !== JSON.stringify(c.theme)) return { full: "theme changed" };
+  if (p.durationMs !== c.durationMs) return `duration changed (${p.durationMs} → ${c.durationMs} ms)`;
+  if (p.width !== c.width || p.height !== c.height) return "size changed";
+  if (JSON.stringify(p.theme) !== JSON.stringify(c.theme)) return "theme changed";
   // One output holds one engine's pictures. A splice of the other engine's would re-encode the whole video (the
   // two are not encoded alike), leave most of it the old engine's under a record naming the new one, and every
   // --changed after it would re-encode it all again.
   const engine = (b: Built) => b.engine ?? "remotion";
-  if (engine(prev) !== engine(cur)) return { full: `engine changed (${engine(prev)} → ${engine(cur)})` };
+  if (engine(prev) !== engine(cur)) return `engine changed (${engine(prev)} → ${engine(cur)})`;
+  const settings = (l: Composition["layers"][number]) => JSON.stringify({ ...l, entries: undefined });
+  for (const a of p.layers) {
+    const b = c.layers.find((l) => l.name === a.name);
+    if (b && settings(a) !== settings(b)) return `layer ${a.name} changed`;
+  }
+  return undefined;
+}
+
+export function changedWindows(prev: Built, cur: Built): Changes {
+  const p = prev.composition;
+  const c = cur.composition;
+  const full = fullChange(prev, cur);
+  if (full !== undefined) return { full };
 
   const windows: Window[] = [];
-  const settings = (l: Composition["layers"][number]) => JSON.stringify({ ...l, entries: undefined });
   const names = new Set([...p.layers.map((l) => l.name), ...c.layers.map((l) => l.name)]);
   for (const name of names) {
     const a = p.layers.find((l) => l.name === name);
     const b = c.layers.find((l) => l.name === name);
-    if (a && b && settings(a) !== settings(b)) return { full: `layer ${name} changed` };
     // entries only in one of the two (as a multiset)
     const count = new Map<string, number>();
     for (const e of a?.entries ?? []) count.set(JSON.stringify(e), (count.get(JSON.stringify(e)) ?? 0) + 1);

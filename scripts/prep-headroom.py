@@ -44,7 +44,7 @@ import headroom as hr  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 MATTE_SRC = ROOT / "scripts" / "person-matte.swift"
-VERSION = 1
+VERSION = 2  # 2: a frame whose seam is not cap (cut below the crown) keeps the plain band
 AW = 1920  # analysis width (the matte's)
 THREADS = "4"
 
@@ -432,6 +432,7 @@ def main() -> None:
     tpatch: list[float] = []
     tpatch_clipped: list[float] = []
     redrawn: list[int] = []
+    bad_fit: list[int] = []
     cut_by_canvas = 0
     t2 = time.time()
     pieces = [(a, b) for a, b in spans]
@@ -443,13 +444,14 @@ def main() -> None:
         if not encode:
             j = json.loads(stats.read_text())
             redrawn += j["redrawn"]
+            bad_fit += j.get("bad_fit", [])
             cut_by_canvas += j["cut_by_canvas"]
             for k, v in j["top_drawn"].items():
                 if int(k) in fit:
                     fit[int(k)]["top_drawn"] = v
             if not any(a <= k < b for k in want_shots | set(want_strip)):
                 continue  # reused as it is; with --debug, its frames are drawn again for the sheet, not encoded
-        piece = dict(redrawn=[], cut_by_canvas=0, top_drawn={})
+        piece = dict(redrawn=[], bad_fit=[], cut_by_canvas=0, top_drawn={})
         tmp = parts / f".{seg.name}"
         enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{H2}",
                                 "-r", rate, "-i", "-", "-threads", THREADS, *venc, "-f", "mp4", str(tmp)],
@@ -484,6 +486,8 @@ def main() -> None:
                     piece["redrawn"].append(k)
                     piece["cut_by_canvas"] += pinfo["cut_by_canvas"]
                     piece["top_drawn"][k] = round(pinfo["top"] * 1.0, 1)
+                elif pinfo.get("bad"):
+                    piece["bad_fit"].append(k)
                 enc.stdin.write(buf.tobytes())
             if k in want_shots or k in want_strip:
                 p = profiles[i]
@@ -502,6 +506,7 @@ def main() -> None:
         os.replace(tmp, seg)
         stats.write_text(json.dumps(piece))
         redrawn += piece["redrawn"]
+        bad_fit += piece["bad_fit"]
         cut_by_canvas += piece["cut_by_canvas"]
         for k, v in piece["top_drawn"].items():
             if k in fit:
@@ -596,8 +601,9 @@ def main() -> None:
                    "pad": args.pad if args.keep else None, "range": args.range},
         "processedMs": [ms(a, b) for a, b in spans],
         "frames": {"processed": len(at), "clipped": len(clipped), "redrawn": len(redrawn),
-                   "capCutByNewTop": cut_by_canvas, "bank": len(bank)},
+                   "capCutByNewTop": cut_by_canvas, "badFit": len(bad_fit), "bank": len(bank)},
         "redrawn": runs(redrawn),
+        "badFit": runs(bad_fit),
         "timing": {"total_s": round(el, 1), "pass1_matte_and_outline_s": round(t_matte_profile, 1),
                    "outline_ms_median": med(tprof), "fit_s": round(t_fit, 2), "pass2_s": round(t_pass2, 1),
                    "frame_ms_median": med(tpatch), "frame_ms_p95": p95(tpatch),
@@ -626,6 +632,9 @@ def main() -> None:
     if cut_by_canvas:
         print(f"  ⚠ {cut_by_canvas} frames: the cap reaches past the new top; a larger --top would show all of it",
               file=sys.stderr)
+    if bad_fit:
+        print(f"  ⚠ {len(bad_fit)} clipped frames cut below the crown (the seam is not cap): the plain band only, "
+              "no cap drawn (badFit in the record)", file=sys.stderr)
     print(f"done: {len(at)} frames ({len(redrawn)} redrawn) → {args.output} ({w}x{H2}) in {el:.0f}s; "
           f"{1000 * el / max(len(at), 1):.0f} ms a frame", file=sys.stderr)
 

@@ -26,6 +26,7 @@ import cv2
 DOME_U = 0.55       # match on rows down to this depth (in units of the cap's width)
 BANK_MAX = 240      # templates kept (evenly spaced over the unclipped frames)
 DARK = 135          # luma below which a pixel just inside the edge counts as cap
+SEAM_MID = 0.4      # the seam's middle (of its half width) that must be cap-dark for a cap to be drawn (patch)
 
 
 def head_window(matte: np.ndarray) -> tuple[int, int, int] | None:
@@ -379,6 +380,16 @@ def patch(frame: np.ndarray, matte: np.ndarray, prof: dict | None, r: dict | Non
         A[ok] /= cnt[ok, None]
         for ch in range(3):
             A[:, ch] = np.interp(cen, cen[ok], A[ok, ch])
+    # a bad fit: the seam's middle is light, not cap (the head so close to the lens that the frame's top cuts below
+    # the crown, through the forehead under the brim). A cap coloured from it is a skin-coloured, streaked block:
+    # the frame keeps the plain band (info["bad"], counted in the record).
+    mid = np.abs(cen) < SEAM_MID
+    luma_mid = float((A[mid] @ np.array([0.114, 0.587, 0.299], np.float32)).mean())
+    if luma_mid >= DARK:
+        info.pop("top", None)
+        info.pop("cut_by_canvas", None)
+        info["bad"] = "seam"
+        return col, al, fw, info
     g256 = np.linspace(-1.5, 1.5, 256)
     Alut = np.stack([np.interp(g256, cen, A[:, ch]) for ch in range(3)], -1).astype(np.float32)
     base = Alut[np.clip(((v + 1.5) / 3 * 255).astype(np.int32), 0, 255)]

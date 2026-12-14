@@ -31,7 +31,7 @@ layout doesn't need it.
   inside the cap, where the drawn cap is feathered in. Encoded as `prep whiten` encodes: hardware HEVC (q 80 on
   Apple Silicon; an Intel Mac's VideoToolbox has no constant quality, so 60 Mb/s), or `--x264`.
 - **`OUTPUT.headroom.json`**: the source (path, size, mtime), the settings, `sourceRect` (where the source sits in
-  the output), the frames processed, clipped and redrawn (as runs), the fit per frame (`top_raw`, the smoothed `top`,
+  the output), the frames processed, clipped, redrawn and `badFit` (as runs; below), the fit per frame (`top_raw`, the smoothed `top`,
   `top_drawn`, the cap's width `W`, the match error and the template frames, in px of the source frame, negative
   above it), timings, and the argv that made it.
 - **`OUTPUT.keeps.json`** with `--keep`: the ranges processed and the argv, with `script: scripts/prep-headroom.py`.
@@ -139,6 +139,11 @@ frames fast) and its own matte of the stretches it uses, as for any recording.
   reaches past the new top is cut by it; the run warns how many frames, and a larger `--top` fixes it.
 - **Three-quarter turns.** Roll follows the visible lean; yaw only through the nearest template, so a strong turn the
   bank has not seen gets a too-symmetric dome.
+- **Cut below the crown.** With the head close to the lens the frame's top can cut through the forehead under
+  the brim, so the seam's middle is skin, not cap. No cap can be coloured from it (it drew a skin-coloured,
+  streaked block): a clipped frame whose seam is light in its middle 40% (luma ≥ 135) keeps the plain band, no cap
+  drawn. The record counts them (`frames.badFit`, and `badFit` as runs) and the run warns. Temporal showcase,
+  1816–1821 s and 2042 s.
 - **The head only.** A raised hand or another person clipped by the top is not completed; only the region found as
   the head is.
 - **Black outside the cut** with `--keep`, as `prep whiten --keep`. A take both whitened and given headroom (whiten

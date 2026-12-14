@@ -150,11 +150,17 @@ collages, parallax, photo cards from video, freeze cards.
 
 - **Fallback.** `person-matte`, `person-matte-still` and `subject-lift` check every mask Vision gives them. On
   noise, or when the mask is empty and the safe device finds a person in the same frame (checked on the first three
-  empty frames of a run), they make it again on the safe device, and the rest of the run there: the CPU, or for
-  subject lift, which Vision offers no CPU for, a low-power GPU (the Intel UHD 630). Studio prints one line,
-  `⚠ Person matte of head.mp4: Apple Vision on the GPU gave noise, not a matte; made again on the CPU`, and keeps
-  to the safe device until the next reboot (`~/.cache/studio/vision-gpu-noise` holds the boot time).
-  `STUDIO_VISION_DEVICE=safe` starts there.
+  empty frames of a run), they make it again on the safe device, and the rest of the run there: a low-power GPU
+  (the Intel UHD 630 on this Mac), else the CPU. The Intel's masks are the CPU's to the pixel (IoU 1.000 at the
+  binary threshold, the same on every run) and come about 2× faster at `.balanced`, 4× at `.accurate`, once its
+  kernels are compiled (a few seconds, once). The safe device is checked too: when it gives noise as well, the CPU
+  takes over, the last resort. Studio prints one line,
+  `⚠ Person matte of head.mp4: Apple Vision on the GPU gave noise, not a matte; made again on Intel(R) UHD Graphics 630`,
+  and keeps to the safe device until the next reboot (`~/.cache/studio/vision-gpu-noise` holds the boot's id,
+  `kern.bootsessionuuid`; `kern.boottime`, used before, drifts during the day, and each drift made Studio try the
+  bad GPU again). `STUDIO_VISION_DEVICE=safe` starts there. The fault underneath (2026-12-13): Metal Performance
+  Shaders' fp32 matrix multiply gives wrong rows on the AMD Radeon Pro 5500M after a thermal power-off; fp16, conv
+  and rendering are fine, and the Intel GPU is not affected.
 - **Cached mattes.** Each chunk in a matte index records the check it passed (`checked`). A chunk without it is
   checked once (six frames); a chunk of noise is dropped, its file deleted and its stretches taken out of the index,
   so the next compile makes them again. An empty chunk cannot be told from a stretch with nobody in it, so a cached

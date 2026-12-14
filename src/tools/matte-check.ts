@@ -4,8 +4,8 @@
 // shows through it. (The helpers catch an empty mask by asking the safe device about the same frame; a cached one
 // cannot be told from a stretch with nobody in it, so only noise is checked here.) The Swift
 // helpers (scripts/person-matte.swift, person-matte-still.swift, subject-lift.swift) check each mask Vision gives
-// them and make it again on a safe device (the CPU; for subject lift, which has no CPU path, a low-power GPU), and
-// say so. This is the same measure in TypeScript, for a matte already made (a video matte's sidecar from before the
+// them and make it again on a safe device (a low-power GPU, the Intel UHD 630 here, whose masks match the CPU's and
+// come about twice as fast; the CPU when there is none, or when it gave noise too), and say so. This is the same measure in TypeScript, for a matte already made (a video matte's sidecar from before the
 // check, or anything the helper missed), and what Studio has learned about the GPU, kept until the next reboot.
 //
 // The measure: average the matte down to CHECK_W × CHECK_H and count its connected regions (4-neighbour, 4 px or
@@ -105,10 +105,14 @@ const markerFile = () => path.join(os.homedir(), ".cache", "studio", "vision-gpu
 
 let learned: boolean | undefined;
 
-/** When this boot started, as the system says: what Studio learned about the GPU holds until it changes. */
+/**
+ * This boot's id: what Studio learned about the GPU holds until it changes. `kern.bootsessionuuid` is fixed for the
+ * boot and matches the system log's boot id; `kern.boottime`, used before, drifts (its seconds and microseconds move
+ * during the day), and every drift made Studio forget and try the bad GPU again.
+ */
 function bootTime(): string {
   try {
-    return execFileSync("sysctl", ["-n", "kern.boottime"], { encoding: "utf-8" }).trim();
+    return execFileSync("sysctl", ["-n", "kern.bootsessionuuid"], { encoding: "utf-8" }).trim();
   } catch {
     return "";
   }

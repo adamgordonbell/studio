@@ -40,6 +40,8 @@ var crf = 18
 var quality = VNGeneratePersonSegmentationRequest.QualityLevel.accurate
 var ranges: [(Double, Double)] = []
 var safe = false
+/// the safe device gave noise too: the CPU from then on
+var cpuFirst = false
 while !args.isEmpty {
     let flag = args.removeFirst()
     guard let value = args.first else { fail("\(flag) wants a value") }
@@ -71,10 +73,10 @@ if outPath.isEmpty { fail("--out <matte.mp4> is required") }
 // Some GPUs (an AMD Radeon Pro 5500M, after a reboot) make Vision return noise: blocky black and white with no
 // shape, or sparse speckle. A mask is averaged down to 384 × 216 and its connected regions of 4 px or more, on and
 // off, counted at half coverage and at an eighth: a person and the background are 2 to 9, noise is over 100. Over
-// NOISE_REGIONS is noise, and the request is made again on the safe device: the CPU, or where Vision offers none
-// (subject lift) a low-power GPU. The same GPU at .fast returned an empty mask instead: an empty mask from the
-// default device is made again on the safe one, and when that finds a person (PERSON_COVER of the frame), the
-// default device was wrong.
+// NOISE_REGIONS is noise, and the request is made again on the safe device: a low-power GPU (the Intel UHD 630,
+// whose masks match the CPU's and come about 2x faster), else the CPU; when that gives noise too, the CPU. The
+// same GPU at .fast returned an empty mask instead: an empty mask from the default device is made again on the
+// safe one, and when that finds a person (PERSON_COVER of the frame), the default device was wrong.
 let NOISE_REGIONS = 40
 let PERSON_COVER = 0.005
 
@@ -136,13 +138,16 @@ func maskCheck(_ pb: CVPixelBuffer) -> (regions: Int, cover: Double) {
     return (max(regions(small, cw, ch, 128), regions(small, cw, ch, 32)), cover)
 }
 
-/// Put `req` on the safe device: the CPU, else a low-power GPU, else the last device Vision lists. Its name.
+/// Put `req` on the safe device: a low-power GPU (the Intel UHD 630 on this Mac: masks identical to the CPU's, about
+/// 2× faster), else the CPU, else the last device Vision lists; with `cpu`, the CPU first (the last resort, when the
+/// low-power GPU gave noise too). Its name.
 @discardableResult
-func useSafeDevice(_ req: VNRequest) -> String {
+func useSafeDevice(_ req: VNRequest, cpu: Bool = false) -> String {
     if #available(macOS 14.0, *), let devs = try? req.supportedComputeStageDevices[.main], !devs.isEmpty {
-        var pick: MLComputeDevice?
-        for d in devs { if case .cpu = d { pick = d } }
-        if pick == nil { for d in devs { if case .gpu(let g) = d, g.metalDevice.isLowPower { pick = d } } }
+        let pick: MLComputeDevice?
+        let lowPower = devs.first { if case .gpu(let g) = $0 { return g.metalDevice.isLowPower } else { return false } }
+        let onCPU = devs.first { if case .cpu = $0 { return true } else { return false } }
+        pick = cpu ? (onCPU ?? lowPower) : (lowPower ?? onCPU)
         let d = pick ?? devs.last!
         req.setComputeDevice(d, for: .main)
         switch d {
@@ -310,7 +315,7 @@ func run(_ from: Double?, _ to: Double?) {
         let r = VNGeneratePersonSegmentationRequest()
         r.qualityLevel = quality
         r.outputPixelFormat = kCVPixelFormatType_OneComponent8
-        if safe { device = useSafeDevice(r) }
+        if safe { device = useSafeDevice(r, cpu: cpuFirst) }
         return r
     }
     var seq = VNSequenceRequestHandler()
@@ -353,6 +358,14 @@ func run(_ from: Double?, _ to: Double?) {
             // the default device was wrong: this frame and the rest of the run on the safe one
             safe = true
             fallback = true
+            seq = VNSequenceRequestHandler()
+            req = request()
+            do { try seq.perform([req], on: buffer) } catch { fail("Vision: \(error)") }
+            mask = req.results?.first?.pixelBuffer
+        }
+        if wrong && device != "cpu", let m = mask, maskCheck(m).regions > NOISE_REGIONS {
+            // the low-power GPU gave noise too: the CPU, the last resort, for this frame and the rest of the run
+            cpuFirst = true
             seq = VNSequenceRequestHandler()
             req = request()
             do { try seq.perform([req], on: buffer) } catch { fail("Vision: \(error)") }

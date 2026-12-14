@@ -271,12 +271,25 @@ function pickEngine(asked: Engine | undefined, composition: Composition, o: Choo
 const crfFor = (fast: boolean | undefined): number => (fast ? 18 : 14);
 
 /**
- * $STUDIO_ENCODER (x264 | vt | lossless) and $STUDIO_DECODE (ffmpeg | vt), passed to studio-render as given. On
- * Apple silicon `vt` encode is ~30% faster than x264 and leaves the CPU free (M5 Pro, 1080x1920: 76 → 98 fps,
- * ffmpeg 9 cores → 1, SSIM 0.993 against crf 14); unset keeps the renderer's defaults.
+ * The final encode's encoder: $STUDIO_ENCODER (x264 | vt | lossless), else VideoToolbox on Apple silicon and x264
+ * elsewhere. On an M5 Pro, `vt` against x264 crf 14: a 4K render 22 → 15 s, a --range splice 11 → 4 s (a keyframe
+ * every 0.4 s, so a range barely widens), the CPU left free; SSIM 0.994 against the x264 render, files ~45% larger
+ * at 4K. STUDIO_ENCODER=x264 for x264's smaller file. A splice into an output made with the other encoder re-encodes
+ * once (./splice.ts compares the streams). $STUDIO_DECODE (ffmpeg | vt) picks studio-render's decoder.
  */
+export function encoderFor(
+  env: NodeJS.ProcessEnv = process.env,
+  platform = process.platform,
+  arch = process.arch,
+): string {
+  const set = env.STUDIO_ENCODER;
+  if (set) return set; // "" is not set
+  return platform === "darwin" && arch === "arm64" ? "vt" : "x264";
+}
+
 const codecArgs = (env: NodeJS.ProcessEnv = process.env): string[] => [
-  ...(env.STUDIO_ENCODER ? ["--encoder", env.STUDIO_ENCODER] : []),
+  "--encoder",
+  encoderFor(env),
   ...(env.STUDIO_DECODE ? ["--decode", env.STUDIO_DECODE] : []),
 ];
 

@@ -30,10 +30,26 @@ function stagesOf(file) {
   } catch {
     return {};
   }
-  const out = {};
+  // A stage's time is the union of its spans: a span and the same-named one inside it (render's span around its
+  // `$ studio-render` process) count once.
+  const spans = {};
   for (const e of events) {
     if (e.tid !== 0 && e.cat === "process") continue; // background subprocesses overlap the main track
-    if (STAGES.includes(e.name)) out[e.name] = (out[e.name] ?? 0) + e.dur / 1e6;
+    if (STAGES.includes(e.name)) (spans[e.name] ??= []).push([e.ts, e.ts + e.dur]);
+  }
+  const out = {};
+  for (const [name, list] of Object.entries(spans)) {
+    list.sort((a, b) => a[0] - b[0]);
+    let total = 0;
+    let [s, end] = list[0];
+    for (const [a, b] of list.slice(1)) {
+      if (a <= end) end = Math.max(end, b);
+      else {
+        total += end - s;
+        [s, end] = [a, b];
+      }
+    }
+    out[name] = (total + end - s) / 1e6;
   }
   for (const k of Object.keys(out)) out[k] = Math.round(out[k] * 10) / 10;
   return out;

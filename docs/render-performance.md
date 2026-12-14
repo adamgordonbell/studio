@@ -49,7 +49,7 @@ The Remotion renderer plays video with `<Video>` from `@remotion/media` (WebCode
 
 **The full-quality render.** From a 4K take on the laptop: about 1.8× real time for a 1080p output and about 4.9× for a 4K output. A 4K HEVC recording is slower: `<Video>` cannot decode HEVC in a render and falls back to `<OffthreadVideo>` (`morph`, 40 s: 88 s from the recording against 37 s from its proxy). Re-encode an HEVC take to h264 if it comes up.
 
-**Picture.** Fine detail kept on a 4K 30 Mbps desk take's full frame, punch-in and slow zoom (`scripts/quality-bench.py --fixture <project>`, against the same render with the lossy steps taken out): 96 / 95 / 95%. The final encode is x264 crf 14 with either engine (18, Remotion's default, for `--fast`). Run the bench after changing an encode setting.
+**Picture.** Fine detail kept on a 4K 30 Mbps desk take's full frame, punch-in and slow zoom (`scripts/quality-bench.py --fixture <project>`, against the same render with the lossy steps taken out): 96 / 95 / 95%. The final encode is x264 crf 14 with either engine (18, Remotion's default, for `--fast`), except a native render on Apple silicon, which encodes with VideoToolbox (`h264_videotoolbox` at w × h × 6 bit/s, a keyframe every 0.4 s): on an M5 Pro a 4K render 22 → 15 s and a `--range` splice 11 → 4 s, SSIM 0.994 / PSNR 51.7 dB against the x264 render, the file ~45% larger at 4K. `STUDIO_ENCODER=x264` puts x264 back. Run the bench after changing an encode setting.
 
 **Grade.** The grade filter (`feComponentTransfer`) costs about 15% on a full-quality render from a 4K recording (10 s: 13.8 → 15.9 s) and 0.6 s per 10 s of `--fast`.
 

@@ -57,6 +57,11 @@ impl Stats {
         self.play_from = Some(Instant::now());
         self.last = None;
     }
+    /// Seconds played so far, the stretch still playing included: `stats` taken mid-play (the bench's
+    /// `play; wait 10000; stats`) would otherwise see 0 s and report presented / 1 ms as the fps.
+    pub fn played_s(&self) -> f64 {
+        self.play_s + self.play_from.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0)
+    }
     pub fn end_play(&mut self) {
         if let Some(t) = self.play_from.take() {
             self.play_s += t.elapsed().as_secs_f64();
@@ -108,8 +113,8 @@ pub fn report(app: &App) -> serde_json::Value {
         "frames": app.len(), "startupMs": r1(s.startup_ms), "warmMs": r1(s.warm_ms), "warmKinds": s.warm_kinds,
         "audioReadyMs": r1(s.audio_ready_ms), "audioDevice": app.audio.device, "outputLatencyMs": r1(app.audio.latency_ms()),
         "play": {
-            "seconds": r1(s.play_s), "presented": s.presented, "dropped": s.dropped, "stale": s.stale, "catchUps": s.catch_ups,
-            "fps": r1(s.presented as f64 / s.play_s.max(1e-3)),
+            "seconds": r1(s.played_s()), "presented": s.presented, "dropped": s.dropped, "stale": s.stale, "catchUps": s.catch_ups,
+            "fps": r1(s.presented as f64 / s.played_s().max(1e-3)),
             "intervalMs": summary(&s.intervals), "drawMs": summary(&s.draw_ms), "presentMs": summary(&s.present_ms),
             "uploadMs": summary(&s.upload_ms),
             // where the audio clock was, relative to the start of the frame on screen, when it was presented

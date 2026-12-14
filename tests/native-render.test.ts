@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   chooseEngine,
+  encoderFor,
   findCargo,
   cargoEnv,
   nativeBinary,
@@ -297,5 +298,18 @@ describe("the cargo that builds the renderer", () => {
     });
     expect(logs).toEqual([expect.stringMatching(/building it once with \/h\/.cargo\/bin\/cargo/)]);
     rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("encoderFor", () => {
+  it("is VideoToolbox on Apple silicon and x264 elsewhere", () => {
+    expect(encoderFor({}, "darwin", "arm64")).toBe("vt");
+    expect(encoderFor({}, "darwin", "x64")).toBe("x264");
+    expect(encoderFor({}, "linux", "x64")).toBe("x264");
+  });
+  it("takes $STUDIO_ENCODER over the default; an empty one is not set", () => {
+    expect(encoderFor({ STUDIO_ENCODER: "x264" }, "darwin", "arm64")).toBe("x264");
+    expect(encoderFor({ STUDIO_ENCODER: "vt" }, "linux", "x64")).toBe("vt");
+    expect(encoderFor({ STUDIO_ENCODER: "" }, "darwin", "arm64")).toBe("vt");
   });
 });

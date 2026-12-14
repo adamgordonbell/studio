@@ -184,7 +184,11 @@ rustv=$( (cd "$ROOT/renderer" && { [ -x "$HOME/.cargo/bin/rustc" ] && "$HOME/.ca
 ffv=$(ffmpeg -version 2>/dev/null | awk 'NR==1 {print $3}')
 power=$(pmset -g batt 2>/dev/null | awk -F"'" 'NR==1 {print $2}')
 commit=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)
-MACHINE="$cpu, ${pcores}c/${lcores}t, ${ram} GB, GPU ${gpu:-?}, macOS $macos, Node $nodev, rustc ${rustv:-none}, ffmpeg ${ffv:-none}"
+# the native render's encoder, as src/render/native.ts encoderFor picks it: $STUDIO_ENCODER (here or in the key
+# file), else VideoToolbox on Apple silicon, x264 elsewhere. It moves the render cases by a third.
+enc=${STUDIO_ENCODER:-$(grep -h '^STUDIO_ENCODER=' "${STUDIO_ENV_FILE:-$HOME/.config/studio/.env}" 2>/dev/null | tail -1 | cut -d= -f2)}
+[ -n "$enc" ] || { [ "$(uname)-$(uname -m)" = Darwin-arm64 ] && enc=vt || enc=x264; }
+MACHINE="$cpu, ${pcores}c/${lcores}t, ${ram} GB, GPU ${gpu:-?}, macOS $macos, Node $nodev, rustc ${rustv:-none}, ffmpeg ${ffv:-none}, encoder $enc"
 echo "Studio bench $STAMP at $commit"
 echo "machine: $MACHINE${power:+ ($power)}"
 echo "cases:$ordered"
@@ -232,6 +236,12 @@ for n in $ordered; do
       command -v swift >/dev/null || { skip $n "no swift (Xcode command line tools): Vision runs through it"; continue; }
       timed $n 3600 motion "$KP" kubecon-masked analyse "$KP"
       dev=$(find "$KP/out" -name '*.json' -path '*analysis*' -exec grep -ho '"device": *"[^"]*"' {} + 2>/dev/null | sort -u | sed 's/.*: *"//; s/"//' | paste -sd, -)
+      # The analysis JSON does not keep the device: read the log, where a fallback off the GPU is always announced
+      if [ -z "$dev" ] && grep -q "Apple Vision" "$RUN/$n.log"; then
+        if grep -q "gave noise, not a matte; made again on" "$RUN/$n.log"; then
+          dev=$(grep -o "made again on [^ (]*\( CPU\)\{0,1\}" "$RUN/$n.log" | head -1 | sed 's/made again on //')
+        else dev="the GPU"; fi
+      fi
       finish $n "Vision on ${dev:-?}" "{\"device\": \"${dev:-}\"}" ;;
     render-vertical)
       [ -d "$VT/out" ] || { skip $n "deck-capture did not run"; continue; }

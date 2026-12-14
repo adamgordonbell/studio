@@ -11,9 +11,21 @@ setup:
     npx lefthook install
 
 # The Python side (scripts/*.py: face detection, masks, lip sync, frame use): a venv at .venv
+# Python 3.12: MediaPipe has no wheel for Intel Macs on 3.13 (requirements.txt). uv fetches a 3.12 when there is
+# none; without uv, python3.12 has to be installed. Ends by importing every package, so a venv that is missing
+# one fails here and not in the middle of a compile.
 setup-python:
-    python3 -m venv .venv
-    .venv/bin/pip install -q -r requirements.txt
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v uv >/dev/null; then
+      uv venv --quiet --clear --seed --python 3.12 .venv
+      uv pip install --quiet --python .venv/bin/python -r requirements.txt
+    else
+      py=$(command -v python3.12) || { echo "setup-python: needs uv (https://docs.astral.sh/uv/) or python3.12" >&2; exit 1; }
+      "$py" -m venv --clear .venv
+      .venv/bin/pip install -q -r requirements.txt
+    fi
+    .venv/bin/python -c "import cv2, mediapipe, numpy, PIL, scipy; print('setup-python: .venv ready (Python', __import__('sys').version.split()[0] + ', mediapipe', mediapipe.__version__ + ')')"
 
 typecheck:
     npx tsc --noEmit

@@ -122,6 +122,8 @@ pub struct App {
     pub drag_to: Option<usize>,
     lead_until: usize,
     stale_run: u32,
+    /// this play run, for the line logged when it stops (see `log_play_run`)
+    run: PlayRun,
     last_grain: Instant,
     pub note: Option<String>,
     pub comments: u32,
@@ -196,6 +198,7 @@ impl App {
             drag_to: None,
             lead_until: 0,
             stale_run: 0,
+            run: PlayRun::default(),
             last_grain: Instant::now(),
             note: None,
             comments: 0,
@@ -483,11 +486,46 @@ impl App {
 
     // ---- transport ----
 
+    /// One stderr line per play run, so a stutter can be told from the video itself: how long it played, frames shown,
+    /// dropped (and where, as composition frames), shown late (a neighbouring picture), catch-ups, and the load average.
+    fn log_play_run(&mut self) {
+        let r = &self.run;
+        let Some(t0) = r.t0 else { return };
+        let secs = t0.elapsed().as_secs_f64();
+        let shown = self.stats.presented - r.presented0;
+        let dropped = self.stats.dropped - r.dropped0;
+        let stale = self.stats.stale - r.stale0;
+        let catch_ups = self.stats.catch_ups - r.catch_ups0;
+        let fps = if secs > 0.0 { shown as f64 / secs } else { 0.0 };
+        let first = self.list.frames.get(r.from).map(|f| f.frame).unwrap_or(0);
+        let last = self.list.frames.get(self.cur).map(|f| f.frame).unwrap_or(0);
+        let at = if r.drops.is_empty() {
+            String::new()
+        } else {
+            let mut v: Vec<String> = r.drops.iter().take(12).map(|(f, n)| format!("{f}+{n}")).collect();
+            if r.drops.len() > 12 {
+                v.push(format!("… {} more", r.drops.len() - 12));
+            }
+            format!("  at {}", v.join(" "))
+        };
+        let mut load = [0f64; 3];
+        let load = if unsafe { libc::getloadavg(load.as_mut_ptr(), 3) } == 3 {
+            format!("  load {:.1} {:.1} {:.1}", load[0], load[1], load[2])
+        } else {
+            String::new()
+        };
+        eprintln!(
+            "▶ play f{first}–f{last} {secs:.1}s: {shown} shown ({fps:.1} fps), dropped {dropped}, late {stale}, catch-ups {catch_ups}{load}{at}"
+        );
+        self.run = PlayRun::default();
+    }
+
     pub fn toggle_play(&mut self) {
         if self.playing {
             self.playing = false;
             self.audio.pause();
             self.stats.end_play();
+            self.log_play_run();
         } else {
             if self.cur + 1 >= self.len() {
                 self.cur = 0;
@@ -497,6 +535,7 @@ impl App {
             self.stale_run = 0;
             self.playing = true;
             self.stats.start_play();
+            self.run = PlayRun::start(self.cur, &self.stats);
             self.plan(self.cur..self.cur + AHEAD_PLAY);
             self.audio.play(self.ms(self.cur));
         }
@@ -888,6 +927,7 @@ impl App {
             } else if idx != self.cur {
                 if idx > self.cur + 1 {
                     self.stats.dropped += (idx - self.cur - 1) as u64; // behind: skip, never stall the sound
+                    self.run.drop_at(self.list.frames[self.cur + 1].frame as u64, (idx - self.cur - 1) as u64);
                 }
                 self.cur = idx;
                 // behind three frames running: aim the decoders ahead of the clock and hold the picture until the
@@ -1222,4 +1262,40 @@ fn grey(
         greys.insert(key.clone(), img);
     }
     greys.get(&key).cloned()
+}
+
+/// The counters at the start of a play run and where it dropped frames, for `log_play_run`.
+#[derive(Default)]
+struct PlayRun {
+    t0: Option<Instant>,
+    from: usize,
+    presented0: u64,
+    dropped0: u64,
+    stale0: u64,
+    catch_ups0: u64,
+    /// (first skipped composition frame, how many), merged when they run on
+    drops: Vec<(u64, u64)>,
+}
+
+impl PlayRun {
+    fn start(from: usize, s: &Stats) -> Self {
+        PlayRun {
+            t0: Some(Instant::now()),
+            from,
+            presented0: s.presented,
+            dropped0: s.dropped,
+            stale0: s.stale,
+            catch_ups0: s.catch_ups,
+            drops: Vec::new(),
+        }
+    }
+    fn drop_at(&mut self, frame: u64, n: u64) {
+        if let Some((f, m)) = self.drops.last_mut() {
+            if *f + *m + 3 >= frame {
+                *m += n;
+                return;
+            }
+        }
+        self.drops.push((frame, n));
+    }
 }

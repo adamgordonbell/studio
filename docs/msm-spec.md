@@ -103,7 +103,7 @@ A slide can be named in its frontmatter (`name: agenda`), and its clicks too (`s
 - A paragraph with a written `click` or `step` cue is left exactly as written: use that where a bold phrase should not click, or one phrase should click twice.
 
 - **Timing is the anchor's.** A deck cue fires 0.15 s before its word (the default `pad=-0.15`, so the slide has changed by the time the word is heard); `pad=` overrides it like any verb's. A bare `> click` or `> slide 7` under a phrase (no `[n]:`) fires at the next phrase's first word. `> offset` moves deck cues with everything else.
-- **Order is time order.** Cues apply in the order they fire, after pad, so a `pad` that pulls a click in front of an earlier one moves it there. Cues that fire in the same instant collapse into the state they end in.
+- **Order is time order.** Cues apply in the order they fire, after pad, so a `pad` that pulls a click in front of an earlier one moves it there. Cues that fire in the same instant collapse into the state they end in. Two cues that fire less than 0.15 s apart but not together are a compile warning (`deck-cue-collapsed`): the first build would show for a frame or two. It is usually a written `[n]: click` landing on the word next to a bold auto-click (`**run** **more**`); merge the anchor (`**run more**`) or move the cue to its word.
 - **On the cut to the deck**, a deck cue on the same word fires just before the cut, so the deck opens already on that state. `settle=no` fires it on its word instead.
 - **More than one deck** needs `deck=<name>` on every cue.
 - **`query=`** is appended to the deck URL, for switches a deck reads itself (e.g. `nocap`, for a deck that draws its own caption bar and can hide it).

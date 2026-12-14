@@ -4,7 +4,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { isDeckSrc } from "../deck/materialize";
+import { deckIndex, isDeckSrc } from "../deck/materialize";
+import { collapsedDeckCues } from "../deck/cue-lint";
 import { getDeckCacheDir, getOutDir } from "../paths";
 import { loadScript } from "../project";
 import path from "node:path";
@@ -41,6 +42,18 @@ export function cmdLint(args: string[]): void {
     timeline.actions,
     faces,
     faceCover(composition, timeline, faces, script, projectDir),
+  );
+  const decks = script.ast.videos.filter((v) => isDeckSrc(v.src));
+  warnings.push(
+    ...collapsedDeckCues(
+      timeline.actions,
+      decks.map((v) => v.name ?? "default"),
+      (name) => {
+        const vd = decks.find((v) => (v.name ?? "default") === name);
+        return vd ? deckIndex(path.resolve(projectDir, vd.src)) : undefined;
+      },
+      { tokens: timeline.tokens },
+    ),
   );
   if (json) console.log(JSON.stringify({ composition: warnings }));
   else if (warnings.length) {

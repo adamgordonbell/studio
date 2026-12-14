@@ -83,6 +83,7 @@ The compiler stamps each with its anchor's time and passes it through as an acti
 
 - Deck cues apply in time order (after `pad`), not script order; cues on the same instant apply in script order. A `click` is relative, so two clicks commute; only a `slide` next to a `click` depends on order. A `slide` may go backwards in the deck.
 - A `click` past the slide's last click is an error naming the slide and its click count (read from the built deck).
+- Two cues of one deck that fire under 0.15 s apart (`COLLAPSE_MS`, `src/deck/cue-lint.ts`), after pad and the settle before a cut, are a warning in compile and `motion lint` (`deck-cue-collapsed`): at 30 fps the first state is on screen for four frames or fewer. 0.22 s between clicks is the shortest measured that reads as two builds. Cues on the same instant are not warned about (they fold into one state on purpose), nor is a click just after its own slide arrives: it builds while the slide is still coming in.
 - An anchor whose word was cut fails compile the way every anchor does today. This is the property the whole design exists for.
 
 ### The deck advances whether or not it is showing

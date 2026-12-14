@@ -49,6 +49,7 @@ import { deckSceneDefaults } from "./deck/scene-defaults";
 import { deckSfx } from "./deck/sfx";
 import { attachDeckBehind, attachDeckOver, behindFileFor, layRegionPips, overFileFor } from "./deck/over";
 import { attachDeckClips, clipsIn, type PlacedClip } from "./deck/clip";
+import { collapsedDeckCues } from "./deck/cue-lint";
 
 /** `shot <deck>` sits above the PiP (9), below the mask (10). */
 const DECK_SHOT_Z = 9.5;
@@ -763,8 +764,20 @@ function compilePipeline(
   // the font files the text is drawn in, with their hashes (docs/fonts.md)
   Object.assign(composition, resolveFonts(projectDir));
 
-  // Lint composition for timing conflicts
+  // Lint composition for timing conflicts, and deck cues that fire too close together to be seen
   const warnings = lintComposition(composition, timeline.actions, faceSamplesMap);
+  if (decks.length)
+    warnings.push(
+      ...collapsedDeckCues(
+        timeline.actions,
+        deckNames,
+        (name) => {
+          const vd = decks.find((v) => (v.name ?? "default") === name);
+          return vd ? deckIndex(path.resolve(projectDir, vd.src)) : undefined;
+        },
+        { tokens: timeline.tokens },
+      ),
+    );
   if (warnings.length > 0) {
     console.warn(`\n⚠ ${warnings.length} composition warning(s):`);
     for (const w of warnings) {

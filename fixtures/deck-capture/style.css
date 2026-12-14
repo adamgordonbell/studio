@@ -1,0 +1,4 @@
+/* The fixture's text is Montserrat. Load Studio's bundled copy rather than the machine's, so the reference
+   frames do not depend on what fonts the Mac has installed (src/renderer/fonts; SIL OFL). */
+@font-face { font-family: Montserrat; font-weight: 700; src: url("/fonts/Montserrat-Bold.ttf") format("truetype"); }
+@font-face { font-family: Montserrat; font-weight: 900; src: url("/fonts/Montserrat-Black.ttf") format("truetype"); }

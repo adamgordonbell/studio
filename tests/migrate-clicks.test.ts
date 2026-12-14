@@ -86,6 +86,13 @@ describe("migrate-clicks", () => {
     expect(clickDiffs(at(1000), at(1040))).toEqual(["deck d, state 2: was 1:1 at 1.000s, now 1:1 at 1.040s"]);
   });
 
+  it("converts a range phrase by its first word", () => {
+    const script = HEADER + "So **Alice is on** the **site**\n> [2]: slide shop\n";
+    expect(boldClicksToItalic(script, [{ row: 0, anchor: 1, word: "Alice is on" }]).script).toBe(
+      HEADER + "So _Alice is on_ the **site**\n> [2]: slide shop\n",
+    );
+  });
+
   it("won't convert an anchor that isn't the bold phrase the compile clicked on", () => {
     expect(() => boldClicksToItalic(SCRIPT, [{ row: 0, anchor: 2, word: "Alice" }])).toThrow(MigrateClicksError);
   });

@@ -25,7 +25,7 @@ export const SAME_CLICK_MS = 1000 / FPS;
 
 export class MigrateClicksError extends Error {}
 
-/** A bold phrase that clicked: its paragraph (0-based, AST order), its `[n]`, and its first word */
+/** A bold phrase that clicked: its paragraph (0-based, AST order), its `[n]`, and its words */
 export interface BoldClick {
   row: number;
   anchor: number;
@@ -43,6 +43,7 @@ export type ClickCompiler = (
 export interface Converted {
   /** 1-based line of the phrase's first word */
   line: number;
+  /** the phrase */
   word: string;
 }
 
@@ -73,7 +74,8 @@ export function boldClicksToItalic(script: string, clicks: BoldClick[]): { scrip
       if (!a)
         throw new MigrateClicksError(`${where}: the compile clicked on [${c.anchor}] "${c.word}", not in the text`);
       const first = layout.words[a.firstWord].text;
-      if (a.kind !== "bold" || normalizeWord(first) !== normalizeWord(c.word))
+      // a range anchor's word is its whole phrase ("the logs"): its first word is the one to match
+      if (a.kind !== "bold" || normalizeWord(first) !== normalizeWord(c.word.split(/\s+/)[0]))
         throw new MigrateClicksError(
           `${where}: the compile clicked on [${c.anchor}] "${c.word}", but that anchor is the ${a.kind} "${first}"`,
         );

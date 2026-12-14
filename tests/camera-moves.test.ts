@@ -296,7 +296,7 @@ describe("exits", () => {
 });
 
 describe("framing", () => {
-  const face = { x: 0.466, y: 0.21, width: 0.178, height: 0.316 };
+  const face = { x: 0.466, y: 0.3, width: 0.178, height: 0.316 };
   const props = (track: ZoomSegment[], camera?: CameraDirective) => ({
     zoomSegments: track,
     faceBounds: face,
@@ -312,7 +312,7 @@ describe("framing", () => {
     );
     const c = fullFrameCamera(props(track, cam("push")), 5000, undefined);
     expect(c.originX).toBeCloseTo(55.5);
-    expect(c.originY).toBeCloseTo(30.48);
+    expect(c.originY).toBeCloseTo(39.48);
     // held past its window: the static camera's centre 40% must not take over before the cut
     const held = fullFrameCamera(props(track, cam("static")), 12_000, undefined);
     expect([held.originX, held.originY]).toEqual([c.originX, c.originY]);
@@ -326,14 +326,49 @@ describe("framing", () => {
   });
 
   it("headroom: the origin moves up as far as it must for the top of the head to stay in frame", () => {
-    // the hair's top: 0.21 − 0.25 × 0.316 = 0.131; at 1.15 the eyes are low enough already
-    expect(headroom(30.48, face, 1.15)).toBeCloseTo(30.48);
-    // an origin at 60% would push the head out at 1.6: it goes up to (0.131 × 1.6 − 0.02) / 0.6
-    expect(headroom(60, face, 1.6)).toBeCloseTo(((0.131 * 1.6 - 0.02) / 0.6) * 100, 1);
+    // the hair's top: 0.3 − 0.65 × 0.316 = 0.0946; at 1.15 the eyes are low enough already
+    expect(headroom(39.48, face, 1.15)).toBeCloseTo(39.48);
+    // an origin at 60% would push the head out at 1.6: it goes up to (0.0946 × 1.6 − 0.02) / 0.6
+    expect(headroom(60, face, 1.6)).toBeCloseTo(((0.0946 * 1.6 - 0.02) / 0.6) * 100, 1);
     // the head's top, scaled about the clamped origin, lands at the headroom
     const o = headroom(60, face, 1.6) / 100;
-    expect(o - (o - 0.131) * 1.6).toBeCloseTo(0.02, 3);
+    expect(o - (o - 0.0946) * 1.6).toBeCloseTo(0.02, 3);
+    // a head already closer to the top than the headroom stays where it is: the move scales about its top
+    const high = { ...face, y: 0.21 };
+    const top = 0.21 - 0.65 * 0.316;
+    const h = headroom(39.48, high, 1.15) / 100;
+    expect(h - (h - top) * 1.15).toBeCloseTo(top, 3);
     expect(headroom(60, face, 1)).toBe(60);
+  });
+});
+
+describe("framing in a 9:16 crop of a 16:9 recording (coverFrac)", () => {
+  // the KubeCon desk take's punch segment: its median face box, and where the person matte puts the top of his hair
+  // at its highest in that segment (3.5 s): 0.57 face heights above the box (0.53–0.64 over two takes)
+  const face = { x: 0.467225, y: 0.292375, width: 0.18825, height: 0.33475 };
+  const hairTop = 0.096;
+  const vertical = (track: ZoomSegment[]) => ({ zoomSegments: track, faceBounds: face, coverFrac: 0.3164 });
+
+  it("origin= on a punch is the point it scales about", () => {
+    const track = planZoomTrack([], 10_000, [window(0, 10_000, 'punch amount=0.2 origin="50% 0%"')] as never);
+    const c = fullFrameCamera(vertical(track), 5000, undefined);
+    expect([c.originX, c.originY]).toEqual([50, 0]);
+  });
+
+  it("a punch keeps the top of the head in frame", () => {
+    const track = planZoomTrack([], 10_000, [window(0, 10_000, "punch")] as never);
+    const c = fullFrameCamera(vertical(track), 5000, undefined);
+    expect(c.scale).toBeCloseTo(1.35);
+    const o = c.originY / 100;
+    expect(o - (o - hairTop) * c.scale).toBeGreaterThanOrEqual(0.01);
+  });
+
+  it("a punch aims at the eyes as the crop shows them, not the recording's middle", () => {
+    const track = planZoomTrack([], 10_000, [window(0, 10_000, "punch amount=0.1")] as never);
+    const c = fullFrameCamera(vertical(track), 5000, undefined);
+    // the crop is the 31.6% of the width around the face: the face's middle is the crop's middle
+    expect(c.originX).toBeCloseTo(50, 0);
+    expect(c.originY).toBeCloseTo((face.y + face.height * 0.3) * 100, 1);
   });
 });
 

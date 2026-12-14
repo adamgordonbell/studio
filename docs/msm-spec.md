@@ -43,7 +43,7 @@ Parameters on the line:
 | `mask=<file>`            | a foreground mask (`.webm`) or PiP bounds (`.json`) for this video                                                                                                                                  |
 | `grade=off`              | play the recording ungraded                                                                                                                                                                         |
 | `query=<string>`         | deck only: appended to the deck's URL, for switches the deck reads itself                                                                                                                           |
-| `pad=<s>`                | deck only: how far from its word a click implied by a bold phrase fires                                                                                                                             |
+| `pad=<s>`                | deck only: how far from its word an italic phrase's click fires                                                                                                                                     |
 
 A recording with a grade beside it (`<video>.grade.json`, from `just motion grade`) plays through that colour grade; `grade=off` on its line plays it as recorded ([architecture § Grade](architecture.md#grade)).
 
@@ -90,20 +90,22 @@ VIDEO main ../slides/slides.md query=nocap
 
 A slide can be named in its frontmatter (`name: agenda`), and its clicks too (`steps: [start, rounds, verdict]`); the script then says `slide agenda` or `slide agenda:verdict`, and survives slides being added or reordered.
 
-**Bold is the click.** Once a paragraph names its slide, its bold phrases advance it, so the `click` cues are not written:
+**Italic is the click.** Once a paragraph names its slide, each `_italic_` phrase advances it at its first word, so the `click` cues are not written. `**Bold**` only marks a time: it never clicks by itself.
 
 ```
-**So** the problem is there's **two** different systems, **our** database and **the** notification service
+**So** the problem is there's _two_ different systems, _our_ database and _the_ notification service
 > [1]: slide two-systems
 ```
 
-- `> [n]: slide <name>` on a bold phrase shows the slide there; each later bold phrase **in that paragraph** that has no cue of its own is the next click, timed exactly as a written `click`, up to the slide's click count (`clicks:` or `steps:` in its frontmatter). Another `slide` cue in the paragraph starts over on that slide.
-- `> slide <name>` on a line of its own, above the paragraph, also brings the deck on screen with the camera in the slide's region, clicks on every bold phrase until the slide runs out of clicks, and plays the slide's `exit:` step half a second before it does.
+- `> [n]: slide <name>` on a phrase shows the slide there; each later italic phrase **in that paragraph** is the next click, timed exactly as a written `click`, up to the slide's click count (`clicks:` or `steps:` in its frontmatter). Another `slide` cue in the paragraph starts over on that slide.
+- `> slide <name>` on a line of its own, above the paragraph, also brings the deck on screen with the camera in the slide's region, clicks on every italic phrase until the slide runs out of clicks, and plays the slide's `exit:` step half a second before it does.
 - A slide's sounds are declared in its frontmatter, not in the script: `sfx: whoosh` plays when a cue goes to the slide; `sfx: { in: whoosh, i1: pop, "*": click }` gives a sound per step name (`*` is any other step). The sound follows the cue's word and pad. Names are files under the project's `sfx/` or `media/sfx/`, else the brand's (`deck/themes/<brand>/public/sfx/`: `whoosh`, `pop`, `pop-low`, `click`). Adding or changing `sfx:` does not re-render the slide (`src/deck/sfx.ts`).
-- A paragraph with a written `click` or `step` cue is left exactly as written: use that where a bold phrase should not click, or one phrase should click twice.
+- **Written and italic clicks add up.** A written `> [n]: click` or `step` (on a bold phrase, say) clicks as well, and the two kinds merge in time order: a written click moves the slide on, so the italic phrases after it count from there. An italic phrase with its own `click`, `step` or `slide` cue clicks only as that cue says (`> [2]: click 2` clicks twice); one with any other cue (`jump`, `sfx`) still clicks too.
+- An italic phrase that can't click (outside any scene, or past the slide's last click) is a compile warning (`italic-no-click`). A bold phrase with no cue is one too (`unused-anchor`).
+- A script written when bold clicked (an older Studio pin) is moved over by `just motion migrate-clicks <project/script>`: each bold phrase that clicked becomes italic, and it writes (`--write`) only when the deck's clicks come out at the same times.
 
 - **Timing is the anchor's.** A deck cue fires 0.15 s before its word (the default `pad=-0.15`, so the slide has changed by the time the word is heard); `pad=` overrides it like any verb's. A bare `> click` or `> slide 7` under a phrase (no `[n]:`) fires at the next phrase's first word. `> offset` moves deck cues with everything else.
-- **Order is time order.** Cues apply in the order they fire, after pad, so a `pad` that pulls a click in front of an earlier one moves it there. Cues that fire in the same instant collapse into the state they end in. Two cues that fire less than 0.15 s apart but not together are a compile warning (`deck-cue-collapsed`): the first build would show for a frame or two. It is usually a written `[n]: click` landing on the word next to a bold auto-click (`**run** **more**`); merge the anchor (`**run more**`) or move the cue to its word.
+- **Order is time order.** Cues apply in the order they fire, after pad, so a `pad` that pulls a click in front of an earlier one moves it there. Cues that fire in the same instant collapse into the state they end in. Two cues that fire less than 0.15 s apart but not together are a compile warning (`deck-cue-collapsed`): the first build would show for a frame or two. It is usually a written `[n]: click` landing on the word next to an italic click (`**run** _more_`); merge them (`_run more_`) or move the cue to its word.
 - **On the cut to the deck**, a deck cue on the same word fires just before the cut, so the deck opens already on that state. `settle=no` fires it on its word instead.
 - **More than one deck** needs `deck=<name>` on every cue.
 - **`query=`** is appended to the deck URL, for switches a deck reads itself (e.g. `nocap`, for a deck that draws its own caption bar and can hide it).
@@ -180,7 +182,7 @@ I click on it, and within **seconds**, I have an entire **summary**.
 
 - The unquoted lines are the spoken script. That's the timeline.
 - Any `**bold phrase**` creates a timing anchor. Anchors are numbered implicitly by appearance order: first bold = `[1]`, second = `[2]`, third = `[3]`.
-- Bold alone has no visual effect — it only marks a point in time. All visual treatment is explicit in the quoted lines.
+- Bold only marks a point in time (and, with captions on, underlines the word). All visual treatment is explicit in the quoted lines; a bold phrase no cue uses is a compile warning (`unused-anchor`).
 - Without a verb, anchoring a word doesn't change how it looks.
 - Backtick markers (`` `word` ``) toggle code-style rendering on caption words (monospace, distinct styling). Like bold/italic, they don't create anchors — they're a display hint.
 
@@ -206,13 +208,13 @@ And it's not just **YouTube** doing this.
 
 ### Anchor types
 
-Three marker types create anchors. They all behave identically for timing — the difference is semantic, giving the renderer a hint about visual treatment:
+Three marker types create anchors. They are numbered together and all behave identically for timing; italic also clicks a deck:
 
-| Marker    | Syntax     | Use for                 |
-| --------- | ---------- | ----------------------- |
-| Bold      | `**word**` | General-purpose anchors |
-| Italic    | `_word_`   | Secondary emphasis      |
-| Underline | `__word__` | Tertiary emphasis       |
+| Marker    | Syntax     | Use for                                                                                                                                                            |
+| --------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Bold      | `**word**` | A time for a cue. With captions on, the word is underlined (caption emphasis)                                                                                      |
+| Italic    | `_word_`   | A deck click: in a scene it advances the slide at its first word, with no cue ([Slide decks](#slide-decks)). Cues may attach to it too. Not underlined in captions |
+| Underline | `__word__` | A second anchor where a bold range already covers the word (`add-cue` uses it there)                                                                               |
 
 All three support single-word (point) and multi-word (range) anchors. They can be mixed freely and even overlap (see below).
 
@@ -234,22 +236,22 @@ The title appears when "roll" is spoken and disappears when "back" ends. No `dur
 Anchor markers are independent toggle pairs — they can overlap freely. This is useful when two visual effects need different timing windows that share some words:
 
 ```
-**here _are some** words_
+**here __are some** words__
 > [1]: title "Bold Range"
 > [2]: img highlight.png
 ```
 
-Bold covers "here are some" (anchor `[1]`). Italic covers "are some words" (anchor `[2]`). The overlapping region ("are some") belongs to both ranges simultaneously. Each range creates its own anchor numbered in marker-open order.
+Bold covers "here are some" (anchor `[1]`). Underline covers "are some words" (anchor `[2]`). The overlapping region ("are some") belongs to both ranges simultaneously. Each range creates its own anchor numbered in marker-open order.
 
 A single word can even be the first word of multiple ranges:
 
 ```
-**_word_** rest of the phrase
+**__word__** rest of the phrase
 > [1]: title "word" dur=1
 > [2]: img highlight.png
 ```
 
-Here "word" is anchor `[1]` (bold) and anchor `[2]` (italic).
+Here "word" is anchor `[1]` (bold) and anchor `[2]` (underline).
 
 ### Numbering scope
 
@@ -486,16 +488,16 @@ Directives are defined in the `Directives` interface in [`src/types/timeline.ts`
 > [3]: caption-style clean y=20 font=64 width=70 combine=400
 ```
 
-| Argument            | Does                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `y=`                | centre of the captions, percent of the frame's height from the top (default: the style's own place near the bottom)                                                                                                                                                                                                                                                                                       |
-| `font=`             | largest type size in px (default: the style's, 56–120)                                                                                                                                                                                                                                                                                                                                                    |
-| `width=`            | widest a caption may run, percent of the frame's width (default 85, `subtitle` 70)                                                                                                                                                                                                                                                                                                                        |
-| `combine=`          | the longest a page may span, in ms (default 800): words are added to a page until it would span more than this from its first word, so smaller puts fewer words up at once (400 is one or two)                                                                                                                                                                                                            |
-| `plate=dark\|light` | a rounded box behind each page, sized to its text, so captions stay readable over a slide or recording running under them. `dark` is near-black at 80% with white type; `light` is white at 88% with dark type. The spoken word keeps the accent, darkened on `light` until it reads against white (4.5:1); `clean`'s white active word goes black there. The stroke and shadow are dropped under a plate |
-| `keywords=`         | which words besides `*star*` ones are keywords (below): `bold` (**bold** words), `numbers` (words with a digit), comma-separated, or `off` (default)                                                                                                                                                                                                                                                      |
-| `pop=off`           | keywords keep their colour but don't pop when spoken                                                                                                                                                                                                                                                                                                                                                      |
-| `pos=region:<id>`   | while the deck's slide shows a `<Region id="<id>">`, the captions sit in it: centred in the box, no wider than it, type no taller than two lines fit. On a slide without that region, or while the script has cut away from the deck (`> active head`), they go back to `y=` or the style's place: the captions follow the picture, so one `caption-style` line serves both layouts. A region no deck has is an error                                                                                                                |
+| Argument            | Does                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `y=`                | centre of the captions, percent of the frame's height from the top (default: the style's own place near the bottom)                                                                                                                                                                                                                                                                                                   |
+| `font=`             | largest type size in px (default: the style's, 56–120)                                                                                                                                                                                                                                                                                                                                                                |
+| `width=`            | widest a caption may run, percent of the frame's width (default 85, `subtitle` 70)                                                                                                                                                                                                                                                                                                                                    |
+| `combine=`          | the longest a page may span, in ms (default 800): words are added to a page until it would span more than this from its first word, so smaller puts fewer words up at once (400 is one or two)                                                                                                                                                                                                                        |
+| `plate=dark\|light` | a rounded box behind each page, sized to its text, so captions stay readable over a slide or recording running under them. `dark` is near-black at 80% with white type; `light` is white at 88% with dark type. The spoken word keeps the accent, darkened on `light` until it reads against white (4.5:1); `clean`'s white active word goes black there. The stroke and shadow are dropped under a plate             |
+| `keywords=`         | which words besides `*star*` ones are keywords (below): `bold` (**bold** words), `numbers` (words with a digit), comma-separated, or `off` (default)                                                                                                                                                                                                                                                                  |
+| `pop=off`           | keywords keep their colour but don't pop when spoken                                                                                                                                                                                                                                                                                                                                                                  |
+| `pos=region:<id>`   | while the deck's slide shows a `<Region id="<id>">`, the captions sit in it: centred in the box, no wider than it, type no taller than two lines fit. On a slide without that region, or while the script has cut away from the deck (`> active head`), they go back to `y=` or the style's place: the captions follow the picture, so one `caption-style` line serves both layouts. A region no deck has is an error |
 
 **Keywords.** A word or phrase in single stars, `*Kubernetes*` or `*Salt Lake City*`, is a keyword in the captions: it is drawn in the accent from the moment its page shows and pops (up to 1.14×, settling at 1.06×) while it is spoken. Stars make no anchor and don't change the numbering, and a keyword gets no underline. Where captions have keywords and the style's spoken-word highlight is the same accent (`tiktok`, `subtitle`), the other words leave the highlight off, so the accent marks only the keywords. The accent is the theme's, or the project's own with `accent: "#FFC21A"` in `studio.yaml`.
 

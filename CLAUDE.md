@@ -46,6 +46,7 @@ just motion cues my-video                            # deck cues: time, slide:cl
 just motion clip 900-1200 my-video                   # render a frame range (frames, not seconds) to MP4
 just motion normalize my-video                       # convert dur=/pad= to anchors
 just motion add-cue my-video 8:12.15 Denver "slide 5"  # anchor the word spoken then, add > [n]: slide 5, renumber
+just motion migrate-clicks my-video                  # bold phrases that click a deck (old rule) → italic, only if the clicks don't move (--write saves)
 just motion avsync my-video                          # render's audio offset vs the primary source at 10 points, ±2 ms verdict
 just motion lipsync my-video --write                 # each recording's picture vs its voice, from the lips; --write keeps it, compiles then correct it
 just motion frame-use my-video                       # lint the latest render: empty parts of the frame, holds with no change, moments to look at (+ a sheet)

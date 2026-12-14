@@ -56,28 +56,28 @@ Times are wall clock for the whole command. "skip" has its reason in that run's 
 <!-- bench:table (just bench --write fills a column) -->
 | Case | Intel MacBook Pro 16" 2019 (i9-9880H, 8c/16t, 64 GB, Radeon Pro 5500M) | Apple M5 (Adam's work Mac) | render box |
 |---|---|---|---|
-| compile-cold | — | — | — |
-| compile-warm | — | — | — |
-| face-detect | — | — | — |
-| deck-capture | — | — | — |
-| deck-capture-16x9 | — | — | — |
-| deck-capture-morph | — | — | — |
-| matte | — | — | — |
-| render-vertical | — | — | — |
-| render-4k | — | — | — |
-| render-fast | — | — | — |
-| render-range | — | — | — |
-| render-changed | — | — | — |
-| preview-play | — | — | — |
-| headroom | — | — | — |
-| grade | — | — | — |
-| lipsync | — | — | — |
-| commit | — | — | — |
+| compile-cold | — | 3.8 s | — |
+| compile-warm | — | 0.6 s | — |
+| face-detect | — | 5.8 s | — |
+| deck-capture | — | skip | — |
+| deck-capture-16x9 | — | skip | — |
+| deck-capture-morph | — | 11.2 s | — |
+| matte | — | 8.4 s | — |
+| render-vertical | — | skip | — |
+| render-4k | — | 19.4 s | — |
+| render-fast | — | 5.3 s | — |
+| render-range | — | 10.5 s | — |
+| render-changed | — | 8.3 s | — |
+| preview-play | — | 298000 fps, 1 dropped | — |
+| headroom | — | 6.3 s | — |
+| grade | — | 1.5 s | — |
+| lipsync | — | 85.6 s | — |
+| commit | — | fdbdd34 (20261214) | — |
 <!-- /bench:table -->
 
 <!-- bench:machines -->
 - **Intel MacBook Pro 16" 2019:** —
-- **Apple M5 (Adam's work Mac):** —
+- **Apple M5 (Adam's work Mac):** Apple M5 Pro, 18c/18t, 48 GB, GPU Apple M5 Pro, macOS 26.7.1, Node v26.14.0, rustc 1.100.1, ffmpeg 9.1
 - **render box:** —
 <!-- /bench:machines -->
 

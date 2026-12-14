@@ -171,13 +171,21 @@ export function lookupDirective(index: DirectiveIndex, verb: string, timeMs: num
  * Like windowEndAt, but carried across boundaries that change nothing a window holds (an `active`
  * that only moves the PiP's corner): an overlay or shot running across one isn't cut there.
  */
-export function layoutEndAt(windows: LayoutWindow[], startMs: number, opts: { slides?: boolean } = {}): number {
+export function layoutEndAt(
+  windows: LayoutWindow[],
+  startMs: number,
+  opts: { slides?: boolean; sources?: boolean } = {},
+): number {
   let end = windowEndAt(windows, startMs);
   // the camera (a push-in, a breathe) moves the host, not the layout: it does not end a graphic. A slide change
   // does, with the camera in a slide's hole, for what's drawn over the frame (`slides`); a shot placed in one of
   // the slide's regions is the slide's own and plays through its transition.
   const key = (w: LayoutWindow) =>
-    JSON.stringify([w.activeSource ?? null, w.pipSource ?? null, opts.slides === false ? null : (w.slide ?? null)]);
+    JSON.stringify([
+      opts.sources === false ? null : (w.activeSource ?? null),
+      opts.sources === false ? null : (w.pipSource ?? null),
+      opts.slides === false ? null : (w.slide ?? null),
+    ]);
   let cur = windows.find((w) => w.startMs <= startMs && startMs < w.endMs);
   while (cur) {
     const next = windows.find((w) => w.startMs === cur!.endMs);

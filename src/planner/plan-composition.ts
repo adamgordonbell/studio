@@ -96,6 +96,13 @@ interface PlanContext {
 
 // --- Step 1: Resolve action end times ---
 
+/**
+ * `overlay` cues whose length the script gave (`dur=N`): an image laid over the whole frame, placed without the
+ * camera, so it lasts its length across a camera switch (emitOverlayEntries). Other graphics are placed for the
+ * layout they start in, and a switch still ends them.
+ */
+const givenDur = new WeakSet<ResolvedAction>();
+
 function resolveActionEndTimes(actions: FlatAction[], totalMs = Number.MAX_SAFE_INTEGER): ResolvedAction[] {
   const resolved: ResolvedAction[] = [];
 
@@ -152,11 +159,10 @@ function resolveActionEndTimes(actions: FlatAction[], totalMs = Number.MAX_SAFE_
     // Build resolved action, stripping timing-input fields
     const { startMs: _s, endMs: _e, dur: _d, padStart: _ps, padEnd: _pe, ...rest } = action;
 
-    resolved.push({
-      ...rest,
-      startMs,
-      endMs,
-    });
+    const r = { ...rest, startMs, endMs } as ResolvedAction;
+    if (action.verb === "overlay" && action.dur != null && !(action as { untilNext?: boolean }).untilNext)
+      givenDur.add(r);
+    resolved.push(r);
   }
 
   return resolved;
@@ -192,7 +198,9 @@ function emitOverlayEntries(ctx: PlanContext): OverlayEntry[] {
     if (action.endMs <= action.startMs) continue;
 
     const inRegion = typeof action.pos === "string" && action.pos.startsWith("region:");
-    const windowEnd = layoutEndAt(windows, action.startMs, { slides: !inRegion });
+    // a camera switch ends what's drawn over the frame, except an `overlay` the script gave a length (dur=N): that
+    // lasts through the switch (a label laid over a cut). A slide change still ends it.
+    const windowEnd = layoutEndAt(windows, action.startMs, { slides: !inRegion, sources: !givenDur.has(action) });
     const endMs = Math.min(action.endMs, windowEnd);
 
     const { verb: _v, startMs: _s, endMs: _e, ...rest } = action;

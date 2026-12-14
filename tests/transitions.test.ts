@@ -508,3 +508,23 @@ describe("usePanelVelocity", () => {
     expect(at(100)).toBe(0);
   });
 });
+
+describe("planner — an overlay across a camera switch", () => {
+  const overlay = (startMs: number, extra: Partial<FlatAction> = {}): FlatAction =>
+    ({ verb: "overlay", startMs, src: "labels/l1.png", pos: "full", ...extra }) as FlatAction;
+  const overlays = (c: Composition) =>
+    c.layers
+      .flatMap((l) => l.entries)
+      .filter((e) => e.component === "overlay")
+      .map((e) => [e.startMs, e.endMs]);
+
+  it("lasts its dur= through an active switch (the Temporal showcase's labels were cut 47 ms in)", () => {
+    const c = plan([cutToHead(0), overlay(3000, { dur: 2500 }), cutToMain(3047), cutToHead(8000)]);
+    expect(overlays(c)).toEqual([[3000, 5500]]);
+  });
+
+  it("without dur= still ends at the switch", () => {
+    const c = plan([cutToHead(0), overlay(3000, { endMs: 4800 }), cutToMain(4000), cutToHead(8000)]);
+    expect(overlays(c)).toEqual([[3000, 4000]]);
+  });
+});

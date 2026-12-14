@@ -35,4 +35,18 @@ describe("deck CSS clashes", () => {
       { component: path.join("components", "cam", "Stack.vue"), classes: ["card"] },
     ]);
   });
+
+  it("names a component that styles a class Slidev's UnoCSS makes a utility of (.fixed is position: fixed)", () => {
+    // temporal-short-c's INSERT→MERGE rows took `.fixed` for their merged state: every row went position: fixed,
+    // and the three drew on top of each other
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deck-"));
+    fs.mkdirSync(path.join(dir, "components"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "components", "Sql.vue"),
+      `<template><div class="sq-row" :class="{ fixed }" /></template>\n<style scoped>.sq-row.fixed { opacity: 1; } .sq-row { top: 0; }</style>`,
+    );
+    expect(deckCssClashes(dir)).toEqual([
+      { component: path.join("components", "Sql.vue"), classes: [], utilities: ["fixed"] },
+    ]);
+  });
 });

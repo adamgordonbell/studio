@@ -117,7 +117,7 @@ Each one is from the worked example's scripts and decks.
 - **Chain captures with `dur=next`.** Each `shot … dur=next pos=region:screen` holds until the next shot or camera switch (`launch.md`, `full.md`).
 - **Land a capture's moment on a word.** `sync <s>` after a shot: `> [12]: shot launch/clips/r12-approve.mp4 dur=next zoom=2 origin="88% 73%" zoomAt=10.2 pos=region:screen` then `> [12]: sync 11.2` (`launch.md`): the Approve click lands on the word, with a punch-in on the button.
 - **Close a kit beat on a word.** `> [1]: beat end pad=0` (`agents.md`) ends a kit code scene's last beat exactly on the word.
-- **Prefix component CSS classes.** The kit deck's global CSS (`.title`, `.card`) leaks into components; so give a component's classes a prefix.
+- **Prefix component CSS classes.** The kit deck's global CSS (`.title`, `.card`) leaks into components; so give a component's classes a prefix, and so do Slidev's UnoCSS utilities: a state class named `fixed`, `hidden`, `flex` or `absolute` gets `position: fixed`, `display: none` and the rest. A `.fixed` on temporal-short-c's merged SQL rows made all three `position: fixed`, so they drew on top of each other however the slide was reached. The deck build warns about both.
 - **Let a slide place the captions.** `> caption-style tiktok pos=region:captions y=80`, and a slide that wants them elsewhere draws `<Region id="captions" class="…" />` where they go. Slides without the region leave them at `y=`.
 - **Move the camera while a slide stays.** A click on the slide moves its hole: `examples/morph/showcase.md`, the `make-room` slide, and `deck/full.md`'s `full-col` (`<Hole :class="$clicks >= 1 ? 'cam-col-r' : 'cam-full'" />`).
 

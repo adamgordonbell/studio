@@ -54,7 +54,8 @@ run("examples and fixtures compile to their committed output", () => {
       it(title, { timeout: 600_000 }, () => {
         const lock = path.join(dir, "lock", `${script}.composition.json`);
         const was = fs.existsSync(lock) ? fs.readFileSync(lock, "utf-8") : undefined;
-        const env: NodeJS.ProcessEnv = { ...process.env, STUDIO_SCRIPT: script };
+        // no background analysis worker for each example's cut: the lock names the matte either way
+        const env: NodeJS.ProcessEnv = { ...process.env, STUDIO_SCRIPT: script, STUDIO_ANALYSIS: "off" };
         delete env.NODE_OPTIONS; // the deck capture's browser dies under a preload
         const r = spawnSync("npx", ["tsx", "src/cli.ts", "compile", name], { cwd: ROOT, env, encoding: "utf-8" });
         expect(r.status, `compile failed:\n${(r.stdout + r.stderr).slice(-2000)}`).toBe(0);

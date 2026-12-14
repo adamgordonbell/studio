@@ -21,12 +21,13 @@ import { detectFaces } from "../compiler/init";
 import { parse } from "../compiler/parse";
 import { applyAlignment, extractSpokenWords, loadCompositionTranscript, syncResult } from "../compiler/sync";
 import { isDeckSrc } from "../deck/materialize";
-import { ensureCacheLink, getOutDir } from "../paths";
+import { ensureCacheLink, getOutDir, sharedOutDir } from "../paths";
 import { ensureProxies } from "../compiler/proxies";
 import { compile, faceBoundsFilename, foregroundFilename, pendingForegroundMasks } from "../pipeline";
 import { planComposition } from "../planner/plan-composition";
 import { readRenderLock } from "../render/lock";
 import type { Composition } from "../types/composition";
+import type { AnalysisMode } from "../layers";
 import type { FaceBoundsSample, Timeline } from "../types/timeline";
 import { ROOT, resolveExample } from "./common";
 import { brandAssetsDir, sharedClipsDir, themePresets } from "../theme-dirs";
@@ -75,11 +76,16 @@ export function propsFor(projectDir: string, reads: Reads): string {
   return out;
 }
 
-export function ensurePipeline(example: string, opts: { reads?: Reads } = {}): PipelineResult {
+/**
+ * `analysis`: "background" (compile, preview) never waits for the person matte, which a background worker makes;
+ * "needed" (the default: render, still, clip, …) makes what the composition draws through it first
+ * (src/layers.ts AnalysisMode, docs/architecture.md § The analysis store).
+ */
+export function ensurePipeline(example: string, opts: { reads?: Reads; analysis?: AnalysisMode } = {}): PipelineResult {
   return span("pipeline", () => runPipeline(example, opts));
 }
 
-function runPipeline(example: string, opts: { reads?: Reads }): PipelineResult {
+function runPipeline(example: string, opts: { reads?: Reads; analysis?: AnalysisMode }): PipelineResult {
   const projectDir = resolveExample(example);
   const outDir = getOutDir(projectDir);
   const hostVideo = path.join(projectDir, "host.mp4");
@@ -149,7 +155,10 @@ function runPipeline(example: string, opts: { reads?: Reads }): PipelineResult {
     span(
       "face bounds",
       () => {
-        detectFaces(videoAbsPath, outDir, vd.name, edits, path.basename(scriptPath, ".md"));
+        detectFaces(videoAbsPath, outDir, vd.name, {
+          edits,
+          analysisDir: sharedOutDir(projectDir, outDir, "analysis"),
+        });
       },
       { video: vd.src },
     );
@@ -230,7 +239,7 @@ function runPipeline(example: string, opts: { reads?: Reads }): PipelineResult {
   // 6. Compile — always run (cheap, <1s with cached proxies). The proxies are made only for a command that reads
   // them: a full-quality render reads the recordings and makes none.
   span("compile", () => {
-    compile(scriptPath, { proxies: (opts.reads ?? "proxy") === "proxy" });
+    compile(scriptPath, { proxies: (opts.reads ?? "proxy") === "proxy", analysis: opts.analysis ?? "needed" });
   });
 
   return { projectDir, outDir, timelinePath };

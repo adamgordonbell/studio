@@ -17,7 +17,7 @@ export function cmdPreview(example: string, port = 3000): void {
   const projectDir = resolveExample(example);
   const timelinePath = path.join(getOutDir(projectDir), "composition.json");
   const stale = existsSync(timelinePath);
-  if (!stale) ensurePipeline(example);
+  if (!stale) ensurePipeline(example, { analysis: "background" });
   // the preview reads proxies where they are; each recompile rewrites this file (propsFor)
   const propsPath = propsFor(projectDir, "proxy");
   // Kill any existing Remotion Studio on the target port
@@ -114,7 +114,7 @@ export function watchProject(
     status("recompiling…");
     try {
       const t0 = Date.now();
-      ensurePipeline(example);
+      ensurePipeline(example, { analysis: "background" });
       after(Date.now() - t0);
       status("");
     } catch (err: unknown) {

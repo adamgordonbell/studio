@@ -3,14 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { videoHash } from "../src/lib/cache";
-import {
-  keepFacesSidecar,
-  lineJson,
-  restoreFacesSidecar,
-  sidecarPath,
-  syncWordsSidecar,
-  writeCompositionLock,
-} from "../src/sidecars";
+import { keepFacesSidecar, lineJson, sidecarPath, syncWordsSidecar, writeCompositionLock } from "../src/sidecars";
 
 const WORDS = [
   { text: "Hello", startMs: 0, endMs: 400, timestampMs: 0, confidence: 1 },
@@ -86,16 +79,17 @@ describe("sidecars", () => {
     expect(fs.existsSync(path.join(out, "source-transcript.json"))).toBe(false);
   });
 
-  it("faces: kept beside the video, and restored only for the same key", () => {
-    const { v, out } = setup();
-    const fb = path.join(out, "face-bounds.json");
+  it("faces: kept beside the video with the picture hash and the ranges they cover", () => {
+    const { v } = setup();
     const bounds = { sampleIntervalMs: 200, samples: [{ timeMs: 0, faces: [] }] };
-    fs.writeFileSync(fb, JSON.stringify(bounds));
-    keepFacesSidecar(v, "pic-1", fb);
-    fs.rmSync(fb);
-    expect(restoreFacesSidecar(v, "pic-2", fb, fb + ".hash")).toBe(false);
-    expect(restoreFacesSidecar(v, "pic-1", fb, fb + ".hash")).toBe(true);
-    expect(read(fb)).toEqual(bounds);
+    keepFacesSidecar(v, "pic-1", bounds, [[0, 4000]]);
+    expect(read(sidecarPath(v, "faces")!)).toEqual({
+      video: "host.mp4",
+      hash: "pic-1",
+      data: { ...bounds, ranges: [[0, 4000]] },
+    });
+    keepFacesSidecar(v, "pic-1", bounds);
+    expect(read(sidecarPath(v, "faces")!)).toEqual({ video: "host.mp4", hash: "pic-1", data: bounds });
   });
 
   it("writes lock/<script>.composition.json for a new-layout project only", () => {

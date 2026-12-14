@@ -23,6 +23,7 @@ import { isDeckSrc } from "../deck/materialize";
 import { pictureHash } from "../lib/cache";
 import type { Composition, LayerEntry } from "../types/composition";
 import { MATTE_QUALITIES, matteIndexFile, readMatteIndex } from "./matte";
+import { migrateMattes, storeDir } from "../store";
 import { loadMouthTracks } from "./mouth";
 import { loadMattes } from "./matte";
 
@@ -126,8 +127,9 @@ function recordingMatte(
   stem: string,
   size: [number, number],
 ): string | undefined {
+  migrateMattes(analysisDir, hash);
   for (const q of MATTE_QUALITIES) {
-    const index = readMatteIndex(matteIndexFile(analysisDir, hash, q));
+    const index = readMatteIndex(matteIndexFile(storeDir(analysisDir, hash), q));
     const f = index && matteFrameAt(index, srcTimeMs);
     if (!f) continue;
     const out = `${stem}.matte-${q}.png`;

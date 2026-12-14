@@ -3,16 +3,18 @@
 // (docs/layers.md). Nothing is baked into a picture file.
 //
 //   scripts/person-matte.swift   Apple Vision person segmentation per frame, grey H.264 out
-//   <cache>/analysis/<picture hash>.person.<quality>.json      the index (src/compositor/matte.ts MatteIndex)
-//   <cache>/analysis/<picture hash>.person.<quality>.<n>.mp4   the matte, one file per analysis run
+//   <cache>/analysis/<picture hash>/person.<quality>.json      the index (src/compositor/matte.ts MatteIndex), in the
+//                                                               recording's analysis store (src/store.ts)
+//   <cache>/analysis/<picture hash>/person.<quality>.<n>.mp4   the matte, one file per analysis run
 //
 // Compile makes Vision's .balanced (a 512×384 mask, about a third of .accurate's time), and everything draws it. A
 // full-quality native render makes .accurate (2016×1512) over the same stretches first only when asked
 // (STUDIO_MATTE_FINAL=accurate). Whatever reads mattes takes the best level made (loadMattes).
 //
-// Keyed by the recording's picture hash, as the mouth track is: a remux keeps it, a new picture is a new matte. Only
-// the stretches a layer marked `behind` is over are analysed (padded); a later stretch is analysed into a new file
-// and added to the index, and nothing already made is re-encoded.
+// Keyed by the recording's picture hash, as the mouth track is: a remux keeps it, a new picture is a new matte. A
+// camera's matte is made for every kept range of its cut, in the background (src/tools/analysis-worker.ts); any
+// recording's, in the foreground, for the stretches a command that writes frames draws through it. A later stretch
+// is analysed into a new file and added to the index, and nothing already made is re-encoded.
 //
 // Some GPUs make Vision return noise (src/tools/matte-check.ts): the analyser checks every frame and finishes the run
 // on the CPU when it sees it; each chunk is checked again here once (a few frames), and a chunk of noise (one made
@@ -24,6 +26,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pictureHash } from "../lib/cache";
+import { mergeRanges, missingRanges, type Range } from "../store";
 import { gpuGaveNoise, isNoise, MATTE_CHECK, matteFileRegions, visionCompute } from "./matte-check";
 import type { MatteIndex } from "../compositor/matte";
 import type { Composition } from "../types/composition";
@@ -46,10 +49,10 @@ export function matteQualityFor(final: boolean, env: NodeJS.ProcessEnv = process
   const level = (v: string | undefined) => (v === "fast" || v === "balanced" || v === "accurate" ? v : undefined);
   return (final ? level(env.STUDIO_MATTE_FINAL) : undefined) ?? level(env.STUDIO_MATTE) ?? "balanced";
 }
-/** Seconds analysed either side of each stretch asked for. */
-const PAD_MS = 500;
+/** Ms analysed either side of each stretch asked for. */
+export const PAD_MS = 500;
 /** Stretches closer than this are analysed as one (a new ffmpeg seek costs more than the frames between). */
-const JOIN_MS = 2000;
+export const JOIN_MS = 2000;
 
 export class MatteUnavailableError extends Error {
   constructor(why: string) {
@@ -58,11 +61,11 @@ export class MatteUnavailableError extends Error {
   }
 }
 
-/** `<analysisDir>/<hash>.<name>.<quality>.json` */
-export const matteIndexFile = (analysisDir: string, hash: string, quality: MatteQuality, name = "person") =>
-  path.join(analysisDir, `${hash}.${name}.${quality}.json`);
+/** `<store>/<name>.<quality>.json`, in the recording's analysis store (src/store.ts storeDir) */
+export const matteIndexFile = (store: string, quality: MatteQuality, name = "person") =>
+  path.join(store, `${name}.${quality}.json`);
 
-/** The same matte's index at another level: `….person.balanced.json` → `….person.accurate.json`. */
+/** The same matte's index at another level: `…/person.balanced.json` → `…/person.accurate.json`. */
 export const atQuality = (indexPath: string, q: MatteQuality) =>
   indexPath.replace(/\.(fast|balanced|accurate)\.json$/, `.${q}.json`);
 
@@ -84,31 +87,7 @@ export function matteBinary(): string {
   return bin;
 }
 
-/** Sorted, merged ranges; ranges closer than `gapMs` join. (The same as src/tools/mouth.ts's, on native-effects.) */
-export function mergeRanges(rs: [number, number][], gapMs = 0): [number, number][] {
-  const out: [number, number][] = [];
-  for (const [a, b] of [...rs].filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
-    const last = out.at(-1);
-    if (last && a <= last[1] + gapMs) last[1] = Math.max(last[1], b);
-    else out.push([a, b]);
-  }
-  return out;
-}
-
-/** The parts of `want` that `have` does not cover. */
-export function missingRanges(want: [number, number][], have: [number, number][]): [number, number][] {
-  const out: [number, number][] = [];
-  for (const [a, b] of mergeRanges(want)) {
-    let cur = a;
-    for (const [ha, hb] of mergeRanges(have)) {
-      if (hb <= cur || ha >= b) continue;
-      if (ha > cur) out.push([cur, ha]);
-      cur = Math.max(cur, hb);
-    }
-    if (cur < b) out.push([cur, b]);
-  }
-  return out;
-}
+export { mergeRanges, missingRanges };
 
 export function readMatteIndex(file: string): MatteIndex | undefined {
   try {
@@ -202,11 +181,11 @@ export function chunkStretches(t: number[], gapMs = 100): [number, number][] {
  * Check the index's chunks not yet checked (MATTE_CHECK): a chunk of noise is dropped, its file deleted and its
  * stretches taken out of the index's ranges, so they are made again. Whether the index changed.
  */
-export function checkChunks(index: MatteIndex, analysisDir: string, log?: (s: string) => void): boolean {
+export function checkChunks(index: MatteIndex, store: string, log?: (s: string) => void): boolean {
   let changed = false;
   for (const c of [...index.chunks]) {
     if (c.checked === MATTE_CHECK) continue;
-    const file = path.join(analysisDir, c.file);
+    const file = path.join(store, c.file);
     if (!existsSync(file)) continue;
     changed = true;
     if (!isNoise(matteFileRegions(file, c.t.length, c.rate))) {
@@ -223,6 +202,49 @@ export function checkChunks(index: MatteIndex, analysisDir: string, log?: (s: st
   return changed;
 }
 
+/** A matte index as it stands, or a new empty one (another analyser's or another picture's is replaced). */
+function openIndex(file: string, video: string, hash: string, q: MatteQuality): MatteIndex {
+  const old = readMatteIndex(file);
+  return old?.analyser === matteAnalyser(q) && old.hash === hash
+    ? old
+    : {
+        version: 1,
+        analyser: matteAnalyser(q),
+        quality: q,
+        name: "person",
+        video: path.basename(video),
+        hash,
+        size: [0, 0],
+        ranges: [],
+        chunks: [],
+      };
+}
+
+/**
+ * The index a composition names for the recording's person matte, without making any of it: an empty index is
+ * written when there is none, so a preview can draw at once (the plain picture where nothing is made yet) and pick
+ * the matte up as the background worker fills it in. The index's file.
+ */
+export function matteIndexFor(
+  video: string,
+  o: { store: string; hash: string; quality: MatteQuality; publicSrc?: string; publicReadFrom?: string },
+): string {
+  const file = matteIndexFile(o.store, o.quality);
+  const index = openIndex(file, video, o.hash, o.quality);
+  const before = JSON.stringify(index);
+  if (o.publicSrc) index.src = o.publicSrc;
+  if (o.publicReadFrom) index.readFrom = o.publicReadFrom;
+  if (!existsSync(file) || JSON.stringify(index) !== before) {
+    mkdirSync(o.store, { recursive: true });
+    writeFileSync(`${file}.tmp`, JSON.stringify(index) + "\n");
+    renameSync(`${file}.tmp`, file);
+  }
+  return file;
+}
+
+/** The stretches (ms of the recording) the matte index at `file` has made. */
+export const matteRangesIn = (file: string): Range[] => readMatteIndex(file)?.ranges ?? [];
+
 /**
  * The recording's person matte, covering `rangesMs` (ms of the recording, padded), made or extended as needed.
  * `readFrom` is the file the matte is measured on (the recording's proxy, when there is one: same timestamps).
@@ -231,11 +253,14 @@ export function checkChunks(index: MatteIndex, analysisDir: string, log?: (s: st
 export function ensureMatte(
   video: string,
   o: {
-    analysisDir: string;
+    /** the recording's analysis store (src/store.ts openStore) */
+    store: string;
     rangesMs: [number, number][];
     quality: MatteQuality;
     /** ms analysed either side of each stretch (PAD_MS) */
     padMs?: number;
+    /** the recording's picture hash, when the caller has it */
+    hash?: string;
     readFrom?: string;
     /** the public paths the index keeps (MatteIndex.src, readFrom) */
     publicSrc?: string;
@@ -243,31 +268,17 @@ export function ensureMatte(
     log?: (s: string) => void;
   },
 ): string | undefined {
-  const hash = pictureHash(video);
+  const hash = o.hash ?? pictureHash(video);
   const q = o.quality;
-  const file = matteIndexFile(o.analysisDir, hash, q);
-  const old = readMatteIndex(file);
-  const index: MatteIndex =
-    old?.analyser === matteAnalyser(q) && old.hash === hash
-      ? old
-      : {
-          version: 1,
-          analyser: matteAnalyser(q),
-          quality: q,
-          name: "person",
-          video: path.basename(video),
-          hash,
-          size: [0, 0],
-          ranges: [],
-          chunks: [],
-        };
+  const file = matteIndexFile(o.store, q);
+  const index = openIndex(file, video, hash, q);
   if (o.publicSrc) index.src = o.publicSrc;
   if (o.publicReadFrom) index.readFrom = o.publicReadFrom;
   const writeIndex = () => {
     writeFileSync(`${file}.tmp`, JSON.stringify(index) + "\n");
     renameSync(`${file}.tmp`, file);
   };
-  if (checkChunks(index, o.analysisDir, o.log) && existsSync(file)) writeIndex();
+  if (checkChunks(index, o.store, o.log) && existsSync(file)) writeIndex();
   const pad = o.padMs ?? PAD_MS;
   const want = mergeRanges(
     o.rangesMs.map(([a, b]) => [Math.max(0, a - pad), b + pad]),
@@ -280,10 +291,10 @@ export function ensureMatte(
   o.log?.(
     `Person matte: ${path.basename(video)}, ${secs.toFixed(0)} s in ${todo.length} stretches (Apple Vision, .${q})`,
   );
-  mkdirSync(o.analysisDir, { recursive: true });
+  mkdirSync(o.store, { recursive: true });
   const n = index.chunks.length ? Math.max(...index.chunks.map((c) => Number(c.file.split(".").at(-2)) + 1)) : 0;
-  const chunkName = `${hash}.person.${q}.${n}.mp4`;
-  const chunkPath = path.join(o.analysisDir, chunkName);
+  const chunkName = `person.${q}.${n}.mp4`;
+  const chunkPath = path.join(o.store, chunkName);
   const t0 = Date.now();
   const tmp = `${chunkPath}.tmp.mp4`;
   let got: MatteRun;
@@ -368,7 +379,7 @@ export function finalMattes(composition: Composition, publicDir: string, log?: (
     const readFrom = named.readFrom ? path.resolve(publicDir, named.readFrom) : undefined;
     try {
       ensureMatte(video, {
-        analysisDir: path.dirname(abs),
+        store: path.dirname(abs),
         rangesMs: named.ranges,
         padMs: 0,
         quality: q,

@@ -36,7 +36,7 @@ import { lintComposition, type LintWarning } from "./planner/lint";
 import type { TranscriptCaption } from "./compiler/resolve";
 import type { Timeline, FlatAction, FaceBoundsFile, FaceBoundsSample, VideoMask, PipBounds } from "./types/timeline";
 import type { Composition, OverlayEntry, AudioProps, VideoProps, EntryTiming } from "./types/composition";
-import { applyMattes } from "./layers";
+import { applyMattes, type AnalysisMode } from "./layers";
 import { applyPhotoCards } from "./photo-cards";
 import { FREEZE_SRC } from "./verb-registry";
 import { applyParallax } from "./parallax";
@@ -217,6 +217,10 @@ export function autoForegroundMasks(
 interface CompilePipelineOptions {
   /** Project root directory (needed for mask resolution, proxy generation, stack folders, asset validation) */
   projectDir: string;
+  /** the script's name: its keeps and needs in each recording's analysis store (src/store.ts) */
+  script?: string;
+  /** whether compile waits for the person matte its layout draws through (src/layers.ts AnalysisMode) */
+  analysis?: AnalysisMode;
   /** Output directory (needed for proxy generation and legacy mask detection) */
   outDir: string;
   /** When true, transcript is already in composition time — skip edit/cut application to transcript.
@@ -695,11 +699,28 @@ function compilePipeline(
       },
     }),
   );
-  // Layers behind the person (docs/layers.md): a person matte for the recordings under an entry marked behind=person
+  // The analysis store (src/store.ts): what each recording's cut keeps, for the person matte made of every kept
+  // stretch of a camera in the background; and layers behind the person (docs/layers.md), drawn through it
+  const storeKeeps: Record<string, [number, number][]> = {};
+  const eager = new Set<string>();
+  for (const src of new Set(videoPaths)) {
+    if (isDeckSrc(src)) continue;
+    const vd = ast.videos.find((v) => v.src === src);
+    const edit = vd ? editMaps[vd.name ?? "default"] : undefined;
+    if (edit) storeKeeps[src] = edit.keeps.map((k) => [k.sourceStartMs, k.sourceEndMs]);
+    if (kinds[path.normalize(src)] === "camera") eager.add(src);
+  }
+  const storeOpts = {
+    script: options.script,
+    analysis: options.analysis,
+    keeps: storeKeeps,
+    eager,
+  };
   composition = span("person matte", () =>
     applyMattes(composition, {
       projectDir,
       outDir,
+      ...storeOpts,
       // its proxy, when one is already made (a full-quality render's compile makes none: the recording is read)
       readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
       log: (s) => {
@@ -749,6 +770,7 @@ function compilePipeline(
       applyMattes(composition, {
         projectDir,
         outDir,
+        ...storeOpts,
         readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
         extraPerson: cutWindows,
         log: (s) => {
@@ -1234,7 +1256,7 @@ export function applyGrades(composition: Composition, gradesByPath: Record<strin
 // I/O wrapper — loads files, calls pipeline, writes outputs
 // ---------------------------------------------------------------------------
 
-export function compile(scriptPath: string, opts: { proxies?: boolean } = {}): void {
+export function compile(scriptPath: string, opts: { proxies?: boolean; analysis?: AnalysisMode } = {}): void {
   const projectDir = projectDirOf(scriptPath);
   const outDir = getOutDir(projectDir);
   const sourceTranscriptPath = path.join(outDir, "source-transcript.json");
@@ -1352,6 +1374,8 @@ export function compile(scriptPath: string, opts: { proxies?: boolean } = {}): v
         videoDurationMs,
         buildProxies: opts.proxies,
         deckScale: renderScale,
+        script: path.basename(scriptPath, ".md"),
+        analysis: opts.analysis,
       },
     );
   } catch (err) {

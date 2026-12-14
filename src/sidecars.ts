@@ -4,8 +4,8 @@
 //   media/…/host.words.json   its Whisper word timings — a paid call that never answers the same way twice, and
 //                             every cue hangs on it
 //   media/…/host.faces.json   its face positions — crops and zooms follow them; a new detector would move them.
-//                             Found over the whole file; a VIDEO with edits= scans only its cut, and that is
-//                             host.<script>.faces.json, so two scripts cutting one recording each keep their own
+//                             Every sample the recording's analysis store holds (src/store-faces.ts): the stretches
+//                             any script's cut keeps, shared by all of them (with `ranges` when not the whole file)
 //   lock/<script>.composition.json   what the script compiled to, written on every compile: `git diff lock/` is
 //                             the review of what moved
 //
@@ -143,41 +143,15 @@ export function syncWordsSidecar(videos: string | string[], outDir: string): voi
 }
 
 /**
- * Faces, the same way, inside detectFaces (which knows the hash: the picture, plus the cut when only the cut is
- * scanned). A cut's face positions are the script's own (`script`: `host.<script>.faces.json`), since another
- * script can cut the same recording differently; before they were, a cut's went in `host.faces.json` too, so that
- * is read as well, and a script whose cut it holds keeps using it. Returns true when a sidecar supplied the
- * cache's file, so detection can be skipped.
+ * Keep a recording's face positions with the project: every sample its analysis store holds (src/store-faces.ts), for
+ * whichever scripts cut it, as `<video>.faces.json`, named by the picture hash. `ranges` are the stretches sampled,
+ * left out when that is the whole recording. Per-script files from before the store (`<video>.<script>.faces.json`)
+ * are read into the store once and are no longer written.
  */
-export function restoreFacesSidecar(
-  video: string,
-  hash: string,
-  fbPath: string,
-  hashPath: string,
-  script?: string,
-): boolean {
-  const files = [script ? sidecarPath(video, "faces", script) : null, sidecarPath(video, "faces")];
-  for (const file of files) {
-    const side = file ? readSidecar(file) : null;
-    if (side?.hash !== hash) continue;
-    if (!existsSync(fbPath) || !sameJson(readFileSync(fbPath, "utf-8"), side.data)) {
-      mkdirSync(path.dirname(fbPath), { recursive: true });
-      writeFileSync(fbPath, JSON.stringify(side.data, null, 2));
-      console.log(`→ face positions from ${path.basename(file!)}`);
-    }
-    writeFileSync(hashPath, hash);
-    return true;
-  }
-  return false;
-}
-
-/** Keep the cache's face positions with the project: a cut's as the script's own (restoreFacesSidecar). */
-export function keepFacesSidecar(video: string, hash: string, fbPath: string, script?: string): void {
-  const file = sidecarPath(video, "faces", script);
-  if (!file || !existsSync(fbPath)) return;
-  // a cut's positions already in host.faces.json, from before they were kept per script: left where they are
-  if (script && readSidecar(sidecarPath(video, "faces")!)?.hash === hash) return;
-  writeSidecar(file, video, hash, JSON.parse(readFileSync(fbPath, "utf-8")));
+export function keepFacesSidecar(video: string, hash: string, data: unknown, ranges?: [number, number][]): void {
+  const file = sidecarPath(video, "faces");
+  if (!file) return;
+  writeSidecar(file, video, hash, ranges ? { ...(data as object), ranges } : data);
 }
 
 /** lock/<script>.composition.json for a new-layout script, rewritten on every compile. */

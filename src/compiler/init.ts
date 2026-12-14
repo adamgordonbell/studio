@@ -11,10 +11,8 @@ import {
   rmSync,
   readdirSync,
   renameSync,
-  statSync,
 } from "node:fs";
 import { execSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Anthropic from "@anthropic-ai/sdk";
@@ -23,8 +21,9 @@ import { cacheGet, cachePut, pictureHash, videoHash } from "../lib/cache.js";
 import type { TranscriptCaption } from "./resolve";
 import { getOutDir } from "../paths";
 import { resolveMedia, scriptFor } from "../project";
-import { keepFacesSidecar, restoreFacesSidecar } from "../sidecars";
-import { estimate } from "../lib/estimate";
+import { keepFacesSidecar } from "../sidecars";
+import { coversWhole, ensureStoreFaces, msmKeeps } from "../store-faces";
+import { videoDurationMs } from "../store";
 import { loadEnvForCli } from "../env";
 import { venvPythonOrExit } from "../lib/python";
 
@@ -310,80 +309,49 @@ Output ONLY the script.md content. No code fences, no explanation, no preamble.`
 }
 
 /**
- * Run face detection on a video file.
- * Checks global cache first (~/.cache/studio/faces/{videoHash}.json).
- * Writes face-bounds-{name}.json (or face-bounds.json for "default") to outDir.
- * `script` names the script whose cut this is: a cut's positions are kept with the project per script
- * (src/sidecars.ts), so two scripts cutting one recording don't overwrite each other's.
+ * A recording's face positions, from its analysis store (src/store-faces.ts), into the script cache's
+ * face-bounds-{name}.json (face-bounds.json for "default"), which the planner reads. The store holds every sample any
+ * script's cut asked for; this one asks for its keeps (a VIDEO with edits=: the .edits.msm's keeps, padded), or the
+ * whole recording, and only the stretches no script asked for before are detected. The store's samples are kept
+ * with the project beside the recording (`<video>.faces.json`, src/sidecars.ts).
  */
-export function detectFaces(videoPath: string, outDir: string, name: string, edits?: string, script?: string): void {
-  // A VIDEO with edits= samples only its .edits.msm keeps (+2 s), not the whole take: 117 s → 15 s on a
-  // 17-minute take (2026-11-17). The cut is part of the cache key, so a Descript re-edit re-detects
-  // (fast: it reads only the cut). STUDIO_FACES_CUT_ONLY=0 scans the whole file instead.
+export function detectFaces(
+  videoPath: string,
+  outDir: string,
+  name: string,
+  o: { edits?: string; analysisDir?: string } = {},
+): void {
+  // STUDIO_FACES_CUT_ONLY=0 asks for the whole recording instead of the cut
+  const edits = o.edits;
   const cutOnly = process.env.STUDIO_FACES_CUT_ONLY !== "0" && !!edits && existsSync(edits);
   const absVideo = path.resolve(videoPath);
+  if (!existsSync(absVideo)) return;
   const fbName = name === "default" ? "face-bounds.json" : `face-bounds-${name}.json`;
   const fbPath = path.join(outDir, fbName);
-
-  // Already exists locally for this same video — skip. A sidecar records which video it came from,
-  // so a new host under the same name (a real take replacing a stand-in) gets its own face bounds.
-  // keyed on the picture, not the file: a new audio track on the same picture keeps its faces
-  const picHash = existsSync(absVideo) ? pictureHash(absVideo) : undefined;
-  const hash =
-    picHash && cutOnly
-      ? createHash("sha256").update(picHash).update(readFileSync(edits, "utf-8")).digest("hex").slice(0, 32) + "-cut"
-      : picHash;
   const hashPath = fbPath.replace(/\.json$/, ".picturehash");
-  const localHash = existsSync(hashPath) ? readFileSync(hashPath, "utf-8").trim() : undefined;
-  // the whole file's positions are the recording's; a cut's are the script's
-  const sideKey = cutOnly ? script : undefined;
-  // with no sidecar, adopt an existing file only if it's newer than the video (an older one is
-  // another video's: the stand-in's, before the real take landed)
-  const adoptable =
-    !localHash &&
-    (statSync(fbPath, { throwIfNoEntry: false })?.mtimeMs ?? 0) >=
-      (statSync(absVideo, { throwIfNoEntry: false })?.mtimeMs ?? Infinity);
-  // the project's own record (media/…/host.faces.json) comes first
-  if (hash && restoreFacesSidecar(absVideo, hash, fbPath, hashPath, sideKey)) return;
-  if (existsSync(fbPath) && (!hash || localHash === hash || adoptable)) {
-    if (hash && !localHash) writeFileSync(hashPath, hash);
-    if (hash) keepFacesSidecar(absVideo, hash, fbPath, sideKey);
-    return;
-  }
-  if (!hash) return;
-
-  // Check global cache
-  const cached = cacheGet("faces", `pic-${hash}.json`);
-  if (cached) {
-    mkdirSync(outDir, { recursive: true });
-    copyFileSync(cached, fbPath);
-    writeFileSync(hashPath, hash);
-    console.log(`Face detection cache hit for ${name}, copied to ${fbPath}`);
-    keepFacesSidecar(absVideo, hash, fbPath, sideKey);
-    return;
-  }
-
-  // Run face detection
-  const repoRoot = process.cwd();
-  const est = estimate(absVideo, "faces");
-  console.log(
-    `→ Running face detection on ${path.basename(absVideo)} (${name}), once per recording${est ? `: ${est}${cutOnly ? ", less for the cut alone" : ""}` : ""}...`,
-  );
-  execSync(
-    `"${venvPythonOrExit()}" scripts/generate-face-bounds.py "${absVideo}" --output "${fbName}" --out-dir "${outDir}"` +
-      (cutOnly ? ` --keep "${path.resolve(edits)}"` : ""),
-    {
-      stdio: "inherit",
-      cwd: repoRoot,
+  // keyed on the picture, not the file: a new audio track on the same picture keeps its faces
+  const hash = pictureHash(absVideo);
+  const durationMs = videoDurationMs(absVideo);
+  const got = ensureStoreFaces(absVideo, {
+    analysisDir: o.analysisDir ?? path.join(outDir, "analysis"),
+    hash,
+    durationMs,
+    keeps: cutOnly ? msmKeeps(readFileSync(edits, "utf-8")) : undefined,
+    edits,
+    oldCache: { file: fbPath, hashFile: hashPath },
+    python: venvPythonOrExit,
+    repoRoot: process.cwd(),
+    log: (s) => {
+      console.log(s);
     },
-  );
-
-  // Cache the result
-  if (existsSync(fbPath)) {
-    cachePut("faces", `pic-${hash}.json`, fbPath);
-    writeFileSync(hashPath, hash);
-    keepFacesSidecar(absVideo, hash, fbPath, sideKey);
+  });
+  const next = JSON.stringify(got.data, null, 2);
+  if (!existsSync(fbPath) || readFileSync(fbPath, "utf-8") !== next) {
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(fbPath, next);
   }
+  writeFileSync(hashPath, hash);
+  keepFacesSidecar(absVideo, hash, got.data, coversWhole(got.ranges, durationMs) ? undefined : got.ranges);
 }
 
 // ---------------------------------------------------------------------------

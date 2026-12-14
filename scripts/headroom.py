@@ -28,6 +28,8 @@ BANK_MAX = 240      # templates kept (evenly spaced over the unclipped frames)
 DARK = 135          # luma below which a pixel just inside the edge counts as cap
 SEAM_MID = 0.4      # the seam's middle (of its half width) that must be cap-dark for a cap to be drawn (patch)
 SKIN_WARM = 15      # R - B of the seam's middle over its sides' from which the middle is skin (seam_skin)
+BAND_SPREAD = 1.0   # fill_band: the band's horizontal blur grows by this many px per row above the frame
+BAND_FAR = 0.8      # fill_band: how much of the row's broad colour the band's top row is
 
 
 def head_window(matte: np.ndarray) -> tuple[int, int, int] | None:
@@ -496,8 +498,10 @@ def patch(frame: np.ndarray, matte: np.ndarray, prof: dict | None, r: dict | Non
 
 def fill_band(frame: np.ndarray, matte: np.ndarray | None, N: int, s: float = 1.0) -> np.ndarray:
     """N rows to go above the frame: its top rows with the person taken out (the matte, dilated), mirrored for the
-    first few rows and then stretched upward, more blurred the further from the frame. Only has to read as
-    background: the layouts this is for show the person cut out."""
+    first few rows and then stretched upward, more blurred the further from the frame, and fading towards the
+    row's broad colour (blurred by a twelfth of the width), so a pole, leaves or a window frame at the edge go soft
+    within a few dozen rows instead of rising as a streak. Only has to read as background: the layouts this is for
+    show the person cut out."""
     Wd = frame.shape[1]
     R = max(4, int(12 * s))
     strip = frame[:R].astype(np.float32)
@@ -515,18 +519,22 @@ def fill_band(frame: np.ndarray, matte: np.ndarray | None, N: int, s: float = 1.
         xs = np.arange(Wd)
         for ch in range(3):
             colm[~ok, ch] = np.interp(xs[~ok], xs[ok], colm[ok, ch])
-    # blur levels of the row, by distance from the frame (sigma grows 2 px -> ~0.35 px per row above)
+    # blur levels of the row, by distance from the frame (sigma grows 2 px -> 1 px per row above)
     sig = [2.0 * s]
-    while sig[-1] < 2 * s + 0.35 * N:
+    while sig[-1] < 2 * s + BAND_SPREAD * N:
         sig.append(sig[-1] * 1.6)
     lv = np.stack([cv2.GaussianBlur(colm[None], (0, 0), sx, borderType=cv2.BORDER_REFLECT)[0] for sx in sig])
     dist = np.arange(N, 0, -1, dtype=np.float32)  # row 0 of the band is N rows above the frame
-    want = 2 * s + 0.35 * dist
+    want = 2 * s + BAND_SPREAD * dist
     li = np.clip(np.interp(want, sig, np.arange(len(sig))), 0, len(sig) - 1)
     i0 = np.floor(li).astype(int)
     i1 = np.minimum(i0 + 1, len(sig) - 1)
     t = (li - i0)[:, None, None]
     out = lv[i0] * (1 - t) + lv[i1] * t
+    # further up, towards the broad colour: up to BAND_FAR of it at the band's top
+    far = cv2.GaussianBlur(colm[None], (0, 0), Wd / 12, borderType=cv2.BORDER_REFLECT)[0]
+    wf = (BAND_FAR * np.clip((dist - 0.1 * N) / (0.9 * N), 0, 1))[:, None, None]
+    out = out * (1 - wf) + far[None] * wf
     # the first R rows above the frame: its own top rows mirrored (person filled with the row colour), faded out
     bg = strip * w[..., None] + colm[None] * (1 - w[..., None])
     m = min(R, N)

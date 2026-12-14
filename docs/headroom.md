@@ -92,8 +92,10 @@ for the drawn part: the person matte made from the new file is the cut-out, with
    - **Motion:** the head's px/frame, from the cap's centre and top.
 3. **Pass 2, at full size.**
    - **The band:** the frame's top rows with the person taken out (the matte, dilated), mirrored for ~12 rows,
-     then each column's colour stretched upward, blurred more the further from the frame. It only has to read as
-     background: the layouts this is for show the person cut out.
+     then each column's colour stretched upward, blurred more the further from the frame (1 px more per row) and
+     fading towards the row's broad colour (up to 80% at the top). A pole, leaves or a window frame at the edge go
+     soft within a few dozen rows; before, they rose through the band as dark or green streaks. It only has to read
+     as background: the layouts this is for show the person cut out.
    - **The cap:** outline from the template, seam-matched to the real row 0 and rounded at the top; colour from the
      visible cap near the edge (shading across the cap, the rim's lightening, the vertical gradient, grain matched to
      the band); a 10-row feather into the real cap; and, by default, a directional blur along the head's motion
@@ -146,7 +148,9 @@ frames fast) and its own matte of the stretches it uses, as for any recording.
   across, dark hair warm across, so only the middle against the sides counts. Those frames, grown by 6 frames a
   side with gaps under 15 frames closed (so the cap doesn't come and go), keep the plain band, no cap. The record
   counts them (`frames.badFit`, `badFit` as runs, `band_only` in the fit) and the run warns. Temporal showcase:
-  341–343 s, 1815–1823 s.
+  341–343 s, 1815–1823 s.  In a cut-out these frames show the cap ending in a flat line at the old frame edge, and the band above the head
+  is the two sides' colours joined, so a run that flips between drawn and plain changes the head's shape (seen in
+  short D's sign-off, 1817–1821 s).
 - **The head only.** A raised hand or another person clipped by the top is not completed; only the region found as
   the head is.
 - **Black outside the cut** with `--keep`, as `prep whiten --keep`. A take both whitened and given headroom (whiten

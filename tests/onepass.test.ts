@@ -7,11 +7,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { MatteIndex } from "../src/compositor/matte";
 import type { MouthTrack } from "../src/compositor/mouth";
 import { analysisOff, releaseAnalysisLock, tryAnalysisLock } from "../src/tools/analysis-worker";
-import { matteAnalyser, matteIndexFile, type MatteRun } from "../src/tools/matte";
+import { matteAnalyser, matteIndexFile, MatteUnavailableError, type MatteRun, type runMatte } from "../src/tools/matte";
 import { ANALYSER, ANALYSER_ONEPASS, mouthTrackFile, type MouthRun } from "../src/tools/mouth";
 import {
   analysisMode,
   ensureMouthAndMatte,
+  markedUnsupported,
+  matteChunk,
   onepassArgs,
   onepassEncoder,
   OnepassUnsupportedError,
@@ -274,5 +276,76 @@ describe("the mouth track and the matte in one pass", () => {
     ensureMouthAndMatte(p.video, { ...p, keepsMs, env: onepass, helpers: one.helpers });
     expect(one.calls.onepass[0].mouth).toEqual(want);
     expect(track(p.analysisDir).analyser).toBe(ANALYSER_ONEPASS);
+  });
+});
+
+describe("the matte alone", () => {
+  const setup = (o: { fail?: "unsupported" | "crash" | "unavailable" } = {}) => {
+    const store = tmp("store");
+    const video = path.join(store, "head.mp4");
+    writeFileSync(video, "");
+    const calls = { onepass: [] as Parameters<typeof runOnepass>[1][], runMatte: [] as Range[][] };
+    const onepass: typeof runOnepass = (_v, a) => {
+      calls.onepass.push(a);
+      if (o.fail === "unsupported") throw new OnepassUnsupportedError("a rotated picture");
+      if (o.fail === "crash") throw new Error("analyse-onepass: reader: failed");
+      if (o.fail === "unavailable") throw new MatteUnavailableError("swiftc failed");
+      return { matte: matteRun(a.matte!.ranges, a.matte!.out) };
+    };
+    const person: typeof runMatte = (_v, out, rs) => {
+      calls.runMatte.push(rs);
+      return matteRun(rs, out);
+    };
+    return { store, video, calls, helpers: { onepass, runMatte: person } };
+  };
+  const todo: Range[] = [[0, 10_000]];
+
+  it("is the one pass, with no landmarks, on Apple silicon; person-matte.swift under separate", () => {
+    const s = setup();
+    const out = path.join(s.store, "m.mp4");
+    const run = matteChunk(s.video, todo, out, "balanced", {
+      store: s.store,
+      env: { STUDIO_ANALYSIS: "onepass" },
+      helpers: s.helpers,
+    });
+    expect(run.frames).toBe(300);
+    expect(s.calls.onepass).toHaveLength(1);
+    expect(s.calls.onepass[0].mouth).toBeUndefined();
+    expect(s.calls.onepass[0].matte?.ranges).toEqual(todo);
+    expect(s.calls.runMatte).toEqual([]);
+    matteChunk(s.video, todo, out, "balanced", {
+      store: s.store,
+      env: { STUDIO_ANALYSIS: "separate" },
+      helpers: s.helpers,
+    });
+    expect(s.calls.onepass).toHaveLength(1);
+    expect(s.calls.runMatte).toEqual([todo]);
+  });
+
+  it("a file the one pass cannot read: person-matte.swift, and noted so the next piece goes straight there", () => {
+    const s = setup({ fail: "unsupported" });
+    const out = path.join(s.store, "m.mp4");
+    const env = { STUDIO_ANALYSIS: "onepass" };
+    matteChunk(s.video, todo, out, "balanced", { store: s.store, env, helpers: s.helpers });
+    expect(s.calls.runMatte).toEqual([todo]);
+    expect(markedUnsupported(s.store, s.video)).toBe(true);
+    matteChunk(s.video, todo, out, "balanced", { store: s.store, env, helpers: s.helpers });
+    expect(s.calls.onepass).toHaveLength(1);
+    expect(s.calls.runMatte).toEqual([todo, todo]);
+    // the file changes: tried again
+    writeFileSync(s.video, "new picture");
+    expect(markedUnsupported(s.store, s.video)).toBe(false);
+  });
+
+  it("a failed run falls back without a note; a helper that cannot be built is the caller's to report", () => {
+    const s = setup({ fail: "crash" });
+    const env = { STUDIO_ANALYSIS: "onepass" };
+    matteChunk(s.video, todo, path.join(s.store, "m.mp4"), "balanced", { store: s.store, env, helpers: s.helpers });
+    expect(s.calls.runMatte).toEqual([todo]);
+    expect(markedUnsupported(s.store, s.video)).toBe(false);
+    const u = setup({ fail: "unavailable" });
+    expect(() =>
+      matteChunk(u.video, todo, path.join(u.store, "m.mp4"), "balanced", { store: u.store, env, helpers: u.helpers }),
+    ).toThrow(MatteUnavailableError);
   });
 });

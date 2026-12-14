@@ -2,7 +2,8 @@
 // any layer can sit behind the person and the native renderer cuts the person out at composite time
 // (docs/layers.md). Nothing is baked into a picture file.
 //
-//   scripts/person-matte.swift   Apple Vision person segmentation per frame, grey H.264 out
+//   scripts/person-matte.swift   Apple Vision person segmentation per frame, grey H.264 out; on Apple silicon
+//                                scripts/analyse-onepass.swift makes the same (src/tools/onepass.ts matteChunk)
 //   <cache>/analysis/<picture hash>/person.<quality>.json      the index (src/compositor/matte.ts MatteIndex), in the
 //                                                               recording's analysis store (src/store.ts)
 //   <cache>/analysis/<picture hash>/person.<quality>.<n>.mp4   the matte, one file per analysis run
@@ -27,6 +28,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pictureHash } from "../lib/cache";
 import { mergeRanges, missingRanges, type Range } from "../store";
+import { matteChunk } from "./onepass";
 import { gpuGaveNoise, isNoise, MATTE_CHECK, matteFileRegions, visionCompute } from "./matte-check";
 import type { MatteIndex } from "../compositor/matte";
 import type { Composition } from "../types/composition";
@@ -274,8 +276,8 @@ export function ensureMatte(
     publicSrc?: string;
     publicReadFrom?: string;
     log?: (s: string) => void;
-    /** what makes the chunk: person-matte.swift (runMatte) unless given; src/tools/onepass.ts gives the one pass,
-     *  which makes the mouth track's landmarks from the same frames */
+    /** what makes the chunk: matteChunk (the one pass on Apple silicon, else person-matte.swift) unless given;
+     *  ensureMouthAndMatte gives the one pass with the mouth track's landmarks from the same frames */
     run?: (todo: [number, number][], out: string, compute?: "default" | "safe") => MatteRun;
   },
 ): string | undefined {
@@ -313,7 +315,7 @@ export function ensureMatte(
   const run =
     o.run ??
     ((rs: [number, number][], out: string, compute?: "default" | "safe") =>
-      runMatte(o.readFrom ?? video, out, rs, q, { compute, log: o.log, name }));
+      matteChunk(o.readFrom ?? video, rs, out, q, { store: o.store, compute, log: o.log, name }));
   try {
     got = run(todo, tmp);
     // the analyser checks every frame; this is the same check on what was written, as on any chunk

@@ -4,14 +4,16 @@
 // what person-matte.swift and mouth-track.swift write. On the 33 s 4K kubecon-promo take: about 10 s and a third of
 // the CPU, against 17 + 4 s for the two separate passes (docs/layers.md § One pass).
 //
-// Where it runs (analysisMode): on Apple silicon, or wherever STUDIO_ANALYSIS asks for it. Compile makes the mouth
-// track of a recording with teeth whitening; when that recording is a camera, whose person matte the background
-// worker would make over the same kept stretches next, this makes both now, in the one pass. Everything else is as
-// before: the matte alone (the worker, a render's needs) is person-matte.swift's. When the analysis lock is busy, the
-// matte already covers the stretches, or the recording is not a camera, the pass makes the landmarks alone. A file
-// the one pass cannot read as ffmpeg does (an edit list that trims into a frame, a rotated picture), a helper that
-// cannot be built, or any failure: mouth-track.swift, and the matte is left to the worker. A file it cannot read is
-// noted in the store (onepass-unsupported.json) and not tried again until it changes.
+// Where it runs (analysisMode): on Apple silicon, or wherever STUDIO_ANALYSIS asks for it.
+//   - The matte alone (the background worker, a render's needs, a final render's .accurate): matteChunk, the one
+//     pass with no landmarks, about twice person-matte.swift's speed.
+//   - A recording with teeth whitening: compile makes its mouth track (landmarks alone through the one pass, so a
+//     track is all one kind); when it is a camera, whose matte the worker would make over the same kept stretches
+//     next, both now, from one decode, under the analysis lock. When the lock is busy or the matte covers the
+//     stretches already, the landmarks alone.
+// Elsewhere, under STUDIO_ANALYSIS=separate, for a file the one pass cannot read as ffmpeg does (an edit list that
+// trims into a frame, a rotated picture), or on any failure: person-matte.swift and mouth-track.swift as before. A file
+// it cannot read is noted in the store (onepass-unsupported.json) and not tried again until it changes.
 //
 // Caches. The mouth track's landmarks come from a 1920-wide frame scaled by VideoToolbox instead of a 960-wide one
 // scaled by ffmpeg: a few px apart at 4K, so the track is ANALYSER_ONEPASS and one made by the other is replaced, not
@@ -27,7 +29,7 @@ import { pictureHash } from "../lib/cache";
 import { openStore, storeDir, videoDurationMs, writeJsonAtomic, type Range } from "../store";
 import { releaseAnalysisLock, tryAnalysisLock } from "./analysis-worker";
 import { visionCompute } from "./matte-check";
-import { ensureMatte, MatteUnavailableError, parseMatteRun, type MatteQuality, type MatteRun } from "./matte";
+import { ensureMatte, MatteUnavailableError, parseMatteRun, runMatte, type MatteQuality, type MatteRun } from "./matte";
 import { ANALYSER_ONEPASS, ensureMouthTrack, mouthSamples, trackMouth, type MouthRun } from "./mouth";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -200,10 +202,8 @@ export function ensureMouthAndMatte(
   const log = o.log;
   // a file the one pass said it cannot read stays with the separate helpers (else each compile would make its
   // track again, one helper's after the other's), until the file read changes
-  const marker = path.join(storeDir(o.analysisDir, hash), "onepass-unsupported.json");
-  const st = statSync(readFrom, { throwIfNoEntry: false });
-  const key = `${path.resolve(readFrom)}:${st?.size}:${st?.mtimeMs}`;
-  if (readMarker(marker)?.key === key) return separate();
+  const store = storeDir(o.analysisDir, hash);
+  if (markedUnsupported(store, readFrom)) return separate();
   const mouthOnly = (rs: Range[]) => onepass(readFrom, { mouth: rs, name, log }).mouth!;
   try {
     return ensureMouthTrack(video, {
@@ -251,18 +251,68 @@ export function ensureMouthAndMatte(
   } catch (err) {
     const why = err instanceof OnepassUnsupportedError ? err.message : (err as Error).message.split("\n")[0];
     log?.(`One pass: ${name}: ${why}; the separate helpers instead`);
-    if (err instanceof OnepassUnsupportedError) {
-      mkdirSync(path.dirname(marker), { recursive: true });
-      writeJsonAtomic(marker, { key, why });
-    }
+    if (err instanceof OnepassUnsupportedError) markUnsupported(store, readFrom, why);
     return separate();
   }
 }
 
-function readMarker(file: string): { key?: string } | undefined {
+/** The file read, as the store's marker names it: a new file, or the same one changed, is tried again. */
+const fileKey = (file: string) => {
+  const st = statSync(file, { throwIfNoEntry: false });
+  return `${path.resolve(file)}:${st?.size}:${st?.mtimeMs}`;
+};
+const markerFile = (store: string) => path.join(store, "onepass-unsupported.json");
+
+/** The one pass said it cannot read `file` (OnepassUnsupportedError), and the file has not changed since. */
+export function markedUnsupported(store: string, file: string): boolean {
   try {
-    return JSON.parse(readFileSync(file, "utf-8")) as { key?: string };
+    const m = JSON.parse(readFileSync(markerFile(store), "utf-8")) as { key?: string };
+    return m.key === fileKey(file);
   } catch {
-    return undefined;
+    return false;
+  }
+}
+
+function markUnsupported(store: string, file: string, why: string): void {
+  mkdirSync(store, { recursive: true });
+  writeJsonAtomic(markerFile(store), { key: fileKey(file), why });
+}
+
+/**
+ * The matte alone (what ensureMatte makes a chunk with, for the worker and for a render's needs): the one pass, which
+ * decodes in hardware and encodes with VideoToolbox, where analysisMode says so; person-matte.swift elsewhere, for a
+ * file the one pass cannot read (noted in the store, as for the mouth track), or when the one pass fails.
+ */
+export function matteChunk(
+  readFrom: string,
+  todo: Range[],
+  out: string,
+  quality: MatteQuality,
+  o: {
+    store: string;
+    compute?: "default" | "safe";
+    log?: (s: string) => void;
+    name?: string;
+    env?: NodeJS.ProcessEnv;
+    helpers?: { onepass?: typeof runOnepass; runMatte?: typeof runMatte };
+  },
+): MatteRun {
+  const separate = () =>
+    (o.helpers?.runMatte ?? runMatte)(readFrom, out, todo, quality, { compute: o.compute, log: o.log, name: o.name });
+  if (analysisMode(o.env) === "separate" || markedUnsupported(o.store, readFrom)) return separate();
+  try {
+    const got = (o.helpers?.onepass ?? runOnepass)(readFrom, {
+      matte: { ranges: todo, out, quality, compute: o.compute },
+      log: o.log,
+      name: o.name,
+    });
+    return got.matte!;
+  } catch (err) {
+    if (err instanceof MatteUnavailableError) throw err;
+    const why = err instanceof OnepassUnsupportedError ? err.message : (err as Error).message.split("\n")[0];
+    o.log?.(`One pass: ${o.name ?? path.basename(readFrom)}: ${why}; person-matte.swift instead`);
+    if (err instanceof OnepassUnsupportedError) markUnsupported(o.store, readFrom, why);
+    rmSync(out, { force: true });
+    return separate();
   }
 }

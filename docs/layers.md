@@ -56,8 +56,8 @@ text prompt; each would be another name and another analyser.
     quarter of the pixels to decode), else the recording.
   - Vision returns its mask at its own size whatever the input's aspect (2016 × 1512 at `.accurate`, 512 × 384 at
     `.balanced`, 256 × 192 at `.fast`), so the mask is scaled non-uniformly back to 1920 × 1080.
-  - A camera with teeth whitening, on Apple silicon, has it made with the mouth track in one pass instead
-    (§ One pass): the same output, from a hardware decode.
+  - On Apple silicon `scripts/analyse-onepass.swift` makes it instead (§ One pass): the same output from a hardware
+    decode, in about half the time; for a camera with teeth whitening, with the mouth track from the same frames.
 - **Smoothing.** Each pixel takes the median of its value in three consecutive frames. This removes one-frame
   flicker, and an edge that moves steadily stays where this frame has it. An average ([1 2 1]) was tried first. On
   this walking, handheld footage it left a stepped double edge 10–15 px wide, because the silhouette moves between
@@ -89,9 +89,10 @@ text prompt; each would be another name and another analyser.
 
 ## One pass
 
-A recording that wants both the person matte and the mouth track (a camera with `teeth:` in studio.yaml,
-docs/effects.md) has both made from one decode on Apple silicon: `scripts/analyse-onepass.swift`, run by
-`src/tools/onepass.ts` at compile, where the mouth track is made. Everything else makes the matte as above.
+On Apple silicon the person matte is made by `scripts/analyse-onepass.swift` (`src/tools/onepass.ts`): the matte
+alone wherever person-matte.swift made it (the worker, a render's needs, `.accurate` for a final render), and for a
+recording that wants the mouth track too (a camera with `teeth:` in studio.yaml, docs/effects.md) both from one
+decode, at compile, where the mouth track is made.
 
 - **What it does.** AVFoundation decodes each stretch once, in hardware, and VideoToolbox scales it to the matte's
   1920 × 1080 BGRA. Segmentation (a `VNSequenceRequestHandler` per stretch, as above) and face landmarks run on two
@@ -100,11 +101,14 @@ docs/effects.md) has both made from one decode on Apple silicon: `scripts/analys
   (and the rest of the run moves there), as person-matte does. It writes what the two helpers write: the matte, its
   `{"t"}` lines and summary on stdout, and mouth-track's lines in a file.
 - **When.** `analysisMode`: on `darwin`/`arm64`, unless `STUDIO_ANALYSIS=separate`; `STUDIO_ANALYSIS=onepass` asks
-  for it elsewhere. Compile asks for the mouth track's missing stretches (the keeps padded by 1 s) and the matte over
+  for it elsewhere. The matte alone goes through `matteChunk`, ensureMatte's default; when the one pass cannot run
+  (no swiftc aside, which stops both), it is person-matte.swift for that chunk. For the mouth track, compile asks for the mouth track's missing stretches (the keeps padded by 1 s) and the matte over
   the parts of them it lacks, under the analysis lock, so the worker finds them done. When the lock is busy, the
   matte covers them already or the recording is not a camera, the one pass makes the landmarks alone. When the one
   pass cannot run (Intel, no swiftc, a source it cannot read as ffmpeg does, any failure), compile runs
-  `mouth-track.swift` as before and the worker makes the matte.
+  `mouth-track.swift` as before and the worker makes the matte. A file the one pass refuses (below) is noted in its
+  store (`onepass-unsupported.json`, keyed by the file read, its size and mtime) and goes straight to the separate
+  helpers from then on, until it changes.
 - **Timestamps.** The frames carry ffmpeg's `-copyts` times, the renderer's. AVFoundation gives the same times for a
   file whose one edit only hides the encoder's delay (every ffmpeg or camera MP4 tried, the proxies included), and
   for a file that starts late (`-output_ts_offset 10`: its empty edit's frame is dropped). It does not for an edit
@@ -144,8 +148,14 @@ docs/effects.md) has both made from one decode on Apple silicon: `scripts/analys
   End to end (`just bench --only matte-mouth`: kubecon-promo as a camera with teeth, a cold compile with its proxy,
   then `motion analyse`): 26.1–26.3 s with the separate helpers (`STUDIO_ANALYSIS=separate`), 15.2–15.9 s in one
   pass. Compile takes longer the first time, since it makes the matte too (9.5 s in its `mouth track` stage against
-  4.2 s), and `analyse` then has nothing left to do (0.5 s against 17.2 s). A camera without teeth, and the
-  `matte` case, are unchanged.
+  4.2 s), and `analyse` then has nothing left to do (0.5 s against 17.2 s). The matte alone, from the 1080p
+  proxy: a camera's whole cut (34 s in four 10 s pieces, `motion analyse`) 11.1–11.4 s against 16.2–16.3 s;
+  `just bench --only matte` (13.7 s of needs in three stretches, where each run's start-up counts) 6.4–6.8 s
+  against 8.6–8.8 s.
+- **The VideoToolbox matte after compositing.** kubecon-masked (type behind the head) rendered natively from a
+  VideoToolbox matte and from an x264 one, the masks the same: the two renders are 67.2 dB PSNR (Y) and SSIM
+  0.99987 apart, which is the render's own encoder; stills (PNG) at 2.5 and 10.5 s differ by at most 10/255 on
+  140–240 px, in a faint band along the head's edge over the type, and are identical where no matte is drawn.
 
 ## Quality
 

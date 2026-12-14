@@ -186,7 +186,8 @@ playhead (the word being said in brackets), and what the compile is doing.
   went on. Such a run of ops needs no video, so the window draws it before it is due, onto a clear frame-size
   texture, one motion sample per pass and a pass only once the GPU has finished the last (while paused, and in the
   time to spare between frames while playing), keeps it for every later showing (`STUDIO_PREVIEW_AHEAD_MB`, 768 MB
-  by default; a card is a few frames of 8 MB), and `Renderer::compose_with` lays it over the frame's video ops.
+  by default; a card is a few frames of 8 MB), and `Renderer::compose_with` lays it over the frame's video ops. A
+  patch drops only the runs of the frames it changed (all of them when a still's file changed).
   Drawn apart, the run's faint samples blend on a clear 8-bit frame rather than over the picture: up to 6/255 from
   drawing in place in an entrance's first frames (about 1 on average), the same elsewhere. `STUDIO_PREVIEW_AHEAD=0`
   draws every frame in place. The export is unchanged (`compose` is `compose_with` with nothing drawn ahead).
@@ -195,8 +196,13 @@ playhead (the word being said in brackets), and what the compile is doing.
   half after the frame was due, or never: the GPU or window server behind), with the GPU utilization seen during
   the run and this player's share of it (IOAccelerator's `Device Utilization %` and the process's own
   `accumulatedGPUTime`, sampled once a second, no root). `stats` JSON carries the same (`screen`, `gpu`, `ahead`). A
-  hidden window's frames are never shown, so they are not counted. `STUDIO_PREVIEW_TRACE=1` logs each slow frame,
-  each wait for a drawable and each frame late on screen.
+  hidden window's frames are never shown, so they are not counted. In the window, each second of the run with frames
+  dropped or late on screen is marked red along the bottom edge (by the composition's seconds, under the bar), and
+  the latest is said over the picture with its likely cause (`dropped 7 (drawing)`, `late on screen 12 (GPU 99%,
+  other apps)`); an amber `GPU busy (other apps)` badge shows while the GPU is over 85% busy and this player's share
+  is under 25%, before anything drops. `STUDIO_PREVIEW_TRACE=1` logs each slow frame, each wait for a drawable, each
+  frame late on screen and each long gap in the event loop. `--on-top` keeps the window above other apps' (with
+  `--no-focus`: on screen without taking the keyboard).
 - **What the preview leaves out**, all of it (`QUALITY` in `src/render/draw-context.ts`): it reads the 1080p proxy
   where a full render reads the recording, and draws the person matte compile made (`.accurate` on Apple silicon, else `.balanced`) where a render
   under `STUDIO_MATTE_FINAL=accurate` makes a sharper one first. In the window, `--scale` draws at a fraction of the

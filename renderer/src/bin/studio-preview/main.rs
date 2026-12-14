@@ -28,7 +28,7 @@ fn main() {
 const USAGE: &str =
     "studio-preview --drawlist <file.jsonl> --public <dir> [--out-dir <dir>] [--timeline <timeline.json>]
                [--status <file>] [--proxies <map.json>] [--fonts <dir>] [--scale <k>] [--width <points>]
-               [--volume 0..1] [--threads n] [--title <text>] [--no-focus] [--script <commands>]
+               [--volume 0..1] [--threads n] [--title <text>] [--no-focus] [--on-top] [--script <commands>]
                [--dump-frames <a,b,c> --png-dir <dir>]
 
   --drawlist  the whole composition's draw list (tsx src/compositor/cli.ts); reloaded when it changes
@@ -38,6 +38,7 @@ const USAGE: &str =
   --status    a one-line file the compile writes (compiling…, failed: …), shown in the window
   --proxies   JSON {src: file}: decode these files in place of the list's (smaller preview proxies)
   --scale     draw at this fraction of the composition's size (default 1: what the export draws)
+  --on-top    keep the window above other apps' windows (with --no-focus: on screen without taking the keyboard)
   --script    a scripted session for measuring (bench.rs), e.g. \"wait 2000; play; wait 10000; stats s.json; quit\"
   --dump-frames  no window: draw these composition frames as the window draws them and save them to --png-dir as
               frame-NNNNNN.png (studio-render --png-dir's names), then exit
@@ -189,6 +190,7 @@ mod mac {
             scale: a.num("--scale", 1.0)? as f32,
             width: a.num("--width", 800.0)?,
             focus: !a.has("--no-focus"),
+            on_top: a.has("--on-top"),
             volume: a.num("--volume", 1.0)? as f32,
             threads: a.num("--threads", 0.0)? as i32,
             title: a.get("--title").unwrap_or("Studio preview").to_string(),

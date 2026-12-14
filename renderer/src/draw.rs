@@ -186,18 +186,20 @@ impl Renderer {
         self.still_stamps.clear();
     }
 
-    /// Forget the still images whose files changed since they were read (the rest stay uploaded).
-    pub fn forget_changed_stills(&mut self) {
+    /// Forget the still images whose files changed since they were read (the rest stay uploaded). Returns how many.
+    pub fn forget_changed_stills(&mut self) -> usize {
         let changed: Vec<String> = self
             .still_stamps
             .iter()
             .filter(|(src, t)| std::fs::metadata(self.pool.path(src)).and_then(|m| m.modified()).ok() != **t)
             .map(|(src, _)| src.clone())
             .collect();
+        let n = changed.len();
         for src in changed {
             self.stills.remove(&src);
             self.still_stamps.remove(&src);
         }
+        n
     }
 
     /// A still image op's picture, read once and kept.

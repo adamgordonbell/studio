@@ -63,6 +63,7 @@ pub struct Config {
     pub scale: f32,
     pub width: f64,
     pub focus: bool,
+    pub on_top: bool,
     pub volume: f32,
     pub threads: i32,
     pub title: String,
@@ -118,6 +119,8 @@ pub struct App {
     pub gpu_badge: bool,
     /// the window is hidden: the window server shows none of its frames
     pub occluded: bool,
+    /// when the last tick ended (STUDIO_PREVIEW_TRACE: a long wait for the next one is said)
+    tick_end: Option<Instant>,
 
     window: Option<Arc<Window>>,
     layer: Option<metal::MetalLayer>,
@@ -205,6 +208,7 @@ impl App {
             trouble_note: None,
             gpu_badge: false,
             occluded: false,
+            tick_end: None,
             window: None,
             layer: None,
             win_px: (0, 0),
@@ -337,6 +341,13 @@ impl App {
                     let view = h.ns_view.as_ptr() as *mut AnyObject;
                     let _: () = objc2::msg_send![view, setWantsLayer: true];
                     let _: () = objc2::msg_send![view, setLayer: lp];
+                    if self.cfg.on_top {
+                        let win: *mut AnyObject = objc2::msg_send![view, window];
+                        if !win.is_null() {
+                            let _: () = objc2::msg_send![win, setLevel: 3isize]; // NSFloatingWindowLevel
+                            let _: () = objc2::msg_send![win, orderFrontRegardless];
+                        }
+                    }
                 }
                 _ => return Err(anyhow!("not an AppKit window")),
             }
@@ -867,8 +878,12 @@ impl App {
         if let Err(e) = self.open_decoders() {
             eprintln!("⚠ preview: {e:#}");
         }
-        self.r.forget_changed_stills();
-        self.ahead.reset(&self.list.frames, self.r.k);
+        // the cards drawn ahead stay, but for the frames the patch changed (or all, if a still's file changed)
+        if self.r.forget_changed_stills() > 0 {
+            self.ahead.reset(&self.list.frames, self.r.k);
+        } else {
+            self.ahead.reset_frames(&self.list.frames, self.r.k, &idxs);
+        }
         self.warm_frames(idxs.iter().copied());
         if self.playing {
             let from = self.cur.max(self.lead_until.min(self.len() - 1));
@@ -941,6 +956,14 @@ impl App {
 
     /// One pass of the event loop. Returns when to wake next (None: on the next event).
     pub fn tick(&mut self) -> Option<Instant> {
+        let t_tick = Instant::now();
+        if trace() && self.playing {
+            if let Some(end) = self.tick_end {
+                if end.elapsed() > Duration::from_millis(60) {
+                    eprintln!("· no tick for {:.0} ms (the event loop)", end.elapsed().as_secs_f64() * 1e3);
+                }
+            }
+        }
         if let Some(mut b) = self.bench.take() {
             b.step(self);
             self.bench = Some(b);
@@ -997,6 +1020,12 @@ impl App {
                 self.dirty = true;
             }
         }
+        if let Some((_, t)) = &self.trouble_note {
+            if !self.playing && t.elapsed() > Duration::from_secs(5) {
+                self.trouble_note = None;
+                self.dirty = true;
+            }
+        }
         if (self.dirty || late) && self.layer.is_some() {
             self.dirty = false;
             let t = Instant::now();
@@ -1046,6 +1075,10 @@ impl App {
         }
         self.take_on_screen();
         self.watch_gpu();
+        if trace() && self.playing && t_tick.elapsed() > Duration::from_millis(60) {
+            eprintln!("· a tick took {:.0} ms", t_tick.elapsed().as_secs_f64() * 1e3);
+        }
+        self.tick_end = Some(Instant::now());
         if self.playing {
             // sleep to the next frame boundary of the clock (at most 8 ms: the clock is an estimate)
             let now_ms = self.audio.clock_ms();

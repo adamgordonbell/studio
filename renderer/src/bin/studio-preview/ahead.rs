@@ -139,6 +139,31 @@ impl Ahead {
         self.work = None;
     }
 
+    /// A patch: find these frames' runs again and drop what was drawn for them (their ops changed: type, timing);
+    /// every other frame keeps what it has.
+    pub fn reset_frames(&mut self, frames: &[Frame], k: f32, idxs: &[usize]) {
+        if std::env::var("STUDIO_PREVIEW_AHEAD").is_ok_and(|v| v == "0") {
+            return;
+        }
+        let set: std::collections::HashSet<usize> = idxs.iter().copied().collect();
+        if self.work.as_ref().is_some_and(|w| set.contains(&w.fi)) {
+            self.work = None;
+        }
+        let gone: Vec<(usize, usize)> = self.done.keys().filter(|(fi, _)| set.contains(fi)).copied().collect();
+        for key in gone {
+            if let Some(img) = self.done.remove(&key) {
+                self.bytes -= (img.width() * img.height() * 4) as usize;
+            }
+        }
+        self.runs.retain(|(fi, _)| !set.contains(fi));
+        for &fi in idxs {
+            if let Some(f) = frames.get(fi) {
+                self.runs.extend(runs(f, k).into_iter().map(|r| (fi, r)));
+            }
+        }
+        self.runs.sort_by_key(|(fi, r)| (*fi, r.ops.start));
+    }
+
     /// Every run of the frame is drawn.
     pub fn ready(&self, fi: usize) -> bool {
         self.runs.iter().filter(|(i, _)| *i == fi).all(|(i, r)| self.done.contains_key(&(*i, r.ops.start)))

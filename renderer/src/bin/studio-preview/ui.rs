@@ -93,4 +93,34 @@ pub fn draw(canvas: &Canvas, frame: &Image, app: &App) {
     };
     let colour = if app.note.is_some() { 0xffffe08a } else { 0xff9a9a9a };
     canvas.draw_str(overlay::fit(&text, &app.font, w - 2.0 * pad), (pad, line2_y), &app.font, &fill(colour));
+
+    // the play run's trouble: red along the bottom edge for each second with frames dropped or late on screen (the
+    // composition's seconds, under the bar's), and the latest, with its cause, over the picture's bottom left
+    let red = 0xffe5484d;
+    for &sec in app.trouble.keys() {
+        let (a, b) = (sec as f32 * app.fps() as f32 / n * w, (sec + 1) as f32 * app.fps() as f32 / n * w);
+        canvas.draw_rect(Rect::from_ltrb(a, h - 5.0 * s, b.max(a + 3.0 * s), h), &fill(red));
+    }
+    if let Some((note, at)) = &app.trouble_note {
+        if app.playing || at.elapsed().as_secs_f64() < 5.0 {
+            pill(canvas, app, note, (pad, ah - pad), false, 0xd0a8262c);
+        }
+    }
+    // the GPU busy with other apps' work: amber, before anything drops
+    let g = app.gpu.now();
+    if g.others_busy() {
+        let t = format!("GPU busy (other apps) {:.0}%", g.util);
+        pill(canvas, app, &t, (w - pad, pad), true, 0xe0d08a00);
+    }
+}
+
+/// A label on a coloured rounded box: `at` is its bottom-left corner, or with `right_top` its top-right one.
+fn pill(canvas: &Canvas, app: &App, text: &str, at: (f32, f32), right_top: bool, bg: u32) {
+    let s = app.scale as f32;
+    let (tw, _) = app.font.measure_str(text, None);
+    let (bw, bh) = (tw + 14.0 * s, 20.0 * s);
+    let (x, y) = if right_top { (at.0 - bw, at.1) } else { (at.0, at.1 - bh) };
+    let r = skia_safe::RRect::new_rect_xy(Rect::from_xywh(x, y, bw, bh), 5.0 * s, 5.0 * s);
+    canvas.draw_rrect(r, &fill(bg));
+    canvas.draw_str(text, (x + 7.0 * s, y + 14.0 * s), &app.font, &fill(0xffffffff));
 }

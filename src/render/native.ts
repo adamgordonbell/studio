@@ -64,6 +64,26 @@ export function unsupportedComponents(
   return out;
 }
 
+/**
+ * What only the native engine draws right in a deck (docs/deck-spec.md § Layers in a hole), among the entries that
+ * show in any of `windows`: the `<Behind>` pass, which Remotion draws over the person instead of under, and holes
+ * drawn as cut-outs (`<Hole cutout>`), where Remotion shows the camera's whole picture. Empty when there is neither.
+ */
+export function nativeOnlyDeckLayers(composition: Composition, windows?: { fromMs: number; toMs: number }[]): string[] {
+  const shown = (e: { startMs: number; endMs: number }) =>
+    !windows || windows.some((w) => e.startMs < w.toMs && e.endMs > w.fromMs);
+  let behind = false;
+  let cut = false;
+  for (const layer of composition.layers)
+    for (const e of layer.entries) {
+      if (!shown(e)) continue;
+      if (layer.name === "deck-behind") behind = true;
+      const keys = (e.props as { regionKeys?: { box: { cut?: number } | null }[] }).regionKeys;
+      if (keys?.some((k) => (k.box?.cut ?? 0) > 0)) cut = true;
+    }
+  return [...(behind ? ["a <Behind> pass"] : []), ...(cut ? ["a <Hole cutout>"] : [])];
+}
+
 const describeUnsupported = (u: Record<string, number>): string =>
   Object.entries(u)
     .map(([c, n]) => `${c} × ${n}`)
@@ -175,12 +195,25 @@ const INSTALL_RUSTUP =
  *   in rust-toolchain.toml) it is built once; without one, or when the build fails, the render goes to Remotion.
  */
 export function chooseEngine(asked: Engine | undefined, composition: Composition, o: ChooseEngineOptions): Engine {
-  const env = o.env ?? process.env;
   const warn =
     o.warn ??
     ((line: string) => {
       console.warn(line);
     });
+  const engine = pickEngine(asked, composition, { ...o, warn });
+  // Remotion has no person matte: a deck's behind pass comes out over the person and a cut-out hole shows the room
+  const nativeOnly = engine === "remotion" ? nativeOnlyDeckLayers(composition, o.windows) : [];
+  if (nativeOnly.length)
+    warn(
+      `⚠ Remotion does not draw ${nativeOnly.join(" or ")} (the deck's layers behind the person): it draws the ` +
+        `behind pass over the person and the camera's whole picture in a cut-out hole. Render with --engine=native.`,
+    );
+  return engine;
+}
+
+function pickEngine(asked: Engine | undefined, composition: Composition, o: ChooseEngineOptions): Engine {
+  const env = o.env ?? process.env;
+  const warn = o.warn!;
   const log =
     o.log ??
     ((line: string) => {

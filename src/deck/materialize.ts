@@ -15,15 +15,28 @@ import { fileURLToPath } from "node:url";
 import { getDeckCacheDir } from "../paths";
 import type { FlatAction } from "../types/timeline";
 import { buildDirFor, deckHashes, deckRenderState, deckSlides, sameDeckRender, type DeckRenderState } from "./hash";
-import { overFileFor } from "./over";
+import { behindFileFor, overFileFor } from "./over";
+
+/** Where the face is on the canvas for one click, in % (src/deck/face-vars.ts): `--face-x/y/w/h` on its slide. */
+export interface FaceBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 export interface DeckClick {
   atMs: number;
   slide: number;
   click: number;
+  /** the face box this click's slide is given (a slide that uses the face variables) */
+  face?: FaceBox;
 }
 
 export const isDeckSrc = (src: string): boolean => path.extname(src).toLowerCase() === ".md";
+/** A deck's materialized video (out/deck-<name>[@2x]/<name>.mp4), which the video entries name once it is made. */
+export const isDeckVideo = (src: string): boolean =>
+  /(^|\/)deck-([^/@]+)(@[\d.]+x)?\/\2\.mp4$/.test(src.replaceAll("\\", "/"));
 
 const fmt = (ms: number) => {
   const s = ms / 1000;
@@ -245,20 +258,29 @@ export function materializeDeck(o: MaterializeOptions): string {
   return withDeckLock(entry, getDeckCacheDir(o.projectDir), () => materialize(o, entry));
 }
 
+/** Where a deck track's video goes: out/deck-<name>[@<scale>x]/<name>.mp4. */
+export const deckVideoPath = (o: Pick<MaterializeOptions, "outDir" | "name" | "scale">): string =>
+  path.join(o.outDir, `deck-${o.name}${(o.scale ?? 1) !== 1 ? `@${o.scale}x` : ""}`, `${o.name}.mp4`);
+
 function materialize(o: MaterializeOptions, entry: string): string {
   const scale = o.scale ?? 1;
-  const dir = path.join(o.outDir, `deck-${o.name}${scale !== 1 ? `@${scale}x` : ""}`);
+  const video = deckVideoPath(o);
+  const dir = path.dirname(video);
   mkdirSync(dir, { recursive: true });
-  const video = path.join(dir, `${o.name}.mp4`);
   const statePath = path.join(dir, "state.json");
 
   // a 1x state is what it always was, so existing renders stay valid
   const state = deckRenderState(entry, scale === 1 ? o : { ...o, width: o.width * scale, height: o.height * scale });
   // a deck that draws over Studio's videos (<Over>) has that alone, with alpha, beside its video
   const over = overFileFor(video);
+  const behind = behindFileFor(video);
   if (existsSync(video) && existsSync(statePath)) {
-    const old = JSON.parse(readFileSync(statePath, "utf-8")) as Partial<DeckRenderState> & { over?: boolean };
-    if (sameDeckRender(old, state) && (!old.over || existsSync(over))) return video;
+    const old = JSON.parse(readFileSync(statePath, "utf-8")) as Partial<DeckRenderState> & {
+      over?: boolean;
+      behind?: boolean;
+    };
+    if (sameDeckRender(old, state) && (!old.over || existsSync(over)) && (!old.behind || existsSync(behind)))
+      return video;
   }
 
   const clicksPath = path.join(dir, "clicks.json");
@@ -285,6 +307,9 @@ function materialize(o: MaterializeOptions, entry: string): string {
   execFileSync("npx", args, { stdio: "inherit", env });
   // the per-slide hashes ride along for `render --changed` (src/render/built.ts)
   const hashes = deckHashes(entry, buildDirFor(cacheDir, entry));
-  writeFileSync(statePath, JSON.stringify({ ...state, ...hashes, over: existsSync(over) }, null, 2));
+  writeFileSync(
+    statePath,
+    JSON.stringify({ ...state, ...hashes, over: existsSync(over), behind: existsSync(behind) }, null, 2),
+  );
   return video;
 }

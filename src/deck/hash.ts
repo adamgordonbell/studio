@@ -18,7 +18,7 @@ import { DECK_RUNTIME, deckRuntimeHash, linkRuntime } from "./runtime";
  * Bump when capture changes what a segment's frames or regions look like, or the render what it writes. The
  * whole-video state and every segment key carry it, so one bump makes all of it again.
  */
-export const CAPTURE_VERSION = 17; // 17: view transitions run on the clock, and a named region follows the morph
+export const CAPTURE_VERSION = 18; // 18: a leaving slide's animations stop at the slide change
 /** Bump when the chunk encode settings change, so cached chunks are made again (the frames are kept). */
 export const CHUNK_VERSION = 1;
 
@@ -177,7 +177,7 @@ function componentIndex(dir: string) {
 }
 
 /** The deck folder's files a browser can load, in a stable order: no dotfiles, node_modules, tooling or logs. */
-function deckDirFiles(dir: string): string[] {
+export function deckDirFiles(dir: string): string[] {
   const out: string[] = [];
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -338,7 +338,7 @@ export const sameDeckRender = (a: Partial<DeckRenderState>, b: DeckRenderState) 
 
 /** The part of a segment its key is made from (segments.ts's Seg). */
 export interface KeySeg {
-  click: { slide: number; click: number };
+  click: { slide: number; click: number; face?: { x: number; y: number; w: number; h: number } };
   key?: string;
   frames?: string[];
   /** it went idle within its gap, so the next segment starts from a settled page */
@@ -353,8 +353,19 @@ export function segmentKeyBase(
   query: string,
   fps: number,
   over = false,
+  behind = false,
 ): string {
-  return JSON.stringify([CAPTURE_VERSION, hashes?.global, width, height, query, fps, over]);
+  // a deck with a behind pass (<Behind>) keys apart; one without keys as it always did
+  return JSON.stringify([
+    CAPTURE_VERSION,
+    hashes?.global,
+    width,
+    height,
+    query,
+    fps,
+    over,
+    ...(behind ? ["behind"] : []),
+  ]);
 }
 
 /**
@@ -367,18 +378,20 @@ export function segmentKeyBase(
  */
 export function segmentKey(base: string, segs: KeySeg[], i: number, hashes?: DeckHashes): string {
   const slideHash = (n: number) => hashes?.slides[n - 1] ?? hashes?.global;
+  // the face box a click gives its slide (face-vars.ts); a click without one keys as it always did
+  const face = (c: KeySeg["click"]) => (c.face ? `:face=${c.face.x},${c.face.y},${c.face.w},${c.face.h}` : "");
   const prev = segs[i - 1];
   const to = segs[i].click;
   // the first segment of a video that opens on a later slide arrives there from the deck's first slide
   const from = prev
-    ? `${prev.click.slide}:${prev.click.click}:${slideHash(prev.click.slide)}`
+    ? `${prev.click.slide}:${prev.click.click}:${slideHash(prev.click.slide)}${face(prev.click)}`
     : to.slide === 1
       ? "start"
       : `start:${slideHash(1)}`;
   const entry = !prev || prev.settled ? "settled" : `${prev.key}:${prev.frames!.length}`;
   return crypto
     .createHash("sha256")
-    .update(JSON.stringify([base, from, `${to.slide}:${to.click}:${slideHash(to.slide)}`, entry]))
+    .update(JSON.stringify([base, from, `${to.slide}:${to.click}:${slideHash(to.slide)}${face(to)}`, entry]))
     .digest("hex")
     .slice(0, 20);
 }

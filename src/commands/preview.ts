@@ -1,10 +1,12 @@
 // `motion preview`: Remotion Studio on the example, recompiling when script.md or the project's deck changes.
 
 import { execSync, spawn } from "node:child_process";
-import { existsSync, watch } from "node:fs";
+import { existsSync, readFileSync, watch } from "node:fs";
 import path from "node:path";
 import { getOutDir, publicDirFor } from "../paths";
 import { readRenderLock } from "../render/lock";
+import { nativeOnlyDeckLayers } from "../render/native";
+import type { Composition } from "../types/composition";
 import { resolveExample, ROOT } from "./common";
 import { ensurePipeline, propsFor } from "./pipeline";
 import { scriptFor } from "../project";
@@ -29,9 +31,24 @@ export function cmdPreview(example: string, port = 3000): void {
     // No process on port — fine
   }
 
+  // Remotion Studio has no person matte: say what it shows wrong in a deck that lays things behind the person
+  const warnNativeOnly = () => {
+    try {
+      const lost = nativeOnlyDeckLayers(JSON.parse(readFileSync(timelinePath, "utf-8")) as Composition);
+      if (lost.length)
+        console.warn(
+          `⚠ Remotion Studio does not draw ${lost.join(" or ")}: the deck's behind pass shows over the person and a ` +
+            `cut-out hole shows the room. \`preview --engine=native\` draws them.`,
+        );
+    } catch {
+      // no composition yet: the compile reports
+    }
+  };
+  warnNativeOnly();
   const projectWatch = watchProject(example, projectDir, () => {
     propsFor(projectDir, "proxy");
     console.log("→ recompiled — refresh browser");
+    warnNativeOnly();
   });
 
   // Launch Remotion Studio (blocks until Ctrl-C)

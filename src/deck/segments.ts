@@ -22,6 +22,8 @@ export const segmentsDir = (cacheDir: string) => path.join(cacheDir, "segments")
 export const frameName = (k: number) => `${String(k).padStart(6, "0")}.jpg`;
 /** A frame's over picture, beside it. */
 export const overFrame = (frame: string) => frame.replace(/\.jpg$/, ".png");
+/** A frame's behind picture (<Behind>), beside it. */
+export const behindFrame = (frame: string) => frame.replace(/\.jpg$/, ".behind.png");
 export const readMeta = (dir: string): { count: number; idle: boolean } | undefined => {
   try {
     return JSON.parse(fs.readFileSync(path.join(dir, "meta.json"), "utf8")) as { count: number; idle: boolean };

@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { chunkName } from "./hash";
-import { overFrame, type Seg } from "./segments";
+import { behindFrame, overFrame, type Seg } from "./segments";
 
 const execFileP = promisify(execFile);
 
@@ -37,46 +37,53 @@ export interface Layer {
   mux: string[];
 }
 
-/** The videos a deck render writes: `out`, and `overOut` when the deck has over content. */
-export function videoLayers(out: string, overOut: string, fps: number, withOver: boolean): Layer[] {
+/** The videos a deck render writes: `out`, `overOut` when the deck has over content, and `behindOut` (its behind
+ *  content, encoded as the over pass is) when it has some. */
+export function videoLayers(out: string, overOut: string, fps: number, withOver: boolean, behindOut?: string): Layer[] {
   // keyframe every 6 frames, like Studio's proxies, so Remotion can seek it without a proxy
-  return [
-    {
-      video: out,
-      ext: "mp4",
-      frame: (f: string) => f,
-      // no B-frames: every chunk then starts at time 0 on a keyframe, so chunks join without re-encoding
-      encode: ["-vf", `fps=${fps},format=yuv420p`, "-c:v", "libx264", "-crf", "16", "-preset", "veryfast"].concat([
-        "-g",
-        "6",
-        "-bf",
-        "0",
-      ]),
-      // index at the front: with it at the end, the preview stalls when the deck first comes on screen
-      mux: ["-movflags", "+faststart"],
-    },
-    {
-      video: overOut,
-      ext: "webm",
-      frame: overFrame,
-      // VP9 with alpha, which Remotion's <Video> draws with its alpha (as the kit graphics' overlays)
-      encode: [
-        "-vf",
-        // bt709, and tagged as such: Remotion reads it as bt709, and untagged frames came out with shifted colours
-        `fps=${fps},scale=out_color_matrix=bt709,format=yuva420p`,
-        "-c:v",
-        "libvpx-vp9",
-        "-pix_fmt",
-        "yuva420p",
-        "-b:v",
-        "0",
-        "-crf",
-        "24",
-        ...["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"],
-      ].concat(["-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-auto-alt-ref", "0", "-g", "6"]),
-      mux: ["-metadata:s:v:0", "alpha_mode=1"],
-    },
-  ].slice(0, withOver ? 2 : 1);
+  const base: Layer = {
+    video: out,
+    ext: "mp4",
+    frame: (f: string) => f,
+    // no B-frames: every chunk then starts at time 0 on a keyframe, so chunks join without re-encoding
+    encode: ["-vf", `fps=${fps},format=yuv420p`, "-c:v", "libx264", "-crf", "16", "-preset", "veryfast"].concat([
+      "-g",
+      "6",
+      "-bf",
+      "0",
+    ]),
+    // index at the front: with it at the end, the preview stalls when the deck first comes on screen
+    mux: ["-movflags", "+faststart"],
+  };
+  // VP9 with alpha: a pass that shows one kind of content alone on a transparent page (over, behind)
+  const alpha = (video: string, frame: (f: string) => string, ext = "webm"): Layer => ({
+    video,
+    // the ext names the segment's chunk too, so each alpha pass keeps its own
+    ext,
+    frame,
+    // VP9 with alpha, which Remotion's <Video> draws with its alpha (as the kit graphics' overlays)
+    encode: [
+      "-vf",
+      // bt709, and tagged as such: Remotion reads it as bt709, and untagged frames came out with shifted colours
+      `fps=${fps},scale=out_color_matrix=bt709,format=yuva420p`,
+      "-c:v",
+      "libvpx-vp9",
+      "-pix_fmt",
+      "yuva420p",
+      "-b:v",
+      "0",
+      "-crf",
+      "24",
+      ...["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"],
+    ].concat(["-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-auto-alt-ref", "0", "-g", "6"]),
+    mux: ["-metadata:s:v:0", "alpha_mode=1"],
+  });
+  const layers = [
+    base,
+    ...(withOver ? [alpha(overOut, overFrame)] : []),
+    ...(behindOut ? [alpha(behindOut, behindFrame, "behind.webm")] : []),
+  ];
+  return layers;
 }
 
 /**

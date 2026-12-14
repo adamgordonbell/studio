@@ -43,16 +43,28 @@ import { applyParallax } from "./parallax";
 import { applyCutouts } from "./tools/subject-lift";
 import { applyCallouts } from "./callouts/resolve";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
-import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
+import {
+  deckClicks,
+  deckIndex,
+  deckVideoPath,
+  isDeckSrc,
+  materializeDeck,
+  type DeckClick,
+  type MaterializeOptions,
+} from "./deck/materialize";
+import { faceBoxes, faceVarSlides, lastFaces, saveFaces, withFaces } from "./deck/face-vars";
+import { FPS, sourcesIn, type EvalContext } from "./compositor/evaluate";
+import { probeSources } from "./compositor/probe";
 import { deckSlides } from "./deck/hash";
 import { deckSceneDefaults } from "./deck/scene-defaults";
 import { deckSfx } from "./deck/sfx";
-import { attachDeckOver, layRegionPips, overFileFor } from "./deck/over";
+import { attachDeckBehind, attachDeckOver, behindFileFor, layRegionPips, overFileFor } from "./deck/over";
 import { attachDeckClips, clipsIn, type PlacedClip } from "./deck/clip";
+import { collapsedDeckCues } from "./deck/cue-lint";
 
 /** `shot <deck>` sits above the PiP (9), below the mask (10). */
 const DECK_SHOT_Z = 9.5;
-import { attachRegions, regionsFileFor, type RegionsFile } from "./regions/regions";
+import { attachRegions, holeCutWindows, regionsFileFor, type RegionsFile } from "./regions/regions";
 import { materializeGraphics } from "./graphic/materialize";
 import { span } from "./lib/trace";
 import { themePresets } from "./theme-dirs";
@@ -430,8 +442,16 @@ function compilePipeline(
   const deckRegions: Record<string, RegionsFile> = {};
   // deck video (as the video entries name it) → its over pass, for decks that draw over their regions' videos
   const deckOvers: Record<string, string> = {};
+  // deck video → its behind pass (<Behind>), for decks that draw behind the person in a hole
+  const deckBehinds: Record<string, string> = {};
   // deck video → the clips its slides declare (<Clip src=…>), which Studio plays in their regions
   const deckClipsBy: Record<string, { regions: RegionsFile; clips: PlacedClip[] }> = {};
+  // decks whose slides use the face box: what they were captured with, to measure again after planning
+  const deckFaces: {
+    opts: Omit<MaterializeOptions, "clicks">;
+    clicks: DeckClick[];
+    wants: (slide: number) => boolean;
+  }[] = [];
   if (
     decks.length === 0 &&
     timeline.actions.some((a) => a.verb === "slide" || a.verb === "click" || a.verb === "step")
@@ -471,24 +491,26 @@ function compilePipeline(
   if (decks.length > 0) {
     for (const vd of decks) {
       const name = vd.name ?? "default";
-      const clicks = deckClicks(timeline.actions, name, deckNames, deckIndex(path.resolve(projectDir, vd.src)));
-      const video = span(
-        "deck",
-        () =>
-          materializeDeck({
-            name,
-            src: vd.src,
-            projectDir,
-            outDir,
-            clicks,
-            durationMs: timeline.durationMs,
-            width: dimensions.width,
-            height: dimensions.height,
-            scale: options.deckScale,
-            query: vd.query,
-          }),
-        { deck: vd.src },
-      );
+      let clicks = deckClicks(timeline.actions, name, deckNames, deckIndex(path.resolve(projectDir, vd.src)));
+      const deckOpts: Omit<MaterializeOptions, "clicks"> = {
+        name,
+        src: vd.src,
+        projectDir,
+        outDir,
+        durationMs: timeline.durationMs,
+        width: dimensions.width,
+        height: dimensions.height,
+        scale: options.deckScale,
+        query: vd.query,
+      };
+      // a deck that places things by the face box (--face-x/y/w/h) is captured with the last compile's boxes; they
+      // are measured again once the composition is planned (below)
+      const faceWants = faceVarSlides(path.resolve(projectDir, vd.src));
+      if (faceWants) {
+        clicks = withFaces(clicks, lastFaces(deckVideoPath(deckOpts), clicks));
+        deckFaces.push({ opts: deckOpts, clicks, wants: faceWants });
+      }
+      const video = span("deck", () => materializeDeck({ ...deckOpts, clicks }), { deck: vd.src });
       captionsOffSlides(timeline, name, clicks, deckSlides(path.resolve(projectDir, vd.src))?.slides ?? []);
       // rendered seekable (-g 6), so it needs no proxy
       timeline.videos[name] = toPublicPath(projectDir, video);
@@ -512,6 +534,8 @@ function compilePipeline(
       }
       const over = overFileFor(video);
       if (existsSync(over)) deckOvers[timeline.videos[name]] = toPublicPath(projectDir, over);
+      const behind = behindFileFor(video);
+      if (existsSync(behind)) deckBehinds[timeline.videos[name]] = toPublicPath(projectDir, behind);
     }
   }
 
@@ -713,8 +737,25 @@ function compilePipeline(
   attachDeckClips(composition, deckClipsBy);
   attachRegions(composition, deckRegions, new Set(Object.values(deckClipsBy).flatMap((d) => d.clips.map((c) => c.id))));
   attachDeckOver(composition, deckOvers);
+  attachDeckBehind(composition, deckBehinds);
   pipUnderDeck(composition, deckShots);
   layRegionPips(composition);
+  // The deck's behind pass and its cut-out holes need the person matte of the camera in the hole. They are only
+  // known now (the deck is materialized, its regions attached), after the matte pass above: run it again for them
+  // (made mattes are cached, so the first pass's are not made twice).
+  const cutWindows = holeCutWindows(deckRegions);
+  if (Object.keys(deckBehinds).length || cutWindows.length)
+    composition = span("person matte (deck)", () =>
+      applyMattes(composition, {
+        projectDir,
+        outDir,
+        readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
+        extraPerson: cutWindows,
+        log: (s) => {
+          console.log(s);
+        },
+      }),
+    );
   if (deckShots.length) {
     const entries = deckShots.map(({ deck, ...e }) => {
       const over = deckOvers[timeline.videos[deck]];
@@ -726,6 +767,13 @@ function compilePipeline(
     composition.layers.push({ name: "deck-shot", zIndex: DECK_SHOT_Z, entries });
     composition.layers.sort((a, b) => a.zIndex - b.zIndex);
   }
+
+  // The face box per click for decks that place things by it (src/deck/face-vars.ts), measured through the planned
+  // composition; the deck is captured again, only the clicks whose box moved, when it differs from the one it had
+  if (deckFaces.length)
+    span("deck face boxes", () => {
+      measureDeckFaces(composition, deckFaces, faceSamplesMap, timeline.videos, projectDir);
+    });
 
   stampAudioChannels(composition, projectDir);
   stampCoverFrac(composition, projectDir);
@@ -742,8 +790,20 @@ function compilePipeline(
   // the font files the text is drawn in, with their hashes (docs/fonts.md)
   Object.assign(composition, resolveFonts(projectDir));
 
-  // Lint composition for timing conflicts
+  // Lint composition for timing conflicts, and deck cues that fire too close together to be seen
   const warnings = lintComposition(composition, timeline.actions, faceSamplesMap);
+  if (decks.length)
+    warnings.push(
+      ...collapsedDeckCues(
+        timeline.actions,
+        deckNames,
+        (name) => {
+          const vd = decks.find((v) => (v.name ?? "default") === name);
+          return vd ? deckIndex(path.resolve(projectDir, vd.src)) : undefined;
+        },
+        { tokens: timeline.tokens },
+      ),
+    );
   if (warnings.length > 0) {
     console.warn(`\n⚠ ${warnings.length} composition warning(s):`);
     for (const w of warnings) {
@@ -757,6 +817,36 @@ function compilePipeline(
     durationMs: compilerTimeline.durationMs,
     warnings,
   };
+}
+
+/** Measure each face-variable deck's boxes (faceBoxes), keep them, and capture again where they moved. */
+function measureDeckFaces(
+  composition: Composition,
+  jobs: { opts: Omit<MaterializeOptions, "clicks">; clicks: DeckClick[]; wants: (slide: number) => boolean }[],
+  faceSamplesMap: Record<string, FaceBoundsSample[]>,
+  videos: Record<string, string>,
+  projectDir: string,
+): void {
+  // the face samples by the path the pictures play (composition time)
+  const bySrc: Record<string, FaceBoundsSample[]> = {};
+  for (const [name, samples] of Object.entries(faceSamplesMap)) if (videos[name]) bySrc[videos[name]] = samples;
+  let ctx: EvalContext;
+  try {
+    ctx = { sources: probeSources(sourcesIn(composition).video, projectDir), fps: FPS };
+  } catch (err) {
+    console.warn(`⚠ deck face boxes not measured: ${(err as Error).message.split("\n")[0]}`);
+    return;
+  }
+  for (const job of jobs) {
+    const boxes = faceBoxes(composition, ctx, bySrc, job.clicks, job.wants);
+    const video = deckVideoPath(job.opts);
+    saveFaces(video, job.clicks, boxes);
+    const next = withFaces(job.clicks, boxes);
+    const moved = next.filter((c, i) => JSON.stringify(c.face) !== JSON.stringify(job.clicks[i].face)).length;
+    if (!moved) continue;
+    console.log(`→ deck ${job.opts.name}: the face box moved on ${moved} click(s); capturing them again`);
+    materializeDeck({ ...job.opts, clicks: next });
+  }
 }
 
 /**

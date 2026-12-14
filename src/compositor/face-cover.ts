@@ -83,7 +83,7 @@ function intersect(a: Rect, b: Rect): Rect | undefined {
 }
 
 /** The sample on screen at `tMs` (its take, within 400 ms), biggest face; undefined when none. */
-function faceAt(samples: FaceBoundsSample[], tMs: number): FaceBoundsSample["faces"][number] | undefined {
+export function faceAt(samples: FaceBoundsSample[], tMs: number): FaceBoundsSample["faces"][number] | undefined {
   let best: FaceBoundsSample | undefined;
   for (const s of samples) {
     if (s.keepMs && (tMs < s.keepMs[0] || tMs >= s.keepMs[1])) continue;

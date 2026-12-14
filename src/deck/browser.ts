@@ -3,20 +3,28 @@
 // click and clock step goes to both before either takes its picture, and the pictures are taken in parallel.
 import { chromium, type Page } from "playwright";
 import fs from "node:fs";
+import zlib from "node:zlib";
 import { CLOCK, type Busy, type DeckWindow } from "./clock";
-import type { DeckClick } from "./materialize";
-import { overFrame } from "./segments";
+import type { DeckClick, FaceBox } from "./materialize";
+import { behindFrame, overFrame } from "./segments";
 import type { RegionMap } from "../regions/regions";
 
 // A browser on the deck, driven by the virtual clock
 export interface Live {
-  go(slide: number, click: number): Promise<void>;
+  /** go to a state; `face`: the face box its slide is given as --face-x/y/w/h (face-vars.ts), none to unset it */
+  go(slide: number, click: number, face?: FaceBox): Promise<void>;
   advance(ms: number): Promise<void>;
   settle(): Promise<void>;
   busy(): Promise<Busy>;
-  /** the frame's picture(s): `file`, and its over twin (overFrame) when the deck has over content */
-  shot(file: string): Promise<void>;
-  marks(): Promise<{ regions: RegionMap; over: boolean }>;
+  /**
+   * the frame's picture(s): `file`, and its over and behind twins (overFrame, behindFrame) when the deck has that
+   * content. `shows` says whether a slide on screen has any (marks): when it says not, the twin is written blank
+   * rather than grabbed, so a slide without over or behind content costs one screenshot a frame, not three.
+   */
+  shot(file: string, shows?: { over: boolean; behind: boolean }): Promise<void>;
+  /** the regions on screen, and whether over and behind content is anywhere in the page (`over`, `behind`) and on a
+   *  slide that shows (`overShown`, `behindShown`) */
+  marks(): Promise<{ regions: RegionMap; over: boolean; behind: boolean; overShown: boolean; behindShown: boolean }>;
   /** the visible text on the page, each run's type size in the frame's pixels and its box (fractions of the frame) */
   text(): Promise<TextRun[]>;
   close(): Promise<void>;
@@ -57,13 +65,59 @@ const OVER_CSS =
   "* { visibility: hidden !important; } [data-studio-over], [data-studio-over] * { visibility: visible !important; } " +
   // the root's background paints the whole canvas even when the root is hidden, and body's moves up to it
   "html, body { background: transparent !important; }";
-/** The slide's page, in a deck with over content: that content is left to the over page, so nothing translucent paints twice. */
-const UNDER_CSS = "[data-studio-over], [data-studio-over] * { visibility: hidden !important; }";
+/** The behind page: the same as the over page, for what's marked <Behind> (drawn behind the person in a hole). */
+const BEHIND_CSS =
+  "* { visibility: hidden !important; } [data-studio-behind], [data-studio-behind] * { visibility: visible !important; } " +
+  "html, body { background: transparent !important; }";
+/** The slide's page, in a deck with over or behind content: that content is left to its own page, so nothing
+ *  translucent paints twice. */
+const UNDER_CSS =
+  "[data-studio-over], [data-studio-over] *, [data-studio-behind], [data-studio-behind] * { visibility: hidden !important; }";
 /** A region's look (outline, fill, label) is for previewing the deck alone; in a render it's a bare hole, so a
  *  frame where Studio's video isn't in it yet (a slide fading out under the next) shows the slide. */
 const REGION_CSS =
   "[data-studio-region] { outline: none !important; background: transparent !important; } " +
   "[data-studio-region] > * { visibility: hidden !important; }";
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (b: Buffer): number => {
+  let c = 0xffffffff;
+  for (const x of b) c = CRC_TABLE[(c ^ x) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+
+/** The CSS a click's face box sets on its slide (face-vars.ts): the four variables, in % of the canvas. */
+export const faceCss = (box: FaceBox): string =>
+  `--face-x: ${box.x}%; --face-y: ${box.y}%; --face-w: ${box.w}%; --face-h: ${box.h}%;`;
+
+/** A fully transparent PNG, w × h: a frame of an alpha pass with nothing on it. */
+export function blankPng(w: number, h: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  // every row: filter byte 0 and w transparent pixels
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", zlib.deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 export interface OpenDeckOptions {
   /** where the deck is served */
@@ -77,6 +131,8 @@ export interface OpenDeckOptions {
   scale?: number;
   query: string;
   withOver: boolean;
+  /** the deck has <Behind> content: a third page captures it alone (behindFrame) */
+  withBehind?: boolean;
 }
 
 /** Open the deck in a browser on the virtual clock, check every click fits it, and hand back the controls. */
@@ -89,6 +145,7 @@ export async function openDeck({
   scale = 1,
   query,
   withOver,
+  withBehind = false,
 }: OpenDeckOptions): Promise<Live> {
   // Animations on the main thread. Chrome runs transform, opacity and filter animations on its compositor thread,
   // and a screenshot could be taken before that thread had taken up an animation this clock had just paused and
@@ -96,7 +153,8 @@ export async function openDeck({
   // transition starts (a panel flashing in for one frame before sliding in). Which frames, changed run to run.
   const browser = await chromium.launch({ args: ["--disable-threaded-animation"] });
   // One page of the deck on the virtual clock. `over`: the page that shows only the over content.
-  const open = async (over: boolean) => {
+  const open = async (mode: "slide" | "over" | "behind") => {
+    const over = mode !== "slide";
     const page: Page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: scale });
     const pageErrors: string[] = [];
     page.on("console", (m) => {
@@ -112,7 +170,7 @@ export async function openDeck({
     await page.addStyleTag({
       content:
         "#slidev-goto-dialog { display: none !important; } " +
-        (over ? OVER_CSS : withOver ? UNDER_CSS : "") +
+        (mode === "over" ? OVER_CSS : mode === "behind" ? BEHIND_CSS : withOver || withBehind ? UNDER_CSS : "") +
         REGION_CSS,
     });
     const advance = (ms: number) => page.evaluate((ms) => (window as unknown as DeckWindow).__vt.advance(ms), ms);
@@ -181,10 +239,24 @@ export async function openDeck({
       page,
       problems,
       advance,
-      go: (s: number, c: number) =>
+      go: (s: number, c: number, face?: FaceBox) =>
         page.evaluate(
-          async ([s, c]) => {
+          async ([s, c, css]) => {
             const w = window as unknown as DeckWindow;
+            // the face box, per slide: a rule on the slide's page, so the slide leaving under a transition keeps
+            // the box it had (a rule, not an inline style, which Vue would patch over)
+            const faces = ((window as unknown as { __faces?: Record<number, string> }).__faces ??= {});
+            faces[s] = css;
+            let tag = document.getElementById("studio-face-vars");
+            if (!tag) {
+              tag = document.createElement("style");
+              tag.id = "studio-face-vars";
+              document.head.appendChild(tag);
+            }
+            tag.textContent = Object.entries(faces)
+              .filter(([, v]) => v)
+              .map(([n, v]) => `[data-slidev-no="${n}"] { ${v} }`)
+              .join("\n");
             // Slidev mounts slides ahead of time, hidden, inside its transition group. One mounted while a slide
             // transition is current gets that transition's entering classes, and they never come off: a hidden
             // element's animation never runs, so it never ends. Shown later, the slide would play that stale
@@ -198,7 +270,7 @@ export async function openDeck({
             await w.__vt.flush();
             w.__vt.seek();
           },
-          [s, c],
+          [s, c, face ? faceCss(face) : ""] as const,
         ),
       grab: async (file: string) => {
         const shot = await cdp.send(
@@ -217,22 +289,25 @@ export async function openDeck({
     };
   };
   // the over page goes through everything the slide's page does, at the same clock times
-  const [under, over] = await Promise.all([open(false), ...(withOver ? [open(true)] : [])]).catch(
-    async (e: unknown) => {
-      await browser.close();
-      throw e;
-    },
-  );
-  const pages = over ? [under, over] : [under];
+  const [under, over, behind] = await Promise.all([
+    open("slide"),
+    withOver ? open("over") : undefined,
+    withBehind ? open("behind") : undefined,
+  ]).catch(async (e: unknown) => {
+    await browser.close();
+    throw e;
+  });
+  const pages = [under, ...(over ? [over] : []), ...(behind ? [behind] : [])];
   const each = async (f: (p: typeof under) => Promise<unknown>) => {
     await Promise.all(pages.map(f));
   };
+  let blank: Buffer | undefined;
   if (under.problems.length) {
     await browser.close();
     throw new DeckClicksError(under.problems);
   }
   return {
-    go: (s, c) => each((p) => p.go(s, c)),
+    go: (s, c, face) => each((p) => p.go(s, c, face)),
     advance: (ms) => each((p) => p.advance(ms)),
     // run the clock until everything has finished, off the record
     settle: () =>
@@ -241,14 +316,38 @@ export async function openDeck({
       }),
     // the two pages run the same deck on the same clock: the slide's page speaks for both
     busy: () => under.page.evaluate(() => (window as unknown as DeckWindow).__vt.busy()),
-    shot: async (file) => {
-      await Promise.all([under.grab(file), ...(over ? [over.grab(overFrame(file))] : [])]);
+    shot: async (file, shows) => {
+      // an alpha page with nothing on the slides on screen is blank: written, not grabbed
+      const twin = async (p: typeof under | undefined, to: string, grab: boolean | undefined) => {
+        if (!p) return;
+        if (grab ?? true) await p.grab(to);
+        else fs.writeFileSync(to, (blank ??= blankPng(Math.round(W * scale), Math.round(H * scale))));
+      };
+      await Promise.all([
+        under.grab(file),
+        twin(over, overFrame(file), shows?.over),
+        twin(behind, behindFrame(file), shows?.behind),
+      ]);
     },
     marks: () =>
-      under.page.evaluate(() => ({
-        regions: (window as unknown as DeckWindow).__vt.regions(),
-        over: !!document.querySelector("[data-studio-over]"),
-      })),
+      under.page.evaluate(() => {
+        // on a slide that shows: Slidev keeps neighbouring slides mounted, hidden with display: none, and a slide
+        // leaving under a transition still shows. Content outside any slide (a global layer) counts as shown.
+        // (No named helpers in here: tsx wraps them in __name(), which the page doesn't have.)
+        const [overShown, behindShown] = ["[data-studio-over]", "[data-studio-behind]"].map((sel) =>
+          Array.from(document.querySelectorAll(sel)).some((el) => {
+            const page = el.closest(".slidev-page");
+            return !page || page.checkVisibility();
+          }),
+        );
+        return {
+          regions: (window as unknown as DeckWindow).__vt.regions(),
+          over: !!document.querySelector("[data-studio-over]"),
+          behind: !!document.querySelector("[data-studio-behind]"),
+          overShown,
+          behindShown,
+        };
+      }),
     text: () =>
       under.page.evaluate(() => {
         const W = window.innerWidth;

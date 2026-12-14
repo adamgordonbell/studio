@@ -5,7 +5,7 @@
 // (src/compositor/occlude.ts). Nothing happens for a composition that marks nothing behind.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { isDeckSrc } from "./deck/materialize";
+import { isDeckSrc, isDeckVideo } from "./deck/materialize";
 import { depthWindows } from "./parallax";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { ensureMatte, matteQualityFor, MatteUnavailableError } from "./tools/matte";
@@ -63,7 +63,7 @@ export function sourceRangesUnder(
       const p = e.props as Props;
       const src = p.src as string | undefined;
       const from = (p.startMs ?? p.sourceStartMs) as number | undefined;
-      if (!src || isDeckSrc(src) || typeof from !== "number") continue;
+      if (!src || isDeckSrc(src) || isDeckVideo(src) || typeof from !== "number") continue;
       const at = (p.atMs as number | undefined) ?? e.startMs;
       for (const [a, b] of windows) {
         const lo = Math.max(a, e.startMs);
@@ -100,10 +100,14 @@ export function applyMattes(
      *  pixels to decode), when there is one */
     readFrom?: (src: string) => string | undefined;
     log?: (s: string) => void;
+    /** more composition-time windows that need the person matte of whatever recording is on screen (a deck hole
+     *  drawn as a cut-out, src/compositor/cutout.ts) */
+    extraPerson?: [number, number][];
   },
 ): Composition {
   composition = blurBackdropsBehind(composition);
   const windows = behindWindows(composition);
+  if (o.extraPerson?.length) windows.person = [...(windows.person ?? []), ...o.extraPerson];
   // a camera move with depth needs the person matte too (src/parallax.ts)
   const depth = depthWindows(composition);
   if (depth.length) windows.person = [...(windows.person ?? []), ...depth];

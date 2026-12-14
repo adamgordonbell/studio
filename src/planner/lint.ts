@@ -50,7 +50,7 @@ const LAYOUT_VERBS = new Set(["active", "camera"]);
 // Layers that are part of the frame rather than something laid over it: the camera's own picture-in-picture
 // (a camera or active change inside it is the PiP doing its job) and the deck's over pass, which runs the
 // whole video. And the sound-effect bus (src/sfx/), one audio entry the length of the video.
-const FRAME_LAYERS = new Set(["pip", "pip-region", "deck-over", "sfx"]);
+const FRAME_LAYERS = new Set(["pip", "pip-region", "deck-over", "deck-behind", "sfx"]);
 
 /** A shot or image in a slide's hole (`pos=region:…`): a camera preset change on the host does not touch it. */
 const inSlideHole = (entry: OverlayEntry): boolean => {

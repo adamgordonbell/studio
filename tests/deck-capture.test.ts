@@ -195,3 +195,64 @@ run("deck capture (fixture)", () => {
     expect(await render()).toEqual([4, 2]);
   }, 240_000);
 });
+
+// The clock alone on a bare page: two slide pages as Slidev lays them out, no build.
+run("the virtual clock at a slide change", () => {
+  it("stops the leaving slide's animations where they are; the slide transition and the new slide's run on", async () => {
+    const { chromium } = await import("playwright");
+    const { CLOCK } = await import("../src/deck/clock");
+    const browser = await chromium.launch({ args: ["--disable-threaded-animation"] });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <style>
+          @keyframes push { from { transform: scale(1) } to { transform: scale(1.5) } }
+          @keyframes fade { from { opacity: 1 } to { opacity: 0 } }
+          @keyframes pop { from { opacity: 0 } to { opacity: 1 } }
+        </style>
+        <div class="slidev-page" data-slidev-no="1" id="p1"><div id="push" style="animation: push 7s linear forwards">x</div></div>
+        <div class="slidev-page" data-slidev-no="2" id="p2" style="display: none"><div id="pop">y</div></div>`);
+      // the clock after the content, rather than as an init script, which setContent does not run
+      await page.evaluate(CLOCK);
+      interface Vt {
+        advance(ms: number): Promise<void>;
+        seek(): void;
+        go(nav: unknown, s: number, c: number): Promise<void>;
+      }
+      const state = () =>
+        page.evaluate(() => {
+          const w = window as unknown as { __vt: { busy(): { anims: number } } };
+          const t = (id: string) => Number(document.getElementById(id)?.getAnimations()[0]?.currentTime ?? -1);
+          return { anims: w.__vt.busy().anims, push: t("push"), fade: t("p1"), pop: t("pop") };
+        });
+      await page.evaluate(async () => {
+        const vt = (window as unknown as { __vt: Vt }).__vt;
+        const nav = { go: () => undefined };
+        await vt.go(nav, 1, 0);
+        vt.seek();
+        for (let i = 0; i < 30; i++) await vt.advance(1000 / 30);
+        // the change to slide 2: slide 1 fades out over 0.5 s, slide 2's content pops in
+        await vt.go(nav, 2, 0);
+        document.getElementById("p1")!.style.animation = "fade .5s linear forwards";
+        document.getElementById("p2")!.style.display = "block";
+        document.getElementById("pop")!.style.animation = "pop .3s linear forwards";
+        vt.seek();
+      });
+      const at = await state();
+      expect(at.push).toBeCloseTo(1000, -1);
+      await page.evaluate(async () => {
+        const vt = (window as unknown as { __vt: Vt }).__vt;
+        for (let i = 0; i < 16; i++) await vt.advance(1000 / 30);
+      });
+      const mid = await state();
+      // the push stopped at the change; the fade and the pop ran on
+      expect(mid.push).toBe(at.push);
+      expect(mid.fade).toBeCloseTo(533, -1);
+      expect(mid.pop).toBeCloseTo(533, -1);
+      // and with them finished, the page is idle: the stopped push doesn't keep it busy
+      expect(mid.anims).toBe(0);
+    } finally {
+      await browser.close();
+    }
+  });
+});

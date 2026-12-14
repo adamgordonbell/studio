@@ -7,6 +7,7 @@ import {
   findCargo,
   cargoEnv,
   nativeBinary,
+  nativeOnlyDeckLayers,
   parseEngine,
   unsupportedComponents,
   writeDrawList,
@@ -154,6 +155,45 @@ describe("which engine a render uses", () => {
     // only the frames drawn count: a still or clip away from the pill stays native
     expect(chooseEngine(undefined, withPill, o({ windows: [{ fromMs: 0, toMs: 1000 }] }))).toBe("native");
     expect(chooseEngine(undefined, withPill, o({ windows: [{ fromMs: 1400, toMs: 1433 }] }))).toBe("remotion");
+  });
+
+  it("Remotion chosen for a deck with a behind pass or a cut-out hole: a warning that says it draws them wrong", () => {
+    const { warnings, o } = setup("behind", true);
+    const deck = structuredClone(withPill);
+    deck.layers.push({
+      name: "deck-behind",
+      zIndex: 2.6,
+      entries: [
+        { startMs: 0, endMs: 2000, component: "deck-over", props: { src: "d.behind.webm", behind: ["person"] } },
+      ],
+    });
+    deck.layers.push({
+      name: "pip-region",
+      zIndex: 2.5,
+      entries: [
+        {
+          startMs: 0,
+          endMs: 2000,
+          component: "pip",
+          props: {
+            src: "head.mp4",
+            pos: "region:host",
+            regionKeys: [{ ms: 0, box: { x: 0, y: 0, w: 1, h: 1, r: 0, o: 1, cut: 0.3 } }],
+          },
+        },
+      ],
+    });
+    expect(nativeOnlyDeckLayers(deck)).toEqual(["a <Behind> pass", "a <Hole cutout>"]);
+    expect(nativeOnlyDeckLayers(composition)).toEqual([]);
+    expect(chooseEngine("native", deck, o())).toBe("native");
+    expect(warnings).toEqual([]);
+    expect(chooseEngine("remotion", deck, o())).toBe("remotion");
+    expect(warnings).toEqual([
+      expect.stringMatching(/Remotion does not draw a <Behind> pass or a <Hole cutout>.*--engine=native/),
+    ]);
+    // unasked, a component only Remotion draws (the pill) still sends it there, and the warning says what is lost
+    expect(chooseEngine(undefined, deck, o())).toBe("remotion");
+    expect(warnings.at(-1)).toMatch(/Remotion does not draw/);
   });
 
   it("an output spliced into keeps its engine unless asked", () => {

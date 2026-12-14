@@ -10,7 +10,7 @@ import { cameraDepth } from "../src/compositor/video-geometry";
 import { resolve } from "../src/compiler/resolve";
 import { VERB_REGISTRY } from "../src/verb-registry";
 import { depthWindows } from "../src/parallax";
-import { planZoomTrack } from "../src/planner/zoom";
+import { planZoomTrack, stampZoom } from "../src/planner/zoom";
 import { fillFailedWarning, flatReason, matchFor, sampleTimes, windowTimes, type PlateMeta } from "../src/tools/plate";
 import { parseDepthMove, type ZoomSegment } from "../src/types/timeline";
 import { zoomPartsAt } from "../src/zoom";
@@ -283,6 +283,31 @@ describe("compile", () => {
   it("asks for the matte over the windows the move with depth is drawn in", () => {
     expect(depthWindows(comp([camera()]))).toEqual([[0, 10_000]]);
     expect(depthWindows(comp([camera({ zoomSegments: [{ ...PUSH, depth: undefined }] })]))).toEqual([]);
+  });
+
+  it("a move with depth never reaches a deck: no plate is made of the slides (a punch held into the deck's stretch)", () => {
+    // the punch from 2.34 s held to 26 s, as the camera before `active main` restates it on the deck's stretch
+    const track: ZoomSegment[] = [{ ...PUSH, startMs: 2340, endMs: 26_000, windowStartMs: 2340 }];
+    const video = (startMs: number, endMs: number, src: string) => ({
+      startMs,
+      endMs,
+      component: "video" as const,
+      props: {
+        src,
+        layout: "full" as const,
+        sourceStartMs: startMs,
+        camera: { preset: "slowZoom" as const, amount: 0.06, depth: { parallax: 0.3 } },
+      },
+    });
+    const entries = [
+      video(2340, 4460, "media/host.mp4"),
+      video(4460, 26_000, "out/deck-main@0.6666666666666666x/main.mp4"),
+    ];
+    stampZoom(entries, track);
+    expect(entries[0].props).toHaveProperty("zoomSegments.0.depth");
+    expect(JSON.stringify(entries[1].props)).not.toContain("depth");
+    const layer: Layer = { name: "video", zIndex: 0, continuous: true, entries };
+    expect(depthWindows(comp([layer]))).toEqual([[2340, 4460]]);
   });
 
   it("samples the whole recording, three frames per window, and finds a stretch's match", () => {

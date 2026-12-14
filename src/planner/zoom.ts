@@ -7,6 +7,7 @@
 import type { ZoomSegment, BreatheSegment, CameraEase, CameraMoveName, DepthMove } from "../types/timeline";
 import type { EntryTiming, VideoProps } from "../types/composition";
 import { CAMERA } from "./policy";
+import { isDeckVideo } from "../deck/materialize";
 import type { ResolvedAction, LayoutWindow } from "./directives";
 
 // --- Types ---
@@ -395,11 +396,27 @@ export function stampZoom(
   zoomTrack: ZoomSegment[],
 ): void {
   for (const entry of videoEntries) {
+    const deck = isDeckVideo(entry.props.src);
+    const cam = entry.props.camera;
+    if (deck && cam?.preset === "slowZoom" && cam.depth) {
+      const { depth: _d, ...camera } = cam;
+      entry.props.camera = camera;
+    }
     const overlapping = zoomTrack.filter((z) => z.startMs < entry.endMs && z.endMs > entry.startMs);
     if (overlapping.length > 0) {
-      entry.props.zoomSegments = overlapping;
+      // a deck is drawn, not filmed: no room to part from a person, so a move with depth held or restated onto its
+      // stretch (a punch before `active main`) is a plain zoom there. With the depth on, compile made a clean plate
+      // of the slides themselves (docs/parallax.md)
+      entry.props.zoomSegments = deck ? overlapping.map(flat) : overlapping;
     }
   }
+}
+
+/** A zoom segment without its depth. */
+function flat(z: ZoomSegment): ZoomSegment {
+  if (z.type !== "breathe" || !z.depth) return z;
+  const { depth: _d, ...rest } = z;
+  return rest;
 }
 
 const inRegion = (pos: unknown): boolean => typeof pos === "string" && pos.startsWith("region:");

@@ -27,6 +27,9 @@ function py(body: string): unknown {
 }
 
 const haveVenv = existsSync(PY);
+// Each test starts Python and imports numpy: a second or two when the machine is idle, past vitest's 5 s default
+// when `just test` runs it alongside a build or a download.
+const SLOW = { timeout: 30_000 };
 
 // a 4K frame: full-frame head (face 700 px high, centre 1800,700), a picture-in-picture bottom right
 // (face 300 px, centre 3100,1480), and a column (face 790 px, centre 2560,600)
@@ -34,7 +37,7 @@ const FULL = "(1800, 700, 700)";
 const PIP = "(3100, 1480, 300)";
 const COLUMN = "(2560, 600, 790)";
 
-describe.skipIf(!haveVenv)("lip sync: stretches where the face holds still", () => {
+describe.skipIf(!haveVenv)("lip sync: stretches where the face holds still", SLOW, () => {
   it("a jump between layouts starts a new stretch, and no face ends one", () => {
     const runs = py(`
 s = [(t / 2, ${FULL}) for t in range(0, 10)] + [(t / 2, ${PIP}) for t in range(10, 20)] \\
@@ -94,7 +97,7 @@ out = ml.segments_from(ml.stable_stretches(s), 0.5, 10.0, 3840, 2160)`) as {
   });
 });
 
-describe.skipIf(!haveVenv)("lip sync: buckets and drift", () => {
+describe.skipIf(!haveVenv)("lip sync: buckets and drift", SLOW, () => {
   it("about 20 s buckets, 2 to 8 of them", () => {
     expect((py("out = ml.bucket_spans(118.0)") as unknown[]).length).toBe(6);
     expect((py("out = ml.bucket_spans(25.0)") as unknown[]).length).toBe(2);

@@ -23,12 +23,12 @@ The repository starts from a single commit; see [HISTORY.md](HISTORY.md). It is 
 
 You need:
 
-- A recent **Node** (developed on Node 23) and npm
+- A recent **Node** (22 or later; checked on 24 and 26) and npm
 - **[just](https://github.com/casey/just)**, the command runner
-- **ffmpeg** and **ffprobe** on `PATH`
+- **ffmpeg** and **ffprobe** on `PATH`, and **pkg-config** (the native renderer's preview links ffmpeg's libraries through it: `brew install ffmpeg pkg-config`)
 - **Python 3**, for face detection, masks, lip sync and frame checks
 - Google Chrome, for deck capture and scripted screen recordings
-- **[rustup](https://rustup.rs/)**, to build the native renderer once (without it, renders fall back to Remotion)
+- **[rustup](https://rustup.rs/)**, to build the native renderer once (without it, renders fall back to Remotion). Homebrew's `rustup` is keg-only: its `cargo` is in `/opt/homebrew/opt/rustup/bin`, which is not on `PATH` until you add it
 - Optional: **[uv](https://docs.astral.sh/uv/)** (runs `scripts/lightgrade`, `scripts/auphonic-enhance`, the tools in `audio/` and `episode-format/`), **[DVC](https://dvc.org/)** (fetches the examples' footage)
 
 ```bash

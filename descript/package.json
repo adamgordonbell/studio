@@ -20,7 +20,7 @@
   "type": "commonjs",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.74.0",
-    "better-sqlite3": "^12.6.2",
+    "better-sqlite3": "^13.2.0",
     "immer": "^11.1.8",
     "jsondiffpatch": "^0.7.3",
     "jszip": "^3.10.1",

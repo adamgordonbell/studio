@@ -38,7 +38,7 @@ clicks: 1
 <Region id="host" :style="{ position: 'absolute', top: '10%', left: $clicks >= 1 ? '50%' : '5%', width: '40%', height: '60%', borderRadius: '12px', transition: 'left .3s linear' }" />
 
 <Over>
-<div style="position: absolute; left: 5%; bottom: 8%; font: 800 3rem Montserrat, sans-serif; color: #fff">Over text</div>
+<div style="position: absolute; left: 5%; bottom: 8%; font: 900 3rem Montserrat, sans-serif; color: #fff">Over text</div>
 </Over>
 
 ---

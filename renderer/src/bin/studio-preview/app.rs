@@ -397,6 +397,7 @@ impl App {
                             format!("b{stage}{}", group.is_some())
                         }
                         studio_render::drawlist::Effect::Smear { kind, samples, .. } => format!("s{kind}{samples}"),
+                        studio_render::drawlist::Effect::ZoomBlur { group, .. } => format!("z{group}"),
                     })
                     .collect();
                 format!(

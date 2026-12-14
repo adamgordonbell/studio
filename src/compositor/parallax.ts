@@ -14,7 +14,7 @@
 // no plate at this time the frame is that op alone, so nothing breaks where the analysis is missing.
 import { matteFrameAt, type MatteIndex } from "./matte";
 import type { DrawOp, Effect, GradeEffect, OccluderOp, Op, Rect, SourceInfo } from "./types";
-import type { CameraDepth } from "./video-geometry";
+import type { CameraDepth, PlaneBlur } from "./video-geometry";
 
 /** The recording's clean plate, as compile stamps it on the camera's entries (src/parallax.ts). */
 export interface PlateRef {
@@ -44,6 +44,9 @@ export const EDGES = {
 };
 
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** Below this growth across the shutter a plane gets no zoom blur: under 2 px of streak in a 1080p frame's corner. */
+const MIN_ZOOM_BLUR = 0.0015;
 const scaleRect = (r: Rect, kx: number, ky: number): Rect => ({
   x: r3(r.x * kx),
   y: r3(r.y * ky),
@@ -87,6 +90,9 @@ export interface ParallaxInput {
   /** and at the near layer's */
   near?: { crop: Rect; dst: Rect };
   depth: CameraDepth;
+  /** the zoom blur's centre (the point the camera scales about: the eyes), its clear radius (the face's height),
+   *  layout px, and the prefix of its groups (the layer's name): see `mb` below */
+  zoomBlur: { cx: number; cy: number; clear: number; group: string };
   /** the entry's props: mattes.person, plate */
   props: Record<string, unknown>;
   sources: Record<string, SourceInfo>;
@@ -105,13 +111,36 @@ export function parallaxOps(o: ParallaxInput): Op[] {
   const plateInfo = plate ? o.sources[plate.src] : undefined;
   const f = index ? matteFrameAt(index, person.srcTimeMs) : undefined;
   const unit = H / 1080;
-  // motion blur per plane (`mblur=`): a layer blur on each, as long as its travel in a frame
-  const mb = (p: [number, number] | undefined): Effect[] =>
-    p && (p[0] > 0.3 || p[1] > 0.3)
-      ? [{ type: "blur", sigmaX: r3(p[0] * unit), sigmaY: r3(p[1] * unit), stage: "layer" }]
-      : [];
+  // motion blur per plane (`mblur=`), from its travel over a frame: a zoom blur about the eyes for its change of
+  // scale, the ops of one plane (the room and the plate over it; the person; the near layer) blurred as one layer
+  // (renderer/src/zoomblur.rs), and a directional layer blur for its drift
+  const zb = o.zoomBlur;
+  const mb = (p: PlaneBlur | undefined, plane: string): Effect[] => [
+    ...(p && (p.drift[0] > 0.3 || p.drift[1] > 0.3)
+      ? [
+          {
+            type: "blur" as const,
+            sigmaX: r3(p.drift[0] * unit),
+            sigmaY: r3(p.drift[1] * unit),
+            stage: "layer" as const,
+          },
+        ]
+      : []),
+    ...(p && p.zoom >= MIN_ZOOM_BLUR
+      ? [
+          {
+            type: "zoomBlur" as const,
+            group: `${zb.group}:zoom:${plane}`,
+            cx: r3(zb.cx),
+            cy: r3(zb.cy),
+            amount: p.zoom,
+            clear: r3(zb.clear),
+          },
+        ]
+      : []),
+  ];
   if (!key || !index || !f || !plate || !plateInfo || !info || person.still)
-    return [{ ...person, effects: [...person.effects, ...mb(depth.mblur?.person)] }];
+    return [{ ...person, effects: [...person.effects, ...mb(depth.mblur?.person, "person")] }];
 
   const sigma = r3(depth.blur * unit);
   const blur: Effect[] = sigma > 0 ? [{ type: "blur", sigmaX: sigma, sigmaY: sigma, stage: "content" }] : [];
@@ -129,7 +158,7 @@ export function parallaxOps(o: ParallaxInput): Op[] {
     ...person,
     crop: o.room.crop,
     dst: { x: r3(roomDst.x), y: r3(roomDst.y), w: r3(roomDst.w), h: r3(roomDst.h) },
-    effects: [...person.effects.filter((e) => e.type !== "teeth"), ...blur, ...mb(depth.mblur?.room)],
+    effects: [...person.effects.filter((e) => e.type !== "teeth"), ...blur, ...mb(depth.mblur?.room, "room")],
     plane: "room",
   };
   const plateOp: OccluderOp = {
@@ -142,7 +171,7 @@ export function parallaxOps(o: ParallaxInput): Op[] {
     still: true,
     crop: scaleRect(o.room.crop, plateInfo.width / info.width, plateInfo.height / info.height),
     dst: room.dst,
-    effects: [...plateEffects(person.effects, plate.gain), ...blur, ...mb(depth.mblur?.room)],
+    effects: [...plateEffects(person.effects, plate.gain), ...blur, ...mb(depth.mblur?.room, "room")],
     plane: "plate",
     matte: {
       name: "person",
@@ -157,7 +186,7 @@ export function parallaxOps(o: ParallaxInput): Op[] {
     ...picture,
     kind: "occluder",
     dst: { x: r3(personDst.x), y: r3(personDst.y), w: r3(personDst.w), h: r3(personDst.h) },
-    effects: [...person.effects, ...mb(depth.mblur?.person)],
+    effects: [...person.effects, ...mb(depth.mblur?.person, "person")],
     plane: "person",
     matte: {
       name: "person",
@@ -196,7 +225,10 @@ export function parallaxOps(o: ParallaxInput): Op[] {
     dst: { x: r3(nearDst.x), y: r3(nearDst.y), w: r3(nearDst.w), h: r3(nearDst.h) },
     plane: "near",
     // the plate's grade and dof, not the room's motion blur: the near layer has its own
-    effects: [...plateOp.effects.filter((e) => !(e.type === "blur" && e.stage === "layer")), ...mb(depth.mblur?.near)],
+    effects: [
+      ...plateOp.effects.filter((e) => !(e.type === "blur" && e.stage === "layer") && e.type !== "zoomBlur"),
+      ...mb(depth.mblur?.near, "near"),
+    ],
     matte: stillMatte(o.near.crop, -EDGES.nearErode, EDGES.nearFeather),
   };
   return [room, hide, plateOp, personOp, nearOp];

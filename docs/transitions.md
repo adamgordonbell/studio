@@ -70,18 +70,23 @@ pairing with the existing punch-ins) with the whip's timing.
 - **Sub-frame accumulation.** Every op of the video layer in the window carries one `SmearEffect`
   (`src/compositor/types.ts`), the cut-outs over its pictures (occluders) included. The renderer
   (`renderer/src/smear.rs`) takes the run of ops with the group, pictures and occluders alike, as one layer stack, so
-  a person cut out over a clean plate smears with it. It draws the stack once per instant across
-  the shutter, each copy shifted along the whip (`linear`: evenly over ±½ of the smear) or scaled about the face
-  (`radial`: copies only grow, so none uncovers an edge), and averages them: each copy adds a 1/N share with
-  `Plus` into a half-float layer, in about √N groups of about √N (in 1/48 shares the CPU backend lost dark
-  values; in 1/7 shares it matches Metal). A linear smear is then blurred along its line by half the copies'
-  spacing so they join. A radial one gets a slight blur and a ±0.35° twist across the shutter instead, so an
-  edge through its centre, which scaling alone leaves sharp, does not show as a line. Near the frame's edge the
+  a person cut out over a clean plate smears with it. A whip (`linear`) draws the stack once per instant across
+  the shutter, each copy shifted along the whip (evenly over ±½ of the smear), and averages them: each copy adds
+  a 1/N share with `Plus` into a half-float layer, in about √N groups of about √N (in 1/48 shares the CPU backend
+  lost dark values; in 1/7 shares it matches Metal); the average is then blurred along its line by half the
+  copies' spacing so they join. A zoom (`radial`) draws the stack once and runs the zoom blur shader over it
+  (`renderer/src/zoomblur.rs`, `shaders/zoom_blur.sksl`, the camera punch's own, [parallax.md § Moves](parallax.md#moves)):
+  each pixel averages the layer along its line to the face, as if scaled by 1 → 1 + amount (only growing, so
+  nothing reads past an edge), with a ±0.35° twist across the shutter and then a slight blur, so an edge through
+  its centre, which scaling alone leaves sharp, does not show as a line. Until 2026-12-13 a zoom was drawn as up
+  to 48 scaled copies too; the shader matches them at 44–54 dB PSNR on the kubecon zooms, without their steps,
+  and draws the stack once instead of 48 times. Near the frame's edge the
   average is divided by its coverage, which repeats the edge pixels outward as a clamp would. The lift is the
   last step, `c + lift × (1 − c)`. All of it is canvas calls, so it records on the CPU backend and runs on Metal
   alike, and the native preview draws it with the same code.
 - **Copies.** A linear smear gets one per 12 output px, 3 to 32: a 270 ms whip at 1080p is 15–32 copies a frame,
-  and at 4K reaches 32 sooner. A radial one gets one per 5 px at the corner furthest from its centre, up to 48.
+  and at 4K reaches 32 sooner. A radial one's `samples` only turns it on (above 1); the shader takes one tap per
+  1.5 output px of the longest streak (at the corner furthest from its centre), 4 to 64.
 - **Faces.** A zoom is centred on the face of the shot that owns the frame (the entry's median face bounds,
   mapped through its crop), else on the frame's centre.
 - **Text.** A zoom to or from a shot with no face bounds (a slide or a screen recording, most likely text) smears
@@ -106,6 +111,8 @@ rounds, median.
 | --------------------------------- | -------------------------- | ------- | --------------------------------- |
 | whip (8 frames, 15–32 copies)     | 4.00 s                     | 3.52 s  | +61 ms (a plain frame is ~110 ms) |
 | zoom (10 frames, up to 48 copies) | 3.76 s                     | 3.10 s  | +65 ms (~97 ms)                   |
+
+(The zoom row is the copies; the shader that replaced them is a single pass, see parallax.md § Cost.)
 
 The copies redraw the frames already decoded, so the cost is drawing, not decoding: about 1.6× a plain frame
 inside the window. Eight switches in a 33 s video (36 frames) add about 2 s to a 47 s render. The CPU backend

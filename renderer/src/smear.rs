@@ -1,16 +1,22 @@
 //! A whip's or zoom's sub-frame motion blur (src/compositor/types.ts SmearEffect, docs/transitions.md § Whip and
-//! zoom). The run of ops that carry one smear group is drawn `samples` times as one layer stack, each copy moved as
-//! the picture was at one instant across the shutter, and the copies averaged. The run is whatever draws the layer:
-//! its pictures, and the cut-outs over them (an occluder: the person over a push with depth's clean plate), so
-//! nothing in it stays sharp while the rest smears:
+//! zoom). The run of ops that carry one smear group is drawn as one layer stack and smeared. The run is whatever
+//! draws the layer: its pictures, and the cut-outs over them (an occluder: the person over a push with depth's clean
+//! plate), so nothing in it stays sharp while the rest smears. A whip (linear) draws the run `samples` times, each
+//! copy moved as the picture was at one instant across the shutter, and averages the copies; a zoom (radial) draws
+//! it once and runs the zoom blur shader over it (zoomblur.rs, the camera punch's own), which averages the layer as
+//! if scaled by 1 → 1 + amount about the face, with a slight twist:
 //!
 //! ```text
 //! save_layer(normalise + lift)              unpremultiply: the average of the copies that cover a pixel; then the flash
-//!   save_layer(F16, blur along the line)    linear only: half the copies' spacing, so they join into one streak
+//!   linear:
+//!   save_layer(F16, blur along the line)    half the copies' spacing, so they join into one streak
 //!     for each instant i of N:
 //!       save_layer(Plus, alpha 1/N)         each copy adds a 1/N share, in half floats (no 8-bit rounding per copy)
-//!         concat(the instant's transform)   a shift along (dx, dy), or a scale about (cx, cy)
+//!         concat(the instant's transform)   a shift along (dx, dy)
 //!         the group's ops                   draw.rs, as they would be drawn unsmeared
+//!   radial:
+//!   save_layer(F16, zoom blur + soften)     the shader about (cx, cy), then a slight Gaussian
+//!     the group's ops
 //! ```
 //!
 //! Near the frame's edge a shifted copy leaves part of the frame uncovered. The average there is taken over the
@@ -19,6 +25,7 @@
 //! type behind the person, away from the picture it cuts) is not divided: its soft edge is its own. Everything here is canvas calls, so it records
 //! (the CPU backend's threads) and runs on the GPU alike.
 use crate::drawlist::{Effect, Picture};
+use crate::zoomblur::ZoomBlurrer;
 use skia_safe::{
     canvas::{SaveLayerFlags, SaveLayerRec},
     image_filters, BlendMode, Canvas, Data, Matrix, Paint, RuntimeEffect, TileMode,
@@ -56,27 +63,18 @@ pub fn of(p: &Picture) -> Option<Smear> {
     })
 }
 
-/// Copy i of n's transform, in layout px.
-/// Degrees of twist across the shutter per unit of radial smear: ±0.35° at the default zoom.
+/// Degrees of twist across the shutter per unit of radial smear: ±0.35° at the default zoom, so an edge through the
+/// centre (which scaling leaves sharp) smears.
 const RADIAL_TWIST_DEG: f32 = 3.5;
 
+/// A linear smear's copy i of n: its shift, in layout px.
 pub fn instant(s: &Smear, i: u32) -> Matrix {
     let n = s.samples.max(1);
     if n == 1 {
         return Matrix::new_identity();
     }
     let t = i as f32 / (n - 1) as f32;
-    if s.radial {
-        let k = 1.0 + t * s.amount;
-        let mut m = Matrix::translate((s.cx, s.cy));
-        m.pre_scale((k, k), None);
-        // and a slight twist across the shutter, so an edge through the centre (which scaling leaves sharp) smears
-        m.pre_rotate((t - 0.5) * s.amount * RADIAL_TWIST_DEG, None);
-        m.pre_translate((-s.cx, -s.cy));
-        m
-    } else {
-        Matrix::translate(((t - 0.5) * s.dx, (t - 0.5) * s.dy))
-    }
+    Matrix::translate(((t - 0.5) * s.dx, (t - 0.5) * s.dy))
 }
 
 /// The colour filter run on the average: divide by coverage (alpha up to 4× its value, at most 1) when `normalise`
@@ -103,6 +101,8 @@ fn uniforms(lift: f32, normalise: bool) -> Data {
 
 pub struct Smearer {
     normalise: RuntimeEffect,
+    /// the zoom blur, a zoom's and a camera punch's (zoomblur.rs)
+    pub zoom: ZoomBlurrer,
 }
 
 impl Default for Smearer {
@@ -116,6 +116,7 @@ impl Smearer {
         Smearer {
             normalise: RuntimeEffect::make_for_color_filter(NORMALISE_SKSL, None)
                 .unwrap_or_else(|e| panic!("the smear's colour filter does not compile: {e}")),
+            zoom: ZoomBlurrer::new(),
         }
     }
 
@@ -140,11 +141,23 @@ impl Smearer {
                 inner.set_image_filter(image_filters::blur((sigma * ux, sigma * uy), TileMode::Decal, None, None));
             }
         }
-        if s.radial && n > 1 {
-            // a radial smear has no length at its centre: an edge through it would stay sharp (a bright line
-            // across a zoom), and the copies step near the corners; a slight blur, scaled with the zoom, softens both
-            let sigma = (10.0 * s.amount.abs()).clamp(0.5, 3.0);
-            inner.set_image_filter(image_filters::blur((sigma, sigma), TileMode::Decal, None, None));
+        if s.radial {
+            // the zoom blur, once over the group's layer; then a slight blur scaled with the zoom, as when this was
+            // drawn as copies: a radial smear has no length at its centre, where an edge through it stays sharp
+            let zoom = if n > 1 {
+                let twist = (s.amount * RADIAL_TWIST_DEG).to_radians();
+                self.zoom.filter(canvas, s.cx, s.cy, s.amount, twist, 0.0)
+            } else {
+                None
+            };
+            if zoom.is_some() {
+                let sigma = (10.0 * s.amount.abs()).clamp(0.5, 3.0);
+                inner.set_image_filter(image_filters::blur((sigma, sigma), TileMode::Decal, zoom, None));
+            }
+            canvas.save_layer(&SaveLayerRec::default().paint(&inner).flags(SaveLayerFlags::F16_COLOR_TYPE));
+            ops(canvas);
+            canvas.restore_to_count(saved);
+            return;
         }
         canvas.save_layer(&SaveLayerRec::default().paint(&inner).flags(SaveLayerFlags::F16_COLOR_TYPE));
         accumulate(canvas, n, |canvas, i| {
@@ -205,18 +218,6 @@ mod tests {
         let s = smear(false, 5);
         let xs: Vec<f32> = (0..5).map(|i| instant(&s, i).map_xy(0.0, 0.0).x).collect();
         assert_eq!(xs, vec![50.0, 25.0, 0.0, -25.0, -50.0]);
-    }
-
-    #[test]
-    fn a_radial_smear_only_grows_about_its_centre() {
-        let s = smear(true, 3);
-        let c = instant(&s, 2).map_xy(960.0, 400.0);
-        assert!((c.x - 960.0).abs() < 1e-3 && (c.y - 400.0).abs() < 1e-3);
-        let edge = instant(&s, 2).map_xy(1920.0, 400.0);
-        // 1.2× as far from the centre (turned by the slight twist)
-        assert!(((edge.x - 960.0).hypot(edge.y - 400.0) - 960.0 * 1.2).abs() < 1e-2);
-        let first = instant(&s, 0).map_xy(1920.0, 0.0);
-        assert!(((first.x - 960.0).hypot(first.y - 400.0) - 960f32.hypot(400.0)).abs() < 1e-2);
     }
 
     /// The average divided by its coverage: a pixel a quarter covered by red comes out opaque red, and the lift

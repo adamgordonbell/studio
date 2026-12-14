@@ -493,11 +493,19 @@ function videoRunOp(
   );
   // mid-switch (moving or fading) the camera is one picture, as before
   if (!room || !lay.depth || made.length !== 1 || dx || dy || opacity < 1) return made;
+  // a punch's zoom blur is centred where the camera scales about (the eyes) and clear of blur over the face's height
+  const face = props.faceBounds as FaceBounds | undefined;
   return parallaxOps({
     person: made[0],
     room,
     ...(near ? { near } : {}),
     depth: lay.depth,
+    zoomBlur: {
+      cx: lay.box.x + lay.origin.x * lay.box.w,
+      cy: lay.box.y + lay.origin.y * lay.box.h,
+      clear: (face ? face.height : FACE_CLEAR) * lay.box.h * lay.scale,
+      group: layer.name,
+    },
     props,
     sources: ctx.sources,
     mattes: ctx.mattes,
@@ -505,6 +513,9 @@ function videoRunOp(
     H,
   });
 }
+
+/** A punch's zoom blur stays off a face this tall (of the frame) when the entry has no face bounds. */
+const FACE_CLEAR = 0.2;
 
 /** Where a whip's or zoom's smear is centred this frame: the face of the shot the frame belongs to, filled in as
  *  that shot is placed (a zoom streaks out from the face). */

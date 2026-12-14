@@ -94,6 +94,8 @@ font).
 - `needs.rs`: what each op needs before it is drawn (a still read once, or a video frame at a time, for its picture
   and its matte). The export's decode demands and the preview's decoders both come from it.
 - `draw.rs`: the ops, drawn back to front.
+- `smear.rs`, `zoomblur.rs`: a whip's or zoom's smear over the video layer, and the zoom (radial) blur shader a zoom
+  and a camera punch share (`shaders/zoom_blur.sksl`, a runtime-shader image filter over one layer).
 - `text.rs`: caption layout and drawing.
 - `fonts.rs`: the header's font files and fallback chain.
 - `encode.rs`: BGRA frames to ffmpeg, which also mixes the sound: each audio entry is one input, trimmed, delayed

@@ -1,0 +1,39 @@
+// A zoom (radial) blur over a finished layer (zoomblur.rs): what a lens zooming, or a camera pushing in, smears
+// across one shutter. Each pixel averages the layer along the line from it towards `centre`: the layer as it would
+// be drawn scaled by 1 → 1 + amount about the centre (and turned by up to ±twist/2), so a streak's length grows with
+// the distance from the centre and is nothing at it. Inside `clear` px of the centre the amount fades in
+// (smoothstep), so the face a punch aims at stays sharp. Samples only ever move towards the centre (a scale ≥ 1):
+// a pixel never reads past the layer's edge, except by the twist.
+//
+// `taps` samples (at most 64), each offset by a per-pixel fraction of a step (interleaved gradient noise) so the
+// copies show as fine grain rather than as steps along a streak.
+uniform shader layer;
+uniform float2 centre;
+uniform float amount;
+uniform float twist;   // radians across the shutter
+uniform float clear;   // px
+uniform float taps;
+
+half4 main(float2 p) {
+    float2 d = p - centre;
+    float r = length(d);
+    float a = amount * (clear > 0.0 ? smoothstep(0.0, clear, r) : 1.0);
+    if (a * r < 0.25 && twist == 0.0) {
+        return layer.eval(p);
+    }
+    float jitter = fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715))));
+    half4 sum = half4(0.0);
+    for (int i = 0; i < 64; i++) {
+        if (float(i) >= taps) {
+            break;
+        }
+        float t = (float(i) + jitter) / taps;
+        float k = 1.0 + t * a;
+        float th = (0.5 - t) * twist;
+        float c = cos(th);
+        float s = sin(th);
+        float2 q = float2(c * d.x - s * d.y, s * d.x + c * d.y) / k;
+        sum += layer.eval(centre + q);
+    }
+    return sum / half(taps);
+}

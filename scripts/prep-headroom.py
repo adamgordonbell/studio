@@ -44,7 +44,7 @@ import headroom as hr  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 MATTE_SRC = ROOT / "scripts" / "person-matte.swift"
-VERSION = 2  # 2: a frame whose seam is not cap (cut below the crown) keeps the plain band
+VERSION = 3  # 2, 3: a frame whose seam is not cap (cut below the crown) keeps the plain band
 AW = 1920  # analysis width (the matte's)
 THREADS = "4"
 
@@ -379,17 +379,23 @@ def main() -> None:
     t1 = time.time()
     profiles: list[dict | None] = []
     index: list[int | None] = []  # input frame of each entry (None: a gap between spans)
+    skin: list[bool] = []  # the seam's middle is skin, not cap (hr.seam_skin)
     tprof = []
     for a, b in spans:
         mt = Mattes(args, info, a, b, fps, parts, aw, ah)
         fr = frames_of(args.input, a, b, fps, w, h, (aw, ah))
         for (k, m), f in zip(mt, fr):
             t0 = time.perf_counter()
-            profiles.append(hr.profile(f, m, sa) if m is not None else None)
+            p = hr.profile(f, m, sa) if m is not None else None
+            profiles.append(p)
+            skin.append(bool(p and p["clipped"] and hr.seam_skin(f, m, p, sa)))
             tprof.append(time.perf_counter() - t0)
             index.append(k)
         profiles.append(None)
+        skin.append(False)
         index.append(None)
+    # frames cut below the crown keep the plain band: a cap coloured from skin is a streaked block
+    band_only = hr.band_only(skin)
     t_matte_profile = time.time() - t1
     t0 = time.time()
     R, bank = hr.analyze(profiles, sa)
@@ -426,6 +432,8 @@ def main() -> None:
                  W=round(r["W"] * s / sa, 1))
         if p["clipped"]:
             e.update(err=round(r.get("err", 0), 5), tmpl=r.get("tmpl", []))
+            if band_only[i]:
+                e["band_only"] = True
         fit[k] = e
     shots: dict = {}
     strip: list = []
@@ -469,7 +477,9 @@ def main() -> None:
             band = hr.fill_band(f, mf, N, s)
             col = al = fw = None
             pinfo: dict = {}
-            if mf is not None and profiles[i] is not None and profiles[i]["clipped"] and RS[i] is not None:
+            if band_only[i] and profiles[i] is not None and profiles[i]["clipped"]:
+                pinfo = {"bad": "seam"}
+            elif mf is not None and profiles[i] is not None and profiles[i]["clipped"] and RS[i] is not None:
                 pf = hr.profile(f, mf, s)
                 r = hr.scale_fit(RS[i], s / sa)
                 mv = tuple(MV[i] * s / sa) if blur else None

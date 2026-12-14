@@ -115,30 +115,32 @@ def close_scene(top: float) -> tuple[np.ndarray, np.ndarray]:
     return f, m
 
 
-def test_a_frame_cut_below_the_crown_gets_the_band_only():
-    """Cut so deep the seam is forehead, not cap: no cap could be coloured from it (it drew a skin-coloured,
-    streaked block). The frame is left with the plain band, and says why."""
-    T = tops()
-    frames = [scene(t) for t in T]
-    profiles = [hr.profile(f, m, S) for f, m in frames]
-    _, bank = hr.analyze(profiles, S)
+def test_a_frame_cut_below_the_crown_is_seen():
+    """Cut so deep the seam's middle is forehead, not cap: a cap coloured from it was a skin-coloured, streaked
+    block. seam_skin says so; an ordinary deep clip of the same cap, or dark warm hair across, is cap."""
     f, m = close_scene(-80.0)
     p = hr.profile(f, m, S)
     assert p and p["clipped"]
-    r = bank.complete(p, S)
-    r["cn"] = r["cn"] - r["cn"][0]
-    r["clipped"] = True
-    col, al, fw, info = hr.patch(f, m, p, r, bank.u, 60, S, np.random.default_rng(0))
-    assert info.get("bad") == "seam"
-    assert al.max() == 0 and fw.max() == 0
-    # an ordinary deep clip of the same cap is still drawn
+    assert hr.seam_skin(f, m, p, S)
+    for t in (-40.0, -80.0):
+        f, m = scene(t)
+        p = hr.profile(f, m, S)
+        assert p and p["clipped"] and not hr.seam_skin(f, m, p, S), t
     f, m = scene(-40.0)
+    hair = (m > 127) & (f.astype(int).sum(-1) < 200)
+    f[hair] = (30, 40, 60)  # dark brown: warm, but the same across
     p = hr.profile(f, m, S)
-    r = bank.complete(p, S)
-    r["cn"] = r["cn"] - r["cn"][0]
-    r["clipped"] = True
-    col, al, fw, info = hr.patch(f, m, p, r, bank.u, 60, S, np.random.default_rng(0))
-    assert "bad" not in info and (al > 0.5).sum() > 500
+    assert not hr.seam_skin(f, m, p, S)
+
+
+def test_band_only_runs_do_not_flicker():
+    skin = [False] * 40
+    for i in (10, 14, 30):
+        skin[i] = True
+    out = hr.band_only(skin, grow=2, gap=15)
+    # 8..16 and 28..32, the gap of 11 between them closed
+    assert out == [False] * 8 + [True] * 25 + [False] * 7
+    assert hr.band_only([False] * 5) == [False] * 5
 
 
 def test_band_has_no_line_and_no_person():

@@ -140,10 +140,13 @@ frames fast) and its own matte of the stretches it uses, as for any recording.
 - **Three-quarter turns.** Roll follows the visible lean; yaw only through the nearest template, so a strong turn the
   bank has not seen gets a too-symmetric dome.
 - **Cut below the crown.** With the head close to the lens the frame's top can cut through the forehead under
-  the brim, so the seam's middle is skin, not cap. No cap can be coloured from it (it drew a skin-coloured,
-  streaked block): a clipped frame whose seam is light in its middle 40% (luma ≥ 135) keeps the plain band, no cap
-  drawn. The record counts them (`frames.badFit`, and `badFit` as runs) and the run warns. Temporal showcase,
-  1816–1821 s and 2042 s.
+  the brim, so the seam's middle is skin, not cap, and a cap coloured from it is a skin-coloured, streaked block.
+  Pass 1 checks each clipped frame's seam (`seam_skin`): skin when a bin of its middle 40% is warmer (R − B) than
+  its sides by 15 or more, or the middle is as light as the brim threshold (luma 135). A dark cap is neutral or cool
+  across, dark hair warm across, so only the middle against the sides counts. Those frames, grown by 6 frames a
+  side with gaps under 15 frames closed (so the cap doesn't come and go), keep the plain band, no cap. The record
+  counts them (`frames.badFit`, `badFit` as runs, `band_only` in the fit) and the run warns. Temporal showcase:
+  341–343 s, 1815–1823 s.
 - **The head only.** A raised hand or another person clipped by the top is not completed; only the region found as
   the head is.
 - **Black outside the cut** with `--keep`, as `prep whiten --keep`. A take both whitened and given headroom (whiten

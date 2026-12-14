@@ -19,7 +19,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pictureSoundHash } from "../lib/cache";
 import { venvPython } from "../lib/python";
-import { lineJson } from "../sidecars";
+import { hasFacesSidecar, lineJson } from "../sidecars";
 
 export class LipsyncError extends Error {}
 
@@ -165,11 +165,11 @@ export function pictureShiftMs(video: string): number {
 /**
  * Where a camera recording's lip sync stands, for compile and `studio status`: measured (and whether compiles move
  * the picture), measured with no reading, for another version of the file, or never measured. A recording is a
- * camera when it has face positions (<video>.faces.json); screen captures have none and are skipped (null).
+ * camera when it has face positions (<video>.faces.json, or a script's <video>.<script>.faces.json); screen captures
+ * have none and are skipped (null).
  */
 export function lipsyncState(video: string): { text: string; unmeasured?: boolean } | null {
-  const faces = path.join(path.dirname(video), `${path.basename(video, path.extname(video))}.faces.json`);
-  if (!existsSync(video) || !existsSync(faces)) return null;
+  if (!existsSync(video) || !hasFacesSidecar(video)) return null;
   const { reading, stale } = readSyncSidecar(video);
   if (stale) return { text: "measured for another version of the file: not applied", unmeasured: true };
   if (!reading) return { text: "not measured", unmeasured: true };

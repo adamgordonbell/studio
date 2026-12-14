@@ -162,7 +162,7 @@ my-video/
   studio.yaml              name, brand, `recordings:` (camera | screen per VIDEO), `fonts:` the font files ([fonts.md](fonts.md)), `studio:` the pinned Studio commit
   delivery.md  agents.md   one script per video: every top-level .md but README.md
   deck/                    the Slidev deck: one entry per video or a shared slides.md, components/, style.css
-  media/<script>/          head.mp4 (DVC), Host.edits.msm, head.words.json, head.faces.json,
+  media/<script>/          head.mp4 (DVC), Host.edits.msm, head.words.json, head.faces.json (head.<script>.faces.json for a cut),
                            project.yaml (the Descript link + take: record), the recording's .grade.json / .sync.json
   media/captures/ …        shared media; a script names it from the root, `media/` and the extension optional
   captures/                capture scripts (*.ts) that make media/captures (`studio cap`)
@@ -173,7 +173,7 @@ my-video/
   .studio/                 the cache (gitignored), below
 ```
 
-**What a re-render needs is in the project, not the cache.** Word timings and face positions don't come out the same when made again, so each lives beside its video in git (`<video>.words.json`, `<video>.faces.json`, `src/sidecars.ts`), naming the video's hash. Compile restores them into an empty cache and refuses one made from another version of the video.
+**What a re-render needs is in the project, not the cache.** Word timings and face positions don't come out the same when made again, so each lives beside its video in git (`<video>.words.json`, `<video>.faces.json`, `src/sidecars.ts`), naming the video's hash. Compile restores them into an empty cache and refuses one made from another version of the video. A `VIDEO` with `edits=` finds faces in its cut alone, so its positions belong to the script: `<video>.<script>.faces.json`, and two scripts cutting one recording differently (a talk and a short from it) each keep their own. A cut's positions written before that, in `<video>.faces.json`, are still read for the cut they hold.
 
 **The pin.** `studio: <commit>` in `studio.yaml` is the Studio the project renders with. When the checkout differs, `bin/studio` runs the command from a checkout of that commit kept in the cache, so a finished project keeps compiling to its `lock/`. `studio upgrade` moves the pin (and compiles); `studio follow` sets `studio: latest` while a project is being worked on; `studio --dev` uses this checkout regardless.
 

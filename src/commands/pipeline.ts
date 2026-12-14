@@ -149,7 +149,7 @@ function runPipeline(example: string, opts: { reads?: Reads }): PipelineResult {
     span(
       "face bounds",
       () => {
-        detectFaces(videoAbsPath, outDir, vd.name, edits);
+        detectFaces(videoAbsPath, outDir, vd.name, edits, path.basename(scriptPath, ".md"));
       },
       { video: vd.src },
     );

@@ -271,6 +271,16 @@ function pickEngine(asked: Engine | undefined, composition: Composition, o: Choo
 const crfFor = (fast: boolean | undefined): number => (fast ? 18 : 14);
 
 /**
+ * $STUDIO_ENCODER (x264 | vt | lossless) and $STUDIO_DECODE (ffmpeg | vt), passed to studio-render as given. On
+ * Apple silicon `vt` encode is ~30% faster than x264 and leaves the CPU free (M5 Pro, 1080x1920: 76 → 98 fps,
+ * ffmpeg 9 cores → 1, SSIM 0.993 against crf 14); unset keeps the renderer's defaults.
+ */
+const codecArgs = (env: NodeJS.ProcessEnv = process.env): string[] => [
+  ...(env.STUDIO_ENCODER ? ["--encoder", env.STUDIO_ENCODER] : []),
+  ...(env.STUDIO_DECODE ? ["--decode", env.STUDIO_DECODE] : []),
+];
+
+/**
  * Write the draw list of `frames` (any frames, in the order given) to `file`: the header, then a line per frame.
  * `fromFrame`/`toFrame` in the header are the window the list covers when it is one run of frames: the renderer
  * mixes that window's sound.
@@ -358,6 +368,7 @@ export function nativeRender(o: RemotionRenderOptions, review?: ReviewStamp): vo
           String(review?.crf ?? crfFor(o.fast)),
           ...(review ? ["--scale", String(review.scale)] : o.fast ? ["--scale", "0.5"] : []),
           ...(review ? ["--stamp", ...(review.timeline ? ["--timeline", review.timeline] : [])] : []),
+          ...codecArgs(),
         ],
         { stdio: "inherit", cwd: o.cwd },
       ),

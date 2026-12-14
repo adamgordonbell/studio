@@ -29,6 +29,11 @@ Signal fixes (raw footage, before Descript):
   prep lut <input> <output> <file.cube> [--intensity 0.5] [--still S]
                                           Apply a colour LUT (Camera Hub's), before whiten
 
+Headroom (a head clipped by the frame top, for cut-out and scaled layouts; docs/headroom.md):
+  prep headroom <input> <output> [--top 25%|px] [--keep X.edits.msm] [--range A-B] [--no-blur] [--debug]
+                                          The recording on a taller canvas, the clipped cap drawn into the new
+                                          rows; OUTPUT.headroom.json records the settings and the fit
+
 Background (remove a mic, stand or clutter from a locked-off shot; docs/background-plates.md):
   prep plate --out <plate.png> <room.mp4:A-B>... [--base S] [--meta k=v]
                                           Person-free plate of the room; a panorama across camera positions
@@ -76,6 +81,10 @@ case "$command" in
   lut)
     if [[ $# -lt 3 ]]; then echo "Usage: prep lut <input> <output> <file.cube> [--intensity 0.5] [--still S]"; exit 1; fi
     $PYTHON "$REPO_ROOT/scripts/apply-lut.py" "$@"
+    ;;
+  headroom)
+    if [[ $# -lt 2 ]]; then echo "Usage: prep headroom <input> <output> [--top 25%|px] [--keep X.edits.msm] [--range A-B] [--no-blur] [--debug]"; exit 1; fi
+    $PYTHON "$REPO_ROOT/scripts/prep-headroom.py" "$@"
     ;;
   plate)
     $PYTHON "$REPO_ROOT/scripts/bg-plate.py" "$@"

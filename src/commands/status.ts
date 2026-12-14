@@ -39,7 +39,7 @@ function pictureLine(t: NonNullable<TakeRecord["picture"]>): string {
           ? "not graded"
           : `grade: ${t.grade}`;
   const whiten = !t.whiten || t.whiten === "off" ? "not whitened" : `whitened ${t.whiten}`;
-  return `${grade}, ${whiten}`;
+  return `${grade}, ${whiten}${t.headroom ? `, headroom ${t.headroom}` : ""}`;
 }
 
 export interface Take {
@@ -120,7 +120,7 @@ export function statusLines(root: string): string[] {
           warn(`no script plays ${pic.file} (they play ${[...take.plays].map(rel).join(", ")})`);
         if (source && take.plays.has(source) && abs !== source)
           warn(`a script plays ${record.source}, the untreated recording`);
-        if (pic.grade === "cut") {
+        if (pic.grade === "cut" || (pic.headroom && existsSync(`${abs}.keeps.json`))) {
           const sidePath = pic.keeps ? path.resolve(take.dir, pic.keeps) : `${abs}.keeps.json`;
           if (!existsSync(sidePath)) warn(`${rel(sidePath)} is missing: which frames were graded is not known`);
           else {

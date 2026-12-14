@@ -15,6 +15,7 @@ Fixes to raw footage before it is cut. Run through `just prep <command>`; `just 
 | `lut` | `apply-lut.py` | Apply a colour LUT (`.cube`) at an intensity |
 | `plate` | `bg-plate.py` | A person-free plate of the room, a panorama when the camera moved |
 | `fill` | `bg-fill.py` | Remove a mic or stand from a locked-off shot, filled from a plate |
+| `headroom` | `prep-headroom.py`, `headroom.py` | A head the frame clips: the recording on a taller canvas, the cap drawn into the new rows ([docs/headroom.md](../docs/headroom.md)) |
 
 `plate` and `fill` are written up in [docs/background-plates.md](../docs/background-plates.md).
 
@@ -27,6 +28,7 @@ Not run by hand. Each is behind a `motion` command, which finds the files, cache
 | `generate-face-bounds.py` | Face detection, in every compile (and `motion face-jumps --fps` for a finer pass) |
 | `generate-mask.py` | The foreground mask (the person with a transparent background), in compile when the script uses `bg=blur` |
 | `grade-whiten.py` | Regrading a take that was graded only over its cut, when the cut moves outside it (also `prep whiten`) |
+| `prep-headroom.py` | The same for a take given headroom over its cut (`OUTPUT.keeps.json` names the script; also `prep headroom`) |
 | `measure-lipsync.py` | `motion lipsync` |
 | `frame-use.py` | `motion frame-use` |
 | `activity.py` | `motion activity` |

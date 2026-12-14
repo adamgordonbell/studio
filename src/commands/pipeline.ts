@@ -246,8 +246,9 @@ function runPipeline(example: string, opts: { reads?: Reads; analysis?: Analysis
 }
 
 /**
- * A host file graded/whitened only over its cut (scripts/grade-whiten.py --keep) is black everywhere
- * else, and carries <file>.keeps.json: the .msm, the ranges it processed, and the argv that made it.
+ * A host file graded/whitened only over its cut (scripts/grade-whiten.py --keep, or scripts/prep-headroom.py --keep)
+ * is black everywhere else, and carries <file>.keeps.json: the .msm, the ranges it processed, the argv that made it,
+ * and the script that takes that argv (`script`; grade-whiten.py when it has none).
  * When the cut pulled from Descript now reaches outside those ranges, replay that argv (it reads the
  * new .msm) so the render never shows black. Returns the absolute paths of the files regraded.
  */
@@ -276,6 +277,7 @@ export function ensureKeepCoverage(projectDir: string): string[] {
       msm: string;
       processedMs: [number, number][];
       argv: string[];
+      script?: string;
     };
     if (!existsSync(side.msm)) continue;
     const sourceEndMs = sourceDurationMs(side.argv[0]);
@@ -284,7 +286,7 @@ export function ensureKeepCoverage(projectDir: string): string[] {
     const video = path.join(dir, name.replace(/\.keeps\.json$/, ""));
     const list = missing.map(([a, b]) => `${(a / 1000).toFixed(1)}-${(b / 1000).toFixed(1)}s`).join(", ");
     console.log(`→ ${path.basename(video)}: the cut now also uses ${list}; regrading the cut's frames...`);
-    execFileSync(venvPythonOrExit(ROOT), [path.join(ROOT, "scripts/grade-whiten.py"), ...side.argv], {
+    execFileSync(venvPythonOrExit(ROOT), [path.join(ROOT, side.script ?? "scripts/grade-whiten.py"), ...side.argv], {
       cwd: ROOT,
       stdio: "inherit",
     });

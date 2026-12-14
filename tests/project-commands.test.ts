@@ -58,6 +58,8 @@ describe("the take record, written", () => {
 
   it("round-trips through formatTake and parseTake", () => {
     expect(parseTake(formatTake(take))).toEqual(take);
+    const hr = { source: "head.mp4", picture: { file: "head-hr.mp4", grade: "off", headroom: "25%" } };
+    expect(parseTake(formatTake(hr))).toEqual(hr);
   });
 
   it("replaces only the take: block, wherever it is", () => {

@@ -34,6 +34,11 @@ Background (remove a mic, stand or clutter from a locked-off shot; docs/backgrou
                                           Person-free plate of the room; a panorama across camera positions
   prep fill <shot> <plate.png> <output> (--poly "x,y x,y ..." | --region x0,y0,x1,y1) [--debug]
                                           Register the shot into the plate, fill; leak-checks every frame
+
+Photos (photo cards; docs/photo-cards.md § Outpainting):
+  prep outpaint <image> [--top 25%] [--bottom P] [--sides P] [-n 4] [--out-dir D]
+                                          Extend a photo past its edges (Gemini): N candidates, each with its
+                                          made pixels' mask (<name>-ext-N.mask.png), and a sheet to pick from
 INFO
 }
 
@@ -74,6 +79,10 @@ case "$command" in
     ;;
   plate)
     $PYTHON "$REPO_ROOT/scripts/bg-plate.py" "$@"
+    ;;
+  outpaint)
+    if [[ $# -lt 1 ]]; then echo "Usage: prep outpaint <image> [--top 25%] [--bottom P] [--sides P] [-n 4] [--out-dir D]"; exit 1; fi
+    "$REPO_ROOT/scripts/outpaint" "$@"
     ;;
   fill)
     if [[ $# -lt 3 ]]; then echo "Usage: prep fill <shot> <plate.png> <output> (--poly ... | --region ...) [--debug]"; exit 1; fi

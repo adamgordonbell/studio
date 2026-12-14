@@ -199,9 +199,14 @@ pub fn draw(canvas: &Canvas, fonts: &mut Fonts, t: &TextRun) -> Result<()> {
             let k = (m.scale_x().powi(2) + m.skew_y().powi(2)).sqrt().max(1e-6);
             p.set_image_filter(image_filters::blur((sh.sigma / k, sh.sigma / k), TileMode::Decal, None, None));
         }
-        if let Some(st) = &t.stroke {
+        // the outline's width, and the spread grown all round (a stroke of twice it, centred on the edge)
+        let grow = t.stroke.as_ref().map_or(0.0, |st| st.width) + 2.0 * sh.spread.max(0.0);
+        if grow > 0.0 {
             p.set_style(PaintStyle::StrokeAndFill);
-            p.set_stroke_width(st.width);
+            p.set_stroke_width(grow);
+            if sh.spread > 0.0 {
+                p.set_stroke_join(skia_safe::paint::Join::Round);
+            }
         }
         canvas.draw_glyphs_at(&t.glyphs, pts.as_slice(), (sh.dx, t.y + sh.dy), &font, &p);
     }

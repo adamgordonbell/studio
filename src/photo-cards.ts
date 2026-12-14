@@ -12,7 +12,17 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync } from "node:fs";
 import path from "node:path";
-import { cardGrid, coverCrop, type PhotoCardProps } from "./compositor/photo-card";
+import {
+  cardGrid,
+  cardOrigin,
+  coverCrop,
+  OUTPAINT_MOVE,
+  outpaintMove,
+  realCrop,
+  TRUCK,
+  truckMove,
+  type PhotoCardProps,
+} from "./compositor/photo-card";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
 import { ensureDepthMap, ensureDepthSlices, ensureNearMatte } from "./tools/depth-map";
@@ -30,7 +40,11 @@ export function applyPhotoCards(
   if (!cards.length) return composition;
   const analysisDir = sharedOutDir(o.projectDir, o.outDir, "analysis");
   for (const e of cards) {
-    const p = e.props as unknown as PhotoCardProps & { matteFile?: string; plateFile?: string; subject?: "any" };
+    const p = e.props as unknown as PhotoCardProps & {
+      matteFile?: string;
+      plateFile?: string;
+      subject?: "any";
+    };
     // a freeze card: the camera's frame at the cue becomes the card's image
     let recordingMatte: string | undefined;
     if (p.src === FREEZE_SRC) {
@@ -52,6 +66,10 @@ export function applyPhotoCards(
       o.log?.(`Photo card: ${p.src} is not there`);
       continue;
     }
+    // an outpainted photo (`just prep outpaint`) has its made pixels' mask beside it, <name>.mask.png: the layout
+    // counts no person there, and the card softens them (PhotoCardProps.made)
+    const made = image.replace(/\.[^.]+$/, ".mask.png");
+    const madeMask = made !== image && existsSync(made) ? made : undefined;
     const userMask = p.matteFile ? path.resolve(o.projectDir, p.matteFile) : recordingMatte;
     if (userMask && !existsSync(userMask)) throw new Error(`photo-card matte=${p.matteFile}: no such file`);
     let json: string;
@@ -72,9 +90,69 @@ export function applyPhotoCards(
     const m = JSON.parse(readFileSync(json, "utf-8")) as StillMatte;
     if (faces) m.faces = faces;
     const png = path.join(path.dirname(json), m.file);
+    // an outpainted photo's record (<name>.json): where the real photo sits, for a planned move (move=, default
+    // OUTPAINT_MOVE), unless the cue sets the framing or the push
+    const record = image.replace(/\.[^.]+$/, ".json");
+    const placed =
+      madeMask && existsSync(record)
+        ? (JSON.parse(readFileSync(record, "utf-8")) as { placed?: [number, number, number, number] }).placed
+        : undefined;
+    const planned = !p.frame && !p.push && !p.zoomOrigin && !p.freeze;
+    const move = p.move ?? (placed ? OUTPAINT_MOVE : undefined);
+    if (planned && placed && move === "pull") {
+      const pull = outpaintMove(m.size[0], m.size[1], composition.width, composition.height, placed, m);
+      if (pull) {
+        p.frame = pull.frame;
+        p.push = pull.push;
+        p.zoomOrigin = pull.origin;
+        p.drift = p.drift ?? [0, 0];
+        p.pullOut = true;
+      }
+    }
+    // an outpainted photo's truck is an arc: it starts on the real pixels' framing, pulls out a little
+    // (TRUCK.pull) into the made margin and goes sideways while it does
+    if (planned && placed && move === "truck") {
+      const pull = outpaintMove(m.size[0], m.size[1], composition.width, composition.height, placed, m, TRUCK.pull);
+      if (pull) {
+        p.frame = pull.frame;
+        p.push = pull.push;
+        p.zoomOrigin = pull.origin;
+        p.pullOut = true;
+      } else {
+        const r = realCrop(composition.width, composition.height, placed, m);
+        p.frame = [r.x / m.size[0], r.y / m.size[1], r.w / m.size[0]];
+      }
+    }
     const crop = coverCrop(m.size[0], m.size[1], composition.width, composition.height, m, p.frame);
-    const grid = cardGrid(readGrey(png), crop, composition.width, composition.height);
+    const matteGrey = readGrey(png);
+    // the layout counts no person in made pixels: what hides a letter is the photo's own subject
+    if (madeMask) {
+      const made = readGrey(madeMask);
+      if (made.w === matteGrey.w && made.h === matteGrey.h)
+        matteGrey.px = matteGrey.px.map((v, i) => (made.px[i] > 128 ? 0 : v));
+    }
+    const grid = cardGrid(matteGrey, crop, composition.width, composition.height);
     p.matte = { src: toPublicPath(o.projectDir, png), size: m.size, person: m.person, faces: m.faces };
+    p.made = madeMask ? toPublicPath(o.projectDir, madeMask) : undefined;
+    // move=truck: sideways over the hold, within the photo (an outpainted one's made margin included)
+    const arc = p.pullOut && move === "truck";
+    if (move === "truck" && (arc || (!p.push && !p.drift && !p.freeze))) {
+      const t = truckMove(
+        m.size[0],
+        m.size[1],
+        composition.width,
+        composition.height,
+        crop,
+        cardOrigin(p, crop, composition.width, composition.height),
+        arc ? p.push![1] : undefined,
+        cardOrigin({ ...p, zoomOrigin: undefined }, crop, composition.width, composition.height)[0],
+      );
+      if (t) {
+        p.push = arc ? p.push : t.push;
+        p.drift = t.drift;
+        p.plateRoom = t.room;
+      } else o.log?.(`Photo card: ${path.basename(p.src)} has no room beside its framing for move=truck`);
+    }
     p.grid = { w: grid.w, h: grid.h, cell: grid.cell, px: Buffer.from(grid.px).toString("base64") };
     const userPlate = p.plateFile ? path.resolve(o.projectDir, p.plateFile) : undefined;
     if (userPlate && !existsSync(userPlate)) throw new Error(`photo-card plate=${p.plateFile}: no such file`);
@@ -114,8 +192,9 @@ export function applyPhotoCards(
   return composition;
 }
 
-/** The vignette over a card's plate: black, clear in the middle, VIGNETTE.alpha at the corners (a still, stretched). */
-const VIGNETTE = { size: [480, 270] as [number, number], alpha: 0.72, inner: 0.35, version: 1 };
+/** The vignette over a card's plate: black, clear in the middle, opaque at the corners (a still, stretched); drawn at
+ *  the theme's vignette (CardTheme.vignette: 0.72 by default) */
+const VIGNETTE = { size: [480, 270] as [number, number], alpha: 1, inner: 0.35, version: 2 };
 
 function ensureVignette(dir: string): string {
   const out = path.join(dir, `photo-card-vignette-${VIGNETTE.version}.png`);

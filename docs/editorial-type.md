@@ -236,18 +236,27 @@ entrance. Sheets now sample a block after its last word has settled.
 - **Which style, automatically.** A soft shadow does nothing at small sizes, so the treatment scales with size and
   brightness:
   - A line under 8% of the frame's height gets S2 (the outline).
-  - A big word over a very bright background (mean luma under its visible ink above 0.8) gets a darker, tighter
-    S1 shadow.
+  - A big word over a very bright background (mean luma under its visible ink above 0.8) gets the strong shadow:
+    85% black, grown 0.03 em round each glyph before a 0.05 em blur, so it darkens the sky right at the letter's
+    edge and stays soft, not an outline. The first strong shadow (62% black, 0.022 em, no spread) was too faint for
+    GREAT's R to read against the sky. On the temporal-video sheets DATA (0.80 mean luma) and GREAT (0.68) sit
+    under the 0.8 bar and keep plain S1; the before/after is forced with `STUDIO_TYPE_CONTRAST=s1strong`
+    (`~/sandbox/studio-next/share/masked-type-strong-shadow.jpg`).
   - Any other big word gets S1.
   - A block's `contrast=` overrides all three.
 - **Overrides.**
   - `contrast=s1|s2|s3|s4|off` on the cue picks a style or turns it off.
+  - The shadows' and the glow's colours, and the type's fill, are the theme's (below).
   - A block that sets its own `shadow=` or `stroke=` is left alone.
   - `STUDIO_TYPE_CONTRAST` overrides the default style. `STUDIO_TYPE_CONTRAST_SHARE=-1` marks every line, for a
     sheet.
 - **The glow's colour (`glow=`).** S1 stays the default; S3 is a choice per video, made on its type cues. Navy
   suits a street shot's sky, but other footage may want another tint, so `glow=` sets it: `navy`, a colour, or
-  `auto`. The text stays white.
+  `auto`, or `off`. The text stays white.
+  - **For the whole video.** The look's `type: glow:` (`navy`, `auto` or a colour; [themes.md §
+    Look](themes.md#look)), in a theme's `look.yaml` or under `look:` in `studio.yaml`, gives every type block the
+    glow. A block with its own `glow=`, `contrast=`, `shadow=` or `stroke=` keeps it, `glow=off` on a block keeps
+    it to the automatic contrast, and front type (`style=front`) and `look=condensed` blocks are left alone.
   - `glow=auto` reads the picture's colour on the matte's grid at the sampled frames (`props.colorGrid`, only for
     a block that asks for it). The hue is the background's dominant one: the cells under each line's ink and half a
     cap height round it, the person's cells left out, every sampled frame pooled, into a hue histogram weighted by
@@ -273,6 +282,14 @@ entrance. Sheets now sample a block after its last word has settled.
   Vision OCR at accurate level can't decode a partly hidden word, Oren's included (CHILD read as "CHUD", FLEX as
   "FAIX", both 0.3). On the sky frames it reads more only with S2. Data and sheet:
   `~/sandbox/studio-next/oren-work/contrast/`, `~/sandbox/studio-next/share/masked-type-contrast.jpg`.
+
+### The look and the theme
+
+The type's fill (`#FAF8F2`), S1's shadow (50% black), the strong shadow (85% black), S3's glow colour (navy) and
+the video-wide glow (off) come from the project's theme, the `type:` part of the look ([themes.md §
+Look](themes.md#look)). The built-in default theme's `look.yaml` holds those defaults, a test keeps them equal to
+`TYPE_THEME` in `type.ts`, and compile stamps only what a project changes. A cue's `color=`, `contrast=` and
+`glow=` win.
 
 ### The block layout (`look=lines`)
 

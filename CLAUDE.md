@@ -86,6 +86,7 @@ just prep patch timeline.json raw.mp4 patch.mp4  # splice re-exported segment
 just prep whiten camera.mp4 out.mp4 --range 60-70  # grade + whiten teeth in one pass (preview a range, then the full file; --keep X.edits.msm = the cut only); --no-grade when the grade comes from `motion grade`
 just prep lut camera.mp4 out.mp4 Coffee_Break.cube  # Camera Hub LUT after the fact, 50% (before whiten)
 just prep plate --out plate.png room.mp4:5-40 room.mp4:54-58  # person-free room plate; a panorama when the camera moved
+just prep outpaint photo.jpg --top 30% --sides 20% -n 4         # a photo card's photo extended by Gemini: candidates, masks, a sheet
 just prep fill shot.mp4 plate.png out.mp4 --poly "…"           # remove a mic/stand: registers the shot into the plate; --debug first
 just motion face-jumps <example>   # jump cuts in the source (face moves, or the expression snaps in one frame in a pause) + whether a change hides each
 ```

@@ -7,6 +7,8 @@
 
 import { chartFromArgs } from "./verbs-chart";
 import { cameraFromArgs } from "./camera-moves";
+import { isGlow } from "./compositor/type";
+import { RAMP_ON, STAGE } from "./compositor/photo-card";
 import type {
   Action,
   AnchorRef,
@@ -436,14 +438,14 @@ function oneOf<T extends string>(args: Args, key: string, allowed: readonly T[],
 
 /**
  * type glow=: S3's glow, in navy (S3 as it was), auto (a dark tone picked from the footage behind the type), or a
- * #rgb / #rrggbb colour. It is S3's colour, so with contrast= anything but s3 it is a mistake.
+ * #rgb / #rrggbb colour. It is S3's colour, so with contrast= anything but s3 it is a mistake. off: no glow, over the
+ * look's video-wide one (src/look.ts).
  */
 function typeGlow(args: Args): string | undefined {
   const v = args.glow?.trim().toLowerCase();
   if (v === undefined) return undefined;
-  if (v !== "navy" && v !== "auto" && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(v))
-    throw new Error(`type glow= takes navy | auto | #rrggbb, got "${args.glow}"`);
-  if (args.contrast !== undefined && args.contrast !== "s3")
+  if (!isGlow(v)) throw new Error(`type glow= takes navy | auto | #rrggbb | off, got "${args.glow}"`);
+  if (v !== "off" && args.contrast !== undefined && args.contrast !== "s3")
     throw new Error(`type glow= is the s3 glow's colour; it cannot go with contrast=${args.contrast}`);
   return v;
 }
@@ -711,6 +713,20 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
     throw new Error(`photo-card blur= takes auto | off, got "${args.blur}"`);
   if (args.reveal !== undefined && args.reveal !== "off" && args.reveal !== "depth")
     throw new Error(`photo-card reveal= takes off | depth, got "${args.reveal}"`);
+  // stage=: depth staging, the lines behind smaller than the lines in front (off by default; on is STAGE.ratio, a
+  // number the ratio)
+  const stage =
+    args.stage === undefined || args.stage === "off"
+      ? undefined
+      : args.stage === "on"
+        ? STAGE.ratio
+        : Number(args.stage);
+  if (stage !== undefined && !(Number.isFinite(stage) && stage >= 0.4 && stage <= 1))
+    throw new Error(
+      `photo-card stage= takes on | off | a ratio 0.4-1 (the lines behind against the lines in front), got "${args.stage}"`,
+    );
+  if (args.move !== undefined && args.move !== "truck" && args.move !== "pull")
+    throw new Error(`photo-card move= takes truck | pull, got "${args.move}"`);
   return {
     anchor,
     verb: "photo-card",
@@ -725,12 +741,14 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
       blur: args.blur === "off" ? false : undefined,
       depth: args.depth ? parseDepth(args.depth) : undefined,
       big: args.big ? lineList(args.big, "big", lines.length) : undefined,
-      ramp: args.ramp === "off" ? "" : args.ramp,
+      ramp: args.ramp === "off" ? "" : args.ramp === "on" ? RAMP_ON : args.ramp,
       grade: args.grade === "off" ? false : undefined,
       subject: args.subject === "any" ? "any" : undefined,
       fg: args.fg === "off" ? "off" : undefined,
       lineReveal: args.reveal === "depth" ? "depth" : undefined,
       occlude: args.occlude === "bold" ? "bold" : undefined,
+      stage,
+      move: args.move === "truck" || args.move === "pull" ? args.move : undefined,
       plateFile: args.plate,
       drift: args.drift ? parsePair(args.drift, "drift", false) : undefined,
       zoomOrigin: args.origin ? parsePair(args.origin, "origin", true) : undefined,

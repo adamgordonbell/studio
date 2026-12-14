@@ -13,11 +13,16 @@ import {
   FRAMING,
   depthOf,
   layerCam,
+  CARD_THEME,
   LOOK,
+  RAMP_ON,
   MOVE,
   photoCardOps,
   REVEAL,
   sliceDepth,
+  slideOf,
+  TRUCK,
+  truckMove,
   type PhotoCardProps,
 } from "../src/compositor/photo-card";
 import { rowFill } from "../src/tools/photo-plate";
@@ -93,6 +98,54 @@ describe("photo-card verb", () => {
     expect(card('p.jpg "A / B" zoom=1.1').push).toEqual([1, 1.1]);
     expect(card('p.jpg "A / B" behind=none').backLines).toEqual([]);
   });
+  it("reads stage= (off by default; on is STAGE's ratio, a number the ratio)", () => {
+    expect(card('p.jpg "A / B"').stage).toBeUndefined();
+    expect(card('p.jpg "A / B" stage=off').stage).toBeUndefined();
+    expect(card('p.jpg "A / B" stage=on').stage).toBe(0.75);
+    expect(card('p.jpg "A / B" stage=0.7').stage).toBe(0.7);
+    expect(() => card('p.jpg "A / B" stage=2')).toThrow(/stage=/);
+  });
+  it("reads move= (truck | pull)", () => {
+    expect(card('p.jpg "A / B"').move).toBeUndefined();
+    expect(card('p.jpg "A / B" move=truck').move).toBe("truck");
+    expect(card('p.jpg "A / B" move=pull').move).toBe("pull");
+    expect(() => card('p.jpg "A / B" move=orbit')).toThrow(/move=/);
+  });
+  it("move=truck: travels toward the middle within the photo, a little push, the plate's room from the photo", () => {
+    const W = 1920;
+    const H = 1080;
+    // a 3:2 photo framed at 16:9 in its middle: room beside the crop either way
+    const crop = { x: 400, y: 0, w: 2400, h: 1350 };
+    const left = truckMove(3200, 2133, W, H, crop, [0.3 * W, 0.4 * H])!;
+    expect(left.push).toEqual([1, TRUCK.zoom]);
+    expect(left.drift[0]).toBeCloseTo(TRUCK.travel); // a person left of middle comes right
+    expect(left.drift[1]).toBe(0);
+    const right = truckMove(3200, 2133, W, H, crop, [0.7 * W, 0.4 * H])!;
+    expect(right.drift[0]).toBeCloseTo(-TRUCK.travel);
+    expect(right.room[0]).toBeCloseTo(400 / 2400);
+    expect(right.room[3]).toBeCloseTo(TRUCK.room);
+    // at the photo's edge: the way out of the photo is refused, the other way taken
+    const edge = truckMove(3200, 2133, W, H, { x: 800, y: 0, w: 2400, h: 1350 }, [0.7 * W, 0.4 * H])!;
+    expect(edge.drift[0]).toBeGreaterThan(0);
+    // the view never passes the photo's edge at the person's depth
+    for (const [c, o] of [
+      [crop, [0.3 * W, 0.4 * H]],
+      [{ x: 100, y: 0, w: 2400, h: 1350 }, [0.3 * W, 0.4 * H]],
+    ] as const) {
+      const t = truckMove(3200, 2133, W, H, c, o as [number, number])!;
+      const k = W / c.w;
+      const d = t.drift[0] * W;
+      const s = t.push[1];
+      expect(o[0] + (-c.x * k - o[0]) * s + d).toBeLessThanOrEqual(0.5);
+      expect(o[0] + ((3200 - c.x) * k - o[0]) * s + d).toBeGreaterThanOrEqual(W - 0.5);
+    }
+    // a photo framed whole: nothing beside it but what the push opens up
+    const whole = truckMove(1920, 1080, W, H, { x: 0, y: 0, w: 1920, h: 1080 }, [0.5 * W, 0.5 * H])!;
+    expect(Math.abs(whole.drift[0])).toBeLessThanOrEqual(((TRUCK.zoom - 1) * 0.5 * W) / W);
+    expect(whole.room).toEqual([0, 0, 0, 0]);
+    // no push, no room: no truck
+    expect(truckMove(1920, 1080, W, H, { x: 0, y: 0, w: 1920, h: 1080 }, [0.5 * W, 0.5 * H], 1)).toBeUndefined();
+  });
   it("refuses what it cannot draw", () => {
     expect(() => card('"A / B"')).toThrow(/needs an image/);
     expect(() => card('p.jpg "A / B" behind=3')).toThrow(/behind=/);
@@ -138,6 +191,37 @@ describe("photo-card layout", () => {
       f.inkR > FACE.x && f.inkL < FACE.x + FACE.w && f.baseline > FACE.y && f.baseline - f.capH < FACE.y + FACE.h;
     expect(overFace).toBe(false);
   });
+  it("keeps every letter of a line behind readable at every instant of the hold, not only at rest", () => {
+    const o = { W, H, visible, face: FACE, person: { x: 640, y: 80, w: 620, h: 1000 } };
+    // the hold slides the person 40 px to the right under the line behind and grows it a little
+    const hold = [0, 0.5, 1].map((u) => {
+      const a = { s: 1 - 0.04 * u, x: -40 * u + 0.04 * u * 960, y: 0.04 * u * 420 };
+      return { back: a, front: a, near: a, nearBack: a };
+    });
+    const lay = layoutCard([shaped("TYSON"), shaped("FURY")], [true, false], person(), { ...o, hold });
+    expect(lay.report[0].behind).toBe(true);
+    expect(lay.report[0].letters.length).toBeLessThanOrEqual(1);
+    // a slide no placement survives: the line goes in front rather than lose two letters on the way
+    const far = hold.map((h, i) => ({ ...h, back: { s: 1, x: -400 * (i / 2), y: 0 } }));
+    const lost = layoutCard([shaped("TYSON"), shaped("FURY")], [true, false], person(), { ...o, hold: far });
+    expect(lost.report[0].behind && lost.report[0].letters.length > 1).toBe(false);
+  });
+  it("staged: sets the line behind smaller than the line in front, and further off sideways", () => {
+    const o = { W, H, visible, face: FACE, person: { x: 640, y: 80, w: 620, h: 1000 } };
+    const flat = layoutCard([shaped("TYSON"), shaped("FURY")], [true, false], person(), o);
+    const lay = layoutCard([shaped("TYSON"), shaped("FURY")], [true, false], person(), { ...o, stage: 0.75 });
+    expect(lay.fallback).toBeUndefined();
+    const [back, front] = lay.lines;
+    expect(back.behind).toBe(true);
+    expect(back.capH / front.capH).toBeCloseTo(0.75, 2);
+    // unstaged, the line behind is only as much smaller as its width makes it
+    expect(flat.lines[0].capH / flat.lines[1].capH).toBeGreaterThan(0.8);
+    const mid = (l: { inkL: number; inkR: number }) => (l.inkL + l.inkR) / 2;
+    expect(Math.abs(mid(front) - mid(back)) / W).toBeGreaterThanOrEqual(CARD.stageStagger[0]);
+    // every line behind (or every line in front): nothing to stage against
+    const all = layoutCard([shaped("ANTHONY"), shaped("JOSHUA")], [true, true], person(), { ...o, stage: 0.75 });
+    expect(all.lines[0].capH).toBeCloseTo(all.lines[1].capH, 5);
+  });
   it("keeps every line inside what the camera shows", () => {
     const v = { x: 200, y: 100, w: 1500, h: 850 };
     const lay = layoutCard([shaped("ANTHONY"), shaped("JOSHUA")], [true, true], person(), { W, H, visible: v });
@@ -171,41 +255,55 @@ describe("photo-card layout", () => {
   });
 });
 
-describe("photo-card occlude=bold", () => {
-  /** A pole: a column 150 px wide down the whole frame, so a behind word is hidden one letter's width. */
-  function pole(): CardCoverage {
+describe("photo-card readable: one letter may go", () => {
+  /** A pole: a column 2 × half px wide down the whole frame, so a behind word is hidden about a letter's width. */
+  function pole(half: number, from = 0): CardCoverage {
     const cell = 10;
     const w = W / cell;
     const h = H / cell;
     const px = new Uint8Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.abs(x * cell + 5 - 960) < 75) px[y * w + x] = 255;
+    for (let y = Math.round(from / cell); y < h; y++)
+      for (let x = 0; x < w; x++) if (Math.abs(x * cell + 5 - 960) < half) px[y * w + x] = 255;
     return { w, h, cell, px };
   }
   /** each letter's share hidden by the pole, from where the layout put the line */
-  const covers = (lay: ReturnType<typeof layoutCard>, line: ShapedLine) => {
+  const covers = (lay: ReturnType<typeof layoutCard>, line: ShapedLine, half: number) => {
     const l = lay.lines[0];
     return line.glyphs.map((g, k) => {
       const a = l.xs[k] + g.ink![0] * l.size;
       const b = a + g.ink![2] * l.size;
-      return Math.max(0, Math.min(b, 1035) - Math.max(a, 885)) / (b - a);
+      return Math.max(0, Math.min(b, 960 + half) - Math.max(a, 960 - half)) / (b - a);
     });
   };
-  it("lets one interior letter of a 5+ letter word go past 60%, the others under 30%; the default does not", () => {
-    const visible = { x: 0, y: 0, w: W, h: H };
-    const o = { W, H, visible };
+  const o = { W, H, visible: { x: 0, y: 0, w: W, h: H } };
+  it("puts a word behind what rises into it from below, its letters' tops kept", () => {
+    // a head: a column from the middle of the frame down, so a line above can sit with its bottom in it
     const word = shaped("MONSTER");
-    const plain = layoutCard([word, shaped("FURY")], [true, false], pole(), o);
-    const bold = layoutCard([word, shaped("FURY")], [true, false], pole(), { ...o, bold: true });
-    expect(plain.report[0].behind && bold.report[0].behind).toBe(true);
-    const p = covers(plain, word);
-    const b = covers(bold, word).sort((x, y) => y - x);
-    expect(Math.max(...p)).toBeLessThanOrEqual(CARD.letterGone + 0.02);
-    expect(b[0]).toBeGreaterThan(CARD.letterGone);
-    expect(b[0]).toBeLessThanOrEqual(CARD.boldGone + 0.02);
-    expect(b[1]).toBeLessThanOrEqual(CARD.boldOthers + 0.02);
-    const c = covers(bold, word);
-    expect(c[0]).toBe(0);
-    expect(c[c.length - 1]).toBe(0);
+    const lay = layoutCard([word, shaped("FURY")], [true, false], pole(110, 540), o);
+    expect(lay.report[0].behind).toBe(true);
+    expect(lay.report[0].hidden).toBeGreaterThanOrEqual(CARD.hidden[0]);
+    expect(lay.lines[0].baseline - lay.lines[0].capH).toBeLessThan(540);
+    const c = covers(lay, word, 110);
+    expect(c[0]).toBeLessThanOrEqual(CARD.read.end);
+    expect(c[c.length - 1]).toBeLessThanOrEqual(CARD.read.end);
+  });
+  it("a pole down the whole frame takes a letter's top, so the word goes in front; occlude=bold lets the letter go", () => {
+    const word = shaped("MONSTER");
+    const plain = layoutCard([word, shaped("FURY")], [true, false], pole(100), o);
+    const bold = layoutCard([word, shaped("FURY")], [true, false], pole(100), { ...o, bold: true });
+    expect(plain.report[0].behind).toBe(false);
+    expect(bold.report[0].behind).toBe(true);
+    const c = covers(bold, word, 100);
+    const sorted = [...c].sort((x, y) => y - x);
+    expect(sorted[0]).toBeGreaterThan(CARD.read.lostLong);
+    expect(sorted[1]).toBeLessThanOrEqual(CARD.read.letter + 0.02);
+    expect(c[0]).toBeLessThanOrEqual(CARD.read.end);
+    expect(c[c.length - 1]).toBeLessThanOrEqual(CARD.read.end);
+    // and in a 4-letter word too
+    const adam = shaped("ADAM");
+    const a = layoutCard([adam, shaped("FURY")], [true, false], pole(160), { ...o, bold: true });
+    expect(a.report[0].behind).toBe(true);
+    expect(Math.max(...covers(a, adam, 160))).toBeGreaterThan(CARD.read.lost);
   });
 });
 
@@ -293,14 +391,35 @@ describe("photo-card ops", () => {
     // the plate at its depth, the person at its own: the person bigger under the same push
     expect(occ.dst.w).toBeGreaterThan(plate.dst.w);
     const back = ops[2] as TextOp;
-    const front = ops[4] as TextOp;
     expect(back.font).toBe("Montserrat-Black.ttf");
-    expect(back.gradient?.color).toBe(LOOK.ramp);
-    expect(front.gradient!.to[1]).toBe(front.y);
+    // flat by default (the theme's), in the theme's colour; ramp=on fades it to grey at the baseline
+    expect(CARD_THEME.ramp).toBe("off");
+    expect(back.gradient).toBeUndefined();
+    expect(back.color).toBe(CARD_THEME.color);
+    const ramped = photoCardOps(entry({ ...p, ramp: RAMP_ON }), where, 1200, ctx).filter(
+      (o): o is TextOp => o.kind === "text",
+    );
+    expect(ramped[0].gradient?.color).toBe(RAMP_ON);
+    expect(ramped[1].gradient!.to[1]).toBe(ramped[1].y);
+    const on = VERB_REGISTRY["photo-card"].toAction(anchor, parseCueArgs('p.jpg "A / B" ramp=on')) as unknown as {
+      ramp?: string;
+    };
+    expect(on.ramp).toBe(RAMP_ON);
     // no ramp with ramp=off, no grade with grade=off
     const plain = photoCardOps(entry({ ...p, ramp: "", grade: false }), where, 1200, ctx);
     expect(plain.some((o) => o.kind === "text" && o.gradient)).toBe(false);
     expect(plain.map((o) => o.kind ?? "picture")).toEqual(["picture", "text", "occluder", "text"]);
+  });
+  it("an outpainted photo: draws the plate again, softer, through its made pixels' mask", () => {
+    const p = props({ plate: { src: "plate.png", how: "gemini" }, made: "p.mask.png", in: "cut", out: "cut" });
+    const ops = photoCardOps(entry(p), where, 1200, ctx);
+    expect(ops.map((o) => o.kind ?? "picture")).toEqual(["picture", "occluder", "text", "occluder", "text"]);
+    const [plate, made] = ops as [DrawOp, OccluderOp];
+    expect(made.src).toBe("plate.png");
+    expect(made.matte).toMatchObject({ name: "made", src: "p.mask.png", still: true });
+    expect(made.dst).toEqual(plate.dst);
+    const sigma = (o: DrawOp) => (o.effects.find((e) => e.type === "blur") as { sigmaX: number }).sigmaX;
+    expect(sigma(made)).toBeGreaterThan(sigma(plate));
   });
   it("with depth=map, draws the plate's slices over it, far to near, each at its own depth", () => {
     const p = props({
@@ -343,10 +462,10 @@ describe("photo-card ops", () => {
     expect(early[0].xs[0]).toBeCloseTo(still[0].x, 1);
     expect(early[0].opacity).toBeLessThan(1);
     expect(early[0].blur![1]).toBeGreaterThan(early[0].blur?.[0] ?? 0);
-    // the line in front, a stagger later, from the right at its own height
+    // the line in front, a stagger later, from the side slideOf picks, at its own height
     const mid = at(REVEAL.start + REVEAL.stagger + 0.1);
     expect(mid).toHaveLength(2);
-    expect(mid[1].xs[0]).toBeGreaterThan(still[1].x);
+    expect(Math.abs(mid[1].xs[0] - still[1].x)).toBeGreaterThan(10);
     expect(mid[1].y).toBeCloseTo(still[1].y, 1);
     // landed: where the layout put them, opaque, sharp
     const done = at(REVEAL.start + REVEAL.stagger + REVEAL.slideS + 0.05);
@@ -357,6 +476,29 @@ describe("photo-card ops", () => {
     ).toHaveLength(2);
   });
 
+  it("slides a line in front in from the right, or from the left when the right has no room, inside title-safe", () => {
+    const safe = { x: 96, y: 54, w: W - 192, h: H - 108 };
+    const line = (inkL: number, inkR: number) => ({ inkL, inkR }) as Parameters<typeof slideOf>[0];
+    expect(slideOf(line(400, 1000), safe, W)).toBeCloseTo(REVEAL.slide * W, 6);
+    // near the right edge: from the left, as far as the slide asks
+    expect(slideOf(line(800, 1800), safe, W)).toBeCloseTo(-REVEAL.slide * W, 6);
+    // no room either side: only as far as keeps it inside
+    expect(slideOf(line(150, 1780), safe, W)).toBeCloseTo(-(150 - 96), 6);
+  });
+  it("on a zoom exit, the lines blur alike and fade together, each layer's zoom closer to the person's", () => {
+    const p = props({ push: [1, 1], drift: [0, 0], in: "cut", out: "zoom", blur: false });
+    const at = (ms: number) => photoCardOps(entry(p), where, ms, ctx).filter((o): o is TextOp => o.kind === "text");
+    const hold = at(2000);
+    const exit = at(2450);
+    expect(hold.every((o) => o.opacity === 1 && !o.blur)).toBe(true);
+    expect(exit.every((o) => o.opacity < 1)).toBe(true);
+    expect(exit[0].blur![0]).toBeGreaterThan(0.3);
+    expect(exit[0].blur![0]).toBeCloseTo(exit[1].blur![0], 1);
+    const c = cameraAt(p, 2.45, 2.5, [960, 540], W, H);
+    expect(c.fxSpread).toBe(LOOK.exitSpread);
+    const spread = (k: number) => layerCam(c, k, W, H).s / layerCam(c, 1, W, H).s;
+    expect(spread(DEPTH.extreme[3]) / spread(DEPTH.extreme[1])).toBeLessThan(1.25);
+  });
   it("falls back when no placement keeps the line behind readable: the other line, then every line in front", () => {
     // a person who covers the whole upper frame: no line behind can keep its letters
     const g = person();
@@ -367,7 +509,12 @@ describe("photo-card ops", () => {
     expect(lay.layout.lines.every((l) => !l.behind)).toBe(true);
   });
   it("draws the near layer last, over the front line, when it crosses the lines; the person less it", () => {
-    const full = { w: W / 10, h: H / 10, cell: 10, px: Buffer.alloc((W / 10) * (H / 10), 255).toString("base64") };
+    // thin stalks up the lower half of the frame (grass): they cross the front line, but no letter loses more than a
+    // sliver (CARD.read)
+    const gw = W / 10;
+    const stalk = Buffer.alloc(gw * (H / 10), 0);
+    for (let y = H / 20; y < H / 10; y++) for (let x = 5; x < gw; x += 24) stalk[y * gw + x] = 255;
+    const full = { w: gw, h: H / 10, cell: 10, px: stalk.toString("base64") };
     const near = { src: "near.png", personOnly: "person-only.png", grid: full };
     const p = props({ near, push: [1, 1.2], in: "cut", out: "cut", blur: false });
     const ops = photoCardOps(entry(p), where, 2400, ctx);

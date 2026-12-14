@@ -1,0 +1,17 @@
+# The look of photo cards and masked type in this theme (docs/themes.md § Look). A brand theme's look.yaml, then a
+# project's studio.yaml `look:` block, set any of these over it; a cue's own color=, ramp=, shadow=, contrast= and
+# glow= win over all of them. These are Studio's defaults (CARD_THEME in src/compositor/photo-card.ts, TYPE_THEME in
+# src/compositor/type.ts; a test holds them equal).
+look:
+  photo-card:
+    color: "#EFEFF0" # the lines' fill: a cool off-white
+    ramp: off # flat; a colour fades the fill to it at the baseline ("#C8C8C8" was the old look)
+    shadow: "rgba(0,0,0,0.45)"
+    grade: { exposure: -0.45, contrast: 1.12, saturation: 0.88 } # also temperature, tint
+    vignette: 0.72 # the vignette's darkness at the corners, 0-1
+  type:
+    color: "#FAF8F2" # masked type's fill
+    shadow: "rgba(0,0,0,0.5)" # S1, the automatic soft shadow over a bright background
+    strong-shadow: "rgba(0,0,0,0.85)" # S1 over a very bright one (a big line, mean luma over 0.8)
+    glow: off # navy | auto | #rrggbb: S3's glow on every type block that sets no contrast of its own
+    glow-color: "rgba(11,31,58,0.95)" # S3's navy, when a block asks for the glow with no colour

@@ -15,7 +15,14 @@
 // instant is also blurred by its share of its own smear, so the copies join and the fast layers smear most.
 // Still frames draw the card once.
 import { easeInCubic, easeInOutCubic, easeOutCubic } from "./ease";
-import { layoutCard, type CardCoverage, type CardLayout } from "./photo-card-layout";
+import {
+  CARD,
+  layoutCard,
+  type Affine,
+  type CardCoverage,
+  type CardLayout,
+  type HoldInstant,
+} from "./photo-card-layout";
 import type { PlacedLine, ShapedLine } from "./type-layout";
 import type { DrawOp, Effect, OccluderOp, Op, OpLayer, Rect, Sources, TextOp } from "./types";
 import type { LayerEntry } from "../types/composition";
@@ -45,7 +52,8 @@ export interface PhotoCardProps {
   depth?: string | [number, number, number, number];
   /** the lines drawn LOOK.big times bigger (indexes) */
   big?: number[];
-  /** the type's ramp to this colour at the baseline; "" for none (default LOOK.ramp, none with color=) */
+  /** the type's ramp to this colour at the baseline; "" for none (default the theme's, CardTheme.ramp; none with
+   *  color=) */
   ramp?: string;
   /** the photo's grade and vignette (default on) */
   grade?: boolean;
@@ -68,6 +76,9 @@ export interface PhotoCardProps {
   vignette?: { src: string; size: [number, number] };
   /** "bold": one interior letter of a long behind word may be all but hidden, TYSON-style (default: readable) */
   occlude?: "bold";
+  /** depth staging (STAGE, stage=on): the lines behind set this much of the lines in front, further off sideways;
+   *  none or 1 is off */
+  stage?: number;
   /** the near layer: "auto" (the default: drawn when it crosses the lines enough, FG) or "off" */
   fg?: "auto" | "off";
   /** "depth": the lines come in after the photo, each at its own depth (REVEAL); default: with the photo */
@@ -84,11 +95,57 @@ export interface PhotoCardProps {
    *  camera's picture was at the card's start and end (the entrance punches in from the first, the exit returns to
    *  the second) and the picture's own grade, look and teeth (the frozen frame is the raw recording) */
   freeze?: { atMs: number; live?: { in: LiveView; out: LiveView }; effects?: Effect[]; matte?: string };
+  /** compile: an outpainted photo's made pixels (`just prep outpaint`), the mask found beside the image
+   *  (<name>.mask.png, white where made, the image's size): softened (LOOK.madeSoft) */
+  made?: string;
+  /** compile: an outpainted photo's planned move, a pull-out from the real framing (outpaintMove) */
+  pullOut?: boolean;
+  /** move=: a planned camera move. "truck": sideways, the layers parting by depth (truckMove); "pull": an outpainted
+   *  photo's pull-out (outpaintMove) */
+  move?: "truck" | "pull";
+  /** compile, move=truck: the plate drawn past the frame by these shares of it (left, top, right, bottom), from the
+   *  photo beyond the crop, so it can take its own share of the truck */
+  plateRoom?: [number, number, number, number];
   /** compile, depth=map: the plate's slices by its depth map, far to near (src/tools/depth-map.ts) */
   slices?: { src: string; near: number; size: [number, number] }[];
   /** before the draw list (./type-shape.ts): each line, shaped by the renderer */
   shaped?: ShapedLine[];
+  /** compile (src/look.ts): the project's theme, where it differs from CARD_THEME (docs/themes.md § Look) */
+  theme?: Partial<CardTheme>;
 }
+
+/** A photo card's colours, from the project's theme (docs/themes.md § Look): the built-in default theme's
+ *  look.yaml holds these, and a test holds them equal. A cue's color=, ramp=, shadow= and grade=off win. */
+export interface CardTheme {
+  /** the lines' fill */
+  color: string;
+  /** the fill's ramp to this colour at the baseline, or "off" (flat) */
+  ramp: string;
+  /** the lines' soft shadow */
+  shadow: string;
+  /** the photo's grade: the renderer's look effect */
+  grade: { exposure: number; contrast: number; saturation: number; temperature?: number; tint?: number };
+  /** the vignette over the plate, its darkness at the corners (0-1) */
+  vignette: number;
+}
+export const CARD_THEME: CardTheme = {
+  // flat, a cool off-white as DOAC's (measured 239-242 on TYSON / FURY): a blind judge preferred it in 4 of 4 pairs
+  // to the white-to-grey ramp (2026-12-13: 4.0 against 2.0), which read as "a dated metallic template"
+  color: "#EFEFF0",
+  ramp: "off",
+  shadow: "rgba(0,0,0,0.45)",
+  grade: { exposure: -0.45, contrast: 1.12, saturation: 0.88 },
+  vignette: 0.72,
+};
+/** ramp=on: the ramp the cards had before flat became the default, white-ish at the cap line to this grey */
+export const RAMP_ON = "#C8C8C8";
+
+/** A card's theme: the defaults, then what compile stamped. */
+export const cardTheme = (p: PhotoCardProps): CardTheme => ({
+  ...CARD_THEME,
+  ...p.theme,
+  grade: { ...CARD_THEME.grade, ...p.theme?.grade },
+});
 
 export interface StillMatteRef {
   /** the matte PNG (public path) and its size, the image's */
@@ -101,8 +158,7 @@ export interface StillMatteRef {
 /** The type: a heavy geometric sans, all capitals, white with a soft shadow. */
 /** Tracking tight, as DOAC's: the letters nearly touch. */
 export const CARD_FONT = { file: "Montserrat-Black.ttf", trackingEm: -0.04, wordSpaceEm: 0.2 };
-export const CARD_COLOR = "#FFFFFF";
-const SHADOW = { sigmaEm: 0.06, dyEm: 0.03, color: "rgba(0,0,0,0.45)" };
+const SHADOW = { sigmaEm: 0.06, dyEm: 0.03 };
 const STROKE_EM = 0.035;
 
 /**
@@ -151,10 +207,11 @@ export const FREEZE = {
   /** the push over a freeze card: a webcam's head fills the frame already, and a smaller push leaves the chest
    *  and the top of the head in view for the lines */
   zoom: [1, 1.06] as [number, number],
-  /** no letter of the line behind covered more than this (a photo card's CARD.letterGone is 0.6) */
-  letterGone: 0.4,
-  /** the lines kept this far inside the frame, of H, at every instant they are fully shown (a photo card's
-   *  CARD.margin is 0.035, at the hold's two ends): title-safe at the top, where the line behind the head goes */
+  /** readable, stricter than a photo card's CARD.read: a freeze card's line behind sits on the top of a big head,
+   *  which takes a letter's whole lower half, and a blind judge could not read AI R_NNING with its U 55% hidden */
+  read: { ...CARD.read, letter: 0.4, lost: 0.4, lostLong: 0.4 },
+  /** the lines kept this far inside the frame, of W and of H, at every instant they are fully shown (a photo card's
+   *  CARD.margin is the same, over its hold): title-safe at the top, where the line behind the head goes */
   margin: 0.05,
   /** before every line goes in front, the block may shrink until its widest line is this of W */
   smallest: 0.32,
@@ -234,6 +291,116 @@ export function coverCrop(
   return { x: clamp(cx - cw / 2, 0, iw - cw), y: clamp(y, 0, ih - ch), w: cw, h: ch };
 }
 
+/**
+ * An outpainted photo's camera move (`just prep outpaint`; docs/photo-cards.md § Outpainting): its record beside it
+ * says where the real photo sits in it (`placed`, image px). The card starts framed as it would be on the real photo
+ * alone, on real pixels only, and pulls out over the hold by `OUTPAINT.grow` (as far as the image allows) to show
+ * the made margin round it. The extended image is the hard limit: no instant shows past its edges. Returns the crop
+ * (the wide end, as `frame=`'s fractions), the push (start tight, end at 1) and the zoom's centre, the one point
+ * that keeps the start on the real framing.
+ */
+export const OUTPAINT = { grow: 1.25 };
+/** The move an outpainted photo plans when the cue names none */
+export const OUTPAINT_MOVE: "truck" | "pull" = "pull";
+/** An outpainted photo's framing on its real pixels alone: the auto-framing of the photo it was made from. */
+export function realCrop(
+  W: number,
+  H: number,
+  placed: [number, number, number, number],
+  m?: Pick<StillMatteRef, "person" | "faces">,
+): Rect {
+  const [px, py, pw, ph] = placed;
+  const shift = (b: [number, number, number, number]): [number, number, number, number] => [
+    b[0] - px,
+    b[1] - py,
+    b[2],
+    b[3],
+  ];
+  const own = m && { person: m.person && shift(m.person), faces: m.faces.map(shift) };
+  const r = coverCrop(pw, ph, W, H, own);
+  return { x: r.x + px, y: r.y + py, w: r.w, h: r.h };
+}
+export function outpaintMove(
+  iw: number,
+  ih: number,
+  W: number,
+  H: number,
+  placed: [number, number, number, number],
+  m?: Pick<StillMatteRef, "person" | "faces">,
+  grow = OUTPAINT.grow,
+): { frame: [number, number, number]; push: [number, number]; origin: [number, number] } | undefined {
+  const real = realCrop(W, H, placed, m);
+  const aspect = W / H;
+  const ww = Math.min(real.w * grow, iw, ih * aspect);
+  const wh = ww / aspect;
+  if (ww <= real.w * 1.01) return undefined;
+  // the growth shared out by the room on each side, so it goes where the made margin is (above a head cropped at
+  // the hair, the sky; not the real ground under it)
+  const share = (lo: number, hi: number) => (lo + hi > 0 ? lo / (lo + hi) : 0.5);
+  const fx = share(real.x, iw - real.x - real.w);
+  const fy = share(real.y, ih - real.y - real.h);
+  const wide = {
+    x: clamp(real.x - (ww - real.w) * fx, 0, iw - ww),
+    y: clamp(real.y - (wh - real.h) * fy, 0, ih - wh),
+    w: ww,
+    h: wh,
+  };
+  // the wide crop holds the real one, so the start (s0, about o) shows the real framing exactly
+  wide.x = clamp(wide.x, real.x + real.w - ww, real.x);
+  wide.y = clamp(wide.y, real.y + real.h - wh, real.y);
+  const s0 = ww / real.w;
+  const k = W / ww;
+  const o: [number, number] = [((real.x - wide.x) * k) / (1 - 1 / s0) / W, ((real.y - wide.y) * k) / (1 - 1 / s0) / H];
+  return { frame: [wide.x / iw, wide.y / ih, ww / iw], push: [s0, 1], origin: o };
+}
+
+/**
+ * move=truck (docs/photo-cards.md § The sideways move): the camera tracks sideways over the hold with a little push,
+ * so the layers part by depth, the plate least, the line behind next, the person, then the line in front most. It
+ * starts on the card's own framing and travels `travel` of the frame's width at the person's depth at most, toward
+ * the middle of the frame if there is room that way, never showing past the image's edges at the person's depth (the
+ * hard limit). An outpainted photo's truck is an arc: from the real pixels' framing, a pull-out of `pull` with the
+ * truck on it. The photo's layers draw `room` beyond the crop (plateRoom) so the plate can take its share too.
+ * Returns the push, the drift and that room, or undefined when there is no room to move.
+ */
+export const TRUCK = { travel: 0.14, zoom: 1.05, least: 0.02, room: 0.3, pull: 1.12 };
+export function truckMove(
+  iw: number,
+  ih: number,
+  W: number,
+  H: number,
+  crop: Rect,
+  o: [number, number],
+  s1 = TRUCK.zoom,
+  /** where the person is across the frame (card px), for the way to go; the origin by default */
+  at = o[0],
+): { push: [number, number]; drift: [number, number]; room: [number, number, number, number] } | undefined {
+  const k = W / crop.w;
+  const ix0 = -crop.x * k;
+  const ix1 = (iw - crop.x) * k;
+  // the most the person's layer may move at the end, the view still inside the image: to the right (content
+  // moving left) and to the left
+  const right = s1 * (ix1 - o[0]) - (W - o[0]);
+  const left = s1 * (o[0] - ix0) - o[0];
+  // toward the frame's middle: the person (the origin) comes in from the side they are on, if there is room that way
+  const inward = at > W / 2 ? -1 : 1;
+  const room = (d: number) => Math.min(0.95 * (d < 0 ? right : left), TRUCK.travel * W);
+  const dir = room(inward) >= TRUCK.least * W ? inward : -inward;
+  const travel = room(dir);
+  if (travel < TRUCK.least * W) return undefined;
+  const share = (px: number, size: number) => clamp(px / size, 0, TRUCK.room);
+  return {
+    push: [1, s1],
+    drift: [(dir * travel) / W, 0],
+    room: [
+      share(crop.x, crop.w),
+      share(crop.y, crop.h),
+      share(iw - crop.x - crop.w, crop.w),
+      share(ih - crop.y - crop.h, crop.h),
+    ],
+  };
+}
+
 /** Image px → card px through the crop. */
 const toCard = (b: [number, number, number, number], crop: Rect, W: number): Rect => {
   const k = W / crop.w;
@@ -309,12 +476,23 @@ export const DEPTH: Record<string, [number, number, number, number]> = {
 export const DEFAULT_DEPTH = "strong";
 
 /**
- * When no placement of the lines behind keeps them readable (CARD's rules: no letter more than 60% hidden, the
- * word's ends seen), the card tries, in order: the other line behind; the same lines smaller, down to the widest
- * line at `smallest` of the width (the first try stops at `width`); the other line smaller; and last, every line in
- * front. Each try searches every height in the frame. Which one was used goes to stderr.
+ * When no placement of the lines behind keeps them readable at every instant of the hold (CARD.read: no word more
+ * than a third hidden, its ends seen, every letter but one interior one recognisable), the card tries, in order: the
+ * same lines without the near layer (not drawn then); the other line behind; the same lines smaller, down to the widest line at
+ * `smallest` of the width (the first try stops at `width`); the other line smaller; and last, every line in front.
+ * Each try searches every height in the frame. Which one was used goes to stderr.
  */
 export const FALLBACKS = { width: 0.5, smallest: 0.45 };
+
+/**
+ * Depth staging (stage=on, docs/photo-cards.md § Depth staging): a card with lines both behind and in front sets
+ * the lines behind smaller, as if they stood further back, and the layout staggers them further from the lines in
+ * front and prefers the person rising into them from below (CARD.stageStagger, CARD.stageClip). Measured on DOAC
+ * (GfzOnhAAk48): TYSON's cap is 0.75-0.78 of FURY's, ANTHONY's 0.72 of JOSHUA's; the widths are about equal (the
+ * names behind have more letters). The farther line already moves less with the camera (DEPTH: behind < person
+ * < front), so the size and the parallax agree.
+ */
+export const STAGE = { ratio: 0.75 };
 
 /**
  * The near layer (fg=auto): objects nearer than the type, as DOAC's crowd heads and cameras in front of FURY, cut
@@ -322,23 +500,31 @@ export const FALLBACKS = { width: 0.5, smallest: 0.45 };
  * most parallax (`depth`). Drawn only when it covers at least `cross` of the frame's area inside the lines' boxes:
  * a near layer that crosses no line adds a doubling at the edge and nothing else.
  */
-export const FG = { depth: 1.5, cross: 0.01, soft: 0.003 };
+export const FG = { depth: 1.5, cross: 0.005, soft: 0.003 };
 
 /**
  * The look of the layers: the photo graded darker and a vignette over the plate (so the white lines carry), the
- * plate a little out of focus (the person is what is sharp), the type a white-to-grey ramp from its cap line to
- * its baseline.
+ * plate a little out of focus (the person is what is sharp); the colours are the theme's (CardTheme).
  */
 export const LOOK = {
-  grade: { type: "look" as const, exposure: -0.45, contrast: 1.12, saturation: 0.88 },
   /** the plate's defocus, a Gaussian sigma of H */
   plateSoft: 0.0022,
-  /** the type's ramp: white at the cap line to this at the baseline */
-  ramp: "#C8C8C8",
+  /** an outpainted photo's made pixels (PhotoCardProps.made): softer still, a lens's falloff toward the frame's
+   *  edge, so nobody looks at them closely */
+  madeSoft: 0.008,
   /** big= lines: this much bigger than the others */
   big: 1.4,
   /** whips: a layer's distance grows by this share of its depth's distance from 1 (the parallax on a whip) */
   whipSpread: 0.5,
+  /** the zoom exit: a layer's zoom takes this share of its depth's distance from 1, so the lines leave together.
+   *  At full depth (extreme's 0.6 against 1.6) the line in front smeared out while the line behind stayed sharp,
+   *  which a blind judge read as a mistake; DOAC's exit takes FURY to 1.40 and TYSON to 1.30, a spread of 1.33,
+   *  and 0.35 gives extreme's lines 1.4 */
+  exitSpread: 0.35,
+  /** and over the zoom exit the lines blur together, each by the same defocus (to this, a Gaussian sigma of H, at
+   *  the end) and fade, so they leave as one block ahead of the photo: a zoom about the face moves a line far from
+   *  it fast and one near it hardly at all, and by speed alone the one smeared while the other stayed sharp */
+  exitLineBlur: 0.02,
 };
 
 /**
@@ -362,7 +548,7 @@ export function sliceDepth(p: PhotoCardProps, near: number): number {
  * reveal=depth: the lines come in one after another once the photo has settled, each in a way that shows its
  * depth. A line behind rises from below its place (`rise` of its cap height), so it comes up from behind the
  * person, who hides it on the way; a line in front slides in from the right (`slide` of the frame's width) over
- * the person. Each eases out over its `*S`, fading in over `fadeS`, `stagger` s after the one before (behind lines
+ * the person, or from the left when the right has no room, never from outside title-safe (`slideOf`). Each eases out over its `*S`, fading in over `fadeS`, `stagger` s after the one before (behind lines
  * first, top to bottom), the first `start` s into the card, and is smeared along its path by its own speed. The
  * camera's push and drift carry them as they come in, so the parallax is already running when they land.
  */
@@ -375,7 +561,8 @@ export function revealAt(
   behind: boolean,
   capH: number,
   t: number,
-  W: number,
+  /** a line in front: where it slides in from, card px from its place (+ right, − left; slideOf) */
+  slide: number,
 ): { dx: number; dy: number; opacity: number; vx: number; vy: number } {
   const none = { dx: 0, dy: 0, opacity: 1, vx: 0, vy: 0 };
   if (p.lineReveal !== "depth") return none;
@@ -391,8 +578,20 @@ export function revealAt(
     const d = REVEAL.rise * capH;
     return { dx: 0, dy: d * e, opacity, vx: 0, vy: d * v };
   }
-  const d = REVEAL.slide * W;
-  return { dx: d * e, dy: 0, opacity, vx: d * v, vy: 0 };
+  return { dx: slide * e, dy: 0, opacity, vx: slide * v, vy: 0 };
+}
+
+/**
+ * Where a line in front slides in from (card px from its place, + from the right): REVEAL.slide of the width from
+ * the right, so it sweeps over the person; when the line sits too far right for that, from the side with more room,
+ * only as far as keeps its ink inside `safe` (what the camera shows, less title-safe) all the way in.
+ */
+export function slideOf(line: PlacedLine, safe: Rect, W: number): number {
+  const want = REVEAL.slide * W;
+  const right = safe.x + safe.w - line.inkR;
+  const left = line.inkL - safe.x;
+  if (right >= want) return want;
+  return right >= left ? Math.max(0, right) : -Math.min(want, Math.max(0, left));
 }
 
 /** The camera at one instant, before depth: the push (with the entrance's and exit's zoom), drift, whip, defocus. */
@@ -415,6 +614,10 @@ export interface Camera {
   flash?: number;
   lineFx?: number;
   lineOpacity?: number;
+  /** the share of each layer's depth the entrance's or exit's zoom takes (LOOK.exitSpread; default all of it) */
+  fxSpread?: number;
+  /** the zoom exit: a defocus every line takes alike, frame px (LOOK.exitLineBlur) */
+  lineSigma?: number;
 }
 
 /** One layer's transform: card space → frame, p' = o + (p − o)·s + d. */
@@ -493,7 +696,18 @@ export function cameraAt(
         break;
     }
   }
-  const cam: Camera = { o, hold, fx, drift: [drift[0] * u * W, drift[1] * u * H], whip: [wx, wy], sigma, opacity };
+  const cam: Camera = {
+    o,
+    hold,
+    fx,
+    drift: [drift[0] * u * W, drift[1] * u * H],
+    whip: [wx, wy],
+    sigma,
+    opacity,
+    ...(kout > 0 && (p.out ?? "zoom") === "zoom"
+      ? { fxSpread: LOOK.exitSpread, lineSigma: LOOK.exitLineBlur * H * kout ** 1.5, lineOpacity: 1 - kout ** 2 }
+      : {}),
+  };
   return live ? { ...cam, ...freezeAt(p, t, dur, live) } : cam;
 }
 
@@ -578,18 +792,37 @@ export function towards(a: LayerCam, b: LayerCam, w: number): LayerCam {
  * leaves the frame covered at its hold scale. `kFast`: the depth the entrance's and exit's zoom and whip use, when
  * it is not k (a depth map's slices take the hold's parallax only: their copies would part on a fast zoom).
  */
-export function layerCam(c: Camera, k: number, W: number, H: number, cover = false, kFast = k): LayerCam {
+export function layerCam(
+  c: Camera,
+  k: number,
+  W: number,
+  H: number,
+  cover = false,
+  kFast = k,
+  /** `cover`: the plate drawn past the frame by this much each side (left, top, right, bottom, card px), which
+   *  its drift may use too (PhotoCardProps.plateRoom) */
+  room: [number, number, number, number] = [0, 0, 0, 0],
+): LayerCam {
   const sHold = 1 + (c.hold - 1) * k;
-  const s = sHold * (1 + (c.fx - 1) * kFast);
-  const keep = (d: number, at: number, size: number) =>
-    cover ? clamp(d, -(size - at) * (sHold - 1), at * (sHold - 1)) : d;
+  const s = sHold * (1 + (c.fx - 1) * (1 + (kFast - 1) * (c.fxSpread ?? 1)));
+  const keep = (d: number, at: number, size: number, lo: number, hi: number) =>
+    cover ? clamp(d, -(size - at) * (sHold - 1) - hi, at * (sHold - 1) + lo) : d;
   const w = 1 + (kFast - 1) * LOOK.whipSpread;
   return {
     o: c.o,
     s,
-    d: [keep(c.drift[0] * k, c.o[0], W) + c.whip[0] * w, keep(c.drift[1] * k, c.o[1], H) + c.whip[1] * w],
+    d: [
+      keep(c.drift[0] * k, c.o[0], W, room[0], room[2]) + c.whip[0] * w,
+      keep(c.drift[1] * k, c.o[1], H, room[1], room[3]) + c.whip[1] * w,
+    ],
   };
 }
+
+/** The plate's room past the frame, card px (PhotoCardProps.plateRoom). */
+const roomOf = (p: PhotoCardProps, W: number, H: number): [number, number, number, number] => {
+  const r = p.plateRoom ?? [0, 0, 0, 0];
+  return [r[0] * W, r[1] * H, r[2] * W, r[3] * H];
+};
 
 /** Every layer's transform at one instant. Without a matte the photo is one plane with the person. */
 function layerCams(p: PhotoCardProps, c: Camera, W: number, H: number): Record<CardLayer, LayerCam> {
@@ -599,7 +832,7 @@ function layerCams(p: PhotoCardProps, c: Camera, W: number, H: number): Record<C
   const lc = c.lineFx && c.lineFx !== 1 ? { ...c, fx: c.fx * c.lineFx } : c;
   const pull = (cam: LayerCam) => (c.live ? towards(cam, c.live.cam, c.live.w) : cam);
   return {
-    plate: pull(layerCam(c, plate, W, H, true)),
+    plate: pull(layerCam(c, plate, W, H, true, plate, roomOf(p, W, H))),
     back: pull(layerCam(lc, kb, W, H)),
     person: pull(layerCam(c, kh, W, H)),
     front: pull(layerCam(lc, kf, W, H)),
@@ -641,10 +874,28 @@ interface Laid {
   crop: Rect;
   origin: [number, number];
   layout: CardLayout;
+  /** reveal=depth: where each line in front slides in from (slideOf; 0 for a line behind) */
+  slide: number[];
   /** the near layer is drawn (it crosses the lines enough) */
   fg: boolean;
 }
 const laid = new WeakMap<LayerEntry, Laid>();
+
+/** The instants of the hold the layout checks: from the entrance's end to the exit's start, `HOLD_SAMPLES` of them,
+ *  both ends included (the push and the drift are linear, so a letter's cover changes smoothly between). */
+const HOLD_SAMPLES = 5;
+export function holdInstants(dur: number): number[] {
+  const from = MOVE.inS;
+  const to = Math.max(from, dur - MOVE.outS);
+  return Array.from({ length: HOLD_SAMPLES }, (_, k) => from + ((to - from) * k) / (HOLD_SAMPLES - 1));
+}
+
+/** Layer `a`'s card space → layer `b`'s card space, at one instant: a point of `a` drawn where `b`'s point is. */
+export function relative(a: LayerCam, b: LayerCam): Affine {
+  const ta = [a.o[0] * (1 - a.s) + a.d[0], a.o[1] * (1 - a.s) + a.d[1]];
+  const tb = [b.o[0] * (1 - b.s) + b.d[0], b.o[1] * (1 - b.s) + b.d[1]];
+  return { s: a.s / b.s, x: (ta[0] - tb[0]) / b.s, y: (ta[1] - tb[1]) / b.s };
+}
 
 /**
  * What a freeze card's camera shows of each line layer at every instant from the lines' landing (their zoom in
@@ -699,9 +950,29 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     return { x: x0, y: y0, w: W / cam.s, h: H / cam.s };
   };
   const [, kb, , kf] = depthOf(p);
+  const holdTimes = holdInstants(dur);
+  // an outpainted photo's pull-out (outpaintMove): the lines are placed in what the wide end shows and come into
+  // view as the camera pulls back from the real framing
+  const viewTimes = p.pullOut ? holdTimes.slice(-1) : holdTimes;
   const views = p.freeze
     ? freezeViews(p, crop, origin, dur, info, W, H)
-    : [kb, kf].flatMap((k) => [view(MOVE.inS, k), view(Math.max(MOVE.inS, dur - MOVE.outS), k)]);
+    : [kb, kf].flatMap((k) => viewTimes.map((t) => view(t, k)));
+  // where each line layer sits against the person (and a front line against the near layer) through the hold, so
+  // the layout keeps every letter readable all the way, not only at rest
+  const hold: HoldInstant[] = holdTimes.map((t) => {
+    const cams = layerCams(
+      { ...p, in: "cut", out: "cut" },
+      cameraAt({ ...p, in: "cut", out: "cut" }, t, dur, origin, W, H),
+      W,
+      H,
+    );
+    return {
+      back: relative(cams.back, cams.person),
+      front: relative(cams.front, cams.person),
+      near: relative(cams.front, cams.near),
+      nearBack: relative(cams.back, cams.near),
+    };
+  });
   const vx0 = Math.max(0, ...views.map((v) => v.x));
   const vy0 = Math.max(0, ...views.map((v) => v.y));
   const visible = {
@@ -723,14 +994,12 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     face: face && toCard(face, crop, W),
     person: m?.person ? toCard(m.person, crop, W) : undefined,
     nudge: p.nudge,
-    scale: p.lines.map((_, i) => (p.big?.includes(i) ? LOOK.big : 1)),
     bold: p.occlude === "bold",
-    // a freeze card's line behind sits on the top of a big head, which takes a letter's whole lower half: kept
-    // lower than a photo's, as a blind judge could not read AI R_NNING with its U 55% hidden
-    letterGone: p.freeze ? FREEZE.letterGone : undefined,
+    read: p.freeze ? FREEZE.read : undefined,
     margin: p.freeze ? FREEZE.margin : undefined,
     // the shrinking passes may go below a photo card's smallest cap, so the line behind keeps its place
     capMin: p.freeze ? FREEZE.capMin : undefined,
+    hold,
     near:
       p.near && p.fg !== "off"
         ? {
@@ -744,8 +1013,11 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
   // the asked-for lines behind; when no placement keeps them readable, the fallbacks in order (FALLBACKS)
   const asked = p.lines.map((_, i) => !!cov && p.backLines.includes(i));
   const other = asked.some(Boolean) && p.lines.length > 1 ? asked.map((b) => !b) : undefined;
-  const passes: { name: string; behind: boolean[]; minWidth?: number }[] = [
+  const passes: { name: string; behind: boolean[]; minWidth?: number; noNear?: boolean; stage?: number }[] = [
     { name: "as asked", behind: asked, minWidth: FALLBACKS.width },
+    // the near layer (its leaves cross a letter at some instant of the hold): the line behind keeps its place and
+    // the near layer is not drawn, a smaller loss of depth than every line in front
+    ...(opts.near ? [{ name: "without the near layer", behind: asked, minWidth: FALLBACKS.width, noNear: true }] : []),
     ...(other ? [{ name: "the other line behind", behind: other, minWidth: FALLBACKS.width }] : []),
     { name: "smaller", behind: asked, minWidth: FALLBACKS.smallest },
     ...(other ? [{ name: "the other line behind, smaller", behind: other, minWidth: FALLBACKS.smallest }] : []),
@@ -754,12 +1026,27 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     ...(p.freeze ? [{ name: "smaller still", behind: asked, minWidth: FREEZE.smallest }] : []),
     { name: "every line in front", behind: asked.map(() => false) },
   ];
-  let layout = layoutCard(p.shaped, passes[0].behind, cov, { ...opts, minWidth: passes[0].minWidth });
+  const scale = p.lines.map((_, i) => (p.big?.includes(i) ? LOOK.big : 1));
+  const stage = p.stage ?? 1;
+  // staged (STAGE), and when no staged placement keeps a line behind, the same passes unstaged before every line goes
+  // in front: a smaller line behind can lose a letter that the full-size one keeps
+  if (stage < 1)
+    passes.splice(
+      passes.length - 1,
+      0,
+      ...passes.slice(0, -1).map((x) => ({ ...x, name: `${x.name}, not staged`, stage: 1 })),
+    );
+  const run = (o: typeof opts, behind: boolean[], minWidth?: number, st = stage) =>
+    layoutCard(p.shaped!, behind, cov, { ...o, minWidth, scale, stage: st });
+  let layout = run(opts, passes[0].behind, passes[0].minWidth);
   let used = passes[0].name;
+  let noNear = false;
   for (const pass of passes.slice(1)) {
     if (!layout.fallback || !asked.some(Boolean)) break;
-    layout = layoutCard(p.shaped, pass.behind, cov, { ...opts, minWidth: pass.minWidth });
+    const o = pass.noNear ? { ...opts, near: undefined } : opts;
+    layout = run(o, pass.behind, pass.minWidth, pass.stage);
     used = pass.name;
+    noNear = !!pass.noNear;
   }
   if (used !== passes[0].name)
     console.error(
@@ -768,7 +1055,7 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
     );
   // the near layer, when it crosses the lines enough to matter
   let fg = false;
-  if (p.near && p.fg !== "off") {
+  if (p.near && p.fg !== "off" && !noNear) {
     const g = p.near.grid;
     const px = Buffer.from(g.px, "base64");
     let crossed = 0;
@@ -784,7 +1071,10 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
         `photo-card near layer: ${((100 * crossed) / (W * H)).toFixed(1)}% of the frame over the lines, ${fg ? "on" : "off"}`,
       );
   }
-  const out = { crop, origin, layout, fg };
+  const mg = p.freeze ? FREEZE.margin : CARD.margin;
+  const safe = { x: visible.x + mg * W, y: visible.y + mg * H, w: visible.w - 2 * mg * W, h: visible.h - 2 * mg * H };
+  const slide = layout.lines.map((l) => (l.behind ? 0 : slideOf(l, safe, W)));
+  const out = { crop, origin, layout, fg, slide };
   laid.set(entry, out);
   if (process.env.STUDIO_TYPE_DEBUG)
     console.error(
@@ -792,7 +1082,8 @@ export function cardLayout(entry: LayerEntry, c: CardContext): Laid | undefined 
         layout.report
           .map(
             (r) =>
-              `\n  ${r.text}: ${r.behind ? "behind" : "front"} ${Math.round(r.hidden * 100)}% letters ${r.letters.join(" ") || "none"}`,
+              `\n  ${r.text}: ${r.behind ? "behind" : "front"} ${Math.round(r.hidden * 100)}% letters ${r.letters.join(" ") || "none"}` +
+              (r.behind ? `, a letter at most ${Math.round(r.worst * 100)}% hidden over the hold` : ""),
           )
           .join(""),
     );
@@ -846,7 +1137,8 @@ export function cardCovers(entry: LayerEntry, tMs: number, c: CardContext): bool
     const cm = cam(at);
     // a freeze card near the live framing (FREEZE) shows the frame as the camera has it, not the card's cover
     if (cm.opacity < 1 || cm.whip[0] !== 0 || cm.whip[1] !== 0 || (cm.live?.w ?? 0) > 0) return false;
-    const r = mapRect(layerCams(p, cm, W, H).plate, { x: 0, y: 0, w: W, h: H });
+    const [rl, rt, rr, rb] = roomOf(p, W, H);
+    const r = mapRect(layerCams(p, cm, W, H).plate, { x: -rl, y: -rt, w: W + rl + rr, h: H + rt + rb });
     const m = 3 * Math.hypot(share, soft, cm.sigma) + 1;
     return r.x <= -m && r.y <= -m && r.x + r.w >= W + m && r.y + r.h >= H + m;
   });
@@ -869,6 +1161,7 @@ export function photoCardOps(
   const t = (tMs - entry.startMs) / 1000;
   const { n, instants, smear, cam } = shutterAt(p, L, t, dur, c);
   const now = cam(t);
+  const theme = cardTheme(p);
   // reveal=depth: the order the lines come in, behind lines first, then front, each top to bottom
   const revealOrder: number[] = [];
   [...L.layout.lines.map((l, i) => ({ l, i }))]
@@ -898,12 +1191,13 @@ export function photoCardOps(
     const blurOf = (s: number): Effect[] =>
       s > 0.3 ? [{ type: "blur", sigmaX: r2(s), sigmaY: r2(s), stage: "layer" }] : [];
     const graded = p.grade !== false && !!p.matte;
+    const gradeOf = { type: "look" as const, ...theme.grade };
     // the card's look; on a freeze card mixed in from the live picture's (none) and through the flash (FREEZE)
     const mix = sliceCam.look ?? 1;
     const flash = sliceCam.flash ?? 0;
     const look: Effect[] = (() => {
-      if (!p.freeze) return graded ? [LOOK.grade] : [];
-      const g = graded ? LOOK.grade : { type: "look" as const, exposure: 0, contrast: 1, saturation: 1 };
+      if (!p.freeze) return graded ? [gradeOf] : [];
+      const g = graded ? gradeOf : { type: "look" as const, exposure: 0, contrast: 1, saturation: 1 };
       const drain = 1 - (1 - FREEZE.desat) * (flash / FREEZE.flash);
       const e = {
         type: "look" as const,
@@ -935,6 +1229,17 @@ export function photoCardOps(
     });
     const m = p.matte;
     const out: Op[] = [];
+    // the photo's layers drawn past the frame by the plate's room (move=truck), the crop grown to match, so a
+    // sideways move shows photo, not its cut edge
+    const [rl, rt, rr, rb] = roomOf(p, W, H);
+    const wide: Rect = { x: -rl, y: -rt, w: W + rl + rr, h: H + rt + rb };
+    const kc = L!.crop.w / W;
+    const wideCrop: Rect = {
+      x: L!.crop.x - rl * kc,
+      y: L!.crop.y - rt * kc,
+      w: L!.crop.w + (rl + rr) * kc,
+      h: L!.crop.h + (rt + rb) * kc,
+    };
     const plateSrc = L!.fg && p.near?.plate ? p.near.plate : (p.plate?.src ?? p.src);
     // the plate: the clean plate when there is one, a little soft, graded; the vignette over it
     const plateSoft = m ? LOOK.plateSoft * H * mix : 0;
@@ -943,11 +1248,13 @@ export function photoCardOps(
     if (p.freeze && w > 0)
       out.push(picture(p.src, mapRect(cams.person, frame), [...own(true), ...look, ...blurOf(sigmaOf("person"))]));
     out.push({
-      ...picture(plateSrc, mapRect(cams.plate, frame), [
-        ...own(false),
-        ...look,
-        ...blurOf(sigmaOf("plate", plateSoft)),
-      ]),
+      ...picture(
+        plateSrc,
+        mapRect(cams.plate, wide),
+        [...own(false), ...look, ...blurOf(sigmaOf("plate", plateSoft))],
+        !!info.alpha,
+        wideCrop,
+      ),
       opacity: r3(1 - w),
     });
     // depth=map: the slices over it, far to near, each the plate through its mask at its own depth
@@ -975,16 +1282,32 @@ export function photoCardOps(
         },
       } satisfies OccluderOp);
     }
+    // an outpainted photo: its made pixels softer, the plate again through their mask
+    if (p.made) {
+      const { kind: _k, ...pic } = picture(
+        plateSrc,
+        mapRect(cams.plate, wide),
+        [...own(false), ...look, ...blurOf(sigmaOf("plate", LOOK.madeSoft * H))],
+        !!info.alpha,
+        wideCrop,
+      );
+      pic.opacity = r3(1 - w);
+      out.push({
+        ...pic,
+        kind: "occluder",
+        matte: { name: "made", src: p.made, srcTimeMs: 0, crop: round(wideCrop), still: true },
+      } satisfies OccluderOp);
+    }
     if (graded && p.vignette && mix > 0)
       out.push({
         ...picture(p.vignette.src, frame, [], true, { x: 0, y: 0, w: p.vignette.size[0], h: p.vignette.size[1] }),
-        opacity: r3(mix),
+        opacity: r3(mix * theme.vignette),
       });
     const text = (line: PlacedLine, i: number, cm: LayerCam, sigma: number): TextOp | undefined => {
       const s = p.shaped![i];
       const size = line.size * cm.s;
       const inked = s.glyphs.map((g, k) => (g.ink ? k : -1)).filter((k) => k >= 0);
-      const rv = revealAt(p, revealOrder[i], line.behind, line.capH, at, W);
+      const rv = revealAt(p, revealOrder[i], line.behind, line.capH, at, L!.slide[i]);
       if (rv.opacity <= 0) return undefined;
       // smeared along its own path by its own speed over the shutter, on top of the camera's smear
       const smearX = (rv.vx * cm.s * MOVE.shutter) / c.fps / Math.max(1, n) / Math.sqrt(12);
@@ -992,20 +1315,21 @@ export function photoCardOps(
       const bx = Math.hypot(sigma, smearX);
       const by = Math.hypot(sigma, smearY);
       const y = mapY(cm, line.baseline + rv.dy);
-      const ramp = p.ramp === undefined ? (p.color ? undefined : LOOK.ramp) : p.ramp || undefined;
+      const themed = theme.ramp === "off" ? undefined : theme.ramp;
+      const ramp = p.ramp === undefined ? (p.color ? undefined : themed) : p.ramp || undefined;
       return {
         kind: "text",
         ...where,
         component: "photo-card",
         font: CARD_FONT.file,
         size: r2(size),
-        color: p.color ?? CARD_COLOR,
+        color: p.color ?? theme.color,
         ...(ramp ? { gradient: { color: ramp, from: [0, r2(y - line.capH * cm.s)], to: [0, r2(y)] } } : {}),
         ...(p.stroke ? { stroke: { color: p.stroke, width: r2(STROKE_EM * size) } } : {}),
         ...(p.shadow !== "off"
           ? {
               shadow: {
-                color: p.shadow ?? SHADOW.color,
+                color: p.shadow ?? theme.shadow,
                 sigma: r2(SHADOW.sigmaEm * size),
                 dy: r2(SHADOW.dyEm * size),
               },
@@ -1022,17 +1346,20 @@ export function photoCardOps(
     const lineOpacity = sliceCam.lineOpacity ?? 1;
     const lines = lineOpacity > 0 ? L!.layout.lines.map((line, i) => ({ line, i })) : [];
     const push = (op: TextOp | undefined) => op && out.push(op);
-    for (const { line, i } of lines.filter((l) => l.line.behind)) push(text(line, i, cams.back, sigmaOf("back")));
+    for (const { line, i } of lines.filter((l) => l.line.behind))
+      push(text(line, i, cams.back, sigmaOf("back", sliceCam.lineSigma ?? 0)));
     // the person over the lines behind and the plate: the photo again, through its matte, at the person's depth
     if (m) {
-      const { kind: _k, ...pic } = picture(p.src, mapRect(cams.person, frame), [
-        ...own(true),
-        ...look,
-        ...blurOf(sigmaOf("person")),
-      ]);
+      const { kind: _k, ...pic } = picture(
+        p.src,
+        mapRect(cams.person, wide),
+        [...own(true), ...look, ...blurOf(sigmaOf("person"))],
+        !!info.alpha,
+        wideCrop,
+      );
       const kx = m.size[0] / info.width;
       const ky = m.size[1] / info.height;
-      const cr = L!.crop;
+      const cr = wideCrop;
       out.push({
         ...pic,
         kind: "occluder",
@@ -1045,16 +1372,19 @@ export function photoCardOps(
         },
       } satisfies OccluderOp);
     }
-    for (const { line, i } of lines.filter((l) => !l.line.behind)) push(text(line, i, cams.front, sigmaOf("front")));
+    for (const { line, i } of lines.filter((l) => !l.line.behind))
+      push(text(line, i, cams.front, sigmaOf("front", sliceCam.lineSigma ?? 0)));
     if (L!.fg && p.near && m) {
-      const { kind: _k, ...pic } = picture(p.src, mapRect(cams.near, frame), [
-        ...own(true),
-        ...look,
-        ...blurOf(sigmaOf("near", FG.soft * H)),
-      ]);
+      const { kind: _k, ...pic } = picture(
+        p.src,
+        mapRect(cams.near, wide),
+        [...own(true), ...look, ...blurOf(sigmaOf("near", FG.soft * H))],
+        !!info.alpha,
+        wideCrop,
+      );
       const kx = m.size[0] / info.width;
       const ky = m.size[1] / info.height;
-      const cr = L!.crop;
+      const cr = wideCrop;
       out.push({
         ...pic,
         kind: "occluder",

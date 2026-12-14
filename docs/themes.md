@@ -16,6 +16,7 @@ One folder holds everything a brand needs. Every part is optional.
   shared/          stock clips. Linked into a project as `shared/`
   presets.json     render presets for the script's `> theme <name>` line
   fonts.yaml       the font files the brand's text is drawn in (`fonts:`, as in studio.yaml: docs/fonts.md)
+  look.yaml        the colours of photo cards and masked type (`look:`, below)
   fonts/, …        anything else the theme's own files import
 ```
 
@@ -108,6 +109,40 @@ accent: "#FFC21A"
 
 `studio new <name> --brand acme --deck` scaffolds a deck on the brand's Slidev theme when the brand has one, else
 on `studio`.
+
+## Look
+
+The colours of [photo cards](photo-cards.md#the-look-and-the-theme) and [masked type](editorial-type.md#the-look-and-the-theme)
+are a theme value, the look: the type's fill, its shadows and glow, a card's ramp, grade and vignette. They are
+laid over each other in this order, each setting only what it names:
+
+1. the built-in default theme's `deck/themes/default/look.yaml` (Studio's defaults, which a test holds equal to
+   the code's);
+2. the brand theme's `look.yaml`, found as above;
+3. the project's `studio.yaml`, under `look:`;
+4. a cue's own `color=`, `ramp=`, `shadow=`, `contrast=` or `glow=`.
+
+```yaml
+# studio.yaml (or a theme's look.yaml)
+look:
+  photo-card:
+    color: "#EFEFF0" # the lines' fill
+    ramp: off # or a colour the fill fades to at the baseline
+    shadow: "rgba(0,0,0,0.45)"
+    grade: { exposure: -0.45, contrast: 1.12, saturation: 0.88 } # also temperature, tint
+    vignette: 0.72 # 0-1
+  type:
+    color: "#FAF8F2" # masked type's fill
+    shadow: "rgba(0,0,0,0.5)" # S1, the soft shadow over a bright background
+    strong-shadow: "rgba(0,0,0,0.85)" # S1 over a very bright one
+    glow: off # navy | auto | #rrggbb: the glow on every type block that chooses no contrast itself
+    glow-color: "rgba(11,31,58,0.95)" # the glow's colour when a block asks for it without one
+```
+
+An unknown key or a value that is not a colour (or a number in range) stops the compile with the file it is in.
+Compile stamps only what differs from the defaults on each card and type block (`src/look.ts`), so a project
+without a look renders as before. `look.yaml` is not part of a deck's build, so changing it never re-captures a
+deck.
 
 ## The built-in default
 

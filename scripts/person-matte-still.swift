@@ -37,6 +37,10 @@ func fail(_ msg: String) -> Never {
 // default device was wrong.
 let NOISE_REGIONS = 40
 let PERSON_COVER = 0.005
+/// A matte this thin is a second look on the safe device too, kept when that finds twice the person: a GPU that
+/// has gone bad can answer with a few specks instead of a person (2026-12-13, the Radeon: 0.6% of the frame in
+/// specks from edge to edge and no face, on photos the CPU cuts cleanly)
+let THIN_COVER = 0.02
 
 /// Connected regions (4-neighbour, 4 px or more, on and off) of a mask cut at `level`, the mask averaged down to
 /// 384 × 216 (an area average, as ffmpeg's flags=area in matte-check.ts).
@@ -199,12 +203,12 @@ func analyse() -> (regions: Int, cover: Double) {
 }
 
 let first = analyse()
-if first.regions > NOISE_REGIONS || first.cover == 0, !safe {
+if first.regions > NOISE_REGIONS || first.cover < THIN_COVER, !safe {
     // noise, or nothing: the safe device. Kept when the first was noise or the safe one finds a person.
     let (keepPx, keepMW, keepMH, keepFaces) = (px, MW, MH, faces)
     safe = true
     let second = analyse()
-    if first.regions > NOISE_REGIONS || second.cover >= PERSON_COVER {
+    if first.regions > NOISE_REGIONS || second.cover >= max(PERSON_COVER, 2 * first.cover) {
         fallback = true
         noisy = second.regions > NOISE_REGIONS
     } else {

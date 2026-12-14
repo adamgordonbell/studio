@@ -144,6 +144,23 @@ The same 14 frames/s as 6 processes: the box is near its limit, and Chrome is 70
 
 **Face detection** (`scripts/generate-face-bounds.py`): ffmpeg scales the sampled frames to 640 px, the same code reads a whole file or only a cut's keeps, and spans are read in 60 s pieces a few at a time. 5 minutes of 4K at 5 samples a second: 11.0 s (decoding every frame alone is 7.9 s). Keyframe-only sampling would be 3× faster and would change which frames are sampled.
 
+## Depth
+
+The depth video (`studio analyse --depth`, [layers.md § Depth video](layers.md#depth-video)) and a photo card's depth map on Apple silicon run Depth Anything V2 Small through Core ML. Measured on an M-series Mac, the 33.5 s 4K kubecon take (1005 frames):
+
+| | Wall | Per frame |
+|---|---|---|
+| Depth video, first run (helper and model compiled before) | 14.0 s, 72 fps | model 11.3 ms; decode, scale, smoothing and the 924 × 520 encode the rest |
+| of which measuring the stretch (33 keyframes of the proxy) | about 1 s | |
+| Again, nothing new | 0.6 s | |
+| Photo card depth map, one 4K still (Core ML) | 0.3 s | |
+| The same still by `scripts/depth-map` (Base, torch on the CPU) | 34 s | |
+
+- **The model.** The F16 package on `.cpuAndGPU`: 11.2 ms a frame in the model. `.all` lands on the GPU too (the same 11.2 ms), `.cpuAndNeuralEngine` is 19.2 ms and `.cpuOnly` 46.5 ms (5 s of the take each; `depth-video --units`).
+- **Decode.** AVAssetReader (VideoToolbox) and VTPixelTransferSession, 160 MB of memory. Reading the 4K recording itself is about as fast (71 fps): the model is the limit. It reads the proxy when there is one, which also has keyframes to sample.
+- **Measuring the stretch** seeks to keyframes only. Seeking to the instant decoded the GOP before it, and the kubecon take's keyframes are 8 s apart: 7.6 s for 33 samples, against 1 s.
+- **The encode** is not the limit: libx264 `medium` and `ultrafast` take the same wall time at 924 × 520.
+
 ## Dead ends
 
 - **Pre-extracted JPEG frames** (`<Img>` per frame instead of a video tag): no faster (94 s against 96 s). Chrome's paint and screenshot dominate a frame, not the video decode.

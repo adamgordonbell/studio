@@ -285,6 +285,42 @@ the matte from its still cache rather than the decode pool, so the native previe
 makes its occluders itself, inside its own opacity layers (its motion blur draws the card several times), rather
 than through `insertOccluders`.
 
+## Depth video
+
+A recording can also have a depth video: how near each part of the picture is, on every frame of its cut, white
+near. Nothing draws it yet (no parallax on video, no depth-sorted layers); it is made and kept for what comes next,
+and only when asked:
+
+    studio analyse --depth          (just motion analyse <project> --depth)
+
+- **The model.** Depth Anything V2 Small, Apple's Core ML build (`apple/coreml-depth-anything-v2-small`,
+  `DepthAnythingV2SmallF16`, a pinned revision), on the GPU (`.cpuAndGPU`). It is downloaded on first use (50 MB, one
+  log line) into `~/.cache/studio/models/coreml-depth-anything-v2-small@<rev>/` and compiled there once to an
+  `.mlmodelc`. Its input is fixed at 518 × 392, whatever the picture's aspect. On the kubecon frame its map
+  correlates 0.99 with Base's (the photo card's model).
+- **Analysis.** `scripts/depth-video.swift`, run by `src/tools/depth-video.ts` and compiled into
+  `~/.cache/studio/bin` as the matte's analyser is. AVAssetReader decodes in hardware, VTPixelTransferSession scales
+  to the model's input, and the output is written as the matte is: grey H.264, full range, numbered frames at a
+  nominal 30 fps with each frame's recording time in the index, 924 × 520 for a 16:9 recording. It reads the proxy
+  where there is one.
+- **One stretch per recording.** The model's output is relative, so it is mapped to grey by its 1st and 99th
+  percentile over the whole recording: frames sampled across every kept stretch (the keyframe nearest each of up to
+  48 instants), measured the first time and kept in the index (`stretch`), so a later stretch is on the same scale.
+  A stretch per frame makes the whole picture pump brighter and darker frame to frame.
+- **Smoothing.** A running average gated by motion: where the model's input luma moved less than 3 of 255 since the
+  frame before, the depth is 0.3 this frame and 0.7 the running value; where it moved, this frame's as it is. It
+  restarts at each stretch. On kubecon this takes the frame-to-frame change on still pixels from 1.4 to 0.55 of 255
+  without smearing the moving head.
+- **Index.** `<cache>/analysis/<picture hash>/depth.json` beside the person matte, a matte index (`name: "depth"`,
+  analyser `depth-anything-v2-small-coreml/f16@1`) with the stretch, so `matteFrameAt` reads it as it reads a matte;
+  the files are `depth.<n>.mp4`. Made over every script's kept stretches, padded as the matte's (or the whole
+  recording when no script recorded a cut). A re-cut makes only what no earlier cut kept, a new file added to the
+  index; a new analyser version starts again. Pieces of 60 s of footage, under the analysis lock.
+- **Status.** `studio analyse --status` adds `depth video N of M s` to a recording's line once it has one.
+- **Cost.** 72 fps on an M-series Mac at 4K (the model is 11.3 ms of each frame's 14): the 33 s kubecon take in
+  14 s, and nothing on a second run ([render-performance.md § Depth](render-performance.md#depth)).
+- **Elsewhere.** macOS only (Core ML). An Intel Mac would run the same model slowly; nothing on Linux.
+
 ## Limits
 
 - **The person is cut out in front of everything between their picture and the layer marked behind.** For example,

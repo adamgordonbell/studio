@@ -315,12 +315,20 @@ share of it: at depth `k`, `p' = o + (p − o)·s_k + d_k`, all about the same c
 With `depth=map` the plate is not one plane. Near parts of the background (the trail at the runner's feet, the
 crowd) move more than far parts (the trees, the sky), and the person and the lines move as with `strong`.
 
-- **The depth.** `scripts/depth-map` runs Depth Anything V2 (Base) through Hugging Face transformers on the CPU, on
-  the clean plate, not the photo, because the person is a layer of its own. It writes a grey PNG at the plate's size,
-  white near (`<plate hash>.depth-depth-anything-v2-base.png`). One image takes about a minute on the Intel i9,
-  model load included, once; the model downloads (390 MB) on first use. torch 2.2.2 is the last with Intel Mac
-  wheels, so the script pins it and Python 3.12. Apple's Depth Pro was the other candidate: it is a 1.9 GB model
-  and slower on a CPU, for edges a soft plate does not need.
+- **The depth.** On the clean plate, not the photo, because the person is a layer of its own: a grey PNG at the
+  plate's size, white near, named by the model that made it (`<plate hash>.depth-<model>.png`), so a map from one
+  model is never read as the other's.
+  - **On Apple silicon** (`darwin-arm64`): Depth Anything V2 Small, Apple's Core ML build, on the GPU
+    (`scripts/depth-video.swift --still`, the depth video's model: [layers.md § Depth video](layers.md#depth-video)).
+    About 0.3 s for a 4K image, the 50 MB model downloaded and compiled once. Its map correlates 0.99 with Base's
+    (Spearman 0.95, a mean difference of 9 of 255, on a kubecon frame); it is a little softer at hair, and 71% of
+    pixels land in the same slice as with Base, 26% in the next. When it fails the script below runs instead.
+  - **Elsewhere** (an Intel Mac, Linux): `scripts/depth-map` runs Depth Anything V2 (Base) through Hugging Face
+    transformers on the CPU. One image takes about a minute on the Intel i9 (34 s on an M-series Mac), model load
+    included, once; the model downloads (390 MB) on first use. torch 2.2.2 is the last with Intel Mac wheels, so
+    the script pins it and Python 3.12.
+  - `STUDIO_DEPTH=python` or `coreml` picks one by hand. Apple's Depth Pro was the other candidate: it is a 1.9 GB
+    model and slower on a CPU, for edges a soft plate does not need.
 - **Slices, not a mesh.** `src/tools/depth-map.ts` cuts the depth into 5 nested masks at its sextiles (each
   "nearer than this"), feathered over 6% of the depth's range, at half the plate's size. The card draws the plate
   whole at the far depth, then each slice over it as the plate through its mask (an occluder with a still matte, as
@@ -331,7 +339,8 @@ crowd) move more than far parts (the trees, the sky), and the person and the lin
   the spread is kept small. The slices take the hold's parallax only: the entrance's and exit's zoom and whip move
   them together, at the far depth, where their copies would otherwise part.
 - **Cost.** The slices multiply the plate's draws by 6 per instant, so a moving frame costs more.
-- **Without uv**, or if the model fails, the plate is one plane and compile says why.
+- **Without uv** (where the script is the model), or if the model fails, the plate is one plane and compile says
+  why.
 
 ## The lines coming in (`reveal=depth`)
 
@@ -358,7 +367,7 @@ drift="-0.045,-0.01"` (its near leaves crossed RUNNERS, so it fell back to no ne
 ## The near layer (`fg=`)
 
 DOAC's FURY is crossed by the crowd's heads and cameras in front of it: a third plane, nearer than the type. A card
-gets one from the photo's own depth map (`scripts/depth-map` on the photo, not the plate) and its person matte
+gets one from the photo's own depth map (made as the plate's is, on the photo, not the plate) and its person matte
 (`ensureNearMatte` in `src/tools/depth-map.ts`):
 
 - **What is near.** Pixels nearer than the person by 15% of the depth's range anywhere (a branch over the lens),

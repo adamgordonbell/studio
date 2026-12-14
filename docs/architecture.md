@@ -37,7 +37,8 @@ What Studio measures on a recording's frames lives in one store per recording, k
 
 - `manifest.json`: the recording, what each script's cut keeps of it (`keeps`, by script), what each script's layout draws through the person matte now (`needs`), and `eager` for a camera (studio.yaml `recordings:`);
 - `faces.json`: every face sample made, with the ranges sampled (`src/store-faces.ts`);
-- `person.<quality>.json` and `person.<quality>.<n>.mp4`: the person matte's index and its chunks ([layers.md § Mattes](layers.md#mattes)).
+- `person.<quality>.json` and `person.<quality>.<n>.mp4`: the person matte's index and its chunks ([layers.md § Mattes](layers.md#mattes));
+- `depth.json` and `depth.<n>.mp4`: the depth video's, when asked for (`studio analyse --depth`; [layers.md § Depth video](layers.md#depth-video)).
 
 Word timings stay the recording's own sidecar (`<video>.words.json`), as before.
 
@@ -48,7 +49,7 @@ Word timings stay the recording's own sidecar (`<video>.words.json`), as before.
 - **The preview never blocks.** `compile` and `preview` return at once. The composition names the matte's index either way, so the lock does not depend on how far the worker has got. The native preview draws the plain picture where the matte is not made yet, with no cut-out and the layers behind the person in front. It shows `matte NN%…` in its bar, and as pieces land it evaluates again only the frames that draw through a matte (`src/render/preview-list.ts`).
 - **A command that writes frames waits.** `render`, `still`, `clip`, `filmstrip` and `compare` make what their composition draws through the matte first, in the foreground. They take turns with the worker through one lock (`~/.cache/studio/analysis.lock`, held for one piece at a time).
 
-`studio analyse` does the store's work now, in the foreground, and prints how long it took; `--status` reports how much is made. `STUDIO_ANALYSIS=off` starts no worker: the examples test sets it, and so does any vitest run.
+`studio analyse` does the store's work now, in the foreground, and prints how long it took; `--status` reports how much is made; `--depth` also makes each recording's depth video over its cut (nothing draws it yet, so no worker makes it unasked). Compile records the cut's keeps in the store of every cut recording, not only a camera's, so `--depth` knows them. `STUDIO_ANALYSIS=off` starts no worker: the examples test sets it, and so does any vitest run.
 
 **Migration.** A person matte made before the store (`analysis/<hash>.person.<q>.json` and its chunks) is moved into the store on first use, renamed and not remade. Face positions from before the store are read into it once and not detected again: the whole-file `<video>.faces.json`, a script's own `<video>.<script>.faces.json` (keyed by the picture and its cut, read while that cut is current), the global face cache, and a script cache's `face-bounds-*.json`. The matte index's path in a composition moved from `.studio/analysis/<hash>.person.balanced.json` to `.studio/analysis/<hash>/person.balanced.json`, so a lock that names one shows that one-line change (`examples/kubecon-promo/lock/kubecon-masked.composition.json`).
 

@@ -37,7 +37,7 @@ just motion still 15 31.5 1:50 my-video --sheet s.jpg  # several in one batch, n
 just motion compare 20 my-video                      # side-by-side vs reference/<script>.mp4
 just motion filmstrip 0 60 my-video                  # thumbnail grid vs reference
 just motion compile my-video                         # sync + compile only (no render); the person matte in the background
-just motion analyse my-video                         # the analysis store's work now (person matte of every kept range), timed; --status
+just motion analyse my-video                         # the analysis store's work now (person matte of every kept range), timed; --status; --depth adds the depth video
 just motion preview my-video                         # Remotion Studio
 just motion preview my-video --engine=native         # native player in a window: real time, scrub, `c` frame comments
 just motion review my-video                          # out/<script>-review.mp4: half size, frame + timecode + script burned in

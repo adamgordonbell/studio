@@ -338,25 +338,40 @@ describe("framing", () => {
 });
 
 describe("motion blur", () => {
-  it("a punch blurs each plane by its travel while it moves, and not once it holds", () => {
+  it("a punch zoom-blurs each plane by its change of scale while it moves, and not at rest", () => {
     const track = planZoomTrack([], 10_000, [window(0, 10_000, "punch")] as never);
-    const moving = fullFrameCamera(props(track), 100, undefined);
-    expect(moving.depth?.mblur?.person[0]).toBeGreaterThan(1);
+    const before = fullFrameCamera(props(track), 0, undefined);
+    expect(before.depth?.mblur?.person.zoom ?? 0).toBe(0);
+    // strongest as it leaves rest (ease out), fading as it settles, and nothing once it holds
+    const zooms = [34, 67, 134, 200].map((t) => fullFrameCamera(props(track), t, undefined).depth!.mblur!.person.zoom);
+    expect(zooms[0]).toBeGreaterThan(0.03);
+    for (let i = 1; i < zooms.length; i++) expect(zooms[i]).toBeLessThan(zooms[i - 1]);
     const held = fullFrameCamera(props(track), 5000, undefined);
-    expect(held.depth?.mblur?.person).toEqual([0, 0]);
-    // with no matte, the person's one op still carries its blur
+    expect(held.depth?.mblur?.person).toEqual({ zoom: 0, drift: [0, 0] });
+    // the room shrinks as the person comes in (parallax 1.5): it streaks too, by its own, smaller change
+    const moving = fullFrameCamera(props(track), 34, undefined);
+    expect(moving.depth!.mblur!.room.zoom).toBeGreaterThan(0.01);
+    expect(moving.depth!.mblur!.room.zoom).toBeLessThan(moving.depth!.mblur!.person.zoom);
+    // a punch has no drift: no directional blur
+    expect(moving.depth!.mblur!.person.drift).toEqual([0, 0]);
+    // with no matte, the person's one op still carries its zoom blur, about the centre it is given
     const person = { kind: undefined, src: "head.mp4", effects: [] } as unknown as DrawOp;
     const ops = parallaxOps({
       person,
       room: { crop: { x: 0, y: 0, w: 1, h: 1 }, dst: { x: 0, y: 0, w: 1, h: 1 } },
       depth: moving.depth!,
+      zoomBlur: { cx: 1056, cy: 324, clear: 270, group: "video" },
       props: {},
       sources: {},
       W: 1920,
       H: 1080,
     });
     expect(ops).toHaveLength(1);
-    expect((ops[0] as DrawOp).effects).toContainEqual(expect.objectContaining({ type: "blur", stage: "layer" }));
+    const effects = (ops[0] as DrawOp).effects;
+    expect(effects).toContainEqual(
+      expect.objectContaining({ type: "zoomBlur", group: "video:zoom:person", cx: 1056, cy: 324, clear: 270 }),
+    );
+    expect(effects.some((e) => e.type === "blur")).toBe(false);
   });
   function props(track: ZoomSegment[]) {
     return { zoomSegments: track };

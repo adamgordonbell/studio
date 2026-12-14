@@ -18,3 +18,4 @@ pub mod text;
 pub mod r#type;
 #[cfg(target_os = "macos")]
 pub mod vt;
+pub mod zoomblur;

@@ -73,6 +73,14 @@ pub enum Effect {
         amount: Option<f32>,
         lift: Option<f32>,
     },
+    /// a camera punch's zoom blur over the ops of its group, one plane of a move with depth (zoomblur.rs)
+    ZoomBlur {
+        group: String,
+        cx: f32,
+        cy: f32,
+        amount: f32,
+        clear: Option<f32>,
+    },
 }
 
 /// src/compositor/types.ts LookEffect

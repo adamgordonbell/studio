@@ -144,10 +144,12 @@ describe("the preview's draw list is the export's", () => {
   it("draws the planes and the punch's motion blur (the test covers what it claims to)", () => {
     const planes = (f: (typeof p)[number]) => f.ops.map((o) => o.plane ?? o.kind ?? "picture");
     expect(planes(p[30])).toEqual(["room", "plate", "person"]);
-    // a frame inside the punch's eight: every plane blurred by its travel
+    // a frame inside the punch's eight: every plane zoom-blurred by its change of scale, the room and the plate
+    // over it as one layer, the person as another
     const punch = p[123];
     expect(planes(punch)).toEqual(["room", "plate", "person"]);
-    expect(punch.ops.every((o) => o.effects?.some((x) => x.type === "blur"))).toBe(true);
+    const groups = punch.ops.map((o) => o.effects?.find((x) => x.type === "zoomBlur")?.group);
+    expect(groups).toEqual(["video:zoom:room", "video:zoom:room", "video:zoom:person"]);
   });
 
   it("differs from a still's only by the knobs QUALITY names, and from a render's by what it reads and the matte level", () => {

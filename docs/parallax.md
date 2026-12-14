@@ -42,8 +42,8 @@ first version reads as a zoom lens, and the stronger moves are the ones worth ha
 - **Punch: not parallax 1.** A fast push at parallax 1 has the person jump against a still room and reads as a
   lunge. Flat (`parallax=0`) is the classic whip zoom; parallax 1.5, the room receding as the person comes in, was the
   most dynamic. A parallax over 1 shrinks the room, so it starts big enough (`room=`) to end covering the frame. The
-  motion blur is a directional blur per plane, sized by its travel in one frame: it reads as a little defocus in the
-  middle rather than a radial streak, which at 8 frames is not seen. It needs a move with depth (`parallax=0` drops it).
+  motion blur is a zoom blur about the eyes, per plane (§ Punch blur). It needs a move with depth (`parallax=0` drops
+  it).
 - **Vertigo, arc: start on a cut.** Both start with the room magnified (1.6, 1.15), so they jump unless the picture
   changes there anyway. Compile warns when one does not start on a seam, a camera change or a cutaway (§ Exits).
 - **Aim.** Every move scales about the eyes: the face bounds' centre, 30% down the face box (on the pulumi take 55%
@@ -56,6 +56,45 @@ first version reads as a zoom lens, and the stronger moves are the ones worth ha
   where it would travel more than 8% further than the person, with a parallax over 1, or with a room set by hand,
   leaves it in the room (`near=off`) unless the line says `near=auto`.
 - **Tried, not built:** a roll with the arc (`rot=`) reads as a camera tilt, fine at 3°; the near layer fading out.
+
+### Punch blur
+
+`mblur=` (the punch's 1, about a 180° shutter) blurs each plane by how it moved over the frame (`motionBlur` in
+`src/compositor/video-geometry.ts`):
+
+- **A zoom blur for its change of scale.** The amount is the plane's growth across the shutter, `k/2 × |ln(s1/s0)|`
+  (s0 its scale a frame earlier; before the move, the flat camera's), capped at 0.15. Each pixel of the plane is
+  averaged along its line to the eyes, the point the move scales about, as if the plane were scaled by 1 → 1 + amount
+  (`renderer/src/zoomblur.rs`, one runtime shader, `shaders/zoom_blur.sksl`): a streak is the amount times the
+  pixel's distance from the eyes, nothing at the eyes and longest in the corners. Within the face's height of the eyes
+  (`clear`: the face bounds' height at the camera's scale) the amount fades in by a smoothstep, so the face stays
+  sharp. The room, shrinking as the person comes in, streaks by its own amount.
+- **Per plane.** The ops of a plane carry one `zoomBlur` group (`video:zoom:room` for the room and the plate cut into
+  it, `video:zoom:person`, `video:zoom:near`); the renderer draws each group into one layer and blurs that, so the
+  person's edge streaks out over the room by the person's amount and the room by its own. One pass over the
+  composited camera would give the room the person's streak, 1.5–2× too long on the pulumi punch's later frames.
+- **Over the punch.** Ease out: the first frame moves the most and has the longest streak, the next ones fade as it
+  settles, and at rest there is none (under 0.0015, 2 px in a 1080p corner, nothing is drawn). On the pulumi take
+  (origin 56% 31%) the person's amount over the eight frames is 0.052, 0.038, 0.026, 0.017, 0.010, 0.005, 0.002, 0;
+  the room's 0.068 (it jumps to 1.15 on the first frame), 0.024, 0.018, 0.012…: about 70 px of streak in the corner
+  furthest from the eyes on the first frame. Before 2026-12-13 the first frame got no blur at all (the frame before
+  the move has no depth, so there was no travel to measure).
+- **A drift** (an arc) is still a directional layer blur, as long as half its travel.
+- **Why not the old blur.** It was a directional Gaussian per plane, sized by the frame edge's travel and capped at
+  14 px: the same everywhere, face included, so it read as the lens going out of focus. A fresh Opus judge, shown
+  five-frame strips of both unlabelled, scored the zoom blur 5/5 for camera motion and 4/5 for artefacts ("radial,
+  zero at the eyes, stronger toward the edges… what a fast zoom puts on film"; a slight sharp-face-over-streaked-room
+  look, faint smearing at the plant's leaves), the old one 1/5 and 2/5 ("the signature of defocus, not motion").
+  Side by side: `~/sandbox/studio-next/share/radial-punch-720p.mp4` and `radial-punch-sheet.jpg`.
+- **Shader, not copies.** Drawing a plane N times scaled and averaging the copies (what the zoom transition did)
+  redraws a picture through a matte with morphology filters per copy; the shader reads the finished layer once per
+  tap: one tap per 1.5 output px of the longest streak, 4 to 64, each offset by a per-pixel fraction of a step so the
+  taps show as grain, not steps. The zoom switch transition now uses the same shader
+  ([transitions.md § Whip and zoom](transitions.md#whip-and-zoom)).
+- **Preview.** The blur is an effect on the draw list's ops and a filter in `draw.rs`, so the export and the native
+  preview draw it with the same code from the same list (`tests/preview-parity.test.ts` checks the groups;
+  `studio-preview --dump-frames` against `studio-render --png-dir` on the pulumi punch's frames 347, 348 and 350:
+  identical).
 
 ## Exits
 
@@ -230,6 +269,11 @@ Near (once per plate, pulumi): Depth Anything V2 Small 15–60 s on the CPU (mod
 unloaded), the image model's fill 17 s; 40 s at compile in all. A near layer adds two still-masked plate draws per
 frame; the pulumi shot's clips (238 frames) took 30–41 s for every variant under load, the near layer in the noise.
 
+The punch's zoom blur, on the pulumi punch's four fastest frames at 1080p, Metal (Radeon Pro 5500M, load average
+85, so an upper bound): two filter passes a frame (the room with its plate, the person), 21–59 taps; the frame's GPU
+work (seen as readback) 39 → 66 ms, about 27 ms more on the punch's eight frames and nothing elsewhere; the CPU-side
+draw 4 → 7 ms.
+
 A move with depth draws the camera's picture twice (room and person), a still plate, and a matte frame twice through
 morphology filters; `dof=` adds a content blur on two full-frame layers. Roughly 10–30% more render time for B and
 45–60% for C on these clips; the 238-frame pulumi shot 1 took 13 s in all three. A 4K render pays the same ratios
@@ -277,13 +321,13 @@ unlabelled, told the person and room are separate layers and that dolly zooms an
 | arc                | 3       | the mic rides the room, its arm cropped off at the left; a soft patch of plate   |
 | vertigo            | 2       | the room soft at 1.6×; the mic leaves and comes back; the matte lags a fast hand |
 
-The fault in every move that shows is the mic on the room plane: the near layer is off at these amounts because it
+(The punch here had the old directional blur; § Punch blur judges the zoom blur.) The fault in every move that shows is the mic on the room plane: the near layer is off at these amounts because it
 flew past the lens (§ Near). A punch with `near=on` is the next thing to try.
 
 ## Preview
 
 The native preview (`preview --engine=native`) draws the moves as a render draws them: the room, the plate, the
-person and the near layer, each at its own scale and drift, the depth of field and the punch's motion blur. Its draw
+person and the near layer, each at its own scale and drift, the depth of field and the punch's zoom blur. Its draw
 list is evaluated with the export's own context (`src/render/draw-context.ts`), and the window decodes what each op
 needs through the export's own function (`renderer/src/needs.rs`), so it draws what `studio still` draws, pixel for
 pixel, from the 1080p proxy. Before 2026-12-13 the window skipped the matte of an occluder whose picture is a still,

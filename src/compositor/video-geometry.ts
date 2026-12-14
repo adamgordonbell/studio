@@ -35,8 +35,16 @@ export interface CameraDepth {
   blur: number;
   /** `free=on`: the person's drift is not held back to cover the frame (the matte bounds them) */
   free?: true;
-  /** motion blur per plane this frame, [x, y] sigmas in px of a 1080-tall frame (`mblur=`) */
-  mblur?: { person: [number, number]; room: [number, number]; near: [number, number] };
+  /** motion blur per plane this frame (`mblur=`) */
+  mblur?: { person: PlaneBlur; room: PlaneBlur; near: PlaneBlur };
+}
+
+/** One plane's motion blur over a frame: `zoom`, how much its scale grows across the shutter (a zoom blur about
+ *  the camera's origin, renderer/src/zoomblur.rs); `drift`, [x, y] sigmas in px of a 1080-tall frame for how far
+ *  it drifts (a directional blur). */
+export interface PlaneBlur {
+  zoom: number;
+  drift: [number, number];
 }
 
 /** A full-frame video segment's camera at composition time `timeMs`. */
@@ -66,8 +74,12 @@ export function fullFrameCamera(
   let depth = zoom?.depth ? cameraDepth(zoom.breath, zoom.depth, zoom.jump * rest) : undefined;
   if (depth && zoom?.depth?.move.mblur && zoomSegments) {
     const prev = zoomPartsAt(timeMs - FRAME_MS, zoomSegments);
-    const before = prev.depth ? cameraDepth(prev.breath, prev.depth, prev.jump * rest) : undefined;
-    if (before) depth = { ...depth, mblur: motionBlur(zoom.depth.move.mblur, zoom, prev, depth, before, rest) };
+    // a frame before the move had no depth: every plane was the flat camera's (its first frame moves the most)
+    const flat = prev.breath * prev.jump * rest;
+    const before: CameraDepth = prev.depth
+      ? cameraDepth(prev.breath, prev.depth, prev.jump * rest)
+      : { ...depth, bgScale: flat, nearScale: flat, personShift: [0, 0], bgShift: [0, 0], nearShift: [0, 0] };
+    depth = { ...depth, mblur: motionBlur(zoom.depth.move.mblur, zoom, prev, depth, before, rest) };
   }
   return {
     ...(depth ? { depth } : {}),
@@ -110,9 +122,14 @@ export function headroom(originY: number, f: FaceBounds, scale: number): number 
 /** One frame at 30 fps: motion blur is how far each plane travels in it. */
 const FRAME_MS = 1000 / 30;
 
-/** Per plane, a blur as long as half its travel in one frame (`mblur=1` ≈ a 180° shutter), [x, y] px of a 1080-tall
- *  frame. A scale change moves the frame's edges by half the change × the frame; a drift by the drift. Directional
- *  only: a zoom's blur is radial, and this reads as a little defocus in the middle, which at 8 frames is not seen. */
+/** The longest zoom blur a frame gets: a scale growth of 15% across the shutter (on a 1080p frame, a streak of
+ *  about 190 px in the corner furthest from the eyes). */
+const MAX_ZOOM_BLUR = 0.15;
+
+/** Per plane, the blur of its travel over one frame's shutter (`mblur=1` ≈ a 180° shutter, half the frame). A scale
+ *  change is a zoom blur: the scale's growth across the shutter, k/2 × |ln(s1/s0)|, so a plane shrinking (the room
+ *  of a punch, parallax 1.5) streaks as one growing does. A drift is a directional blur as long as half its travel.
+ *  At rest both are 0; on a punch (ease out) the zoom is strongest on its first frame and fades as it settles. */
 function motionBlur(
   k: number,
   now: { breath: number; jump: number },
@@ -123,10 +140,13 @@ function motionBlur(
 ): NonNullable<CameraDepth["mblur"]> {
   const W = 1920;
   const H = 1080;
-  const plane = (s1: number, s0: number, d1: [number, number], d0: [number, number]): [number, number] => {
-    const z = Math.abs(s1 - s0) * 0.5;
+  const plane = (s1: number, s0: number, d1: [number, number], d0: [number, number]): PlaneBlur => {
+    const zoom = s0 > 0 && s1 > 0 ? Math.min(MAX_ZOOM_BLUR, (k / 2) * Math.abs(Math.log(s1 / s0))) : 0;
     const cap = (n: number) => Math.round(Math.min(14, (k / 8) * n) * 100) / 100;
-    return [cap(z * W + Math.abs(d1[0] - d0[0]) * W), cap(z * H + Math.abs(d1[1] - d0[1]) * H)];
+    return {
+      zoom: Math.round(zoom * 1e5) / 1e5,
+      drift: [cap(Math.abs(d1[0] - d0[0]) * W), cap(Math.abs(d1[1] - d0[1]) * H)],
+    };
   };
   return {
     person: plane(now.breath * now.jump * rest, prev.breath * prev.jump * rest, d.personShift, p.personShift),

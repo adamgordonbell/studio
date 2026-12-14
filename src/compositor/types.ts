@@ -102,8 +102,9 @@ export interface TeethEffect {
  * the copies averaged with equal weight (renderer/src/smear.rs).
  *   linear: copy i is offset by t·(dx, dy) layout px, t evenly spaced over [−½, ½]: a streak along (dx, dy). The
  *           average is then blurred along the same line by half the spacing, so the copies join.
- *   radial: copy i is scaled by 1 + t·amount about (cx, cy) layout px, t evenly spaced over [0, 1]: streaks out
- *           from the centre. Copies only grow, so none uncovers the frame's edge.
+ *   radial: the layer as if scaled by 1 + t·amount about (cx, cy) layout px, t over [0, 1], and averaged: streaks
+ *           out from the centre. Drawn once and blurred by the zoom blur shader, the punch's (ZoomBlurEffect), with
+ *           a slight twist; `samples` above 1 turns it on (the shader picks its own taps).
  * Copies read past the layer's edge by repeating its edge pixels (clamp). `lift` (0..1) then moves every pixel
  * that far toward white: out = c + lift × (1 − c), the whip's flash. `samples` 1 is the lift alone.
  */
@@ -120,7 +121,24 @@ export interface SmearEffect {
   lift?: number;
 }
 
-export type Effect = GradeEffect | LookEffect | TeethEffect | BlurEffect | SmearEffect;
+/**
+ * A camera punch's zoom blur (docs/parallax.md § Moves, `mblur=`): consecutive ops carrying the same `group` (one
+ * plane of a move with depth: the room and its plate, the person, the near layer) are drawn as one layer, and each
+ * pixel of it is averaged along its line towards (cx, cy) layout px, the point the camera scales about, as the layer
+ * would look scaled by 1 → 1 + `amount` across the shutter (renderer/src/zoomblur.rs, one runtime shader). A streak
+ * is `amount` × its distance from the centre long: nothing at the eyes, longest in the corners. Within `clear`
+ * layout px of the centre the amount fades in, so the face stays sharp.
+ */
+export interface ZoomBlurEffect {
+  type: "zoomBlur";
+  group: string;
+  cx: number;
+  cy: number;
+  amount: number;
+  clear?: number;
+}
+
+export type Effect = GradeEffect | LookEffect | TeethEffect | BlurEffect | SmearEffect | ZoomBlurEffect;
 
 /**
  * CSS opacity on a container (an image stack fading as a whole, a card inside it popping in). Consecutive ops that

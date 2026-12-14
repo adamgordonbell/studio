@@ -47,6 +47,11 @@ fn smear_of(op: &Op) -> Option<crate::smear::Smear> {
     op.picture().and_then(crate::smear::of)
 }
 
+/// The zoom blur an op carries (one plane of a camera punch, zoomblur.rs).
+fn zoom_of(op: &Op) -> Option<crate::zoomblur::ZoomBlur> {
+    op.picture().and_then(crate::zoomblur::of)
+}
+
 pub(crate) fn rect(r: &R) -> Rect {
     Rect::from_xywh(r.x, r.y, r.w, r.h)
 }
@@ -109,7 +114,7 @@ fn effects(p: &Picture) -> Fx<'_> {
                 }
             }
             Effect::Blur { .. } | Effect::Look(_) | Effect::Teeth(_) => {} // look, teeth: effects.rs
-            Effect::Smear { .. } => {}                                     // the group's: smear.rs
+            Effect::Smear { .. } | Effect::ZoomBlur { .. } => {}           // the group's: smear.rs, zoomblur.rs
         }
     }
     fx
@@ -342,9 +347,34 @@ impl Renderer {
                     let inputs: Vec<_> = (i..j).map(|k| self.inputs(&f.ops[k], images[k].as_ref(), k)).collect();
                     self.smearer.draw(canvas, &s, normalise, |c| {
                         for (k, (img, m)) in (i..j).zip(&inputs) {
-                            self.unsmeared(c, &f.ops[k], img.as_ref(), m.as_ref());
+                            self.plain(c, &f.ops[k], img.as_ref(), m.as_ref(), false);
                         }
                     });
+                    i = j;
+                    continue;
+                }
+                op if zoom_of(op).is_some() => {
+                    // one plane of a camera punch: its run of ops (the room and the plate over it; the person) drawn
+                    // as one layer and zoom-blurred about the eyes (zoomblur.rs)
+                    let z = zoom_of(op).unwrap();
+                    let layers = op.layers();
+                    let mut j = i;
+                    while j < f.ops.len()
+                        && f.ops[j].layers() == layers
+                        && zoom_of(&f.ops[j]).is_some_and(|t| t.group == z.group)
+                    {
+                        j += 1;
+                    }
+                    let inputs: Vec<_> = (i..j).map(|k| self.inputs(&f.ops[k], images[k].as_ref(), k)).collect();
+                    let mut paint = Paint::default();
+                    if let Some(filter) = self.smearer.zoom.filter(canvas, z.cx, z.cy, z.amount, 0.0, z.clear) {
+                        paint.set_image_filter(filter);
+                    }
+                    canvas.save_layer(&SaveLayerRec::default().paint(&paint));
+                    for (k, (img, m)) in (i..j).zip(&inputs) {
+                        self.plain(canvas, &f.ops[k], img.as_ref(), m.as_ref(), true);
+                    }
+                    canvas.restore();
                     i = j;
                     continue;
                 }
@@ -392,12 +422,13 @@ impl Renderer {
         Ok(())
     }
 
-    /// One op of a smear's run, as it would be drawn with no smear: a picture, or a cut-out through its matte.
-    fn unsmeared(&self, canvas: &Canvas, op: &Op, img: Option<&Image>, matte: Option<&Image>) {
+    /// One op of a smear's or a zoom blur's run, as it would be drawn alone: a picture, or a cut-out through its
+    /// matte. `own_blur`: a picture's layer blur too (not inside a smear, which is the blur).
+    fn plain(&self, canvas: &Canvas, op: &Op, img: Option<&Image>, matte: Option<&Image>, own_blur: bool) {
         let Some(img) = img else { return };
         match op {
             Op::Picture(p) if p.decode_only => {}
-            Op::Picture(p) => self.picture(canvas, p, img, false),
+            Op::Picture(p) => self.picture(canvas, p, img, own_blur),
             Op::Occluder(o) => {
                 if let Some(m) = matte {
                     crate::layers::occluder(self, canvas, o, img, m);
@@ -632,6 +663,45 @@ mod tests {
         for x in [26, 29, 35, 38] {
             assert!(at(x) > 25 && at(x) < 230, "the edge at x={x} is {}: sharp", at(x));
         }
+    }
+    /// A camera punch's plane: the ops of one zoom-blur group are drawn as one layer and blurred about the eyes.
+    /// The room (bars) streaks far from the centre and stays sharp at it; with no zoomBlur the same list is sharp.
+    #[test]
+    fn a_zoom_blur_streaks_the_plane_away_from_its_centre() {
+        let (w, h) = (200, 100);
+        let bars = solid(w, h, |c| {
+            c.clear(Color::BLACK);
+            for x in (0..200).step_by(20) {
+                c.draw_rect(
+                    Rect::from_xywh(x as f32, 0.0, 10.0, 100.0),
+                    &Paint::new(skia_safe::Color4f::new(1.0, 1.0, 1.0, 1.0), None),
+                );
+            }
+        });
+        let header: Header =
+            serde_json::from_str(r##"{"width":200,"height":100,"fps":30,"background":"#000000"}"##).unwrap();
+        let row = |effects: &str| {
+            let list = format!(
+                r#"{{"frame":0,"tMs":0,"ops":[{{"z":0,"layer":"video","component":"video","entry":0,"srcTimeMs":0,
+                "srcFrame":0,"alpha":false,"src":"room.png","crop":{{"x":0,"y":0,"w":200,"h":100}},
+                "dst":{{"x":0,"y":0,"w":200,"h":100}},"cornerRadius":{{"rx":0,"ry":0}},"opacity":1,"effects":[{effects}]}}]}}"#
+            );
+            let f: Frame = serde_json::from_str(&list).unwrap();
+            let dir = std::env::temp_dir();
+            let mut r = Renderer::new(Backend::Cpu, dir.to_str().unwrap(), dir.to_str().unwrap(), 1.0);
+            let mut s = surfaces::raster_n32_premul((w, h)).unwrap();
+            r.compose(s.canvas(), &header, &f, &[Some(bars.clone())]).unwrap();
+            let info = ImageInfo::new((w, h), ColorType::Gray8, skia_safe::AlphaType::Opaque, None);
+            let mut px = vec![0u8; (w * h) as usize];
+            assert!(s.read_pixels(&info, &mut px, w as usize, (0, 0)));
+            // the step across a bar's left edge at x on the centre row: 255 when sharp
+            move |x: usize| (px[50 * w as usize + x + 1] as i32 - px[50 * w as usize + x - 2] as i32).abs()
+        };
+        let sharp = row("");
+        assert_eq!((sharp(20), sharp(100)), (255, 255));
+        let blurred = row(r#"{"type":"zoomBlur","group":"video:zoom:room","cx":100,"cy":50,"amount":0.12,"clear":20}"#);
+        assert!(blurred(20) < 140, "far from the centre: {}", blurred(20));
+        assert!(blurred(100) > 240, "at the centre: {}", blurred(100));
     }
 }
 

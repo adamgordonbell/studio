@@ -13,7 +13,7 @@
 // unit 0.05 s after its word starts. style=front (foreground kinetic type): each word on its own word, a frame early
 // (R13: DOAC lands within a frame), small words reveal, big ones pop (in= sets the big lines' entrance).
 //
-// Lines hold to the block's end, then the block fades out over 0.15 s.
+// Lines hold to the block's end, then the block fades out over 0.15 s; one that ends on a hard cut (endCut) ends on it.
 import type { BlockLayout, FaceBox, PlacedLine, Place, ShapedLine } from "./type-layout";
 import { layoutBlock, layoutFront, tightFraming } from "./type-layout";
 import { layoutWord } from "./type-word";
@@ -26,6 +26,8 @@ export type Entrance = "wipe" | "blur" | "stretch" | "pop" | "focus" | "reveal";
 
 /** A type entry's props, as the planner (src/planner/type-block.ts) and ./type-shape.ts leave them. */
 export interface TypeProps {
+  /** it ends on a hard cut: no fade out (planner endTypeOnCuts) */
+  endCut?: boolean;
   lines: TypeLinePlan[];
   /** front: foreground kinetic type (./type-layout.ts layoutFront) */
   style?: "front";
@@ -546,6 +548,12 @@ function wordGlyphs(s: ShapedLine): number[][] {
   return words.filter((w) => w.length);
 }
 
+/** How much of a type block is left at `tMs` as it fades out over its last E.exitS; all of it when it ends on a cut. */
+export function typeExit(entry: LayerEntry, tMs: number): number {
+  if ((entry.props as unknown as TypeProps).endCut) return tMs < entry.endMs ? 1 : 0;
+  return clamp01((entry.endMs - tMs) / 1000 / E.exitS);
+}
+
 /** The text ops of a type entry at composition time `tMs`. */
 export function typeOps(
   entry: LayerEntry,
@@ -561,7 +569,7 @@ export function typeOps(
   const front = p.style === "front";
   const theme = typeTheme(p);
   const color = p.color ?? theme.color;
-  const exit = clamp01((entry.endMs - tMs) / 1000 / E.exitS);
+  const exit = typeExit(entry, tMs);
   const behindOps: TextOp[] = [];
   const frontOps: TextOp[] = [];
 

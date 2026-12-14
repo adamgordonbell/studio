@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseSwitchSpec, parseSwitchAnim, parsePipAnim, VERB_REGISTRY } from "../src/verb-registry";
 import { flatten } from "../src/compiler/flatten";
 import { planComposition } from "../src/planner/plan-composition";
+import { typeExit } from "../src/compositor/type";
 import { usePanelVelocity } from "../src/renderer/utils";
 import type { Phrase, Timeline, FlatAction } from "../src/types/timeline";
 import type { Composition, VideoProps } from "../src/types/composition";
@@ -526,5 +527,28 @@ describe("planner — an overlay across a camera switch", () => {
   it("without dur= still ends at the switch", () => {
     const c = plan([cutToHead(0), overlay(3000, { endMs: 4800 }), cutToMain(4000), cutToHead(8000)]);
     expect(overlays(c)).toEqual([[3000, 4000]]);
+  });
+});
+
+describe("planner — type ending on a hard cut", () => {
+  const typeAt = (startMs: number, extra: Partial<FlatAction> = {}): FlatAction =>
+    ({ verb: "type", startMs, lines: ["1,205"], style: "front", hero: [0], by: "word", ...extra }) as FlatAction;
+  const typeEntry = (c: Composition) => c.layers.flatMap((l) => l.entries).find((e) => e.component === "type")!;
+
+  it("ends on the cut with no fade: the Temporal showcase's 1,205 ghosted a frame into the next shot", () => {
+    const e = typeEntry(plan([cutToHead(0), typeAt(3000, { endMs: 6000 }), cutToMain(5000), cutToHead(8000)]));
+    expect(e.endMs).toBe(5000);
+    expect(typeExit(e, 4990)).toBe(1);
+    expect(typeExit(e, 4999)).toBe(1);
+  });
+
+  it("still fades out over 0.15 s when it ends on its own, or at an animated switch", () => {
+    const own = typeEntry(plan([cutToHead(0), typeAt(3000, { dur: 1000 }), cutToMain(8000)]));
+    expect(own.endMs).toBe(4000);
+    expect(typeExit(own, 3925)).toBeCloseTo(0.5, 2);
+    const pushed = typeEntry(
+      plan([cutToHead(0), typeAt(3000, { endMs: 6000 }), cutToMain(5000, { switchAnim: "push" })]),
+    );
+    expect(typeExit(pushed, pushed.endMs - 75)).toBeCloseTo(0.5, 2);
   });
 });

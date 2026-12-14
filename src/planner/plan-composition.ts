@@ -807,6 +807,8 @@ export function planComposition(input: PlanInput): Composition {
     ctx.seamsMs = seams;
   }
 
+  endTypeOnCuts(ctx.allEntries, ctx.videoEntries);
+
   // --- Assemble output layers ---
   const layers: Layer[] = groupIntoLayers(ctx.allEntries);
 
@@ -851,6 +853,24 @@ export function planComposition(input: PlanInput): Composition {
     theme,
     layers,
   };
+}
+
+/** A video entry starting this close to a type block's end ends it (a frame at 30 fps). */
+const CUT_END_MS = 34;
+
+/**
+ * Type that ends where the picture cuts (a video entry starts there with no transition) ends on the cut: stamped
+ * `endCut`, it skips its 0.15 s fade out (compositor/type.ts typeExit), which left it ghosted over the first frame
+ * of the next shot. Mutates.
+ */
+export function endTypeOnCuts(entries: OverlayEntry[], videoEntries: { startMs: number; props: VideoProps }[]): void {
+  for (const e of entries) {
+    if (e.component !== "type") continue;
+    const cut = videoEntries.some(
+      (v) => v.startMs > e.startMs && Math.abs(v.startMs - e.endMs) <= CUT_END_MS && !v.props.enter,
+    );
+    if (cut) e.props.endCut = true;
+  }
 }
 
 /** Overlays this close are back to back: a `dur=` rounded to a tenth, or a start snapped onto a seam. */

@@ -1,5 +1,10 @@
-import { describe, it, expect } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
+  compositionWords,
+  runReconcile,
   alignWords,
   charRatio,
   lineDiff,
@@ -11,6 +16,8 @@ import {
 } from "../src/tools/reconcile";
 import { parse } from "../src/compiler/parse";
 import { extractSpokenWords, normalizeWord } from "../src/compiler/sync";
+import { videoHash } from "../src/lib/cache";
+import { getOutDir } from "../src/paths";
 
 /** A transcript that says these words, one every 500 ms */
 function said(text: string, startMs = 1000, gapMs = 500): TimedWord[] {
@@ -288,5 +295,115 @@ describe("reconcile: inputs and output", () => {
   it("prints a unified diff of the change", () => {
     expect(lineDiff("a\nb\nc\nd\ne\nf\ng", "a\nb\nc\nX\ne\nf\ng", 1)).toBe("@@ -3,3 +3,3 @@\n c\n-d\n+X\n e");
     expect(lineDiff("same", "same")).toBe("");
+  });
+});
+
+describe("reconcile: a project of several scripts", () => {
+  /** Descript-style words: each word 100 ms, back to back from `startMs` */
+  const words = (text: string, startMs: number) =>
+    text.split(" ").map((w, i) => ({
+      text: i === 0 ? w : ` ${w}`,
+      startMs: startMs + i * 100,
+      endMs: startMs + (i + 1) * 100,
+      timestampMs: startMs + i * 100,
+      confidence: 1,
+    }));
+
+  /**
+   * A new-layout project (its own git repo, so each script caches in .studio/<script>/out) with scripts a and b,
+   * each cut from its own recording: media/<s>/head.mp4, head.words.json, camera.edits.msm.
+   */
+  function project() {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "studio-reconcile-"));
+    fs.mkdirSync(path.join(root, ".git"));
+    fs.writeFileSync(path.join(root, "studio.yaml"), "name: t\n");
+    const take = (s: string, text: string, keeps: string) => {
+      const dir = path.join(root, "media", s);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "head.mp4"), `video ${s}`);
+      const hash = videoHash(path.join(dir, "head.mp4"));
+      fs.writeFileSync(
+        path.join(dir, "head.words.json"),
+        JSON.stringify({ video: "head.mp4", hash, data: words(text, 1000) }),
+      );
+      fs.writeFileSync(path.join(dir, "camera.edits.msm"), `# edits: keeps\n${keeps}\n`);
+      fs.writeFileSync(
+        path.join(root, `${s}.md`),
+        `VIDEO head ${s}/head.mp4 edits=${s}/camera.edits.msm\n\n> theme tiktok\n\n${text}\n`,
+      );
+      return { dir, hash };
+    };
+    // a: nothing cut. b: "really" (1200-1300) cut by Descript; the keep after it starts exactly on "nice"
+    take("a", "alpha bravo charlie delta", "1000-1400");
+    const b = take("b", "this is really nice", "1000-1200\n1300-1400");
+    return { root, b };
+  }
+
+  const prevScript = process.env.STUDIO_SCRIPT;
+  afterEach(() => {
+    if (prevScript === undefined) delete process.env.STUDIO_SCRIPT;
+    else process.env.STUDIO_SCRIPT = prevScript;
+    vi.restoreAllMocks();
+  });
+
+  function run(root: string, script: string, args: string[] = []) {
+    process.env.STUDIO_SCRIPT = script;
+    const out: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void out.push(a.join(" ")));
+    const recompiled: string[] = [];
+    runReconcile([root, ...args], {
+      resolveExample: (r) => r,
+      recompile: (p) => void recompiled.push(p),
+      usage: () => {
+        throw new Error("usage");
+      },
+    });
+    vi.restoreAllMocks();
+    return { out: out.join("\n"), recompiled };
+  }
+
+  it("reconciles the named script against its own cut, keeping the word that starts a keep", () => {
+    const { root } = project();
+    const { out, recompiled } = run(root, "b", ["--write"]);
+    expect(out).toMatch(/^b\.md: 4 words → 3/m);
+    expect(fs.readFileSync(path.join(root, "b.md"), "utf-8")).toMatch(/^this is nice$/m);
+    expect(fs.readFileSync(path.join(root, "a.md"), "utf-8")).toMatch(/^alpha bravo charlie delta$/m);
+    expect(recompiled).toEqual([path.join(root, "b.md")]);
+    expect(fs.existsSync(path.join(root, ".studio", "b", "out", "source-transcript.json"))).toBe(true);
+    expect(run(root, "a").out).toMatch(/a\.md already matches the transcript/);
+  });
+
+  it("reads the words file as it is now, not a cache made from an older one, and restores a deleted cache", () => {
+    const { root, b } = project();
+    process.env.STUDIO_SCRIPT = "b";
+    const cache = path.join(getOutDir(root), "source-transcript.json");
+    // a cache built from another words file (a different transcription of the same recording)
+    fs.mkdirSync(path.dirname(cache), { recursive: true });
+    fs.writeFileSync(cache, JSON.stringify(words("this was really nice", 1000)));
+    fs.writeFileSync(path.join(path.dirname(cache), "source-transcript.videohash"), b.hash);
+    expect(compositionWords(root).map((w) => w.text)).toEqual(["this", "is", "nice"]);
+
+    fs.rmSync(cache);
+    expect(compositionWords(root).map((w) => w.text)).toEqual(["this", "is", "nice"]);
+  });
+
+  it("asks for a script by name when the project has several and none is named", () => {
+    const { root } = project();
+    delete process.env.STUDIO_SCRIPT;
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code: number) => {
+      throw new Error(`exit ${code}`);
+    }) as never);
+    expect(() => {
+      runReconcile([root], {
+        resolveExample: (r) => r,
+        recompile: () => undefined,
+        usage: () => {
+          throw new Error("usage");
+        },
+      });
+    }).toThrow("exit 1");
+    expect(err.mock.calls[0][0]).toMatch(/2 scripts \(a, b\).*name one/);
+    expect(exit).toHaveBeenCalledWith(1);
   });
 });

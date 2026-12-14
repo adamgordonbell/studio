@@ -8,7 +8,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { UsageError } from "./commands/common";
 import { cmdDataDrop, cmdDataPull, cmdDataPush, cmdDataTrimExcept } from "./commands/data";
-import { ensurePipeline } from "./commands/pipeline";
+import { ensurePipeline, syncFromDescript } from "./commands/pipeline";
 import { cmdAnalyse } from "./commands/analyse";
 import { runAnalysis } from "./tools/analysis-worker";
 import { cmdCache } from "./commands/cache";
@@ -104,8 +104,9 @@ Script tools:
                                                     as a filter
                                                     (with more than one VIDEO, --write takes the one studio.yaml calls
                                                     a camera, else needs --video; compile grades a camera by itself)
-  motion reconcile <example> [<old timeline.json>]  Carry anchors and cues across a re-cut: dry-run diff of script.md
-         [--transcript <file>] [--write]            against the new transcript; --write saves and re-compiles
+  motion reconcile <example> [<old timeline.json>]  Carry anchors and cues across a re-cut: dry-run diff of the script
+         [--transcript <file>] [--write]            (script.md; studio reconcile <script> for one of several) against
+                                                    the cut's transcript; --write saves and re-compiles
 
 Cache:
   motion cache <example> [gc|clear]                 A project's cache: sizes; gc removes what nothing current uses (old
@@ -338,7 +339,7 @@ export async function dispatch(args: string[]): Promise<void> {
       break;
     }
     case "reconcile": {
-      runReconcile(args.slice(1), { resolveExample, recompile: compile, usage });
+      runReconcile(args.slice(1), { resolveExample, recompile: compile, usage, syncCut: syncFromDescript });
       break;
     }
     case "review": {

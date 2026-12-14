@@ -147,6 +147,24 @@ describe("applyToTranscript", () => {
     expect(result[1]).toMatchObject({ text: "early", startMs: 22000, endMs: 22500 });
   });
 
+  it("keeps a word that starts exactly where a keep starts and one that ends exactly where it ends", () => {
+    // Descript cuts on its own word boundaries: keep 1847680 starts on its word "A" (1847680-1847760). A words file
+    // from another transcription puts "A" at 1847597-1847757, mostly before the keep: that one is dropped, which is
+    // why the words must be Descript's (studio pull) when the cut is.
+    const word = (text: string, startMs: number, endMs: number): TranscriptCaption => ({
+      text,
+      startMs,
+      endMs,
+      timestampMs: startMs,
+      confidence: 1,
+    });
+    const editMap = new EditMap([{ sourceStartMs: 1847680, sourceEndMs: 1848670 }]);
+    expect(
+      editMap.applyToTranscript([word("A", 1847680, 1847760), word(" ago,", 1848220, 1848670)]).map((w) => w.text),
+    ).toEqual(["A", " ago,"]);
+    expect(editMap.applyToTranscript([word("A", 1847597, 1847757)])).toEqual([]);
+  });
+
   it("drops words that span a keep boundary", () => {
     const captions: TranscriptCaption[] = [
       { text: "spanning", startMs: 9500, endMs: 10500, timestampMs: 9500, confidence: 0.9 },

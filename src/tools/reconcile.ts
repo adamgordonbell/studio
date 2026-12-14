@@ -1,4 +1,4 @@
-// reconcile: carry script.md's anchors and cues across a re-cut.
+// reconcile: carry a script's anchors and cues across a re-cut (script.md, or <script>.md in a new-layout project).
 //
 // It began as one project's reconcile script. After a new cut (words removed in
 // Descript, a few said differently) and a fresh transcript, the old words still carry everything:
@@ -22,8 +22,11 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parse } from "../compiler/parse";
 import { loadCompositionTranscript, normalizeWord } from "../compiler/sync";
+import { isDeckSrc } from "../deck/materialize";
 import { astRows, clock, layoutRow, scanRows, type RowAnchor, type RowLayout } from "./add-cue";
-import { scriptFor } from "../project";
+import { getOutDir } from "../paths";
+import { isNewLayout, loadScript, scriptFor } from "../project";
+import { syncWordsSidecar } from "../sidecars";
 
 export class ReconcileError extends Error {
   constructor(message: string) {
@@ -303,7 +306,7 @@ export function reconcileScript(scriptText: string, newWords: TimedWord[], oldWo
       if (s === undefined || o === undefined || normalizeWord(s) !== normalizeWord(o.text)) {
         const where = s === undefined ? "" : ` (line ${rowLines[rowOfWord[i]].textStart + 1})`;
         throw new ReconcileError(
-          `script.md doesn't match the old transcript at word ${i}: script says '${s ?? "<end>"}'${where}, ` +
+          `The script doesn't match the old transcript at word ${i}: script says '${s ?? "<end>"}'${where}, ` +
             `old transcript says '${o?.text ?? "<end>"}' — give the transcript the anchors were written against`,
         );
       }
@@ -623,13 +626,13 @@ export function lineDiff(oldText: string, newText: string, context = 2): string 
   return out.join("\n");
 }
 
-export function formatReport(result: ReconcileResult, scriptText: string): string {
+export function formatReport(result: ReconcileResult, scriptText: string, name = "script.md"): string {
   const { stats, notes } = result;
   const out: string[] = [];
   const edits = notes.filter((n) => n.kind !== "heard");
   const heard = notes.filter((n) => n.kind === "heard");
   out.push(
-    `script.md: ${stats.oldWords} words → ${stats.oldWords - stats.cut + stats.added} ` +
+    `${name}: ${stats.oldWords} words → ${stats.oldWords - stats.cut + stats.added} ` +
       `(transcript ${stats.newWords}; ${stats.cut} cut, ${stats.added} added, ${stats.heard} heard differently)`,
   );
   if (heard.length > 0) {
@@ -647,7 +650,7 @@ export function formatReport(result: ReconcileResult, scriptText: string): strin
     out.push(lineDiff(scriptText, result.script));
   } else {
     out.push("");
-    out.push("→ script.md already matches the transcript; nothing to change");
+    out.push(`→ ${name} already matches the transcript; nothing to change`);
   }
   return out.join("\n");
 }
@@ -689,6 +692,39 @@ function readJson(file: string): unknown {
   return JSON.parse(readFileSync(file, "utf-8")) as unknown;
 }
 
+/**
+ * The composition transcript a script is reconciled against, read the way compile reads it: the project's word
+ * timings (media/<script>/<video>.words.json) are restored into the script's cache first (src/sidecars.ts), so a
+ * words file swapped since the last compile, or a cleared cache, is what is read, not the cache's old copy.
+ * Throws a ReconcileError that says how to get word timings when there are none.
+ */
+export function compositionWords(projectDir: string): TimedWord[] {
+  const outDir = getOutDir(projectDir);
+  try {
+    const recordings = loadScript(projectDir)
+      .ast.videos.filter((v) => !isDeckSrc(v.src))
+      .map((v) => path.join(projectDir, v.src));
+    syncWordsSidecar(recordings, outDir);
+  } catch (err) {
+    throw new ReconcileError((err as Error).message);
+  }
+  try {
+    return timedWords(loadCompositionTranscript(projectDir));
+  } catch (err) {
+    const how = isNewLayout(projectDir)
+      ? "studio pull brings Descript's word timings (media/<script>/<video>.words.json)"
+      : "run 'just init <example>' on the new cut";
+    throw new ReconcileError(`${(err as Error).message}\n  ${how}`);
+  }
+}
+
+/** The command that reconciles this project's current script, for messages. */
+export function reconcileCommand(projectDir: string): string {
+  return isNewLayout(projectDir)
+    ? `studio reconcile ${path.basename(scriptFor(projectDir), ".md")}`
+    : `just motion reconcile ${path.basename(projectDir)}`;
+}
+
 export interface ReconcileDeps {
   /** example name → project dir (exits when there is none) */
   resolveExample: (example: string) => string;
@@ -696,11 +732,14 @@ export interface ReconcileDeps {
   recompile: (scriptPath: string) => void;
   /** print the CLI usage and exit */
   usage: () => never;
+  /** bring the project's Descript cut (its .edits.msm) up to date first, as compile does */
+  syncCut?: (projectDir: string) => void;
 }
 
 /**
  * The command: `motion reconcile <example> [<old timeline|transcript>] [--transcript <file>] [--write]`.
- * Reconciles the example's script.md with its current transcript. A dry run prints the report and
+ * Reconciles the project's script (script.md, or the named <script>.md of a new-layout project: `studio reconcile
+ * <script>` sets STUDIO_SCRIPT) with its current transcript. A dry run prints the report and
  * diff; `--write` saves the script and re-compiles it, so the timeline is rebuilt from the new words.
  * Exits 1 on a ReconcileError.
  */
@@ -709,24 +748,27 @@ export function runReconcile(argv: string[], deps: ReconcileDeps): void {
     const args = parseReconcileArgs(argv);
     if (!args.example) deps.usage();
     const projectDir = deps.resolveExample(args.example);
-    const scriptPath = scriptFor(projectDir);
+    let scriptPath: string;
+    try {
+      scriptPath = scriptFor(projectDir); // a project of several scripts: the one named (STUDIO_SCRIPT)
+    } catch (err) {
+      throw new ReconcileError((err as Error).message);
+    }
     if (!existsSync(scriptPath)) throw new ReconcileError(`Missing ${scriptPath}`);
+    const name = path.basename(scriptPath);
     const scriptText = readFileSync(scriptPath, "utf-8");
     let newWords: TimedWord[];
     if (args.transcriptPath) newWords = timedWords(readJson(path.resolve(args.transcriptPath)));
     else {
-      try {
-        newWords = timedWords(loadCompositionTranscript(projectDir));
-      } catch (err) {
-        throw new ReconcileError(`${(err as Error).message} — run 'just init <example>' on the new cut first`);
-      }
+      deps.syncCut?.(projectDir);
+      newWords = compositionWords(projectDir);
     }
     const oldWords = args.oldPath ? timedWords(readJson(path.resolve(args.oldPath))) : undefined;
     const result = reconcileScript(scriptText, newWords, oldWords);
-    console.log(formatReport(result, scriptText));
+    console.log(formatReport(result, scriptText, name));
     if (!result.changed) return;
     if (!args.write) {
-      console.log("\nDry run — pass --write to update script.md");
+      console.log(`\nDry run — pass --write to update ${name}`);
       return;
     }
     writeFileSyncAtomic(scriptPath, result.script);

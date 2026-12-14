@@ -1,0 +1,53 @@
+/* slides (../slides.md, ../slides-vertical.md): both decks share these. Class names keep clear of UnoCSS
+   utilities, which Slidev applies to any class: `p-full` would be `padding: 100%`. */
+.sh-fade { opacity: 0; transform: translateY(10px); transition: opacity .25s, transform .25s; }
+.sh-fade.on { opacity: 1; transform: none; transition: opacity .35s, transform .45s cubic-bezier(.2, .9, .3, 1.1); }
+.s-bg { position: absolute; inset: 0; background: radial-gradient(130% 90% at 30% 20%, #1b2a4a 0%, #0b1222 60%, #060a14 100%); }
+.s-k { font-family: Inter, sans-serif; font-size: 13px; letter-spacing: .18em; font-weight: 700; text-transform: uppercase; color: #8ea3c4; }
+.s-t { font-family: Inter, sans-serif; font-weight: 700; color: #f8fafc; line-height: 1.05; }
+.s-row { display: flex; justify-content: space-between; align-items: center; background: rgba(30, 41, 59, .85);
+  border: 2px solid #334155; border-radius: 12px; padding: 7px 14px; font: 700 18px Inter, sans-serif; color: #e2e8f0; margin-top: 8px; }
+.s-row .y { color: #94a3b8; font-size: 14px; letter-spacing: .12em; }
+.s-row .w { color: #fb923c; }
+
+/* landscape.md (980 × 551) */
+.lan-full { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.lan-col { position: absolute; left: 58%; top: 0; width: 42%; height: 100%; }
+.lan-left { position: absolute; left: 0; top: 0; width: 58%; height: 100%; overflow: hidden; }
+.lan-pad { position: absolute; left: 9%; top: 18%; width: 80%; }
+.lan-vs { font-size: 46px; margin: 8px 0 10px; } .lan-vs .m { color: #fb923c; } .lan-vs small { font-size: 18px; color: #64748b; }
+.lan-pip { position: absolute; right: 3%; bottom: 5%; width: 22%; aspect-ratio: 1; border-radius: 50%; }
+.lan-card { position: absolute; left: 5%; top: 12%; width: 46%; height: 76%; border-radius: 22px; }
+.lan-goal { position: absolute; left: 57%; top: 30%; width: 40%; }
+.lan-goal-t { font-size: 52px; margin-top: 10px; } .lan-goal-t span { color: #fb923c; }
+.lan-left-cam { position: absolute; left: 0; top: 0; width: 50%; height: 100%; }
+.lan-right { position: absolute; left: 50%; top: 0; width: 50%; height: 100%; overflow: hidden; }
+.lan-talk { position: absolute; left: 10%; top: 22%; width: 80%; }
+.lan-talk-t { font-size: 34px; margin: 10px 0 18px; width: fit-content; }
+.lan-where { font: 700 20px Inter, sans-serif; color: #93c5fd; width: fit-content; }
+.lan-race { font: 700 20px Inter, sans-serif; color: #fb923c; margin-top: 14px; width: fit-content; }
+.lan-end { position: absolute; left: 50%; bottom: 9%; transform: translateX(-50%); font: 600 26px Inter, sans-serif; color: #0f172a;
+  background: #fde047; padding: 10px 20px; border-radius: 14px; white-space: nowrap; }
+.lan-end b { font-weight: 700; }
+
+/* portrait.md (552 × 981). Shorts players draw over the bottom ~20%, so text stays above 80%. */
+.por-full { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.por-top { position: absolute; left: 0; top: 0; width: 100%; height: 40%; overflow: hidden; }
+.por-pad { position: absolute; left: 8%; top: 18%; width: 84%; }
+.por-vs { font-size: 38px; margin: 8px 0 8px; } .por-vs .m { color: #fb923c; } .por-vs small { font-size: 18px; color: #64748b; }
+.por-band { position: absolute; left: 0; top: 46%; width: 100%; height: 54%; }
+.por-diagram { position: absolute; left: 0; top: 0; width: 100%; height: 58%; overflow: hidden; }
+.por-low { position: absolute; left: 0; top: 64%; width: 100%; height: 36%; }
+.por-card { position: absolute; left: 8%; top: 30%; width: 84%; height: 38%; border-radius: 22px; }
+.por-goal { position: absolute; left: 8%; top: 9%; width: 84%; }
+.por-goal-t { font-size: 40px; margin-top: 8px; } .por-goal-t span { color: #fb923c; }
+.por-talk { position: absolute; left: 8%; top: 20%; width: 84%; }
+.por-talk-t { font-size: 30px; margin: 10px 0 14px; width: fit-content; }
+.por-where { font: 700 19px Inter, sans-serif; color: #93c5fd; width: fit-content; }
+.por-race { font: 700 19px Inter, sans-serif; color: #fb923c; margin-top: 12px; width: fit-content; }
+.por-end { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font: 600 22px Inter, sans-serif; color: #0f172a;
+  background: #fde047; padding: 9px 16px; border-radius: 14px; white-space: nowrap; }
+.por-end b { font-weight: 700; }
+.por-cap-low { position: absolute; left: 4%; top: 71%; width: 92%; height: 7.5%; }
+.por-cap-seam { position: absolute; left: 4%; top: 40%; width: 92%; height: 6%; }
+.por-cap-seam-low { position: absolute; left: 4%; top: 58%; width: 92%; height: 6%; }

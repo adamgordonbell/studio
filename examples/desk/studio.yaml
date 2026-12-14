@@ -1,0 +1,12 @@
+# Studio project (docs/architecture.md § Video project structure)
+# Visual features on the KubeCon promo's desk take: flat camera moves and punch-ins, whip and zoom switches, photo cards,
+# a collage, screenshot callouts and the overlay panels. The take is examples/kubecon-promo's, under a second DVC
+# pointer; the screen capture is examples/morph's.
+name: desk
+brand: default
+# A look and teeth whitening at render, on every script's camera (docs/effects.md). The take was whitened 0.6
+# upstream, so the teeth pass here is a light one on top.
+effects:
+  head:
+    grade: { exposure: 0.05, contrast: 1.06, saturation: 1.08, temperature: 0.06 }
+    teeth: { strength: 0.35, neutral: 1 }

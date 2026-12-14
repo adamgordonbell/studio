@@ -4,6 +4,7 @@
 import type { Composition, Layer, OverlayEntry } from "../types/composition";
 import type { FlatAction, FaceBoundsSample } from "../types/timeline";
 import { nextPictureChange } from "./next-change";
+import { msToFrame } from "../compositor/frames";
 import type { CoverSample } from "../compositor/face-cover";
 
 export interface LintWarning {
@@ -72,7 +73,9 @@ function checkOverlaySpansDirective(layers: Layer[], actions: FlatAction[]): Lin
       const overlay = entry as OverlayEntry;
       for (const lc of layoutChanges) {
         if (lc.verb === "camera" && inSlideHole(overlay)) continue;
-        if (lc.startMs > overlay.startMs && lc.startMs < overlay.endMs) {
+        // in output frames: a change on the overlay's first frame (a label snapped to a seam, the restated switch a
+        // few ms after it) is at its start, not inside it
+        if (msToFrame(lc.startMs, FPS) > msToFrame(overlay.startMs, FPS) && lc.startMs < overlay.endMs) {
           warnings.push({
             rule: "transition-sync-early",
             message:

@@ -42,6 +42,7 @@ import {
   captionPageWindow,
   captionPlacement,
   captionRegion,
+  captionRegionFrame,
   parseTextShadow,
   tokenState,
 } from "./caption";
@@ -1000,8 +1001,6 @@ function captionOps(at: EntryAt): CaptionOp[] {
   const phraseStartMs = p.pages[0].startMs;
   const phraseTimeMs = frameToMs(frame, fps) + phraseStartMs;
   const region = p.regionKeys ? { regionKeys: p.regionKeys, regionFromMs: p.regionFromMs } : undefined;
-  const box = captionRegion(region ? regionAt(region, frame, fps) : null);
-  const placement = captionPlacement({ config, width, height, box, y: p.y, size: p.size, widthPct: p.width });
   const colors = captionColors(styleName, p.plate, theme.accent);
   const plated = colors.plateBackground !== undefined;
 
@@ -1014,6 +1013,8 @@ function captionOps(at: EntryAt): CaptionOp[] {
   p.pages.forEach((page, pageIdx) => {
     const win = captionPageWindow(p.pages, pageIdx, phraseStartMs, fps);
     if (frame < win.startFrame || frame > win.endFrame) return;
+    const box = captionRegion(region ? regionAt(region, captionRegionFrame(frame, win, fps), fps) : null);
+    const placement = captionPlacement({ config, width, height, box, y: p.y, size: p.size, widthPct: p.width });
     const entrance = captionEntrance(config.entrance, frame - win.startFrame, fps);
     if (entrance.opacity <= 0) return;
     const tokens: CaptionToken[] = [];

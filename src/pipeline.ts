@@ -62,7 +62,7 @@ import { unusedBoldAnchors } from "./compiler/unused-anchors";
 import { deckSfx } from "./deck/sfx";
 import { attachDeckBehind, attachDeckOver, behindFileFor, layRegionPips, overFileFor } from "./deck/over";
 import { attachDeckClips, clipsIn, type PlacedClip } from "./deck/clip";
-import { collapsedDeckCues } from "./deck/cue-lint";
+import { collapsedDeckCues, deckStepsPastClicks } from "./deck/cue-lint";
 
 /** `shot <deck>` sits above the PiP (9), below the mask (10). */
 const DECK_SHOT_Z = 9.5;
@@ -538,6 +538,15 @@ function compilePipeline(
       ),
     };
   if (decks.length > 0) {
+    // a slide whose steps run past its clicks: a script that steps there would fail at the capture, after the build
+    const deckIndexOf = (name: string) => {
+      const vd = decks.find((v) => (v.name ?? "default") === name);
+      return vd ? deckIndex(path.resolve(projectDir, vd.src)) : undefined;
+    };
+    const pastClicks = deckStepsPastClicks(timeline.actions, deckNames, deckIndexOf);
+    const reached = pastClicks.filter((w) => w.message.includes("the script reaches"));
+    if (reached.length) throw new Error(reached.map((w) => w.message).join("\n"));
+    scriptWarnings.push(...pastClicks);
     for (const vd of decks) {
       const name = vd.name ?? "default";
       let clicks = deckClicks(timeline.actions, name, deckNames, deckIndex(path.resolve(projectDir, vd.src)));
@@ -910,8 +919,15 @@ function measureDeckFaces(
     return;
   }
   for (const job of jobs) {
-    const boxes = faceBoxes(composition, ctx, bySrc, job.clicks, job.wants);
     const video = deckVideoPath(job.opts);
+    const boxes = faceBoxes(
+      composition,
+      ctx,
+      bySrc,
+      job.clicks,
+      job.wants,
+      toPublicPath(projectDir, path.resolve(projectDir, video)),
+    );
     saveFaces(video, job.clicks, boxes);
     const next = withFaces(job.clicks, boxes);
     const moved = next.filter((c, i) => JSON.stringify(c.face) !== JSON.stringify(job.clicks[i].face)).length;

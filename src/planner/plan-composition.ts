@@ -96,6 +96,13 @@ interface PlanContext {
 
 // --- Step 1: Resolve action end times ---
 
+/**
+ * `overlay` cues whose length the script gave (`dur=N`): an image laid over the whole frame, placed without the
+ * camera, so it lasts its length across a camera switch (emitOverlayEntries). Other graphics are placed for the
+ * layout they start in, and a switch still ends them.
+ */
+const givenDur = new WeakSet<ResolvedAction>();
+
 function resolveActionEndTimes(actions: FlatAction[], totalMs = Number.MAX_SAFE_INTEGER): ResolvedAction[] {
   const resolved: ResolvedAction[] = [];
 
@@ -152,11 +159,10 @@ function resolveActionEndTimes(actions: FlatAction[], totalMs = Number.MAX_SAFE_
     // Build resolved action, stripping timing-input fields
     const { startMs: _s, endMs: _e, dur: _d, padStart: _ps, padEnd: _pe, ...rest } = action;
 
-    resolved.push({
-      ...rest,
-      startMs,
-      endMs,
-    });
+    const r = { ...rest, startMs, endMs } as ResolvedAction;
+    if (action.verb === "overlay" && action.dur != null && !(action as { untilNext?: boolean }).untilNext)
+      givenDur.add(r);
+    resolved.push(r);
   }
 
   return resolved;
@@ -192,7 +198,9 @@ function emitOverlayEntries(ctx: PlanContext): OverlayEntry[] {
     if (action.endMs <= action.startMs) continue;
 
     const inRegion = typeof action.pos === "string" && action.pos.startsWith("region:");
-    const windowEnd = layoutEndAt(windows, action.startMs, { slides: !inRegion });
+    // a camera switch ends what's drawn over the frame, except an `overlay` the script gave a length (dur=N): that
+    // lasts through the switch (a label laid over a cut). A slide change still ends it.
+    const windowEnd = layoutEndAt(windows, action.startMs, { slides: !inRegion, sources: !givenDur.has(action) });
     const endMs = Math.min(action.endMs, windowEnd);
 
     const { verb: _v, startMs: _s, endMs: _e, ...rest } = action;
@@ -732,6 +740,7 @@ export function planComposition(input: PlanInput): Composition {
   ctx.allEntries = emitOverlayEntries(ctx);
   bridgePictureGaps(ctx.allEntries);
   crossfadeShots(ctx.allEntries);
+  buttOverlays(ctx.allEntries);
 
   // Step 3: Group list segments
   const listEntries = groupListSegments(resolvedActions, dirIndex, timeline.tokens);
@@ -798,6 +807,8 @@ export function planComposition(input: PlanInput): Composition {
     ctx.seamsMs = seams;
   }
 
+  endTypeOnCuts(ctx.allEntries, ctx.videoEntries);
+
   // --- Assemble output layers ---
   const layers: Layer[] = groupIntoLayers(ctx.allEntries);
 
@@ -842,6 +853,45 @@ export function planComposition(input: PlanInput): Composition {
     theme,
     layers,
   };
+}
+
+/** A video entry starting this close to a type block's end ends it (a frame at 30 fps). */
+const CUT_END_MS = 34;
+
+/**
+ * Type that ends where the picture cuts (a video entry starts there with no transition) ends on the cut: stamped
+ * `endCut`, it skips its 0.15 s fade out (compositor/type.ts typeExit), which left it ghosted over the first frame
+ * of the next shot. Mutates.
+ */
+export function endTypeOnCuts(entries: OverlayEntry[], videoEntries: { startMs: number; props: VideoProps }[]): void {
+  for (const e of entries) {
+    if (e.component !== "type") continue;
+    const cut = videoEntries.some(
+      (v) => v.startMs > e.startMs && Math.abs(v.startMs - e.endMs) <= CUT_END_MS && !v.props.enter,
+    );
+    if (cut) e.props.endCut = true;
+  }
+}
+
+/** Overlays this close are back to back: a `dur=` rounded to a tenth, or a start snapped onto a seam. */
+const BUTT_MS = 50;
+
+/**
+ * Back-to-back overlays (labels laid end to end) that overlap by a frame or so are made to touch: the earlier one
+ * ends where the next starts. The overlap was a `dur=` that runs a frame past a start snapped onto a seam (4.2 s from
+ * 26.0 s, the next label at the seam at 30.163 s): it drew both labels for a frame and warned of an overlap and a
+ * label spanning the switch. Mutates.
+ */
+export function buttOverlays(entries: OverlayEntry[]): void {
+  const overlays = entries.filter((e) => e.component === "overlay").sort((a, b) => a.startMs - b.startMs);
+  for (let i = 1; i < overlays.length; i++) {
+    const prev = overlays[i - 1];
+    const next = overlays[i];
+    const over = prev.endMs - next.startMs;
+    if (over <= 0 || over > BUTT_MS || next.startMs <= prev.startMs) continue;
+    prev.endMs = next.startMs;
+    if (typeof prev.props.durationMs === "number") prev.props.durationMs = prev.endMs - prev.startMs;
+  }
 }
 
 /** How long a shot that follows another directly crossfades in over it. */

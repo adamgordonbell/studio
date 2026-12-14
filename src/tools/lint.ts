@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { deckIndex, isDeckSrc } from "../deck/materialize";
-import { collapsedDeckCues } from "../deck/cue-lint";
+import { collapsedDeckCues, deckStepsPastClicks } from "../deck/cue-lint";
 import { getDeckCacheDir, getOutDir } from "../paths";
 import { loadScript } from "../project";
 import path from "node:path";
@@ -47,16 +47,14 @@ export function cmdLint(args: string[]): void {
   // the script's own checks compile also prints: a bold phrase no cue uses
   warnings.unshift(...unusedBoldAnchors(script.ast, timeline.tokens));
   const decks = script.ast.videos.filter((v) => isDeckSrc(v.src));
+  const deckIndexOf = (name: string) => {
+    const vd = decks.find((v) => (v.name ?? "default") === name);
+    return vd ? deckIndex(path.resolve(projectDir, vd.src)) : undefined;
+  };
+  const deckNames = decks.map((v) => v.name ?? "default");
   warnings.push(
-    ...collapsedDeckCues(
-      timeline.actions,
-      decks.map((v) => v.name ?? "default"),
-      (name) => {
-        const vd = decks.find((v) => (v.name ?? "default") === name);
-        return vd ? deckIndex(path.resolve(projectDir, vd.src)) : undefined;
-      },
-      { tokens: timeline.tokens },
-    ),
+    ...deckStepsPastClicks(timeline.actions, deckNames, deckIndexOf),
+    ...collapsedDeckCues(timeline.actions, deckNames, deckIndexOf, { tokens: timeline.tokens }),
   );
   if (json) console.log(JSON.stringify({ composition: warnings }));
   else if (warnings.length) {

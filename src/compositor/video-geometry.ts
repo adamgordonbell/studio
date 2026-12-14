@@ -67,8 +67,8 @@ export function fullFrameCamera(
   const origin = zoom?.origin ?? (zoom?.aim ? undefined : camera?.origin);
   const aim = zoom?.aim;
   let [originX, originY] = parseOriginPct(origin ?? "center 40%");
-  if (aim && faceBounds && !coverFrac) {
-    if (!origin) [originX, originY] = eyes(faceBounds);
+  if (aim && faceBounds) {
+    if (!origin) [originX, originY] = eyes(faceBounds, coverFrac);
     originY = headroom(originY, faceBounds, scale * rest);
   }
   let depth = zoom?.depth ? cameraDepth(zoom.breath, zoom.depth, zoom.jump * rest) : undefined;
@@ -101,21 +101,32 @@ function parseOriginPct(origin: string): [number, number] {
 
 /** Where a Vision face box has the eyes, as fractions of its height from the top. */
 const EYES_IN_FACE = 0.3;
-/** How far the hair rises above the face box, as a fraction of its height; and the gap kept above it. */
-const HAIR_ABOVE_FACE = 0.25;
+/** How far the hair rises above the face box, as a fraction of its height; and the gap kept above it. Measured
+ *  against the person matte's top on two desk takes: 0.53–0.64 (the box's top is mid-forehead). */
+const HAIR_ABOVE_FACE = 0.65;
 const HEADROOM = 0.02;
 
-/** A move's default origin (percent): the eyes, from the face bounds. */
-function eyes(f: FaceBounds): [number, number] {
-  return [(f.x + f.width / 2) * 100, (f.y + f.height * EYES_IN_FACE) * 100];
+/** A move's default origin (percent of the frame): the eyes, from the face bounds. A recording wider than the frame
+ *  (`coverFrac`, a 16:9 camera in a 9:16 frame) shows only the part around the face (faceObjectPosition), so the
+ *  eyes' x is mapped into that part; its height is the frame's, so y is the recording's. */
+function eyes(f: FaceBounds, coverFrac?: number): [number, number] {
+  let x = f.x + f.width / 2;
+  if (coverFrac && coverFrac < 1) {
+    const shift = parseFloat(faceObjectPosition(f, coverFrac)) / 100;
+    x = (x - shift * (1 - coverFrac)) / coverFrac;
+  }
+  return [x * 100, (f.y + f.height * EYES_IN_FACE) * 100];
 }
 
 /** The origin (percent) moved up as far as it must so that at `scale` the top of the head stays in the frame. Scaling
- *  about y = o takes the head's top t to o − (o − t)·s; that stays ≥ the headroom while o ≤ (t·s − m)/(s − 1). */
+ *  about y = o takes the head's top t to o − (o − t)·s; that stays ≥ the headroom m while o ≤ (t·s − m)/(s − 1). A head
+ *  already nearer the top than the headroom keeps its place (m = t). */
 export function headroom(originY: number, f: FaceBounds, scale: number): number {
   if (scale <= 1.001) return originY;
   const top = f.y - f.height * HAIR_ABOVE_FACE;
-  const most = ((top * scale - HEADROOM) / (scale - 1)) * 100;
+  // a head closer to the top than the headroom (or past it) is kept where it is
+  const m = Math.min(HEADROOM, Math.max(0, top));
+  const most = ((top * scale - m) / (scale - 1)) * 100;
   return Math.max(0, Math.min(originY, most));
 }
 

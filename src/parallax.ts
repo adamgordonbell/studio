@@ -5,7 +5,7 @@
 // (src/compositor/parallax.ts). Without a plate, or where the camera moved, the move is the slow zoom as it was.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { isDeckSrc } from "./deck/materialize";
+import { isDeckSrc, isDeckVideo } from "./deck/materialize";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { MatteUnavailableError } from "./tools/matte";
 import { ensureNear, ensurePlate, flatReason, matchFor, type Near } from "./tools/plate";
@@ -31,7 +31,7 @@ function depthEntries(composition: Composition) {
       const p = e.props as Props;
       const src = p.src as string | undefined;
       const from = p.sourceStartMs as number | undefined;
-      if (!src || isDeckSrc(src) || p.layout !== "full") return;
+      if (!src || isDeckSrc(src) || isDeckVideo(src) || p.layout !== "full") return;
       const segs = ((p.zoomSegments as ZoomSegment[] | undefined) ?? []).filter(
         (z): z is BreatheSegment => z.type === "breathe" && !!z.depth,
       );

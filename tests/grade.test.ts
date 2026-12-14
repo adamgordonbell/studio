@@ -245,6 +245,26 @@ describe("where the grade is sampled", () => {
   });
 });
 
+describe("a black frame where the grade is sampled", () => {
+  // a `prep headroom --keep` file is black outside the cut: lightgrade reads a black frame as NaN gains
+  it("is skipped for another frame in the kept time, and the grade is a number", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "grade-black-"));
+    const video = path.join(dir, "head-hr.mp4");
+    execFileSync("ffmpeg", [
+      ...["-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x180:r=30:d=2"],
+      ...["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=2,eq=brightness=-0.1:saturation=0.6"],
+      ...["-filter_complex", "[0][1]concat=n=2:v=1:a=0", "-c:v", "libx264", "-preset", "veryfast", video],
+    ]);
+    // the kept time runs over the black second, so its quarter (1 s) is black
+    const g = compileGrade(video, { name: "cut", kind: "camera", keepsMs: [[0, 4_000]] })!;
+    expect(g).toBeDefined();
+    for (const v of [...g.gain, g.black, g.scale]) expect(Number.isFinite(v)).toBe(true);
+    const at = readGradeSidecar(video).grade!.atS;
+    expect(at).toBeGreaterThanOrEqual(2);
+    expect(at).toBeLessThan(4);
+  }, 60_000);
+});
+
 describe("motion grade on a project, with kinds", () => {
   const videos = [
     { name: "head", src: "media/head.mp4" },

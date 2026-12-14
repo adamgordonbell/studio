@@ -103,6 +103,46 @@ def test_a_clip_at_the_bottom_of_a_dip_is_drawn():
     assert (al[:60] > 0.5).sum() > 500
 
 
+def close_scene(top: float) -> tuple[np.ndarray, np.ndarray]:
+    """The head close to the lens: the same cap, but the brim curves up in the middle so the forehead shows under
+    it, 55 px up into the cap's centre. With the top cut deep, the frame's top rows show forehead in the middle and
+    the cap's sides at the edges (the Temporal showcase at 1820 s)."""
+    f, m = scene(top)
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32) + 0.5
+    yb = top + B
+    fore = (((x - CX) / (A * 0.62)) ** 2 + ((y - yb) / 55) ** 2 < 1) & (y < yb)
+    f[fore] = (150, 170, 205)
+    return f, m
+
+
+def test_a_frame_cut_below_the_crown_is_seen():
+    """Cut so deep the seam's middle is forehead, not cap: a cap coloured from it was a skin-coloured, streaked
+    block. seam_skin says so; an ordinary deep clip of the same cap, or dark warm hair across, is cap."""
+    f, m = close_scene(-80.0)
+    p = hr.profile(f, m, S)
+    assert p and p["clipped"]
+    assert hr.seam_skin(f, m, p, S)
+    for t in (-40.0, -80.0):
+        f, m = scene(t)
+        p = hr.profile(f, m, S)
+        assert p and p["clipped"] and not hr.seam_skin(f, m, p, S), t
+    f, m = scene(-40.0)
+    hair = (m > 127) & (f.astype(int).sum(-1) < 200)
+    f[hair] = (30, 40, 60)  # dark brown: warm, but the same across
+    p = hr.profile(f, m, S)
+    assert not hr.seam_skin(f, m, p, S)
+
+
+def test_band_only_runs_do_not_flicker():
+    skin = [False] * 40
+    for i in (10, 14, 30):
+        skin[i] = True
+    out = hr.band_only(skin, grow=2, gap=15)
+    # 8..16 and 28..32, the gap of 11 between them closed
+    assert out == [False] * 8 + [True] * 25 + [False] * 7
+    assert hr.band_only([False] * 5) == [False] * 5
+
+
 def test_band_has_no_line_and_no_person():
     f, m = scene(-20)
     band = hr.fill_band(f, m, 90, S)
@@ -172,6 +212,7 @@ def test_prep_headroom_end_to_end(tmp_path):
     assert rec["output"]["top"] == 90 and rec["output"]["height"] == H + 90
     assert rec["frames"]["processed"] == N_FRAMES
     assert rec["frames"]["clipped"] >= 15 and rec["frames"]["redrawn"] >= rec["frames"]["clipped"] - 2
+    assert rec["frames"]["badFit"] == 0 and rec["badFit"] == []  # every clipped frame here has a cap at its seam
     deep = [e for e in rec["fit"] if e["clipped"] and T[e["f"]] < -4]
     assert np.median([abs(e["top_raw"] - T[e["f"]]) for e in deep]) < 4
     assert (tmp_path / "head-hr.mp4.debug.jpg").exists()

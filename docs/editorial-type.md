@@ -23,7 +23,8 @@ A worked example, four blocks on a 33 s webcam promo: [`examples/kubecon-promo/k
 The lines go in quotes, with `/` between them, top to bottom. Words are matched against the transcript forward
 from the cue, so a line may use the speaker's words in its own order or leave some out. A written word the speaker
 didn't say enters just after the word before it. A range anchor (several bold words) is the natural length: the
-block holds until the last bold word ends, then fades out over 0.15 s. `dur=` and `pad=` work as on any overlay
+block holds until the last bold word ends, then fades out over 0.15 s; a block that ends on a hard cut (the next
+shot starts there with no switch animation) ends on the cut, with no fade. `dur=` and `pad=` work as on any overlay
 (`pad=-0.1,0.4`: in 0.1 s early, out 0.4 s late). Captions are hidden while a block is up. Two blocks on one layer
 must not overlap; lint says so when they do.
 

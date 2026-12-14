@@ -67,7 +67,7 @@ Instead of sending plus one we **store a row** in our database
 > [3]: click
 ```
 
-- `slide N` goes to slide N, click 0. `slide N:K` goes to slide N at click K. A slide named in its frontmatter (`name: pile`) is `slide pile`, and its named steps (`steps: [merge, dev, …]`) are `slide release:dev` and `step dev`.
+- `slide N` goes to slide N, click 0. `slide N:K` goes to slide N at click K. A slide named in its frontmatter (`name: pile`) is `slide pile`, and its named steps (`steps: [merge, dev, …]`) are `slide release:dev` and `step dev`. Step k is click k, the first step click 0, so a slide with n steps needs `clicks: n − 1` (Slidev stops at `clicks:`): with fewer, compile and `motion lint` warn (`deck-steps-past-clicks`), and compile stops before the capture when the script steps past the last click.
 - `click` advances one click from wherever the deck is. `click 2` advances two.
 - With more than one deck, both take `deck=<name>` (the same way `active` takes `pip=<name>`); with one deck it is implied.
 
@@ -156,6 +156,16 @@ With the camera in a hole, a frame is drawn bottom to top as:
   (`--studio-cut`, a registered CSS number), so a slide change into or out of a cut-out sweeps it. The region box
   carries it per frame as `cut`, and `cutHoles` (`src/compositor/cutout.ts`) trims the camera's picture after the
   occluders are placed, reading the box on the entry's own clock.
+- **A slide change that sweeps the line fades the leaving slide out where the room will be.** Above the line only
+  the person is drawn, so mid-sweep the slide shows there, and with the deck's `transition: fade` that is the leaving
+  slide fading out for the length of the fade: going from a full cut-out (`<Hole cutout>`) to a band
+  (`cutout="26%"`), the leaving slide's text ghosts over the room for about half a second. That is the slide's own
+  transition, which Studio draws as captured. Give both slides `transition: none` in their frontmatter: going
+  forward the add-on plays the arriving slide's own transition, the deck's headmatter `transition:` counting as
+  every slide's own, and the leaving slide's only when the arriving one's is `none` (`deck/addon/setup/root.ts`), so
+  `none` on one of the two leaves the other's fade. The leaving slide is then gone at once, and the hole still
+  morphs and sweeps the line, which is the add-on's (`holeMorph`), not the slide's. Or keep the leaving slide's
+  content out of the next slide's hole.
 - Both need the person matte of the camera in the hole. Compile asks for it over the deck's stretches with a behind
   pass and the stretches where a hole is cut out (`holeCutWindows`), after the deck is materialized. A deck's own
   video is never matted (`isDeckVideo`).
@@ -189,8 +199,9 @@ a `<Behind>` card by the head rather than by eye against a still:
 
 - **What the box is.** The biggest face in the picture that shows a recording with face samples (the camera in its
   hole), sampled at the click's start (in composition time, through the cut), and mapped through that picture's crop
-  and box once the click's layout is at rest (1 s after the click, or the frame before the next click if sooner;
-  at the click itself if the camera is gone by then): what the native render draws. `x`/`y` are the box's top left.
+  and box once the click's layout is at rest (1 s after the click, or the frame before the next click or before the
+  deck leaves the screen if sooner, so an `active head` 0.7 s after a click measures the hole, not the full-frame
+  camera; at the click itself if the camera is gone by then): what the native render draws. `x`/`y` are the box's top left.
   Rounded to a quarter point.
 - **Per click.** Each click on the slide has its own box, so a head that moves between clicks moves what is placed
   by it: give that element a `transition` to glide rather than jump. Within one click it holds; content that must

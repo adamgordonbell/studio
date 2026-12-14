@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseSwitchSpec, parseSwitchAnim, parsePipAnim, VERB_REGISTRY } from "../src/verb-registry";
 import { flatten } from "../src/compiler/flatten";
 import { planComposition } from "../src/planner/plan-composition";
+import { typeExit } from "../src/compositor/type";
 import { usePanelVelocity } from "../src/renderer/utils";
 import type { Phrase, Timeline, FlatAction } from "../src/types/timeline";
 import type { Composition, VideoProps } from "../src/types/composition";
@@ -506,5 +507,70 @@ describe("usePanelVelocity", () => {
     expect(at(1)).toBeGreaterThan(0);
     expect(at(60)).toBe(0);
     expect(at(100)).toBe(0);
+  });
+});
+
+describe("planner — an overlay across a camera switch", () => {
+  const overlay = (startMs: number, extra: Partial<FlatAction> = {}): FlatAction =>
+    ({ verb: "overlay", startMs, src: "labels/l1.png", pos: "full", ...extra }) as FlatAction;
+  const overlays = (c: Composition) =>
+    c.layers
+      .flatMap((l) => l.entries)
+      .filter((e) => e.component === "overlay")
+      .map((e) => [e.startMs, e.endMs]);
+
+  it("lasts its dur= through an active switch (the Temporal showcase's labels were cut 47 ms in)", () => {
+    const c = plan([cutToHead(0), overlay(3000, { dur: 2500 }), cutToMain(3047), cutToHead(8000)]);
+    expect(overlays(c)).toEqual([[3000, 5500]]);
+  });
+
+  it("lasts its dur= through a cut from the deck (camera in a slide's hole) to the camera full frame", () => {
+    // the Temporal showcase's l2.png: `overlay … dur=15.0` on the cut from the hook slide to `active head`
+    const c = plan([
+      { verb: "slide", startMs: 0, slideName: "hook" } as FlatAction,
+      cutToMain(0, { pip: "head", pipPos: "region:host" }),
+      overlay(3000, { dur: 2500 }),
+      cutToHead(3047),
+      cutToMain(8000),
+    ]);
+    expect(overlays(c)).toEqual([[3000, 5500]]);
+  });
+
+  it("with dur= still ends at a slide change with the camera in the slide's hole", () => {
+    const c = plan([
+      { verb: "slide", startMs: 0, slideName: "a" } as FlatAction,
+      cutToMain(0, { pip: "head", pipPos: "region:host" }),
+      overlay(3000, { dur: 2500 }),
+      { verb: "slide", startMs: 4000, slideName: "b" } as FlatAction,
+    ]);
+    expect(overlays(c)).toEqual([[3000, 4000]]);
+  });
+
+  it("without dur= still ends at the switch", () => {
+    const c = plan([cutToHead(0), overlay(3000, { endMs: 4800 }), cutToMain(4000), cutToHead(8000)]);
+    expect(overlays(c)).toEqual([[3000, 4000]]);
+  });
+});
+
+describe("planner — type ending on a hard cut", () => {
+  const typeAt = (startMs: number, extra: Partial<FlatAction> = {}): FlatAction =>
+    ({ verb: "type", startMs, lines: ["1,205"], style: "front", hero: [0], by: "word", ...extra }) as FlatAction;
+  const typeEntry = (c: Composition) => c.layers.flatMap((l) => l.entries).find((e) => e.component === "type")!;
+
+  it("ends on the cut with no fade: the Temporal showcase's 1,205 ghosted a frame into the next shot", () => {
+    const e = typeEntry(plan([cutToHead(0), typeAt(3000, { endMs: 6000 }), cutToMain(5000), cutToHead(8000)]));
+    expect(e.endMs).toBe(5000);
+    expect(typeExit(e, 4990)).toBe(1);
+    expect(typeExit(e, 4999)).toBe(1);
+  });
+
+  it("still fades out over 0.15 s when it ends on its own, or at an animated switch", () => {
+    const own = typeEntry(plan([cutToHead(0), typeAt(3000, { dur: 1000 }), cutToMain(8000)]));
+    expect(own.endMs).toBe(4000);
+    expect(typeExit(own, 3925)).toBeCloseTo(0.5, 2);
+    const pushed = typeEntry(
+      plan([cutToHead(0), typeAt(3000, { endMs: 6000 }), cutToMain(5000, { switchAnim: "push" })]),
+    );
+    expect(typeExit(pushed, pushed.endMs - 75)).toBeCloseTo(0.5, 2);
   });
 });

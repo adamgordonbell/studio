@@ -26,6 +26,8 @@ import cv2
 DOME_U = 0.55       # match on rows down to this depth (in units of the cap's width)
 BANK_MAX = 240      # templates kept (evenly spaced over the unclipped frames)
 DARK = 135          # luma below which a pixel just inside the edge counts as cap
+SEAM_MID = 0.4      # the seam's middle (of its half width) that must be cap-dark for a cap to be drawn (patch)
+SKIN_WARM = 15      # R - B of the seam's middle over its sides' from which the middle is skin (seam_skin)
 
 
 def head_window(matte: np.ndarray) -> tuple[int, int, int] | None:
@@ -283,6 +285,55 @@ def scale_fit(r: dict | None, k: float) -> dict | None:
     if "ytop_raw" in r:
         out["ytop_raw"] = r["ytop_raw"] * k
     return out
+
+
+def seam_skin(frame: np.ndarray, matte: np.ndarray, prof: dict, s: float = 1.0, band: float = 28) -> bool:
+    """Whether a clipped frame's seam (its top `band` rows, inside the head) shows skin in its middle, not cap: the
+    head so close to the lens that the frame's top cuts below the crown, through the forehead under the brim. A cap
+    coloured from that seam is a skin-coloured, streaked block. Skin: a middle bin (|v| < SEAM_MID of the half width)
+    warmer (R - B) than the sides' mean by SKIN_WARM, or a middle as light as DARK. A dark cap is neutral or cool
+    across; dark hair is warm across, so only the middle against the sides counts."""
+    band_i = max(8, int(round(band * s)))
+    vb, cb = prof["hw"][:band_i], prof["c"][:band_i]
+    hw0 = max(float(prof["hw"][0]), 1.0)
+    bh = len(vb)
+    ba = int(max(0, (cb - vb).min() - 4 * s))
+    bb = int(min(frame.shape[1], (cb + vb).max() + 5 * s))
+    fb = frame[:bh, ba:bb].astype(np.float32)
+    mb = matte[:bh, ba:bb].astype(np.float32) / 255
+    X = np.arange(ba, bb, dtype=np.float32)[None] + 0.5
+    inner = (vb[:, None] - np.abs(X - cb[:, None]) > 8 * s) & (mb > 0.98)
+    v = ((X - cb[:, None]) / hw0)[inner]
+    if len(v) < 50:
+        return False
+    px = fb[inner]
+    nb = 12
+    bins = np.clip(((v + 1) / 2 * nb).astype(int), 0, nb - 1)
+    cnt = np.bincount(bins, None, nb)
+    ok = cnt > 5
+    cen = (np.arange(nb) + 0.5) / nb * 2 - 1
+    luma = np.bincount(bins, px @ np.array([0.114, 0.587, 0.299], np.float32), nb) / np.maximum(cnt, 1)
+    warm = np.bincount(bins, px[:, 2] - px[:, 0], nb) / np.maximum(cnt, 1)
+    mid, side = ok & (np.abs(cen) < SEAM_MID), ok & (np.abs(cen) > 0.5)
+    if not mid.any():
+        return False
+    if float(luma[mid].mean()) >= DARK:
+        return True
+    return bool(side.any() and warm[mid].max() - warm[side].mean() >= SKIN_WARM)
+
+
+def band_only(skin: list[bool], grow: int = 6, gap: int = 15) -> list[bool]:
+    """The frames left with the plain band: those whose seam is skin (seam_skin), grown by `grow` frames a side and
+    with gaps shorter than `gap` closed, so the cap does not come and go from frame to frame through a close pass."""
+    n = len(skin)
+    out = np.zeros(n, bool)
+    for i in np.where(skin)[0]:
+        out[max(0, i - grow) : i + grow + 1] = True
+    idx = np.where(out)[0]
+    for a, b in zip(idx[:-1], idx[1:]):
+        if 1 < b - a <= gap:
+            out[a:b] = True
+    return out.tolist()
 
 
 def patch(frame: np.ndarray, matte: np.ndarray, prof: dict | None, r: dict | None, u: np.ndarray, P: int, s: float,

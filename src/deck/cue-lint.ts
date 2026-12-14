@@ -62,3 +62,42 @@ export function collapsedDeckCues(
   }
   return out;
 }
+
+/**
+ * Slides whose `steps:` run past their `clicks:` (frontmatter), per deck: Slidev stops at `clicks:`, so the later
+ * steps never show, and a script that steps to one fails only at the deck render, after the build. Named here at
+ * compile (before the capture) and by `motion lint`, with where the script reaches past the last click.
+ */
+export function deckStepsPastClicks(
+  actions: FlatAction[],
+  deckNames: string[],
+  index: (deck: string) => DeckIndex | undefined,
+): LintWarning[] {
+  const out: LintWarning[] = [];
+  for (const deck of deckNames) {
+    const ix = index(deck);
+    if (!ix) continue;
+    const cues = deckCues(actions, deck, deckNames, ix);
+    ix.steps.forEach((steps, i) => {
+      const clicks = ix.clicks[i];
+      const slide = i + 1;
+      if (!steps || clicks === undefined || steps.length - 1 <= clicks) return;
+      const name = Object.keys(ix.names).find((n) => ix.names[n] === slide) ?? String(slide);
+      const past = cues.find((c) => c.slide === slide && c.click > clicks);
+      const shown = cues.find((c) => c.slide === slide);
+      out.push({
+        rule: "deck-steps-past-clicks",
+        message:
+          `deck ${deck}: slide ${name} has ${steps.length} steps (${steps[0]} … ${steps[steps.length - 1]}) but ` +
+          `clicks: ${clicks}, so its steps past ${steps[clicks]} never show` +
+          (past
+            ? `; the script reaches ${steps[past.click] ?? past.click} (click ${past.click}) at ${clock(past.atMs)}`
+            : "") +
+          `. A slide's steps are clicks 0 to ${steps.length - 1}: give it clicks: ${steps.length - 1}.`,
+        startMs: past?.atMs ?? shown?.atMs ?? 0,
+        endMs: past?.atMs ?? shown?.atMs ?? 0,
+      });
+    });
+  }
+  return out;
+}

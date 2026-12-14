@@ -377,6 +377,23 @@ describe("caption ops", () => {
     });
   });
 
+  it("a page that starts as a slide crossfade moves the captions' region starts in the new region", () => {
+    // the slide's fade puts its captions region (B, mid-frame) over the old one (A, low) 100 ms into the page: the
+    // page used to fade in at A and jump to B, so it showed in both places
+    const A = { x: 0.04, y: 0.71, w: 0.92, h: 0.075, r: 0, o: 1 };
+    const B = { x: 0.04, y: 0.435, w: 0.92, h: 0.065, r: 0, o: 1 };
+    const regionKeys = [
+      { ms: 0, box: A },
+      { ms: 1100, box: B },
+    ];
+    const c = comp([layer({ style: "subtitle", plate: "dark", regionKeys, regionFromMs: 1000 })], {
+      width: 1080,
+      height: 1920,
+    });
+    const inB = Math.round((B.y + B.h / 2) * 1920) - 150;
+    for (const f of [1, 2, 3, 10]) expect(at(c, 30 + f)[0].box.y).toBe(inB);
+  });
+
   it("clean: a text shadow, the dimmed base colour", () => {
     const c = comp([layer({ style: "clean" })]);
     expect(at(c, 30 + 10)[0]).toMatchObject({

@@ -23,6 +23,7 @@ import {
   captionPageWindow,
   captionPlacement,
   captionRegion,
+  captionRegionFrame,
   tokenState,
 } from "../../compositor/caption";
 export { readableOnWhite } from "../../compositor/caption";
@@ -67,9 +68,16 @@ export const CaptionPhrase: React.FC<{
   const phraseTimeMs = frameToMs(frame, fps) + phraseStartMs;
   // a slide region that is on screen holds the captions: centred in it, as wide as it, type no taller than two
   // lines fit; anywhere else (a slide without the region, the camera full frame) they go back to y= or the style's place
-  const box = captionRegion(region ? regionAt(region as Record<string, unknown>, frame, fps) : null);
-  const placement = captionPlacement({ config, width, height, box, y, size, widthPct });
-  const maxWidth = placement.maxWidth;
+  const placementAt = (regionFrame: number) =>
+    captionPlacement({
+      config,
+      width,
+      height,
+      box: captionRegion(region ? regionAt(region as Record<string, unknown>, regionFrame, fps) : null),
+      y,
+      size,
+      widthPct,
+    });
 
   const colors = captionColors(styleName, plateName, theme.accent);
   const plate = colors.plateBackground;
@@ -89,6 +97,10 @@ export const CaptionPhrase: React.FC<{
         );
 
         if (frame < pageStartFrame || frame > pageEndFrame) return null;
+        const placement = placementAt(
+          captionRegionFrame(frame, { startFrame: pageStartFrame, endFrame: pageEndFrame }, fps),
+        );
+        const maxWidth = placement.maxWidth;
 
         // Entrance animation
         const entrance = captionEntrance(config.entrance, frame - pageStartFrame, fps);

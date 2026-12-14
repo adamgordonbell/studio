@@ -48,9 +48,12 @@ first version reads as a zoom lens, and the stronger moves are the ones worth ha
   changes there anyway. Compile warns when one does not start on a seam, a camera change or a cutaway (§ Exits).
 - **Aim.** Every move scales about the eyes: the face bounds' centre, 30% down the face box (on the pulumi take 55%
   30%, where the exploration aimed by hand). `origin=` replaces it. The head never leaves the top of the frame: the
-  origin moves up as far as it must for the hair (a quarter of the face box above it) to stay 2% clear at the scale
-  the frame is drawn at, so at 1.6 the frame tilts down rather than cutting the forehead off. A 9:16 frame cropped from a
-  16:9 recording keeps the old `center 40%`.
+  origin moves up as far as it must for the hair (0.65 of the face box's height above it: the box's top is
+  mid-forehead, and the person matte put the hair 0.53–0.64 above it on two desk takes) to stay 2% clear at the scale
+  the frame is drawn at, so at 1.6 the frame tilts down rather than cutting the forehead off; a head already nearer
+  the top than that keeps its place. An `origin=` is moved up the same way. A 9:16 frame cropped from a 16:9 recording
+  aims and keeps the head the same way, the eyes' x taken across the part of the recording it shows (on the KubeCon
+  take, a punch about the eyes took the top of the hair off at 1.15 until this held there too).
 - **The mic arm.** A near layer moves `1 + parallax` times the person: at 15% and parallax 1 that is 30%, and in the
   exploration it flew past the person (gone in two frames on a punch; a fade-out left a ghost of it mid-move). A move
   where it would travel more than 8% further than the person, with a parallax over 1, or with a room set by hand,

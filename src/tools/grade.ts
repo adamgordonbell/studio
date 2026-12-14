@@ -69,11 +69,11 @@ export function lutrgbFilter(g: Grade): string {
  * recording (`keepsMs` in the cut's order), so the frame is one the video shows; a quarter of the way into the file
  * when there is no cut. 25% of a 20-minute take can be minutes before a cut that keeps only its last part.
  */
-export function gradeSampleS(durS: number, keepsMs?: [number, number][]): number {
+export function gradeSampleS(durS: number, keepsMs?: [number, number][], share = 0.25): number {
   const keeps = (keepsMs ?? []).filter(([a, b]) => b > a);
   const total = keeps.reduce((n, [a, b]) => n + b - a, 0);
-  if (!total) return durS * 0.25;
-  let left = total * 0.25;
+  if (!total) return durS * share;
+  let left = total * share;
   for (const [a, b] of keeps) {
     if (left < b - a) return (a + left) / 1000;
     left -= b - a;
@@ -81,22 +81,70 @@ export function gradeSampleS(durS: number, keepsMs?: [number, number][]): number
   return keeps[keeps.length - 1][1] / 1000;
 }
 
-/** Measure a recording's grade from one frame, `atS` in (default gradeSampleS: inside the cut when it has one). */
+/** Where else to sample when a frame will not do, in order: shares of the kept time (gradeSampleS). */
+const SAMPLE_SHARES = [0.25, 0.5, 0.75, 0.1, 0.9, 0.4, 0.6];
+
+/** A frame this dark (8-bit luma, mean and brightest) is black: nothing to balance (lightgrade reads NaN gains). */
+const BLACK_MEAN = 24;
+const BLACK_MAX = 40;
+
+/** Whether the frame at `atS` of `video` is black (a `prep headroom --keep` file is black outside its cut). */
+function blackFrame(video: string, atS: number): boolean {
+  const raw = execFileSync(
+    "ffmpeg",
+    [
+      ...["-v", "error", "-ss", String(atS), "-i", video, "-frames:v", "1"],
+      ...["-vf", "scale=64:36,format=gray", "-f", "rawvideo", "-"],
+    ],
+    { maxBuffer: 1 << 20 },
+  );
+  if (!raw.length) return true;
+  let sum = 0;
+  let max = 0;
+  for (const v of raw) {
+    sum += v;
+    if (v > max) max = v;
+  }
+  return sum / raw.length < BLACK_MEAN && max < BLACK_MAX;
+}
+
+const finiteGrade = (g: Grade): boolean => [...g.gain, g.black, g.scale].every((v) => Number.isFinite(v));
+
+/**
+ * Measure a recording's grade from one frame, `atS` in. Without `atS`, a quarter of the way through the kept time
+ * (gradeSampleS: inside the cut when it has one), and failing that further shares of it: a black frame, or one
+ * lightgrade cannot read (NaN gains), is passed over for the next.
+ */
 export function measureGrade(video: string, opts: { atS?: number; keepsMs?: [number, number][] } = {}): GradeReading {
   const dur = parseFloat(
     execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video], {
       encoding: "utf-8",
     }),
   );
-  const at = opts.atS ?? gradeSampleS(dur, opts.keepsMs);
+  const times =
+    opts.atS !== undefined ? [opts.atS] : [...new Set(SAMPLE_SHARES.map((k) => gradeSampleS(dur, opts.keepsMs, k)))];
   const tool = lightgradeCommand();
   if (!tool) throw new GradeUnavailableError();
   const dir = mkdtempSync(path.join(os.tmpdir(), "grade-"));
   try {
     const png = path.join(dir, "f.png");
-    execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", String(at), "-i", video, "-frames:v", "1", png]);
-    const filter = execFileSync(tool[0], [...tool.slice(1), "filter", png], { encoding: "utf-8" }).trim();
-    return { ...parseLightgradeFilter(filter), atS: +at.toFixed(3) };
+    for (const at of times) {
+      if (blackFrame(video, at)) continue;
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", String(at), "-i", video, "-frames:v", "1", png]);
+      const filter = execFileSync(tool[0], [...tool.slice(1), "filter", png], { encoding: "utf-8" }).trim();
+      let g: Grade;
+      try {
+        g = parseLightgradeFilter(filter);
+      } catch {
+        continue;
+      }
+      if (finiteGrade(g)) return { ...g, atS: +at.toFixed(3) };
+    }
+    const where = times.map((t) => `${t.toFixed(1)} s`).join(", ");
+    throw new Error(
+      `grade: no frame of ${path.basename(video)} to measure (black or unreadable at ${where}); ` +
+        "give one with `studio grade --at <s>`, or grade=off on its VIDEO line",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

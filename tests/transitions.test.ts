@@ -524,6 +524,28 @@ describe("planner — an overlay across a camera switch", () => {
     expect(overlays(c)).toEqual([[3000, 5500]]);
   });
 
+  it("lasts its dur= through a cut from the deck (camera in a slide's hole) to the camera full frame", () => {
+    // the Temporal showcase's l2.png: `overlay … dur=15.0` on the cut from the hook slide to `active head`
+    const c = plan([
+      { verb: "slide", startMs: 0, slideName: "hook" } as FlatAction,
+      cutToMain(0, { pip: "head", pipPos: "region:host" }),
+      overlay(3000, { dur: 2500 }),
+      cutToHead(3047),
+      cutToMain(8000),
+    ]);
+    expect(overlays(c)).toEqual([[3000, 5500]]);
+  });
+
+  it("with dur= still ends at a slide change with the camera in the slide's hole", () => {
+    const c = plan([
+      { verb: "slide", startMs: 0, slideName: "a" } as FlatAction,
+      cutToMain(0, { pip: "head", pipPos: "region:host" }),
+      overlay(3000, { dur: 2500 }),
+      { verb: "slide", startMs: 4000, slideName: "b" } as FlatAction,
+    ]);
+    expect(overlays(c)).toEqual([[3000, 4000]]);
+  });
+
   it("without dur= still ends at the switch", () => {
     const c = plan([cutToHead(0), overlay(3000, { endMs: 4800 }), cutToMain(4000), cutToHead(8000)]);
     expect(overlays(c)).toEqual([[3000, 4000]]);

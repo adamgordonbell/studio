@@ -189,7 +189,13 @@ export function layoutEndAt(
   let cur = windows.find((w) => w.startMs <= startMs && startMs < w.endMs);
   while (cur) {
     const next = windows.find((w) => w.startMs === cur!.endMs);
-    if (!next || key(next) !== key(cur)) break;
+    if (!next) break;
+    if (key(next) !== key(cur)) {
+      // without `sources`, leaving or entering a slide's hole is the camera switch, not a slide change: only a
+      // change of slide with the camera in the hole on both sides ends it
+      const slideChanged = cur.slide !== undefined && next.slide !== undefined && cur.slide !== next.slide;
+      if (opts.sources !== false || slideChanged) break;
+    }
     end = next.endMs;
     cur = next;
   }

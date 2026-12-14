@@ -189,8 +189,9 @@ a `<Behind>` card by the head rather than by eye against a still:
 
 - **What the box is.** The biggest face in the picture that shows a recording with face samples (the camera in its
   hole), sampled at the click's start (in composition time, through the cut), and mapped through that picture's crop
-  and box once the click's layout is at rest (1 s after the click, or the frame before the next click if sooner;
-  at the click itself if the camera is gone by then): what the native render draws. `x`/`y` are the box's top left.
+  and box once the click's layout is at rest (1 s after the click, or the frame before the next click or before the
+  deck leaves the screen if sooner, so an `active head` 0.7 s after a click measures the hole, not the full-frame
+  camera; at the click itself if the camera is gone by then): what the native render draws. `x`/`y` are the box's top left.
   Rounded to a quarter point.
 - **Per click.** Each click on the slide has its own box, so a head that moves between clicks moves what is placed
   by it: give that element a `transition` to glide rather than jump. Within one click it holds; content that must

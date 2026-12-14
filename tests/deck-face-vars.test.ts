@@ -95,6 +95,24 @@ describe("the face box per click", () => {
     expect(faceBoxes(comp([structuredClone(deck), band(7000)]), ctx, faces, clicks, () => true)[3]).toBeUndefined();
   });
 
+  it("is measured on the slide when the camera goes full frame less than a second after the click", () => {
+    // the deck (and the camera in its band) until 6 s, then `active head`: the camera itself, full frame
+    const deckTo6 = structuredClone(deck);
+    deckTo6.entries[0].endMs = 6000;
+    deckTo6.entries.push({
+      startMs: 6000,
+      endMs: 10_000,
+      component: "video",
+      props: { src: "head.mp4", layout: "full", sourceStartMs: 6000 },
+    });
+    const layers = [deckTo6, band(6000)];
+    const [late] = faceBoxes(comp(layers), ctx, faces, [click(5500, 2)], () => true, "out/deck-main/main.mp4");
+    // in the band, as the first test: not the full frame's 20%
+    const k = 1152 / 2160;
+    expect(late!.y).toBeCloseTo(((768 + 0.2 * 2160 * k) / 1920) * 100, 0);
+    expect(late!.h).toBeCloseTo(((0.2 * 2160 * k) / 1920) * 100, 0);
+  });
+
   it("goes in the click's segment key, and the next one's (it starts from that state): no other key moves", () => {
     const base = segmentKeyBase(undefined, 1080, 1920, "", 30);
     const segs = (face?: FaceBox): KeySeg[] => [

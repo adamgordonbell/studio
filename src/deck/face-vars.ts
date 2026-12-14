@@ -5,7 +5,8 @@
 //
 // Sampled per click: the face at the click's start (the face positions in composition time), mapped through the
 // picture that shows it once the click's layout is at rest (the camera in its hole, with the hole's crop and zoom;
-// evaluate.ts, the same draw list the native render draws). The box goes in the click (clicks.json) and so in its
+// evaluate.ts, the same draw list the native render draws), and while the deck is still on screen: a switch to the
+// camera itself less than the rest time after a click does not measure the full-frame camera. The box goes in the click (clicks.json) and so in its
 // segment's key (hash.ts segmentKey): a re-cut that moves the face recaptures only the clicks whose box moved.
 //
 // The boxes come from the composition, which needs the deck's regions, which come from the capture. So compile
@@ -64,14 +65,22 @@ export function faceBoxes(
   faces: Record<string, FaceBoundsSample[]>,
   clicks: DeckClick[],
   wants: (slide: number) => boolean,
+  deckSrc?: string,
 ): (FaceBox | undefined)[] {
   const fps = ctx.fps ?? FPS;
   const W = composition.width;
   const H = composition.height;
+  const frameMs = 1000 / fps;
+  const shown = deckSrc ? deckShown(composition, deckSrc) : [];
   return clicks.map((c, i) => {
     if (!wants(c.slide)) return undefined;
     const next = clicks[i + 1]?.atMs ?? composition.durationMs;
-    const restMs = Math.max(c.atMs, Math.min(c.atMs + REST_MS, next - 1000 / fps));
+    let restMs = Math.max(c.atMs, Math.min(c.atMs + REST_MS, next - frameMs));
+    // the face as the slide shows it: a switch away from the deck (`active head`) before the rest time would
+    // measure the camera that replaces it. The stretch the deck is on screen for the click (or the one it cuts to,
+    // for a click just before the cut) bounds it.
+    const on = shown.find(([a, b]) => c.atMs >= a && c.atMs < b) ?? shown.find(([a]) => a > c.atMs && a <= restMs);
+    if (on) restMs = Math.max(on[0], Math.min(restMs, on[1] - frameMs));
     // at rest; failing that (the camera gone by then), as the click starts
     for (const atMs of [restMs, c.atMs]) {
       const box = faceOnFrame(composition, ctx, faces, msToFrame(atMs, fps), c.atMs, atMs);
@@ -80,6 +89,22 @@ export function faceBoxes(
     }
     return undefined;
   });
+}
+
+/** The stretches [start, end) ms the deck video `src` is on screen, back-to-back entries joined. */
+function deckShown(composition: Composition, src: string): [number, number][] {
+  const spans = composition.layers
+    .flatMap((l) => l.entries)
+    .filter((e) => (e.props as { src?: unknown }).src === src && e.component === "video")
+    .map((e): [number, number] => [e.startMs, e.endMs])
+    .sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const s of spans) {
+    const last = out.at(-1);
+    if (last && s[0] <= last[1] + 1) last[1] = Math.max(last[1], s[1]);
+    else out.push([...s]);
+  }
+  return out;
 }
 
 /** The face (frame px) on the biggest picture of frame `n` that shows one: sampled at `faceMs`, else at `atMs`. */

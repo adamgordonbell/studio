@@ -910,8 +910,15 @@ function measureDeckFaces(
     return;
   }
   for (const job of jobs) {
-    const boxes = faceBoxes(composition, ctx, bySrc, job.clicks, job.wants);
     const video = deckVideoPath(job.opts);
+    const boxes = faceBoxes(
+      composition,
+      ctx,
+      bySrc,
+      job.clicks,
+      job.wants,
+      toPublicPath(projectDir, path.resolve(projectDir, video)),
+    );
     saveFaces(video, job.clicks, boxes);
     const next = withFaces(job.clicks, boxes);
     const moved = next.filter((c, i) => JSON.stringify(c.face) !== JSON.stringify(job.clicks[i].face)).length;

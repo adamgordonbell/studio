@@ -1,0 +1,60 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["google-genai", "Pillow", "cryptography<46"]
+# ///
+"""
+gen-image: make an image from a prompt with Gemini's image model (Nano Banana), for deck graphics.
+
+    scripts/gen-image out.png "prompt…" [--aspect 4:3] [--model gemini-3.1-flash-image] [--ref photo.jpg …]
+
+The key is GEMINI_API_KEY, from the environment or ~/.config/studio/.env (where Studio reads it).
+--ref passes images along with the prompt (a photo to restyle or to take a skyline from).
+"""
+import argparse
+import io
+import os
+import sys
+from pathlib import Path
+
+from google import genai
+from google.genai import types
+from PIL import Image
+
+
+def key() -> str:
+    k = os.environ.get("GEMINI_API_KEY")
+    env = Path.home() / ".config/studio/.env"
+    if not k and env.exists():
+        for line in env.read_text().splitlines():
+            if line.startswith("GEMINI_API_KEY="):
+                k = line.split("=", 1)[1].strip()
+    if not k:
+        sys.exit("GEMINI_API_KEY is not set (environment or ~/.config/studio/.env)")
+    return k
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out")
+    ap.add_argument("prompt")
+    ap.add_argument("--aspect", default="4:3")
+    ap.add_argument("--model", default="gemini-3.1-flash-image")  # Nano Banana 2; gemini-3-pro-image is Pro
+    ap.add_argument("--ref", action="append", default=[])
+    a = ap.parse_args()
+    client = genai.Client(api_key=key())
+    contents = [a.prompt] + [Image.open(r).convert("RGB") for r in a.ref]
+    cfg = types.GenerateContentConfig(response_modalities=["IMAGE"], image_config=types.ImageConfig(aspect_ratio=a.aspect))
+    resp = client.models.generate_content(model=a.model, contents=contents, config=cfg)
+    for part in resp.candidates[0].content.parts if resp.candidates else []:
+        if getattr(part, "inline_data", None) and part.inline_data.data:
+            Image.open(io.BytesIO(part.inline_data.data)).save(a.out)
+            print(a.out)
+            return
+        if getattr(part, "text", None):
+            print(part.text, file=sys.stderr)
+    sys.exit("no image came back")
+
+
+if __name__ == "__main__":
+    main()

@@ -111,6 +111,7 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | [fonts.md](fonts.md)                               | Fonts: `fonts:` in studio.yaml or a theme, the fallback chain, what compile writes into the composition, the bundled emoji                 |
 | [background-plates.md](background-plates.md)       | `prep plate` / `prep fill`: panorama room plates, removing a mic from a shot, storing a plate                                              |
 | [headroom.md](headroom.md)                         | `prep headroom`: a head the frame clips, completed on a taller canvas for cut-out and scaled layouts                                       |
+| [generated-images.md](generated-images.md)       | `scripts/gen-image` and `scripts/key-image`: deck graphics from Gemini's image models, keyed to cut-outs                                  |
 | [showcase-cookbook.md](showcase-cookbook.md)       | Recipes: regions, the camera's hole, clips, screen recordings in a deck                                                                    |
 | [frame-pair-rubric.md](frame-pair-rubric.md)       | For an agent judging a rebuild against a reference, pair by pair                                                                           |
 | [upstream-issues.md](upstream-issues.md)           | Known bugs in third-party tools                                                                                                            |

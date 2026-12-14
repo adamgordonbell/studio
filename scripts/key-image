@@ -1,0 +1,78 @@
+#!/usr/bin/env -S uv run -q --script
+# /// script
+# dependencies = ["pillow", "numpy", "scipy"]
+# ///
+"""Chroma-key a generated image against the colour it actually painted.
+
+Image models rarely paint a true #00FF00; they paint a dull green like
+(43,140,59). So: sample the background from the image border, key by colour
+distance to that sample, keep only the largest connected foreground blob's
+surroundings honest (background regions touching the border go fully clear),
+despill the edge, crop to content.
+
+  scripts/key-image in-raw.png out.png [--soft 18] [--hard 60] [--pad 8]
+"""
+import argparse
+import numpy as np
+from PIL import Image
+from scipy import ndimage
+
+ap = argparse.ArgumentParser()
+ap.add_argument("src")
+ap.add_argument("dst")
+ap.add_argument("--soft", type=float, default=22, help="distance below which a pixel is background")
+ap.add_argument("--hard", type=float, default=70, help="distance above which a pixel is fully foreground")
+ap.add_argument("--pad", type=int, default=8)
+a = ap.parse_args()
+
+im = np.asarray(Image.open(a.src).convert("RGB")).astype(np.float32)
+h, w, _ = im.shape
+b = 6
+border = np.concatenate([im[:b].reshape(-1, 3), im[-b:].reshape(-1, 3),
+                         im[:, :b].reshape(-1, 3), im[:, -b:].reshape(-1, 3)])
+bg = np.median(border, axis=0)
+
+# distance in a chroma-weighted space: hue differences matter more than shading
+def ycc(x):
+    r, g, bb = x[..., 0], x[..., 1], x[..., 2]
+    y = 0.299 * r + 0.587 * g + 0.114 * bb
+    return np.stack([y * 0.5, (bb - y) * 1.0, (r - y) * 1.0], -1)
+
+d = np.linalg.norm(ycc(im) - ycc(bg[None, None, :]), axis=-1)
+alpha = np.clip((d - a.soft) / (a.hard - a.soft), 0, 1)
+
+# anything background-coloured that is connected to the border is fully clear
+bgmask = d < a.hard
+lab, _ = ndimage.label(bgmask)
+edge_labels = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+edge_labels = edge_labels[edge_labels > 0]
+outside = np.isin(lab, edge_labels)
+alpha[outside & (d < a.soft * 1.6)] = 0
+# drop specks: keep foreground components bigger than 0.2% of the image
+fg = alpha > 0.5
+lab2, n = ndimage.label(fg)
+if n:
+    sizes = ndimage.sum(fg, lab2, range(1, n + 1))
+    keep = np.isin(lab2, 1 + np.nonzero(sizes > 0.002 * h * w)[0])
+    near = ndimage.binary_dilation(keep, iterations=3)
+    alpha[~near] = 0
+
+# despill: pull the background hue out of semi-transparent edge pixels
+out = im.copy()
+semi = (alpha > 0) & (alpha < 1)
+k = (1 - alpha[semi])[:, None]
+out[semi] = np.clip((im[semi] - k * bg) / np.maximum(alpha[semi][:, None], 0.05), 0, 255)
+# generic green-spill clamp on everything opaque-ish
+g_excess = out[..., 1] - np.maximum(out[..., 0], out[..., 2])
+if bg[1] > bg[0] and bg[1] > bg[2]:
+    out[..., 1] = np.where((g_excess > 0) & (alpha < 1), np.maximum(out[..., 0], out[..., 2]), out[..., 1])
+
+rgba = np.dstack([out, alpha * 255]).round().astype(np.uint8)
+rgba[alpha == 0, :3] = 0
+ys, xs = np.nonzero(alpha > 0)
+y0, y1 = max(ys.min() - a.pad, 0), min(ys.max() + a.pad + 1, h)
+x0, x1 = max(xs.min() - a.pad, 0), min(xs.max() + a.pad + 1, w)
+Image.fromarray(rgba[y0:y1, x0:x1], "RGBA").save(a.dst)
+A = alpha[y0:y1, x0:x1]
+print(f"{a.dst}: bg={tuple(int(v) for v in bg)} size={x1-x0}x{y1-y0} "
+      f"clear={(A == 0).mean()*100:.0f}% semi={((A > 0) & (A < 1)).mean()*100:.1f}%")

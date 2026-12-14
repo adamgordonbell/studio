@@ -156,6 +156,16 @@ With the camera in a hole, a frame is drawn bottom to top as:
   (`--studio-cut`, a registered CSS number), so a slide change into or out of a cut-out sweeps it. The region box
   carries it per frame as `cut`, and `cutHoles` (`src/compositor/cutout.ts`) trims the camera's picture after the
   occluders are placed, reading the box on the entry's own clock.
+- **A slide change that sweeps the line fades the leaving slide out where the room will be.** Above the line only
+  the person is drawn, so mid-sweep the slide shows there, and with the deck's `transition: fade` that is the leaving
+  slide fading out for the length of the fade: going from a full cut-out (`<Hole cutout>`) to a band
+  (`cutout="26%"`), the leaving slide's text ghosts over the room for about half a second. That is the slide's own
+  transition, which Studio draws as captured. Give both slides `transition: none` in their frontmatter: going
+  forward the add-on plays the arriving slide's own transition, the deck's headmatter `transition:` counting as
+  every slide's own, and the leaving slide's only when the arriving one's is `none` (`deck/addon/setup/root.ts`), so
+  `none` on one of the two leaves the other's fade. The leaving slide is then gone at once, and the hole still
+  morphs and sweeps the line, which is the add-on's (`holeMorph`), not the slide's. Or keep the leaving slide's
+  content out of the next slide's hole.
 - Both need the person matte of the camera in the hole. Compile asks for it over the deck's stretches with a behind
   pass and the stretches where a hole is cut out (`holeCutWindows`), after the deck is materialized. A deck's own
   video is never matted (`isDeckVideo`).

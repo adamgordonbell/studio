@@ -23,7 +23,9 @@ import {
   TEETH_DEFAULTS,
   type PictureEffects,
 } from "./effects";
-import { ensureMouthTrack, MouthUnavailableError } from "./tools/mouth";
+import { MouthUnavailableError } from "./tools/mouth";
+import { matteQualityFor } from "./tools/matte";
+import { ensureMouthAndMatte } from "./tools/onepass";
 import type { Grade } from "./renderer/grade";
 import { EditMap } from "./compiler/edit-map.js";
 import type { TimeMap } from "./compiler/edit-map.js";
@@ -722,11 +724,15 @@ function compilePipeline(
     else if (cfg.teeth && existsSync(abs)) {
       const edit = vd ? editMaps[vd.name ?? "default"] : undefined;
       try {
+        // a camera's person matte is made over every kept stretch anyway: on Apple silicon, in the same pass
+        // (src/tools/onepass.ts)
+        const camera = kinds[path.normalize(src)] === "camera";
         const file = span("mouth track", () =>
-          ensureMouthTrack(abs, {
+          ensureMouthAndMatte(abs, {
             analysisDir: sharedOutDir(projectDir, outDir, "analysis"),
             readFrom: currentProxy(projectDir, outDir, src),
             keepsMs: edit?.keeps.map((k) => [k.sourceStartMs, k.sourceEndMs] as [number, number]),
+            matte: camera ? { quality: matteQualityFor(false) } : undefined,
             log: (s) => {
               console.log(s);
             },

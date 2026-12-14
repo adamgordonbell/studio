@@ -136,6 +136,14 @@ export function runMatte(
     maxBuffer: 1 << 28,
     stdio: ["ignore", "pipe", "inherit"],
   });
+  return parseMatteRun(stdout, `Person matte of ${o.name ?? path.basename(video)}`, o.log);
+}
+
+/**
+ * The matte helper's stdout (person-matte.swift's contract, which analyse-onepass.swift keeps): a {"t"} line per
+ * frame, then the summary. Says once when the GPU gave noise and the run finished on the safe device.
+ */
+export function parseMatteRun(stdout: string, what: string, log?: (s: string) => void): MatteRun {
   const t: number[] = [];
   let summary = {
     done: 0,
@@ -152,8 +160,8 @@ export function runMatte(
     if (j.done !== undefined) summary = j as typeof summary;
     else if (j.t !== undefined) t.push(j.t);
   }
-  if (t.length !== summary.done) throw new Error(`person-matte: ${t.length} times for ${summary.done} frames`);
-  if (summary.fallback) gpuGaveNoise(`Person matte of ${o.name ?? path.basename(video)}`, summary.device, o.log);
+  if (t.length !== summary.done) throw new Error(`${what}: ${t.length} times for ${summary.done} frames`);
+  if (summary.fallback) gpuGaveNoise(what, summary.device, log);
   return {
     t,
     size: summary.size,
@@ -266,6 +274,9 @@ export function ensureMatte(
     publicSrc?: string;
     publicReadFrom?: string;
     log?: (s: string) => void;
+    /** what makes the chunk: person-matte.swift (runMatte) unless given; src/tools/onepass.ts gives the one pass,
+     *  which makes the mouth track's landmarks from the same frames */
+    run?: (todo: [number, number][], out: string, compute?: "default" | "safe") => MatteRun;
   },
 ): string | undefined {
   const hash = o.hash ?? pictureHash(video);
@@ -298,12 +309,16 @@ export function ensureMatte(
   const t0 = Date.now();
   const tmp = `${chunkPath}.tmp.mp4`;
   let got: MatteRun;
+  const name = path.basename(video);
+  const run =
+    o.run ??
+    ((rs: [number, number][], out: string, compute?: "default" | "safe") =>
+      runMatte(o.readFrom ?? video, out, rs, q, { compute, log: o.log, name }));
   try {
-    const name = path.basename(video);
-    got = runMatte(o.readFrom ?? video, tmp, todo, q, { log: o.log, name });
+    got = run(todo, tmp);
     // the analyser checks every frame; this is the same check on what was written, as on any chunk
     if (got.device === "default" && isNoise(matteFileRegions(tmp, got.frames))) {
-      got = runMatte(o.readFrom ?? video, tmp, todo, q, { compute: "safe", log: o.log, name });
+      got = run(todo, tmp, "safe");
       gpuGaveNoise(`Person matte of ${name}`, got.device, o.log);
     }
   } catch (err) {

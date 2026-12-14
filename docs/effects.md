@@ -73,6 +73,10 @@ studio-render: effects.rs ─▶ image → grade matrix → look.sksl → teeth.
 - Apple Vision `VNDetectFaceLandmarksRequest` runs on every frame, at 960 px wide. It reads the proxy when there is a
   current one: the same timestamps, a quarter of the pixels to decode. ffmpeg decodes with `-copyts`, and showinfo
   gives each frame its own timestamp, as the renderer's decoder does.
+- **On Apple silicon** the landmarks come from `scripts/analyse-onepass.swift` instead (`src/tools/onepass.ts`): the
+  frame decoded and scaled to 1920 wide in hardware, and for a camera the person matte made from the same frames,
+  so the background worker has nothing left to do for it ([layers.md § One pass](layers.md#one-pass)). The points
+  sit about 3 px (at 4K) from mouth-track's. `STUDIO_ANALYSIS=separate` keeps mouth-track.swift.
 - **Vision's inner lip is 6 points and covers only the middle of the mouth.** The corners, where a smile shows teeth,
   are outside it. So the opening takes its corners from the outer lip (10% of the way in) and its upper and lower
   edges from the inner lip.
@@ -88,8 +92,8 @@ studio-render: effects.rs ─▶ image → grade matrix → look.sksl → teeth.
   whitening.
 - **Cache key.** The track is `<project>/.studio/analysis/<picture hash>.mouth.json` (`out/analysis` links to it, as
   `out/proxies` does), keyed by `pictureHash`, the hash `<video>.grade.json` already uses: a remux keeps it, a new
-  picture is a new track. The file names its analyser (`apple-vision-landmarks/mouth-track@1`); a new version
-  re-analyses. The track never depends on a look or a strength.
+  picture is a new track. The file names its analyser (`apple-vision-landmarks/mouth-track@3`, or
+  `apple-vision-landmarks/onepass-1920@4` from the one pass); a new version, or the other helper, re-analyses. The track never depends on a look or a strength.
 
 **Shader** (`renderer/src/shaders/teeth.sksl`):
 

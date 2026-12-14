@@ -56,12 +56,14 @@ text prompt; each would be another name and another analyser.
     quarter of the pixels to decode), else the recording.
   - Vision returns its mask at its own size whatever the input's aspect (2016 × 1512 at `.accurate`, 512 × 384 at
     `.balanced`, 256 × 192 at `.fast`), so the mask is scaled non-uniformly back to 1920 × 1080.
+  - A camera with teeth whitening, on Apple silicon, has it made with the mouth track in one pass instead
+    (§ One pass): the same output, from a hardware decode.
 - **Smoothing.** Each pixel takes the median of its value in three consecutive frames. This removes one-frame
   flicker, and an edge that moves steadily stays where this frame has it. An average ([1 2 1]) was tried first. On
   this walking, handheld footage it left a stepped double edge 10–15 px wide, because the silhouette moves between
   frames.
-- **Storage.** Grey H.264: `yuv420p`, full range, the matte in luma and neutral chroma, CRF 18, a keyframe every 30
-  frames. It costs 125 KB a second at 1080p, about 0.45 GB an hour. Any decoder reads it, VideoToolbox included.
+- **Storage.** Grey H.264: `yuv420p`, full range, the matte in luma and neutral chroma, CRF 18 (VideoToolbox at
+  `-q:v 65` from the one pass), a keyframe every 30 frames. It costs 125 KB a second at 1080p, about 0.45 GB an hour. Any decoder reads it, VideoToolbox included.
 - **Index.** The matte files are numbered frames at a nominal 30 fps. An index ties each matte frame to the
   recording's own timestamp, so the matte follows the picture by time, as R5 asks:
   - The index is `<cache>/analysis/<picture hash>/person.<quality>.json`, in the recording's analysis store
@@ -84,6 +86,66 @@ text prompt; each would be another name and another analyser.
   Elsewhere it says why, and the layers are drawn in front.
 - **Noise check.** Every mask is checked before it is used, and every chunk once more after it is written
   (§ When the matte is noise).
+
+## One pass
+
+A recording that wants both the person matte and the mouth track (a camera with `teeth:` in studio.yaml,
+docs/effects.md) has both made from one decode on Apple silicon: `scripts/analyse-onepass.swift`, run by
+`src/tools/onepass.ts` at compile, where the mouth track is made. Everything else makes the matte as above.
+
+- **What it does.** AVFoundation decodes each stretch once, in hardware, and VideoToolbox scales it to the matte's
+  1920 × 1080 BGRA. Segmentation (a `VNSequenceRequestHandler` per stretch, as above) and face landmarks run on two
+  threads on the same frame at once; a third checks each mask for noise, scales it, takes the median of three and
+  encodes. The frame stays in flight until its mask is checked, so a mask of noise is made again on the safe device
+  (and the rest of the run moves there), as person-matte does. It writes what the two helpers write: the matte, its
+  `{"t"}` lines and summary on stdout, and mouth-track's lines in a file.
+- **When.** `analysisMode`: on `darwin`/`arm64`, unless `STUDIO_ANALYSIS=separate`; `STUDIO_ANALYSIS=onepass` asks
+  for it elsewhere. Compile asks for the mouth track's missing stretches (the keeps padded by 1 s) and the matte over
+  the parts of them it lacks, under the analysis lock, so the worker finds them done. When the lock is busy, the
+  matte covers them already or the recording is not a camera, the one pass makes the landmarks alone. When the one
+  pass cannot run (Intel, no swiftc, a source it cannot read as ffmpeg does, any failure), compile runs
+  `mouth-track.swift` as before and the worker makes the matte.
+- **Timestamps.** The frames carry ffmpeg's `-copyts` times, the renderer's. AVFoundation gives the same times for a
+  file whose one edit only hides the encoder's delay (every ffmpeg or camera MP4 tried, the proxies included), and
+  for a file that starts late (`-output_ts_offset 10`: its empty edit's frame is dropped). It does not for an edit
+  list that trims into a frame (a `-ss … -c copy` remux: frames 2 ms early and one more of them), more than one
+  edit, or a rotated picture, so the helper checks the track's edits and the first frames' times against ffmpeg's
+  and exits 3 for those, and the separate helpers run. A stretch is read from a second before it: the reader stamps
+  the frame it cuts into with the cut's time, and that frame then falls outside the stretch. (The separate helpers
+  get no frames at all for `--range` on a file that starts late: their `-ss` counts from the start, their filter in
+  absolute time.)
+- **What differs from the separate helpers**, on the 33 s 4K kubecon-promo take, `.balanced`, every frame:
+  - The matte: the same 1005 frames at the same times; 0.67/255 mean absolute difference, at the edges (the
+    hardware scaler in place of ffmpeg's area scale and its BT.601 conversion); 1% of the person's area on the
+    other side of the half-coverage cut. From the 1080p proxy (compile's input) through `ensureMatte`: 0.55/255.
+  - The matte's encoder: VideoToolbox (`h264_videotoolbox -q:v 65`, keyframe every 30 frames, no B-frames, full
+    range) in place of x264 CRF 18. Against x264 on the same masks: 0.07/255 mean, 1.5/255 on the band 8 px either
+    side of the edge, 0.05% of the person's area across the cut; 30% smaller. `STUDIO_MATTE_ENCODER=x264` keeps x264.
+  - The mouth: the same frames, all with lips in both; the lip points 3.0 px apart at 4K on average (median 2.8,
+    95th percentile 5.3; the face is 840 px tall), because the landmarks see 1920 wide where mouth-track gives them
+    960. The opening's control points after smoothing: 2.2 px mean.
+  - Face boxes from Vision are not MediaPipe's (64 px right, 34 px down, 0.95× the size), so face bounds stay on
+    `generate-face-bounds.py`.
+- **Caches.** The matte keeps its analyser (`apple-vision-person/<level>@1`): its difference from person-matte's is
+  under 1/255 and only at the edges, the median and the noise check are the same, so chunks from either sit in one
+  index and nothing made before is made again. The mouth track's points move by a few px, so a one-pass track is
+  `apple-vision-landmarks/onepass-1920@4` and the separate one stays `mouth-track@3`: a track made by the other is
+  made again whole, never extended (on Apple silicon, landmarks alone go through the one pass too, so a recording's
+  track stays one kind).
+- **Cost** (M5 Pro; the whole 4K take, `.balanced`; peak memory footprint as `time -l` reports it):
+
+  |                                     | Wall      | CPU (user + sys) | Peak memory |
+  | ----------------------------------- | --------- | ---------------- | ----------- |
+  | person-matte.swift                  | 18.5 s    | 53 s             | 8.7 GB      |
+  | mouth-track.swift                   | 4.7 s     | 19 s             | 2.2 GB      |
+  | analyse-onepass.swift, x264         | 10.6–11 s | 32 s             | 0.27 GB     |
+  | analyse-onepass.swift, VideoToolbox | 9.6–9.8 s | 15–16 s          | 0.27 GB     |
+
+  End to end (`just bench --only matte-mouth`: kubecon-promo as a camera with teeth, a cold compile with its proxy,
+  then `motion analyse`): 26.1–26.3 s with the separate helpers (`STUDIO_ANALYSIS=separate`), 15.2–15.9 s in one
+  pass. Compile takes longer the first time, since it makes the matte too (9.5 s in its `mouth track` stage against
+  4.2 s), and `analyse` then has nothing left to do (0.5 s against 17.2 s). A camera without teeth, and the
+  `matte` case, are unchanged.
 
 ## Quality
 

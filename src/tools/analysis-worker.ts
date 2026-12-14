@@ -11,7 +11,8 @@
 //   ~/.cache/studio/analysis-worker.log     what it did
 //
 // STUDIO_ANALYSIS=off starts no worker (the examples test sets it; so does any vitest run): the composition is the
-// same either way, and a command that writes frames still makes what it needs.
+// same either way, and a command that writes frames still makes what it needs. (STUDIO_ANALYSIS=onepass|separate
+// chooses the helpers, src/tools/onepass.ts; `off,separate` does both.)
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
@@ -57,9 +58,10 @@ const workerFile = () => path.join(home(), "analysis-worker.pid");
 const queueFile = () => path.join(home(), "analysis-queue.json");
 const logFile = () => path.join(home(), "analysis-worker.log");
 
-/** No background worker: STUDIO_ANALYSIS=off, or under a test runner. */
+/** No background worker: STUDIO_ANALYSIS=off (alone, or beside the helpers' choice, as `off,separate`:
+ *  src/tools/onepass.ts analysisMode), or under a test runner. */
 export const analysisOff = (env: NodeJS.ProcessEnv = process.env): boolean =>
-  env.STUDIO_ANALYSIS === "off" || !!env.VITEST;
+  (env.STUDIO_ANALYSIS ?? "").split(",").some((w) => w.trim() === "off") || !!env.VITEST;
 
 const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -108,6 +110,27 @@ export function acquireAnalysisLock(o: { log?: (s: string) => void; pollMs?: num
       sleepSync(o.pollMs ?? 1000);
     }
   }
+}
+
+/**
+ * Take the analysis lock only if it is free (or its holder is gone), without waiting: "taken", "mine" when this
+ * process already holds it (then leave it for the holder to release), or false.
+ */
+export function tryAnalysisLock(): "taken" | "mine" | false {
+  mkdirSync(home(), { recursive: true });
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      mkdirSync(lockDir());
+      writeFileSync(path.join(lockDir(), "pid"), String(process.pid));
+      return "taken";
+    } catch {
+      const holder = readPid(path.join(lockDir(), "pid"));
+      if (holder === process.pid) return "mine";
+      if (!holder || alive(holder)) return false;
+      rmSync(lockDir(), { recursive: true, force: true });
+    }
+  }
+  return false;
 }
 
 export function releaseAnalysisLock(): void {

@@ -24,6 +24,9 @@ const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "mouth-track.swift");
 
 /** What makes the track. A change to the landmarks, the opening or the smoothing gets a new version. */
 export const ANALYSER = "apple-vision-landmarks/mouth-track@3";
+/** The same landmarks from the one pass (src/tools/onepass.ts): the frame scaled to 1920 wide by VideoToolbox, not to
+ *  960 by ffmpeg, so its points sit a few px (4K) from mouth-track's. Its own name, so a track is all one or the other. */
+export const ANALYSER_ONEPASS = "apple-vision-landmarks/onepass-1920@4";
 /** Seconds analysed either side of each keep, as grade-whiten.py --pad. */
 const PAD_MS = 1000;
 /** A mouth open less than this (lip gap / mouth width) shows no teeth: no outline. */
@@ -163,11 +166,30 @@ export function readMouthTrack(file: string): MouthTrack | undefined {
   }
 }
 
+export interface MouthRun {
+  samples: MouthSample[];
+  frames: number;
+  seconds: number;
+  visionSeconds: number;
+}
+
+/** mouth-track's lines ({"t", "inner", "outer", …} per frame; a summary line, if any, is skipped): the samples,
+ *  each its mouth opening, smoothed. analyse-onepass.swift writes the same lines. */
+export function mouthSamples(lines: string): MouthSample[] {
+  const raw: MouthSample[] = [];
+  for (const line of lines.split("\n")) {
+    if (!line.trim()) continue;
+    const j = JSON.parse(line) as { t?: number; inner?: number[]; outer?: number[]; done?: number };
+    if (j.done !== undefined || j.t === undefined) continue;
+    const m = j.inner && j.outer ? openingOf(j.inner, j.outer) : undefined;
+    raw.push(m ? { t: Math.round(j.t * 1000) / 1000, m } : { t: Math.round(j.t * 1000) / 1000 });
+  }
+  raw.sort((a, b) => a.t - b.t);
+  return smoothSamples(raw);
+}
+
 /** Run the tracker over `ranges` (ms of the file) of `video`: smoothed samples, and its own timing. */
-export function trackMouth(
-  video: string,
-  ranges: [number, number][] | undefined,
-): { samples: MouthSample[]; frames: number; seconds: number; visionSeconds: number } {
+export function trackMouth(video: string, ranges: [number, number][] | undefined): MouthRun {
   const args = [
     video,
     ...(ranges ?? []).flatMap(([a, b]) => ["--range", `${(a / 1000).toFixed(3)}-${(b / 1000).toFixed(3)}`]),
@@ -177,27 +199,12 @@ export function trackMouth(
     maxBuffer: 1 << 30,
     stdio: ["ignore", "pipe", "inherit"],
   });
-  const raw: MouthSample[] = [];
   let summary = { done: 0, seconds: 0, vision_seconds: 0 };
   for (const line of out.split("\n")) {
-    if (!line.trim()) continue;
-    const j = JSON.parse(line) as {
-      t?: number;
-      inner?: number[];
-      outer?: number[];
-      done?: number;
-      seconds?: number;
-      vision_seconds?: number;
-    };
-    if (j.done !== undefined) summary = j as typeof summary;
-    else if (j.t !== undefined) {
-      const m = j.inner && j.outer ? openingOf(j.inner, j.outer) : undefined;
-      raw.push(m ? { t: Math.round(j.t * 1000) / 1000, m } : { t: Math.round(j.t * 1000) / 1000 });
-    }
+    if (line.includes('"done"')) summary = JSON.parse(line) as typeof summary;
   }
-  raw.sort((a, b) => a.t - b.t);
   return {
-    samples: smoothSamples(raw),
+    samples: mouthSamples(out),
     frames: summary.done,
     seconds: summary.seconds,
     visionSeconds: summary.vision_seconds,
@@ -208,25 +215,31 @@ export function trackMouth(
  * The recording's mouth track, covering `keepsMs` (padded; the whole file when none), made or extended as needed.
  * `readFrom` is the file the landmarks are measured on: the recording's proxy when it has one (same timestamps,
  * a quarter of the pixels to decode). Returns the track's file.
+ *
+ * `analyser` and `run` are how the one pass (src/tools/onepass.ts) makes it: a track made by another analyser is
+ * replaced, not extended; `run` gets the stretches still missing (undefined: the whole file).
  */
 export function ensureMouthTrack(
   video: string,
-  o: { analysisDir: string; readFrom?: string; keepsMs?: [number, number][]; log?: (s: string) => void },
+  o: {
+    analysisDir: string;
+    readFrom?: string;
+    keepsMs?: [number, number][];
+    log?: (s: string) => void;
+    hash?: string;
+    analyser?: string;
+    run?: (todo: [number, number][] | undefined) => MouthRun;
+  },
 ): string {
-  const hash = pictureHash(video);
+  const hash = o.hash ?? pictureHash(video);
+  const analyser = o.analyser ?? ANALYSER;
   const file = mouthTrackFile(o.analysisDir, hash);
   const old = readMouthTrack(file);
   const track: MouthTrack =
-    old?.analyser === ANALYSER && old.hash === hash
+    old?.analyser === analyser && old.hash === hash
       ? old
-      : { version: 1, analyser: ANALYSER, video: path.basename(video), hash, ranges: [], samples: [] };
-  const want = o.keepsMs?.length
-    ? mergeRanges(
-        o.keepsMs.map(([a, b]) => [Math.max(0, a - PAD_MS), b + PAD_MS]),
-        3000,
-      )
-    : [[0, Number.MAX_SAFE_INTEGER] as [number, number]];
-  const todo = missingRanges(want, track.ranges);
+      : { version: 1, analyser, video: path.basename(video), hash, ranges: [], samples: [] };
+  const todo = missingRanges(mouthWant(o.keepsMs), track.ranges);
   if (!todo.length) return file;
   const whole = todo.length === 1 && todo[0][1] === Number.MAX_SAFE_INTEGER && todo[0][0] === 0;
   const secs = todo.reduce((n, [a, b]) => n + (b - a), 0) / 1000;
@@ -234,7 +247,7 @@ export function ensureMouthTrack(
     `Mouth track: ${path.basename(video)}, ${whole ? "the whole recording" : `${secs.toFixed(0)} s in ${todo.length} stretches`} (Apple Vision)`,
   );
   const t0 = Date.now();
-  const got = trackMouth(o.readFrom ?? video, whole ? undefined : todo);
+  const got = (o.run ?? ((rs) => trackMouth(o.readFrom ?? video, rs)))(whole ? undefined : todo);
   const lastT = got.samples.at(-1)?.t ?? 0;
   track.ranges = mergeRanges([...track.ranges, ...(whole ? [[0, lastT + 1] as [number, number]] : todo)]);
   const byT = new Map(track.samples.map((s) => [s.t, s]));
@@ -248,6 +261,17 @@ export function ensureMouthTrack(
     `Mouth track: ${got.frames} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s (${per} ms a frame) → ${path.basename(file)}`,
   );
   return file;
+}
+
+/** The stretches (ms of the recording) the mouth track wants for a cut's keeps: each padded and joined; the whole
+ *  file (0 to MAX_SAFE_INTEGER) when there are none. */
+export function mouthWant(keepsMs: [number, number][] | undefined): [number, number][] {
+  return keepsMs?.length
+    ? mergeRanges(
+        keepsMs.map(([a, b]) => [Math.max(0, a - PAD_MS), b + PAD_MS]),
+        3000,
+      )
+    : [[0, Number.MAX_SAFE_INTEGER]];
 }
 
 /** The mouth tracks a composition's teeth effects name (props.teeth.track), read from under publicDir. */

@@ -30,7 +30,8 @@ export function cmdAnalyse(example: string, o: { status?: boolean; depth?: boole
   }
   // the keeps and needs of the script as it is now, without starting a worker: this process is the worker
   const before = process.env.STUDIO_ANALYSIS;
-  process.env.STUDIO_ANALYSIS = "off";
+  // (beside any choice of helpers: STUDIO_ANALYSIS=separate stays separate)
+  process.env.STUDIO_ANALYSIS = before ? `${before},off` : "off";
   try {
     ensurePipeline(example, { analysis: "background" });
   } finally {

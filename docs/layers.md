@@ -436,7 +436,11 @@ Measured on an M5 Pro in December 2026 (9 street clips at 1080p), not built.
   gesture on 98% of its frames, Vision on 30–38%. Needs EdgeTAM's CoreML initializer exported to take a mask or box.
 - **The median.** It erases fast gestures. Skip it near the kept person, or drop it for a model that is stable over
   time (EdgeTAM, RVM).
-- **Depth.** The depth video (§ Depth video) could add pixels next to the person at their depth (the hand) or reject
-  regions behind them. Untried; it would make depth run with every matte (about 13 ms a frame).
+- **Depth.** The depth video (§ Depth video) sees a hand Vision drops as near: adding every region at least as
+  near as the person took the gesture clip's hand from 48% to 84% of its pixels, but also added near things that
+  are not the person (a pole, at 1.4% of the person's area, three times the ghost the gate leaves). Growing the
+  matte into near pixels beside it added nothing: the lost hand is a separate blob. Untried: keep a near region only
+  where Vision's hand pose (VNDetectHumanHandPoseRequest) finds a hand. Depth with every matte costs about 13 ms a
+  frame.
 - **A best tier.** BiRefNet_lite at 1024 (MIT) is the closest to RVM, hand included, at about 67 ms a frame: for
   final renders, not the worker.

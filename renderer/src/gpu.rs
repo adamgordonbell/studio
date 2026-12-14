@@ -503,6 +503,11 @@ pub mod metal_backend {
         YUVAInfo, YUVAPixmapInfo, YUVAPixmaps, YUVColorSpace,
     };
 
+    /// The GPU texture cache's budget, MB: 1024, or STUDIO_RENDER_GPU_CACHE_MB.
+    fn gpu_cache_mb() -> usize {
+        std::env::var("STUDIO_RENDER_GPU_CACHE_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(1024).max(64)
+    }
+
     pub struct Gpu {
         pub ctx: DirectContext,
         pub device_name: String,
@@ -530,8 +535,12 @@ pub mod metal_backend {
             // first size at or above the one it is drawn at)
             let mut opts = gpu::ContextOptions::default();
             opts.sharpen_mipmapped_textures = true;
-            let ctx = gpu::direct_contexts::make_metal(&backend, &opts)
+            let mut ctx = gpu::direct_contexts::make_metal(&backend, &opts)
                 .ok_or_else(|| anyhow!("Skia could not make a Metal context"))?;
+            // Skia's default 256 MB texture budget is less than a frame can use (four 4920×3280 stills are 258 MB
+            // before their mips, beside a 4K video frame): over budget, the stills' textures are purged at every
+            // flush and their PNGs decoded again in the next frame's draw, which was most of the render's time
+            ctx.set_resource_cache_limit(gpu_cache_mb() << 20);
             Ok(Gpu {
                 ctx,
                 device_name: device.name().to_string(),

@@ -260,6 +260,8 @@ that would show one goes to Remotion, and `--engine=native` leaves them out of t
 ## Environment
 
 - `STUDIO_RENDER_GPU=low`: the integrated GPU instead of the discrete one.
+- `STUDIO_RENDER_GPU_CACHE_MB=<n>`: Skia's GPU texture budget (default 1024). Under what a frame's stills and
+  videos take, the stills are decoded again every frame.
 - `STUDIO_RENDER_THREADS=<n>`: the CPU backend's threads (default: the cores, up to 16). 1 draws frames one at a
   time; the pixels are the same either way.
 - `STUDIO_RENDER_NO_SNAP=1`: no whole-pixel snapping of unscaled pictures (to measure what it does).

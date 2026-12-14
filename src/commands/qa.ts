@@ -26,6 +26,7 @@ import {
   resolveScriptPaths,
   scriptFor,
 } from "../project";
+import { venvPythonOrExit } from "../lib/python";
 
 /** A still's file name: the script and the time, so a batch of them sorts in time order (my-short-0031.0.png). */
 export function stillName(script: string, seconds: number): string {
@@ -440,7 +441,7 @@ export function cmdFaceJumps(example: string, sampleFps?: number): void {
       const fbName = faceBoundsFilename(name);
       console.log(`→ Running face detection on ${vd.src} at ${sampleFps}fps...`);
       execSync(
-        `.venv/bin/python scripts/generate-face-bounds.py "${videoPath}" --output "${fbName}" --out-dir "${outDir}" --fps ${sampleFps}`,
+        `"${venvPythonOrExit(ROOT)}" scripts/generate-face-bounds.py "${videoPath}" --output "${fbName}" --out-dir "${outDir}" --fps ${sampleFps}`,
         { stdio: "inherit" },
       );
     }
@@ -486,7 +487,7 @@ function reportSnaps(
       console.log(`→ Looking for expression snaps in ${vd.src}...`);
       const fb = path.join(outDir, faceBoundsFilename(name));
       execSync(
-        `.venv/bin/python scripts/detect-snaps.py "${videoPath}" --out "${snapsPath}"${existsSync(fb) ? ` --face-bounds "${fb}"` : ""}`,
+        `"${venvPythonOrExit(ROOT)}" scripts/detect-snaps.py "${videoPath}" --out "${snapsPath}"${existsSync(fb) ? ` --face-bounds "${fb}"` : ""}`,
         { stdio: "inherit", cwd: ROOT },
       );
     }

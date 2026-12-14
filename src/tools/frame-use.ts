@@ -20,6 +20,7 @@ import { callerPath, resolveExample, UsageError } from "../commands/common";
 import { getOutDir } from "../paths";
 import { currentScript, isNewLayout } from "../project";
 import type { Composition } from "../types/composition";
+import { venvPythonOrExit } from "../lib/python";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const VIDEO_EXT = /\.(mp4|mov|mkv|webm)$/i;
@@ -138,7 +139,7 @@ export function cmdFrameUse(args: string[]): void {
   }
   if (!json) console.log(path.relative(process.cwd(), video) || video);
   try {
-    execFileSync(path.join(STUDIO_ROOT, ".venv/bin/python"), pyArgs, { stdio: "inherit", maxBuffer: 1 << 28 });
+    execFileSync(venvPythonOrExit(STUDIO_ROOT), pyArgs, { stdio: "inherit", maxBuffer: 1 << 28 });
   } catch (err) {
     const status = (err as { status?: number }).status;
     process.exit(typeof status === "number" ? status : 1);

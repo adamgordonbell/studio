@@ -17,6 +17,13 @@ import { propsFrameCount, remotionRender, type RemotionRenderOptions } from "./r
 
 export type Engine = "remotion" | "native";
 
+/**
+ * How the native renderer encodes the picture (renderer/src/encode.rs), recorded in output.built.json: an output
+ * whose record says otherwise (one with none was full-range yuvj420p, BT.601) is rendered in full by --changed,
+ * since pieces encoded two ways cannot be copied side by side.
+ */
+export const NATIVE_PICTURE = "yuv420p bt709 tv";
+
 /** `--engine=<name>` (or `--engine <name>`), else $STUDIO_ENGINE, else native. */
 export function parseEngine(value: string | undefined, env: NodeJS.ProcessEnv = process.env): Engine {
   const v = value ?? env.STUDIO_ENGINE ?? "native";

@@ -26,6 +26,7 @@ import { lineJson } from "../sidecars";
 import type { Grade } from "../renderer/grade";
 import type { RecordingKind } from "../project";
 import { readTake } from "../take";
+import { venvPython } from "../lib/python";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -120,7 +121,7 @@ const onPath = (name: string, env: NodeJS.ProcessEnv): string | undefined =>
 
 /**
  * How to run lightgrade, or null when nothing here can: STUDIO_LIGHTGRADE if set; else the copy in the repo
- * (scripts/lightgrade), by itself when uv is installed (it is a uv script) and with Studio's .venv Python
+ * (scripts/lightgrade), by itself when uv is installed (it is a uv script) and with Studio's .venv Python (src/lib/python.ts)
  * otherwise; else a `lightgrade` on the PATH.
  */
 export function lightgradeCommand(env: NodeJS.ProcessEnv = process.env): string[] | null {
@@ -128,8 +129,11 @@ export function lightgradeCommand(env: NodeJS.ProcessEnv = process.env): string[
   const script = path.join(STUDIO_ROOT, "scripts", "lightgrade");
   if (existsSync(script)) {
     if (onPath("uv", env)) return [script];
-    const python = path.join(STUDIO_ROOT, ".venv", "bin", "python3");
-    if (existsSync(python)) return [python, script];
+    try {
+      return [venvPython(STUDIO_ROOT), script];
+    } catch {
+      // no venv here or in the main checkout: a lightgrade on the PATH, below
+    }
   }
   const found = onPath("lightgrade", env);
   return found ? [found] : null;

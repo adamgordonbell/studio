@@ -3,6 +3,11 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON="$REPO_ROOT/.venv/bin/python3"
+# another worktree of Studio (a pinned version in ~/.studio-cache/versions) uses the main checkout's venv (src/lib/python.ts)
+if [ ! -x "$PYTHON" ]; then
+  main=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+  [ -n "$main" ] && [ -x "${main%/.git}/.venv/bin/python3" ] && PYTHON="${main%/.git}/.venv/bin/python3"
+fi
 
 usage() {
   cat <<'INFO'

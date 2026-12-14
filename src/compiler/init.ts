@@ -26,6 +26,7 @@ import { resolveMedia, scriptFor } from "../project";
 import { keepFacesSidecar, restoreFacesSidecar } from "../sidecars";
 import { estimate } from "../lib/estimate";
 import { loadEnvForCli } from "../env";
+import { venvPythonOrExit } from "../lib/python";
 
 /**
  * Run Whisper transcription on a video file.
@@ -312,8 +313,10 @@ Output ONLY the script.md content. No code fences, no explanation, no preamble.`
  * Run face detection on a video file.
  * Checks global cache first (~/.cache/studio/faces/{videoHash}.json).
  * Writes face-bounds-{name}.json (or face-bounds.json for "default") to outDir.
+ * `script` names the script whose cut this is: a cut's positions are kept with the project per script
+ * (src/sidecars.ts), so two scripts cutting one recording don't overwrite each other's.
  */
-export function detectFaces(videoPath: string, outDir: string, name: string, edits?: string): void {
+export function detectFaces(videoPath: string, outDir: string, name: string, edits?: string, script?: string): void {
   // A VIDEO with edits= samples only its .edits.msm keeps (+2 s), not the whole take: 117 s → 15 s on a
   // 17-minute take (2026-11-17). The cut is part of the cache key, so a Descript re-edit re-detects
   // (fast: it reads only the cut). STUDIO_FACES_CUT_ONLY=0 scans the whole file instead.
@@ -332,6 +335,8 @@ export function detectFaces(videoPath: string, outDir: string, name: string, edi
       : picHash;
   const hashPath = fbPath.replace(/\.json$/, ".picturehash");
   const localHash = existsSync(hashPath) ? readFileSync(hashPath, "utf-8").trim() : undefined;
+  // the whole file's positions are the recording's; a cut's are the script's
+  const sideKey = cutOnly ? script : undefined;
   // with no sidecar, adopt an existing file only if it's newer than the video (an older one is
   // another video's: the stand-in's, before the real take landed)
   const adoptable =
@@ -339,10 +344,10 @@ export function detectFaces(videoPath: string, outDir: string, name: string, edi
     (statSync(fbPath, { throwIfNoEntry: false })?.mtimeMs ?? 0) >=
       (statSync(absVideo, { throwIfNoEntry: false })?.mtimeMs ?? Infinity);
   // the project's own record (media/…/host.faces.json) comes first
-  if (hash && restoreFacesSidecar(absVideo, hash, fbPath, hashPath)) return;
+  if (hash && restoreFacesSidecar(absVideo, hash, fbPath, hashPath, sideKey)) return;
   if (existsSync(fbPath) && (!hash || localHash === hash || adoptable)) {
     if (hash && !localHash) writeFileSync(hashPath, hash);
-    if (hash) keepFacesSidecar(absVideo, hash, fbPath);
+    if (hash) keepFacesSidecar(absVideo, hash, fbPath, sideKey);
     return;
   }
   if (!hash) return;
@@ -354,7 +359,7 @@ export function detectFaces(videoPath: string, outDir: string, name: string, edi
     copyFileSync(cached, fbPath);
     writeFileSync(hashPath, hash);
     console.log(`Face detection cache hit for ${name}, copied to ${fbPath}`);
-    keepFacesSidecar(absVideo, hash, fbPath);
+    keepFacesSidecar(absVideo, hash, fbPath, sideKey);
     return;
   }
 
@@ -365,7 +370,7 @@ export function detectFaces(videoPath: string, outDir: string, name: string, edi
     `→ Running face detection on ${path.basename(absVideo)} (${name}), once per recording${est ? `: ${est}${cutOnly ? ", less for the cut alone" : ""}` : ""}...`,
   );
   execSync(
-    `.venv/bin/python scripts/generate-face-bounds.py "${absVideo}" --output "${fbName}" --out-dir "${outDir}"` +
+    `"${venvPythonOrExit()}" scripts/generate-face-bounds.py "${absVideo}" --output "${fbName}" --out-dir "${outDir}"` +
       (cutOnly ? ` --keep "${path.resolve(edits)}"` : ""),
     {
       stdio: "inherit",
@@ -377,7 +382,7 @@ export function detectFaces(videoPath: string, outDir: string, name: string, edi
   if (existsSync(fbPath)) {
     cachePut("faces", `pic-${hash}.json`, fbPath);
     writeFileSync(hashPath, hash);
-    keepFacesSidecar(absVideo, hash, fbPath);
+    keepFacesSidecar(absVideo, hash, fbPath, sideKey);
   }
 }
 

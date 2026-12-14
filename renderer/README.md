@@ -111,7 +111,9 @@ renderer would not do by default.
   timestamp; `srcFrame` in the list is advisory.
 - **Colour.** No colour management: values are composited as encoded. Each file is converted with its own matrix
   and range (BT.601 when tagged so, or untagged and under 720 lines; otherwise BT.709). 10-bit sources are
-  truncated to 8, not rounded. The output is full-range BT.601 (`yuvj420p`, tagged bt470bg), as Remotion's is.
+  truncated to 8, not rounded. The output is limited-range BT.709 (`yuv420p`, tagged bt709 for matrix, primaries
+  and transfer, range tv), what phones and players expect of an HD file. Before 2026-12 it was full-range BT.601
+  (`yuvj420p`), as Remotion's is; `--changed` renders such an output in full once (`picture` in `output.built.json`).
 - **Grade.** The grade's result is floored, not rounded (a half-level bias in the colour matrix).
 - **Scaling.** Bilinear, with mipmaps when a picture is drawn under 0.6 of its size. Destinations keep their
   fractions (no snapping to pixels) with one exception: a picture drawn at exactly its own size is moved to whole

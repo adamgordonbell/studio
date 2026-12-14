@@ -1,12 +1,24 @@
 # Python packages for scripts/*.py (face detection, masks, regrades, lip sync, frame use, background plates).
-# Studio runs them with .venv/bin/python:
+# Studio runs them with .venv/bin/python, a Python 3.12 venv:
 #
-#   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt     (or: just setup-python)
+#   just setup-python      (uv venv --python 3.12 .venv && uv pip install -r requirements.txt; without uv,
+#                           python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt)
 #
 # scripts/lightgrade and scripts/auphonic-enhance are uv scripts that name their own packages; lightgrade
 # also runs in this venv when uv is not installed.
-mediapipe==0.10.32
-numpy==2.4.3
-opencv-python-headless==4.13.0.92
+#
+# Intel Macs get an older set: MediaPipe's last macOS x86_64 wheels are 0.10.21's (cp39–cp312), which needs
+# numpy < 2, so OpenCV and MediaPipe's own dependencies are held to versions with Intel-mac wheels for that numpy.
+# The face detector gives the same boxes on both (examples/morph's head.faces.json, all 201 samples equal).
+mediapipe==0.10.32; sys_platform != "darwin" or platform_machine != "x86_64"
+numpy==2.4.3; sys_platform != "darwin" or platform_machine != "x86_64"
+opencv-python-headless==4.13.0.92; sys_platform != "darwin" or platform_machine != "x86_64"
+mediapipe==0.10.21; sys_platform == "darwin" and platform_machine == "x86_64"
+numpy==1.26.4; sys_platform == "darwin" and platform_machine == "x86_64"
+opencv-python-headless==4.11.0.86; sys_platform == "darwin" and platform_machine == "x86_64"
+opencv-contrib-python==4.11.0.86; sys_platform == "darwin" and platform_machine == "x86_64"
+sentencepiece==0.2.2; sys_platform == "darwin" and platform_machine == "x86_64"
+jax==0.4.38; sys_platform == "darwin" and platform_machine == "x86_64"
+jaxlib==0.4.38; sys_platform == "darwin" and platform_machine == "x86_64"
 pillow==12.1.1
 scipy==1.17.1

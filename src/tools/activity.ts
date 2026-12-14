@@ -14,10 +14,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pictureHash } from "../lib/cache";
 import { callerPath } from "../commands/common";
+import { venvPythonOrExit } from "../lib/python";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = path.join(STUDIO_ROOT, "scripts/activity.py");
-const PY = path.join(STUDIO_ROOT, ".venv/bin/python");
 const SCHEMA = 3; // bump with scripts/activity.py's stored arrays, so old measurements are not read
 export const CACHE_DAYS = 14;
 /** A sheet is for looking at once: kept a day, like stills and clips. */
@@ -67,7 +67,9 @@ export function measure(video: string): string {
   } else {
     console.error(`→ measuring ${path.basename(video)} (once per picture; about half its length for a 1080p short)...`);
     const tmp = `${npz}.tmp-${process.pid}.npz`;
-    execFileSync(PY, [SCRIPT, "extract", video, tmp], { stdio: ["ignore", "ignore", "inherit"] });
+    execFileSync(venvPythonOrExit(STUDIO_ROOT), [SCRIPT, "extract", video, tmp], {
+      stdio: ["ignore", "ignore", "inherit"],
+    });
     execFileSync("mv", [tmp, npz]);
   }
   return npz;
@@ -112,6 +114,6 @@ export function cmdActivity(args: string[]): void {
   }
   if (sheet !== undefined) pass.push("--sheet", sheet);
   const query = heatmap ? ["heatmap", npz] : ["scan", npz, "--toward", toward];
-  execFileSync(PY, [SCRIPT, ...query, "--video", video, ...pass], { stdio: "inherit" });
+  execFileSync(venvPythonOrExit(STUDIO_ROOT), [SCRIPT, ...query, "--video", video, ...pass], { stdio: "inherit" });
   if (sheet !== undefined && existsSync(sheet)) console.error(`→ sheet: ${sheet}`);
 }

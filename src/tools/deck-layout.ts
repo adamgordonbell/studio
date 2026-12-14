@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { callerPath, resolveExample, UsageError } from "../commands/common";
 import { getOutDir } from "../paths";
+import { venvPythonOrExit } from "../lib/python";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -36,7 +37,7 @@ export function cmdDeckLayout(args: string[]): void {
     pyArgs.push("--sheet", sheet);
   }
   try {
-    execFileSync(path.join(STUDIO_ROOT, ".venv/bin/python"), pyArgs, { stdio: "inherit" });
+    execFileSync(venvPythonOrExit(STUDIO_ROOT), pyArgs, { stdio: "inherit" });
   } catch (err) {
     const status = (err as { status?: number }).status;
     process.exit(typeof status === "number" ? status : 1);

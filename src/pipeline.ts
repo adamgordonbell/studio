@@ -735,7 +735,12 @@ function compilePipeline(
 
   // Shots and PiPs in a deck's regions: each entry gets its region's boxes over its window
   attachDeckClips(composition, deckClipsBy);
-  attachRegions(composition, deckRegions, new Set(Object.values(deckClipsBy).flatMap((d) => d.clips.map((c) => c.id))));
+  attachRegions(
+    composition,
+    deckRegions,
+    new Set(Object.values(deckClipsBy).flatMap((d) => d.clips.map((c) => c.id))),
+    Object.fromEntries(Object.keys(deckRegions).map((n) => [n, timeline.videos[n]])),
+  );
   attachDeckOver(composition, deckOvers);
   attachDeckBehind(composition, deckBehinds);
   pipUnderDeck(composition, deckShots);

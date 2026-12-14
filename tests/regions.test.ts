@@ -110,6 +110,40 @@ describe("attachRegions on captions", () => {
   });
 });
 
+describe("captions in a slide region follow the picture", () => {
+  it("sit in the slide's region while the deck is the picture, and at y= while the script has cut to the camera", () => {
+    // the slide with the captions region is current the whole time; the script cuts to the head from 2 s to 4 s
+    const deck: RegionsFile = { fps: 30, keys: [{ f: 0, regions: { captions: box(0.1) } }] };
+    const video = (startMs: number, endMs: number, src: string) => ({
+      startMs,
+      endMs,
+      component: "video",
+      props: { src },
+    });
+    const comp = {
+      layers: [
+        {
+          name: "video",
+          entries: [
+            video(0, 2000, "out/deck-main/main.mp4"),
+            video(2000, 4000, "head.mp4"),
+            video(4000, 6000, "out/deck-main/main.mp4"),
+          ],
+        },
+        {
+          name: "captions",
+          entries: [{ startMs: 0, endMs: 6000, component: "caption", props: { pages: [], pos: "region:captions" } }],
+        },
+      ],
+    } as unknown as Composition;
+    attachRegions(comp, { main: deck }, new Set(), { main: "out/deck-main/main.mp4" });
+    const props = (comp.layers[1].entries[0] as any).props;
+    expect(regionAt(props, 30, 30)?.x).toBe(0.1); // 1 s: the deck
+    expect(regionAt(props, 90, 30)).toBeNull(); // 3 s: the head, so the captions go back to y=
+    expect(regionAt(props, 150, 30)?.x).toBe(0.1); // 5 s: the deck again
+  });
+});
+
 describe("region:* takes a camera hole, never another region", () => {
   // slide 1 (0–1 s) has only a captions <Region>; slide 2 (from 1 s) has the captions and a <Hole>
   const deck: RegionsFile = {

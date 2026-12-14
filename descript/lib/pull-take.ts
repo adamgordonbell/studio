@@ -151,6 +151,28 @@ export function wordTimings(
 }
 
 /**
+ * What studio pull does with <name>.words.json, given the file there now (its text, or null) and Descript's word
+ * timings for the recording: the keep ranges are cut on Descript's words, so the words compile and reconcile map
+ * through them have to be Descript's too. Another transcription of the same recording (a Whisper pass, an older
+ * Descript transcript, another take's words file copied in) puts a word that starts a keep a few ms before it, and
+ * the keep drops it. So the file is kept only when it already holds these words for this recording.
+ */
+export function wordsFileAction(
+  existing: string | null,
+  hash: string,
+  data: ReturnType<typeof wordTimings>,
+): "write" | "keep" | "replace" {
+  if (existing === null) return "write";
+  let have: { hash?: string; data?: unknown };
+  try {
+    have = JSON.parse(existing) as { hash?: string; data?: unknown };
+  } catch {
+    return "replace";
+  }
+  return have.hash === hash && JSON.stringify(have.data) === JSON.stringify(data) ? "keep" : "replace";
+}
+
+/**
  * The cut's text (the kept clips' text as Descript shows it, punctuation and all) as script lines: one sentence
  * each. Descript's own line breaks end a sentence too.
  */

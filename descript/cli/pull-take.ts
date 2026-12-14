@@ -42,6 +42,7 @@ import {
   scriptWithHeader,
   studioYamlWithRecordings,
   wordTimings,
+  wordsFileAction,
   type TimedWord,
 } from "../lib/pull-take.js";
 
@@ -90,8 +91,7 @@ async function main(): Promise<void> {
   // The download cache keeps a copy of every video it fetches and nothing ever trims it (trimAudioCache only
   // looks in audio/). The project has the recordings now, so drop the cache's: a later pull that finds the
   // project's file missing downloads it again.
-  for (const t of tracks)
-    fs.rmSync(path.join(DESCRIPT_CACHE_DIR, `${t.assetGuid}.video`), { force: true });
+  for (const t of tracks) fs.rmSync(path.join(DESCRIPT_CACHE_DIR, `${t.assetGuid}.video`), { force: true });
 
   const keeps = extractKeepsFromComposition(composition);
   const kept = keeps.reduce((sum, k) => sum + (k.sourceEndMs - k.sourceStartMs), 0);
@@ -142,19 +142,20 @@ async function main(): Promise<void> {
   if (!sourceWords) console.warn("  ⚠ Descript has no transcript for this recording: nothing written for word timings");
   else {
     const hash = fileHash(path.join(takeDir, videos[0].file));
-    const have = fs.existsSync(wordsPath)
-      ? (JSON.parse(fs.readFileSync(wordsPath, "utf-8")) as { hash?: string })
-      : null;
-    if (have?.hash === hash)
-      console.log(`  media/${script}/${path.basename(wordsPath)} kept (it is for this recording)`);
+    const data = wordTimings(sourceWords);
+    const action = wordsFileAction(fs.existsSync(wordsPath) ? fs.readFileSync(wordsPath, "utf-8") : null, hash, data);
+    if (action === "keep")
+      console.log(`  media/${script}/${path.basename(wordsPath)} kept (Descript's words for this recording)`);
     else {
-      const data = wordTimings(sourceWords);
       const body = data.map((w) => `    ${JSON.stringify(w)}`).join(",\n");
       fs.writeFileSync(
         wordsPath,
         `{\n  "video": ${JSON.stringify(videos[0].file)},\n  "hash": "${hash}",\n  "data": [\n${body}\n  ]\n}\n`,
       );
-      console.log(`  ${data.length} words → media/${script}/${path.basename(wordsPath)}`);
+      console.log(
+        `  ${data.length} words → media/${script}/${path.basename(wordsPath)}` +
+          (action === "replace" ? " (replaced: the cut is made on Descript's words)" : ""),
+      );
     }
   }
 

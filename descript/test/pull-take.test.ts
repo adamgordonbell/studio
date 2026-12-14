@@ -5,6 +5,7 @@ import {
   scriptWithHeader,
   withoutScaffold,
   wordTimings,
+  wordsFileAction,
   parsePullArgs,
   projectYamlFor,
   scriptWithVideo,
@@ -112,6 +113,19 @@ describe("Descript's transcript", () => {
       { text: "Let's", startMs: 500, endMs: 900, timestampMs: 500, confidence: 1 },
       { text: " go.", startMs: 900, endMs: 1200, timestampMs: 900, confidence: 1 },
     ]);
+  });
+
+  it("replaces a words file for the same recording when its words are not Descript's", () => {
+    const data = wordTimings(words);
+    const file = (hash: string, d: unknown) => JSON.stringify({ video: "head.mp4", hash, data: d });
+    expect(wordsFileAction(null, "h", data)).toBe("write");
+    expect(wordsFileAction(file("h", data), "h", data)).toBe("keep");
+    // the same recording, another transcription (a Whisper pass, another take's words copied in): the cut is
+    // Descript's, so a word that starts a keep has to have Descript's start
+    const other = data.map((w) => ({ ...w, startMs: w.startMs - 80 }));
+    expect(wordsFileAction(file("h", other), "h", data)).toBe("replace");
+    expect(wordsFileAction(file("old", data), "h", data)).toBe("replace");
+    expect(wordsFileAction("not json", "h", data)).toBe("replace");
   });
 
   it("drafts a sentence a line, only into a script with no words yet", () => {

@@ -100,10 +100,14 @@ export function applyMattes(
      *  pixels to decode), when there is one */
     readFrom?: (src: string) => string | undefined;
     log?: (s: string) => void;
+    /** more composition-time windows that need the person matte of whatever recording is on screen (a deck hole
+     *  drawn as a cut-out, src/compositor/cutout.ts) */
+    extraPerson?: [number, number][];
   },
 ): Composition {
   composition = blurBackdropsBehind(composition);
   const windows = behindWindows(composition);
+  if (o.extraPerson?.length) windows.person = [...(windows.person ?? []), ...o.extraPerson];
   // a camera move with depth needs the person matte too (src/parallax.ts)
   const depth = depthWindows(composition);
   if (depth.length) windows.person = [...(windows.person ?? []), ...depth];

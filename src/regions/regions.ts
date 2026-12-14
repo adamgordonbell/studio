@@ -22,12 +22,34 @@ export interface RegionBox {
   /** a <Clip>'s region: the file the slide wants played in it (a path in the project), and whether it loops */
   src?: string;
   loop?: boolean;
+  /** a hole drawn as a cut-out (<Hole cutout>): above this fraction of the box's height only the person shows (the
+   *  recording through its person matte), below it the whole picture. 1 = the person alone (green screen) */
+  cut?: number;
 }
 export type RegionMap = Record<string, RegionBox>;
 /** <name>.regions.json: the regions from frame f on, at each frame where any changed. */
 export interface RegionsFile {
   fps: number;
   keys: { f: number; regions: RegionMap }[];
+}
+
+/** Composition-time windows where some region of some deck is drawn as a cut-out (box.cut > 0). */
+export function holeCutWindows(decks: Record<string, RegionsFile>): [number, number][] {
+  const out: [number, number][] = [];
+  for (const d of Object.values(decks)) {
+    let from: number | undefined;
+    for (const k of d.keys) {
+      const ms = (k.f / d.fps) * 1000;
+      const cut = Object.values(k.regions).some((b) => (b.cut ?? 0) > 0);
+      if (cut && from === undefined) from = ms;
+      else if (!cut && from !== undefined) {
+        out.push([from, ms]);
+        from = undefined;
+      }
+    }
+    if (from !== undefined) out.push([from, Number.MAX_SAFE_INTEGER]);
+  }
+  return out;
 }
 
 /** Where a deck video's regions go: deck.mp4 → deck.regions.json. */

@@ -149,6 +149,9 @@ export const CLOCK = `(() => {
         const bl = k(blur * (b.width / el.offsetWidth || 1) / W);
         if (bl > 0) box.b = bl;
         if (el.dataset.studioFit === 'frame') box.fit = 'frame';
+        // a hole drawn as a cut-out (<Hole cutout>): the line above which only the person shows, a fraction of the box
+        const cut = parseFloat(getComputedStyle(el).getPropertyValue('--studio-cut'));
+        if (cut > 0.001) box.cut = k(Math.min(1, cut));
         const mix = getComputedStyle(el).mixBlendMode;
         if (mix && mix !== 'normal') box.m = mix;
         // a <Clip>: the file it wants played in this region

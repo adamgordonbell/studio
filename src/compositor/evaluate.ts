@@ -73,6 +73,7 @@ import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout, translate, t
 import { incomingMotion, inWindow, outgoingMotion, switchVelocity } from "./switch-geometry";
 import { isSmearType, smearEffect, smearPlace } from "./whip";
 import { mouthAt, type MouthTrack } from "./mouth";
+import { cutHoles } from "./cutout";
 import { insertOccluders } from "./occlude";
 import { parallaxOps } from "./parallax";
 import type { CameraDepth } from "./video-geometry";
@@ -1281,7 +1282,9 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
         .map((o) => ({ ...o, decodeOnly: true })),
       ...ops.slice(coveredBelow),
     ];
-  return { frame, tMs: r3(frameToMs(frame, fps)), ops: insertOccluders(ops, composition, ctx) };
+  // a deck hole drawn as a cut-out: the camera there is its person over the slide (./cutout.ts)
+  const occluded = insertOccluders(ops, composition, ctx);
+  return { frame, tMs: r3(frameToMs(frame, fps)), ops: cutHoles(occluded, composition, frame, fps, ctx) };
 }
 
 /** The draw list for the output frame at composition time `tMs` (the frame nearest it). */

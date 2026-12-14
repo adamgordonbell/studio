@@ -66,11 +66,23 @@ export const usesOver = (entry: string, buildDir?: string) =>
 /** The over pass's video beside the deck's: deck.mp4 → deck.over.webm */
 export const overFileFor = (video: string) => video.replace(/\.mp4$/, "") + ".over.webm";
 
+/** Whether a deck draws anything behind the person in its hole: a Behind (or a component built on it), or
+ *  data-studio-behind. */
+export const usesBehind = (entry: string, buildDir?: string) =>
+  (bundles(buildDir, ["Behind"]) ?? deckMentions(entry, marker("Behind", ""))) ||
+  deckMentions(entry, /data-studio-behind/);
+
+/** The behind pass's video beside the deck's: deck.mp4 → deck.behind.webm */
+export const behindFileFor = (video: string) => video.replace(/\.mp4$/, "") + ".behind.webm";
+
 /** The over layer sits above region shots (2) and list panels (5), below captions (7) and the PiP (9). */
 export const OVER_Z = 6;
 /** A PiP that fills one of the deck's regions is part of the slide: it sits with the region shots (2), under
  * Studio's own graphics (img 3, overlays 4, list panels 5) and the over pass (layRegionPips). */
 export const REGION_PIP_Z = 2.5;
+/** The behind pass sits just above the camera in its hole (2.5) and is marked behind the person, so the person is
+ *  drawn again over it (src/compositor/occlude.ts); region shots (2) are under it too, Studio's graphics over it. */
+export const BEHIND_Z = 2.6;
 
 /**
  * Put each deck's over pass on top of the videos that fill its regions: one `deck-over` entry per stretch where
@@ -79,6 +91,22 @@ export const REGION_PIP_Z = 2.5;
  * `overs`: the deck's video path (as the video entries name it) → its over pass's path.
  */
 export function attachDeckOver(composition: Composition, overs: Record<string, string>): void {
+  attachDeckPass(composition, overs, { name: "deck-over", zIndex: OVER_Z });
+}
+
+/**
+ * The deck's behind pass (<Behind>), laid like the over pass but just above the camera in its hole, and marked
+ * `behind: ["person"]`, so the camera's person is drawn again over it.
+ */
+export function attachDeckBehind(composition: Composition, behinds: Record<string, string>): void {
+  attachDeckPass(composition, behinds, { name: "deck-behind", zIndex: BEHIND_Z, behind: ["person"] });
+}
+
+function attachDeckPass(
+  composition: Composition,
+  overs: Record<string, string>,
+  o: { name: string; zIndex: number; behind?: string[] },
+): void {
   if (!Object.keys(overs).length) return;
   const video = composition.layers.find((l) => l.name === "video");
   if (!video) return;
@@ -98,11 +126,21 @@ export function attachDeckOver(composition: Composition, overs: Record<string, s
       startMs: all[i].startMs,
       endMs,
       component: "deck-over",
-      props: { src: over, fromMs: all[i].startMs, durMs: endMs - all[i].startMs, fadeInMs, fadeOutMs },
+      props: {
+        src: over,
+        fromMs: all[i].startMs,
+        durMs: endMs - all[i].startMs,
+        fadeInMs,
+        fadeOutMs,
+        ...(o.behind ? { behind: o.behind } : {}),
+      },
     });
     i = j;
   }
-  if (entries.length) composition.layers.push({ name: "deck-over", zIndex: OVER_Z, entries });
+  if (entries.length) {
+    composition.layers.push({ name: o.name, zIndex: o.zIndex, entries });
+    composition.layers.sort((a, b) => a.zIndex - b.zIndex);
+  }
 }
 
 /**

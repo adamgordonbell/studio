@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { getDeckCacheDir } from "../paths";
 import type { FlatAction } from "../types/timeline";
 import { buildDirFor, deckHashes, deckRenderState, deckSlides, sameDeckRender, type DeckRenderState } from "./hash";
-import { overFileFor } from "./over";
+import { behindFileFor, overFileFor } from "./over";
 
 export interface DeckClick {
   atMs: number;
@@ -259,9 +259,14 @@ function materialize(o: MaterializeOptions, entry: string): string {
   const state = deckRenderState(entry, scale === 1 ? o : { ...o, width: o.width * scale, height: o.height * scale });
   // a deck that draws over Studio's videos (<Over>) has that alone, with alpha, beside its video
   const over = overFileFor(video);
+  const behind = behindFileFor(video);
   if (existsSync(video) && existsSync(statePath)) {
-    const old = JSON.parse(readFileSync(statePath, "utf-8")) as Partial<DeckRenderState> & { over?: boolean };
-    if (sameDeckRender(old, state) && (!old.over || existsSync(over))) return video;
+    const old = JSON.parse(readFileSync(statePath, "utf-8")) as Partial<DeckRenderState> & {
+      over?: boolean;
+      behind?: boolean;
+    };
+    if (sameDeckRender(old, state) && (!old.over || existsSync(over)) && (!old.behind || existsSync(behind)))
+      return video;
   }
 
   const clicksPath = path.join(dir, "clicks.json");
@@ -288,6 +293,9 @@ function materialize(o: MaterializeOptions, entry: string): string {
   execFileSync("npx", args, { stdio: "inherit", env });
   // the per-slide hashes ride along for `render --changed` (src/render/built.ts)
   const hashes = deckHashes(entry, buildDirFor(cacheDir, entry));
-  writeFileSync(statePath, JSON.stringify({ ...state, ...hashes, over: existsSync(over) }, null, 2));
+  writeFileSync(
+    statePath,
+    JSON.stringify({ ...state, ...hashes, over: existsSync(over), behind: existsSync(behind) }, null, 2),
+  );
   return video;
 }

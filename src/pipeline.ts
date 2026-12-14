@@ -47,12 +47,12 @@ import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materi
 import { deckSlides } from "./deck/hash";
 import { deckSceneDefaults } from "./deck/scene-defaults";
 import { deckSfx } from "./deck/sfx";
-import { attachDeckOver, layRegionPips, overFileFor } from "./deck/over";
+import { attachDeckBehind, attachDeckOver, behindFileFor, layRegionPips, overFileFor } from "./deck/over";
 import { attachDeckClips, clipsIn, type PlacedClip } from "./deck/clip";
 
 /** `shot <deck>` sits above the PiP (9), below the mask (10). */
 const DECK_SHOT_Z = 9.5;
-import { attachRegions, regionsFileFor, type RegionsFile } from "./regions/regions";
+import { attachRegions, holeCutWindows, regionsFileFor, type RegionsFile } from "./regions/regions";
 import { materializeGraphics } from "./graphic/materialize";
 import { span } from "./lib/trace";
 import { themePresets } from "./theme-dirs";
@@ -430,6 +430,8 @@ function compilePipeline(
   const deckRegions: Record<string, RegionsFile> = {};
   // deck video (as the video entries name it) → its over pass, for decks that draw over their regions' videos
   const deckOvers: Record<string, string> = {};
+  // deck video → its behind pass (<Behind>), for decks that draw behind the person in a hole
+  const deckBehinds: Record<string, string> = {};
   // deck video → the clips its slides declare (<Clip src=…>), which Studio plays in their regions
   const deckClipsBy: Record<string, { regions: RegionsFile; clips: PlacedClip[] }> = {};
   if (
@@ -512,6 +514,8 @@ function compilePipeline(
       }
       const over = overFileFor(video);
       if (existsSync(over)) deckOvers[timeline.videos[name]] = toPublicPath(projectDir, over);
+      const behind = behindFileFor(video);
+      if (existsSync(behind)) deckBehinds[timeline.videos[name]] = toPublicPath(projectDir, behind);
     }
   }
 
@@ -713,8 +717,25 @@ function compilePipeline(
   attachDeckClips(composition, deckClipsBy);
   attachRegions(composition, deckRegions, new Set(Object.values(deckClipsBy).flatMap((d) => d.clips.map((c) => c.id))));
   attachDeckOver(composition, deckOvers);
+  attachDeckBehind(composition, deckBehinds);
   pipUnderDeck(composition, deckShots);
   layRegionPips(composition);
+  // The deck's behind pass and its cut-out holes need the person matte of the camera in the hole. They are only
+  // known now (the deck is materialized, its regions attached), after the matte pass above: run it again for them
+  // (made mattes are cached, so the first pass's are not made twice).
+  const cutWindows = holeCutWindows(deckRegions);
+  if (Object.keys(deckBehinds).length || cutWindows.length)
+    composition = span("person matte (deck)", () =>
+      applyMattes(composition, {
+        projectDir,
+        outDir,
+        readFrom: (src) => ensureProxies([src], projectDir, outDir)[src],
+        extraPerson: cutWindows,
+        log: (s) => {
+          console.log(s);
+        },
+      }),
+    );
   if (deckShots.length) {
     const entries = deckShots.map(({ deck, ...e }) => {
       const over = deckOvers[timeline.videos[deck]];

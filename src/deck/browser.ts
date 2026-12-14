@@ -5,7 +5,7 @@ import { chromium, type Page } from "playwright";
 import fs from "node:fs";
 import { CLOCK, type Busy, type DeckWindow } from "./clock";
 import type { DeckClick } from "./materialize";
-import { overFrame } from "./segments";
+import { behindFrame, overFrame } from "./segments";
 import type { RegionMap } from "../regions/regions";
 
 // A browser on the deck, driven by the virtual clock
@@ -57,8 +57,14 @@ const OVER_CSS =
   "* { visibility: hidden !important; } [data-studio-over], [data-studio-over] * { visibility: visible !important; } " +
   // the root's background paints the whole canvas even when the root is hidden, and body's moves up to it
   "html, body { background: transparent !important; }";
-/** The slide's page, in a deck with over content: that content is left to the over page, so nothing translucent paints twice. */
-const UNDER_CSS = "[data-studio-over], [data-studio-over] * { visibility: hidden !important; }";
+/** The behind page: the same as the over page, for what's marked <Behind> (drawn behind the person in a hole). */
+const BEHIND_CSS =
+  "* { visibility: hidden !important; } [data-studio-behind], [data-studio-behind] * { visibility: visible !important; } " +
+  "html, body { background: transparent !important; }";
+/** The slide's page, in a deck with over or behind content: that content is left to its own page, so nothing
+ *  translucent paints twice. */
+const UNDER_CSS =
+  "[data-studio-over], [data-studio-over] *, [data-studio-behind], [data-studio-behind] * { visibility: hidden !important; }";
 /** A region's look (outline, fill, label) is for previewing the deck alone; in a render it's a bare hole, so a
  *  frame where Studio's video isn't in it yet (a slide fading out under the next) shows the slide. */
 const REGION_CSS =
@@ -77,6 +83,8 @@ export interface OpenDeckOptions {
   scale?: number;
   query: string;
   withOver: boolean;
+  /** the deck has <Behind> content: a third page captures it alone (behindFrame) */
+  withBehind?: boolean;
 }
 
 /** Open the deck in a browser on the virtual clock, check every click fits it, and hand back the controls. */
@@ -89,6 +97,7 @@ export async function openDeck({
   scale = 1,
   query,
   withOver,
+  withBehind = false,
 }: OpenDeckOptions): Promise<Live> {
   // Animations on the main thread. Chrome runs transform, opacity and filter animations on its compositor thread,
   // and a screenshot could be taken before that thread had taken up an animation this clock had just paused and
@@ -96,7 +105,8 @@ export async function openDeck({
   // transition starts (a panel flashing in for one frame before sliding in). Which frames, changed run to run.
   const browser = await chromium.launch({ args: ["--disable-threaded-animation"] });
   // One page of the deck on the virtual clock. `over`: the page that shows only the over content.
-  const open = async (over: boolean) => {
+  const open = async (mode: "slide" | "over" | "behind") => {
+    const over = mode !== "slide";
     const page: Page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: scale });
     const pageErrors: string[] = [];
     page.on("console", (m) => {
@@ -112,7 +122,7 @@ export async function openDeck({
     await page.addStyleTag({
       content:
         "#slidev-goto-dialog { display: none !important; } " +
-        (over ? OVER_CSS : withOver ? UNDER_CSS : "") +
+        (mode === "over" ? OVER_CSS : mode === "behind" ? BEHIND_CSS : withOver || withBehind ? UNDER_CSS : "") +
         REGION_CSS,
     });
     const advance = (ms: number) => page.evaluate((ms) => (window as unknown as DeckWindow).__vt.advance(ms), ms);
@@ -217,13 +227,15 @@ export async function openDeck({
     };
   };
   // the over page goes through everything the slide's page does, at the same clock times
-  const [under, over] = await Promise.all([open(false), ...(withOver ? [open(true)] : [])]).catch(
-    async (e: unknown) => {
-      await browser.close();
-      throw e;
-    },
-  );
-  const pages = over ? [under, over] : [under];
+  const [under, over, behind] = await Promise.all([
+    open("slide"),
+    withOver ? open("over") : undefined,
+    withBehind ? open("behind") : undefined,
+  ]).catch(async (e: unknown) => {
+    await browser.close();
+    throw e;
+  });
+  const pages = [under, ...(over ? [over] : []), ...(behind ? [behind] : [])];
   const each = async (f: (p: typeof under) => Promise<unknown>) => {
     await Promise.all(pages.map(f));
   };
@@ -242,7 +254,11 @@ export async function openDeck({
     // the two pages run the same deck on the same clock: the slide's page speaks for both
     busy: () => under.page.evaluate(() => (window as unknown as DeckWindow).__vt.busy()),
     shot: async (file) => {
-      await Promise.all([under.grab(file), ...(over ? [over.grab(overFrame(file))] : [])]);
+      await Promise.all([
+        under.grab(file),
+        ...(over ? [over.grab(overFrame(file))] : []),
+        ...(behind ? [behind.grab(behindFrame(file))] : []),
+      ]);
     },
     marks: () =>
       under.page.evaluate(() => ({

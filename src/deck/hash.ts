@@ -353,8 +353,19 @@ export function segmentKeyBase(
   query: string,
   fps: number,
   over = false,
+  behind = false,
 ): string {
-  return JSON.stringify([CAPTURE_VERSION, hashes?.global, width, height, query, fps, over]);
+  // a deck with a behind pass (<Behind>) keys apart; one without keys as it always did
+  return JSON.stringify([
+    CAPTURE_VERSION,
+    hashes?.global,
+    width,
+    height,
+    query,
+    fps,
+    over,
+    ...(behind ? ["behind"] : []),
+  ]);
 }
 
 /**

@@ -46,7 +46,7 @@ import type { Busy } from "./clock";
 import { chunkEncoder, concatList, joinChunks, videoLayers } from "./encode";
 import { buildName, buildsDir, deckHashes, segmentKey, segmentKeyBase } from "./hash";
 import type { DeckClick } from "./materialize";
-import { overFileFor, usesOver, usesRegions } from "./over";
+import { behindFileFor, overFileFor, usesBehind, usesOver, usesRegions } from "./over";
 import {
   frameName,
   planSegments,
@@ -124,6 +124,8 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
   const build = own ? buildDeck(entry, cacheDir) : undefined;
   const withOver = usesOver(entry, build);
   const overOut = overFileFor(out);
+  const withBehind = usesBehind(entry, build);
+  const behindOut = behindFileFor(out);
   const keep = o.keepFrames;
   const durationMs = o.durationMs ?? clicks.at(-1)!.atMs + 3000;
   const totalFrames = Math.round((durationMs / 1000) * fps);
@@ -135,7 +137,7 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
   // Open the deck in a browser; it is served once, whichever worker asks first.
   const launch = async (): Promise<Live> => {
     served ??= o.url ? Promise.resolve(o.url) : serve(build!).then((sv) => ((server = sv), sv.url));
-    return openDeck({ url: await served, entry, clicks, width: W, height: H, scale: S, query, withOver });
+    return openDeck({ url: await served, entry, clicks, width: W, height: H, scale: S, query, withOver, withBehind });
   };
 
   const { segs, warnings } = planSegments(clicks, fps, totalFrames);
@@ -143,9 +145,9 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
   const hashes = own ? deckHashes(entry, build) : undefined;
   const withRegions = usesRegions(entry, build);
   const cacheRoot = hashes && o.cache !== false ? segmentsDir(cacheDir) : undefined;
-  const base = segmentKeyBase(hashes, W * S, H * S, query, fps, withOver);
+  const base = segmentKeyBase(hashes, W * S, H * S, query, fps, withOver, withBehind);
 
-  const layers = videoLayers(out, overOut, fps, withOver);
+  const layers = videoLayers(out, overOut, fps, withOver, withBehind ? behindOut : undefined);
   const encoder = chunkEncoder(fps);
   /** the video opens on a slide other than the deck's first: it arrives there on the record */
   const arrives = segs.length > 0 && segs[0].click.slide !== 1;
@@ -301,6 +303,7 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
     if (cacheRoot) fs.writeFileSync(usedFileFor(layer.video), JSON.stringify(use));
   }
   if (!withOver) for (const f of [overOut, usedFileFor(overOut)]) fs.rmSync(f, { force: true });
+  if (!withBehind) for (const f of [behindOut, usedFileFor(behindOut)]) fs.rmSync(f, { force: true });
   const regionsPath = regionsFileFor(out);
   if (withRegions) fs.writeFileSync(regionsPath, JSON.stringify(regionsFile(segs, fps)));
   else fs.rmSync(regionsPath, { force: true });
@@ -308,7 +311,7 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
   console.log(
     `${segs.length} segments: ${reused} cached, ${segs.length - reused} rendered (${rendered} frames` +
       (rendered ? `, ${(renderMs / rendered).toFixed(0)} ms/frame` : "") +
-      `), ${(renderMs / 1000).toFixed(1)} s capture, ${((Date.now() - encodeStarted) / 1000).toFixed(1)} s encode (${encoder.encoded()} of ${chunksOf.flat().length} chunks) → ${out}${withOver ? ` + ${path.basename(overOut)}` : ""}`,
+      `), ${(renderMs / 1000).toFixed(1)} s capture, ${((Date.now() - encodeStarted) / 1000).toFixed(1)} s encode (${encoder.encoded()} of ${chunksOf.flat().length} chunks) → ${out}${withOver ? ` + ${path.basename(overOut)}` : ""}${withBehind ? ` + ${path.basename(behindOut)}` : ""}`,
   );
   if (!keep) fs.rmSync(dir, { recursive: true });
 }

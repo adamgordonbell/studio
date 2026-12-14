@@ -13,7 +13,9 @@ setup:
 # The Python side (scripts/*.py: face detection, masks, lip sync, frame use): a venv at .venv
 # Python 3.12: MediaPipe has no wheel for Intel Macs on 3.13 (requirements.txt). uv fetches a 3.12 when there is
 # none; without uv, python3.12 has to be installed. Ends by importing every package, so a venv that is missing
-# one fails here and not in the middle of a compile.
+# one fails here and not in the middle of a compile. The import reaches the submodules the scripts load too:
+# macOS checks each new native library the first time it loads (XProtect), about a minute for scipy.signal
+# alone on an M5 Pro, and that wait belongs here, not in the first `motion lipsync` (85 s against 6 s warm).
 setup-python:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -25,7 +27,7 @@ setup-python:
       "$py" -m venv --clear .venv
       .venv/bin/pip install -q -r requirements.txt
     fi
-    .venv/bin/python -c "import cv2, mediapipe, numpy, PIL, scipy; print('setup-python: .venv ready (Python', __import__('sys').version.split()[0] + ', mediapipe', mediapipe.__version__ + ')')"
+    .venv/bin/python -c "import cv2, mediapipe, mediapipe.tasks.python.vision, numpy, PIL, scipy, scipy.io, scipy.ndimage, scipy.signal, scipy.sparse; print('setup-python: .venv ready (Python', __import__('sys').version.split()[0] + ', mediapipe', mediapipe.__version__ + ')')"
 
 typecheck:
     npx tsc --noEmit

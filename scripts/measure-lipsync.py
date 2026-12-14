@@ -67,10 +67,73 @@ LOCATE_W = 1920     # ...found on the frame scaled to this width (or the file's 
 FOLLOW_MARGIN = 2.6  # follow mode: crop side in face heights (a detector box is shorter than the landmarks' face)
 MIN_TREND_EVENTS = 15
 MIN_TREND_SPAN_S = 30
+SEEK_JOBS = 6       # single-frame seeks run at once (each its own ffmpeg, decoding 4K from the keyframe before it)
+LANDMARK_JOBS = 4   # landmark models reading the crop's frames at once (each frame on its own, so the same result)
+AHEAD = 64          # frames handed to the landmark models before the oldest is collected
 
 
 def log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
+
+
+def grab_frames(video: Path, times: list[float], dw: int, dh: int):
+    """(t, the frame at t scaled to dw x dh as RGB bytes, or None) for each time, in order. Each is a seek of its
+    own; SEEK_JOBS of them run at once, and no more than that are held ahead of the caller."""
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(t: float) -> bytes | None:
+        buf = subprocess.run(
+            ["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1",
+             "-vf", f"scale={dw}:{dh}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+        return buf if len(buf) == dw * dh * 3 else None
+
+    with ThreadPoolExecutor(SEEK_JOBS) as ex:
+        pending: deque = deque()
+        it = iter(times)
+        for t in it:
+            pending.append((t, ex.submit(one, t)))
+            if len(pending) >= SEEK_JOBS:
+                break
+        while pending:
+            t, fut = pending.popleft()
+            nxt = next(it, None)
+            if nxt is not None:
+                pending.append((nxt, ex.submit(one, nxt)))
+            yield t, fut.result()
+
+
+def detect_landmarks_in_order(frames, make):
+    """The landmark result for each RGB frame of an iterable, in order, from LANDMARK_JOBS models at once (one per
+    thread, made by make()). IMAGE mode reads every frame on its own, so this is the same as one model in turn."""
+    import threading
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    import mediapipe as mp
+
+    local, made, lock = threading.local(), [], threading.Lock()
+
+    def one(frame):
+        lm = getattr(local, "lm", None)
+        if lm is None:
+            lm = local.lm = make()
+            with lock:
+                made.append(lm)
+        return lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=frame))
+
+    try:
+        with ThreadPoolExecutor(LANDMARK_JOBS) as ex:
+            pending: deque = deque()
+            for frame in frames:
+                pending.append(ex.submit(one, frame))
+                if len(pending) >= AHEAD:
+                    yield pending.popleft().result()
+            while pending:
+                yield pending.popleft().result()
+    finally:
+        for lm in made:
+            lm.close()
 
 
 def probe(video: Path) -> tuple[int, int, float]:
@@ -103,14 +166,15 @@ def landmark_samples(video: Path, w: int, h: int, dur: float) -> list[tuple[floa
     dw = 640
     dh = round(h * dw / w / 2) * 2
     out: list[tuple[float, tuple[float, float, float] | None]] = []
+    times = []
+    t = min(5.0, dur / 2)
+    while t < dur:
+        times.append(t)
+        t += 20
     with FaceLandmarker.create_from_options(FaceLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=str(MODEL_PATH)), running_mode=RunningMode.IMAGE)) as lm:
-        t = min(5.0, dur / 2)
-        while t < dur:
-            buf = subprocess.run(
-                ["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1",
-                 "-vf", f"scale={dw}:{dh}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
-            if len(buf) == dw * dh * 3:
+        for t, buf in grab_frames(video, times, dw, dh):
+            if buf is not None:
                 img = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.frombuffer(buf, np.uint8).reshape(dh, dw, 3).copy())
                 res = lm.detect(img)
                 if res.face_landmarks:
@@ -119,7 +183,6 @@ def landmark_samples(video: Path, w: int, h: int, dur: float) -> list[tuple[floa
                     out.append((t, ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, max(ys) - min(ys))))
                 else:
                     out.append((t, None))
-            t += 20
     return out
 
 
@@ -265,20 +328,20 @@ def locate_faces(video: Path, w: int, h: int, ranges: list[tuple[float, float]],
             base_options=BaseOptions(model_asset_path=str(DETECT_MODEL_PATH)), running_mode=RunningMode.IMAGE,
             min_detection_confidence=0.5)) as det:
         if fps < 0.5:  # a sparse look: seek to each sample rather than decode the whole file
+            times = []
             for lo, hi in ranges:
                 t = lo + 0.5 / fps
                 while t < hi:
-                    buf = subprocess.run(
-                        ["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1",
-                         "-vf", f"scale={dw}:{dh}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
-                    b = pick_face(detect_boxes(det, np.frombuffer(buf, np.uint8).reshape(dh, dw, 3))) if len(buf) == dw * dh * 3 else None
-                    out.append((t, (b[0] * k, b[1] * k, b[2] * k) if b else None))
+                    times.append(t)
                     t += 1 / fps
+            for t, buf in grab_frames(video, times, dw, dh):
+                b = pick_face(detect_boxes(det, np.frombuffer(buf, np.uint8).reshape(dh, dw, 3))) if buf is not None else None
+                out.append((t, (b[0] * k, b[1] * k, b[2] * k) if b else None))
             return out
         for lo, hi in ranges:
-            # the fps filter picks the frame nearest each sample time
+            # the fps filter picks the frame nearest each sample time (software decode, as in lip_gaps)
             proc = subprocess.Popen(
-                ["ffmpeg", "-v", "error", "-hwaccel", "auto", "-ss", f"{lo:.3f}", "-t", f"{hi - lo:.3f}", "-i", str(video), "-an",
+                ["ffmpeg", "-v", "error", "-ss", f"{lo:.3f}", "-t", f"{hi - lo:.3f}", "-i", str(video), "-an",
                  "-vf", f"fps={fps},scale={dw}:{dh}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                 stdout=subprocess.PIPE)
             i = 0
@@ -301,7 +364,6 @@ def lip_gaps(video: Path, box: tuple[float, float, float] | None, w: int, h: int
     raw pipe would lose. -copyts and a 1/90000 encoder clock keep those timestamps exact: without them a seek
     restarts the clock, and the encoder rounds every frame onto its frame-rate grid (up to 17 ms off)."""
     import cv2
-    import mediapipe as mp
     from mediapipe.tasks.python import BaseOptions
     from mediapipe.tasks.python.vision import FaceLandmarker, FaceLandmarkerOptions, RunningMode
 
@@ -314,37 +376,46 @@ def lip_gaps(video: Path, box: tuple[float, float, float] | None, w: int, h: int
         y = int(min(max(cy * h - side / 2, 0), h - side))
     crop = work / "face.mkv"
     seek = ["-ss", f"{window[0]:.3f}", "-t", f"{window[1] - window[0]:.3f}"] if window else []
+    # software decode: VideoToolbox (-hwaccel) decodes the same pixels but 3x slower here, the 4K frames copied
+    # back for the crop (4.7 s against 1.5 s for a 33 s 4K take on an M5 Pro; grade-whiten.py found the same)
     subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-hwaccel", "auto", *seek, "-copyts", "-i", str(video), "-an",
+        ["ffmpeg", "-v", "error", "-y", *seek, "-copyts", "-i", str(video), "-an",
          "-vf", f"crop={side}:{side}:{x}:{y},scale={CROP_PX}:{CROP_PX}", "-fps_mode", "passthrough",
          "-enc_time_base", "1:90000", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", str(crop)], check=True)
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time",
                           "-of", "csv=p=0", str(crop)], capture_output=True, text=True, check=True).stdout
     pts = np.array(sorted(float(v.strip(",")) for v in out.split() if v.strip(","))) * 1000
 
+    def frames():
+        cap = cv2.VideoCapture(str(crop))
+        try:
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    return
+                yield cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        finally:
+            cap.release()
+
+    def make():
+        return FaceLandmarker.create_from_options(FaceLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(MODEL_PATH)), running_mode=RunningMode.IMAGE))
+
     gaps = []
-    cap = cv2.VideoCapture(str(crop))
-    with FaceLandmarker.create_from_options(FaceLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=str(MODEL_PATH)), running_mode=RunningMode.IMAGE)) as lm:
-        while True:
-            ok, frame = cap.read()
-            if not ok:
-                break
-            img = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-            # each frame on its own: VIDEO mode smooths the landmarks across frames, which blurs a 2-frame
-            # closure into the frames after it (half the lip events were lost, and the rest read late)
-            res = lm.detect(img)
-            if res.face_landmarks:
-                p = res.face_landmarks[0]
-                # 13 / 14 = inner upper / lower lip centre; 10 / 152 = forehead top / chin
-                gaps.append((p[14].y - p[13].y) / (p[152].y - p[10].y))
-                if geometry is not None:
-                    geometry.append(((p[10].x + p[152].x) / 2, (p[10].y + p[152].y) / 2, p[152].y - p[10].y))
-            else:
-                gaps.append(np.nan)
-                if geometry is not None:
-                    geometry.append(None)
-    cap.release()
+    # each frame on its own (IMAGE mode): VIDEO mode smooths the landmarks across frames, which blurs a 2-frame
+    # closure into the frames after it (half the lip events were lost, and the rest read late). That also lets
+    # several models read the frames at once.
+    for res in detect_landmarks_in_order(frames(), make):
+        if res.face_landmarks:
+            p = res.face_landmarks[0]
+            # 13 / 14 = inner upper / lower lip centre; 10 / 152 = forehead top / chin
+            gaps.append((p[14].y - p[13].y) / (p[152].y - p[10].y))
+            if geometry is not None:
+                geometry.append(((p[10].x + p[152].x) / 2, (p[10].y + p[152].y) / 2, p[152].y - p[10].y))
+        else:
+            gaps.append(np.nan)
+            if geometry is not None:
+                geometry.append(None)
     n = min(len(gaps), len(pts))
     return pts[:n], np.array(gaps[:n])
 

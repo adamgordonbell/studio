@@ -5,7 +5,7 @@
 // (src/compositor/occlude.ts). Nothing happens for a composition that marks nothing behind.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { isDeckSrc } from "./deck/materialize";
+import { isDeckSrc, isDeckVideo } from "./deck/materialize";
 import { depthWindows } from "./parallax";
 import { sharedOutDir, toPublicPath } from "./paths";
 import { ensureMatte, matteQualityFor, MatteUnavailableError } from "./tools/matte";
@@ -63,7 +63,7 @@ export function sourceRangesUnder(
       const p = e.props as Props;
       const src = p.src as string | undefined;
       const from = (p.startMs ?? p.sourceStartMs) as number | undefined;
-      if (!src || isDeckSrc(src) || typeof from !== "number") continue;
+      if (!src || isDeckSrc(src) || isDeckVideo(src) || typeof from !== "number") continue;
       const at = (p.atMs as number | undefined) ?? e.startMs;
       for (const [a, b] of windows) {
         const lo = Math.max(a, e.startMs);

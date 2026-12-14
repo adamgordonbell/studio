@@ -10,6 +10,7 @@ import { evaluateFrame } from "../src/compositor/evaluate";
 import { matteFrameAt, type MatteIndex } from "../src/compositor/matte";
 import { behindOf } from "../src/compiler/resolve";
 import { behindWindows, blurBackdropsBehind, sourceRangesUnder, stampMattes } from "../src/layers";
+import { isDeckVideo } from "../src/deck/materialize";
 import { atQuality, loadMattes, matteQualityFor, mergeRanges, missingRanges } from "../src/tools/matte";
 import type { Composition, Layer } from "../src/types/composition";
 import type { DrawOp, OccluderOp, Op, Sources } from "../src/compositor/types";
@@ -197,6 +198,32 @@ describe("compile: what to analyse, and stamping", () => {
         [505_000, 506_000], // the PiP: 5 s into its entry, which plays from 500 s
       ],
     });
+  });
+  it("a deck's own rendered video under the window is never matted (it is slides, not a person)", () => {
+    const d = comp([
+      {
+        name: "video",
+        zIndex: 0,
+        entries: [
+          { startMs: 0, endMs: 10_000, component: "video", props: { src: "out/deck-main/main.mp4", sourceStartMs: 0 } },
+          {
+            startMs: 0,
+            endMs: 10_000,
+            component: "video",
+            props: { src: "out/deck-main@2x/main.mp4", sourceStartMs: 0 },
+          },
+          {
+            startMs: 0,
+            endMs: 10_000,
+            component: "video",
+            props: { src: "media/deck-tour/head.mp4", sourceStartMs: 0 },
+          },
+        ],
+      },
+    ]);
+    expect(sourceRangesUnder(d, [[0, 1000]])).toEqual({ "media/deck-tour/head.mp4": [[0, 1000]] });
+    expect(isDeckVideo("out/deck-main/main.mp4")).toBe(true);
+    expect(isDeckVideo("out/deck-main/other.mp4")).toBe(false);
   });
   it("the old cutout's bg=blur entries are behind the person; one that says otherwise keeps it", () => {
     const b = blurBackdropsBehind(

@@ -24,6 +24,9 @@ export interface DeckClick {
 }
 
 export const isDeckSrc = (src: string): boolean => path.extname(src).toLowerCase() === ".md";
+/** A deck's materialized video (out/deck-<name>[@2x]/<name>.mp4), which the video entries name once it is made. */
+export const isDeckVideo = (src: string): boolean =>
+  /(^|\/)deck-([^/@]+)(@[\d.]+x)?\/\2\.mp4$/.test(src.replaceAll("\\", "/"));
 
 const fmt = (ms: number) => {
   const s = ms / 1000;

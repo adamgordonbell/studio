@@ -46,6 +46,7 @@ import {
   PAD_MS,
   readMatteIndex,
 } from "./matte";
+import { depthIndexFile, depthWants, DepthUnavailableError, ensureDepthVideo, readDepthIndex } from "./depth-video";
 
 /** The longest stretch of footage analysed under one hold of the lock: about a minute of wall time on this Mac. */
 export const MAX_PIECE_MS = 10_000;
@@ -248,22 +249,74 @@ export function startWorker(analysisDir: string, log?: (s: string) => void): boo
   return true;
 }
 
-/** How far each store under `analysisDir` has got: the person matte's share of what it wants. */
-export function analysisStatus(
-  analysisDir: string,
-): { video: string; store: string; wantS: number; doneS: number; pendingS: number }[] {
+/** How far each store under `analysisDir` has got: the person matte's share of what it wants, and the depth
+ *  video's of the cut once one has been asked for (a depth index exists). */
+export function analysisStatus(analysisDir: string): {
+  video: string;
+  store: string;
+  wantS: number;
+  doneS: number;
+  pendingS: number;
+  depth?: { wantS: number; doneS: number };
+}[] {
   return listStores(analysisDir).map(({ dir, manifest }) => {
     const { all } = matteWants(manifest, PAD_MS, JOIN_MS);
     const pending = rangesMs(pendingOf(dir, manifest));
     const want = rangesMs(all);
+    const depthIndex = readDepthIndex(depthIndexFile(dir));
+    const depthWant = depthIndex ? rangesMs(depthWants(manifest)) : 0;
     return {
       video: manifest.video,
       store: dir,
       wantS: want / 1000,
       doneS: (want - pending) / 1000,
       pendingS: pending / 1000,
+      ...(depthIndex
+        ? { depth: { wantS: depthWant / 1000, doneS: (depthWant - rangesMs(depthPending(dir, manifest))) / 1000 } }
+        : {}),
     };
   });
+}
+
+/** The longest stretch of footage one depth run makes under the lock: about 30 s of wall time at 4K. */
+export const MAX_DEPTH_PIECE_MS = 60_000;
+
+/** What the depth video of one store still lacks: the cut's kept stretches not made yet. */
+export function depthPending(store: string, m: StoreManifest, wants = depthWants(m)): Range[] {
+  return missingRanges(wants, readDepthIndex(depthIndexFile(store))?.ranges ?? []);
+}
+
+/**
+ * The depth video of every recording under `analysisDir`, over its cut (`motion analyse --depth`), in the
+ * foreground, a piece at a time under the analysis lock. Returns the ms of footage made.
+ */
+export function runDepthAnalysis(analysisDir: string, log: (s: string) => void = console.log): number {
+  let done = 0;
+  for (const { dir: store, manifest: m } of listStores(analysisDir)) {
+    if (!m.src || !existsSync(m.src)) continue;
+    const wants = depthWants(m);
+    for (const range of pieces(depthPending(store, m, wants), MAX_DEPTH_PIECE_MS)) {
+      try {
+        withAnalysisLock(() => {
+          ensureDepthVideo(m.src!, {
+            store,
+            hash: m.hash,
+            rangesMs: [range],
+            sampleMs: wants,
+            padMs: 0,
+            readFrom: m.readFrom && existsSync(m.readFrom) ? m.readFrom : undefined,
+            log,
+          });
+        }, log);
+      } catch (err) {
+        if (!(err instanceof DepthUnavailableError)) throw err;
+        log(`${m.video}: ${err.message}`);
+        return done;
+      }
+      done += range[1] - range[0];
+    }
+  }
+  return done;
 }
 
 /**

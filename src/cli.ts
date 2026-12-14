@@ -40,7 +40,8 @@ export const USAGE = `Motion Script CLI - video post-production pipeline
 
 Pipeline:
   motion compile <example>                          Sync + compile only (no render); the person matte in the background
-  motion analyse <example> [--status]               The analysis store's work now: the person matte of every kept range
+  motion analyse <example> [--status] [--depth]     The analysis store's work now: the person matte of every kept range;
+                                                    --depth also the depth video of the cut (Core ML, Apple silicon)
   motion render <example> [--fast] [--range s-e | --changed] [--engine=remotion]  Full or partial render
   motion preview <example>                          Open Remotion Studio
   motion preview <example> --engine=native [--preview-proxy] [--scale k] [--width pt]
@@ -282,7 +283,7 @@ export async function dispatch(args: string[]): Promise<void> {
       }
       const example = args.slice(1).find((a) => !a.startsWith("--"));
       if (!example) usage();
-      cmdAnalyse(example, { status: args.includes("--status") });
+      cmdAnalyse(example, { status: args.includes("--status"), depth: args.includes("--depth") });
       break;
     }
     case "compile": {

@@ -1,7 +1,9 @@
 // A photo card's depth map and the plate slices cut by it (docs/photo-cards.md, depth=map). The depth is measured
 // on the clean plate (the person is a layer of its own), once, and kept by the plate's hash:
 //
-//   <cache>/analysis/<plate hash>.depth-<model>.png                 scripts/depth-map: grey, white near
+//   <cache>/analysis/<plate hash>.depth-<model>.png                 grey, white near: Core ML's Small on Apple
+//                                                                      silicon (scripts/depth-video.swift --still),
+//                                                                      else scripts/depth-map's Base on the CPU
 //   <cache>/analysis/<depth hash>.slice-<i>of<n>.png                 slice i: the part at least that near, feathered
 //   <cache>/analysis/<depth>-<matte>-v<n>.near.png                   fg: what is nearer than the person (the photo's
 //                                                                      own depth), and .person-only.png, the matte less it
@@ -10,14 +12,26 @@
 // near ground moves more than the far trees. Every slice is the plate again through a soft mask, and the plate is
 // always under it, so a slice that moves apart from the one below shows plate, never a hole.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { COREML_DEPTH, coremlDepthStill, depthBackend } from "./depth-video";
 import { imageHash, readGrey } from "./still-matte";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
+/** The Python script's model (Base, on the CPU): Intel Macs and anything not Apple silicon. */
 export const DEPTH_MODEL = "depth-anything-v2-base";
+
+/** The model a depth map is made by here, which names its cache file: Core ML's Small on Apple silicon
+ *  (src/tools/depth-video.ts depthBackend), else the script's Base. Never one for the other. */
+export function depthModelFor(env: NodeJS.ProcessEnv = process.env, platform = process.platform, arch = process.arch) {
+  return depthBackend(env, platform, arch) === "coreml" ? COREML_DEPTH.model : DEPTH_MODEL;
+}
+
+/** `<analysisDir>/<image hash>.depth-<model>.png` */
+export const depthMapFile = (analysisDir: string, hash: string, model: string): string =>
+  path.join(analysisDir, `${hash}.depth-${model}.png`);
 
 /** Why the depth model cannot run here, or null. */
 export function depthProblem(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -25,12 +39,29 @@ export function depthProblem(env: NodeJS.ProcessEnv = process.env): string | nul
   return hasUv ? null : "uv is not installed (scripts/depth-map runs with it)";
 }
 
-/** The plate's depth map (white near), made once. Undefined, with a log line, when it cannot be made. */
+/**
+ * The image's depth map (white near), made once. On Apple silicon by the Core ML model (a fraction of a second; it
+ * falls back to the script, with a log line, when that fails), else by scripts/depth-map. Undefined, with a log
+ * line, when it cannot be made.
+ */
 export function ensureDepthMap(
   plate: string,
   o: { analysisDir: string; log?: (s: string) => void },
 ): string | undefined {
-  const out = path.join(o.analysisDir, `${imageHash(plate)}.depth-${DEPTH_MODEL}.png`);
+  const hash = imageHash(plate);
+  if (depthBackend() === "coreml") {
+    const out = depthMapFile(o.analysisDir, hash, COREML_DEPTH.model);
+    if (existsSync(out)) return out;
+    try {
+      coremlDepthStill(plate, `${out}.tmp.png`, o.log);
+      renameSync(`${out}.tmp.png`, out);
+      return out;
+    } catch (err) {
+      rmSync(`${out}.tmp.png`, { force: true });
+      o.log?.(`Photo card: Core ML depth failed, trying the script: ${(err as Error).message.trim().slice(-300)}`);
+    }
+  }
+  const out = depthMapFile(o.analysisDir, hash, DEPTH_MODEL);
   if (existsSync(out)) return out;
   const problem = depthProblem();
   if (problem) {

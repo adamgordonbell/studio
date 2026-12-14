@@ -149,11 +149,22 @@ export function applyMattes(
     if (!existsSync(abs)) continue;
     const eager = !!o.eager?.has(src);
     const need = mergeRanges(needs[src] ?? []);
-    if (!eager && !need.length) continue;
+    const cut = o.keeps?.[src];
+    if (!eager && !need.length) {
+      // no matte wanted, but its store keeps what the cut plays, for analysis asked for by hand (the depth video)
+      if (cut) {
+        const from = o.readFrom?.(src);
+        openStore(analysisDir, abs, pictureHash(abs), (m) => {
+          m.keeps = withRanges(m.keeps, script, mergeRanges(cut));
+          if (from) m.readFrom = path.resolve(o.projectDir, from);
+        });
+      }
+      continue;
+    }
     const hash = pictureHash(abs);
     const readFrom = o.readFrom?.(src);
     const readAbs = readFrom && path.resolve(o.projectDir, readFrom);
-    const keep = o.keeps?.[src] ?? (eager ? [[0, videoDurationMs(abs)] as [number, number]] : []);
+    const keep = cut ?? (eager ? [[0, videoDurationMs(abs)] as [number, number]] : []);
     const store = openStore(analysisDir, abs, hash, (m) => {
       m.eager = eager || undefined;
       m.keeps = withRanges(m.keeps, script, mergeRanges(keep));

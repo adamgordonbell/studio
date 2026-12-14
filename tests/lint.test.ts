@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { classifySnaps, faceCoverShare, faceMotionMedian, lintComposition } from "../src/planner/lint";
+import { buttOverlays } from "../src/planner/plan-composition";
 import { faceCoverSamples } from "../src/compositor/face-cover";
 import type { Sources } from "../src/compositor/types";
 import type { Composition, Layer, OverlayEntry } from "../src/types/composition";
@@ -115,6 +116,14 @@ describe("lintComposition", () => {
       expect(warnings[0].rule).toBe("transition-sync-early");
     });
 
+    it("does not warn for a change on the overlay's first frame (a label starting on a seam, the switch 20 ms on)", () => {
+      // the KubeCon vertical demo: a label snapped to the seam at 30.163 s, the restated `active head` at 30.183 s:
+      // the same output frame (905)
+      const comp = makeComposition([makeLayer("overlay+graphic", [makeOverlayEntry(30_163, 30_823)])]);
+      expect(lintComposition(comp, [makeAction("active", 30_183)])).toHaveLength(0);
+      expect(lintComposition(comp, [makeAction("camera", 30_300)])).toHaveLength(1);
+    });
+
     it("does not warn when directive is outside overlay time range", () => {
       const comp = makeComposition([makeLayer("panel", [makeOverlayEntry(5000, 10000)])]);
       // Camera change before the overlay starts
@@ -169,6 +178,28 @@ describe("lintComposition", () => {
       expect(warnings.map((w) => w.message)).toEqual(
         expect.arrayContaining([expect.stringContaining("camera"), expect.stringContaining("active")]),
       );
+    });
+  });
+
+  describe("back-to-back labels at a camera switch", () => {
+    it("a label whose dur= runs a frame past the next label's start (snapped to a seam) ends where it starts", () => {
+      // `overlay labels/l7.png dur=4.2` at 26.0 s ends at 30.2 s; the next label and `camera push` were snapped from
+      // 30.183 s onto the seam at 30.163 s
+      const label = (startMs: number, endMs: number): OverlayEntry => ({
+        component: "overlay",
+        startMs,
+        endMs,
+        props: { src: "labels/l.png", pos: "full", durationMs: endMs - startMs },
+      });
+      const entries = [label(26_000, 30_200), label(30_163, 30_823)];
+      buttOverlays(entries);
+      expect(entries[0]).toMatchObject({ endMs: 30_163, props: { durationMs: 4163 } });
+      const comp = makeComposition([makeLayer("overlay+graphic", entries)]);
+      expect(lintComposition(comp, [makeAction("camera", 30_163), makeAction("active", 30_163)])).toEqual([]);
+      // a real overlap is left alone, and still warned about
+      const apart = [label(0, 10_000), label(9000, 12_000)];
+      buttOverlays(apart);
+      expect(apart[0].endMs).toBe(10_000);
     });
   });
 

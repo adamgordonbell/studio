@@ -732,6 +732,7 @@ export function planComposition(input: PlanInput): Composition {
   ctx.allEntries = emitOverlayEntries(ctx);
   bridgePictureGaps(ctx.allEntries);
   crossfadeShots(ctx.allEntries);
+  buttOverlays(ctx.allEntries);
 
   // Step 3: Group list segments
   const listEntries = groupListSegments(resolvedActions, dirIndex, timeline.tokens);
@@ -842,6 +843,27 @@ export function planComposition(input: PlanInput): Composition {
     theme,
     layers,
   };
+}
+
+/** Overlays this close are back to back: a `dur=` rounded to a tenth, or a start snapped onto a seam. */
+const BUTT_MS = 50;
+
+/**
+ * Back-to-back overlays (labels laid end to end) that overlap by a frame or so are made to touch: the earlier one
+ * ends where the next starts. The overlap was a `dur=` that runs a frame past a start snapped onto a seam (4.2 s from
+ * 26.0 s, the next label at the seam at 30.163 s): it drew both labels for a frame and warned of an overlap and a
+ * label spanning the switch. Mutates.
+ */
+export function buttOverlays(entries: OverlayEntry[]): void {
+  const overlays = entries.filter((e) => e.component === "overlay").sort((a, b) => a.startMs - b.startMs);
+  for (let i = 1; i < overlays.length; i++) {
+    const prev = overlays[i - 1];
+    const next = overlays[i];
+    const over = prev.endMs - next.startMs;
+    if (over <= 0 || over > BUTT_MS || next.startMs <= prev.startMs) continue;
+    prev.endMs = next.startMs;
+    if (typeof prev.props.durationMs === "number") prev.props.durationMs = prev.endMs - prev.startMs;
+  }
 }
 
 /** How long a shot that follows another directly crossfades in over it. */

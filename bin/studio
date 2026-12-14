@@ -125,6 +125,9 @@ version_dir() {
     done
     touch "$v/.ready"
   fi
+  # the Python venv (face detection, lip sync, the deck checks): this checkout's, linked, outside the .ready step so
+  # a version prepared before this line gets it too. `just setup-python` here makes it.
+  [ -e "$v/.venv" ] || [ -L "$v/.venv" ] || [ ! -x "$STUDIO/.venv/bin/python" ] || ln -s "$STUDIO/.venv" "$v/.venv"
   echo "$v"
 }
 # elsewhere: the pinned commit, when this checkout can't stand in for it ("" = run from here)

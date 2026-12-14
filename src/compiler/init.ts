@@ -26,6 +26,7 @@ import { resolveMedia, scriptFor } from "../project";
 import { keepFacesSidecar, restoreFacesSidecar } from "../sidecars";
 import { estimate } from "../lib/estimate";
 import { loadEnvForCli } from "../env";
+import { venvPythonOrExit } from "../lib/python";
 
 /**
  * Run Whisper transcription on a video file.
@@ -365,7 +366,7 @@ export function detectFaces(videoPath: string, outDir: string, name: string, edi
     `→ Running face detection on ${path.basename(absVideo)} (${name}), once per recording${est ? `: ${est}${cutOnly ? ", less for the cut alone" : ""}` : ""}...`,
   );
   execSync(
-    `.venv/bin/python scripts/generate-face-bounds.py "${absVideo}" --output "${fbName}" --out-dir "${outDir}"` +
+    `"${venvPythonOrExit()}" scripts/generate-face-bounds.py "${absVideo}" --output "${fbName}" --out-dir "${outDir}"` +
       (cutOnly ? ` --keep "${path.resolve(edits)}"` : ""),
     {
       stdio: "inherit",

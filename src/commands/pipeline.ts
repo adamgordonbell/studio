@@ -36,6 +36,7 @@ import { syncWordsSidecar } from "../sidecars";
 import { deckFiles } from "../deck/over";
 import { span } from "../lib/trace";
 import { uncoveredKeeps } from "../take";
+import { venvPythonOrExit } from "../lib/python";
 
 export interface PipelineResult {
   projectDir: string;
@@ -274,7 +275,7 @@ export function ensureKeepCoverage(projectDir: string): string[] {
     const video = path.join(dir, name.replace(/\.keeps\.json$/, ""));
     const list = missing.map(([a, b]) => `${(a / 1000).toFixed(1)}-${(b / 1000).toFixed(1)}s`).join(", ");
     console.log(`→ ${path.basename(video)}: the cut now also uses ${list}; regrading the cut's frames...`);
-    execFileSync(path.join(ROOT, ".venv/bin/python3"), [path.join(ROOT, "scripts/grade-whiten.py"), ...side.argv], {
+    execFileSync(venvPythonOrExit(ROOT), [path.join(ROOT, "scripts/grade-whiten.py"), ...side.argv], {
       cwd: ROOT,
       stdio: "inherit",
     });
@@ -335,7 +336,7 @@ export function generateForegroundMask(video: string, target: string, name: stri
   console.log(`→ Generating foreground mask for ${name} (one-time, ~2min)...`);
   const args = ["scripts/generate-mask.py", video, "--out", path.dirname(target)];
   if (name !== "default") args.push("--name", name);
-  execFileSync(".venv/bin/python", args, { stdio: "inherit", cwd: ROOT });
+  execFileSync(venvPythonOrExit(ROOT), args, { stdio: "inherit", cwd: ROOT });
   if (!existsSync(target)) {
     console.error(`✗ generate-mask.py produced no ${target}`);
     process.exit(1);

@@ -18,6 +18,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pictureSoundHash } from "../lib/cache";
+import { venvPython } from "../lib/python";
 import { lineJson } from "../sidecars";
 
 export class LipsyncError extends Error {}
@@ -102,7 +103,7 @@ export function measureLipsync(
   if (opts.shiftMs) args.push("--shift-ms", String(opts.shiftMs));
   let out: string;
   try {
-    out = execFileSync(path.join(STUDIO_ROOT, ".venv/bin/python"), args, {
+    out = execFileSync(venvPython(STUDIO_ROOT), args, {
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"], // MediaPipe logs to stderr on every start
       maxBuffer: 1 << 24,

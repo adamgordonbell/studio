@@ -21,6 +21,8 @@ import {
   REVEAL,
   sliceDepth,
   slideOf,
+  TRUCK,
+  truckMove,
   type PhotoCardProps,
 } from "../src/compositor/photo-card";
 import { rowFill } from "../src/tools/photo-plate";
@@ -102,6 +104,47 @@ describe("photo-card verb", () => {
     expect(card('p.jpg "A / B" stage=on').stage).toBe(0.75);
     expect(card('p.jpg "A / B" stage=0.7').stage).toBe(0.7);
     expect(() => card('p.jpg "A / B" stage=2')).toThrow(/stage=/);
+  });
+  it("reads move= (truck | pull)", () => {
+    expect(card('p.jpg "A / B"').move).toBeUndefined();
+    expect(card('p.jpg "A / B" move=truck').move).toBe("truck");
+    expect(card('p.jpg "A / B" move=pull').move).toBe("pull");
+    expect(() => card('p.jpg "A / B" move=orbit')).toThrow(/move=/);
+  });
+  it("move=truck: travels toward the middle within the photo, a little push, the plate's room from the photo", () => {
+    const W = 1920;
+    const H = 1080;
+    // a 3:2 photo framed at 16:9 in its middle: room beside the crop either way
+    const crop = { x: 400, y: 0, w: 2400, h: 1350 };
+    const left = truckMove(3200, 2133, W, H, crop, [0.3 * W, 0.4 * H])!;
+    expect(left.push).toEqual([1, TRUCK.zoom]);
+    expect(left.drift[0]).toBeCloseTo(TRUCK.travel); // a person left of middle comes right
+    expect(left.drift[1]).toBe(0);
+    const right = truckMove(3200, 2133, W, H, crop, [0.7 * W, 0.4 * H])!;
+    expect(right.drift[0]).toBeCloseTo(-TRUCK.travel);
+    expect(right.room[0]).toBeCloseTo(400 / 2400);
+    expect(right.room[3]).toBeCloseTo(TRUCK.room);
+    // at the photo's edge: the way out of the photo is refused, the other way taken
+    const edge = truckMove(3200, 2133, W, H, { x: 800, y: 0, w: 2400, h: 1350 }, [0.7 * W, 0.4 * H])!;
+    expect(edge.drift[0]).toBeGreaterThan(0);
+    // the view never passes the photo's edge at the person's depth
+    for (const [c, o] of [
+      [crop, [0.3 * W, 0.4 * H]],
+      [{ x: 100, y: 0, w: 2400, h: 1350 }, [0.3 * W, 0.4 * H]],
+    ] as const) {
+      const t = truckMove(3200, 2133, W, H, c, o as [number, number])!;
+      const k = W / c.w;
+      const d = t.drift[0] * W;
+      const s = t.push[1];
+      expect(o[0] + (-c.x * k - o[0]) * s + d).toBeLessThanOrEqual(0.5);
+      expect(o[0] + ((3200 - c.x) * k - o[0]) * s + d).toBeGreaterThanOrEqual(W - 0.5);
+    }
+    // a photo framed whole: nothing beside it but what the push opens up
+    const whole = truckMove(1920, 1080, W, H, { x: 0, y: 0, w: 1920, h: 1080 }, [0.5 * W, 0.5 * H])!;
+    expect(Math.abs(whole.drift[0])).toBeLessThanOrEqual(((TRUCK.zoom - 1) * 0.5 * W) / W);
+    expect(whole.room).toEqual([0, 0, 0, 0]);
+    // no push, no room: no truck
+    expect(truckMove(1920, 1080, W, H, { x: 0, y: 0, w: 1920, h: 1080 }, [0.5 * W, 0.5 * H], 1)).toBeUndefined();
   });
   it("refuses what it cannot draw", () => {
     expect(() => card('"A / B"')).toThrow(/needs an image/);

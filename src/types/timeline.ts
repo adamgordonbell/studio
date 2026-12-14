@@ -484,6 +484,8 @@ export interface PhotoCardAction extends TimingOffsets {
   fg?: "off";
   /** depth staging: the lines behind this much of the lines in front (`stage=on` is STAGE.ratio; off by default) */
   stage?: number;
+  /** a planned camera move (`move=`): truck (sideways), pull (an outpainted photo's pull-out) */
+  move?: "truck" | "pull";
   /** "depth": the lines come in after the photo, each at its own depth (`reveal=`; default with the photo) */
   lineReveal?: "depth";
   /** a background plate that replaces the made one (`plate=`) */

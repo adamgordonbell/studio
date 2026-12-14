@@ -100,6 +100,12 @@ export interface PhotoCardProps {
   made?: string;
   /** compile: an outpainted photo's planned move, a pull-out from the real framing (outpaintMove) */
   pullOut?: boolean;
+  /** move=: a planned camera move. "truck": sideways, the layers parting by depth (truckMove); "pull": an outpainted
+   *  photo's pull-out (outpaintMove) */
+  move?: "truck" | "pull";
+  /** compile, move=truck: the plate drawn past the frame by these shares of it (left, top, right, bottom), from the
+   *  photo beyond the crop, so it can take its own share of the truck */
+  plateRoom?: [number, number, number, number];
   /** compile, depth=map: the plate's slices by its depth map, far to near (src/tools/depth-map.ts) */
   slices?: { src: string; near: number; size: [number, number] }[];
   /** before the draw list (./type-shape.ts): each line, shaped by the renderer */
@@ -294,14 +300,15 @@ export function coverCrop(
  * that keeps the start on the real framing.
  */
 export const OUTPAINT = { grow: 1.25 };
-export function outpaintMove(
-  iw: number,
-  ih: number,
+/** The move an outpainted photo plans when the cue names none */
+export const OUTPAINT_MOVE: "truck" | "pull" = "pull";
+/** An outpainted photo's framing on its real pixels alone: the auto-framing of the photo it was made from. */
+export function realCrop(
   W: number,
   H: number,
   placed: [number, number, number, number],
   m?: Pick<StillMatteRef, "person" | "faces">,
-): { frame: [number, number, number]; push: [number, number]; origin: [number, number] } | undefined {
+): Rect {
   const [px, py, pw, ph] = placed;
   const shift = (b: [number, number, number, number]): [number, number, number, number] => [
     b[0] - px,
@@ -311,9 +318,20 @@ export function outpaintMove(
   ];
   const own = m && { person: m.person && shift(m.person), faces: m.faces.map(shift) };
   const r = coverCrop(pw, ph, W, H, own);
-  const real = { x: r.x + px, y: r.y + py, w: r.w, h: r.h };
+  return { x: r.x + px, y: r.y + py, w: r.w, h: r.h };
+}
+export function outpaintMove(
+  iw: number,
+  ih: number,
+  W: number,
+  H: number,
+  placed: [number, number, number, number],
+  m?: Pick<StillMatteRef, "person" | "faces">,
+  grow = OUTPAINT.grow,
+): { frame: [number, number, number]; push: [number, number]; origin: [number, number] } | undefined {
+  const real = realCrop(W, H, placed, m);
   const aspect = W / H;
-  const ww = Math.min(real.w * OUTPAINT.grow, iw, ih * aspect);
+  const ww = Math.min(real.w * grow, iw, ih * aspect);
   const wh = ww / aspect;
   if (ww <= real.w * 1.01) return undefined;
   // the growth shared out by the room on each side, so it goes where the made margin is (above a head cropped at
@@ -334,6 +352,53 @@ export function outpaintMove(
   const k = W / ww;
   const o: [number, number] = [((real.x - wide.x) * k) / (1 - 1 / s0) / W, ((real.y - wide.y) * k) / (1 - 1 / s0) / H];
   return { frame: [wide.x / iw, wide.y / ih, ww / iw], push: [s0, 1], origin: o };
+}
+
+/**
+ * move=truck (docs/photo-cards.md § The sideways move): the camera tracks sideways over the hold with a little push,
+ * so the layers part by depth, the plate least, the line behind next, the person, then the line in front most. It
+ * starts on the card's own framing and travels `travel` of the frame's width at the person's depth at most, toward
+ * the middle of the frame if there is room that way, never showing past the image's edges at the person's depth (the
+ * hard limit). An outpainted photo's truck is an arc: from the real pixels' framing, a pull-out of `pull` with the
+ * truck on it. The photo's layers draw `room` beyond the crop (plateRoom) so the plate can take its share too.
+ * Returns the push, the drift and that room, or undefined when there is no room to move.
+ */
+export const TRUCK = { travel: 0.14, zoom: 1.05, least: 0.02, room: 0.3, pull: 1.12 };
+export function truckMove(
+  iw: number,
+  ih: number,
+  W: number,
+  H: number,
+  crop: Rect,
+  o: [number, number],
+  s1 = TRUCK.zoom,
+  /** where the person is across the frame (card px), for the way to go; the origin by default */
+  at = o[0],
+): { push: [number, number]; drift: [number, number]; room: [number, number, number, number] } | undefined {
+  const k = W / crop.w;
+  const ix0 = -crop.x * k;
+  const ix1 = (iw - crop.x) * k;
+  // the most the person's layer may move at the end, the view still inside the image: to the right (content
+  // moving left) and to the left
+  const right = s1 * (ix1 - o[0]) - (W - o[0]);
+  const left = s1 * (o[0] - ix0) - o[0];
+  // toward the frame's middle: the person (the origin) comes in from the side they are on, if there is room that way
+  const inward = at > W / 2 ? -1 : 1;
+  const room = (d: number) => Math.min(0.95 * (d < 0 ? right : left), TRUCK.travel * W);
+  const dir = room(inward) >= TRUCK.least * W ? inward : -inward;
+  const travel = room(dir);
+  if (travel < TRUCK.least * W) return undefined;
+  const share = (px: number, size: number) => clamp(px / size, 0, TRUCK.room);
+  return {
+    push: [1, s1],
+    drift: [(dir * travel) / W, 0],
+    room: [
+      share(crop.x, crop.w),
+      share(crop.y, crop.h),
+      share(iw - crop.x - crop.w, crop.w),
+      share(ih - crop.y - crop.h, crop.h),
+    ],
+  };
 }
 
 /** Image px → card px through the crop. */
@@ -727,18 +792,37 @@ export function towards(a: LayerCam, b: LayerCam, w: number): LayerCam {
  * leaves the frame covered at its hold scale. `kFast`: the depth the entrance's and exit's zoom and whip use, when
  * it is not k (a depth map's slices take the hold's parallax only: their copies would part on a fast zoom).
  */
-export function layerCam(c: Camera, k: number, W: number, H: number, cover = false, kFast = k): LayerCam {
+export function layerCam(
+  c: Camera,
+  k: number,
+  W: number,
+  H: number,
+  cover = false,
+  kFast = k,
+  /** `cover`: the plate drawn past the frame by this much each side (left, top, right, bottom, card px), which
+   *  its drift may use too (PhotoCardProps.plateRoom) */
+  room: [number, number, number, number] = [0, 0, 0, 0],
+): LayerCam {
   const sHold = 1 + (c.hold - 1) * k;
   const s = sHold * (1 + (c.fx - 1) * (1 + (kFast - 1) * (c.fxSpread ?? 1)));
-  const keep = (d: number, at: number, size: number) =>
-    cover ? clamp(d, -(size - at) * (sHold - 1), at * (sHold - 1)) : d;
+  const keep = (d: number, at: number, size: number, lo: number, hi: number) =>
+    cover ? clamp(d, -(size - at) * (sHold - 1) - hi, at * (sHold - 1) + lo) : d;
   const w = 1 + (kFast - 1) * LOOK.whipSpread;
   return {
     o: c.o,
     s,
-    d: [keep(c.drift[0] * k, c.o[0], W) + c.whip[0] * w, keep(c.drift[1] * k, c.o[1], H) + c.whip[1] * w],
+    d: [
+      keep(c.drift[0] * k, c.o[0], W, room[0], room[2]) + c.whip[0] * w,
+      keep(c.drift[1] * k, c.o[1], H, room[1], room[3]) + c.whip[1] * w,
+    ],
   };
 }
+
+/** The plate's room past the frame, card px (PhotoCardProps.plateRoom). */
+const roomOf = (p: PhotoCardProps, W: number, H: number): [number, number, number, number] => {
+  const r = p.plateRoom ?? [0, 0, 0, 0];
+  return [r[0] * W, r[1] * H, r[2] * W, r[3] * H];
+};
 
 /** Every layer's transform at one instant. Without a matte the photo is one plane with the person. */
 function layerCams(p: PhotoCardProps, c: Camera, W: number, H: number): Record<CardLayer, LayerCam> {
@@ -748,7 +832,7 @@ function layerCams(p: PhotoCardProps, c: Camera, W: number, H: number): Record<C
   const lc = c.lineFx && c.lineFx !== 1 ? { ...c, fx: c.fx * c.lineFx } : c;
   const pull = (cam: LayerCam) => (c.live ? towards(cam, c.live.cam, c.live.w) : cam);
   return {
-    plate: pull(layerCam(c, plate, W, H, true)),
+    plate: pull(layerCam(c, plate, W, H, true, plate, roomOf(p, W, H))),
     back: pull(layerCam(lc, kb, W, H)),
     person: pull(layerCam(c, kh, W, H)),
     front: pull(layerCam(lc, kf, W, H)),
@@ -1053,7 +1137,8 @@ export function cardCovers(entry: LayerEntry, tMs: number, c: CardContext): bool
     const cm = cam(at);
     // a freeze card near the live framing (FREEZE) shows the frame as the camera has it, not the card's cover
     if (cm.opacity < 1 || cm.whip[0] !== 0 || cm.whip[1] !== 0 || (cm.live?.w ?? 0) > 0) return false;
-    const r = mapRect(layerCams(p, cm, W, H).plate, { x: 0, y: 0, w: W, h: H });
+    const [rl, rt, rr, rb] = roomOf(p, W, H);
+    const r = mapRect(layerCams(p, cm, W, H).plate, { x: -rl, y: -rt, w: W + rl + rr, h: H + rt + rb });
     const m = 3 * Math.hypot(share, soft, cm.sigma) + 1;
     return r.x <= -m && r.y <= -m && r.x + r.w >= W + m && r.y + r.h >= H + m;
   });
@@ -1144,6 +1229,17 @@ export function photoCardOps(
     });
     const m = p.matte;
     const out: Op[] = [];
+    // the photo's layers drawn past the frame by the plate's room (move=truck), the crop grown to match, so a
+    // sideways move shows photo, not its cut edge
+    const [rl, rt, rr, rb] = roomOf(p, W, H);
+    const wide: Rect = { x: -rl, y: -rt, w: W + rl + rr, h: H + rt + rb };
+    const kc = L!.crop.w / W;
+    const wideCrop: Rect = {
+      x: L!.crop.x - rl * kc,
+      y: L!.crop.y - rt * kc,
+      w: L!.crop.w + (rl + rr) * kc,
+      h: L!.crop.h + (rt + rb) * kc,
+    };
     const plateSrc = L!.fg && p.near?.plate ? p.near.plate : (p.plate?.src ?? p.src);
     // the plate: the clean plate when there is one, a little soft, graded; the vignette over it
     const plateSoft = m ? LOOK.plateSoft * H * mix : 0;
@@ -1152,11 +1248,13 @@ export function photoCardOps(
     if (p.freeze && w > 0)
       out.push(picture(p.src, mapRect(cams.person, frame), [...own(true), ...look, ...blurOf(sigmaOf("person"))]));
     out.push({
-      ...picture(plateSrc, mapRect(cams.plate, frame), [
-        ...own(false),
-        ...look,
-        ...blurOf(sigmaOf("plate", plateSoft)),
-      ]),
+      ...picture(
+        plateSrc,
+        mapRect(cams.plate, wide),
+        [...own(false), ...look, ...blurOf(sigmaOf("plate", plateSoft))],
+        !!info.alpha,
+        wideCrop,
+      ),
       opacity: r3(1 - w),
     });
     // depth=map: the slices over it, far to near, each the plate through its mask at its own depth
@@ -1186,16 +1284,18 @@ export function photoCardOps(
     }
     // an outpainted photo: its made pixels softer, the plate again through their mask
     if (p.made) {
-      const { kind: _k, ...pic } = picture(plateSrc, mapRect(cams.plate, frame), [
-        ...own(false),
-        ...look,
-        ...blurOf(sigmaOf("plate", LOOK.madeSoft * H)),
-      ]);
+      const { kind: _k, ...pic } = picture(
+        plateSrc,
+        mapRect(cams.plate, wide),
+        [...own(false), ...look, ...blurOf(sigmaOf("plate", LOOK.madeSoft * H))],
+        !!info.alpha,
+        wideCrop,
+      );
       pic.opacity = r3(1 - w);
       out.push({
         ...pic,
         kind: "occluder",
-        matte: { name: "made", src: p.made, srcTimeMs: 0, crop: round(L!.crop), still: true },
+        matte: { name: "made", src: p.made, srcTimeMs: 0, crop: round(wideCrop), still: true },
       } satisfies OccluderOp);
     }
     if (graded && p.vignette && mix > 0)
@@ -1250,14 +1350,16 @@ export function photoCardOps(
       push(text(line, i, cams.back, sigmaOf("back", sliceCam.lineSigma ?? 0)));
     // the person over the lines behind and the plate: the photo again, through its matte, at the person's depth
     if (m) {
-      const { kind: _k, ...pic } = picture(p.src, mapRect(cams.person, frame), [
-        ...own(true),
-        ...look,
-        ...blurOf(sigmaOf("person")),
-      ]);
+      const { kind: _k, ...pic } = picture(
+        p.src,
+        mapRect(cams.person, wide),
+        [...own(true), ...look, ...blurOf(sigmaOf("person"))],
+        !!info.alpha,
+        wideCrop,
+      );
       const kx = m.size[0] / info.width;
       const ky = m.size[1] / info.height;
-      const cr = L!.crop;
+      const cr = wideCrop;
       out.push({
         ...pic,
         kind: "occluder",
@@ -1273,14 +1375,16 @@ export function photoCardOps(
     for (const { line, i } of lines.filter((l) => !l.line.behind))
       push(text(line, i, cams.front, sigmaOf("front", sliceCam.lineSigma ?? 0)));
     if (L!.fg && p.near && m) {
-      const { kind: _k, ...pic } = picture(p.src, mapRect(cams.near, frame), [
-        ...own(true),
-        ...look,
-        ...blurOf(sigmaOf("near", FG.soft * H)),
-      ]);
+      const { kind: _k, ...pic } = picture(
+        p.src,
+        mapRect(cams.near, wide),
+        [...own(true), ...look, ...blurOf(sigmaOf("near", FG.soft * H))],
+        !!info.alpha,
+        wideCrop,
+      );
       const kx = m.size[0] / info.width;
       const ky = m.size[1] / info.height;
-      const cr = L!.crop;
+      const cr = wideCrop;
       out.push({
         ...pic,
         kind: "occluder",

@@ -45,7 +45,8 @@ after the first are stray text and a compile error). They are set in capitals. W
 | `shadow=`      | the lines' soft shadow colour, or `off` (default the theme's, black at 45%)                                                                                                                                                                                         |
 | `stroke=`      | an outline round each letter in this colour; `stroke=on` is near-black                                                                                                                                                                                              |
 | `at=`          | `@freeze` only: the frame this many seconds after the cue's start (default 0)                                                                                                                                                                                       |
-| `stage=`       | depth staging: the lines behind set smaller than the lines in front, as if further back ([below](#depth-staging-stage)). `on` (0.75), `off` (the default), or the ratio (`stage=0.7`) |
+| `stage=`       | depth staging: the lines behind set smaller than the lines in front, as if further back ([below](#depth-staging-stage)). `on` (0.75), `off` (the default), or the ratio (`stage=0.7`)                                                                               |
+| `move=`        | a planned camera move: `truck` (sideways, the layers parting by depth, [below](#the-sideways-move-movetruck)) or `pull` (an outpainted photo's pull-out, its default). Ignored when `zoom=` or `drift=` sets the move                                               |
 | `nudge=`       | per line, a shift after the layout, as fractions of the frame's width and height: `nudge="0.02,0/0,-0.03"`                                                                                                                                                          |
 
 ## The matte
@@ -154,14 +155,14 @@ placement as asked, so every line in front`. Behind a head as tall as the letter
 DOAC's cards place their lines as if they stood at different distances. Measured on GfzOnhAAk48 (1920×1080, the
 hold at 12.5–13.0 s and 15.0 s):
 
-| | TYSON / FURY | ANTHONY / JOSHUA |
-|---|---|---|
-| cap height, behind / in front | 188–196 px / 245–264 px: **0.75–0.78** | 128 / 177 px: **0.72** |
-| ink width, behind / in front | 1043 / 1027 px, 54% / 53% of W (the name behind has more letters) | 1075 / 1260 px |
-| ink centre, behind / in front | 41.5% / 61% of W: **the line in front 20% of W to the right** | 43% / 54%: 11% |
+|                                  | TYSON / FURY                                                                                                                  | ANTHONY / JOSHUA                     |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| cap height, behind / in front    | 188–196 px / 245–264 px: **0.75–0.78**                                                                                        | 128 / 177 px: **0.72**               |
+| ink width, behind / in front     | 1043 / 1027 px, 54% / 53% of W (the name behind has more letters)                                                             | 1075 / 1260 px                       |
+| ink centre, behind / in front    | 41.5% / 61% of W: **the line in front 20% of W to the right**                                                                 | 43% / 54%: 11%                       |
 | the line behind against the head | centred on it (the head's centre 41% of W); cap band 23–44% of H, the head's top at 37%: the head rises into its bottom third | the head's top in its bottom quarter |
-| the line in front | over the chest, its top 3% of H below the chin | the same |
-| parallax over the hold | TYSON 1.19, FURY 1.25 (the photo 1.27) | |
+| the line in front                | over the chest, its top 3% of H below the chin                                                                                | the same                             |
+| parallax over the hold           | TYSON 1.19, FURY 1.25 (the photo 1.27)                                                                                        |                                      |
 
 So the line behind is smaller, higher, on the person's axis and clipped from below by the head; the line in front
 is bigger, lower and pushed sideways into the open space. (TYSON's head is about as tall as its letters too: the
@@ -234,6 +235,28 @@ From MONSTER, TRAIL RUNNERS, ADAM GORDON BELL and DOAC's TYSON / FURY:
 - **A plain, darker background** where the lines go, so off-white type reads without a heavy shadow.
 - When the photo is otherwise right and only the room is missing, outpaint it; when the subject fills the frame,
   pick another photo.
+
+## The sideways move (`move=truck`)
+
+A push changes scale, and every layer scales about the same point, so the layers part only slowly. A sideways move
+parts them at once: each layer slides by its depth, the plate least, the line behind next, then the person, and the
+line in front most. `move=truck` (`truckMove`, `TRUCK` in `photo-card.ts`) plans it at compile:
+
+- **The travel.** 14% of the frame's width at the person's depth (`TRUCK.travel`) with a 1.05 push, toward the middle
+  of the frame (a person on the left comes right) if there is room that way, else the other way. The photo's edge is
+  the hard limit: at the person's depth no instant shows past it. Under 2% of room, no truck (the log says so). With
+  `zoom=` or `drift=` on the cue the cue's move wins.
+- **The plate's share.** The photo's layers (plate, person, near layer, made pixels) are drawn past the frame by the
+  photo beyond the crop (`plateRoom`, up to 30% a side), and the plate's drift may use that room, so it moves too
+  (0.3 of the person's travel at `extreme`) instead of being held still to keep the frame covered.
+- **An outpainted photo** trucks on an arc: from the real pixels' framing, a 1.12 pull-out (`TRUCK.pull`) into the
+  made margin with the sideways travel on it. Its layout is placed in the wide end, as on the pull-out.
+- **Judged** (blind, depth / readability, `~/sandbox/studio-next/share/photo-cards-sideways-720p.mp4`): TRAIL RUNNERS
+  8 / 6 on its hand-set push and drift (`frame=full`, leaves over RUNNERS) against 7 / 8 trucking, ranked first:
+  "the person moves well apart from the forest". MONSTER outpainted: the pull-out (`depth=soft`) 7 / 8, the arc
+  (`depth=strong`; `extreme` leaves no readable placement) 7 / 6, its line behind close under the frame's top early
+  on, the plain push 4 / 7. No halos either way: the clean plate holds behind the person as the layers part. So
+  `move=truck` is opt-in and an outpainted photo still pulls out by default (`OUTPAINT_MOVE`).
 
 ## The camera, the depth and the motion blur
 

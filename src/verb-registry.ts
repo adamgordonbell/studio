@@ -725,6 +725,8 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
     throw new Error(
       `photo-card stage= takes on | off | a ratio 0.4-1 (the lines behind against the lines in front), got "${args.stage}"`,
     );
+  if (args.move !== undefined && args.move !== "truck" && args.move !== "pull")
+    throw new Error(`photo-card move= takes truck | pull, got "${args.move}"`);
   return {
     anchor,
     verb: "photo-card",
@@ -746,6 +748,7 @@ function photoCardFromArgs(anchor: AnchorRef, args: Args): Action {
       lineReveal: args.reveal === "depth" ? "depth" : undefined,
       occlude: args.occlude === "bold" ? "bold" : undefined,
       stage,
+      move: args.move === "truck" || args.move === "pull" ? args.move : undefined,
       plateFile: args.plate,
       drift: args.drift ? parsePair(args.drift, "drift", false) : undefined,
       zoomOrigin: args.origin ? parsePair(args.origin, "origin", true) : undefined,

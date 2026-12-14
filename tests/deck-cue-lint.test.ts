@@ -1,6 +1,6 @@
 // Deck cues that collapse (src/deck/cue-lint.ts): two cues closer than COLLAPSE_MS show the first build for a frame or two.
 import { describe, expect, it } from "vitest";
-import { collapsedDeckCues, COLLAPSE_MS } from "../src/deck/cue-lint";
+import { collapsedDeckCues, COLLAPSE_MS, deckStepsPastClicks } from "../src/deck/cue-lint";
 import type { FlatAction, Token } from "../src/types/timeline";
 
 const click = (startMs: number, extra: Partial<FlatAction> = {}): FlatAction => ({
@@ -52,5 +52,40 @@ describe("deck cues that collapse", () => {
   it("each deck on its own", () => {
     const actions = [click(1000, { deck: "a" }), click(1050, { deck: "b" })];
     expect(collapsedDeckCues(actions, ["a", "b"], none)).toEqual([]);
+  });
+});
+
+describe("a slide with steps: and too few clicks:", () => {
+  // the Temporal showcase: `steps: [pre, rows, conflicts, merge]` with `clicks: 2`, the script stepping to merge.
+  // Only the deck render caught it, after the build.
+  const index = {
+    names: { hook: 1, stack: 2 },
+    steps: [undefined, ["pre", "rows", "conflicts", "merge"]],
+    exit: [undefined, undefined],
+    clicks: [undefined, 2],
+  };
+  const step = (startMs: number, stepName: string): FlatAction => ({ verb: "step", startMs, stepName });
+  const toStack = (startMs: number): FlatAction => ({ verb: "slide", startMs, slideName: "stack", click: 0 });
+
+  it("is flagged with the clicks it needs, before any render", () => {
+    const w = deckStepsPastClicks([toStack(1000), step(2000, "rows"), step(4000, "merge")], ["main"], () => index);
+    expect(w).toHaveLength(1);
+    expect(w[0].rule).toBe("deck-steps-past-clicks");
+    expect(w[0].message).toMatch(/deck main: slide stack has 4 steps \(pre … merge\) but clicks: 2/);
+    expect(w[0].message).toMatch(/the script reaches merge \(click 3\) at 0:04\.00/);
+    expect(w[0].message).toMatch(/give it clicks: 3/);
+  });
+
+  it("is flagged from the frontmatter alone when the script does not reach the last step", () => {
+    const w = deckStepsPastClicks([toStack(1000)], ["main"], () => index);
+    expect(w).toHaveLength(1);
+    expect(w[0].message).toMatch(/give it clicks: 3/);
+  });
+
+  it("is quiet when clicks: covers the steps, or the slide has no clicks:", () => {
+    const fine = { ...index, clicks: [undefined, 3] };
+    expect(deckStepsPastClicks([toStack(1000), step(4000, "merge")], ["main"], () => fine)).toEqual([]);
+    const none = { ...index, clicks: [undefined, undefined] };
+    expect(deckStepsPastClicks([toStack(1000), step(4000, "merge")], ["main"], () => none)).toEqual([]);
   });
 });

@@ -67,7 +67,7 @@ Instead of sending plus one we **store a row** in our database
 > [3]: click
 ```
 
-- `slide N` goes to slide N, click 0. `slide N:K` goes to slide N at click K. A slide named in its frontmatter (`name: pile`) is `slide pile`, and its named steps (`steps: [merge, dev, …]`) are `slide release:dev` and `step dev`.
+- `slide N` goes to slide N, click 0. `slide N:K` goes to slide N at click K. A slide named in its frontmatter (`name: pile`) is `slide pile`, and its named steps (`steps: [merge, dev, …]`) are `slide release:dev` and `step dev`. Step k is click k, the first step click 0, so a slide with n steps needs `clicks: n − 1` (Slidev stops at `clicks:`): with fewer, compile and `motion lint` warn (`deck-steps-past-clicks`), and compile stops before the capture when the script steps past the last click.
 - `click` advances one click from wherever the deck is. `click 2` advances two.
 - With more than one deck, both take `deck=<name>` (the same way `active` takes `pip=<name>`); with one deck it is implied.
 

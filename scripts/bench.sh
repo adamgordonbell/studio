@@ -286,8 +286,9 @@ for n in $ordered; do
       [ -d "$KP/out" ] || { skip $n "compile-cold did not run"; continue; }
       [ "$(uname)" = Darwin ] || { skip $n "macOS only"; continue; }
       stats="$RUN/$n.stats.json"
+      # silent: --volume 0 is a gain in the audio callback, so the audio clock (and the timing measured) is unchanged
       wrap="$TMP/preview-wrap.sh"
-      printf '#!/bin/sh\nexec "%s" "$@" --no-focus --script "wait-shown; wait 1500; play; wait 10000; stats %s; quit"\n' \
+      printf '#!/bin/sh\nexec "%s" "$@" --no-focus --volume 0 --script "wait-shown; wait 1500; play; wait 10000; stats %s; quit"\n' \
         "$PREVIEW_BIN" "$stats" >"$wrap"
       chmod +x "$wrap"
       STUDIO_PREVIEW_BIN="$wrap" timed $n 180 motion "$KP" kubecon-type preview "$KP" --engine=native

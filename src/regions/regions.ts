@@ -19,6 +19,8 @@ export interface RegionBox {
   fit?: "frame";
   /** the region's CSS mix-blend-mode, when it has one (screen: dark footage becomes a light overlay) */
   m?: string;
+  /** a camera's place: the slide's <Hole> (global-top.vue draws each as a region). `region:*` takes only these */
+  hole?: boolean;
   /** a <Clip>'s region: the file the slide wants played in it (a path in the project), and whether it loops */
   src?: string;
   loop?: boolean;
@@ -91,15 +93,18 @@ export function attachRegions(
   /** regions that are a slide's own clips (src/deck/clip.ts): never the hole `region:*` means */
   clips = new Set<string>(),
 ): void {
-  // region:* (the scene default): whichever region a deck shows during the entry. Without one, the entry goes
-  // back to its usual place (region:*) or goes away (region:*?).
+  // region:* (the scene default): whichever camera hole a deck shows during the entry: a <Hole>, or a
+  // <Region id="host"> (the camera's region before <Hole>). Never another <Region>: a captions or screen region is
+  // not a place for the camera. Without one, the entry goes back to its usual place (region:*) or goes away
+  // (region:*?).
+  const isHole = (id: string, b: RegionBox) => !clips.has(id) && (b.hole === true || id === "host");
   const shownIn = (fromMs: number, toMs: number): string | undefined => {
     for (const d of Object.values(decks)) {
       let at: string | undefined;
       for (const k of d.keys) {
         const ms = (k.f / d.fps) * 1000;
         if (ms >= toMs) break;
-        const id = Object.keys(k.regions).find((r) => !clips.has(r));
+        const id = Object.keys(k.regions).find((r) => isHole(r, k.regions[r]));
         if (ms <= fromMs) at = id;
         else if (id) return at ?? id;
       }

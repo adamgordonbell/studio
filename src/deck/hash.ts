@@ -18,7 +18,7 @@ import { DECK_RUNTIME, deckRuntimeHash, linkRuntime } from "./runtime";
  * Bump when capture changes what a segment's frames or regions look like, or the render what it writes. The
  * whole-video state and every segment key carry it, so one bump makes all of it again.
  */
-export const CAPTURE_VERSION = 18; // 18: a leaving slide's animations stop at the slide change
+export const CAPTURE_VERSION = 19; // 19: a <Hole>'s region is marked as one (RegionBox.hole); 18: a leaving slide's animations stop at the slide change
 /** Bump when the chunk encode settings change, so cached chunks are made again (the frames are kept). */
 export const CHUNK_VERSION = 1;
 

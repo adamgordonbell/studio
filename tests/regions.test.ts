@@ -109,3 +109,43 @@ describe("attachRegions on captions", () => {
     expect(regionAt(props, 15, 30)?.x).toBe(0.1);
   });
 });
+
+describe("region:* takes a camera hole, never another region", () => {
+  // slide 1 (0–1 s) has only a captions <Region>; slide 2 (from 1 s) has the captions and a <Hole>
+  const deck: RegionsFile = {
+    fps: 30,
+    keys: [
+      { f: 0, regions: { captions: box(0.1) } },
+      { f: 30, regions: { captions: box(0.1), cam: { ...box(0.5), hole: true } } },
+    ],
+  };
+  const pipAt = (startMs: number, endMs: number, pos: string) => {
+    const comp = {
+      layers: [{ name: "pip", entries: [{ startMs, endMs, component: "pip", props: { pos } }] }],
+    } as unknown as Composition;
+    attachRegions(comp, { deck });
+    return (comp.layers[0].entries[0] as { props: { pos?: string } } | undefined)?.props.pos;
+  };
+
+  it("region:*? on a slide with only a captions region is no PiP", () => {
+    expect(pipAt(0, 900, "region:*?")).toBeUndefined();
+  });
+
+  it("region:* on a slide with only a captions region goes back to the usual corner", () => {
+    expect(pipAt(0, 900, "region:*")).toBeUndefined();
+  });
+
+  it("finds the slide's <Hole> past its other regions", () => {
+    expect(pipAt(1000, 2000, "region:*?")).toBe("region:cam");
+    expect(pipAt(0, 2000, "region:*")).toBe("region:cam");
+  });
+
+  it('still takes a <Region id="host">, the camera\'s region before <Hole>', () => {
+    const old: RegionsFile = { fps: 30, keys: [{ f: 0, regions: { captions: box(0.1), host: box(0.5) } }] };
+    const comp = {
+      layers: [{ name: "pip", entries: [{ startMs: 0, endMs: 900, component: "pip", props: { pos: "region:*?" } }] }],
+    } as unknown as Composition;
+    attachRegions(comp, { deck: old });
+    expect((comp.layers[0].entries[0] as { props: { pos?: string } }).props.pos).toBe("region:host");
+  });
+});

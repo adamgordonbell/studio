@@ -172,6 +172,8 @@ export const CLOCK = `(() => {
         if (mix && mix !== 'normal') box.m = mix;
         // a <Clip>: the file it wants played in this region
         if (el.dataset.studioClip) { box.src = el.dataset.studioClip; if (el.dataset.studioClipLoop !== undefined) box.loop = true; }
+        // a <Hole>: the add-on draws each as a region of its own (global-top.vue); region:* means only these
+        if (el.classList.contains('studio-hole')) box.hole = true;
         // A view transition (\`transition: view-transition\`) with the region named (\`view-transition-name\`): the
         // element already sits in the new slide's box, and what moves is the browser's ::view-transition-group.
         // The video follows the group's box; its corner goes from the old box's to the new one's as the move does.

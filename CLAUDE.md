@@ -36,7 +36,8 @@ just motion still 15 my-video                        # single frame PNG at 15s
 just motion still 15 31.5 1:50 my-video --sheet s.jpg  # several in one batch, named <script>-<sss.s>.png, tiled with their times
 just motion compare 20 my-video                      # side-by-side vs reference/<script>.mp4
 just motion filmstrip 0 60 my-video                  # thumbnail grid vs reference
-just motion compile my-video                         # sync + compile only (no render)
+just motion compile my-video                         # sync + compile only (no render); the person matte in the background
+just motion analyse my-video                         # the analysis store's work now (person matte of every kept range), timed; --status
 just motion preview my-video                         # Remotion Studio
 just motion preview my-video --engine=native         # native player in a window: real time, scrub, `c` frame comments
 just motion review my-video                          # out/<script>-review.mp4: half size, frame + timecode + script burned in
@@ -67,6 +68,8 @@ The composition names the recordings themselves. A cut recording plays piece by 
 `add-cue` takes several cues at once (`--cue <time> <word> "<cue>"` repeated, or `--json '[[time, word, cue], …]'`). `avsync` checks `out/output.mp4` (`--render <file>` for a clip; a `clip-<a>-<b>.mp4` is known to start at frame a) and warns when the source file is newer than the render. `reconcile` aligns script.md's words with the new cut's transcript (`out/source-transcript.json`, or `--transcript <file>`), keeps the script's spelling where the transcript only heard a word differently, removes cut words, drops and reports the cues on anchors whose every word was cut, renumbers, and is a no-op against a transcript the script already matches; give it the old `timeline.json` as a second argument to check the script against it and get times in the report.
 
 Validate visually: `compile` → `still` at key moments → `render` only when stills look right.
+
+What Studio measures on a recording (faces, the person matte) lives in one analysis store per recording, shared by every script that cuts it, and is made for every kept range when the cut changes. Compile and preview never wait for the matte: a background worker makes it (one on the machine, `nice 15`; `STUDIO_ANALYSIS=off` starts none), and the native preview draws the plain picture with a `matte NN%…` note until it is made. Render, still and clip make what they draw first ([docs/architecture.md § The analysis store](docs/architecture.md#the-analysis-store)).
 
 `render`, `still`, `clip`, `filmstrip` and `compare` draw with the native renderer (`renderer/`, Rust + Skia) by default; `--engine=remotion` (or `STUDIO_ENGINE=remotion`) uses Remotion, which `preview` is unless given `--engine=native`. Unasked, a render falls back to Remotion with a warning when its frames use a component the draw list has no ops for, or when the renderer is not built and there is no cargo to build it (with cargo, the first render builds it, preferring rustup's: Homebrew's cargo ignores `renderer/rust-toolchain.toml`). `--engine=native` fails without the binary and leaves such components out ([docs/architecture.md § Render](docs/architecture.md#render)).
 

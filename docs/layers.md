@@ -64,18 +64,23 @@ text prompt; each would be another name and another analyser.
   frames. It costs 125 KB a second at 1080p, about 0.45 GB an hour. Any decoder reads it, VideoToolbox included.
 - **Index.** The matte files are numbered frames at a nominal 30 fps. An index ties each matte frame to the
   recording's own timestamp, so the matte follows the picture by time, as R5 asks:
-  - The index is `<cache>/analysis/<picture hash>.person.<quality>.json`, and the matte files are
-    `….person.<quality>.<n>.mp4` beside it.
+  - The index is `<cache>/analysis/<picture hash>/person.<quality>.json`, in the recording's analysis store
+    ([architecture.md § The analysis store](architecture.md#the-analysis-store)), and the matte files are
+    `person.<quality>.<n>.mp4` beside it.
   - `matteFrameAt` (`src/compositor/matte.ts`) picks the matte frame the way the picture is picked: the last at or
     before the time, a millisecond late.
 - **Cache key.** The key is the picture hash, as the mouth track's is (docs/effects.md): a remux keeps the matte, and
   a new picture gets a new one. Each quality level has its own index, which names its analyser
   (`apple-vision-person/balanced@1`); a new version re-analyses.
-- **What is analysed.** Analysis runs only when some entry is marked behind, and only for the stretches of each
-  recording that are on screen under such an entry, padded by 0.5 s (`applyMattes` in `src/layers.ts`). It covers
-  every picture entry of the recording, the camera and its PiPs. When the cut or the cues grow, only the new
-  stretches are analysed, into a new file added to the index; nothing made earlier is re-encoded.
-- **Where it runs.** On a Mac only, at compile (and before a final render, when `.accurate` is asked for).
+- **What is analysed.** A camera's matte is made for every kept range of its cut, padded by 0.5 s, whatever the
+  layout, by the analysis store's background worker. Compile records the keeps and the stretches the layout draws
+  through the matte (`applyMattes` in `src/layers.ts`); the worker makes those stretches first. A recording that is
+  not a camera gets a matte only for the stretches on screen under an entry marked behind, as before. When the cut
+  grows, only the new stretches are analysed, into a new file added to the index; nothing made earlier is
+  re-encoded. A layout edit never starts analysis on a camera, since what it draws is already kept.
+- **Where it runs.** On a Mac only: in the background after compile, and in the foreground before `render`,
+  `still`, `clip`, `filmstrip` or `compare` when what they draw is not made yet (and before a final render, when
+  `.accurate` is asked for). The preview never waits: until a stretch is made it draws the plain picture there.
   Elsewhere it says why, and the layers are drawn in front.
 - **Noise check.** Every mask is checked before it is used, and every chunk once more after it is written
   (§ When the matte is noise).
@@ -248,9 +253,10 @@ On 2026-12-12, on the temporal-video head (3840 × 2160 HEVC 10-bit, 29.97 fps),
 At `.accurate` Vision is about 80% of the analysis; at `.balanced` it is about half, and decoding the 4K HEVC
 recording and the median filter make up most of the rest (a proxy, where one is made, cuts the decode).
 
-**Only what is needed is analysed.** A video with a few seconds of text behind the head analyses a few seconds,
-padded by 0.5 s at each end (§ Mattes, What is analysed). In temporal-video, ten seconds of text across five jump
-cuts came to 21 s of recording in three stretches: two minutes of `.balanced` on this Mac.
+**What the layout needs comes first.** A video with a few seconds of text behind the head has those seconds made
+first, padded by 0.5 s at each end, and the rest of the cut after them in the background (§ Mattes, What is
+analysed). In temporal-video, ten seconds of text across five jump cuts came to 21 s of recording in three
+stretches: two minutes of `.balanced` on this Mac before a render could draw them.
 
 ### Edge quality against the old cutout
 
@@ -293,6 +299,8 @@ than through `insertOccluders`.
   open-model analyser for Linux (RVM, BiRefNet) would be another analyser name.
 - **A sub-pixel step.** On a frame drawn neither at its own size nor at a mip size, the picture is not snapped, and
   neither is the matte.
-- **Analysis is slow on this Mac:** about 6.5 min per minute of footage at `.balanced`, 12–19 at `.accurate`, but
-  only for the stretches under a layer marked behind. The M3 Pro, with its Neural Engine, has not been measured.
+- **Analysis is slow on this Mac:** about 6.5 min per minute of footage at `.balanced` (less on the Intel GPU,
+  § When the matte is noise), 12–19 at `.accurate`. It now runs over every kept range of a camera, in the
+  background, so a long cut takes a while to fill in; a render waits only for what it draws. The M3 Pro, with its
+  Neural Engine, has not been measured.
 - **`.accurate` costs a first final render the wait,** when it is asked for. The default never waits past compile.

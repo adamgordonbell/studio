@@ -542,4 +542,22 @@ ran it **again** and it failed
     expect((stateAt(actions, "active", 3000) as { name?: string }).name).toBe("head");
     expect((stateAt(actions, "active", 4000) as { name?: string }).name).toBe("main");
   });
+
+  it("a caption-style restated on a paragraph's first word takes there too", () => {
+    const actions = compileWords(
+      `VIDEO head head.mp4
+
+> caption-style clean y=76
+
+it **worked** great at the **cutover**
+> [2]: caption-style clean y=30 pad=0
+
+**ran** it again and it failed
+> [1]: caption-style clean y=76 pad=0
+`,
+      "it worked great at the cutover ran it again and it failed",
+    );
+    expect((stateAt(actions, "captionStyle", 2500) as { y?: number }).y).toBe(30);
+    expect((stateAt(actions, "captionStyle", 3000) as { y?: number }).y).toBe(76);
+  });
 });

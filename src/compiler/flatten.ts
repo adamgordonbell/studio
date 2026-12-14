@@ -134,8 +134,8 @@ export function flatten(
     // also changed from the previous phrase (meaning the directive sets the initial
     // state and the cue overrides it mid-phrase; both need to fire).
     const cueVerbs = new Set<string>(phrase.actions.map((a) => a.verb));
+    // the verb a cue's action carries for each key (`> [n]: caption-style …` builds a `captionStyle` action)
     const TRACKED_KEY_TO_CUE_VERB: Record<string, string> = {
-      captionStyle: "caption-style",
       themeName: "theme",
     };
     for (const key of TRACKED_KEYS) {

@@ -57,29 +57,29 @@ Times are wall clock for the whole command. "skip" has its reason in that run's 
 <!-- bench:table (just bench --write fills a column) -->
 | Case | Intel MacBook Pro 16" 2019 (i9-9880H, 8c/16t, 64 GB, Radeon Pro 5500M) | Apple M5 (Adam's work Mac) | render box |
 |---|---|---|---|
-| compile-cold | 14.5 s | 3.8 s | — |
+| compile-cold | 14.5 s | 3.7 s | — |
 | compile-warm | 2.0 s | 0.6 s | — |
-| face-detect | 20.7 s | 5.8 s | — |
+| face-detect | 20.7 s | 5.6 s | — |
 | deck-capture | 63.6 s | skip | — |
 | deck-capture-16x9 | 81.2 s | skip | — |
-| deck-capture-morph | 36.6 s | 11.2 s | — |
-| matte | 87.4 s (Intel UHD Graphics 630) | 8.4 s | — |
-| matte-mouth | — | — | — |
+| deck-capture-morph | 36.6 s | 10.6 s | — |
+| matte | 87.4 s (Intel UHD Graphics 630) | 6.7 s (the GPU) | — |
+| matte-mouth | — | 15.2 s | — |
 | render-vertical | 36.4 s | skip | — |
-| render-4k | 87.9 s | 19.4 s | — |
-| render-fast | 24.0 s | 5.3 s | — |
-| render-range | 48.3 s | 10.5 s | — |
-| render-changed | 37.7 s | 8.3 s | — |
-| preview-play | 30 fps, 0 dropped | 298000 fps, 1 dropped | — |
-| headroom | 39.0 s | 6.3 s | — |
+| render-4k | 87.9 s | 15.0 s | — |
+| render-fast | 24.0 s | 4.7 s | — |
+| render-range | 48.3 s | 4.1 s | — |
+| render-changed | 37.7 s | 3.6 s | — |
+| preview-play | 30 fps, 0 dropped | 29.9 fps, 0 dropped | — |
+| headroom | 39.0 s | 5.4 s | — |
 | grade | 3.5 s | 1.5 s | — |
-| lipsync | 99.1 s | 85.6 s | — |
-| commit | fdbdd34e (20261214) | fdbdd34 (20261214) | — |
+| lipsync | 99.1 s | 6.8 s | — |
+| commit | fdbdd34e (20261214) | ca5bc34 (20261214) | — |
 <!-- /bench:table -->
 
 <!-- bench:machines -->
 - **Intel MacBook Pro 16" 2019 (i9-9880H, 8c/16t, 64 GB, Radeon Pro 5500M):** Intel(R) Core(TM) i9-9880H CPU @ 2.30GHz, 8c/16t, 64 GB, GPU Intel UHD Graphics 630+AMD Radeon Pro 5500M, macOS 14.5, Node v23.7.0, rustc 1.100.1, ffmpeg 7.1, encoder x264
-- **Apple M5 (Adam's work Mac):** Apple M5 Pro, 18c/18t, 48 GB, GPU Apple M5 Pro, macOS 26.7.1, Node v26.14.0, rustc 1.100.1, ffmpeg 9.1
+- **Apple M5 (Adam's work Mac):** Apple M5 Pro, 18c/18t, 48 GB, GPU Apple M5 Pro, macOS 26.7.1, Node v26.14.0, rustc 1.100.1, ffmpeg 9.1, encoder vt
 - **render box:** —
 <!-- /bench:machines -->
 

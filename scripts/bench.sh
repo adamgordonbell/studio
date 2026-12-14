@@ -45,6 +45,7 @@ CASES=(
   "deck-capture-16x9||slides/slides, empty cache: a 16:9 deck as the whole frame, SceneCam focus moves"
   "deck-capture-morph||morph/showcase, empty cache: a 16:9 deck of moving holes over screen captures"
   "matte|compile-warm|motion analyse on kubecon-promo: the person matte of every kept range (Vision; on an Intel Mac the iGPU or CPU)"
+  "matte-mouth||motion analyse on kubecon-promo as a camera with teeth, empty cache: mouth track + matte (one pass on Apple silicon)"
   "render-vertical|deck-capture|vertical/layouts, native render 720x1280: cut-outs, behind/over passes, captions, type"
   "render-4k|compile-warm|kubecon-promo/kubecon-type, native render at 3840x2160 with kinetic type"
   "render-fast|render-4k|the same, --fast (the 1080p proxy, half size)"
@@ -98,6 +99,9 @@ RESULTS="$RUN/cases.jsonl"
 TSX="$ROOT/node_modules/.bin/tsx"
 [ -x "$TSX" ] || { echo "bench: run just setup first (no node_modules)" >&2; exit 1; }
 
+# no background worker; a choice of analysis helpers (STUDIO_ANALYSIS=separate|onepass, src/tools/onepass.ts) is kept
+ANALYSIS="${STUDIO_ANALYSIS:+$STUDIO_ANALYSIS,}off"
+
 now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }
 load() { sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}'; }
 
@@ -121,7 +125,7 @@ timed() {
   if [ "$1" = motion ]; then # motion <copy dir> <script> <args…>, as a plain command perl can exec
     local dir=$2 script=$3
     shift 3
-    set -- env STUDIO_CACHE="$dir/.cache" STUDIO_SCRIPT="$script" STUDIO_DESCRIPT_SYNC=0 STUDIO_ANALYSIS=off \
+    set -- env STUDIO_CACHE="$dir/.cache" STUDIO_SCRIPT="$script" STUDIO_DESCRIPT_SYNC=0 STUDIO_ANALYSIS="$ANALYSIS" \
       "$TSX" src/cli.ts "$@"
   fi
   LOAD0=$(load)
@@ -163,7 +167,7 @@ no_example() {
 motion() { # motion <copy dir> <script> <args…>: a Motion Script command on a copy, its cache in the copy
   local dir=$1 script=$2
   shift 2
-  env STUDIO_CACHE="$dir/.cache" STUDIO_SCRIPT="$script" STUDIO_DESCRIPT_SYNC=0 STUDIO_ANALYSIS=off \
+  env STUDIO_CACHE="$dir/.cache" STUDIO_SCRIPT="$script" STUDIO_DESCRIPT_SYNC=0 STUDIO_ANALYSIS="$ANALYSIS" \
     "$TSX" src/cli.ts "$@"
 }
 
@@ -243,6 +247,15 @@ for n in $ordered; do
         else dev="the GPU"; fi
       fi
       finish $n "Vision on ${dev:-?}" "{\"device\": \"${dev:-}\"}" ;;
+    matte-mouth)
+      has_footage kubecon-promo || { skip $n "$(no_example kubecon-promo)"; continue; }
+      command -v swift >/dev/null || { skip $n "no swift (Xcode command line tools): Vision runs through it"; continue; }
+      copy_example kubecon-promo "$TMP/teeth"
+      printf 'recordings:\n  host: camera\neffects:\n  host:\n    teeth: { strength: 0.6 }\n' >>"$TMP/teeth/studio.yaml"
+      timed $n 3600 motion "$TMP/teeth" kubecon-promo analyse "$TMP/teeth"
+      how="separate passes"
+      grep -q "from one decode" "$RUN/$n.log" && how="one pass"
+      finish $n "cold compile (proxy) + every kept range: $how" "{\"analysis\": \"$how\"}" ;;
     render-vertical)
       [ -d "$VT/out" ] || { skip $n "deck-capture did not run"; continue; }
       [ -x "$RENDER_BIN" ] || { skip $n "native renderer not built: cd renderer && cargo build --release"; continue; }

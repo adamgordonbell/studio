@@ -37,6 +37,7 @@ case. A case whose example, footage or tool is missing is skipped with the reaso
 | `deck-capture-16x9` | `slides/slides` into an empty cache: a 16:9 deck as the whole frame, with SceneCam moves | The same for a landscape deck |
 | `deck-capture-morph` | `morph/showcase` into an empty cache: holes morphing over screen captures | A deck that is in every checkout |
 | `matte` | `motion analyse` on kubecon-promo: the person matte of every kept range | Apple Vision, the slowest per-frame step; on an Intel Mac the integrated GPU or the CPU (below) |
+| `matte-mouth` | `motion analyse` on its own copy of kubecon-promo, the take a camera with teeth whitening, empty cache: the compile (proxy, mouth track) and the matte of every kept range | The one pass on Apple silicon (layers.md § One pass); `STUDIO_ANALYSIS=separate just bench --only matte-mouth` times the separate helpers |
 | `render-vertical` | `vertical/layouts` rendered natively at 720 × 1280: cut-outs, the behind and over passes, captions, type. The matte is made first, untimed | The vertical layouts' drawing |
 | `render-4k` | `kubecon-promo/kubecon-type` rendered natively at 3840 × 2160 with kinetic type | A full-quality render from the 4K recording |
 | `render-fast` | The same with `--fast`: from the 1080p proxy, half size | The iteration loop |
@@ -63,6 +64,7 @@ Times are wall clock for the whole command. "skip" has its reason in that run's 
 | deck-capture-16x9 | 81.2 s | skip | — |
 | deck-capture-morph | 36.6 s | 11.2 s | — |
 | matte | 87.4 s (Intel UHD Graphics 630) | 8.4 s | — |
+| matte-mouth | — | — | — |
 | render-vertical | 36.4 s | skip | — |
 | render-4k | 87.9 s | 19.4 s | — |
 | render-fast | 24.0 s | 5.3 s | — |

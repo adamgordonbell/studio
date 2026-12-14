@@ -129,8 +129,8 @@ export interface MigrateResult {
   states: Record<string, number>;
   /** Where the new compile's clicks differ (empty: the same) */
   diffs: string[];
-  /** Bold phrases with no cue left in the new script: they did nothing before either */
-  unusedBold: number;
+  /** The unused-anchor warnings on the new script: bold phrases that did nothing before either */
+  unusedBold: string[];
 }
 
 export function migrateClicks(script: string, compileClicks: ClickCompiler): MigrateResult {
@@ -146,7 +146,7 @@ export function migrateClicks(script: string, compileClicks: ClickCompiler): Mig
     converted,
     states: Object.fromEntries(Object.entries(before.deckClicks).map(([d, c]) => [d, c.length])),
     diffs: clickDiffs(before, after),
-    unusedBold: unusedBoldAnchors(parse(next)).length,
+    unusedBold: unusedBoldAnchors(parse(next)).map((w) => w.message),
   };
 }
 
@@ -185,8 +185,7 @@ export function cmdMigrateClicks(args: string[]): void {
     process.exit(1);
   }
   console.log(`  ✓ deck clicks identical before and after, within a frame: ${decks.join(", ") || "no deck"}`);
-  if (result.unusedBold)
-    console.log(`  ${result.unusedBold} bold phrase(s) have no cue: they click nothing, now as before (unused-anchor)`);
+  for (const w of result.unusedBold) console.log(`  [unused-anchor] ${w} (as before the migration)`);
   if (converted.length === 0) return;
   if (!write) {
     console.log(`  dry run: \`just motion migrate-clicks ${target} --write\` saves it`);

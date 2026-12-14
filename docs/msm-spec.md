@@ -101,7 +101,7 @@ A slide can be named in its frontmatter (`name: agenda`), and its clicks too (`s
 - `> slide <name>` on a line of its own, above the paragraph, also brings the deck on screen with the camera in the slide's region, clicks on every italic phrase until the slide runs out of clicks, and plays the slide's `exit:` step half a second before it does.
 - A slide's sounds are declared in its frontmatter, not in the script: `sfx: whoosh` plays when a cue goes to the slide; `sfx: { in: whoosh, i1: pop, "*": click }` gives a sound per step name (`*` is any other step). The sound follows the cue's word and pad. Names are files under the project's `sfx/` or `media/sfx/`, else the brand's (`deck/themes/<brand>/public/sfx/`: `whoosh`, `pop`, `pop-low`, `click`). Adding or changing `sfx:` does not re-render the slide (`src/deck/sfx.ts`).
 - **Written and italic clicks add up.** A written `> [n]: click` or `step` (on a bold phrase, say) clicks as well, and the two kinds merge in time order: a written click moves the slide on, so the italic phrases after it count from there. An italic phrase with its own `click`, `step` or `slide` cue clicks only as that cue says (`> [2]: click 2` clicks twice); one with any other cue (`jump`, `sfx`) still clicks too.
-- An italic phrase that can't click (outside any scene, or past the slide's last click) is a compile warning (`italic-no-click`). A bold phrase with no cue is one too (`unused-anchor`).
+- An italic phrase that can't click (outside any scene, or past the slide's last click) is a compile warning (`italic-no-click`). So is a bold phrase that does nothing: no cue uses it and captions are off where it is said (`unused-anchor`; with captions on, the underline is its effect). More than five in a script are one summary line.
 - A script written when bold clicked (an older Studio pin) is moved over by `just motion migrate-clicks <project/script>`: each bold phrase that clicked becomes italic, and it writes (`--write`) only when the deck's clicks come out at the same times.
 
 - **Timing is the anchor's.** A deck cue fires 0.15 s before its word (the default `pad=-0.15`, so the slide has changed by the time the word is heard); `pad=` overrides it like any verb's. A bare `> click` or `> slide 7` under a phrase (no `[n]:`) fires at the next phrase's first word. `> offset` moves deck cues with everything else.
@@ -182,7 +182,7 @@ I click on it, and within **seconds**, I have an entire **summary**.
 
 - The unquoted lines are the spoken script. That's the timeline.
 - Any `**bold phrase**` creates a timing anchor. Anchors are numbered implicitly by appearance order: first bold = `[1]`, second = `[2]`, third = `[3]`.
-- Bold only marks a point in time (and, with captions on, underlines the word). All visual treatment is explicit in the quoted lines; a bold phrase no cue uses is a compile warning (`unused-anchor`).
+- Bold only marks a point in time (and, with captions on, underlines the word). All visual treatment is explicit in the quoted lines; a bold phrase no cue uses, said with captions off, does nothing and is a compile warning (`unused-anchor`).
 - Without a verb, anchoring a word doesn't change how it looks.
 - Backtick markers (`` `word` ``) toggle code-style rendering on caption words (monospace, distinct styling). Like bold/italic, they don't create anchors — they're a display hint.
 

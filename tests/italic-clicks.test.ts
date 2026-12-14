@@ -31,18 +31,32 @@ describe("italic and bold anchors", () => {
 });
 
 describe("the unused-anchor check", () => {
-  it("warns on a bold phrase no cue uses, with its time; not on a cued bold or an italic", () => {
-    const script = `VIDEO host.mp4\n\nso **Alice** is on the _site_ and **she clicks** buy\n> [1]: jump\n`;
+  const OFF = "VIDEO host.mp4\n\n> captions off\n\n";
+
+  it("warns on a bold phrase no cue uses where captions are off, with its time; not on a cued bold or an italic", () => {
+    const script = `${OFF}so **Alice** is on the _site_ and **she clicks** buy\n> [1]: jump\n`;
     const ast = parse(script);
     const tokens = resolve(ast, words(SAY)).phrases.flatMap((p) => p.tokens);
     const w = unusedBoldAnchors(ast, tokens);
     expect(w.map((x) => [x.rule, x.startMs])).toEqual([["unused-anchor", 3500]]);
-    expect(w[0].message).toContain("**she clicks** at 0:03.5 has no cue");
+    expect(w[0].message).toContain("**she clicks** at 0:03.5 has no cue and captions are off there");
   });
 
-  it("without tokens that line up, it still warns, without a time", () => {
-    const w = unusedBoldAnchors(parse(`VIDEO host.mp4\n\nso **Alice** is on the site\n`));
-    expect(w.map((x) => x.message.split(" has")[0])).toEqual(["**Alice**"]);
+  it("leaves bold alone where captions are on: it underlines the word, a visible effect", () => {
+    const on = parse(`VIDEO host.mp4\n\nso **Alice** is on the site\n`);
+    expect(unusedBoldAnchors(on)).toEqual([]);
+    // captions turned off, then on again under a paragraph: only the bold said while they are off counts
+    const mixed = parse(`${OFF}so **Alice** is on the site\n\nand **she** clicks buy\n> captions on\n`);
+    expect(unusedBoldAnchors(mixed).map((x) => x.message.split(" has")[0])).toEqual(["**Alice**"]);
+  });
+
+  it("many in one script are one summary line", () => {
+    const line = (w: string) => `say **${w}** now\n\n`;
+    const w = unusedBoldAnchors(parse(OFF + ["a1", "b2", "c3", "d4", "e5", "f6"].map(line).join("")));
+    expect(w).toHaveLength(1);
+    expect(w[0].message).toMatch(
+      /^6 bold phrases have no cue and are said with captions off.*first: \*\*a1\*\*, \*\*b2\*\*, \*\*c3\*\*/,
+    );
   });
 });
 

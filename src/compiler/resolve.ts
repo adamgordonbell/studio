@@ -415,6 +415,7 @@ function matchWordsToTranscript(
             index: anchorIndex,
             word: word.text,
             startMs: cap.startMs + globalOffset,
+            marker: gid === word.boldGroupId ? "bold" : gid === word.italicGroupId ? "italic" : "underline",
           };
           anchors.push(anchor);
           groupAnchorIdx.set(gid, anchors.length - 1);
@@ -504,6 +505,8 @@ export function resolve(ast: ScriptAST, transcript: TranscriptCaption[]): Compil
   const pendingCues: CueNode[] = [];
   const deckNames = ast.videos.filter((v) => /\.md$/i.test(v.src)).map((v) => v.name ?? "default");
 
+  // the paragraphs seen so far: each phrase keeps its paragraph's place (a paragraph with no word heard has none)
+  let rowCount = 0;
   for (const block of ast.blocks) {
     for (const item of block.items) {
       if (item.type === "cue") {
@@ -542,6 +545,7 @@ export function resolve(ast: ScriptAST, transcript: TranscriptCaption[]): Compil
 
       // item.type === "row"
       const row = item;
+      const rowIndex = rowCount++;
       const {
         words: extracted,
         nextGroupId: updatedGroupId,
@@ -677,6 +681,7 @@ export function resolve(ast: ScriptAST, transcript: TranscriptCaption[]): Compil
       const textWords = extracted.map((w) => w.text).filter((w) => /[a-zA-Z0-9]/.test(w));
 
       resolvedPhrases.push({
+        row: rowIndex,
         text: textWords.join(" "),
         tokens,
         anchors,

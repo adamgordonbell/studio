@@ -204,6 +204,12 @@ export function analyze(scriptText: string, transcript: TranscriptCaption[]): An
           reasons.push("referenced by cue");
         }
 
+        // an italic phrase is a deck click (src/deck/scene-defaults.ts): its mark is what it does
+        if (at.type === "italic") {
+          used = true;
+          reasons.push("deck click");
+        }
+
         if (at.type === "rewrite" && captionsOn) {
           used = true;
           reasons.push("display effect (captions on)");

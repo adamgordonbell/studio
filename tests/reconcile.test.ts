@@ -129,6 +129,15 @@ describe("reconcile: rewriting the script", () => {
     expect(() => parse(out)).not.toThrow();
   });
 
+  it("says a cut italic phrase drops its deck click", () => {
+    const script = HEADER + "Hey I'm **Adam** here in _Denver_ today\n> [1]: slide 2\n";
+    const { script: out, notes } = reconcileScript(script, said("Hey I'm Adam here in today"), transcriptOf(script));
+    expect(out).toBe(HEADER + "Hey I'm **Adam** here in today\n> [1]: slide 2\n");
+    const cut = notes.filter((n) => n.kind === "anchor-cut");
+    expect(cut[0].text).toContain("dropped: its deck click");
+    expect(cut[0].text).not.toContain("no cues on it");
+  });
+
   it("keeps a range anchor on its surviving words when its first or last word is cut", () => {
     const script = HEADER + "Hey I'm **Adam Gordon Bell** here in **Denver today**\n> [1]: name-card\n> [2]: slide 2\n";
     const { script: out, notes } = reconcileScript(script, said("Hey I'm Gordon Bell here in Denver"));

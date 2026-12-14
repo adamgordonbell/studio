@@ -1,8 +1,8 @@
 // add-cue: put `> [n]: <cue>` on a spoken word, by time.
 //
 // It began as one project's scratch script. Given the compiled timeline's tokens, a time
-// and a word, it finds the token, anchors the word in script.md (bold; italic when the word already
-// sits inside a bold range, underline when it sits inside both), appends the cue to the paragraph's
+// and a word, it finds the token, anchors the word in script.md (bold; underline when the word already
+// sits inside a bold range; never italic, which would also click a deck), appends the cue to the paragraph's
 // cue block and renumbers every `[n]` in that paragraph so numbers follow the compiler's order.
 //
 // The script is read through the real parser (src/compiler/parse.ts): the AST gives each paragraph's
@@ -251,6 +251,11 @@ export function layoutRow(row: ScriptRow, text: string): RowLayout {
   return { words, anchors, hasExplicitIndex };
 }
 
+/** A paragraph's words and anchors from its parse alone (offsets are into its markup rebuilt from the segments). */
+export function rowLayout(row: ScriptRow): RowLayout {
+  return layoutRow(row, row.segments.map(segmentSource).join(""));
+}
+
 const anchorKey = (a: RowAnchor) => `${a.kind}@${a.firstWord}`;
 
 // ---------------------------------------------------------------------------
@@ -401,7 +406,7 @@ function addCuesAtTokens(scriptText: string, tokens: Token[], wanted: TokenCue[]
       const wi = c.tokenIdx - firstToken[r];
       perWord.set(wi, [...(perWord.get(wi) ?? []), c]);
     }
-    const newAnchorKind = new Map<number, Exclude<AnchorKind, "rewrite">>();
+    const newAnchorKind = new Map<number, "bold" | "underline">();
     const keyForWord = new Map<number, string>();
     const markerUsed = new Map<number, Placement["marker"]>();
     for (const wi of perWord.keys()) {
@@ -421,11 +426,10 @@ function addCuesAtTokens(scriptText: string, tokens: Token[], wanted: TokenCue[]
       const covering = new Set(
         layout.anchors.filter((a) => a.kind !== "rewrite" && a.firstWord < wi && wi <= a.lastWord).map((a) => a.kind),
       );
-      const kind = (["bold", "italic", "underline"] as const).find((k) => !covering.has(k));
+      // never italic: an italic phrase is a deck click (src/deck/scene-defaults.ts)
+      const kind = (["bold", "underline"] as const).find((k) => !covering.has(k));
       if (!kind)
-        throw new AddCueError(
-          `'${w.text}' (line ${rl.textStart + 1}) is inside bold, italic and underline ranges already`,
-        );
+        throw new AddCueError(`'${w.text}' (line ${rl.textStart + 1}) is inside bold and underline ranges already`);
       newAnchorKind.set(wi, kind);
       keyForWord.set(wi, `${kind}@${wi}`);
       markerUsed.set(wi, kind);

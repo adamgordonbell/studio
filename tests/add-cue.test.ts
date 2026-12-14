@@ -83,7 +83,7 @@ describe("add-cue: anchoring words", () => {
     expect(placements[0].marker).toBe("existing");
   });
 
-  it("uses italic for a word inside a bold range (including its last word)", () => {
+  it("uses underline for a word inside a bold range (including its last word), never italic: that would click", () => {
     const script = HEADER + "Hey **I'm Adam Gordon Bell** here in **Denver**\n> [1]: name-card\n> [2]: click\n";
     const tokens = tokensFor(script);
     const { script: out, placements } = addCues(script, tokens, [
@@ -92,23 +92,30 @@ describe("add-cue: anchoring words", () => {
     ]);
     expect(out).toBe(
       HEADER +
-        "Hey **I'm Adam _Gordon_ _Bell_** here in **Denver**\n" +
+        "Hey **I'm Adam __Gordon__ __Bell__** here in **Denver**\n" +
         "> [1]: name-card\n> [2]: slide 2\n> [3]: click\n> [4]: click\n",
     );
-    expect(placements.map((p) => p.marker)).toEqual(["italic", "italic"]);
+    expect(placements.map((p) => p.marker)).toEqual(["underline", "underline"]);
     // the result is a script the compiler numbers the same way
     expect(() => parse(out)).not.toThrow();
   });
 
-  it("uses underline when the word is inside both a bold and an italic range", () => {
-    const script = HEADER + "Hey **I'm _Adam Gordon_ Bell** here\n> [1]: name-card\n> [2]: img a.png\n";
+  it("reuses an italic click phrase on the word (its cue adds to its click)", () => {
+    const script = HEADER + "Hey I'm _Adam_ here\n";
     const tokens = tokensFor(script);
-    const { script: out } = addCues(script, tokens, [{ timeMs: tokens[3].startMs, word: "Gordon", body: "click" }]);
-    // `___` is the underline close followed by the italic close
-    expect(out).toBe(
-      HEADER + "Hey **I'm _Adam __Gordon___ Bell** here\n> [1]: name-card\n> [2]: img a.png\n> [3]: click\n",
+    const { script: out, placements } = addCues(script, tokens, [
+      { timeMs: tokens[2].startMs, word: "Adam", body: "jump" },
+    ]);
+    expect(out).toBe(HEADER + "Hey I'm _Adam_ here\n> [1]: jump\n");
+    expect(placements[0].marker).toBe("existing");
+  });
+
+  it("refuses a word inside both a bold and an underline range", () => {
+    const script = HEADER + "Hey **I'm __Adam Gordon__ Bell** here\n> [1]: name-card\n> [2]: img a.png\n";
+    const tokens = tokensFor(script);
+    expect(() => addCues(script, tokens, [{ timeMs: tokens[3].startMs, word: "Gordon", body: "click" }])).toThrow(
+      /inside bold and underline ranges already/,
     );
-    expect(() => parse(out)).not.toThrow();
   });
 
   it("adds several cues in one call, across paragraphs and on the same word, renumbering each paragraph", () => {

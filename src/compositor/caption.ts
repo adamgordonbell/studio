@@ -216,6 +216,18 @@ export function captionColors(
   };
 }
 
+/** How long a page that has just started looks ahead for its slide region. A slide's fade moves the captions'
+ *  region about midway (a 0.5 s fade's switch lands 250 ms after the click): a page starting in that time fades in
+ *  where the region ends up, not in the old one for a few frames and then in the new one. */
+export const PAGE_SETTLE_MS = 300;
+
+/** The entry frame whose region holds a page at entry frame `frame`: in its first PAGE_SETTLE_MS, the frame that
+ *  long after its start (not past its end); after that, `frame` itself, so a cut away from the deck still moves it. */
+export function captionRegionFrame(frame: number, win: { startFrame: number; endFrame: number }, fps: number): number {
+  const settled = Math.min(win.startFrame + msToFrame(PAGE_SETTLE_MS, fps), win.endFrame);
+  return frame < settled ? settled : frame;
+}
+
 /** The slide region holding the captions this frame: only one that is more there than not. */
 export function captionRegion(shown: RegionBox | null): RegionBox | null {
   return shown && shown.o > 0.5 ? shown : null;

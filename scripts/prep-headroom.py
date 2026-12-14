@@ -359,7 +359,8 @@ def main() -> None:
 
     timescale = str(fps.numerator if fps.denominator != 1 else fps.numerator * 1000)
     venc = video_encoder(args, timescale)
-    parts = Path(args.output + ".parts")
+    # absolute: ffmpeg's concat reads the list's paths relative to the list, which is in this folder
+    parts = Path(os.path.abspath(args.output + ".parts"))
     st = os.stat(args.input)
     code = hashlib.sha256(Path(hr.__file__).read_bytes() + Path(__file__).read_bytes()).hexdigest()[:12]
     sig = json.dumps([VERSION, os.path.abspath(args.input), st.st_size, st.st_mtime_ns, N, blur, venc, w, h, rate,

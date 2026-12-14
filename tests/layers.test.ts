@@ -126,13 +126,17 @@ describe("the matte index", () => {
 });
 
 describe("matte quality", () => {
-  it(".balanced by default for compile and final render; .accurate only when asked", () => {
-    expect(matteQualityFor(false, {})).toBe("balanced");
-    expect(matteQualityFor(true, {})).toBe("balanced");
-    expect(matteQualityFor(true, { STUDIO_MATTE_FINAL: "accurate" })).toBe("accurate");
-    expect(matteQualityFor(false, { STUDIO_MATTE_FINAL: "accurate" })).toBe("balanced");
-    expect(matteQualityFor(true, { STUDIO_MATTE: "fast" })).toBe("fast");
-    expect(matteQualityFor(false, { STUDIO_MATTE: "nonsense" })).toBe("balanced");
+  it(".accurate by default on Apple silicon, .balanced elsewhere; the env overrides", () => {
+    const intel = (final: boolean, env: NodeJS.ProcessEnv) => matteQualityFor(final, env, "darwin", "x64");
+    expect(matteQualityFor(false, {}, "darwin", "arm64")).toBe("accurate");
+    expect(matteQualityFor(true, {}, "darwin", "arm64")).toBe("accurate");
+    expect(matteQualityFor(false, { STUDIO_MATTE: "balanced" }, "darwin", "arm64")).toBe("balanced");
+    expect(intel(false, {})).toBe("balanced");
+    expect(intel(true, {})).toBe("balanced");
+    expect(intel(true, { STUDIO_MATTE_FINAL: "accurate" })).toBe("accurate");
+    expect(intel(false, { STUDIO_MATTE_FINAL: "accurate" })).toBe("balanced");
+    expect(intel(true, { STUDIO_MATTE: "fast" })).toBe("fast");
+    expect(intel(false, { STUDIO_MATTE: "nonsense" })).toBe("balanced");
     expect(atQuality(".studio/analysis/abc.person.balanced.json", "accurate")).toBe(
       ".studio/analysis/abc.person.accurate.json",
     );

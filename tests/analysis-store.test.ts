@@ -30,8 +30,12 @@ import {
   pendingOf,
   releaseAnalysisLock,
 } from "../src/tools/analysis-worker";
-import { JOIN_MS, matteIndexFile, PAD_MS } from "../src/tools/matte";
+import { JOIN_MS, matteAnalyser, matteIndexFile, PAD_MS } from "../src/tools/matte";
 import { keepFacesSidecar } from "../src/sidecars";
+
+// The fixtures are .balanced mattes: the level every platform makes when asked (the default is per platform).
+beforeAll(() => vi.stubEnv("STUDIO_MATTE", "balanced"));
+afterAll(() => vi.unstubAllEnvs());
 
 const tmp = (name: string) => mkdtempSync(path.join(os.tmpdir(), `${name}-`));
 
@@ -39,7 +43,7 @@ const tmp = (name: string) => mkdtempSync(path.join(os.tmpdir(), `${name}-`));
 function writeIndex(store: string, ranges: Range[], hash = "abc"): void {
   const index: MatteIndex = {
     version: 1,
-    analyser: "apple-vision-person/balanced@1",
+    analyser: matteAnalyser("balanced"),
     quality: "balanced",
     name: "person",
     video: "head.mp4",
@@ -214,7 +218,7 @@ describe("migration", () => {
     const analysis = tmp("store");
     const old: MatteIndex = {
       version: 1,
-      analyser: "apple-vision-person/balanced@1",
+      analyser: matteAnalyser("balanced"),
       quality: "balanced",
       name: "person",
       video: "head.mp4",

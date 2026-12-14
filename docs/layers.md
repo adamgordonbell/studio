@@ -45,8 +45,8 @@ the one the occluder was copied from, and a cut-out with a behind pass still dra
 
 ## Mattes
 
-Each recording gets one named matte (`person`). The design leaves room for `mic` and other objects, from SAM 3 and a
-text prompt; each would be another name and another analyser.
+Each recording gets one named matte (`person`). The design leaves room for `mic` and other objects, each another
+name and another analyser (§ Future directions: SAM 2 or EdgeTAM, Apache-2.0; SAM 3's licence rules it out).
 
 - **Analysis.** `scripts/person-matte.swift`, run by `src/tools/matte.ts`:
   - It runs Apple Vision `VNGeneratePersonSegmentationRequest` through a `VNSequenceRequestHandler`, on every frame
@@ -62,6 +62,12 @@ text prompt; each would be another name and another analyser.
   flicker, and an edge that moves steadily stays where this frame has it. An average ([1 2 1]) was tried first. On
   this walking, handheld footage it left a stepped double edge 10–15 px wide, because the silhouette moves between
   frames.
+- **Kept to the person.** After the median, what is detached from the person goes (`gate()` in both helpers): at a
+  quarter of the size the matte's pixels over half are split into connected regions, the largest is kept with any
+  other at least 15% of its size (a second person), and the kept regions, grown by 24 px and softened, scale the
+  matte. It removes Vision's background ghosts (a passer-by, patches of background at 10–40%) and specks, in about
+  2 ms a frame. On 9 street clips at `.accurate`, the worst frame's ghost fell from 1.6% of the person's area to
+  0.46% (RVM resnet50, GPL, left 1.4%); nothing attached to the person changes.
 - **Storage.** Grey H.264: `yuv420p`, full range, the matte in luma and neutral chroma, CRF 18 (VideoToolbox at
   `-q:v 65` from the one pass), a keyframe every 30 frames. It costs 125 KB a second at 1080p, about 0.45 GB an hour. Any decoder reads it, VideoToolbox included.
 - **Index.** The matte files are numbered frames at a nominal 30 fps. An index ties each matte frame to the
@@ -73,7 +79,7 @@ text prompt; each would be another name and another analyser.
     before the time, a millisecond late.
 - **Cache key.** The key is the picture hash, as the mouth track's is (docs/effects.md): a remux keeps the matte, and
   a new picture gets a new one. Each quality level has its own index, which names its analyser
-  (`apple-vision-person/balanced@1`); a new version re-analyses.
+  (`apple-vision-person/accurate@2`; @2 is the gate above); a new version re-analyses.
 - **What is analysed.** A camera's matte is made for every kept range of its cut, padded by 0.5 s, whatever the
   layout, by the analysis store's background worker. Compile records the keeps and the stretches the layout draws
   through the matte (`applyMattes` in `src/layers.ts`); the worker makes those stretches first. A recording that is
@@ -130,7 +136,7 @@ decode, at compile, where the mouth track is made.
     960. The opening's control points after smoothing: 2.2 px mean.
   - Face boxes from Vision are not MediaPipe's (64 px right, 34 px down, 0.95× the size), so face bounds stay on
     `generate-face-bounds.py`.
-- **Caches.** The matte keeps its analyser (`apple-vision-person/<level>@1`): its difference from person-matte's is
+- **Caches.** The matte keeps its analyser (`apple-vision-person/<level>@2`): its difference from person-matte's is
   under 1/255 and only at the edges, the median and the noise check are the same, so chunks from either sit in one
   index and nothing made before is made again. The mouth track's points move by a few px, so a one-pass track is
   `apple-vision-landmarks/onepass-1920@4` and the separate one stays `mouth-track@3`: a track made by the other is
@@ -159,8 +165,10 @@ decode, at compile, where the mouth track is made.
 
 ## Quality
 
-Vision has three levels. **`.balanced` is the default** for everything: compile makes it, and previews, stills,
-clips and renders draw it. `.accurate` is opt-in for a final render: with `STUDIO_MATTE_FINAL=accurate`, a
+Vision has three levels. **`.accurate` is the default on Apple silicon, `.balanced` elsewhere**: compile makes it,
+and previews, stills, clips and renders draw it. On Apple silicon Vision runs on the Neural Engine and `.accurate`
+costs about 31 ms a frame (`.balanced` 11); on an Intel Mac it is 3× `.balanced`'s time, below. Elsewhere `.accurate` is
+opt-in for a final render: with `STUDIO_MATTE_FINAL=accurate`, a
 full-quality native render first makes `.accurate` over the same stretches (`finalMattes` in `src/tools/matte.ts`,
 from `nativeRender`), then draws it. Both are cached. Whatever draws takes the best level made that covers the
 stretches the composition names (`loadMattes`), so once `.accurate` exists, stills show it too.
@@ -400,9 +408,10 @@ and only when asked:
   cutaway is detected. This needs a cue's layer to sit right above the picture, which it does in every real
   composition so far.
 - **One matte, `person`.** Vision has no prompt, so a mic, a laptop or a second person is either all in or all out.
-  The mic needs SAM 3 and a second name.
-- **Vision's matte is per frame.** The median removes one-frame flicker but not slower wobble, and a fast hand gets a
-  soft, smeared edge. Its edge is soft but not hair-accurate (R5).
+  The mic needs an object analyser and a second name (§ Future directions).
+- **Vision's matte is per frame.** The median removes one-frame flicker but not slower wobble. A fast gesture is
+  often lost: Vision drops it, and the median votes out what is left (a moving hand covers each pixel for one frame
+  of three). Its edge is soft but not hair-accurate (R5).
 - **macOS only for analysis.** A Linux render box can draw a matte made on a Mac and carried with the project. An
   open-model analyser for Linux (RVM, BiRefNet) would be another analyser name.
 - **A sub-pixel step.** On a frame drawn neither at its own size nor at a mip size, the picture is not snapped, and
@@ -412,3 +421,22 @@ and only when asked:
   background, so a long cut takes a while to fill in; a render waits only for what it draws. The M3 Pro, with its
   Neural Engine, has not been measured.
 - **`.accurate` costs a first final render the wait,** when it is asked for. The default never waits past compile.
+
+## Future directions
+
+Measured on an M5 Pro in December 2026 (9 street clips at 1080p), not built.
+
+- **Objects: a `sam` analyser.** A box (and points) on one frame, named in the script and checked on a preview
+  frame, tracked by SAM2.1-small at 512 (about 22 ms a frame in CoreML) or EdgeTAM at 1024 (about 17 ms), both
+  Apache-2.0. Out: a grey mask video per object, keyed by picture hash and prompt like the person matte, and the
+  spans where the object was lost or weak. It would run inside the one pass, on its decoded frames. Prompt the
+  first real frame: AVAssetReader yields a black one first. Segment everything (24–41 masks a frame) takes 2–8 s
+  a frame until the decoder takes many prompts at once.
+- **The hand.** Union the matte with an EdgeTAM track seeded from the first frame's Vision mask: it kept a fast
+  gesture on 98% of its frames, Vision on 30–38%. Needs EdgeTAM's CoreML initializer exported to take a mask or box.
+- **The median.** It erases fast gestures. Skip it near the kept person, or drop it for a model that is stable over
+  time (EdgeTAM, RVM).
+- **Depth.** The depth video (§ Depth video) could add pixels next to the person at their depth (the hand) or reject
+  regions behind them. Untried; it would make depth run with every matte (about 13 ms a frame).
+- **A best tier.** BiRefNet_lite at 1024 (MIT) is the closest to RVM, hand included, at about 67 ms a frame: for
+  final renders, not the worker.

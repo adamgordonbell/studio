@@ -180,7 +180,7 @@ playhead (the word being said in brackets), and what the compile is doing.
   into the window. So a frame the export draws, the preview draws: `tests/preview-parity.test.ts` holds the two
   draw lists to each other frame for frame on a camera move with depth.
 - **What the preview leaves out**, all of it (`QUALITY` in `src/render/draw-context.ts`): it reads the 1080p proxy
-  where a full render reads the recording, and draws the person matte compile made (`.balanced`) where a render
+  where a full render reads the recording, and draws the person matte compile made (`.accurate` on Apple silicon, else `.balanced`) where a render
   under `STUDIO_MATTE_FINAL=accurate` makes a sharper one first. In the window, `--scale` draws at a fraction of the
   size and `--preview-proxy` decodes a half-size copy. Nothing else differs: the planes of a camera move, its depth
   of field and its motion blur are drawn as rendered.

@@ -40,16 +40,24 @@ export type MatteQuality = "fast" | "balanced" | "accurate";
 /** Best first. */
 export const MATTE_QUALITIES: readonly MatteQuality[] = ["accurate", "balanced", "fast"];
 /** What makes the matte. A change to the model, the smoothing or the encoding gets a new version. */
-export const matteAnalyser = (q: MatteQuality) => `apple-vision-person/${q}@1`;
+// @2: the matte kept to the person (gate() in both helpers: what is detached from them goes).
+export const matteAnalyser = (q: MatteQuality) => `apple-vision-person/${q}@2`;
 
 /**
- * The level a compile (`final` false) or a full-quality render (`final` true) makes: `.balanced` for both. A
- * final render makes `.accurate` only when asked (STUDIO_MATTE_FINAL=accurate); STUDIO_MATTE=<level> sets
- * compile's level, and a final render's when STUDIO_MATTE_FINAL is not set.
+ * The level a compile (`final` false) or a full-quality render (`final` true) makes: `.accurate` on Apple silicon
+ * (Vision on the Neural Engine, about 31 ms a frame), `.balanced` elsewhere (on an Intel Mac `.accurate` is about 3×
+ * slower). STUDIO_MATTE=<level> sets compile's level, and a final render's when STUDIO_MATTE_FINAL is not set; a
+ * final render makes STUDIO_MATTE_FINAL's level first when it is.
  */
-export function matteQualityFor(final: boolean, env: NodeJS.ProcessEnv = process.env): MatteQuality {
+export function matteQualityFor(
+  final: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: string = process.platform,
+  arch: string = process.arch,
+): MatteQuality {
   const level = (v: string | undefined) => (v === "fast" || v === "balanced" || v === "accurate" ? v : undefined);
-  return (final ? level(env.STUDIO_MATTE_FINAL) : undefined) ?? level(env.STUDIO_MATTE) ?? "balanced";
+  const byDefault: MatteQuality = platform === "darwin" && arch === "arm64" ? "accurate" : "balanced";
+  return (final ? level(env.STUDIO_MATTE_FINAL) : undefined) ?? level(env.STUDIO_MATTE) ?? byDefault;
 }
 /** Ms analysed either side of each stretch asked for. */
 export const PAD_MS = 500;

@@ -16,6 +16,7 @@ import { nativeBinaryPath } from "../render/native";
 import { previewProxies } from "../render/preview-proxy";
 import { PreviewList, type PreviewUpdate } from "../render/preview-list";
 import type { Composition } from "../types/composition";
+import { matteFilesKey, matteShare } from "../tools/analysis-worker";
 import { resolveExample, ROOT } from "./common";
 import { ensurePipeline, propsFor } from "./pipeline";
 import { watchProject } from "./preview";
@@ -95,7 +96,7 @@ export function cmdPreviewNative(example: string, opts: NativePreviewOptions = {
   // With a composition from an earlier compile the window comes up on it right away and the compile runs behind
   // it, as the Remotion preview does. A first run has nothing to show until it compiles.
   const stale = existsSync(path.join(outDir, "composition.json"));
-  if (!stale) ensurePipeline(example);
+  if (!stale) ensurePipeline(example, { analysis: "background" });
   const f = files(outDir);
   const setStatus = (line: string) => {
     writeFileSync(f.status, line + "\n");
@@ -105,6 +106,31 @@ export function cmdPreviewNative(example: string, opts: NativePreviewOptions = {
   const first = updatePreviewList(list, projectDir, outDir, opts);
   console.log(`→ draw list: ${f.list} (${describe(first, list.frames().length)})`);
 
+  // The person matte comes from the analysis store's background worker (src/tools/analysis-worker.ts): until a
+  // stretch is made the picture is drawn plain (no cut-out, layers behind drawn in front), with a note in the bar,
+  // and the frames that draw through the matte are evaluated again as pieces land.
+  let matteKey = "";
+  let noted = false;
+  const pollMatte = () => {
+    try {
+      const composition = JSON.parse(readFileSync(propsFor(projectDir, QUALITY.preview.reads), "utf-8")) as Composition;
+      const share = matteShare(composition, publicDirFor(projectDir));
+      const key = matteFilesKey(composition, publicDirFor(projectDir));
+      if (matteKey && key !== matteKey) updatePreviewList(list, projectDir, outDir, opts);
+      matteKey = key;
+      if (share !== undefined && share < 1) {
+        setStatus(`matte ${Math.floor(share * 100)}%… (the plain picture where it is not made yet)`);
+        noted = true;
+      } else if (noted) {
+        setStatus("");
+        noted = false;
+      }
+    } catch {
+      // mid-compile: next time
+    }
+  };
+  pollMatte();
+  const matteTimer = setInterval(pollMatte, 3000);
   const watch = watchProject(
     example,
     projectDir,
@@ -132,6 +158,7 @@ export function cmdPreviewNative(example: string, opts: NativePreviewOptions = {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   child.on("close", (code) => {
+    clearInterval(matteTimer);
     watch.close();
     rmSync(f.status, { force: true });
     process.off("SIGINT", stop);

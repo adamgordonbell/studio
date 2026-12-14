@@ -157,3 +157,67 @@ describe("the preview's draw list is the export's", () => {
     expect(Object.keys(QUALITY.preview).sort()).toEqual(Object.keys(QUALITY.render).sort());
   });
 });
+
+/**
+ * While the analysis store's worker is still making the person matte (docs/architecture.md § The analysis store), the
+ * preview never waits for it: a frame whose matte is not made yet draws the plain picture (the layer marked behind
+ * the person in front of it, no cut-out). When the worker adds a piece, only the frames that draw through a matte
+ * are evaluated again, and once the matte is complete the preview's list is the export's again.
+ */
+describe("the preview while the matte is being made", () => {
+  const PARTIAL = "out/analysis/def/person.balanced.json";
+  const frames = (from: number, to: number) =>
+    Array.from({ length: (to - from) * 30 }, (_, i) => from * 1000 + (i * 1000) / 30);
+  const indexOver = (t: number[]): MatteIndex => ({
+    ...index,
+    hash: "def",
+    ranges: [[t[0] - 1, t.at(-1)! + 34]],
+    chunks: [{ file: "person.balanced.0.mp4", rate: 30, t }],
+  });
+  const behind = (): Composition => {
+    const c = composition();
+    const cam = c.layers[0].entries[0];
+    cam.props = { src: "head.mp4", layout: "full", sourceStartMs: 10_000, mattes: { person: PARTIAL } };
+    c.layers.push({
+      name: "overlay4",
+      zIndex: 4,
+      entries: [
+        { startMs: 0, endMs: 6000, component: "overlay", props: { src: "text.png", pos: "full", behind: ["person"] } },
+      ],
+    });
+    return c;
+  };
+  const srcs: Sources = { ...sources, "text.png": { width: 1920, height: 1080, fps: 0, still: true } };
+  mkdirSync(path.join(dir, "out", "analysis", "def"), { recursive: true });
+  // the first 3 s of the 6 made so far
+  writeFileSync(path.join(dir, PARTIAL), JSON.stringify(indexOver(frames(10, 13))));
+  const file = path.join(dir, "partial.drawlist.jsonl");
+  const list = new PreviewList(file, dir, srcs);
+  list.update({ composition: behind(), decks: {} });
+  const kindsAt = (f: number) =>
+    (JSON.parse(list.frames()[f]) as { ops: { kind?: string }[] }).ops.map((o) => o.kind ?? "picture");
+
+  it("draws the plain picture where the matte is not made, the cut-out where it is", () => {
+    expect(kindsAt(30)).toEqual(["picture", "picture", "occluder"]);
+    expect(kindsAt(120)).toEqual(["picture", "picture"]);
+  });
+
+  it("re-evaluates only the frames that draw through the matte as it fills in, and then matches the export", () => {
+    writeFileSync(path.join(dir, PARTIAL), JSON.stringify(indexOver(frames(10, 16))));
+    const u = list.update({ composition: behind(), decks: {} });
+    expect(u.kind).toBe("patch");
+    expect(u.changed).toBeGreaterThanOrEqual(89);
+    expect(kindsAt(120)).toEqual(["picture", "picture", "occluder"]);
+    const exported = path.join(dir, "partial.export.jsonl");
+    writeDrawList(
+      behind(),
+      dir,
+      Array.from({ length: 180 }, (_, i) => i),
+      exported,
+      srcs,
+    );
+    const e = framesOf(exported);
+    const p = list.frames().map((l) => JSON.parse(l) as unknown);
+    for (let f = 0; f < 180; f++) expect(p[f], `frame ${f}`).toEqual(e[f]);
+  });
+});

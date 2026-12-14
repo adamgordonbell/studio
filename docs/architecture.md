@@ -29,7 +29,28 @@ Four stages do the work — compile, materialize, plan, render — with pull (or
 
 ### Pre-steps
 
-Before compile, `ensurePipeline` makes sure each recorded `VIDEO` has face bounds (`scripts/generate-face-bounds.py`) and a foreground mask when the script uses `bg=blur` (`scripts/generate-mask.py`). Deck tracks are skipped: their video is drawn, has no face, and is rendered seekable already. These only need the inputs, which is why they run before compile rather than as stages.
+Before compile, `ensurePipeline` makes sure each recorded `VIDEO` has face bounds (from its analysis store, below) and a foreground mask when the script uses `bg=blur` (`scripts/generate-mask.py`). Deck tracks are skipped: their video is drawn, has no face, and is rendered seekable already. These only need the inputs, which is why they run before compile rather than as stages.
+
+### The analysis store
+
+What Studio measures on a recording's frames lives in one store per recording, keyed by its picture hash and by source time, and every script and layout that reads the recording shares it (`src/store.ts`). It is a directory in the project's cache, beside the proxies: `analysis/<picture hash>/` holds
+
+- `manifest.json`: the recording, what each script's cut keeps of it (`keeps`, by script), what each script's layout draws through the person matte now (`needs`), and `eager` for a camera (studio.yaml `recordings:`);
+- `faces.json`: every face sample made, with the ranges sampled (`src/store-faces.ts`);
+- `person.<quality>.json` and `person.<quality>.<n>.mp4`: the person matte's index and its chunks ([layers.md § Mattes](layers.md#mattes)).
+
+Word timings stay the recording's own sidecar (`<video>.words.json`), as before.
+
+**When it is computed.** When the cut changes, the first compile after it (after `studio pull`, or after a re-cut in Descript, which compile pulls) writes the new keeps. Already-made ranges are reused, and only source ranges no cut kept before are analysed. A layout edit changes only `needs`, which lie inside the keeps, so it never starts analysis on a camera.
+
+- **Faces** are made at compile, because the planner needs them: the keeps padded by 2 s, or the whole recording without `edits=`. The detector samples a fixed frame grid, so a sample is the same whichever script asked for it. The planner gets every sample, and drops those outside its cut when it maps them through it.
+- **The person matte** is made for every kept range of a camera, by a background worker (`src/tools/analysis-worker.ts`): one on the machine, at `nice 15`, started by compile, working a piece (10 s of footage, about a minute here) at a time, needs before keeps. A recording that is not a camera gets a matte only where its layout needs one, as before.
+- **The preview never blocks.** `compile` and `preview` return at once. The composition names the matte's index either way, so the lock does not depend on how far the worker has got. The native preview draws the plain picture where the matte is not made yet, with no cut-out and the layers behind the person in front. It shows `matte NN%…` in its bar, and as pieces land it evaluates again only the frames that draw through a matte (`src/render/preview-list.ts`).
+- **A command that writes frames waits.** `render`, `still`, `clip`, `filmstrip` and `compare` make what their composition draws through the matte first, in the foreground. They take turns with the worker through one lock (`~/.cache/studio/analysis.lock`, held for one piece at a time).
+
+`studio analyse` does the store's work now, in the foreground, and prints how long it took; `--status` reports how much is made. `STUDIO_ANALYSIS=off` starts no worker: the examples test sets it, and so does any vitest run.
+
+**Migration.** A person matte made before the store (`analysis/<hash>.person.<q>.json` and its chunks) is moved into the store on first use, renamed and not remade. Face positions from before the store are read into it once and not detected again: the whole-file `<video>.faces.json`, a script's own `<video>.<script>.faces.json` (keyed by the picture and its cut, read while that cut is current), the global face cache, and a script cache's `face-bounds-*.json`. The matte index's path in a composition moved from `.studio/analysis/<hash>.person.balanced.json` to `.studio/analysis/<hash>/person.balanced.json`, so a lock that names one shows that one-line change (`examples/kubecon-promo/lock/kubecon-masked.composition.json`).
 
 Before those it pulls the cut from Descript (`syncFromDescript`) and runs `ensureKeepCoverage`: a host file in the old layout's `inputs/host/` made by `scripts/grade-whiten.py --keep` is graded only over its `.edits.msm` keeps (black elsewhere) and carries `<file>.keeps.json`. If the freshly pulled cut reaches outside the processed ranges, that file is regraded from the recorded command before face detection, so face bounds (keyed by content hash) and proxies (by mtime) follow it. Foreground masks are cached by existence only, so a regraded video's mask is deleted and rebuilt.
 
@@ -162,7 +183,7 @@ my-video/
   studio.yaml              name, brand, `recordings:` (camera | screen per VIDEO), `fonts:` the font files ([fonts.md](fonts.md)), `studio:` the pinned Studio commit
   delivery.md  agents.md   one script per video: every top-level .md but README.md
   deck/                    the Slidev deck: one entry per video or a shared slides.md, components/, style.css
-  media/<script>/          head.mp4 (DVC), Host.edits.msm, head.words.json, head.faces.json (head.<script>.faces.json for a cut),
+  media/<script>/          head.mp4 (DVC), Host.edits.msm, head.words.json, head.faces.json (every script's samples),
                            project.yaml (the Descript link + take: record), the recording's .grade.json / .sync.json
   media/captures/ …        shared media; a script names it from the root, `media/` and the extension optional
   captures/                capture scripts (*.ts) that make media/captures (`studio cap`)
@@ -173,7 +194,7 @@ my-video/
   .studio/                 the cache (gitignored), below
 ```
 
-**What a re-render needs is in the project, not the cache.** Word timings and face positions don't come out the same when made again, so each lives beside its video in git (`<video>.words.json`, `<video>.faces.json`, `src/sidecars.ts`), naming the video's hash. Compile restores them into an empty cache and refuses one made from another version of the video. A `VIDEO` with `edits=` finds faces in its cut alone, so its positions belong to the script: `<video>.<script>.faces.json`, and two scripts cutting one recording differently (a talk and a short from it) each keep their own. A cut's positions written before that, in `<video>.faces.json`, are still read for the cut they hold.
+**What a re-render needs is in the project, not the cache.** Word timings and face positions don't come out the same when made again, so each lives beside its video in git (`<video>.words.json`, `<video>.faces.json`, `src/sidecars.ts`), naming the video's hash. Compile restores them into an empty cache and refuses one made from another version of the video. Face positions are the recording's, not a script's: `<video>.faces.json` holds every sample the recording's analysis store has made, for whichever scripts cut it (a talk and a short from it share one file), with the `ranges` sampled when that is not the whole recording. The per-script `<video>.<script>.faces.json` of earlier versions is read into the store once and no longer written; it can be deleted after a compile.
 
 **The pin.** `studio: <commit>` in `studio.yaml` is the Studio the project renders with. When the checkout differs, `bin/studio` runs the command from a checkout of that commit kept in the cache, so a finished project keeps compiling to its `lock/`. `studio upgrade` moves the pin (and compiles); `studio follow` sets `studio: latest` while a project is being worked on; `studio --dev` uses this checkout regardless.
 
@@ -191,7 +212,9 @@ Everything generated lives in a cache, never beside the sources: for an example 
 ~/.studio-cache/examples/my-video/out/
   source-transcript.json   # Whisper output, source time (from init)
   transcript.json          # composition-time transcript (from sync)
-  face-bounds-<video>.json # face detection per VIDEO
+  face-bounds-<video>.json # face samples per VIDEO, written from the recording's analysis store
+  analysis/                # one store per recording, <picture hash>/ (§ The analysis store); shared by a
+                           # new-layout project's scripts, beside decks/ in its cache
   foreground-<video>.webm, mask-<video>.mp4   # when bg=blur is used
   proxies/                 # 1080p fast-keyframe proxies of the recordings that need one (§ Proxies)
   audio/                   # a cut recording's pre-cut sound, cut-<hash>.wav

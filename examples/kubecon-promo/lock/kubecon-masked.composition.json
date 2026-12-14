@@ -68,7 +68,7 @@
             ],
             "seamsMs": [],
             "mattes": {
-              "person": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.person.balanced.json"
+              "person": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5/person.balanced.json"
             }
           }
         },
@@ -101,7 +101,7 @@
             ],
             "seamsMs": [],
             "mattes": {
-              "person": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.person.balanced.json"
+              "person": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5/person.balanced.json"
             }
           }
         },
@@ -136,7 +136,7 @@
             ],
             "seamsMs": [],
             "mattes": {
-              "person": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.person.balanced.json"
+              "person": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5/person.balanced.json"
             }
           }
         }

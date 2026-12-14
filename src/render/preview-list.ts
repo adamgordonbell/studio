@@ -187,6 +187,18 @@ function captionPageSpans(ea: Entry, eb: Entry, fps: number): [number, number][]
   return out;
 }
 
+/** The frames of the entries that name a matte (props.mattes): what a matte growing can change. */
+function matteFrames(composition: Composition, total: number, fps: number): number[] {
+  const out = new Set<number>();
+  for (const l of composition.layers)
+    for (const e of l.entries) {
+      if (!(e.props as { mattes?: object } | undefined)?.mattes) continue;
+      const [a, b] = framesOf([e.startMs, e.endMs], total, fps);
+      for (let f = a; f < b; f++) out.add(f);
+    }
+  return [...out];
+}
+
 /** What a source's probe depends on: its file, by mtime and size. */
 function fileKey(file: string): string {
   try {
@@ -215,6 +227,9 @@ export class PreviewList {
   private header = "";
   /** sources and mouth tracks as JSON: what evaluate reads besides the composition */
   private inputs = "";
+  /** the person matte indexes' files, by mtime and size: when only they changed (the analysis store's worker made
+   *  more of a matte), only the frames that draw through a matte are evaluated again */
+  private mattesKey = "";
   private lines: string[] = [];
   /** from the clock, so a patch left by an earlier preview never names a gen this one writes */
   private gen = Date.now();
@@ -291,7 +306,7 @@ export class PreviewList {
       mattes: mattes.indexes,
     });
     const header = JSON.stringify(drawListHeader(composition, sources, FPS));
-    const inputs = JSON.stringify([sources, mouths.key, mattes.key]);
+    const inputs = JSON.stringify([sources, mouths.key]);
     const t1 = performance.now();
     const total = Math.ceil((composition.durationMs / 1000) * FPS);
 
@@ -300,7 +315,14 @@ export class PreviewList {
     else if (header !== this.header) changes = { full: "the header changed (sources, sound, fonts or size)" };
     else if (inputs !== this.inputs) changes = { full: "a source or mouth track changed" };
     else if (this.lines.length !== total) changes = { full: "the length changed" };
-    else changes = changedFrames(this.built, cur);
+    else if (mattes.key !== this.mattesKey) {
+      const edited = changedFrames(this.built, cur);
+      if (edited.full !== undefined) changes = edited;
+      else {
+        const all = new Set([...edited.frames, ...matteFrames(composition, total, FPS)]);
+        changes = { frames: [...all].sort((a, b) => a - b) };
+      }
+    } else changes = changedFrames(this.built, cur);
     const t2 = performance.now();
 
     const evalLine = (f: number) => JSON.stringify(evaluateFrame(composition, f, ctx));
@@ -330,6 +352,7 @@ export class PreviewList {
     this.built = cur;
     this.header = header;
     this.inputs = inputs;
+    this.mattesKey = mattes.key;
     const kind: PreviewUpdate["kind"] = changes.full !== undefined ? "full" : changed.length ? "patch" : "same";
     if (kind !== "same") {
       const base = this.gen;

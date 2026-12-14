@@ -1,14 +1,18 @@
 // Layers behind the person, at compile (docs/layers.md). When some entry is marked `behind: [person]` (`behind=person`
-// on its cue), every recording on screen under it gets a person matte: analysed for the stretches it is on screen
-// under such an entry (src/tools/matte.ts), and named on each of the recording's picture entries as
-// `props.mattes.person`, the index's public path. evaluate() then puts an occluder over the entries marked behind
+// on its cue), every recording on screen under it is drawn through its person matte, named on each of the
+// recording's picture entries as `props.mattes.person`, the index's public path in the recording's analysis store
+// (src/store.ts). A camera's matte is made for every kept stretch of its cut by the background worker
+// (src/tools/analysis-worker.ts); a command that writes frames makes what it draws first. evaluate() then puts an occluder over the entries marked behind
 // (src/compositor/occlude.ts). Nothing happens for a composition that marks nothing behind.
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { isDeckSrc, isDeckVideo } from "./deck/materialize";
 import { depthWindows } from "./parallax";
 import { sharedOutDir, toPublicPath } from "./paths";
-import { ensureMatte, matteQualityFor, MatteUnavailableError } from "./tools/matte";
+import { pictureHash } from "./lib/cache";
+import { mergeRanges, openStore, videoDurationMs, withRanges } from "./store";
+import { startWorker, withAnalysisLock } from "./tools/analysis-worker";
+import { ensureMatte, matteIndexFor, matteQualityFor, MatteUnavailableError } from "./tools/matte";
 import type { Composition } from "./types/composition";
 
 type Props = Record<string, unknown>;
@@ -90,12 +94,30 @@ export function stampMattes(composition: Composition, bySrc: Record<string, Reco
   };
 }
 
-/** Make the mattes the composition's `behind` entries need (Apple Vision, cached by picture hash) and stamp them. */
+/** How compile treats the person matte: "background" never waits (compile, preview: the worker makes it), "needed"
+ *  makes what this composition draws through it first (a command that writes frames). */
+export type AnalysisMode = "background" | "needed";
+
+/**
+ * Record each recording in its analysis store (src/store.ts): what this script's cut keeps of it, and what its layout
+ * draws through the person matte now; stamp the matte's index on the pictures that need it; and either make the
+ * needed stretches now ("needed") or leave them, with every kept stretch of a camera, to the background worker
+ * ("background"). The stamped path is the same either way, so the composition (and its lock) does not depend on
+ * how far the analysis has got.
+ */
 export function applyMattes(
   composition: Composition,
   o: {
     projectDir: string;
     outDir: string;
+    /** the script compiled: its keeps and needs are its own in each store */
+    script?: string;
+    analysis?: AnalysisMode;
+    /** each recording's keep ranges (ms of the recording) by its path as the composition names it; a recording not
+     *  here is uncut (all of it kept) */
+    keeps?: Record<string, [number, number][]>;
+    /** the recordings a person matte is made of for every kept range (cameras, studio.yaml `recordings:`) */
+    eager?: Set<string>;
     /** the public path of the file to measure a recording on (its proxy: the same timestamps, a quarter of the
      *  pixels to decode), when there is one */
     readFrom?: (src: string) => string | undefined;
@@ -111,36 +133,73 @@ export function applyMattes(
   // a camera move with depth needs the person matte too (src/parallax.ts)
   const depth = depthWindows(composition);
   if (depth.length) windows.person = [...(windows.person ?? []), ...depth];
-  if (!Object.keys(windows).length) return composition;
   if (Object.values(windows).flat().length > depth.length)
     o.log?.(
       "Behind: layers behind the person are drawn by the native engine (--engine=native); Remotion draws them in front",
     );
+  const script = o.script ?? "default";
+  const mode = o.analysis ?? "needed";
+  const analysisDir = sharedOutDir(o.projectDir, o.outDir, "analysis");
+  const needs = windows.person ? sourceRangesUnder(composition, windows.person) : {};
+  const quality = matteQualityFor(false);
   const bySrc: Record<string, Record<string, string>> = {};
-  for (const [name, w] of Object.entries(windows)) {
-    if (name !== "person") continue; // the only matte made so far (src/compositor/matte.ts MATTE_NAMES)
-    for (const [src, ranges] of Object.entries(sourceRangesUnder(composition, w))) {
-      const abs = path.resolve(o.projectDir, src);
-      if (!existsSync(abs)) continue;
-      const readFrom = o.readFrom?.(src);
+  let background = false;
+  for (const src of recordingsIn(composition)) {
+    const abs = path.resolve(o.projectDir, src);
+    if (!existsSync(abs)) continue;
+    const eager = !!o.eager?.has(src);
+    const need = mergeRanges(needs[src] ?? []);
+    if (!eager && !need.length) continue;
+    const hash = pictureHash(abs);
+    const readFrom = o.readFrom?.(src);
+    const readAbs = readFrom && path.resolve(o.projectDir, readFrom);
+    const keep = o.keeps?.[src] ?? (eager ? [[0, videoDurationMs(abs)] as [number, number]] : []);
+    const store = openStore(analysisDir, abs, hash, (m) => {
+      m.eager = eager || undefined;
+      m.keeps = withRanges(m.keeps, script, mergeRanges(keep));
+      m.needs = withRanges(m.needs, script, need);
+      if (readAbs) m.readFrom = readAbs;
+    });
+    if (!need.length) {
+      background = true;
+      continue;
+    }
+    if (mode === "needed")
       try {
-        const file = ensureMatte(abs, {
-          analysisDir: sharedOutDir(o.projectDir, o.outDir, "analysis"),
-          rangesMs: ranges,
-          quality: matteQualityFor(false),
-          readFrom: readFrom && path.resolve(o.projectDir, readFrom),
-          publicSrc: src,
-          publicReadFrom: readFrom,
-          log: o.log,
-        });
-        if (file) (bySrc[src] ??= {})[name] = toPublicPath(o.projectDir, file);
+        withAnalysisLock(() => {
+          ensureMatte(abs, {
+            store,
+            hash,
+            rangesMs: need,
+            quality,
+            readFrom: readAbs,
+            publicSrc: src,
+            publicReadFrom: readFrom,
+            log: o.log,
+          });
+        }, o.log);
       } catch (err) {
         if (!(err instanceof MatteUnavailableError)) throw err;
         o.log?.(
-          `Behind: ${path.basename(src)} has no ${name} matte, so what is behind it is drawn in front: ${err.message}`,
+          `Behind: ${path.basename(src)} has no person matte, so what is behind it is drawn in front: ${err.message}`,
         );
       }
-    }
+    else background = true;
+    const file = matteIndexFor(abs, { store, hash, quality, publicSrc: src, publicReadFrom: readFrom });
+    (bySrc[src] ??= {}).person = toPublicPath(o.projectDir, file);
   }
+  if (background) startWorker(analysisDir, o.log);
   return stampMattes(composition, bySrc);
+}
+
+/** The recordings the composition's pictures show (not a deck's video). */
+function recordingsIn(composition: Composition): string[] {
+  const out = new Set<string>();
+  for (const layer of composition.layers)
+    for (const e of layer.entries) {
+      if (!PICTURES.has(e.component)) continue;
+      const src = (e.props as Props).src;
+      if (typeof src === "string" && !isDeckSrc(src) && !isDeckVideo(src)) out.add(src);
+    }
+  return [...out];
 }

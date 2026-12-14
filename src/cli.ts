@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { UsageError } from "./commands/common";
 import { cmdDataDrop, cmdDataPull, cmdDataPush, cmdDataTrimExcept } from "./commands/data";
 import { ensurePipeline } from "./commands/pipeline";
+import { cmdAnalyse } from "./commands/analyse";
+import { runAnalysis } from "./tools/analysis-worker";
 import { cmdCache } from "./commands/cache";
 import { cmdStatus } from "./commands/status";
 import { cmdNew } from "./commands/new";
@@ -36,7 +38,8 @@ import { loadEnvForCli } from "./env";
 export const USAGE = `Motion Script CLI - video post-production pipeline
 
 Pipeline:
-  motion compile <example>                          Sync + compile only (no render)
+  motion compile <example>                          Sync + compile only (no render); the person matte in the background
+  motion analyse <example> [--status]               The analysis store's work now: the person matte of every kept range
   motion render <example> [--fast] [--range s-e | --changed] [--engine=remotion]  Full or partial render
   motion preview <example>                          Open Remotion Studio
   motion preview <example> --engine=native [--preview-proxy] [--scale k] [--width pt]
@@ -270,10 +273,20 @@ export async function dispatch(args: string[]): Promise<void> {
       cmdEject(example, args[2]);
       break;
     }
+    case "analyse": {
+      if (args.includes("--worker")) {
+        runAnalysis({ worker: true });
+        break;
+      }
+      const example = args.slice(1).find((a) => !a.startsWith("--"));
+      if (!example) usage();
+      cmdAnalyse(example, { status: args.includes("--status") });
+      break;
+    }
     case "compile": {
       const example = args[1];
       if (!example) usage();
-      ensurePipeline(example); // sync + compile — nothing else to do
+      ensurePipeline(example, { analysis: "background" }); // sync + compile; the person matte in the background
       break;
     }
     case "normalize": {

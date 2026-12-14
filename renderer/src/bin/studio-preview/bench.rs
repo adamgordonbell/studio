@@ -42,6 +42,13 @@ pub struct Stats {
     /// a patch's frames swapped into the list, ms, and how many frames each carried
     pub patch_swap_ms: Vec<f64>,
     pub patch_frames: Vec<usize>,
+    /// frames that reached the screen more than a frame and a half after they were due (or never), and how long
+    /// after each frame appeared, ms (presentedTime)
+    pub late_screen: u64,
+    pub screen_lag_ms: Vec<f64>,
+    /// the GPU while playing, a sample a second: utilization %, this player's share %
+    pub gpu_util: Vec<f64>,
+    pub gpu_own: Vec<f64>,
 }
 
 /// Now, ms since 1970.
@@ -120,6 +127,10 @@ pub fn report(app: &App) -> serde_json::Value {
             // where the audio clock was, relative to the start of the frame on screen, when it was presented
             "clockIntoFrameMs": summary(&s.after_off), "clockInsideShownFrame": r1(100.0 * inside as f64 / s.after_off.len().max(1) as f64),
         },
+        "screen": {"lateOnScreen": s.late_screen, "lagMs": summary(&s.screen_lag_ms)},
+        "gpu": {"utilPct": summary(&s.gpu_util), "ownPct": summary(&s.gpu_own), "min": r1(s.gpu_util.iter().copied().fold(f64::NAN, f64::min))},
+        "ahead": {"runs": app.ahead.stats.runs, "passes": app.ahead.stats.passes, "cpuMs": r1(app.ahead.stats.cpu_ms),
+                  "evicted": app.ahead.stats.evicted, "framesDrawnAhead": app.ahead.stats.hits, "framesNotReady": app.ahead.stats.misses},
         "latencyMs": lat, "decoders": dec,
         "reload": {"swapMs": s.reload_swap_ms.iter().map(|x| r1(*x)).collect::<Vec<_>>(), "shownMs": s.reload_shown_ms.iter().map(|x| r1(*x)).collect::<Vec<_>>(),
                    "shownAt": s.reload_shown_at.iter().map(|x| x.round()).collect::<Vec<_>>(),

@@ -1,7 +1,9 @@
 //! The player: the playhead and the clock, what the decoders are asked for, drawing a frame with the export's
 //! draw code (draw::Renderer::compose), the window, input, frame comments, and reloading after a recompile.
+use crate::ahead::Ahead;
 use crate::audio::{Audio, Pcm};
 use crate::bench::{Bench, Stats};
+use crate::gpuload::GpuLoad;
 use crate::list::{List, Patch};
 use crate::media::{self, Decoder};
 use crate::ui;
@@ -9,10 +11,10 @@ use anyhow::{anyhow, Context, Result};
 use foreign_types_shared::{ForeignType, ForeignTypeRef};
 use skia_safe::gpu::{self as sk_gpu, mtl};
 use skia_safe::{ColorType, Image, Surface};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use studio_render::decode::{Meta, PICK_LEAD_MS};
 use studio_render::draw::Renderer;
@@ -100,7 +102,22 @@ pub struct App {
     uploads: HashMap<(String, i64, bool), Image>,
     /// the last picture of each source, shown while its next frame decodes
     last_img: HashMap<String, Image>,
+    /// heavy layers (a photo card's entrance) drawn before their frames are due (ahead.rs)
+    pub ahead: Ahead,
     pub audio: Audio,
+    /// the GPU's utilization and this player's share of it, sampled once a second (gpuload.rs)
+    pub gpu: GpuLoad,
+    /// frames presented while playing, as their drawables reach the screen: (composition frame, when it was due
+    /// and when it appeared, CACurrentMediaTime s; 0: never shown)
+    on_screen: Arc<Mutex<Vec<(u32, f64, f64)>>>,
+    /// this play run's trouble by composition second: (dropped, late on screen, GPU % then, own GPU % then)
+    pub trouble: BTreeMap<u32, (u64, u64, f64, f64)>,
+    /// the latest trouble, said in the window for a while
+    pub trouble_note: Option<(String, Instant)>,
+    /// the GPU is busy with other apps' work (the amber badge)
+    pub gpu_badge: bool,
+    /// the window is hidden: the window server shows none of its frames
+    pub occluded: bool,
 
     window: Option<Arc<Window>>,
     layer: Option<metal::MetalLayer>,
@@ -152,6 +169,7 @@ impl App {
         r.fonts.use_header(&list.header_line, &cfg.public)?;
         let (w, h) = ((list.header.width as f32 * k).round() as i32, (list.header.height as f32 * k).round() as i32);
         let surface = r.backend.surface(w, h)?;
+        let ahead = Ahead::new(&list.frames, r.k);
         let audio = Audio::start(cfg.volume);
         let tf = studio_render::overlay::mono();
         let mut app = App {
@@ -179,7 +197,14 @@ impl App {
             warmed: HashSet::new(),
             uploads: HashMap::new(),
             last_img: HashMap::new(),
+            ahead,
             audio,
+            gpu: GpuLoad::start(),
+            on_screen: Arc::new(Mutex::new(Vec::new())),
+            trouble: BTreeMap::new(),
+            trouble_note: None,
+            gpu_badge: false,
+            occluded: false,
             window: None,
             layer: None,
             win_px: (0, 0),
@@ -514,8 +539,25 @@ impl App {
         } else {
             String::new()
         };
+        let range = |v: Vec<f64>| {
+            let lo = v.iter().copied().fold(f64::INFINITY, f64::min);
+            let hi = v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            if v.is_empty() {
+                "?".to_string()
+            } else if (hi - lo).abs() < 0.5 {
+                format!("{lo:.0}%")
+            } else {
+                format!("{lo:.0}–{hi:.0}%")
+            }
+        };
+        let gpu = format!(
+            "  gpu {} (own {})",
+            range(r.gpu.iter().map(|g| g.0).collect()),
+            range(r.gpu.iter().map(|g| g.1).collect())
+        );
+        let late_screen = r.late_screen;
         eprintln!(
-            "▶ play f{first}–f{last} {secs:.1}s: {shown} shown ({fps:.1} fps), dropped {dropped}, late {stale}, catch-ups {catch_ups}{load}{at}"
+            "▶ play f{first}–f{last} {secs:.1}s: {shown} shown ({fps:.1} fps), dropped {dropped}, late {stale}, late on screen {late_screen}, catch-ups {catch_ups}{gpu}{load}{at}"
         );
         self.run = PlayRun::default();
     }
@@ -536,6 +578,7 @@ impl App {
             self.playing = true;
             self.stats.start_play();
             self.run = PlayRun::start(self.cur, &self.stats);
+            self.trouble.clear();
             self.plan(self.cur..self.cur + AHEAD_PLAY);
             self.audio.play(self.ms(self.cur));
         }
@@ -825,6 +868,7 @@ impl App {
             eprintln!("⚠ preview: {e:#}");
         }
         self.r.forget_changed_stills();
+        self.ahead.reset(&self.list.frames, self.r.k);
         self.warm_frames(idxs.iter().copied());
         if self.playing {
             let from = self.cur.max(self.lead_until.min(self.len() - 1));
@@ -874,6 +918,7 @@ impl App {
         self.drag_to = None;
         self.pending = None;
         self.r.forget_stills();
+        self.ahead.reset(&self.list.frames, self.r.k);
         if let Err(e) = self.open_decoders() {
             eprintln!("⚠ preview: {e:#}");
         }
@@ -928,6 +973,8 @@ impl App {
                 if idx > self.cur + 1 {
                     self.stats.dropped += (idx - self.cur - 1) as u64; // behind: skip, never stall the sound
                     self.run.drop_at(self.list.frames[self.cur + 1].frame as u64, (idx - self.cur - 1) as u64);
+                    let at = self.list.frames[self.cur + 1].frame;
+                    self.note_trouble(at, (idx - self.cur - 1) as u64, 0);
                 }
                 self.cur = idx;
                 // behind three frames running: aim the decoders ahead of the clock and hold the picture until the
@@ -956,10 +1003,18 @@ impl App {
             let exact = self.render();
             self.r.backend.flush();
             let draw_ms = t.elapsed().as_secs_f64() * 1e3;
-            let t = Instant::now();
-            self.present();
-            let present_ms = t.elapsed().as_secs_f64() * 1e3;
             let new_frame = self.shown.map(|(i, _)| i != self.cur).unwrap_or(true);
+            // when the frame should be on screen, on the media clock its drawable reports in
+            let due = (self.playing && new_frame && !self.occluded && self.window_visible()).then(|| {
+                let ahead_s = (self.ms(self.cur) - self.audio.clock_ms()) / 1e3;
+                (self.frame_no(self.cur), unsafe { CACurrentMediaTime() } + ahead_s)
+            });
+            let t = Instant::now();
+            self.present(due);
+            let present_ms = t.elapsed().as_secs_f64() * 1e3;
+            if trace() && self.playing && draw_ms + present_ms > 1e3 / self.fps() {
+                eprintln!("· f{} draw {draw_ms:.1} ms, present {present_ms:.1} ms", self.frame_no(self.cur));
+            }
             if self.playing && new_frame {
                 let after = self.audio.clock_ms();
                 let start = self.ms(self.cur);
@@ -989,14 +1044,22 @@ impl App {
                 }
             }
         }
+        self.take_on_screen();
+        self.watch_gpu();
         if self.playing {
             // sleep to the next frame boundary of the clock (at most 8 ms: the clock is an estimate)
             let now_ms = self.audio.clock_ms();
             let next_ms = (self.frame_no(self.cur) + 1) as f64 * 1e3 / self.fps();
+            // the time to spare until then draws one motion sample of a card ahead (when the GPU is done with the last)
+            if next_ms - now_ms > 12.0 && self.shown == Some((self.cur, true)) && self.layer.is_some() {
+                self.ahead_step(1, 3.0);
+            }
+            let now_ms = self.audio.clock_ms();
             Some(Instant::now() + Duration::from_secs_f64(((next_ms - now_ms) / 1e3).clamp(0.001, 0.008)))
         } else {
+            let more = self.layer.is_some() && self.ahead_step(16, 6.0);
             // the files are polled even when nothing moves
-            Some(Instant::now() + Duration::from_millis(if self.bench.is_some() { 4 } else { 100 }))
+            Some(Instant::now() + Duration::from_millis(if more || self.bench.is_some() { 4 } else { 100 }))
         }
     }
 
@@ -1062,8 +1125,10 @@ impl App {
         }
         self.uploads.retain(|k, _| used.contains(k));
         self.r.set_mattes(mattes);
+        // a photo card's layers drawn ahead (ahead.rs) are laid over the video ops below them
+        let drawn = self.ahead.drawn(fi);
         let f = scaled.as_ref().unwrap_or(&self.list.frames[fi]);
-        if let Err(e) = self.r.compose(self.surface.canvas(), &self.list.header, f, &images) {
+        if let Err(e) = self.r.compose_with(self.surface.canvas(), &self.list.header, f, &images, &drawn) {
             eprintln!("⚠ preview: frame {}: {e:#}", f.frame);
         }
         exact
@@ -1085,6 +1150,16 @@ impl App {
             let t = Instant::now();
             while !self.all_cached(i) && t.elapsed() < Duration::from_secs(20) {
                 std::thread::sleep(Duration::from_millis(5));
+            }
+            // a card's layers as playback shows them: drawn ahead (ahead.rs)
+            let info = self.surface.image_info();
+            while self.ahead.has_runs(i) && self.ahead.step(&mut self.r, &self.list.frames, &info, i, 64, 1e4) {
+                if let Backend::Metal(g) = &mut self.r.backend {
+                    let _ = g.ctx.flush_submit_and_sync_cpu();
+                }
+                if self.ahead.ready(i) {
+                    break;
+                }
             }
             let exact = self.render();
             self.r.backend.flush();
@@ -1136,10 +1211,30 @@ impl App {
     }
 
     /// The window: the frame scaled to fit, the timeline and the readout, into the layer's next drawable.
-    fn present(&mut self) {
+    /// `due`: a frame of a play run, and when it should be on screen (CACurrentMediaTime s): when its drawable is
+    /// shown, the time is kept for take_on_screen.
+    fn present(&mut self, due: Option<(u32, f64)>) {
         let Some(layer) = self.layer.clone() else { return };
         objc2::rc::autoreleasepool(|_| {
-            let Some(drawable) = layer.next_drawable() else { return };
+            let t = Instant::now();
+            let Some(drawable) = layer.next_drawable() else {
+                // no drawable within a second: nothing reaches the screen
+                if let Some((frame, at)) = due {
+                    self.on_screen.lock().unwrap().push((frame, at, 0.0));
+                }
+                return;
+            };
+            if trace() && t.elapsed() > Duration::from_millis(10) {
+                eprintln!("· next drawable waited {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+            }
+            if let Some((frame, at)) = due {
+                let q = self.on_screen.clone();
+                let block = block::ConcreteBlock::new(move |d: &metal::DrawableRef| {
+                    q.lock().unwrap().push((frame, at, d.presented_time()));
+                })
+                .copy();
+                drawable.add_presented_handler(&block);
+            }
             let (w, h) = self.win_px;
             let info = unsafe { mtl::TextureInfo::new(drawable.texture().as_ptr() as mtl::Handle) };
             let target = sk_gpu::backend_render_targets::make_mtl((w, h), &info);
@@ -1170,6 +1265,90 @@ impl App {
             cb.present_drawable(drawable);
             cb.commit();
         });
+    }
+
+    /// Is any of the window on screen (NSWindow occlusionState)? A hidden window's frames are never shown.
+    fn window_visible(&self) -> bool {
+        let Some(w) = &self.window else { return false };
+        let Ok(h) = w.window_handle() else { return true };
+        let RawWindowHandle::AppKit(h) = h.as_raw() else { return true };
+        unsafe {
+            use objc2::runtime::AnyObject;
+            let view = h.ns_view.as_ptr() as *mut AnyObject;
+            let win: *mut AnyObject = objc2::msg_send![view, window];
+            if win.is_null() {
+                return false;
+            }
+            let state: usize = objc2::msg_send![win, occlusionState];
+            state & (1 << 1) != 0 // NSWindowOcclusionStateVisible
+        }
+    }
+
+    /// Draw card layers ahead (ahead.rs). True while there is more to draw.
+    fn ahead_step(&mut self, passes: usize, cpu_ms: f64) -> bool {
+        let info = self.surface.image_info();
+        self.ahead.step(&mut self.r, &self.list.frames, &info, self.cur, passes, cpu_ms)
+    }
+
+    /// Frames that reached the screen (their presented handlers): count those more than a frame and a half after
+    /// they were due, or never shown, as late on screen. Presented on time and shown late is the GPU (or the
+    /// window server) behind: other apps' work, or ours queued deeper than the drawables show.
+    fn take_on_screen(&mut self) {
+        let got: Vec<(u32, f64, f64)> = std::mem::take(&mut *self.on_screen.lock().unwrap());
+        let slot = 1.0 / self.fps();
+        for (frame, due, shown) in got {
+            let lag = if shown > 0.0 { shown - due } else { f64::INFINITY };
+            if lag.is_finite() {
+                self.stats.screen_lag_ms.push(lag * 1e3);
+            }
+            if lag > 1.5 * slot {
+                self.stats.late_screen += 1;
+                self.run.late_screen += 1;
+                self.note_trouble(frame, 0, 1);
+                if trace() {
+                    eprintln!(
+                        "· f{frame} on screen {}",
+                        if shown > 0.0 { format!("{:.0} ms late", lag * 1e3) } else { "never".into() }
+                    );
+                }
+            }
+        }
+    }
+
+    /// Keep the GPU samples of a play run (one a second) for its log line and the stats.
+    fn watch_gpu(&mut self) {
+        let s = self.gpu.now();
+        let Some(at) = s.at else { return };
+        if self.run.gpu_seen.is_some_and(|t| t >= at) {
+            return;
+        }
+        let was = self.run.gpu_seen.replace(at);
+        if self.playing && was.is_some() {
+            self.run.gpu.push((s.util, s.own));
+            self.stats.gpu_util.push(s.util);
+            self.stats.gpu_own.push(s.own);
+        }
+        if s.others_busy() != self.gpu_badge {
+            self.gpu_badge = s.others_busy();
+            self.dirty = true;
+        }
+    }
+
+    /// Dropped or late-on-screen frames at composition frame `frame`: marked on the bar by second, and said.
+    fn note_trouble(&mut self, frame: u32, dropped: u64, late: u64) {
+        let s = self.gpu.now();
+        let (util, own) = if s.fresh() { (s.util, s.own) } else { (f64::NAN, f64::NAN) };
+        let sec = (frame as f64 / self.fps()).floor() as u32;
+        let e = self.trouble.entry(sec).or_insert((0, 0, util, own));
+        e.0 += dropped;
+        e.1 += late;
+        if util.is_finite() {
+            e.2 = if e.2.is_finite() { e.2.max(util) } else { util };
+            e.3 = own;
+        }
+        let e = *e;
+        self.trouble_note = Some((trouble_text(e), Instant::now()));
+        self.dirty = true;
     }
 
     /// Per pixel column of the timeline: is every picture of the frame there decoded (the green marks).
@@ -1205,6 +1384,43 @@ impl App {
         }
         self.decoders.clear();
     }
+}
+
+/// What went wrong in a second of play, and the likely cause: `dropped 7 (drawing)`, `late on screen 12 (GPU 99%,
+/// other apps)`.
+pub fn trouble_text((dropped, late, util, own): (u64, u64, f64, f64)) -> String {
+    let others = util.is_finite() && util > 85.0 && own < 25.0;
+    let gpu = if util.is_finite() { format!("GPU {util:.0}%") } else { "GPU ?".into() };
+    let mut parts = Vec::new();
+    if dropped > 0 {
+        parts.push(if others {
+            format!("dropped {dropped} ({gpu}, other apps)")
+        } else {
+            format!("dropped {dropped} (drawing)")
+        });
+    }
+    if late > 0 {
+        let why = if others {
+            format!("{gpu}, other apps")
+        } else if util.is_finite() && util > 85.0 {
+            format!("{gpu}, this player")
+        } else {
+            "window server".into()
+        };
+        parts.push(format!("late on screen {late} ({why})"));
+    }
+    parts.join(", ")
+}
+
+/// STUDIO_PREVIEW_TRACE=1: a stderr line for each slow frame, each wait for a drawable and each frame late on screen.
+fn trace() -> bool {
+    static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *T.get_or_init(|| std::env::var("STUDIO_PREVIEW_TRACE").is_ok_and(|v| !v.is_empty() && v != "0"))
+}
+
+#[link(name = "QuartzCore", kind = "framework")]
+extern "C" {
+    fn CACurrentMediaTime() -> f64;
 }
 
 fn iso8601(secs: u64) -> String {
@@ -1275,6 +1491,11 @@ struct PlayRun {
     catch_ups0: u64,
     /// (first skipped composition frame, how many), merged when they run on
     drops: Vec<(u64, u64)>,
+    /// frames that reached the screen more than a frame and a half late (or never)
+    late_screen: u64,
+    /// the GPU samples while it played: (utilization %, this player's %), and the last one seen
+    gpu: Vec<(f64, f64)>,
+    gpu_seen: Option<Instant>,
 }
 
 impl PlayRun {
@@ -1287,6 +1508,9 @@ impl PlayRun {
             stale0: s.stale,
             catch_ups0: s.catch_ups,
             drops: Vec::new(),
+            late_screen: 0,
+            gpu: Vec::new(),
+            gpu_seen: None,
         }
     }
     fn drop_at(&mut self, frame: u64, n: u64) {

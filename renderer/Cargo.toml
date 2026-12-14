@@ -42,6 +42,8 @@ objc2-video-toolbox = "0.3.2"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 cpal = "0.18.2"
 core-graphics-types = "0.2"
+# studio-preview: a drawable's presented handler (when the frame reached the screen)
+block = "0.1.6"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 skia-safe = { version = "0.158.0", features = ["textlayout"] }

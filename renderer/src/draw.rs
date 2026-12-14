@@ -311,14 +311,52 @@ impl Renderer {
     /// Draw the frame's ops with the pictures already in hand: `images[i]` is op i's (None: not drawn). `draw`
     /// decodes them with the pool; the preview (src/bin/studio-preview) brings its own.
     pub fn compose(&mut self, canvas: &Canvas, h: &Header, f: &Frame, images: &[Option<Image>]) -> Result<()> {
+        self.compose_with(canvas, h, f, images, &[])
+    }
+
+    /// compose, with some runs of ops already drawn: each `(ops, image)` is those ops drawn alone onto a clear
+    /// canvas of this size (draw_ops), and is laid over what is below it in their place. The preview draws a photo
+    /// card's heavy layers ahead this way (src/bin/studio-preview/ahead.rs). A run starts and ends outside every
+    /// opacity layer, so what its ops draw never reads what is under it: drawn apart and laid over, it is the same
+    /// picture, to rounding.
+    pub fn compose_with(
+        &mut self,
+        canvas: &Canvas,
+        h: &Header,
+        f: &Frame,
+        images: &[Option<Image>],
+        drawn: &[(std::ops::Range<usize>, Image)],
+    ) -> Result<()> {
         canvas.reset_matrix();
         canvas.clear(color::parse(&h.background));
         canvas.scale((self.k, self.k));
+        let mut at = 0;
+        for (run, img) in drawn {
+            self.draw_ops(canvas, f, images, at..run.start)?;
+            canvas.save();
+            canvas.reset_matrix();
+            canvas.draw_image(img, (0, 0), None);
+            canvas.restore();
+            at = run.end;
+        }
+        self.draw_ops(canvas, f, images, at..f.ops.len())
+    }
+
+    /// Draw the frame's ops in `ops`, opening the opacity layers they are in and closing them all at the end. The
+    /// canvas is already cleared and scaled.
+    pub fn draw_ops(
+        &mut self,
+        canvas: &Canvas,
+        f: &Frame,
+        images: &[Option<Image>],
+        ops: std::ops::Range<usize>,
+    ) -> Result<()> {
+        let end = ops.end.min(f.ops.len());
         // the opacity layers open at this point of the list, outermost first, over the canvas's own save count
         let base = canvas.save_count();
         let mut open: Vec<&OpLayer> = Vec::new();
-        let mut i = 0;
-        while i < f.ops.len() {
+        let mut i = ops.start;
+        while i < end {
             let want = f.ops[i].layers();
             let keep = open.iter().zip(want).take_while(|(a, b)| a.id == b.id).count();
             if keep < open.len() {
@@ -336,7 +374,7 @@ impl Renderer {
                     let s = smear_of(op).unwrap();
                     let layers = op.layers();
                     let mut j = i;
-                    while j < f.ops.len()
+                    while j < end
                         && f.ops[j].layers() == layers
                         && smear_of(&f.ops[j]).is_some_and(|t| t.group == s.group)
                     {
@@ -359,7 +397,7 @@ impl Renderer {
                     let z = zoom_of(op).unwrap();
                     let layers = op.layers();
                     let mut j = i;
-                    while j < f.ops.len()
+                    while j < end
                         && f.ops[j].layers() == layers
                         && zoom_of(&f.ops[j]).is_some_and(|t| t.group == z.group)
                     {
@@ -386,7 +424,7 @@ impl Renderer {
                         let mut j = i;
                         let paint = layer_paint(1.0, Some(blur), None).unwrap();
                         canvas.save_layer(&SaveLayerRec::default().paint(&paint));
-                        while j < f.ops.len() {
+                        while j < end {
                             let Op::Picture(q) = &f.ops[j] else { break };
                             if effects(q).group != Some(g) || q.layers != p.layers {
                                 break;

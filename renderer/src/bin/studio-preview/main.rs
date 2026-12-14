@@ -3,11 +3,15 @@
 //! rewrites the list on each recompile; the player reloads it and keeps the playhead. See ../../../README.md
 //! § Preview.
 #[cfg(target_os = "macos")]
+mod ahead;
+#[cfg(target_os = "macos")]
 mod app;
 #[cfg(target_os = "macos")]
 mod audio;
 #[cfg(target_os = "macos")]
 mod bench;
+#[cfg(target_os = "macos")]
+mod gpuload;
 #[cfg(target_os = "macos")]
 mod list;
 #[cfg(target_os = "macos")]
@@ -79,6 +83,8 @@ mod mac {
                 WindowEvent::CloseRequested => self.quit = true,
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.resized(),
                 WindowEvent::RedrawRequested => self.dirty = true,
+                // hidden (behind other windows, minimised): its frames are not shown, so none is late on screen
+                WindowEvent::Occluded(o) => self.occluded = o,
                 WindowEvent::ModifiersChanged(m) => {
                     self.shift = m.state().shift_key();
                     self.cmd = m.state().super_key();

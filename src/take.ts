@@ -13,6 +13,8 @@
 //       whiten: 0.6                   # teeth whitening strength, or off
 //       keeps: ../full/head.mp4.keeps.json   # only when the ranges are recorded somewhere else (a second cut
 //                                     # of a take another folder graded)
+//       headroom: 25%                 # `prep headroom`: rows added on top, the clipped cap drawn into them
+//                                     # (<file>.headroom.json has the settings and the fit)
 //     audio:
 //       file: audio/host_enhanced.auph.wav
 //       by: auphonic gentle
@@ -25,7 +27,7 @@ import path from "node:path";
 
 export interface TakeRecord {
   source?: string;
-  picture?: { file?: string; grade?: string; whiten?: string; keeps?: string };
+  picture?: { file?: string; grade?: string; whiten?: string; keeps?: string; headroom?: string };
   audio?: { file?: string; by?: string; in?: string };
 }
 
@@ -103,7 +105,7 @@ export function formatTake(t: TakeRecord): string {
   if (t.picture) {
     const p = t.picture;
     out.push("  picture:", ...line(4, "file", p.file), ...line(4, "grade", p.grade), ...line(4, "whiten", p.whiten));
-    out.push(...line(4, "keeps", p.keeps));
+    out.push(...line(4, "keeps", p.keeps), ...line(4, "headroom", p.headroom));
   }
   if (t.audio) {
     const a = t.audio;

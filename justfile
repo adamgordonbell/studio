@@ -84,6 +84,11 @@ generate-parser:
 compile-check:
     npx tsx src/compile-check.ts
 
+# The performance benchmark: named cases on copies of the public examples, timed with their trace stages
+# (docs/performance-baselines.md). `--quick` a few minutes, `--only a,b`, `--list`. Results in out/bench/.
+bench *ARGS:
+    ./scripts/bench.sh "$@"
+
 # === Motion Script ===
 # Run `just motion` for subcommands
 

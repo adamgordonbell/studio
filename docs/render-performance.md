@@ -1,6 +1,6 @@
 # Render Performance
 
-Where a command's time goes, what the numbers are, and why each setting is what it is. How the pipeline reads video, proxies and grades: [architecture.md](architecture.md). Laptop numbers are an M3 Pro (12 cores) unless a section says otherwise.
+Where a command's time goes, what the numbers are, and why each setting is what it is. How the pipeline reads video, proxies and grades: [architecture.md](architecture.md). Laptop numbers are an M3 Pro (12 cores) unless a section says otherwise. The same benchmark on each machine, run by `just bench`: [performance-baselines.md](performance-baselines.md).
 
 ## Where a command's time goes: `STUDIO_TRACE`
 

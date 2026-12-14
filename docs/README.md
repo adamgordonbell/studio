@@ -102,6 +102,7 @@ Two projects in this repo to read and render: [`examples/kubecon-promo`](../exam
 | Doc                                                | What it covers                                                                                                                             |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | [render-performance.md](render-performance.md)     | Where time goes (`STUDIO_TRACE`), the native engine, reading recordings vs proxies, keyframe limits, the render box's settings, dead ends  |
+| [performance-baselines.md](performance-baselines.md) | `just bench`: the named cases on the public examples, what each measures, and the results per machine |
 | [../renderer/README.md](../renderer/README.md)     | The native renderer: building it (the pinned toolchain), running it, how it works, what it does to match Remotion                          |
 | [../render-box/README.md](../render-box/README.md) | Rendering on an EC2 box instead of the laptop: `just box`, cost, setup, the Remotion settings it needs                                     |
 | [../capture/README.md](../capture/README.md)       | Scripted screen recordings: a browser driven by a script, a drawn cursor, the cursor log behind `zoom=auto`                                |

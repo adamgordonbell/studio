@@ -29,7 +29,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { cacheSubdir, isNewLayout } from "./project";
+import { cacheSubdir, isNewLayout, NOT_PUBLIC } from "./project";
 
 /** The Studio checkout this code runs from: a project inside it is one of its examples or fixtures. */
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -206,9 +206,6 @@ export function toPublicPath(projectDir: string, absPath: string): string {
   }
   return path.relative(projectDir, absPath);
 }
-
-/** Top-level names a composition never loads from: the deck's source (it is rendered to a video), the renders. */
-const NOT_PUBLIC = new Set(["deck", "out", "lock", "notes", "node_modules"]);
 
 /**
  * The folder Remotion gets as its public dir. Remotion lists every file in it into the preview page, watches

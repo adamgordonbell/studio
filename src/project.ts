@@ -197,6 +197,31 @@ export function resolveMedia(projectDir: string, p: string): string {
   return p;
 }
 
+/**
+ * Top-level folders a composition never loads from: the deck's source (it is rendered to a video), the renders,
+ * locks and notes. A render's public dir leaves them out (publicDirFor in paths.ts), so a file under one resolves at
+ * compile and is then missing at render.
+ */
+export const NOT_PUBLIC = new Set(["deck", "out", "lock", "notes", "node_modules"]);
+
+/** A cue's media path (relative to the project) the render can't load: under a folder the public dir leaves out. */
+export function unservedMedia(rel: string): string | undefined {
+  if (path.isAbsolute(rel) || rel.startsWith("~")) return undefined;
+  const top = path.normalize(rel).split(path.sep)[0];
+  return NOT_PUBLIC.has(top) ? top : undefined;
+}
+
+/** Throws when a cue names media under a folder the render leaves out, saying where to put it. */
+function checkServed(rel: string, verb: string): string {
+  const top = unservedMedia(rel);
+  if (top)
+    throw new Error(
+      `${verb}: ${rel} is under ${top}/, which the render doesn't serve (it leaves out ${[...NOT_PUBLIC].join(", ")}). ` +
+        `Put the file under media/ and name it from there (a deck's own images stay in deck/public/).`,
+    );
+  return rel;
+}
+
 /** Resolve the media names in a parsed script, and add the implicit deck. */
 export function resolveScriptPaths(ast: ScriptAST, projectDir: string): ScriptAST {
   if (!isNewLayout(projectDir)) return ast;
@@ -221,14 +246,18 @@ export function resolveScriptPaths(ast: ScriptAST, projectDir: string): ScriptAS
           const parts = c.rawArgs.trim().split(/\s+/);
           const k = parts.findIndex((x) => x.includes("="));
           const n = k < 0 ? parts.length : k;
-          c.rawArgs = [...parts.slice(0, n).map((x) => resolveMedia(projectDir, x)), ...parts.slice(n)].join(" ");
+          c.rawArgs = [
+            ...parts.slice(0, n).map((x) => checkServed(resolveMedia(projectDir, x), c.verb)),
+            ...parts.slice(n),
+          ].join(" ");
         } else if (takesMedia(c.verb)) {
           const m = /^(\S+)(.*)$/s.exec(c.rawArgs.trim());
-          if (m && !m[1].includes("=")) c.rawArgs = resolveMedia(projectDir, m[1]) + m[2];
+          if (m && !m[1].includes("=")) c.rawArgs = checkServed(resolveMedia(projectDir, m[1]), c.verb) + m[2];
         }
         c.rawArgs = c.rawArgs.replace(
           new RegExp(`\\b(${MEDIA_ARGS.join("|")})=([^\\s"]+)`, "g"),
-          (all, k: string, v: string) => (v === "none" ? all : `${k}=${resolveMedia(projectDir, v)}`),
+          (all, k: string, v: string) =>
+            v === "none" ? all : `${k}=${checkServed(resolveMedia(projectDir, v), `${c.verb} ${k}=`)}`,
         );
       }
     }

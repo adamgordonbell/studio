@@ -113,4 +113,27 @@ describe("project layout", () => {
     expect(cues[0].rawArgs).toBe(`${path.join("media", "img", "a.jpg")} pos=right`);
     expect(cues[1].rawArgs).toBe(`name="A" logo=${path.join("media", "logo.png")} logo=none`);
   });
+
+  it("refuses cue media under a folder the render doesn't serve (deck/, out/…), but not a deck VIDEO", () => {
+    const root = project({
+      "studio.yaml": "",
+      "demo.md": "",
+      "deck/slides.md": "",
+      "deck/public/tag.png": "x",
+      "media/ok.png": "x",
+    });
+    const cues = (src: string) =>
+      resolveScriptPaths(parse(src), root)
+        .blocks.flatMap((b) => b.items)
+        .flatMap((i) => (i.type === "cue" ? [i] : i.cues));
+    expect(() =>
+      cues("VIDEO main deck/slides.md\n\nHello **there**.\n> [1]: collage ok deck/public/tag.png\n"),
+    ).toThrow(/collage: deck\/public\/tag\.png is under deck\/.*Put the file under media\//);
+    expect(() =>
+      cues("VIDEO main deck/slides.md\n\nHello **there**.\n> [1]: card deck/public/tag.png pos=right\n"),
+    ).toThrow(/under deck\//);
+    expect(cues("VIDEO main deck/slides.md\n\nHello **there**.\n> [1]: collage ok\n")[0].rawArgs).toBe(
+      path.join("media", "ok.png"),
+    );
+  });
 });

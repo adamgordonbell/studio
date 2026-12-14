@@ -16,7 +16,8 @@ It is the look of Oren John's talking-head Shorts. The numbers come from measuri
 ## Writing a block
 
 - **Images** come first, before any `key=value`, in the order they arrive. Paths resolve like any media name
-  (as written, else under `media/`, extension optional). At most 8. A PNG with alpha is a cut-out: drawn without a
+  (as written, else under `media/`, extension optional). A path under `deck/`, `out/`, `lock/` or `notes/` is a compile
+  error: the render doesn't serve those folders, so put images under `media/`. At most 8. A PNG with alpha is a cut-out: drawn without a
   box, edge or shadow.
 - **When each enters.** An image enters one frame before its word (Oren: median −0.01 s, within ±0.1 s):
   - `at="race/trail/-"`: the word for each image, in order, matched forward from the cue (a repeated word binds to

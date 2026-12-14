@@ -133,7 +133,8 @@ function recordingMatte(
 ): string | undefined {
   migrateMattes(analysisDir, hash);
   for (const q of MATTE_QUALITIES) {
-    const index = readMatteIndex(matteIndexFile(storeDir(analysisDir, hash), q));
+    const store = storeDir(analysisDir, hash);
+    const index = readMatteIndex(matteIndexFile(store, q));
     const f = index && matteFrameAt(index, srcTimeMs);
     if (!f) continue;
     const out = `${stem}.matte-${q}.png`;
@@ -145,7 +146,8 @@ function recordingMatte(
       "-ss",
       (f.timeMs / 1000).toFixed(4),
       "-i",
-      path.join(analysisDir, f.file),
+      // a chunk's file is a name beside its index, in the recording's store
+      path.join(store, f.file),
       "-frames:v",
       "1",
       "-vf",

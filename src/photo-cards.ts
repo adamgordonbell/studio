@@ -39,6 +39,8 @@ export function applyPhotoCards(
   const cards = composition.layers.flatMap((l) => l.entries).filter((e) => e.component === "photo-card");
   if (!cards.length) return composition;
   const analysisDir = sharedOutDir(o.projectDir, o.outDir, "analysis");
+  // freeze cards with no camera to freeze: left out, or the render would read "@freeze" as a file
+  const unfrozen = new Set<unknown>();
   for (const e of cards) {
     const p = e.props as unknown as PhotoCardProps & {
       matteFile?: string;
@@ -54,9 +56,21 @@ export function applyPhotoCards(
         log: o.log,
       });
       if (!f) {
-        o.log?.(`Photo card @freeze at ${(e.startMs / 1000).toFixed(2)}s: no camera picture on screen there to freeze`);
+        o.log?.(
+          `Photo card @freeze at ${(e.startMs / 1000).toFixed(2)}s: no camera on screen there to freeze (a deck or ` +
+            `a slide is not frozen), so the card is left out: cut to the camera for it (> active head)`,
+        );
+        unfrozen.add(e);
         continue;
       }
+      // the camera not the picture (a PiP, a slide's hole): the card grows from its box to the whole frame
+      const w = f.live.in.dst.w / composition.width;
+      const h = f.live.in.dst.h / composition.height;
+      if (w * h < 0.9)
+        o.log?.(
+          `Photo card @freeze at ${(e.startMs / 1000).toFixed(2)}s: freezes ${path.basename(f.src)}, which is ` +
+            `${Math.round(w * 100)}% × ${Math.round(h * 100)}% of the frame there, so the card grows from its box`,
+        );
       p.src = toPublicPath(o.projectDir, f.file);
       p.freeze = { atMs: p.freeze?.atMs ?? 0, live: f.live, effects: f.effects };
       recordingMatte = f.matte;
@@ -189,6 +203,8 @@ export function applyPhotoCards(
     const vignette = ensureVignette(analysisDir);
     p.vignette = { src: toPublicPath(o.projectDir, vignette), size: VIGNETTE.size };
   }
+  if (unfrozen.size)
+    for (const layer of composition.layers) layer.entries = layer.entries.filter((x) => !unfrozen.has(x));
   return composition;
 }
 

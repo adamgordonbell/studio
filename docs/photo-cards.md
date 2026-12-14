@@ -394,7 +394,9 @@ touches, so the voice runs on under the frozen picture.
 
 - **The frame.** Compile (`src/tools/freeze-frame.ts`) evaluates the composition at the card's start plus `at=` and
   takes the biggest recording picture on screen: the camera, wherever it is, with the cut, the lip-sync offset and
-  the camera's zoom already in. That source frame is read out of the recording at full size (an accurate seek to
+  the camera's zoom already in. A deck is never the camera: with the deck as the picture it takes the camera in the
+  slide's hole or the corner (and says so: the card then grows from that box), and with no camera on screen it
+  leaves the card out with a warning to cut to the camera for it. That source frame is read out of the recording at full size (an accurate seek to
   its own timestamp) into the analysis cache as `<picture hash>.freeze.<frame>.png`, and becomes the card's image.
   Where the camera's picture is (its crop and its box) is kept for the card's start and for its end, with its
   grade, look and teeth, since the frozen frame is the raw recording.

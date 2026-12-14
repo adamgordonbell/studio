@@ -664,6 +664,42 @@ mod tests {
             assert!(at(x) > 25 && at(x) < 230, "the edge at x={x} is {}: sharp", at(x));
         }
     }
+    /// A cut-out whose box edges fall between pixels (a `<Hole cutout>` from 30% across): where its matte is empty
+    /// nothing of the picture shows, the box's anti-aliased edge pixels included. The matte used to be applied
+    /// through an anti-aliased clip to the box, so an edge pixel the picture covered a little kept most of that
+    /// little: a faint line of the room along every edge inside the frame.
+    #[test]
+    fn a_cut_out_with_an_empty_matte_leaves_no_edge_line() {
+        let (w, h) = (64, 32);
+        let list = r#"{"frame":0,"tMs":0,"ops":[{"kind":"occluder","z":0,"layer":"pip-region","component":"pip",
+            "entry":0,"srcTimeMs":0,"srcFrame":0,"alpha":false,"src":"take.mp4","crop":{"x":0,"y":0,"w":64,"h":32},
+            "dst":{"x":10.93,"y":4.3,"w":40.4,"h":20.4},"cornerRadius":{"rx":0,"ry":0},"opacity":1,
+            "matte":{"name":"person","src":"take.person.mp4","srcTimeMs":0,"crop":{"x":0,"y":0,"w":64,"h":32}}}]}"#;
+        let f: Frame = serde_json::from_str(list).unwrap();
+        let header: Header =
+            serde_json::from_str(r##"{"width":64,"height":32,"fps":30,"background":"#000000"}"##).unwrap();
+        let room = solid(w, h, |c| {
+            c.clear(Color::WHITE);
+        });
+        let matte = solid(w, h, |c| {
+            c.clear(Color::BLACK);
+        });
+        let dir = std::env::temp_dir();
+        let mut r = Renderer::new(Backend::Cpu, dir.to_str().unwrap(), dir.to_str().unwrap(), 1.0);
+        r.mattes = vec![Some(matte)];
+        let mut s = surfaces::raster_n32_premul((w, h)).unwrap();
+        s.canvas().clear(Color::BLACK);
+        r.compose(s.canvas(), &header, &f, &[Some(room)]).unwrap();
+        let info = ImageInfo::new((w, h), ColorType::Gray8, skia_safe::AlphaType::Opaque, None);
+        let mut px = vec![0u8; (w * h) as usize];
+        assert!(s.read_pixels(&info, &mut px, w as usize, (0, 0)));
+        let lit: Vec<(i32, i32, u8)> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| (x, y, px[(y * w + x) as usize]))
+            .filter(|&(_, _, v)| v > 0)
+            .collect();
+        assert!(lit.is_empty(), "lit pixels (x, y, grey): {:?}", &lit[..lit.len().min(12)]);
+    }
     /// A camera punch's plane: the ops of one zoom-blur group are drawn as one layer and blurred about the eyes.
     /// The room (bars) streaks far from the centre and stays sharp at it; with no zoomBlur the same list is sharp.
     #[test]

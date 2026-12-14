@@ -12,11 +12,11 @@
 //!
 //! The matte is a grey H.264 decoded like any source (decode.rs), so on Metal it is a GPU texture; luma becomes
 //! alpha in the paint's colour filter, on the GPU. Soft: the value is used as it is, with no threshold.
-use crate::draw::{rect, rrect, unscaled, Renderer};
+use crate::draw::{rect, unscaled, Renderer};
 use crate::drawlist::{Effect, Occluder, Picture};
 use skia_safe::{
-    canvas::SaveLayerRec, color_filters, image_filters, BlendMode, Canvas, ClipOp, FilterMode, Image, ImageFilter,
-    Matrix, MipmapMode, Paint, RRect, Rect, SamplingOptions, TileMode,
+    canvas::SaveLayerRec, color_filters, image_filters, BlendMode, Canvas, FilterMode, Image, ImageFilter, Matrix,
+    MipmapMode, Paint, Rect, SamplingOptions, TileMode,
 };
 
 use crate::needs::MIP_BELOW;
@@ -105,18 +105,13 @@ pub fn occluder(r: &Renderer, canvas: &Canvas, o: &Occluder, img: &Image, matte:
     };
     r.picture(canvas, &inner, img, false);
 
-    // the matte, through the same rotation and clips, over the same rect: what it doesn't cover is cleared
+    // the matte, through the same rotation, over the rect and a little past it: what it doesn't cover is cleared.
+    // Not through the picture's clips: the layer holds only the picture, already clipped, so DstIn past them clears
+    // nothing, while through an anti-aliased clip an edge pixel the picture half covers kept most of itself (DstIn
+    // applied at the clip's partial coverage), a faint line of the room along every box edge between pixels.
     let dst = rect(&p.dst);
     if let Some(deg) = p.rotation {
         canvas.rotate(deg, Some(dst.center()));
-    }
-    if let Some(c) = &p.clip {
-        canvas.clip_rrect(RRect::new_rect_xy(Rect::from_xywh(c.x, c.y, c.w, c.h), c.rx, c.ry), ClipOp::Intersect, true);
-    }
-    if p.corner_radius.rx > 0.0 || p.corner_radius.ry > 0.0 {
-        canvas.clip_rrect(rrect(dst, &p.corner_radius, 0.0), ClipOp::Intersect, true);
-    } else {
-        canvas.clip_rect(dst, ClipOp::Intersect, true);
     }
     let to = landed(r, p, content_blur.is_some());
     let crop = rect(&m.crop);

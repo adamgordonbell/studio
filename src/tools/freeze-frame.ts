@@ -13,7 +13,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import path from "node:path";
-import { FPS, picturesAtFrame } from "../compositor/evaluate";
+import { FPS, picturesAtFrame, sourcesIn } from "../compositor/evaluate";
 import { msToFrame } from "../compositor/frames";
 import { matteFrameAt } from "../compositor/matte";
 import { probeSource } from "../compositor/probe";
@@ -67,15 +67,14 @@ export function ensureFreezeFrame(
   atMs: number,
   o: { projectDir: string; analysisDir: string; log?: (s: string) => void },
 ): FreezeFrame | null {
+  // the frame is evaluated whole, so everything it draws is probed: a deck video (never the camera), and an
+  // overlay's or a photo's image on screen at the card
   const sources: Sources = {};
-  for (const layer of composition.layers)
-    for (const e of layer.entries) {
-      const src = (e.props as { src?: unknown }).src;
-      // a deck video is drawn too (the frame is evaluated whole), so it is probed; it is never the camera
-      if (!CAMERAS.has(e.component) || typeof src !== "string" || isDeckSrc(src) || sources[src]) continue;
-      const abs = path.resolve(o.projectDir, src);
-      if (existsSync(abs)) sources[src] = probeSource(abs);
-    }
+  for (const src of sourcesIn(composition).video) {
+    if (isDeckSrc(src) || sources[src]) continue;
+    const abs = path.resolve(o.projectDir, src);
+    if (existsSync(abs)) sources[src] = probeSource(abs);
+  }
   const ctx = {
     sources,
     fps: FPS,

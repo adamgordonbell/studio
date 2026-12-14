@@ -16,7 +16,8 @@ import {
 } from "../src/compositor/photo-card";
 import { validateAssets } from "../src/pipeline";
 import type { Composition, LayerEntry } from "../src/types/composition";
-import { cameraPictureAt } from "../src/tools/freeze-frame";
+import { cameraPictureAt, ensureFreezeFrame } from "../src/tools/freeze-frame";
+import { execFileSync } from "node:child_process";
 import { applyPhotoCards } from "../src/photo-cards";
 import { sourcesIn } from "../src/compositor/evaluate";
 import fs from "node:fs";
@@ -306,6 +307,48 @@ describe("photo-card @freeze, which picture it freezes", () => {
     const pic = cameraPictureAt(composition, 30, { sources, fps: 30 });
     expect(pic?.src).toBe("head.mp4");
   });
+});
+
+describe("photo-card @freeze under an overlay that starts with it", () => {
+  it("reads the camera's frame: the overlay's image is probed with the rest (compile threw: no source info for the png)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "freeze-overlay-"));
+    execFileSync("ffmpeg", [
+      ...["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=3"],
+      ...["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", path.join(dir, "head.mp4")],
+    ]);
+    fs.mkdirSync(path.join(dir, "labels"));
+    execFileSync("ffmpeg", [
+      ...["-v", "error", "-y", "-f", "lavfi", "-i", "color=red@0.5:s=200x60,format=rgba"],
+      ...["-frames:v", "1", path.join(dir, "labels", "l1.png")],
+    ]);
+    const card = { startMs: 1000, endMs: 2500, component: "photo-card", props: { src: FREEZE_SRC, lines: ["A"] } };
+    const composition = {
+      durationMs: 3000,
+      width: 320,
+      height: 180,
+      theme: CARD_THEME,
+      layers: [
+        {
+          name: "video",
+          zIndex: 0,
+          continuous: true,
+          entries: [{ startMs: 0, endMs: 3000, component: "video", props: { src: "head.mp4", sourceStartMs: 0 } }],
+        },
+        {
+          name: "overlay+graphic",
+          zIndex: 5,
+          entries: [{ startMs: 1000, endMs: 2000, component: "overlay", props: { src: "labels/l1.png", pos: "full" } }],
+        },
+        { name: "photo-card", zIndex: 8, entries: [card] },
+      ],
+    } as unknown as Composition;
+    const frame = ensureFreezeFrame(composition, card as LayerEntry, 0, {
+      projectDir: dir,
+      analysisDir: path.join(dir, "analysis"),
+    });
+    expect(frame?.src).toBe("head.mp4");
+    expect(fs.existsSync(frame!.file)).toBe(true);
+  }, 30_000);
 });
 
 describe("photo-card @freeze with no camera on screen", () => {

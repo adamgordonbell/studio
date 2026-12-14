@@ -28,6 +28,21 @@ its images by the matte.
 A camera move with depth (`camera push`, [parallax.md](parallax.md)) uses the same matte: it asks for it
 over the windows it is drawn in, and a layer behind the person sits between its room plane and its person plane.
 
+A deck lays things behind the person too ([deck-spec.md § Layers in a hole](deck-spec.md#layers-in-a-hole-behind-and-hole-cutout)):
+its `<Behind>` pass is a layer marked behind the person (`deck-behind`, z 2.6), and a `<Hole cutout>` draws the
+camera in its hole as the person alone above a line. With the camera in a deck's hole the draw order is:
+
+| Order | What                                                                                                          | z   | Op                                                                 |
+| ----- | ------------------------------------------------------------------------------------------------------------- | --- | ------------------------------------------------------------------ |
+| 1     | the deck's slide (its video)                                                                                  | 0   | picture                                                            |
+| 2     | the camera in its hole: the room; trimmed below the cut line, or only decoded where the whole hole is cut out | 2.5 | picture (`decodeOnly` when cut out)                                |
+| 3     | the deck's `<Behind>` pass                                                                                    | 2.6 | picture, `behind: ["person"]`                                      |
+| 4     | the person: the camera's op again through its matte                                                           |     | occluder (`insertOccluders`, or `cutHoles` when nothing is behind) |
+| 5     | Studio's graphics, the deck's `<Over>` pass (6), captions (7)                                                 | 3+  | as before                                                          |
+
+`cutHoles` (`src/compositor/cutout.ts`) runs after `insertOccluders`, so the picture it trims or turns decode-only is
+the one the occluder was copied from, and a cut-out with a behind pass still draws the person once.
+
 ## Mattes
 
 Each recording gets one named matte (`person`). The design leaves room for `mic` and other objects, from SAM 3 and a
@@ -132,6 +147,7 @@ collages, parallax, photo cards from video, freeze cards.
 
   A crossing count (neighbouring pixels either side of half coverage) and a mid-grey share were tried first: the
   noise's mostly-white frames came within 2× of the busiest real matte, against 13× for regions.
+
 - **Fallback.** `person-matte`, `person-matte-still` and `subject-lift` check every mask Vision gives them. On
   noise, or when the mask is empty and the safe device finds a person in the same frame (checked on the first three
   empty frames of a run), they make it again on the safe device, and the rest of the run there: the CPU, or for

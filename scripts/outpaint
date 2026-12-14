@@ -2,6 +2,8 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["google-genai", "Pillow", "numpy", "opencv-python-headless", "cryptography<46"]
+# [tool.uv]
+# no-build = true
 # ///
 """
 outpaint: a photo extended past its edges by Gemini's image model, its own pixels kept; several candidates to pick from.
@@ -28,11 +30,18 @@ import sys
 import io
 from concurrent.futures import ThreadPoolExecutor
 
-import cv2
-import numpy as np
-from google import genai
-from google.genai import types
-from PIL import Image, ImageDraw
+try:
+    import cv2
+    import numpy as np
+    from google import genai
+    from google.genai import types
+    from PIL import Image, ImageDraw
+except ImportError as e:
+    # uv's environment for this script is half made (a build stopped part way, or run with another Python)
+    sys.exit(
+        f"outpaint: cannot import {e.name or e}: its environment is incomplete. Make it again with\n"
+        f"  uv run --refresh --script {os.path.abspath(__file__)} <image> …"
+    )
 
 ASPECTS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]
 PROMPT = (

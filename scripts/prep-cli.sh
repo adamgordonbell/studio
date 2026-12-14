@@ -91,7 +91,21 @@ case "$command" in
     ;;
   outpaint)
     if [[ $# -lt 1 ]]; then echo "Usage: prep outpaint <image> [--top 25%] [--bottom P] [--sides P] [-n 4] [--out-dir D]"; exit 1; fi
+    started="$(mktemp)"
     "$REPO_ROOT/scripts/outpaint" "$@"
+    # the candidates' sheet is the last thing it writes: without it, nothing was made, whatever the exit
+    image="$1"; out_dir="$(cd "$(dirname "$image")" && pwd)"
+    for ((i = 1; i <= $#; i++)); do
+      if [[ "${!i}" == "--out-dir" ]]; then j=$((i + 1)); out_dir="${!j}"; fi
+    done
+    stem="$(basename "${image%.*}")"
+    made=0; [[ "$out_dir/$stem-ext-sheet.jpg" -nt "$started" ]] && made=1
+    rm -f "$started"
+    if [[ $made == 0 ]]; then
+      echo "prep outpaint made no candidates: $stem-ext-sheet.jpg is not in $out_dir. If uv's environment is" \
+        "half made, run it again with: uv run --refresh --script $REPO_ROOT/scripts/outpaint $*" >&2
+      exit 1
+    fi
     ;;
   fill)
     if [[ $# -lt 3 ]]; then echo "Usage: prep fill <shot> <plate.png> <output> (--poly ... | --region ...) [--debug]"; exit 1; fi

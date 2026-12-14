@@ -197,7 +197,10 @@ just prep outpaint media/cards/race-4482.jpg --top 30% --sides 20% -n 3
   aspect the model takes (the margins grown to fit it), asks `gemini-3-pro-image` to fill the grey, registers the
   answer back onto the photo (ECC, scale and shift: the model moves it by a few px), and keeps only the made pixels,
   feathered into the photo over 5% of its height with their colour matched along the seam. Each candidate is another
-  seed. About 30 s for four, in parallel.
+  seed. About 30 s for four, in parallel. Its packages are wheels only (`no-build`: OpenCV 5 has no Intel Mac wheel,
+  and building it took longer than the run's timeout, leaving a half-made environment). `just prep outpaint` exits
+  non-zero when no candidate sheet was written, and a half-made environment names its fix
+  (`uv run --refresh --script scripts/outpaint …`).
 - **Beside each image:** `<name>.mask.png`, white where the pixels are made, and `<name>.json`, the record: the
   source, where it sits in the new image (`placed`: x, y, w, h), the size, the prompt, the model, the arguments and
   the seed, to trace it or make it again. The script names only the extended image; render never needs the original.

@@ -38,6 +38,7 @@ import { deckFiles } from "../deck/over";
 import { span } from "../lib/trace";
 import { uncoveredKeeps } from "../take";
 import { venvPythonOrExit } from "../lib/python";
+import { reconcileCommand, reconcileScript, timedWords } from "../tools/reconcile";
 
 export interface PipelineResult {
   projectDir: string;
@@ -354,6 +355,35 @@ export function generateForegroundMask(video: string, target: string, name: stri
   }
 }
 
+/**
+ * What to do when sync finds too many changes in one place. Usually the cut changed (words removed in Descript)
+ * and the script still says them: then reconcile can carry the script across, and this says what it would do and
+ * the command. When it can't (the script itself was rewritten), the old advice.
+ */
+export function reconcileHint(
+  projectDir: string,
+  script: string,
+  captions: { text: string; startMs: number }[],
+): string {
+  try {
+    const result = reconcileScript(script, timedWords(captions));
+    if (result.changed) {
+      const { cut, added, heard } = result.stats;
+      const lost = result.notes.filter((n) => n.kind !== "heard").length;
+      const cmd = reconcileCommand(projectDir);
+      return (
+        `\nThe cut no longer says what the script does (${cut} words cut, ${added} added, ${heard} heard differently` +
+        `${lost ? `; ${lost} changes to review` : ""}).` +
+        `\n  ${cmd}            shows the script following the cut (a dry run)` +
+        `\n  ${cmd} --write    saves it and compiles`
+      );
+    }
+  } catch {
+    // reconcile can't make sense of it either: the old advice
+  }
+  return "\nEdit smaller sections, or re-run init to generate a new script from the transcript.";
+}
+
 /** In-process sync: the script's word edits into the transcript, timings preserved (src/compiler/sync.ts). */
 export function runSync(scriptPath: string, transcriptPath: string): void {
   const projectDir = projectDirOf(scriptPath);
@@ -370,7 +400,7 @@ export function runSync(scriptPath: string, transcriptPath: string): void {
       `\n✗ Too many changes in one region: ${badWindow.changes}/10 ops are insertions/deletions (${(badWindow.ratio * 100).toFixed(0)}%).`,
     );
     console.error(`Window: ${badWindow.words.join("  ")}`);
-    console.error("\nEdit smaller sections, or re-run init to generate a new script from the transcript.");
+    console.error(reconcileHint(projectDir, script, captions));
     process.exit(1);
   }
 

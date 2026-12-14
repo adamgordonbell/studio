@@ -407,3 +407,21 @@ describe("reconcile: a project of several scripts", () => {
     expect(exit).toHaveBeenCalledWith(1);
   });
 });
+
+describe("reconcile: compile's advice when the cut changed", () => {
+  it("names the reconcile command for the script, with what it would do", async () => {
+    const { reconcileHint } = await import("../src/commands/pipeline");
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "studio-hint-"));
+    fs.writeFileSync(path.join(root, "studio.yaml"), "name: t\n");
+    fs.writeFileSync(path.join(root, "a.md"), "");
+    fs.writeFileSync(path.join(root, "short.md"), "");
+    process.env.STUDIO_SCRIPT = "short";
+    const script = `${HEADER}One two three four five six seven eight nine ten.\n`;
+    const hint = reconcileHint(root, script, said("One two nine ten."));
+    expect(hint).toMatch(/6 words cut, 0 added/);
+    expect(hint).toContain("studio reconcile short --write");
+    delete process.env.STUDIO_SCRIPT;
+    // nothing for reconcile to do: the old advice
+    expect(reconcileHint(root, script, transcriptOf(script))).toMatch(/Edit smaller sections/);
+  });
+});

@@ -839,7 +839,8 @@ function stripRedundantDirectives(scriptText: string, analysis: Analysis): { scr
 // --- Strip unused bold anchors ---
 
 /**
- * Strip unused anchors: bold markers and rewrite segments that analysis marks as unused.
+ * Strip unused anchors: bold and underline markers and rewrite segments that analysis marks as unused (an italic
+ * phrase is a deck click, so it is always used).
  * After stripping, cue anchor indices are renumbered to match.
  */
 export function stripUnusedAnchors(scriptText: string, analysis: Analysis): { script: string; stripped: number } {
@@ -1005,7 +1006,7 @@ export function normalizeScript(scriptText: string, transcript: TranscriptCaptio
   current = durPad.script;
   totalChanged += durPad.changed;
 
-  // Phase 4: strip unused bold anchors
+  // Phase 4: strip unused bold anchors (never an italic one: it clicks the deck)
   const analysis3 = durPad.changed > 0 || dirs.stripped > 0 ? analyze(current, transcript) : analysis2a;
   const { script: afterBold } = stripUnusedAnchors(current, analysis3);
   current = afterBold;

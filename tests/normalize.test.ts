@@ -468,16 +468,15 @@ describe("stripUnusedAnchors", () => {
     expect(result.script).not.toContain("**");
   });
 
-  it("strips unused italic anchor", () => {
+  it("keeps an italic anchor with no cue: it is a deck click", () => {
     const script = ["VIDEO host.mp4", "", "We need _fast_ builds."].join("\n") + "\n";
     const transcript = makeTranscript(["We", "need", "fast", "builds."]);
     const analysis = analyze(script, transcript);
 
     const result = stripUnusedAnchors(script, analysis);
 
-    expect(result.stripped).toBe(1);
-    expect(result.script).toContain("We need fast builds.");
-    expect(result.script).not.toContain("_");
+    expect(result.stripped).toBe(0);
+    expect(result.script).toContain("We need _fast_ builds.");
   });
 
   it("strips unused underline anchor", () => {
@@ -492,9 +491,10 @@ describe("stripUnusedAnchors", () => {
     expect(result.script).not.toContain("__");
   });
 
-  it("strips unused italic but keeps used bold, renumbers cues", () => {
+  it("strips unused underline but keeps used bold, renumbers cues", () => {
     const script =
-      ["VIDEO host.mp4", "", "Use _feature_ flags and **canary** deploys.", '> [2]: title "Canary"'].join("\n") + "\n";
+      ["VIDEO host.mp4", "", "Use __feature__ flags and **canary** deploys.", '> [2]: title "Canary"'].join("\n") +
+      "\n";
     const transcript = makeTranscript(["Use", "feature", "flags", "and", "canary", "deploys."]);
     const analysis = analyze(script, transcript);
 
@@ -835,8 +835,8 @@ describe("normalize — integration", () => {
     expect(result.script).not.toContain("dur=");
   });
 
-  it("full pipeline: strips unused italic/underline alongside used bold", () => {
-    // Mixed anchor types: _italic_ unused, **bold** used, __underline__ unused
+  it("full pipeline: strips unused underline alongside used bold, keeps an italic click", () => {
+    // Mixed anchor types: _italic_ a click, **bold** used, __underline__ unused
     const script =
       [
         "VIDEO host.mp4",
@@ -858,10 +858,9 @@ describe("normalize — integration", () => {
 
     const result = normalizeScript(script, transcript);
 
-    // italic and underline stripped, bold preserved and renumbered
-    expect(result.script).toContain("Use feature flags and **canary** deploys for safe releases.");
-    expect(result.script).toContain('> [1]: title "Canary"');
-    expect(result.script).not.toContain("_feature_");
+    // underline stripped, italic and bold kept, numbers unchanged
+    expect(result.script).toContain("Use _feature_ flags and **canary** deploys for safe releases.");
+    expect(result.script).toContain('> [2]: title "Canary"');
     expect(result.script).not.toContain("__safe__");
   });
 
@@ -915,21 +914,21 @@ describe("normalize — integration", () => {
     expect(result.script).not.toContain("dur=");
   });
 
-  it("strips unused italic from overlapping ranges, keeps used bold", () => {
-    // Overlapping: **here _are some** words_ — bold anchor [1] used, italic anchor [2] unused
-    // Strip should remove italic markers while preserving bold markers
-    const script = ["VIDEO host.mp4", "", "**here _are some** words_ more.", '> [1]: title "X"'].join("\n") + "\n";
+  it("strips unused underline from overlapping ranges, keeps used bold", () => {
+    // Overlapping: **here __are some** words__ — bold anchor [1] used, underline anchor [2] unused
+    // Strip should remove underline markers while preserving bold markers
+    const script = ["VIDEO host.mp4", "", "**here __are some** words__ more.", '> [1]: title "X"'].join("\n") + "\n";
 
-    // Bold closes before italic: anchor [1]=bold "here are some", anchor [2]=italic "are some words"
+    // Bold closes before underline: anchor [1]=bold "here are some", anchor [2]=underline "are some words"
     const transcript = makeTranscript(["here", "are", "some", "words", "more."]);
 
     const result = normalizeScript(script, transcript);
 
-    // Italic stripped, bold preserved, no renumbering needed (only [1] had a cue)
+    // Underline stripped, bold preserved, no renumbering needed (only [1] had a cue)
     expect(result.script).toContain("**here are some** words more.");
     expect(result.script).toContain('> [1]: title "X"');
-    expect(result.script).not.toContain("_are");
-    expect(result.script).not.toContain("words_");
+    expect(result.script).not.toContain("__are");
+    expect(result.script).not.toContain("words__");
   });
 
   it("strips unused bold from overlapping ranges, keeps used italic and renumbers", () => {

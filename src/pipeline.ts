@@ -57,6 +57,8 @@ import { FPS, sourcesIn, type EvalContext } from "./compositor/evaluate";
 import { probeSources } from "./compositor/probe";
 import { deckSlides } from "./deck/hash";
 import { deckSceneDefaults } from "./deck/scene-defaults";
+import { boldSceneDefaults } from "./deck/scene-defaults-bold";
+import { unusedBoldAnchors } from "./compiler/unused-anchors";
 import { deckSfx } from "./deck/sfx";
 import { attachDeckBehind, attachDeckOver, behindFileFor, layRegionPips, overFileFor } from "./deck/over";
 import { attachDeckClips, clipsIn, type PlacedClip } from "./deck/clip";
@@ -235,6 +237,14 @@ interface CompilePipelineOptions {
   buildProxies?: boolean;
   /** The output's renderScale (OUTPUT 4k → 2): decks are captured at it, so their slides aren't upscaled. */
   deckScale?: number;
+  /**
+   * Stop once each deck's clicks are known, before any deck is captured or anything is planned or written
+   * (`motion migrate-clicks`). `"bold"` compiles under the old scene rule, where a bold phrase with no cue clicks
+   * (src/deck/scene-defaults-bold.ts), and reports each such click through `onBoldClick`.
+   */
+  deckClicksOnly?:
+    | { sceneRule: "italic" }
+    | { sceneRule: "bold"; onBoldClick: (row: number, anchor: number, word: string) => void };
 }
 
 interface CompilePipelineResult {
@@ -242,6 +252,11 @@ interface CompilePipelineResult {
   composition: Composition;
   durationMs: number;
   warnings: LintWarning[];
+}
+
+/** What `deckClicksOnly` compiles to: each deck's states over time (deckClicks), by deck name */
+export interface DeckClicksResult {
+  deckClicks: Record<string, DeckClick[]>;
 }
 
 /**
@@ -256,8 +271,22 @@ function compilePipeline(
   transcript: TranscriptCaption[],
   faceSamplesMap: Record<string, FaceBoundsSample[]>,
   dimensions: { width: number; height: number },
+  options: CompilePipelineOptions & { deckClicksOnly: NonNullable<CompilePipelineOptions["deckClicksOnly"]> },
+): DeckClicksResult;
+function compilePipeline(
+  ast: ScriptAST,
+  transcript: TranscriptCaption[],
+  faceSamplesMap: Record<string, FaceBoundsSample[]>,
+  dimensions: { width: number; height: number },
   options: CompilePipelineOptions,
-): CompilePipelineResult {
+): CompilePipelineResult;
+function compilePipeline(
+  ast: ScriptAST,
+  transcript: TranscriptCaption[],
+  faceSamplesMap: Record<string, FaceBoundsSample[]>,
+  dimensions: { width: number; height: number },
+  options: CompilePipelineOptions,
+): CompilePipelineResult | DeckClicksResult {
   const { projectDir, outDir } = options;
 
   // Load edit/cut files and build EditMaps per video
@@ -276,7 +305,12 @@ function compilePipeline(
 
   // Resolve AST + transcript → internal phrase-shaped timeline
   const compilerTimeline = resolve(ast, processedTranscript);
-  // Deck scenes: bold phrases click, the slide's exit step plays as the deck leaves (src/deck/scene-defaults.ts)
+  // A bold phrase with no cue does nothing: say so (src/compiler/unused-anchors.ts)
+  const scriptWarnings = unusedBoldAnchors(
+    ast,
+    compilerTimeline.phrases.flatMap((p) => p.tokens),
+  );
+  // Deck scenes: italic phrases click, the slide's exit step plays as the deck leaves (src/deck/scene-defaults.ts)
   const sceneDecks = ast.videos
     .filter((v) => isDeckSrc(v.src))
     .map((v) => ({
@@ -284,7 +318,9 @@ function compilePipeline(
       index: deckIndex(path.resolve(projectDir, v.src)),
       ...(v.pad !== undefined ? { padMs: Number(v.pad) * 1000 } : {}),
     }));
-  deckSceneDefaults(compilerTimeline.phrases, sceneDecks);
+  const rule = options.deckClicksOnly;
+  if (rule?.sceneRule === "bold") boldSceneDefaults(compilerTimeline.phrases, sceneDecks, rule.onBoldClick);
+  else scriptWarnings.push(...deckSceneDefaults(compilerTimeline.phrases, sceneDecks));
   // Slide sounds: a slide's frontmatter `sfx:` plays wherever a cue lands on it (src/deck/sfx.ts)
   deckSfx(compilerTimeline.phrases, sceneDecks, (name) => {
     for (const dir of ["sfx", "media/sfx", "brand/sfx"])
@@ -492,6 +528,15 @@ function compilePipeline(
       timeline.actions.sort((x, y) => x.startMs - y.startMs); // stable: same-time actions keep their order
     }
   }
+  if (options.deckClicksOnly)
+    return {
+      deckClicks: Object.fromEntries(
+        decks.map((vd) => {
+          const name = vd.name ?? "default";
+          return [name, deckClicks(timeline.actions, name, deckNames, deckIndex(path.resolve(projectDir, vd.src)))];
+        }),
+      ),
+    };
   if (decks.length > 0) {
     for (const vd of decks) {
       const name = vd.name ?? "default";
@@ -818,7 +863,7 @@ function compilePipeline(
   Object.assign(composition, resolveFonts(projectDir));
 
   // Lint composition for timing conflicts, and deck cues that fire too close together to be seen
-  const warnings = lintComposition(composition, timeline.actions, faceSamplesMap);
+  const warnings = [...scriptWarnings, ...lintComposition(composition, timeline.actions, faceSamplesMap)];
   if (decks.length)
     warnings.push(
       ...collapsedDeckCues(
@@ -1261,14 +1306,12 @@ export function applyGrades(composition: Composition, gradesByPath: Record<strin
 // I/O wrapper — loads files, calls pipeline, writes outputs
 // ---------------------------------------------------------------------------
 
-export function compile(scriptPath: string, opts: { proxies?: boolean; analysis?: AnalysisMode } = {}): void {
+/** What compile reads before it runs the pipeline: the script parsed, its transcript, face bounds and frame size. */
+function compileInputs(scriptPath: string, scriptContent: string) {
   const projectDir = projectDirOf(scriptPath);
   const outDir = getOutDir(projectDir);
   const sourceTranscriptPath = path.join(outDir, "source-transcript.json");
   const transcriptPath = path.join(outDir, "transcript.json");
-
-  // Load inputs
-  const scriptContent = readFileSync(path.resolve(scriptPath), "utf-8");
 
   // Load transcript: source-transcript.json + edits/cuts → composition time, then align to the
   // script's words (same LCS as `sync`) so corrected, inserted and deleted words carry through.
@@ -1364,25 +1407,46 @@ export function compile(scriptPath: string, opts: { proxies?: boolean; analysis?
       (renderScale !== 1 ? ` laid out, rendered at ${videoWidth * renderScale}x${videoHeight * renderScale}` : ""),
   );
 
+  return {
+    projectDir,
+    outDir,
+    ast,
+    transcript,
+    transcriptAlreadyEdited,
+    faceSamplesMap,
+    dimensions: { width: videoWidth, height: videoHeight },
+    videoDurationMs,
+    renderScale,
+  };
+}
+
+export function compile(scriptPath: string, opts: { proxies?: boolean; analysis?: AnalysisMode } = {}): void {
+  const scriptContent = readFileSync(path.resolve(scriptPath), "utf-8");
+  const {
+    projectDir,
+    outDir,
+    ast,
+    transcript,
+    transcriptAlreadyEdited,
+    faceSamplesMap,
+    dimensions,
+    videoDurationMs,
+    renderScale,
+  } = compileInputs(scriptPath, scriptContent);
+
   // Run pipeline
   let result: CompilePipelineResult;
   try {
-    result = compilePipeline(
-      ast,
-      transcript,
-      faceSamplesMap,
-      { width: videoWidth, height: videoHeight },
-      {
-        projectDir,
-        outDir,
-        transcriptAlreadyEdited,
-        videoDurationMs,
-        buildProxies: opts.proxies,
-        deckScale: renderScale,
-        script: path.basename(scriptPath, ".md"),
-        analysis: opts.analysis,
-      },
-    );
+    result = compilePipeline(ast, transcript, faceSamplesMap, dimensions, {
+      projectDir,
+      outDir,
+      transcriptAlreadyEdited,
+      videoDurationMs,
+      buildProxies: opts.proxies,
+      deckScale: renderScale,
+      script: path.basename(scriptPath, ".md"),
+      analysis: opts.analysis,
+    });
   } catch (err) {
     if (err instanceof MissingAssetsError) {
       console.error(`\n✗ ${err.message}`);
@@ -1409,6 +1473,26 @@ export function compile(scriptPath: string, opts: { proxies?: boolean; analysis?
   console.log(`\nWrote timeline to: ${timelinePath}`);
   console.log(`Wrote composition to: ${compositionOutPath}`);
   console.log(`Duration: ${(durationMs / 1000).toFixed(1)}s`);
+}
+
+/**
+ * Compile a script's text (in place of the file at scriptPath) only as far as each deck's clicks
+ * (`motion migrate-clicks`): no deck is captured, nothing is planned and nothing is written.
+ */
+export function compileDeckClicks(
+  scriptPath: string,
+  scriptContent: string,
+  rule: NonNullable<CompilePipelineOptions["deckClicksOnly"]>,
+): DeckClicksResult {
+  const inputs = compileInputs(scriptPath, scriptContent);
+  return compilePipeline(inputs.ast, inputs.transcript, inputs.faceSamplesMap, inputs.dimensions, {
+    projectDir: inputs.projectDir,
+    outDir: inputs.outDir,
+    transcriptAlreadyEdited: inputs.transcriptAlreadyEdited,
+    videoDurationMs: inputs.videoDurationMs,
+    deckScale: inputs.renderScale,
+    deckClicksOnly: rule,
+  });
 }
 
 /** `FRAME W:H` → the frame at that shape with `longEdge` as its longer side; both sides even (Remotion needs that). */

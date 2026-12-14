@@ -1,23 +1,27 @@
 // Scene defaults for decks: what a script gets without writing a cue for it.
 //
 //   > slide agenda
-//   So I want to put them **head-to-head** on my own GPU, and see **where one shines** and one struggles.
+//   So I want to put them _head-to-head_ on my own GPU, and see _where one shines_ and one struggles.
 //
+// An `_italic_` phrase is a click: in a scene it advances the deck at its first word, with no cue line. A `**bold**`
+// phrase only marks a time and never clicks; a written `> [n]: click` or `step` on it does.
 // A `> slide <name>` on its own line opens a scene on that slide. From there:
 //   - the deck comes on screen with the camera in the slide's hole (resolve.ts adds the `active`);
-//   - each bold phrase with no cue of its own is the next click, until the slide runs out of clicks
-//     (a `[spoken|shown]` spelling fix is numbered like a bold phrase but is never a click);
+//   - each italic phrase is the next click, until the slide runs out of clicks (a compile warning past that);
 //   - a slide with `exit: <step>` in its frontmatter plays that step DECK_EXIT_MS before the deck leaves
-//     (the next `active` that doesn't show it), and bold phrases never click into it.
-// A `> [n]: slide <name>` on a bold phrase opens a scene the same way from that phrase on, without bringing the
-// deck on screen: the paragraph's later bold phrases that carry no cue of their own are its clicks, timed exactly
-// as written `click` cues are. That scene ends with its paragraph.
-// A paragraph with its own click/step cues is left as written: the defaults stop there.
+//     (the next `active` that doesn't show it), and italic phrases never click into it.
+// A `> [n]: slide <name>` on a phrase opens a scene the same way from that phrase on, without bringing the deck on
+// screen: the paragraph's later italic phrases are its clicks, timed exactly as written `click` cues are. That scene
+// ends with its paragraph.
+// Written `click`/`step` cues and italic clicks add up, in time order: a written one moves the scene's place, so
+// the italic ones after it stop at the slide's last click. An italic phrase that carries its own `click`, `step` or
+// `slide` cue clicks only as that cue says; one with any other cue (`jump`, `sfx`) still clicks.
 // Runs on the compiler's phrases right after resolve, so the cues it adds are snapped, padded and
 // materialized like written ones.
 import type { Phrase } from "../types/timeline";
 import { DECK_PAD_MS } from "../verb-registry";
 import type { DeckIndex } from "./materialize";
+import type { LintWarning } from "../planner/lint";
 
 /** How long before the deck leaves the screen its slide's exit step fires. */
 export const DECK_EXIT_MS = 500;
@@ -25,7 +29,7 @@ export const DECK_EXIT_MS = 500;
 export interface SceneDeck {
   name: string;
   index: DeckIndex;
-  /** `VIDEO deck slides.md pad=<s>`: how far from its word an implied click fires (default DECK_PAD_MS) */
+  /** `VIDEO deck slides.md pad=<s>`: how far from its word an italic click fires (default DECK_PAD_MS) */
   padMs?: number;
 }
 
@@ -33,16 +37,19 @@ type Rec = Record<string, unknown> & { verb: string; anchor: number | "^"; padSt
 
 interface Scene {
   deck: SceneDeck;
+  slide: number;
   click: number;
-  /** the last click a bold phrase may reach */
+  /** the last click an italic phrase may reach */
   max: number;
   exit?: string;
   /** opened by a `> [n]: slide` on a phrase: its clicks are timed as written ones (default pad, settled) */
   inline: boolean;
 }
 
-export function deckSceneDefaults(phrases: Phrase[], decks: SceneDeck[]): void {
-  if (decks.length === 0) return;
+/** Adds each scene's italic clicks and exit step to the phrases; returns a warning per italic phrase that can't click. */
+export function deckSceneDefaults(phrases: Phrase[], decks: SceneDeck[]): LintWarning[] {
+  const warnings: LintWarning[] = [];
+  if (decks.length === 0) return warnings;
   const deckOf = (name: unknown, pip: unknown) => decks.find((d) => d.name === name || d.name === pip);
   // the deck on screen (and since when), from the last `active`
   let shown: SceneDeck | undefined;
@@ -78,11 +85,12 @@ export function deckSceneDefaults(phrases: Phrase[], decks: SceneDeck[]): void {
       shown = now;
     }
 
-    const manual = actions.some((a) => a.verb === "click" || a.verb === "step");
     // a scene opened on a phrase is its paragraph's
     if ((scene as Scene | null)?.inline) scene = null;
-    // the phrases that carry a cue do what the cue says: they aren't a click
-    const cued = new Set(actions.map((a) => a.anchor));
+    // an italic phrase that carries its own deck cue does what the cue says: it isn't another click
+    const deckCued = new Set(
+      actions.filter((a) => a.verb === "click" || a.verb === "step" || a.verb === "slide").map((a) => a.anchor),
+    );
     interface Ev {
       t: number;
       order: number;
@@ -104,6 +112,22 @@ export function deckSceneDefaults(phrases: Phrase[], decks: SceneDeck[]): void {
             shown = now;
           },
         });
+      } else if (a.verb === "click" || a.verb === "step") {
+        // a written click or step moves the scene's place: italic clicks after it count on from there
+        events.push({
+          t: base,
+          order: 1,
+          run: () => {
+            const sc = scene;
+            if (!sc || (a.deck !== undefined && a.deck !== sc.deck.name)) return;
+            if (a.verb === "click") sc.click += (a.count as number | undefined) ?? 1;
+            else {
+              const slide = sc.slide;
+              const k = sc.deck.index.steps[slide - 1]?.indexOf(a.stepName as string) ?? -1;
+              if (k >= 0) sc.click = k;
+            }
+          },
+        });
       } else if (a.verb === "slide") {
         const inline = a.anchor !== "^";
         events.push({
@@ -120,7 +144,14 @@ export function deckSceneDefaults(phrases: Phrase[], decks: SceneDeck[]): void {
             const click =
               typeof a.stepName === "string" ? (steps?.indexOf(a.stepName) ?? 0) : ((a.click as number) ?? 0);
             const last = steps ? steps.length - 1 : (deck.index.clicks[slide - 1] ?? Infinity);
-            scene = { deck, click, max: exit && steps?.includes(exit) ? steps.indexOf(exit) - 1 : last, exit, inline };
+            scene = {
+              deck,
+              slide,
+              click,
+              max: exit && steps?.includes(exit) ? steps.indexOf(exit) - 1 : last,
+              exit,
+              inline,
+            };
           },
         });
       }
@@ -130,9 +161,17 @@ export function deckSceneDefaults(phrases: Phrase[], decks: SceneDeck[]): void {
         t: anchor.startMs,
         order: 2,
         run: () => {
-          if (!scene || scene.click >= scene.max || cued.has(anchor.index) || anchor.rewrite) return;
-          if (manual) {
-            scene.max = scene.click; // the paragraph drives the deck itself: no more implied clicks in this scene
+          if (anchor.marker !== "italic" || deckCued.has(anchor.index)) return;
+          if (!scene || scene.click >= scene.max) {
+            warnings.push({
+              rule: "italic-no-click",
+              message:
+                `_${anchor.word}_ at ${clock(anchor.startMs)} clicks nothing: ` +
+                (scene
+                  ? `its slide has no click left (give the slide more \`clicks:\`, or unmark the word)`
+                  : `it is in no deck scene (a \`> slide\` above it, or a \`slide\` cue earlier in its paragraph, opens one)`),
+              startMs: anchor.startMs,
+            });
             return;
           }
           scene.click++;
@@ -160,4 +199,7 @@ export function deckSceneDefaults(phrases: Phrase[], decks: SceneDeck[]): void {
     }
     p.actions.push(...(added as unknown as Phrase["actions"]));
   }
+  return warnings;
 }
+
+const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, "0")}`;

@@ -30,6 +30,7 @@ import { parseTime } from "./render/splice";
 import { runReconcile } from "./tools/reconcile";
 import { cmdDeckLayout } from "./tools/deck-layout";
 import { cmdLint } from "./tools/lint";
+import { cmdMigrateClicks } from "./tools/migrate-clicks";
 import { cmdFrameUse } from "./tools/frame-use";
 import { cmdActivity } from "./tools/activity";
 import { startTrace } from "./lib/trace";
@@ -73,6 +74,7 @@ Script tools:
   motion normalize <example>                        Convert dur=/pad= to anchors
   motion add-cue <example> <time> <word> "<cue>"    Anchor the word spoken at <time> and add > [n]: <cue>
          [--cue <time> <word> "<cue>"]…             (several at once; or --json '[[time, word, cue], …]')
+  motion migrate-clicks <example> [--write]         Bold phrases that click a deck → italic, if the clicks don't move
   motion avsync <example> [times…] [--points N]     Render's audio offset vs the primary source, ±2 ms verdict
          [--render <file>] [--source-start <s>] [--no-video] [--fast]
   motion lipsync <example|file.mp4> [--write]       How far a recording's picture is from its voice, from the lips;
@@ -293,6 +295,10 @@ export async function dispatch(args: string[]): Promise<void> {
       const example = args[1];
       if (!example) usage();
       cmdNormalize(example);
+      break;
+    }
+    case "migrate-clicks": {
+      cmdMigrateClicks(args.slice(1));
       break;
     }
     case "add-cue": {

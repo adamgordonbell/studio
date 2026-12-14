@@ -6,7 +6,7 @@ Motion Script is the video tool in [Studio](../README.md): it compiles a markdow
 
 1. **Record.** One or more takes: a camera, a screen recording, separate audio.
 2. **Cut in Descript.** Motion Script never edits a video file. `studio pull` downloads the takes and reads the cut as keep ranges; each compile checks whether the cut moved.
-3. **Write the script.** A markdown file holding the words as spoken (MSM, the Motion Script Markup). A bold word is an anchor, and cues under the paragraph hang things on it: a slide change, a caption style, a camera move, a screen capture.
+3. **Write the script.** A markdown file holding the words as spoken (MSM, the Motion Script Markup). A bold word is an anchor, and cues under the paragraph hang things on it: a slide change, a caption style, a camera move, a screen capture. An italic word is an anchor that also clicks the deck.
 
    ```
    VIDEO head media/talk/head.mp4 edits=media/talk/Host.edits.msm

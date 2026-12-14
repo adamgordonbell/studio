@@ -458,7 +458,12 @@ export function reconcileScript(scriptText: string, newWords: TimedWord[], oldWo
         line: lineOf(r),
         text:
           `✂ anchor "${anchorText(a)}" cut (line ${lineOf(r)}${wasAt(firstWord[r] + a.firstWord)})` +
-          (cues.length > 0 ? `\n    dropped: ${cues.join("\n    dropped: ")}` : "\n    (no cues on it)") +
+          (a.kind === "italic" ? "\n    dropped: its deck click (an _italic_ phrase clicks)" : "") +
+          (cues.length > 0
+            ? `\n    dropped: ${cues.join("\n    dropped: ")}`
+            : a.kind === "italic"
+              ? ""
+              : "\n    (no cues on it)") +
           (saidAgain?.startMs !== undefined
             ? `\n    "${layout.words[a.firstWord].text}" is said at ${clock(saidAgain.startMs)} now — re-add with add-cue if wanted`
             : ""),

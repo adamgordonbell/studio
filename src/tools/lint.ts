@@ -1,5 +1,5 @@
-// studio lint: every check that needs no render, on the last compile. The composition warnings compile prints
-// (src/planner/lint.ts), then, for a script with a deck, the deck checks (scripts/deck-layout.py: content in the
+// studio lint: every check that needs no render, on the last compile. The warnings compile prints (a bold phrase
+// with no cue: src/compiler/unused-anchors.ts; the composition's: src/planner/lint.ts), then, for a script with a deck, the deck checks (scripts/deck-layout.py: content in the
 // caption lane, content under a hole). A finished render is reviewed with frame-use instead.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -12,6 +12,7 @@ import path from "node:path";
 import { resolveExample, UsageError } from "../commands/common";
 import { loadFaceSamples } from "../pipeline";
 import { lintComposition } from "../planner/lint";
+import { unusedBoldAnchors } from "../compiler/unused-anchors";
 import { faceCoverSamples } from "../compositor/face-cover";
 import { drawListContext, shapeText } from "../render/draw-context";
 import { nativeBinaryPath } from "../render/native";
@@ -43,6 +44,8 @@ export function cmdLint(args: string[]): void {
     faces,
     faceCover(composition, timeline, faces, script, projectDir),
   );
+  // the script's own checks compile also prints: a bold phrase no cue uses
+  warnings.unshift(...unusedBoldAnchors(script.ast, timeline.tokens));
   const decks = script.ast.videos.filter((v) => isDeckSrc(v.src));
   warnings.push(
     ...collapsedDeckCues(

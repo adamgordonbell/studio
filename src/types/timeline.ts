@@ -95,6 +95,11 @@ export interface Anchor {
   endMs?: number;
   /** From a `[spoken|shown]` rewrite, not from emphasis: it takes a number, but is never an implied deck click */
   rewrite?: boolean;
+  /**
+   * The marker that made it: `**bold**` only marks a time; `_italic_` is also a deck click in a scene
+   * (src/deck/scene-defaults.ts); `__underline__` only marks a time. Absent on a rewrite.
+   */
+  marker?: "bold" | "italic" | "underline";
 }
 
 // --- Actions: discriminated union on verb ---
@@ -872,6 +877,8 @@ export interface FaceBounds {
 }
 
 export interface Phrase {
+  /** Its paragraph's place among the script's paragraphs (0-based, AST order) */
+  row?: number;
   /** The full phrase text (for display/debugging) */
   text: string;
   /** Word-level tokens with timing */

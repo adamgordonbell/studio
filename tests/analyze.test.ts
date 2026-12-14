@@ -122,7 +122,7 @@ describe("analyze", () => {
     expect(anchors[1]).toMatchObject({ type: "bold", used: false });
   });
 
-  it("italic unreferenced → unused", () => {
+  it("italic unreferenced → used: an italic phrase is a deck click", () => {
     const script = ["VIDEO host.mp4", "", "We need _fast_ builds."].join("\n") + "\n";
     const transcript = makeTranscript(["We", "need", "fast", "builds."]);
 
@@ -130,7 +130,8 @@ describe("analyze", () => {
     const anchor = result.phrases[0].anchors[0];
 
     expect(anchor.type).toBe("italic");
-    expect(anchor.used).toBe(false);
+    expect(anchor.used).toBe(true);
+    expect(anchor.reasons).toContain("deck click");
   });
 
   it("underline referenced by cue → used", () => {
@@ -154,14 +155,14 @@ describe("analyze", () => {
     const anchors = result.phrases[0].anchors;
 
     expect(anchors).toHaveLength(3);
-    expect(anchors[0]).toMatchObject({ type: "italic", used: false });
+    expect(anchors[0]).toMatchObject({ type: "italic", used: true });
     expect(anchors[1]).toMatchObject({ type: "bold", used: true });
     expect(anchors[2]).toMatchObject({ type: "underline", used: false });
   });
 
   it("overlapping ranges: each anchor tracked independently", () => {
-    // **here _are some** words_ — bold [1] used, italic [2] unused
-    const script = ["VIDEO host.mp4", "", "**here _are some** words_ more.", '> [1]: title "X"'].join("\n") + "\n";
+    // **here __are some** words__ — bold [1] used, underline [2] unused
+    const script = ["VIDEO host.mp4", "", "**here __are some** words__ more.", '> [1]: title "X"'].join("\n") + "\n";
     const transcript = makeTranscript(["here", "are", "some", "words", "more."]);
 
     const result = analyze(script, transcript);
@@ -170,7 +171,7 @@ describe("analyze", () => {
     expect(anchors).toHaveLength(2);
     expect(anchors[0]).toMatchObject({ type: "bold", word: "here are some", used: true });
     expect(anchors[0].reasons).toContain("referenced by cue");
-    expect(anchors[1]).toMatchObject({ type: "italic", word: "are some words", used: false });
+    expect(anchors[1]).toMatchObject({ type: "underline", word: "are some words", used: false });
   });
 
   it("mixed used/unused — only middle anchor has cue", () => {

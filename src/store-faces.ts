@@ -195,6 +195,9 @@ export function ensureStoreFaces(
       };
       changed = true;
     }
+    // imported: the script cache's face-bounds file is the store's output from now on, and its hash file would
+    // claim the whole recording for what is only the cut (init.ts writes no new one)
+    if (o.oldCache) rmSync(o.oldCache.hashFile, { force: true });
   }
   const todo = lacking().map(([a, b]): Range => [a, Math.min(b, whole[1])]);
   let detected = false;

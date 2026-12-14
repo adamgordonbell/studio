@@ -350,7 +350,6 @@ export function detectFaces(
     mkdirSync(outDir, { recursive: true });
     writeFileSync(fbPath, next);
   }
-  writeFileSync(hashPath, hash);
   keepFacesSidecar(absVideo, hash, got.data, coversWhole(got.ranges, durationMs) ? undefined : got.ranges);
 }
 

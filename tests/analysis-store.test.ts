@@ -341,6 +341,38 @@ describe("face positions in the store", () => {
     log.mockRestore();
   });
 
+  it("the script cache's face-bounds file from before is read once; a re-cut after it still detects the new keep", () => {
+    const log = quiet();
+    const analysis = tmp("faces-oldcache");
+    const video = path.join(analysis, "head.mp4");
+    const out = path.join(analysis, "out");
+    mkdirSync(out, { recursive: true });
+    const oldCache = {
+      file: path.join(out, "face-bounds-head.json"),
+      hashFile: path.join(out, "face-bounds-head.picturehash"),
+    };
+    // before the store: positions of the whole recording, the hash file saying so
+    writeFileSync(oldCache.file, JSON.stringify({ sampleIntervalMs: 200, samples: [sample(0), sample(200)] }));
+    writeFileSync(oldCache.hashFile, "abc");
+    const calls: Range[][] = [];
+    const a = ensureStoreFaces(video, { ...base(analysis, video, calls), keeps: [[10_000, 20_000]], oldCache });
+    expect(calls).toEqual([]);
+    expect(a.ranges).toEqual([[0, 120_000]]);
+    expect(existsSync(oldCache.hashFile)).toBe(false);
+    // a fresh store whose face-bounds file is now only a cut's (compile writes it from the store, with no hash file)
+    const fresh = tmp("faces-oldcache-2");
+    const c1 = ensureStoreFaces(video, {
+      ...base(fresh, video, calls),
+      keeps: [[10_000, 20_000]],
+      oldCache: { ...oldCache },
+    });
+    writeFileSync(oldCache.file, JSON.stringify(c1.data));
+    const c2 = ensureStoreFaces(video, { ...base(fresh, video, calls), keeps: [[10_000, 25_000]], oldCache });
+    expect(c2.detected).toBe(true);
+    expect(calls.at(-1)).toEqual([[22_000, 27_000]]);
+    log.mockRestore();
+  });
+
   it("coverage and union of samples", () => {
     expect(coverageOf([sample(1000), sample(1200), sample(1400), sample(5000)], 200)).toEqual([
       [800, 1600],

@@ -1,5 +1,7 @@
 // A deck's behind pass (<Behind>) and holes drawn as cut-outs (<Hole cutout>): docs/deck-spec.md § Layers in a hole.
+import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { blankPng } from "../src/deck/browser";
 import { evaluateFrame } from "../src/compositor/evaluate";
 import type { MatteIndex } from "../src/compositor/matte";
 import type { DrawOp, OccluderOp, Op, Sources } from "../src/compositor/types";
@@ -162,5 +164,29 @@ describe("a hole drawn as a cut-out", () => {
       [1000, 3000],
       [4000, Number.MAX_SAFE_INTEGER],
     ]);
+  });
+});
+
+describe("an alpha pass's frame with nothing on screen", () => {
+  it("is written as a blank PNG of the frame's size, not grabbed", () => {
+    const png = blankPng(9, 4);
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    // IHDR: 9 × 4, 8-bit RGBA
+    expect(png.readUInt32BE(16)).toBe(9);
+    expect(png.readUInt32BE(20)).toBe(4);
+    expect([png[24], png[25]]).toEqual([8, 6]);
+    // every chunk's CRC checks out, and the pixels are all transparent
+    let at = 8;
+    let idat = Buffer.alloc(0);
+    while (at < png.length) {
+      const len = png.readUInt32BE(at);
+      const body = png.subarray(at + 4, at + 8 + len);
+      if (typeof zlib.crc32 === "function") expect(png.readUInt32BE(at + 8 + len)).toBe(zlib.crc32(body));
+      if (body.subarray(0, 4).toString("latin1") === "IDAT") idat = Buffer.concat([idat, body.subarray(4)]);
+      at += 12 + len;
+    }
+    const raw = zlib.inflateSync(idat);
+    expect(raw.length).toBe((9 * 4 + 1) * 4);
+    expect(raw.every((b) => b === 0)).toBe(true);
   });
 });

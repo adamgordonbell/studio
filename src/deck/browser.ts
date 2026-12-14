@@ -3,6 +3,7 @@
 // click and clock step goes to both before either takes its picture, and the pictures are taken in parallel.
 import { chromium, type Page } from "playwright";
 import fs from "node:fs";
+import zlib from "node:zlib";
 import { CLOCK, type Busy, type DeckWindow } from "./clock";
 import type { DeckClick } from "./materialize";
 import { behindFrame, overFrame } from "./segments";
@@ -14,9 +15,15 @@ export interface Live {
   advance(ms: number): Promise<void>;
   settle(): Promise<void>;
   busy(): Promise<Busy>;
-  /** the frame's picture(s): `file`, and its over twin (overFrame) when the deck has over content */
-  shot(file: string): Promise<void>;
-  marks(): Promise<{ regions: RegionMap; over: boolean }>;
+  /**
+   * the frame's picture(s): `file`, and its over and behind twins (overFrame, behindFrame) when the deck has that
+   * content. `shows` says whether a slide on screen has any (marks): when it says not, the twin is written blank
+   * rather than grabbed, so a slide without over or behind content costs one screenshot a frame, not three.
+   */
+  shot(file: string, shows?: { over: boolean; behind: boolean }): Promise<void>;
+  /** the regions on screen, and whether over and behind content is anywhere in the page (`over`, `behind`) and on a
+   *  slide that shows (`overShown`, `behindShown`) */
+  marks(): Promise<{ regions: RegionMap; over: boolean; behind: boolean; overShown: boolean; behindShown: boolean }>;
   /** the visible text on the page, each run's type size in the frame's pixels and its box (fractions of the frame) */
   text(): Promise<TextRun[]>;
   close(): Promise<void>;
@@ -70,6 +77,42 @@ const UNDER_CSS =
 const REGION_CSS =
   "[data-studio-region] { outline: none !important; background: transparent !important; } " +
   "[data-studio-region] > * { visibility: hidden !important; }";
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (b: Buffer): number => {
+  let c = 0xffffffff;
+  for (const x of b) c = CRC_TABLE[(c ^ x) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+
+/** A fully transparent PNG, w × h: a frame of an alpha pass with nothing on it. */
+export function blankPng(w: number, h: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  // every row: filter byte 0 and w transparent pixels
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", zlib.deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 export interface OpenDeckOptions {
   /** where the deck is served */
@@ -239,6 +282,7 @@ export async function openDeck({
   const each = async (f: (p: typeof under) => Promise<unknown>) => {
     await Promise.all(pages.map(f));
   };
+  let blank: Buffer | undefined;
   if (under.problems.length) {
     await browser.close();
     throw new DeckClicksError(under.problems);
@@ -253,18 +297,38 @@ export async function openDeck({
       }),
     // the two pages run the same deck on the same clock: the slide's page speaks for both
     busy: () => under.page.evaluate(() => (window as unknown as DeckWindow).__vt.busy()),
-    shot: async (file) => {
+    shot: async (file, shows) => {
+      // an alpha page with nothing on the slides on screen is blank: written, not grabbed
+      const twin = async (p: typeof under | undefined, to: string, grab: boolean | undefined) => {
+        if (!p) return;
+        if (grab ?? true) await p.grab(to);
+        else fs.writeFileSync(to, (blank ??= blankPng(Math.round(W * scale), Math.round(H * scale))));
+      };
       await Promise.all([
         under.grab(file),
-        ...(over ? [over.grab(overFrame(file))] : []),
-        ...(behind ? [behind.grab(behindFrame(file))] : []),
+        twin(over, overFrame(file), shows?.over),
+        twin(behind, behindFrame(file), shows?.behind),
       ]);
     },
     marks: () =>
-      under.page.evaluate(() => ({
-        regions: (window as unknown as DeckWindow).__vt.regions(),
-        over: !!document.querySelector("[data-studio-over]"),
-      })),
+      under.page.evaluate(() => {
+        // on a slide that shows: Slidev keeps neighbouring slides mounted, hidden with display: none, and a slide
+        // leaving under a transition still shows. Content outside any slide (a global layer) counts as shown.
+        // (No named helpers in here: tsx wraps them in __name(), which the page doesn't have.)
+        const [overShown, behindShown] = ["[data-studio-over]", "[data-studio-behind]"].map((sel) =>
+          Array.from(document.querySelectorAll(sel)).some((el) => {
+            const page = el.closest(".slidev-page");
+            return !page || page.checkVisibility();
+          }),
+        );
+        return {
+          regions: (window as unknown as DeckWindow).__vt.regions(),
+          over: !!document.querySelector("[data-studio-over]"),
+          behind: !!document.querySelector("[data-studio-behind]"),
+          overShown,
+          behindShown,
+        };
+      }),
     text: () =>
       under.page.evaluate(() => {
         const W = window.innerWidth;

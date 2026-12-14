@@ -203,13 +203,14 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
           let idle: boolean;
           const regions: RegionMap[] = [];
           for (;;) {
-            await live.shot(path.join(tmp, frameName(k)));
             const marks = await live.marks();
+            await live.shot(path.join(tmp, frameName(k)), { over: marks.overShown, behind: marks.behindShown });
             // Whether a deck has regions or over content is read from its files (over.ts) before the browser opens.
             // The page is the truth: if it shows one the reading missed, stop rather than render a video without it.
             const missed = [
               ...(!withRegions && Object.keys(marks.regions).length ? ["a region (data-studio-region)"] : []),
               ...(!withOver && marks.over ? ["over content (data-studio-over)"] : []),
+              ...(!withBehind && marks.behind ? ["behind content (data-studio-behind)"] : []),
             ];
             if (missed.length)
               throw new Error(

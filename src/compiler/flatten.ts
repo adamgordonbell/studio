@@ -102,6 +102,7 @@ export function flatten(
     }
 
     // Actions: resolve anchor to get startMs
+    const phraseActions: FlatAction[] = [];
     for (const action of phrase.actions) {
       let actionStartMs: number;
       let anchorEndMs: number | undefined;
@@ -124,6 +125,7 @@ export function flatten(
       };
 
       allActions.push(flatAction);
+      phraseActions.push(flatAction);
     }
 
     // Directive changes: diff against previous phrase, emit typed verb actions.
@@ -132,8 +134,8 @@ export function flatten(
     // also changed from the previous phrase (meaning the directive sets the initial
     // state and the cue overrides it mid-phrase; both need to fire).
     const cueVerbs = new Set<string>(phrase.actions.map((a) => a.verb));
+    // the verb a cue's action carries for each key (`> [n]: caption-style …` builds a `captionStyle` action)
     const TRACKED_KEY_TO_CUE_VERB: Record<string, string> = {
-      captionStyle: "caption-style",
       themeName: "theme",
     };
     for (const key of TRACKED_KEYS) {
@@ -151,6 +153,10 @@ export function flatten(
         const padKey = key === "captionStyle" ? "caption-style" : key === "themeName" ? "theme" : key;
         const padMs = phrase.directivePads?.[padKey];
         if (padMs != null) action.padStart = padMs;
+        // a cue in this phrase sets the key at or before this restatement fires (a cut on the paragraph's first
+        // word): the restatement would land on top of it at the same instant and undo it, so it is left out
+        const firesAt = (a: FlatAction) => a.startMs + (typeof a.padStart === "number" ? a.padStart : 0);
+        if (phraseActions.some((a) => a.verb === cueVerb && firesAt(a) <= firesAt(action))) continue;
         allActions.push(action);
       }
     }

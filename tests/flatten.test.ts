@@ -1,6 +1,31 @@
 import { describe, it, expect } from "vitest";
 import { flatten } from "../src/compiler/flatten";
-import type { Phrase, Directives } from "../src/types/timeline";
+import { parse } from "../src/compiler/parse";
+import { resolve } from "../src/compiler/resolve";
+import type { Phrase, Directives, FlatAction } from "../src/types/timeline";
+
+/** Compile a script against a transcript of its own words, 500 ms apart. */
+function compileWords(script: string, words: string): FlatAction[] {
+  const tr = words.split(" ").map((text, i) => ({
+    text,
+    startMs: i * 500,
+    endMs: i * 500 + 400,
+    timestampMs: i * 500,
+    confidence: 1,
+  }));
+  const ct = resolve(parse(script), tr);
+  return flatten(ct.phrases, ct.videos, ct.durationMs).actions;
+}
+
+/** The value a key holds at `ms`: the last action at or before it, by when it fires (start + pad), ties in order. */
+function stateAt(actions: FlatAction[], verb: string, ms: number): FlatAction | undefined {
+  const at = (a: FlatAction) => a.startMs + (typeof a.padStart === "number" ? a.padStart : 0);
+  return actions
+    .map((a, i) => ({ a, i }))
+    .filter(({ a }) => a.verb === verb && at(a) <= ms)
+    .sort((x, y) => at(x.a) - at(y.a) || x.i - y.i)
+    .at(-1)?.a;
+}
 
 function makePhrase(overrides: Partial<Phrase> & Pick<Phrase, "startMs" | "endMs">): Phrase {
   return {
@@ -458,5 +483,81 @@ describe("flatten", () => {
       [200, "off"],
       [400, "on"],
     ]);
+  });
+
+  it("a cut cued on a paragraph's first word is not undone by the restatement of the state the last paragraph left", () => {
+    const actions = compileWords(
+      `VIDEO head head.mp4
+VIDEO main other.mp4
+
+> active main pip=head pos=br
+
+it **worked** great at the **cutover**
+> [2]: active head anim=cut pad=0
+
+**ran** it again and it failed
+> [1]: active main pip=head pos=br anim=cut pad=0
+`,
+      "it worked great at the cutover ran it again and it failed",
+    );
+    // "cutover" at 2500 cuts to the head; "ran" at 3000 cuts back to the deck and stays there
+    expect((stateAt(actions, "active", 2500) as { name?: string }).name).toBe("head");
+    expect((stateAt(actions, "active", 3000) as { name?: string }).name).toBe("main");
+    expect((stateAt(actions, "active", 5500) as { name?: string }).name).toBe("main");
+  });
+
+  it("the same holds for a cue pulled in front of the paragraph by a negative pad", () => {
+    const actions = compileWords(
+      `VIDEO head head.mp4
+VIDEO main other.mp4
+
+> active main pip=head pos=br
+
+it **worked** great at the **cutover**
+> [2]: active head anim=cut pad=0
+
+**ran** it again and it failed
+> [1]: active main pip=head pos=br anim=cut pad=-0.2
+`,
+      "it worked great at the cutover ran it again and it failed",
+    );
+    expect((stateAt(actions, "active", 3000) as { name?: string }).name).toBe("main");
+  });
+
+  it("still restates the carried state when the paragraph's cue comes later than its first word", () => {
+    const actions = compileWords(
+      `VIDEO head head.mp4
+VIDEO main other.mp4
+
+> active main pip=head pos=br
+
+it **worked** great at the **cutover**
+> [2]: active head anim=cut pad=0
+
+ran it **again** and it failed
+> [1]: active main pip=head pos=br anim=cut pad=0
+`,
+      "it worked great at the cutover ran it again and it failed",
+    );
+    expect((stateAt(actions, "active", 3000) as { name?: string }).name).toBe("head");
+    expect((stateAt(actions, "active", 4000) as { name?: string }).name).toBe("main");
+  });
+
+  it("a caption-style restated on a paragraph's first word takes there too", () => {
+    const actions = compileWords(
+      `VIDEO head head.mp4
+
+> caption-style clean y=76
+
+it **worked** great at the **cutover**
+> [2]: caption-style clean y=30 pad=0
+
+**ran** it again and it failed
+> [1]: caption-style clean y=76 pad=0
+`,
+      "it worked great at the cutover ran it again and it failed",
+    );
+    expect((stateAt(actions, "captionStyle", 2500) as { y?: number }).y).toBe(30);
+    expect((stateAt(actions, "captionStyle", 3000) as { y?: number }).y).toBe(76);
   });
 });

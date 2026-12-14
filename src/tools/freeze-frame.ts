@@ -19,7 +19,7 @@ import { matteFrameAt } from "../compositor/matte";
 import { probeSource } from "../compositor/probe";
 import type { DrawOp, Effect, Sources } from "../compositor/types";
 import type { LiveView } from "../compositor/photo-card";
-import { isDeckSrc } from "../deck/materialize";
+import { isDeckSrc, isDeckVideo } from "../deck/materialize";
 import { pictureHash } from "../lib/cache";
 import type { Composition, LayerEntry } from "../types/composition";
 import { MATTE_QUALITIES, matteIndexFile, readMatteIndex } from "./matte";
@@ -43,6 +43,10 @@ export interface FreezeFrame {
 
 const CAMERAS = new Set(["video", "pip"]);
 
+/** A deck is never the camera: its entry file (.md), or the video compile made of it (out/deck-<name>/<name>.mp4),
+ *  which is what the composition plays. */
+const isDeck = (src: string) => isDeckSrc(src) || isDeckVideo(src);
+
 /** The camera's picture at output frame `frame`: the biggest recording picture on screen, if any. */
 export function cameraPictureAt(
   composition: Composition,
@@ -50,7 +54,7 @@ export function cameraPictureAt(
   ctx: { sources: Sources; fps: number } & Parameters<typeof picturesAtFrame>[2],
 ): DrawOp | undefined {
   return picturesAtFrame(composition, frame, ctx)
-    .filter((o) => !o.still && CAMERAS.has(o.component) && !isDeckSrc(o.src) && ctx.sources[o.src])
+    .filter((o) => !o.still && CAMERAS.has(o.component) && !isDeck(o.src) && ctx.sources[o.src])
     .filter((o) => o.dst.w > 0 && o.dst.h > 0)
     .sort((a, b) => b.dst.w * b.dst.h - a.dst.w * a.dst.h)[0];
 }
@@ -66,6 +70,7 @@ export function ensureFreezeFrame(
   for (const layer of composition.layers)
     for (const e of layer.entries) {
       const src = (e.props as { src?: unknown }).src;
+      // a deck video is drawn too (the frame is evaluated whole), so it is probed; it is never the camera
       if (!CAMERAS.has(e.component) || typeof src !== "string" || isDeckSrc(src) || sources[src]) continue;
       const abs = path.resolve(o.projectDir, src);
       if (existsSync(abs)) sources[src] = probeSource(abs);

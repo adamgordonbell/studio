@@ -15,7 +15,13 @@ import {
   type PhotoCardProps,
 } from "../src/compositor/photo-card";
 import { validateAssets } from "../src/pipeline";
-import type { LayerEntry } from "../src/types/composition";
+import type { Composition, LayerEntry } from "../src/types/composition";
+import { cameraPictureAt } from "../src/tools/freeze-frame";
+import { applyPhotoCards } from "../src/photo-cards";
+import { sourcesIn } from "../src/compositor/evaluate";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { DrawOp, LookEffect, OccluderOp, TextOp } from "../src/compositor/types";
 
 const anchor = { phrase: 0, index: 0 } as unknown as AnchorRef;
@@ -240,5 +246,104 @@ describe("photo-card @freeze, the move", () => {
     const c = cameraAt(props({ freeze: undefined, in: "cut", out: "cut" }), 0.1, 2.2, [960, 540], W, H);
     expect(c.live).toBeUndefined();
     expect(c.look).toBeUndefined();
+  });
+});
+
+describe("photo-card @freeze, which picture it freezes", () => {
+  const theme = {
+    fg: "#fff",
+    bg: "#000",
+    accent: "#000",
+    secondary: "#000",
+    primary: "#000",
+    panelBg: "#000",
+    titleBg: "#000",
+    titleText: "#fff",
+    font: "Inter",
+  };
+  const face = { x: 0.38, y: 0.26, width: 0.24, height: 0.42 };
+  // the deck (materialized: an mp4 under out/deck-main/) is the picture, the camera a corner PiP on it
+  const deckVideo = "out/deck-main/main.mp4";
+  const composition = {
+    durationMs: 10_000,
+    width: W,
+    height: H,
+    theme,
+    layers: [
+      {
+        name: "video",
+        zIndex: 0,
+        continuous: true,
+        entries: [
+          {
+            startMs: 0,
+            endMs: 10_000,
+            component: "video",
+            props: { src: deckVideo, layout: "full", sourceStartMs: 0 },
+          },
+        ],
+      },
+      {
+        name: "pip",
+        zIndex: 9,
+        entries: [
+          {
+            startMs: 0,
+            endMs: 10_000,
+            component: "pip",
+            props: { src: "head.mp4", faceBounds: face, startMs: 0, pipPos: "br" },
+          },
+        ],
+      },
+    ],
+  } as unknown as Composition;
+  const sources = {
+    [deckVideo]: { width: W, height: H, fps: 30, frames: 300 },
+    "head.mp4": { width: W, height: H, fps: 30, frames: 300 },
+  };
+
+  it("freezes the camera, not the deck that is the picture", () => {
+    const pic = cameraPictureAt(composition, 30, { sources, fps: 30 });
+    expect(pic?.src).toBe("head.mp4");
+  });
+});
+
+describe("photo-card @freeze with no camera on screen", () => {
+  it("is left out of the composition, so nothing later reads the literal @freeze as a file (studio still probed it)", () => {
+    const composition = {
+      durationMs: 10_000,
+      width: W,
+      height: H,
+      theme: {
+        fg: "#fff",
+        bg: "#000",
+        accent: "#000",
+        secondary: "#000",
+        primary: "#000",
+        panelBg: "#000",
+        titleBg: "#000",
+        titleText: "#fff",
+        font: "Inter",
+      },
+      layers: [
+        {
+          name: "photo-card",
+          zIndex: 8,
+          entries: [
+            { startMs: 1000, endMs: 3000, component: "photo-card", props: { src: FREEZE_SRC, lines: ["A", "B"] } },
+          ],
+        },
+      ],
+    } as unknown as Composition;
+    const logs: string[] = [];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "freeze-"));
+    const out = applyPhotoCards(composition, {
+      projectDir: dir,
+      outDir: path.join(dir, "out"),
+      log: (s) => logs.push(s),
+    });
+    expect(out.layers.flatMap((l) => l.entries).filter((e) => e.component === "photo-card")).toEqual([]);
+    expect(logs.join("\n")).toMatch(/no camera on screen/);
+    expect(sourcesIn(out).video).not.toContain(FREEZE_SRC);
   });
 });

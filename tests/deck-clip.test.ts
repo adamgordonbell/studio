@@ -5,13 +5,14 @@ import type { Composition, OverlayEntry } from "../src/types/composition";
 
 const box = { x: 0, y: 0, w: 1, h: 1, r: 0, o: 1 };
 // 30 fps: the clip's region is up for frames 30–89 and from 150 on; the camera's hole from 30 on
+const hole = { ...box, hole: true };
 const regions: RegionsFile = {
   fps: 30,
   keys: [
     { f: 0, regions: {} },
-    { f: 30, regions: { "clip-bokeh": box, head: box } },
-    { f: 90, regions: { head: box } },
-    { f: 150, regions: { "clip-bokeh": box, head: box } },
+    { f: 30, regions: { "clip-bokeh": box, head: hole } },
+    { f: 90, regions: { head: hole } },
+    { f: 150, regions: { "clip-bokeh": box, head: hole } },
   ],
 };
 describe("deck clips", () => {

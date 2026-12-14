@@ -101,6 +101,11 @@ And the [dog|🐕] ran home.
       const words = extractSpokenWords(script);
       expect(words.join(" ")).toBe("The cat sat on the mat. And the dog ran home.");
     });
+
+    it("strips italic and underline markers", () => {
+      const words = extractSpokenWords("So I built an _AI running coach._ on __Kubernetes__\n");
+      expect(words.join(" ")).toBe("So I built an AI running coach. on Kubernetes");
+    });
   });
 
   // ============================================================

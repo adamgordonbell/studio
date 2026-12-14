@@ -10,7 +10,7 @@ import { collect } from "./cache";
 import { collectBuilt } from "../render/built";
 import { acquireRenderLock, RenderLockedError } from "../render/lock";
 import { builtPath, finishOutput, partialPath } from "../render/outputs";
-import { chooseEngine, renderWith, type Engine } from "../render/native";
+import { chooseEngine, NATIVE_PICTURE, renderWith, type Engine } from "../render/native";
 import {
   checkCadence,
   describeWindows,
@@ -157,6 +157,9 @@ function engineFor(output: string, asked: Engine | undefined, propsPath: string)
 }
 
 /** Render the whole video. Under the lock (cmdRender). */
+/** The picture encoding a render records (src/changed.ts): the native renderer's; Remotion's is not recorded. */
+const pictureOf = (engine: Engine) => (engine === "native" ? NATIVE_PICTURE : undefined);
+
 export function fullRender(example: string, opts: { fast?: boolean; captions?: boolean; engine?: Engine }): void {
   const reads: Reads = opts.fast ? "proxy" : "recording";
   const { projectDir, outDir, timelinePath } = ensurePipeline(example, { reads });
@@ -168,7 +171,12 @@ export function fullRender(example: string, opts: { fast?: boolean; captions?: b
   rmSync(partial, { force: true });
   // What this render is made from, taken before it starts: a compile during a long render rewrites
   // the timeline, and a record taken after would call the stale output current (--changed skips it).
-  const built = span("hash inputs", () => ({ ...collectBuilt(projectDir, outDir, timelinePath), reads, engine }));
+  const built = span("hash inputs", () => ({
+    ...collectBuilt(projectDir, outDir, timelinePath),
+    reads,
+    engine,
+    picture: pictureOf(engine),
+  }));
   span("render", () => {
     renderWith(engine, {
       output: partial,
@@ -213,7 +221,7 @@ export function reRender(
   const engine = engineFor(output, opts.engine, propsFor(projectDir, reads));
   const composition = JSON.parse(readFileSync(timelinePath, "utf-8")) as Composition;
   const totalFrames = Math.ceil((composition.durationMs / 1000) * FPS);
-  const current = { ...collectBuilt(projectDir, outDir, timelinePath), reads, engine };
+  const current = { ...collectBuilt(projectDir, outDir, timelinePath), reads, engine, picture: pictureOf(engine) };
 
   // windows as [first frame, frame after the last)
   let windows: FrameWindow[];

@@ -3,7 +3,8 @@
 //
 // A render records what it was built from (out/<output>.built.json): the composition and, for each
 // deck, its hash and click list. The diff against the current build is conservative:
-//   - a changed duration, size or theme, a layer whose own settings changed, or another engine → a full render
+//   - a changed duration, size or theme, a layer whose own settings changed, another engine or another picture
+//     encoding → a full render
 //   - changed fonts (a file, its hash, the fallback chain) → the span of every entry that draws text
 //   - an entry added, removed or edited → its span (old and new)
 //   - a deck whose components, styles or headmatter changed → every span that shows it
@@ -29,6 +30,9 @@ export interface Built {
   reads?: "proxy" | "recording";
   /** the engine that rendered it (src/render/native.ts, Engine); Remotion before it was recorded */
   engine?: "remotion" | "native";
+  /** how a native render encoded its picture (src/render/native.ts, NATIVE_PICTURE); a native record without it
+   *  was full-range yuvj420p, BT.601 */
+  picture?: string;
 }
 export type Window = [startMs: number, endMs: number];
 export type Changes = { full: string } | { full?: undefined; windows: Window[] };
@@ -114,6 +118,9 @@ export function fullChange(prev: Built, cur: Built): string | undefined {
   // --changed after it would re-encode it all again.
   const engine = (b: Built) => b.engine ?? "remotion";
   if (engine(prev) !== engine(cur)) return `engine changed (${engine(prev)} → ${engine(cur)})`;
+  // the same goes for one engine's change of encoding (the native renderer's full range → limited, 2026-12)
+  const picture = (b: Built) => b.picture ?? (engine(b) === "native" ? "yuvj420p bt601 pc" : "remotion");
+  if (picture(prev) !== picture(cur)) return `picture encoding changed (${picture(prev)} → ${picture(cur)})`;
   const settings = (l: Composition["layers"][number]) => JSON.stringify({ ...l, entries: undefined });
   for (const a of p.layers) {
     const b = c.layers.find((l) => l.name === a.name);

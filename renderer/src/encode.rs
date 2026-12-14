@@ -1,6 +1,5 @@
 //! The output: one ffmpeg that takes the frames on a pipe and the composition's sounds as files, and writes the
-//! video the way Studio's Remotion path does (src/render/remotion.ts): x264 CRF 14, full-range BT.601 4:2:0,
-//! AAC 320k, faststart.
+//! video: x264 CRF 14, limited-range BT.709 4:2:0 (`yuv420p`) tagged as such, AAC 320k, faststart.
 use crate::drawlist::AudioTrack;
 use anyhow::{bail, Context, Result};
 use std::io::Write;
@@ -81,6 +80,15 @@ pub fn audio_graph(a: &AudioSpec, first_input: usize) -> (Vec<String>, String) {
     (inputs, graph)
 }
 
+/// BGRA → limited-range BT.709 YUV, rounded rather than truncated, before the 4:2:0 format.
+pub const SCALE_TO_420: &str = "scale=out_color_matrix=bt709:out_range=tv:flags=bilinear+accurate_rnd";
+/// The frames' own colour properties, after the format: ffmpeg 7 writes the primaries and transfer it finds on the
+/// frames (unspecified after a scale) and not the -color_primaries / -color_trc asked for.
+pub const FRAME_COLOR: &str = "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv";
+/// What the file says it is: BT.709 matrix, primaries and transfer, limited ("tv") range.
+pub const COLOR_TAGS: [&str; 8] =
+    ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
+
 pub struct Encoder {
     tx: Option<SyncSender<Vec<u8>>>,
     back: Receiver<Vec<u8>>,
@@ -89,7 +97,9 @@ pub struct Encoder {
 }
 
 impl Encoder {
-    /// Frames come in as BGRA; ffmpeg converts to 4:2:0 (BT.601 full range, what Remotion's files are).
+    /// Frames come in as BGRA (sRGB); ffmpeg converts to limited-range BT.709 4:2:0 (`yuv420p`), tagged so (matrix,
+    /// primaries, transfer, range), which is what phones, browsers and players assume of an HD H.264 file. Full-range
+    /// `yuvj420p` (Remotion's) plays washed out or crushed wherever the range tag is ignored.
     pub fn start(v: &VideoSpec, audio: Option<&AudioSpec>) -> Result<Encoder> {
         let mut c = Command::new("ffmpeg");
         c.args(["-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "bgra"]);
@@ -101,17 +111,15 @@ impl Encoder {
             c.args(&inputs).args(["-filter_complex", &graph, "-map", "0:v", "-map", "[a]"]);
             c.args(["-c:a", "aac", "-b:a", "320k", "-ar", "48000"]);
         }
-        let to420 =
-            |fmt: &str| format!("scale=out_color_matrix=bt601:out_range=pc:flags=bilinear+accurate_rnd,format={fmt}");
-        let tags = ["-colorspace", "bt470bg", "-color_range", "pc"];
+        let to420 = |fmt: &str| format!("{SCALE_TO_420},format={fmt},{FRAME_COLOR}");
         match v.kind {
             "x264" => {
-                c.args(["-vf", &to420("yuvj420p"), "-c:v", "libx264", "-preset", "medium", "-crf", &v.crf.to_string()]);
-                c.args(["-pix_fmt", "yuvj420p"]).args(tags);
+                c.args(["-vf", &to420("yuv420p"), "-c:v", "libx264", "-preset", "medium", "-crf", &v.crf.to_string()]);
+                c.args(["-pix_fmt", "yuv420p"]).args(COLOR_TAGS);
             }
             "vt" => {
                 let rate = format!("{}k", (v.w as i64 * v.h as i64 * 6) / 1000);
-                c.args(["-vf", &to420("nv12"), "-c:v", "h264_videotoolbox", "-b:v", &rate]).args(tags);
+                c.args(["-vf", &to420("nv12"), "-c:v", "h264_videotoolbox", "-b:v", &rate]).args(COLOR_TAGS);
             }
             "lossless" => {
                 c.args(["-c:v", "libx264rgb", "-qp", "0", "-preset", "ultrafast", "-pix_fmt", "bgr0"]);
@@ -213,6 +221,69 @@ mod tests {
         assert!(graph.contains("[1:a:0]aresample=48000,aformat=channel_layouts=stereo,volume=1.000000[a1]"), "{graph}");
         assert!(graph.contains("volume=0.500000,adelay=96000S:all=1[a2]"), "{graph}");
         assert!(graph.ends_with("[a1][a2]amix=inputs=2:normalize=0:dropout_transition=0,apad=whole_dur=4.000000,atrim=duration=4.000000[a]"), "{graph}");
+    }
+    /// The file is limited-range BT.709 `yuv420p`, tagged so, and decodes back to the colours that went in.
+    #[test]
+    fn the_output_is_limited_range_bt709_and_keeps_its_colours() {
+        let ok = |c: &str| Command::new(c).arg("-version").stdout(Stdio::null()).status().is_ok_and(|s| s.success());
+        if !ok("ffmpeg") || !ok("ffprobe") {
+            eprintln!("skipped: no ffmpeg/ffprobe");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("studio-encode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("out.mp4");
+        let (w, h) = (64, 64);
+        // four flat quadrants (BGRA): near black, near white, a saturated red, a mid skin tone
+        let quads: [[u8; 3]; 4] = [[16, 20, 24], [235, 240, 245], [200, 30, 40], [190, 140, 110]];
+        let mut frame = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let [r, g, b] = quads[((y >= h / 2) as usize) * 2 + (x >= w / 2) as usize];
+                let i = ((y * w + x) * 4) as usize;
+                frame[i..i + 4].copy_from_slice(&[b, g, r, 255]);
+            }
+        }
+        let v = VideoSpec { out: out.to_str().unwrap(), kind: "x264", crf: 0, w, h, fps: 30.0 };
+        let mut enc = Encoder::start(&v, None).unwrap();
+        for _ in 0..3 {
+            enc.send(frame.clone()).unwrap();
+        }
+        enc.finish().unwrap();
+
+        let probe = Command::new("ffprobe")
+            .args(["-v", "error", "-select_streams", "v:0", "-of", "default=nw=1"])
+            .args(["-show_entries", "stream=pix_fmt,color_range,color_space,color_primaries,color_transfer"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let tags = String::from_utf8(probe.stdout).unwrap();
+        for want in
+            ["pix_fmt=yuv420p", "color_range=tv", "color_space=bt709", "color_primaries=bt709", "color_transfer=bt709"]
+        {
+            assert!(tags.lines().any(|l| l == want), "{want} not in\n{tags}");
+        }
+
+        // back to RGB the way a player does, from the file's own tags: the centre of each quadrant within 2 levels
+        // of what went in (an explicit in_range=tv on ffmpeg 7.1's scale does not expand the range: not used here)
+        let rgb = Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(&out)
+            .args(["-frames:v", "1", "-vf", "format=rgb24"])
+            .args(["-f", "rawvideo", "-"])
+            .output()
+            .unwrap()
+            .stdout;
+        assert_eq!(rgb.len(), (w * h * 3) as usize);
+        for (q, want) in quads.iter().enumerate() {
+            let (x, y) = ((q % 2) as i32 * w / 2 + w / 4, (q / 2) as i32 * h / 2 + h / 4);
+            let i = ((y * w + x) * 3) as usize;
+            for c in 0..3 {
+                let d = (rgb[i + c] as i32 - want[c] as i32).abs();
+                assert!(d <= 2, "quadrant {q} channel {c}: {} for {}", rgb[i + c], want[c]);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn silence_when_nothing_plays() {

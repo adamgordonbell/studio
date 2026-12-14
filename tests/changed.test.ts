@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { changedWindows, deckDiff, mergeWindows, type Built } from "../src/changed";
 import type { Composition } from "../src/types/composition";
+import { NATIVE_PICTURE } from "../src/render/native";
 
 const DECK = "out/deck-main/main.mp4";
 const comp = (entries: Composition["layers"][number]["entries"], durationMs = 60000): Composition =>
@@ -93,6 +94,16 @@ describe("render --changed", () => {
     expect(changedWindows(native, { ...prev, engine: "remotion" }).full).toBe("engine changed (native → remotion)");
     expect(changedWindows(native, native)).toEqual({ windows: [] });
     expect(changedWindows(prev, { ...prev, engine: "remotion" })).toEqual({ windows: [] });
+  });
+
+  it("a native output from before limited-range encoding is rendered in full once", () => {
+    const prev: Built = { ...built([deckEntry(0, 60000)]), engine: "native" }; // no picture: full-range yuvj420p
+    const cur: Built = { ...prev, picture: NATIVE_PICTURE };
+    expect(changedWindows(prev, cur).full).toBe(`picture encoding changed (yuvj420p bt601 pc → ${NATIVE_PICTURE})`);
+    expect(changedWindows(cur, cur)).toEqual({ windows: [] });
+    // Remotion records none, before or after
+    const remotion = built([deckEntry(0, 60000)]);
+    expect(changedWindows(remotion, { ...remotion, engine: "remotion" })).toEqual({ windows: [] });
   });
 
   it("a new duration is a full render", () => {

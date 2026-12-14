@@ -89,8 +89,10 @@ caption frames were checked in the sample (deploy-in-5, delivery-short).
 keyframe margins, 69 s) and spliced it by copy; the rest of the file is bit-identical to the first render.
 `scripts/native-range-test.sh` checks `--range` and `--changed` against a fresh full render.
 
-The file is what Remotion writes: H.264 High, yuvj420p, full-range BT.601 tags, 30 fps on a 90 kHz timescale,
-faststart, AAC 48 kHz stereo. On kubecon-promo the sound is sample-aligned with Remotion's (lag 0, correlation
+The file is what Remotion writes, but for its colour: H.264 High, 30 fps on a 90 kHz timescale, faststart, AAC
+48 kHz stereo. Remotion writes full-range `yuvj420p` with BT.601 tags; the native renderer wrote the same until
+2026-12 and now writes limited-range `yuv420p` tagged BT.709 (matrix, primaries, transfer), which phones and
+players expect. Decoded through their tags, the two give the same colours to within the rounding of the range. On kubecon-promo the sound is sample-aligned with Remotion's (lag 0, correlation
 0.9998). Encode against encode, the two renders score SSIM 0.971 (two x264 passes over camera grain); Temporal's
 native render against Remotion's existing encode scores 0.989 over 1,800 frames, with no drift.
 
@@ -119,7 +121,7 @@ Two things about setup, neither a difference in output:
 
 The delivered `out/*.mp4` of the older projects are 8-bit limited-range files at about half the bitrate. They were
 made by earlier code; a Remotion render today writes full-range `yuvj420p` at CRF 14, and the native engine
-writes the same.
+limited-range `yuv420p` (BT.709) at CRF 14.
 
 ## What is not drawn
 

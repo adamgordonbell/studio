@@ -29,12 +29,14 @@ Per video, the author provides:
 
 Studio produces, per deck:
 
-| Output                        | What it is                                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `out/deck-<name>/clicks.json` | the resolved click list: `[{atMs, slide, click}]`, in timeline time                                     |
-| `out/deck-<name>/<name>.mp4`  | the slides video on the composition timeline, assembled from segments and holds                         |
-| `out/deck-<name>/state.json`  | the deck hashes and click list the video was assembled from                                             |
-| `<cache>/decks/`              | the built decks and the captured frames after each click, shared by the project's scripts (see Caching) |
+| Output                                             | What it is                                                                                              |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `out/deck-<name>/clicks.json`                      | the resolved click list: `[{atMs, slide, click, face?}]`, in timeline time                              |
+| `out/deck-<name>/<name>.mp4`                       | the slides video on the composition timeline, assembled from segments and holds                         |
+| `out/deck-<name>/state.json`                       | the deck hashes and click list the video was assembled from                                             |
+| `out/deck-<name>/<name>.over.webm`, `.behind.webm` | the `<Over>` and `<Behind>` passes, with alpha, for a deck that has them                                |
+| `out/deck-<name>/face-vars.json`                   | the face box per click a deck that uses `--face-*` was last captured with                               |
+| `<cache>/decks/`                                   | the built decks and the captured frames after each click, shared by the project's scripts (see Caching) |
 
 Then the usual `timeline.json`, `composition.json`, `output.mp4`.
 
@@ -126,31 +128,88 @@ Limits:
 
 ### Layers in a hole: `<Behind>` and `<Hole cutout>`
 
-With the camera in a hole, a frame is drawn bottom to top as: the slide (the deck's video), the camera's picture in
-its hole (the room behind the person), the slide's **behind pass**, the person again through their matte, the over
-pass, then captions.
+With the camera in a hole, a frame is drawn bottom to top as:
+
+1. the slide (the deck's video, z 0);
+2. the camera's picture in its hole (z 2.5): the room behind the person; only decoded, not drawn, where the hole is
+   cut out (below);
+3. the slide's **behind pass** (z 2.6);
+4. the person again, through their matte (the occluder, [layers.md](layers.md#how-it-draws));
+5. the over pass (z 6), then captions.
+
+```
+<Hole class="band" cutout="26%" />
+<Behind><div class="word">ACTION</div></Behind>
+```
 
 - `<Behind>…</Behind>` (an add-on component, `display: contents` like `<Over>`) marks what sits behind the person
   but over the room: a word behind the head, a card the head overlaps. A deck that uses it is captured on a third page
-  that shows only that content (`<name>.behind.webm`, VP9 with alpha). Studio lays it at z 2.6, just above the camera
-  in its hole (2.5), marked `behind: ["person"]`, so the occluder pass (docs/layers.md) draws the camera's person over
-  it. Outside the hole it is simply over the slide, so a word can straddle the hole's edge.
+  that shows only that content (`<name>.behind.webm`, VP9 with alpha; its chunks are `chunk-….behind.webm`, apart from
+  the over pass's). Studio lays it at z 2.6, just above the camera in its hole (2.5), marked `behind: ["person"]`, so
+  the occluder pass draws the camera's person over it. Outside the hole it is simply over the slide, so a word can
+  straddle the hole's edge.
 - `<Hole cutout>` draws the camera in the hole through its person matte only: the slide shows around the person
   (a green screen). `<Hole cutout="20%">` cuts out only above that line (a share of the hole's height from its top):
   below it the whole picture, its top edge faded over ~28 px, above it the person alone, so the head breaks out of a
-  band whose top is the line. The line rides the hole's morph (`--studio-cut`, a registered CSS number), so a slide
-  change into or out of a cut-out sweeps it. The region box carries it per frame as `cut`
-  (`src/compositor/cutout.ts`).
+  band whose top is the line. Make the hole taller than the band by that much. The line rides the hole's morph
+  (`--studio-cut`, a registered CSS number), so a slide change into or out of a cut-out sweeps it. The region box
+  carries it per frame as `cut`, and `cutHoles` (`src/compositor/cutout.ts`) trims the camera's picture after the
+  occluders are placed, reading the box on the entry's own clock.
 - Both need the person matte of the camera in the hole. Compile asks for it over the deck's stretches with a behind
-  pass and the stretches where a hole is cut out (`holeCutWindows`), after the deck is materialized. Native engine only.
+  pass and the stretches where a hole is cut out (`holeCutWindows`), after the deck is materialized. A deck's own
+  video is never matted (`isDeckVideo`).
+- **Native engine only.** Remotion has no person matte: it draws the behind pass over the person and a cut-out hole
+  as the camera's whole picture. A render, still or clip that ends up on Remotion (`--engine=remotion`, or the
+  fallback for a component only Remotion draws) says so, as does `motion preview` (Remotion Studio);
+  `preview --engine=native` draws them.
 
-Limits (prototype): the behind pass covers every stretch where the deck is the base video, so the matte is made for
-all of it, not only where `<Behind>` content shows; one matte (`person`), so a mic is in or out with the person;
-the deck still can't see the matte or the face box, so where a word sits relative to the head is fixed per slide.
+Limits:
+
+- The behind pass covers every stretch where the deck is the base video, so the matte is made for all of it, not
+  only where `<Behind>` content shows.
+- One matte (`person`), so a mic is in or out with the person; one cut line per hole.
+- The over and behind passes don't follow a camera move on the deck (`camera slowZoom` with the deck active).
+
+### Where the face is: `--face-x`, `--face-y`, `--face-w`, `--face-h`
+
+The deck is captured blind; only Studio knows where the head is. A slide that uses any of the four variables gets
+the face box of each of its clicks, in % of the canvas, set on the slide (`[data-slidev-no="N"]`), so it can place
+a `<Behind>` card by the head rather than by eye against a still:
+
+```
+<Behind><div class="card">…</div></Behind>
+
+<style>
+/* the card on the head: its bottom edge on the cap, above the face box, kept under the captions */
+.card { position: absolute; left: 5%; width: 90%; height: 30%;
+  top: max(14%, calc(var(--face-y, 52%) - var(--face-h, 24%) / 2 - 30%)); transition: top .5s; }
+</style>
+```
+
+- **What the box is.** The biggest face in the picture that shows a recording with face samples (the camera in its
+  hole), sampled at the click's start (in composition time, through the cut), and mapped through that picture's crop
+  and box once the click's layout is at rest (1 s after the click, or the frame before the next click if sooner;
+  at the click itself if the camera is gone by then): what the native render draws. `x`/`y` are the box's top left.
+  Rounded to a quarter point.
+- **Per click.** Each click on the slide has its own box, so a head that moves between clicks moves what is placed
+  by it: give that element a `transition` to glide rather than jump. Within one click it holds; content that must
+  follow the head through a long hold belongs to Studio (photo cards, masked type).
+- **No face, no value.** A click with no camera on screen, or no face sample near it, sets nothing: write a fallback,
+  `var(--face-y, 48%)`.
+- **Which slides.** Those whose own text (frontmatter, content, `<style>`) mentions a face variable. A shared file
+  that does (`style.css`, a component, a layout) gives every slide a box. Keep the `calc()` in the slide so a re-cut
+  recaptures only its clicks.
+- **Captured with the box.** The box is part of the click (`clicks.json`) and of its segment's key, and of the next
+  segment's (it starts from that state); a re-cut that moves the face recaptures those clicks and nothing else, and
+  `render --changed` re-renders their stretch. Compile captures with the boxes of the last compile
+  (`out/deck-<name>/face-vars.json`, by state and occurrence, so a retimed click keeps its box), plans, measures
+  again, and captures once more only when a box moved: the first compile of such a deck captures its slides twice.
+- **Don't place the hole by the face.** The box is measured through the hole; a `<Hole>` placed with the variables
+  would chase its own measurement.
 
 ### Caching
 
-A segment depends on the deck, the state it starts from, the state it goes to, and how the page entered it. The key is `(global hash, size, fps, query, fromState + its slide's hash, toState + its slide's hash, entry)`. `entry` is `settled` when the previous segment went idle; when the previous segment was cut short by this click (the page is mid-motion), it is the previous key and its length, so a chain of cut-short segments keys on its whole history. A cached segment records its frame count and whether it went idle: an idle one fits any gap at least as long, a cut-short one fits any gap no longer (its frames are a prefix of the longer one).
+A segment depends on the deck, the state it starts from, the state it goes to, and how the page entered it. The key is `(global hash, size, fps, query, fromState + its slide's hash, toState + its slide's hash, entry)`; a state that carries a face box (§ Where the face is) has the box in it. `entry` is `settled` when the previous segment went idle; when the previous segment was cut short by this click (the page is mid-motion), it is the previous key and its length, so a chain of cut-short segments keys on its whole history. A cached segment records its frame count and whether it went idle: an idle one fits any gap at least as long, a cut-short one fits any gap no longer (its frames are a prefix of the longer one).
 
 - **A timing change** (a re-anchored click, a re-cut, a re-take) moves holds, not segments. Nothing is captured unless the move cuts a segment short, and then only the segment after it; the video is reassembled, which is one ffmpeg pass (~22 s for a 9½-minute video). A fully cached run never opens the browser or builds the deck.
 - **A slide edit** re-captures that slide's segments and the entry into the slide after it. A component edit re-captures the slides that import it; a global style or headmatter edit re-captures everything (~60 s cold for a 101-click deck).

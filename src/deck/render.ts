@@ -185,11 +185,11 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
             while (j > 0 && !segs[j - 1].settled) j--;
             // From the top, the page settles where it loaded (the deck's first slide). A video that opens on a later
             // slide then arrives at it on the record, so that slide's entrance plays in the video's first frames.
-            if (j > 0) await live.go(segs[j - 1].click.slide, segs[j - 1].click.click);
-            else if (!arrives) await live.go(segs[0].click.slide, segs[0].click.click);
+            if (j > 0) await live.go(segs[j - 1].click.slide, segs[j - 1].click.click, segs[j - 1].click.face);
+            else if (!arrives) await live.go(segs[0].click.slide, segs[0].click.click, segs[0].click.face);
             await live.settle();
             for (let k = j; k < i; k++) {
-              if (k > 0 || arrives) await live.go(segs[k].click.slide, segs[k].click.click);
+              if (k > 0 || arrives) await live.go(segs[k].click.slide, segs[k].click.click, segs[k].click.face);
               for (let f = 1; f < segs[k].frames!.length; f++) await live.advance(dt);
             }
           }
@@ -197,7 +197,7 @@ export async function renderDeck(o: DeckRenderOptions): Promise<void> {
           const tmp = `${out}.tmp-${process.pid}-${id}`;
           fs.rmSync(tmp, { recursive: true, force: true });
           fs.mkdirSync(tmp, { recursive: true });
-          if (i > 0 || arrives) await live.go(seg.click.slide, seg.click.click);
+          if (i > 0 || arrives) await live.go(seg.click.slide, seg.click.click, seg.click.face);
           let k = 0;
           let busy: Busy;
           let idle: boolean;

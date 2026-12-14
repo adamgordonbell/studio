@@ -17,10 +17,20 @@ import type { FlatAction } from "../types/timeline";
 import { buildDirFor, deckHashes, deckRenderState, deckSlides, sameDeckRender, type DeckRenderState } from "./hash";
 import { behindFileFor, overFileFor } from "./over";
 
+/** Where the face is on the canvas for one click, in % (src/deck/face-vars.ts): `--face-x/y/w/h` on its slide. */
+export interface FaceBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface DeckClick {
   atMs: number;
   slide: number;
   click: number;
+  /** the face box this click's slide is given (a slide that uses the face variables) */
+  face?: FaceBox;
 }
 
 export const isDeckSrc = (src: string): boolean => path.extname(src).toLowerCase() === ".md";
@@ -248,11 +258,15 @@ export function materializeDeck(o: MaterializeOptions): string {
   return withDeckLock(entry, getDeckCacheDir(o.projectDir), () => materialize(o, entry));
 }
 
+/** Where a deck track's video goes: out/deck-<name>[@<scale>x]/<name>.mp4. */
+export const deckVideoPath = (o: Pick<MaterializeOptions, "outDir" | "name" | "scale">): string =>
+  path.join(o.outDir, `deck-${o.name}${(o.scale ?? 1) !== 1 ? `@${o.scale}x` : ""}`, `${o.name}.mp4`);
+
 function materialize(o: MaterializeOptions, entry: string): string {
   const scale = o.scale ?? 1;
-  const dir = path.join(o.outDir, `deck-${o.name}${scale !== 1 ? `@${scale}x` : ""}`);
+  const video = deckVideoPath(o);
+  const dir = path.dirname(video);
   mkdirSync(dir, { recursive: true });
-  const video = path.join(dir, `${o.name}.mp4`);
   const statePath = path.join(dir, "state.json");
 
   // a 1x state is what it always was, so existing renders stay valid

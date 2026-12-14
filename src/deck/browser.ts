@@ -5,13 +5,14 @@ import { chromium, type Page } from "playwright";
 import fs from "node:fs";
 import zlib from "node:zlib";
 import { CLOCK, type Busy, type DeckWindow } from "./clock";
-import type { DeckClick } from "./materialize";
+import type { DeckClick, FaceBox } from "./materialize";
 import { behindFrame, overFrame } from "./segments";
 import type { RegionMap } from "../regions/regions";
 
 // A browser on the deck, driven by the virtual clock
 export interface Live {
-  go(slide: number, click: number): Promise<void>;
+  /** go to a state; `face`: the face box its slide is given as --face-x/y/w/h (face-vars.ts), none to unset it */
+  go(slide: number, click: number, face?: FaceBox): Promise<void>;
   advance(ms: number): Promise<void>;
   settle(): Promise<void>;
   busy(): Promise<Busy>;
@@ -88,6 +89,10 @@ const crc32 = (b: Buffer): number => {
   for (const x of b) c = CRC_TABLE[(c ^ x) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 };
+
+/** The CSS a click's face box sets on its slide (face-vars.ts): the four variables, in % of the canvas. */
+export const faceCss = (box: FaceBox): string =>
+  `--face-x: ${box.x}%; --face-y: ${box.y}%; --face-w: ${box.w}%; --face-h: ${box.h}%;`;
 
 /** A fully transparent PNG, w × h: a frame of an alpha pass with nothing on it. */
 export function blankPng(w: number, h: number): Buffer {
@@ -234,10 +239,24 @@ export async function openDeck({
       page,
       problems,
       advance,
-      go: (s: number, c: number) =>
+      go: (s: number, c: number, face?: FaceBox) =>
         page.evaluate(
-          async ([s, c]) => {
+          async ([s, c, css]) => {
             const w = window as unknown as DeckWindow;
+            // the face box, per slide: a rule on the slide's page, so the slide leaving under a transition keeps
+            // the box it had (a rule, not an inline style, which Vue would patch over)
+            const faces = ((window as unknown as { __faces?: Record<number, string> }).__faces ??= {});
+            faces[s] = css;
+            let tag = document.getElementById("studio-face-vars");
+            if (!tag) {
+              tag = document.createElement("style");
+              tag.id = "studio-face-vars";
+              document.head.appendChild(tag);
+            }
+            tag.textContent = Object.entries(faces)
+              .filter(([, v]) => v)
+              .map(([n, v]) => `[data-slidev-no="${n}"] { ${v} }`)
+              .join("\n");
             // Slidev mounts slides ahead of time, hidden, inside its transition group. One mounted while a slide
             // transition is current gets that transition's entering classes, and they never come off: a hidden
             // element's animation never runs, so it never ends. Shown later, the slide would play that stale
@@ -251,7 +270,7 @@ export async function openDeck({
             await w.__vt.flush();
             w.__vt.seek();
           },
-          [s, c],
+          [s, c, face ? faceCss(face) : ""] as const,
         ),
       grab: async (file: string) => {
         const shot = await cdp.send(
@@ -288,7 +307,7 @@ export async function openDeck({
     throw new DeckClicksError(under.problems);
   }
   return {
-    go: (s, c) => each((p) => p.go(s, c)),
+    go: (s, c, face) => each((p) => p.go(s, c, face)),
     advance: (ms) => each((p) => p.advance(ms)),
     // run the clock until everything has finished, off the record
     settle: () =>

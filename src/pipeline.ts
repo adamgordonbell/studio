@@ -43,7 +43,18 @@ import { applyParallax } from "./parallax";
 import { applyCutouts } from "./tools/subject-lift";
 import { applyCallouts } from "./callouts/resolve";
 import { getOutDir, sharedOutDir, toPublicPath } from "./paths";
-import { deckClicks, deckIndex, isDeckSrc, materializeDeck } from "./deck/materialize";
+import {
+  deckClicks,
+  deckIndex,
+  deckVideoPath,
+  isDeckSrc,
+  materializeDeck,
+  type DeckClick,
+  type MaterializeOptions,
+} from "./deck/materialize";
+import { faceBoxes, faceVarSlides, lastFaces, saveFaces, withFaces } from "./deck/face-vars";
+import { FPS, sourcesIn, type EvalContext } from "./compositor/evaluate";
+import { probeSources } from "./compositor/probe";
 import { deckSlides } from "./deck/hash";
 import { deckSceneDefaults } from "./deck/scene-defaults";
 import { deckSfx } from "./deck/sfx";
@@ -435,6 +446,12 @@ function compilePipeline(
   const deckBehinds: Record<string, string> = {};
   // deck video → the clips its slides declare (<Clip src=…>), which Studio plays in their regions
   const deckClipsBy: Record<string, { regions: RegionsFile; clips: PlacedClip[] }> = {};
+  // decks whose slides use the face box: what they were captured with, to measure again after planning
+  const deckFaces: {
+    opts: Omit<MaterializeOptions, "clicks">;
+    clicks: DeckClick[];
+    wants: (slide: number) => boolean;
+  }[] = [];
   if (
     decks.length === 0 &&
     timeline.actions.some((a) => a.verb === "slide" || a.verb === "click" || a.verb === "step")
@@ -474,24 +491,26 @@ function compilePipeline(
   if (decks.length > 0) {
     for (const vd of decks) {
       const name = vd.name ?? "default";
-      const clicks = deckClicks(timeline.actions, name, deckNames, deckIndex(path.resolve(projectDir, vd.src)));
-      const video = span(
-        "deck",
-        () =>
-          materializeDeck({
-            name,
-            src: vd.src,
-            projectDir,
-            outDir,
-            clicks,
-            durationMs: timeline.durationMs,
-            width: dimensions.width,
-            height: dimensions.height,
-            scale: options.deckScale,
-            query: vd.query,
-          }),
-        { deck: vd.src },
-      );
+      let clicks = deckClicks(timeline.actions, name, deckNames, deckIndex(path.resolve(projectDir, vd.src)));
+      const deckOpts: Omit<MaterializeOptions, "clicks"> = {
+        name,
+        src: vd.src,
+        projectDir,
+        outDir,
+        durationMs: timeline.durationMs,
+        width: dimensions.width,
+        height: dimensions.height,
+        scale: options.deckScale,
+        query: vd.query,
+      };
+      // a deck that places things by the face box (--face-x/y/w/h) is captured with the last compile's boxes; they
+      // are measured again once the composition is planned (below)
+      const faceWants = faceVarSlides(path.resolve(projectDir, vd.src));
+      if (faceWants) {
+        clicks = withFaces(clicks, lastFaces(deckVideoPath(deckOpts), clicks));
+        deckFaces.push({ opts: deckOpts, clicks, wants: faceWants });
+      }
+      const video = span("deck", () => materializeDeck({ ...deckOpts, clicks }), { deck: vd.src });
       captionsOffSlides(timeline, name, clicks, deckSlides(path.resolve(projectDir, vd.src))?.slides ?? []);
       // rendered seekable (-g 6), so it needs no proxy
       timeline.videos[name] = toPublicPath(projectDir, video);
@@ -749,6 +768,13 @@ function compilePipeline(
     composition.layers.sort((a, b) => a.zIndex - b.zIndex);
   }
 
+  // The face box per click for decks that place things by it (src/deck/face-vars.ts), measured through the planned
+  // composition; the deck is captured again, only the clicks whose box moved, when it differs from the one it had
+  if (deckFaces.length)
+    span("deck face boxes", () => {
+      measureDeckFaces(composition, deckFaces, faceSamplesMap, timeline.videos, projectDir);
+    });
+
   stampAudioChannels(composition, projectDir);
   stampCoverFrac(composition, projectDir);
   // Marks on screenshot cards and the frame (docs/callouts.md): each tied to its card, its text found by OCR
@@ -791,6 +817,36 @@ function compilePipeline(
     durationMs: compilerTimeline.durationMs,
     warnings,
   };
+}
+
+/** Measure each face-variable deck's boxes (faceBoxes), keep them, and capture again where they moved. */
+function measureDeckFaces(
+  composition: Composition,
+  jobs: { opts: Omit<MaterializeOptions, "clicks">; clicks: DeckClick[]; wants: (slide: number) => boolean }[],
+  faceSamplesMap: Record<string, FaceBoundsSample[]>,
+  videos: Record<string, string>,
+  projectDir: string,
+): void {
+  // the face samples by the path the pictures play (composition time)
+  const bySrc: Record<string, FaceBoundsSample[]> = {};
+  for (const [name, samples] of Object.entries(faceSamplesMap)) if (videos[name]) bySrc[videos[name]] = samples;
+  let ctx: EvalContext;
+  try {
+    ctx = { sources: probeSources(sourcesIn(composition).video, projectDir), fps: FPS };
+  } catch (err) {
+    console.warn(`⚠ deck face boxes not measured: ${(err as Error).message.split("\n")[0]}`);
+    return;
+  }
+  for (const job of jobs) {
+    const boxes = faceBoxes(composition, ctx, bySrc, job.clicks, job.wants);
+    const video = deckVideoPath(job.opts);
+    saveFaces(video, job.clicks, boxes);
+    const next = withFaces(job.clicks, boxes);
+    const moved = next.filter((c, i) => JSON.stringify(c.face) !== JSON.stringify(job.clicks[i].face)).length;
+    if (!moved) continue;
+    console.log(`→ deck ${job.opts.name}: the face box moved on ${moved} click(s); capturing them again`);
+    materializeDeck({ ...job.opts, clicks: next });
+  }
 }
 
 /**

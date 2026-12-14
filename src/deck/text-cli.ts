@@ -40,7 +40,7 @@ async function main() {
       const k = `${c.slide}:${c.click}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      await live.go(c.slide, c.click);
+      await live.go(c.slide, c.click, c.face);
       await live.settle();
       states.push({ slide: c.slide, click: c.click, runs: await live.text() });
     }

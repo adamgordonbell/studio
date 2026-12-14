@@ -66,7 +66,8 @@ export function deckDiff(
     let j = -1;
     while (j + 1 < cs.length && cs[j + 1].atMs <= t) j++;
     if (j < 0) return "none";
-    const st = (c: DeckClick) => `${c.slide}:${c.click}#${slides[c.slide - 1] ?? ""}`;
+    const st = (c: DeckClick) =>
+      `${c.slide}:${c.click}${c.face ? `~${JSON.stringify(c.face)}` : ""}#${slides[c.slide - 1] ?? ""}`;
     const p = cs[j - 1];
     return `${p ? st(p) : "start"}>${st(cs[j])}@${cs[j].atMs}`;
   };

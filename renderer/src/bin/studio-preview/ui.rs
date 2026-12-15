@@ -78,7 +78,8 @@ pub fn draw(canvas: &Canvas, frame: &Image, app: &App) {
     // the same line a review render burns into its frames (overlay::spot)
     // the state, first, with a dot: green playing in real time, red playing and dropping frames, amber waiting for
     // frames (nothing moves on purpose), grey paused
-    let (word, dot) = if app.buffering.is_some() {
+    // (a wait under a quarter second, as play starts with its buffer filling, reads as playing: it would flash)
+    let (word, dot) = if app.buffering.as_ref().is_some_and(|b| b.since.elapsed().as_secs_f64() > 0.25) {
         ("BUFFERING", 0xfff0a830)
     } else if app.playing {
         let dropping = app.last_drop.is_some_and(|t| t.elapsed().as_secs_f64() < 1.0);
@@ -157,7 +158,8 @@ pub fn draw(canvas: &Canvas, frame: &Image, app: &App) {
             0xe0d08a00,
         );
     }
-    if let Some(b) = &app.buffering {
+    // a wait shorter than this (play's start, the buffer filling quickly) is not marked: it would only flash
+    if let Some(b) = app.buffering.as_ref().filter(|b| b.since.elapsed().as_secs_f64() > 0.25) {
         buffering(canvas, app, b, dst);
     }
 
@@ -231,7 +233,8 @@ fn buffering(canvas: &Canvas, app: &App, b: &crate::app::Buffering, pic: Rect) {
     canvas.draw_arc(Rect::from_xywh(cx - rad, cy - rad, 2.0 * rad, 2.0 * rad), turn, 100.0, false, &ring);
     let secs = b.since.elapsed().as_secs_f64();
     let text = format!(
-        "buffering: decoding {} ({} of {} frames ready, {:.1} s)",
+        "buffering {:.0} s ahead: decoding {} ({} of {} frames ready, {:.1} s)",
+        b.need as f64 / app.fps(),
         overlay::spot(app.frame_no(b.at), app.fps()),
         b.ready,
         b.need,

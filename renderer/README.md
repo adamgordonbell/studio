@@ -169,9 +169,13 @@ playhead (the word being said in brackets), and what the compile is doing.
   (`encode::audio_graph`) and played through CoreAudio; the frame shown is the one for the sample being heard.
   When drawing falls behind, frames are dropped and the sound goes on. When a frame due is not *decoded*, the
   player never draws a neighbouring picture in its place: it **buffers**, as a video site does: the sound pauses, the
-  picture dims under a turning amber mark that says what it waits for (`buffering: decoding 900 … (7 of 12 frames
-  ready, 0.3 s)`), and play goes on by itself once 12 frames from there are ready. Play also starts that way when
-  the frames ahead are not ready. Paused, a frame not decoded yet is marked on the picture itself ("not this frame
+  picture dims under a turning amber mark that says what it waits for (`buffering 2 s ahead: decoding 900 … (31 of
+  60 frames ready, 0.6 s)`), and play goes on by itself once the **buffer** is decoded from there. The buffer is 2 s:
+  play starts only with it in hand (after a seek it fills in 60–160 ms, so play starts at once, and smooth), and
+  the decoders stay that far ahead while playing and paused. A stall within 10 s of the last doubles it, to 4 s at
+  most (never more than the decoders can hold); 20 s without one halves it again. So when decoding is slower than
+  real time, play waits longer, less often: at half speed, 2 stalls in 20 s where a fixed 12-frame buffer stalled
+  13 times. A wait under a quarter second is not marked (it would only flash). Paused, a frame not decoded yet is marked on the picture itself ("not this frame
   yet") while a neighbour stands in.
 - **A ring of finished frames** (`src/bin/studio-preview/ring.rs`): the only way a playing frame reaches the
   screen. The event loop draws each frame and the window round it ahead of the clock into one of 8 window-size

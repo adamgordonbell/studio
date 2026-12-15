@@ -34,8 +34,10 @@ const READ_THROUGH_MS: f64 = 700.0;
 /// Decoded frames kept behind the playhead (stepping backward without a seek) and ahead of it.
 const KEEP_BACK_MS: f64 = 600.0;
 const KEEP_AHEAD_MS: f64 = 1200.0;
-/// At most this many frames are cached per source; the farthest from the playhead go first.
-const MAX_CACHED: usize = 72;
+/// At most this many frames are cached per source (and at least MIN_CACHED, whatever their size), the farthest from
+/// the playhead first: room for the player's buffer (app.rs BUFFER_MAX_S) and the frames behind it.
+const CACHE_BYTES: usize = 640 << 20;
+const MIN_CACHED: usize = 72;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Next {
@@ -85,6 +87,7 @@ struct Shared {
     cache: BTreeMap<i64, Pic>,
     quit: bool,
     stats: DecStats,
+    max_cached: usize,
 }
 
 fn find(cache: &BTreeMap<i64, Pic>, t: f64) -> Option<&Pic> {
@@ -130,6 +133,7 @@ impl Decoder {
                 cache: BTreeMap::new(),
                 quit: false,
                 stats: DecStats::default(),
+                max_cached: (CACHE_BYTES / meta.plane_bytes().max(1)).max(MIN_CACHED),
             }),
             Condvar::new(),
         ));
@@ -137,6 +141,11 @@ impl Decoder {
         let stamp = stamp(&meta.path);
         std::thread::Builder::new().name(format!("decode {}", meta.path)).spawn(move || run(raw, m2, sh2, wake))?;
         Ok(Decoder { meta, stamp, sh })
+    }
+
+    /// How many decoded frames this source keeps at most.
+    pub fn capacity(&self) -> usize {
+        self.sh.0.lock().unwrap().max_cached
     }
 
     /// The times to have ready, most urgent first, and the playhead's time in this source.
@@ -199,7 +208,7 @@ fn evict(g: &mut Shared) {
     let keep =
         |p: &Pic| (p.pts >= c - KEEP_BACK_MS && p.pts <= c + KEEP_AHEAD_MS) || wanted.iter().any(|t| p.shows(*t));
     g.cache.retain(|_, p| keep(p));
-    while g.cache.len() > MAX_CACHED {
+    while g.cache.len() > g.max_cached {
         let far =
             g.cache.iter().max_by(|a, b| (a.1.pts - c).abs().total_cmp(&(b.1.pts - c).abs())).map(|(k, _)| *k).unwrap();
         g.cache.remove(&far);

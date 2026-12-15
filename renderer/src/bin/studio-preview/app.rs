@@ -35,14 +35,22 @@ pub const BAR: f64 = 54.0;
 const AHEAD_PLAY: usize = 24;
 /// A backward step that misses the cache decodes this many frames before it too, so the next steps hit.
 const BACK_FILL: usize = 12;
-/// Buffering (the frame due is not decoded): play on once this many frames from it are ready (or the rest of the
-/// list is), so a stall is one wait, not a stutter of them.
-const RESUME_AHEAD: usize = 12;
+/// The buffer: play (starting, or going on after a stall) waits until this much is decoded ahead, and the decoders
+/// stay this far ahead while playing and paused. 2 s to start: after a seek it fills in 60–160 ms on the M5 Pro
+/// (the short, cache on or off), and when decoding is slow it is what keeps play from stuttering. Doubled when a
+/// stall comes within 10 s of the last, to 4 s at most; halved again (not below 2 s) after 20 s without one.
+/// Never less than MIN_BUFFER frames, nor more than the decoders can hold.
+const MIN_BUFFER: usize = 12;
+const BUFFER_S: f64 = 2.0;
+const BUFFER_MAX_S: f64 = 4.0;
+const REBUFFER_S: f64 = 10.0;
+const RELAX_S: f64 = 20.0;
 /// How far ahead of the playhead the ready-ahead bar looks.
 pub const READY_LOOK: usize = 240;
 
 /// Playing, but waiting on purpose: the frame due (`at`) is not decoded, so the sound is paused and the last frame
-/// stays, under the buffering mark, until RESUME_AHEAD frames from `at` are ready. Never a stand-in picture.
+/// stays, under the buffering mark, until `need` frames from `at` are ready (App::buffer_s of them). Never a
+/// stand-in picture.
 pub struct Buffering {
     pub at: usize,
     pub since: Instant,
@@ -155,6 +163,10 @@ pub struct App {
     pub drawing_exact: bool,
     /// paused: the frame the decoders were last aimed ahead of
     idle_planned: Option<usize>,
+    /// the buffer wanted now, s (BUFFER_S, doubled by stalls close together)
+    pub buffer_s: f64,
+    /// when play last went on after a stall, or the buffer was last relaxed
+    last_resume: Option<Instant>,
     pub dirty: bool,
     pub woke: bool,
     pub quit: bool,
@@ -264,6 +276,8 @@ impl App {
             shown: None,
             drawing_exact: true,
             idle_planned: None,
+            buffer_s: BUFFER_S,
+            last_resume: None,
             dirty: true,
             woke: false,
             quit: false,
@@ -395,7 +409,7 @@ impl App {
             return;
         }
         self.ahead.reset_frames(&self.list.frames, self.r.k, &changed);
-        let span = if self.playing { AHEAD_PLAY } else { 8 };
+        let span = if self.playing { self.play_ahead() } else { 8 };
         self.plan(self.cur..self.cur + span);
         if !self.playing && changed.contains(&self.cur) {
             self.shown = None;
@@ -781,9 +795,9 @@ impl App {
             self.stats.start_play();
             self.run = PlayRun::start(self.cur, &self.stats);
             self.trouble.clear();
-            self.plan(self.cur..self.cur + AHEAD_PLAY);
+            self.plan(self.cur..self.cur + self.play_ahead());
             // as a video site does: frames ready before the sound starts, or wait for them, visibly
-            let need = (self.len() - self.cur).min(RESUME_AHEAD);
+            let need = (self.len() - self.cur).min(self.buffer_frames());
             if self.ready_ahead(self.cur, need) < need {
                 self.start_buffering(self.cur);
             } else {
@@ -840,7 +854,8 @@ impl App {
             next += 1;
             drawn += 1;
         }
-        self.plan(next.min(self.len() - 1)..next + AHEAD_PLAY);
+        let span = self.play_ahead();
+        self.plan(next.min(self.len() - 1)..next + span);
     }
 
     /// Draw frame `i` and the window round it into ring slot `slot`, and hand it to the presenter.
@@ -889,6 +904,19 @@ impl App {
         self.shown = Some((i, exact));
     }
 
+    /// The buffer wanted now, in frames.
+    pub fn buffer_frames(&self) -> usize {
+        // never more than every decoder can hold at once, with the frames it keeps behind the playhead (a 4K
+        // source holds fewer): a buffer that cannot fill would wait for ever
+        let room = self.decoders.values().map(|d| d.capacity()).min().unwrap_or(usize::MAX).saturating_sub(24);
+        ((self.buffer_s * self.fps()).round() as usize).min(room).max(MIN_BUFFER)
+    }
+
+    /// How far ahead the decoders are aimed while playing (and paused, so play starts with the buffer in hand).
+    fn play_ahead(&self) -> usize {
+        AHEAD_PLAY.max(self.buffer_frames())
+    }
+
     /// Frames from `from` on that are decoded, in a row, up to `limit`.
     pub fn ready_ahead(&self, from: usize, limit: usize) -> usize {
         (from..(from + limit).min(self.len())).take_while(|&i| self.all_cached(i)).count()
@@ -899,8 +927,12 @@ impl App {
         self.audio.pause();
         self.stop_ring();
         self.stats.buffered += 1;
-        self.plan(at..at + AHEAD_PLAY);
-        let need = (self.len() - at).min(RESUME_AHEAD);
+        // a stall soon after the last: the buffer was too small for how slow things are now
+        if self.last_resume.is_some_and(|t| t.elapsed().as_secs_f64() < REBUFFER_S) {
+            self.buffer_s = (self.buffer_s * 2.0).min(BUFFER_MAX_S);
+        }
+        let need = (self.len() - at).min(self.buffer_frames());
+        self.plan(at..at + need);
         self.buffering = Some(Buffering { at, since: Instant::now(), ready: 0, need, drawn: Instant::now() });
         self.dirty = true;
         if trace() {
@@ -916,6 +948,7 @@ impl App {
             self.cur = b.at;
             self.composed = None;
             self.audio.play(self.ms(b.at));
+            self.last_resume = Some(Instant::now());
         }
         self.dirty = true;
     }
@@ -1214,7 +1247,7 @@ impl App {
         self.warm_frames(idxs.iter().copied());
         if self.playing {
             let from = self.cur;
-            self.plan(from..from + AHEAD_PLAY);
+            self.plan(from..from + self.play_ahead());
         } else {
             self.plan(self.cur..self.cur + 8);
         }
@@ -1339,6 +1372,11 @@ impl App {
                     self.dirty = true; // the mark turns
                 }
             } else {
+                // a while without a stall: the deeper buffer is not needed any more
+                if self.buffer_s > BUFFER_S && self.last_resume.is_some_and(|t| t.elapsed().as_secs_f64() > RELAX_S) {
+                    self.buffer_s = (self.buffer_s / 2.0).max(BUFFER_S);
+                    self.last_resume = Some(Instant::now());
+                }
                 // the clock is the sound: show the frame for what is being heard
                 let pick_ms = self.audio.clock_ms();
                 let n = ((pick_ms + 1e-6) * self.fps() / 1e3).floor() as i64;
@@ -1438,7 +1476,7 @@ impl App {
             // paused on an exact frame: decode on ahead of it, so play starts without a wait (the ready-ahead bar grows)
             if self.shown == Some((self.cur, true)) && self.idle_planned != Some(self.cur) && self.pending.is_none() {
                 self.idle_planned = Some(self.cur);
-                self.plan(self.cur..self.cur + AHEAD_PLAY);
+                self.plan(self.cur..self.cur + self.play_ahead());
                 self.dirty = true;
             }
             let more = self.layer.is_some() && self.ahead_step(16, 6.0);

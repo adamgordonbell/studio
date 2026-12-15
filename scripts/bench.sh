@@ -332,7 +332,9 @@ WRAP
         extra=$(node -e '
           const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf-8"));
           const { cadence, uneven, held, longestMs, skipped, stale, unlike, frames } = s;
-          console.log(JSON.stringify({ screen: { frames, cadence, uneven, held, longestMs, skipped, stale, unlike } }));' "$RUN/$n.screen.json")
+          // the exact cadence: refreshes between frames from presentedTime (the capture's times jitter)
+          const presented = JSON.parse(require("fs").readFileSync(process.argv[2], "utf-8")).screen?.cadence;
+          console.log(JSON.stringify({ screen: { frames, cadence, presented, uneven, held, longestMs, skipped, stale, unlike } }));' "$RUN/$n.screen.json" "$stats")
         note=$(cat "$RUN/$n.screen.txt")
         # what fails it: an old picture shown as a new frame (or one like neither), or the picture stopping (a frame
         # held twice its time)

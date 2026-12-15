@@ -5,7 +5,9 @@
 // Each change of the stamp is a frame put on screen; it stayed until the next. Measured, over the play (from the
 // first frame that follows another to the last):
 //   cadence  how many display refreshes each frame stayed, against refresh rate / fps (4 at 30 fps on 120 Hz)
-//   uneven   frames that stayed a different number of refreshes (a 3/5 judder is two of them)
+//   uneven   frames that stayed 3/4 of a refresh or more off their time (a 3/5 judder is two of them). The capture's
+//            display times jitter by a few ms, so this sees a missed refresh only roughly; the preview's own stats
+//            (screen.cadence, from presentedTime) count refreshes exactly
 //   held     frames that stayed twice their time or more (the picture stopped), and the longest, ms
 //   skipped  frame numbers never shown; back: the number went backwards
 //   stale    with --ref (the same frames drawn by --dump-frames, any scale) and --stats (where the picture sits in
@@ -149,7 +151,10 @@ for (let i = 0; i < play.length; i++) {
     const ms = (play[i + 1].t - s.t) / 1e6;
     const n = Math.round((play[i + 1].t - s.t) / refresh);
     cadence[n] = (cadence[n] ?? 0) + 1;
-    if (n !== expect) {
+    // ScreenCaptureKit's display times jitter by a few ms (they are not the panel's refreshes): uneven is a frame
+    // off its time by three quarters of a refresh or more. presentedTime (the preview's stats, screen.cadence) is
+    // the exact count.
+    if (Math.abs(ms * 1e6 - expect * refresh) >= 0.75 * refresh) {
       uneven++;
       at.uneven.push(s.stamp);
     }

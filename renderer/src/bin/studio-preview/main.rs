@@ -17,6 +17,8 @@ mod list;
 #[cfg(target_os = "macos")]
 mod media;
 #[cfg(target_os = "macos")]
+mod ring;
+#[cfg(target_os = "macos")]
 mod ui;
 
 #[cfg(not(target_os = "macos"))]

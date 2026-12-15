@@ -173,6 +173,15 @@ playhead (the word being said in brackets), and what the compile is doing.
   ready, 0.3 s)`), and play goes on by itself once 12 frames from there are ready. Play also starts that way when
   the frames ahead are not ready. Paused, a frame not decoded yet is marked on the picture itself ("not this frame
   yet") while a neighbour stands in.
+- **A ring of finished frames** (`src/bin/studio-preview/ring.rs`). While playing, the event loop draws each frame
+  and the window round it ahead of the clock into one of 8 window-size textures (267 ms at 30 fps), and a presenter
+  thread copies each into the layer's drawable when its time comes and asks for it at a refresh
+  (`presentDrawable:atTime:`): the last frame's refresh plus its share (4 at 30 fps on 120 Hz), so the cadence
+  stays even although the sound clock's estimate steps with each audio buffer (it is smoothed; the presenter
+  follows the clock again only when it drifts 3/4 of a refresh). A stall of the event loop or a slow frame shorter
+  than the ring is absorbed. With a second preview playing on the same GPU, 894 of 896 frames stayed exactly 4
+  refreshes (873 of 898 without the ring, with holds up to 95 ms, Glass). `STUDIO_PREVIEW_RING=0` presents from
+  the event loop as before. Paused, scrubbing and buffering draw straight to the window.
 - **The state, at a glance.** The readout starts with a dot and a word: green PLAYING (in real time), red PLAYING
   (dropping frames, for a second after a drop), amber BUFFERING, grey PAUSED; then the playhead and how many
   seconds from it are ready (decoded in a row). The timeline shows the same ready stretch, lighter, from the
@@ -201,10 +210,12 @@ playhead (the word being said in brackets), and what the compile is doing.
   drawing in place in an entrance's first frames (about 1 on average), the same elsewhere. `STUDIO_PREVIEW_AHEAD=0`
   draws every frame in place. The export is unchanged (`compose` is `compose_with` with nothing drawn ahead).
 - **Telling the video from the machine.** Each play run's stderr line counts frames dropped (not drawn in time)
-  and frames *late on screen* (presented on time, but the drawable's `presentedTime` came more than a frame and a
-  half after the frame was due, or never: the GPU or window server behind), with the GPU utilization seen during
+  and frames *late on screen* (with the ring: shown more than half a refresh later than the run's usual, by the
+  drawable's `presentedTime`, or never: a refresh missed; without it, more than a frame and a half after the frame
+  was due), with the GPU utilization seen during
   the run and this player's share of it (IOAccelerator's `Device Utilization %` and the process's own
-  `accumulatedGPUTime`, sampled once a second, no root). `stats` JSON carries the same (`screen`, `gpu`, `ahead`). A
+  `accumulatedGPUTime`, sampled once a second, no root). `stats` JSON carries the same (`screen`, `gpu`, `ahead`; `screen.cadence` counts the refreshes between
+  consecutive frames by `presentedTime`, the exact measure of an even picture). A
   hidden window's frames are never shown, so they are not counted. In the window, each second of the run with frames
   dropped or late on screen is marked red along the bottom edge (by the composition's seconds, under the bar), and
   the latest is said over the picture with its likely cause (`dropped 7 (drawing)`, `late on screen 12 (GPU 99%,

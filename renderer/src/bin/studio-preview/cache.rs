@@ -10,6 +10,7 @@
 //! source: App::cache_sync) and draws every other frame live, as before. The window's timeline marks each second
 //! cached or not (ui.rs).
 use crate::list::List;
+use crate::testhooks::{below, cache_chaos};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
@@ -228,19 +229,18 @@ impl Cache {
         }
     }
 
-    /// Finish the job that ended (Some(its segment) when it rendered) and start the next: the first segment not on
-    /// disk from `from` to the end, then from the start.
-    pub fn poll(&mut self, list: &List, from: usize) -> Option<usize> {
-        let mut done = None;
+    /// Finish the job that ended and start the next: the first segment not on disk from `from` to the end, then from
+    /// the start.
+    pub fn poll(&mut self, list: &List, from: usize) {
         if let Some(j) = &mut self.job {
-            if chaos() > 0 && !j.doomed_checked && j.t0.elapsed().as_secs_f64() > 0.2 {
+            if cache_chaos() > 0 && !j.doomed_checked && j.t0.elapsed().as_secs_f64() > 0.2 {
                 j.doomed_checked = true;
-                if chance(100) < chaos() {
+                if below(100) < cache_chaos() {
                     let _ = j.child.kill();
                 }
             }
             match j.child.try_wait() {
-                Ok(None) => return None,
+                Ok(None) => return,
                 Ok(Some(st)) => {
                     let j = self.job.take().unwrap();
                     let secs = j.t0.elapsed().as_secs_f64();
@@ -251,7 +251,6 @@ impl Cache {
                         self.rendered += 1;
                         if at {
                             self.segs[j.seg] = Seg::Ready;
-                            done = Some(j.seg);
                         }
                     } else {
                         let _ = std::fs::remove_file(&j.tmp);
@@ -274,15 +273,15 @@ impl Cache {
         }
         let count = self.segs.len();
         if count == 0 {
-            return done;
+            return;
         }
         let from = from.min(count - 1);
-        if chaos() > 0 {
+        if cache_chaos() > 0 {
             if self.hold.is_none() {
-                self.hold = Some(Instant::now() + std::time::Duration::from_millis(chance(2000)));
+                self.hold = Some(Instant::now() + std::time::Duration::from_millis(below(2000)));
             }
             if self.hold.is_some_and(|t| Instant::now() < t) {
-                return done;
+                return;
             }
             self.hold = None;
         }
@@ -304,7 +303,6 @@ impl Cache {
                 }
             }
         }
-        done
     }
 
     fn spawn(&self, list: &List, k: usize) -> anyhow::Result<Job> {
@@ -354,7 +352,7 @@ impl Cache {
     }
 
     /// Stop the job (the window is closing).
-    pub fn stop(&mut self) {
+    fn stop(&mut self) {
         if let Some(mut j) = self.job.take() {
             let _ = j.child.kill();
             let _ = j.child.wait();
@@ -367,27 +365,4 @@ impl Drop for Cache {
     fn drop(&mut self) {
         self.stop();
     }
-}
-
-/// A pseudo-random number below `n` (test hooks only).
-pub fn chance(n: u64) -> u64 {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static S: AtomicU64 = AtomicU64::new(0x9e3779b97f4a7c15);
-    let mut x = S.load(Ordering::Relaxed) ^ Instant::now().elapsed().as_nanos() as u64;
-    x ^= x << 13;
-    x ^= x >> 7;
-    x ^= x << 17;
-    S.store(x, Ordering::Relaxed);
-    if n == 0 {
-        0
-    } else {
-        x % n
-    }
-}
-
-/// STUDIO_PREVIEW_CACHE_CHAOS=<percent>: that share of segment renders is killed part way (as a crash would end it),
-/// and every render starts 0–2 s late, to see the cache's failures on purpose.
-fn chaos() -> u64 {
-    static C: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *C.get_or_init(|| std::env::var("STUDIO_PREVIEW_CACHE_CHAOS").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
 }

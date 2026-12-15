@@ -191,7 +191,6 @@ pub struct App {
     pub pending: Option<Pending>,
     pub last_lat: f64,
     pub fps_now: f64,
-    last_present: Option<Instant>,
     pub shot: Option<String>,
     pub stats: Stats,
     pub bench: Option<Bench>,
@@ -290,7 +289,6 @@ impl App {
             pending: None,
             last_lat: 0.0,
             fps_now: 0.0,
-            last_present: None,
             shot: None,
             stats: Stats::default(),
             bench,
@@ -541,22 +539,20 @@ impl App {
         let l = l.clone();
         self.ring = None;
         self.composed = None;
-        if std::env::var("STUDIO_PREVIEW_RING").as_deref() != Ok("0") {
-            if let Backend::Metal(g) = &self.r.backend {
-                let p = self.proxy.clone();
-                let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-                    let _ = p.send_event(());
-                });
-                self.ring = Some(Ring::new(
-                    g.metal_device(),
-                    g.queue().clone(),
-                    l,
-                    self.win_px,
-                    self.refresh,
-                    self.on_screen.clone(),
-                    wake,
-                ));
-            }
+        if let Backend::Metal(g) = &self.r.backend {
+            let p = self.proxy.clone();
+            let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+                let _ = p.send_event(());
+            });
+            self.ring = Some(Ring::new(
+                g.metal_device(),
+                g.queue().clone(),
+                l,
+                self.win_px,
+                self.refresh,
+                self.on_screen.clone(),
+                wake,
+            ));
         }
         self.font.set_size(11.0 * self.scale as f32);
         self.dirty = true;
@@ -809,6 +805,9 @@ impl App {
         }
         self.composed = None;
         self.clock_offset = None;
+        // the cadence and the frame rate start again with the next run (a pause is not a slow frame)
+        self.last_shown_at = None;
+        self.fps_now = 0.0;
         self.dirty = true;
     }
 
@@ -869,9 +868,15 @@ impl App {
         let frame = self.surface.image_snapshot();
         ui::draw(surf.canvas(), &frame, self);
         drop(frame);
-        drop(surf);
         let Backend::Metal(g) = &mut self.r.backend else { return };
         let _ = g.ctx.flush_and_submit();
+        // a screenshot asked for while playing is of the next frame drawn (the window shows it a few frames later)
+        if let Some(path) = self.shot.take() {
+            if let Err(e) = save_png(&mut surf, &path) {
+                eprintln!("shot: {e:#}");
+            }
+        }
+        drop(surf);
         let draw_ms = t.elapsed().as_secs_f64() * 1e3;
         if let Some(r) = &self.ring {
             r.ready(slot, i, self.frame_no(i), self.ms(i));
@@ -911,7 +916,6 @@ impl App {
             self.cur = b.at;
             self.composed = None;
             self.audio.play(self.ms(b.at));
-            self.last_present = None;
         }
         self.dirty = true;
     }
@@ -1316,7 +1320,6 @@ impl App {
                 }
             }
         }
-        let mut pick_ms = 0.0;
         if self.playing {
             if let Some(b) = &self.buffering {
                 let (at, need) = (b.at, b.need);
@@ -1337,13 +1340,14 @@ impl App {
                 }
             } else {
                 // the clock is the sound: show the frame for what is being heard
-                pick_ms = self.audio.clock_ms();
+                let pick_ms = self.audio.clock_ms();
                 let n = ((pick_ms + 1e-6) * self.fps() / 1e3).floor() as i64;
                 let idx = (n - self.list.frames[0].frame as i64).max(0) as usize;
                 if idx >= self.len() || !self.audio.playing() {
                     self.toggle_play();
                     self.cur = self.len() - 1;
-                } else if self.ring.is_some() {
+                } else if let Some(r) = &self.ring {
+                    // the ring (ring.rs): frames drawn ahead of the clock, each shown at its refresh by the presenter
                     let t = ring::now();
                     let o = t - pick_ms / 1e3;
                     let s = match self.clock_offset {
@@ -1351,7 +1355,6 @@ impl App {
                         _ => o,
                     };
                     self.clock_offset = Some(s);
-                    let r = self.ring.as_ref().unwrap();
                     r.anchor(s, 0.0);
                     let dropped = r.take_dropped();
                     if !dropped.is_empty() {
@@ -1362,26 +1365,6 @@ impl App {
                         self.last_drop = Some(Instant::now());
                     }
                     self.compose_ahead(idx, pick_ms);
-                    if self.last_present.is_none_or(|t| t.elapsed() > Duration::from_millis(250)) {
-                        self.fps_now = self.fps();
-                        self.last_present = Some(Instant::now());
-                    }
-                } else if idx != self.cur {
-                    if !self.all_cached(idx) {
-                        // never a stand-in while playing: wait for the frame, visibly
-                        self.start_buffering(idx);
-                    } else {
-                        if idx > self.cur + 1 {
-                            self.stats.dropped += (idx - self.cur - 1) as u64; // behind: skip, never stall the sound
-                            self.run.drop_at(self.list.frames[self.cur + 1].frame as u64, (idx - self.cur - 1) as u64);
-                            let at = self.list.frames[self.cur + 1].frame;
-                            self.note_trouble(at, (idx - self.cur - 1) as u64, 0);
-                            self.last_drop = Some(Instant::now());
-                        }
-                        self.cur = idx;
-                        self.plan(idx..idx + AHEAD_PLAY);
-                        self.dirty = true;
-                    }
                 }
             }
         }
@@ -1399,13 +1382,13 @@ impl App {
                 self.dirty = true;
             }
         }
-        let ring_on = self.playing && self.buffering.is_none() && self.ring.is_some();
+        // playing, the ring draws and shows the frames: the rest (paused, scrubbing, buffering) draws here
+        let ring_on = self.playing && self.buffering.is_none();
         if ring_on {
             self.dirty = false;
         }
         if (self.dirty || late) && self.layer.is_some() && !ring_on {
             self.dirty = false;
-            let t = Instant::now();
             // buffering: the last frame stays as it was drawn; only the window around it changes
             let exact = if self.buffering.is_some() && !self.redraw_shown {
                 self.shown.map(|(_, e)| e).unwrap_or(false)
@@ -1414,32 +1397,8 @@ impl App {
                 self.render()
             };
             self.r.backend.flush();
-            let draw_ms = t.elapsed().as_secs_f64() * 1e3;
-            let new_frame = self.shown.map(|(i, _)| i != self.cur).unwrap_or(true);
-            // when the frame should be on screen, on the media clock its drawable reports in
-            let due =
-                (self.playing && self.buffering.is_none() && new_frame && !self.occluded && self.window_visible())
-                    .then(|| {
-                        let ahead_s = (self.ms(self.cur) - self.audio.clock_ms()) / 1e3;
-                        (self.frame_no(self.cur), unsafe { CACurrentMediaTime() } + ahead_s)
-                    });
             self.drawing_exact = exact;
-            let t = Instant::now();
-            self.present(due);
-            let present_ms = t.elapsed().as_secs_f64() * 1e3;
-            if trace() && self.playing && draw_ms + present_ms > 1e3 / self.fps() {
-                eprintln!("· f{} draw {draw_ms:.1} ms, present {present_ms:.1} ms", self.frame_no(self.cur));
-            }
-            if self.playing && self.buffering.is_none() && new_frame {
-                let after = self.audio.clock_ms();
-                let start = self.ms(self.cur);
-                self.stats.frame(pick_ms - start, after - start, draw_ms, present_ms, exact, 1e3 / self.fps());
-                if let Some(lp) = self.last_present {
-                    let dt = lp.elapsed().as_secs_f64();
-                    self.fps_now = self.fps_now * 0.9 + 0.1 / dt.max(1e-4);
-                }
-                self.last_present = Some(Instant::now());
-            }
+            self.present();
             self.shown = Some((self.cur, exact));
             if exact {
                 if let Some(p) = self.pending.take() {
@@ -1492,7 +1451,7 @@ impl App {
     /// frame is not decoded yet (it shows the nearest one it has meanwhile).
     fn render(&mut self) -> bool {
         let fi = self.cur;
-        test_slow_draw(self.list.originals.contains_key(&fi));
+        crate::testhooks::slow_draw(self.list.originals.contains_key(&fi));
         let n_ops = self.list.frames[fi].ops.len();
         let mut images: Vec<Option<Image>> = Vec::with_capacity(n_ops);
         let mut mattes: Vec<Option<Image>> = vec![None; n_ops];
@@ -1637,29 +1596,13 @@ impl App {
     }
 
     /// The window: the frame scaled to fit, the timeline and the readout, into the layer's next drawable.
-    /// `due`: a frame of a play run, and when it should be on screen (CACurrentMediaTime s): when its drawable is
-    /// shown, the time is kept for take_on_screen.
-    fn present(&mut self, due: Option<(u32, f64)>) {
+    fn present(&mut self) {
         let Some(layer) = self.layer.clone() else { return };
         objc2::rc::autoreleasepool(|_| {
             let t = Instant::now();
-            let Some(drawable) = layer.next_drawable() else {
-                // no drawable within a second: nothing reaches the screen
-                if let Some((frame, at)) = due {
-                    self.on_screen.lock().unwrap().push((frame, at, 0.0));
-                }
-                return;
-            };
+            let Some(drawable) = layer.next_drawable() else { return };
             if trace() && t.elapsed() > Duration::from_millis(10) {
                 eprintln!("· next drawable waited {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
-            }
-            if let Some((frame, at)) = due {
-                let q = self.on_screen.clone();
-                let block = block::ConcreteBlock::new(move |d: &metal::DrawableRef| {
-                    q.lock().unwrap().push((frame, at, d.presented_time()));
-                })
-                .copy();
-                drawable.add_presented_handler(&block);
             }
             let (w, h) = self.win_px;
             let info = unsafe { mtl::TextureInfo::new(drawable.texture().as_ptr() as mtl::Handle) };
@@ -1733,12 +1676,10 @@ impl App {
             }
             // the ring asks for each frame at a refresh, and the window server shows it a steady time after (its own
             // pipeline): a frame more than half a refresh later than this run's usual is a refresh missed
-            let late_after = if self.ring.is_some() {
+            let late_after = {
                 let mut v: Vec<f64> = self.recent_lag.iter().copied().collect();
                 v.sort_by(|a, b| a.total_cmp(b));
                 v.get(v.len() / 2).copied().unwrap_or(0.0) + p / 2.0
-            } else {
-                1.5 / self.fps()
             };
             if lag.is_finite() {
                 self.recent_lag.push_back(lag);
@@ -1748,6 +1689,11 @@ impl App {
             }
             // the cadence, from when the frames were shown: refreshes between one frame and the next
             if let Some((f0, t0)) = self.last_shown_at {
+                if frame > f0 && shown > t0 && t0 > 0.0 {
+                    // the frame rate the screen shows (readout): frames over the time they took to appear
+                    let fps = (frame - f0) as f64 / (shown - t0);
+                    self.fps_now = if self.fps_now > 0.0 { self.fps_now * 0.9 + fps * 0.1 } else { fps };
+                }
                 if frame == f0 + 1 && shown > 0.0 && t0 > 0.0 {
                     *self.stats.cadence.entry(((shown - t0) / p).round() as u32).or_default() += 1;
                 }
@@ -1870,11 +1816,6 @@ fn trace() -> bool {
     *T.get_or_init(|| std::env::var("STUDIO_PREVIEW_TRACE").is_ok_and(|v| !v.is_empty() && v != "0"))
 }
 
-#[link(name = "QuartzCore", kind = "framework")]
-extern "C" {
-    fn CACurrentMediaTime() -> f64;
-}
-
 fn iso8601(secs: u64) -> String {
     // civil from days (Howard Hinnant's algorithm), UTC
     let (days, rem) = ((secs / 86400) as i64, secs % 86400);
@@ -1975,16 +1916,5 @@ impl PlayRun {
             }
         }
         self.drops.push((frame, n));
-    }
-}
-
-/// STUDIO_PREVIEW_SLOW_DRAW=<ms>: each frame drawn live (not from the render cache) takes a random 0–2× this much
-/// longer, to see what heavy frames do on purpose.
-fn test_slow_draw(cached: bool) {
-    static SLOW: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    let slow =
-        *SLOW.get_or_init(|| std::env::var("STUDIO_PREVIEW_SLOW_DRAW").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
-    if slow > 0 && !cached {
-        std::thread::sleep(Duration::from_micros(crate::cache::chance(slow * 2000)));
     }
 }

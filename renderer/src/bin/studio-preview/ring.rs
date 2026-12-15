@@ -18,6 +18,7 @@ pub const RING: usize = 8;
 /// How long before a frame's refresh the presenter hands it over.
 const LEAD_S: f64 = 0.045;
 
+#[link(name = "QuartzCore", kind = "framework")]
 extern "C" {
     fn CACurrentMediaTime() -> f64;
 }

@@ -173,41 +173,32 @@ playhead (the word being said in brackets), and what the compile is doing.
   ready, 0.3 s)`), and play goes on by itself once 12 frames from there are ready. Play also starts that way when
   the frames ahead are not ready. Paused, a frame not decoded yet is marked on the picture itself ("not this frame
   yet") while a neighbour stands in.
-- **A ring of finished frames** (`src/bin/studio-preview/ring.rs`). While playing, the event loop draws each frame
-  and the window round it ahead of the clock into one of 8 window-size textures (267 ms at 30 fps), and a presenter
-  thread copies each into the layer's drawable when its time comes and asks for it at a refresh
-  (`presentDrawable:atTime:`): the last frame's refresh plus its share (4 at 30 fps on 120 Hz), so the cadence
-  stays even although the sound clock's estimate steps with each audio buffer (it is smoothed; the presenter
-  follows the clock again only when it drifts 3/4 of a refresh). A stall of the event loop or a slow frame shorter
-  than the ring is absorbed. With a second preview playing on the same GPU, 894 of 896 frames stayed exactly 4
-  refreshes (873 of 898 without the ring, with holds up to 95 ms, Glass). `STUDIO_PREVIEW_RING=0` presents from
-  the event loop as before. Paused, scrubbing and buffering draw straight to the window. The presenter thread runs
-  at user-interactive priority, ahead of the decoders' threads.
+- **A ring of finished frames** (`src/bin/studio-preview/ring.rs`): the only way a playing frame reaches the
+  screen. The event loop draws each frame and the window round it ahead of the clock into one of 8 window-size
+  textures (267 ms at 30 fps); a presenter thread (user-interactive priority) asks for each at a refresh
+  (`presentDrawable:atTime:`): the last frame's refresh plus its share (4 at 30 fps on 120 Hz), so the cadence stays
+  even although the sound clock's estimate steps with each audio buffer (it is smoothed; the presenter follows the
+  clock again only when it drifts 3/4 of a refresh). A stall shorter than the ring is absorbed. Paused, scrubbing
+  and buffering draw straight to the window.
 - **A render cache** (`src/bin/studio-preview/cache.rs`, `--cache on|off`, on by default). A worker renders the
   composition a second at a time with `studio-render` itself (the export's renderer and the original sources, not
-  the proxies) at background priority (`taskpolicy -b`), into `<out-dir>/preview-cache/<hash>.mp4` (H.264 from the
-  hardware encoder, at the preview's size). It starts at the playhead (two seconds ahead of it while playing), goes on
-  to the end and wraps, playing or paused. A segment's name hashes everything its pixels come from: the list's
-  header, its frames' lines, the size and modified time of every file they read, the scale and the studio-render
-  binary. So an edit renders again only the seconds it touched: a two-frame patch renders one second (1.2 s) and keeps
-  the other 86 of the short. The player draws a rendered second from its file: its frames become one picture
-  filling the frame, decoded like any source, for the playhead's second, the one before and the 6 after (a decoder
-  each). Every other frame is drawn live as before, so nothing waits on the cache. The timeline's top edge is the
-  render bar, as Resolve's: blue rendered, dark red not yet, light blue rendering now. The readout says `rendered
-  N/M s (rendering m:ss)`. A 1-second segment renders in about 0.7 s at background priority on the M5 Pro, so a cold
-  short is cached about as fast as it plays. Playing the whole short from the cache: Glass stale 0, held 0, skipped 0,
-  the player's own GPU 5% (7% live). Files past 4 GB are removed, oldest first, at startup (never the list's own).
-  A second studio-render fails on is drawn live, marked red, and tried again (up to 3 times) once the rest is
-  rendered. Test hooks: `STUDIO_PREVIEW_SLOW_DRAW=<ms>` makes each frame drawn live take a random 0–2× that long
-  (heavy frames: with 40, live drawing drops 200 of 900 frames; from the cache, none);
-  `STUDIO_PREVIEW_CACHE_CHAOS=<percent>` kills that share of segment renders part way and starts each 0–2 s late.
-  Measured limits: a rehash (each patch, on the event loop) is 4 ms for the 87 s short and 161 ms for an hour; at
-  `--scale 2` (2160×3840) a segment takes 1.4 s, so a cold cache falls behind playback there and live drawing
-  covers.
+  the proxies) at background priority (`taskpolicy -b`) into `<out-dir>/preview-cache/<hash>.mp4` (hardware H.264 at
+  the preview's size), from the playhead (two seconds ahead while playing) to the end, then from the start. A
+  segment's name hashes everything its pixels come from: the list's header, its frames' lines, the size and modified
+  time of every file they read, the scale and the studio-render binary, so an edit renders again only the seconds it
+  touched. The playhead's second, the one before and the 6 after are drawn from their files when rendered (their
+  frames become one picture filling the frame, decoded like any source); every other frame is drawn live, so nothing
+  waits on the cache. A second studio-render fails on is drawn live and tried again (up to 3 times) once the rest is
+  rendered. The timeline's top edge is the render bar, as Resolve's: blue rendered, dark red not yet, light blue
+  rendering now, bright red failed; the readout says `rendered N/M s (rendering m:ss)`. Files past 4 GB are removed,
+  oldest first, at startup (never the list's own).
 - **The state, at a glance.** The readout starts with a dot and a word: green PLAYING (in real time), red PLAYING
   (dropping frames, for a second after a drop), amber BUFFERING, grey PAUSED; then the playhead and how many
   seconds from it are ready (decoded in a row). The timeline shows the same ready stretch, lighter, from the
-  playhead on. `STUDIO_PREVIEW_SLOW_DECODE=<ms>` slows each decoded frame, to see a stall on purpose.
+  playhead on.
+- **Trouble on purpose** (`src/bin/studio-preview/testhooks.rs`): `STUDIO_PREVIEW_SLOW_DECODE`, `_SLOW_DRAW` and
+  `_CACHE_CHAOS` slow decoding, slow live drawing and kill cache renders, to see buffering, drops and the cache's
+  failures. What they showed: [performance-baselines.md § The preview under stress](../docs/performance-baselines.md).
 - **Decoding is in the process** (`csrc/previewdec.c`, libavcodec; linked into `studio-preview` only, so it needs
   ffmpeg's libraries and `pkg-config` to build). A process per seek, as the export reads, is too slow to scrub. A
   decoder thread per source keeps the frames around the playhead and reads ahead while playing; frames are picked

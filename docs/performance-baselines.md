@@ -98,3 +98,29 @@ Times are wall clock for the whole command. "skip" has its reason in that run's 
 - **The render box** (`just box`, [render-box/README.md](../render-box/README.md)) is a 96-core Linux EC2 machine that
   renders with Remotion. The bench has not been run there: it reads the machine with macOS tools, and Vision and the
   native preview are macOS only, so those cases would skip.
+
+## The preview under stress
+
+Measured on the Apple M5 Pro (2026-12-14) with the native preview on `temporal-short-d-noplug` (87 s, 1080×1920),
+judged by Glass (`scripts/glass/check`). Glass's own frame times jitter by ±5 ms; the exact cadence is the
+presenter's `presentedTime`.
+
+- **The ring.** Playing the whole short: 2,562 of 2,578 frames exactly 4 refreshes at 120 Hz. With a second preview
+  playing on the same GPU, 894 of 896 frames stayed even (873 of 898 when frames were presented from the event loop,
+  with holds up to 95 ms).
+- **The render cache.** A 1-second segment renders in about 0.7 s at background priority, so a cold short is
+  cached about as fast as it plays. The whole short played from the cache: stale, held, skipped and dropped 0; the
+  player's own GPU 5% (7% live). A two-frame patch renders one second again (1.2 s) and keeps the other 86.
+- **Heavy frames** (`STUDIO_PREVIEW_SLOW_DRAW=40`: live frames take 0–80 ms): live, 200 of 900 frames dropped and
+  holds up to 122 ms; from a warm cache, none; from a cold one, none (the worker kept about 2 s ahead), but with
+  little margin.
+- **4K** (`--scale 2`, 2160×3840): a segment takes 1.4 s, so a cold cache falls behind and live drawing covers;
+  cold and warm, Glass held, skipped and stale 0. Cached frames' worst draw 5.6 ms (44 ms live).
+- **An hour-long list** (3,615 segments): startup 1 s; a rehash (each patch, on the event loop) 161 ms, 4 ms for the
+  short; memory 3.5 GB, the list held in memory, not the cache (+60 MB).
+- **Failures** (`STUDIO_PREVIEW_CACHE_CHAOS=30–40`, plus 40 random seeks, plays and steps): no crash, no stale
+  frame; killed seconds are drawn live and all are rendered on retry.
+- **Picture.** A cached frame against a lossless render of it: SSIM 0.981, PSNR 39.5 dB at 1080×1920 (fine texture a
+  little softer at 4× zoom; captions clean); 0.991 and 46.8 dB at 4K. The hardware encoder gives less than the rate
+  `encode.rs` asks of it (about 7.5 of 12 Mb/s at 1080×1920, 6 of 50 at 4K): `--encoder vt` exports too.
+

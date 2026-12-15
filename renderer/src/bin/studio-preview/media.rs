@@ -346,13 +346,7 @@ fn step(
     alpha: c_int,
 ) -> bool {
     finish(sh, wake, prev.take(), Next::At(pts));
-    // STUDIO_PREVIEW_SLOW_DECODE=<ms>: each decoded frame takes this much longer (to see a stall, buffering, on purpose)
-    static SLOW: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    let slow = *SLOW
-        .get_or_init(|| std::env::var("STUDIO_PREVIEW_SLOW_DECODE").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
-    if slow > 0 {
-        std::thread::sleep(std::time::Duration::from_millis(slow));
-    }
+    crate::testhooks::slow_decode();
     let (useful, quit) = {
         let mut g = sh.0.lock().unwrap();
         g.stats.decoded += 1;

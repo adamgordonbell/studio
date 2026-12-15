@@ -119,18 +119,19 @@ impl Ring {
         self.sh.1.notify_all();
     }
     /// Stop presenting and empty the ring; returns once the presenter has handed back what it held, so the event
-    /// loop can use the layer itself. The last index shown is returned.
-    pub fn stop(&self) -> Option<usize> {
+    /// loop can use the layer itself. Returns the last index shown and how many drawn frames were never shown.
+    pub fn stop(&self) -> (Option<usize>, u64) {
         let mut g = self.sh.0.lock().unwrap();
         g.anchor = None;
         g.last = None;
         while g.busy {
             g = self.sh.1.wait_timeout(g, Duration::from_millis(5)).unwrap().0;
         }
+        let unshown = g.slots.iter().filter(|s| matches!(s, State::Ready(..))).count() as u64;
         for s in g.slots.iter_mut() {
             *s = State::Free;
         }
-        g.presented.take()
+        (g.presented.take(), unshown)
     }
     pub fn take_dropped(&self) -> Vec<u32> {
         std::mem::take(&mut self.sh.0.lock().unwrap().dropped)

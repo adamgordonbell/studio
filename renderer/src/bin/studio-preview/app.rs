@@ -688,7 +688,10 @@ impl App {
     /// Stop the presenter and empty the ring: the playhead goes back to the frame on screen, drawn again there.
     fn stop_ring(&mut self) {
         let Some(r) = &self.ring else { return };
-        if let Some(shown) = r.stop() {
+        let (shown, unshown) = r.stop();
+        // drawn ahead but never shown: not counted as presented
+        self.stats.presented = self.stats.presented.saturating_sub(unshown);
+        if let Some(shown) = shown {
             self.cur = shown;
             self.redraw_shown = true;
         }

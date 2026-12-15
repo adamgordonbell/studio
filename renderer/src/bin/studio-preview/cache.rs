@@ -40,6 +40,7 @@ struct Job {
     child: Child,
     tmp: PathBuf,
     t0: Instant,
+    doomed_checked: bool,
 }
 
 pub struct Cache {
@@ -54,10 +55,14 @@ pub struct Cache {
     hashes: Vec<u64>,
     pub segs: Vec<Seg>,
     job: Option<Job>,
-    failed: HashSet<u64>,
+    /// studio-render failed on these hashes, this many times: tried again when nothing else is left, up to 3
+    failed: HashMap<u64, u32>,
     /// seconds of wall time a segment takes to render, smoothed
     pub render_s: f64,
     pub rendered: u64,
+    /// the last rehash, ms
+    pub rehash_ms: f64,
+    hold: Option<Instant>,
 }
 
 fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
@@ -102,9 +107,11 @@ impl Cache {
             hashes: vec![],
             segs: vec![],
             job: None,
-            failed: HashSet::new(),
+            failed: HashMap::new(),
             render_s: 0.0,
             rendered: 0,
+            rehash_ms: 0.0,
+            hold: None,
         })
     }
 
@@ -132,6 +139,7 @@ impl Cache {
     /// Hash every segment of the list again (after a load, a reload or a patch) and see which are on disk. A job
     /// for a hash the list no longer has is stopped. `path_of` resolves a src to the file the export reads.
     pub fn rehash(&mut self, list: &List, path_of: impl Fn(&str) -> String) {
+        let t_rehash = Instant::now();
         self.seg_len = (list.header.fps * SEG_S).round().max(1.0) as usize;
         let n = list.lines.len();
         let count = n.div_ceil(self.seg_len);
@@ -184,7 +192,7 @@ impl Cache {
                     Seg::Ready
                 } else if self.job.as_ref().is_some_and(|j| j.hash == h) {
                     Seg::Rendering
-                } else if self.failed.contains(&h) {
+                } else if self.failed.contains_key(&h) {
                     Seg::Failed
                 } else {
                     Seg::Missing
@@ -194,6 +202,7 @@ impl Cache {
         if let Some(j) = &mut self.job {
             j.seg = self.hashes.iter().position(|h| *h == j.hash).unwrap_or(j.seg);
         }
+        self.rehash_ms = t_rehash.elapsed().as_secs_f64() * 1e3;
     }
 
     /// Remove the oldest segment files past KEEP_BYTES, but none the list uses now.
@@ -224,6 +233,12 @@ impl Cache {
     pub fn poll(&mut self, list: &List, from: usize) -> Option<usize> {
         let mut done = None;
         if let Some(j) = &mut self.job {
+            if chaos() > 0 && !j.doomed_checked && j.t0.elapsed().as_secs_f64() > 0.2 {
+                j.doomed_checked = true;
+                if chance(100) < chaos() {
+                    let _ = j.child.kill();
+                }
+            }
             match j.child.try_wait() {
                 Ok(None) => return None,
                 Ok(Some(st)) => {
@@ -246,7 +261,7 @@ impl Cache {
                         }
                         let err = err.trim().lines().last().unwrap_or("").to_string();
                         eprintln!("⚠ preview cache: second {} did not render ({st}): {err}", j.seg);
-                        self.failed.insert(j.hash);
+                        *self.failed.entry(j.hash).or_insert(0) += 1;
                         if at {
                             self.segs[j.seg] = Seg::Failed;
                         }
@@ -262,7 +277,20 @@ impl Cache {
             return done;
         }
         let from = from.min(count - 1);
-        let next = (from..count).chain(0..from).find(|k| self.segs[*k] == Seg::Missing);
+        if chaos() > 0 {
+            if self.hold.is_none() {
+                self.hold = Some(Instant::now() + std::time::Duration::from_millis(chance(2000)));
+            }
+            if self.hold.is_some_and(|t| Instant::now() < t) {
+                return done;
+            }
+            self.hold = None;
+        }
+        let order = || (from..count).chain(0..from);
+        let next = order().find(|k| self.segs[*k] == Seg::Missing).or_else(|| {
+            // a failure may have been passing (a crash, the GPU taken away): once all else is rendered, again
+            order().find(|k| self.segs[*k] == Seg::Failed && self.failed.get(&self.hashes[*k]).is_some_and(|n| *n < 3))
+        });
         if let Some(k) = next {
             match self.spawn(list, k) {
                 Ok(j) => {
@@ -271,7 +299,7 @@ impl Cache {
                 }
                 Err(e) => {
                     eprintln!("⚠ preview cache: could not start studio-render ({e:#})");
-                    self.failed.insert(self.hashes[k]);
+                    *self.failed.entry(self.hashes[k]).or_insert(0) += 1;
                     self.segs[k] = Seg::Failed;
                 }
             }
@@ -307,7 +335,7 @@ impl Cache {
         std::thread::spawn(move || {
             let _ = stdin.write_all(body.as_bytes());
         });
-        Ok(Job { seg: k, hash, child, tmp, t0: Instant::now() })
+        Ok(Job { seg: k, hash, child, tmp, t0: Instant::now(), doomed_checked: false })
     }
 
     /// The frame drawn for index `i` of segment `k`: the segment's picture at its place, filling the frame.
@@ -339,4 +367,27 @@ impl Drop for Cache {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// A pseudo-random number below `n` (test hooks only).
+pub fn chance(n: u64) -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static S: AtomicU64 = AtomicU64::new(0x9e3779b97f4a7c15);
+    let mut x = S.load(Ordering::Relaxed) ^ Instant::now().elapsed().as_nanos() as u64;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    S.store(x, Ordering::Relaxed);
+    if n == 0 {
+        0
+    } else {
+        x % n
+    }
+}
+
+/// STUDIO_PREVIEW_CACHE_CHAOS=<percent>: that share of segment renders is killed part way (as a crash would end it),
+/// and every render starts 0–2 s late, to see the cache's failures on purpose.
+fn chaos() -> u64 {
+    static C: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *C.get_or_init(|| std::env::var("STUDIO_PREVIEW_CACHE_CHAOS").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
 }

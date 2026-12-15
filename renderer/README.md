@@ -197,6 +197,13 @@ playhead (the word being said in brackets), and what the compile is doing.
   N/M s (rendering m:ss)`. A 1-second segment renders in about 0.7 s at background priority on the M5 Pro, so a cold
   short is cached about as fast as it plays. Playing the whole short from the cache: Glass stale 0, held 0, skipped 0,
   the player's own GPU 5% (7% live). Files past 4 GB are removed, oldest first, at startup (never the list's own).
+  A second studio-render fails on is drawn live, marked red, and tried again (up to 3 times) once the rest is
+  rendered. Test hooks: `STUDIO_PREVIEW_SLOW_DRAW=<ms>` makes each frame drawn live take a random 0–2× that long
+  (heavy frames: with 40, live drawing drops 200 of 900 frames; from the cache, none);
+  `STUDIO_PREVIEW_CACHE_CHAOS=<percent>` kills that share of segment renders part way and starts each 0–2 s late.
+  Measured limits: a rehash (each patch, on the event loop) is 4 ms for the 87 s short and 161 ms for an hour; at
+  `--scale 2` (2160×3840) a segment takes 1.4 s, so a cold cache falls behind playback there and live drawing
+  covers.
 - **The state, at a glance.** The readout starts with a dot and a word: green PLAYING (in real time), red PLAYING
   (dropping frames, for a second after a drop), amber BUFFERING, grey PAUSED; then the playhead and how many
   seconds from it are ready (decoded in a row). The timeline shows the same ready stretch, lighter, from the

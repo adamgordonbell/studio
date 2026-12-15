@@ -1492,6 +1492,7 @@ impl App {
     /// frame is not decoded yet (it shows the nearest one it has meanwhile).
     fn render(&mut self) -> bool {
         let fi = self.cur;
+        test_slow_draw(self.list.originals.contains_key(&fi));
         let n_ops = self.list.frames[fi].ops.len();
         let mut images: Vec<Option<Image>> = Vec::with_capacity(n_ops);
         let mut mattes: Vec<Option<Image>> = vec![None; n_ops];
@@ -1974,5 +1975,16 @@ impl PlayRun {
             }
         }
         self.drops.push((frame, n));
+    }
+}
+
+/// STUDIO_PREVIEW_SLOW_DRAW=<ms>: each frame drawn live (not from the render cache) takes a random 0–2× this much
+/// longer, to see what heavy frames do on purpose.
+fn test_slow_draw(cached: bool) {
+    static SLOW: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let slow =
+        *SLOW.get_or_init(|| std::env::var("STUDIO_PREVIEW_SLOW_DRAW").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
+    if slow > 0 && !cached {
+        std::thread::sleep(Duration::from_micros(crate::cache::chance(slow * 2000)));
     }
 }

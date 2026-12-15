@@ -133,7 +133,7 @@ pub fn report(app: &App) -> serde_json::Value {
             // where the audio clock was, relative to the start of the frame on screen, when it was presented
             "clockIntoFrameMs": summary(&s.after_off), "clockInsideShownFrame": r1(100.0 * inside as f64 / s.after_off.len().max(1) as f64),
         },
-        "cache": app.cache.as_ref().map(|c| serde_json::json!({"segments": c.segs.len(), "ready": c.ready_count(), "rendered": c.rendered, "renderS": r1(c.render_s), "rendering": c.rendering(), "missing": c.segs.iter().enumerate().filter(|(_, s)| **s != crate::cache::Seg::Ready).map(|(k, _)| k).collect::<Vec<_>>()})),
+        "cache": app.cache.as_ref().map(|c| serde_json::json!({"segments": c.segs.len(), "ready": c.ready_count(), "rendered": c.rendered, "renderS": r1(c.render_s), "rehashMs": r1(c.rehash_ms), "failed": c.segs.iter().filter(|s| **s == crate::cache::Seg::Failed).count(), "rendering": c.rendering(), "missing": c.segs.iter().enumerate().filter(|(_, s)| **s != crate::cache::Seg::Ready).map(|(k, _)| k).collect::<Vec<_>>()})),
         "screen": {"lateOnScreen": s.late_screen, "lagMs": summary(&s.screen_lag_ms), "cadence": s.cadence, "refreshMs": r1(app.refresh * 1e3)},
         "gpu": {"utilPct": summary(&s.gpu_util), "ownPct": summary(&s.gpu_own), "min": r1(s.gpu_util.iter().copied().fold(f64::NAN, f64::min))},
         "ahead": {"runs": app.ahead.stats.runs, "passes": app.ahead.stats.passes, "cpuMs": r1(app.ahead.stats.cpu_ms),

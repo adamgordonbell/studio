@@ -33,8 +33,21 @@ pub const BAR: f64 = 54.0;
 const AHEAD_PLAY: usize = 24;
 /// A backward step that misses the cache decodes this many frames before it too, so the next steps hit.
 const BACK_FILL: usize = 12;
-/// Playing and behind: how far ahead of the clock to aim the decoders.
-const CATCH_UP: usize = 12;
+/// Buffering (the frame due is not decoded): play on once this many frames from it are ready (or the rest of the
+/// list is), so a stall is one wait, not a stutter of them.
+const RESUME_AHEAD: usize = 12;
+/// How far ahead of the playhead the ready-ahead bar looks.
+pub const READY_LOOK: usize = 240;
+
+/// Playing, but waiting on purpose: the frame due (`at`) is not decoded, so the sound is paused and the last frame
+/// stays, under the buffering mark, until RESUME_AHEAD frames from `at` are ready. Never a stand-in picture.
+pub struct Buffering {
+    pub at: usize,
+    pub since: Instant,
+    pub ready: usize,
+    pub need: usize,
+    pub drawn: Instant,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
@@ -134,6 +147,10 @@ pub struct App {
     pub cur: usize,
     /// the frame on screen and whether every picture in it was the frame asked for
     pub shown: Option<(usize, bool)>,
+    /// the frame being put on screen now: every picture in it the frame asked for (the window marks it when not)
+    pub drawing_exact: bool,
+    /// paused: the frame the decoders were last aimed ahead of
+    idle_planned: Option<usize>,
     pub dirty: bool,
     pub woke: bool,
     pub quit: bool,
@@ -142,8 +159,10 @@ pub struct App {
     pub cmd: bool,
     pub dragging: bool,
     pub drag_to: Option<usize>,
-    lead_until: usize,
-    stale_run: u32,
+    /// playing and waiting for frames (see Buffering)
+    pub buffering: Option<Buffering>,
+    /// the last frame dropped while playing (the state dot is red for a second after)
+    pub last_drop: Option<Instant>,
     /// this play run, for the line logged when it stops (see `log_play_run`)
     run: PlayRun,
     last_grain: Instant,
@@ -219,6 +238,8 @@ impl App {
             playing: false,
             cur: 0,
             shown: None,
+            drawing_exact: true,
+            idle_planned: None,
             dirty: true,
             woke: false,
             quit: false,
@@ -227,8 +248,8 @@ impl App {
             cmd: false,
             dragging: false,
             drag_to: None,
-            lead_until: 0,
-            stale_run: 0,
+            buffering: None,
+            last_drop: None,
             run: PlayRun::default(),
             last_grain: Instant::now(),
             note: None,
@@ -533,7 +554,8 @@ impl App {
         let shown = self.stats.presented - r.presented0;
         let dropped = self.stats.dropped - r.dropped0;
         let stale = self.stats.stale - r.stale0;
-        let catch_ups = self.stats.catch_ups - r.catch_ups0;
+        let buffered = self.stats.buffered - r.buffered0;
+        let buffered_s = (self.stats.buffered_ms - r.buffered_ms0) / 1e3;
         let fps = if secs > 0.0 { shown as f64 / secs } else { 0.0 };
         let first = self.list.frames.get(r.from).map(|f| f.frame).unwrap_or(0);
         let last = self.list.frames.get(self.cur).map(|f| f.frame).unwrap_or(0);
@@ -570,7 +592,7 @@ impl App {
         );
         let late_screen = r.late_screen;
         eprintln!(
-            "▶ play f{first}–f{last} {secs:.1}s: {shown} shown ({fps:.1} fps), dropped {dropped}, late {stale}, late on screen {late_screen}, catch-ups {catch_ups}{gpu}{load}{at}"
+            "▶ play f{first}–f{last} {secs:.1}s: {shown} shown ({fps:.1} fps), dropped {dropped}, late {stale}, late on screen {late_screen}, buffered {buffered}× ({buffered_s:.1} s){gpu}{load}{at}"
         );
         self.run = PlayRun::default();
     }
@@ -578,6 +600,7 @@ impl App {
     pub fn toggle_play(&mut self) {
         if self.playing {
             self.playing = false;
+            self.end_buffering(false);
             self.audio.pause();
             self.stats.end_play();
             self.log_play_run();
@@ -586,14 +609,48 @@ impl App {
                 self.cur = 0;
             }
             self.pending = None;
-            self.lead_until = 0;
-            self.stale_run = 0;
             self.playing = true;
             self.stats.start_play();
             self.run = PlayRun::start(self.cur, &self.stats);
             self.trouble.clear();
             self.plan(self.cur..self.cur + AHEAD_PLAY);
-            self.audio.play(self.ms(self.cur));
+            // as a video site does: frames ready before the sound starts, or wait for them, visibly
+            let need = (self.len() - self.cur).min(RESUME_AHEAD);
+            if self.ready_ahead(self.cur, need) < need {
+                self.start_buffering(self.cur);
+            } else {
+                self.audio.play(self.ms(self.cur));
+            }
+        }
+        self.dirty = true;
+    }
+
+    /// Frames from `from` on that are decoded, in a row, up to `limit`.
+    pub fn ready_ahead(&self, from: usize, limit: usize) -> usize {
+        (from..(from + limit).min(self.len())).take_while(|&i| self.all_cached(i)).count()
+    }
+
+    /// The frame due, `at`, is not decoded: pause the sound and wait for it (and some after it) visibly.
+    fn start_buffering(&mut self, at: usize) {
+        self.audio.pause();
+        self.stats.buffered += 1;
+        self.plan(at..at + AHEAD_PLAY);
+        let need = (self.len() - at).min(RESUME_AHEAD);
+        self.buffering = Some(Buffering { at, since: Instant::now(), ready: 0, need, drawn: Instant::now() });
+        self.dirty = true;
+        if trace() {
+            eprintln!("· buffering at f{}", self.frame_no(at));
+        }
+    }
+
+    /// The wait is over (or play stopped): count it; `resume` plays on from the frame it waited for.
+    fn end_buffering(&mut self, resume: bool) {
+        let Some(b) = self.buffering.take() else { return };
+        self.stats.buffered_ms += b.since.elapsed().as_secs_f64() * 1e3;
+        if resume {
+            self.cur = b.at;
+            self.audio.play(self.ms(b.at));
+            self.last_present = None;
         }
         self.dirty = true;
     }
@@ -888,7 +945,7 @@ impl App {
         }
         self.warm_frames(idxs.iter().copied());
         if self.playing {
-            let from = self.cur.max(self.lead_until.min(self.len() - 1));
+            let from = self.cur;
             self.plan(from..from + AHEAD_PLAY);
         } else {
             self.plan(self.cur..self.cur + 8);
@@ -987,31 +1044,48 @@ impl App {
         }
         let mut pick_ms = 0.0;
         if self.playing {
-            // the clock is the sound: show the frame for what is being heard
-            pick_ms = self.audio.clock_ms();
-            let n = ((pick_ms + 1e-6) * self.fps() / 1e3).floor() as i64;
-            let idx = (n - self.list.frames[0].frame as i64).max(0) as usize;
-            if idx >= self.len() || !self.audio.playing() {
-                self.toggle_play();
-                self.cur = self.len() - 1;
-            } else if idx != self.cur {
-                if idx > self.cur + 1 {
-                    self.stats.dropped += (idx - self.cur - 1) as u64; // behind: skip, never stall the sound
-                    self.run.drop_at(self.list.frames[self.cur + 1].frame as u64, (idx - self.cur - 1) as u64);
-                    let at = self.list.frames[self.cur + 1].frame;
-                    self.note_trouble(at, (idx - self.cur - 1) as u64, 0);
+            if let Some(b) = &self.buffering {
+                let (at, need) = (b.at, b.need);
+                let ready = self.ready_ahead(at, need);
+                let redraw = self.buffering.as_ref().map(|b| b.ready != ready).unwrap_or(false);
+                if let Some(b) = &mut self.buffering {
+                    b.ready = ready;
                 }
-                self.cur = idx;
-                // behind three frames running: aim the decoders ahead of the clock and hold the picture until the
-                // clock gets there (chasing the clock from behind would restart them on every frame)
-                self.stale_run = if self.all_cached(idx) { 0 } else { self.stale_run + 1 };
-                if self.stale_run >= 3 && idx >= self.lead_until {
-                    self.lead_until = idx + CATCH_UP;
-                    self.stats.catch_ups += 1;
+                if ready >= need {
+                    self.end_buffering(true);
+                } else if redraw
+                    || self.buffering.as_ref().is_some_and(|b| b.drawn.elapsed() > Duration::from_millis(33))
+                {
+                    if let Some(b) = &mut self.buffering {
+                        b.drawn = Instant::now();
+                    }
+                    self.dirty = true; // the mark turns
                 }
-                let from = idx.max(self.lead_until.min(self.len() - 1));
-                self.plan(from..from + AHEAD_PLAY);
-                self.dirty = true;
+            } else {
+                // the clock is the sound: show the frame for what is being heard
+                pick_ms = self.audio.clock_ms();
+                let n = ((pick_ms + 1e-6) * self.fps() / 1e3).floor() as i64;
+                let idx = (n - self.list.frames[0].frame as i64).max(0) as usize;
+                if idx >= self.len() || !self.audio.playing() {
+                    self.toggle_play();
+                    self.cur = self.len() - 1;
+                } else if idx != self.cur {
+                    if !self.all_cached(idx) {
+                        // never a stand-in while playing: wait for the frame, visibly
+                        self.start_buffering(idx);
+                    } else {
+                        if idx > self.cur + 1 {
+                            self.stats.dropped += (idx - self.cur - 1) as u64; // behind: skip, never stall the sound
+                            self.run.drop_at(self.list.frames[self.cur + 1].frame as u64, (idx - self.cur - 1) as u64);
+                            let at = self.list.frames[self.cur + 1].frame;
+                            self.note_trouble(at, (idx - self.cur - 1) as u64, 0);
+                            self.last_drop = Some(Instant::now());
+                        }
+                        self.cur = idx;
+                        self.plan(idx..idx + AHEAD_PLAY);
+                        self.dirty = true;
+                    }
+                }
             }
         }
         let late = self.woke && self.shown.map(|(i, exact)| i != self.cur || !exact).unwrap_or(true);
@@ -1031,22 +1105,27 @@ impl App {
         if (self.dirty || late) && self.layer.is_some() {
             self.dirty = false;
             let t = Instant::now();
-            let exact = self.render();
+            // buffering: the last frame stays as it was drawn; only the window around it changes
+            let exact =
+                if self.buffering.is_some() { self.shown.map(|(_, e)| e).unwrap_or(false) } else { self.render() };
             self.r.backend.flush();
             let draw_ms = t.elapsed().as_secs_f64() * 1e3;
             let new_frame = self.shown.map(|(i, _)| i != self.cur).unwrap_or(true);
             // when the frame should be on screen, on the media clock its drawable reports in
-            let due = (self.playing && new_frame && !self.occluded && self.window_visible()).then(|| {
-                let ahead_s = (self.ms(self.cur) - self.audio.clock_ms()) / 1e3;
-                (self.frame_no(self.cur), unsafe { CACurrentMediaTime() } + ahead_s)
-            });
+            let due =
+                (self.playing && self.buffering.is_none() && new_frame && !self.occluded && self.window_visible())
+                    .then(|| {
+                        let ahead_s = (self.ms(self.cur) - self.audio.clock_ms()) / 1e3;
+                        (self.frame_no(self.cur), unsafe { CACurrentMediaTime() } + ahead_s)
+                    });
+            self.drawing_exact = exact;
             let t = Instant::now();
             self.present(due);
             let present_ms = t.elapsed().as_secs_f64() * 1e3;
             if trace() && self.playing && draw_ms + present_ms > 1e3 / self.fps() {
                 eprintln!("· f{} draw {draw_ms:.1} ms, present {present_ms:.1} ms", self.frame_no(self.cur));
             }
-            if self.playing && new_frame {
+            if self.playing && self.buffering.is_none() && new_frame {
                 let after = self.audio.clock_ms();
                 let start = self.ms(self.cur);
                 self.stats.frame(pick_ms - start, after - start, draw_ms, present_ms, exact, 1e3 / self.fps());
@@ -1092,6 +1171,12 @@ impl App {
             let now_ms = self.audio.clock_ms();
             Some(Instant::now() + Duration::from_secs_f64(((next_ms - now_ms) / 1e3).clamp(0.001, 0.008)))
         } else {
+            // paused on an exact frame: decode on ahead of it, so play starts without a wait (the ready-ahead bar grows)
+            if self.shown == Some((self.cur, true)) && self.idle_planned != Some(self.cur) && self.pending.is_none() {
+                self.idle_planned = Some(self.cur);
+                self.plan(self.cur..self.cur + AHEAD_PLAY);
+                self.dirty = true;
+            }
             let more = self.layer.is_some() && self.ahead_step(16, 6.0);
             // the files are polled even when nothing moves
             Some(Instant::now() + Duration::from_millis(if more || self.bench.is_some() { 4 } else { 100 }))
@@ -1523,7 +1608,8 @@ struct PlayRun {
     presented0: u64,
     dropped0: u64,
     stale0: u64,
-    catch_ups0: u64,
+    buffered0: u64,
+    buffered_ms0: f64,
     /// (first skipped composition frame, how many), merged when they run on
     drops: Vec<(u64, u64)>,
     /// frames that reached the screen more than a frame and a half late (or never)
@@ -1541,7 +1627,8 @@ impl PlayRun {
             presented0: s.presented,
             dropped0: s.dropped,
             stale0: s.stale,
-            catch_ups0: s.catch_ups,
+            buffered0: s.buffered,
+            buffered_ms0: s.buffered_ms,
             drops: Vec::new(),
             late_screen: 0,
             gpu: Vec::new(),

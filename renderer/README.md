@@ -167,7 +167,16 @@ playhead (the word being said in brackets), and what the compile is doing.
 
 - **The clock is the sound.** The composition's sound is mixed once by ffmpeg with the export's filter graph
   (`encode::audio_graph`) and played through CoreAudio; the frame shown is the one for the sample being heard.
-  When drawing falls behind, frames are dropped and the sound never waits.
+  When drawing falls behind, frames are dropped and the sound goes on. When a frame due is not *decoded*, the
+  player never draws a neighbouring picture in its place: it **buffers**, as a video site does: the sound pauses, the
+  picture dims under a turning amber mark that says what it waits for (`buffering: decoding 900 … (7 of 12 frames
+  ready, 0.3 s)`), and play goes on by itself once 12 frames from there are ready. Play also starts that way when
+  the frames ahead are not ready. Paused, a frame not decoded yet is marked on the picture itself ("not this frame
+  yet") while a neighbour stands in.
+- **The state, at a glance.** The readout starts with a dot and a word: green PLAYING (in real time), red PLAYING
+  (dropping frames, for a second after a drop), amber BUFFERING, grey PAUSED; then the playhead and how many
+  seconds from it are ready (decoded in a row). The timeline shows the same ready stretch, lighter, from the
+  playhead on. `STUDIO_PREVIEW_SLOW_DECODE=<ms>` slows each decoded frame, to see a stall on purpose.
 - **Decoding is in the process** (`csrc/previewdec.c`, libavcodec; linked into `studio-preview` only, so it needs
   ffmpeg's libraries and `pkg-config` to build). A process per seek, as the export reads, is too slow to scrub. A
   decoder thread per source keeps the frames around the playhead and reads ahead while playing; frames are picked
@@ -203,6 +212,10 @@ playhead (the word being said in brackets), and what the compile is doing.
   is under 25%, before anything drops. `STUDIO_PREVIEW_TRACE=1` logs each slow frame, each wait for a drawable, each
   frame late on screen and each long gap in the event loop. `--on-top` keeps the window above other apps' (with
   `--no-focus`: on screen without taking the keyboard).
+- **What reached the screen** is measured from outside by `scripts/glass` (README there): `--stamp` draws each
+  frame's number as a code Glass reads off the screen, and its report counts the cadence, held, skipped and stale
+  frames against the same frames drawn by `--dump-frames`. `just bench --only preview-screen` fails on any stale or
+  held frame.
 - **What the preview leaves out**, all of it (`QUALITY` in `src/render/draw-context.ts`): it reads the 1080p proxy
   where a full render reads the recording, and draws the person matte compile made (`.accurate` on Apple silicon, else `.balanced`) where a render
   under `STUDIO_MATTE_FINAL=accurate` makes a sharper one first. In the window, `--scale` draws at a fraction of the

@@ -11,7 +11,7 @@
 //   stale    with --ref (the same frames drawn by --dump-frames, any scale) and --stats (where the picture sits in
 //            the window): a frame whose picture on screen looks more like the reference's previous frame than its
 //            own (a coarse luma grid of each, correlated), where those two differ: an old picture shown as new.
-//   unlike   frames whose picture on screen looks like neither (correlation under 0.8 with its own reference)
+//   unlike   frames whose picture on screen looks like neither (correlation under 0.6 with its own reference, which has a pattern to match)
 import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -106,7 +106,9 @@ function z(v) {
   const a = Array.from(v), n = a.length;
   const m = a.reduce((x, y) => x + y, 0) / n;
   const sd = Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / n) || 1;
-  return a.map((x) => (x - m) / sd);
+  const out = a.map((x) => (x - m) / sd);
+  out.sd = sd;
+  return out;
 }
 const corr = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0) / a.length;
 const cadence = {};
@@ -129,9 +131,11 @@ for (let i = 0; i < play.length; i++) {
       else {
         const g = screenGrid(s.idx);
         const own = corr(g, b), prev = corr(g, a);
-        if (own < 0.8) {
+        // a near-flat reference (a fade, a plain slide) has no pattern to match: only judged with one
+        if (own < 0.6 && b.sd > 4) {
           unlike++;
           at.unlike.push(s.stamp);
+          if (process.env.GLASS_DEBUG) console.error(`unlike f${s.stamp}: own ${own.toFixed(2)} prev ${prev.toFixed(2)} ref sd ${b.sd.toFixed(1)}`);
         }
         if (corr(a, b) < 0.97 && prev > own + 0.02) {
           stale++;

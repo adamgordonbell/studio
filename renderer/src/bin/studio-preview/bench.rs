@@ -20,7 +20,9 @@ pub struct Stats {
     pub dropped: u64,
     /// presented with a picture older than asked (its decode was late)
     pub stale: u64,
-    pub catch_ups: u64,
+    /// play stopped to wait for frames (app.rs Buffering), and for how long in all
+    pub buffered: u64,
+    pub buffered_ms: f64,
     /// per presented frame while playing: the clock at the pick and after presenting, ms from the frame's start
     pub pick_off: Vec<f64>,
     pub after_off: Vec<f64>,
@@ -122,7 +124,7 @@ pub fn report(app: &App) -> serde_json::Value {
         "bar": crate::app::BAR, "startupMs": r1(s.startup_ms), "warmMs": r1(s.warm_ms), "warmKinds": s.warm_kinds,
         "audioReadyMs": r1(s.audio_ready_ms), "audioDevice": app.audio.device, "outputLatencyMs": r1(app.audio.latency_ms()),
         "play": {
-            "seconds": r1(s.played_s()), "presented": s.presented, "dropped": s.dropped, "stale": s.stale, "catchUps": s.catch_ups,
+            "seconds": r1(s.played_s()), "presented": s.presented, "dropped": s.dropped, "stale": s.stale, "buffered": s.buffered, "bufferedMs": r1(s.buffered_ms),
             "fps": r1(s.presented as f64 / s.played_s().max(1e-3)),
             "intervalMs": summary(&s.intervals), "drawMs": summary(&s.draw_ms), "presentMs": summary(&s.present_ms),
             "uploadMs": summary(&s.upload_ms),

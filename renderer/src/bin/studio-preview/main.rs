@@ -28,7 +28,7 @@ fn main() {
 const USAGE: &str =
     "studio-preview --drawlist <file.jsonl> --public <dir> [--out-dir <dir>] [--timeline <timeline.json>]
                [--status <file>] [--proxies <map.json>] [--fonts <dir>] [--scale <k>] [--width <points>]
-               [--volume 0..1] [--threads n] [--title <text>] [--no-focus] [--on-top] [--script <commands>]
+               [--volume 0..1] [--threads n] [--title <text>] [--no-focus] [--on-top] [--stamp] [--script <commands>]
                [--dump-frames <a,b,c> --png-dir <dir>]
 
   --drawlist  the whole composition's draw list (tsx src/compositor/cli.ts); reloaded when it changes
@@ -39,6 +39,8 @@ const USAGE: &str =
   --proxies   JSON {src: file}: decode these files in place of the list's (smaller preview proxies)
   --scale     draw at this fraction of the composition's size (default 1: what the export draws)
   --on-top    keep the window above other apps' windows (with --no-focus: on screen without taking the keyboard)
+  --stamp     draw each frame's number as a code at the window's bottom right, for scripts/glass to read off the
+              screen (which frame was shown, for how long)
   --script    a scripted session for measuring (bench.rs), e.g. \"wait 2000; play; wait 10000; stats s.json; quit\"
   --dump-frames  no window: draw these composition frames as the window draws them and save them to --png-dir as
               frame-NNNNNN.png (studio-render --png-dir's names), then exit
@@ -136,7 +138,8 @@ mod mac {
     struct Args(Vec<String>);
     impl Args {
         fn get(&self, k: &str) -> Option<&str> {
-            self.0.iter().position(|a| a == k).and_then(|i| self.0.get(i + 1)).map(|s| s.as_str())
+            // the last one given wins: a wrapper (the bench's) can add flags after its caller's
+            self.0.iter().rposition(|a| a == k).and_then(|i| self.0.get(i + 1)).map(|s| s.as_str())
         }
         fn has(&self, k: &str) -> bool {
             self.0.iter().any(|a| a == k)
@@ -194,6 +197,7 @@ mod mac {
             volume: a.num("--volume", 1.0)? as f32,
             threads: a.num("--threads", 0.0)? as i32,
             title: a.get("--title").unwrap_or("Studio preview").to_string(),
+            stamp: a.has("--stamp"),
         };
         let dump = a.get("--dump-frames").map(|v| {
             v.split(',')

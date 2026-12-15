@@ -117,7 +117,9 @@ pub fn report(app: &App) -> serde_json::Value {
     let mut load = [0f64; 3];
     unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
     serde_json::json!({
-        "frames": app.len(), "startupMs": r1(s.startup_ms), "warmMs": r1(s.warm_ms), "warmKinds": s.warm_kinds,
+        "frames": app.len(), "fps": app.fps(),
+        "size": [app.list.header.width, app.list.header.height], "window": [app.win_px.0 as f64 / app.scale, app.win_px.1 as f64 / app.scale],
+        "bar": crate::app::BAR, "startupMs": r1(s.startup_ms), "warmMs": r1(s.warm_ms), "warmKinds": s.warm_kinds,
         "audioReadyMs": r1(s.audio_ready_ms), "audioDevice": app.audio.device, "outputLatencyMs": r1(app.audio.latency_ms()),
         "play": {
             "seconds": r1(s.played_s()), "presented": s.presented, "dropped": s.dropped, "stale": s.stale, "catchUps": s.catch_ups,

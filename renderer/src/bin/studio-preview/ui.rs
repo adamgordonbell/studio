@@ -112,6 +112,39 @@ pub fn draw(canvas: &Canvas, frame: &Image, app: &App) {
         let t = format!("GPU busy (other apps) {:.0}%", g.util);
         pill(canvas, app, &t, (w - pad, pad), true, 0xe0d08a00);
     }
+    if app.cfg.stamp {
+        stamp(canvas, app, f);
+    }
+}
+
+/// `--stamp`: the composition frame number at the window's bottom right, for scripts/glass to read off the screen.
+/// STAMP_CELLS cells of STAMP_CELL points, left to right: white, black (the guards), the number's 16 bits (white
+/// is 1, the high bit first), and a parity cell (white when the bits hold an odd count of ones). It ends
+/// STAMP_RIGHT points from the right edge and STAMP_BOTTOM from the bottom (clear of the window's rounded corner).
+pub const STAMP_CELLS: usize = 19;
+pub const STAMP_CELL: (f32, f32) = (6.0, 8.0);
+pub const STAMP_RIGHT: f32 = 16.0;
+pub const STAMP_BOTTOM: f32 = 2.0;
+
+fn stamp(canvas: &Canvas, app: &App, frame: u32) {
+    let s = app.scale as f32;
+    let (w, h) = (app.win_px.0 as f32, app.win_px.1 as f32);
+    let (cw, ch) = (STAMP_CELL.0 * s, STAMP_CELL.1 * s);
+    let x0 = w - STAMP_RIGHT * s - STAMP_CELLS as f32 * cw;
+    let y0 = h - STAMP_BOTTOM * s - ch;
+    let v = frame & 0xffff;
+    let mut cells = vec![true, false];
+    cells.extend((0..16).rev().map(|b| v >> b & 1 == 1));
+    cells.push(v.count_ones() % 2 == 1);
+    // a margin of black round it, so the text under it is no part of a cell
+    canvas.draw_rect(
+        Rect::from_xywh(x0 - 4.0 * s, y0 - 2.0 * s, STAMP_CELLS as f32 * cw + 8.0 * s, ch + 4.0 * s),
+        &fill(0xff000000),
+    );
+    for (i, on) in cells.iter().enumerate() {
+        let r = Rect::from_xywh(x0 + i as f32 * cw, y0, cw, ch);
+        canvas.draw_rect(r, &fill(if *on { 0xffffffff } else { 0xff000000 }));
+    }
 }
 
 /// A label on a coloured rounded box: `at` is its bottom-left corner, or with `right_top` its top-right one.

@@ -44,6 +44,7 @@ case. A case whose example, footage or tool is missing is skipped with the reaso
 | `render-range` | `--range 12-16` into that 4K render | A splice: the range widened to keyframes, the rest stream-copied |
 | `render-changed` | One type block's words edited, then `--changed` | What one edit costs after a render |
 | `preview-play` | The native preview window, scripted (`studio-preview --script`): 10 s of playback of kubecon-type, frames shown and dropped, draw time | Whether the preview keeps real time. Needs a logged-in GUI session; a window opens without focus |
+| `preview-screen` | The preview window from 24 s to the end of kubecon-type, across its cut, read off the screen: the window stamps each frame's number (`--stamp`), `scripts/glass` records what the window server shows, and `--dump-frames` draws the same frames as the reference (`scripts/glass/report.mjs`) | Whether what reaches the screen is smooth and right: refreshes per frame (cadence), frames held, skipped, and **stale** (an old picture shown as a new frame). Fails on any stale, unlike or held frame. Needs Glass.app with Screen Recording (`scripts/glass/build.sh`) |
 | `headroom` | `prep headroom` on 3 s of the 4K take (`--range 10-13`) | Vision at 1920 wide, the cap drawn at 4K, the HEVC encode |
 | `grade` | `motion grade` on the 4K take, measure only | The lightgrade sampling |
 | `lipsync` | `motion lipsync` on the 4K take, measure only | Mouth tracking and the cross-correlation |

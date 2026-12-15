@@ -1,0 +1,27 @@
+#!/bin/bash
+# Play a stretch of a preview and judge it by what reached the screen:
+#   scripts/glass/check <out-dir> <from-frame> <seconds> -- <studio-preview> <its args…>
+# Runs the preview (--stamp, silent, on top, no focus) from <from-frame> for <seconds>, records it with Glass,
+# draws the same frames one by one at a quarter size (--dump-frames) as the reference, and writes report.mjs's
+# verdict to <out-dir>/screen.txt and .json. The reference is kept in <out-dir>/ref and reused while its frames match.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+out=$1 from=$2 secs=$3
+shift 3
+[ "$1" = "--" ] && shift
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+title="glass-check-$$"
+"$@" --title "$title" --stamp --volume 0 --on-top --no-focus \
+  --script "seek $from; wait-shown; wait 2000; play; wait $((secs * 1000)); stats $out/stats.json; quit" >"$out/preview.log" 2>&1 &
+pid=$!
+"$here/glass" "$title" $((secs + 8)) "$out/glass.tsv" >"$out/glass.log" 2>&1 || true
+wait $pid || true
+fps=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf-8")).fps)' "$out/stats.json")
+to=$((from + secs * ${fps%.*} + 60))
+missing=$(for f in $(seq "$from" "$to"); do [ -f "$out/ref/$(printf 'frame-%06d.png' "$f")" ] || echo "$f"; done | paste -sd, -)
+if [ -n "$missing" ]; then
+  "$@" --scale 0.25 --dump-frames "$missing" --png-dir "$out/ref" >"$out/ref.log" 2>&1 || true
+fi
+node "$here/report.mjs" "$out/glass.tsv" --fps "$fps" --ref "$out/ref" --stats "$out/stats.json" --json "$out/screen.json" | tee "$out/screen.txt"
+grep "▶" "$out/preview.log" || true

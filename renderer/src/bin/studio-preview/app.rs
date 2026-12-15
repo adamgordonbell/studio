@@ -67,6 +67,8 @@ pub struct Config {
     pub volume: f32,
     pub threads: i32,
     pub title: String,
+    /// draw the composition frame number as a code at the window's bottom right (ui::stamp), for scripts/glass
+    pub stamp: bool,
 }
 
 fn stamp(path: &str) -> Option<(SystemTime, u64)> {

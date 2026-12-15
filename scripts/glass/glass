@@ -1,0 +1,12 @@
+#!/bin/bash
+# Record a window as it reaches the screen: glass <window-title-substring> <seconds> <out.tsv>
+# Launches ~/Applications/Glass.app through `open` so the Screen Recording permission is Glass's own.
+set -euo pipefail
+app="$HOME/Applications/Glass.app"
+[ -d "$app" ] || "$(dirname "$0")/build.sh"
+out=$(cd "$(dirname "$3")" && pwd)/$(basename "$3")
+log="$out.log"; : > "$log"
+open -n --stdout "$log" --stderr "$log" "$app" --args "$1" "$2" "$out"
+sleep 1
+while pgrep -f "$app/Contents/MacOS/glass" >/dev/null; do sleep 0.5; done
+cat "$log"

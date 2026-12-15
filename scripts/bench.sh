@@ -52,6 +52,7 @@ CASES=(
   "render-range|render-4k|--range 12-16 spliced into the 4K render"
   "render-changed|render-range|one type block's words edited, then --changed"
   "preview-play|render-4k|native preview window, 10 s of playback: frames shown, dropped, draw time (needs a GUI session)"
+  "preview-screen|compile-warm|native preview window across kubecon-type's cut, read off the screen (scripts/glass): cadence, held, skipped and stale frames"
   "headroom||prep headroom on 3 s of the 4K take (--range 10-13): Vision matte, the cap drawn, HEVC encode"
   "grade||motion grade on the 4K take: measure white balance and levels (lightgrade, uv)"
   "lipsync||motion lipsync on the 4K take: picture against voice from the lips"
@@ -303,6 +304,43 @@ for n in $ordered; do
         RC=0 finish $n "$note" "$extra"
       else
         skip $n "no stats from the window (needs a logged-in GUI session): see $RUN/$n.log"
+      fi ;;
+    preview-screen)
+      [ -x "$PREVIEW_BIN" ] || { skip $n "native preview not built"; continue; }
+      [ -d "$KP/out" ] || { skip $n "compile-cold did not run"; continue; }
+      [ "$(uname)" = Darwin ] || { skip $n "macOS only"; continue; }
+      [ -d "$HOME/Applications/Glass.app" ] || { skip $n "no Glass.app: scripts/glass/build.sh, then allow it Screen Recording"; continue; }
+      # 24 s to the end (32.5 s), across the cut at 30.2 s: the window stamps each frame's number (--stamp), Glass
+      # records what the window server shows, and the same frames drawn one by one (--dump-frames, a quarter size)
+      # say which neighbours differ, so an old picture shown as a new frame is caught (it froze ~23 frames a cut)
+      stats="$RUN/$n.stats.json" tsv="$RUN/$n.glass.tsv" ref="$TMP/screen-ref"
+      wrap="$TMP/screen-wrap.sh"
+      cat >"$wrap" <<WRAP
+#!/bin/sh
+"$PREVIEW_BIN" "\$@" --no-focus --on-top --stamp --volume 0 --title studio-bench-screen \\
+  --script "seek 720; wait-shown; wait 2000; play; wait 9500; stats $stats; quit" &
+pid=\$!
+"$ROOT/scripts/glass/glass" studio-bench-screen 15 "$tsv" >"$RUN/$n.glass.log" 2>&1
+wait \$pid
+"$PREVIEW_BIN" "\$@" --scale 0.25 --dump-frames "\$(seq -s, 715 1000)" --png-dir "$ref" >"$RUN/$n.ref.log" 2>&1
+WRAP
+      chmod +x "$wrap"
+      STUDIO_PREVIEW_BIN="$wrap" timed $n 300 motion "$KP" kubecon-type preview "$KP" --engine=native
+      if [ -f "$stats" ] && [ -s "$tsv" ]; then
+        fps=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf-8")).fps)' "$stats")
+        node "$ROOT/scripts/glass/report.mjs" "$tsv" --fps "$fps" --ref "$ref" --stats "$stats" --json "$RUN/$n.screen.json" >"$RUN/$n.screen.txt"
+        extra=$(node -e '
+          const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf-8"));
+          const { cadence, uneven, held, longestMs, skipped, stale, unlike, frames } = s;
+          console.log(JSON.stringify({ screen: { frames, cadence, uneven, held, longestMs, skipped, stale, unlike } }));' "$RUN/$n.screen.json")
+        note=$(cat "$RUN/$n.screen.txt")
+        # what fails it: an old picture shown as a new frame (or one like neither), or the picture stopping (a frame
+        # held twice its time)
+        bad=$(node -e 'const s = JSON.parse(process.argv[1]).screen; console.log(s.frames < 100 || s.stale > 0 || s.unlike > 0 || s.held > 0 ? 1 : 0)' "$extra")
+        if [ "$bad" = 1 ]; then echo "$note" >>"$RUN/$n.log"; RC=1; else RC=0; fi
+        finish $n "$note" "$extra"
+      else
+        skip $n "no recording (Glass needs Screen Recording; the window a GUI session): see $RUN/$n.log, $RUN/$n.glass.log"
       fi ;;
     headroom)
       has_footage kubecon-promo || { skip $n "no footage"; continue; }

@@ -40,7 +40,12 @@ pub struct List {
     pub header_line: String,
     /// which writing of the list this is (0: one with none); a patch applies to the gen it names as its base
     pub gen: u64,
+    /// What is drawn for each frame: the list's own frame, or one in a rendered segment of the cache (cache.rs)
     pub frames: Vec<Frame>,
+    /// each frame's line as the list file has it, for the cache's hashes and for studio-render
+    pub lines: Vec<String>,
+    /// the list's own frame at each index `frames` holds a cached picture for
+    pub originals: HashMap<usize, Frame>,
     pub duration_ms: f64,
 }
 
@@ -58,6 +63,7 @@ impl List {
         }
         let header_line = serde_json::to_string(&value)?;
         let mut frames = Vec::new();
+        let mut raw = Vec::new();
         for (n, line) in lines.enumerate() {
             let line = line?;
             if line.trim().is_empty() {
@@ -65,6 +71,7 @@ impl List {
             }
             let f: Frame = serde_json::from_str(&line).with_context(|| format!("draw list line {}", n + 2))?;
             frames.push(f);
+            raw.push(line);
         }
         if frames.is_empty() {
             return Err(anyhow!("{path}: no frames"));
@@ -78,6 +85,8 @@ impl List {
             header_line,
             gen: extra.gen.unwrap_or(0),
             frames,
+            lines: raw,
+            originals: HashMap::new(),
             duration_ms,
         })
     }
@@ -93,12 +102,36 @@ impl List {
         if patch.frames.iter().any(|f| f.frame < first || f.frame - first >= len) {
             return false;
         }
-        for f in patch.frames {
+        for (f, line) in patch.frames.into_iter().zip(patch.lines) {
             let i = (f.frame - first) as usize;
             self.frames[i] = f;
+            self.lines[i] = line;
+            self.originals.remove(&i);
         }
         self.gen = patch.gen;
         true
+    }
+
+    /// The list's own frame at `i`, whatever is drawn for it.
+    pub fn original(&self, i: usize) -> &Frame {
+        self.originals.get(&i).unwrap_or(&self.frames[i])
+    }
+
+    /// Draw `f` (a cached picture) for frame `i` in place of the list's own.
+    pub fn substitute(&mut self, i: usize, f: Frame) {
+        let old = std::mem::replace(&mut self.frames[i], f);
+        self.originals.entry(i).or_insert(old);
+    }
+
+    /// Draw the list's own frame at `i` again. False when it already was.
+    pub fn restore(&mut self, i: usize) -> bool {
+        match self.originals.remove(&i) {
+            Some(f) => {
+                self.frames[i] = f;
+                true
+            }
+            None => false,
+        }
     }
 
     /// The gen written on a list file's first line, without reading the rest.
@@ -137,6 +170,7 @@ pub struct Patch {
     pub base: u64,
     pub gen: u64,
     pub frames: Vec<Frame>,
+    pub lines: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -155,15 +189,16 @@ impl Patch {
         let mut lines = BufReader::with_capacity(1 << 20, f).lines();
         let first = lines.next().ok_or_else(|| anyhow!("{path}: empty patch"))??;
         let head: PatchHead = serde_json::from_str(&first).context("the patch's header line")?;
-        let mut frames = Vec::new();
+        let (mut frames, mut raw) = (Vec::new(), Vec::new());
         for (n, line) in lines.enumerate() {
             let line = line?;
             if line.trim().is_empty() {
                 continue;
             }
             frames.push(serde_json::from_str(&line).with_context(|| format!("patch line {}", n + 2))?);
+            raw.push(line);
         }
-        Ok(Patch { base: head.patch.base, gen: head.patch.gen, frames })
+        Ok(Patch { base: head.patch.base, gen: head.patch.gen, frames, lines: raw })
     }
 }
 

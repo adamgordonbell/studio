@@ -181,7 +181,22 @@ playhead (the word being said in brackets), and what the compile is doing.
   follows the clock again only when it drifts 3/4 of a refresh). A stall of the event loop or a slow frame shorter
   than the ring is absorbed. With a second preview playing on the same GPU, 894 of 896 frames stayed exactly 4
   refreshes (873 of 898 without the ring, with holds up to 95 ms, Glass). `STUDIO_PREVIEW_RING=0` presents from
-  the event loop as before. Paused, scrubbing and buffering draw straight to the window.
+  the event loop as before. Paused, scrubbing and buffering draw straight to the window. The presenter thread runs
+  at user-interactive priority, ahead of the decoders' threads.
+- **A render cache** (`src/bin/studio-preview/cache.rs`, `--cache on|off`, on by default). A worker renders the
+  composition a second at a time with `studio-render` itself (the export's renderer and the original sources, not
+  the proxies) at background priority (`taskpolicy -b`), into `<out-dir>/preview-cache/<hash>.mp4` (H.264 from the
+  hardware encoder, at the preview's size). It starts at the playhead (two seconds ahead of it while playing), goes on
+  to the end and wraps, playing or paused. A segment's name hashes everything its pixels come from: the list's
+  header, its frames' lines, the size and modified time of every file they read, the scale and the studio-render
+  binary. So an edit renders again only the seconds it touched: a two-frame patch renders one second (1.2 s) and keeps
+  the other 86 of the short. The player draws a rendered second from its file: its frames become one picture
+  filling the frame, decoded like any source, for the playhead's second, the one before and the 6 after (a decoder
+  each). Every other frame is drawn live as before, so nothing waits on the cache. The timeline's top edge is the
+  render bar, as Resolve's: blue rendered, dark red not yet, light blue rendering now. The readout says `rendered
+  N/M s (rendering m:ss)`. A 1-second segment renders in about 0.7 s at background priority on the M5 Pro, so a cold
+  short is cached about as fast as it plays. Playing the whole short from the cache: Glass stale 0, held 0, skipped 0,
+  the player's own GPU 5% (7% live). Files past 4 GB are removed, oldest first, at startup (never the list's own).
 - **The state, at a glance.** The readout starts with a dot and a word: green PLAYING (in real time), red PLAYING
   (dropping frames, for a second after a drop), amber BUFFERING, grey PAUSED; then the playhead and how many
   seconds from it are ready (decoded in a row). The timeline shows the same ready stretch, lighter, from the

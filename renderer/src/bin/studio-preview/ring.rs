@@ -159,6 +159,11 @@ fn present_loop(
     shown: Arc<dyn Fn() + Send + Sync>,
 ) {
     let layer = layer.0;
+    // the frame's moment comes once a refresh: ahead of the decoders' threads (a cached second's decode is a burst
+    // on every core), which otherwise keep it off a core past its refresh now and then
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
+    }
     loop {
         let mut g = sh.0.lock().unwrap();
         if g.quit {

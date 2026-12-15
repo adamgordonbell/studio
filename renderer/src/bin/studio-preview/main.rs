@@ -11,6 +11,8 @@ mod audio;
 #[cfg(target_os = "macos")]
 mod bench;
 #[cfg(target_os = "macos")]
+mod cache;
+#[cfg(target_os = "macos")]
 mod gpuload;
 #[cfg(target_os = "macos")]
 mod list;
@@ -30,7 +32,8 @@ fn main() {
 const USAGE: &str =
     "studio-preview --drawlist <file.jsonl> --public <dir> [--out-dir <dir>] [--timeline <timeline.json>]
                [--status <file>] [--proxies <map.json>] [--fonts <dir>] [--scale <k>] [--width <points>]
-               [--volume 0..1] [--threads n] [--title <text>] [--no-focus] [--on-top] [--stamp] [--script <commands>]
+               [--volume 0..1] [--threads n] [--title <text>] [--no-focus] [--on-top] [--stamp] [--cache on|off]
+               [--script <commands>]
                [--dump-frames <a,b,c> --png-dir <dir>]
 
   --drawlist  the whole composition's draw list (tsx src/compositor/cli.ts); reloaded when it changes
@@ -43,6 +46,9 @@ const USAGE: &str =
   --on-top    keep the window above other apps' windows (with --no-focus: on screen without taking the keyboard)
   --stamp     draw each frame's number as a code at the window's bottom right, for scripts/glass to read off the
               screen (which frame was shown, for how long)
+  --cache     on (the default): render the composition ahead, a second at a time, with studio-render at
+              background priority into <out-dir>/preview-cache, and play the seconds rendered from there (cache.rs);
+              off: draw every frame live
   --script    a scripted session for measuring (bench.rs), e.g. \"wait 2000; play; wait 10000; stats s.json; quit\"
   --dump-frames  no window: draw these composition frames as the window draws them and save them to --png-dir as
               frame-NNNNNN.png (studio-render --png-dir's names), then exit
@@ -200,6 +206,8 @@ mod mac {
             threads: a.num("--threads", 0.0)? as i32,
             title: a.get("--title").unwrap_or("Studio preview").to_string(),
             stamp: a.has("--stamp"),
+            // a --dump-frames run draws the list's own frames
+            cache: a.get("--cache").unwrap_or("on") != "off" && !a.has("--dump-frames"),
         };
         let dump = a.get("--dump-frames").map(|v| {
             v.split(',')

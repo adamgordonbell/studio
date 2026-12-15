@@ -1,6 +1,7 @@
 //! What the window shows around the frame: the picture scaled to fit, the timeline (decoded stretch, playhead) and
 //! a two-line readout (where the playhead is, in frames and time; the script there; the state of things).
 use crate::app::{App, BAR, READY_LOOK};
+use crate::cache::Seg;
 use skia_safe::{Canvas, Color, FilterMode, Image, MipmapMode, Paint, Rect, SamplingOptions};
 use studio_render::overlay;
 
@@ -41,6 +42,22 @@ pub fn draw(canvas: &Canvas, frame: &Image, app: &App) {
     if ready > 0 {
         let (a, b) = (from as f32 / n * w, (from + ready) as f32 / n * w);
         canvas.draw_rect(Rect::from_ltrb(a, ty, b.max(a + 2.0 * s), ty + th), &fill(0xff5c5c5c));
+    }
+    // the render cache, as Resolve's render bar: along the track's top, blue for each second rendered (played from
+    // its file), dark red for one not yet (drawn live), lighter blue for the one rendering now
+    if let Some(c) = &app.cache {
+        let segs = c.segs.len().max(1) as f32;
+        let sw = w / segs;
+        for (k, st) in c.segs.iter().enumerate() {
+            let colour = match st {
+                Seg::Ready => 0xff2f7de1,
+                Seg::Rendering => 0xff8fc1ff,
+                Seg::Missing => 0xff6a2a2a,
+                Seg::Failed => 0xffe5484d,
+            };
+            let x0 = k as f32 * sw;
+            canvas.draw_rect(Rect::from_ltrb(x0, ty, (x0 + sw).max(x0 + 1.0), ty + 3.0 * s), &fill(colour));
+        }
     }
     let cols = (w as usize).max(1);
     let marks = app.ready_marks(cols);
@@ -102,6 +119,14 @@ pub fn draw(canvas: &Canvas, frame: &Image, app: &App) {
             t += &format!("  {:.0} fps  dropped {}", app.fps_now, app.stats.dropped);
         } else if app.last_lat > 0.0 {
             t += &format!("  seek {:.0} ms", app.last_lat);
+        }
+        if let Some(c) = &app.cache {
+            let (ready, all) = (c.ready_count(), c.segs.len());
+            t += &format!("  rendered {ready}/{all} s");
+            if let Some(k) = c.rendering() {
+                let at = (k * c.seg_len) as f64 / app.fps();
+                t += &format!(" (rendering {}:{:02})", at as u64 / 60, at as u64 % 60);
+            }
         }
         if app.comments > 0 {
             t += &format!("  notes {}", app.comments);

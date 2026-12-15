@@ -287,9 +287,10 @@ for n in $ordered; do
       [ -d "$KP/out" ] || { skip $n "compile-cold did not run"; continue; }
       [ "$(uname)" = Darwin ] || { skip $n "macOS only"; continue; }
       stats="$RUN/$n.stats.json"
-      # silent: --volume 0 is a gain in the audio callback, so the audio clock (and the timing measured) is unchanged
+      # silent: --volume 0 is a gain in the audio callback, so the audio clock (and the timing measured) is unchanged;
+      # --cache off: the live drawing is what is measured, whatever the render cache holds
       wrap="$TMP/preview-wrap.sh"
-      printf '#!/bin/sh\nexec "%s" "$@" --no-focus --volume 0 --script "wait-shown; wait 1500; play; wait 10000; stats %s; quit"\n' \
+      printf '#!/bin/sh\nexec "%s" "$@" --no-focus --volume 0 --cache off --script "wait-shown; wait 1500; play; wait 10000; stats %s; quit"\n' \
         "$PREVIEW_BIN" "$stats" >"$wrap"
       chmod +x "$wrap"
       STUDIO_PREVIEW_BIN="$wrap" timed $n 180 motion "$KP" kubecon-type preview "$KP" --engine=native
@@ -317,7 +318,7 @@ for n in $ordered; do
       wrap="$TMP/screen-wrap.sh"
       cat >"$wrap" <<WRAP
 #!/bin/sh
-"$PREVIEW_BIN" "\$@" --no-focus --on-top --stamp --volume 0 --title studio-bench-screen \\
+"$PREVIEW_BIN" "\$@" --no-focus --on-top --stamp --volume 0 --cache off --title studio-bench-screen \\
   --script "seek 720; wait-shown; wait 2000; play; wait 9500; stats $stats; quit" &
 pid=\$!
 "$ROOT/scripts/glass/glass" studio-bench-screen 15 "$tsv" >"$RUN/$n.glass.log" 2>&1
@@ -332,7 +333,7 @@ WRAP
         extra=$(node -e '
           const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf-8"));
           const { cadence, uneven, held, longestMs, skipped, stale, unlike, frames } = s;
-          // the exact cadence: refreshes between frames from presentedTime (the capture's times jitter)
+          // the exact cadence: refreshes between frames from presentedTime (the capture times jitter)
           const presented = JSON.parse(require("fs").readFileSync(process.argv[2], "utf-8")).screen?.cadence;
           console.log(JSON.stringify({ screen: { frames, cadence, presented, uneven, held, longestMs, skipped, stale, unlike } }));' "$RUN/$n.screen.json" "$stats")
         note=$(cat "$RUN/$n.screen.txt")

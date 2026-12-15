@@ -3,6 +3,7 @@
 use crate::ahead::Ahead;
 use crate::audio::{Audio, Pcm};
 use crate::bench::{Bench, Stats};
+use crate::cache::{Cache, Seg};
 use crate::gpuload::GpuLoad;
 use crate::list::{List, Patch};
 use crate::media::{self, Decoder};
@@ -83,6 +84,8 @@ pub struct Config {
     pub title: String,
     /// draw the composition frame number as a code at the window's bottom right (ui::stamp), for scripts/glass
     pub stamp: bool,
+    /// render the composition ahead into <out_dir>/preview-cache and play those seconds from there (cache.rs)
+    pub cache: bool,
 }
 
 fn stamp(path: &str) -> Option<(SystemTime, u64)> {
@@ -192,7 +195,14 @@ pub struct App {
     pub shot: Option<String>,
     pub stats: Stats,
     pub bench: Option<Bench>,
+    /// the render cache (cache.rs): None when off
+    pub cache: Option<Cache>,
+    /// the cached segments drawn from their files now (near the playhead), with the file each is decoded from
+    cached_segs: HashMap<usize, String>,
 }
+
+/// Cached segments drawn from their files: the playhead's, the one before and this many after (each a decoder).
+const CACHE_WINDOW: usize = 6;
 
 impl App {
     pub fn new(cfg: Config, bench: Option<Bench>, proxy: EventLoopProxy<()>) -> Result<App> {
@@ -284,13 +294,115 @@ impl App {
             shot: None,
             stats: Stats::default(),
             bench,
+            cache: None,
+            cached_segs: HashMap::new(),
             cfg,
         };
+        if app.cfg.cache {
+            let dir = std::path::Path::new(&app.cfg.out_dir).join("preview-cache");
+            app.cache = Cache::new(dir, &app.cfg.public, &app.cfg.fonts, app.cfg.scale, (w, h));
+            app.rehash_cache();
+            if let Some(c) = &app.cache {
+                c.trim();
+            }
+        }
         app.open_decoders()?;
+        app.cache_sync();
         app.mix_audio();
         app.plan(0..8);
         app.stats.startup_ms = t0.elapsed().as_secs_f64() * 1e3;
         Ok(app)
+    }
+
+    // ---- the render cache (cache.rs) ----
+
+    fn rehash_cache(&mut self) {
+        if let Some(c) = &mut self.cache {
+            let r = &self.r;
+            c.rehash(&self.list, |s| r.pool.path(s));
+        }
+    }
+
+    /// Draw the cached segments near the playhead from their files, and every other frame live: a segment comes
+    /// in when it is rendered and near, and goes (its frames the list's own again, its decoder closed) when the
+    /// playhead leaves it behind or an edit changed it.
+    fn cache_sync(&mut self) {
+        let Some(c) = &self.cache else { return };
+        if c.segs.is_empty() {
+            return;
+        }
+        let n = self.len();
+        let cs = c.seg_of(self.cur);
+        let (lo, hi) = (cs.saturating_sub(1), (cs + CACHE_WINDOW + 1).min(c.segs.len()));
+        let want: HashMap<usize, String> = (lo..hi)
+            .filter(|k| c.segs[*k] == Seg::Ready)
+            .map(|k| (k, c.path(k).to_string_lossy().into_owned()))
+            .collect();
+        let leave: Vec<(usize, String)> =
+            self.cached_segs.iter().filter(|(k, p)| want.get(k) != Some(p)).map(|(k, p)| (*k, p.clone())).collect();
+        let come: Vec<(usize, String)> =
+            want.iter().filter(|(k, p)| self.cached_segs.get(k) != Some(p)).map(|(k, p)| (*k, p.clone())).collect();
+        if leave.is_empty() && come.is_empty() {
+            return;
+        }
+        let mut changed: Vec<usize> = vec![];
+        for (k, path) in leave {
+            self.cached_segs.remove(&k);
+            self.decoders.remove(&path);
+            self.uploads.retain(|u, _| u.0 != path);
+            self.last_img.remove(&path);
+            for i in c.range(k, n) {
+                if self.list.restore(i) {
+                    changed.push(i);
+                }
+            }
+        }
+        let (w, h) = c.size;
+        for (k, path) in come {
+            let meta = Arc::new(Meta {
+                path: path.clone(),
+                width: w,
+                height: h,
+                alpha: false,
+                full_range: false,
+                bt601: false,
+                ten_bit: false,
+                out_pix_fmt: "yuv420p",
+                codec: "h264".into(),
+                pix_fmt: "yuv420p".into(),
+            });
+            let p = self.proxy.clone();
+            let d = match Decoder::open(
+                meta,
+                self.cfg.threads,
+                Arc::new(move || {
+                    let _ = p.send_event(());
+                }),
+            ) {
+                Ok(d) => d,
+                Err(e) => {
+                    eprintln!("⚠ preview cache: {e:#}");
+                    continue;
+                }
+            };
+            self.decoders.insert(path.clone(), d);
+            for i in c.range(k, n) {
+                let f = c.frame(&self.list, k, i);
+                self.list.substitute(i, f);
+                changed.push(i);
+            }
+            self.cached_segs.insert(k, path);
+        }
+        if changed.is_empty() {
+            return;
+        }
+        self.ahead.reset_frames(&self.list.frames, self.r.k, &changed);
+        let span = if self.playing { AHEAD_PLAY } else { 8 };
+        self.plan(self.cur..self.cur + span);
+        if !self.playing && changed.contains(&self.cur) {
+            self.shown = None;
+            self.dirty = true;
+        }
     }
 
     // ---- sources ----
@@ -1086,6 +1198,9 @@ impl App {
         if let Err(e) = self.open_decoders() {
             eprintln!("⚠ preview: {e:#}");
         }
+        // the seconds the patch touched are not the cached ones any more (their hashes changed)
+        self.rehash_cache();
+        self.cache_sync();
         // the cards drawn ahead stay, but for the frames the patch changed (or all, if a still's file changed)
         if self.r.forget_changed_stills() > 0 {
             self.ahead.reset(&self.list.frames, self.r.k);
@@ -1137,6 +1252,8 @@ impl App {
         }
         let remix = list.audio_key != self.list.audio_key || (list.duration_ms - self.list.duration_ms).abs() > 1.0;
         self.list = list;
+        // the new list draws its own frames: the cached ones are chosen again (cache_sync, below)
+        self.cached_segs.clear();
         self.cur = self.list.index_of(frame);
         self.drag_to = None;
         self.pending = None;
@@ -1148,6 +1265,8 @@ impl App {
         if remix {
             self.mix_audio();
         }
+        self.rehash_cache();
+        self.cache_sync();
         self.warm();
         self.plan(self.cur..self.cur + 8);
         self.shown = None;
@@ -1179,6 +1298,12 @@ impl App {
         self.poll_files();
         self.take_patch();
         self.take_reload();
+        if let Some(c) = &mut self.cache {
+            // playing, the second under the playhead would be done after it is shown: start a little ahead
+            let from = c.seg_of(self.cur) + if self.playing { 2 } else { 0 };
+            c.poll(&self.list, from);
+        }
+        self.cache_sync();
         if let Some(rx) = &self.mixing {
             if let Ok(got) = rx.try_recv() {
                 self.mixing = None;

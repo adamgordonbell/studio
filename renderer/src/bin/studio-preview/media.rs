@@ -313,6 +313,11 @@ fn run(d: Raw, m: Arc<Meta>, sh: Arc<(Mutex<Shared>, Condvar)>, wake: Arc<dyn Fn
 /// `prev` is complete now that the frame after it is known: cache it if it is wanted or near the playhead.
 fn finish(sh: &Arc<(Mutex<Shared>, Condvar)>, wake: &Arc<dyn Fn() + Send + Sync>, prev: Option<Pic>, next: Next) {
     let Some(mut p) = prev else { return };
+    // a frame decoded while nothing wanted it kept no picture: never cache it, or a later want finds it "decoded"
+    // and draws the last picture in its place (a cut's first second froze this way, counted as exact)
+    if p.planes.is_empty() {
+        return;
+    }
     p.next = next;
     let mut g = sh.0.lock().unwrap();
     let c = g.center;

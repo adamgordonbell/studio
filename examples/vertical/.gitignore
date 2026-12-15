@@ -1,0 +1,9 @@
+# media and renders stay out of git (DVC-track media to keep it)
+media/**/*.mp4
+media/**/*.wav
+out/*
+!out/*.dvc
+.studio
+# made by media/make-headroom.sh from host.mp4, not kept
+media/host-clipped.*
+media/host-hr.*

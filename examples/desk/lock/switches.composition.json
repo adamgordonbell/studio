@@ -1,0 +1,377 @@
+{
+  "durationMs": 33066,
+  "width": 1920,
+  "height": 1080,
+  "theme": {
+    "fg": "#ffffff",
+    "bg": "#3D2B5F",
+    "accent": "#A78BFA",
+    "secondary": "#7B8CFF",
+    "primary": "#7B5FB5",
+    "panelBg": "rgba(20, 30, 50, 0.92)",
+    "titleBg": "white",
+    "titleText": "#1a1a1a",
+    "font": "Montserrat"
+  },
+  "layers": [
+    {
+      "name": "audio",
+      "zIndex": -1,
+      "entries": [
+        {
+          "startMs": 0,
+          "endMs": 33066,
+          "component": "audio",
+          "props": {
+            "src": ".studio/audio/cut-ca9b5b687d342242c12126cc0c013534.wav",
+            "channels": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "video",
+      "zIndex": 0,
+      "entries": [
+        {
+          "startMs": 0,
+          "endMs": 8960,
+          "component": "video",
+          "props": {
+            "src": "media/host.mp4",
+            "layout": "full",
+            "faceBounds": {
+              "x": 0.462125,
+              "y": 0.329825,
+              "width": 0.2,
+              "height": 0.3556
+            },
+            "sourceStartMs": 0,
+            "camera": {
+              "preset": "slowZoom",
+              "amount": 0.08,
+              "breathe": false
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 0,
+                "endMs": 33066,
+                "amount": 0.08,
+                "periodMs": 12000,
+                "initialPhase": 0,
+                "push": {
+                  "startMs": 0,
+                  "endMs": 33066
+                }
+              }
+            ],
+            "seamsMs": [
+              30163
+            ],
+            "look": {
+              "exposure": 0.05,
+              "temperature": 0.06,
+              "contrast": 1.06,
+              "saturation": 1.08
+            },
+            "teeth": {
+              "lift": 12,
+              "cavity": 30,
+              "feather": 3,
+              "strength": 0.35,
+              "neutral": 1,
+              "track": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.mouth.json"
+            }
+          }
+        },
+        {
+          "startMs": 8960,
+          "endMs": 13760,
+          "component": "video",
+          "props": {
+            "src": "media/screen/screen-b.mp4",
+            "layout": "full",
+            "sourceStartMs": 8960,
+            "camera": {
+              "preset": "slowZoom",
+              "amount": 0.08,
+              "breathe": false
+            },
+            "pipSrc": "media/host.mp4",
+            "pipFaceBounds": {
+              "x": 0.45780000000000004,
+              "y": 0.3222,
+              "width": 0.2125,
+              "height": 0.3778
+            },
+            "pipPos": "br",
+            "enter": {
+              "type": "whip",
+              "durationMs": 270,
+              "dir": "left"
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 0,
+                "endMs": 33066,
+                "amount": 0.08,
+                "periodMs": 12000,
+                "initialPhase": 0,
+                "push": {
+                  "startMs": 0,
+                  "endMs": 33066
+                }
+              }
+            ],
+            "seamsMs": [
+              30163
+            ]
+          }
+        },
+        {
+          "startMs": 13760,
+          "endMs": 30163,
+          "component": "video",
+          "props": {
+            "src": "media/host.mp4",
+            "layout": "full",
+            "faceBounds": {
+              "x": 0.4468,
+              "y": 0.33469999999999994,
+              "width": 0.2094,
+              "height": 0.3722
+            },
+            "sourceStartMs": 13760,
+            "camera": {
+              "preset": "slowZoom",
+              "amount": 0.08,
+              "breathe": false
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 0,
+                "endMs": 33066,
+                "amount": 0.08,
+                "periodMs": 12000,
+                "initialPhase": 0,
+                "push": {
+                  "startMs": 0,
+                  "endMs": 33066
+                }
+              }
+            ],
+            "seamsMs": [
+              30163
+            ],
+            "enter": {
+              "type": "zoom",
+              "durationMs": 300,
+              "handleMs": 13760
+            },
+            "look": {
+              "exposure": 0.05,
+              "temperature": 0.06,
+              "contrast": 1.06,
+              "saturation": 1.08
+            },
+            "teeth": {
+              "lift": 12,
+              "cavity": 30,
+              "feather": 3,
+              "strength": 0.35,
+              "neutral": 1,
+              "track": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.mouth.json"
+            }
+          }
+        },
+        {
+          "startMs": 30163,
+          "endMs": 33066,
+          "component": "video",
+          "props": {
+            "src": "media/host.mp4",
+            "layout": "full",
+            "faceBounds": {
+              "x": 0.4468,
+              "y": 0.33469999999999994,
+              "width": 0.2094,
+              "height": 0.3722
+            },
+            "sourceStartMs": 30630,
+            "camera": {
+              "preset": "slowZoom",
+              "amount": 0.08,
+              "breathe": false
+            },
+            "zoomSegments": [
+              {
+                "type": "breathe",
+                "startMs": 0,
+                "endMs": 33066,
+                "amount": 0.08,
+                "periodMs": 12000,
+                "initialPhase": 0,
+                "push": {
+                  "startMs": 0,
+                  "endMs": 33066
+                }
+              }
+            ],
+            "seamsMs": [
+              30163
+            ],
+            "look": {
+              "exposure": 0.05,
+              "temperature": 0.06,
+              "contrast": 1.06,
+              "saturation": 1.08
+            },
+            "teeth": {
+              "lift": 12,
+              "cavity": 30,
+              "feather": 3,
+              "strength": 0.35,
+              "neutral": 1,
+              "track": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.mouth.json"
+            }
+          }
+        }
+      ],
+      "continuous": true
+    },
+    {
+      "name": "pip",
+      "zIndex": 9,
+      "entries": [
+        {
+          "startMs": 9095,
+          "endMs": 13610,
+          "component": "pip",
+          "props": {
+            "src": "media/host.mp4",
+            "faceBounds": {
+              "x": 0.45780000000000004,
+              "y": 0.3222,
+              "width": 0.2125,
+              "height": 0.3778
+            },
+            "startMs": 9095,
+            "pos": "br",
+            "enter": {
+              "type": "scale",
+              "durationMs": 300
+            },
+            "exit": {
+              "type": "scale",
+              "durationMs": 250
+            },
+            "seamsMs": [
+              30163
+            ],
+            "atMs": 9095,
+            "look": {
+              "exposure": 0.05,
+              "temperature": 0.06,
+              "contrast": 1.06,
+              "saturation": 1.08
+            },
+            "teeth": {
+              "lift": 12,
+              "cavity": 30,
+              "feather": 3,
+              "strength": 0.35,
+              "neutral": 1,
+              "track": ".studio/analysis/4e840cde22a73044340ddb48ab7b0bcfd27e101bb037d52d47b6c1ce0b62baf5.mouth.json"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "fonts": [
+    {
+      "family": "Montserrat",
+      "weight": 400,
+      "style": "normal",
+      "path": "studio:Montserrat-Regular.ttf",
+      "sha256": "84f3d3275dfb159dd311c61828fd754a82ec31c377120518e2cd3e7d34394e96"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 500,
+      "style": "normal",
+      "path": "studio:Montserrat-Medium.ttf",
+      "sha256": "637639da93fdd9178e52662cce4bd5a59a544eb60677bb6ef9f89bc472607e5d"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 600,
+      "style": "normal",
+      "path": "studio:Montserrat-SemiBold.ttf",
+      "sha256": "c535bb158e8cfc3c27654f73aa68a87732899e7d9b10d8496b68605a56d947a7"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 700,
+      "style": "normal",
+      "path": "studio:Montserrat-Bold.ttf",
+      "sha256": "247f052d2f5b84a5bbe7831c3b08a71ca391ff54f1dfb9be88a3d3da569e3a38"
+    },
+    {
+      "family": "Montserrat",
+      "weight": 900,
+      "style": "normal",
+      "path": "studio:Montserrat-Black.ttf",
+      "sha256": "9d9bb42bdc0defdf103a4f41c4ec775c4bfc77014b0e2f4ecc69be874b10d58b"
+    },
+    {
+      "family": "Inter",
+      "weight": 600,
+      "style": "normal",
+      "path": "studio:inter-semibold.woff2",
+      "sha256": "de2e4a837739f5b766d8f1ceb10a59d6c1153144cd82fb3b74cfb823810390a0"
+    },
+    {
+      "family": "Inter",
+      "weight": 700,
+      "style": "normal",
+      "path": "studio:inter-bold.woff2",
+      "sha256": "3bbeaced3be54da6021db158059cba919f986880facdf86669c5bc743b1ad317"
+    },
+    {
+      "family": "JetBrains Mono",
+      "weight": 600,
+      "style": "normal",
+      "path": "studio:JetBrainsMono-SemiBold.ttf",
+      "sha256": "12d4b18fe6e1af528e4bea69cb0997aeff22f9e52fccffcf66342dd88aa32ab8"
+    },
+    {
+      "family": "JetBrains Mono",
+      "weight": 700,
+      "style": "normal",
+      "path": "studio:JetBrainsMono-Bold.ttf",
+      "sha256": "d22c4f3821d725eb01210d278d95dfcfcaadc34699a06658d47c8a5cc5830ada"
+    },
+    {
+      "family": "JetBrains Mono",
+      "weight": 800,
+      "style": "normal",
+      "path": "studio:JetBrainsMono-ExtraBold.ttf",
+      "sha256": "ee43f7507a07ed15c4bf6211d5cc78fa0bacca58e7afbc170f4b1e38a5d0cde4"
+    },
+    {
+      "family": "Noto Color Emoji",
+      "weight": 400,
+      "style": "normal",
+      "path": "studio:NotoColorEmoji-sbix.ttf",
+      "sha256": "b33ee62088aad391eab864f3ce048f4ec6fe58d6e8268d0ae081cb989b2a60f0"
+    }
+  ],
+  "fontFallback": [
+    "Noto Color Emoji"
+  ],
+  "name": "desk"
+}

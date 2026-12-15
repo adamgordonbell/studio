@@ -1,0 +1,6 @@
+# Studio project (docs/architecture.md § Video project structure)
+# The deck as the whole frame (docs/building-a-video.md), 16:9 and 9:16, on the KubeCon promo's desk take: the
+# camera in each slide's hole, and an in-slide camera (SceneCam) that eases to what is being talked about.
+# The take is examples/kubecon-promo's, under a second DVC pointer.
+name: slides
+brand: default

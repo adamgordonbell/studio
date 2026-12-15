@@ -30,7 +30,7 @@ export function normalizeWord(word: string): string {
 }
 
 // Extract spoken words from script.md
-// Strips: VIDEO directive, > lines (visual), // comments, ** bold markers
+// Strips: VIDEO directive, > lines (visual), // comments, ** bold, _italic_ and __underline__ markers
 // Handles [spoken|shown] by taking the "spoken" side
 export function extractSpokenWords(script: string): string[] {
   const lines = script.split("\n");
@@ -52,9 +52,11 @@ export function extractSpokenWords(script: string): string[] {
   // Handle inline rewrites [spoken|shown] → extract "spoken"
   text = text.replace(/\[([^|]*)\|[^\]]*\]/g, "$1");
 
-  // Strip bold markers, code markers and *keyword* stars
+  // Strip bold, italic and underline markers, code markers and *keyword* stars. Every `_` is an italic or underline
+  // marker to the grammar (msm.peggy), so none is a spoken character; kept, a corrected word showed it in captions.
   text = text.replace(/\*\*/g, "");
   text = text.replace(/\*/g, "");
+  text = text.replace(/_/g, "");
   text = text.replace(/`/g, "");
 
   return text.split(/\s+/).filter((w) => w.length > 0);

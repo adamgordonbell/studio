@@ -48,7 +48,11 @@ export function formattedWordsForTrack(taus: Tau[], alignment: AlignmentWord[]):
  *  alignment. The other place words are first branded. It pairs exactly as a track does,
  *  including the drift fallback to raw alignment words for a clip whose text does not pair. */
 export function sequenceWordsFromStored(transcriptTaus: Tau[], combinedAlignment: AlignmentWord[]): SeqWord[] {
-  return asSeqWords(pairClipTexts(transcriptTaus, combinedAlignment));
+  // Strict: a stored combined text that does not pair gives NO words, so the caller derives
+  // them from the tracks and marks the sequence (`wordsAreDerived`: the seq-text-unpairable
+  // lint, and `dump --sequence` refusing). With a track's fallback to the raw words here, that
+  // mark could never be set, and a damaged sequence read as a plain unpunctuated transcript.
+  return asSeqWords(pairClipTexts(transcriptTaus, combinedAlignment, true));
 }
 
 /** Pair each clip's text against the alignment words under it — the layer-free core of the
@@ -56,6 +60,7 @@ export function sequenceWordsFromStored(transcriptTaus: Tau[], combinedAlignment
 function pairClipTexts(
   taus: Tau[],
   alignment: AlignmentWord[],
+  strict = false,
 ): FormattedWord[] {
   const resolved = resolvedAlignmentForTrack(taus, alignment);
   if (resolved.length === 0) return [];
@@ -75,6 +80,7 @@ function pairClipTexts(
     try {
       paired = pairTextWithAlignment(tau.text.string, words);
     } catch (err) {
+      if (strict) return [];
       // Drift: the clip's text does not pair with the words its audio span holds. The
       // words are still real — the recording says them — so keep them with the raw
       // alignment spelling (no punctuation, no paragraph break) rather than drop them.

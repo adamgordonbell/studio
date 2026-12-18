@@ -2,11 +2,16 @@
 
     episode-format draft fmt [FILE] [--check] [--stdout] [--quiet]
     episode-format draft lint [FILE] [--check legal|words|glossary|all] ...
+    episode-format draft unstrike [FILE] [--check] [--stdout] [--quiet]
 
 `studio draft ...` runs the same command from a Studio checkout.
 
 fmt rewrites FILE in its canonical form: one block per line, one blank line
 between blocks. Only whitespace changes.
+
+unstrike takes every `~~` strike mark out of FILE and keeps the words: on tape
+lines, narration and headings (comments are left alone). For lines struck out
+while narrating, to track progress, then reset.
 
 lint runs one check, or every check FILE has the inputs for:
 
@@ -20,7 +25,7 @@ lint runs one check, or every check FILE has the inputs for:
               words when --git or --before is given, glossary when there is a
               glossary; exits non-zero if any of them does
 
-With no FILE, fmt and lint take the highest-numbered draftN.md of the episode
+With no FILE, fmt, unstrike and lint take the highest-numbered draftN.md of the episode
 folder named in EPISODE_FORMAT_EPISODE_DIR, and fail when it is not set.
 """
 
@@ -30,7 +35,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from episode_format import fmt
+from episode_format import fmt, unstrike
 from episode_format.episode_dir import default_episode_dir, highest_draft
 from episode_format.lint import glossary, legal, words
 
@@ -52,6 +57,12 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--check", action="store_true", help="report what would change and exit 1 if anything would")
     f.add_argument("--stdout", action="store_true", help="print the canonical form and leave the file alone")
     f.add_argument("--quiet", action="store_true", help="only the verdict line")
+
+    u = sub.add_parser("unstrike", help="take every ~~ strike mark out, keep the words")
+    u.add_argument("file", nargs="?", help="draft (default: the highest draft in $EPISODE_FORMAT_EPISODE_DIR)")
+    u.add_argument("--check", action="store_true", help="report what would change and exit 1 if anything would")
+    u.add_argument("--stdout", action="store_true", help="print the result and leave the file alone")
+    u.add_argument("--quiet", action="store_true", help="only the verdict line")
 
     l = sub.add_parser("lint", help="check a draft or transcript against the files beside it")
     l.add_argument("file", nargs="?", help="draft or transcript (legal, all: default is the highest draft in $EPISODE_FORMAT_EPISODE_DIR)")
@@ -122,6 +133,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "fmt":
         return fmt.run(args.file, check=args.check, to_stdout=args.stdout, quiet=args.quiet, prog=_prog())
+    if args.command == "unstrike":
+        return unstrike.run(args.file, check=args.check, to_stdout=args.stdout, quiet=args.quiet, prog=_prog())
     return _lint(args, parser)
 
 

@@ -101,6 +101,8 @@ Writing a document back (`Document.raw_string()`) keeps the text of every line a
 ```bash
 studio draft fmt draft3.md                 # canonical form, in place: one block per line, one blank line between
 studio draft fmt draft3.md --check         # say what would change, exit 1 if anything would (--stdout prints instead)
+studio draft unstrike draft3.md            # take every ~~ mark out, keep the words (lines struck to track narration)
+studio draft unstrike draft3.md --check    # say which lines would change, exit 1 if any would
 studio draft lint draft3.md                # every check below that draft3.md has the inputs for
 studio draft lint draft3.md --check legal  # every tape line is a cut of transcript.md beside it (--anchor names another)
 studio draft lint transcript.md --check words --git           # no word added, dropped or moved since the last commit
@@ -111,11 +113,12 @@ studio draft lint transcript.md --check glossary              # glossary.md term
 | Check | Holds | Fails on (exit 1) | Only warns |
 |---|---|---|---|
 | `fmt` | Only whitespace changes: the file's tokens are the same before and after, and formatting twice changes nothing | A collapsed line it cannot split with confidence, bytes that are not UTF-8 (exit 3 and up, nothing written) | |
+| `unstrike` | Every `~~` goes, on tape lines, narration and headings, and the words stay; a trim inside a line comes back too. Comments and CriticMarkup are left as written. Running it twice changes nothing | | |
 | `legal` | Every kept piece of every `>` line (what the build matches: a `~~struck~~` span is a cut, as a ` ... ` join is) is an exact substring of a `>` line of the transcript. You may drop, trim, strike, split, reorder lines and join pieces with ` ... ` | A reworded piece or one with changed punctuation; join pieces out of recording order; a label the grammar does not read, which leaves the label in the text | A join piece under 3 words; a piece that differs only in letter case |
 | `words` | The sequence of words (`[a-z0-9]+`, lowercased) is the same in both versions. Labels, headings, comments, punctuation and line breaks are free | Any word added, removed, replaced or moved | |
 | `glossary` | Each term in `glossary.md` (`Term — note`, one per line) is written on tape as the glossary has it | The same letters written differently; a close near miss of a term of 9 letters or more | Case or hyphen differences (`--forms` lists them) |
 
-`glossary-ignore.md` beside the transcript clears a suspect that is right as it stands: `heard → term`, or `heard` alone. `--unspoken` lists terms never said; `--json` gives the report as JSON. A trailing `{@t}` take anchor on a tape line is not tape and is left out of the legal check. With no file, `fmt` and `lint` take the highest `draftN.md` of the folder named in `EPISODE_FORMAT_EPISODE_DIR`, and exit 2 when it is not set: the command does not guess which episode is being worked on.
+`glossary-ignore.md` beside the transcript clears a suspect that is right as it stands: `heard → term`, or `heard` alone. `--unspoken` lists terms never said; `--json` gives the report as JSON. A trailing `{@t}` take anchor on a tape line is not tape and is left out of the legal check. With no file, `fmt`, `unstrike` and `lint` take the highest `draftN.md` of the folder named in `EPISODE_FORMAT_EPISODE_DIR`, and exit 2 when it is not set: the command does not guess which episode is being worked on.
 
 The formatter works on the lines as written, not on the parsed document: it must not change a byte of text. The legal check finds a draft's tape with the grammar (comments out, a tape line inside a comment is not tape, the label as the grammar reads it), then cuts each line's own bytes into its kept pieces (`pieces.cut_pieces`) and compares bytes; the transcript side keeps a looser label pattern of its own. The word check finds its lines with the tokenizer; the formatter and the glossary check keep their own line patterns (`src/episode_format/fmt.py`, `src/episode_format/lint/`).
 

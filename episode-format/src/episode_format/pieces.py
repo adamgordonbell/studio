@@ -45,15 +45,24 @@ _WORD_CHAR_RE = re.compile(r"[^\W_]")
 def kept_pieces(paragraph: Paragraph) -> List[str]:
     """The pieces of a paragraph the build matches, in order, each with its
     runs of white space collapsed to one space. Empty when nothing is kept."""
-    text = paragraph.text()
-    if paragraph.type == TokenType.QUOTE_LINE and paragraph.speaker:
+    return cut_pieces(paragraph.text(), paragraph.type == TokenType.QUOTE_LINE and bool(paragraph.speaker))
+
+
+def cut_pieces(text: str, labelled: bool, collapse: bool = True) -> List[str]:
+    """The kept pieces of a line's text (no label, no anchor, no comments):
+    the rules above. `labelled`: the text is a labelled quote's, so a leading
+    `...` comes off. With `collapse` off, each piece is the bytes of the text
+    as written (only trimmed): what the legal check compares, byte for byte;
+    a lone `~~` then stays in its piece."""
+    if labelled:
         text = _LEADING_ELLIPSIS_RE.sub("", text, count=1)
     if "~~" in text:
-        cut = [" ".join(_LONE_STRIKE_RE.sub(" ", side).split()) for side in _TRIM_RE.split(text)]
+        tidy = (lambda side: " ".join(_LONE_STRIKE_RE.sub(" ", side).split())) if collapse else str.strip
+        cut = [tidy(side) for side in _TRIM_RE.split(text)]
         cut = [side for side in cut if _WORD_CHAR_RE.search(side)]
     else:
         # nothing struck: the line is matched as it is, wordless or not
-        cut = [" ".join(text.split())]
+        cut = [" ".join(text.split()) if collapse else text.strip()]
     for i in range(len(cut)):
         if i > 0:
             cut[i] = _LEADING_JOIN_RE.sub("", cut[i], count=1)

@@ -75,8 +75,8 @@ function draftChecks(draft: string, transcript: string, rel: (p: string) => stri
   if (r.status === 0) {
     row("ok", "draft legal", `${name}: ${/all (\d+) kept lines/.exec(r.stdout)?.[1] ?? "all"} lines`);
   } else {
-    const bad = out.filter((l) => /^(ILLEGAL|MALFORMED)/.test(l.trim()));
-    row("fail", "draft legal", `${name}: ${bad.map((l) => l.trim().split(" in ")[0]).join("; ")}`, [...section(/^ILLEGAL — .*not byte-derivable/), ...section(/^ILLEGAL — .*out of recording order/), ...section(/^MALFORMED/)]);
+    const bad = out.filter((l) => /^ILLEGAL/.test(l.trim()));
+    row("fail", "draft legal", `${name}: ${bad.map((l) => l.trim().split(" in ")[0]).join("; ")}`, [...section(/^ILLEGAL — .*not byte-derivable/), ...section(/^ILLEGAL — .*out of recording order/)]);
   }
   const misplaced = section(/piece\(s\) out of place/);
   if (misplaced.length) row("fail", "draft in place", `${name}: ${misplaced.length} piece(s) the transcript does not have at that spot`, misplaced);

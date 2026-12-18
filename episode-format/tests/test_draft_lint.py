@@ -52,7 +52,7 @@ def test_illegal_golden_report(in_fixtures, capsys):
 def test_quiet_keeps_only_verdict_lines(in_fixtures, capsys):
     code, out, _ = run(capsys, "lint", "draft-cut-illegal.md", "--check", "legal", "--quiet")
     assert code == 1
-    assert [l.split(" — ")[0] for l in out.splitlines() if l] == ["ILLEGAL", "ILLEGAL", "MALFORMED"]
+    assert [l.split(" — ")[0] for l in out.splitlines() if l] == ["ILLEGAL", "ILLEGAL"]
     code, out, _ = run(capsys, "lint", "draft-cut.md", "--check", "legal", "--quiet")
     assert code == 0 and len(out.splitlines()) == 1
 
@@ -120,10 +120,30 @@ def test_reorder_across_lines_is_legal(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("line", [">sam: One two three four.", "> sam:One two three four."])
-def test_label_the_build_will_not_read_fails(tmp_path, capsys, line):
+def test_a_label_with_no_space_is_a_label(tmp_path, capsys, line):
+    """The build reads `>sam:` and `sam:One` as labels; so does the grammar."""
     code, out, _ = run(capsys, "lint", episode(tmp_path, line + "\n"), "--check", "legal")
+    assert code == 0, out
+
+
+@pytest.mark.parametrize("line", [
+    "> sam: One two ~~three~~ four.",                       # a strike is a cut: "One two" + "four."
+    "> sam: ~~One two~~ three four.",
+    "> sam: One two three four. ~~Five six seven eight,~~ nine ten.",
+    "> sam: One ~~two~~ ... Five six ~~seven~~ eight,",
+    "~~> sam: Anything at all, struck whole.~~",             # nothing kept, nothing checked
+    "> sam: One two <!-- a note --> three four.",            # a comment is dropped
+    "<!--\n> sam: Not in the transcript.\n-->",              # tape inside a comment is not tape
+])
+def test_struck_and_commented_text_is_not_checked(tmp_path, capsys, line):
+    code, out, _ = run(capsys, "lint", episode(tmp_path, line + "\n"), "--check", "legal")
+    assert code == 0, out
+
+
+def test_what_a_strike_keeps_must_still_be_in_the_transcript(tmp_path, capsys):
+    code, out, _ = run(capsys, "lint", episode(tmp_path, "> sam: One ~~two~~ thre four.\n"), "--check", "legal")
     assert code == 1
-    assert out.lstrip().startswith("MALFORMED — 1 speaker line(s)")
+    assert "'thre four.'" in out
 
 
 def test_take_anchor_on_a_tape_line_is_not_checked(tmp_path, capsys):

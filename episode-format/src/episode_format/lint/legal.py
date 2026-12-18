@@ -1,16 +1,14 @@
 """Check that every tape line of a draft is a legal cut of the recording.
 
-A legal cut drops whole lines, deletes a span inside a line, splits a line,
-joins kept pieces with ` ... `, or reorders lines. It never rewords, smooths or
+A legal cut drops whole lines, deletes a span inside a line (`~~struck~~`, or
+just taken out), splits a line, joins kept pieces with ` ... `, or reorders
+lines. It never rewords, smooths or
 adds text, punctuation included. So every kept piece has to be an exact
 substring of a spoken line in the tape transcript, which is the anchor every
 draft is held to however many passes deep it is.
 
 Past that hard rule it reports:
 
-- MALFORMED: a line that looks like a speaker turn but that the Descript build
-  will not read as one (a space is missing after the `>` or after the colon),
-  so the label itself would be matched against audio. Fails.
 - ILLEGAL, out of order: the pieces of a ` ... ` join must run forward in the
   recording. Fails.
 - WARN: a join piece under MIN_ELLIPSIS_PIECE_WORDS words, which can match the
@@ -24,14 +22,21 @@ Past that hard rule it reports:
   lowercases every word before matching, so the audio still lands. Does not
   fail.
 
-Tape lines are found with the package's line tokenizer. The label is taken off
-with this module's own SPEAKER pattern, the same on both sides, because the
-check is on bytes: the grammar's reading of a line (sentences, struck text,
-anchors) is not the line as written, and its label is narrower than the labels
-real transcripts carry (`**Sam:**`, `Sam :`). A trailing `{@t}` take anchor
-pins the line to a source time for the build and is not tape, so it is set
-aside before the line is compared. Only a trailing one: the build reads an
-anchor nowhere else, so one inside a line is text and fails.
+The draft's tape is what the build matches: the grammar reads the draft, and
+each `>` line's kept pieces (pieces.kept_pieces) are checked, as the build
+matches them. So a `~~struck~~` span is a cut and each side of it is a piece,
+as with a ` ... ` join; a comment inside a line is dropped; a tape line inside
+a multi-line comment is not tape and is not checked; a leading `...` is off; a
+trailing `{@t}` take anchor is a pin for the build, not tape. A label the
+grammar does not read as one (`> Hans (in an email): ...`) leaves the line a
+quote with no speaker, its label part of its text, so it fails. The pieces
+are cut from the line's own bytes (the tokenizer's text of it, comments out,
+the anchor and the grammar's label off; pieces.cut_pieces with no collapsing),
+so the comparison stays byte for byte: a doubled space still fails.
+
+The transcript's lines are found with the package's line tokenizer, and the
+label taken off with this module's own SPEAKER pattern, which is looser than
+the grammar's: real transcripts carry `**Sam:**` and `Sam :`.
 
 Exit code 0 when every edit is legal, 1 on any violation, 2 when a file is
 missing.
@@ -42,15 +47,10 @@ import sys
 from typing import List, Optional, Tuple
 
 from episode_format.episode_dir import default_episode_dir, highest_draft
+from episode_format.paragraph_parser import document_from_str
+from episode_format.pieces import cut_pieces
 from episode_format.token import TokenType, split_anchor, tokenize
 
-# The Descript build reads a speaker line only as `> Speaker: text`, with a
-# space after the `>` and after the colon. A line that looks like one but lacks
-# either space (`>sam:`, `> sam:He...`) is byte-legal, and the build reads it as
-# a continuation, label and all. LOOKS_SPEAKER finds the shape; BUILD_SPEAKER is
-# what the build accepts.
-LOOKS_SPEAKER = re.compile(r"^>\s*[A-Za-z][\w'-]*\s*:")
-BUILD_SPEAKER = re.compile(r"^>\s+\w[\w\s]*?:\s+\S")
 BEAT = re.compile(r"\(([A-Z]{1,3})\)")
 SPEAKER = re.compile(r"^[A-Za-z][\w .-]*:\s*")
 ELLIPSIS_SPLIT = re.compile(r"\s+\.{3,}\s+|\s+…\s+")
@@ -69,12 +69,37 @@ def spoken_lines(path: str) -> List[Tuple[int, str]]:
             if t.token_type == TokenType.QUOTE_LINE and t.value and t.line_no in at_margin]
 
 
+def draft_tape(text: str) -> List[Tuple[int, str, str, List[str]]]:
+    """Every tape line of a draft as the build matches it: (line number, the
+    line as written, the speaker lowercased or '', its kept pieces). A quote
+    struck out whole has no pieces. A line not at the margin is left out, as
+    it always was here (`episode-format lint` reports it)."""
+    lines = text.split("\n")
+    tokens = {t.line_no: t for t in tokenize(text) if t.token_type in (TokenType.QUOTE_LINE, TokenType.STRUCK_QUOTE_LINE)}
+    out = []
+    for sec in document_from_str(text).sections:
+        for ss in sec.subsections:
+            for p in ss.paragraphs:
+                tok = tokens.get(p.line_no)
+                if p.type != TokenType.QUOTE_LINE or tok is None or lines[p.line_no - 1][:1].isspace():
+                    continue
+                body = split_anchor(tok.value)[0]
+                if p.speaker:
+                    name = re.escape(p.speaker)
+                    body = re.sub(rf"^(?:\*\*{name}[ \t]*:\*\*|{name}[ \t]*:)[ \t]*", "", body, count=1)
+                if tok.token_type == TokenType.STRUCK_QUOTE_LINE:
+                    body = "~~" + body  # its opening `~~` was before the `>`
+                out.append((p.line_no, lines[p.line_no - 1], (p.speaker or "").lower(),
+                            cut_pieces(body, bool(p.speaker), collapse=False)))
+    return out
+
+
 def beat_of(line_text):
     m = BEAT.search(line_text)
     return m.group(1) if m else None
 
 
-def pieces(text):
+def pieces(text):  # the transcript side
     """The substrings of a candidate line that must each match the transcript:
     drop a trailing `{@t}` take anchor (a pin for the build, not tape), drop
     the 'speaker:' label (not spoken audio; a head-trim starts mid-line),
@@ -112,7 +137,7 @@ def _label(text: str) -> str:
 def out_of_place(cand, src_texts, src_lower):
     """Pieces that are in the transcript but not where the draft has them.
 
-    cand: [(lineno, line text, [pieces])] in draft order. A piece found exactly
+    cand: [(lineno, speaker, [pieces])] in draft order. A piece found exactly
     once in the transcript is an anchor: its place is known, and a draft may
     move it anywhere (reordering lines is legal). Every other piece must occur
     within NEAR_WORDS words after the anchor before it or before the anchor
@@ -137,8 +162,7 @@ def out_of_place(cand, src_texts, src_lower):
         return found
 
     flat = []  # (lineno, speaker, piece, occurrences)
-    for lineno, text, ps in cand:
-        who = _label(text)
+    for lineno, who, ps in cand:
         for p in ps:
             occ = occurrences(p.lower())
             if occ:  # a piece that is nowhere is the legal check's to report
@@ -205,21 +229,15 @@ def run(file: Optional[str] = None, anchor: Optional[str] = None, quiet: bool = 
     violations = []
     case_warnings = []
     warnings = []
-    malformed = []
     reorder_violations = []
-    # Build-parser check: flag speaker-shaped lines the build won't recognise.
-    with open(candidate, encoding="utf-8") as fh:
-        for n, raw in enumerate(fh, 1):
-            line = raw.rstrip("\n")
-            if LOOKS_SPEAKER.match(line) and not BUILD_SPEAKER.match(line):
-                malformed.append((n, line.strip()))
 
     n_lines = 0
     cand = []
-    for lineno, text in spoken_lines(candidate):
+    with open(candidate, encoding="utf-8") as fh:
+        tape = draft_tape(fh.read())
+    for lineno, text, who, ps in tape:
         n_lines += 1
-        ps = pieces(text)
-        cand.append((lineno, text, ps))
+        cand.append((lineno, who, ps))
         for p in ps:
             if not any(p in s for s in src_bodies):
                 # Case-only deviation: the matcher lowercases, so this still lands the
@@ -306,20 +324,7 @@ def run(file: Optional[str] = None, anchor: Optional[str] = None, quiet: bool = 
                   "`> Speaker:` blocks (cross-block reorder is legal); don't reverse pieces "
                   "inside one line, or the matcher can land the wrong audio.")
 
-    def print_malformed():
-        if not malformed:
-            return
-        print(f"\nMALFORMED — {len(malformed)} speaker line(s) in {rel} the build won't "
-              f"parse (needs `>␣Speaker:␣text` — a space after `>` and after the colon):")
-        if not quiet:
-            for lineno, line in malformed:
-                short = line if len(line) <= 90 else line[:87] + "..."
-                print(f"  line {lineno} {short!r}")
-            print("These are byte-legal but the build's parseDraft falls through to a "
-                  "continuation, so the literal 'speaker:' text gets matched against audio "
-                  "and the line silently fails to land. Add the missing space(s).")
-
-    if violations or malformed or reorder_violations:
+    if violations or reorder_violations:
         if violations:
             print(f"ILLEGAL — {len(violations)} edit(s) in {rel} not byte-derivable from {anc}")
             if not quiet:
@@ -332,7 +337,6 @@ def run(file: Optional[str] = None, anchor: Optional[str] = None, quiet: bool = 
                       "(e.g. a comma turned into a sentence-final period). Fix to a verbatim "
                       "substring (drop / trim / split / reorder only).")
         print_reorder()
-        print_malformed()
         print_misplaced()
         print_case_warnings()
         print_warnings()

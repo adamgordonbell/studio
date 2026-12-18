@@ -141,6 +141,7 @@ class Token:
             return self.value
 
 STRUCK_QUOTE_RE = re.compile(r"~~\s*>[> ]*")
+HEADING_RE = re.compile(r"#{1,6}(?:\s|$)")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
@@ -149,9 +150,12 @@ def tokenize_line(line: str, line_no: int) -> Token:
     if line:
         # Only the marker at the start of the line is taken off. The text keeps
         # whatever it ends with: `## Learning C#`, `> a -> b >`, `- well--`.
-        if line.startswith("##"):
+        # An ATX heading, as CommonMark has it: one to six `#`, then a space or
+        # the end of the line. `#word` and `####### x` are not headings; they
+        # read as narration, and `episode-format lint` reports both.
+        if HEADING_RE.match(line) and line.startswith("##"):
             return Token(TokenType.SUBHEADING, line.lstrip("#").strip(), line_no)
-        elif line.startswith("#"):
+        elif HEADING_RE.match(line):
             return Token(TokenType.HEADING, line.lstrip("#").strip(), line_no)
         elif line.startswith("<!--"):
             return Token(TokenType.HTMLCOMMENT_LINE, line, line_no)

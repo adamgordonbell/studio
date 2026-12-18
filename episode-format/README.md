@@ -11,7 +11,7 @@ The parser for a podcast episode's Markdown files: the draft, the tape transcrip
 
 An episode's Markdown comes in two formats. They share `#` headings and little else, and each has its own reader.
 
-**The tape format** is `transcript.md` and `draft.md` / `draftN.md`: the working files. `> Name: text` is a piece of tape, said by `Name`, and a bare line is narration. Every `>` line has a label: a `> text` line with none is a mistake, reported with its line number by `episode-format lint`, by `scripts/catalogue-check.py` and by the Descript build's draft check. So is a struck heading, `~~# Title~~`. `~~struck~~` text, `{@t}` take anchors and ` ... ` joins appear only here. The document grammar reads this format, and so does the Descript toolkit's draft parser; the fixtures in `conformance/` are all tape format.
+**The tape format** is `transcript.md` and `draft.md` / `draftN.md`: the working files. `> Name: text` is a piece of tape, said by `Name`, and a bare line is narration. Every `>` line has a label: a `> text` line with none is a mistake, reported with its line number by `episode-format lint`, by `scripts/catalogue-check.py` and by the Descript build's draft check. So is anything else odd: a struck heading (`~~# Title~~`), `#Title` with no space after the `#` and seven or more `#` (neither is a heading, as in CommonMark; both read as narration), an indented `  > Name:` line, a list line (`- item`), a label with nothing after it (`> Name:`), and a `~~` strike that opens on one line and closes on another. `episode-format lint` and the build's draft check report these under the same rule names, held to the fixtures in `conformance/lint/`. `~~struck~~` text, `{@t}` take anchors and ` ... ` joins appear only here. The document grammar reads this format, and so does the Descript toolkit's draft parser; the fixtures in `conformance/` are all tape format.
 
 **The publish format** is `transcript_with_times.md`: what `descript dump --publish` writes and the website shows. A speaker is `**Name:** text`, and `>` is an ordinary Markdown blockquote of quoted material (an abstract, a letter, the rules of a prize), usually under an empty `**Name:**` line naming who reads it. A narrated episode also has `> **Name:** text` for its tape, with unlabelled `> text` paragraphs carrying that turn on. The line classifier and `read_published` in [src/episode_format/transcript_utils.py](src/episode_format/transcript_utils.py) read this format (`to-json --as lines` and `--as turns`); the document grammar is not meant for it.
 
@@ -41,7 +41,7 @@ Turns out flow is the feeling ~~that she's been missing~~ this whole time.
 > Adam: What did that feel like?
 ```
 
-- `# Title` is a story arc and `## Title` a section in it. An assembled draft ends a section title with its transcript key: `(D)`.
+- `# Title` is a story arc and `## Title` a section in it: one to six `#`, then a space. An assembled draft ends a section title with its transcript key: `(D)`.
 - `> Name: text` is tape. The name is one to three words, each starting with a capital or a digit (`Jean-Luc`, `Mary Jo`, and `Sam and Lee` for two people on one track), or one word in any case (`sam`, `user42`).
 - `> text` with no name is not tape format. It still parses, as a quote with no speaker, so the file loads and is written back unchanged; `episode-format lint` lists each one.
 - A bare line is narration. Lines with no blank line between them are one paragraph.
@@ -83,7 +83,7 @@ uv run pytest                                          # or `just test-episode-f
 uv run episode-format to-json draft3.md                # the parsed tree
 uv run episode-format to-json --as paragraphs draft3.md   # one flat entry per paragraph
 uv run episode-format from-json draft3.json            # back to Markdown
-uv run episode-format lint draft3.md                   # quote lines with no speaker label, struck headings
+uv run episode-format lint draft3.md                   # the mistakes listed under "Two formats"
 uv run episode-format draft lint draft3.md             # the checks against other files (next section)
 uv run episode-format to-json --as turns transcript_with_times.md   # the published transcript, with who says each paragraph
 uv run python scripts/catalogue-check.py EPISODES_DIR  # parse and round-trip a folder of episodes
@@ -126,7 +126,7 @@ The formatter and the legal check work on the lines as written, not on the parse
 - `<name>.json` is the draft as written (`to-json --as paragraphs`): for each paragraph, its arc and section, `quote` or `narration`, the speaker, the text, how much was struck (`none`, `part`, `all`) and the anchor in seconds.
 - `<name>.pieces.json` is what a build matches of it (`to-json --as pieces`, [src/episode_format/pieces.py](src/episode_format/pieces.py)): for each quote or narration paragraph, the line it starts on, the speaker, its kept pieces in order and the anchor. A quote's leading `...` is taken off, `~~struck~~` words are cut and each side of a cut is a piece of its own, ` ... ` splits pieces, and a line struck out whole has none.
 
-`tests/test_conformance.py` holds this package to both.
+`tests/test_conformance.py` holds this package to both, and to `conformance/lint/`: `<name>.md` a draft with mistakes in it, `<name>.json` each line and the rule it breaks (`lint_errors` in `paragraph_parser.py`). The Descript build's draft check (`validateDraft`) is held to the same files, and every other fixture has no mistake on either side.
 
 The Descript toolkit builds compositions from the same drafts with its own TypeScript parser. [descript/test/episode-format-conformance.test.ts](../descript/test/episode-format-conformance.test.ts) runs it over the same files and holds it to both readings: `parseDraft` to the paragraphs, `buildSegments` and the draft line model to the pieces. The two agree on every fixture.
 

@@ -160,6 +160,12 @@ describe("validateDraft", () => {
       "collapsed-turns",
       "unlabelled-quote",
       "struck-heading",
+      "heading-no-space",
+      "heading-too-deep",
+      "indented-tape",
+      "list-line",
+      "empty-label",
+      "strike-across-lines",
     ]);
   });
 });

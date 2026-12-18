@@ -1,0 +1,18 @@
+{
+  "format": "episode-format.lint",
+  "version": 1,
+  "errors": [
+    {
+      "line": 5,
+      "rule": "list-line"
+    },
+    {
+      "line": 6,
+      "rule": "list-line"
+    },
+    {
+      "line": 10,
+      "rule": "list-line"
+    }
+  ]
+}

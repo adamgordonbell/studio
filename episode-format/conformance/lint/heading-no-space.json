@@ -1,0 +1,18 @@
+{
+  "format": "episode-format.lint",
+  "version": 1,
+  "errors": [
+    {
+      "line": 1,
+      "rule": "heading-no-space"
+    },
+    {
+      "line": 5,
+      "rule": "heading-no-space"
+    },
+    {
+      "line": 11,
+      "rule": "heading-no-space"
+    }
+  ]
+}

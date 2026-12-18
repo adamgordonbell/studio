@@ -1,0 +1,14 @@
+{
+  "format": "episode-format.lint",
+  "version": 1,
+  "errors": [
+    {
+      "line": 5,
+      "rule": "unlabelled-quote"
+    },
+    {
+      "line": 7,
+      "rule": "unlabelled-quote"
+    }
+  ]
+}

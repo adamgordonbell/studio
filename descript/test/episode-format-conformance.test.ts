@@ -25,6 +25,7 @@ import { buildSegments, parseDraft } from "../lib/build/build-composition";
 import { draftLines } from "../lib/build/draft-lines";
 import { draftModel } from "../lib/build/draft-model";
 import { normalizeWord, splitHyphens } from "../lib/build/match-quote";
+import { validateDraft } from "../lib/build/validate-draft";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "../../episode-format/conformance");
 
@@ -304,4 +305,32 @@ describe("the build's view of struck text", () => {
       { first: 5, text: "Here.", pieces: ["Here."] },
     ]);
   });
+});
+
+/**
+ * Mistakes in a draft. `episode-format/conformance/lint/<name>.md` is a draft with some, and
+ * `<name>.json` each line and the rule it breaks, as `episode-format lint` reports them; the build's
+ * draft check (`validateDraft`) reports the same lines under the same rule names. The other
+ * fixtures have none.
+ */
+describe("episode-format conformance: mistakes", () => {
+  const LINT_DIR = join(DIR, "lint");
+  const lintNames = readdirSync(LINT_DIR)
+    .filter((f) => f.endsWith(".md"))
+    .map((f) => f.slice(0, -3))
+    .sort();
+  type Err = { line: number; rule: string };
+  const order = (a: Err, b: Err) => a.line - b.line || (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0);
+
+  it("finds the fixtures", () => expect(lintNames.length).toBeGreaterThan(5));
+
+  for (const name of lintNames) {
+    it(name, () => {
+      const md = readFileSync(join(LINT_DIR, `${name}.md`), "utf8");
+      const want = (JSON.parse(readFileSync(join(LINT_DIR, `${name}.json`), "utf8")) as { errors: Err[] }).errors;
+      expect(validateDraft(md).map(({ line, rule }) => ({ line, rule })).sort(order)).toEqual([...want].sort(order));
+    });
+  }
+
+  for (const name of names) it(`${name} has none`, () => expect(validateDraft(markdown(name))).toEqual([]));
 });

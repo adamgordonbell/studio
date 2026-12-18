@@ -22,6 +22,17 @@ from lark.exceptions import LarkError
 
 from episode_format import json_io
 
+LINT_WHAT = {
+    "unlabelled-quote": "quote with no speaker label",
+    "struck-heading": "struck heading",
+    "heading-no-space": "heading with no space after the #",
+    "heading-too-deep": "more than six # (not a heading)",
+    "indented-tape": "indented tape line",
+    "list-line": "list line",
+    "empty-label": "speaker label with no text",
+    "strike-across-lines": "strike that closes on another line",
+}
+
 KINDS = ["auto", "document", "tokens", "raw-tokens", "layout", "lines", "turns", "paragraphs", "pieces"]
 
 
@@ -77,13 +88,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "lint":
-            from episode_format.paragraph_parser import document_from_str, struck_headings
+            from episode_format.paragraph_parser import lint_errors
             source = _read(args.file)
-            found = [(p.line_no, "quote with no speaker label", "> " + p.text())
-                     for p in document_from_str(source).unlabelled_quotes()]
-            found += [(n, "struck heading", line) for n, line in struck_headings(source)]
-            for line_no, what, text in sorted(found):
-                print(f"{args.file}:{line_no}: {what}: {text[:62]}{'...' if len(text) > 62 else ''}")
+            lines = source.split("\n")
+            found = lint_errors(source)
+            for line_no, rule in found:
+                text = lines[line_no - 1].strip()
+                print(f"{args.file}:{line_no}: {LINT_WHAT[rule]}: {text[:62]}{'...' if len(text) > 62 else ''}")
             return 1 if found else 0
         if args.command == "to-json":
             kind = detect_kind(args.file) if args.kind == "auto" else args.kind

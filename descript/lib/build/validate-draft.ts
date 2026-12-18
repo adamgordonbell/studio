@@ -20,6 +20,16 @@
  * A fourth does the same for a struck heading: `~~# Heading~~` is not a heading the format has.
  * It is what is left of marking a section as done, and the line should be deleted.
  *
+ * Three more are lines that look like a heading or a tape line and are neither: `#Title` (no
+ * space after the `#`; not a heading in CommonMark, and narration to the parser), seven or more
+ * `#` (the same), and an indented `  > Name:` line (tape starts at the margin; the build would read
+ * it, the episode chain would not). And three more the tape format has no use for: a list line
+ * (`- item`), a label with no text after it (`> Sam:`), and a `~~` strike that opens on one line
+ * and closes on another (a trim is inside one line).
+ *
+ * The format rules (every rule but criticmarkup and the collapsed ones) are the ones
+ * `episode-format lint` reports under the same names; `episode-format/conformance/lint/` holds both.
+ *
  * Structured as a small array of named rules so future checks slot in. Each rule
  * scans the raw draft text (line-based) and returns zero or more violations.
  */
@@ -60,6 +70,16 @@ const SPEAKER_TURN_RE = /(^|\s)>\s+[A-Za-z][^:>\n]*?:/g;
 /** A line struck out from its start whose text is a heading: `~~# Title~~`, `~~## Title`. */
 const STRUCK_HEADING_RE = /^\s*~~\s*#{1,6}(?:\s|~~|$)/;
 
+/** `#Title`: one to six `#` and then no space. */
+const HEADING_NO_SPACE_RE = /^\s*#{1,6}[^#\s]/;
+/** Seven or more `#`. */
+const HEADING_TOO_DEEP_RE = /^\s*#{7,}/;
+/** A `>` line (struck whole or not) that does not start at the margin. */
+const INDENTED_TAPE_RE = /^[ \t]+(?:~~\s*)?>/;
+
+/** `- item`. */
+const LIST_LINE_RE = /^[ \t]*- /;
+
 /** CriticMarkup opener + attribute-tail markers, each with a friendly name. */
 const CRITIC_MARKERS: Array<{ token: string; label: string }> = [
   { token: "{--", label: "deletion" },
@@ -84,6 +104,20 @@ const UNLABELLED_HINT =
 
 const STRUCK_HEADING_HINT =
   "heading is struck out — the tape format has no struck heading; delete the line (or drop the `~~` to keep the heading)";
+
+const HEADING_NO_SPACE_HINT =
+  "`#` with no space after it is not a heading (CommonMark) — write `# Title`, or drop the `#` if it is narration";
+
+const HEADING_TOO_DEEP_HINT = "more than six `#` is not a heading — use `#` to `######`";
+
+const INDENTED_TAPE_HINT = "tape line is indented — start the `>` at the margin";
+
+const LIST_LINE_HINT = "the tape format has no lists — make the line narration, or a `> Name:` tape line";
+
+const EMPTY_LABEL_HINT = "speaker label with nothing after it — delete the line, or put the words back";
+
+const STRIKE_ACROSS_LINES_HINT =
+  "strike opens here and closes on a later line — a trim is inside one line; close it on this line (one strike per line)";
 
 /** The draft's lines with HTML comments blanked in place, so line numbers hold. */
 function visibleLines(lines: string[]): string[] {
@@ -168,6 +202,66 @@ export const DRAFT_RULES: DraftRule[] = [
       visibleLines(lines).forEach((raw, i) => {
         if (STRUCK_HEADING_RE.test(raw)) out.push({ line: i + 1, excerpt: excerpt(lines[i]), hint: STRUCK_HEADING_HINT });
       });
+      return out;
+    },
+  },
+  {
+    // Rule 5 — `#Title`: not a heading (CommonMark needs the space), read as narration.
+    name: "heading-no-space",
+    scan(lines) {
+      return visibleLines(lines).flatMap((raw, i) =>
+        HEADING_NO_SPACE_RE.test(raw) ? [{ line: i + 1, excerpt: excerpt(lines[i]), hint: HEADING_NO_SPACE_HINT }] : [],
+      );
+    },
+  },
+  {
+    // Rule 6 — seven or more `#`: not a heading, read as narration.
+    name: "heading-too-deep",
+    scan(lines) {
+      return visibleLines(lines).flatMap((raw, i) =>
+        HEADING_TOO_DEEP_RE.test(raw) ? [{ line: i + 1, excerpt: excerpt(lines[i]), hint: HEADING_TOO_DEEP_HINT }] : [],
+      );
+    },
+  },
+  {
+    // Rule 7 — an indented `>` line: tape starts at the margin.
+    name: "indented-tape",
+    scan(lines) {
+      return visibleLines(lines).flatMap((raw, i) =>
+        INDENTED_TAPE_RE.test(raw) ? [{ line: i + 1, excerpt: excerpt(lines[i]), hint: INDENTED_TAPE_HINT }] : [],
+      );
+    },
+  },
+  {
+    // Rule 8 — a list line: the tape format has none.
+    name: "list-line",
+    scan(lines) {
+      return visibleLines(lines).flatMap((raw, i) =>
+        LIST_LINE_RE.test(raw) ? [{ line: i + 1, excerpt: excerpt(lines[i]), hint: LIST_LINE_HINT }] : [],
+      );
+    },
+  },
+  {
+    // Rule 9 — `> Sam:` and nothing after the label (a comment does not count).
+    name: "empty-label",
+    scan(lines) {
+      return visibleLines(lines).flatMap((raw, i) => {
+        const m = raw.trim().match(SPEAKER_LINE_RE);
+        return m && !m[3].trim() ? [{ line: i + 1, excerpt: excerpt(lines[i]), hint: EMPTY_LABEL_HINT }] : [];
+      });
+    },
+  },
+  {
+    // Rule 10 — a strike whose `~~` pair spans lines. The markers pair in order, as Markdown pairs
+    // them; a last `~~` with no partner is not this rule's.
+    name: "strike-across-lines",
+    scan(lines) {
+      const text = visibleLines(lines).join("\n");
+      const marks = [...text.matchAll(/~~/g)].map((m) => text.slice(0, m.index).split("\n").length);
+      const out: Array<Omit<DraftViolation, "rule">> = [];
+      for (let k = 0; k + 1 < marks.length; k += 2) {
+        if (marks[k] !== marks[k + 1]) out.push({ line: marks[k], excerpt: excerpt(lines[marks[k] - 1]), hint: STRIKE_ACROSS_LINES_HINT });
+      }
       return out;
     },
   },

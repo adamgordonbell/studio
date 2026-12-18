@@ -471,6 +471,65 @@ def struck_headings(doc : str) -> List[Tuple[int, str]]:
     return [(n, line.strip()) for n, line in enumerate(visible.split("\n"), 1)
             if _STRUCK_HEADING.match(line)]
 
+# Lines that look like a heading or a tape line and are neither, in the tape
+# format. Each is read as the line kinds above have it, and reported.
+_HEADING_NO_SPACE = re.compile(r"^\s*#{1,6}[^#\s]")   # `#Title`: not a heading in CommonMark
+_HEADING_TOO_DEEP = re.compile(r"^\s*#{7,}")           # `####### x`: six `#` at most
+_INDENTED_TAPE = re.compile(r"^[ \t]+(?:~~\s*)?>")     # `  > Sam: x`: tape starts at the margin
+_LIST_LINE = re.compile(r"^[ \t]*- ")                   # `- item`: the tape format has no lists
+
+def _empty_label_lines(doc : str) -> List[int]:
+    """The lines that are a speaker label and nothing else: `> Sam:`,
+    `> **Sam:**` (comments out). The grammar reads one as a quote with no
+    speaker whose text is `Sam:`; it is reported as an empty label instead."""
+    name = document_parser.get_terminal("SPEAKER").pattern.value
+    label_only = re.compile(rf"^(?:\*\*(?:{name})[ \t]*:\*\*|(?:{name})[ \t]*:)\s*$")
+    return [t.line_no for t in token.tokenize(doc, clean=False)
+            if t.token_type == TokenType.QUOTE_LINE
+            and label_only.match(token.strip_comments(t.value).strip())]
+
+def _strikes_across_lines(visible : str) -> List[int]:
+    """The line of every `~~` that opens a strike closed on a later line. The
+    markers pair in order, as Markdown pairs them; a last `~~` with no partner
+    is not counted here."""
+    marks = [visible.count("\n", 0, m.start()) + 1 for m in re.finditer("~~", visible)]
+    return [opening for opening, closing in zip(marks[0::2], marks[1::2]) if opening != closing]
+
+def lint_errors(doc : str) -> List[Tuple[int, str]]:
+    """(line number, rule) of every mistake in a draft or tape transcript, in
+    line order. The rules, named as the Descript build's draft check
+    (descript/lib/build/validate-draft.ts) names them:
+
+    - `unlabelled-quote`: a `> text` paragraph with no `Name:` label;
+    - `struck-heading`: `~~# Title~~`;
+    - `heading-no-space`: `#Title`, a `#` with no space after it;
+    - `heading-too-deep`: seven or more `#`;
+    - `indented-tape`: a `>` line that does not start at the margin;
+    - `list-line`: `- item`;
+    - `empty-label`: `> Sam:` with nothing after the label;
+    - `strike-across-lines`: a `~~` strike that opens on one line and closes
+      on another.
+
+    Lines inside an HTML comment are not counted. The fixtures in
+    `conformance/lint/` hold both parsers to these."""
+    empty = _empty_label_lines(doc)
+    found = [(p.line_no, "unlabelled-quote") for p in document_from_str(doc).unlabelled_quotes()
+             if p.line_no not in empty]
+    found += [(n, "empty-label") for n in empty]
+    found += [(n, "struck-heading") for n, _ in struck_headings(doc)]
+    visible = _COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), doc)
+    found += [(n, "strike-across-lines") for n in _strikes_across_lines(visible)]
+    for n, line in enumerate(visible.split("\n"), 1):
+        if _HEADING_NO_SPACE.match(line):
+            found.append((n, "heading-no-space"))
+        elif _HEADING_TOO_DEEP.match(line):
+            found.append((n, "heading-too-deep"))
+        if _INDENTED_TAPE.match(line):
+            found.append((n, "indented-tape"))
+        if _LIST_LINE.match(line):
+            found.append((n, "list-line"))
+    return sorted(found)
+
 def to_section(heading: Optional[str], subheading: Optional[str], body : str) -> Section:
     if not body.strip():
         raise Exception("Empty String Cannot Be Section")

@@ -46,14 +46,12 @@ def test_pieces(name):
 
 @pytest.mark.parametrize("name", NAMES)
 def test_fixtures_are_tape_format(name):
-    """Every quote in a shared fixture has a speaker and no heading is struck:
-    `> text` with no label and `~~# Heading~~` are lint errors in a draft, not
-    something for a parser to agree on."""
-    from episode_format.paragraph_parser import document_from_str
-    from episode_format.paragraph_parser import struck_headings
-    source = (CONFORMANCE / f"{name}.md").read_text()
-    assert document_from_str(source).unlabelled_quotes() == []
-    assert struck_headings(source) == []
+    """A shared fixture has nothing `episode-format lint` reports (a `> text`
+    with no label, `~~# Heading~~`, a list, ...): those are mistakes in a draft,
+    held to the fixtures in conformance/lint/, not something for a parser to
+    agree on."""
+    from episode_format.paragraph_parser import lint_errors
+    assert lint_errors((CONFORMANCE / f"{name}.md").read_text()) == []
 
 
 def test_paragraph_fields():
@@ -91,3 +89,35 @@ def test_pieces_fields():
 ])
 def test_kept_pieces(text, pieces):
     assert json_io.to_dict(text, "pieces")["lines"][0]["pieces"] == pieces
+
+
+# ---------------------------------------------------------------- lint
+# `conformance/lint/<name>.md` is a draft with mistakes in it, and
+# `<name>.json` the mistakes: each line and the rule it breaks. The Descript
+# build's draft check (validateDraft) is held to the same files.
+
+LINT = CONFORMANCE / "lint"
+LINT_NAMES = sorted(p.stem for p in LINT.glob("*.md"))
+
+
+def test_every_lint_fixture_has_its_json():
+    assert LINT_NAMES
+    assert sorted(p.stem for p in LINT.glob("*.json")) == LINT_NAMES
+
+
+@pytest.mark.parametrize("name", LINT_NAMES)
+def test_lint(name):
+    from episode_format.paragraph_parser import lint_errors
+    errors = [{"line": n, "rule": rule} for n, rule in lint_errors((LINT / f"{name}.md").read_text())]
+    actual = json_io.dumps({"format": "episode-format.lint", "version": 1, "errors": errors})
+    expected = LINT / f"{name}.json"
+    if os.environ.get("UPDATE_GOLDEN") == "1":
+        expected.write_text(actual)
+    assert actual == expected.read_text()
+
+
+def test_not_headings_read_as_narration():
+    """`#Title` and seven `#` are not headings (CommonMark): narration, reported."""
+    data = json_io.to_dict("# Arc\n\n#Title\n\n####### Deep\n", "paragraphs")
+    assert [(p["type"], p["heading"], p["text"]) for p in data["paragraphs"]] == [
+        ("narration", "Arc", "#Title"), ("narration", "Arc", "####### Deep")]

@@ -13,6 +13,22 @@
     {
       "line": 10,
       "rule": "list-line"
+    },
+    {
+      "line": 12,
+      "rule": "list-line"
+    },
+    {
+      "line": 14,
+      "rule": "list-line"
+    },
+    {
+      "line": 16,
+      "rule": "list-line"
+    },
+    {
+      "line": 18,
+      "rule": "list-line"
     }
   ]
 }

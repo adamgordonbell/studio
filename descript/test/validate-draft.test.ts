@@ -166,6 +166,8 @@ describe("validateDraft", () => {
       "list-line",
       "empty-label",
       "strike-across-lines",
+      "strike-unpaired",
+      "comment-joins-lines",
     ]);
   });
 });

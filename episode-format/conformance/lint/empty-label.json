@@ -13,6 +13,18 @@
     {
       "line": 9,
       "rule": "empty-label"
+    },
+    {
+      "line": 11,
+      "rule": "empty-label"
+    },
+    {
+      "line": 13,
+      "rule": "empty-label"
+    },
+    {
+      "line": 15,
+      "rule": "empty-label"
     }
   ]
 }

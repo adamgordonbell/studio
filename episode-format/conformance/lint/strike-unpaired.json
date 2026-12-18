@@ -1,0 +1,10 @@
+{
+  "format": "episode-format.lint",
+  "version": 1,
+  "errors": [
+    {
+      "line": 7,
+      "rule": "strike-unpaired"
+    }
+  ]
+}

@@ -476,14 +476,18 @@ def struck_headings(doc : str) -> List[Tuple[int, str]]:
 _HEADING_NO_SPACE = re.compile(r"^\s*#{1,6}[^#\s]")   # `#Title`: not a heading in CommonMark
 _HEADING_TOO_DEEP = re.compile(r"^\s*#{7,}")           # `####### x`: six `#` at most
 _INDENTED_TAPE = re.compile(r"^[ \t]+(?:~~\s*)?>")     # `  > Sam: x`: tape starts at the margin
-_LIST_LINE = re.compile(r"^[ \t]*- ")                   # `- item`: the tape format has no lists
+# `- item` (indented or not), and `* item`, `+ item`, `1. item` at the margin:
+# the tape format has no lists
+_LIST_LINE = re.compile(r"^(?:[ \t]*- |[*+] |\d+\. )")
 
 def _empty_label_lines(doc : str) -> List[int]:
-    """The lines that are a speaker label and nothing else: `> Sam:`,
-    `> **Sam:**` (comments out). The grammar reads one as a quote with no
-    speaker whose text is `Sam:`; it is reported as an empty label instead."""
+    """The lines that are a speaker label and no words: `> Sam:`,
+    `> **Sam:**`, or a label with only dots (`> Sam: ...`) or only a take
+    anchor (`> Sam: {@12}`) after it (comments out). The grammar reads some of
+    these as a quote with no speaker; each is reported as an empty label."""
     name = document_parser.get_terminal("SPEAKER").pattern.value
-    label_only = re.compile(rf"^(?:\*\*(?:{name})[ \t]*:\*\*|(?:{name})[ \t]*:)\s*$")
+    label_only = re.compile(rf"^(?:\*\*(?:{name})[ \t]*:\*\*|(?:{name})[ \t]*:)"
+                            rf"\s*(?:(?:\.{{3,}}|…)\s*)?(?:\{{@\s*{token.ANCHOR_TIME}\s*\}}\s*)?$")
     return [t.line_no for t in token.tokenize(doc, clean=False)
             if t.token_type == TokenType.QUOTE_LINE
             and label_only.match(token.strip_comments(t.value).strip())]
@@ -495,6 +499,27 @@ def _strikes_across_lines(visible : str) -> List[int]:
     marks = [visible.count("\n", 0, m.start()) + 1 for m in re.finditer("~~", visible)]
     return [opening for opening, closing in zip(marks[0::2], marks[1::2]) if opening != closing]
 
+def _strike_unpaired(visible : str) -> List[int]:
+    """The line of the last `~~` when the markers do not pair up."""
+    marks = [visible.count("\n", 0, m.start()) + 1 for m in re.finditer("~~", visible)]
+    return [marks[-1]] if len(marks) % 2 else []
+
+def _comments_joining_lines(doc : str, visible : str) -> List[int]:
+    """The opening line of every comment that starts after text on one line
+    and ends before text on a later one: `Kept <!-- x\n--> more`. Taking the
+    comment out leaves either two lines (the grammar) or one (the Descript
+    build); the format does not say which, so it is a mistake."""
+    out = []
+    for m in _COMMENT.finditer(doc):
+        if "\n" not in m.group(0):
+            continue
+        before = visible[visible.rfind("\n", 0, m.start()) + 1:m.start()]
+        end = visible.find("\n", m.end())
+        after = visible[m.end():end if end >= 0 else len(visible)]
+        if before.strip() and after.strip():
+            out.append(doc.count("\n", 0, m.start()) + 1)
+    return out
+
 def lint_errors(doc : str) -> List[Tuple[int, str]]:
     """(line number, rule) of every mistake in a draft or tape transcript, in
     line order. The rules, named as the Descript build's draft check
@@ -505,10 +530,14 @@ def lint_errors(doc : str) -> List[Tuple[int, str]]:
     - `heading-no-space`: `#Title`, a `#` with no space after it;
     - `heading-too-deep`: seven or more `#`;
     - `indented-tape`: a `>` line that does not start at the margin;
-    - `list-line`: `- item`;
-    - `empty-label`: `> Sam:` with nothing after the label;
+    - `list-line`: `- item`, and `* item`, `+ item`, `1. item` at the margin;
+    - `empty-label`: `> Sam:` with no words after the label (only `...` or
+      only a take anchor counts as none);
     - `strike-across-lines`: a `~~` strike that opens on one line and closes
-      on another.
+      on another;
+    - `strike-unpaired`: a last `~~` with no partner;
+    - `comment-joins-lines`: a comment that opens after text on one line and
+      closes before text on a later one.
 
     Lines inside an HTML comment are not counted. The fixtures in
     `conformance/lint/` hold both parsers to these."""
@@ -519,6 +548,8 @@ def lint_errors(doc : str) -> List[Tuple[int, str]]:
     found += [(n, "struck-heading") for n, _ in struck_headings(doc)]
     visible = _COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), doc)
     found += [(n, "strike-across-lines") for n in _strikes_across_lines(visible)]
+    found += [(n, "strike-unpaired") for n in _strike_unpaired(visible)]
+    found += [(n, "comment-joins-lines") for n in _comments_joining_lines(doc, visible)]
     for n, line in enumerate(visible.split("\n"), 1):
         if _HEADING_NO_SPACE.match(line):
             found.append((n, "heading-no-space"))

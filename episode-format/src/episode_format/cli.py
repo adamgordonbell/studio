@@ -31,6 +31,8 @@ LINT_WHAT = {
     "list-line": "list line",
     "empty-label": "speaker label with no text",
     "strike-across-lines": "strike that closes on another line",
+    "strike-unpaired": "~~ with no partner",
+    "comment-joins-lines": "comment between text on two lines",
 }
 
 KINDS = ["auto", "document", "tokens", "raw-tokens", "layout", "lines", "turns", "paragraphs", "pieces"]

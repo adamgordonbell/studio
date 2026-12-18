@@ -78,7 +78,11 @@ const HEADING_TOO_DEEP_RE = /^\s*#{7,}/;
 const INDENTED_TAPE_RE = /^[ \t]+(?:~~\s*)?>/;
 
 /** `- item`. */
-const LIST_LINE_RE = /^[ \t]*- /;
+/** `- item` (indented or not), and `* item`, `+ item`, `1. item` at the margin. */
+const LIST_LINE_RE = /^(?:[ \t]*- |[*+] |\d+\. )/;
+
+/** What may follow a label on an empty-label line: dots, a take anchor, nothing else. */
+const NO_WORDS_RE = /^\s*(?:(?:\.{3,}|…)\s*)?(?:\{@\s*(?:\d+:)?(?:\d+:)?\d+(?:\.\d+)?\s*\}\s*)?$/;
 
 /** CriticMarkup opener + attribute-tail markers, each with a friendly name. */
 const CRITIC_MARKERS: Array<{ token: string; label: string }> = [
@@ -114,7 +118,12 @@ const INDENTED_TAPE_HINT = "tape line is indented — start the `>` at the margi
 
 const LIST_LINE_HINT = "the tape format has no lists — make the line narration, or a `> Name:` tape line";
 
-const EMPTY_LABEL_HINT = "speaker label with nothing after it — delete the line, or put the words back";
+const EMPTY_LABEL_HINT = "speaker label with no words after it — delete the line, or put the words back";
+
+const STRIKE_UNPAIRED_HINT = "`~~` with no partner — close the strike on this line, or delete the `~~`";
+
+const COMMENT_JOINS_LINES_HINT =
+  "comment opens after text and closes before text on a later line — the two lines may read as one or two; end the comment on its own line";
 
 const STRIKE_ACROSS_LINES_HINT =
   "strike opens here and closes on a later line — a trim is inside one line; close it on this line (one strike per line)";
@@ -242,12 +251,13 @@ export const DRAFT_RULES: DraftRule[] = [
     },
   },
   {
-    // Rule 9 — `> Sam:` and nothing after the label (a comment does not count).
+    // Rule 9 — `> Sam:` and no words after the label: nothing, `...`, or only a take anchor (a
+    // comment does not count).
     name: "empty-label",
     scan(lines) {
       return visibleLines(lines).flatMap((raw, i) => {
         const m = raw.trim().match(SPEAKER_LINE_RE);
-        return m && !m[3].trim() ? [{ line: i + 1, excerpt: excerpt(lines[i]), hint: EMPTY_LABEL_HINT }] : [];
+        return m && NO_WORDS_RE.test(m[3]) ? [{ line: i + 1, excerpt: excerpt(lines[i]), hint: EMPTY_LABEL_HINT }] : [];
       });
     },
   },
@@ -261,6 +271,39 @@ export const DRAFT_RULES: DraftRule[] = [
       const out: Array<Omit<DraftViolation, "rule">> = [];
       for (let k = 0; k + 1 < marks.length; k += 2) {
         if (marks[k] !== marks[k + 1]) out.push({ line: marks[k], excerpt: excerpt(lines[marks[k] - 1]), hint: STRIKE_ACROSS_LINES_HINT });
+      }
+      return out;
+    },
+  },
+  {
+    // Rule 11 — a last `~~` with no partner.
+    name: "strike-unpaired",
+    scan(lines) {
+      const text = visibleLines(lines).join("\n");
+      const marks = [...text.matchAll(/~~/g)].map((m) => text.slice(0, m.index).split("\n").length);
+      if (marks.length % 2 === 0) return [];
+      const line = marks[marks.length - 1];
+      return [{ line, excerpt: excerpt(lines[line - 1]), hint: STRIKE_UNPAIRED_HINT }];
+    },
+  },
+  {
+    // Rule 12 — a comment that opens after text on one line and closes before text on a later
+    // one: taken out, it leaves one line to this parser and two to the grammar.
+    name: "comment-joins-lines",
+    scan(lines) {
+      const md = lines.join("\n");
+      const visible = visibleLines(lines).join("\n");
+      const out: Array<Omit<DraftViolation, "rule">> = [];
+      for (const m of md.matchAll(/<!--[\s\S]*?-->/g)) {
+        if (!m[0].includes("\n")) continue;
+        const end = m.index + m[0].length;
+        const before = visible.slice(visible.lastIndexOf("\n", m.index - 1) + 1, m.index);
+        const eol = visible.indexOf("\n", end);
+        const after = visible.slice(end, eol < 0 ? visible.length : eol);
+        if (before.trim() && after.trim()) {
+          const line = md.slice(0, m.index).split("\n").length;
+          out.push({ line, excerpt: excerpt(lines[line - 1]), hint: COMMENT_JOINS_LINES_HINT });
+        }
       }
       return out;
     },

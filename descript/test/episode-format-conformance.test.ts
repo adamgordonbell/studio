@@ -3,9 +3,11 @@
  *
  * `episode-format/conformance/<name>.md` is a draft; `<name>.json` is what the lark grammar in
  * `episode-format/` reads from it, one entry per paragraph (arc, section, quote or narration,
- * speaker, text, strike state, `{@t}` anchor). The grammar and these fixtures are the format's
- * specification. This file runs what `descript build` reads (`parseDraft`, and `draftLines` for
- * `pin`/`swap`) over the same Markdown and compares.
+ * speaker, text, strike state, `{@t}` anchor), and `<name>.pieces.json` what a build matches of
+ * each line (`episode_format/pieces.py`: speaker, kept pieces, anchor). The grammar and these
+ * fixtures are the format's specification. This file runs what `descript build` reads over the same
+ * Markdown and compares: `parseDraft` with the paragraphs; `buildSegments`, the line model
+ * (`draftModel`) and `draftLines` (for `pin`/`swap`) with the pieces.
  *
  * The fixtures are the tape format only (drafts and tape transcripts): every `>` line has a
  * speaker label. A `> text` line with no label is a lint error there (`validateDraft`), not a
@@ -21,6 +23,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSegments, parseDraft } from "../lib/build/build-composition";
 import { draftLines } from "../lib/build/draft-lines";
+import { draftModel } from "../lib/build/draft-model";
+import { normalizeWord, splitHyphens } from "../lib/build/match-quote";
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), "../../episode-format/conformance");
 
@@ -74,13 +78,6 @@ function paragraphsFromParseDraft(markdown: string): Paragraph[] {
   return out;
 }
 
-/** What `draftLines` knows of a line: speaker, text, anchor. */
-type Line = Pick<Paragraph, "speaker" | "text" | "anchor">;
-const linesFromDraftLines = (markdown: string): Line[] =>
-  draftLines(markdown, parseDraft).map((l) => ({ speaker: l.speaker ?? null, text: collapse(l.text), anchor: l.anchor ?? null }));
-const asLines = (paragraphs: Paragraph[]): Line[] =>
-  paragraphs.map((p) => ({ speaker: p.speaker, text: p.text, anchor: p.anchor }));
-
 const without = (paragraphs: Paragraph[], fields: Field[]): Partial<Paragraph>[] =>
   paragraphs.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !fields.includes(k as Field))));
 
@@ -90,9 +87,6 @@ const without = (paragraphs: Paragraph[], fields: Field[]): Partial<Paragraph>[]
  * text) and the whole fixture is skipped.
  */
 const KNOWN: Record<string, { fields?: Field[]; reason: string }> = {};
-
-/** The fields `draftLines` reports. A fixture that differs only elsewhere is compared whole. */
-const LINE_FIELDS: Field[] = ["speaker", "text", "anchor"];
 
 /**
  * What the build matches of one line (`<name>.pieces.json`): the line it starts on, the speaker,
@@ -188,14 +182,63 @@ describe("episode-format conformance: parseDraft", () => {
   });
 });
 
-describe("episode-format conformance: draftLines", () => {
+/** The line model as the fixture has it: every line, a line struck out whole included. */
+const linesFromModel = (markdown: string): PiecesLine[] =>
+  draftModel(markdown).lines.map((l) => ({
+    line: l.first,
+    speaker: l.speaker ?? null,
+    pieces: l.pieces.map((p) => collapse(p.text)),
+    anchor: l.anchor?.seconds ?? null,
+  }));
+
+describe("episode-format conformance: the line model", () => {
   for (const name of names) {
-    const known = KNOWN[name];
-    if (known && !(known.fields && known.fields.every((f) => !LINE_FIELDS.includes(f)))) {
-      it.skip(`${name}: known disagreement: ${known.reason}`, () => {});
-      continue;
-    }
-    it(name, () => expect(linesFromDraftLines(markdown(name))).toEqual(asLines(expected(name))));
+    if (KNOWN_PIECES[name]) continue;
+    it(`${name}: draftModel`, () => expect(linesFromModel(markdown(name))).toEqual(expectedPieces(name)));
+    it(`${name}: draftLines`, () =>
+      expect(
+        draftLines(markdown(name)).map((l) => ({
+          line: l.first,
+          speaker: l.speaker ?? null,
+          pieces: l.text.split(" ... ").map(collapse),
+          anchor: l.anchor ?? null,
+        })),
+      ).toEqual(expectedPieces(name).filter((l) => l.pieces.length > 0)));
+  }
+});
+
+/**
+ * The model is the build's own reading, not a second parser: on every fixture its speaker, pieces
+ * and anchor are `buildSegments`' line for line, each piece is the segment its `seg` names, and a
+ * piece's words are the words the exact tier matches of that segment.
+ */
+describe("the line model is buildSegments' reading", () => {
+  const matcherWords = (text: string): string[] =>
+    splitHyphens(text.replace(/^\s*(?:\.{3,}|…)\s+/, ""))
+      .split(/\s+/)
+      .map(normalizeWord)
+      .filter(Boolean);
+
+  for (const name of names) {
+    it(name, () => {
+      const md = markdown(name);
+      const { lines, segments } = draftModel(md);
+      expect(segments).toEqual(buildSegments(md));
+      const fromModel: BuiltLine[] = lines
+        .filter((l) => l.pieces.length > 0)
+        .map((l) => ({
+          speaker: l.speaker ?? null,
+          pieces: l.pieces.map((p) => collapse(p.text)),
+          anchor: l.anchor?.seconds ?? null,
+        }));
+      expect(fromModel).toEqual(linesFromBuildSegments(md));
+      for (const piece of lines.flatMap((l) => l.pieces)) {
+        expect(collapse(segments[piece.seg].text).replace(LEADING_ELLIPSIS, "")).toBe(
+          collapse(piece.text).replace(LEADING_ELLIPSIS, ""),
+        );
+        expect(piece.words.map((w) => w.norm)).toEqual(matcherWords(segments[piece.seg].text));
+      }
+    });
   }
 });
 

@@ -4,16 +4,15 @@
  * `descript swap`.
  *
  * A "line" is what the build calls a speech segment before the ellipsis split: one paragraph
- * (blank-line separated) or one `> Speaker:` line inside a paragraph. Its pieces are the segments
- * `buildSegments` makes of it (one, or N for a mid-line ` ... ` or `~~trim~~`), addressed by their
- * index in `buildSegments(markdown)` — the same objects build matches — so swap can pick them out
- * of a build.
+ * (blank-line separated) or one `> Speaker:` line inside a paragraph (`draftModel`'s lines). Its
+ * pieces are the segments `buildSegments` makes of it (one, or N for a mid-line ` ... ` or
+ * `~~trim~~`), addressed by their index in `buildSegments(markdown)` — the same objects build
+ * matches — so swap can pick them out of a build.
  *
  * Pure except `lineTakes`, which reads the project's speaker routing (no network with --speakers).
  */
 
 import {
-  buildSegments,
   ANCHOR_RE,
   parseAnchorTime,
   discoverSpeakerMapping,
@@ -23,7 +22,8 @@ import {
 } from "./build-composition.js";
 import { passageToTimestamps, splitHyphens, NEXT_LINE_FUZZY_THRESHOLD } from "./match-quote.js";
 import { buildAlignmentBySpeaker } from "./match-cascade.js";
-import { SPEAKER_LINE_RE, type ScriptSegment } from "../script.js";
+import { type ScriptSegment } from "../script.js";
+import { draftModel } from "./draft-model.js";
 import { asSpeakerAlignment, type AlignmentWord, type ResolvedProject, type SpeakerRoute } from "../types.js";
 
 export interface DraftLine {
@@ -41,73 +41,21 @@ export interface DraftLine {
 const collapse = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /**
- * Every speech line of a draft, with its file lines and its pieces' indices in buildSegments(markdown)
- * (or in `parse(markdown)`, for a caller that wants the draft as written: `parseDraft`).
- * HTML comments are blanked in place (newlines kept) so line numbers stay true; each paragraph is
- * then parsed alone, and the concatenation must equal the whole-draft parse piece for piece
- * (type, speaker, text up to whitespace) — otherwise this throws rather than guess an index.
+ * Every speech line of a draft that the build makes something of, with its file lines and its
+ * pieces' indices in buildSegments(markdown): `draftModel`'s lines, less those with no kept piece
+ * (struck out whole).
  */
-export function draftLines(markdown: string, parse: (markdown: string) => ScriptSegment[] = buildSegments): DraftLine[] {
-  const all = parse(markdown);
-  const blanked = markdown.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, " "));
-  const fileLines = blanked.split("\n");
-
-  // Units the parser splits on: a blank line ends a paragraph; a heading or `> Speaker:` line
-  // starts a new segment inside one. Parse each unit alone and line its pieces up with `all`.
-  // Mirrors markdownToScript's line rules: a heading is its own unit; `> Speaker:` starts a quote
-  // that bare `>` lines continue; a plain line continues narration but ends a quote.
-  type Unit = { first: number; last: number; kind: "quote" | "narr" };
-  const units: Unit[] = [];
-  let cur: Unit | null = null;
-  fileLines.forEach((raw, i) => {
-    const t = raw.trim();
-    const n = i + 1;
-    if (!t) {
-      cur = null;
-      return;
-    }
-    if (/^#{1,6}\s+/.test(t)) {
-      units.push({ first: n, last: n, kind: "narr" });
-      cur = null;
-      return;
-    }
-    // A line struck out whole (`~~> Name: text~~`) is still the quote it was.
-    const line = t.replace(/^~~\s*(?=>)/, "");
-    const labelled = SPEAKER_LINE_RE.test(line);
-    const kind: Unit["kind"] = labelled ? "quote" : "narr";
-    const continues = cur !== null && !labelled && (line.startsWith(">") ? cur.kind === "quote" : cur.kind === "narr");
-    if (continues && cur) cur.last = n;
-    else {
-      cur = { first: n, last: n, kind };
-      units.push(cur);
-    }
-  });
-
-  const out: DraftLine[] = [];
-  let k = 0;
-  for (const u of units) {
-    const segs = parse(fileLines.slice(u.first - 1, u.last).join("\n"));
-    const idx: number[] = [];
-    for (const s of segs) {
-      const want = all[k];
-      if (!want || want.type !== s.type || (want.speaker ?? "") !== (s.speaker ?? "") || collapse(want.text) !== collapse(s.text)) {
-        throw new Error(`draft line ${u.first}: can't line it up with the build's parse (got "${collapse(s.text).slice(0, 50)}") — report this`);
-      }
-      idx.push(k++);
-    }
-    const speech = idx.filter((i) => all[i].type === "speech");
-    if (speech.length === 0) continue;
-    out.push({
-      first: u.first,
-      last: u.last,
-      speaker: all[speech[0]].speaker,
-      segIdx: speech,
-      text: speech.map((i, n) => (n === 0 ? all[i].text : all[i].text.replace(/^\s*(?:\.{3,}|…)\s+/, ""))).join(" ... "),
-      anchor: all[speech[0]].anchor,
-    });
-  }
-  if (k !== all.length) throw new Error(`draft: ${all.length - k} parsed segment(s) not lined up with file lines — report this`);
-  return out;
+export function draftLines(markdown: string): DraftLine[] {
+  return draftModel(markdown)
+    .lines.filter((l) => l.pieces.length > 0)
+    .map((l) => ({
+      first: l.first,
+      last: l.last,
+      speaker: l.speaker,
+      segIdx: l.pieces.map((p) => p.seg),
+      text: l.pieces.map((p) => p.text).join(" ... "),
+      anchor: l.anchor?.seconds,
+    }));
 }
 
 const norm = (s: string): string => collapse(s.toLowerCase().replace(/[^\p{L}\p{N}' ]+/gu, " "));

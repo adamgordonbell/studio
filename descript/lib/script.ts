@@ -21,6 +21,8 @@
  *   (blank line)        → segment boundary
  */
 
+import { concat, EMPTY, offsetAt, replace, slice, split, synth, track, trim, trimEnd, type Tracked } from "./tracked-text.js";
+
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export interface ScriptSegment {
@@ -94,83 +96,126 @@ export const SPEAKER_LINE_RE = new RegExp(String.raw`^${SPEAKER_LABEL}\s*(.*)`);
  * such a line is the turn's next paragraph, which is what `scriptToMarkdown` writes.
  */
 export function markdownToScript(text: string, opts: { labelStartsSegment?: boolean } = {}): Script {
-  const lines = text.split("\n");
-  const segments: ScriptSegment[] = [];
-  let current: ScriptSegment | null = null;
+  return { segments: scanScript(track(text), opts).map((s) => s.segment) };
+}
+
+/**
+ * A segment as `scanScript` reads it: the segment `markdownToScript` returns, its text as a
+ * `Tracked` (so each character's place in the source is known), the trimmed source lines it was
+ * read from, and on a labelled quote its label (`> Name:`, `> **Name:**`) as written.
+ */
+export interface ScannedSegment {
+  segment: ScriptSegment;
+  text: Tracked;
+  lines: Tracked[];
+  label?: Tracked;
+}
+
+const HEADING_LINE_RE = /^(#{1,6})\s+(.*)/d;
+const SPEAKER_LINE_D_RE = new RegExp(SPEAKER_LINE_RE.source, "d");
+const QUOTE_LINE_RE = /^>\s*(.*)/d;
+
+/** The text of a match group, sliced out of `src` so it keeps its source offsets. */
+function group(src: Tracked, m: RegExpExecArray, i: number): Tracked {
+  const [start, end] = m.indices![i];
+  return slice(src, start, end);
+}
+
+/**
+ * The line reader behind `markdownToScript`, over a `Tracked` source: the same segments, each with
+ * where it came from. The one place the line rules of the draft format live (see the file header).
+ */
+export function scanScript(source: Tracked, opts: { labelStartsSegment?: boolean } = {}): ScannedSegment[] {
+  const out: ScannedSegment[] = [];
+  // the text of `current` in parts, joined at flush (joining as it grows is quadratic)
+  let current: ScannedSegment | null = null;
+  let parts: Tracked[] = [];
+  const nl = synth("\n");
 
   function flush() {
     if (current) {
-      current.text = current.text.trim();
-      if (current.text || current.type === "heading") {
-        segments.push(current);
+      current.text = trim(concat(...parts));
+      current.segment.text = current.text.text;
+      if (current.text.text || current.segment.type === "heading") {
+        out.push(current);
       }
       current = null;
     }
   }
 
-  for (const line of lines) {
-    const trimmed = line.trim();
+  for (const line of split(source, /\n/)) {
+    const trimmed = trim(line);
 
     // Blank line → segment boundary
-    if (!trimmed) {
+    if (!trimmed.text) {
       flush();
       continue;
     }
 
     // Heading: # text, ## text, etc.
-    const headingMatch = trimmed.match(/^(#{1,6})\s+(.*)/);
+    const headingMatch = HEADING_LINE_RE.exec(trimmed.text);
     if (headingMatch) {
       flush();
-      segments.push({
-        type: "heading",
-        level: headingMatch[1].length,
-        text: headingMatch[2].replace(/\s+/g, " ").trim(), // runs of spaces are one, as in the grammar
+      // runs of spaces are one, as in the grammar
+      const text = trim(replace(group(trimmed, headingMatch, 2), /\s+/g, (m, src) => synth(" ", offsetAt(src, m.index))));
+      out.push({
+        segment: { type: "heading", level: headingMatch[1].length, text: text.text },
+        text,
+        lines: [trimmed],
       });
       continue;
     }
 
     // Blockquote with speaker: > Speaker: text, or > **Speaker:** text
-    const quoteWithSpeaker = trimmed.match(SPEAKER_LINE_RE);
+    const quoteWithSpeaker = SPEAKER_LINE_D_RE.exec(trimmed.text);
     if (quoteWithSpeaker) {
       const speaker = (quoteWithSpeaker[1] ?? quoteWithSpeaker[2]).replace(/\s+/g, " ").trim();
-      if (!opts.labelStartsSegment && current?.type === "speech" && current.speaker === speaker) {
+      const body = group(trimmed, quoteWithSpeaker, 3);
+      if (!opts.labelStartsSegment && current?.segment.type === "speech" && current.segment.speaker === speaker) {
         // The same speaker's label again with no blank line between: the turn's next paragraph
-        current.text += "\n" + quoteWithSpeaker[3];
+        parts.push(nl, body);
+        current.lines.push(trimmed);
         continue;
       }
       flush();
-      current = { type: "speech", speaker, text: quoteWithSpeaker[3] };
+      const label = trimEnd(slice(trimmed, 0, quoteWithSpeaker.indices![3][0]));
+      current = { segment: { type: "speech", speaker, text: "" }, text: EMPTY, lines: [trimmed], label };
+      parts = [body];
       continue;
     }
 
     // Blockquote continuation: > text (no speaker label)
-    const quoteContinuation = trimmed.match(/^>\s*(.*)/);
+    const quoteContinuation = QUOTE_LINE_RE.exec(trimmed.text);
     if (quoteContinuation) {
-      if (current?.type === "speech" && current.speaker) {
+      const contText = group(trimmed, quoteContinuation, 1);
+      if (current?.segment.type === "speech" && current.segment.speaker) {
         // Continuation of current speech segment
         // Empty continuation (bare ">") becomes blank line within text
-        const contText = quoteContinuation[1];
-        current.text += "\n" + contText;
+        parts.push(nl, contText);
+        current.lines.push(trimmed);
       } else {
         // Orphan blockquote — start new speech segment without speaker
         flush();
-        current = { type: "speech", text: quoteContinuation[1] };
+        current = { segment: { type: "speech", text: "" }, text: EMPTY, lines: [trimmed] };
+        parts = [contText];
       }
       continue;
     }
 
     // Plain text — narration (speech without speaker)
-    if (current?.type === "speech" && !current.speaker) {
+    if (current?.segment.type === "speech" && !current.segment.speaker) {
       // Continue narration
-      current.text += "\n" + trimmed;
+      parts.push(nl, trimmed);
+      current.lines.push(trimmed);
     } else {
       flush();
-      current = { type: "speech", text: trimmed };
+      current = { segment: { type: "speech", text: "" }, text: EMPTY, lines: [trimmed] };
+      parts = [trimmed];
     }
   }
 
   flush();
-  return { segments };
+  return out;
 }
 
 // ─── Serializer: Script → markdown ──────────────────────────────────────────

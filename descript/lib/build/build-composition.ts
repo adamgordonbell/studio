@@ -86,7 +86,11 @@ import type {
   Composition,
   MatchDebugInfo,
 } from "../types.js";
-import { markdownToScript, SPEAKER_LABEL, type ScriptSegment } from "../script.js";
+import { type ScriptSegment } from "../script.js";
+import { buildSegments } from "./draft-model.js";
+
+// The draft reader lives in draft-model.ts; these are its long-standing import path.
+export { ANCHOR_RE, buildSegments, parseAnchorTime, parseDraft, splitOnEllipsis } from "./draft-model.js";
 import { createComposition, pickVideoScene } from "../script-convert.js";
 
 // ─── 1. Parse markdown ──────────────────────────────────────────────────────
@@ -98,175 +102,6 @@ function isQuote(seg: ScriptSegment): boolean {
 }
 function isNarration(seg: ScriptSegment): boolean {
   return seg.type === "speech" && !seg.speaker;
-}
-
-/**
- * A line struck out whole with the `~~` before its block marker: `~~> Name: text~~`,
- * `~~# Heading~~`. Group 1 is the indent, group 2 the marker (a quote's label included).
- */
-const STRUCK_LINE_RE = new RegExp(String.raw`^([ \t]*)~~[ \t]*((?:${SPEAKER_LABEL}|>[> \t]*|#{1,6}[ \t])[ \t]*)`, "gm");
-
-/**
- * How much of a line's text is inside `~~` strikeout, the way the episode-format grammar counts
- * it: `all` when no word is left once every `~~…~~` run is taken out, else `part`.
- */
-function strikeState(text: string): "part" | "all" | undefined {
-  if (!text.includes("~~")) return undefined;
-  return /[\p{L}\p{N}_]/u.test(text.replace(/~~[\s\S]*?~~/g, "")) ? "part" : "all";
-}
-
-/** The draft as written: `~~` markers out of a segment's text, the words kept, and on a speech
- *  segment a note of how much was struck. The build does not use this: see `cutStrikes`. */
-function readStrikes(seg: ScriptSegment): ScriptSegment {
-  if (!seg.text.includes("~~")) return seg;
-  const text = seg.text
-    .replace(/~~/g, "")
-    .split("\n")
-    .map((line) => line.trim())
-    .join("\n")
-    .trim();
-  const struck = seg.type === "speech" ? strikeState(seg.text) : undefined;
-  return struck ? { ...seg, text, struck } : { ...seg, text };
-}
-
-const HAS_WORD_RE = /[\p{L}\p{N}]/u;
-
-/**
- * The build's reading of `~~`: inside a line, `~~text~~` is a trim, and those words are cut. They
- * are in the recording, between what is kept, so the kept text on each side of a cut is matched on
- * its own: the pieces are joined with ` ... ` and `splitOnEllipsis` makes a segment of each, the
- * same as a join the draft wrote itself. A cut at the start or end of a line leaves one piece. A
- * line with no word left (a whole struck line) comes back empty and is not built. A `~~` with no
- * partner cuts nothing.
- */
-function cutStrikes(seg: ScriptSegment): ScriptSegment {
-  if (!seg.text.includes("~~")) return seg;
-  const pieces = seg.text
-    .split(/~~[\s\S]*?~~/)
-    .map((piece) =>
-      piece
-        .replace(/[ \t]*~~[ \t]*/g, " ")
-        .split("\n")
-        .map((line) => line.trim())
-        .join("\n")
-        .trim(),
-    )
-    .filter((piece) => HAS_WORD_RE.test(piece))
-    // a cut beside a ` ... ` the draft already has is one cut
-    .map((piece, i, all) => {
-      let p = i > 0 ? piece.replace(/^(?:\.{3,}|…)\s+/, "") : piece;
-      if (i < all.length - 1) p = p.replace(/\s+(?:\.{3,}|…)$/, "");
-      return p;
-    });
-  if (seg.type !== "speech") return { ...seg, text: pieces.join(" ") };
-  return { ...seg, text: pieces.join(" ... "), struck: strikeState(seg.text) };
-}
-
-/** A quote line's label, then the leading `...` that marks a mid-turn start. */
-const LEADING_ELLIPSIS_RE = new RegExp(String.raw`^(${SPEAKER_LABEL}\s*)\.{3}\s*`, "gm");
-
-/** A draft's segments before the ` ... ` split. `forBuild` takes the leading `...` off quote lines
- *  and cuts struck words. */
-function readDraft(markdown: string, forBuild = false): ScriptSegment[] {
-  // Strip HTML comments (<!-- ... -->)
-  let cleaned = markdown.replace(/<!--[\s\S]*?-->/g, "");
-  // Strip leading ... segment-break markers from quotes
-  if (forBuild) cleaned = cleaned.replace(LEADING_ELLIPSIS_RE, "$1");
-  // A whole struck line is still the quote or heading it was: put the `~~` after its marker.
-  cleaned = cleaned.replace(STRUCK_LINE_RE, (_m, indent: string, marker: string) => `${indent}${marker}~~`);
-  const { segments } = markdownToScript(cleaned, { labelStartsSegment: true });
-  if (forBuild) {
-    // the anchor first: it ends the line, after any cut
-    return segments
-      .map((seg) => ({ seg, cut: cutStrikes(extractAnchor(seg)) }))
-      .filter(({ seg, cut }) => cut.text !== "" || (cut.type === "heading" && !seg.text.includes("~~")))
-      .map(({ cut }) => cut);
-  }
-  return segments
-    .map(readStrikes)
-    .filter((seg) => seg.type === "heading" || seg.text !== "")
-    .map(extractAnchor);
-}
-
-/**
- * Parse a markdown draft into segments: the draft as written. The episode-format conformance
- * fixtures hold this to the grammar.
- *
- * Wraps `markdownToScript` with these transforms:
- *   - strips HTML comments
- *   - strips `~~` strikethrough markers (text is preserved; `struck` records how much was struck)
- *   - moves a trailing `{@t}` to `anchor`
- *   - splits speech segments on mid-quote ` ... ` / ` … ` (see `splitOnEllipsis`)
- */
-export function parseDraft(markdown: string): ScriptSegment[] {
-  return splitOnEllipsis(readDraft(markdown));
-}
-
-/**
- * The segments the build matches. Two things differ from `parseDraft`, the draft as written:
- *   - the leading `...` of a labelled quote line is taken off. The marker says the turn starts
- *     mid-sentence, its start trimmed; it is not something to find in the recording or show in the
- *     composition.
- *   - `~~struck~~` words are cut (`cutStrikes`): a trim inside a line splits it into pieces, and a
- *     line struck whole is gone.
- * So the indices are this function's own, not `parseDraft`'s; `draftLines` addresses these.
- */
-export function buildSegments(markdown: string): ScriptSegment[] {
-  return splitOnEllipsis(readDraft(markdown, true));
-}
-
-/**
- * Trailing `{@t}` on a speech line → `segment.anchor` (seconds), removed from the
- * text. `t` is seconds (`754.3`), `m:ss.s` (`12:34.5`) or `h:mm:ss.s`. Lines
- * without one are untouched and match exactly as before.
- */
-export const ANCHOR_RE = /\s*\{@\s*((?:\d+:)?(?:\d+:)?\d+(?:\.\d+)?)\s*\}\s*$/;
-export function parseAnchorTime(t: string): number {
-  return t.split(":").reduce((acc, part) => acc * 60 + Number(part), 0);
-}
-function extractAnchor(seg: ScriptSegment): ScriptSegment {
-  if (seg.type !== "speech") return seg;
-  const m = seg.text.match(ANCHOR_RE);
-  if (!m) return seg;
-  return { ...seg, text: seg.text.slice(0, m.index).trimEnd(), anchor: parseAnchorTime(m[1]) };
-}
-
-/**
- * Mid-quote ellipsis acts as a "skip middle" splitter — turns one quote into
- * N independently-matched pieces that emit as N taus, but render as one
- * paragraph in Descript UI (intermediate taus carry no trailing `\n`) and
- * coalesce to one line in the dump (`coalesceScript` joins on space). The
- * leading `... ` we re-attach to pieces 2..N is what survives the round-trip
- * back through `parseDraft` → another split.
- *
- * Splitter rule: whitespace + 3+ dots (or `…`) + whitespace, and at least one
- * non-empty word on each side. This skips trailing/leading stylistic
- * ellipsis ("I trailed off…") and natural-pause mid-word forms ("well...what").
- */
-const ELLIPSIS_SPLIT_RE = /\s+(?:\.{3,}|…)\s+/;
-
-export function splitOnEllipsis(segments: ScriptSegment[]): ScriptSegment[] {
-  const out: ScriptSegment[] = [];
-  for (const seg of segments) {
-    if (seg.type !== "speech" || !ELLIPSIS_SPLIT_RE.test(seg.text)) {
-      out.push(seg);
-      continue;
-    }
-    const parts = seg.text.split(ELLIPSIS_SPLIT_RE).map((p) => p.trim()).filter(Boolean);
-    if (parts.length <= 1) {
-      out.push(seg);
-      continue;
-    }
-    parts.forEach((text, i) => {
-      out.push({
-        ...seg,
-        text: i === 0 ? text : `... ${text}`,
-        continuesAsParagraph: i < parts.length - 1 ? true : undefined,
-        anchor: i === 0 ? seg.anchor : undefined,
-      });
-    });
-  }
-  return out;
 }
 
 /**

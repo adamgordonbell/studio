@@ -461,6 +461,8 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: FormattedWord[], 
   const storedNext = new Map<FormattedWord, FormattedWord | undefined>(base.stored.map((w, i) => [w, base.stored[i + 1]]));
   const picked = [...base.stored.filter((w) => !inSpan(w)), ...fresh.filter(inSpan)].sort((x, y) => x.startTime - y.startTime);
   const out = picked.map((w) => ({ ...w }));
+  const wordId = (w: FormattedWord) => `${w.speaker?.speakerId ?? ""}|${w.bare}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
+  const freshAt = new Map(fresh.map((w, i) => [wordId(w), i]));
   // A speaker change always breaks the paragraph (as mergeFormattedWords writes it). A stored
   // word whose neighbour changed in the splice drops a lone "\n" that marked a speaker change
   // no longer there (e.g. the continuer that split the paragraph was cut). Every other
@@ -469,8 +471,16 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: FormattedWord[], 
     const next = out[i + 1];
     if (!next) { out[i].trailing = ""; break; }
     const change = !!out[i].speaker?.speakerId && !!next.speaker?.speakerId && out[i].speaker!.speakerId !== next.speaker.speakerId;
-    const neighbourChanged = !storedNext.has(picked[i]) || storedNext.get(picked[i]) !== picked[i + 1];
-    if (change && !out[i].trailing.includes("\n")) out[i].trailing = "\n";
+    // Only a STORED word can carry such a leftover. A freshly merged word's trailing is what
+    // the full rebuild writes (the track's own spacing, paragraph breaks included), and it is
+    // kept as it is, so a partial rebuild and a full one write the same text inside a span.
+    const neighbourChanged = storedNext.has(picked[i]) && storedNext.get(picked[i]) !== picked[i + 1];
+    // …and where the full rebuild has the same two words side by side, its trailing is the
+    // answer for a stored word too (the break may be the track's own, which stays, or it may
+    // come back when the word that was removed after it is restored).
+    const f = neighbourChanged ? freshAt.get(wordId(picked[i])) : undefined;
+    if (f !== undefined && fresh[f + 1] && wordId(fresh[f + 1]) === wordId(picked[i + 1])) out[i].trailing = fresh[f].trailing;
+    else if (change && !out[i].trailing.includes("\n")) out[i].trailing = "\n";
     else if (!change && neighbourChanged && out[i].trailing === "\n") out[i].trailing = " ";
     else if (out[i].trailing === "") out[i].trailing = " ";
   }

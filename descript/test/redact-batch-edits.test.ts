@@ -46,9 +46,9 @@ describe("buildTrackRedactBatchEdits", () => {
     expect(rt.newTaus.map((n) => [n.mediaRefId ?? "spacer", n.offset, n.duration])).toEqual([
       ["A", 0, 10],
       ["spacer", 0, 0.5],
-      ["A", 10.5, 40 - 10.5],
-      ["spacer", 0, 40.3 - 40],
-      ["A", 40.3, 100 - 40.3],
+      ["A", 10.5, 29.5],
+      ["spacer", 0, 0.3], // whole tenths, not 40.3 - 40 = 0.29999999999999716: the roll-up truncates
+      ["A", 40.3, 59.7],
     ]);
     // length preserved: audio + spacer durations sum to the original
     const total = rt.newTaus.reduce((s, n) => s + (n.duration ?? 0), 0);

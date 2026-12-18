@@ -17,6 +17,7 @@ import { asRef, asSeq, later, plus, type RefT, type SeqT, type TrackT } from "..
 import { spanClockOfRule } from "../lint/finding-span.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
+import { formattedWordsForTau, sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
 import type { Seg } from "../coordinate-clock.js";
@@ -53,6 +54,20 @@ export interface AppliedLane {
    */
   kind: "cut" | "silence" | "restore" | "mute" | "unmute";
   bands: Band[];
+  /** A track `silence` lane only: the transcript text each band held, one string per band,
+   *  exactly as the track had it (punctuation, capitals, the break after it). Silencing
+   *  drops that text from the track, and the only other copy of the words is the recording's
+   *  raw alignment, which has none of the formatting: the undo puts THIS back. Absent on
+   *  rows recorded before 2026-12-18, which restore the bare words. */
+  text?: string[];
+  /** A track `silence` lane only: the clip the silence was cut into, as it was, to the last
+   *  bit. Silencing splits it in three; undoing joins the three again, and `end - offset` is
+   *  not always the duration it had (37.6 comes back 37.599999999999994). The roll-up
+   *  truncates each clip's duration to whole tenths of a second to lay out its energy (the
+   *  app does the same), so one clip a hair short moves every later energy sample on the
+   *  track by 0.1 s and the sequence text is merged differently from there on. The undo
+   *  gives the joined clip THIS duration back. */
+  host?: { offset: number; duration: number };
   /** Edge-moves only: where the moved edge sat BEFORE the edit (trim revert's guard:
    *  "is the edge still where my trim left it?"). Absent when both edges moved or the
    *  clip split. */
@@ -94,11 +109,7 @@ function subtractBands(a: Band, bs: Band[]): Band[] {
 }
 
 interface TauLoc {
-  tau: {
-    id: string;
-    isBlocked?: boolean;
-    audioSegment?: { mediaRefId?: string; offset?: number; duration?: number; speed?: number };
-  };
+  tau: Tau;
   comp?: string;
   track?: TrackName;
 }
@@ -181,7 +192,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
     if (a?.mediaRefId && a.offset != null && a.duration != null) {
       // Old tau is an audio clip: removed = old coverage − new same-ref coverage,
       // restored = new − old.
-      const old: Band = [asRef(a.offset), asRef(a.offset + a.duration)]; // a clip's span on its own clock
+      const old: Band = [a.offset, asRef(a.offset + a.duration)]; // a clip's span on its own clock
       const sameRef = newTaus.filter((n) => n.mediaRefId === a.mediaRefId && n.offset != null && n.duration != null);
       // A BLOCKED piece still occupies its source coverage — it is muted, not removed — so it
       // counts as surviving audio here exactly like an audible one. Treating it as removed
@@ -232,7 +243,16 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
 
       const removedSig = significant(removed);
       const restoredSig = significant(restored);
-      if (removedSig.length > 0) out.push({ refId: a.mediaRefId, ...lane, kind: removedKind, bands: removedSig, beforeEdge });
+      if (removedSig.length > 0) {
+        const removedLane: AppliedLane = { refId: a.mediaRefId, ...lane, kind: removedKind, bands: removedSig, beforeEdge };
+        if (removedKind === "silence" && loc.track) {
+          removedLane.host = { offset: a.offset, duration: a.duration };
+          const trackWords = project.tracks.find((t) => t.mediaRef.id === a.mediaRefId)?.formattedWords ?? [];
+          const words = formattedWordsForTau(loc.tau, trackWords) ?? sliceFormattedWords(trackWords, a.offset, a.duration);
+          removedLane.text = removedSig.map(([b0, b1]) => words.filter((w) => w.startTime >= b0 - EPS && w.startTime < b1 - EPS).map((w) => w.formatted + w.trailing).join(""));
+        }
+        out.push(removedLane);
+      }
       if (restoredSig.length > 0) out.push({ refId: a.mediaRefId, ...lane, kind: "restore", bands: restoredSig, beforeEdge });
       if (muted.length > 0) out.push({ refId: a.mediaRefId, ...lane, kind: "mute", bands: muted });
       if (unmuted.length > 0) out.push({ refId: a.mediaRefId, ...lane, kind: "unmute", bands: unmuted });

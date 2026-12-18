@@ -58,6 +58,13 @@ export function manualEntriesForEdits(
     const uninvertible = uninvertibleReason(edits);
     return uninvertible ? [buildActionRow(core, null, { uninvertible })] : [];
   }
+  // The rows below record the clip changes (and the sequence rebuild that follows a track
+  // one). Anything else that rode in the same batch, such as a text or word fix, is not in
+  // them and will not be undone with them: say so, or the gap is silent.
+  const unrecorded = [...new Set(edits.map((e) => e.type))].filter((t) => t !== "replaceTau" && t !== "rebuildSequenceAlignment");
+  if (unrecorded.length) {
+    console.warn(`[partly recorded] ${opts.op}: History can undo the clip changes of this batch but not the rest of it (edit types: ${unrecorded.join(", ")})`);
+  }
   // Ground comp cuts to track-source time so a later length change can't strand them.
   attachSourceAnchors(preProject, lanes);
   return lanes.map((lane) => buildActionRow({ op: opts.op, at, lanes: [lane], comp: lane.comp ?? opts.comp }, null));

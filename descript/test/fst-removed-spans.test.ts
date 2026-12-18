@@ -71,7 +71,9 @@ describe("extractRemovedSpans (the reverse of redact)", () => {
 
     expect(rs.openEnd, "no audio neighbour after — the base case").toBe(true);
     expect(rs.raw, "still reconstitutes despite no right clip").not.toBeNull();
-    expect(rs.raw![0]).toBeCloseTo(s0, 4);
+    // the start may have grown outward to the track grid (track-grid.ts), never inward
+    expect(rs.raw![0]).toBeLessThanOrEqual(s0 + 1e-4);
+    expect(rs.raw![0]).toBeGreaterThan(s0 - 0.1 - 1e-4);
     expect(rs.raw![1]).toBeCloseTo(s1, 4);
   });
 

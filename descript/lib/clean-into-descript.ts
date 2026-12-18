@@ -606,7 +606,8 @@ export function distributeToTracks(lift: LiftResult, seq: ResolvedSequence): Tra
 
   // Bucket lifted words by origin track (converting seq time → source time).
   const perTrack = new Map<TrackRefId, FormattedWord[]>();
-  for (const l of lift.lifted) {
+  for (let li = 0; li < lift.lifted.length; li++) {
+    const l = lift.lifted[li];
     const routes = new Set(l.sources.map(routeOf));
     if (routes.size !== 1) {
       throw new Error(`distribute: cell "${l.word.formatted}" spans multiple tracks (cross-speaker merge/split is not a clean)`);
@@ -617,6 +618,21 @@ export function distributeToTracks(lift: LiftResult, seq: ResolvedSequence): Tra
     const ss = seqTimeToSourceTime(l.word.startTime, taus);
     const se = seqTimeToSourceTime(l.word.endTime, taus);
     const word: FormattedWord = { ...l.word, startTime: ss ?? l.word.startTime, endTime: se ?? l.word.endTime };
+    // The break at a speaker change belongs to the combined text, not to the track: the roll-up
+    // writes it again at every speaker change. Carried down, it stays on the track as a
+    // paragraph break in the middle of a sentence once the other speaker's word is gone. So the
+    // last word of a turn keeps the spacing its track had (a break the track really has stays).
+    const next = lift.lifted[li + 1];
+    if (next && word.trailing.includes("\n") && !next.sources.some((sw) => routeOf(sw) === trackId)) {
+      // the same word on the track: nearest in time (a corrected or re-timed word still sits within a second)
+      let own: FormattedWord | undefined;
+      for (const w of trackById.get(trackId)!.formattedWords) {
+        const d = Math.abs(w.startTime - word.startTime);
+        const better = !own || (w.bare === word.bare) !== (own.bare === word.bare) ? w.bare === word.bare || !own : d < Math.abs(own.startTime - word.startTime);
+        if (d < 1 && better) own = w;
+      }
+      word.trailing = own?.trailing || " ";
+    }
     let arr = perTrack.get(trackId);
     if (!arr) {
       arr = [];

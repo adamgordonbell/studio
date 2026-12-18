@@ -24,10 +24,10 @@
  */
 
 import type { CompT, RefT, SeqT, TrackT } from "../clock-types.js";
-import { onGrid } from "../track-grid.js";
+import { onGrid, snapCutsOutward } from "../track-grid.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
 import { tauCompStarts } from "../coordinate-clock.js";
-import type { ResolvedProject, Tau } from "../types.js";
+import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { buildMergeContiguousEdits, anchoredTauIds } from "../lint/rules/tau-contiguous-split.js";
@@ -436,18 +436,23 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     throw new Error(`redact: span [${s0.toFixed(3)}, ${s1.toFixed(3)}] too small`);
   }
 
+  // onto the track grid where silence allows (track-grid.ts), as the batch builder does
+  const one = [{ s0, s1 }];
+  snapCutsOutward(one, lo, hi, track.alignment);
+  ({ s0, s1 } = one[0]);
+
   const mediaRefId = a.mediaRefId!;
   const gain = a.gain ?? 1;
   const speed = a.speed ?? 1;
   const audio = (off: number, dur: number): TauSpec => ({
     mediaRefId,
     offset: off,
-    duration: dur,
+    duration: onGrid(dur),
     gain,
     speed,
     suppressAutoMerge: true,
   });
-  const spacer: TauSpec = { mediaRefId: undefined, offset: 0, duration: s1 - s0, gain: 0, suppressAutoMerge: true };
+  const spacer: TauSpec = { mediaRefId: undefined, offset: 0, duration: onGrid(s1 - s0), gain: 0, suppressAutoMerge: true };
 
   // A kept sliver under MIN_TRIM_DUR is too short to be its own clip, so it folds INTO the
   // silenced span and the spacer grows to cover it — the same policy the batch builder uses.
@@ -734,7 +739,7 @@ export function buildTrackRedactBatchEdits(
 ): { edits: Edit[]; applied: number; skipped: { spec: (typeof specs)[number]; reason: string }[] } {
   const skipped: { spec: (typeof specs)[number]; reason: string }[] = [];
   // spans grouped by track, then by the covering audio tau
-  const byTau = new Map<string, { tau: Tau; trackId: string; spans: { s0: number; s1: number }[] }>();
+  const byTau = new Map<string, { tau: Tau; trackId: string; words: AlignmentWord[]; spans: { s0: number; s1: number }[] }>();
   const touchedTracks = new Set<string>();
   for (const spec of specs) {
     const track = resolveTrack(project, spec);
@@ -757,14 +762,14 @@ export function buildTrackRedactBatchEdits(
       skipped.push({ spec, reason: "span too small" });
       continue;
     }
-    const entry = byTau.get(tau.id) ?? { tau, trackId: track.mediaRef.id, spans: [] };
+    const entry = byTau.get(tau.id) ?? { tau, trackId: track.mediaRef.id, words: track.alignment, spans: [] };
     entry.spans.push({ s0: spec.s0, s1: spec.s1 });
     byTau.set(tau.id, entry);
     touchedTracks.add(track.mediaRef.id);
   }
 
   const edits: Edit[] = [];
-  for (const { tau, spans } of byTau.values()) {
+  for (const { tau, spans, words } of byTau.values()) {
     const a = tau.audioSegment!;
     const lo = a.offset;
     const hi = a.offset + a.duration;
@@ -779,6 +784,9 @@ export function buildTrackRedactBatchEdits(
       if (last && c.s0 <= last.s1 + MIN_TRIM_DUR) last.s1 = Math.max(last.s1, c.s1);
       else merged.push({ ...c });
     }
+    snapCutsOutward(merged, lo, hi, words); // onto the track grid where silence allows (track-grid.ts)
+    for (let i = merged.length - 1; i > 0; i--) if (merged[i].s0 <= merged[i - 1].s1 + MIN_TRIM_DUR) { merged[i - 1].s1 = Math.max(merged[i - 1].s1, merged[i].s1); merged.splice(i, 1); }
+    const len = (x0: number, x1: number) => onGrid(x1 - x0); // a whole number of tenths stays one
     const gain = a.gain ?? 1;
     const speed = a.speed ?? 1;
     const audio = (off: number, dur: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: off, duration: dur, gain, speed, suppressAutoMerge: true });
@@ -789,11 +797,14 @@ export function buildTrackRedactBatchEdits(
       // a kept sliver under MIN_TRIM_DUR folds into the silenced span (its length is
       // preserved by the spacer, so the track stays aligned — same as the single builder)
       const spacerStart = c.s0 - cursor >= MIN_TRIM_DUR ? c.s0 : cursor;
-      if (spacerStart > cursor) newTaus.push(audio(cursor, spacerStart - cursor));
-      newTaus.push(spacer(c.s1 - spacerStart));
+      if (spacerStart > cursor) newTaus.push(audio(cursor, len(cursor, spacerStart)));
+      newTaus.push(spacer(len(spacerStart, c.s1)));
       cursor = c.s1;
     }
-    if (hi - cursor >= MIN_TRIM_DUR) newTaus.push(audio(cursor, hi - cursor));
+    // one piece and nothing cut: the clip keeps its own duration, bit for bit
+    if (newTaus.length === 0 && cursor === lo) continue;
+    if (newTaus.length === 1 && !newTaus[0].mediaRefId && cursor >= hi - 1e-9) newTaus[0].duration = a.duration;
+    else if (hi - cursor >= MIN_TRIM_DUR) newTaus.push(audio(cursor, len(cursor, hi)));
     else if (newTaus.length > 0 && hi > cursor) {
       // trailing sliver → extend the final spacer so the sequence length is unchanged
       const last = newTaus[newTaus.length - 1];

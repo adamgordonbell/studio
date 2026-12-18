@@ -26,5 +26,6 @@
       "line": 15,
       "rule": "empty-label"
     }
-  ]
+  ],
+  "warnings": []
 }

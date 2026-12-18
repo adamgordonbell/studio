@@ -38,6 +38,7 @@ import { parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { allRules, runLint } from "../lib/lint/index.js";
+import { draftWarnings } from "../lib/build/validate-draft.js";
 import { draftPathFor, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
 import { findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
@@ -81,6 +82,11 @@ function draftChecks(draft: string, transcript: string, rel: (p: string) => stri
   const misplaced = section(/piece\(s\) out of place/);
   if (misplaced.length) row("fail", "draft in place", `${name}: ${misplaced.length} piece(s) the transcript does not have at that spot`, misplaced);
   else row("ok", "draft in place", name);
+  // a warning, never a failure: lines struck out whole are not built (draftWarnings)
+  const struck = draftWarnings(fs.readFileSync(draft, "utf8"));
+  if (struck.length) {
+    row("warn", "draft struck lines", `${rel(draft)}: ${struck.length} line(s) struck out whole, not built; if struck to track narration, \`studio draft unstrike ${rel(draft)}\` takes the marks out`, struck.map((w) => `  line ${w.line}: ${w.excerpt}`));
+  }
 }
 
 async function main() {

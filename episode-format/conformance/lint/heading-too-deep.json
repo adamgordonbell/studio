@@ -10,5 +10,6 @@
       "line": 7,
       "rule": "heading-too-deep"
     }
-  ]
+  ],
+  "warnings": []
 }

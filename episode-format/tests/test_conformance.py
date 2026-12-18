@@ -93,7 +93,8 @@ def test_kept_pieces(text, pieces):
 
 # ---------------------------------------------------------------- lint
 # `conformance/lint/<name>.md` is a draft with mistakes in it, and
-# `<name>.json` the mistakes: each line and the rule it breaks. The Descript
+# `<name>.json` the mistakes: each line and the rule it breaks (`errors`), and
+# what is probably a slip (`warnings`, which never fail a check). The Descript
 # build's draft check (validateDraft) is held to the same files.
 
 LINT = CONFORMANCE / "lint"
@@ -107,9 +108,11 @@ def test_every_lint_fixture_has_its_json():
 
 @pytest.mark.parametrize("name", LINT_NAMES)
 def test_lint(name):
-    from episode_format.paragraph_parser import lint_errors
-    errors = [{"line": n, "rule": rule} for n, rule in lint_errors((LINT / f"{name}.md").read_text())]
-    actual = json_io.dumps({"format": "episode-format.lint", "version": 1, "errors": errors})
+    from episode_format.paragraph_parser import lint_errors, lint_warnings
+    source = (LINT / f"{name}.md").read_text()
+    errors = [{"line": n, "rule": rule} for n, rule in lint_errors(source)]
+    warnings = [{"line": n, "rule": rule} for n, rule in lint_warnings(source)]
+    actual = json_io.dumps({"format": "episode-format.lint", "version": 1, "errors": errors, "warnings": warnings})
     expected = LINT / f"{name}.json"
     if os.environ.get("UPDATE_GOLDEN") == "1":
         expected.write_text(actual)
@@ -121,3 +124,11 @@ def test_not_headings_read_as_narration():
     data = json_io.to_dict("# Arc\n\n#Title\n\n####### Deep\n", "paragraphs")
     assert [(p["type"], p["heading"], p["text"]) for p in data["paragraphs"]] == [
         ("narration", "Arc", "#Title"), ("narration", "Arc", "####### Deep")]
+
+
+def test_a_warning_does_not_fail_lint(tmp_path, capsys):
+    path = tmp_path / "draft2.md"
+    path.write_text("# Intro\n\n~~> Sam: Read out already.~~\n\n> Sam: Kept.\n")
+    assert cli.main(["lint", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "warning: line struck out whole" in out and "draft unstrike" in out

@@ -561,6 +561,24 @@ def lint_errors(doc : str) -> List[Tuple[int, str]]:
             found.append((n, "list-line"))
     return sorted(found)
 
+def lint_warnings(doc : str) -> List[Tuple[int, str]]:
+    """(line number, rule) of what is probably a slip but not a mistake:
+
+    - `whole-line-struck`: a tape or narration line struck out whole
+      (`~~> Sam: text~~`, `~~Narration.~~`, `> Sam: ~~text~~`). The build
+      makes nothing of it, which is right for a trim but is almost always a
+      line struck while narrating, to track progress: `draft unstrike` takes
+      the marks out. A struck heading is an error, not this.
+
+    Named as the Descript build's draft check names them; the fixtures in
+    `conformance/lint/` hold both parsers to these too."""
+    from episode_format.pieces import kept_pieces
+    headings = {n for n, _ in struck_headings(doc)}
+    return [(p.line_no, "whole-line-struck")
+            for sec in document_from_str(doc).sections for ss in sec.subsections for p in ss.paragraphs
+            if p.type in (TokenType.QUOTE_LINE, TokenType.NARRATION_LINE)
+            and "~~" in p.text() and not kept_pieces(p) and p.line_no not in headings]
+
 def to_section(heading: Optional[str], subheading: Optional[str], body : str) -> Section:
     if not body.strip():
         raise Exception("Empty String Cannot Be Section")

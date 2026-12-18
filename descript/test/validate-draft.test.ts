@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateDraft, formatDraftViolations, DRAFT_RULES } from "../lib/build/validate-draft";
+import { validateDraft, formatDraftViolations, DRAFT_RULES, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft";
 
 describe("validateDraft", () => {
   describe("clean drafts pass", () => {
@@ -169,5 +169,19 @@ describe("validateDraft", () => {
       "strike-unpaired",
       "comment-joins-lines",
     ]);
+  });
+});
+
+describe("draftWarnings: whole-line-struck", () => {
+  const draft = "# Intro\n\n~~> Guest: Read out already.~~\n\n~~Narration read out.~~\n\n> Guest: I went ~~to the store~~ home.\n";
+
+  it("warns on a line struck out whole and does not block the build", () => {
+    expect(validateDraft(draft)).toEqual([]);
+    expect(draftWarnings(draft).map((w) => [w.line, w.rule])).toEqual([[3, "whole-line-struck"], [5, "whole-line-struck"]]);
+  });
+
+  it("points at the unstrike command", () => {
+    expect(formatDraftWarnings(draftWarnings(draft), "draft3.md")).toContain("studio draft unstrike draft3.md");
+    expect(formatDraftWarnings([], "draft3.md")).toBe("");
   });
 });

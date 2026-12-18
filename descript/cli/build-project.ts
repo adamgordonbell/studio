@@ -48,7 +48,7 @@ import { loadEpisodePointers, pointersForDraft, recordComposition } from "../lib
 import { compositionStage } from "../lib/episode/stage.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 import { buildSegments, locateSegments } from "../lib/build/build-composition.js";
-import { validateDraft, formatDraftViolations } from "../lib/build/validate-draft.js";
+import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
 import {
   computeBuildCompositionEdits,
   type EnergyLookup,
@@ -466,6 +466,8 @@ async function main(): Promise<void> {
       console.error(formatDraftViolations(violations, draft));
       process.exit(1);
     }
+    const warned = formatDraftWarnings(draftWarnings(markdown), draft);
+    if (warned) console.warn(warned);
   }
 
   // 1. Auth + resolve project ID

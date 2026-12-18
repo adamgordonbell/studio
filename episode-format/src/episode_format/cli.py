@@ -33,6 +33,7 @@ LINT_WHAT = {
     "strike-across-lines": "strike that closes on another line",
     "strike-unpaired": "~~ with no partner",
     "comment-joins-lines": "comment between text on two lines",
+    "whole-line-struck": "line struck out whole",
 }
 
 KINDS = ["auto", "document", "tokens", "raw-tokens", "layout", "lines", "turns", "paragraphs", "pieces"]
@@ -90,13 +91,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "lint":
-            from episode_format.paragraph_parser import lint_errors
+            from episode_format.paragraph_parser import lint_errors, lint_warnings
             source = _read(args.file)
             lines = source.split("\n")
             found = lint_errors(source)
-            for line_no, rule in found:
+            warned = lint_warnings(source)
+            for line_no, rule, kind in sorted([(n, r, "") for n, r in found] + [(n, r, "warning: ") for n, r in warned]):
                 text = lines[line_no - 1].strip()
-                print(f"{args.file}:{line_no}: {LINT_WHAT[rule]}: {text[:62]}{'...' if len(text) > 62 else ''}")
+                print(f"{args.file}:{line_no}: {kind}{LINT_WHAT[rule]}: {text[:62]}{'...' if len(text) > 62 else ''}")
+            if warned:
+                print(f"{len(warned)} line(s) struck out whole: if they were struck to track narration, "
+                      f"`episode-format draft unstrike {args.file}` takes the marks out")
             return 1 if found else 0
         if args.command == "to-json":
             kind = detect_kind(args.file) if args.kind == "auto" else args.kind

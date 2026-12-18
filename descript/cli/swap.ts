@@ -32,7 +32,7 @@ import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildSegments } from "../lib/build/build-composition.js";
-import { validateDraft, formatDraftViolations } from "../lib/build/validate-draft.js";
+import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
 import { draftLines, findDraftLine, lineSegments, routeAlignment, takeText, findTakes, formatAnchor } from "../lib/build/draft-lines.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
 import { planBuild, parseSpeakersOpt, resolveRefineOpts } from "./build-project.js";
@@ -69,6 +69,8 @@ async function main(): Promise<void> {
     console.error(formatDraftViolations(violations, options.draft));
     process.exit(1);
   }
+  const warned = formatDraftWarnings(draftWarnings(markdown), options.draft);
+  if (warned) console.warn(warned);
   const segments = buildSegments(markdown);
   const line = findDraftLine(draftLines(markdown), sel);
   const lineSegs = lineSegments(segments, line);

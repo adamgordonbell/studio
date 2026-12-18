@@ -1,5 +1,6 @@
 {
   "format": "episode-format.lint",
   "version": 1,
-  "errors": []
+  "errors": [],
+  "warnings": []
 }

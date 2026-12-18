@@ -38,6 +38,8 @@
 #                                      These four work on files and need no project (audio/README.md; --help on each)
 #   studio draft fmt [file]            an episode draft in canonical form: one block per line, one blank line between
 #                                      (whitespace only; --check reports, --stdout prints)
+#   studio draft unstrike [file]       every ~~ strike mark out of a draft, the words kept: resets lines struck
+#                                      to track narration (--check reports, --stdout prints)
 #   studio draft lint [file] [--check legal|words|glossary|all]
 #                                      a draft or transcript against the files beside it: every tape line a cut of
 #                                      the recording, no word lost in cleaning (--git | --before <file>), glossary

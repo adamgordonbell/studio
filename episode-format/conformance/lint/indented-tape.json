@@ -14,5 +14,11 @@
       "line": 9,
       "rule": "indented-tape"
     }
+  ],
+  "warnings": [
+    {
+      "line": 9,
+      "rule": "whole-line-struck"
+    }
   ]
 }

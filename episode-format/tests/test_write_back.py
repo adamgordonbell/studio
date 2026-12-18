@@ -204,8 +204,10 @@ def test_lint_command(tmp_path, capsys):
     assert capsys.readouterr().out == f"{bad}:5: quote with no speaker label: > two.\n"
     good = tmp_path / "draft2.md"
     good.write_text("# H\n\n> Sam: One.\n\n~~> Sam: two.~~\n\nThree\n")
-    assert cli.main(["lint", str(good)]) == 0
-    assert capsys.readouterr().out == ""
+    assert cli.main(["lint", str(good)]) == 0  # a line struck whole is a warning, not an error
+    assert capsys.readouterr().out == (f"{good}:5: warning: line struck out whole: ~~> Sam: two.~~\n"
+                                       f"1 line(s) struck out whole: if they were struck to track narration, "
+                                       f"`episode-format draft unstrike {good}` takes the marks out\n")
 
 
 def test_lint_reports_a_struck_heading(tmp_path, capsys):
@@ -214,8 +216,11 @@ def test_lint_reports_a_struck_heading(tmp_path, capsys):
     bad.write_text("~~# Intro~~\n\n~~Struck narration.~~\n\n  ~~ ## Part (A)~~\n\n# Kept\n\n> two.\n")
     assert cli.main(["lint", str(bad)]) == 1
     assert capsys.readouterr().out == (f"{bad}:1: struck heading: ~~# Intro~~\n"
+                                       f"{bad}:3: warning: line struck out whole: ~~Struck narration.~~\n"
                                        f"{bad}:5: struck heading: ~~ ## Part (A)~~\n"
-                                       f"{bad}:9: quote with no speaker label: > two.\n")
+                                       f"{bad}:9: quote with no speaker label: > two.\n"
+                                       f"1 line(s) struck out whole: if they were struck to track narration, "
+                                       f"`episode-format draft unstrike {bad}` takes the marks out\n")
 
 
 def test_struck_headings_are_only_whole_struck_heading_lines():

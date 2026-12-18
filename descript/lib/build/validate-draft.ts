@@ -35,6 +35,7 @@
  */
 
 import { SPEAKER_LINE_RE } from "../script.js";
+import { draftModel } from "./draft-model.js";
 
 export interface DraftViolation {
   /** The rule that produced this violation. */
@@ -324,6 +325,34 @@ export function validateDraft(markdown: string): DraftViolation[] {
   }
   violations.sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
   return violations;
+}
+
+/**
+ * What is probably a slip but not a mistake: never blocks a build. One rule, the same as
+ * `episode-format lint`'s warning of that name:
+ *   whole-line-struck — a tape or narration line struck out whole (`~~> Sam: text~~`,
+ *   `~~Narration.~~`, `> Sam: ~~text~~`). The build makes nothing of it, which is right for a
+ *   trim, but a line struck whole is almost always one struck while narrating, to track progress.
+ *   `studio draft unstrike` takes the marks out. (A struck heading is an error, not this.)
+ */
+export function draftWarnings(markdown: string): DraftViolation[] {
+  const lines = markdown.split("\n");
+  return draftModel(markdown)
+    .lines.filter((l) => l.struck.length > 0 && l.pieces.length === 0)
+    .map((l) => ({ rule: "whole-line-struck", line: l.first, excerpt: excerpt(lines[l.first - 1]), hint: WHOLE_LINE_STRUCK_HINT }));
+}
+
+const WHOLE_LINE_STRUCK_HINT =
+  "line struck out whole — the build skips it; if it was struck to track narration, `studio draft unstrike <draft>` takes the marks out";
+
+/** The warnings as lines to print before going on (empty string when there are none). */
+export function formatDraftWarnings(warnings: DraftViolation[], draftPath: string): string {
+  if (warnings.length === 0) return "";
+  const out = [`⚠️  ${warnings.length} line(s) in ${draftPath} struck out whole (not built):`];
+  for (const w of warnings.slice(0, 10)) out.push(`  line ${w.line}: ${w.excerpt}`);
+  if (warnings.length > 10) out.push(`  … and ${warnings.length - 10} more`);
+  out.push(`  If they were struck to track narration, \`studio draft unstrike ${draftPath}\` takes the marks out.`);
+  return out.join("\n");
 }
 
 /**

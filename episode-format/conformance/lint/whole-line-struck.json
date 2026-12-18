@@ -1,0 +1,28 @@
+{
+  "format": "episode-format.lint",
+  "version": 1,
+  "errors": [
+    {
+      "line": 9,
+      "rule": "strike-across-lines"
+    }
+  ],
+  "warnings": [
+    {
+      "line": 3,
+      "rule": "whole-line-struck"
+    },
+    {
+      "line": 5,
+      "rule": "whole-line-struck"
+    },
+    {
+      "line": 7,
+      "rule": "whole-line-struck"
+    },
+    {
+      "line": 9,
+      "rule": "whole-line-struck"
+    }
+  ]
+}

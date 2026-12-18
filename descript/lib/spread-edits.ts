@@ -312,11 +312,26 @@ function planWith(first: SpeakerCtx, second: SpeakerCtx, spec: Omit<SpreadSpec, 
  *  post-spread relint is the backstop for any residual overlap it hides). */
 function seqWordsIn(ctx: SpeakerCtx, lo: number, hi: number): { s0: number; s1: number }[] {
   const out: { s0: number; s1: number }[] = [];
+  for (const m of seqWords(ctx)) if (m.s1 > lo + EPS && m.s0 < hi - EPS) out.push(m);
+  return out;
+}
+
+/** A speaker's played words on the sequence clock, mapped once per context. Mapping a word
+ *  walks the scene's segments, and a lint pass plans two directions for hundreds of seams:
+ *  mapping every word again for each plan was 6 of the tight-seam rule's 9 seconds on a
+ *  two-hour interview. The context's words and segments are fixed for its lifetime (a new
+ *  project state gets a new planner), and the identity check covers a caller that swaps them. */
+const seqWordsMemo = new WeakMap<SpeakerCtx, { words: unknown; segs: unknown; mapped: { s0: number; s1: number }[] }>();
+function seqWords(ctx: SpeakerCtx): { s0: number; s1: number }[] {
+  const hit = seqWordsMemo.get(ctx);
+  if (hit && hit.words === ctx.words && hit.segs === ctx.segs) return hit.mapped;
+  const mapped: { s0: number; s1: number }[] = [];
   for (const w of ctx.words) {
     const m = srcSpanToSeq(ctx.segs, w.t, w.e);
-    if (m && m.s1 > lo + EPS && m.s0 < hi - EPS) out.push(m);
+    if (m) mapped.push(m);
   }
-  return out;
+  seqWordsMemo.set(ctx, { words: ctx.words, segs: ctx.segs, mapped });
+  return mapped;
 }
 
 /** Smallest shift d that clears every word collision — the spread's true cost.

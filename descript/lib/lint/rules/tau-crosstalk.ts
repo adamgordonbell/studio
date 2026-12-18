@@ -52,7 +52,14 @@ import { trackToSeq, seqWindowToSrc, requireClock, DIRECT_CLOCK, trackNamesByRef
 import { spreadPlanner } from "../../spread-edits.js";
 
 const MIN_AUDIO_TAUS = 4; // skip seed/import comps
-const STEP = 0.02; // s — scan granularity
+// Scan granularity: the energy envelope's own resolution (HIGH_RES_HZ = 100), so there is
+// nothing between two sample points to miss. The points sit on an ABSOLUTE grid (multiples
+// of STEP on the clip's source clock), never counted from where a clip happens to start:
+// a span's measured length must not depend on clip boundaries or on the sequence's total
+// length, or a borderline overlap is found on one run and not the next (silence added by a
+// spread an hour away used to move every scan point; spread shifts are whole TRACK_GRID
+// steps, so they keep this grid where it was).
+const STEP = 0.01;
 const WIN = 0.03; // s — voicing window each side of the sample point
 const HOLE = 0.25; // s — spans closer than this merge into one event
 const MIN_REPORT = 0.25; // s — crosstalk / energy-only floor: shorter spans are noise-grade
@@ -505,17 +512,34 @@ function computeDetection(inp: DetectInputs): Detection {
       if (clipTracks.length < 2) return; // a solo sequence (narration) can't talk over itself
       let cur: Span | null = null;
       const end = a.offset + a.duration;
-      for (let t: number = a.offset; t <= end; t += STEP) {
+      const k1 = Math.floor(end / STEP + 1e-6);
+      for (let k = Math.ceil(a.offset / STEP - 1e-6); k <= k1; k++) {
+        const t = k * STEP;
         if (clipTracks.every((tr) => voicedAt(tr, t, seqClock))) {
           if (cur) cur.e = t;
           else cur = { s: t, e: t, tau: i, seqClock, tracks: clipTracks };
-        } else if (cur && t - cur.e > HOLE) {
+        } else if (cur && t - cur.e > HOLE + 1e-6) {
           spans.push(cur);
           cur = null;
         }
       }
       if (cur) spans.push(cur);
     });
+
+    // One overlap, not two, where it runs across a clip boundary with nothing cut out
+    // (the next clip starts where this one ends, same source): each half alone can fall
+    // under the report floor and the overlap is never seen. Same HOLE rule as inside a clip.
+    for (let i = spans.length - 1; i > 0; i--) {
+      const p = spans[i - 1];
+      const q = spans[i];
+      if (q.tau !== p.tau + 1 || q.seqClock !== p.seqClock) continue;
+      const pa = taus[p.tau].audioSegment!;
+      const qa = taus[q.tau].audioSegment!;
+      if (pa.mediaRefId !== qa.mediaRefId || Math.abs((pa.offset ?? 0) + (pa.duration ?? 0) - (qa.offset ?? 0)) > 1e-3) continue;
+      if (q.s - p.e > HOLE + 1e-6) continue;
+      p.e = q.e;
+      spans.splice(i, 1);
+    }
 
     // ── Classification: turn-based crosstalk vs continuer, per span ──
     type Found = {
@@ -540,7 +564,9 @@ function computeDetection(inp: DetectInputs): Detection {
     const contFound: Found[] = [];
 
     for (const sp of spans) {
-      const dur = sp.e - sp.s;
+      // whole scan steps: `e - s` in floats lands a hair under or over 0.10 depending on where
+      // on the clock the span sits, which made a span exactly at a floor come and go
+      const dur = Math.round((sp.e - sp.s) / STEP) * STEP;
       const a = taus[sp.tau].audioSegment!;
       const speed = a.speed || 1;
       const ct0 = starts[sp.tau] + (sp.s - a.offset) / speed;

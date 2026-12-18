@@ -174,7 +174,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   console.log(`\n6. Saving live edit...`);
-  await store.save(projectId, result);
+  await store.save(projectId, result, { note: { ops: ["swap"] } });
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: https://web.descript.com/${projectId}`);
 }

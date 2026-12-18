@@ -2,6 +2,7 @@
  * projects.ts — Project lifecycle: list, import, edit-in-place.
  */
 
+import { commitDebug, defaultCommitNote, formatCommitNote, type CommitNote } from "../commit-note.js";
 import crypto from "node:crypto";
 import { diff as fstDiff } from "./fst-differ.js";
 import { api, ensureFreshJwt, getDriveId, ApiError, assertProjectInfo, assertProjectList, assertSparseGraph } from "./transport.js";
@@ -188,12 +189,15 @@ export function isStaleBaseError(e: unknown): e is StaleBaseError {
   return e instanceof StaleBaseError || (e instanceof Error && e.name === "StaleBaseError");
 }
 
-export async function editProjectInPlace(jwt: string, { projectId, originalDoc, editedDoc, headRef, serverIndex }: {
+export async function editProjectInPlace(jwt: string, { projectId, originalDoc, editedDoc, headRef, serverIndex, note }: {
   projectId: string;
   originalDoc: DescriptDocument;
   editedDoc: DescriptDocument;
   headRef: string;
   serverIndex: number;
+  /** What this commit says about itself in the project's log (lib/commit-note.ts). Without
+   *  one it is labelled with the running command's name. */
+  note?: CommitNote;
 }): Promise<{ newHeadRef: string; newServerIndex: number }> {
   const delta = fstDiff(originalDoc, editedDoc);
   if (!delta) {
@@ -223,17 +227,8 @@ export async function editProjectInPlace(jwt: string, { projectId, originalDoc, 
 
   const apiCommit: ApiCommit = {
     graph: { ref, baseRef: headRef, delta: deltaStr },
-    debug: {
-      app: { version: "136.0.0", name: "CLI Tool", variant: "cli" },
-      client: {
-        id: crypto.randomUUID(),
-        timestamp: new Date().toISOString(),
-        storeId: crypto.randomUUID(),
-        index: 1,
-        timeOffset: 0,
-      },
-    },
-    edit: { message: "In-place edit via CLI" },
+    debug: commitDebug(),
+    edit: { message: formatCommitNote(note ?? defaultCommitNote()) },
   };
 
   console.log(`   Posting incremental commit (delta: ${deltaStr.length} chars)...`);

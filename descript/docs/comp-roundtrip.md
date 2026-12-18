@@ -19,6 +19,23 @@ comp-push  → plan + in-memory replay + save gate (dry run) → --apply saves o
 The pulled markdown is the "transcript" of the cut: every word in it is audio in the comp.
 Editing it is the post-freeze draft.
 
+## From the episode's own draft: `descript apply`
+
+When an episode's `data.toml` pairs the composition with a draft (`descript check` holds the
+two word for word), there is no need for a second markdown and a map file:
+
+```
+edit the draft
+descript apply <episode> [--composition <name>]            (dry run: plan, replay, verify, gate)
+descript apply <episode> --apply                           (saves one commit)
+```
+
+`apply` pulls the composition in memory, writes the draft's differences onto that pull
+(`lib/comp-roundtrip/from-draft.ts`), and runs the same push. An unchanged draft plans nothing.
+Fillers the draft keeps and the composition has cut stay cut. Afterwards the composition is
+frozen (`lib/episode/stage.ts`), which it already was if anything but a build and its passes
+had touched it. The other direction is `descript pull`.
+
 ## What a push can do
 
 | change in the md | compiled to |

@@ -1,0 +1,90 @@
+/** comp-to-draft — an edit made on the composition, carried back into its draft. */
+import { describe, it, expect } from "vitest";
+import { compToDraft, type SeqWord, type ClipSpan } from "../lib/episode/comp-to-draft.js";
+
+const md = (...lines: string[]) => lines.join("\n\n") + "\n";
+
+const TRANSCRIPT = md(
+  "## Opening",
+  "> adam: So the first thing we did was, um, write every rule down by hand, all of them.",
+  "> don: That sounds different from what people do today, honestly.",
+  "> adam: It was. And then the second thing we did was throw every one of those rules away, and it got better.",
+  "> don: Yeah.",
+  "> adam: We did, and nobody on the team argued about it for long. Yeah.",
+  "> don: Yeah.",
+);
+// one second per word, in transcript order
+const WORDS: SeqWord[] = TRANSCRIPT.split("\n").filter((l) => l.startsWith(">")).flatMap((l) => l.replace(/^> \w+: /, "").split(/\s+/)).map((text, i) => ({ text, t0: i, t1: i + 1 }));
+const at = (phrase: string, nth = 0): ClipSpan => {
+  const ws = phrase.split(/\s+/);
+  let seen = 0;
+  for (let i = 0; i + ws.length <= WORDS.length; i++) {
+    if (ws.every((w, j) => WORDS[i + j].text === w) && seen++ === nth) return { s0: i, s1: i + ws.length };
+  }
+  throw new Error(`not in transcript: ${phrase}`);
+};
+const FILLERS = new Set(["um", "uh"]);
+const pull = (draft: string, clips: ClipSpan[]) => compToDraft(TRANSCRIPT, draft, WORDS, clips, FILLERS);
+
+const DRAFT = md(
+  "## Cold open",
+  "> adam: So the first thing we did was, um, write every rule down by hand, all of them.",
+  "Narration between.",
+  "> don: That sounds different from what people do today, honestly.",
+  "> adam: the second thing we did was throw every one of those rules away, and it got better.",
+);
+const CLIPS = [at("So the first thing we did was, um, write every rule down by hand, all of them."), at("That sounds different from what people do today, honestly."), at("the second thing we did was throw every one of those rules away, and it got better.")];
+
+describe("compToDraft", () => {
+  it("a composition that plays the draft changes nothing", () => {
+    const r = pull(DRAFT, CLIPS);
+    expect(r.differences).toBe(0);
+    expect(r.draft).toBe(DRAFT);
+  });
+
+  it("a clip trimmed at its end: the words leave the end of the line", () => {
+    const r = pull(DRAFT, [CLIPS[0], at("That sounds different from what people do today,"), CLIPS[2]]);
+    expect(r.draft).toBe(DRAFT.replace("do today, honestly.", "do today,"));
+    expect(r.changes.map((c) => c.line)).toEqual([7]);
+  });
+
+  it("words cut from the middle of a clip: the line becomes two pieces joined by ' ... '", () => {
+    const r = pull(DRAFT, [CLIPS[0], CLIPS[1], at("the second thing we did was throw"), at("rules away, and it got better.")]);
+    expect(r.draft).toBe(DRAFT.replace("was throw every one of those rules away,", "was throw ... rules away,"));
+  });
+
+  it("a deleted clip: its line leaves the draft; headings and narration stay", () => {
+    const r = pull(DRAFT, [CLIPS[0], CLIPS[2]]);
+    expect(r.draft).toBe(md("## Cold open", "> adam: So the first thing we did was, um, write every rule down by hand, all of them.", "Narration between.", "> adam: the second thing we did was throw every one of those rules away, and it got better."));
+  });
+
+  it("a clip extended into the words before it: they join the piece", () => {
+    const r = pull(DRAFT, [CLIPS[0], CLIPS[1], at("It was. And then the second thing we did was throw every one of those rules away, and it got better.")]);
+    expect(r.draft).toBe(DRAFT.replace("> adam: the second thing", "> adam: It was. And then the second thing"));
+  });
+
+  it("a new clip from elsewhere, another speaker: a line of its own, in playing order", () => {
+    const r = pull(DRAFT, [CLIPS[0], CLIPS[1], CLIPS[2], at("We did, and nobody on the team argued")]);
+    expect(r.draft).toBe(DRAFT.trimEnd() + " ... We did, and nobody on the team argued\n");
+    const r2 = pull(DRAFT, [CLIPS[0], at("Yeah.", 0), CLIPS[1], CLIPS[2]]);
+    expect(r2.draft).toBe(DRAFT.replace("all of them.\n", "all of them.\n\n> don: Yeah.\n"));
+    expect(r2.ambiguous.map((a) => a.piece)).toEqual(["Yeah."]);
+    expect(r2.ambiguous[0].note).toContain("{@");
+  });
+
+  it("clips reordered: the lines follow the playing order", () => {
+    const r = pull(DRAFT, [CLIPS[1], CLIPS[0], CLIPS[2]]);
+    const lines = r.draft.split("\n").filter((l) => l.startsWith(">"));
+    expect(lines.map((l) => l.slice(0, 14))).toEqual(["> don: That so", "> adam: So the", "> adam: the se"]);
+  });
+
+  it("fillers cut from the composition are left in the draft (what remove-fillers does)", () => {
+    const r = pull(DRAFT, [at("So the first thing we did was,"), at("write every rule down by hand, all of them."), CLIPS[1], CLIPS[2]]);
+    expect(r.draft).toBe(DRAFT);
+    expect(r.fillersLeft).toBe(1);
+  });
+
+  it("refuses a transcript that is not the sequence's text", () => {
+    expect(() => compToDraft(TRANSCRIPT.replace("honestly", "frankly"), DRAFT, WORDS, CLIPS)).toThrow(/descript sync/);
+  });
+});

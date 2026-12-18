@@ -5,6 +5,8 @@
  * on load and diffs on save. All transport imports are from lib/, not cli/.
  */
 
+import { fetchStageLog, type CommitLog } from "../transport/history.js";
+import type { CommitNote } from "../commit-note.js";
 import { createBackup, packageBackup } from "../transport/fetch.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -101,7 +103,7 @@ export class ProjectStore {
 
   /** Save a modified project. Diffs against snapshot, validates, commits.
    *  Pass `force: true` to downgrade validation errors to warnings. */
-  async save(projectId: string, project: ResolvedProject, opts?: { force?: boolean; backup?: boolean }): Promise<void> {
+  async save(projectId: string, project: ResolvedProject, opts?: { force?: boolean; backup?: boolean; note?: CommitNote }): Promise<{ headRef: string; serverIndex: number }> {
     const snapshot = this.snapshots.get(projectId);
     if (!snapshot) {
       throw new Error(`No snapshot for project ${projectId} — call load() first`);
@@ -153,16 +155,24 @@ export class ProjectStore {
     }
 
     try {
-      await editProjectInPlace(this.jwt, {
+      const r = await editProjectInPlace(this.jwt, {
         projectId,
         originalDoc: snapshot.originalDoc,
         editedDoc: project.doc,
         headRef: snapshot.headRef,
         serverIndex: snapshot.serverIndex,
+        note: opts?.note,
       });
+      return { headRef: r.newHeadRef, serverIndex: r.newServerIndex };
     } finally {
       this.snapshots.delete(projectId);
     }
+  }
+
+  /** The project's commit log on Descript: every commit, ours and anyone else's, oldest first
+   *  (lib/episode/stage.ts reads a composition's stage from it). */
+  commitLog(projectId: string): Promise<CommitLog> {
+    return fetchStageLog(this.jwt, projectId);
   }
 
   /** Discard a loaded project without saving. Clears the snapshot. */

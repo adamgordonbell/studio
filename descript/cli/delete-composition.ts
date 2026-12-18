@@ -53,7 +53,7 @@ async function main(): Promise<void> {
   ], { share: true });
 
   console.log(`\n4. Saving...`);
-  await store.save(projectId, updated, { force });
+  await store.save(projectId, updated, { force, note: { ops: ["delete-composition"] } });
 
   console.log(`Project: ${projectInfo.name}`);
   console.log(`Deleted "${compositionName}".`);

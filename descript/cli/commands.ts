@@ -62,6 +62,11 @@ export const COMMANDS: Command[] = [
   { name: "pull-asset", group: "Backup & restore", file: "scripts/pull-asset.ts", summary: "Download a single media asset by GUID" },
   { name: "validate", group: "Backup & restore", file: "cli/validate-project.ts", summary: "Validate a project (live id or .debackup)" },
   { name: "lint", group: "Backup & restore", file: "cli/lint-project.ts", summary: "Check a project for known issues; --fix to repair" },
+  { name: "check", group: "Backup & restore", file: "cli/check-episode.ts", summary: "Do an episode's transcript and drafts still match its project? Reads the [descript] table of the episode's data.toml; read-only on Descript" },
+  { name: "sync", group: "Transcript round-trip", file: "cli/sync-episode.ts", summary: "After a sequence edit (a spread): patch the episode's transcript and drafts where the sequence's text changed. Reads the [descript] table of data.toml; read-only on Descript" },
+  { name: "pull", group: "Transcript round-trip", file: "cli/pull-draft.ts", summary: "The reverse of build: patch a draft to say what its composition now plays, after the composition was edited. Read-only on Descript" },
+  { name: "apply", group: "Build & edit", file: "cli/comp-roundtrip.ts", summary: "The episode's own draft → its composition IN PLACE (deletes, trims, reorders, restores), keeping every clip the change does not reach: how a draft edit reaches a frozen composition — dry run replays + verifies; --apply saves" },
+  { name: "revert", group: "Build & edit", file: "cli/revert.ts", summary: "Undo recorded edits from the action log: one row or everything a run did (FST's revert engine; later work stays) — lists runs with no flag; dry run + save gate, --apply saves, then syncs the episode files" },
 
   // Transcript round-trip
   { name: "replace-sequence-transcript", group: "Transcript round-trip", file: "cli/replace-sequence-transcript.ts", summary: "Write a cleaned combined transcript back to the track level (the clean-into-Descript round-trip)" },

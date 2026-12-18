@@ -172,6 +172,23 @@ case "$command" in
   lint)
     cd "$DESCRIPT_DIR" && npx tsx cli/lint-project.ts "$@"
     ;;
+  check)
+    cd "$DESCRIPT_DIR" && npx tsx cli/check-episode.ts "$@"
+    ;;
+  sync)
+    cd "$DESCRIPT_DIR" && npx tsx cli/sync-episode.ts "$@"
+    ;;
+  pull)
+    cd "$DESCRIPT_DIR" && npx tsx cli/pull-draft.ts "$@"
+    ;;
+  apply)
+    # The episode's own draft → its composition, in place (comp-push without the second file). DRY RUN unless --apply.
+    cd "$DESCRIPT_DIR" && npx tsx cli/comp-roundtrip.ts apply "$@"
+    ;;
+  revert)
+    # Undo recorded edits (one row or a whole run) with FST's revert engine. DRY RUN unless --apply.
+    cd "$DESCRIPT_DIR" && npx tsx cli/revert.ts "$@"
+    ;;
   create)
     cd "$DESCRIPT_DIR" && npx tsx cli/create-project.ts "$@"
     ;;

@@ -9,6 +9,17 @@
  * This is a live edit — the composition is added directly to the project.
  * If you want safety, run `descript clone` first.
  *
+ * The episode's data.toml: when the nearest data.toml above the draft has a `[descript]`
+ * table (lib/episode/pointers.ts), the project may be left off (it is read from there), and
+ * after the save the composition and its draft are written into that table, so `descript
+ * check` holds the new composition to this draft with nothing to add by hand. A project the
+ * table lists as retired is refused unless --allow-retired is passed.
+ *
+ * --discard-comp-edits: with --replace, rebuild even though the composition is frozen: it
+ * holds edits made since its last build that a rebuild cannot reproduce (a cut in FST, an
+ * edit-comp, an edit in the Descript app), or the project's log has no record of its build.
+ * Those edits are lost. Without the flag build refuses and lists them (lib/episode/stage.ts).
+ *
  * --replace: if a composition with the same name already exists, delete it
  * first (in the same applyEdits batch). Without it, addComposition errors on
  * name collision.
@@ -33,6 +44,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { registerDraft } from "../lib/build/draft-registry.js";
+import { loadEpisodePointers, pointersForDraft, recordComposition } from "../lib/episode/pointers.js";
+import { compositionStage } from "../lib/episode/stage.js";
+import { pullComposition } from "../lib/episode/comp-plays.js";
 import { buildSegments, locateSegments } from "../lib/build/build-composition.js";
 import { validateDraft, formatDraftViolations } from "../lib/build/validate-draft.js";
 import {
@@ -410,7 +424,10 @@ async function main(): Promise<void> {
   // Loud-edge cut round-up (refine-loud-cuts) — ON by default; see resolveRefineOpts.
   const refine = resolveRefineOpts(options);
   const limit = options.limit ? parseInt(options.limit, 10) : undefined;
-  const draft = options.draft;
+  // A relative --draft is read from where the command was typed (the wrapper has cd'd here);
+  // one that only exists relative to this folder still works, as it always did.
+  const typedFrom = options.draft && !path.isAbsolute(options.draft) ? path.resolve(process.env.STUDIO_CWD || process.cwd(), options.draft) : null;
+  const draft = typedFrom && fs.existsSync(typedFrom) ? typedFrom : options.draft;
   // Default name comes from the draft filename (e.g. draft2.md → "draft2").
   // Explicit --name always wins. "composition" is no longer a default — it
   // collided across iterations and gave every project the same name.
@@ -427,7 +444,14 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const input = positional[0] || null;
+  // The episode's data.toml (the nearest one above the draft), when it has a [descript] table:
+  // it names the project to build in when none is given, and gets the pairing written back.
+  const episode = pointersForDraft(draft);
+  let input = positional[0] || null;
+  if (!input && episode) {
+    input = episode.projectId;
+    console.log(`Project from ${episode.dataToml}: ${input}`);
+  }
 
   // 0. Pre-flight draft validation — runs BEFORE auth/fetch so a malformed
   // draft (CriticMarkup review annotations, collapsed speaker turns) fails fast
@@ -446,6 +470,12 @@ async function main(): Promise<void> {
 
   // 1. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(input);
+  const retired = episode?.retired.find((r) => r.projectId === projectId);
+  if (retired && !("allow-retired" in options)) {
+    console.error(`\n${episode!.dataToml} lists this project as retired${retired.note ? ` (${retired.note})` : ""}.`);
+    console.error(`The episode's current project is ${episode!.projectId}. Build there, or pass --allow-retired to build here anyway.`);
+    process.exit(1);
+  }
 
   // 2. Load project via ProjectStore
   const store = new ProjectStore(jwt);
@@ -573,6 +603,26 @@ async function main(): Promise<void> {
         `Composition "${name}" already exists. Pass --replace to delete it first, or use a different --name.`,
       );
     }
+    // A frozen composition holds work a rebuild cannot give back (lib/episode/stage.ts reads
+    // that from the project's commit log): say what would be lost and stop, unless told to
+    // throw it away. The same goes for one the log says nothing about.
+    if (!("discard-comp-edits" in options)) {
+      const { commits, partial } = await store.commitLog(projectId);
+      const stage = compositionStage(commits, name, { partial });
+      if (stage.state !== "rebuildable") {
+        store.discard(projectId);
+        const lost = stage.state === "frozen" ? stage.blocking.map((b) => `  ${b.at ? b.at.slice(0, 16).replace("T", " ") : "?"}  ${b.what}`) : [];
+        throw new Error(
+          (stage.state === "frozen"
+            ? `Composition "${name}" is frozen: a rebuild would lose ${lost.length} edit(s) made since it was built.\n${lost.slice(0, 20).join("\n")}${lost.length > 20 ? `\n  … and ${lost.length - 20} more` : ""}\n`
+            : `Composition "${name}": ${stage.reason}, so nothing says a rebuild is safe.\n`) +
+            `To keep the composition: edit it in place, and \`descript pull\` makes the draft follow it.\n` +
+            `To try the draft without touching it: build under another --name.\n` +
+            `To rebuild from the draft anyway, pass --discard-comp-edits.`,
+        );
+      }
+      if (stage.rerun.length) console.log(`   --replace: passes run on "${name}" since its last build, to run again after this one: ${stage.rerun.join(", ")}`);
+    }
     console.log(`   --replace: deleting existing "${name}" (${existing.taus.length} taus)`);
     edits.unshift({ type: "deleteComposition", compositionName: name });
   }
@@ -581,10 +631,43 @@ async function main(): Promise<void> {
   // 5. Save via ProjectStore (validates internally)
   console.log(`\n5. Saving live edit...`);
   console.log(`Project: ${projectInfo.name}`);
-  await store.save(projectId, result, { force });
+  await store.save(projectId, result, { force, note: { ops: ["build"] } });
   // Record the pairing: this draft is what the composition is held to from here on
   // (the comp-draft-missing lint).
   registerDraft(projectId, name, draft);
+  // …and in the episode's data.toml, which is what `descript check` reads.
+  if (episode) {
+    const did = recordComposition(episode.dataToml, projectId, name, draft);
+    console.log(
+      did === "other-project"
+        ? `   ${episode.dataToml} names another project (${episode.projectId}): "${name}" not recorded there`
+        : `   ${episode.dataToml}: composition "${name}" ↔ ${path.relative(episode.episodeDir, path.resolve(draft))} (${did})`,
+    );
+    if (did !== "other-project") {
+      // The build plays a few short words the draft cut (its [BRIDGE] words: cutting a
+      // fraction of a second of speech between two kept pieces sounds worse than the word).
+      // Write them into the draft, so the draft says exactly what was built and
+      // `descript check` holds with no exceptions. Safe to do here and only here: a
+      // composition cut by hand is frozen and never comes back through build (the refusal
+      // above), so a word you removed by ear is never put back by this.
+      let bridged = 0;
+      try {
+        const ep = loadEpisodePointers(episode.dataToml);
+        const pair = ep.compositions.find((c) => c.name === name);
+        if (pair) {
+          const pulled = pullComposition(result.doc, ep.sequenceName, name, fs.readFileSync(pair.transcript, "utf8"), fs.readFileSync(pair.draft, "utf8"));
+          bridged = pulled.changes.length;
+          if (bridged) {
+            fs.writeFileSync(pair.draft, pulled.draft);
+            console.log(`   draft: ${bridged} line(s) updated with the words the build plays through`);
+            for (const c of pulled.changes) console.log(`     line ${c.line}: ${c.after.join(" | ").slice(0, 150)}`);
+          }
+        }
+      } catch (e) {
+        console.warn(`   (draft not updated with the build's played-through words: ${(e as Error).message})`);
+      }
+    }
+  }
 
   const url = `https://web.descript.com/${projectId}`;
   console.log(`\n--- Done (live edit) ---`);

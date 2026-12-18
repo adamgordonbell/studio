@@ -15,6 +15,11 @@ Past that hard rule it reports:
   recording. Fails.
 - WARN: a join piece under MIN_ELLIPSIS_PIECE_WORDS words, which can match the
   wrong audio. Does not fail.
+- WARN: a piece that is out of place. It is in the transcript, but not near
+  the pieces around it, or it is there under another speaker. A short piece
+  ("Yeah,", "different,") is byte-legal wherever those words occur, so this is
+  how a line the recording does not have at that spot gets through. The build
+  cannot place it there. Does not fail.
 - WARN: a piece that matches the transcript except for letter case. The build
   lowercases every word before matching, so the audio still lands. Does not
   fail.
@@ -94,6 +99,79 @@ def first_pos(piece, bodies, start_li, start_off):
     return None
 
 
+NEAR_WORDS = 60   # how far past the neighbouring piece a piece may sit and still be "there"
+NEAR_SLACK = 5    # words of overlap allowed with the neighbour
+
+
+def _label(text: str) -> str:
+    """The speaker label of a line, lowercased; '' when it has none."""
+    m = SPEAKER.match(split_anchor(text)[0])
+    return m.group(0).rstrip().rstrip(":").strip().lower() if m else ""
+
+
+def out_of_place(cand, src_texts, src_lower):
+    """Pieces that are in the transcript but not where the draft has them.
+
+    cand: [(lineno, line text, [pieces])] in draft order. A piece found exactly
+    once in the transcript is an anchor: its place is known, and a draft may
+    move it anywhere (reordering lines is legal). Every other piece must occur
+    within NEAR_WORDS words after the anchor before it or before the anchor
+    after it, on a line of its own speaker. An anchor is reported only when its
+    one place is another speaker's line.
+
+    Returns [(lineno, piece, reason)]."""
+    # word index of the start of each transcript line, for distances in words
+    starts, n = [], 0
+    for body in src_lower:
+        starts.append(n)
+        n += len(body.split())
+    speakers = [_label(t) for t in src_texts]
+
+    def occurrences(piece):
+        found = []
+        for li, body in enumerate(src_lower):
+            i = body.find(piece)
+            while i != -1:
+                found.append((li, starts[li] + len(body[:i].split())))
+                i = body.find(piece, i + 1)
+        return found
+
+    flat = []  # (lineno, speaker, piece, occurrences)
+    for lineno, text, ps in cand:
+        who = _label(text)
+        for p in ps:
+            occ = occurrences(p.lower())
+            if occ:  # a piece that is nowhere is the legal check's to report
+                flat.append((lineno, who, p, occ))
+    anchor = [o[0] if len(o) == 1 else None for _, _, _, o in flat]
+
+    reports = []
+    for k, (lineno, who, p, occ) in enumerate(flat):
+        same = lambda li: not who or not speakers[li] or speakers[li] == who  # noqa: E731
+        if anchor[k] is not None:
+            if not same(anchor[k][0]):
+                reports.append((lineno, p, f"the transcript has it as {speakers[anchor[k][0]]}"))
+            continue
+        width = len(p.split())
+        before = next((anchor[j][1] + len(flat[j][2].split()) for j in range(k - 1, -1, -1) if anchor[j]), None)
+        after = next((anchor[j][1] for j in range(k + 1, len(flat)) if anchor[j]), None)
+        if before is None and after is None:
+            continue  # nothing to place it against
+
+        def near(w):
+            return ((before is not None and -NEAR_SLACK <= w - before <= NEAR_WORDS)
+                    or (after is not None and -NEAR_SLACK <= after - (w + width) <= NEAR_WORDS))
+
+        here = [(li, w) for li, w in occ if near(w)]
+        if any(same(li) for li, _ in here):
+            continue
+        if here:
+            reports.append((lineno, p, f"at this spot the transcript has it as {speakers[here[0][0]]}"))
+        else:
+            reports.append((lineno, p, "the transcript has it only elsewhere"))
+    return reports
+
+
 def run(file: Optional[str] = None, anchor: Optional[str] = None, quiet: bool = False) -> int:
     """Check file against anchor (default: the transcript.md beside it). With
     no file: the highest draft of the folder in EPISODE_FORMAT_EPISODE_DIR."""
@@ -137,9 +215,11 @@ def run(file: Optional[str] = None, anchor: Optional[str] = None, quiet: bool = 
                 malformed.append((n, line.strip()))
 
     n_lines = 0
+    cand = []
     for lineno, text in spoken_lines(candidate):
         n_lines += 1
         ps = pieces(text)
+        cand.append((lineno, text, ps))
         for p in ps:
             if not any(p in s for s in src_bodies):
                 # Case-only deviation: the matcher lowercases, so this still lands the
@@ -173,8 +253,20 @@ def run(file: Optional[str] = None, anchor: Optional[str] = None, quiet: bool = 
                 else:
                     cur_li, cur_off = pos[0], pos[1] + len(p)
 
+    misplaced = out_of_place(cand, src_texts, src_lower)
+
     rel = os.path.relpath(candidate)
     anc = os.path.relpath(anchor)
+
+    def print_misplaced():
+        if not misplaced or quiet:
+            return
+        print(f"\nWARN — {len(misplaced)} piece(s) out of place (in the transcript, but not "
+              f"near the pieces around them or not under this speaker; the build cannot "
+              f"place them here):")
+        for lineno, snippet, reason in misplaced:
+            short = snippet if len(snippet) <= 70 else snippet[:67] + "..."
+            print(f"  line {lineno} {short!r} — {reason}")
 
     def print_warnings():
         if warnings and not quiet:
@@ -241,12 +333,14 @@ def run(file: Optional[str] = None, anchor: Optional[str] = None, quiet: bool = 
                       "substring (drop / trim / split / reorder only).")
         print_reorder()
         print_malformed()
+        print_misplaced()
         print_case_warnings()
         print_warnings()
         return 1
 
     print(f"LEGAL — all {n_lines} kept lines in {rel} are byte-derivable from {anc}"
           + (" (modulo case — see WARN)" if case_warnings else ""))
+    print_misplaced()
     print_case_warnings()
     print_warnings()
     return 0

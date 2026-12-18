@@ -30,17 +30,32 @@
  *       (comp-push --seams <dir> [--seams-base <map>] writes the same for the would-be cut of a
  *       dry run, when the push isn't blocked.)
  *
+ *   descript apply [<episode folder> | <data.toml> | <episode number>] [--composition <name>] [--restore] [--apply] [--seams <dir>]
+ *       The same push, from the episode's OWN draft (lib/comp-roundtrip/from-draft.ts): the
+ *       composition is pulled in memory for the map, and the draft is read as what it should
+ *       play. No second markdown and no map file. This is how a draft change reaches a FROZEN
+ *       composition (lib/episode/stage.ts), where `build --replace` would throw away the work
+ *       done on it. Fillers the draft keeps and the composition has cut stay cut. Words the
+ *       draft has that the composition does not play are only brought back with --restore
+ *       (otherwise they may be a cut made by ear that the draft has not pulled yet). DRY RUN
+ *       unless --apply, with the same in-memory replay and checks as comp-push.
+ *
  * The map defaults to <edited>.map.json, then base.map.json beside the edited file. A map is
  * stale once the comp changes — the push refuses and asks for a fresh pull.
  */
 
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { soleComposition } from "../lib/pick-comp.js";
 import { findComp } from "../lib/comp-edits.js";
 import { pullComp, compWordStream, type PullMap } from "../lib/comp-roundtrip/pull.js";
+import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
+import { DEFAULT_FILLERS } from "../lib/filler-detect.js";
+import { findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { compositionStage } from "../lib/episode/stage.js";
+import type { ResolvedProject } from "../lib/types.js";
 import { planPush, applyPush, firstDiff } from "../lib/comp-roundtrip/push.js";
 import { timesAcross, seamView, checkSourceOrder } from "../lib/comp-roundtrip/across.js";
 import { formatTimeTenths as fmt } from "../lib/utils.js";
@@ -107,7 +122,30 @@ async function push(): Promise<void> {
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   const { project, projectInfo } = await store.load(projectId, { share: true });
   console.log(`   Project: "${projectInfo.name}" · composition "${map.comp}"`);
+  await planVerifySave({ jwt, projectId, store, project, map, md, apply, allowRefused, seams: options.seams, seamsBase: options["seams-base"], op: "comp-push" });
+}
 
+interface PushRun {
+  jwt: string;
+  projectId: string;
+  store: ProjectStore;
+  project: ResolvedProject;
+  map: PullMap;
+  md: string;
+  apply: boolean;
+  allowRefused: boolean;
+  seams?: string;
+  seamsBase?: string;
+  /** what the commit says made it (lib/commit-note.ts) */
+  op: string;
+  /** printed after a save in place of the stale-map reminder */
+  afterSave?: () => void;
+}
+
+/** The push itself, shared by `comp-push` (an edited pull + its map) and `apply` (the episode's
+ *  own draft, map pulled in memory): plan, replay in memory, verify, gate, and save on --apply.
+ *  Returns whether anything was saved. */
+async function planVerifySave({ jwt, projectId, store, project, map, md, apply, allowRefused, seams, seamsBase, op, afterSave }: PushRun): Promise<boolean> {
   console.log(`\n3. Planning...`);
   const plan = planPush(project, map, md);
   const res = applyPush(project, map, plan, { share: true });
@@ -142,16 +180,16 @@ async function push(): Promise<void> {
   // could save, so the ledger never describes a cut that can't happen. The base (default: this
   // push's own map) is what the cuts are measured against — the episode's original pull, so
   // earlier rounds' verdicts carry over.
-  if (options.seams && !blocked) {
-    const dest = writeSeams(options.seams, options["seams-base"] ? readMap(options["seams-base"]) : map, res.pulled);
+  if (seams && !blocked) {
+    const dest = writeSeams(seams, seamsBase ? readMap(seamsBase) : map, res.pulled);
     console.log(`   splice view:  ${dest} (+ transcript.md) — /splice-judge it`);
-  } else if (options.seams) console.log(`   splice view:  not written — the push is blocked`);
+  } else if (seams) console.log(`   splice view:  not written — the push is blocked`);
 
   if (!apply) {
     store.discard(projectId);
     console.log(`\n(dry run — pass --apply to save)`);
     if (blocked) process.exit(1);
-    return;
+    return false;
   }
   if (blocked) {
     store.discard(projectId);
@@ -161,10 +199,10 @@ async function push(): Promise<void> {
   if (res.touched.size === 0 && res.moves === 0 && res.markerMoves === 0) {
     store.discard(projectId);
     console.log(`\nNothing to change.`);
-    return;
+    return false;
   }
   console.log(`\n5. Saving live edit...`);
-  await store.save(projectId, res.project);
+  await store.save(projectId, res.project, { note: { ops: [op] } });
 
   console.log(`\n6. Verify (live, fresh fetch)...`);
   const check = new ProjectStore(jwt);
@@ -174,8 +212,69 @@ async function push(): Promise<void> {
   const fd = firstDiff(got, plan.expect);
   const ok = fd === got.length && fd === plan.expect.length;
   console.log(`   ${ok ? "✓ live composition reads back as the edited markdown" : `✗ live comp diverges at word ${fd}`}`);
-  console.log(`\nPull again before the next push (the map is now stale).`);
+  if (afterSave) afterSave();
+  else console.log(`\nPull again before the next push (the map is now stale).`);
   if (!ok) process.exit(1);
+  return true;
+}
+
+/** descript apply: the episode's own draft → its composition, in place. */
+async function applyDraft(): Promise<void> {
+  const { positional, options } = parseArgs(process.argv.slice(3), ["composition", "seams"]);
+  const apply = "apply" in options;
+  let ptr;
+  try {
+    ptr = loadEpisodePointers(findDataToml(positional[0], process.env.STUDIO_CWD ?? process.cwd()));
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(2);
+  }
+  const pairs = ptr.compositions.filter((c) => !options.composition || c.name === options.composition);
+  if (pairs.length !== 1) {
+    console.error(pairs.length ? `${ptr.dataToml} names ${pairs.length} compositions (${pairs.map((c) => c.name).join(", ")}): pass --composition <name>` : `${ptr.dataToml} names no composition${options.composition ? ` "${options.composition}"` : ""}`);
+    process.exit(2);
+  }
+  const pair = pairs[0];
+  const rel = (p: string) => relative(ptr.episodeDir, p) || p;
+  console.log(`Episode: ${ptr.dataToml}\n         ${rel(pair.draft)} → composition "${pair.name}"`);
+
+  const { jwt, projectId } = await resolveProjectId(ptr.projectId);
+  const store = new ProjectStore(jwt);
+  console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
+  const { project, projectInfo } = await store.load(projectId, { share: true });
+  console.log(`   Project: "${projectInfo.name}" · composition "${pair.name}"`);
+
+  // A composition nothing has touched since its build is better served by a rebuild: the
+  // build places every edge with the whole draft in view, where a push cuts at gap midpoints.
+  const log = await store.commitLog(projectId);
+  const stage = compositionStage(log.commits, pair.name, { partial: log.partial });
+  if (stage.state === "rebuildable") console.log(`   note: "${pair.name}" is still draft-led; \`descript build --replace\` would rebuild it whole (and then rerun: ${stage.rerun.join(", ") || "nothing"}). Applying in place keeps it as it is and freezes it.`);
+
+  const pulled = pullComp(project, pair.name);
+  const map = pulled.map;
+  const asPush = draftAsPush(readFileSync(pair.draft, "utf8"), pulled.markdown, DEFAULT_FILLERS);
+  console.log(`   ${asPush.differences} place(s) where the draft differs from what the composition plays`);
+  if (asPush.unknownSpeakers.length) console.log(`   ⚠ speaker(s) the composition has no words from: ${asPush.unknownSpeakers.join(", ")} (their lines are matched as written)`);
+  if (asPush.fillersLeft) console.log(`   ${asPush.fillersLeft} place(s) where the draft keeps fillers the composition has cut: left cut`);
+
+  // Words the draft has and the composition does not play mean one of two things, and only
+  // the editor knows which: a line brought back on purpose, or a cut made by ear in the
+  // composition that the draft has not been told about yet. Applying the second kind puts
+  // the cut words back. So it is asked for by name.
+  if (asPush.restores.length && !("restore" in options)) {
+    store.discard(projectId);
+    console.error(`\nThe draft has ${asPush.restores.length} stretch(es) the composition does not play:`);
+    for (const r of asPush.restores.slice(0, 12)) console.error(`   ${r.sp}: "${r.words.join(" ").slice(0, 110)}"`);
+    if (asPush.restores.length > 12) console.error(`   … and ${asPush.restores.length - 12} more`);
+    console.error(`If they were cut from the composition (by ear, in FST): \`descript pull\` first, so the draft knows, then make your draft edit again.\nIf you are bringing them back from the recording: pass --restore.`);
+    process.exit(1);
+  }
+
+  // No --allow-refused here: a draft only partly applied leaves the two out of step again.
+  await planVerifySave({
+    jwt, projectId, store, project, map, md: asPush.markdown, apply, allowRefused: false, seams: options.seams, op: "apply",
+    afterSave: () => console.log(`\nThe composition now plays the draft. \`descript check\` confirms it; a pass like redact-bleeds or silence may be worth running again on the new seams.`),
+  });
 }
 
 function times(): void {
@@ -202,7 +301,7 @@ function seams(): void {
 }
 
 const sub = process.argv[2];
-(sub === "seams" ? Promise.resolve(seams()) : sub === "times" ? Promise.resolve(times()) : sub === "pull" ? pull() : sub === "push" ? push() : Promise.reject(new Error("usage: comp-roundtrip.ts pull|push …"))).catch((e) => {
+(sub === "seams" ? Promise.resolve(seams()) : sub === "times" ? Promise.resolve(times()) : sub === "pull" ? pull() : sub === "push" ? push() : sub === "apply" ? applyDraft() : Promise.reject(new Error("usage: comp-roundtrip.ts pull|push|apply …"))).catch((e) => {
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

@@ -43,6 +43,11 @@ import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
 import { allRules, runLint, collectFixEdits, anyRuleReads, isDocOnly } from "../lib/lint/index.js";
 import type { Edit } from "../lib/store/types.js";
+import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
+import { addResolved } from "../lib/fst/resolved.js";
+import { dataTomlForProject } from "../lib/episode/pointers.js";
+import { compositionsInStep } from "../lib/episode/comp-plays.js";
+import { followEpisode } from "../lib/episode/follow.js";
 import type { ResolvedProject } from "../lib/types.js";
 
 async function main(): Promise<void> {
@@ -222,7 +227,24 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n5. Saving...`);
-  await store.save(projectId, updated, { force });
+  // asked before the save, of the document as loaded (lib/episode/follow.ts)
+  const episodeToml = dataTomlForProject(projectId);
+  const inStepBefore = episodeToml ? compositionsInStep(episodeToml, project.doc) : [];
+  await store.save(projectId, updated, { force, note: { ops: ["lint-fix"] } });
+
+  // What the fixes changed, into the action log: this is what makes a fix undoable later
+  // (FST's History, `descript revert`). Best-effort: the save has landed either way.
+  try {
+    const rows = manualEntriesForEdits(project, edits, { op: "lint-fix" });
+    if (rows.length) {
+      addResolved(projectId, rows);
+      console.log(`   Recorded ${rows.length} History ${rows.length === 1 ? "row" : "rows"} (\`descript revert\` undoes them).`);
+    }
+  } catch (err) {
+    console.warn(`   (history: the fixes are saved, but could not be recorded: ${(err as Error).message})`);
+  }
+  // A fix can change the sequence's words or what a composition plays: the episode's files follow.
+  if (episodeToml && !("no-sync" in options)) followEpisode(episodeToml, inStepBefore);
 
   console.log(`\nDone. Re-run lint to confirm.`);
 }

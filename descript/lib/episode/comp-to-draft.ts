@@ -1,0 +1,217 @@
+/**
+ * lib/episode/comp-to-draft.ts — carry an edit made on the composition back into its draft.
+ *
+ * `build` goes draft → composition. This is the way back, for an edit made on the composition
+ * itself (a clip trimmed, extended, deleted or moved in FST or the Descript app; a cut by a
+ * CLI pass). It does not write a new draft: it patches the one there, only where the
+ * composition no longer plays what the draft says.
+ *
+ * How. Each clip plays a stretch of the sequence, so it plays a known run of the transcript's
+ * words; a draft piece is a known run of the transcript's words too (sync-text's placement).
+ * Comparing the two runs in order gives the differences, and each is applied to the draft:
+ *
+ *   the composition no longer plays some words   they leave the piece: from an end, or from
+ *                                                the middle (the piece becomes two, joined
+ *                                                by ` ... `), or the whole piece, or the line
+ *   the composition plays words the draft lacks  they join the piece they sit against in the
+ *                                                transcript, else become a piece of their own
+ *                                                (a new line when the speaker differs)
+ *
+ * New text is copied from the transcript, so the result is a legal cut by construction.
+ * Lines the differences do not touch stay byte for byte, as do headings, narration, comments.
+ *
+ * Fillers. A draft keeps its "um"s and `remove-fillers` cuts them from the composition; the
+ * comp-vs-draft check allows exactly that. So a difference that is only fillers missing from
+ * the composition is left alone here too (`fillersLeft` counts them), or every filler pass
+ * would shred the draft into two-word pieces.
+ *
+ * Pure: text and plain data in, text out. The caller reads the project.
+ */
+
+import { diffWords } from "../text/word-diff.js";
+import { parse, placeDraft, normWord, TAPE, type Piece } from "./sync-text.js";
+
+export interface SeqWord {
+  /** the word as the sequence stores it (any punctuation is ignored) */
+  text: string;
+  /** sequence clock, seconds */
+  t0: number;
+  t1: number;
+}
+/** What one clip plays: a stretch of the sequence clock. In composition order. */
+export interface ClipSpan {
+  s0: number;
+  s1: number;
+}
+
+export interface PullChange {
+  /** 1-based line in the old draft */
+  line: number;
+  before: string;
+  after: string[];
+}
+export interface PullNote {
+  line: number;
+  piece: string;
+  note: string;
+}
+export interface PullResult {
+  draft: string;
+  /** places where the composition and the draft differ (fillers-only ones included) */
+  differences: number;
+  changes: PullChange[];
+  /** differences left alone: only fillers missing from the composition */
+  fillersLeft: number;
+  /** new pieces whose words occur more than once in the transcript: the build places them by
+   *  their neighbours, and a `{@t}` (given in the note) pins one that lands on the wrong take */
+  ambiguous: PullNote[];
+}
+
+const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+
+export function compToDraft(transcript: string, draft: string, seqWords: readonly SeqWord[], clips: readonly ClipSpan[], fillers: ReadonlySet<string> = new Set()): PullResult {
+  const tr = parse(transcript);
+  // sequence word ↔ transcript token. They are the same words in the same order when the
+  // transcript is in step with the sequence, which the caller checks; this refuses otherwise.
+  const sw = seqWords.map((w) => ({ ...w, norm: normWord(w.text) })).filter((w) => w.norm);
+  if (sw.length !== tr.toks.length || sw.some((w, i) => w.norm !== tr.toks[i].norm)) {
+    throw new Error("the transcript is not the sequence's text, word for word: run `descript sync` first");
+  }
+
+  // what the composition plays, as transcript token indexes in playing order
+  const mids = sw.map((w) => (w.t0 + w.t1) / 2); // ascending: the sequence's words are in time order
+  const lowerBound = (t: number) => {
+    let lo = 0, hi = mids.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (mids[m] < t) lo = m + 1;
+      else hi = m;
+    }
+    return lo;
+  };
+  const played: number[] = [];
+  for (const c of clips) for (let i = lowerBound(c.s0), e = lowerBound(c.s1); i < e; i++) played.push(i);
+
+  // what the draft says: its pieces' words in order. Which take of a repeated phrase a piece
+  // means is not guessed here; the composition settles it below.
+  const placed = placeDraft(tr, draft);
+  const result: PullResult = { draft, differences: 0, changes: [], fillersLeft: 0, ambiguous: [] };
+  /** `tok` is the transcript word this draft word is, known once it is matched to a played word */
+  interface DTok { tok: number; norm: string; piece: Piece; removed?: boolean; before?: number[]; after?: number[] }
+  const said: DTok[] = [];
+  const lineOf = new Map<number, DTok[]>();
+  for (const p of placed.pieces) {
+    for (const norm of p.norms) {
+      const d: DTok = { tok: -1, norm, piece: p };
+      said.push(d);
+      (lineOf.get(p.line) ?? lineOf.set(p.line, []).get(p.line)!).push(d);
+    }
+  }
+
+  // Compared as words (speaker and word), the way the comp-vs-draft check compares them: a
+  // draft that says what the composition plays is in step, whichever take the words came from.
+  const hunks = diffWords(said.map((d) => `${d.piece.spk}|${d.norm}`), played.map((t) => `${tr.toks[t].spk}|${tr.toks[t].norm}`)) ?? [];
+  {
+    // every draft word outside a difference is a played word: that is where it sits in the transcript
+    let a = 0, b = 0;
+    for (const h of [...hunks, { a0: said.length, a1: said.length, b0: played.length, b1: played.length }]) {
+      for (; a < h.a0; a++, b++) said[a].tok = played[b];
+      a = h.a1;
+      b = h.b1;
+    }
+  }
+  result.differences = hunks.length;
+  const before: number[] = []; // words the composition plays ahead of the draft's first word
+  for (const h of hunks) {
+    const gone = said.slice(h.a0, h.a1);
+    const added = played.slice(h.b0, h.b1);
+    if (!added.length && gone.every((d) => fillers.has(d.norm))) {
+      result.fillersLeft++;
+      // They stay in the draft, so they need their place in the transcript too: straight
+      // after the word before them, else straight before the word after, else the nearest
+      // place the piece's own text is found.
+      gone.forEach((d, n) => {
+        const prev = said[h.a0 + n - 1] as DTok | undefined;
+        const next = said[h.a1] as DTok | undefined;
+        const tries = [prev && prev.tok >= 0 ? prev.tok + 1 : -1, next ? next.tok - (gone.length - n) : -1, d.piece.at !== undefined ? d.piece.at + d.piece.norms.indexOf(d.norm) : -1];
+        d.tok = tries.find((t) => t >= 0 && tr.toks[t]?.norm === d.norm && tr.toks[t].spk === d.piece.spk) ?? -1;
+        if (d.tok < 0) d.removed = true; // cannot be copied from the transcript: it cannot stay
+      });
+      continue;
+    }
+    for (const d of gone) d.removed = true;
+    if (!added.length) continue;
+    // New words belong with the draft word they sit against in the transcript: the tail of
+    // them that runs straight into the next draft word leads that word's piece (a clip
+    // extended backwards); the rest follow the draft word before them.
+    const next = said[h.a1] as DTok | undefined;
+    let cut = added.length;
+    if (next && !next.removed) {
+      while (cut > 0 && added[cut - 1] === next.tok - (added.length - cut + 1) && tr.toks[added[cut - 1]].line === tr.toks[next.tok].line) cut--;
+      if (cut < added.length) (next.before ??= []).push(...added.slice(cut));
+    }
+    const rest = added.slice(0, cut);
+    if (!rest.length) continue;
+    if (h.a0 === 0) before.push(...rest);
+    else (said[h.a0 - 1].after ??= []).push(...rest);
+  }
+  if (!hunks.length || result.fillersLeft === hunks.length) return result;
+
+  const occurrences = (toks: number[]) => {
+    const key = toks.map((t) => tr.toks[t].norm).join(" ");
+    let n = 0;
+    for (let i = 0; i + toks.length <= tr.toks.length; i++) {
+      if (tr.toks[i].norm !== tr.toks[toks[0]].norm || tr.toks[i].spk !== tr.toks[toks[0]].spk) continue;
+      if (tr.toks.slice(i, i + toks.length).map((t) => t.norm).join(" ") === key) n++;
+    }
+    return n;
+  };
+
+  const out = [...placed.lines];
+  const firstLine = Math.min(...lineOf.keys());
+  for (const [line, toks] of [...lineOf.entries()].sort((x, y) => y[0] - x[0])) {
+    const lead = line === firstLine ? before : [];
+    if (!lead.length && !toks.some((d) => d.removed || d.after || d.before)) continue;
+    const info = placed.perLine.get(line)!;
+    // the line's words now: [token, the draft piece it came from (undefined = new)]
+    const now: { tok: number; from?: Piece }[] = lead.map((tok) => ({ tok }));
+    for (const d of toks) {
+      for (const tok of d.before ?? []) now.push({ tok });
+      if (!d.removed) now.push({ tok: d.tok, from: d.piece });
+      for (const tok of d.after ?? []) now.push({ tok });
+    }
+    // runs of adjacent transcript words on one transcript line; two of the draft's own pieces stay two
+    const runs: { toks: number[]; fresh: boolean; whole?: Piece }[] = [];
+    for (const [i, w] of now.entries()) {
+      const p = now[i - 1];
+      const joins = p && w.tok === p.tok + 1 && tr.toks[w.tok].line === tr.toks[p.tok].line && !(p.from && w.from && p.from !== w.from);
+      if (joins) {
+        const r = runs[runs.length - 1];
+        r.toks.push(w.tok);
+        r.fresh ||= !w.from;
+        if (r.whole !== w.from) r.whole = undefined;
+      } else runs.push({ toks: [w.tok], fresh: !w.from, whole: w.from });
+    }
+    const made: { spk: string; label: string; parts: string[] }[] = [];
+    for (const r of runs) {
+      const a = tr.toks[r.toks[0]], z = tr.toks[r.toks[r.toks.length - 1]];
+      const tline = tr.lines[a.line];
+      // a piece nothing touched keeps its own bytes
+      const untouched = r.whole && !r.fresh && r.toks.length === r.whole.norms.length;
+      const text = untouched ? r.whole!.text : tline.slice(a.c0, z.c1);
+      const label = a.spk === info.pieces[0]?.spk ? info.label : TAPE.exec(tline)![0].replace(/\s*$/, " ");
+      const cur = made[made.length - 1];
+      if (cur && cur.spk === a.spk) cur.parts.push(text);
+      else made.push({ spk: a.spk, label, parts: [text] });
+      if (r.fresh && !untouched && occurrences(r.toks) > 1) {
+        result.ambiguous.push({ line: line + 1, piece: text, note: `these words occur more than once; if the build takes the wrong one, put it on its own line ending {@${clock(sw[r.toks[0]].t0)}}` });
+      }
+    }
+    const text = made.map((m, i) => `${m.label}${i === 0 ? info.lead : ""}${m.parts.join(" ... ")}${i === 0 ? info.tail : ""}`);
+    result.changes.unshift({ line: line + 1, before: placed.lines[line], after: text });
+    if (text.length === 0) out.splice(line, out[line + 1]?.trim() === "" ? 2 : 1);
+    else out.splice(line, 1, ...text.flatMap((l, i) => (i ? ["", l] : [l])));
+  }
+  result.draft = out.join("\n");
+  return result;
+}

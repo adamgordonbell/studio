@@ -156,7 +156,7 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n5. Saving live edit...`);
-  await store.save(projectId, result.project);
+  await store.save(projectId, result.project, { note: { ops: ["edit-comp"] } });
 
   // History rows for every removal, derived per step against the project that step saw — recorded
   // only after the save landed, best-effort (a recording failure must never fail the edit).

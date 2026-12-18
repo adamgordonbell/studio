@@ -1265,7 +1265,7 @@ function advanceHead(L: Loaded, target: DescriptDocument): void {
  *  delta. Runs on the serialized persist chain, strictly in apply order, so each diff's
  *  base is exactly what the backend holds. validateDocumentDeep runs warn-only (parity
  *  with the old --force save). */
-async function persistDoc(L: Loaded, target: DescriptDocument): Promise<void> {
+async function persistDoc(L: Loaded, target: DescriptDocument, op: string): Promise<void> {
   const validation = validateDocumentDeep(target);
   if (validation.errors.length > 0) {
     console.warn(`   Validation warnings (--allow-write): ${validation.errors.length} skipped`);
@@ -1276,6 +1276,9 @@ async function persistDoc(L: Loaded, target: DescriptDocument): Promise<void> {
     editedDoc: target,
     headRef: L.headRef,
     serverIndex: L.serverIndex,
+    // the edit's name goes into the project's own log, so a later `build` can tell an FST
+    // spread (which a rebuild keeps) from an FST cut (which it would lose): lib/episode/stage.ts
+    note: { ops: [`fst:${op}`] },
   });
   L.backendBase = target;
   L.headRef = newHeadRef;
@@ -1818,7 +1821,7 @@ async function main(): Promise<void> {
       }
       try {
         const t0 = Date.now();
-        await persistDoc(L, target);
+        await persistDoc(L, target, op);
         console.log(`   ⏱ ${op}: persist ${Date.now() - t0}ms (background)`);
         // This revision (and everything before it) is durable — its action-log
         // entries are permanent now; stop tracking them.
@@ -2072,7 +2075,11 @@ async function main(): Promise<void> {
           // Energy is NOT carried over: a sequence ref's energy is laid on the sequence clock,
           // which an external writer's spread moves. The per-file RMS is disk-cached, so the
           // rebuild is a re-lay, not a re-decode.
-          await ensureLint(cur); // recompute against the fresh doc, reusing energy
+          // Start the findings against the fresh doc but do not hold the reply for them: the
+          // page needs the document to draw, and only the problems list needs the findings.
+          // /lint awaits this same single-flight run, so the list fills in when it is done
+          // (9 of a 13.5 s reload on a two-hour interview was this wait).
+          void ensureLint(cur).catch((e: Error) => console.warn(`   (reload: lint failed: ${e.message})`));
           sendJson("/reload", { project: cur.name, comps: cur.compNames, reloaded: true });
           // The head was re-fetched → tell other tabs it moved (external writer if the fresh
           // load surfaced merge warnings, else tab-initiated), then poke them to refetch /doc.

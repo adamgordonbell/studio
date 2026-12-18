@@ -26,6 +26,7 @@ import { applyEdits } from "../store/apply-edits.js";
 import { normalizeWord } from "../text/formatted-word.js";
 import { MIN_TRIM_DUR } from "../fst/edits.js";
 import { findComp } from "../comp-edits.js";
+import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
 import { refWordsFor, speakerOf, compWordStream, pullComp, tauWords, wordLocations, type PullMap } from "./pull.js";
 
 // ─── Parse ────────────────────────────────────────────────────────────────────
@@ -571,6 +572,56 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   const moved = new Set<number>();
   runOf.forEach((r, g) => { if (movedRuns.has(r)) moved.add(g); });
 
+  // C2. a restored clip joins its neighbours cleanly. Its span was chosen from the words around
+  // it in the recording; the clip it now sits beside was cut earlier, and may run a little
+  // past that boundary (its own padding, or the half-way point of a cut made before). Where
+  // the two overlap, that sliver of audio played twice. So the neighbour is trimmed back to
+  // where the restored clip starts (or forward to where it ends), provided no word of the
+  // neighbour's lies in the overlap; and clips that are then flush in the recording become one
+  // clip again, by the same lossless rule `merge-contiguous` uses.
+  const rejoined: string[] = []; // ids of original clips this changed or absorbed
+  if (created.length) {
+    const isNew = new Set(created);
+    const refW = refWordsFor(p1);
+    const inside = (t: Tau) => {
+      const a = t.audioSegment!;
+      return (refW.get(a.mediaRefId!) ?? []).filter((w) => w.startTime >= a.offset - 1e-3 && w.endTime <= a.offset + a.duration + 1e-3);
+    };
+    const ok = (t: Tau | undefined, ref: string | undefined): t is Tau => !!t && !isNew.has(t.id) && !t.isBlocked && t.audioSegment?.mediaRefId === ref && !!ref;
+    const cur = findComp(p1, map.comp).taus;
+    const trims: Edit[] = [];
+    cur.forEach((t, i) => {
+      if (!isNew.has(t.id)) return;
+      const seg = t.audioSegment!;
+      const s0 = seg.offset, s1 = seg.offset + seg.duration;
+      const prev = cur[i - 1], next = cur[i + 1];
+      if (ok(prev, seg.mediaRefId)) {
+        const a = prev.audioSegment!;
+        const aEnd = a.offset + a.duration;
+        if (a.offset < s0 && aEnd > s0 + 1e-4 && s0 - a.offset >= MIN_TRIM_DUR && inside(prev).every((w) => w.endTime <= s0 + 1e-3)) {
+          trims.push({ type: "replaceTau", tauId: prev.id, newTaus: [spec(a, a.offset, s0)] });
+          rejoined.push(prev.id);
+        }
+      }
+      if (ok(next, seg.mediaRefId)) {
+        const b = next.audioSegment!;
+        const bEnd = b.offset + b.duration;
+        if (b.offset > s0 && b.offset < s1 - 1e-4 && bEnd - s1 >= MIN_TRIM_DUR && inside(next).every((w) => w.startTime >= s1 - 1e-3)) {
+          trims.push({ type: "replaceTau", tauId: next.id, newTaus: [spec(b, s1, bEnd)] });
+          rejoined.push(next.id);
+        }
+      }
+    });
+    if (trims.length) p1 = applyEdits(p1, trims, opts);
+    const fc = findComp(p1, map.comp);
+    const { runs: flush } = contiguousRuns(fc.taus, anchoredTauIds(fc.composition.timeline));
+    const mine = flush.filter((r) => r.tauIds.some((id) => isNew.has(id)));
+    if (mine.length) {
+      for (const r of mine) for (const id of r.tauIds) if (!isNew.has(id)) rejoined.push(id);
+      p1 = applyEdits(p1, buildMergeContiguousEdits(fc.taus, anchoredTauIds(fc.composition.timeline), mine.map((r) => r.tauIds[0])), opts);
+    }
+  }
+
   // D. markers: a heading whose following word changed is re-anchored to the word it now precedes
   let markerMoves = 0;
   {
@@ -597,7 +648,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
   const fd = firstDiff(got, plan.expect);
   const streamEqual = fd === got.length && fd === plan.expect.length;
   const ctx = (s: { sp: string; n: string }[]) => s.slice(Math.max(0, fd - 6), fd + 6).map((x) => `${x.sp[0]}:${x.n}`).join(" ");
-  const touched = new Set<string>([...[...changed].map((ti) => taus[ti].id), ...created]);
+  const touched = new Set<string>([...[...changed].map((ti) => taus[ti].id), ...created, ...rejoined]);
   const before = new Map(taus.map((t) => [t.id, t]));
   const preservedBad: string[] = [];
   for (const t of final) {

@@ -1,0 +1,212 @@
+/**
+ * lib/episode/pointers.ts — which Descript things an episode's files are held to.
+ *
+ * An episode folder's `data.toml` names them in a `[descript]` table:
+ *
+ *   [descript]
+ *   project_id = "<uuid>"                 # the project the episode is being cut in
+ *
+ *   [descript.sequence]
+ *   name = "adam and don"                 # optional: default is the multi-track sequence
+ *   transcript = "rebuild/transcript.md"  # the file the sequence's text must equal
+ *
+ *   [[descript.composition]]
+ *   name = "draft6"
+ *   draft = "rebuild/draft6.md"           # the file the composition must play
+ *   transcript = "rebuild/transcript.md"  # optional: what the draft is a legal edit of
+ *                                         # (default: the sequence's transcript)
+ *
+ *   [[descript.retired]]                  # earlier projects, kept so nobody mistakes one
+ *   project_id = "<uuid>"                 # for the current project
+ *   note = "first rebuild"
+ *
+ * File paths are relative to the folder data.toml is in (absolute and `~/` also work).
+ * `descript check` reads this and holds each link to its rule.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { parse as parseToml } from "smol-toml";
+
+export interface CompositionPointer {
+  name: string;
+  /** absolute */
+  draft: string;
+  /** absolute: the transcript the draft is a legal edit of */
+  transcript: string;
+}
+
+
+export interface EpisodePointers {
+  dataToml: string;
+  episodeDir: string;
+  projectId: string;
+  /** undefined = the multi-track sequence */
+  sequenceName?: string;
+  /** absolute; undefined when the table names no sequence transcript */
+  sequenceTranscript?: string;
+  compositions: CompositionPointer[];
+  retired: { projectId: string; note?: string }[];
+}
+
+const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const table = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.map(table) : []);
+
+/**
+ * The data.toml an argument means: a data.toml path, a folder holding one, an episode number
+ * (`$FST_CHAIN_DIR/<n>/data.toml`, the same folder the chain view reads), or, with no argument,
+ * the nearest data.toml at or above `cwd`.
+ */
+export function findDataToml(arg: string | undefined, cwd: string): string {
+  if (arg) {
+    const p = path.resolve(cwd, arg.startsWith("~/") ? path.join(os.homedir(), arg.slice(2)) : arg);
+    if (fs.existsSync(p)) {
+      const f = fs.statSync(p).isDirectory() ? path.join(p, "data.toml") : p;
+      if (fs.existsSync(f)) return f;
+      throw new Error(`No data.toml in ${p}`);
+    }
+    if (/^\d+$/.test(arg)) {
+      const root = process.env.FST_CHAIN_DIR?.trim();
+      if (!root) throw new Error(`"${arg}" looks like an episode number, but FST_CHAIN_DIR is not set. Set it to the folder that holds <episode>/data.toml, or pass the episode folder.`);
+      const f = path.join(root.startsWith("~/") ? path.join(os.homedir(), root.slice(2)) : root, arg, "data.toml");
+      if (fs.existsSync(f)) return f;
+      throw new Error(`No data.toml for episode ${arg} (looked in ${f})`);
+    }
+    throw new Error(`No such episode folder or data.toml: ${arg}`);
+  }
+  for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
+    const f = path.join(d, "data.toml");
+    if (fs.existsSync(f)) return f;
+    if (d === path.dirname(d)) break;
+  }
+  throw new Error(`No data.toml at or above ${cwd}. Pass an episode folder or number.`);
+}
+
+/** The data.toml under $FST_CHAIN_DIR whose `[descript]` table names this project as its
+ *  working project, or null (no such folder, or no episode claims the project). */
+export function dataTomlForProject(projectId: string): string | null {
+  const raw = process.env.FST_CHAIN_DIR?.trim();
+  if (!raw) return null;
+  const root = raw.startsWith("~/") ? path.join(os.homedir(), raw.slice(2)) : raw;
+  if (!fs.existsSync(root)) return null;
+  for (const d of fs.readdirSync(root)) {
+    const f = path.join(root, d, "data.toml");
+    if (!fs.existsSync(f) || !fs.readFileSync(f, "utf8").includes(projectId)) continue;
+    try {
+      if (loadEpisodePointers(f).projectId === projectId) return f;
+    } catch {
+      // no [descript] table, or an incomplete one: not this episode
+    }
+  }
+  return null;
+}
+
+/** Read the `[descript]` table. Throws, saying what to add, when it is missing or incomplete. */
+export function loadEpisodePointers(dataToml: string): EpisodePointers {
+  const episodeDir = path.dirname(path.resolve(dataToml));
+  const at = (p: string) => (p.startsWith("~/") ? path.join(os.homedir(), p.slice(2)) : path.resolve(episodeDir, p));
+  const d = table((parseToml(fs.readFileSync(dataToml, "utf8")) as Record<string, unknown>).descript);
+  const projectId = str(d.project_id);
+  if (!projectId) {
+    throw new Error(`${dataToml} has no [descript] table with a project_id.\nAdd:\n  [descript]\n  project_id = "<uuid>"\n  [descript.sequence]\n  transcript = "transcript.md"\n  [[descript.composition]]\n  name = "draft1"\n  draft = "draft1.md"`);
+  }
+  const seq = table(d.sequence);
+  const sequenceTranscript = str(seq.transcript) ? at(str(seq.transcript)!) : undefined;
+  const compositions = list(d.composition).map((c, i) => {
+    const name = str(c.name);
+    const draft = str(c.draft);
+    if (!name || !draft) throw new Error(`${dataToml}: [[descript.composition]] #${i + 1} needs both name and draft`);
+    const transcript = str(c.transcript) ? at(str(c.transcript)!) : sequenceTranscript;
+    if (!transcript) throw new Error(`${dataToml}: composition "${name}" has no transcript, and [descript.sequence] names none`);
+    return { name, draft: at(draft), transcript };
+  });
+  const retired = list(d.retired).flatMap((r) => (str(r.project_id) ? [{ projectId: str(r.project_id)!, note: str(r.note) }] : []));
+  return { dataToml: path.resolve(dataToml), episodeDir, projectId, sequenceName: str(seq.name), sequenceTranscript, compositions, retired };
+}
+
+// ─── build's half: recording a composition's draft ───────────────────────────
+
+/** The nearest data.toml at or above a file's folder, or null. */
+export function dataTomlAbove(file: string): string | null {
+  for (let d = path.dirname(path.resolve(file)); ; d = path.dirname(d)) {
+    const f = path.join(d, "data.toml");
+    if (fs.existsSync(f)) return f;
+    if (d === path.dirname(d)) return null;
+  }
+}
+
+/** The `[descript]` table of the data.toml above a draft, when it has one: null otherwise
+ *  (no data.toml, no table, or a table that does not load). */
+export function pointersForDraft(draft: string): EpisodePointers | null {
+  const f = dataTomlAbove(draft);
+  if (!f) return null;
+  try {
+    return loadEpisodePointers(f);
+  } catch {
+    return null;
+  }
+}
+
+export type Recorded = "added" | "updated" | "unchanged" | "other-project";
+
+const HEADER = /^\s*\[/;
+const quote = (s: string) => JSON.stringify(s); // a TOML basic string
+
+/**
+ * Write "composition <name> is built from <draft>" into data.toml's `[descript]` table, which
+ * must already name this project ("other-project" when it names a different one: nothing is
+ * written). The file is edited as text, one entry at a time, so its comments and layout stay
+ * as they were; the result is re-read before it is saved, and a result that does not carry the
+ * pairing is an error, not a write.
+ */
+export function recordComposition(dataToml: string, projectId: string, name: string, draft: string): Recorded {
+  const ptr = loadEpisodePointers(dataToml);
+  if (ptr.projectId !== projectId) return "other-project";
+  const draftAbs = path.resolve(draft);
+  const have = ptr.compositions.find((c) => c.name === name);
+  if (have && have.draft === draftAbs) return "unchanged";
+
+  const inside = path.relative(ptr.episodeDir, draftAbs);
+  const shown = inside.startsWith("..") || path.isAbsolute(inside) ? draftAbs : inside.split(path.sep).join("/");
+  const lines = fs.readFileSync(dataToml, "utf8").split("\n");
+  // a table's own lines: from its header to its last line that is not blank or a comment
+  // (comments above the next header belong to that next table)
+  const bodyEnd = (header: number) => {
+    let next = lines.findIndex((l, i) => i > header && HEADER.test(l));
+    if (next === -1) next = lines.length;
+    let end = next - 1;
+    while (end > header && (lines[end].trim() === "" || lines[end].trim().startsWith("#"))) end--;
+    return end;
+  };
+  const headers = (re: RegExp) => lines.flatMap((l, i) => (re.test(l) ? [i] : []));
+  const comps = headers(/^\s*\[\[descript\.composition\]\]/);
+
+  if (have) {
+    const block = comps.find((h) => lines.slice(h, bodyEnd(h) + 1).some((l) => new RegExp(`^\\s*name\\s*=\\s*${quote(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(l)));
+    const at = block === undefined ? -1 : lines.findIndex((l, i) => i > block && i <= bodyEnd(block) && /^\s*draft\s*=/.test(l));
+    if (at === -1) throw new Error(`${dataToml}: could not find composition "${name}"'s draft line to update`);
+    const comment = /\s+#.*$/.exec(lines[at].replace(/"(?:[^"\\]|\\.)*"/, '""'))?.[0] ?? "";
+    lines[at] = `${/^\s*/.exec(lines[at])![0]}draft = ${quote(shown)}${comment}`;
+  } else {
+    const after = comps.length ? bodyEnd(comps[comps.length - 1])
+      : bodyEnd(headers(/^\s*\[descript\.sequence\]/)[0] ?? headers(/^\s*\[descript\]/)[0] ?? -1);
+    if (after < 0) throw new Error(`${dataToml}: could not find the [descript] table to add composition "${name}" to`);
+    lines.splice(after + 1, 0, "", "[[descript.composition]]", `name = ${quote(name)}`, `draft = ${quote(shown)}`);
+  }
+
+  const text = lines.join("\n");
+  const tmp = `${dataToml}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, text);
+  try {
+    const after = loadEpisodePointers(tmp).compositions.find((c) => c.name === name);
+    // the temp file sits beside data.toml, so relative paths resolve the same
+    if (!after || after.draft !== draftAbs) throw new Error(`${dataToml}: the edit for composition "${name}" did not read back; file left as it was`);
+    fs.renameSync(tmp, dataToml);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  return have ? "updated" : "added";
+}

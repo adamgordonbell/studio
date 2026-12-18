@@ -115,8 +115,9 @@ describe("tau-crosstalk — two sequences, same seconds", () => {
     const one = { compositions: [{ name: "c", timeline: { superTau: { taus: [clip("INT", 0, 4), clip("INT", 4, 4), clip("INT", 10, 5), clip("INT", 15, 5), clip("INT", 25, 5)] } } }] } as unknown as DescriptDocument;
     const r = runRule(tauCrosstalkRule, one, { tracks: [xa, xb] }).map((i) => (i.data as { srcStart: number }).srcStart);
     PROJECT = TWO_SEQ;
-    // 2–6 (split across two clips) and 11–13 all surface; nothing is scoped away.
-    expect(r.map(Math.round).sort((a, b) => a - b)).toEqual([2, 4, 11]);
+    // 2–6 and 11–13 both surface; nothing is scoped away. 2–6 runs across two clips that
+    // are contiguous in the source (0–4, 4–8): it is one overlap, so one row, not one per clip.
+    expect(r.map(Math.round).sort((a, b) => a - b)).toEqual([2, 11]);
   });
 });
 

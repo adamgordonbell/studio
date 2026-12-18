@@ -489,7 +489,7 @@ export interface DescriptDocument {
 
 export interface CommitMetadata {
   edit?: { message?: string };
-  app?: { version: string; name: string; variant: string };
+  app?: { version: string; name: string; variant?: string };
   client?: {
     id: string;
     timestamp: string;

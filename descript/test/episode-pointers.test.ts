@@ -1,0 +1,120 @@
+/** episode pointers — the `[descript]` table of an episode's data.toml. */
+import { describe, it, expect, afterEach } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { findDataToml, loadEpisodePointers, pointersForDraft, recordComposition } from "../lib/episode/pointers.js";
+
+const dirs: string[] = [];
+function episode(toml: string): string {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "ep-pointers-"));
+  dirs.push(d);
+  fs.mkdirSync(path.join(d, "122", "rebuild"), { recursive: true });
+  fs.writeFileSync(path.join(d, "122", "data.toml"), toml);
+  return d;
+}
+afterEach(() => {
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  delete process.env.FST_CHAIN_DIR;
+});
+
+const FULL = `
+[episode]
+format = "pair"
+
+[descript]
+project_id = "p-1"
+
+[descript.sequence]
+name = "adam and don"
+transcript = "rebuild/transcript.md"
+
+[[descript.composition]]
+name = "draft6"
+draft = "rebuild/draft6.md"
+
+[[descript.composition]]
+name = "draft4"
+draft = "draft4.md"
+transcript = "transcript-cleaned.md"
+
+[[descript.retired]]
+project_id = "p-0"
+note = "first rebuild"
+`;
+
+describe("episode pointers", () => {
+  it("reads the project, the sequence's transcript and each composition's draft, paths made absolute", () => {
+    const root = episode(FULL);
+    const ep = path.join(root, "122");
+    const p = loadEpisodePointers(path.join(ep, "data.toml"));
+    expect(p.projectId).toBe("p-1");
+    expect(p.sequenceName).toBe("adam and don");
+    expect(p.sequenceTranscript).toBe(path.join(ep, "rebuild/transcript.md"));
+    expect(p.compositions).toEqual([
+      // no transcript of its own: held to the sequence's
+      { name: "draft6", draft: path.join(ep, "rebuild/draft6.md"), transcript: path.join(ep, "rebuild/transcript.md") },
+      { name: "draft4", draft: path.join(ep, "draft4.md"), transcript: path.join(ep, "transcript-cleaned.md") },
+    ]);
+    expect(p.retired).toEqual([{ projectId: "p-0", note: "first rebuild" }]);
+  });
+
+  it("says what to add when data.toml has no [descript] project", () => {
+    const root = episode(`[episode]\nformat = "pair"\n`);
+    expect(() => loadEpisodePointers(path.join(root, "122", "data.toml"))).toThrow(/no \[descript\] table with a project_id/);
+  });
+
+  it("refuses a composition with no transcript to hold its draft to", () => {
+    const root = episode(`[descript]\nproject_id = "p"\n[[descript.composition]]\nname = "d"\ndraft = "d.md"\n`);
+    expect(() => loadEpisodePointers(path.join(root, "122", "data.toml"))).toThrow(/composition "d" has no transcript/);
+  });
+
+  it("finds data.toml from a folder, a file, an episode number, or the folder the command was typed in", () => {
+    const root = episode(FULL);
+    const file = path.join(root, "122", "data.toml");
+    expect(findDataToml(path.join(root, "122"), "/")).toBe(file);
+    expect(findDataToml(file, "/")).toBe(file);
+    expect(findDataToml(undefined, path.join(root, "122", "rebuild"))).toBe(file);
+    expect(() => findDataToml("122", "/")).toThrow(/FST_CHAIN_DIR is not set/);
+    process.env.FST_CHAIN_DIR = root;
+    expect(findDataToml("122", "/")).toBe(file);
+    expect(() => findDataToml("999", "/")).toThrow(/No data.toml for episode 999/);
+  });
+
+  it("build's record: adds a new composition after the last one and leaves every other line alone", () => {
+    const withComments = FULL.replace('[[descript.retired]]', '# ── retired projects ──\n[[descript.retired]]');
+    const root = episode(withComments);
+    const file = path.join(root, "122", "data.toml");
+    expect(recordComposition(file, "p-1", "draft7", path.join(root, "122", "rebuild", "draft7.md"))).toBe("added");
+    const text = fs.readFileSync(file, "utf8");
+    expect(text).toContain('transcript = "transcript-cleaned.md"\n\n[[descript.composition]]\nname = "draft7"\ndraft = "rebuild/draft7.md"\n\n# ── retired projects ──\n[[descript.retired]]');
+    // nothing else moved: taking the new block back out gives the file as it was
+    expect(text.replace('\n[[descript.composition]]\nname = "draft7"\ndraft = "rebuild/draft7.md"\n', "")).toBe(withComments);
+    expect(loadEpisodePointers(file).compositions.map((c) => c.name)).toEqual(["draft6", "draft4", "draft7"]);
+    expect(recordComposition(file, "p-1", "draft7", path.join(root, "122", "rebuild", "draft7.md"))).toBe("unchanged");
+  });
+
+  it("build's record: repoints an existing composition's draft, keeping its comment and its transcript", () => {
+    const root = episode(FULL.replace('draft = "draft4.md"', 'draft = "draft4.md"   # the July cut'));
+    const file = path.join(root, "122", "data.toml");
+    expect(recordComposition(file, "p-1", "draft4", path.join(root, "122", "draft4b.md"))).toBe("updated");
+    expect(fs.readFileSync(file, "utf8")).toContain('name = "draft4"\ndraft = "draft4b.md"   # the July cut\ntranscript = "transcript-cleaned.md"');
+    expect(loadEpisodePointers(file).compositions[0].draft).toBe(path.join(root, "122", "rebuild/draft6.md")); // the other one untouched
+  });
+
+  it("build's record: adds the first composition under the sequence, and writes nothing for another project", () => {
+    const root = episode(`[descript]\nproject_id = "p-1"\n\n[descript.sequence]\ntranscript = "transcript.md"\n\n# status\n[status]\ndone = []\n`);
+    const file = path.join(root, "122", "data.toml");
+    const before = fs.readFileSync(file, "utf8");
+    expect(recordComposition(file, "p-other", "draft1", path.join(root, "122", "draft1.md"))).toBe("other-project");
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+    expect(recordComposition(file, "p-1", "draft1", path.join(root, "122", "draft1.md"))).toBe("added");
+    expect(fs.readFileSync(file, "utf8")).toBe(`[descript]\nproject_id = "p-1"\n\n[descript.sequence]\ntranscript = "transcript.md"\n\n[[descript.composition]]\nname = "draft1"\ndraft = "draft1.md"\n\n# status\n[status]\ndone = []\n`);
+  });
+
+  it("finds a draft's episode from the draft's own path", () => {
+    const root = episode(FULL);
+    expect(pointersForDraft(path.join(root, "122", "rebuild", "draft6.md"))?.projectId).toBe("p-1");
+    expect(pointersForDraft(path.join(os.tmpdir(), "no-such-episode-folder", "draft.md"))).toBeNull();
+  });
+});

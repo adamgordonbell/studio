@@ -28,7 +28,7 @@ export function transformCommitForPost(commit: Commit): ApiCommit | undefined {
       if (server) return undefined;
       throw new Error("Invalid commit: missing app/client/backup metadata");
     }
-    app = { version: "unknown", name: "unknown", variant: "cli" };
+    app = { version: "unknown", name: "unknown" };
   }
 
   const graph: ApiCommit["graph"] = { ref, baseRef, delta };

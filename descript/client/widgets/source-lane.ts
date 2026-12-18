@@ -208,8 +208,20 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     const span=Math.max(0.5, cssW/V.pxps);
     const srcHead = srcAnchor(s);   // LOCAL: the source-clock point under the comp playhead (not PB.srcHead)
     const topX = compToX(PB.headC)-V.scrollX;        // css px from the left edge of the fold canvas
-    const anchorX = (topX>=0&&topX<=cssW) ? topX : cssW/2;
-    const w0=Math.max(0, srcHead - anchorX/V.pxps);
+    if(topX>=0&&topX<=cssW) return {w0:Math.max(0, srcHead - topX/V.pxps), w1:Math.max(0, srcHead - topX/V.pxps)+span};
+    // The head is off-screen in the top lane: a lint-row click parks it one roll-in before
+    // the finding while the top lane centres on the finding, and scrolling does the same.
+    // Centring on the head then shows source the top lane is not showing. Follow the top
+    // lane instead: take the kept clip under the middle of its view (else the nearest kept
+    // clip on screen) and put that clip's source under the same x, so the same words sit
+    // under each other in both lanes whatever the head is doing.
+    const midX = V.scrollX + cssW/2;
+    let best: {src:number; x:number} | null = null, bestD = Infinity;
+    for(let i=0;i<V.layout.length;i++){ const L=V.layout[i], k=V.segs[i];
+      if(!k||k.type!=="kept"||k.sourceStart==null||L.w<=0||L.x+L.w<V.scrollX||L.x>V.scrollX+cssW) continue;
+      const x=Math.max(L.x,Math.min(L.x+L.w,midX)), d=Math.abs(x-midX)+(k.sourceId===s.sourceId?0:1e9);
+      if(d<bestD){ bestD=d; best={src:k.sourceStart+(x-L.x)/V.pxps, x:x-V.scrollX}; } }
+    const w0 = best ? Math.max(0, best.src - best.x/V.pxps) : Math.max(0, srcHead - (cssW/2)/V.pxps);
     return {w0, w1:w0+span};
   }
 

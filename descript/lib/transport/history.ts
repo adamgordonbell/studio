@@ -19,8 +19,9 @@
  * We classify each commit into cli / app / server / unknown from these.
  */
 
+import { isStudioMessage } from "../commit-note.js";
 import { api } from "./transport.js";
-import { decodeDelta } from "./validate-project-lib.js";
+import { applyDelta, decodeDelta } from "./validate-project-lib.js";
 import type { DescriptDocument } from "../types.js";
 
 export type CommitSource = "cli" | "app" | "server" | "unknown";
@@ -42,6 +43,8 @@ export interface LogCommit {
     userId?: string;
     userTime?: string;
   };
+  /** set by fetchCommitLog on main commits: what this commit changed (annotateTouched) */
+  touched?: Touched;
   [key: string]: unknown;
 }
 
@@ -56,17 +59,129 @@ export interface CommitLog {
  * Returns every commit the server retains, with `server.timestamp`.
  */
 export async function fetchCommitLog(jwt: string, projectId: string): Promise<CommitLog> {
-  const result = await api<{ commits?: LogCommit[]; index?: number; partial?: boolean }>(
-    "GET",
-    `/projects/${projectId}/collab/commits?index=0`,
-    null,
-    jwt
-  );
-  return {
-    commits: result.commits ?? [],
-    index: result.index ?? 0,
-    partial: result.partial ?? false,
-  };
+  // The server hands the log back 500 commits at a time, oldest first: `partial` says there
+  // is more, and `index` is where the next page starts. Read every page: the newest commits
+  // are the ones a stage or provenance question is about, and they are on the LAST page.
+  const commits: LogCommit[] = [];
+  let index = 0;
+  let partial = false;
+  for (let page = 0; page < MAX_LOG_PAGES; page++) {
+    const result = await api<{ commits?: LogCommit[]; index?: number; partial?: boolean }>(
+      "GET",
+      `/projects/${projectId}/collab/commits?index=${index}`,
+      null,
+      jwt
+    );
+    const got = result.commits ?? [];
+    commits.push(...got);
+    partial = result.partial ?? false;
+    const next = result.index ?? index + got.length;
+    if (!partial || !got.length || next <= index) break; // done, or a page that does not advance
+    index = next;
+  }
+  // `partial` still true here means the log really is incomplete (the page cap, or a page
+  // that would not advance): callers treat that as "cannot tell", never as "nothing happened".
+  return { commits, index: commits.length ? (commits[commits.length - 1].server?.index ?? index) + 1 : index, partial };
+}
+
+/** 200 pages = 100,000 commits; the largest project seen has a few thousand. */
+const MAX_LOG_PAGES = 200;
+
+/**
+ * The log, with what each commit changed worked out (`touched`): what lib/episode/stage.ts
+ * reads. Costs a replay of the whole log, so it is asked for by the commands that need the
+ * stage and not by every load. A log that cannot be replayed comes back `partial`.
+ */
+export async function fetchStageLog(jwt: string, projectId: string): Promise<CommitLog> {
+  const log = await fetchCommitLog(jwt, projectId);
+  if (!log.partial && !annotateTouched(log.commits)) log.partial = true;
+  return log;
+}
+
+// ─── What each commit changed ─────────────────────────────────────────────────
+
+/** What one commit changed, read from its own delta. */
+export interface Touched {
+  /** names of the compositions it changed, made or removed */
+  comps: string[];
+  /** of those, the ones it made or removed whole (a build, a copy, a delete, a duplicate in the app) */
+  whole: string[];
+  /** top-level sections of the document it changed ("compositions", "sequenceScenes", "pinScenes", …) */
+  sections: string[];
+}
+
+/**
+ * For every commit on main, what it changed: replay the log from its first commit and read
+ * each delta against the composition list as it stood before and after. This is what tells
+ * an edit to one composition from an edit to another, for our commits and for the app's
+ * alike; the commit's message says nothing about it (lib/commit-note.ts).
+ *
+ * Sets `touched` on each main commit. Returns false, having set nothing, when the log cannot
+ * be replayed (it starts mid-history, a delta does not apply, the chain has a gap): callers
+ * then cannot tell, and must not read that as "nothing changed".
+ */
+export function annotateTouched(commits: LogCommit[]): boolean {
+  type RawComp = { id?: string; name?: string };
+  const comps = (doc: unknown): RawComp[] => (doc as { compositions?: RawComp[] } | undefined)?.compositions ?? [];
+  const idOf = (c: RawComp | undefined, i: number) => c?.id ?? `#${i}`;
+  const out = new Map<LogCommit, Touched>();
+  let doc: unknown;
+  let lastRef: string | undefined;
+  try {
+    for (const c of commits) {
+      if (c.server?.main === false) continue; // an orphaned branch: not part of the document
+      const ref = c.graph?.ref ?? c.ref;
+      const baseRef = (c.graph as { baseRef?: string } | undefined)?.baseRef ?? (c as { baseRef?: string }).baseRef;
+      if (lastRef !== undefined && baseRef !== lastRef) return false; // a gap in the chain
+      if (lastRef === undefined && baseRef) return false; // the log starts mid-history
+      const deltaStr = c.graph?.delta ?? c.delta;
+      const delta = decodeDelta(deltaStr).delta as Record<string, unknown> | unknown[] | undefined;
+      const whole = Array.isArray(delta);
+      const cd = whole ? delta : (delta)?.compositions;
+      // The delta addresses compositions by their place in the list, and the list is diffed
+      // place by place: remove the second of three and the delta says "the second changed
+      // (into the third) and the third is gone". So a composition is told by its id, not its
+      // place. When the list itself changed (anything added, removed or moved), what each
+      // one was before is kept and compared after; when it did not, the places in the delta
+      // are the compositions.
+      const reshaped = whole || Array.isArray(cd) || (!!cd && typeof cd === "object" && Object.entries(cd as Record<string, unknown>).some(([k, v]) => k !== "_t" && (k.startsWith("_") || Array.isArray(v))));
+      const before = comps(doc).map((x, i) => ({ id: idOf(x, i), name: x?.name ?? "", json: reshaped ? JSON.stringify(x) : "" }));
+      doc = applyDelta(doc, deltaStr);
+      const after = comps(doc).map((x, i) => ({ id: idOf(x, i), name: x?.name ?? "", raw: x }));
+      lastRef = ref;
+      const t: Touched = { comps: [], whole: [], sections: whole ? ["*"] : delta && typeof delta === "object" ? Object.keys(delta).filter((k) => k !== "_t") : [] };
+      const add = (name: string | undefined, isWhole: boolean) => {
+        if (!name) return;
+        if (!t.comps.includes(name)) t.comps.push(name);
+        if (isWhole && !t.whole.includes(name)) t.whole.push(name);
+      };
+      if (reshaped) {
+        const was = new Map(before.map((x) => [x.id, x]));
+        const now = new Map(after.map((x) => [x.id, x]));
+        for (const x of before) if (!now.has(x.id)) add(x.name, true); // removed
+        for (const x of after) {
+          const b = was.get(x.id);
+          if (!b) add(x.name, true); // made
+          else if (JSON.stringify(x.raw) !== b.json) {
+            add(x.name, false); // changed inside
+            if (b.name !== x.name) add(b.name, false); // …and renamed
+          }
+        }
+      } else if (cd && typeof cd === "object") {
+        for (const key of Object.keys(cd as Record<string, unknown>)) {
+          if (key === "_t") continue;
+          const i = Number(key);
+          add(after[i]?.name, false);
+          if (before[i] && before[i].name !== after[i]?.name) add(before[i].name, false); // renamed
+        }
+      }
+      out.set(c, t);
+    }
+  } catch {
+    return false;
+  }
+  for (const [c, t] of out) c.touched = t;
+  return true;
 }
 
 // ─── Provenance classification ────────────────────────────────────────────────
@@ -84,7 +199,7 @@ export function classifyCommit(c: LogCommit): CommitSource {
   const actionType = c.edit?.actionType;
   if (actionType && /^[A-Z_]+\//.test(actionType)) return "app";
   const msg = c.edit?.message;
-  if (msg && CLI_MESSAGES.has(msg)) return "cli";
+  if (msg && (CLI_MESSAGES.has(msg) || isStudioMessage(msg))) return "cli";
   if (msg) return "server";
   return "unknown";
 }

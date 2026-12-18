@@ -12,6 +12,7 @@
  *
  * Options:
  *   --dry-run                 Show what would change without applying
+ *   --no-sync                 After a live edit, do not run `descript sync` on the episode that names this project
  *   --composition <name>      Target composition (required for silence)
  *   --sequence <name>         Target sequence (for source operations)
  *   --speed <N>               For silence: speed up instead of trim (e.g. 2)
@@ -92,6 +93,9 @@ import { computeEffectsEdits } from "../lib/apply-effects-edits.js";
 import { computeTrimSilenceEdits } from "../lib/audio/compute-trim-edits.js";
 import { trimSilenceToFixpoint } from "../lib/audio/trim-fixpoint.js";
 import { computeSpeedSilenceEdits } from "../lib/audio/compute-speed-edits.js";
+import { compositionsInStep } from "../lib/episode/comp-plays.js";
+import { followEpisode } from "../lib/episode/follow.js";
+import { dataTomlForProject } from "../lib/episode/pointers.js";
 import type { ResolvedProject, RemoveContinuersStats } from "../lib/types.js";
 import type { ApplyEffectsStats } from "../lib/apply-effects-edits.js";
 import type { TrimStats } from "../lib/trim-silence.js";
@@ -891,7 +895,13 @@ async function main(): Promise<void> {
   // Save via ProjectStore (validates internally before committing)
   console.log(`\n4. Saving live edit...`);
   console.log(`Project: ${projectInfo.name}`);
-  await store.save(projectId, project, { force });
+  // Before the save, while the loaded document is still in hand: which of the episode's
+  // drafts say what their compositions play (lib/episode/follow.ts runs `pull` for those after).
+  const episodeToml = dataTomlForProject(projectId);
+  const inStepBefore = episodeToml ? compositionsInStep(episodeToml, loadedProject.doc) : [];
+  // The commit says which passes made it and which composition they were aimed at: that note
+  // in the project's own log is what later tells a rebuild whether it is safe (lib/episode/stage.ts).
+  await store.save(projectId, project, { force, note: { ops: sortedOps } });
 
   // The save committed — now durably log the removals so they appear in FST History
   // (revertible/jumpable like an interactive redact). Best-effort: never fail here.
@@ -907,6 +917,12 @@ async function main(): Promise<void> {
   const url = `https://web.descript.com/${projectId}`;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: ${url}`);
+
+  // An edit can change the sequence's words (a spread brings talked-over words back). When
+  // an episode's data.toml names this project, bring its transcript and drafts back in step.
+  // A separate program on purpose: this command edits audio and knows nothing of those files.
+  // Best-effort: the edit is saved either way, and `descript check` shows a sync that is owed.
+  if (!args.includes("--no-sync") && episodeToml) followEpisode(episodeToml, inStepBefore);
 }
 
 main().catch((err: Error) => {

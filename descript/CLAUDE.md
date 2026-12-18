@@ -89,6 +89,9 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 - **For a from-scratch feature** (one that acts on freshly-transcribed state — e.g. `spread-crosstalk` acting on un-spread crosstalk), a clone won't simulate it: the clone inherits the real project's post-work state. Instead **`descript create` a throwaway project from the source audio** and run the pipeline on it. See [docs/spread-crosstalk-test.md](docs/spread-crosstalk-test.md) for the canonical fresh-project test recipe.
 - **Treat `.debackup` files as inspection-only, never a trusted stand-in for live state.** A backup can be stale/partial and carries artifacts of how it was made (e.g. a full-sequence composition stored as a single passthrough tau, which the crosstalk lint's `MIN_AUDIO_TAUS` guard skips — this misled a first analysis pass). Confirm findings against a live (cloned or freshly-created) project.
 
+- **Investigate the live project read-only** (`validate`, `lint`), not a backup. Try an uncertain fix on a clone, have the owner check it, then apply to the real project and delete the clone.
+- **Live `edit`: one op per save**, each compared with its own standalone dry run; a gap means stop. Undo = forward commit to the `descript/backups/<ts>_pre-save.debackup` doc, then delete that run's rows from `.fst-resolved/<pid>.json`.
+
 ## Key rules
 
 - Operations return `Edit[]` — all mutations flow through `applyEdits()` and `ProjectStore`

@@ -24,6 +24,7 @@
  */
 
 import crypto from "node:crypto";
+import { COMMIT_APP } from "../commit-note.js";
 import zlib from "node:zlib";
 import fs from "node:fs";
 import { diff as fstDiff } from "./fst-differ.js";
@@ -332,7 +333,7 @@ export function generateCommits(fullDoc: DescriptDocument): Commit[] {
       syncId,
       metadata: {
         edit: { message: "Duplicating from project" },
-        app: { version: "136.0.0", name: "CLI Tool", variant: "cli" },
+        app: COMMIT_APP,
         client: {
           id: clientId,
           timestamp: new Date().toISOString(),

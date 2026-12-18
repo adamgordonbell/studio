@@ -400,3 +400,46 @@ def test_studio_draft_names_itself_in_help_and_hints(tmp_path, monkeypatch, caps
     path.write_text("> sam: One.\n\n\n> lee: Two.\n")
     draft_cli.main(["fmt", str(path)])
     assert "now run: studio draft lint --check legal " in capsys.readouterr().out
+
+
+# --- legal: pieces out of place ---
+
+CROSSTALK = (
+    "> sam: So the first thing we did was write every rule down by hand, all of them.\n\n"
+    "> lee: Yeah. That sounds different from what people do today, honestly.\n\n"
+    "> sam: It was. And then the second thing we did was throw every one of those rules away.\n\n"
+    "> lee: No way. You threw the whole thing out after all of that work?\n"
+)
+
+
+def test_a_short_piece_found_only_elsewhere_is_out_of_place(tmp_path, capsys):
+    # "different" is in the transcript, so the line is byte-legal, but lee says it far from here
+    draft = episode(tmp_path, (
+        "> sam: And then the second thing we did was throw every one of those rules away.\n\n"
+        "> sam: different\n\n"
+        "> lee: You threw the whole thing out after all of that work?\n"), CROSSTALK + "\n> sam: " + "pad " * 80 + "end.\n")
+    code, out, _ = run(capsys, "lint", draft, "--check", "legal")
+    assert code == 0  # a warning, not a failure
+    assert "1 piece(s) out of place" in out and "'different'" in out
+
+
+def test_a_short_piece_at_its_spot_under_the_other_speaker_is_out_of_place(tmp_path, capsys):
+    draft = episode(tmp_path, (
+        "> sam: So the first thing we did was write every rule down by hand, all of them.\n\n"
+        "> sam: Yeah.\n\n"
+        "> sam: It was. And then the second thing we did was throw every one of those rules away.\n"), CROSSTALK)
+    code, out, _ = run(capsys, "lint", draft, "--check", "legal")
+    assert code == 0
+    assert "1 piece(s) out of place" in out and "the transcript has it as lee" in out
+
+
+def test_moved_lines_and_short_pieces_in_place_are_not_reported(tmp_path, capsys):
+    # the two long lines are swapped (legal); "Yeah." and "No way." sit beside their neighbours
+    draft = episode(tmp_path, (
+        "> sam: It was. And then the second thing we did was throw every one of those rules away.\n\n"
+        "> lee: No way.\n\n"
+        "> sam: So the first thing we did was write every rule down by hand, all of them.\n\n"
+        "> lee: Yeah.\n"), CROSSTALK)
+    code, out, _ = run(capsys, "lint", draft, "--check", "legal")
+    assert code == 0
+    assert "out of place" not in out

@@ -55,6 +55,12 @@ async function main(): Promise<void> {
 
   // 4. Compute edits and apply
   const { edits, stats } = computeCopyCompositionEdits(project, compositionName, newName);
+  // Everything that tells compositions apart goes by name (the episode's data.toml, the
+  // stage, build --replace): two with one name cannot be told apart, so one is never made.
+  if (project.compositions.some((c) => c.composition.name === stats.newComposition)) {
+    store.discard(projectId);
+    throw new Error(`A composition named "${stats.newComposition}" already exists: pick another --name.`);
+  }
 
   console.log(`\n3. Copying composition...`);
   console.log(`   Source: "${stats.sourceComposition}"`);
@@ -64,7 +70,7 @@ async function main(): Promise<void> {
 
   // 5. Save via ProjectStore
   console.log(`\n4. Saving...`);
-  await store.save(projectId, updated, { force });
+  await store.save(projectId, updated, { force, note: { ops: ["copy-composition"] } });
 
   console.log(`Project: ${projectInfo.name}`);
   console.log(`Composition "${stats.newComposition}" created`);

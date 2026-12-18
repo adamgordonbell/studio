@@ -235,6 +235,9 @@ export default tseslint.config(
       "cli/sync-motion.ts",
       "cli/pull-sources.ts",
       "cli/lint-project.ts",
+      "cli/check-episode.ts", // reads the project as stored (pre-clamp), as lint does
+      "cli/sync-episode.ts", // the same read
+      "cli/pull-draft.ts", // the same read
       "cli/fst-serve.ts", // viewer lists projects + mints a fresh JWT — legitimately transport-level
       "cli/fst-backend.ts", // the one place fst-serve reaches Descript (load, commit, audio, head, list)
       "cli/export.ts", // official-API publish client (lib/transport/public-api.ts) — a transport, not a doc operation

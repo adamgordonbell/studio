@@ -14,6 +14,7 @@
  * Plan and rationale: docs/fst-offline-plan.md.
  */
 
+import type { CommitNote } from "../lib/commit-note.js";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -38,6 +39,8 @@ export interface PersistArgs {
   editedDoc: DescriptDocument;
   headRef: string;
   serverIndex: number;
+  /** what the commit says about itself in the project's log (lib/commit-note.ts) */
+  note?: CommitNote;
 }
 
 export interface Health {

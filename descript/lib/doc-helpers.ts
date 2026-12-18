@@ -14,8 +14,9 @@
 // hand-rolled v4. Same for `crypto.subtle` — see lib/hash-doc.ts.
 import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord, AlignmentWord } from "./types.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
-import { asRef, type RefT, type SeqT, type TrackT } from "./clock-types.js";
-import { formattedWordsForTrack, formattedWordsForSequence } from "./resolve-formatted-words.js";
+import { asRef, type RefT } from "./clock-types.js";
+import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored } from "./resolve-formatted-words.js";
+import type { RefWords, TrackWord, SeqWord } from "./text-layer.js";
 import { formattedWordsForComposition, formattedWordsForTau } from "./text/resolve-formatted-words.js";
 import { ORDERED_TRACKS, sortTrackComponents, type OrderedTrack } from "./component-order.js";
 
@@ -715,8 +716,8 @@ const trackRef = (r: MediaRef): ResolvedTrack["mediaRef"] => r as ResolvedTrack[
 const seqRef = (r: MediaRef): ResolvedSequence["mediaRef"] => r as ResolvedSequence["mediaRef"];
 
 /** A track's own alignment paired with its text: TRACK time, by definition of a track. */
-const trackWordsOf = (taus: Tau[], alignment: AlignmentWord[]): FormattedWord<TrackT>[] =>
-  formattedWordsForTrack(taus, alignment) as FormattedWord<TrackT>[];
+const trackWordsOf = (taus: Tau[], alignment: AlignmentWord[]): TrackWord[] =>
+  formattedWordsForTrack(taus, alignment);
 /** A composition's words: each on the clock of the clip that plays it (its `offset` clock). */
 const compWordsOf = (...args: Parameters<typeof formattedWordsForComposition>): FormattedWord<RefT>[] =>
   formattedWordsForComposition(...args) as FormattedWord<RefT>[];
@@ -812,8 +813,8 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
       const transcriptTaus = transcript.timeline?.superTau?.taus || [];
       const wTranscriptTaus = wTranscriptByRef?.get(combinedRef.id) ?? transcriptTaus;
       const wCombinedAlign = wRefs?.get(combinedRef.id)?.voiceover?.metadata?.alignment ?? alignment;
-      const seqWords = (): { words: FormattedWord<SeqT>[]; derived: boolean } => {
-        let seqFormattedWords = formattedWordsForTrack(wTranscriptTaus, wCombinedAlign);
+      const seqWords = (): { words: SeqWord[]; derived: boolean } => {
+        let seqFormattedWords = sequenceWordsFromStored(wTranscriptTaus, wCombinedAlign);
         // Pairing failed: the combined transcript text and the stored combined
         // alignment disagree. That is damage, not a normal state — measured across
         // 33 sequences of real project history it fired on exactly one, the
@@ -838,12 +839,11 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
             })),
           );
         }
-  // the combined alignment (and the per-track roll-up) is on the sequence's clock
-  return { words: seqFormattedWords as FormattedWord<SeqT>[], derived: wordsAreDerived };
+        return { words: seqFormattedWords, derived: wordsAreDerived };
       };
       if (lazyWords) {
         const sq = { mediaRef: seqRef(combinedRef), transcript, alignment, tracks: seqTracks } as ResolvedSequence;
-        let memo: { words: FormattedWord<SeqT>[]; derived: boolean } | null = null;
+        let memo: { words: SeqWord[]; derived: boolean } | null = null;
         const get = () => (memo ??= seqWords());
         lazyProp(sq, "formattedWords", () => get().words);
         lazyProp(sq, "wordsAreDerived", () => get().derived);
@@ -868,10 +868,10 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
   // Combined refs → sequence formattedWords (sequence time).
   // Per-track refs → track formattedWords (source time), so composition taus
   // referencing per-track mediaRefs get words matching their source-time offsets.
-  let wordsByIdMemo: Map<string, FormattedWord[]> | null = null;
-  const wordsById = (): Map<string, FormattedWord[]> => {
+  let wordsByIdMemo: Map<string, RefWords> | null = null;
+  const wordsById = (): Map<string, RefWords> => {
     if (wordsByIdMemo) return wordsByIdMemo;
-    const m = new Map<string, FormattedWord[]>();
+    const m = new Map<string, RefWords>();
     for (const seq of sequences) {
       m.set(seq.mediaRef.id, seq.formattedWords);
       for (const t of seq.tracks) {

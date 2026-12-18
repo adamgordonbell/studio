@@ -14,8 +14,9 @@ import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import type {
   DescriptDocument, AlignmentWord, SequenceScene, Transcript, MediaRef, ResolvedProject, FormattedWord,
 } from "../lib/types.js";
-import type { Edit } from "../lib/store/types.js";
+import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
 import { asTrackRefId } from "../lib/id-types";
+import { asTrackWords } from "../lib/text-layer.js";
 
 const word = (w: string, s: number, e: number): AlignmentWord => ({ word: w, startTime: s, endTime: e });
 const fw = (bare: string, s: number, e: number, formatted = bare): FormattedWord =>
@@ -61,12 +62,12 @@ describe("setTrackWords on a source shared by two sequences", () => {
     expect(project.tracks.filter((t) => t.mediaRef.id === "src")).toHaveLength(2);
     expect(project.sequences).toHaveLength(2);
 
-    const newWords: FormattedWord[] = [fw("hello", 0, 1), fw("world", 1, 2), fw("claude", 2, 3, "Claude")];
+    const newWords = asTrackWords([fw("hello", 0, 1), fw("world", 1, 2), fw("claude", 2, 3, "Claude")]);
     const affected = project.sequences.filter((s) => s.tracks.some((t) => t.mediaRef.id === "src"));
     expect(affected).toHaveLength(2); // both sequences are backed by the shared source
 
     const edits: Edit[] = [
-      { type: "setTrackWords", trackMediaRefId: asTrackRefId("src"), newWords },
+      setTrackWordsEdit(asTrackRefId("src"), newWords),
       ...affected.map((s) => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id }) as Edit),
     ];
     const result = applyEdits(project, edits);
@@ -98,12 +99,12 @@ describe("setTrackWords on a source shared by two sequences", () => {
     project.doc.transcripts!.push(transcript("other", "foo bar\n"), transcript("seqC", "foo bar\n"));
     const p2 = resolveProject(project.doc);
 
-    const newWords: FormattedWord[] = [fw("hello", 0, 1), fw("world", 1, 2), fw("claude", 2, 3, "Claude")];
+    const newWords = asTrackWords([fw("hello", 0, 1), fw("world", 1, 2), fw("claude", 2, 3, "Claude")]);
     const affected = p2.sequences.filter((s) => s.tracks.some((t) => t.mediaRef.id === "src"));
     expect(affected.map((s) => s.mediaRef.id).sort()).toEqual(["seqA", "seqB"]); // NOT seqC
 
     const result = applyEdits(p2, [
-      { type: "setTrackWords", trackMediaRefId: asTrackRefId("src"), newWords },
+      setTrackWordsEdit(asTrackRefId("src"), newWords),
       ...affected.map((s) => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id }) as Edit),
     ]);
     const seqC = result.mediaRefById.get("seqC")!.voiceover!.metadata!.alignment!;

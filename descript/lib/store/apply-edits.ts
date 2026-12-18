@@ -11,6 +11,7 @@ import { asRef, plus } from "../clock-types.js";
 import { produce, setAutoFreeze, current, isDraft } from "immer";
 import type { ResolvedProject, Tau, Composition, CardBoundaryComponent, MarkerComponent, TauAnchor, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord } from "../types.js";
 import { isMarkerComponent } from "../types.js";
+import type { RefWords, TrackWord } from "../text-layer.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
 import { makeTau, makeTrack, uuid, saveSourceAnchors, reanchorSourceAnchors, restoreComponentOrder, resolveProject, invalidateAlignment } from "../doc-helpers.js";
 import { inheritOpenedAs } from "../project-local-id.js";
@@ -1396,7 +1397,7 @@ function applyAddMediaRef(
  */
 function applySetTrackWords(
   project: ResolvedProject,
-  edit: { type: "setTrackWords"; trackMediaRefId: string; newWords: FormattedWord[] },
+  edit: { type: "setTrackWords"; trackMediaRefId: string; newWords: TrackWord[] },
 ): ResolvedProject {
   const { doc } = project;
   // A source ref is SHARED — the same recording can back SequenceScenes in multiple sequences
@@ -1562,7 +1563,7 @@ function collectTauIds(project: ResolvedProject): Set<string> {
  * Find pre-computed formattedWords for a mediaRefId.
  * Checks sequences first (combined refs), then individual tracks.
  */
-function findFormattedWordsForMediaRef(project: ResolvedProject, mediaRefId: string): FormattedWord[] {
+function findFormattedWordsForMediaRef(project: ResolvedProject, mediaRefId: string): RefWords {
   for (const seq of project.sequences) {
     if (seq.mediaRef.id === mediaRefId) return seq.formattedWords;
   }
@@ -1590,7 +1591,7 @@ function containerWordsForTau(
   project: ResolvedProject,
   tauLocation: TauLocation,
   tau: Tau,
-): FormattedWord[] {
+): RefWords {
   const seg = tau.audioSegment;
   if (!seg?.mediaRefId) return [];
 

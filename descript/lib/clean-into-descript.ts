@@ -21,7 +21,8 @@
  * (speaker→track) and re-inserts DOMINATED words (on a track but never in combined) untouched,
  * preserving the one-way dedup.
  */
-import type { FormattedWord, ResolvedSequence } from "./types.js";
+import type { FormattedWord, ResolvedSequence, Tau } from "./types.js";
+import { asTrackWords, type SeqWord, type TrackWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
 import { myersDiff, bareFromFormatted, type DiffOp } from "./text/transcript-diff.js";
 import { seqTimeToSourceTime } from "./resolve-formatted-words.js";
@@ -59,24 +60,26 @@ export function tokenizeWithTrailing(text: string): CleanTok[] {
   return out;
 }
 
-/** A cleaned word with its recovered time + the original combined word(s) it derives from. */
-export interface LiftedWord {
-  word: FormattedWord; // cleaned word, time recovered (still in SEQUENCE time)
-  sources: FormattedWord[]; // original combined word(s) — the provenance T3 routes by
+/** A cleaned word with its recovered time + the original combined word(s) it derives from.
+ *  `W` is the layer of the words the lift ran on — SeqWord in the pipeline (the lift is
+ *  layer-free; the words keep the layer they came in with). */
+export interface LiftedWord<W extends FormattedWord = FormattedWord> {
+  word: W; // cleaned word, time recovered (still in SEQUENCE time)
+  sources: W[]; // original combined word(s) — the provenance T3 routes by
   // equal/correction/merge/split are text-aligned; `redistribute` is the timing fallback (N:M).
   kind: "equal" | "correction" | "merge" | "split" | "redistribute";
 }
 
-export interface LiftResult {
-  lifted: LiftedWord[];
-  words: FormattedWord[]; // = lifted.map(l => l.word) — the combined′-STT
-  deletions: { sources: FormattedWord[] }[]; // N:0 legal cuts — the gate rejects on COUNT, not here
+export interface LiftResult<W extends FormattedWord = FormattedWord> {
+  lifted: LiftedWord<W>[];
+  words: W[]; // = lifted.map(l => l.word) — the combined′-STT
+  deletions: { sources: W[] }[]; // N:0 legal cuts — the gate rejects on COUNT, not here
   unsupported: { before: string[]; after: string[]; reason: string }[]; // 0:N inserts (no audio)
   // Per-cell DEGRADATIONS (speaker mode): a change we can't safely route (a word moved across
   // speakers — reassignment, or a source word mis-tagged near crosstalk) is skipped rather than
   // mis-routed. The ORIGINAL word is kept in `words`, so output == input there → zero new drift.
   // The caller surfaces these as a review list; the human hand-fixes or defers to the compose stage.
-  skipped: { sources: FormattedWord[]; after: string[]; reason: string }[];
+  skipped: { sources: W[]; after: string[]; reason: string }[];
   /** Degenerate packed runs re-spread by `repairDegenerateTimings` (per speaker stream). */
   timingRepairs?: TimingRepair[];
 }
@@ -99,7 +102,7 @@ function isBareCollisionMergeHead(cell: LiftedWord): boolean {
 
 /** Re-spell a word from a cleaned token. For an `equal` cell keep the STT bare (only
  *  punctuation/caps/paragraph changed); otherwise derive a fresh bare from the new spelling. */
-function respell(src: FormattedWord, tok: CleanTok, keepBare: boolean): FormattedWord {
+function respell<W extends FormattedWord>(src: W, tok: CleanTok, keepBare: boolean): W {
   return {
     ...src,
     formatted: tok.formatted,
@@ -109,7 +112,7 @@ function respell(src: FormattedWord, tok: CleanTok, keepBare: boolean): Formatte
 }
 
 /** Merge N combined words into one cleaned word spanning their union. */
-function mergeWords(before: FormattedWord[], tok: CleanTok): FormattedWord {
+function mergeWords<W extends FormattedWord>(before: W[], tok: CleanTok): W {
   const first = before[0];
   const last = before[before.length - 1];
   return {
@@ -124,7 +127,7 @@ function mergeWords(before: FormattedWord[], tok: CleanTok): FormattedWord {
 
 /** Split one combined word into N cleaned words, subdividing its span proportional to
  *  display length (naive — the tiler refines later; break #5). */
-function splitWord(src: FormattedWord, toks: CleanTok[]): FormattedWord[] {
+function splitWord<W extends FormattedWord>(src: W, toks: CleanTok[]): W[] {
   const span = src.endTime - src.startTime;
   const lens = toks.map((t) => Math.max(1, t.formatted.length));
   const total = lens.reduce((s, x) => s + x, 0);
@@ -147,7 +150,7 @@ function splitWord(src: FormattedWord, toks: CleanTok[]): FormattedWord[] {
 /** Distribute an UNEQUAL anchor-less run (N sources → M cleaned, N≠M) across the sources' union
  *  span, subdividing by display length. Plain text can't align these 1:1 (no shared token AND
  *  unequal counts), so this is the one place the lift leans on TIMING. Flagged `redistribute`. */
-function redistribute(before: FormattedWord[], toks: CleanTok[]): FormattedWord[] {
+function redistribute<W extends FormattedWord>(before: W[], toks: CleanTok[]): W[] {
   const start0 = before[0].startTime;
   const end0 = before[before.length - 1].endTime;
   const span = end0 - start0;
@@ -213,10 +216,12 @@ export interface OccupiedInterval {
  * occupied time — a true-crosstalk packing, Descript's own representation of overlap — is
  * left exactly as it is.
  */
-export function repairDegenerateTimings(
-  words: FormattedWord[],
+// Layer-free: runs on sequence words (the lift) and on track words (repair-timings), and gives
+// back words of the layer it was handed.
+export function repairDegenerateTimings<W extends FormattedWord>(
+  words: W[],
   occupied: OccupiedInterval[] = [],
-): { words: FormattedWord[]; repairs: TimingRepair[] } {
+): { words: W[]; repairs: TimingRepair[] } {
   const out = [...words];
   const repairs: TimingRepair[] = [];
   const isDegenerate = (w: FormattedWord) => w.endTime - w.startTime < DEGENERATE_WORD_SECONDS;
@@ -315,19 +320,19 @@ function reanchorDuplicates(ops: DiffOp[], a: string[], b: string[]): DiffOp[] {
   return out;
 }
 
-function liftStream(
-  combined: FormattedWord[],
+function liftStream<W extends FormattedWord>(
+  combined: W[],
   after: CleanTok[],
   occupied: OccupiedInterval[] = [],
-): { lifted: LiftedWord[]; deletions: LiftResult["deletions"]; unsupported: LiftResult["unsupported"]; timingRepairs: TimingRepair[] } {
+): { lifted: LiftedWord<W>[]; deletions: LiftResult<W>["deletions"]; unsupported: LiftResult<W>["unsupported"]; timingRepairs: TimingRepair[] } {
   const a = combined.map((w) => normalizeWord(w.bare));
   const b = after.map((t) => t.norm);
   const ops = reanchorDuplicates(myersDiff(a, b), a, b);
 
-  const lifted: LiftedWord[] = [];
-  const deletions: LiftResult["deletions"] = [];
-  const unsupported: LiftResult["unsupported"] = [];
-  let pb: FormattedWord[] = [];
+  const lifted: LiftedWord<W>[] = [];
+  const deletions: LiftResult<W>["deletions"] = [];
+  const unsupported: LiftResult<W>["unsupported"] = [];
+  let pb: W[] = [];
   let pa: CleanTok[] = [];
 
   const flush = () => {
@@ -408,11 +413,11 @@ const spkKey = (s?: string) => (s ?? "").trim().toLowerCase();
  * Every cleaned word that has audio is lifted; a deletion (N:0) is recorded in `deletions`; a bare
  * insertion (0:N) is `unsupported`; a cross-speaker move is `skipped`.
  */
-export function liftCleanToSTT(
-  combined: FormattedWord[],
+export function liftCleanToSTT<W extends FormattedWord>(
+  combined: W[],
   cleanedMd: string,
   opts: { resolveSpeaker?: (label: string) => string | undefined } = {},
-): LiftResult {
+): LiftResult<W> {
   const script = markdownToScript(cleanedMd);
   const speechWithSpeaker = script.segments.filter((s) => s.type === "speech" && s.speaker);
 
@@ -427,7 +432,7 @@ export function liftCleanToSTT(
   const toId = (label: string) => opts.resolveSpeaker?.(label) ?? label;
 
   // Speaker mode: partition combined by speakerId and the clean by its `> speaker:` labels.
-  const combinedBySpk = new Map<string, FormattedWord[]>();
+  const combinedBySpk = new Map<string, W[]>();
   for (const w of combined) {
     const k = spkKey(w.speaker?.speakerId);
     (combinedBySpk.get(k) ?? combinedBySpk.set(k, []).get(k)!).push(w);
@@ -441,7 +446,7 @@ export function liftCleanToSTT(
 
   // Diff each speaker's stream independently. Each stream's timing-repair pass gets the OTHER
   // speakers' word intervals as occupied time (the combined model holds one speaker per slice).
-  const streams = new Map<string, ReturnType<typeof liftStream>>();
+  const streams = new Map<string, ReturnType<typeof liftStream<W>>>();
   for (const k of new Set([...combinedBySpk.keys(), ...cleanBySpk.keys()])) {
     const occupied: OccupiedInterval[] = [];
     for (const [k2, ws] of combinedBySpk) {
@@ -451,10 +456,10 @@ export function liftCleanToSTT(
     streams.set(k, liftStream(combinedBySpk.get(k) ?? [], cleanBySpk.get(k) ?? [], occupied));
   }
 
-  const lifted: LiftedWord[] = [];
-  const deletions: LiftResult["deletions"] = [];
-  const unsupported: LiftResult["unsupported"] = [];
-  const skipped: LiftResult["skipped"] = [];
+  const lifted: LiftedWord<W>[] = [];
+  const deletions: LiftResult<W>["deletions"] = [];
+  const unsupported: LiftResult<W>["unsupported"] = [];
+  const skipped: LiftResult<W>["skipped"] = [];
   const timingRepairs: TimingRepair[] = [];
   for (const r of streams.values()) timingRepairs.push(...r.timingRepairs);
 
@@ -462,7 +467,7 @@ export function liftCleanToSTT(
   // deletion in ANOTHER stream is the same words re-attributed. Don't mis-route and don't drop the
   // audio — skip it and keep the original words (as `equal`) on their real stream.
   const norm = (ws: string[]) => ws.map((x) => normalizeWord(x)).filter(Boolean).join(" ");
-  const dels: { key: string; from: string; sources: FormattedWord[]; taken?: boolean }[] = [];
+  const dels: { key: string; from: string; sources: W[]; taken?: boolean }[] = [];
   for (const [k, r] of streams) for (const d of r.deletions) dels.push({ key: norm(d.sources.map((s) => s.bare)), from: k, sources: d.sources });
 
   for (const [k, r] of streams) {
@@ -580,7 +585,41 @@ export function preflightGate(lift: LiftResult, opts: GateOptions = {}): GateVer
 
 export interface TrackUpdate {
   trackMediaRefId: TrackRefId;
-  words: FormattedWord[]; // the full track′ STT (source time, dominated words re-inserted)
+  words: TrackWord[]; // the full track′ STT (source time, dominated words re-inserted)
+}
+
+/**
+ * The sequence → track crossing (lib/text-layer.ts): one cleaned sequence word as a word of the
+ * track it came from.
+ *
+ * Time: back to the track's own clock. A word the roll-up cut off at its clip's end ends exactly
+ * where the clip does, and that point is outside every clip's range, so it has no source time of
+ * its own: it ends as far after its start as it did in sequence time. (It used to keep the
+ * SEQUENCE end time — on a track shifted by a silence, ten seconds off the track's clock.)
+ *
+ * Text: the break at a speaker change belongs to the combined text, not to the track — the
+ * roll-up writes it again at every speaker change. Carried down, it would stay on the track as a
+ * paragraph break mid-sentence once the other speaker's word is gone. So when `endsTurn` (the
+ * next cleaned word goes to another track), a "\n" is replaced by the spacing the track itself
+ * has after that word (a break the track really has stays). `trackWords` are that track's words.
+ */
+export function seqWordToTrack(word: SeqWord, taus: Tau[], endsTurn: boolean, trackWords: TrackWord[]): TrackWord {
+  const ss = seqTimeToSourceTime(word.startTime, taus);
+  const se = seqTimeToSourceTime(word.endTime, taus);
+  const start = ss ?? word.startTime;
+  const end = se ?? (ss != null ? ss + (word.endTime - word.startTime) : word.endTime);
+  const out = asTrackWords([{ ...word, startTime: start, endTime: end }])[0];
+  if (endsTurn && out.trailing.includes("\n")) {
+    // the same word on the track: nearest in time (a corrected or re-timed word still sits within a second)
+    let own: TrackWord | undefined;
+    for (const w of trackWords) {
+      const d = Math.abs(w.startTime - out.startTime);
+      const better = !own || (w.bare === out.bare) !== (own.bare === out.bare) ? w.bare === out.bare || !own : d < Math.abs(own.startTime - out.startTime);
+      if (d < 1 && better) own = w;
+    }
+    out.trailing = own?.trailing || " ";
+  }
+  return out;
 }
 
 /**
@@ -589,7 +628,7 @@ export interface TrackUpdate {
  * never in the combined view) untouched. Throws on a cross-speaker merge/split (a cell whose
  * sources span >1 track) — those aren't real cleans.
  */
-export function distributeToTracks(lift: LiftResult, seq: ResolvedSequence): TrackUpdate[] {
+export function distributeToTracks(lift: LiftResult<SeqWord>, seq: ResolvedSequence): TrackUpdate[] {
   // speaker → trackMediaRefId
   const spk = new Map<string, TrackRefId>();
   for (const t of seq.tracks) {
@@ -605,7 +644,7 @@ export function distributeToTracks(lift: LiftResult, seq: ResolvedSequence): Tra
   };
 
   // Bucket lifted words by origin track (converting seq time → source time).
-  const perTrack = new Map<TrackRefId, FormattedWord[]>();
+  const perTrack = new Map<TrackRefId, TrackWord[]>();
   for (let li = 0; li < lift.lifted.length; li++) {
     const l = lift.lifted[li];
     const routes = new Set(l.sources.map(routeOf));
@@ -615,29 +654,9 @@ export function distributeToTracks(lift: LiftResult, seq: ResolvedSequence): Tra
     const trackId = [...routes][0];
     if (!trackId) throw new Error(`distribute: no provenance route for "${l.word.formatted}" (no speaker)`);
     const taus = trackById.get(trackId)!.scene.timeline.superTau.taus;
-    const ss = seqTimeToSourceTime(l.word.startTime, taus);
-    const se = seqTimeToSourceTime(l.word.endTime, taus);
-    // A word the roll-up cut off at its clip's end ends exactly where the clip does, and that
-    // point is outside every clip's range, so it has no source time of its own: it ends as far
-    // after its start as it did in sequence time. (It used to keep the SEQUENCE end time, on a
-    // track shifted by a silence a time ten seconds off the track's clock.)
-    const start = ss ?? l.word.startTime;
-    const word: FormattedWord = { ...l.word, startTime: start, endTime: se ?? (ss != null ? ss + (l.word.endTime - l.word.startTime) : l.word.endTime) };
-    // The break at a speaker change belongs to the combined text, not to the track: the roll-up
-    // writes it again at every speaker change. Carried down, it stays on the track as a
-    // paragraph break in the middle of a sentence once the other speaker's word is gone. So the
-    // last word of a turn keeps the spacing its track had (a break the track really has stays).
     const next = lift.lifted[li + 1];
-    if (next && word.trailing.includes("\n") && !next.sources.some((sw) => routeOf(sw) === trackId)) {
-      // the same word on the track: nearest in time (a corrected or re-timed word still sits within a second)
-      let own: FormattedWord | undefined;
-      for (const w of trackById.get(trackId)!.formattedWords) {
-        const d = Math.abs(w.startTime - word.startTime);
-        const better = !own || (w.bare === word.bare) !== (own.bare === word.bare) ? w.bare === word.bare || !own : d < Math.abs(own.startTime - word.startTime);
-        if (d < 1 && better) own = w;
-      }
-      word.trailing = own?.trailing || " ";
-    }
+    const endsTurn = !!next && !next.sources.some((sw) => routeOf(sw) === trackId);
+    const word = seqWordToTrack(l.word, taus, endsTurn, trackById.get(trackId)!.formattedWords);
     let arr = perTrack.get(trackId);
     if (!arr) {
       arr = [];

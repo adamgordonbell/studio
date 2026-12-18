@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { formattedWordsForTrack, formattedWordsForSequence, remapToSequenceTime } from "../lib/resolve-formatted-words";
 import { makeTau } from "../lib/doc-helpers";
-import type { AlignmentWord, FormattedWord, Tau } from "../lib/types";
+import type { AlignmentWord, Tau } from "../lib/types";
 import { sliceFormattedWords } from "../lib/text/resolve-formatted-words";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -28,7 +28,7 @@ function blockedTau(text: string, mediaRefId: string, offset: number, duration: 
 }
 
 /** Compute per-track formattedWords from taus + alignment (convenience). */
-function trackFW(taus: Tau[], alignment: AlignmentWord[]): FormattedWord[] {
+function trackFW(taus: Tau[], alignment: AlignmentWord[]): import("../lib/text-layer.js").TrackWord[] {
   return formattedWordsForTrack(taus, alignment);
 }
 

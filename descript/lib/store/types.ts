@@ -3,6 +3,7 @@
  */
 
 import type { SeqRefId, TrackRefId } from "../id-types.js";
+import type { TrackWord } from "../text-layer.js";
 
 export interface TauSpec {
   mediaRefId?: string;  // undefined for spacer taus / text-only taus
@@ -144,7 +145,7 @@ export type Edit =
       // trailing rebuildSequenceAlignment to roll up into the combined sequence + compositions.
       type: "setTrackWords";
       trackMediaRefId: TrackRefId;
-      newWords: import("../types.js").FormattedWord[];
+      newWords: TrackWord[];
     }
   | {
       // Remove named feature flags from a composition's `features` map (deleting
@@ -301,3 +302,10 @@ export type Edit =
       compositionId: string;
       anchors: { markerId: string; tauId: string; location: number }[];
     };
+
+/** A `setTrackWords` edit. Build it here rather than writing the literal under `as Edit`: a cast
+ *  would let any word list through, and the words must be the track's own (lib/text-layer.ts) —
+ *  sequence words go back through distributeToTracks first. */
+export function setTrackWordsEdit(trackMediaRefId: TrackRefId, newWords: TrackWord[]): Edit {
+  return { type: "setTrackWords", trackMediaRefId, newWords };
+}

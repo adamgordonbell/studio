@@ -21,6 +21,24 @@ Companion docs: [ui-data-mapping.md](ui-data-mapping.md) shows how each field su
 
 `clean-into-descript` edits **layer 1** (the source alignment) and rebuilds **layer 3** (the sequence); it does not touch layer 2 cuts or layer 4 comps — those re-resolve over the corrected words.
 
+### Words carry their layer
+
+A track's words and a sequence's words have different text, even where their times agree. A track word's `trailing` is that track's own spacing (a `"\n"` is a break in the track text, or the end of a clip). A sequence word's `trailing` comes from the combined text, which also has the speaker-change breaks the roll-up writes. Code that takes words from one layer and uses them as the other's has broken things before: a speaker-change break stored on a track word, and a partial rebuild that spliced track-derived words into stored sequence words. So the two are distinct types (`lib/text-layer.ts`, the text counterpart of the clock types in `lib/clock-types.ts`):
+
+| Type | Layer | Where |
+|---|---|---|
+| `TrackWord` | layer 2: a track's clips paired with the layer-1 alignment, track time | `ResolvedTrack.formattedWords`, the `setTrackWords` payload |
+| `TrackWord<SeqT>` | the same track words moved onto the sequence clock (`remapToSequenceTime`) — still track text | `trackWordsInSeqTime`, the roll-up's input |
+| `SeqWord` | layer 3: the combined text, sequence time | `ResolvedSequence.formattedWords`, roll-up output, `spliceRebuild` |
+| `RefWords` | either, one array per media ref — whatever a composition clip cites | `ResolvedProject.sequenceWordsById` and the other by-ref maps |
+
+Words get a layer in two places: `formattedWordsForTrack` (a track's clips) and `sequenceWordsFromStored` (a sequence's stored transcript). They cross between layers only through two named converters:
+
+- **track → sequence:** the roll-up, `formattedWordsForSequence` / `appRollupForSequence`;
+- **sequence → track:** `seqWordToTrack` (in `distributeToTracks`). It maps times back to the track clock and leaves the speaker-change break behind.
+
+Passing one layer's words where the other's is declared is a compile error. Both types are still plain `FormattedWord`s, so code that only reads bare words, times or speakers takes `FormattedWord` and does not care. Build a `setTrackWords` edit with `setTrackWordsEdit`, not a literal under `as Edit`. `test/text-layer-marks.test.ts` fails on a layer cast, on a mint outside the files that brand words, or on a `setTrackWords` literal. Composition words (layer 4, `FormattedWord<RefT>`) are not branded yet.
+
 ## Top-level structure
 
 ```

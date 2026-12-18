@@ -15,6 +15,7 @@
 
 import type { FormattedWord, ResolvedProject, ResolvedComposition, Tau } from "../types.js";
 import { isMarkerComponent } from "../types.js";
+import type { RefWords } from "../text-layer.js";
 import { formattedWordsForTau, sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { normalizeWord } from "../text/formatted-word.js";
 import { findComp } from "../comp-edits.js";
@@ -66,8 +67,8 @@ function displayName(raw: string): string {
 }
 
 /** Words → speaker refs for a comp: the same registration toMappedSegments does (combined ref + per-track refs). */
-export function refWordsFor(project: ResolvedProject): Map<string, FormattedWord[]> {
-  const refToWords = new Map<string, FormattedWord[]>();
+export function refWordsFor(project: ResolvedProject): Map<string, RefWords> {
+  const refToWords = new Map<string, RefWords>();
   for (const seq of project.sequences) {
     if (seq.mediaRef?.id && seq.formattedWords) refToWords.set(seq.mediaRef.id, seq.formattedWords);
     for (const track of seq.tracks) {
@@ -85,7 +86,7 @@ export function speakerOf(project: ResolvedProject, w: FormattedWord): string {
 }
 
 /** The words a comp tau plays, in order, with source times. Blocked taus, spacers and script clips play none. */
-export function tauWords(tau: Tau, refToWords: Map<string, FormattedWord[]>): FormattedWord[] {
+export function tauWords(tau: Tau, refToWords: Map<string, RefWords>): FormattedWord[] {
   const seg = tau.audioSegment;
   if (!seg?.mediaRefId || tau.isBlocked || tau.isScriptClip) return [];
   const refWords = refToWords.get(seg.mediaRefId) ?? [];
@@ -93,7 +94,7 @@ export function tauWords(tau: Tau, refToWords: Map<string, FormattedWord[]>): Fo
   const sliced = sliceFormattedWords(refWords, seg.offset, seg.duration);
   if (!paired) return sliced;
   // pairTextWithAlignment keeps times but can drop the speaker: restore it from the sliced words by start time.
-  const bySt = new Map(sliced.map((w) => [w.startTime, w.speaker]));
+  const bySt = new Map<number, FormattedWord["speaker"]>(sliced.map((w) => [w.startTime, w.speaker]));
   return paired.map((w) => (w.speaker ? w : { ...w, speaker: bySt.get(w.startTime) }));
 }
 

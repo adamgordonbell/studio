@@ -9,6 +9,7 @@
  */
 
 import type { SeqT } from "./clock-types.js";
+import { asTrackWords, asSeqWords, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, Tau } from "./types.js";
 import { resolvedAlignmentForTrack, activeWordsInRange } from "./refresh-composition.js";
 import { pairTextWithAlignment, mergeFormattedWords } from "./text/formatted-word.js";
@@ -37,7 +38,22 @@ function warnUnpairedOnce(tauId: string | undefined, wordCount: number, err: unk
   console.warn(`formattedWordsForTrack: clip ${key.slice(0, 8)} text does not pair; using its ${wordCount} raw alignment words — ${msg}`);
 }
 
-export function formattedWordsForTrack(
+/** A track's words: its clips' text paired with the recording's alignment. One of the two
+ *  places words are first branded (lib/text-layer.ts). */
+export function formattedWordsForTrack(taus: Tau[], alignment: AlignmentWord[]): TrackWord[] {
+  return asTrackWords(pairClipTexts(taus, alignment));
+}
+
+/** A sequence's words as stored: its combined transcript's text paired with the combined
+ *  alignment. The other place words are first branded. It pairs exactly as a track does,
+ *  including the drift fallback to raw alignment words for a clip whose text does not pair. */
+export function sequenceWordsFromStored(transcriptTaus: Tau[], combinedAlignment: AlignmentWord[]): SeqWord[] {
+  return asSeqWords(pairClipTexts(transcriptTaus, combinedAlignment));
+}
+
+/** Pair each clip's text against the alignment words under it — the layer-free core of the
+ *  two above. */
+function pairClipTexts(
   taus: Tau[],
   alignment: AlignmentWord[],
 ): FormattedWord[] {
@@ -241,8 +257,8 @@ function remapWordsThroughScene<T extends { startTime: number; endTime: number }
  * stores Uint16 RMS chunks at 10hz on each track's mediaRef.
  */
 export function formattedWordsForSequence(
-  tracks: { formattedWords: FormattedWord[]; taus: Tau[]; energies?: AudioEnergies; alignment?: AlignmentWord[] }[],
-): FormattedWord[] {
+  tracks: { formattedWords: TrackWord[]; taus: Tau[]; energies?: AudioEnergies; alignment?: AlignmentWord[] }[],
+): SeqWord[] {
   if (tracks.length === 0) return [];
   if (useAppRollup() && tracks.every((t) => t.alignment)) {
     return appRollupForSequence(tracks.map((t) => ({ taus: t.taus, alignment: t.alignment!, energies: t.energies })));
@@ -284,7 +300,7 @@ export function formattedWordsForSequence(
     });
   });
 
-  return mergeFormattedWords(...remapped);
+  return asSeqWords(mergeFormattedWords(...remapped)); // the roll-up: track words → sequence words
 }
 
 // ─── Energy helpers ────────────────────────────────────────────────────────
@@ -379,7 +395,7 @@ export type SeqRollWord = RollWord & { fw?: FormattedWord };
  */
 export function appRollupForSequence(
   tracks: { taus: Tau[]; alignment: AlignmentWord[]; energies?: AudioEnergies }[],
-): FormattedWord[] {
+): SeqWord[] {
   const picks = appRollup(appRollupInputs(tracks), { hz: ROLLUP_HZ, keepSoloWords: rollupMode() === "keep" });
   const out: FormattedWord[] = picks.map(({ word }) => ({ ...word.fw!, startTime: word.startTime, endTime: word.endTime }));
   for (let i = 0; i < out.length; i++) {
@@ -388,7 +404,7 @@ export function appRollupForSequence(
     if (out[i].speaker?.speakerId && next.speaker?.speakerId && out[i].speaker!.speakerId !== next.speaker.speakerId) out[i].trailing = "\n";
     else if (out[i].trailing === "") out[i].trailing = " ";
   }
-  return out;
+  return asSeqWords(out); // the roll-up: track words → sequence words
 }
 
 /** The merge's per-track input (module 157283 `de`): words + placeholders and energies, in sequence time. */

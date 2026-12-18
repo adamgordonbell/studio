@@ -17,7 +17,9 @@ import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import type {
   DescriptDocument, AlignmentWord, SequenceScene, Transcript, MediaRef, ResolvedProject, FormattedWord, Composition,
 } from "../lib/types.js";
-import type { Edit } from "../lib/store/types.js";
+import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
+import { asTrackWords } from "../lib/text-layer.js";
+import { asTrackRefId } from "../lib/id-types.js";
 
 const word = (w: string, s: number, e: number): AlignmentWord => ({ word: w, startTime: s, endTime: e });
 const fw = (bare: string, s: number, e: number, formatted = bare): FormattedWord =>
@@ -86,7 +88,7 @@ describe("transcript correction reaches track-ref comp taus (lift path)", () => 
       fw("hello", 0, 1), fw("world", 1, 2), fw("skinner", 2, 3, "Skinner"), fw("guy", 3, 4),
     ];
     const result = applyEdits(project, [
-      { type: "setTrackWords", trackMediaRefId: "src", newWords } as Edit,
+      setTrackWordsEdit(asTrackRefId("src"), asTrackWords(newWords)),
       { type: "rebuildSequenceAlignment", sequenceMediaRefId: "seq" } as Edit,
     ]);
 
@@ -111,7 +113,7 @@ describe("transcript correction reaches track-ref comp taus (lift path)", () => 
       fw("hello", 0, 1), fw("world", 1, 2), fw("skinner", 2, 3, "Skinner"), fw("guy", 3, 4),
     ];
     const result = applyEdits(project, [
-      { type: "setTrackWords", trackMediaRefId: "src", newWords } as Edit,
+      setTrackWordsEdit(asTrackRefId("src"), asTrackWords(newWords)),
       { type: "rebuildSequenceAlignment", sequenceMediaRefId: "seq" } as Edit,
     ]);
     const text = compTauText(result, "spliced-tau");
@@ -126,7 +128,7 @@ describe("transcript correction reaches track-ref comp taus (lift path)", () => 
       fw("hello", 0, 1), fw("world", 1, 2), fw("skinner", 2, 3, "Skinner"), fw("guy", 3, 4),
     ];
     const result = applyEdits(project, [
-      { type: "setTrackWords", trackMediaRefId: "src", newWords } as Edit,
+      setTrackWordsEdit(asTrackRefId("src"), asTrackWords(newWords)),
       { type: "rebuildSequenceAlignment", sequenceMediaRefId: "seq", preserveCompText: true } as Edit,
     ]);
     expect(compTauText(result, "spliced-tau")).toContain("spiral");

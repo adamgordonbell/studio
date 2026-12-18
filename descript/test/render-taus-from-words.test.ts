@@ -20,7 +20,7 @@ import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
-import type { Edit } from "../lib/store/types.js";
+import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
 import type { DescriptDocument, AlignmentWord, SequenceScene, MediaRef, Transcript, Tau } from "../lib/types.js";
 import { asTrackRefId } from "../lib/id-types";
 
@@ -82,7 +82,7 @@ describe("renderTausFromWords — split + spacered track", () => {
     expect(project.tracks).toHaveLength(1);
     expect(project.tracks[0].formattedWords.map((x) => x.bare)).toEqual(BARES);
 
-    const edits: Edit[] = [{ type: "setTrackWords", trackMediaRefId: asTrackRefId(REF), newWords: project.tracks[0].formattedWords }];
+    const edits: Edit[] = [setTrackWordsEdit(asTrackRefId(REF), project.tracks[0].formattedWords)];
     const result = applyEdits(project, edits);
 
     // 1) no word dropped on the boundary — the read path recovers all five

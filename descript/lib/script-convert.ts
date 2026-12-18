@@ -26,6 +26,7 @@ import type {
   SequenceScene,
 } from "./types.js";
 import { isMarkerComponent } from "./types.js";
+import type { RefWords } from "./text-layer.js";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -85,7 +86,7 @@ export function toMappedSegments(
   // words contain duplicates → slicing pulls in words from neighboring taus
   // and produces wrong speakers / wrong text.
   const refToSeqName = new Map<string, string>();
-  const refToWords = new Map<string, FormattedWord[]>();
+  const refToWords = new Map<string, RefWords>();
   for (const seq of sequences) {
     const tau = seq.transcript.timeline?.superTau?.taus?.[0];
     const refId = tau?.audioSegment?.mediaRefId;

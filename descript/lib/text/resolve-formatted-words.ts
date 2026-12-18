@@ -36,11 +36,11 @@ interface Tau {
  */
 const SLICE_OCCUPANCY = 0.5;
 
-export function sliceFormattedWords(
-  words: FormattedWord[],
+export function sliceFormattedWords<W extends FormattedWord>(
+  words: W[],
   offset: number,
   duration: number,
-): FormattedWord[] {
+): W[] {
   if (words.length === 0) return [];
   const end = offset + duration;
 

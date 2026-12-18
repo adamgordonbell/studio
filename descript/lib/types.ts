@@ -3,9 +3,10 @@
  * and the audio/composition pipeline.
  */
 
-import type { RefT, SeqT, TrackT } from "./clock-types.js";
+import type { RefT } from "./clock-types.js";
 import type { SeqRefId, TrackRefId } from "./id-types.js";
 import type { ScriptSegment } from "./script.js";
+import type { RefWords, TrackWord, SeqWord } from "./text-layer.js";
 import type { MatchPath } from "./build/match-quote.js";
 
 // ─── Branded scalar types ───────────────────────────────────────────────────
@@ -704,7 +705,7 @@ export interface ResolvedTrack {
   transcript: Transcript;      // per-track transcript
   mediaRef: MediaRef & { id: TrackRefId };          // layer 1: SOURCE mediaRef (voiceover, no trackSceneIds) — SHARED across sequences
   alignment: AlignmentWord[];  // shortcut: mediaRef.voiceover.metadata.alignment — the setTrackWords edit target
-  formattedWords: FormattedWord<TrackT>[];  // paired alignment+text, TRACK time
+  formattedWords: TrackWord[];  // paired alignment+text: track time, track text (lib/text-layer.ts)
 }
 
 /** A group of tracks mixed together (UI: "sequence"). */
@@ -713,7 +714,7 @@ export interface ResolvedSequence {
   transcript: Transcript;      // combined transcript
   alignment: AlignmentWord[];  // combined alignment (multi-speaker)
   tracks: ResolvedTrack[];     // constituent tracks
-  formattedWords: FormattedWord<SeqT>[];  // merged from tracks, SEQUENCE time
+  formattedWords: SeqWord[];  // the combined text: sequence time, sequence text (lib/text-layer.ts)
   /** True when `formattedWords` could NOT be produced by pairing the combined
    *  transcript text against the stored combined alignment, and was rolled up
    *  from the tracks instead. The words are then a *derivation*, not what the
@@ -756,7 +757,7 @@ export interface ResolvedProject {
   compositions: ResolvedComposition[];   // enriched compositions
   voiceMap: ResolvedVoiceMap;            // voice lookup
   mediaRefById: Map<string, MediaRef>;   // all mediaRefs keyed by id
-  sequenceWordsById: Map<string, FormattedWord[]>; // mediaRefId → formattedWords (combined→seq time, per-track→source time)
+  sequenceWordsById: Map<string, RefWords>; // mediaRefId → formattedWords (combined ref → its SeqWords, track ref → its TrackWords)
   standaloneMedia: MediaRef[];           // media not in any sequence
   doc: DescriptDocument;                 // the raw document (for fields we don't model)
 }

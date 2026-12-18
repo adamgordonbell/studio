@@ -29,7 +29,7 @@ import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { ResolvedProject, ResolvedSequence, FormattedWord } from "../lib/types.js";
-import type { Edit } from "../lib/store/types.js";
+import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
 
 const norm = (s: string) => s.trim().split(/\s+/).join(" ");
 
@@ -203,7 +203,7 @@ async function main() {
     );
   }
   const edits: Edit[] = [
-    ...updates.map((u) => ({ type: "setTrackWords", trackMediaRefId: u.trackMediaRefId, newWords: u.words }) as Edit),
+    ...updates.map((u) => setTrackWordsEdit(u.trackMediaRefId, u.words)),
     ...affectedSeqs.map((s) => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id }) as Edit),
   ];
   // Baseline drift already in the project BEFORE our track edits (same rollup applied), so the

@@ -23,6 +23,8 @@ import { formattedWordsForTrack, formattedWordsForSequence, remapToSequenceTime 
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { resolveAll, outEnd, type Slot } from "../coordinate-clock.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
+import type { SeqT } from "../clock-types.js";
+import type { RefWords, TrackWord, SeqWord } from "../text-layer.js";
 
 /**
  * Per-track read inputs for the rebuild, gathered off a PLAIN twin doc.
@@ -123,7 +125,7 @@ function reconcilePreservingEnds<T>(prev: T[], next: T[], eqFn?: (a: T, b: T) =>
 export function writeSequenceAlignment(
   project: ResolvedProject,
   seq: ResolvedSequence,
-  merged: FormattedWord[],
+  merged: SeqWord[],
   opts: { preserveCompText?: boolean; reads?: TrackReadInputs[]; prevAlignment?: AlignmentWord[] } = {},
 ): void {
   const metadata = seq.mediaRef.voiceover?.metadata;
@@ -196,8 +198,8 @@ export function writeSequenceAlignment(
 
   const seqRefId = seq.mediaRef.id;
   const trackByRef = new Map<string, { t: ResolvedSequence["tracks"][number]; i: number }>(seq.tracks.map((t, i) => [t.mediaRef.id, { t, i }]));
-  const trackWordsCache = new Map<string, FormattedWord[]>();
-  const wordsForTrackRef = (refId: string): FormattedWord[] => {
+  const trackWordsCache = new Map<string, TrackWord[]>();
+  const wordsForTrackRef = (refId: string): TrackWord[] => {
     let words = trackWordsCache.get(refId);
     if (!words) {
       const { t, i } = trackByRef.get(refId)!;
@@ -217,7 +219,9 @@ export function writeSequenceAlignment(
       const isSeqRef = seg.mediaRefId === seqRefId;
       if (!isSeqRef && !trackByRef.has(seg.mediaRefId)) continue;
       if (tau.isScriptClip || tau.isBlocked) continue;
-      const sliced = sliceFormattedWords(isSeqRef ? merged : wordsForTrackRef(seg.mediaRefId), seg.offset, seg.duration);
+      // A clip renders the words of whatever it cites: sequence words for the sequence ref, track words for a track ref.
+      const cited: RefWords = isSeqRef ? merged : wordsForTrackRef(seg.mediaRefId);
+      const sliced = sliceFormattedWords(cited, seg.offset, seg.duration);
       const trailing = tau.text.string.match(/(\s*)$/)?.[1] || " ";
       const newText = sliced.length > 0
         ? renderFormattedWords(sliced).trimEnd() + trailing
@@ -360,7 +364,7 @@ export function rebuildSequenceFromTracks(
   project: ResolvedProject,
   seq: ResolvedSequence,
   opts: { preserveCompText?: boolean; formattedWordsFrom?: DescriptDocument; base?: PartialRebuildBase; spans?: [number, number][] } = {},
-): FormattedWord[] {
+): SeqWord[] {
   // `formattedWordsFrom` — a plain twin doc whose source alignment/energies are identical to
   // (and un-proxied vs) the draft being edited. Reading the ~28k-word pairing inputs off it
   // instead of the draft cuts the rebuild ~490ms → ~130ms; the result is byte-identical.
@@ -398,16 +402,16 @@ export function rebuildSequenceFromTracks(
 /** The state a partial rebuild diffs against: snapshotted before the batch runs. */
 export interface PartialRebuildBase {
   /** The stored combined words (sequence time). */
-  stored: FormattedWord[];
+  stored: SeqWord[];
   /** Each track's active words, remapped to sequence time. */
-  tracks: FormattedWord[][];
+  tracks: TrackWord<SeqT>[][];
 }
 
 /** Padding around a changed word before re-merging (seconds). */
 const SPLICE_PAD = 0.5;
 
 /** Each track's active words in sequence time — what the merge consumes. */
-export function trackWordsInSeqTime(seq: ResolvedSequence, reads?: TrackReadInputs[]): FormattedWord[][] {
+export function trackWordsInSeqTime(seq: ResolvedSequence, reads?: TrackReadInputs[]): TrackWord<SeqT>[][] {
   return seq.tracks.map((t, i) => {
     const taus = reads?.[i]?.taus ?? t.scene.timeline.superTau.taus;
     return remapToSequenceTime(formattedWordsForTrack(taus, reads?.[i]?.alignment ?? t.alignment), taus);
@@ -420,7 +424,7 @@ export function partialRebuildBase(seq: ResolvedSequence): PartialRebuildBase | 
 }
 
 /** Stored words outside the spans where track words changed, freshly merged words inside. */
-export function spliceRebuild(base: PartialRebuildBase, fresh: FormattedWord[], after: FormattedWord[][], seed: [number, number][] = []): FormattedWord[] {
+export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after: TrackWord<SeqT>[][], seed: [number, number][] = []): SeqWord[] {
   // formatted + trailing too: a punctuation or paragraph-break correction on a track must flow up
   const key = (w: FormattedWord) => `${w.bare}|${w.formatted}|${w.trailing}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
   // `seed`: spans to re-merge though no track word changed there (a repair at known spots).

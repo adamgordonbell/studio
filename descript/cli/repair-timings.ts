@@ -20,7 +20,7 @@ import { remapToSequenceTime, seqTimeToSourceTime } from "../lib/resolve-formatt
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
-import type { Edit } from "../lib/store/types.js";
+import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
 
 function driftKey(d: string): string {
   const m = /Scene "(.*?)" tau (\w+)/.exec(d);
@@ -71,7 +71,7 @@ async function main() {
           `${fmt(r.after[0])}-${fmt(r.after[1])} (${(r.after[1] - r.after[0]).toFixed(2)}s): "${r.text.slice(0, 60)}"`,
       );
     }
-    edits.push({ type: "setTrackWords", trackMediaRefId: track.mediaRef.id, newWords: words } as Edit);
+    edits.push(setTrackWordsEdit(track.mediaRef.id, words));
   }
 
   if (edits.length === 0) {

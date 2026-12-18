@@ -28,7 +28,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import type { DescriptDocument, ResolvedProject, ResolvedTrack } from "../lib/types.js";
-import type { Edit } from "../lib/store/types.js";
+import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
 
 async function loadSource(p: string): Promise<ResolvedProject> {
   const json = p.endsWith(".json")
@@ -91,7 +91,7 @@ async function main() {
       continue;
     }
     console.log(`  "${name}": ${t.formattedWords.length} words → ${words.length} from the source`);
-    edits.push({ type: "setTrackWords", trackMediaRefId: t.mediaRef.id, newWords: words } as Edit);
+    edits.push(setTrackWordsEdit(t.mediaRef.id, words));
   }
   if (problems.length) {
     for (const p of problems) console.error(`✗ ${p}`);

@@ -28,6 +28,7 @@ import type { TauContinuerPayload, TauCrosstalkPayload } from "./rules/tau-cross
 import type { TauEnergyCutPayload } from "./rules/tau-energy-cut.js";
 import type { TauFillerPayload } from "./rules/tau-filler.js";
 import type { TauIdUniquePayload } from "./rules/tau-id-unique.js";
+import type { TrackDurationDriftPayload } from "./rules/track-duration-drift.js";
 import type { TauOverhangPayload } from "./rules/tau-overhang.js";
 import type { TauPertrackSourcePayload } from "./rules/tau-pertrack-source.js";
 import type { TauSilencePayload } from "./rules/tau-silence.js";
@@ -62,6 +63,7 @@ export interface RulePayloads {
   "tau-energy-cut": TauEnergyCutPayload;
   "tau-filler": TauFillerPayload | undefined; // none on the truncated-labeling row
   "tau-id-unique": TauIdUniquePayload;
+  "track-duration-drift": TrackDurationDriftPayload;
   "tau-overhang": TauOverhangPayload;
   "tau-pertrack-source": TauPertrackSourcePayload;
   "tau-silence": TauSilencePayload;

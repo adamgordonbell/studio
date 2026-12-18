@@ -31,6 +31,7 @@ import { seqTextUnpairableRule } from "./rules/seq-text-unpairable.js";
 import { compComponentsUnorderedRule } from "./rules/comp-components-unordered.js";
 import { trackSyncRule } from "./rules/track-sync.js";
 import { tauIdUniqueRule } from "./rules/tau-id-unique.js";
+import { trackDurationDriftRule } from "./rules/track-duration-drift.js";
 import { tauContiguousSplitRule } from "./rules/tau-contiguous-split.js";
 import { tauSuspectSliverRule } from "./rules/tau-suspect-sliver.js";
 import { tauSilenceRule } from "./rules/tau-silence.js";
@@ -72,6 +73,7 @@ export const allRules: Rule[] = [
   seqTextUnpairableRule,
   compComponentsUnorderedRule,
   trackSyncRule,
+  trackDurationDriftRule,
   tauIdUniqueRule,
   tauContiguousSplitRule,
   tauSuspectSliverRule,

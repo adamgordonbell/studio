@@ -30,6 +30,7 @@ export const RULE_NAMES = [
   "tau-energy-cut",
   "tau-filler",
   "tau-id-unique",
+  "track-duration-drift",
   "tau-overhang",
   "tau-pertrack-source",
   "tau-silence",

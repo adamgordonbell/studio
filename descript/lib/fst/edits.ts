@@ -467,6 +467,8 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   if (s0 - lo >= MIN_TRIM_DUR) newTaus.push(audio(lo, s0 - lo));
   newTaus.push(spacer);
   if (hi - s1 >= MIN_TRIM_DUR) newTaus.push(audio(s1, hi - s1));
+  // the whole clip silenced: the silence is as long as the clip was, to the bit
+  if (newTaus.length === 1) spacer.duration = a.duration;
 
   const edits: Edit[] = [{ type: "replaceTau", tauId: tau.id, newTaus }];
 
@@ -667,9 +669,9 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
       const headShort = src - lo < MIN_TRIM_DUR;
       const tailShort = hi - src < MIN_TRIM_DUR;
       const newTaus: TauSpec[] = headShort
-        ? [spacer, audio(lo, hi - lo)]
+        ? [spacer, audio(lo, a.duration)] // the whole clip, with the duration it has: `hi - lo` is not always that, to the bit
         : tailShort
-          ? [audio(lo, hi - lo), spacer]
+          ? [audio(lo, a.duration), spacer]
           : [audio(lo, onGrid(src - lo)), spacer, audio(src, onGrid(hi - src))];
       return { type: "replaceTau", tauId: tau.id, newTaus };
     }
@@ -900,7 +902,7 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
     edits.push({
       type: "replaceTau",
       tauId: taus[hit.from - 1].id,
-      newTaus: [{ mediaRefId: prev.mediaRefId, offset: prev.offset, duration: prev.duration + grow * speed, gain: prev.gain ?? 1, speed, suppressAutoMerge: true }],
+      newTaus: [{ mediaRefId: prev.mediaRefId, offset: prev.offset, duration: onGrid(prev.duration + grow * speed), gain: prev.gain ?? 1, speed, suppressAutoMerge: true }],
     });
   } else if (nextOk && Math.abs(spec.s1 - spacerEnd) < 1e-3) {
     // grow the right neighbour leftward into the span: reveal the source just before its start
@@ -908,7 +910,7 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
     edits.push({
       type: "replaceTau",
       tauId: taus[hit.to + 1].id,
-      newTaus: [{ mediaRefId: next.mediaRefId, offset: next.offset - grow * speed, duration: next.duration + grow * speed, gain: next.gain ?? 1, speed, suppressAutoMerge: true }],
+      newTaus: [{ mediaRefId: next.mediaRefId, offset: next.offset - grow * speed, duration: onGrid(next.duration + grow * speed), gain: next.gain ?? 1, speed, suppressAutoMerge: true }],
     });
   } else {
     throw new Error(`restore: span must abut an audio clip on this track (drag from a removed-band edge)`);

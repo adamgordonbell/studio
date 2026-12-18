@@ -9,10 +9,12 @@
  *
  * Two things differ between a draft and a pull, and this is where they are reconciled:
  *
- *   form     a draft line may hold several kept pieces joined by ` ... `, start with `... `,
- *            end in a `{@t}` anchor, and sit among narration, comments and commented-out
- *            lines. The push reads `> Speaker: words`; only the tape lines' words go through,
- *            under the composition's own spelling of the speaker's name.
+ *   form     a draft line may hold several kept pieces joined by ` ... ` or cut apart by a
+ *            `~~trim~~`, start with `... `, end in a `{@t}` anchor, and sit among narration,
+ *            comments and commented-out lines. The push reads `> Speaker: words`; only what
+ *            the build plays of the draft goes through (its kept pieces, read as the build
+ *            reads them: `draftModel`), so a struck word stays cut, under the composition's
+ *            own spelling of the speaker's name.
  *   lines    the push matches line against line before word against word, and a draft's lines
  *            are not a pull's (a pull breaks at every splice). Handing it the draft's own lines
  *            made an unchanged draft plan a hundred deletions. So the draft is not handed over
@@ -34,9 +36,7 @@
 import { diffWords } from "../text/word-diff.js";
 import { normalizeWord } from "../text/formatted-word.js";
 import { parseEdited } from "./push.js";
-import { commentedLines, TAPE } from "../episode/sync-text.js";
-
-const JOIN = /\s+\.{3,}\s+|\s+…\s+/g;
+import { draftModel } from "../build/draft-model.js";
 
 export interface DraftAsPush {
   /** the pulled markdown with the draft's differences written in, ready for planPush */
@@ -52,29 +52,29 @@ export interface DraftAsPush {
   unknownSpeakers: string[];
 }
 
-interface Tok {
+export interface Tok {
   sp: string;
   t: string;
   n: string;
 }
 
-/** A draft's tape words in order, under the composition's spelling of each speaker. */
-function draftWords(draft: string, name: Map<string, string>, unknown: Set<string>): Tok[] {
-  const lines = draft.split("\n");
-  const hidden = commentedLines(lines);
+/** A draft's tape words in order, under the composition's spelling of each speaker: what the
+ *  build plays of it (`draftModel`'s kept pieces), so a `~~struck~~` word, a comment, an anchor
+ *  and a commented-out line are not words. */
+export function draftWords(draft: string, name: Map<string, string>, unknown: Set<string>): Tok[] {
   const out: Tok[] = [];
-  lines.forEach((text, i) => {
-    const m = hidden.has(i) ? null : TAPE.exec(text);
-    if (!m) return;
-    const label = m[1].trim();
+  for (const l of draftModel(draft).lines) {
+    if (l.kind !== "quote") continue;
+    const label = l.speaker!;
     const sp = name.get(label.toLowerCase());
     if (!sp) unknown.add(label);
-    const body = text.slice(m[0].length).replace(/\s*\{@[^}]*\}\s*$/, "").replace(/^(?:\.{3,}|…)\s+/, "").replace(JOIN, " ");
-    for (const t of body.split(/\s+/).filter(Boolean)) {
-      const n = normalizeWord(t);
-      if (n) out.push({ sp: sp ?? label, t, n });
+    for (const p of l.pieces) {
+      for (const t of p.text.split(/\s+/).filter(Boolean)) {
+        const n = normalizeWord(t);
+        if (n) out.push({ sp: sp ?? label, t, n });
+      }
     }
-  });
+  }
   return out;
 }
 

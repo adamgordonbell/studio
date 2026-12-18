@@ -88,3 +88,28 @@ describe("compToDraft", () => {
     expect(() => compToDraft(TRANSCRIPT.replace("honestly", "frankly"), DRAFT, WORDS, CLIPS)).toThrow(/descript sync/);
   });
 });
+
+describe("compToDraft reads the draft as the build does", () => {
+  const STRUCK = md(
+    "> adam: So the first thing we did was, ~~um,~~ write every rule down by hand, all of them. <!-- keep --> {@1:00}",
+    "> don: That sounds different from what people do today, honestly.",
+  );
+  const PLAYS = [at("So the first thing we did was,"), at("write every rule down by hand, all of them."), at("That sounds different from what people do today, honestly.")];
+
+  it("a struck word is cut: a composition that does not play it is in step", () => {
+    const r = pull(STRUCK, PLAYS);
+    expect(r.differences).toBe(0);
+    expect(r.draft).toBe(STRUCK);
+  });
+
+  it("a line rewritten in place keeps its trim, comment and anchor", () => {
+    const r = pull(STRUCK, [PLAYS[0], at("write every rule down by hand,"), PLAYS[2]]);
+    expect(r.draft).toBe(STRUCK.replace("by hand, all of them. <!--", "by hand, <!--"));
+  });
+
+  it("a struck word the composition plays again comes back, and the trim goes", () => {
+    const r = pull(STRUCK, [at("So the first thing we did was, um, write every rule down by hand, all of them."), PLAYS[2]]);
+    expect(r.draft).toBe(STRUCK.replace("was, ~~um,~~ write", "was, um, write"));
+  });
+});
+

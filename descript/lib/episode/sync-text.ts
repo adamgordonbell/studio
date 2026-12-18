@@ -22,6 +22,12 @@
  * a piece, or the whole piece, or the whole line when nothing of it is left (`gone` lists
  * those). The draft cannot keep what the sequence no longer plays.
  *
+ * Both files are read the way the build reads a draft (`draftModel`): a `> Name:` line is tape, its
+ * words are its kept pieces' words, so a `~~struck~~` trim, a comment and a `{@t}` anchor are not
+ * words, and a tape line inside a comment is not tape. A draft line that changes is rewritten in
+ * place (`spliceLine`): only its pieces' text changes, and its label, leading `...`, trims,
+ * comments and anchor stay byte for byte.
+ *
  * What it does not decide. Words that appear exactly at the edge of a kept piece (just before
  * its first word or after its last) are not taken into the piece: whether the cut should grow
  * is the editor's call. They are listed in the report (`edges`). A piece that cannot be placed
@@ -29,9 +35,8 @@
  */
 
 import { diffWords, type DiffHunk } from "../text/word-diff.js";
+import { draftModel, type DraftModelLine } from "../build/draft-model.js";
 
-export const TAPE = /^>\s*([^:\n]{1,40}):\s*/;
-const JOIN = /\s+\.{3,}\s+|\s+…\s+/;
 const NEAR = 60; // words: how far from its neighbours an ambiguous piece may sit (as the legal check)
 
 export interface Tok {
@@ -48,50 +53,64 @@ export interface Parsed {
   toks: Tok[];
   /** per line: [first token, one past last) — absent for a line with no spoken words */
   span: Map<number, [number, number]>;
+  /** per tape line (index into `lines`): its label as written, then one space (`> Sam: `) */
+  labels: Map<number, string>;
 }
 
 export const normWord = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9']+/g, "").replace(/^'+|'+$/g, "");
 
-function words(text: string, base: number): { c0: number; c1: number; norm: string }[] {
-  const out: { c0: number; c1: number; norm: string }[] = [];
-  for (const m of text.matchAll(/\S+/g)) {
-    const norm = normWord(m[0]);
-    if (norm) out.push({ c0: base + m.index, c1: base + m.index + m[0].length, norm });
+/** Offsets of the start of each line. */
+function lineStarts(markdown: string): number[] {
+  const out = [0];
+  for (let i = 0; i < markdown.length; i++) if (markdown[i] === "\n") out.push(i + 1);
+  return out;
+}
+
+/** The line an offset is on (index into `lineStarts`). */
+function lineAt(starts: number[], offset: number): number {
+  let lo = 0, hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
   }
-  return out;
+  return lo;
 }
 
-/** Lines that start inside an HTML comment. A commented-out tape line is not content: the
- *  build and the legal check both skip it, so nothing here may read or rewrite it. */
-export function commentedLines(lines: string[]): Set<number> {
-  const out = new Set<number>();
-  let open = false;
-  lines.forEach((text, i) => {
-    if (open) out.add(i);
-    for (let s = 0; ; ) {
-      const k = text.indexOf(open ? "-->" : "<!--", s);
-      if (k < 0) break;
-      open = !open;
-      s = k + 3;
-    }
-  });
-  return out;
-}
+/** The markdown with each comment blanked out (same length, line breaks kept), so the words
+ *  of a piece can be read off its range without the words of a comment inside it. */
+const blankComments = (markdown: string) => markdown.replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, " "));
 
+/** The tape lines of a file as the build reads them: `> Name:` lines, not commented out. */
+const tapeLines = (markdown: string): DraftModelLine[] => draftModel(markdown).lines.filter((l) => l.kind === "quote");
+
+/** A tape file (a transcript, the sequence's text) as words: every kept piece's words, in order. */
 export function parse(markdown: string): Parsed {
   const lines = markdown.split("\n");
-  const hidden = commentedLines(lines);
+  const starts = lineStarts(markdown);
+  const blank = blankComments(markdown);
   const toks: Tok[] = [];
   const span = new Map<number, [number, number]>();
-  lines.forEach((text, line) => {
-    const m = hidden.has(line) ? null : TAPE.exec(text);
-    if (!m) return;
-    const spk = m[1].trim().toLowerCase();
-    const first = toks.length;
-    for (const w of words(text.slice(m[0].length), m[0].length)) toks.push({ line, spk, ...w });
-    if (toks.length > first) span.set(line, [first, toks.length]);
+  const labels = new Map<number, string>();
+  for (const l of tapeLines(markdown)) {
+    const spk = l.speaker!.toLowerCase();
+    for (let i = l.first - 1; i < l.last; i++) labels.set(i, `${l.label!.text} `);
+    for (const p of l.pieces) {
+      for (const m of blank.slice(p.range.start, p.range.end).matchAll(/\S+/g)) {
+        const norm = normWord(m[0]);
+        if (!norm) continue;
+        const at = p.range.start + m.index;
+        const line = lineAt(starts, at);
+        toks.push({ line, c0: at - starts[line], c1: at - starts[line] + m[0].length, norm, spk });
+      }
+    }
+  }
+  toks.forEach((t, i) => {
+    const s = span.get(t.line);
+    if (s) s[1] = i + 1;
+    else span.set(t.line, [i, i + 1]);
   });
-  return { lines, toks, span };
+  return { lines, toks, span, labels };
 }
 
 const key = (t: Tok) => `${t.spk}|${t.norm}`;
@@ -176,10 +195,11 @@ function mapper(hunks: Span[]) {
   };
 }
 
-/** One kept piece of a draft line: the text between two ` ... ` joins. */
+/** One kept piece of a draft line, as the build reads it (between two ` ... ` joins or trims). */
 export interface Piece {
-  /** index into the draft's lines */
+  /** index into the draft's lines (the first line of its draft line) */
   line: number;
+  /** its index among its line's pieces */
   k: number;
   text: string;
   spk: string;
@@ -188,14 +208,14 @@ export interface Piece {
   at?: number;
 }
 export interface DraftLine {
+  /** the label as written, then one space (`> Sam: `) */
   label: string;
-  /** a leading `... ` */
-  lead: string;
-  /** a trailing `{@t}` */
-  tail: string;
   pieces: Piece[];
+  /** where everything on the line is */
+  model: DraftModelLine;
 }
 export interface PlacedDraft {
+  markdown: string;
   lines: string[];
   pieces: Piece[];
   perLine: Map<number, DraftLine>;
@@ -210,19 +230,14 @@ export function placeDraft(old: Parsed, draft: string): PlacedDraft {
   const dLines = draft.split("\n");
   const pieces: Piece[] = [];
   const perLine = new Map<number, DraftLine>();
-  const hidden = commentedLines(dLines);
-  dLines.forEach((text, line) => {
-    const m = hidden.has(line) ? null : TAPE.exec(text);
-    if (!m) return;
-    let body = text.slice(m[0].length);
-    const tail = /\s*\{@[^}]*\}\s*$/.exec(body)?.[0] ?? "";
-    if (tail) body = body.slice(0, body.length - tail.length);
-    const lead = /^(?:\.{3,}|…)\s+/.exec(body)?.[0] ?? "";
-    body = body.slice(lead.length);
-    const ps = body.split(JOIN).map((s) => s.trim()).filter(Boolean).map((s, k): Piece => ({ line, k, text: s, spk: m[1].trim().toLowerCase(), norms: s.split(/\s+/).map(normWord).filter(Boolean) }));
-    perLine.set(line, { label: m[0].replace(/\s*$/, " "), lead, tail, pieces: ps });
+  for (const l of tapeLines(draft)) {
+    if (!l.pieces.length) continue; // struck out whole: nothing kept
+    const line = l.first - 1;
+    const spk = l.speaker!.toLowerCase();
+    const ps = l.pieces.map((p, k): Piece => ({ line, k, text: p.text, spk, norms: p.text.split(/\s+/).map(normWord).filter(Boolean) }));
+    perLine.set(line, { label: `${l.label!.text} `, pieces: ps, model: l });
     pieces.push(...ps);
-  });
+  }
 
   // where a piece's words occur in the old transcript, inside one line of its speaker
   const starts = new Map<string, number[]>();
@@ -244,7 +259,46 @@ export function placeDraft(old: Parsed, draft: string): PlacedDraft {
     p.at = afterPrev[0] ?? beforeNext[0];
   });
 
-  return { lines: dLines, pieces, perLine, occ };
+  return { markdown: draft, lines: dLines, pieces, perLine, occ };
+}
+
+/** One stretch of new text for a draft line: `from` are the indexes of the line's pieces its
+ *  words come from (none for words new to the draft); `whole` is set when it is exactly one of
+ *  them, untouched, which then keeps its own bytes. */
+export interface LinePart {
+  text: string;
+  from: number[];
+  whole?: number;
+}
+
+/**
+ * A draft line with new text for its pieces, everything else on it as it was: the text before
+ * its first piece (the label, unless `label` replaces it, and a leading `...`), after its last
+ * (a trailing trim, a comment, the anchor), and between two parts that come from two different
+ * pieces (a ` ... ` join, a trim, a comment) stay byte for byte. Between two parts of one piece,
+ * or a part with words new to the draft, the join is ` ... `. A piece no part comes from goes
+ * with what was between it and the piece before it. A part that is not a whole untouched piece
+ * is new text, copied from the transcript, so a comment inside the piece it replaces goes with
+ * the piece. Returns the text of the line's file lines.
+ */
+export function spliceLine(placed: PlacedDraft, line: number, parts: LinePart[], label?: string): string {
+  const { model: l } = placed.perLine.get(line)!;
+  const md = placed.markdown;
+  const ps = l.pieces;
+  const lineStart = md.lastIndexOf("\n", l.range.start - 1) + 1;
+  const nl = md.indexOf("\n", l.range.end);
+  const lineEnd = nl < 0 ? md.length : nl;
+  const labelEnd = l.label!.range.end;
+  let out = label === undefined ? md.slice(lineStart, ps[0].range.start) : md.slice(lineStart, l.label!.range.start) + label.trimEnd() + md.slice(labelEnd, ps[0].range.start);
+  parts.forEach((p, n) => {
+    if (n > 0) {
+      const prev = parts[n - 1];
+      const i = Math.max(...prev.from), j = Math.min(...p.from);
+      out += prev.from.length && p.from.length && j > i ? md.slice(ps[i].range.end, ps[i + 1].range.start) : " ... ";
+    }
+    out += p.whole !== undefined ? md.slice(ps[p.whole].range.start, ps[p.whole].range.end) : p.text;
+  });
+  return out + md.slice(ps[ps.length - 1].range.end, lineEnd);
 }
 
 export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: string): SyncResult {
@@ -293,9 +347,10 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
     if (r.a1 > r.a0) {
       const first = old.toks[r.a0].line;
       const lastLine = old.toks[r.a1 - 1].line;
-      const kept = old.lines.slice(first, lastLine + 1).filter((l) => l.trim() !== "" && !TAPE.test(l)); // a heading or comment caught inside
+      const range = old.lines.slice(first, lastLine + 1).map((l, i) => ({ l, tape: old.labels.has(first + i) }));
+      const kept = range.filter((x) => x.l.trim() !== "" && !x.tape).map((x) => x.l); // a heading or comment caught inside
       const block = [...kept, ...newLines].flatMap((l, i) => (i ? ["", l] : [l]));
-      result.transcriptChanges.unshift({ from: first + 1, to: lastLine + 1, before: old.lines.slice(first, lastLine + 1).filter((l) => TAPE.test(l)), after: newLines });
+      result.transcriptChanges.unshift({ from: first + 1, to: lastLine + 1, before: range.filter((x) => x.tape).map((x) => x.l), after: newLines });
       out.splice(first, lastLine - first + 1, ...block);
     } else if (newLines.length) {
       // only added lines: they go in front of the old line that follows them
@@ -309,7 +364,8 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
   if (draft === undefined) return result;
 
   // ── draft: place every piece in the old transcript, then re-cut the ones a hunk touches ──
-  const { lines: dLines, pieces, perLine, occ } = placeDraft(old, draft);
+  const placed = placeDraft(old, draft);
+  const { lines: dLines, pieces, perLine, occ } = placed;
 
   const wordHunks: Span[] = diffWords(old.toks.map((t) => t.norm), neu.toks.map((t) => t.norm)) ?? hunks;
   const map = mapper(wordHunks);
@@ -355,7 +411,7 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
       }
       const t0 = neu.toks[found], t1 = neu.toks[found + p.norms.length - 1];
       const line = neu.lines[t0.line];
-      if (!line.includes(p.text) || t0.spk !== p.spk) newPieces.set(p, [{ spk: t0.spk, label: TAPE.exec(line)![0].replace(/\s*$/, " "), text: line.slice(t0.c0, t1.c1) }]);
+      if (!line.includes(p.text) || t0.spk !== p.spk) newPieces.set(p, [{ spk: t0.spk, label: neu.labels.get(t0.line)!, text: line.slice(t0.c0, t1.c1) }]);
       continue; // still a cut of the transcript as written
     }
     const parts: { spk: string; label: string; text: string }[] = [];
@@ -363,7 +419,7 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
       let e = s;
       while (e + 1 < b1 && neu.toks[e + 1].line === neu.toks[s].line) e++;
       const line = neu.lines[neu.toks[s].line];
-      parts.push({ spk: neu.toks[s].spk, label: TAPE.exec(line)![0].replace(/\s*$/, " "), text: line.slice(neu.toks[s].c0, neu.toks[e].c1) });
+      parts.push({ spk: neu.toks[s].spk, label: neu.labels.get(neu.toks[s].line)!, text: line.slice(neu.toks[s].c0, neu.toks[e].c1) });
       s = e + 1;
     }
     newPieces.set(p, parts);
@@ -372,28 +428,35 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
   const dOut = [...dLines];
   for (const [line, info] of [...perLine.entries()].sort((x, y) => y[0] - x[0])) {
     if (!info.pieces.some((p) => newPieces.has(p))) continue;
-    const made: { spk: string; label: string; parts: string[] }[] = [];
-    const add = (spk: string, label: string, text: string, sameCut: boolean) => {
+    // the line's first output line keeps the draft line's own bytes around its pieces
+    // (spliceLine); a re-cut piece that now crosses a speaker change starts new lines
+    const made: { spk: string; label: string; parts: LinePart[] }[] = [];
+    const add = (spk: string, label: string, part: LinePart, sameCut: boolean) => {
       const cur = made[made.length - 1];
-      if (cur && cur.spk === spk && sameCut) cur.parts.push(text);
-      else made.push({ spk, label, parts: [text] });
+      if (cur && cur.spk === spk && sameCut) cur.parts.push(part);
+      else made.push({ spk, label, parts: [part] });
     };
     for (const p of info.pieces) {
       const np = newPieces.get(p);
       if (np === "gone") continue; // its words left the sequence: the draft cannot keep what is no longer there
       // an untouched piece joins the line it was on; each line of a re-cut piece is its own line
-      if (!Array.isArray(np)) add(p.spk, info.label, p.text, true);
-      else np.forEach((part, i) => add(part.spk, part.spk === p.spk ? info.label : part.label, part.text, i === 0));
+      if (!Array.isArray(np)) add(p.spk, info.label, { text: p.text, from: [p.k], whole: p.k }, true);
+      else np.forEach((part, i) => add(part.spk, part.spk === p.spk ? info.label : part.label, { text: part.text, from: [p.k] }, i === 0));
     }
-    const text = made.map((m, i) => `${m.label}${i === 0 ? info.lead : ""}${m.parts.join(" ... ")}${i === 0 ? info.tail : ""}`);
-    if (text.length === 1 && text[0] === dLines[line]) continue; // re-cut to exactly what it was
-    result.draftChanges.unshift({ line: line + 1, before: dLines[line], after: text });
+    const { first, last } = info.model;
+    const was = dLines.slice(first - 1, last).join("\n");
+    const text = made.map((m, i) =>
+      i === 0 ? spliceLine(placed, line, m.parts, m.spk === info.pieces[0].spk ? undefined : m.label) : `${m.label}${m.parts.map((x) => x.text).join(" ... ")}`,
+    );
+    if (text.length === 1 && text[0] === was) continue; // re-cut to exactly what it was
+    result.draftChanges.unshift({ line: line + 1, before: was, after: text });
+    const n = last - first + 1;
     if (text.length === 0) {
       // the whole line went: take its blank separator with it
-      dOut.splice(line, dOut[line + 1]?.trim() === "" ? 2 : 1);
+      dOut.splice(line, dOut[line + n]?.trim() === "" ? n + 1 : n);
       continue;
     }
-    dOut.splice(line, 1, ...text.flatMap((l, i) => (i ? ["", l] : [l])));
+    dOut.splice(line, n, ...text.flatMap((l, i) => (i ? ["", l] : [l])).flatMap((l) => l.split("\n")));
   }
   result.draft = dOut.join("\n");
   return result;

@@ -19,6 +19,9 @@
  *
  * New text is copied from the transcript, so the result is a legal cut by construction.
  * Lines the differences do not touch stay byte for byte, as do headings, narration, comments.
+ * A line they touch is rewritten in place (sync-text's `spliceLine`): its label, leading `...`,
+ * trims, comments and anchor stay as written, and a `~~struck~~` word stays cut unless the
+ * composition now plays it.
  *
  * Fillers. A draft keeps its "um"s and `remove-fillers` cuts them from the composition; the
  * comp-vs-draft check allows exactly that. So a difference that is only fillers missing from
@@ -29,7 +32,7 @@
  */
 
 import { diffWords } from "../text/word-diff.js";
-import { parse, placeDraft, normWord, TAPE, type Piece } from "./sync-text.js";
+import { parse, placeDraft, normWord, spliceLine, type LinePart, type Piece } from "./sync-text.js";
 
 export interface SeqWord {
   /** the word as the sequence stores it (any punctuation is ignored) */
@@ -181,7 +184,7 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
       for (const tok of d.after ?? []) now.push({ tok });
     }
     // runs of adjacent transcript words on one transcript line; two of the draft's own pieces stay two
-    const runs: { toks: number[]; fresh: boolean; whole?: Piece }[] = [];
+    const runs: { toks: number[]; fresh: boolean; whole?: Piece; from: Set<number> }[] = [];
     for (const [i, w] of now.entries()) {
       const p = now[i - 1];
       const joins = p && w.tok === p.tok + 1 && tr.toks[w.tok].line === tr.toks[p.tok].line && !(p.from && w.from && p.from !== w.from);
@@ -190,27 +193,33 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
         r.toks.push(w.tok);
         r.fresh ||= !w.from;
         if (r.whole !== w.from) r.whole = undefined;
-      } else runs.push({ toks: [w.tok], fresh: !w.from, whole: w.from });
+        if (w.from) r.from.add(w.from.k);
+      } else runs.push({ toks: [w.tok], fresh: !w.from, whole: w.from, from: new Set(w.from ? [w.from.k] : []) });
     }
-    const made: { spk: string; label: string; parts: string[] }[] = [];
+    const made: { spk: string; label: string; parts: LinePart[] }[] = [];
     for (const r of runs) {
       const a = tr.toks[r.toks[0]], z = tr.toks[r.toks[r.toks.length - 1]];
       const tline = tr.lines[a.line];
       // a piece nothing touched keeps its own bytes
       const untouched = r.whole && !r.fresh && r.toks.length === r.whole.norms.length;
       const text = untouched ? r.whole!.text : tline.slice(a.c0, z.c1);
-      const label = a.spk === info.pieces[0]?.spk ? info.label : TAPE.exec(tline)![0].replace(/\s*$/, " ");
+      const part: LinePart = { text, from: [...r.from], ...(untouched ? { whole: r.whole!.k } : {}) };
+      const label = a.spk === info.pieces[0]?.spk ? info.label : tr.labels.get(a.line)!;
       const cur = made[made.length - 1];
-      if (cur && cur.spk === a.spk) cur.parts.push(text);
-      else made.push({ spk: a.spk, label, parts: [text] });
+      if (cur && cur.spk === a.spk) cur.parts.push(part);
+      else made.push({ spk: a.spk, label, parts: [part] });
       if (r.fresh && !untouched && occurrences(r.toks) > 1) {
         result.ambiguous.push({ line: line + 1, piece: text, note: `these words occur more than once; if the build takes the wrong one, put it on its own line ending {@${clock(sw[r.toks[0]].t0)}}` });
       }
     }
-    const text = made.map((m, i) => `${m.label}${i === 0 ? info.lead : ""}${m.parts.join(" ... ")}${i === 0 ? info.tail : ""}`);
-    result.changes.unshift({ line: line + 1, before: placed.lines[line], after: text });
-    if (text.length === 0) out.splice(line, out[line + 1]?.trim() === "" ? 2 : 1);
-    else out.splice(line, 1, ...text.flatMap((l, i) => (i ? ["", l] : [l])));
+    const text = made.map((m, i) =>
+      i === 0 ? spliceLine(placed, line, m.parts, m.spk === info.pieces[0].spk ? undefined : m.label) : `${m.label}${m.parts.map((x) => x.text).join(" ... ")}`,
+    );
+    const { first, last } = info.model;
+    const n = last - first + 1;
+    result.changes.unshift({ line: line + 1, before: placed.lines.slice(first - 1, last).join("\n"), after: text });
+    if (text.length === 0) out.splice(line, out[line + n]?.trim() === "" ? n + 1 : n);
+    else out.splice(line, n, ...text.flatMap((l, i) => (i ? ["", l] : [l])).flatMap((l) => l.split("\n")));
   }
   result.draft = out.join("\n");
   return result;

@@ -193,3 +193,33 @@ describe("syncText: a relabelled line that merges with its neighbours (second sa
     expect(syncText(r.transcript, seq, r.draft).draftChanges).toEqual([]);
   });
 });
+
+describe("syncText reads the draft as the build does", () => {
+  it("a re-cut line keeps its trims, comments and anchor byte for byte", () => {
+    const draft = md("> adam: It was. ~~And then~~ the second thing we did was throw every one of those rules away, and it got better. <!-- note --> {@2:03.5}");
+    const seq = OLD.replace("## AA Opening\n\n", "").replace("## BB Later\n\n", "").replace("and it got better.", "and it got much better.");
+    const r = syncText(OLD, seq, draft);
+    expect(r.draft).toBe(draft.replace("and it got better.", "and it got much better."));
+  });
+
+  it("a comment inside a re-cut piece goes with the piece's old text", () => {
+    const draft = md("> adam: the second thing we did was throw every one <!-- note --> of those rules away, and it got better.");
+    const seq = OLD.replace("## AA Opening\n\n", "").replace("## BB Later\n\n", "").replace("and it got better.", "and it got much better.");
+    expect(syncText(OLD, seq, draft).draft).toBe(md("> adam: the second thing we did was throw every one of those rules away, and it got much better."));
+  });
+
+  it("struck words are cut, not words to place", () => {
+    const draft = md("> adam: So the first thing ~~we did~~ was write every rule down by hand");
+    const seq = OLD.replace("## AA Opening\n\n", "").replace("## BB Later\n\n", "").replace("by hand, all", "by hand, nearly all");
+    const r = syncText(OLD, seq, draft);
+    expect(r.unplaced).toEqual([]);
+    expect(r.draft).toBe(draft);
+  });
+
+  it("a tape line inside a comment is not tape", () => {
+    const draft = md("<!--\n> adam: write every rule down by hand, all of them.\n-->", "> don: That sounds different");
+    const seq = OLD.replace("## AA Opening\n\n", "").replace("## BB Later\n\n", "").replace("by hand, all of them.", "by hand.");
+    expect(syncText(OLD, seq, draft).draft).toBe(draft);
+  });
+});
+

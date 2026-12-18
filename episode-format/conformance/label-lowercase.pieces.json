@@ -1,0 +1,38 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": "adam",
+      "pieces": [
+        "What did that feel like?"
+      ],
+      "anchor": null
+    },
+    {
+      "line": 5,
+      "speaker": "user42",
+      "pieces": [
+        "I got angry."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 7,
+      "speaker": "One Two Three",
+      "pieces": [
+        "Three words is still a name."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 9,
+      "speaker": "Adam and Guest",
+      "pieces": [
+        "Two people on one track."
+      ],
+      "anchor": null
+    }
+  ]
+}

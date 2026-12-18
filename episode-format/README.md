@@ -121,10 +121,15 @@ The formatter and the legal check work on the lines as written, not on the parse
 
 ## Conformance
 
-`conformance/<name>.md` is a draft and `<name>.json` is the grammar's reading of it: for each paragraph, its arc and section, `quote` or `narration`, the speaker, the text, how much was struck (`none`, `part`, `all`) and the anchor in seconds. `tests/test_conformance.py` holds this package to them.
+`conformance/<name>.md` is a draft, with two readings of it:
 
-The Descript toolkit builds compositions from the same drafts with its own TypeScript parser. [descript/test/episode-format-conformance.test.ts](../descript/test/episode-format-conformance.test.ts) runs it over the same files. The two agree on every fixture. That is the draft as written; what the build then matches differs in two ways, both tested there: a quote line's leading `...` is taken off, and struck words are cut.
+- `<name>.json` is the draft as written (`to-json --as paragraphs`): for each paragraph, its arc and section, `quote` or `narration`, the speaker, the text, how much was struck (`none`, `part`, `all`) and the anchor in seconds.
+- `<name>.pieces.json` is what a build matches of it (`to-json --as pieces`, [src/episode_format/pieces.py](src/episode_format/pieces.py)): for each quote or narration paragraph, the line it starts on, the speaker, its kept pieces in order and the anchor. A quote's leading `...` is taken off, `~~struck~~` words are cut and each side of a cut is a piece of its own, ` ... ` splits pieces, and a line struck out whole has none.
 
-They agree on what a draft says, not on what to do with it. Struck text is in both parses, flagged; a text-to-speech read skips it and the Descript build cuts it, matching what is kept on each side on its own. A leading `...` on a quote is text to both parsers, and the build takes it off before matching.
+`tests/test_conformance.py` holds this package to both.
+
+The Descript toolkit builds compositions from the same drafts with its own TypeScript parser. [descript/test/episode-format-conformance.test.ts](../descript/test/episode-format-conformance.test.ts) runs it over the same files and holds it to both readings: `parseDraft` to the paragraphs, `buildSegments` and the draft line model to the pieces. The two agree on every fixture.
+
+Struck text is in the paragraphs, flagged; a text-to-speech read skips it and the Descript build cuts it, matching what is kept on each side on its own. The pieces are not part of the grammar (it has no token for a strike or a join; both are text inside its sentences): `kept_pieces` works on the paragraphs the grammar reads.
 
 Fixture text is from published episode transcripts, arranged into each file's shape, or written for the test.

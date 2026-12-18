@@ -1,0 +1,24 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": null,
+      "pieces": [
+        "Have you ever had a computer tell you you're wrong?",
+        "Maybe you try to log in, and it says your password's wrong."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 5,
+      "speaker": "Guest",
+      "pieces": [
+        "Uh, so I had to pay it.",
+        "I've just got to pay that. You know?"
+      ],
+      "anchor": null
+    }
+  ]
+}

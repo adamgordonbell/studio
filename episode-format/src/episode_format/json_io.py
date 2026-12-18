@@ -1,6 +1,6 @@
 """JSON export and import for the episode formats.
 
-Six JSON shapes, each tagged with "format" and "version":
+Seven JSON shapes, each tagged with "format" and "version":
 
   episode-format.document  the parsed tree of a draft or transcript
   episode-format.tokens    the line-level token stream
@@ -13,6 +13,9 @@ Six JSON shapes, each tagged with "format" and "version":
 
   episode-format.turns     a published transcript's paragraphs, each with its
                            speaker (export only)
+  episode-format.pieces    one entry per paragraph of a draft: what the build
+                           matches of it, its kept pieces (pieces.py); the
+                           second shape the conformance fixtures hold (export only)
 
 `*_to_dict` build plain dicts; `*_from_dict` rebuild the Python objects;
 `to_markdown` turns any of the first four back into Markdown. README.md documents
@@ -33,6 +36,7 @@ TOKENS = "episode-format.tokens"
 LAYOUT = "episode-format.layout"
 LINES = "episode-format.lines"
 PARAGRAPHS = "episode-format.paragraphs"
+PIECES = "episode-format.pieces"
 TURNS = "episode-format.turns"
 
 _SECTION_REF_RE = re.compile(r'^## ([A-Z]+\d*)\s*(.*?)\s*(\**)?\s*$')  # as assemble.py
@@ -264,6 +268,26 @@ def paragraphs_to_dict(doc: Document) -> Dict[str, Any]:
     return {"format": PARAGRAPHS, "version": VERSION, "paragraphs": paragraphs}
 
 
+def pieces_to_dict(doc: Document) -> Dict[str, Any]:
+    """The document as what the build matches: one entry per quote or
+    narration paragraph, with the line it starts on, the speaker (null for
+    narration), its kept pieces in order (pieces.kept_pieces; empty for a line
+    struck out whole) and the `{@t}` take anchor in seconds (null when there is
+    none). Headings are left out."""
+    from episode_format.pieces import kept_pieces
+    lines: List[Dict[str, Any]] = []
+    for sec in doc.sections:
+        for ss in sec.subsections:
+            for p in ss.paragraphs:
+                lines.append({
+                    "line": p.line_no,
+                    "speaker": p.speaker or None,
+                    "pieces": kept_pieces(p),
+                    "anchor": anchor_seconds(p.anchor) if p.anchor else None,
+                })
+    return {"format": PIECES, "version": VERSION, "lines": lines}
+
+
 # ----------------------------------------------------------------- generic
 
 def to_dict(content: str, kind: str = "document") -> Dict[str, Any]:
@@ -284,7 +308,10 @@ def to_dict(content: str, kind: str = "document") -> Dict[str, Any]:
     if kind == "paragraphs":
         from episode_format.paragraph_parser import document_from_str
         return paragraphs_to_dict(document_from_str(content))
-    raise ValueError(f"unknown kind {kind!r} (document, tokens, raw-tokens, layout, lines, turns, paragraphs)")
+    if kind == "pieces":
+        from episode_format.paragraph_parser import document_from_str
+        return pieces_to_dict(document_from_str(content))
+    raise ValueError(f"unknown kind {kind!r} (document, tokens, raw-tokens, layout, lines, turns, paragraphs, pieces)")
 
 
 def to_markdown(data: Dict[str, Any], style: str = "raw") -> str:

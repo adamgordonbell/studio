@@ -1,0 +1,30 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": "Guest",
+      "pieces": [
+        "I got angry with how he was treating me."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 9,
+      "speaker": "Adam",
+      "pieces": [
+        "What did that feel like?"
+      ],
+      "anchor": 62.5
+    },
+    {
+      "line": 11,
+      "speaker": "Guest",
+      "pieces": [
+        "I had just had enough of him."
+      ],
+      "anchor": null
+    }
+  ]
+}

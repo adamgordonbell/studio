@@ -1,0 +1,22 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": "Adam",
+      "pieces": [
+        "What did that feel like?"
+      ],
+      "anchor": null
+    },
+    {
+      "line": 5,
+      "speaker": "Guest",
+      "pieces": [
+        "I got angry."
+      ],
+      "anchor": null
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": "Guest",
+      "pieces": [
+        "I simply had had enough. I'd had enough of this guy. I had just had enough of him."
+      ],
+      "anchor": 2243.39
+    },
+    {
+      "line": 5,
+      "speaker": null,
+      "pieces": [
+        "Turns out flow is the feeling that she's been missing this whole time."
+      ],
+      "anchor": 754.5
+    },
+    {
+      "line": 7,
+      "speaker": "Adam",
+      "pieces": [
+        "What did that feel like?"
+      ],
+      "anchor": 3723.0
+    },
+    {
+      "line": 9,
+      "speaker": "Guest",
+      "pieces": [
+        "I got angry."
+      ],
+      "anchor": null
+    }
+  ]
+}

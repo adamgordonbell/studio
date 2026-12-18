@@ -1,0 +1,25 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": "Guest",
+      "pieces": [
+        "I got angry. I got really angry and upset with how he was treating me.",
+        "I got angry with how he was treating me."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 5,
+      "speaker": "Guest",
+      "pieces": [
+        "I simply had had enough.",
+        "I had just had enough of him.",
+        "And so I took the latter."
+      ],
+      "anchor": 2243.39
+    }
+  ]
+}

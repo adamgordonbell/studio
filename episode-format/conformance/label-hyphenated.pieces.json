@@ -1,0 +1,30 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": "Jean-Luc",
+      "pieces": [
+        "Make it so."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 5,
+      "speaker": "Mary-Jo-2",
+      "pieces": [
+        "Is that an order?"
+      ],
+      "anchor": null
+    },
+    {
+      "line": 7,
+      "speaker": "Jean-Luc",
+      "pieces": [
+        "It is."
+      ],
+      "anchor": null
+    }
+  ]
+}

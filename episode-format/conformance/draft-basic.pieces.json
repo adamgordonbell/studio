@@ -1,0 +1,78 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 7,
+      "speaker": "Adam",
+      "pieces": [
+        "I, I'm here and I do what I do because probably I, I found working with computers easier than people, you know?"
+      ],
+      "anchor": null
+    },
+    {
+      "line": 9,
+      "speaker": "Guest",
+      "pieces": [
+        "Right. Yeah. Well, it turns out that the things that you're working with are actually people, and the computers are just the tool that you all use."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 11,
+      "speaker": "Guest",
+      "pieces": [
+        "If you're not building relationships, what are you doing? Like this is your life. You get one shot."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 15,
+      "speaker": null,
+      "pieces": [
+        "But she's right, you know? On every team I've been on, the most I've learned, the most we've accomplished has always come from communication, from talking."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 17,
+      "speaker": null,
+      "pieces": [
+        "It turns out that, yeah, we work best when we work with people, when we talk together, when we have shared priorities and shared goals."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 21,
+      "speaker": null,
+      "pieces": [
+        "The problem is she's coasting and somebody has noticed."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 25,
+      "speaker": "Guest",
+      "pieces": [
+        "I simply had had enough. I'd had enough of this guy. I had just had enough of him."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 27,
+      "speaker": null,
+      "pieces": [
+        "Turns out flow is the feeling that she's been missing this whole time. She's been coasting, and she gets it back out of pure spite."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 29,
+      "speaker": "Adam",
+      "pieces": [
+        "What did that feel like?"
+      ],
+      "anchor": null
+    }
+  ]
+}

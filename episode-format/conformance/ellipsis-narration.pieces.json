@@ -1,0 +1,24 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": null,
+      "pieces": [
+        "... and it says your password's wrong.",
+        "Maybe you try to log in."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 5,
+      "speaker": "Guest",
+      "pieces": [
+        "I got angry.",
+        "I got angry with how he was treating me."
+      ],
+      "anchor": 754.5
+    }
+  ]
+}

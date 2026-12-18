@@ -1,0 +1,60 @@
+{
+  "format": "episode-format.paragraphs",
+  "version": 1,
+  "paragraphs": [
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "Uh, so I had to pay it.",
+      "struck": "part",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "I had to pay that, you know.",
+      "struck": "part",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "I had to uh pay it, and that was when the alarm bells were ringing.",
+      "struck": "part",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "I got angry. I got really angry ... I got angry with how he was treating me.",
+      "struck": "part",
+      "anchor": null
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "quote",
+      "speaker": "Guest",
+      "text": "So I simply had had enough. I'd had enough of this guy. I had just had enough of him.",
+      "struck": "part",
+      "anchor": 2243.39
+    },
+    {
+      "heading": "Intro",
+      "subheading": null,
+      "type": "narration",
+      "speaker": null,
+      "text": "Have you ever had a computer tell you you're wrong? Insist that you're wrong, Maybe you try to log in.",
+      "struck": "part",
+      "anchor": null
+    }
+  ]
+}

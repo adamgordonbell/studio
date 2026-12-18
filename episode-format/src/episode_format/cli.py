@@ -5,6 +5,7 @@
     episode-format to-json --as lines transcript_with_times.md
     episode-format to-json --as turns transcript_with_times.md   # who says each paragraph
     episode-format to-json --as paragraphs draft.md   # flat list, as in conformance/
+    episode-format to-json --as pieces draft.md       # what the build matches of each line
     episode-format from-json draft.json            # Markdown on stdout
     episode-format lint draft.md                   # `> text` lines with no speaker label
     episode-format draft fmt draft.md              # canonical whitespace (episode_format.draft_cli)
@@ -21,7 +22,7 @@ from lark.exceptions import LarkError
 
 from episode_format import json_io
 
-KINDS = ["auto", "document", "tokens", "raw-tokens", "layout", "lines", "turns", "paragraphs"]
+KINDS = ["auto", "document", "tokens", "raw-tokens", "layout", "lines", "turns", "paragraphs", "pieces"]
 
 
 def detect_kind(path: str) -> str:

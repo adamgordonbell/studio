@@ -1,0 +1,20 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": "Adam",
+      "pieces": [],
+      "anchor": null
+    },
+    {
+      "line": 5,
+      "speaker": "Guest",
+      "pieces": [
+        "I had a discrepancy from the previous owner."
+      ],
+      "anchor": null
+    }
+  ]
+}

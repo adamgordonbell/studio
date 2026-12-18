@@ -1,0 +1,59 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": "Guest",
+      "pieces": [
+        "I had to pay it."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 5,
+      "speaker": "Guest",
+      "pieces": [
+        "I had to pay that,"
+      ],
+      "anchor": null
+    },
+    {
+      "line": 7,
+      "speaker": "Guest",
+      "pieces": [
+        "I had to",
+        "pay it, and",
+        "the alarm bells were ringing."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 9,
+      "speaker": "Guest",
+      "pieces": [
+        "I got angry.",
+        "I got angry with how he was treating me."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 11,
+      "speaker": "Guest",
+      "pieces": [
+        "I simply had had enough.",
+        "I had just had enough of him."
+      ],
+      "anchor": 2243.39
+    },
+    {
+      "line": 13,
+      "speaker": null,
+      "pieces": [
+        "Have you ever had a computer tell you you're wrong?",
+        "Maybe you try to log in."
+      ],
+      "anchor": null
+    }
+  ]
+}

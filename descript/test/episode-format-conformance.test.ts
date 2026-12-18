@@ -94,6 +94,40 @@ const KNOWN: Record<string, { fields?: Field[]; reason: string }> = {};
 /** The fields `draftLines` reports. A fixture that differs only elsewhere is compared whole. */
 const LINE_FIELDS: Field[] = ["speaker", "text", "anchor"];
 
+/**
+ * What the build matches of one line (`<name>.pieces.json`): the line it starts on, the speaker,
+ * the kept pieces in order (struck words cut, a quote's leading `...` off, split at each ` ... `
+ * join and each cut; white space collapsed) and the anchor. A line struck out whole has no pieces.
+ */
+interface PiecesLine {
+  line: number;
+  speaker: string | null;
+  pieces: string[];
+  anchor: number | null;
+}
+type BuiltLine = Omit<PiecesLine, "line">;
+
+/**
+ * `buildSegments` regrouped into lines: the pieces of a line are consecutive segments, each but
+ * the last `continuesAsParagraph`, the later ones written `... piece`. Headings are left out. A
+ * line struck out whole is not built, so it is not here.
+ */
+function linesFromBuildSegments(markdown: string): BuiltLine[] {
+  const out: BuiltLine[] = [];
+  let open = false;
+  for (const seg of buildSegments(markdown)) {
+    if (seg.type === "heading") {
+      open = false;
+      continue;
+    }
+    const text = collapse(seg.text);
+    if (open) out[out.length - 1].pieces.push(text.replace(LEADING_ELLIPSIS, ""));
+    else out.push({ speaker: seg.speaker ?? null, pieces: [text], anchor: seg.anchor ?? null });
+    open = seg.continuesAsParagraph === true;
+  }
+  return out;
+}
+
 const names = readdirSync(DIR)
   .filter((f) => f.endsWith(".md") && f !== "README.md")
   .map((f) => f.slice(0, -3))
@@ -101,6 +135,31 @@ const names = readdirSync(DIR)
 const markdown = (name: string): string => readFileSync(join(DIR, `${name}.md`), "utf8");
 const expected = (name: string): Paragraph[] =>
   (JSON.parse(readFileSync(join(DIR, `${name}.json`), "utf8")) as { paragraphs: Paragraph[] }).paragraphs;
+const expectedPieces = (name: string): PiecesLine[] =>
+  (JSON.parse(readFileSync(join(DIR, `${name}.pieces.json`), "utf8")) as { lines: PiecesLine[] }).lines;
+const built = (lines: PiecesLine[]): BuiltLine[] =>
+  lines.filter((l) => l.pieces.length > 0).map(({ speaker, pieces, anchor }) => ({ speaker, pieces, anchor }));
+
+/** Fixtures whose kept pieces the two parsers read differently, with the reason. */
+const KNOWN_PIECES: Record<string, string> = {};
+
+describe("episode-format conformance: buildSegments' kept pieces", () => {
+  for (const name of names) {
+    if (KNOWN_PIECES[name]) {
+      it.skip(`${name}: known disagreement: ${KNOWN_PIECES[name]}`, () => {});
+      continue;
+    }
+    it(name, () => expect(linesFromBuildSegments(markdown(name))).toEqual(built(expectedPieces(name))));
+  }
+
+  it("known disagreements still disagree", () => {
+    for (const name of Object.keys(KNOWN_PIECES)) {
+      expect(linesFromBuildSegments(markdown(name)), `${name} now agrees: remove it from KNOWN_PIECES`).not.toEqual(
+        built(expectedPieces(name)),
+      );
+    }
+  });
+});
 
 describe("episode-format conformance: parseDraft", () => {
   it("finds the fixtures", () => {

@@ -1,0 +1,38 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": null,
+      "pieces": [
+        "Under the arc only."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 7,
+      "speaker": null,
+      "pieces": [
+        "Under the section."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 11,
+      "speaker": "Guest",
+      "pieces": [
+        "Under a third-level heading."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 15,
+      "speaker": null,
+      "pieces": [
+        "Under the next arc, with no section."
+      ],
+      "anchor": null
+    }
+  ]
+}

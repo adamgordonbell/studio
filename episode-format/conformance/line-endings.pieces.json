@@ -1,0 +1,30 @@
+{
+  "format": "episode-format.pieces",
+  "version": 1,
+  "lines": [
+    {
+      "line": 3,
+      "speaker": "Adam",
+      "pieces": [
+        "I found working with computers easier than people, you know? That..."
+      ],
+      "anchor": null
+    },
+    {
+      "line": 5,
+      "speaker": "Guest",
+      "pieces": [
+        "I got angry,"
+      ],
+      "anchor": null
+    },
+    {
+      "line": 7,
+      "speaker": null,
+      "pieces": [
+        "It could be something that he could do for decades"
+      ],
+      "anchor": null
+    }
+  ]
+}

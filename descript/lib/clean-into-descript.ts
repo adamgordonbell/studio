@@ -617,7 +617,12 @@ export function distributeToTracks(lift: LiftResult, seq: ResolvedSequence): Tra
     const taus = trackById.get(trackId)!.scene.timeline.superTau.taus;
     const ss = seqTimeToSourceTime(l.word.startTime, taus);
     const se = seqTimeToSourceTime(l.word.endTime, taus);
-    const word: FormattedWord = { ...l.word, startTime: ss ?? l.word.startTime, endTime: se ?? l.word.endTime };
+    // A word the roll-up cut off at its clip's end ends exactly where the clip does, and that
+    // point is outside every clip's range, so it has no source time of its own: it ends as far
+    // after its start as it did in sequence time. (It used to keep the SEQUENCE end time, on a
+    // track shifted by a silence a time ten seconds off the track's clock.)
+    const start = ss ?? l.word.startTime;
+    const word: FormattedWord = { ...l.word, startTime: start, endTime: se ?? (ss != null ? ss + (l.word.endTime - l.word.startTime) : l.word.endTime) };
     // The break at a speaker change belongs to the combined text, not to the track: the roll-up
     // writes it again at every speaker change. Carried down, it stays on the track as a
     // paragraph break in the middle of a sentence once the other speaker's word is gone. So the

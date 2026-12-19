@@ -24,6 +24,7 @@
  * or sequence times appear here — mixing those clocks is the standing bug in this area.
  */
 
+import { wordKeys } from "./word-key.js";
 import type { ResolvedProject, Composition, MarkerComponent } from "./types.js";
 import { isMarkerComponent } from "./types.js";
 import type { Edit } from "./store/types.js";
@@ -174,7 +175,7 @@ export interface SetMarkersStats {
  *  the file still describes THIS composition. Formatting churn (line wrapping, smart
  *  quotes) must not read as drift; a changed word must. */
 function wordsOf(s: string): string[] {
-  return s.toLowerCase().replace(/[^a-z0-9'\s]/g, " ").split(/\s+/).filter(Boolean);
+  return wordKeys(s);
 }
 
 /**

@@ -47,8 +47,8 @@ describe("buildTrackRedactBatchEdits", () => {
       ["A", 0, 10],
       ["spacer", 0, 0.5],
       ["A", 10.5, 29.5],
-      ["spacer", 0, 0.3], // whole tenths, not 40.3 - 40 = 0.29999999999999716: the roll-up truncates
-      ["A", 40.3, 59.7],
+      ["spacer", 0, 40.3 - 40], // exactly as asked: the plain difference, no grid
+      ["A", 40.3, 100 - 40.3],
     ]);
     // length preserved: audio + spacer durations sum to the original
     const total = rt.newTaus.reduce((s, n) => s + (n.duration ?? 0), 0);

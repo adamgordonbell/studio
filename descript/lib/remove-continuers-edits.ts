@@ -11,7 +11,6 @@ import type { TrackAlignment } from "./remove-continuers.js";
 import { buildHighResEnergyMap, sceneSegsForTrack, type AudioFetcher } from "./audio/audio-energy.js";
 import { rmsAsPlayedOn } from "./audio/track-clock.js";
 import type { Seg } from "./coordinate-clock.js";
-import { onGrid, snapCutsOutward } from "./track-grid.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import type { ResolvedProject, Continuer, RemoveContinuersStats, ContinuerSpeakerStats } from "./types.js";
 
@@ -253,11 +252,6 @@ export async function computeContinuerEdits(
         }
       }
 
-      // onto the track grid where silence allows, so the roll-up's energy stays in step (track-grid.ts)
-      const cuts = widenedCs.map((c) => ({ s0: c.startTime, s1: c.endTime }));
-      snapCutsOutward(cuts, tauStart, tauEnd, track.alignment);
-      widenedCs = widenedCs.map((c, i) => ({ ...c, startTime: cuts[i].s0, endTime: cuts[i].s1 }));
-
       // Build segments by splitting around (widened) continuers, all inside this tau
       const segments: { type: "audio" | "spacer"; startTime: number; endTime: number }[] = [];
       let cursor: number = tauStart;
@@ -277,7 +271,7 @@ export async function computeContinuerEdits(
           return {
             mediaRefId: undefined,
             offset: 0,
-            duration: onGrid(seg.endTime - seg.startTime),
+            duration: seg.endTime - seg.startTime,
             gain: 0,
             suppressAutoMerge: true,
           };
@@ -285,7 +279,7 @@ export async function computeContinuerEdits(
         return {
           mediaRefId,
           offset: seg.startTime,
-          duration: onGrid(seg.endTime - seg.startTime),
+          duration: seg.endTime - seg.startTime,
           gain: tau.audioSegment?.gain ?? 1,
           speed: tau.audioSegment?.speed ?? 1,
           suppressAutoMerge: true,

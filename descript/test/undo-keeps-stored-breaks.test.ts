@@ -7,12 +7,12 @@
  * re-merges only a span around the words an edit changed, and inside that span it used to
  * write the fresh merge's trailing for every word, so the track's break came into the combined
  * text at a word no edit touched, and the undo, re-merging the same span, wrote it again.
- * A silence snapped outward to the 0.1 s grid makes those spans wider, and on a real episode
- * one silencing pass and its undo added 51 breaks. A word in the span that the edit did not
+ * On a real episode (with silences then snapped outward to a 0.1 s grid, which widened the
+ * spans) one silencing pass and its undo added 51 breaks. A word in the span that the edit did not
  * change, beside the same neighbour as before, keeps its stored trailing.
  */
 import { describe, it, expect } from "vitest";
-import { fullRebuild, scenario } from "./stored-breaks-fixture.js";
+import { fullRebuild, rebuildSpanStart, scenario } from "./stored-breaks-fixture.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -47,12 +47,17 @@ function undo(start: ResolvedProject, rows: ManualEntry[]): ResolvedProject {
 
 describe("silence then undo on a project whose stored text lacks a track's paragraph break", () => {
   it("stored sequence text and every composition's text come back byte for byte", () => {
-    const { p0, ti, w, spec } = scenario();
+    const { p0, ti, w, x, spec } = scenario();
     // the setup: the track has the break, the stored combined text does not, a full rebuild would
-    expect(p0.tracks[ti].formattedWords.find((x) => x.startTime === w.startTime)?.trailing).toBe("\n");
+    expect(p0.tracks[ti].formattedWords.find((v) => v.startTime === w.startTime)?.trailing).toBe("\n");
     expect(seqText(p0)).not.toBe(seqText(fullRebuild(p0)));
+    // the partial rebuild around the silenced word reaches the word with the break
+    expect(rebuildSpanStart(x)).toBeLessThanOrEqual((w.startTime + w.endTime) / 2);
 
     const { edits } = buildTrackRedactBatchEdits(p0, [spec]);
+    // the silence is laid exactly over the word (no snap): its spacer is the word's length
+    const spacer = edits.flatMap((e) => (e.type === "replaceTau" ? e.newTaus ?? [] : [])).find((n) => !n.mediaRefId);
+    expect(Math.abs((spacer?.duration ?? 0) - (x.endTime - x.startTime))).toBeLessThan(1e-9);
     const rows = manualEntriesForEdits(p0, edits, { op: "remove-continuers" });
     const p1 = applyEdits(p0, edits, { share: true });
     expect(seqText(p1)).not.toBe(seqText(p0)); // the silenced word left the combined text

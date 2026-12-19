@@ -1,6 +1,6 @@
 /**
  * undo-continuers-exact.test.ts — remove-continuers, through ITS OWN builder
- * (lib/remove-continuers-edits.ts: gain-0 spacers on the grid, cuts snapped outward, its own
+ * (lib/remove-continuers-edits.ts: gain-0 spacers widened to the silence around the word, its own
  * replaceTau and partial rebuild), then undo, on the fixture whose stored sequence text is not
  * what a full rebuild would write (stored-breaks-fixture.ts). Is the document as it was: track
  * clips to the bit (ids, offsets, durations, gain, speed, text), stored sequence text and every

@@ -413,6 +413,17 @@ export function appRollupForSequence(
   return asSeqWords(out); // the roll-up: track words → sequence words
 }
 
+/** A sequence rolled up from its tracks' clips and recordings: each track paired
+ *  (formattedWordsForTrack), then the roll-up (formattedWordsForSequence). */
+export function rollUpTracks(tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[]): SeqWord[] {
+  return formattedWordsForSequence(tracks.map((t) => ({
+    formattedWords: formattedWordsForTrack(t.taus, t.alignment),
+    taus: t.taus,
+    energies: t.energies,
+    alignment: t.alignment,
+  })));
+}
+
 /** The merge's per-track input (module 157283 `de`): words + placeholders and energies, in sequence time. */
 export function appRollupInputs(
   tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[],

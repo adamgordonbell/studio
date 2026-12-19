@@ -37,7 +37,7 @@ export function resetWorkCounters(): void {
 
 import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment, activeWordsInRange } from "../refresh-composition.js";
-import { formattedWordsForTrack, formattedWordsForSequence } from "../resolve-formatted-words.js";
+import { formattedWordsForTrack, rollUpTracks } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords } from "../text/formatted-word.js";
 import { sliceFormattedWords, formattedWordsForTau, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { eachEffect } from "../effects.js";
@@ -1913,17 +1913,11 @@ function cascadeTrackEdit(project: ResolvedProject, trackMediaRefId: string): vo
     // The track taus have already been spliced (spacers added) but
     // seq.formattedWords is stale — computed before the splice.
     // Without this, formattedWordsForTau slices at wrong times.
-    const freshSeqWords = formattedWordsForSequence(
-      seq.tracks.map((t) => ({
-        formattedWords: formattedWordsForTrack(
-          t.scene.timeline.superTau.taus,
-          t.alignment,
-        ),
-        taus: t.scene.timeline.superTau.taus,
-        energies: t.mediaRef.audio?.energies,
-        alignment: t.alignment,
-      })),
-    );
+    const freshSeqWords = rollUpTracks(seq.tracks.map((t) => ({
+      taus: t.scene.timeline.superTau.taus,
+      alignment: t.alignment,
+      energies: t.mediaRef.audio?.energies,
+    })));
 
     // 3. Refresh composition text — only taus referencing this sequence.
     // Build per-tau formattedWords from sequence words + composition tau text,

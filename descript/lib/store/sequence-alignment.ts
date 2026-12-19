@@ -19,7 +19,7 @@
 
 import { current, isDraft } from "immer";
 import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord, AudioEnergies, Tau, DescriptDocument } from "../types.js";
-import { formattedWordsForTrack, formattedWordsForSequence, remapToSequenceTime } from "../resolve-formatted-words.js";
+import { formattedWordsForTrack, rollUpTracks, remapToSequenceTime } from "../resolve-formatted-words.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { resolveAll, outEnd, type Slot } from "../coordinate-clock.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
@@ -368,18 +368,11 @@ export function rebuildSequenceFromTracks(
     ? opts.formattedWordsFrom.mediaLibrary?.mediaRefs?.find((r) => r.id === seq.mediaRef.id)?.voiceover?.metadata?.alignment
     : undefined;
 
-  const merged = formattedWordsForSequence(
-    (reads ?? seq.tracks.map((t) => ({
-      taus: t.scene.timeline.superTau.taus,
-      alignment: t.alignment,
-      energies: t.mediaRef.audio?.energies,
-    }))).map((r) => ({
-      formattedWords: formattedWordsForTrack(r.taus, r.alignment),
-      taus: r.taus,
-      energies: r.energies,
-      alignment: r.alignment,
-    })),
-  );
+  const merged = rollUpTracks(reads ?? seq.tracks.map((t) => ({
+    taus: t.scene.timeline.superTau.taus,
+    alignment: t.alignment,
+    energies: t.mediaRef.audio?.energies,
+  })));
   const out = opts.base ? spliceRebuild(opts.base, merged, trackWordsInSeqTime(seq, reads), opts.spans) : merged;
   writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevAlignment });
   return out;

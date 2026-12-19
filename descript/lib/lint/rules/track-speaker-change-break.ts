@@ -60,7 +60,7 @@ import { setTrackWordsEdit, type Edit } from "../../store/types.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence, ResolvedTrack, Tau } from "../../types.js";
 import type { SeqRefId, TrackRefId } from "../../id-types.js";
 import type { TrackWord } from "../../text-layer.js";
-import { appRollupInputs, formattedWordsForSequence, formattedWordsForTrack } from "../../resolve-formatted-words.js";
+import { appRollupInputs, rollUpTracks, formattedWordsForTrack } from "../../resolve-formatted-words.js";
 import { resolvedAlignmentForTrack, activeWordsInRange } from "../../refresh-composition.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
@@ -146,7 +146,7 @@ export function scanSpeakerChangeBreaks(project: ResolvedProject): TrackBreakSca
     if (seq.tracks.length < 2) continue;
     const reads = seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies }));
     // the roll-up a rebuild runs (rebuildSequenceFromTracks)
-    const rolled = formattedWordsForSequence(reads.map((r, i) => ({ ...r, formattedWords: seq.tracks[i].formattedWords })));
+    const rolled = rollUpTracks(reads);
     // which track each rolled-up word came from, and its word as the clip's text has it
     const origin = new Map<string, { track: number; fw: FormattedWord } | null>();
     appRollupInputs(reads).forEach((inp, ti) => {

@@ -58,7 +58,7 @@ export interface RollupComparison {
   stretches: number;
   /** separators that differ, on the words both texts have side by side */
   separators: number;
-  /** the first few differing word stretches */
+  /** the first few differing word stretches (or, when no word differs, separators) */
   places: DifferingPlace[];
   /** the comparison could not be made (the stored text is not its words rendered, …) */
   error?: string;
@@ -80,8 +80,14 @@ export function compareWithRollup(project: ResolvedProject): RollupComparison[] 
         stored: said(st.from),
         ours: said(st.to),
       }));
-      const separators = sequenceBreakChanges(seq).changes.length;
-      return { sequence, equal: stats.stretches === 0 && separators === 0, stretches: stats.stretches, separators, places };
+      const seps = sequenceBreakChanges(seq).changes;
+      // with no word stretch to show, the first few separators that differ
+      if (places.length === 0) {
+        const bare = (k: string) => k.split("|")[0];
+        const show = (t: string) => JSON.stringify(t);
+        for (const c of seps.slice(0, PLACES)) places.push({ at: c.seqStart, stored: `${bare(c.at)}${show(c.from)}${bare(c.next)}`, ours: `${bare(c.at)}${show(c.to)}${bare(c.next)}` });
+      }
+      return { sequence, equal: stats.stretches === 0 && seps.length === 0, stretches: stats.stretches, separators: seps.length, places };
     } catch (e) {
       return { sequence, equal: false, stretches: 0, separators: 0, places: [], error: (e as Error).message };
     }

@@ -35,6 +35,12 @@ export interface RollWord {
   userCorrection?: boolean;
   /** Tagged bleed: never picked. */
   bleed?: boolean;
+  /** The clip the word (or placeholder) belongs to — any key unique per track clip. For appJoinRule. */
+  clip?: string;
+  /** A real word's index among its clip's words. For appJoinRule. */
+  pos?: number;
+  /** A real word's spacing in its clip's text before the clip's next word. For appJoinRule. */
+  sep?: string;
 }
 
 export interface RollTrack<W extends RollWord> {
@@ -228,5 +234,45 @@ export function appRollup<W extends RollWord>(
       lastRealEnd = r.item.endTime;
     }
   }
+  return out;
+}
+
+/**
+ * The separator after each kept word, by the app's join rule (Feb-2026 build, chunk 5007 module
+ * 28372: `I` builds runs at lines 432-467, `g` joins them at 658-673). `steps` is every step of
+ * the merge in order, placeholders included (appRollup's `trace`).
+ *
+ * A run is consecutive steps from one clip whose real words follow each other in the clip; a
+ * step from another clip (a placeholder of another track included), or a word of the clip
+ * skipped by the merge, ends it. Inside a run the clip's own text separates the words (its
+ * inner "\n" kept). Between runs: " " when the run continues the clip of the previous run that
+ * kept words, else "\n" — a different clip, of any track and any speaker, including the next
+ * clip of the same track. A run that kept no words is not the previous run.
+ *
+ * Returns one separator per real step, in order; the last is "".
+ *
+ * NOT what our roll-up writes (ourSeparator in lib/resolve-formatted-words.ts): kept to compare
+ * against the app's text (test/app-breaks.test.ts). Ours differs
+ * on purpose in two cases: a clip change on one track (ours: the clip's own spacing, the
+ * sentence runs on) and an interrupted run (ours: the track's own break kept).
+ */
+export function appJoinRule(steps: readonly RollWord[]): string[] {
+  const out: string[] = [];
+  let prevStep: RollWord | undefined;
+  let lastPos: number | undefined;
+  let run = 0;
+  let prevReal: { run: number; clip?: string; sep: string } | undefined;
+  for (const st of steps) {
+    if (prevStep && (st.clip !== prevStep.clip || (!st.placeholder && lastPos !== undefined && st.pos !== undefined && st.pos !== lastPos + 1))) {
+      run++;
+      lastPos = undefined;
+    }
+    prevStep = st;
+    if (st.placeholder) continue;
+    if (prevReal) out.push(prevReal.run === run ? (prevReal.sep || " ") : prevReal.clip === st.clip ? " " : "\n");
+    prevReal = { run, clip: st.clip, sep: st.sep ?? " " };
+    lastPos = st.pos;
+  }
+  if (prevReal) out.push("");
   return out;
 }

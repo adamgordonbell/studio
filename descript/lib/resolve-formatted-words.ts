@@ -418,16 +418,26 @@ export type SeqRollWord = RollWord & { fw?: FormattedWord };
  */
 export function appRollupForSequence(
   tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[],
+  /** Filled with each kept word's clip, `<track index>:<clip id>` (lib/sequence-breaks.ts). */
+  clipsOut?: string[],
 ): SeqWord[] {
   const picks = appRollup(appRollupInputs(tracks), { hz: ROLLUP_HZ, keepSoloWords: rollupMode() === "keep" });
+  if (clipsOut) for (const { word } of picks) clipsOut.push(word.clip ?? "");
   const out: FormattedWord[] = picks.map(({ word }) => ({ ...word.fw!, startTime: word.startTime, endTime: word.endTime }));
-  for (let i = 0; i < out.length; i++) {
-    const next = out[i + 1];
-    if (!next) { out[i].trailing = ""; break; }
-    if (out[i].speaker?.speakerId && next.speaker?.speakerId && out[i].speaker!.speakerId !== next.speaker.speakerId) out[i].trailing = "\n";
-    else if (out[i].trailing === "") out[i].trailing = " ";
-  }
+  for (let i = 0; i < out.length; i++) out[i].trailing = ourSeparator(out[i], out[i + 1]);
   return asSeqWords(out); // the roll-up: track words → sequence words
+}
+
+/** Our separator after a rolled-up word (`next` the next rolled-up word): "\n" at a speaker
+ *  change, else the track's own spacing after the word ("" → " "), "" after the last word.
+ *  Deliberately not the app's join rule (appJoinRule, lib/text/app-rollup.ts): a cut on a
+ *  speaker's own track runs the sentence on, and the speaker's own paragraph break stays where
+ *  another track's silent placeholder interrupts the run (docs/document-format.md "Paragraph
+ *  breaks"). */
+export function ourSeparator(w: FormattedWord, next: FormattedWord | undefined): string {
+  if (!next) return "";
+  if (w.speaker?.speakerId && next.speaker?.speakerId && w.speaker.speakerId !== next.speaker.speakerId) return "\n";
+  return w.trailing === "" ? " " : w.trailing;
 }
 
 /** A sequence rolled up from its tracks' clips and recordings: each track paired
@@ -445,7 +455,7 @@ export function rollUpTracks(tracks: { taus: Tau[]; alignment: RawWord[]; energi
 export function appRollupInputs(
   tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[],
 ): { alignment: SeqRollWord[]; energies?: Uint16Array }[] {
-  return tracks.map((t) => {
+  return tracks.map((t, ti) => {
     const resolved = resolvedAlignmentForTrack(t.taus, t.alignment);
     const rms = t.energies ? decodeRms(t.energies) : null;
     const lens = t.taus.map((tau) => Math.trunc((tau.audioSegment?.duration ?? 0) * ROLLUP_HZ));
@@ -464,13 +474,14 @@ export function appRollupInputs(
         // sequence on each re-roll (2026-10-29).
         const paired = pairClip(tau.text.string, activeWordsInRange(resolved, seg.offset, seg.offset + dur)).words;
         const toSeq = (w: SeqRollWord): SeqRollWord => ({ ...w, startTime: Math.max(w.startTime - seg.offset + m, m), endTime: Math.min(w.endTime - seg.offset + m, end) });
-        const ph = (s: number): SeqRollWord => toSeq({ word: "<PLACEHOLDER>", startTime: s, endTime: s + PLACEHOLDER_STEP, placeholder: true });
+        const clip = `${ti}:${tau.id}`;
+        const ph = (s: number): SeqRollWord => toSeq({ word: "<PLACEHOLDER>", startTime: s, endTime: s + PLACEHOLDER_STEP, placeholder: true, clip });
         let at: number = seg.offset;
-        for (const fw of paired) {
+        paired.forEach((fw, pos) => {
           for (let e: number = at; e + PLACEHOLDER_STEP < fw.startTime; e += PLACEHOLDER_STEP) words.push(ph(e));
-          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw }));
+          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw, clip, pos, sep: fw.trailing }));
           at = fw.endTime;
-        }
+        });
         for (; at + PLACEHOLDER_STEP < seg.offset + dur; at += PLACEHOLDER_STEP) words.push(ph(at));
         if (energies && rms) {
           const n = Math.trunc(seg.offset * ROLLUP_HZ);

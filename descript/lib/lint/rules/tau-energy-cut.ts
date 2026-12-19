@@ -236,6 +236,43 @@ export const tauEnergyCutRule = defineRule({
       return played.some((p) => p.ref === refId && p.s0 <= q0 + 0.02 && q1 <= p.s1 + 0.02 && p.words.has(word));
     };
 
+    // A word the sequence's own text carries, as this track's speaker's word, is speech: the
+    // sequence's full-span composition plays it, and a redact (track-wide) would take it out of
+    // the sequence. Energy alone cannot tell it from a bleed at a cut face: a cut that ends on
+    // the next speaker's first word, or one that stops a speaker before their next word while
+    // their voice on the other microphone reads as a "voiced" kept track, both look like a
+    // dirty track over a clean one (observed: an automatic run took the first word of one
+    // speaker's sentence and a word from the middle of the other's). Unless another track has
+    // the same word at the same time: then this copy is a duplicate the sequence can keep from
+    // there, and a redact is what it needs.
+    const seqWordsCache = new Map<string, { startTime: number; bare?: string; speaker?: { speakerId?: string } }[]>();
+    const sequenceWords = (refId: string) => {
+      let ws = seqWordsCache.get(refId);
+      if (!ws) seqWordsCache.set(refId, (ws = project.sequences.find((s) => s.mediaRef.id === refId)?.formattedWords ?? []));
+      return ws;
+    };
+    const CARRIED_S = 0.05; // the same word: start times this close on the sequence clock
+    const TWIN_S = 0.3; // a duplicate on another microphone: the same word this close
+    const carriedBySequence = (tr: TrackEnergy, w: { t: TrackT; w: string }, refId: string): boolean => {
+      const q = trackToSeq(requireClock(clocks, tr.name, "tau-energy-cut"), w.t);
+      const word = plainWord(w.w);
+      if (q == null || !word) return false;
+      const carried = sequenceWords(refId).some(
+        (x) => x.speaker?.speakerId === tr.speakerId && Math.abs(x.startTime - q) < CARRIED_S && plainWord(x.bare ?? "") === word,
+      );
+      if (!carried) return false;
+      const twin = tracksFor(refId).some((o) => {
+        if (o === tr) return false;
+        const clock = requireClock(clocks, o.name, "tau-energy-cut");
+        return o.words.some((x) => {
+          if (plainWord(x.w) !== word) return false;
+          const qx = trackToSeq(clock, x.t);
+          return qx != null && Math.abs(qx - q) < TWIN_S;
+        });
+      });
+      return !twin;
+    };
+
     // Evaluate one cut face at source time `t`. PER TRACK: the edge (min over the
     // kept-side window) is clean (a trough — the snap landed on this track's word
     // boundary) or dirty (loud — sliced mid-word). The loudest dirty track is the
@@ -278,7 +315,7 @@ export const tauEnergyCutRule = defineRule({
       const ownWord =
         !!worst.w &&
         ((edgeWord !== undefined && plainWord(worst.w.w) === edgeWord) || (seqClock && keptElsewhere(worst.tr, worst.w, refId)));
-      if (kept && !ownWord) return { tr: worst.tr, cutDb: worst.edgeDb, cls: "redact-other", isRedact: true, wStart, wEnd, dipS: undefined };
+      if (kept && !ownWord && !(seqClock && worst.w && carriedBySequence(worst.tr, worst.w, refId))) return { tr: worst.tr, cutDb: worst.edgeDb, cls: "redact-other", isRedact: true, wStart, wEnd, dipS: undefined };
       const dist = dipDist(worst.tr, worst.st!, dir);
       return { tr: worst.tr, cutDb: worst.edgeDb, cls: classify(dist), isRedact: false, wStart, wEnd, dipS: dist < 0 ? undefined : dist };
     };

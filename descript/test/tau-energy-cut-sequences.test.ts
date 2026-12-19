@@ -163,3 +163,26 @@ describe("tau-energy-cut — a sliced word another clip of the edit plays whole 
     expect(rows([whole("adam said so")])).toEqual([true, true]);
   });
 });
+
+describe("tau-energy-cut — a sliced word the sequence's text carries is speech, not a bleed", () => {
+  // The real-bleed audio again: gwyn's word [21, 25] is sliced at both faces of INT@22 while
+  // adam cuts clean and is voiced. If the sequence's own text has that word as gwyn's, the
+  // sequence plays it, and a redact (track-wide) would take it out of the sequence: a cut that
+  // stops on the next speaker's first word looks exactly like this.
+  const seq = PROJECT.sequences[0] as unknown as { formattedWords?: unknown[] };
+  const rows = (tracks: TrackEnergy[]) => {
+    seq.formattedWords = [{ bare: "gwyn", formatted: "Gwyn", startTime: 21, endTime: 25, speaker: { speakerId: "gwyn" } }];
+    try {
+      return runRule(tauEnergyCutRule, DOC, { tracks }).map((i) => (i.data as { redact: boolean }).redact);
+    } finally {
+      delete seq.formattedWords;
+    }
+  };
+  it("carried by the sequence as that speaker's word: not offered for redaction", () => {
+    expect(rows([adam, gwyn, narr])).toEqual([false, false]);
+  });
+  it("the other track has the same word at the same time: this copy is a duplicate, still a bleed", () => {
+    const twin: TrackEnergy = { ...adam, words: [...trackWords([{ t: 21.1, e: 21.5, w: "gwyn" }]), ...adam.words].sort((a, b) => a.t - b.t) };
+    expect(rows([twin, gwyn, narr])).toEqual([true, true]);
+  });
+});

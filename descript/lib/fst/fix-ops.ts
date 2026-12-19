@@ -226,6 +226,16 @@ export const FIX_OPS: readonly FixOp[] = [
     shiftsTime: false,
     note: "separators of the stored sequence text (and the composition text citing them) set to our roll-up's, words untouched; the row's inverse holds the old separators by word, so revert puts them back exactly (test/reset-sequence-breaks.test.ts). Not auto: run by name, after the app re-rolled the text (lint seq-breaks-not-ours)",
   },
+  {
+    name: "adopt-rollup",
+    source: "edit",
+    writes: ["sequence", "composition"],
+    rebuild: "full",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "a full rebuild of one sequence's text under our current roll-up rule (lib/resolve-formatted-words.ts ROLLUP_VERSION), words and all; the composition text citing it follows. Its commit note carries `rollup-<version>` (lib/episode/rollup-version.ts reads it), and that note is an undo barrier: no row records the words it re-picked. Not auto: run by name, deliberately, once per rule change",
+  },
 
   // ── lint fixes (`lint --fix`; rows are recorded under op "lint-fix", one batch for every rule,
   //    except an opt-in rule's, which is its own run under `lint:<rule>`: lint/index.ts planFixRuns) ──
@@ -398,9 +408,10 @@ export const rewritesStoredText = (op: FixOp): boolean => op.rebuild === "full" 
  * re-derives or replaces stored sequence text at places no action-log row records. The words
  * such a commit flipped stay flipped when the earlier fix is undone, because an undo re-merges
  * only its own spans. `seq-rewrite` is what `lint --fix` adds to its note when a fixed rule
- * is one of the table's `rewritesStoredText` rows.
+ * is one of the table's `rewritesStoredText` rows; `rollup-2` is what `adopt-rollup` writes
+ * (`rollup-<ROLLUP_VERSION>`: a later rule adds its own word here).
  */
-export const SEQUENCE_REWRITE_NOTES: readonly string[] = ["restore-alignment", "replace-sequence-transcript", "carry-transcript", "repair-timings", "seq-rewrite"];
+export const SEQUENCE_REWRITE_NOTES: readonly string[] = ["restore-alignment", "replace-sequence-transcript", "carry-transcript", "repair-timings", "seq-rewrite", "rollup-2"];
 
 /**
  * Lint rules whose count must not rise in a fix run, whatever their severity: a rise means the

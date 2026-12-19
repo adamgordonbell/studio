@@ -11,12 +11,15 @@
  * alignment stay exactly as they are (no re-merge, unlike a rebuild), and composition text citing
  * the sequence gets the same change where it has the stored separator there. It is its own
  * inverse, so `revert` undoes it exactly from the row's stored inverse.
+ *
+ * `adopt-rollup` is the other way: a full rebuild, words and all, under our current roll-up rule,
+ * recorded as that rule's version in the commit note (an undo barrier).
  */
 import type { ResolvedProject, ResolvedSequence } from "./types.js";
 import type { Edit, SequenceBreak } from "./store/types.js";
 import type { SeqRefId } from "./id-types.js";
 import { sequenceLabel } from "./doc-helpers.js";
-import { appRollupForSequence } from "./resolve-formatted-words.js";
+import { appRollupForSequence, ROLLUP_VERSION } from "./resolve-formatted-words.js";
 import { storedWordKey } from "./store/sequence-alignment.js";
 import { compClipWords } from "./comp-words.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
@@ -221,4 +224,32 @@ export function computeResetBreakEdits(
   if (changes.length === 0) return { edits: [], stats };
   const breaks = changes.map(({ at, next, from, to }) => ({ at, next, from, to }));
   return { edits: [{ type: "setSequenceBreaks", sequenceMediaRefId: seq.mediaRef.id as SeqRefId, breaks }], stats };
+}
+
+export interface AdoptRollupStats {
+  sequence: string;
+  /** the rule the rebuild writes (ROLLUP_VERSION) */
+  version: number;
+  /** what the stored text differs from it by, before: word picks and separators */
+  words: WordPickDiff;
+  separators: number;
+}
+
+/** The `adopt-rollup` batch: a full rebuild of one sequence's text under our current roll-up
+ *  rule (lib/resolve-formatted-words.ts ROLLUP_VERSION). Words, times and separators all become
+ *  ours; compositions citing the sequence follow (a full rebuild's cascade). Its commit note
+ *  (`rollup-<version>`) is what records the version (lib/episode/rollup-version.ts). */
+export function computeAdoptRollupEdits(
+  project: ResolvedProject,
+  opts: { sequenceName?: string } = {},
+): { edits: Extract<Edit, { type: "rebuildSequenceAlignment" }>[]; stats: AdoptRollupStats } {
+  const withTracks = project.sequences.filter((s) => s.tracks.length > 0);
+  const q = opts.sequenceName?.toLowerCase();
+  const seq = q ? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q)) : withTracks[0];
+  if (!seq) throw new Error(q ? `no sequence with tracks matching "${opts.sequenceName}"` : "no sequence with tracks");
+  const { changes, words } = sequenceBreakChanges(seq);
+  return {
+    edits: [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id as SeqRefId, full: true }],
+    stats: { sequence: sequenceLabel(seq), version: ROLLUP_VERSION, words, separators: changes.length },
+  };
 }

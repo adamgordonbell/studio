@@ -52,6 +52,9 @@ const KEPT = [
   "replace-sequence-transcript", "carry-transcript", "repair-timings", "restore-alignment", "rename-voices",
   // `lint --fix` adds it beside lint-fix when a fix re-merged stored sequence text (lib/fst/fix-ops.ts)
   "seq-rewrite",
+  // `adopt-rollup`: a full rebuild of the sequence text under our current roll-up rule
+  // (lib/episode/rollup-version.ts); a composition it changed only had its text re-cited
+  "rollup-2",
   // audio ↔ video: stamps dimensions and picture layers, changes no clip; build fills the layers itself
   "set-video",
   "fst:spread", "fst:redact", "fst:silence-range", "revert:sequence",

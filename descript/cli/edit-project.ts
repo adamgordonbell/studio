@@ -45,6 +45,9 @@
  *   resolve-slivers             Absorb / delete / dismiss trim-residue slivers (lib/fst/sliver-plan.ts)
  *   reset-sequence-breaks       Put our paragraph breaks back in the stored sequence text, words kept
  *                               (--sequence <name>, --range m:ss-m:ss; lib/sequence-breaks.ts)
+ *   adopt-rollup                Rebuild the whole sequence text under our current roll-up rule and
+ *                               record its version in the commit (--sequence <name>; an undo barrier;
+ *                               docs/app-rollup.md "Versions")
  *
  * Transcript cleaning (fillers, retakes, paragraphs) happens outside the program:
  * dump the markdown, clean it externally, lift back with replace-sequence-transcript
@@ -101,7 +104,9 @@ import { followEpisode } from "../lib/episode/follow.js";
 import { dataTomlForProject } from "../lib/episode/pointers.js";
 import type { ResolvedProject, RemoveContinuersStats } from "../lib/types.js";
 import type { ApplyEffectsStats } from "../lib/apply-effects-edits.js";
-import { computeResetBreakEdits, describeWordPicks, type ResetBreaksStats } from "../lib/sequence-breaks.js";
+import { computeAdoptRollupEdits, computeResetBreakEdits, describeWordPicks, type AdoptRollupStats, type ResetBreaksStats } from "../lib/sequence-breaks.js";
+import { rollupNoteOp } from "../lib/episode/rollup-version.js";
+import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
 import { parseSpan } from "../lib/patch-word-edits.js";
 import type { TrimStats } from "../lib/trim-silence.js";
 import type { SpeedSilenceStats } from "../lib/speed-silence.js";
@@ -109,7 +114,7 @@ import type { CreateCompositionStats } from "../lib/create-composition-edits.js"
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
-export type OperationName = "remove-continuers" | "remove-fillers" | "silence-fillers" | "redact-bleeds" | "spread-crosstalk" | "spread-tight-seam" | "apply-strikes" | "apply-effects" | "silence" | "create-composition" | "merge-contiguous" | "resolve-slivers" | "reset-sequence-breaks";
+export type OperationName = "remove-continuers" | "remove-fillers" | "silence-fillers" | "redact-bleeds" | "spread-crosstalk" | "spread-tight-seam" | "apply-strikes" | "apply-effects" | "silence" | "create-composition" | "merge-contiguous" | "resolve-slivers" | "reset-sequence-breaks" | "adopt-rollup";
 
 /** Stats for the batch crosstalk auto-resolve (spread-crosstalk). */
 interface SpreadCrosstalkStats {
@@ -178,7 +183,7 @@ function printSpreadBatchStats(stats: SpreadCrosstalkStats, noun: { rows: string
   }
 }
 
-export type OperationStats = RemoveContinuersStats | RemoveFillersStats | SilenceFillersStats | RedactBleedsStats | SpreadCrosstalkStats | ApplyStrikesStats | ApplyEffectsStats | TrimStats | SpeedSilenceStats | CreateCompositionStats | MergeContiguousStats | ResolveSliversStats | ResetBreaksStats;
+export type OperationStats = RemoveContinuersStats | RemoveFillersStats | SilenceFillersStats | RedactBleedsStats | SpreadCrosstalkStats | ApplyStrikesStats | ApplyEffectsStats | TrimStats | SpeedSilenceStats | CreateCompositionStats | MergeContiguousStats | ResolveSliversStats | ResetBreaksStats | AdoptRollupStats;
 
 export interface Operation<S extends OperationStats> {
   description: string;
@@ -204,7 +209,7 @@ export interface Operation<S extends OperationStats> {
 // about and every downstream lint has fewer rows that are really the same place twice.
 // slivers before merge, because absorbing removes a clip and can leave the two survivors
 // contiguous — merge then collapses them. The reverse order leaves that pair uncollapsed.
-export const PIPELINE_ORDER: OperationName[] = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "silence-fillers", "redact-bleeds", "apply-effects", "silence", "reset-sequence-breaks"];
+export const PIPELINE_ORDER: OperationName[] = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "silence-fillers", "redact-bleeds", "apply-effects", "silence", "reset-sequence-breaks", "adopt-rollup"];
 
 interface OperationMap {
   "silence": Operation<TrimStats | SpeedSilenceStats>;
@@ -220,6 +225,7 @@ interface OperationMap {
   "merge-contiguous": Operation<MergeContiguousStats>;
   "resolve-slivers": Operation<ResolveSliversStats>;
   "reset-sequence-breaks": Operation<ResetBreaksStats>;
+  "adopt-rollup": Operation<AdoptRollupStats>;
 }
 
 /** Look up an operation by name, returning a type-erased handle safe for dynamic dispatch. */
@@ -584,6 +590,27 @@ export const OPERATIONS: OperationMap = {
       }
     },
   },
+  "adopt-rollup": {
+    description: "Rebuild the whole sequence text (words, times, separators) under our current roll-up rule; the commit records the rule's version (an undo barrier)",
+    run: async (project, options) => {
+      const { edits, stats } = computeAdoptRollupEdits(project, { sequenceName: options.sequence as string | undefined });
+      const updated = applyEdits(project, edits, { share: true });
+      return { doc: updated.doc, stats, edits };
+    },
+    nameSuffix: " (roll-up adopted)",
+    // A commit needs a change: when the stored text already is what the rule writes, there is
+    // nothing to post, and so no note to record the version by.
+    hasChanges: (stats) => stats.words.places > 0 || stats.separators > 0,
+    printStats: (stats) => {
+      console.log(`\nSequence "${stats.sequence}": rebuilt under roll-up rule ${stats.version}.`);
+      if (stats.words.places > 0 || stats.separators > 0) {
+        console.log(`   Against the stored text: ${describeWordPicks(stats.words)}; ${stats.separators} separator(s) differ.`);
+        console.log("   A full rebuild: an undo barrier (History rows from before it can no longer be undone exactly).");
+      } else {
+        console.log(`   The stored text already is what rule ${stats.version} writes: nothing to commit, so no version is recorded.`);
+      }
+    },
+  },
   "resolve-slivers": {
     description: "Resolve trim-residue slivers: absorb build gaps (length kept), delete orphan stubs, dismiss harmless silence",
     run: async (project, options) => {
@@ -933,7 +960,9 @@ async function main(): Promise<void> {
   const inStepBefore = episodeToml ? compositionsInStep(episodeToml, loadedProject.doc) : [];
   // The commit says which passes made it and which composition they were aimed at: that note
   // in the project's own log is what later tells a rebuild whether it is safe (lib/episode/stage.ts).
-  await store.save(projectId, project, { force, note: { ops: sortedOps } });
+  // adopt-rollup's word in the note is the rule's version, which is what lib/episode/rollup-version.ts reads
+  const noteOps = sortedOps.map((o) => (o === "adopt-rollup" ? rollupNoteOp(ROLLUP_VERSION) : o));
+  await store.save(projectId, project, { force, note: { ops: noteOps } });
 
   // The save committed — now durably log the removals so they appear in FST History
   // (revertible/jumpable like an interactive redact). Best-effort: never fail here.

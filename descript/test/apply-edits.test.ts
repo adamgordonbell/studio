@@ -569,7 +569,9 @@ describe("applyEdits", () => {
         },
       ]);
       const texts = result.tracks[0].scene.timeline.superTau.taus.map((t) => t.text.string);
-      expect(texts).toEqual(["hello world\n", "\n", "foo bar\n"]);
+      // The piece that ends mid-clip ends with a space, not a paragraph break: only the piece
+      // that ends where the clip ended ends its paragraph (test/split-drifted-clip-rejoin.test.ts).
+      expect(texts).toEqual(["hello world ", "\n", "foo bar\n"]);
       // And the pieces now pair, so the track's words are back.
       expect(result.tracks[0].formattedWords.map((w) => w.bare)).toEqual(["hello", "world", "foo", "bar"]);
     });

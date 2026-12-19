@@ -1664,10 +1664,11 @@ function rawAlignmentFor(project: ResolvedProject, tau: Tau): AlignmentWord[] {
 
 /** Plain text for a media span straight from the raw alignment: the words Descript's own
  *  pairing (`lJ`) expects to find there, so the piece pairs even though no formatted word
- *  covered it. "\n" only when the span truly holds no words. */
-function rawTextForSpan(rawAlignment: AlignmentWord[], offset: number, duration: number): string {
+ *  covered it. "\n" only when the span truly holds no words. A piece that ends mid-clip
+ *  (`endsClip` false) ends with a space, not a paragraph break (see carveMediaText). */
+function rawTextForSpan(rawAlignment: AlignmentWord[], offset: number, duration: number, endsClip = true): string {
   const words = activeWordsInRange(rawAlignment, offset, offset + duration);
-  return words.length > 0 ? words.map((w) => w.word).join(" ") + "\n" : "\n";
+  return words.length > 0 ? words.map((w) => w.word).join(" ") + (endsClip ? "\n" : " ") : "\n";
 }
 
 /** The span's words as the raw alignment has them, each one's formatted twin from `sliced`
@@ -1697,7 +1698,9 @@ function carveMediaText(
   // No formatted words at all for this ref: carve from the raw alignment rather than
   // writing "\n" onto audio that has words (that text drifts — Descript's `lJ` pairs
   // each scene tau against the raw alignment, and a "\n" over 186 words fails it).
-  if (containerWords.length === 0) return specs.map((spec) => rawTextForSpan(rawAlignment, spec.offset ?? 0, spec.duration ?? 0));
+  // Only the piece that ends where the clip ended ends its paragraph (see the drift fallback).
+  const endsClip = (off: number, dur: number): boolean => off + dur >= seg.offset + seg.duration - 1e-6;
+  if (containerWords.length === 0) return specs.map((spec) => rawTextForSpan(rawAlignment, spec.offset ?? 0, spec.duration ?? 0, endsClip(spec.offset ?? 0, spec.duration ?? 0)));
 
   // text-layer: undecided — carveText carves composition AND track-scene taus, and
   // containerWords is whatever words the caller holds for the ref; the result is
@@ -1719,8 +1722,13 @@ function carveMediaText(
       const off = spec.offset ?? 0;
       const dur = spec.duration ?? 0;
       const s = fillFromRaw(sliced.length > 0 ? sliceFormattedWords(sliced, off, dur) : [], rawAlignment, off, dur);
-      // A clip's text ends its paragraph; the slice's own trailing is whatever sat mid-stream.
-      return s.length > 0 ? renderFormattedWords(s).replace(/\s+$/, "") + "\n" : rawTextForSpan(rawAlignment, off, dur);
+      const last = endsClip(off, dur);
+      if (s.length === 0) return rawTextForSpan(rawAlignment, off, dur, last);
+      // The piece that ends where the clip ended ends its paragraph, as the clip's text did. A
+      // piece that ends mid-clip keeps the slice's own spacing, as the paired path below does:
+      // forcing "\n" there wrote a paragraph break mid-sentence, which a later re-join of the
+      // pieces (rejoinRestoredEdits joins texts end to end) kept for good.
+      return last ? renderFormattedWords(s).replace(/\s+$/, "") + "\n" : renderFormattedWords(s);
     });
   }
 

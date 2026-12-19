@@ -120,7 +120,7 @@ export function computeRevert(project: ResolvedProject, entry: ActionEntry): Rev
   // the stored trailing the silence lanes recorded, for the rebuild to put back
   const pins: { track: string; p: StoredTrailing }[] = [];
   const arounds: { track: string; a: StoredAround }[] = [];
-  for (const rawLane of lanes) {
+  for (const rawLane of withRestoresMerged(lanes)) {
     if (rawLane.kind === "mute" || rawLane.kind === "unmute") continue; // pass 1
     const lane = rawLane.kind === "cut" ? refresh(rawLane) : rawLane;
     if (lane.kind === "cut") {
@@ -572,6 +572,33 @@ function mapSpacers(taus: Tau[], refId: string): SpacerSpan[] {
  * The comp path is multi-band for the same reason, via `buildCompCutBatchEdits` — undoing a
  * multi-band comp cut restores every band in ONE lane, so its redo has to re-cut them all.
  */
+/**
+ * The lanes with every `restore` lane on one ref (and one composition or track) folded into the
+ * first, its bands all together. An undo of a silence with many bands records one restore lane
+ * per band, all in the clip the undo joined back. Each lane's re-silence is built against the
+ * same live document, so a second lane's edit addressed the clip by the id the first had already
+ * split, and the redo laid its pieces out wrong (spans thousands of seconds long). One batch
+ * per ref splits the clip once, at every band.
+ */
+function withRestoresMerged(lanes: AppliedLane[]): AppliedLane[] {
+  const first = new Map<string, AppliedLane>();
+  const out: AppliedLane[] = [];
+  for (const l of lanes) {
+    if (l.kind !== "restore") { out.push(l); continue; }
+    const k = `${l.refId}|${l.comp ?? ""}|${l.track ?? ""}`;
+    const f = first.get(k);
+    if (!f) {
+      const copy = { ...l, bands: [...l.bands] };
+      first.set(k, copy);
+      out.push(copy);
+    } else {
+      f.bands.push(...l.bands);
+      f.bands.sort((a, b) => a[0] - b[0]);
+    }
+  }
+  return out;
+}
+
 function revertRestoreLane(
   project: ResolvedProject,
   lane: AppliedLane,

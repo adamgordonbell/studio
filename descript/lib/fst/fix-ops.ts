@@ -234,6 +234,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "a full rebuild of one sequence's text under our current roll-up rule (lib/resolve-formatted-words.ts ROLLUP_VERSION), words and all; the composition text citing it follows. Its commit note carries `rollup-<version>` (lib/episode/rollup-version.ts reads it), and that note is an undo barrier: no row records the words it re-picked. Not auto: run by name, deliberately, once per rule change",
   },
 

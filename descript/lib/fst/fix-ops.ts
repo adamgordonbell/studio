@@ -1,0 +1,353 @@
+/**
+ * fst/fix-ops.ts — every fix that could run without a person choosing each change, and what is
+ * known about undoing it. The one table: `descript fix-run` reads it to decide what it may run
+ * and in what order, `descript revert --op` and the self-check (run-check.ts) read it for what
+ * a later command did to the sequence text. docs/fix-runs.md explains the columns.
+ *
+ * A row is a FIX TYPE: an `edit` op (cli/edit-project.ts) or a lint rule's fix (`lint:<rule>`,
+ * what `lint --fix` would do for that rule). test/fix-ops.test.ts holds the table to the
+ * code: every edit op and every rule with a fix has a row, so a new one cannot be added
+ * without saying what is known about undoing it.
+ *
+ * `auto` (may run in an automatic run) needs `undoExact: "proven"`: a test that applies the
+ * fix to the fixture project, undoes it the way `descript revert` does, and gets the document
+ * back exactly (clips to the bit, the stored sequence text, every composition's text). An op
+ * whose undo nobody has proven may still be run by name (`fix-run --allow-unproven <op>`), and
+ * the run says the undo is not guaranteed.
+ */
+
+/** The parts of a project a fix writes (docs/document-format.md, "The four layers"). */
+export type Layer = "track-clips" | "track-text" | "sequence" | "composition";
+
+/**
+ * How the sequence's combined text is re-derived after the fix:
+ *   none     the fix does not touch the sequence text
+ *   partial  only the spans around words the fix changed are re-merged (the default rebuild)
+ *   spans    known spans are re-merged although no word there changed: stored words are
+ *            replaced by what a merge writes, at places no row records
+ *   full     the whole sequence is re-derived
+ * `spans` and `full` rewrite stored text outside anything the action log can undo: after one,
+ * an earlier fix's undo is no longer exact (`rewritesStoredText`).
+ */
+export type Rebuild = "none" | "partial" | "spans" | "full";
+
+/**
+ * What the action log keeps of the fix, for `descript revert` and the editor's History:
+ *   rows     one row per change, located by recording time (lanes), recomputed on undo
+ *   inverse  rows carrying a stored inverse (a merge's re-split, a composition's delete)
+ *   partial  rows for the clip changes only; the rest of the batch (text, words) is not kept
+ *   none     nothing that can be undone
+ */
+export type History = "rows" | "inverse" | "partial" | "none";
+
+export type UndoExact = "proven" | "unproven" | "none";
+
+export interface FixOp {
+  /** an edit op name, or `lint:<rule>` */
+  name: string;
+  source: "edit" | "lint";
+  writes: Layer[];
+  rebuild: Rebuild;
+  history: History;
+  /** proven: a test shows apply-then-undo gives the document back exactly. none: there is no
+   *  undo at all (history none, or a declared hole). */
+  undoExact: UndoExact;
+  /** the test file(s) that measure the undo, relative to the package root (descript/): for a
+   *  proven op, the proof; for an unproven one, the test that shows what still differs */
+  proof?: string[];
+  /** may run in an automatic run (`fix-run` without --allow-unproven) */
+  auto: boolean;
+  /** what the row rests on, or why it is not auto */
+  note: string;
+}
+
+const EXACT_TESTS = ["test/revert-exact.test.ts", "test/undo-keeps-stored-breaks.test.ts", "test/editor-undo-exact.test.ts"];
+
+/**
+ * The table, in the order an automatic run applies its ops (the edit pipeline's order,
+ * cli/edit-project.ts PIPELINE_ORDER, then the lint fixes).
+ */
+export const FIX_OPS: readonly FixOp[] = [
+  {
+    name: "create-composition",
+    source: "edit",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "inverse",
+    undoExact: "unproven",
+    auto: false,
+    note: "adds a whole composition; its row's inverse deletes it by name. Not a cleanup fix.",
+  },
+  {
+    name: "apply-strikes",
+    source: "edit",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "rows",
+    undoExact: "unproven",
+    auto: false,
+    note: "mute + cut lanes; needs a struck markdown file, so never automatic anyway",
+  },
+  {
+    name: "resolve-slivers",
+    source: "edit",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "rows",
+    undoExact: "unproven",
+    auto: false,
+    note: "absorbs move clip edges, deletes drop stubs; no apply-then-undo test",
+  },
+  {
+    name: "merge-contiguous",
+    source: "edit",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "inverse",
+    undoExact: "unproven",
+    auto: false,
+    note: "the stored inverse names clip ids: an earlier row undone under it keeps its run split",
+  },
+  {
+    name: "spread-crosstalk",
+    source: "edit",
+    writes: ["track-clips", "sequence", "composition"],
+    rebuild: "partial",
+    history: "rows",
+    undoExact: "unproven",
+    auto: false,
+    note: "length-changing (inserts silence); its rows name spacer clip ids; no exactness test",
+  },
+  {
+    name: "spread-tight-seam",
+    source: "edit",
+    writes: ["track-clips", "sequence", "composition"],
+    rebuild: "partial",
+    history: "rows",
+    undoExact: "unproven",
+    auto: false,
+    note: "the spread mechanism on grazes; same as spread-crosstalk",
+  },
+  {
+    name: "remove-continuers",
+    source: "edit",
+    writes: ["track-clips", "track-text", "sequence"],
+    rebuild: "partial",
+    history: "rows",
+    undoExact: "proven",
+    proof: EXACT_TESTS,
+    auto: true,
+    note: "a track silence (gain-0 spacer in place, length kept). The tests drive the redact batch builder, which makes the same edit shape; the op's own builder was proven live.",
+  },
+  {
+    name: "remove-fillers",
+    source: "edit",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "rows",
+    undoExact: "unproven",
+    auto: false,
+    proof: ["test/undo-comp-cut-exact.test.ts"],
+    note: "cuts composition clips. Its undo gives back every word and text layer but leaves each cut clip in flush pieces (test/undo-comp-cut-exact.test.ts, it.fails): no composition re-join yet",
+  },
+  {
+    name: "silence-fillers",
+    source: "edit",
+    writes: ["track-clips", "track-text", "sequence"],
+    rebuild: "partial",
+    history: "rows",
+    undoExact: "proven",
+    proof: EXACT_TESTS,
+    auto: true,
+    note: "a track silence through the same builder the tests drive (buildTrackRedactBatchEdits)",
+  },
+  {
+    name: "redact-bleeds",
+    source: "edit",
+    writes: ["track-clips", "track-text", "sequence"],
+    rebuild: "partial",
+    history: "rows",
+    undoExact: "proven",
+    proof: EXACT_TESTS,
+    auto: true,
+    note: "a track silence through the builder the tests drive (buildTrackRedactBatchEdits)",
+  },
+  {
+    name: "apply-effects",
+    source: "edit",
+    writes: ["sequence"],
+    rebuild: "none",
+    history: "inverse",
+    undoExact: "unproven",
+    auto: false,
+    note: "legacy; the inverse restores each scene's effects list by scene id",
+  },
+  {
+    name: "silence",
+    source: "edit",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "rows",
+    undoExact: "unproven",
+    auto: false,
+    note: "trims composition clips to a fixpoint (or speeds them up); composition cuts, like remove-fillers",
+  },
+
+  // ── lint fixes (`lint --fix`; rows are recorded under op "lint-fix", one batch for every rule) ──
+  {
+    name: "lint:alignment-word-overlong",
+    source: "lint",
+    writes: ["sequence"],
+    rebuild: "none",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "fixed by the load+save clamp (fixViaSave); nothing recorded",
+  },
+  {
+    name: "lint:anchor-location-fractional",
+    source: "lint",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "fixed by the load+save cycle (fixViaSave); nothing recorded",
+  },
+  {
+    name: "lint:tau-overhang",
+    source: "lint",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "rows",
+    undoExact: "unproven",
+    auto: false,
+    note: "autoFix off: the shrink drops recorded audio, the real fix is upstream",
+  },
+  {
+    name: "lint:alignment-suspect-gap",
+    source: "lint",
+    writes: ["sequence"],
+    rebuild: "partial",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "a suspicion: never run by --fix. A rebuild-only batch records no row",
+  },
+  {
+    name: "lint:seq-stored-vs-rebuilt",
+    source: "lint",
+    writes: ["sequence"],
+    rebuild: "spans",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "re-merges known spans: replaces stored words with the merge's. No row; an earlier fix's undo is not exact after it",
+  },
+  {
+    name: "lint:seq-alignment-source-schema",
+    source: "lint",
+    writes: ["sequence"],
+    rebuild: "partial",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "rewrites the alignment source metadata (comp text kept); no row",
+  },
+  {
+    name: "lint:tau-text-drift",
+    source: "lint",
+    writes: ["composition", "track-clips", "sequence"],
+    rebuild: "partial",
+    history: "partial",
+    undoExact: "none",
+    auto: false,
+    note: "the text half (setTranscriptTauText) is not recorded, so its undo cannot be whole",
+  },
+  {
+    name: "lint:tau-contiguous-split",
+    source: "lint",
+    writes: ["composition", "track-clips"],
+    rebuild: "none",
+    history: "inverse",
+    undoExact: "unproven",
+    auto: false,
+    note: "the same merge as merge-contiguous",
+  },
+  {
+    name: "lint:track-speaker-change-break",
+    source: "lint",
+    writes: ["track-text"],
+    rebuild: "none",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "setTrackWords records no History row: revert cannot undo it. Opt-in (fixOptIn)",
+  },
+  {
+    name: "lint:comp-shorten-gaps-flag",
+    source: "lint",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "removes a feature flag that crashes the editor; nothing recorded (and nothing to want back)",
+  },
+  {
+    name: "lint:comp-components-unordered",
+    source: "lint",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "sorts components Descript refuses unsorted; nothing recorded",
+  },
+  {
+    name: "lint:comp-video-card-no-source",
+    source: "lint",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "points a card at a picture source; nothing recorded",
+  },
+  {
+    name: "lint:doc-duplicate-effect-id",
+    source: "lint",
+    writes: ["sequence"],
+    rebuild: "none",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "re-mints duplicate effect ids; nothing recorded",
+  },
+  {
+    name: "lint:doc-duplicate-card-layer-id",
+    source: "lint",
+    writes: ["composition"],
+    rebuild: "none",
+    history: "none",
+    undoExact: "none",
+    auto: false,
+    note: "re-mints duplicate card layer ids; nothing recorded",
+  },
+];
+
+export function fixOp(name: string): FixOp | undefined {
+  return FIX_OPS.find((o) => o.name === name);
+}
+
+/** Does this fix rewrite stored sequence text outside what the action log can undo? */
+export const rewritesStoredText = (op: FixOp): boolean => op.rebuild === "full" || op.rebuild === "spans";
+
+/**
+ * Commit-note ops (lib/commit-note.ts) after which an earlier fix's undo is not exact: each
+ * re-derives or replaces stored sequence text at places no action-log row records. The words
+ * such a commit flipped stay flipped when the earlier fix is undone, because an undo re-merges
+ * only its own spans. `seq-rewrite` is what `lint --fix` adds to its note when a fixed rule
+ * is one of the table's `rewritesStoredText` rows.
+ */
+export const SEQUENCE_REWRITE_NOTES: readonly string[] = ["restore-alignment", "replace-sequence-transcript", "carry-transcript", "repair-timings", "seq-rewrite"];

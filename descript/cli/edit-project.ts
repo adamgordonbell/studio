@@ -104,7 +104,7 @@ import type { CreateCompositionStats } from "../lib/create-composition-edits.js"
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
-type OperationName = "remove-continuers" | "remove-fillers" | "silence-fillers" | "redact-bleeds" | "spread-crosstalk" | "spread-tight-seam" | "apply-strikes" | "apply-effects" | "silence" | "create-composition" | "merge-contiguous" | "resolve-slivers";
+export type OperationName = "remove-continuers" | "remove-fillers" | "silence-fillers" | "redact-bleeds" | "spread-crosstalk" | "spread-tight-seam" | "apply-strikes" | "apply-effects" | "silence" | "create-composition" | "merge-contiguous" | "resolve-slivers";
 
 /** Stats for the batch crosstalk auto-resolve (spread-crosstalk). */
 interface SpreadCrosstalkStats {
@@ -173,9 +173,9 @@ function printSpreadBatchStats(stats: SpreadCrosstalkStats, noun: { rows: string
   }
 }
 
-type OperationStats = RemoveContinuersStats | RemoveFillersStats | SilenceFillersStats | RedactBleedsStats | SpreadCrosstalkStats | ApplyStrikesStats | ApplyEffectsStats | TrimStats | SpeedSilenceStats | CreateCompositionStats | MergeContiguousStats | ResolveSliversStats;
+export type OperationStats = RemoveContinuersStats | RemoveFillersStats | SilenceFillersStats | RedactBleedsStats | SpreadCrosstalkStats | ApplyStrikesStats | ApplyEffectsStats | TrimStats | SpeedSilenceStats | CreateCompositionStats | MergeContiguousStats | ResolveSliversStats;
 
-interface Operation<S extends OperationStats> {
+export interface Operation<S extends OperationStats> {
   description: string;
   /** `edits` (when returned) are the applied batch for this op, against the project
    *  passed in — recorded to the action log so CLI removals show in FST History. */
@@ -199,7 +199,7 @@ interface Operation<S extends OperationStats> {
 // about and every downstream lint has fewer rows that are really the same place twice.
 // slivers before merge, because absorbing removes a clip and can leave the two survivors
 // contiguous — merge then collapses them. The reverse order leaves that pair uncollapsed.
-const PIPELINE_ORDER: OperationName[] = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "silence-fillers", "redact-bleeds", "apply-effects", "silence"];
+export const PIPELINE_ORDER: OperationName[] = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "silence-fillers", "redact-bleeds", "apply-effects", "silence"];
 
 interface OperationMap {
   "silence": Operation<TrimStats | SpeedSilenceStats>;
@@ -217,7 +217,7 @@ interface OperationMap {
 }
 
 /** Look up an operation by name, returning a type-erased handle safe for dynamic dispatch. */
-function getOperation(name: OperationName): Operation<OperationStats> {
+export function getOperation(name: OperationName): Operation<OperationStats> {
   return OPERATIONS[name] as Operation<OperationStats>;
 }
 
@@ -235,7 +235,7 @@ function scoped(project: ResolvedProject, options: Record<string, unknown>, edit
   return kept;
 }
 
-const OPERATIONS: OperationMap = {
+export const OPERATIONS: OperationMap = {
   "silence": {
     description: "Trim silence (default) or speed up silent parts (--speed 2)",
     run: async (project, options) => {
@@ -649,7 +649,7 @@ const LEGACY_ALIASES: Record<string, { op: OperationName; defaults?: Record<stri
 
 /** Per-op default options from edit-defaults.yaml (package root) — explicit CLI
  *  flags override. Missing/empty file ⇒ no defaults. */
-function loadEditDefaults(): Record<string, Record<string, string>> {
+export function loadEditDefaults(): Record<string, Record<string, string>> {
   const p = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "edit-defaults.yaml");
   if (!existsSync(p)) return {};
   const parsed = parseYaml(readFileSync(p, "utf-8")) ?? {};
@@ -925,7 +925,9 @@ async function main(): Promise<void> {
   if (!args.includes("--no-sync") && episodeToml) followEpisode(episodeToml, inStepBefore);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err: Error) => {
+    console.error(`Fatal: ${err.message}`);
+    process.exit(1);
+  });
+}

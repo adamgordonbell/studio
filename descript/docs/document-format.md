@@ -80,6 +80,8 @@ Observed on 2026-12-19, on a copy of a two-track episode, with track edits made 
 
 **Detect and reset.** The `seq-breaks-not-ours` lint (warn, CLI only) compares the stored separators with ours on the words both have, and reports the count and the first few places. `seq-stored-vs-rebuilt` compares words only. When the differences include the app's two departures from our rule, the message says the text "looks re-rolled by the Descript app". It counts breaks at clip changes on one track, track breaks dropped at interrupted runs, other separator differences, and word-pick differences. `descript edit reset-sequence-breaks <project> [--sequence <name>] [--range m:ss-m:ss]` sets those separators back to ours. It keeps the stored words exactly (no re-merge, unlike a rebuild) and changes the composition text citing them to match. `--dry-run` counts the changes by kind (break added, break removed, spacing) and by cause. It reports separately the word picks that differ from ours, which the reset leaves alone. A full rebuild re-picks words, and it is an undo barrier. The History row holds the old separators, so `revert` undoes it exactly (`test/reset-sequence-breaks.test.ts`).
 
+**Word picks: our rule and the app's.** Our roll-up also differs from the app's in the energy that decides crosstalk picks: we place each track clip's energy at its true time, the app truncates it per clip, so on tracks cut off the 0.1 s grid the two pick differently. On the grid they are identical. Our rule has a version (2); `descript edit adopt-rollup` rebuilds a sequence's whole text under it and records it in the commit. Details, measurements and the version reader: `docs/app-rollup.md` "Energy" and "Versions".
+
 ## Top-level structure
 
 ```

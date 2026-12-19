@@ -235,7 +235,7 @@ export type Edit =
       // `preserveCompText: true` skips the comp tau text rewrite — used when
       // a prior cascade already set comp text from resolved alignment, and
       // re-rendering from `merged` would clobber comp-level paragraph formatting.
-      // `full: true` re-derives the WHOLE sequence (with the app's roll-up, lib/text/app-rollup.ts).
+      // `full: true` re-derives the WHOLE sequence (with our roll-up: the app's merge, lib/text/app-rollup.ts, on rule-2 inputs).
       // Default is partial: only spans whose track words changed in this batch are re-merged;
       // the stored words are kept everywhere else.
       // `spans` (sequence seconds) are re-merged too even though no track word changed there —

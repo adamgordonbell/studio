@@ -1,6 +1,7 @@
 # The app's roll-up (tracks → combined transcript)
 
-**Status:** the default for every sequence roll-up since 2026-10-25. To roll back to our old merge
+**Status:** the default for every sequence roll-up since 2026-10-25, on our inputs since rule 2 ("Energy"
+below). To roll back to our old merge
 (`mergeFormattedWords`), set `DESCRIPT_ROLLUP=ours`.
 
 ## What it is
@@ -45,16 +46,77 @@ These are the app's behaviour. They explain some of the solo words it drops:
 - **Swallowed words.** In one case the app dropped "You" in "Yeah, that's true. You have not been". It was
   in the pause after "true". A silent placeholder on the other speaker's track won that step, and "You" starts before
   that placeholder ends. Tracing the merge step by step at that spot shows it.
-- **Energy drift.** Each clip's energy is truncated to whole 0.1 s samples, so a track's energy array
-  drifts against its words across many clips.
-  Re-read in the app's source on 2026-12-05 (web build `6f9cdca6`, chunk 6877,
-  `getSequenceTrackAlignmentAndEnergies`): lengths are `Math.trunc(rawDuration * hz)` per clip and
-  the write position advances by that, while word times advance by the full duration. So it is the
-  app's behaviour, not a porting slip. It is harmless on a one-clip track and large after a spread:
-  on one rebuilt episode, ~310 clips a track, energy 15.7 s / 14.8 s ahead of the words by the end, and
-  solo words dropped from the sequence text went 69 → 198 (79 with the energy aligned). Not yet
-  confirmed against text the app itself wrote for a many-clip track.
-- **Blocked clips.** A blocked clip takes no time on the timeline.
+- **Blocked clips.** A blocked clip takes no time on the roll-up's word clock (see "Still open").
+- **Gain wraps.** The app scales a clip's energy by its gain in a `Uint16Array` (`l[t] *= e`), so a
+  gain above 1 that takes a sample past 65535 wraps instead of clipping. The input builder does the
+  same (a typed-array store). No fixture has a track clip with gain above 1.
+
+## Energy: ours, not the app's (ROLLUP_VERSION 2)
+
+**What the app does.** Its input builder (`getSequenceTrackAlignmentAndEnergies`; re-read in the
+2026-12-18 build) gives each track clip `Math.trunc(duration * 10)` energy samples and copies them end
+to end, while the word clock advances by the full duration. Every clip whose length is not a whole
+number of tenths pulls all later energy on its track early. Measured on the app-written fixtures:
+
+| Fixture | Track clips off the 0.1 s grid | Energy ahead of the words by the end |
+|---|---|---|
+| `112` | 79 / 79 and 17 / 17 | 3.75 s and 0.99 s |
+| `116` | 9 / 9 and 72 / 72 | 0.33 s and 3.38 s |
+| `120-full` | 1 per track | 0.04 s |
+
+That is the app's behaviour, confirmed against text it wrote: replaying its layout gives back the
+stored words of `112` and `116` but 2 + 2 and 1 + 2 (`test/app-breaks.test.ts`).
+
+**What we do.** `appRollupInputs` places each clip's energy at its true sequence time: 0.1 s slot
+*j* belongs to the clip that plays at *j*/10 and reads the source sample that holds that instant.
+The word clock is rounded to the microsecond, so a split that removes nothing leaves every later
+time exactly as it was (unrounded, re-summing moves them by ~1e-13 s and the merge's exact
+comparisons flip picks far away). The words' Filler flag (`attrs & 4`) is passed on, as the
+current app does. The merge itself is unchanged.
+
+**Why.** A track silence should change the text near it and nowhere else. With the app's layout
+every off-grid cut moves the energy under every later word on its track
+(`test/rollup-stability.test.ts`, 30 silences laid exactly where asked, no snap):
+
+| Fixture | Ours: words changed near / farther than 2 s | App's layout: farther than 2 s |
+|---|---|---|
+| `120-full` | 3 / **0** | 108 |
+| `116` | 0 / **0** | 54 |
+
+(Measured on 120-full during the design: 0 far changes for 5, 50 and 745 silences, against 55, 117
+and 91 with the app's layout.) Where the two disagree on `112`/`116`, our pick was the louder track
+in 76–77% of places and the app's in 39–49%. A track cut into many off-grid clips with nothing
+removed rolls up exactly as the uncut track (`test/rollup-energy-layout.test.ts`).
+
+**What it costs.** On the grid (every clip's offset and length whole tenths) the energy is the app's
+to the byte (a property test), so most projects keep exactly their picks. Off the grid an
+app-written text and ours differ in crosstalk picks: `112` 52 stored / 67 ours, `116` 34 / 41.
+`ui-edit` (written by the current app, which honours the Filler flag) comes back exactly but one
+word: "that" at 6539.441, which the app's float sums started a hair inside the other track's
+placeholder and swallowed (`test/rollup-filler.test.ts`).
+
+The app's layout stays in the code only as an explicit `"app-truncating"` parameter for those
+fixture tests; `test/rollup-layout-guard.test.ts` keeps it out of `lib/`, `cli/` and `client/`.
+
+## Versions
+
+`ROLLUP_VERSION` (`lib/resolve-formatted-words.ts`) is 2. Rule 1 is the app's (truncated energy, no
+Filler flag), which every earlier tool also wrote. A project's text moves to the current rule only
+by a deliberate full rebuild:
+
+    descript edit adopt-rollup [--sequence <name>]
+
+Its commit note is `studio: rollup-2` (`lib/commit-note.ts`). That note is an undo barrier
+(`SEQUENCE_REWRITE_NOTES`): History rows from before it cannot be undone exactly. A partial rebuild
+(any track edit of ours) re-merges its spans under rule 2 whatever the project was adopted under.
+If the stored text already is what rule 2 writes there is nothing to commit, so no note.
+
+`rollupState` (`lib/episode/rollup-version.ts`) reads the log back:
+`{ rollupVersion, appTouchedTracksOrSequenceSince: "yes" | "no" | "unknown" }`. The version is the
+latest `rollup-<n>` note on main (none: 1). The second field says whether an app or server commit
+changed the track scenes, transcripts or media library after it. Any such commit may have re-rolled
+the whole text by the app's rule. "unknown" means the log could not be replayed, or a commit with no
+source touched them. A load-time gate on it is not built.
 
 ## Rollout (2026-10-25)
 
@@ -68,11 +130,18 @@ These are the app's behaviour. They explain some of the solo words it drops:
   recording (`remapToSequenceTime`). That is how the app places it. The synthetic fixtures that meant
   a co-timed track got a leading gap.
 - **Lint.** `seq-stored-vs-rebuilt` re-derives with this merge, so an app-written sequence comes out
-  exactly as stored. A project whose spans were rebuilt by earlier comp-pushes with the old merge
+  exactly as stored (since rule 2, where its clips are on the 0.1 s grid; see "Energy"). A project whose spans were rebuilt by earlier comp-pushes with the old merge
   still differs from a pure app merge on those spans (15 / 11 words in the case measured).
 - **Speed.** A full roll-up of a 22k-word sequence takes ~60 ms, against ~30 ms for the old merge.
 
 ## Still open
+
+- **One clock.** The roll-up's word clock gives a blocked track clip no time and ignores speed, as
+  the app's builder does. `resolveAll` (`remapToSequenceTime`, `trackWordsInSeqTime`, the lints, the
+  partial rebuild's spans) gives a blocked clip its length and divides by speed. They disagree for
+  a blocked track clip (a later word at 0.2 s against 4.2 s) and for speed ≠ 1 (4.2 s against
+  2.2 s). Which clock the app plays such a clip on has not been observed. No fixture has either
+  case. Pinned as skipped tests in `test/rollup-energy-layout.test.ts`.
 
 - **A live check.** Edit a track on a throwaway clone in the app, back it up, and compare. The port
   should be exact. So far it has been verified on one app-written two-speaker state, plus three

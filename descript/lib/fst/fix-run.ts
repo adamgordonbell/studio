@@ -20,6 +20,12 @@
  *   stop      when an undo is refused or the self-check fails: the revert engine did not give
  *             this op's change back, so nothing after it should lean on it either.
  *
+ *   timing    every op is also held to the timing invariant (timing-check.ts): each kept track
+ *             word plays the same audio at the same sequence time as before (plus the time a
+ *             spread declares on its rows, on every track alike), and the words gone are the
+ *             ones its rows name. A run that breaks it is taken back like a worse one, and the
+ *             step names the first few words off (track, word, time, by how much).
+ *
  * WORSE, precisely: a chain link that held now fails or cannot be checked; a link has more
  * places that differ; following the edit into the episode's files would be refused (`sync` or
  * `pull` would write nothing: the link cannot be brought back in step); the doc-only lint
@@ -35,6 +41,7 @@ import { FIX_OPS, REGRESSION_RULES, fixOp, rewritesStoredText, type FixOp } from
 import { describeSelfCheck, selfCheckRun, stampRun, textPrints, type SelfCheck } from "./run-check.js";
 import { undoRows } from "./undo-rows.js";
 import { chainWorse, type Link } from "../episode/chain-check.js";
+import { checkTiming, declaredShifts, describeTiming, type TimingCheck } from "./timing-check.js";
 
 export interface CheckState {
   links: Link[];
@@ -90,6 +97,8 @@ export interface FixRunStep {
   undone?: ResolvedProject;
   /** run with --allow-unproven: its undo is not guaranteed */
   unproven?: boolean;
+  /** the timing invariant on the op's change (timing-check.ts) */
+  timing?: TimingCheck;
 }
 
 export interface FixRunResult {
@@ -158,7 +167,8 @@ export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Pro
     step.rows = rows.length;
     const after = opts.checker.evaluate(r.project, cur);
     step.after = after;
-    const worse = checkWorse(before, after);
+    step.timing = checkTiming(cur, r.project, { rows, shifts: op.shiftsTime ? declaredShifts(cur, rows) : [] });
+    const worse = [...checkWorse(before, after), ...(step.timing.ok ? [] : [describeTiming(step.timing)])];
     if (worse.length === 0) {
       const next = opts.commit ? await opts.commit(op, r.project, rows) : r.project;
       opts.checker.accept(cur, r.project);
@@ -206,14 +216,15 @@ const arrow = (a: number | undefined, b: number | undefined) => (a === undefined
 
 /** The run's table: one line per op, then what each verdict rests on. */
 export function fixRunTable(steps: FixRunStep[]): string[] {
-  const head = ["op".padEnd(20), "verdict".padEnd(8), "rows".padStart(5), "  chain before".padEnd(24), "chain after".padEnd(22), "follow".padEnd(9), "lint errors".padEnd(12), ...REGRESSION_RULES];
+  const head = ["op".padEnd(20), "verdict".padEnd(8), "rows".padStart(5), "  chain before".padEnd(24), "chain after".padEnd(22), "follow".padEnd(9), "timing".padEnd(9), "lint errors".padEnd(12), ...REGRESSION_RULES];
   const out = [head.join(" ")];
   const pad = "".padEnd(20);
   for (const s of steps) {
     const follow = !s.after ? "-" : s.after.follow?.length ? "REFUSED" : "ok";
+    const timing = !s.timing ? "-" : s.timing.ok ? "ok" : `${s.timing.violations.length} off`;
     const watch = REGRESSION_RULES.map((r) => arrow(s.before?.lint.watch?.[r], s.after?.lint.watch?.[r]).padEnd(r.length));
     out.push(
-      [s.op.padEnd(20), s.verdict.padEnd(8), String(s.rows).padStart(5), `  ${linkLine(s.before)}`.padEnd(24), linkLine(s.after).padEnd(22), follow.padEnd(9), arrow(s.before?.lint.errors, s.after?.lint.errors).padEnd(12), ...watch].join(" "),
+      [s.op.padEnd(20), s.verdict.padEnd(8), String(s.rows).padStart(5), `  ${linkLine(s.before)}`.padEnd(24), linkLine(s.after).padEnd(22), follow.padEnd(9), timing.padEnd(9), arrow(s.before?.lint.errors, s.after?.lint.errors).padEnd(12), ...watch].join(" "),
     );
     if (s.unproven && s.verdict !== "refused") out.push(`${pad} undo NOT guaranteed exact (run with --allow-unproven)`);
     if (s.why) out.push(`${pad} ${s.verdict === "undone" || s.verdict === "failed" ? "made it worse: " : s.verdict === "refused" ? "refused: " : ""}${s.why}`);

@@ -13,7 +13,8 @@
  * Fails on edits broken on purpose: a spread that inserts more time on one track than on the
  * other, a clip whose offset into the recording moved 0.5 s with its duration and text left
  * alone (the right words over the wrong audio), a silence that shortens its track instead of
- * holding the time, rows that name other words than the edit removed.
+ * holding the time, rows that name other words than the edit removed. And a fix run that
+ * breaks it is not kept.
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -24,6 +25,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { checkTiming, declaredShifts, describeTiming, trackWordPlacements, type TimeShift } from "../lib/fst/timing-check.js";
+import { runFixes } from "../lib/fst/fix-run.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { computeSpreadEdits } from "../lib/spread-edits.js";
@@ -188,4 +190,49 @@ describe("placements", () => {
     const placed = trackWordPlacements(p0);
     for (const [, t] of placed) expect(new Set(t.words.map((w) => w.key)).size).toBe(t.words.length);
   });
+});
+
+describe("a fix run that breaks it is not kept", () => {
+  it("the shortening silence is taken back, and the step names the words off", async () => {
+    const p0 = start();
+    const w = p0.tracks[0].formattedWords[200];
+    const res = await runFixes(p0, {
+      ops: ["silence-fillers"],
+      allowUnproven: ["silence-fillers"],
+      checker: { evaluate: () => ({ links: [], lint: { total: 0, errors: 0 } }), accept: () => {} },
+      apply: async (_op, p) => {
+        await tick();
+        const { edits } = buildTrackRedactBatchEdits(p, [{ trackMediaRefId: p.tracks[0].mediaRef.id, s0: w.startTime, s1: w.endTime } as never]);
+        const short = edits.map((e) => (e.type === "replaceTau" ? { ...e, newTaus: e.newTaus.filter((n) => n.mediaRefId) } : e));
+        return { project: applyEdits(p, short, { share: true }), rows: manualEntriesForEdits(p, short, { op: "silence-fillers" }), edits: short };
+      },
+    });
+    const [step] = res.steps;
+    // not kept: taken back, or, where the revert engine cannot take this broken shape back (a
+    // track cut), the run stops there; either way nothing after it leans on it
+    expect(["undone", "failed"]).toContain(step.verdict);
+    expect(step.timing?.ok).toBe(false);
+    expect(step.why).toMatch(/timing: \d+ word\(s\) off: .+ plays \d\.\d{3} s earlier than it should/);
+    expect(res.project).toBe(p0);
+  }, 180_000);
+});
+
+describe("a fix run whose op inserts time it does not declare", () => {
+  it("is not kept, and the step names the words that moved", async () => {
+    const { p0, edits, row } = await spread();
+    const res = await runFixes(p0, {
+      // an op whose row says it shifts no time, handed a spread
+      ops: ["remove-continuers"],
+      allowUnproven: ["remove-continuers"],
+      checker: { evaluate: () => ({ links: [], lint: { total: 0, errors: 0 } }), accept: () => {} },
+      apply: async (_op, p) => ({ project: applyEdits(p, edits), rows: [{ ...row, id: "r-spread" }], edits }),
+    });
+    const [step] = res.steps;
+    // not kept. (Its undo is the spread's own, which leaves the split clips split: the
+    // self-check then says so and the run stops, as for any op whose undo is not exact.)
+    expect(["undone", "failed"]).toContain(step.verdict);
+    expect(step.timing?.violations.every((v) => v.kind === "moved")).toBe(true);
+    expect(step.why).toMatch(/^timing: \d+ word\(s\) off: .+ plays \d\.\d{3} s later than it should/);
+    expect(res.project).toBe(p0);
+  }, 180_000);
 });

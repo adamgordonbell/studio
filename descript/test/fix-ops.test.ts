@@ -33,6 +33,11 @@ describe("the fix-type table", () => {
     }
   });
 
+  it("every row says whether it shifts time; only the spreads do (the timing check holds the rest to no word moving)", () => {
+    for (const op of FIX_OPS) expect(typeof op.shiftsTime, op.name).toBe("boolean");
+    expect(FIX_OPS.filter((o) => o.shiftsTime).map((o) => o.name)).toEqual(["spread-crosstalk", "spread-tight-seam"]);
+  });
+
   it("a fix that rewrites stored sequence text outside its own spans is never auto", () => {
     for (const op of FIX_OPS) if (op.rebuild === "full" || op.rebuild === "spans") expect(op.auto, op.name).toBe(false);
   });

@@ -60,6 +60,10 @@ export interface FixOp {
   proof?: string[];
   /** may run in an automatic run (`fix-run` without --allow-unproven) */
   auto: boolean;
+  /** Inserts (or takes out) time on the tracks, declared on its rows (a spread's `d`). Every
+   *  other fix keeps every kept track word at the same sequence time: the timing check
+   *  (lib/fst/timing-check.ts) holds it to that. */
+  shiftsTime: boolean;
   /** what the row rests on, or why it is not auto */
   note: string;
 }
@@ -79,6 +83,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "inverse",
     undoExact: "unproven",
     auto: false,
+    shiftsTime: false,
     note: "adds a whole composition; its row's inverse deletes it by name. Not a cleanup fix.",
   },
   {
@@ -90,6 +95,7 @@ export const FIX_OPS: readonly FixOp[] = [
     undoExact: "unproven",
     proof: ["test/undo-strikes-exact.test.ts"],
     auto: false,
+    shiftsTime: false,
     note: "mute + cut lanes. The undo gives back the tracks and the sequence text, and joins the clips back, except where the strike's re-split dropped a sliver thinner than a frame: the row does not record it (action-log.ts `significant`), so that clip comes back in pieces a sliver short and the composition text loses breaks (test/undo-strikes-exact.test.ts, it.fails). Needs a struck markdown file anyway",
   },
   {
@@ -100,6 +106,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "rows",
     undoExact: "unproven",
     auto: false,
+    shiftsTime: false,
     note: "absorbs move clip edges, deletes drop stubs; no apply-then-undo test (it needs a labeling and trim-residue slivers the fixture does not have)",
   },
   {
@@ -110,6 +117,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "inverse",
     undoExact: "unproven",
     auto: false,
+    shiftsTime: false,
     note: "the stored inverse names clip ids: an earlier row undone under it keeps its run split",
   },
   {
@@ -120,6 +128,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "rows",
     undoExact: "unproven",
     auto: false,
+    shiftsTime: true,
     note: "length-changing (inserts silence); its rows name spacer clip ids; no exactness test",
   },
   {
@@ -130,6 +139,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "rows",
     undoExact: "unproven",
     auto: false,
+    shiftsTime: true,
     note: "the spread mechanism on grazes; same as spread-crosstalk",
   },
   {
@@ -141,6 +151,7 @@ export const FIX_OPS: readonly FixOp[] = [
     undoExact: "unproven",
     proof: ["test/undo-continuers-exact.test.ts"],
     auto: false,
+    shiftsTime: false,
     note: "a track silence through its own builder (lib/remove-continuers-edits.ts). Exact undo is now tested: clips to the bit, stored sequence text and every composition's text byte for byte, also where a removed word's track text ends in a paragraph break the stored text lacks (the row records the stored trailing; test/undo-continuers-exact.test.ts). Left unproven, not auto, pending the live findings on what it does while applied",
   },
   {
@@ -151,6 +162,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "rows",
     undoExact: "proven",
     auto: true,
+    shiftsTime: false,
     proof: ["test/undo-comp-cut-exact.test.ts"],
     note: "cuts composition clips; the undo restores each span and joins the pieces into the clip its row recorded (lib/fst/rejoin.ts, rejoinCompEdits): ids, spans, durations to the bit, text, gain, effects, markers. Driven through its own builder (computeRemoveFillerEdits) and the batch cut builder",
   },
@@ -163,6 +175,7 @@ export const FIX_OPS: readonly FixOp[] = [
     undoExact: "unproven",
     proof: [...EXACT_TESTS, "test/undo-continuers-exact.test.ts"],
     auto: false,
+    shiftsTime: false,
     note: "a track silence through buildTrackRedactBatchEdits. Exact undo is now tested (EXACT_TESTS, and test/undo-continuers-exact.test.ts: a silenced word whose track text ends in a break the stored text lacks; redo; undo, redo, undo; the editor's undo). Left unproven, not auto, pending the live findings on what it does while applied",
   },
   {
@@ -174,6 +187,7 @@ export const FIX_OPS: readonly FixOp[] = [
     undoExact: "unproven",
     proof: [...EXACT_TESTS, "test/undo-continuers-exact.test.ts"],
     auto: false,
+    shiftsTime: false,
     note: "the same track silence as silence-fillers: exact undo now tested, left unproven, not auto, pending the live findings on what it does while applied",
   },
   {
@@ -184,6 +198,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "inverse",
     undoExact: "unproven",
     auto: false,
+    shiftsTime: false,
     note: "legacy; the inverse restores each scene's effects list by scene id",
   },
   {
@@ -195,6 +210,7 @@ export const FIX_OPS: readonly FixOp[] = [
     undoExact: "proven",
     proof: ["test/undo-comp-silence-exact.test.ts"],
     auto: true,
+    shiftsTime: false,
     note: "trims composition clips to a fixpoint: composition cuts, joined back on undo like remove-fillers (proven through computeTrimSilenceEdits + trimSilenceToFixpoint). Proven for the trim only: `--speed` (speed up silent parts) is a different edit shape with no exactness test, and fix-run never passes it",
   },
 
@@ -207,6 +223,7 @@ export const FIX_OPS: readonly FixOp[] = [
     undoExact: "proven",
     proof: ["test/reset-sequence-breaks.test.ts"],
     auto: false,
+    shiftsTime: false,
     note: "separators of the stored sequence text (and the composition text citing them) set to our roll-up's, words untouched; the row's inverse holds the old separators by word, so revert puts them back exactly (test/reset-sequence-breaks.test.ts). Not auto: run by name, after the app re-rolled the text (lint seq-breaks-not-ours)",
   },
 
@@ -220,6 +237,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "fixed by the load+save clamp (fixViaSave); nothing recorded",
   },
   {
@@ -230,6 +248,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "fixed by the load+save cycle (fixViaSave); nothing recorded",
   },
   {
@@ -240,6 +259,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "rows",
     undoExact: "unproven",
     auto: false,
+    shiftsTime: false,
     note: "autoFix off: the shrink drops recorded audio, the real fix is upstream",
   },
   {
@@ -250,6 +270,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "a suspicion: never run by --fix. A rebuild-only batch records no row",
   },
   {
@@ -260,6 +281,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "re-merges known spans: replaces stored words with the merge's. No row; an earlier fix's undo is not exact after it",
   },
   {
@@ -270,6 +292,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "rewrites the alignment source metadata (comp text kept); no row",
   },
   {
@@ -280,6 +303,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "partial",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "the text half (setTranscriptTauText) is not recorded, so its undo cannot be whole",
   },
   {
@@ -290,6 +314,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "inverse",
     undoExact: "unproven",
     auto: false,
+    shiftsTime: false,
     note: "the same merge as merge-contiguous",
   },
   {
@@ -301,6 +326,7 @@ export const FIX_OPS: readonly FixOp[] = [
     undoExact: "proven",
     proof: ["test/undo-track-breaks-exact.test.ts", "test/track-breaks-stay-off.test.ts"],
     auto: false,
+    shiftsTime: false,
     note: "setTrackTrailings per track scene, recorded as its own run (op lint:track-speaker-change-break) with the inverse stored: each word by recording time + bare word and its old trailing; the undo refuses a word that has gone or changed. Opt-in (fixOptIn), and lint fixes never run in fix-run",
   },
   {
@@ -311,6 +337,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "removes a feature flag that crashes the editor; nothing recorded (and nothing to want back)",
   },
   {
@@ -321,6 +348,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "sorts components Descript refuses unsorted; nothing recorded",
   },
   {
@@ -331,6 +359,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "points a card at a picture source; nothing recorded",
   },
   {
@@ -341,6 +370,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "re-mints duplicate effect ids; nothing recorded",
   },
   {
@@ -351,6 +381,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "none",
     undoExact: "none",
     auto: false,
+    shiftsTime: false,
     note: "re-mints duplicate card layer ids; nothing recorded",
   },
 ];

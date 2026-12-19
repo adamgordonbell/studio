@@ -21,6 +21,7 @@ For each op, in the table's order whatever order they are given in (`lib/fst/fix
    - Following the fix into the files would be **refused**. The simulation runs the same gates the real commands do: `sync` writes nothing when its patched transcript would still differ, or when a draft is not a clean cut before or after the patch (the episode-format legal check); `pull` writes nothing when the pulled draft is not a clean cut. A refusal means that link could not be brought back in step, and the table shows `follow REFUSED` with the reason.
    - Lint reports more error-severity findings.
    - A **regression rule** reports more findings, whatever its severity. The list is `REGRESSION_RULES` in `lib/fst/fix-ops.ts`, starting with `seq-solo-word-dropped` (a word the combined text lost with nobody talking over it). Its counts are a column of the table.
+   - The **timing check** fails (below): a kept word plays other audio or at another time, or a word is gone that no row names.
 
    Other warnings are reported, not judged.
 4. If the result is not worse, keep it. With `--apply` that means one commit `studio: <op>`, the run recorded, and the project reloaded for the next op.
@@ -29,7 +30,7 @@ For each op, in the table's order whatever order they are given in (`lib/fst/fix
 
 The run never does a full rebuild. An op whose batch re-merges the sequence beyond its own spans is refused mid-run, and the table never lets one in.
 
-**Output.** A line as each op starts (`[2/3] remove-fillers: started 14:02:11 (95 s in)`), the op's own report, and at the end the table: one line per op with its verdict, row count, the chain before and after, whether following into the files would go through, lint errors, and each regression rule's count. Verdicts: `applied` (kept), `undone` (made it worse, taken back), `nothing` (no change), `refused` (not run, or not kept for a reason other than worse; the reason is printed), `failed` (its undo did not give the document back; the run stopped). The store's "Text validation warning" lines are counted, not printed; `--verbose` prints them.
+**Output.** A line as each op starts (`[2/3] remove-fillers: started 14:02:11 (95 s in)`), the op's own report, and at the end the table: one line per op with its verdict, row count, the chain before and after, whether following into the files would go through, the timing check (`ok` or how many words are off), lint errors, and each regression rule's count. Verdicts: `applied` (kept), `undone` (made it worse, taken back), `nothing` (no change), `refused` (not run, or not kept for a reason other than worse; the reason is printed), `failed` (its undo did not give the document back; the run stopped). The store's "Text validation warning" lines are counted, not printed; `--verbose` prints them.
 
 **Exit codes** (`FIX_RUN_EXIT`): `0` every op asked for was kept or had nothing to do; `3` some op was undone or refused; `1` the run stopped (an undo failed) or crashed; `2` usage. A script can tell "all kept" from "something was taken back or left out" by 0 versus 3.
 
@@ -46,6 +47,7 @@ With `--apply`, each kept op's rows are recorded with the time they were saved, 
 | `history` | What the action log keeps. `rows`: lanes located by recording time. `inverse`: a stored inverse that names clip ids, a composition, or words by recording time. `partial`: clip changes only. `none`: nothing to undo. |
 | `undoExact` | `proven`: a named test applies the fix to the fixture, undoes it the way `revert` does, and gets the clips (to the bit), the stored sequence text and every composition's text back. `unproven`: nobody has shown that. `none`: there is no undo. |
 | `auto` | May run without `--allow-unproven`. Only `proven` rows may be `auto`. |
+| `shiftsTime` | Inserts time on the tracks, declared on its rows (the spreads). Every other fix must leave every kept track word at the same sequence time. |
 
 ### Which ops are automatic, and why the others are not
 
@@ -64,6 +66,17 @@ With `--apply`, each kept op's rows are recorded with the time they were saved, 
 | `lint:track-speaker-change-break` | Proven, and still not automatic: its fix is opt-in (`lint --fix --rule track-speaker-change-break`). `lint --fix` records it as its own run (op `lint:track-speaker-change-break`), separate from the other rules' `lint-fix` run. Each row stores its inverse: per track, every word it changed, by recording time and bare word, with the trailing it had. `revert --op lint:track-speaker-change-break` puts those trailings back and changes nothing else. It refuses a whole track, naming each word, if any word has gone (a later silence took it) or no longer has the trailing the fix left. `test/undo-track-breaks-exact.test.ts` covers apply then undo byte for byte on three fixtures (tracks, each recording's own transcript, stored sequence text, compositions), the self-check, redo, a silence applied after and undone first, and that refusal. `test/track-breaks-stay-off.test.ts` shows nothing afterwards puts a break back. |
 
 Any `unproven` op can still be run by name with `fix-run --allow-unproven <op>`, and the output marks it "undo NOT guaranteed". The table in `lib/fst/fix-ops.ts` has a note on every row.
+
+## The timing check
+
+The chain check and lint read text. The timing check reads time (`lib/fst/timing-check.ts`, `checkTiming`): after a fix, every track word it kept still plays the same stretch of the same recording at the same sequence time, on every track. A word is one of the recording's own alignment words, placed through each track clip that plays it by its middle, and identified by recording, source start and end, and which time it plays on the track. Sequence times must agree within 1 µs.
+
+- **Removed words** are exempt, and must be exactly the ones the rows name: a track `silence`, `cut` or `mute` band holding the word's middle. A word gone that no row names fails, and so does a word a row names that still plays. A word that starts playing must lie in a `restore` band.
+- **Inserted time** is allowed only for a fix whose row in the table has `shiftsTime` (the spreads), and only as its rows declare it (`declaredShifts`: each spread row's `d`). The same amount must go in on every track, each at its own point (a spread puts each track's insert in that track's own silence), and every kept word moves by exactly the time inserted at or before it on its track. A track with no insert falls out of step and fails.
+
+It catches what text checks cannot: a clip whose offset into the recording moved with its text left alone (the right words over the wrong audio), a silence that shortened its track instead of holding the time, a spread that put more time on one track than the other. A fix run that fails it is taken back like a worse one, and the step names the first few words off: `timing: 12 word(s) off: adam "yeah" at 2:12.99: plays 0.214 s earlier than it should; …`. The function is pure, so the editor can hold its own edits to it.
+
+It says nothing about audio inside a word: a silence that clips the edge of a kept word leaves that word where it was. And it is not part of `descript check`, which sees one state of the project, not a before and after.
 
 ## Undo by type
 

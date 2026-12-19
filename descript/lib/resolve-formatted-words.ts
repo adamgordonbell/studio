@@ -407,22 +407,43 @@ export const ROLLUP_HZ = 10;
 /** Gap filler the app lays between a clip's words (module 157283 `te`). */
 const PLACEHOLDER_STEP = 0.25;
 
+/**
+ * The roll-up rule our text is written under. 1: the app's own (energy truncated clip by clip,
+ * word times as summed). 2: ours — energy at its true sequence time, word clock to the
+ * microsecond, the Filler flag honoured (docs/app-rollup.md "Our rule"). A project's text says
+ * which rule wrote it through the commit note of the full rebuild that adopted it
+ * (`descript edit adopt-rollup`, lib/rollup-version.ts).
+ */
+export const ROLLUP_VERSION = 2;
+
+/**
+ * How the merge's energy is laid along a track (appRollupInputs):
+ *   "true-time"       ours: each clip's samples at the clip's true place on the word clock.
+ *   "app-truncating"  the app's: each clip gets trunc(duration·hz) samples, copied end to end, so
+ *                     every clip whose length is not a whole number of tenths pulls all later
+ *                     energy on its track early. Kept ONLY for tests that pin the app-written
+ *                     fixtures (test/app-breaks.test.ts); test/rollup-layout-guard.test.ts fails
+ *                     if anything under lib/, cli/ or client/ asks for it.
+ */
+export type EnergyLayout = "true-time" | "app-truncating";
+
 export type SeqRollWord = RollWord & { fw?: FormattedWord };
 
 /**
- * The app's input builder (module 157283 `de`) and merge, for one sequence. Per track, clip by
- * clip along its timeline: the clip's words (paired with its text, as formattedWordsForTrack
- * does) with 0.25 s placeholders in the gaps, clamped to the clip, in sequence time; and the
- * clip's RMS copied end to end at 10 Hz with its gain applied. Two app quirks kept on purpose:
- * a blocked clip takes no time at all, and each clip's energy span is truncated to whole
- * samples, so the energy array drifts against sequence time over many clips.
+ * The roll-up, for one sequence: the input builder (appRollupInputs, after the app's module
+ * 157283 `de`) and the app's merge (lib/text/app-rollup.ts). Per track, clip by clip along its
+ * timeline: the clip's words (paired with its text, as formattedWordsForTrack does) with 0.25 s
+ * placeholders in the gaps, clamped to the clip, in sequence time; and the clip's RMS at 10 Hz
+ * with its gain applied. A blocked clip takes no time at all (as in the app).
  */
 export function appRollupForSequence(
   tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[],
   /** Filled with each kept word's clip, `<track index>:<clip id>` (lib/sequence-breaks.ts). */
   clipsOut?: string[],
+  /** Tests of the app's own rule only (EnergyLayout). */
+  layout: EnergyLayout = "true-time",
 ): SeqWord[] {
-  const picks = appRollup(appRollupInputs(tracks), { hz: ROLLUP_HZ, keepSoloWords: rollupMode() === "keep" });
+  const picks = appRollup(appRollupInputs(tracks, layout), { hz: ROLLUP_HZ, keepSoloWords: rollupMode() === "keep" });
   if (clipsOut) for (const { word } of picks) clipsOut.push(word.clip ?? "");
   const out: FormattedWord[] = picks.map(({ word }) => ({ ...word.fw!, startTime: word.startTime, endTime: word.endTime }));
   for (let i = 0; i < out.length; i++) out[i].trailing = ourSeparator(out[i], out[i + 1]);
@@ -467,15 +488,49 @@ export function rollUpTracks(tracks: { taus: Tau[]; alignment: RawWord[]; energi
   })));
 }
 
-/** The merge's per-track input (module 157283 `de`): words + placeholders and energies, in sequence time. */
+/** The Filler flag on a recording's word (`attrs` bit 4, set by Descript's transcription). */
+export const FILLER_ATTR = 4;
+
+/** Word times on the roll-up's clock, to the microsecond. A clip split anywhere re-sums the
+ *  clock for everything after it on the track, and the merge breaks ties by `===` and `<`: left
+ *  as summed, every later word moves by float noise and a pick can flip minutes away from the
+ *  edit. Rounded, a split that removes nothing leaves every later time exactly as it was. */
+const toMicros = (x: number): number => Math.round(x * 1e6) / 1e6;
+
+/** Float noise allowed at a clip's edge, in samples (0.3 · 10 can read as 2.9999999…). */
+const EDGE_EPS = 1e-6;
+
+/**
+ * The merge's per-track input (after the app's module 157283 `de`): words + placeholders and
+ * energies, in sequence time.
+ *
+ * Energy ("true-time"): the clock is the words' own, `m` (blocked clips take no time). Sequence
+ * sample j covers [j/hz, (j+1)/hz); it belongs to the clip whose span holds its START (a clip's
+ * last, partial sample included; gaps stay 0) and reads the source sample holding that start,
+ * floor(offset·hz + j − m·hz). A clip split that removes nothing moves no later sample.
+ *
+ * Invariant (test/rollup-energy-layout.test.ts): where every clip's offset·hz and duration·hz
+ * are whole, this is byte-identical to the app's layout — m·hz is the app's write cursor at
+ * every clip, so the slots are the same, and floor(offset·hz + i) is the app's trunc(offset·hz) + i.
+ * The array is never shorter than the word clock: max(Σ trunc(duration·hz), ceil(m_end·hz)).
+ */
 export function appRollupInputs(
   tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[],
+  /** Tests of the app's own rule only (EnergyLayout). */
+  layout: EnergyLayout = "true-time",
 ): { alignment: SeqRollWord[]; energies?: Uint16Array }[] {
+  const ours = layout === "true-time";
+  const t6 = ours ? toMicros : (x: number) => x;
   return tracks.map((t, ti) => {
     const resolved = resolvedAlignmentForTrack(t.taus, t.alignment);
     const rms = t.energies ? decodeRms(t.energies) : null;
     const lens = t.taus.map((tau) => Math.trunc((tau.audioSegment?.duration ?? 0) * ROLLUP_HZ));
-    const energies = rms && rms.hz === ROLLUP_HZ ? new Uint16Array(lens.reduce((a, b) => a + b, 0)) : undefined;
+    let total = lens.reduce((a, b) => a + b, 0);
+    if (ours) {
+      const mEnd = t.taus.reduce((a, tau) => a + (tau.isBlocked ? 0 : tau.audioSegment?.duration ?? 0), 0);
+      total = Math.max(total, Math.ceil(mEnd * ROLLUP_HZ - EDGE_EPS));
+    }
+    const energies = rms && rms.hz === ROLLUP_HZ ? new Uint16Array(total) : undefined;
     const words: SeqRollWord[] = [];
     let m = 0, v = 0;
     t.taus.forEach((tau, i) => {
@@ -488,23 +543,42 @@ export function appRollupInputs(
         // does. Placeholders only (the old fallback) dropped every word of the clip from the
         // combined transcript: a drifted 96-word clip on one project took ~70 words out of the
         // sequence on each re-roll (2026-10-29).
-        const paired = pairClip(tau.text.string, activeWordsInRange(resolved, seg.offset, seg.offset + dur)).words;
-        const toSeq = (w: SeqRollWord): SeqRollWord => ({ ...w, startTime: Math.max(w.startTime - seg.offset + m, m), endTime: Math.min(w.endTime - seg.offset + m, end) });
+        const raw = activeWordsInRange(resolved, seg.offset, seg.offset + dur);
+        const paired = pairClip(tau.text.string, raw).words;
+        // The Filler flag (ours only), by the raw word each paired word stands on (pairing skips
+        // punctuation-only raw words, so by time, not by index). The app's merge reads it too,
+        // but the app build that wrote the 112/116 fixtures did not act on it: honoured there, the
+        // "app-truncating" replay drifts from their stored text (2/2 → 16/20 words), while the
+        // ui-edit fixture's later re-roll matches only with it (docs/app-rollup.md).
+        const filler = new Set(raw.filter((w) => ((w.attrs ?? 0) & FILLER_ATTR) !== 0).map((w) => `${w.startTime}|${w.endTime}`));
+        const toSeq = (w: SeqRollWord): SeqRollWord => ({ ...w, startTime: t6(Math.max(w.startTime - seg.offset + m, m)), endTime: t6(Math.min(w.endTime - seg.offset + m, end)) });
         const clip = `${ti}:${tau.id}`;
         const ph = (s: number): SeqRollWord => toSeq({ word: "<PLACEHOLDER>", startTime: s, endTime: s + PLACEHOLDER_STEP, placeholder: true, clip });
         let at: number = seg.offset;
         paired.forEach((fw, pos) => {
           for (let e: number = at; e + PLACEHOLDER_STEP < fw.startTime; e += PLACEHOLDER_STEP) words.push(ph(e));
-          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw, clip, pos, sep: fw.trailing }));
+          const isFiller = ours && filler.has(`${fw.startTime}|${fw.endTime}`);
+          words.push(toSeq({ word: fw.bare, startTime: fw.startTime, endTime: fw.endTime, fw, clip, pos, sep: fw.trailing, ...(isFiller ? { filler: true } : {}) }));
           at = fw.endTime;
         });
         for (; at + PLACEHOLDER_STEP < seg.offset + dur; at += PLACEHOLDER_STEP) words.push(ph(at));
         if (energies && rms) {
           const n = Math.trunc(seg.offset * ROLLUP_HZ);
           const o = Math.trunc((seg.offset + dur) * ROLLUP_HZ) + 1;
-          const a = Math.min(n + lens[i], n + (energies.length - v), o, rms.rms.length);
           const gain = seg.gain ?? 1;
-          for (let k = n; k < a; k++) energies[v + k - n] = rms.rms[k] * gain;
+          if (ours) {
+            const mh = m * ROLLUP_HZ;
+            const oh = seg.offset * ROLLUP_HZ;
+            const j1 = Math.min(Math.ceil(end * ROLLUP_HZ - EDGE_EPS), energies.length);
+            for (let j = Math.max(0, Math.ceil(mh - EDGE_EPS)); j < j1; j++) {
+              const k = Math.floor(oh + (j - mh) + EDGE_EPS);
+              if (k >= o || k >= rms.rms.length) break;
+              energies[j] = rms.rms[k] * gain;
+            }
+          } else {
+            const a = Math.min(n + lens[i], n + (energies.length - v), o, rms.rms.length);
+            for (let k = n; k < a; k++) energies[v + k - n] = rms.rms[k] * gain;
+          }
         }
       }
       m = end;

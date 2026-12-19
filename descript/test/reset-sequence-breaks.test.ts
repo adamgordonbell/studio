@@ -5,7 +5,8 @@
  *
  * Measured on the fixture project, whose stored sequence text the Descript app wrote: its
  * separators differ from ours in 20 places (the two deliberate differences of
- * docs/document-format.md "Paragraph breaks", plus one spacing).
+ * docs/document-format.md "Paragraph breaks", plus one spacing), and its word picks from ours in
+ * one place.
  */
 import { describe, it, expect } from "vitest";
 import { loadDoc } from "./fst-commit-fuzz-util.js";
@@ -45,8 +46,13 @@ describe("reset-sequence-breaks", () => {
     expect(m.stats.byKind).toEqual({ "break added": 15, "break removed": 4, spacing: 1 });
     expect(m.stats.changed).toBe(20);
     // the app's signature: its two deliberate departures from our rule, and word picks the reset leaves alone
-    expect(issues[0].message).toMatch(/^stored sequence text looks re-rolled by the Descript app: 4 breaks at clip changes on one track, 15 track breaks dropped where another track's silence interrupts, 1 other separator difference; 39 word-pick differences \(58 words only in the stored text, 52 only in ours\)/);
-    expect(m.stats.words).toEqual({ onlyStored: 58, onlyOurs: 52, places: 39 });
+    expect(issues[0].message).toMatch(/^stored sequence text looks re-rolled by the Descript app: 4 breaks at clip changes on one track, 15 track breaks dropped where another track's silence interrupts, 1 other separator difference; 1 word-pick difference \(0 words only in the stored text, 1 only in ours\)/);
+    // Our rule honours the Filler flag (ROLLUP_VERSION 2), as the app that re-rolled this text
+    // did: the picks then agree everywhere but one word, "that" at 6539.441, which the app's
+    // float sums started a hair inside the other track's silent placeholder (so it was
+    // swallowed) and our microsecond clock starts exactly at its end. Under the old rule
+    // (no Filler flag) it was 39 places, 58 words only stored and 52 only ours.
+    expect(m.stats.words).toEqual({ onlyStored: 0, onlyOurs: 1, places: 1 });
   });
 
   it("changes separators only: the stored words, their times and the alignment stay as they were", () => {

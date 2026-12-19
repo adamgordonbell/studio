@@ -228,7 +228,7 @@ export function appRollup<W extends RollWord>(
     prev = r;
     trace?.({ word: r.item, track: r.index, held: !!r.held });
     // (The app's extra rule for a Placeholder-attr word that isn't the placeholder token — a failed
-    // alignment — is omitted: no word in our documents carries attrs.)
+    // alignment — is omitted: of a word's attrs, the input builder passes on only the Filler flag.)
     if (isReal(r.item)) {
       out.push({ word: r.item, track: r.index, overlap: !!r.overlap });
       lastRealEnd = r.item.endTime;

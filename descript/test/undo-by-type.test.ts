@@ -4,7 +4,7 @@
  * and still undoes exactly. On the fixture project in memory.
  */
 import { describe, it, expect } from "vitest";
-import { clips, seqText, silence, specs, start, type Spec } from "./fix-run-helpers.js";
+import { clips, seqText, silence, specs, start, tick, type Spec } from "./fix-run-helpers.js";
 import { liveActions, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { selfCheckRun, stampRun } from "../lib/fst/run-check.js";
@@ -12,7 +12,7 @@ import { runsToUndo } from "../cli/revert.js";
 import type { ResolvedProject } from "../lib/types.js";
 
 describe("undo by type", () => {
-  it("takes back every run of the type, newest first, and nothing of the other type", () => {
+  it("takes back every run of the type, newest first, and nothing of the other type", async () => {
     const p0 = start();
     const log: ActionEntry[] = [];
     const run = (p: ResolvedProject, op: string, s: Spec[]) => {
@@ -20,10 +20,14 @@ describe("undo by type", () => {
       log.push(...stampRun(r.rows, p));
       return r.project;
     };
+    await tick();
     const p1 = run(p0, "redact-bleeds", specs(p0, 0, 5, 600));
+    await tick();
     const p2 = run(p1, "remove-continuers", specs(p1, 1, 9, 600));
+    await tick();
     const p3 = run(p2, "redact-bleeds", specs(p2, 0, 305, 600));
     // the reference: the other type alone
+    await tick();
     const only = silence(p0, "remove-continuers", specs(p0, 1, 9, 600)).project;
 
     const live = () => new Set(liveActions(log).map((e) => e.id));
@@ -31,6 +35,7 @@ describe("undo by type", () => {
     expect(runs.map((r) => r.rows[0].runStamp?.id)).toEqual([log.at(-1)!.runStamp?.id, log[0].runStamp?.id]); // newest first
     let p = p3;
     for (const r of runs) {
+      await tick();
       const u = undoRows(p, r.rows, { live: live(), log });
       expect(u.refused).toEqual([]);
       p = u.project;
@@ -47,6 +52,7 @@ describe("undo by type", () => {
     const first = log[0].runStamp!.id;
     expect(selfCheckRun(p, log, first)).toEqual(expect.objectContaining({ status: "skipped" }));
     // and the continuers still come out exactly: everything is back as it started
+    await tick();
     const rest = runsToUndo(log, live(), "remove-continuers")[0];
     const u = undoRows(p, rest.rows, { live: live(), log });
     log.push(...u.done.map((d) => d.entry));

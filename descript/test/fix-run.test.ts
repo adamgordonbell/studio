@@ -5,7 +5,7 @@
  * and the in-memory chain check with the episode files carried along.
  */
 import { describe, it, expect } from "vitest";
-import { clips, seqText, silence, specs, start, type Spec } from "./fix-run-helpers.js";
+import { clips, seqText, silence, specs, start, tick, type Spec } from "./fix-run-helpers.js";
 import { textPrints } from "../lib/fst/run-check.js";
 import { checkWorse, planFixRun, runFixes, type Checker, type CheckState } from "../lib/fst/fix-run.js";
 import { chainLinks, chainWorse, followFiles, type ChainFiles } from "../lib/episode/chain-check.js";
@@ -52,6 +52,7 @@ describe("a fix run whose second fix type makes the check worse", () => {
       ops: ["redact-bleeds", "remove-continuers"],
       checker,
       apply: async (op, p) => {
+        await tick();
         const r = silence(p, op.name, plan[op.name]);
         if (op.name === "remove-continuers") afterFirst = r.project;
         return r;
@@ -90,7 +91,7 @@ describe("a fix run whose second fix type makes the check worse", () => {
 });
 
 describe("the chain check in memory", () => {
-  it("a track silence, followed into the files, leaves the links holding; unfollowed it would not", () => {
+  it("a track silence, followed into the files, leaves the links holding; unfollowed it would not", async () => {
     const p0 = start();
     const transcript = sequenceMarkdown(structuredClone(p0.doc), undefined, {});
     const name = p0.compositions[0].composition.name!;
@@ -105,7 +106,9 @@ describe("the chain check in memory", () => {
     const t = p0.tracks.find((tr) => tr.formattedWords.some((w) => w.bare === cw.bare && Math.abs(w.startTime - cw.startTime) < 0.05)) ?? p0.tracks[0];
     const w = t.formattedWords.find((x) => x.bare === cw.bare && Math.abs(x.startTime - cw.startTime) < 0.05) ?? t.formattedWords[40];
     const p1 = silence(p0, "redact-bleeds", [{ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime } as Spec]).project;
+    await tick();
     const stale = chainLinks(p1.doc, files);
+    await tick();
     expect(stale[0].verdict).toBe("fail");
     expect(chainWorse(l0, stale).length).toBeGreaterThan(0);
     const followed = chainLinks(p1.doc, followFiles(files, p0.doc, p1.doc));

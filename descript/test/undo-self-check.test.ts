@@ -9,7 +9,7 @@
  *     undo is not exact (why `revert` refuses past one without --past-rebuild).
  */
 import { describe, it, expect } from "vitest";
-import { clips, seqText, silence, specs, start } from "./fix-run-helpers.js";
+import { clips, seqText, silence, specs, start, tick } from "./fix-run-helpers.js";
 import { scenario, fullRebuild } from "./stored-breaks-fixture.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
@@ -17,10 +17,11 @@ import { rewritesSince, selfCheckRun, stampRun } from "../lib/fst/run-check.js";
 import type { Edit } from "../lib/store/types.js";
 
 describe("the undo self-check", () => {
-  it("passes when a whole run is undone and nothing else happened", () => {
+  it("passes when a whole run is undone and nothing else happened", async () => {
     const p0 = start();
     const r = silence(p0, "redact-bleeds", specs(p0, 0, 3, 500));
     const rows = stampRun(r.rows, p0);
+    await tick();
     const u = undoRows(r.project, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
     const log = [...rows, ...u.done.map((d) => d.entry)];
     expect(selfCheckRun(u.project, log, rows[0].runStamp!.id)).toEqual({ status: "ok", checked: expect.any(Array) });
@@ -29,10 +30,11 @@ describe("the undo self-check", () => {
     expect(selfCheckRun(half.project, [...rows, ...half.done.map((d) => d.entry)], rows[0].runStamp!.id)).toEqual({ status: "skipped", why: "the run is not wholly undone" });
   }, 180_000);
 
-  it("trips when the text is changed between the run and its undo by something the log does not hold", () => {
+  it("trips when the text is changed between the run and its undo by something the log does not hold", async () => {
     const p0 = start();
     const r = silence(p0, "redact-bleeds", specs(p0, 0, 3, 500));
     const rows = stampRun(r.rows, p0);
+    await tick();
     // between the run and its undo, the sequence's stored text gets a paragraph break the log
     // knows nothing of (a hand edit of the transcript, a fix that records no row)
     const seqTranscript = (r.project.doc.transcripts ?? []).find((t) => t.id === r.project.sequences[0].transcript?.id)!;
@@ -52,11 +54,12 @@ describe("the undo self-check", () => {
 });
 
 describe("a full rebuild after a run", () => {
-  it("is seen in the commit log, and past it the undo does not give the stored text back", () => {
+  it("is seen in the commit log, and past it the undo does not give the stored text back", async () => {
     // the project whose stored sequence text is not what a full rebuild writes
     const { p0, spec } = scenario();
     const r = silence(p0, "redact-bleeds", [spec]);
     const rows = stampRun(r.rows, p0);
+    await tick();
     const rebuilt = fullRebuild(r.project);
     const u = undoRows(rebuilt, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
     expect(u.refused).toEqual([]);

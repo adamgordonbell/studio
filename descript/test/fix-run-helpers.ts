@@ -32,3 +32,7 @@ export function silence(p: ResolvedProject, op: string, s: Spec[]): { project: R
   expect(edits.length).toBeGreaterThan(0);
   return { project: applyEdits(p, edits, { share: true }), rows: manualEntriesForEdits(p, edits, { op }), edits };
 }
+
+/** Let the test worker's heartbeat through between long synchronous steps (vitest's RPC
+ *  times out on a worker that blocks for long; see fst-commit-equivalence.test.ts). */
+export const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

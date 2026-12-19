@@ -55,7 +55,11 @@ function fillerLikeCuts(p: ResolvedProject) {
   return { name, spans };
 }
 
-function applyAndUndo() {
+let measured: { p0: ResolvedProject; p2: ResolvedProject } | null = null;
+/** Measured once, shared by both cases. */
+async function applyAndUndo() {
+  if (measured) return measured;
+  await new Promise((r) => setTimeout(r, 0));
   const { p0 } = scenario();
   const { name, spans } = fillerLikeCuts(p0);
   const { edits } = buildCompCutBatchEdits(p0, name, spans);
@@ -63,22 +67,24 @@ function applyAndUndo() {
   const rows = manualEntriesForEdits(p0, edits, { op: "remove-fillers", comp: name });
   const p1 = applyEdits(p0, edits, { share: true });
   expect(compTexts(p1)).not.toEqual(compTexts(p0));
+  await new Promise((r) => setTimeout(r, 0));
   const r = undoRows(p1, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
   expect(r.refused.map((x) => x.why)).toEqual([]);
-  return { p0, p2: r.project };
+  measured = { p0, p2: r.project };
+  return measured;
 }
 
 describe("remove-fillers (a composition cut) then undo", () => {
-  it("the words, the composition text, the sequence text and the tracks come back", () => {
-    const { p0, p2 } = applyAndUndo();
+  it("the words, the composition text, the sequence text and the tracks come back", async () => {
+    const { p0, p2 } = await applyAndUndo();
     expect(compTexts(p2)).toStrictEqual(compTexts(p0));
     expect(seqText(p2)).toBe(seqText(p0));
     expect(trackClips(p2)).toStrictEqual(trackClips(p0));
   }, 120_000);
 
   // Fails: each cut clip comes back as flush pieces (8 clips → 21), same audio and text.
-  it.fails("the composition's clips come back exactly (count, offsets, durations to the bit, text)", () => {
-    const { p0, p2 } = applyAndUndo();
+  it.fails("the composition's clips come back exactly (count, offsets, durations to the bit, text)", async () => {
+    const { p0, p2 } = await applyAndUndo();
     expect(compClips(p2)).toStrictEqual(compClips(p0));
   }, 120_000);
 });

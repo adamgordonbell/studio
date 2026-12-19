@@ -839,7 +839,8 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
               formattedWords: t.formattedWords,
               taus: (wScenes?.get(t.scene.id)?.timeline?.superTau?.taus ?? t.scene.timeline.superTau.taus),
               energies: (wRefs?.get(t.mediaRef.id)?.audio?.energies ?? t.mediaRef.audio?.energies),
-              alignment: t.alignment,
+              // The same doc as the clips: the twin's recording when there is one (plainTrackInputs).
+              alignment: asRawWords(wRefs?.get(t.mediaRef.id)?.voiceover?.metadata?.alignment ?? t.alignment),
             })),
           );
         }

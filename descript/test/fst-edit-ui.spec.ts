@@ -831,9 +831,11 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     expect(await page.evaluate(() => (window as FstWin).__fst().aud.range)).not.toBeNull();
     const body = await page.evaluate(() => { const st = (window as FstWin).__fst();
       const c = document.querySelector("#fold") as HTMLCanvasElement; const r = c.getBoundingClientRect();
-      for (const s of st.segs) { if (s.type !== "kept" || s.w < 120) continue;
-        const mid = s.x + s.w / 2 - st.scrollX;
-        if (mid > 60 && mid < r.width - 60) return { x: r.left + mid, y: r.top + 130 }; }
+      // the middle of a kept clip's ON-SCREEN part: at the armed zoom a clip is often wider than
+      // the canvas, so its own midpoint is off-screen while its body fills the view
+      for (const s of st.segs) { if (s.type !== "kept") continue;
+        const lo = Math.max(60, s.x - st.scrollX), hi = Math.min(r.width - 60, s.x + s.w - st.scrollX);
+        if (hi - lo >= 120) return { x: r.left + (lo + hi) / 2, y: r.top + 130 }; }
       return null; });
     expect(body, "a kept clip body is on-screen").toBeTruthy();
     await page.mouse.click(body!.x, body!.y);
@@ -867,8 +869,10 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
   });
 
   test("audition triage: `i` ignores the armed finding and advances to the next", async ({ page, request }) => {
-    // arm the first finding — the band carries the row (the `i` gate)
-    await page.locator("#probbody tr.jump").first().locator("td").first().click();
+    // arm a finding `i` can ignore — the band carries the row (the `i` gate). Picked by what it
+    // is, not by position: the table's first rows are seq-solo-word-dropped, which carry no
+    // source span, and ignoring needs one (doIgnore refuses, so no /ignore is ever posted).
+    await (await row(page, { rule: "tau-filler", state: "open" })).locator("td").first().click();
     const a0 = await page.evaluate(() => (window as FstWin).__fst().aud);
     expect(a0.finding, "a lint arm carries the finding identity").toBeTruthy();
 

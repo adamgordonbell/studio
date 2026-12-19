@@ -482,12 +482,14 @@ _LIST_LINE = re.compile(r"^(?:[ \t]*- |[*+] |\d+\. )")
 
 def _empty_label_lines(doc : str) -> List[int]:
     """The lines that are a speaker label and no words: `> Sam:`,
-    `> **Sam:**`, or a label with only dots (`> Sam: ...`) or only a take
-    anchor (`> Sam: {@12}`) after it (comments out). The grammar reads some of
-    these as a quote with no speaker; each is reported as an empty label."""
+    `> **Sam:**`, or a label with nothing after it but punctuation (`> Sam: ...`,
+    `> Sam: .`, `> Sam: --`) and a take anchor (`> Sam: {@12}`), comments out.
+    A word is a letter or digit, as the word comparison counts one
+    (`word_key`). The grammar reads some of these as a quote with no speaker;
+    each is reported as an empty label."""
     name = document_parser.get_terminal("SPEAKER").pattern.value
     label_only = re.compile(rf"^(?:\*\*(?:{name})[ \t]*:\*\*|(?:{name})[ \t]*:)"
-                            rf"\s*(?:(?:\.{{3,}}|…)\s*)?(?:\{{@\s*{token.ANCHOR_TIME}\s*\}}\s*)?$")
+                            rf"(?:[^A-Za-z0-9{{]|\{{(?!@))*(?:\{{@\s*{token.ANCHOR_TIME}\s*\}}\s*)?$")
     return [t.line_no for t in token.tokenize(doc, clean=False)
             if t.token_type == TokenType.QUOTE_LINE
             and label_only.match(token.strip_comments(t.value).strip())]

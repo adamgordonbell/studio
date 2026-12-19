@@ -25,6 +25,22 @@
     {
       "line": 15,
       "rule": "empty-label"
+    },
+    {
+      "line": 19,
+      "rule": "empty-label"
+    },
+    {
+      "line": 21,
+      "rule": "empty-label"
+    },
+    {
+      "line": 23,
+      "rule": "empty-label"
+    },
+    {
+      "line": 25,
+      "rule": "empty-label"
     }
   ],
   "warnings": []

@@ -82,8 +82,9 @@ const INDENTED_TAPE_RE = /^[ \t]+(?:~~\s*)?>/;
 /** `- item` (indented or not), and `* item`, `+ item`, `1. item` at the margin. */
 const LIST_LINE_RE = /^(?:[ \t]*- |[*+] |\d+\. )/;
 
-/** What may follow a label on an empty-label line: dots, a take anchor, nothing else. */
-const NO_WORDS_RE = /^\s*(?:(?:\.{3,}|…)\s*)?(?:\{@\s*(?:\d+:)?(?:\d+:)?\d+(?:\.\d+)?\s*\}\s*)?$/;
+/** What may follow a label on an empty-label line: punctuation (no letter or digit, so no word
+ *  as words are compared) and a take anchor, nothing else. */
+const NO_WORDS_RE = /^(?:[^A-Za-z0-9{]|\{(?!@))*(?:\{@\s*(?:\d+:)?(?:\d+:)?\d+(?:\.\d+)?\s*\}\s*)?$/;
 
 /** CriticMarkup opener + attribute-tail markers, each with a friendly name. */
 const CRITIC_MARKERS: Array<{ token: string; label: string }> = [

@@ -114,9 +114,9 @@ export function followFiles(files: ChainFiles, before: DescriptDocument, after: 
     transcript = syncText(files.transcript, mdAfter).transcript;
     comps = files.comps.map((c) => ({ name: c.name, draft: syncText(files.transcript!, mdAfter, c.draft).draft ?? c.draft }));
   }
-  const synced: ChainFiles = { ...files, transcript, comps };
   return {
-    ...synced,
+    ...files,
+    transcript,
     comps: comps.map((c) => {
       if (!inStep.has(c.name)) return c;
       try {

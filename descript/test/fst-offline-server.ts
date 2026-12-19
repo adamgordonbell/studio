@@ -12,12 +12,17 @@
  *
  * The fixture's audio is test/fixtures/ui-edit/audio/ (DVC — `dvc pull` once): the two ep122
  * tracks, full length but silent outside the span the fixture plays, as FLAC.
+ *
+ * `test.use({ bleeds: true })` (a worker option) serves the fixture with two true bleeds added
+ * instead (test/ui-edit-bleed.ts): the fixture as saved has no redact-other row to click.
  */
 
 import { test as base, expect, type APIRequestContext } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import * as os from "node:os";
 import * as path from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { writeBleedFixture } from "./ui-edit-bleed.js";
 
 // __dirname, not import.meta: Playwright loads specs as CommonJS (package "type": "commonjs").
 const ROOT = path.join(__dirname, "..");
@@ -38,9 +43,10 @@ async function waitUp(url: string, proc: ChildProcess, log: () => string, ms = 2
   throw new Error(`offline fst-serve did not come up in ${ms}ms:\n${log()}`);
 }
 
-export const test = base.extend<{ fstReset: void }, { fstServer: { url: string } }>({
+export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }; bleeds: boolean }>({
+  bleeds: [false, { scope: "worker", option: true }],
   fstServer: [
-    async ({}, use, workerInfo) => {
+    async ({ bleeds }, use, workerInfo) => {
       const port = BASE_PORT + workerInfo.workerIndex;
       const env = { ...process.env };
       delete env.NODE_OPTIONS; // the harness preload breaks child node processes
@@ -48,9 +54,11 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
       // The fixture ships trimmed audio (test/fixtures/ui-edit/audio/, DVC); its decodes and
       // energy caches live apart from the live cache, which keys energy by asset guid.
       env.STUDIO_AUDIO_CACHE = path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");
+      const bleedDir = bleeds ? mkdtempSync(path.join(os.tmpdir(), "fst-bleed-")) : undefined;
+      const fixture = bleedDir ? writeBleedFixture(bleedDir) : FIXTURE;
       const proc = spawn(
         "npx",
-        ["tsx", "cli/fst-serve.ts", "--offline", FIXTURE, "--comp", "ui-edit-fixture", "--allow-write",
+        ["tsx", "cli/fst-serve.ts", "--offline", fixture, "--comp", "ui-edit-fixture", "--allow-write",
           "--no-open", "--labels-dir", "test/fixtures/ui-edit/labels", "--port", String(port)],
         { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] },
       );
@@ -72,6 +80,7 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
       } finally {
         proc.kill("SIGTERM");
         await new Promise((r) => (proc.exitCode != null ? r(null) : proc.once("exit", r)));
+        if (bleedDir) rmSync(bleedDir, { recursive: true, force: true }); // the copy; its audio link, not the audio
       }
     },
     { scope: "worker", timeout: 300_000 },

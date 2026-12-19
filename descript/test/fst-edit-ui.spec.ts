@@ -130,6 +130,10 @@ async function waitReady(page: Page): Promise<void> {
   await expect(page.locator("#probbody tr").first()).toBeVisible();
 }
 
+// The redact-other rows these tests click are two true bleeds added to a copy of the fixture
+// (test/ui-edit-bleed.ts; held to exactly those rows by test/ui-edit-bleed.test.ts).
+test.use({ bleeds: true });
+
 test.describe("FST inline editor — real-browser drag + actions", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/");

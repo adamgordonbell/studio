@@ -19,6 +19,7 @@
 
 import { current, isDraft } from "immer";
 import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord, AudioEnergies, Tau, DescriptDocument } from "../types.js";
+import type { StoredTrailing } from "./types.js";
 import { formattedWordsForTrack, rollUpTracks, remapToSequenceTime } from "../resolve-formatted-words.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { resolveAll, outEnd, type Slot } from "../coordinate-clock.js";
@@ -358,7 +359,7 @@ export function buildAlignmentSource(
 export function rebuildSequenceFromTracks(
   project: ResolvedProject,
   seq: ResolvedSequence,
-  opts: { preserveCompText?: boolean; formattedWordsFrom?: DescriptDocument; base?: PartialRebuildBase; spans?: [number, number][] } = {},
+  opts: { preserveCompText?: boolean; formattedWordsFrom?: DescriptDocument; base?: PartialRebuildBase; spans?: [number, number][]; storedTrailing?: StoredTrailing[] } = {},
 ): SeqWord[] {
   // `formattedWordsFrom` — a plain twin doc whose source alignment/energies are identical to
   // (and un-proxied vs) the draft being edited. Reading the ~28k-word pairing inputs off it
@@ -373,7 +374,7 @@ export function rebuildSequenceFromTracks(
     alignment: t.alignment,
     energies: t.mediaRef.audio?.energies,
   })));
-  const out = opts.base ? spliceRebuild(opts.base, merged, trackWordsInSeqTime(seq, reads), opts.spans) : merged;
+  const out = opts.base ? spliceRebuild(opts.base, merged, trackWordsInSeqTime(seq, reads), opts.spans, opts.storedTrailing) : merged;
   writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevAlignment });
   return out;
 }
@@ -411,8 +412,38 @@ export function partialRebuildBase(seq: ResolvedSequence): PartialRebuildBase | 
   return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(seq) };
 }
 
-/** Stored words outside the spans where track words changed, freshly merged words inside. */
-export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after: TrackWord<SeqT>[][], seed: [number, number][] = []): SeqWord[] {
+/** A word's name in a StoredTrailing: `bare|start|end`, sequence seconds to the millisecond. */
+export const storedWordKey = (w: { bare: string; startTime: number; endTime: number }) => `${w.bare}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
+
+/**
+ * What the stored combined text has after the words a track silence is about to remove, and
+ * after the stored word just before each run of them: enough to put that text back exactly
+ * when the silence is undone. `removed` are the track's words in the silenced bands, on the
+ * recording's clock; `taus` the track's clips (to place them in sequence time). A removed word
+ * the stored text does not hold (the merge left it out) records nothing.
+ */
+export function storedTrailingFor(seq: ResolvedSequence, taus: Tau[], removed: FormattedWord[]): StoredTrailing[] {
+  const stored = seq.formattedWords ?? [];
+  if (stored.length === 0 || removed.length === 0) return [];
+  const gone = new Set(remapToSequenceTime(removed, taus).map(storedWordKey));
+  const keep = new Set<number>();
+  stored.forEach((w, i) => {
+    if (!gone.has(storedWordKey(w))) return;
+    keep.add(i);
+    if (i > 0) keep.add(i - 1);
+  });
+  return [...keep].sort((a, b) => a - b).map((i) => ({
+    at: storedWordKey(stored[i]),
+    ...(stored[i + 1] ? { next: storedWordKey(stored[i + 1]) } : {}),
+    trailing: stored[i].trailing,
+  }));
+}
+
+/** Stored words outside the spans where track words changed, freshly merged words inside.
+ *  `pins` (an undo of a track silence): the stored trailing recorded for words the silence
+ *  removed and the word before them. Those words come back "touched" and would take the fresh
+ *  merge's trailing (the track's); each one beside its recorded next word takes the record's. */
+export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after: TrackWord<SeqT>[][], seed: [number, number][] = [], pins: StoredTrailing[] = []): SeqWord[] {
   // formatted + trailing too: a punctuation or paragraph-break correction on a track must flow up
   const key = (w: FormattedWord) => `${w.bare}|${w.formatted}|${w.trailing}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
   // `seed`: spans to re-merge though no track word changed there (a repair at known spots).
@@ -491,6 +522,14 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after:
     else if (change && !out[i].trailing.includes("\n")) out[i].trailing = "\n";
     else if (!change && neighbourChanged && out[i].trailing === "\n") out[i].trailing = " ";
     else if (out[i].trailing === "") out[i].trailing = " ";
+  }
+  if (pins.length > 0) {
+    const pin = new Map(pins.map((p) => [p.at, p]));
+    for (let i = 0; i < out.length; i++) {
+      const p = pin.get(storedWordKey(out[i]));
+      const next = out[i + 1] ? storedWordKey(out[i + 1]) : undefined;
+      if (p && p.next === next) out[i].trailing = p.trailing;
+    }
   }
   return out;
 }

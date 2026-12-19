@@ -140,7 +140,7 @@ export const FIX_OPS: readonly FixOp[] = [
     undoExact: "unproven",
     proof: ["test/undo-continuers-exact.test.ts"],
     auto: false,
-    note: "a track silence through its own builder (lib/remove-continuers-edits.ts). Its undo gives the clips back to the bit and the composition text byte for byte, but a cut that takes a word whose track text ends in a paragraph break the stored sequence text lacks puts that break into the stored text on undo (test/undo-continuers-exact.test.ts, it.fails); the self-check catches it",
+    note: "a track silence through its own builder (lib/remove-continuers-edits.ts). Exact undo is now tested: clips to the bit, stored sequence text and every composition's text byte for byte, also where a removed word's track text ends in a paragraph break the stored text lacks (the row records the stored trailing; test/undo-continuers-exact.test.ts). Left unproven, not auto, pending the live findings on what it does while applied",
   },
   {
     name: "remove-fillers",
@@ -162,7 +162,7 @@ export const FIX_OPS: readonly FixOp[] = [
     undoExact: "unproven",
     proof: [...EXACT_TESTS, "test/undo-continuers-exact.test.ts"],
     auto: false,
-    note: "a track silence through buildTrackRedactBatchEdits: exact in the cases EXACT_TESTS drive, but silencing a word whose track text ends in a paragraph break the stored sequence text lacks puts that break into the stored text on undo (test/undo-continuers-exact.test.ts, it.fails)",
+    note: "a track silence through buildTrackRedactBatchEdits. Exact undo is now tested (EXACT_TESTS, and test/undo-continuers-exact.test.ts: a silenced word whose track text ends in a break the stored text lacks; redo; undo, redo, undo; the editor's undo). Left unproven, not auto, pending the live findings on what it does while applied",
   },
   {
     name: "redact-bleeds",
@@ -173,7 +173,7 @@ export const FIX_OPS: readonly FixOp[] = [
     undoExact: "unproven",
     proof: [...EXACT_TESTS, "test/undo-continuers-exact.test.ts"],
     auto: false,
-    note: "the same track silence as silence-fillers, and the same open case",
+    note: "the same track silence as silence-fillers: exact undo now tested, left unproven, not auto, pending the live findings on what it does while applied",
   },
   {
     name: "apply-effects",

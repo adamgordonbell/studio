@@ -105,7 +105,9 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
       const rest = plan.edits.filter((e) => e.type !== "rebuildSequenceAlignment");
       if (!opts.noBatch && rebuilds.length > 0 && rest.every((e) => e.type === "replaceTau")) {
         bases ??= new Map(pre.sequences.map((sq) => [sq.mediaRef.id, partialRebuildBase(sq)] as const));
-        for (const e of rebuilds) owed.set(e.sequenceMediaRefId, e);
+        // one rebuild per sequence for the batch, carrying every row's stored trailing; rows are
+        // undone newest first, so an older row's record (nearer the original text) wins
+        for (const e of rebuilds) owed.set(e.sequenceMediaRefId, withStoredTrailing(owed.get(e.sequenceMediaRefId), e));
         project = applyEdits(pre, rest, { rebuildLater: true });
         for (const lane of row.applied ?? []) if (lane.kind === "silence" && lane.track) restoredBands.push({ refId: lane.refId, bands: lane.bands, host: lane.host });
       } else {
@@ -131,4 +133,13 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
     done.push({ row, entry });
   }
   return { project: settle(project), done, refused };
+}
+
+type Rebuild = Extract<Edit, { type: "rebuildSequenceAlignment" }>;
+/** `later` with the stored trailing of both rebuilds, `later`'s winning per word. */
+function withStoredTrailing(earlier: Edit | undefined, later: Rebuild): Rebuild {
+  const was = earlier?.type === "rebuildSequenceAlignment" ? earlier.storedTrailing ?? [] : [];
+  if (was.length === 0) return later;
+  const byWord = new Map([...was, ...(later.storedTrailing ?? [])].map((p) => [p.at, p]));
+  return { ...later, storedTrailing: [...byWord.values()] };
 }

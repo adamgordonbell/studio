@@ -16,7 +16,8 @@
 import { asRef, asSeq, later, plus, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
 import type { ResolvedProject, Tau } from "../types.js";
-import type { Edit, TauSpec } from "../store/types.js";
+import type { Edit, TauSpec, StoredTrailing } from "../store/types.js";
+import { storedTrailingFor } from "../store/sequence-alignment.js";
 import { compClipWordsOrStandIn } from "../comp-words.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
@@ -69,6 +70,13 @@ export interface AppliedLane {
    *  every later energy sample on the track by 0.1 s and the sequence text is merged
    *  differently from there on. The undo gives the joined clip THIS duration back. */
   host?: { offset: number; duration: number };
+  /** A track `silence` lane only: what the sequence's STORED combined text had after each word
+   *  the silence removed and after the stored word just before them (lib/store/types.ts,
+   *  StoredTrailing). The undo's rebuild gives those words this trailing back, not the track's:
+   *  the stored text can lack a paragraph break the track text has, and a restored word would
+   *  otherwise come back with the break. Absent on rows recorded before 2026-12-19, whose undo
+   *  takes the track's trailing for them (the self-check reports the difference). */
+  storedTrailing?: StoredTrailing[];
   /** A composition `cut` or `mute` lane only (with `host`, the clip's span to the last bit):
    *  the clip the cut (or strike) was made in, as it was: its id and every field but its text (the pieces the undo
    *  joins carry the text back) — gain, speed, the mute flag, effects, the speaker. A cut
@@ -272,7 +280,12 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
           // checks this text against. A start-time rule left out a word that began a hair before
           // a snapped edge; the undo then found other words than recorded, fell back to the bare
           // words ending in "\n", and the re-joined clip kept that break mid-sentence.
-          removedLane.text = removedSig.map(([b0, b1]) => sliceFormattedWords(words, b0, b1 - b0).map((w) => w.formatted + w.trailing).join(""));
+          const sliced = removedSig.map(([b0, b1]) => sliceFormattedWords(words, b0, b1 - b0));
+          removedLane.text = sliced.map((ws) => ws.map((w) => w.formatted + w.trailing).join(""));
+          const track = project.tracks.find((t) => t.mediaRef.id === a.mediaRefId);
+          const seq = track && project.sequences.find((sq) => sq.tracks.some((t) => t.mediaRef.id === a.mediaRefId));
+          const pins = seq ? storedTrailingFor(seq, track.scene.timeline.superTau.taus, sliced.flat()) : [];
+          if (pins.length > 0) removedLane.storedTrailing = pins;
         }
         if (removedKind === "cut" && loc.comp) {
           removedLane.host = { offset: a.offset, duration: a.duration };

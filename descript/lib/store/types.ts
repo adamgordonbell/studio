@@ -5,6 +5,21 @@
 import type { SeqRefId, TrackRefId } from "../id-types.js";
 import type { TrackWord } from "../text-layer.js";
 
+/**
+ * One word of a sequence's STORED combined text and what followed it there, as a track silence
+ * found it (lib/fst/action-log.ts records them on the lane). `at` and `next` name the word and
+ * the word after it by `bare|start|end`, in sequence seconds to the millisecond. The stored text
+ * need not be what a merge of the tracks writes (a word's track text can end in a paragraph
+ * break the stored text lacks), and a word the silence removed comes back through the undo's
+ * merge with the track's trailing: the undo's rebuild gives each such word, when it sits beside
+ * the same next word again, THIS trailing instead.
+ */
+export interface StoredTrailing {
+  at: string;
+  next?: string;
+  trailing: string;
+}
+
 export interface TauSpec {
   mediaRefId?: string;  // undefined for spacer taus / text-only taus
   offset?: number;      // omit for text-only taus (no audioSegment)
@@ -192,11 +207,14 @@ export type Edit =
       // a repair of the stored words at known spots (seq-stored-vs-rebuilt), not a full re-merge.
       // Never pair `full` with `preserveCompText`: a full re-merge changes words inside comp
       // taus, so keeping their old text is drift by construction.
+      // `storedTrailing`: what the stored text had after some words, put back exactly (an undo
+      // of a track silence; see StoredTrailing). Partial rebuilds only.
       type: "rebuildSequenceAlignment";
       sequenceMediaRefId: SeqRefId;
       preserveCompText?: boolean;
       full?: boolean;
       spans?: [number, number][];
+      storedTrailing?: StoredTrailing[];
     }
   | {
       /**

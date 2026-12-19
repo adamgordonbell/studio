@@ -43,7 +43,7 @@ import { sliceFormattedWords, formattedWordsForTau, wordsToAlignment } from "../
 import { eachEffect } from "../effects.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
 import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
-import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec } from "./types.js";
+import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec, StoredTrailing } from "./types.js";
 
 // immer's produced docs don't need freezing — we re-resolve + diff them, never re-mutate
 // the produced object, and freezing the 878 KB doc would cost what we're trying to save.
@@ -1047,7 +1047,7 @@ function applyRemoveCompositionFeatures(
  */
 function applyRebuildSequenceAlignment(
   project: ResolvedProject,
-  edit: { type: "rebuildSequenceAlignment"; sequenceMediaRefId: string; preserveCompText?: boolean; spans?: [number, number][] },
+  edit: { type: "rebuildSequenceAlignment"; sequenceMediaRefId: string; preserveCompText?: boolean; spans?: [number, number][]; storedTrailing?: StoredTrailing[] },
   isLast = false,
   plainDoc?: DescriptDocument,
   base?: PartialRebuildBase,
@@ -1061,7 +1061,7 @@ function applyRebuildSequenceAlignment(
   }
 
   workCounters.transcriptRebuilds++;
-  rebuildSequenceFromTracks(project, seq, { preserveCompText: edit.preserveCompText, formattedWordsFrom: plainDoc, base, spans: edit.spans });
+  rebuildSequenceFromTracks(project, seq, { preserveCompText: edit.preserveCompText, formattedWordsFrom: plainDoc, base, spans: edit.spans, storedTrailing: edit.storedTrailing });
 
   invalidateAlignment(project.doc);
   // Terminal rebuild: skip the re-resolve — applyEdits re-resolves the settled doc.

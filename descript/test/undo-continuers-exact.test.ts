@@ -6,16 +6,15 @@
  * clips to the bit (ids, offsets, durations, gain, speed, text), stored sequence text and every
  * composition's text byte-identical?
  *
- * Measured: the track clips and every composition's text come back; the stored sequence text
- * does not. The cut here takes the stretch up to the fixture's word, and with it the word
- * whose track text ends in a paragraph break that the stored sequence text lacks
- * ("talking about" stored, "talking\nabout" on the track). The undo restores that word; a
- * restored word is a word the batch changed, so the partial rebuild gives it the fresh merge's
- * trailing, the track's break, and the stored text gains one "\n" it did not have. Nothing
- * on the row says what the stored trailing was. The same happens to any track silence that
- * takes such a word, through the redact batch builder too (last case). So remove-continuers,
- * silence-fillers and redact-bleeds are `unproven` in lib/fst/fix-ops.ts, and the exact cases
- * are kept here as `it.fails`.
+ * Measured: all of it, byte for byte. The cut here takes the stretch up to the fixture's word,
+ * and with it the word whose track text ends in a paragraph break that the stored sequence
+ * text lacks ("talking about" stored, "talking\nabout" on the track). A restored word is a word
+ * the batch changed, so the undo's partial rebuild would give it the fresh merge's trailing,
+ * the track's break; the row records what the STORED text had after the words it removes and
+ * the word before them (the lane's `storedTrailing`), and the undo's rebuild puts that back.
+ * A row recorded before that (no `storedTrailing`) still gains the one "\n", and the self-check
+ * says so. The same through the redact batch builder (silence-fillers, redact-bleeds), with
+ * redo after undo and undo → redo → undo, and through the editor's undo.
  *
  * The level the builder reads is synthetic (no audio in memory): every word loud on its own
  * track; short untranscribed sounds on the other track while one speaker holds the floor; and,
@@ -28,6 +27,7 @@ import { describe, it, expect, vi } from "vitest";
 import { scenario, fullRebuild } from "./stored-breaks-fixture.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { ResolvedProject } from "../lib/types.js";
+import type { ActionEntry } from "../lib/fst/resolved.js";
 
 let ENERGY = new Map<string, { rms: Float64Array; hz: number }>();
 vi.mock("../lib/audio/audio-energy.js", async (orig) => ({
@@ -39,6 +39,8 @@ const { manualEntriesForEdits } = await import("../lib/fst/record-edit.js");
 const { undoRows } = await import("../lib/fst/undo-rows.js");
 const { stampRun, selfCheckRun } = await import("../lib/fst/run-check.js");
 const { buildTrackRedactBatchEdits } = await import("../lib/fst/edits.js");
+const { computeEditorRevert } = await import("../lib/fst/editor-revert.js");
+type Row = ActionEntry;
 
 const HZ = 100;
 const words = (ws: { formatted: string; trailing: string }[]) => ws.map((w) => w.formatted + w.trailing).join("");
@@ -80,7 +82,7 @@ function quietMoments(p: ResolvedProject, speaker: number, other: number, near: 
 }
 
 /** Apply then undo, measured once and shared by the cases. */
-let measured: { p0: ResolvedProject; p2: ResolvedProject; runOk: string } | null = null;
+let measured: { p0: ResolvedProject; p2: ResolvedProject; runOk: string; old: ResolvedProject; oldOk: string; editor: ResolvedProject } | null = null;
 async function applyAndUndo() {
   if (measured) return measured;
   const { p0, ti, spec } = scenario();
@@ -108,8 +110,24 @@ async function applyAndUndo() {
   const u = undoRows(p1, rows, { live: new Set(rows.map((r) => r.id)), log: rows });
   expect(u.refused.map((r) => r.why)).toEqual([]);
   const check = selfCheckRun(u.project, [...rows, ...u.done.map((d) => d.entry)], rows[0].runStamp!.id);
-  measured = { p0, p2: u.project, runOk: check.status };
+  expect(rows.some((r) => r.applied?.some((l) => l.storedTrailing?.length))).toBe(true);
+  // the same rows as recorded before the stored trailing was
+  const oldRows = rows.map((r) => ({ ...r, applied: r.applied?.map(({ storedTrailing: _s, ...l }) => l) }));
+  const o = undoRows(p1, oldRows, { live: new Set(rows.map((r) => r.id)), log: oldRows });
+  const oldCheck = selfCheckRun(o.project, [...oldRows, ...o.done.map((d) => d.entry)], rows[0].runStamp!.id);
+  measured = { p0, p2: u.project, runOk: check.status, old: o.project, oldOk: oldCheck.status, editor: editorUndo(p1, rows) };
   return measured;
+}
+
+/** The editor's undo: one row at a time, newest first, each plan applied whole. */
+function editorUndo(p1: ResolvedProject, rows: Row[]) {
+  let p = p1;
+  for (const row of [...rows].reverse()) {
+    const plan = computeEditorRevert(p, row, rows);
+    if (!plan.ok) throw new Error(plan.reason);
+    p = applyEdits(p, plan.edits, { share: true });
+  }
+  return p;
 }
 
 describe("remove-continuers (its own builder) then undo, on a project whose stored text lacks a track's break", () => {
@@ -119,31 +137,65 @@ describe("remove-continuers (its own builder) then undo, on a project whose stor
     expect(storedComps(p2)).toStrictEqual(storedComps(p0));
   }, 180_000);
 
-  it("the stored sequence text differs by one paragraph break, at the restored word, and the self-check says so", async () => {
+  it("the stored sequence text comes back byte for byte, and the self-check says ok", async () => {
     const { p0, p2, runOk } = await applyAndUndo();
-    const [a, b] = [(storedSeq(p0) ?? []).join(""), (storedSeq(p2) ?? []).join("")];
-    expect(b.split("\n").length).toBe(a.split("\n").length + 1);
-    expect(b.replace("talking\nabout", "talking about")).toBe(a);
-    expect(runOk).toBe("mismatch");
+    expect(storedSeq(p2)).toStrictEqual(storedSeq(p0));
+    expect(runOk).toBe("ok");
   }, 180_000);
 
-  // Fails: "talking about" comes back as "talking\nabout" (see the header).
-  it.fails("the stored sequence text comes back byte for byte", async () => {
-    const { p0, p2 } = await applyAndUndo();
-    expect(storedSeq(p2)).toStrictEqual(storedSeq(p0));
+  it("the editor's undo: track clips, stored sequence text and every composition's text as they were", async () => {
+    const { p0, editor } = await applyAndUndo();
+    expect(trackClips(editor)).toStrictEqual(trackClips(p0));
+    expect(storedSeq(editor)).toStrictEqual(storedSeq(p0));
+    expect(storedComps(editor)).toStrictEqual(storedComps(p0));
+  }, 180_000);
+
+  it("rows recorded before the stored trailing: one paragraph break more, at the restored word, and the self-check says so", async () => {
+    const { p0, old, oldOk } = await applyAndUndo();
+    const [a, b] = [(storedSeq(p0) ?? []).join(""), (storedSeq(old) ?? []).join("")];
+    expect(b.split("\n").length).toBe(a.split("\n").length + 1);
+    expect(b.replace("talking\nabout", "talking about")).toBe(a);
+    expect(oldOk).toBe("mismatch");
   }, 180_000);
 });
 
 describe("the same through the redact batch builder (silence-fillers, redact-bleeds)", () => {
-  // Fails the same way: silencing the word whose track trailing is the break the stored text
-  // lacks, then undoing, writes the break in.
-  it.fails("silencing the break word itself, then undo: stored sequence text byte for byte", async () => {
+  // silencing the word whose track trailing is the break the stored text lacks
+  const layers = (p: ResolvedProject) => ({ clips: trackClips(p), seq: storedSeq(p), comps: storedComps(p) });
+  let run: { p0: ResolvedProject; p1: ResolvedProject; rows: Row[] } | null = null;
+  const silenced = () => {
+    if (run) return run;
     const { p0, w, spec } = scenario();
     const { edits } = buildTrackRedactBatchEdits(p0, [{ ...spec, s0: w.startTime, s1: w.endTime }]);
     const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });
-    const p1 = applyEdits(p0, edits, { share: true });
-    const u = undoRows(p1, rows, { live: new Set(rows.map((r) => r.id)), log: rows });
-    expect(trackClips(u.project)).toStrictEqual(trackClips(p0));
-    expect(storedSeq(u.project)).toStrictEqual(storedSeq(p0));
+    run = { p0, p1: applyEdits(p0, edits, { share: true }), rows };
+    expect(storedSeq(run.p1)).not.toStrictEqual(storedSeq(p0));
+    return run;
+  };
+  const undo = (p: ResolvedProject, rows: Row[], log: Row[]) => {
+    const u = undoRows(p, rows, { live: new Set(rows.map((r) => r.id)), log });
+    expect(u.refused.map((r) => r.why)).toEqual([]);
+    return { project: u.project, entries: u.done.map((d) => d.entry) };
+  };
+
+  it("silence the break word itself, then undo: every layer byte for byte", () => {
+    const { p0, p1, rows } = silenced();
+    expect(layers(undo(p1, rows, rows).project)).toStrictEqual(layers(p0));
+  }, 180_000);
+
+  it("the editor's undo: the same", () => {
+    const { p0, p1, rows } = silenced();
+    expect(layers(editorUndo(p1, rows))).toStrictEqual(layers(p0));
+  }, 180_000);
+
+  it("redo after undo is the silence again; undo → redo → undo is the document as it was", () => {
+    const { p0, p1, rows } = silenced();
+    const u1 = undo(p1, rows, rows);
+    const log1 = [...rows, ...u1.entries];
+    const redo = undo(u1.project, u1.entries, log1);
+    expect(layers(redo.project)).toStrictEqual(layers(p1));
+    const log2 = [...log1, ...redo.entries];
+    const u2 = undo(redo.project, redo.entries, log2);
+    expect(layers(u2.project)).toStrictEqual(layers(p0));
   }, 180_000);
 });

@@ -4,9 +4,9 @@
  *
  * The preview (lib/fst/silence-preview.ts) reads back the spacers of the builder's own batch.
  * This checks it against the document AFTER the edit is applied, read independently: the new
- * gain:0 spacers on the track, at their place in the scene. Both gestures, many spans, and
- * enough of them landing off the 0.1 s grid that the snap moved an edge (else the test would
- * prove nothing about the snap).
+ * gain:0 spacers on the track, at their place in the scene. Both gestures, many spans, off
+ * the 0.1 s grid and laid exactly where asked; and a span that leaves a sliver under a frame,
+ * which the preview shows folded into the silence.
  */
 import { describe, it, expect } from "vitest";
 import { freshProject, mulberry32 } from "./fst-commit-fuzz-util.js";
@@ -69,7 +69,7 @@ describe("the lane's silence preview is the range the edit applies", () => {
       const p = freshProject();
       const rng = mulberry32(op === "redact" ? 0x51e : 0x5e1);
       let ran = 0;
-      let snapped = 0;
+      let exact = 0;
       for (let i = 0; i < 40 && ran < 12; i++) {
         const track = p.tracks[Math.floor(rng() * p.tracks.length)];
         const ref = track.mediaRef.id as TrackRefId;
@@ -91,13 +91,28 @@ describe("the lane's silence preview is the range the edit applies", () => {
           expect(x.s0).toBeCloseTo(got[k][0], 9);
           expect(x.s1).toBeCloseTo(got[k][1], 9);
         });
-        if (Math.abs(pv[0].s0 - s0) > 1e-3 || Math.abs(pv[pv.length - 1].s1 - s1) > 1e-3) snapped++;
+        if (pv.length === 1 && Math.abs(pv[0].s0 - s0) < 1e-9 && Math.abs(pv[0].s1 - s1) < 1e-9) exact++;
         ran++;
       }
       expect(ran, "enough real gestures").toBeGreaterThanOrEqual(8);
-      expect(snapped, "the snap moved an edge in some of them").toBeGreaterThan(0);
+      expect(exact, "most silences land exactly where asked (no snap)").toBeGreaterThanOrEqual(ran / 2);
     }, 120_000);
   }
+
+  it("a kept sliver under a frame folds into the silence, and the preview shows it", () => {
+    const p = freshProject();
+    const ref = p.tracks[0].mediaRef.id as TrackRefId;
+    const c = audioClips(p, ref)[0];
+    const g: TrackSilenceGesture = { op: "silence-range", trackMediaRefId: ref, s0: c.e - 1.003, s1: c.e - 0.01 };
+    const pv = previewTrackSilence(p, g)!;
+    expect(pv).toHaveLength(1);
+    expect(pv[0].s0).toBeCloseTo(g.s0, 9);
+    expect(pv[0].s1).toBeCloseTo(c.e, 9); // the 10 ms left before the clip's end went with it
+    const got = added(spacers(p, ref), spacers(applyEdits(p, trackSilenceEdits(p, g), { share: true }), ref));
+    expect(got).toHaveLength(1);
+    expect(got[0][0]).toBeCloseTo(pv[0].s0, 9);
+    expect(got[0][1]).toBeCloseTo(pv[0].s1, 9);
+  });
 
   it("an edit that would refuse previews nothing", () => {
     const p = freshProject();

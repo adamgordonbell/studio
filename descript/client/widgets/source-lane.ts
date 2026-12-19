@@ -151,8 +151,8 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   const SRC_HANDLE_PX = 7;   // hit-radius (css px) for a source-lane clip edge
   const SRC_MIN = 0.03;      // smallest redact span we let an edge drag produce (seconds)
 
-  // What a silence gesture on a lane will ACTUALLY cut: each side grows to the 0.1 s track grid
-  // where only silence lies, and a sliver under a frame folds in (lib/track-grid.ts). Not
+  // What a silence gesture on a lane will ACTUALLY cut: a sliver under a frame folds in, and
+  // the span is clamped to its clip and joins a spacer it abuts. Not
   // re-derived here: lib/fst/silence-preview.ts runs the same builder the edit runs and reads
   // back where its spacers land. Memoised on the gesture + the doc seq, so a drag frame only
   // recomputes when the gesture moved. Null when the edit would refuse (the plain gesture shows).
@@ -595,7 +595,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     // comes back). Orange/blue + hatch reads without colour.
     if(EDIT&&IX.srcEdge&&IX.srcEdge.lane<NT){ const orig=IX.srcEdge.cut;
       const intoGap=(IX.srcEdge.gapDir>0&&IX.srcEdge.pos>orig+1e-6)||(IX.srcEdge.gapDir<0&&IX.srcEdge.pos<orig-1e-6);
-      // a silence draws what the edit will cut (snapped), a dashed tick where the pointer is
+      // a silence draws what the edit will cut (slivers folded in), a dashed tick where the pointer is
       const raw0=Math.min(orig,IX.srcEdge.pos), raw1=Math.max(orig,IX.srcEdge.pos);
       const sp=intoGap?null:silencePreview("redact",trackIds[IX.srcEdge.lane],names[IX.srcEdge.lane],raw0,raw1);
       const cut0=sp?Math.min(...sp.map((x)=>x.s0)):raw0, cut1=sp?Math.max(...sp.map((x)=>x.s1)):raw1;

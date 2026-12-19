@@ -590,7 +590,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
       .toBeLessThan(0.01);
   });
 
-  test("lane silence: the range drawn under the selection is the range the silence applies (snapped to the track grid)", async ({
+  test("lane silence: the range drawn under the selection is the range the silence applies", async ({
     page,
     request,
   }) => {
@@ -610,7 +610,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     await page.evaluate(() => { const s = (window as FstWin).__src(); (window as FstWin).__srcFocusAt((s.w0 + s.w1) / 2, 40); });
     await page.waitForTimeout(150);
     // a 0.83s span on lane 0 inside one clip, clear of the cut lines, with ends off the 0.1 s
-    // grid so the snap has something to do wherever silence allows it
+    // grid (the silence is laid exactly there)
     const tgt = await page.evaluate(() => {
       const s = (window as FstWin).__src();
       const span = s.w1 - s.w0;
@@ -635,11 +635,11 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     expect(sel, "marquee produced a lane selection").toBeTruthy();
     const pv = await page.evaluate(() => (window as FstWin).__src().lanes.silencePv);
     expect(pv && pv.length, "the lane drew a silence preview").toBeTruthy();
-    // the button says the previewed length; the hover says the range and why
+    // the button says the previewed length; the hover says the range
     const btn = page.locator("#selbar button", { hasText: "silence" });
     const total = pv!.reduce((t, x) => t + x.s1 - x.s0, 0);
     await expect(btn).toContainText(total.toFixed(2) + "s");
-    expect(await btn.getAttribute("title")).toMatch(/^silences .*0\.1 s track grid/);
+    expect(await btn.getAttribute("title")).toMatch(/^silences .*what the edit will cut/);
 
     // the document before and after, read through /doc like the client does
     const ref = (sel as { trackRef?: string }).trackRef!;

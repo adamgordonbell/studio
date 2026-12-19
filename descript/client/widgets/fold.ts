@@ -1051,10 +1051,10 @@ export function createFold(deps: FoldDeps): FoldWidget {
       const laneCss=li?(li.cssH-li.rulerCss)/li.NT:40;
       x=rect.left+((SEL.laneSel!.s0+SEL.laneSel!.s1)/2-IX.srcW0)/Math.max(1e-6,IX.srcW1-IX.srcW0)*rect.width;
       y=rect.top+(li?li.rulerCss:0)+SEL.laneSel!.lane*laneCss+4;
-      // the button says what Silence will cut (the lane's snapped preview), the hover says why
+      // the button says what Silence will cut (the lane's preview), the hover lists the spans
       const pv=li?.silencePv, cut=pv&&pv.length?pv.reduce((t,x)=>t+x.s1-x.s0,0):SEL.laneSel!.s1-SEL.laneSel!.s0;
       const b=selBtn("silence "+sp+" "+cut.toFixed(2)+"s","",()=>exec("sel.deleteOrSilence"));
-      if(pv&&pv.length) b.title="silences "+pv.map((x)=>fmt(x.s0)+"–"+fmt(x.s1)).join(", ")+": each edge grows to the 0.1 s track grid where only silence lies, so the track's energy stays in step with its words";
+      if(pv&&pv.length) b.title="silences "+pv.map((x)=>fmt(x.s0)+"–"+fmt(x.s1)).join(", ")+": what the edit will cut, with any kept sliver under a frame folded in";
       selbar.appendChild(b); }
     selbar.appendChild(selBtn("✕","selx",clearSel));
     selbar.style.display="flex";

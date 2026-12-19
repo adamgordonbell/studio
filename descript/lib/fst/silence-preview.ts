@@ -2,9 +2,9 @@
  * fst/silence-preview.ts — what a track silence gesture will ACTUALLY silence, for the editor
  * to draw while the user drags.
  *
- * A silence on a track does not always cut exactly the span asked for: each side grows outward
- * to the 0.1 s track grid where only silence lies (`snapCutsOutward`, lib/track-grid.ts), and a
- * kept sliver under a frame folds into the silence. So the preview does not guess: it runs the
+ * A silence on a track does not always cut exactly the span asked for: a kept sliver under a
+ * frame folds into the silence, the span is clamped to the clip it starts in, and a span that
+ * abuts an existing spacer joins it. So the preview does not guess: it runs the
  * same builder the edit runs (`trackSilenceEdits`, used by the client's optimistic apply too,
  * and by the server through the same lib builders) and reads where the batch puts its new
  * gain:0 spacers. What the lane draws is what the edit applies, by construction.

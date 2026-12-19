@@ -13,7 +13,7 @@
 
 import type { Page } from "@playwright/test";
 import { test, expect, inject } from "./fst-offline-server.js";
-import { COMP, SETTLE, getLintRows, freeFillers, redactOthers } from "./fst-e2e-helpers.js";
+import { COMP, SETTLE, getLintRows, freeFillers } from "./fst-e2e-helpers.js";
 
 type FstWin = Window & typeof globalThis & { __fst(): { segs: unknown[] } };
 
@@ -62,7 +62,10 @@ test.describe("FST under backend failures (offline injection)", () => {
     const rows = (await (await request.get(`/lint?comp=${COMP}`)).json()).issues as {
       rule: string; redact?: boolean; category?: string; speaker?: string; srcStart?: number; srcEnd?: number;
       seqStart?: number; seqEnd?: number; tauId?: string; refId?: string; resolved?: boolean }[];
-    const bleed = rows.find((i) => !i.resolved && i.rule === "tau-energy-cut" && i.redact)!;
+    // a loud cut's word to redact: the fixture has no redact-other row since tau-energy-cut stopped
+    // offering one for a word the sequence carries as its speaker's (fst-server-api.spec.ts)
+    const loudCut = (r: { resolved?: boolean; rule: string }) => !r.resolved && r.rule === "tau-energy-cut";
+    const bleed = rows.find(loudCut)!;
     const filler = rows.find((i) => !i.resolved && i.rule === "tau-filler" && i.category === "free")!;
     const t0 = Date.now();
     // The second POST queues behind the first edit's apply + relint (not its save) — seconds,
@@ -73,7 +76,7 @@ test.describe("FST under backend failures (offline injection)", () => {
       timeout: SETTLE,
     })).ok()).toBeTruthy();
     // both applied in memory without waiting for the saves (relint lands on its own clock, so poll)
-    await expect.poll(async () => { const l = await getLintRows(request); return [redactOthers(l).length, freeFillers(l).length]; },
+    await expect.poll(async () => { const l = await getLintRows(request); return [l.filter(loudCut).length, freeFillers(l).length]; },
       { timeout: SETTLE }).toEqual([1, 2]);
     const applied = Date.now() - t0;
     // the durable barrier waits for both saves, in order

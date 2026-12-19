@@ -21,6 +21,7 @@
  * the repair is restoring the audio, which is an edit, not a text change.
  */
 
+import { wordKeys } from "../../word-key.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Tau } from "../../types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
@@ -49,14 +50,9 @@ const CONTEXT = 5; // words of draft shown either side
 
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
-/** Words as compared: lower-case, punctuation dropped, hyphens split, apostrophes kept. */
+/** Words as compared: the one comparison rule (`lib/word-key.ts`). */
 export function compareWords(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[’‘]/g, "'")
-    .replace(/[^a-z0-9' ]+/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.replace(/'/g, "") !== "");
+  return wordKeys(text);
 }
 const squash = (ws: string[]) => ws.join("").replace(/'/g, "");
 

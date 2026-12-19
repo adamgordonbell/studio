@@ -1,0 +1,234 @@
+{
+  "format": "episode-format.word-keys",
+  "version": 1,
+  "about": "The word-comparison rule: each text and the keys of its words, in order (descript/lib/word-key.ts wordKeys, episode_format.word_key.word_keys).",
+  "cases": [
+    {
+      "text": "'Cause",
+      "keys": [
+        "cause"
+      ]
+    },
+    {
+      "text": "’Cause",
+      "keys": [
+        "cause"
+      ]
+    },
+    {
+      "text": "didn’t",
+      "keys": [
+        "didn't"
+      ]
+    },
+    {
+      "text": "didn't",
+      "keys": [
+        "didn't"
+      ]
+    },
+    {
+      "text": "‘quoted’",
+      "keys": [
+        "quoted"
+      ]
+    },
+    {
+      "text": "\"quoted\"",
+      "keys": [
+        "quoted"
+      ]
+    },
+    {
+      "text": "“quoted”",
+      "keys": [
+        "quoted"
+      ]
+    },
+    {
+      "text": "well-known",
+      "keys": [
+        "well",
+        "known"
+      ]
+    },
+    {
+      "text": "well—known",
+      "keys": [
+        "well",
+        "known"
+      ]
+    },
+    {
+      "text": "thing--",
+      "keys": [
+        "thing"
+      ]
+    },
+    {
+      "text": "—",
+      "keys": []
+    },
+    {
+      "text": "$1,500",
+      "keys": [
+        "1500"
+      ]
+    },
+    {
+      "text": "3.5%",
+      "keys": [
+        "35"
+      ]
+    },
+    {
+      "text": "~~to",
+      "keys": [
+        "to"
+      ]
+    },
+    {
+      "text": "the~~",
+      "keys": [
+        "the"
+      ]
+    },
+    {
+      "text": "{@12.5}",
+      "keys": [
+        "125"
+      ]
+    },
+    {
+      "text": "Um,",
+      "keys": [
+        "um"
+      ]
+    },
+    {
+      "text": "rock'n'roll",
+      "keys": [
+        "rock'n'roll"
+      ]
+    },
+    {
+      "text": "**Sam:**",
+      "keys": [
+        "sam"
+      ]
+    },
+    {
+      "text": "café",
+      "keys": [
+        "caf"
+      ]
+    },
+    {
+      "text": "O'Brien",
+      "keys": [
+        "o'brien"
+      ]
+    },
+    {
+      "text": "50's",
+      "keys": [
+        "50's"
+      ]
+    },
+    {
+      "text": "players'",
+      "keys": [
+        "players"
+      ]
+    },
+    {
+      "text": "players’",
+      "keys": [
+        "players"
+      ]
+    },
+    {
+      "text": "…",
+      "keys": []
+    },
+    {
+      "text": "...",
+      "keys": []
+    },
+    {
+      "text": "Uh-huh",
+      "keys": [
+        "uh",
+        "huh"
+      ]
+    },
+    {
+      "text": "we're",
+      "keys": [
+        "we're"
+      ]
+    },
+    {
+      "text": "were",
+      "keys": [
+        "were"
+      ]
+    },
+    {
+      "text": "it's",
+      "keys": [
+        "it's"
+      ]
+    },
+    {
+      "text": "its",
+      "keys": [
+        "its"
+      ]
+    },
+    {
+      "text": "e.g.",
+      "keys": [
+        "eg"
+      ]
+    },
+    {
+      "text": "9/11",
+      "keys": [
+        "911"
+      ]
+    },
+    {
+      "text": "snake_case",
+      "keys": [
+        "snakecase"
+      ]
+    },
+    {
+      "text": "'",
+      "keys": []
+    },
+    {
+      "text": "''em''",
+      "keys": [
+        "em"
+      ]
+    },
+    {
+      "text": "don't, I said",
+      "keys": [
+        "don't",
+        "i",
+        "said"
+      ]
+    },
+    {
+      "text": "WELL-Known Thing",
+      "keys": [
+        "well",
+        "known",
+        "thing"
+      ]
+    }
+  ]
+}

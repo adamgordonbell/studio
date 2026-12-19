@@ -44,7 +44,7 @@ import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted
 import { eachEffect } from "../effects.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
 import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
-import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec, StoredTrailing } from "./types.js";
+import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec, StoredAround, StoredTrailing } from "./types.js";
 
 // immer's produced docs don't need freezing — we re-resolve + diff them, never re-mutate
 // the produced object, and freezing the 878 KB doc would cost what we're trying to save.
@@ -351,11 +351,20 @@ function applyReplaceTau(
 
     if (spec.isBlocked) tau.isBlocked = true;
     if (spec.clip) {
-      // the clip as it was: every field but id, text and span (an undo's re-join)
+      // the clip as it was: every field but id, text and span (an undo's re-join), in the order
+      // it had them (id and text first, as every clip has them)
       const { attributes, audioSegment, ...rest } = structuredClone(spec.clip);
-      Object.assign(tau, rest, { id: tau.id });
-      if (attributes) tau.text.attributes = attributes;
-      if (audioSegment) tau.audioSegment = { ...audioSegment, offset: tau.audioSegment!.offset, duration: spec.duration };
+      const text = tau.text;
+      if (attributes) text.attributes = attributes;
+      const seg = audioSegment ? { ...audioSegment, offset: tau.audioSegment!.offset, duration: spec.duration } : tau.audioSegment;
+      const ordered: Record<string, unknown> = { id: tau.id, text };
+      for (const k of Object.keys(spec.clip)) {
+        if (k === "id" || k === "attributes") continue;
+        ordered[k] = k === "audioSegment" ? seg : (rest as Record<string, unknown>)[k];
+      }
+      for (const k of Object.keys(tau)) if (!(k in ordered)) ordered[k] = (tau as unknown as Record<string, unknown>)[k];
+      for (const k of Object.keys(tau)) delete (tau as unknown as Record<string, unknown>)[k];
+      Object.assign(tau, ordered);
     }
 
     // First new tau reuses original ID for marker stability. Later pieces (a mid-clip cut /
@@ -1054,7 +1063,7 @@ function applyRemoveCompositionFeatures(
  */
 function applyRebuildSequenceAlignment(
   project: ResolvedProject,
-  edit: { type: "rebuildSequenceAlignment"; sequenceMediaRefId: string; preserveCompText?: boolean; spans?: [number, number][]; storedTrailing?: StoredTrailing[] },
+  edit: { type: "rebuildSequenceAlignment"; sequenceMediaRefId: string; preserveCompText?: boolean; spans?: [number, number][]; storedTrailing?: StoredTrailing[]; storedAround?: StoredAround[] },
   isLast = false,
   plainDoc?: DescriptDocument,
   base?: PartialRebuildBase,
@@ -1068,7 +1077,7 @@ function applyRebuildSequenceAlignment(
   }
 
   workCounters.transcriptRebuilds++;
-  rebuildSequenceFromTracks(project, seq, { preserveCompText: edit.preserveCompText, formattedWordsFrom: plainDoc, base, spans: edit.spans, storedTrailing: edit.storedTrailing });
+  rebuildSequenceFromTracks(project, seq, { preserveCompText: edit.preserveCompText, formattedWordsFrom: plainDoc, base, spans: edit.spans, storedTrailing: edit.storedTrailing, storedAround: edit.storedAround });
 
   invalidateAlignment(project.doc);
   // Terminal rebuild: skip the re-resolve — applyEdits re-resolves the settled doc.
@@ -1432,7 +1441,8 @@ function applySetTrackWords(
   // only moves a break.
   const stored = new Map<string, AlignmentWord>();
   for (const a of meta.alignment ?? []) stored.set(`${a.word}|${a.startTime}|${a.endTime}`, a);
-  meta.alignment = trackWordsToRaw(words).map((w) => {
+  meta.alignment = trackWordsToRaw(words).map(({ attrs: _a, tag: _t, extra: _e, ...w }) => {
+    // the flags come from the stored word only: a word the edit moved is not that word any more
     const old = stored.get(`${w.word}|${w.startTime}|${w.endTime}`);
     return {
       ...w,

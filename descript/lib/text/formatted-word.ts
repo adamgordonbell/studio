@@ -12,6 +12,23 @@ interface AlignmentWord {
   startTime: number;
   endTime: number;
   speaker?: { speakerId: string };
+  attrs?: number;
+  tag?: string;
+  extra?: unknown;
+}
+
+/** An alignment word's own flags (lib/types.ts WordFlags). */
+export interface WordFlags {
+  attrs?: number;
+  tag?: string;
+  extra?: unknown;
+}
+
+/** The flags of an alignment word as its source holds them (an explicit 0 kept), or undefined
+ *  when it has none. */
+export function wordFlags(w: AlignmentWord): WordFlags | undefined {
+  if (w.attrs === undefined && w.tag === undefined && w.extra === undefined) return undefined;
+  return { ...(w.attrs !== undefined ? { attrs: w.attrs } : {}), ...(w.tag !== undefined ? { tag: w.tag } : {}), ...(w.extra !== undefined ? { extra: w.extra } : {}) };
 }
 
 export interface FormattedWord {
@@ -21,6 +38,8 @@ export interface FormattedWord {
   endTime: number;
   speaker?: { speakerId: string };
   trailing: string;
+  /** The alignment word's own flags (lib/types.ts FormattedWord.flags). */
+  flags?: WordFlags;
   /** Mean energy from this word's source track (Uint16 RMS scale). */
   energy?: number;
   /** Mean energy from all other tracks in this word's time range. */
@@ -114,6 +133,7 @@ export function pairTextWithAlignment(
       );
     }
 
+    const flags = wordFlags(alignment[alignCursor]);
     result.push({
       bare: alignment[alignCursor].word,
       formatted: token,
@@ -121,6 +141,7 @@ export function pairTextWithAlignment(
       endTime: alignment[alignCursor].endTime,
       speaker: alignment[alignCursor].speaker,
       trailing: whitespace,
+      ...(flags ? { flags } : {}),
     });
     alignCursor++;
   }

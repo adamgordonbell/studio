@@ -109,7 +109,7 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
         // undone newest first, so an older row's record (nearer the original text) wins
         for (const e of rebuilds) owed.set(e.sequenceMediaRefId, withStoredTrailing(owed.get(e.sequenceMediaRefId), e));
         project = applyEdits(pre, rest, { rebuildLater: true });
-        for (const lane of row.applied ?? []) if (lane.kind === "silence" && lane.track) restoredBands.push({ refId: lane.refId, bands: lane.bands, host: lane.host });
+        for (const lane of row.applied ?? []) if (lane.kind === "silence" && lane.track) restoredBands.push({ refId: lane.refId, bands: lane.bands, host: lane.host, clip: lane.clip });
       } else {
         project = applyEdits(settle(pre), plan.edits, { share: true });
       }
@@ -136,10 +136,12 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
 }
 
 type Rebuild = Extract<Edit, { type: "rebuildSequenceAlignment" }>;
-/** `later` with the stored trailing of both rebuilds, `later`'s winning per word. */
+/** `later` with the stored trailing and surroundings of both rebuilds, `later`'s winning (per
+ *  word for the trailing; the surroundings are applied in order, so `later`'s last). */
 function withStoredTrailing(earlier: Edit | undefined, later: Rebuild): Rebuild {
-  const was = earlier?.type === "rebuildSequenceAlignment" ? earlier.storedTrailing ?? [] : [];
-  if (was.length === 0) return later;
+  if (earlier?.type !== "rebuildSequenceAlignment") return later;
+  const was = earlier.storedTrailing ?? [];
+  const around = [...(earlier.storedAround ?? []), ...(later.storedAround ?? [])];
   const byWord = new Map([...was, ...(later.storedTrailing ?? [])].map((p) => [p.at, p]));
-  return { ...later, storedTrailing: [...byWord.values()] };
+  return { ...later, ...(byWord.size ? { storedTrailing: [...byWord.values()] } : {}), ...(around.length ? { storedAround: around } : {}) };
 }

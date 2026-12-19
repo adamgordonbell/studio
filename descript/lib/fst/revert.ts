@@ -19,7 +19,7 @@
 import { wordKeys } from "../word-key.js";
 import { asRef, later } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
-import type { Edit, TauSpec, StoredTrailing } from "../store/types.js";
+import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
 import { activeWordsInRange } from "../refresh-composition.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
@@ -119,6 +119,7 @@ export function computeRevert(project: ResolvedProject, entry: ActionEntry): Rev
 
   // the stored trailing the silence lanes recorded, for the rebuild to put back
   const pins: { track: string; p: StoredTrailing }[] = [];
+  const arounds: { track: string; a: StoredAround }[] = [];
   for (const rawLane of lanes) {
     if (rawLane.kind === "mute" || rawLane.kind === "unmute") continue; // pass 1
     const lane = rawLane.kind === "cut" ? refresh(rawLane) : rawLane;
@@ -140,6 +141,7 @@ export function computeRevert(project: ResolvedProject, entry: ActionEntry): Rev
     edits.push(...r.edits);
     touchedTracks.add(r.trackMediaRefId);
     for (const p of lane.storedTrailing ?? []) pins.push({ track: r.trackMediaRefId, p });
+    if (lane.storedAround) arounds.push({ track: r.trackMediaRefId, a: lane.storedAround });
   }
   // PASS 3 — stamp the requested flags onto the batch: fold each into the geometry edit that
   // already addresses its tau, and mint a bare flip for the rest.
@@ -152,7 +154,8 @@ export function computeRevert(project: ResolvedProject, entry: ActionEntry): Rev
     if (seq.tracks.some((tr) => touchedTracks.has(tr.mediaRef.id))) {
       const mine = new Set<string>(seq.tracks.map((tr) => tr.mediaRef.id));
       const storedTrailing = pins.filter((x) => mine.has(x.track)).map((x) => x.p);
-      out.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id, ...(storedTrailing.length ? { storedTrailing } : {}) });
+      const storedAround = arounds.filter((x) => mine.has(x.track)).map((x) => x.a);
+      out.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id, ...(storedTrailing.length ? { storedTrailing } : {}), ...(storedAround.length ? { storedAround } : {}) });
     }
   }
   return { ok: true, edits: out };

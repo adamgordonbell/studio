@@ -82,12 +82,15 @@ export function sliceFormattedWords<W extends FormattedWord>(
  *  words re-paired against new text. */
 export function wordsToAlignment(
   words: readonly FormattedWord[],
-): { word: string; startTime: number; endTime: number; speaker?: { speakerId: string } }[] {
+): { word: string; startTime: number; endTime: number; speaker?: { speakerId: string }; attrs?: number; tag?: string; extra?: unknown }[] {
+  // The word's own flags (attrs, tag, extra) follow the speaker, the order the app writes them:
+  // a word restored by an undo must come back with the filler mark it had.
   return words.map((w) => ({
     word: w.bare,
     startTime: w.startTime,
     endTime: w.endTime,
     ...(w.speaker ? { speaker: w.speaker } : {}),
+    ...(w.flags ?? {}),
   }));
 }
 

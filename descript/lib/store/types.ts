@@ -33,6 +33,25 @@ export interface StoredTrailing {
   trailing: string;
 }
 
+/**
+ * What a sequence held around a track silence that no merge writes back by itself, recorded on
+ * the silence lane (lib/fst/action-log.ts) so the undo's rebuild can put it back exactly:
+ *
+ *   source  the `alignmentSource` entries over the window: the app builds them from every step
+ *           of its merge, placeholders included, and our builder writes fewer, coarser runs;
+ *           the silence splits its clip, so the runs of that clip's later words change too.
+ *   words   a fingerprint of the alignment words those entries cover (sequenceWordsPrint): the
+ *           entries go back only where the words are again the ones they were recorded over.
+ *   comps   each composition clip citing the sequence near the removed words: its text, which
+ *           can carry the composition's own case and punctuation; it goes back where the clip
+ *           still spans the same stretch and the text pairs with the words there again.
+ */
+export interface StoredAround {
+  source: { offset: number; duration: number; sceneId: string; tauId: string }[];
+  words: string;
+  comps: { tauId: string; offset: number; duration: number; text: string }[];
+}
+
 export interface TauSpec {
   mediaRefId?: string;  // undefined for spacer taus / text-only taus
   offset?: number;      // omit for text-only taus (no audioSegment)
@@ -250,6 +269,8 @@ export type Edit =
       full?: boolean;
       spans?: [number, number][];
       storedTrailing?: StoredTrailing[];
+      /** What the sequence held around a silence being undone (StoredAround). Partial rebuilds only. */
+      storedAround?: StoredAround[];
     }
   | {
       /**

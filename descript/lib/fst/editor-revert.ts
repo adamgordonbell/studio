@@ -80,7 +80,7 @@ export function computeEditorRevert(project: ResolvedProject, entry: ActionEntry
   const lanes = attributableLanes(entry) ?? [];
   const restored: RestoredBands[] = lanes
     .filter((l) => l.kind === "silence" && l.track)
-    .map((l) => ({ refId: l.refId, bands: l.bands, host: l.host }));
+    .map((l) => ({ refId: l.refId, bands: l.bands, host: l.host, clip: l.clip }));
   const cuts = restoredCompBands(lanes).filter((c) => c.host && c.clip);
   if (restored.length === 0 && cuts.length === 0) return plain;
   const rebuilds = plan.edits.filter((e) => e.type === "rebuildSequenceAlignment");

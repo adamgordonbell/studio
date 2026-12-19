@@ -60,6 +60,10 @@ export interface AlignmentWord {
   extra?: unknown;
 }
 
+/** An alignment word's flags, as `FormattedWord.flags` carries them (lib/text/formatted-word.ts
+ *  `wordFlags`). */
+export type WordFlags = Pick<AlignmentWord, "attrs" | "tag" | "extra">;
+
 /** An alignment word paired with its formatted text representation.
  *  Alignment gives timing; formatted gives display text (punctuation, caps).
  *  `trailing` is whitespace after the word (" ", "\n", or ""). */
@@ -72,6 +76,11 @@ export interface FormattedWord<C extends number = number> {
   endTime: C;
   speaker?: { speakerId: string };
   trailing: string;
+  /** The alignment word's own flags (`attrs`, `tag`, `extra`) as its source holds them, an
+   *  explicit 0 included; absent when the source word has none. Carried so a word written back
+   *  into an alignment (the sequence's, by the roll-up) keeps them: the app's filler mark is
+   *  `attrs` bit 4, and a restored word without it is not the word that was there. */
+  flags?: WordFlags;
   energy?: number;
   otherTrackEnergy?: number;
   trackIndex?: number;

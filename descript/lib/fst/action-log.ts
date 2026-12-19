@@ -16,9 +16,9 @@
 import { asRef, asSeq, later, plus, type RefT, type SeqT, type TrackT } from "../clock-types.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
 import type { ResolvedProject, Tau } from "../types.js";
-import type { Edit, TauSpec, StoredTrailing } from "../store/types.js";
+import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
 import { invertTrailings } from "../store/types.js";
-import { storedTrailingFor } from "../store/sequence-alignment.js";
+import { storedAroundFor, storedTrailingFor } from "../store/sequence-alignment.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackClipWordsOrSlice } from "../resolve-formatted-words.js";
 import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
@@ -79,7 +79,13 @@ export interface AppliedLane {
    *  otherwise come back with the break. Absent on rows recorded before 2026-12-19, whose undo
    *  takes the track's trailing for them (the self-check reports the difference). */
   storedTrailing?: StoredTrailing[];
-  /** A composition `cut` or `mute` lane only (with `host`, the clip's span to the last bit):
+  /** A track `silence` lane only: what the sequence held around the removed words that no merge
+   *  writes back by itself (StoredAround: the alignmentSource runs over the split clip and the
+   *  words, and the text of the composition clips near them). The undo's rebuild puts it back
+   *  where the words are again the ones it was recorded over. Absent on rows recorded before
+   *  2026-12-19. */
+  storedAround?: StoredAround;
+  /** A composition `cut` or `mute` lane, or a track `silence` lane (with `host`, the clip's span to the last bit):
    *  the clip the cut (or strike) was made in, as it was: its id and every field but its text (the pieces the undo
    *  joins carry the text back) — gain, speed, the mute flag, effects, the speaker. A cut
    *  leaves the clip in pieces that carry only source, span, gain and speed; the undo puts the
@@ -288,6 +294,9 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
           const seq = track && project.sequences.find((sq) => sq.tracks.some((t) => t.mediaRef.id === a.mediaRefId));
           const pins = seq ? storedTrailingFor(seq, track.scene.timeline.superTau.taus, sliced.flat()) : [];
           if (pins.length > 0) removedLane.storedTrailing = pins;
+          removedLane.clip = recordClip(loc.tau);
+          const around = seq ? storedAroundFor(project, seq, track.scene.timeline.superTau.taus, loc.tau.id, sliced.flat()) : undefined;
+          if (around) removedLane.storedAround = around;
         }
         if (removedKind === "cut" && loc.comp) {
           removedLane.host = { offset: a.offset, duration: a.duration };

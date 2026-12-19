@@ -32,6 +32,9 @@ export interface RestoredBands {
   refId: string;
   bands: Band[];
   host?: HostClip;
+  /** The clip itself as it was (`AppliedLane.clip`): a join that recreates `host` gets back its
+   *  id, every field and their order. */
+  clip?: RecordedClip;
 }
 
 export interface RejoinOptions {
@@ -130,6 +133,9 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
             (h) => h && h.offset === n.offset && Math.abs(h.offset + h.duration - ((n.offset ?? 0) + (n.duration ?? 0))) < 1e-9,
           );
           if (was) n.duration = was.duration;
+          // …and, when it is the clip the row recorded whole, every field it had
+          const rec = was && mine.find((r) => r.host === was && r.clip && r.clip.audioSegment?.mediaRefId === ref)?.clip;
+          if (rec) n.clip = rec;
         }
         edits.push(e);
       }

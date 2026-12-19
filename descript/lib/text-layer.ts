@@ -45,6 +45,7 @@
 import type { RefT, SeqT, TrackT } from "./clock-types.js";
 import type { AlignmentWord, FormattedWord } from "./types.js";
 import { wordsToAlignment } from "./text/resolve-formatted-words.js";
+import { wordFlags } from "./text/formatted-word.js";
 
 declare const textLayer: unique symbol;
 
@@ -80,7 +81,10 @@ export const asRawWords = (words: AlignmentWord[]): RawWord[] => words as RawWor
  *  text does not pair. The raw spelling is the text, each word followed by a space — no
  *  punctuation, no paragraph break. The caller says which layer the stand-ins join. */
 export function rawStandIns(words: readonly AlignmentWord[]): FormattedWord[] {
-  return words.map((w) => ({ bare: w.word, formatted: w.word, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker, trailing: " " }));
+  return words.map((w) => {
+    const flags = wordFlags(w);
+    return { bare: w.word, formatted: w.word, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker, trailing: " ", ...(flags ? { flags } : {}) };
+  });
 }
 
 /** Track words written back as the recording's alignment (the `setTrackWords` edit): the

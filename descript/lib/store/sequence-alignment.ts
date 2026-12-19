@@ -19,11 +19,11 @@
 
 import { current, isDraft } from "immer";
 import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord, AudioEnergies, Tau, DescriptDocument } from "../types.js";
-import type { StoredTrailing } from "./types.js";
+import type { StoredAround, StoredTrailing } from "./types.js";
 import { formattedWordsForTrack, rollUpTracks, remapToSequenceTime } from "../resolve-formatted-words.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { resolveAll, outEnd, type Slot } from "../coordinate-clock.js";
-import { renderFormattedWords } from "../text/formatted-word.js";
+import { renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import type { SeqT } from "../clock-types.js";
 import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "../text-layer.js";
 
@@ -98,7 +98,9 @@ function wordsEq(a: AlignmentWord, b: AlignmentWord): boolean {
     a.word === b.word &&
     Math.abs(a.startTime - b.startTime) < 1e-6 &&
     Math.abs(a.endTime - b.endTime) < 1e-6 &&
-    a.speaker?.speakerId === b.speaker?.speakerId
+    a.speaker?.speakerId === b.speaker?.speakerId &&
+    // the word's flags: a word whose filler mark changed is a changed word
+    a.attrs === b.attrs && a.tag === b.tag && JSON.stringify(a.extra) === JSON.stringify(b.extra)
   );
 }
 
@@ -127,7 +129,7 @@ export function writeSequenceAlignment(
   project: ResolvedProject,
   seq: ResolvedSequence,
   merged: SeqWord[],
-  opts: { preserveCompText?: boolean; reads?: TrackReadInputs[]; prevAlignment?: AlignmentWord[] } = {},
+  opts: { preserveCompText?: boolean; reads?: TrackReadInputs[]; prevAlignment?: AlignmentWord[]; prevWords?: SeqWord[]; storedAround?: StoredAround[] } = {},
 ): void {
   const metadata = seq.mediaRef.voiceover?.metadata;
   if (!metadata) {
@@ -137,6 +139,7 @@ export function writeSequenceAlignment(
   // point). Reading the ~28k prev entries off the plain array avoids the draft proxy trap and,
   // because those entries ARE the committed base objects, gives the diff ideal identity reuse.
   const prevAlignment = opts.prevAlignment ?? metadata.alignment ?? [];
+  const prevSource = metadata.alignmentSource;
 
   // (1) Combined alignment — merged words as AlignmentWord shape.
   //
@@ -165,7 +168,12 @@ export function writeSequenceAlignment(
   // empty-id entry crashes the editor ("no track for id"). The previous
   // implementation here wrote a {index, offset: 0, mediaRefId} shape on the
   // belief the field was advisory and auto-regenerated; it is not.
-  metadata.alignmentSource = buildAlignmentSource(seq, metadata.alignment ?? [], opts.reads);
+  //
+  // Only the runs around words that changed are rebuilt: the stored entries elsewhere stay as
+  // they were (spliceAlignmentSource). The app builds its entries from every step of its merge,
+  // placeholders included, so its runs are finer than ours, and rebuilding all of them on every
+  // edit rewrote hundreds of entries nowhere near it.
+  metadata.alignmentSource = spliceAlignmentSource(seq, prevSource, prevAlignment, metadata.alignment ?? [], buildAlignmentSource(seq, metadata.alignment ?? [], opts.reads), opts.reads);
 
   // (3) Combined transcript tau text — rendered from the same merged source.
   const combinedTranscriptTaus = seq.transcript.timeline?.superTau?.taus ?? [];
@@ -190,7 +198,10 @@ export function writeSequenceAlignment(
   // and the drift gate agree by construction, including when the clip's span
   // overlaps a track-timeline cut (the words under the cut drop out of the
   // text even though the clip still plays that raw audio).
-  if (opts.preserveCompText) return;
+  if (opts.preserveCompText) {
+    restoreStoredAround(project, seq, merged, metadata, opts.storedAround);
+    return;
+  }
 
   const seqRefId = seq.mediaRef.id;
   const trackByRef = new Map<string, { t: ResolvedSequence["tracks"][number]; i: number }>(seq.tracks.map((t, i) => [t.mediaRef.id, { t, i }]));
@@ -218,6 +229,10 @@ export function writeSequenceAlignment(
       // A clip renders the words of whatever it cites: sequence words for the sequence ref, track words for a track ref.
       const cited: RefWords = isSeqRef ? merged : wordsForTrackRef(seg.mediaRefId);
       const sliced = sliceFormattedWords(cited, seg.offset, seg.duration);
+      // A sequence clip whose words did not change keeps its own text, which can carry the
+      // composition's own case and punctuation: re-rendering every clip flattened all of them
+      // on every edit. It is re-rendered when its words changed or its text no longer pairs.
+      if (isSeqRef && opts.prevWords && sameSlice(sliceFormattedWords(opts.prevWords, seg.offset, seg.duration), sliced) && pairsWith(tau.text.string, sliced)) continue;
       const trailing = tau.text.string.match(/(\s*)$/)?.[1] || " ";
       const newText = sliced.length > 0
         ? renderFormattedWords(sliced).trimEnd() + trailing
@@ -225,6 +240,195 @@ export function writeSequenceAlignment(
       taus[i] = { ...tau, text: { ...tau.text, string: newText } };
     }
   }
+  restoreStoredAround(project, seq, merged, metadata, opts.storedAround);
+}
+
+/** Two slices of sequence words that render the same and name the same words. */
+function sameSlice(a: readonly FormattedWord[], b: readonly FormattedWord[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i];
+    if (x.bare !== y.bare || x.formatted !== y.formatted || x.trailing !== y.trailing || x.startTime !== y.startTime || x.endTime !== y.endTime || x.speaker?.speakerId !== y.speaker?.speakerId) return false;
+  }
+  return true;
+}
+
+/** Does a clip's text pair word for word with these words? */
+function pairsWith(text: string, words: readonly FormattedWord[]): boolean {
+  try {
+    pairTextWithAlignment(text, words.map((w) => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime })));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A fingerprint of the alignment words whose middle lies in [from, to): count and a 53-bit
+ *  hash of each word, its times, speaker and flags. StoredAround.words. */
+export function sequenceWordsPrint(words: readonly AlignmentWord[], from: number, to: number): string {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57, n = 0;
+  for (const w of words) {
+    const m = (w.startTime + w.endTime) / 2;
+    if (m < from || m >= to) continue;
+    n++;
+    const str = `${w.word}|${w.startTime}|${w.endTime}|${w.speaker?.speakerId ?? ""}|${w.attrs ?? ""}|${w.tag ?? ""}|${JSON.stringify(w.extra) ?? ""};`;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 2654435761);
+      h2 = Math.imul(h2 ^ c, 1597334677);
+    }
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${n}:${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+}
+
+/**
+ * What a track silence must record for its undo to put the sequence back exactly
+ * (StoredAround): the stored alignmentSource entries over the clip it splits (the silence
+ * re-owns the clip's later words, so all of the clip's runs can change), a fingerprint of the
+ * stored words they cover, and the text of each composition clip citing the sequence that
+ * overlaps the words it removes. Undefined when the sequence has no alignmentSource and no
+ * such composition clip.
+ */
+export function storedAroundFor(project: ResolvedProject, seq: ResolvedSequence, trackTaus: Tau[], hostId: string, removed: readonly FormattedWord[]): StoredAround | undefined {
+  const meta = seq.mediaRef.voiceover?.metadata;
+  const stored = (meta?.alignmentSource ?? []) as AlignmentSourceEntry[];
+  const slot = resolveAll(trackTaus).find((x) => x.kind === "audio" && x.tau.id === hostId);
+  if (!slot || slot.kind !== "audio") return undefined;
+  const s0 = slot.seg.outStart, s1 = outEnd(slot.seg);
+  const source = stored.filter((e) => e.offset < s1 && e.offset + e.duration > s0).map((e) => ({ offset: e.offset, duration: e.duration, sceneId: e.sceneId, tauId: e.tauId }));
+  const words = source.length ? sequenceWordsPrint(meta?.alignment ?? [], ...entriesSpan(source)) : "";
+  // the removed words in sequence time: the host clip plays its source at outStart
+  const toSeq = (t: number) => slot.seg.outStart + (t - slot.seg.srcStart) / slot.seg.speed;
+  const w0 = removed.length ? toSeq(Math.min(...removed.map((w) => w.startTime))) : s0;
+  const w1 = removed.length ? toSeq(Math.max(...removed.map((w) => w.endTime))) : s1;
+  const comps: StoredAround["comps"] = [];
+  for (const rc of project.compositions) {
+    for (const t of rc.composition.timeline.superTau.taus) {
+      const a = t.audioSegment;
+      if (!a || a.mediaRefId !== seq.mediaRef.id || t.isBlocked || t.isScriptClip) continue;
+      if (t.text?.string !== undefined && a.offset < w1 && a.offset + a.duration > w0) comps.push({ tauId: t.id, offset: a.offset, duration: a.duration, text: t.text.string });
+    }
+  }
+  if (source.length === 0 && comps.length === 0) return undefined;
+  return { source, words, comps };
+}
+
+/** The span of a run of alignmentSource entries. */
+const entriesSpan = (es: readonly AlignmentSourceEntry[]): [number, number] => [es[0].offset, es[es.length - 1].offset + es[es.length - 1].duration];
+
+/**
+ * Put back what a silence's lane recorded around it (StoredAround), where the undo's merge gave
+ * back the same words: the alignmentSource entries over the recorded window, and each recorded
+ * composition clip's text where the clip spans the same stretch and the text pairs with the
+ * words there. Records are applied in order, so a later one (an older row's) wins.
+ */
+function restoreStoredAround(project: ResolvedProject, seq: ResolvedSequence, merged: SeqWord[], metadata: NonNullable<NonNullable<ResolvedSequence["mediaRef"]["voiceover"]>["metadata"]>, records: StoredAround[] | undefined): void {
+  if (!records?.length) return;
+  for (const rec of records) {
+    const now = metadata.alignmentSource as AlignmentSourceEntry[] | undefined;
+    if (rec.source.length > 0 && now?.length) {
+      const [r0, r1] = entriesSpan(rec.source);
+      if (sequenceWordsPrint(metadata.alignment ?? [], r0, r1) === rec.words) {
+        const out: AlignmentSourceEntry[] = [];
+        for (const e of now) {
+          const e1 = e.offset + e.duration;
+          if (e1 <= r0 || e.offset >= r1) { out.push(e); continue; }
+          if (e.offset < r0) out.push({ ...e, duration: r0 - e.offset });
+          if (e1 > r1) out.push({ ...e, offset: r1, duration: e1 - r1 });
+        }
+        out.push(...rec.source.map((e) => ({ ...e })));
+        out.sort((a, b) => a.offset - b.offset);
+        metadata.alignmentSource = out;
+      }
+    }
+    for (const c of rec.comps) {
+      for (const rc of project.compositions) {
+        const taus = rc.composition.timeline.superTau.taus;
+        const i = taus.findIndex((t) => t.id === c.tauId);
+        if (i < 0) continue;
+        const seg = taus[i].audioSegment;
+        if (!seg || seg.mediaRefId !== seq.mediaRef.id || seg.offset !== c.offset || seg.duration !== c.duration) continue;
+        if (taus[i].text.string === c.text || !pairsWith(c.text, sliceFormattedWords(merged, seg.offset, seg.duration))) continue;
+        taus[i] = { ...taus[i], text: { ...taus[i].text, string: c.text } };
+      }
+    }
+  }
+}
+
+/**
+ * The alignmentSource to write: the stored entries, with only the runs around changed words
+ * taken from `fresh` (our builder over the new words). A word changed when it is new, gone, or
+ * now owned by another clip (a silence splits its clip, and the clip's later words move to the
+ * new piece). Each changed word's region runs from the start of the stored entry holding its
+ * start to the end of the one holding its end, so stored entries are kept or replaced whole and
+ * the partition stays contiguous. `fresh` is returned whole when the stored entries are not a
+ * valid partition naming this sequence's clips (the schema lint's case, or none stored).
+ */
+export function spliceAlignmentSource(
+  seq: ResolvedSequence,
+  prev: unknown[] | undefined,
+  prevWords: readonly AlignmentWord[],
+  nextWords: readonly AlignmentWord[],
+  fresh: AlignmentSourceEntry[],
+  reads?: TrackReadInputs[],
+): AlignmentSourceEntry[] {
+  if (!prev?.length || fresh.length === 0) return fresh;
+  // where each clip of the sequence plays now, in sequence time
+  const spans = new Map<string, [number, number]>();
+  seq.tracks.forEach((t, ti) => {
+    const sceneId = reads?.[ti]?.sceneId ?? t.scene.id;
+    for (const slot of resolveAll(reads?.[ti]?.taus ?? t.scene.timeline.superTau.taus)) {
+      if (slot.kind === "audio") spans.set(`${sceneId}|${slot.tau.id}`, [slot.seg.outStart, outEnd(slot.seg)]);
+    }
+  });
+  const old = prev as AlignmentSourceEntry[];
+  let at = 0;
+  for (const e of old) {
+    if (typeof e?.offset !== "number" || typeof e.duration !== "number" || !e.sceneId || !e.tauId || Math.abs(e.offset - at) > 1e-6) return fresh;
+    at = e.offset + e.duration;
+  }
+  const entryAt = (t: number): number => {
+    let lo = 0, hi = old.length - 1;
+    while (lo < hi) {
+      const m = (lo + hi + 1) >> 1;
+      if (old[m].offset <= t) lo = m; else hi = m - 1;
+    }
+    return lo;
+  };
+  const wk = (w: AlignmentWord) => `${w.word}|${w.startTime}|${w.endTime}|${w.speaker?.speakerId ?? ""}`;
+  const prevKeys = new Set(prevWords.map(wk));
+  const nextKeys = new Set(nextWords.map(wk));
+  const replace = new Array<boolean>(old.length).fill(false);
+  const touch = (a: number, b: number) => { for (let i = entryAt(a); i <= entryAt(b); i++) replace[i] = true; };
+  // a word that came or went
+  for (const w of nextWords) if (!prevKeys.has(wk(w))) touch(w.startTime, w.endTime);
+  for (const w of prevWords) if (!nextKeys.has(wk(w))) touch(w.startTime, w.endTime);
+  // a word whose stored entry names a clip that no longer plays it (the silence split it off)
+  for (const w of nextWords) {
+    const m = (w.startTime + w.endTime) / 2;
+    const e = old[entryAt(m)];
+    const sp = spans.get(`${e.sceneId}|${e.tauId}`);
+    if (!sp || m < sp[0] - 1e-6 || m > sp[1] + 1e-6) touch(w.startTime, w.endTime);
+  }
+  // an entry naming a clip that is gone
+  old.forEach((e, i) => { if (!spans.has(`${e.sceneId}|${e.tauId}`)) replace[i] = true; });
+  if (!replace.some(Boolean)) return old;
+  const out: AlignmentSourceEntry[] = [];
+  for (let i = 0; i < old.length; ) {
+    if (!replace[i]) { out.push(old[i]); i++; continue; }
+    let j = i;
+    while (j + 1 < old.length && replace[j + 1]) j++;
+    // the last entry's region runs on to the end of the fresh partition
+    const lo = old[i].offset, hi = j === old.length - 1 ? Infinity : old[j].offset + old[j].duration;
+    for (const e of fresh) {
+      const a = Math.max(lo, e.offset), b = Math.min(hi, e.offset + e.duration);
+      if (b > a) out.push({ ...e, offset: a, duration: b - a });
+    }
+    i = j + 1;
+  }
+  return out;
 }
 
 export interface AlignmentSourceEntry {
@@ -359,7 +563,7 @@ export function buildAlignmentSource(
 export function rebuildSequenceFromTracks(
   project: ResolvedProject,
   seq: ResolvedSequence,
-  opts: { preserveCompText?: boolean; formattedWordsFrom?: DescriptDocument; base?: PartialRebuildBase; spans?: [number, number][]; storedTrailing?: StoredTrailing[] } = {},
+  opts: { preserveCompText?: boolean; formattedWordsFrom?: DescriptDocument; base?: PartialRebuildBase; spans?: [number, number][]; storedTrailing?: StoredTrailing[]; storedAround?: StoredAround[] } = {},
 ): SeqWord[] {
   // `formattedWordsFrom` — a plain twin doc whose source alignment/energies are identical to
   // (and un-proxied vs) the draft being edited. Reading the ~28k-word pairing inputs off it
@@ -375,7 +579,7 @@ export function rebuildSequenceFromTracks(
     energies: t.mediaRef.audio?.energies,
   })));
   const out = opts.base ? spliceRebuild(opts.base, merged, trackWordsInSeqTime(seq, reads), opts.spans, opts.storedTrailing) : merged;
-  writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevAlignment });
+  writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevAlignment, prevWords: seq.formattedWords, storedAround: opts.storedAround });
   return out;
 }
 

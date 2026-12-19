@@ -68,7 +68,8 @@ export interface FixOp {
   note: string;
 }
 
-const EXACT_TESTS = ["test/revert-exact.test.ts", "test/undo-keeps-stored-breaks.test.ts", "test/editor-undo-exact.test.ts"];
+// undo-silence-collateral: one track silence on app-written fixtures (no full rebuild first), undone to the byte
+const EXACT_TESTS = ["test/revert-exact.test.ts", "test/undo-keeps-stored-breaks.test.ts", "test/editor-undo-exact.test.ts", "test/undo-silence-collateral.test.ts"];
 
 /**
  * The table, in the order an automatic run applies its ops (the edit pipeline's order,

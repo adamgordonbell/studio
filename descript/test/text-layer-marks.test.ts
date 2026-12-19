@@ -2,8 +2,10 @@
  * The text-layer brand (lib/text-layer.ts) holds only if nothing casts around it. Like the
  * clock markers, the mints are claims nobody checks, so they stay where a claim is true:
  *
- *   - the mints are called only by the two places words are first branded and the two
- *     converters (resolve-formatted-words.ts, clean-into-descript.ts) — tests may use them;
+ *   - the mints are called only where words first get a layer — the recording's alignment as
+ *     the document is read (doc-helpers.ts, sequence-alignment.ts), track and sequence words
+ *     (resolve-formatted-words.ts), composition words (comp-words.ts) — and by the converter
+ *     back from sequence to track (clean-into-descript.ts); tests may use them;
  *   - nothing in lib/, cli/ or client/ casts to a layer type with `as`;
  *   - a setTrackWords edit is built with setTrackWordsEdit, never as a literal (under `as Edit`
  *     a literal let any word list through).
@@ -46,13 +48,31 @@ function hits(dirs: string[], re: RegExp, allowed: string[] = []): string[] {
   return out;
 }
 
-const MINT = new RegExp("\\bas(Track|Seq)" + "Words\\s*[<(]");
-const CAST = new RegExp("\\bas\\s+(unknown\\s+as\\s+)?(Track|Seq)" + "Word\\b|\\bas\\s+Ref" + "Words\\b");
+const MINT = new RegExp("\\bas(Raw|Track|Seq|Comp)" + "Words\\s*[<(]");
+const CAST = new RegExp("\\bas\\s+(unknown\\s+as\\s+)?(Raw|Track|Seq|Comp)" + "Word\\b|\\bas\\s+Ref" + "Words\\b");
+const MINTERS = [
+  "lib/text-layer.ts",
+  "lib/doc-helpers.ts",
+  "lib/store/sequence-alignment.ts",
+  "lib/resolve-formatted-words.ts",
+  "lib/comp-words.ts",
+  "lib/clean-into-descript.ts",
+];
 const LITERAL = new RegExp("type:\\s*\"set" + "TrackWords\",");
 
 describe("text-layer marks", () => {
-  it("only the first brandings and the two converters mint layered words", () => {
-    expect(hits(["lib", "cli", "client"], MINT, ["lib/text-layer.ts", "lib/resolve-formatted-words.ts", "lib/clean-into-descript.ts"])).toEqual([]);
+  it("only the first brandings and the converters mint layered words", () => {
+    expect(hits(["lib", "cli", "client"], MINT, MINTERS)).toEqual([]);
+  });
+
+  it("raw words are minted only as the document is read", () => {
+    const re = new RegExp("\\basRaw" + "Words\\s*\\(");
+    expect(hits(["lib", "cli", "client"], re, ["lib/text-layer.ts", "lib/doc-helpers.ts", "lib/store/sequence-alignment.ts"])).toEqual([]);
+  });
+
+  it("composition words are minted only by the composition crossing", () => {
+    const re = new RegExp("\\basComp" + "Words\\s*\\(");
+    expect(hits(["lib", "cli", "client"], re, ["lib/text-layer.ts", "lib/comp-words.ts"])).toEqual([]);
   });
 
   it("no `as` cast to a layer type outside lib/text-layer.ts", () => {

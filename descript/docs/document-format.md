@@ -23,21 +23,28 @@ Companion docs: [ui-data-mapping.md](ui-data-mapping.md) shows how each field su
 
 ### Words carry their layer
 
-A track's words and a sequence's words have different text, even where their times agree. A track word's `trailing` is that track's own spacing (a `"\n"` is a break in the track text, or the end of a clip). A sequence word's `trailing` comes from the combined text, which also has the speaker-change breaks the roll-up writes. Code that takes words from one layer and uses them as the other's has broken things before: a speaker-change break stored on a track word, and a partial rebuild that spliced track-derived words into stored sequence words. So the two are distinct types (`lib/text-layer.ts`, the text counterpart of the clock types in `lib/clock-types.ts`):
+A project's words exist at four layers, and the same moment of audio has different text at each. A recording's raw words are the speech-to-text output, unformatted. A track word is a track clip's text paired with those raw words; its `trailing` is that track's own spacing (a `"\n"` is a break in the track text, or the end of a clip). A sequence word's `trailing` comes from the combined text, which also has the speaker-change breaks the roll-up writes. A composition word is a composition clip's own text (the case, punctuation and corrections made in the edit) paired with the words its media ref serves. Code that takes words from one layer and uses them as another's has broken things before: a speaker-change break stored on a track word, and a partial rebuild that spliced track-derived words into stored sequence words. So each layer is its own type (`lib/text-layer.ts`, the text counterpart of the clock types in `lib/clock-types.ts`):
 
 | Type | Layer | Where |
 |---|---|---|
-| `TrackWord` | layer 2: a track's clips paired with the layer-1 alignment, track time | `ResolvedTrack.formattedWords`, the `setTrackWords` payload |
+| `RawWord` | layer 1: a recording's alignment word (`AlignmentWord`), track time | `ResolvedTrack.alignment`, the input to `formattedWordsForTrack` and the roll-up |
+| `TrackWord` | layer 2: a track's clips paired with its raw words, track time | `ResolvedTrack.formattedWords`, the `setTrackWords` payload |
 | `TrackWord<SeqT>` | the same track words moved onto the sequence clock (`remapToSequenceTime`) — still track text | `trackWordsInSeqTime`, the roll-up's input |
 | `SeqWord` | layer 3: the combined text, sequence time | `ResolvedSequence.formattedWords`, roll-up output, `spliceRebuild` |
-| `RefWords` | either, one array per media ref — whatever a composition clip cites | `ResolvedProject.sequenceWordsById` and the other by-ref maps |
+| `RefWords` | track or sequence words, one array per media ref — whatever a composition clip cites | `ResolvedProject.sequenceWordsById` and the other by-ref maps |
+| `CompWord` | layer 4: a composition clip's text paired with its ref's words, on the clip's clock (`RefT`) | `ResolvedComposition.formattedWords`, `compClipWords` |
 
-Words get a layer in two places: `formattedWordsForTrack` (a track's clips) and `sequenceWordsFromStored` (a sequence's stored transcript). They cross between layers only through two named converters:
+Words get a layer where the document is read (`asRawWords` on a recording's alignment), and where they are first paired: `formattedWordsForTrack`, `sequenceWordsFromStored` and `compClipWords` (`lib/comp-words.ts`). They cross between layers only through named functions:
 
+- **raw → track:** `formattedWordsForTrack`, over `pairTextWithAlignment`;
+- **track → raw:** `trackWordsToRaw`, the alignment a `setTrackWords` edit writes back;
 - **track → sequence:** the roll-up, `formattedWordsForSequence` / `appRollupForSequence`;
-- **sequence → track:** `seqWordToTrack` (in `distributeToTracks`). It maps times back to the track clock and leaves the speaker-change break behind.
+- **sequence → track:** `seqWordToTrack` (in `distributeToTracks`). It maps times back to the track clock and leaves the speaker-change break behind;
+- **track or sequence → composition:** `compClipWords` for one clip, `formattedWordsForComposition` for a whole composition.
 
-Passing one layer's words where the other's is declared is a compile error. Both types are still plain `FormattedWord`s, so code that only reads bare words, times or speakers takes `FormattedWord` and does not care. Build a `setTrackWords` edit with `setTrackWordsEdit`, not a literal under `as Edit`. `test/text-layer-marks.test.ts` fails on a layer cast, on a mint outside the files that brand words, or on a `setTrackWords` literal. Composition words (layer 4, `FormattedWord<RefT>`) are not branded yet.
+Two of these have a fallback for text that has drifted from the words under it, and each is named so the stand-in shows where it happens: `rawStandIns` (raw words standing in for a clip's track words, bare text as the formatting) and `refWordsStandIn` (a ref's track or sequence words standing in for a composition clip's own; `compClipWordsOrStandIn` pairs or falls back).
+
+Passing one layer's words where another's is declared is a compile error (`test/text-layer-types.test.ts` lists the mixes). The formatted layers are still plain `FormattedWord`s, so code that only reads bare words, times or speakers takes `FormattedWord` and does not care. Build a `setTrackWords` edit with `setTrackWordsEdit`, not a literal under `as Edit`. `test/text-layer-marks.test.ts` fails on a layer cast, on a mint outside the files that brand words, or on a `setTrackWords` literal. A few sites serve composition and sequence-scene timelines alike (anchor save/restore in `doc-helpers.ts`, `carveMediaText`) and keep loose `FormattedWord`s, marked `text-layer: undecided`.
 
 ## Top-level structure
 

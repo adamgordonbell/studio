@@ -40,16 +40,12 @@ export type SpeakerId = string & { readonly __brand: "SpeakerId" };
 export const asSpeakerId = (s: string): SpeakerId => s as SpeakerId;
 
 /**
- * Alignment shapes. `CombinedAlignment` is the multi-speaker alignment for a
- * whole sequence; `SpeakerAlignment` is filtered to one speaker (used by all
- * cascade Steps after the 2026-05 deletion of wide-context). Branding kept
- * to surface speaker-vs-combined preconditions in any future cross-speaker
- * strategies.
+ * `SpeakerAlignment` is alignment filtered to one speaker (used by all cascade
+ * Steps after the 2026-05 deletion of wide-context). A recording's own words are
+ * `RawWord` (lib/text-layer.ts).
  */
-export type CombinedAlignment = AlignmentWord[] & { readonly __brand: "CombinedAlignment" };
 export type SpeakerAlignment = AlignmentWord[] & { readonly __brand: "SpeakerAlignment" };
 
-export const asCombinedAlignment = (a: AlignmentWord[]): CombinedAlignment => a as CombinedAlignment;
 export const asSpeakerAlignment = (a: AlignmentWord[]): SpeakerAlignment => a as SpeakerAlignment;
 
 // ─── Alignment / voiceover ──────────────────────────────────────────────────

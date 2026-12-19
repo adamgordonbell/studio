@@ -11,6 +11,8 @@
  *   SeqWord     the sequence's combined text: the stored combined transcript paired with the
  *               combined alignment, or a roll-up of the tracks. Its "\n" includes the
  *               speaker-change breaks the roll-up writes; those belong to this layer only.
+ *   CompWord    a composition clip's own text paired with the words its media ref serves
+ *               (RefWords: sequence or track words), on the clip's clock (layer 4).
  *
  * Track words moved onto the sequence clock (remapToSequenceTime) are still track words:
  * TrackWord<SeqT>. Same clock as a SeqWord, different text — the pair the clock brand alone
@@ -24,12 +26,15 @@
  *   track → sequence  the roll-up: formattedWordsForSequence / appRollupForSequence
  *                     (lib/resolve-formatted-words.ts)
  *   sequence → track  seqWordToTrack (lib/clean-into-descript.ts), used by distributeToTracks
+ *   ref → composition compClipWords / formattedWordsForComposition (lib/comp-words.ts)
  * Raw words become track words only by pairing (formattedWordsForTrack, over
  * pairTextWithAlignment), or — where a clip's text does not pair — as named stand-ins
  * (rawStandIns). Track words go back to raw words only through trackWordsToRaw (setTrackWords).
- * Words are first branded in two places: formattedWordsForTrack (a track's clips) and
- * sequenceWordsFromStored (a sequence's stored transcript), both in resolve-formatted-words.ts.
- * The mints are for those, the two converters, and test fixtures; test/text-layer-marks.test.ts
+ * Where a composition clip's text does not pair, its ref's words stand in: refWordsStandIn.
+ * Words are first branded where the document is read (asRawWords, doc-helpers.ts and
+ * sequence-alignment.ts) and where they are first paired: formattedWordsForTrack and
+ * sequenceWordsFromStored (resolve-formatted-words.ts), compClipWords (comp-words.ts).
+ * The mints are for those, the converters, and test fixtures; test/text-layer-marks.test.ts
  * keeps it that way.
  */
 import type { RefT, SeqT, TrackT } from "./clock-types.js";

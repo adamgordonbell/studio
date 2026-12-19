@@ -36,6 +36,7 @@ const INFO_RULES = new Set([
   "tau-trim-candidate",
   "alignment-suspect-gap", // usually an intentional mute
   "alignment-word-overlong",
+  "track-speaker-change-break", // paragraph spacing on a track: the sequence text is unchanged until a later cut
 ]);
 
 function baseTier(i: TierInput): Tier {
@@ -74,6 +75,7 @@ function baseTier(i: TierInput): Tier {
     case "tau-contiguous-split":
     case "tau-id-unique":
     case "track-duration-drift":
+    case "track-speaker-change-break":
     case "tau-overhang":
     case "tau-pertrack-source":
     case "tau-silence":

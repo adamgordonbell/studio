@@ -262,6 +262,10 @@ function describeEdit(edit: Edit, project: ResolvedProject): string {
       return `remintDuplicateCardLayerIds: ${edit.layerId}`;
     case "remintDuplicateEffectIds":
       return `remintDuplicateEffectIds: ${edit.effectId}`;
+    case "setTrackWords": {
+      const name = project.tracks.find((t) => t.mediaRef.id === edit.trackMediaRefId)?.scene.name ?? edit.trackMediaRefId;
+      return `setTrackWords: track "${name}", ${edit.newWords.length} words`;
+    }
     case "removeCompositionFeatures":
       return `removeCompositionFeatures: composition "${compName(edit.compositionId)}" ${edit.features.join(", ")}`;
     default:

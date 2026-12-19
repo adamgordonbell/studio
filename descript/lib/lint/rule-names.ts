@@ -31,6 +31,7 @@ export const RULE_NAMES = [
   "tau-filler",
   "tau-id-unique",
   "track-duration-drift",
+  "track-speaker-change-break",
   "tau-overhang",
   "tau-pertrack-source",
   "tau-silence",

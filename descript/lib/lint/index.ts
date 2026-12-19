@@ -87,6 +87,9 @@ export const allRules: Rule[] = [
   seqSoloWordDroppedRule,
 ];
 
+/** The rules the editor re-runs after every edit (cli/fst-serve.ts): every rule but the CLI-only ones. */
+export const liveRules: Rule[] = allRules.filter((r) => !r.cliOnly);
+
 /**
  * The save gate: the assertion rules whose finding means the STORED document is one Descript
  * rejects outright (DocumentInvalidError at load or on every edit — duplicate effect / card-layer
@@ -216,6 +219,8 @@ export function collectFixEdits(
   result: LintResult,
   project: ResolvedProject,
   rules: Rule[] = allRules,
+  /** Rules the caller named. A `fixOptIn` rule contributes edits only when named here. */
+  named: ReadonlySet<RuleName> = new Set(),
 ): Edit[] {
   const edits: Edit[] = [];
   for (const rule of rules) {
@@ -223,6 +228,7 @@ export function collectFixEdits(
     if (issues.length === 0) continue;
     if (rule.class !== "assertion") continue; // suspicions are listen-first — never auto-fix
     if (rule.autoFix === false) continue; // assertion whose fix is lossy (fix upstream instead)
+    if (rule.fixOptIn && !named.has(rule.name)) continue; // only when asked for by name
     if (rule.fix) edits.push(...rule.fix(project, issues));
   }
   return edits;

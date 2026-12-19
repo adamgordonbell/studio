@@ -1,0 +1,54 @@
+/**
+ * set-track-words-keeps.test.ts — what `setTrackWords` must leave as it was.
+ *
+ *   - a word the edit does not move keeps what the app stored on it besides text and times
+ *     (`attrs`, `tag`, `extra`); a word it changes does not inherit another word's;
+ *   - a clip no word falls in keeps its blank text (" ", as the app writes it) rather than "".
+ */
+import { describe, it, expect } from "vitest";
+import crypto from "node:crypto";
+import { applyEdits } from "../lib/store/apply-edits.js";
+import { resolveProject, makeTau } from "../lib/doc-helpers.js";
+import { setTrackWordsEdit } from "../lib/store/types.js";
+import type { DescriptDocument, AlignmentWord, MediaRef } from "../lib/types.js";
+import { asTrackRefId } from "../lib/id-types";
+import { asTrackWords } from "../lib/text-layer.js";
+
+const uid = () => crypto.randomUUID();
+const REF = "trk";
+const ALIGN: AlignmentWord[] = [
+  { word: "one", startTime: 0.1, endTime: 0.4, attrs: 4, tag: "t1", extra: { k: 1 } },
+  { word: "two", startTime: 0.5, endTime: 0.9, attrs: 2 },
+  { word: "three", startTime: 2.6, endTime: 2.9 },
+];
+
+function doc(): DescriptDocument {
+  const clipA = Object.assign(makeTau({ text: "one two\n", mediaRefId: REF, offset: 0, duration: 1 }), { id: "a" });
+  const blank = Object.assign(makeTau({ text: " ", mediaRefId: REF, offset: 1.2, duration: 0.8 }), { id: "blank" }); // audio, no words
+  const clipB = Object.assign(makeTau({ text: "three\n", mediaRefId: REF, offset: 2.5, duration: 1 }), { id: "b" });
+  return {
+    documentVersion: 1, projectId: "p", voices: [], compositions: [],
+    mediaLibrary: { mediaRefs: [{ id: REF, audio: { duration: 4 }, voiceover: { metadata: { alignment: structuredClone(ALIGN) } } } as MediaRef] },
+    sequenceScenes: [{ id: "sc", name: "sc", type: "sequence", timeline: { id: uid(), superTau: { id: uid(), taus: [clipA, blank, clipB] } } }],
+    transcripts: [{ id: uid(), name: REF, type: "transcript", transcriptVoiceoverRefId: REF,
+      timeline: { id: uid(), superTau: { id: uid(), taus: [makeTau({ text: "one two three\n", mediaRefId: REF, offset: 0, duration: 4 })] } } }],
+  };
+}
+
+describe("setTrackWords keeps what it does not change", () => {
+  it("unmoved words keep attrs/tag/extra; a changed word gets none; a blank wordless clip stays blank", () => {
+    const p = resolveProject(doc());
+    const words = asTrackWords(p.tracks[0].formattedWords.map((w) =>
+      w.bare === "two" ? { ...w, startTime: 0.55 } : w.bare === "three" ? { ...w, formatted: "Three", trailing: "\n" } : w,
+    ));
+    const r = applyEdits(p, [setTrackWordsEdit(asTrackRefId(REF), words)]);
+    const al = r.mediaRefById.get(REF)!.voiceover!.metadata!.alignment!;
+    expect(al[0]).toMatchObject({ word: "one", attrs: 4, tag: "t1", extra: { k: 1 } });
+    expect(al[1].startTime).toBe(0.55);
+    expect(al[1].attrs).toBeUndefined(); // re-timed: not the stored word any more
+    expect(al[2].attrs).toBeUndefined();
+    const taus = r.tracks[0].scene.timeline.superTau.taus;
+    expect(taus.find((t) => t.id === "blank")!.text.string).toBe(" ");
+    expect(taus.find((t) => t.id === "b")!.text.string).toBe("Three\n");
+  });
+});

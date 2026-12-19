@@ -261,6 +261,11 @@ export const trackSpeakerChangeBreakRule = defineRule({
     "A track word carries a paragraph break at a speaker change. The roll-up writes that break into the sequence text itself; on the track it is a leftover (from putting a cleaned transcript back) that turns into a mid-sentence paragraph break once a cut removes the other speaker's word. Fix: a space instead, on the track; the sequence text is unchanged.",
   class: "assertion",
   autoFix: true,
+  // Opt-in until the owner decides on Descript's own breaks (flagged too), and while the fix
+  // re-renders each recording's own transcript and has no History row to undo it.
+  fixOptIn: true,
+  // A full roll-up per run (~0.5 s on an episode): not on every editor relint.
+  cliOnly: true,
   needs: ["project"],
 
   check({ project }) {

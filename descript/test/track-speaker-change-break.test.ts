@@ -22,6 +22,7 @@ import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { trackSpeakerChangeBreakRule, scanSpeakerChangeBreaks, unbreak } from "../lib/lint/rules/track-speaker-change-break.js";
+import { allRules, liveRules, runLint, collectFixEdits } from "../lib/lint/index.js";
 
 async function backup(rel: string): Promise<ResolvedProject> {
   const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures", rel)));
@@ -136,4 +137,23 @@ describe("track-speaker-change-break", () => {
       }
     }
   }, 120_000);
+  it("the fix is opt-in: a plain fix-all leaves it, naming the rule applies it", () => {
+    const p0 = freshProject();
+    const result = runLint(p0.doc, [trackSpeakerChangeBreakRule]);
+    expect((result.issuesByRule.get("track-speaker-change-break") ?? []).length).toBeGreaterThan(0); // still reported
+    const plain = collectFixEdits(result, p0, allRules);
+    expect(plain).toEqual([]);
+    expect(JSON.stringify(applyEdits(p0, plain).tracks.map((t) => t.formattedWords))).toBe(JSON.stringify(p0.tracks.map((t) => t.formattedWords)));
+    const named = collectFixEdits(result, p0, allRules, new Set(["track-speaker-change-break"] as const));
+    expect(named.length).toBe(2);
+    expect(named.every((e) => e.type === "setTrackWords")).toBe(true);
+  }, 120_000);
+
+  it("the editor's live relint does not run it (it rolls the whole sequence up)", () => {
+    expect(liveRules.map((r) => r.name)).not.toContain("track-speaker-change-break");
+    expect(allRules.map((r) => r.name)).toContain("track-speaker-change-break");
+    const serve = readFileSync(join(__dirname, "../cli/fst-serve.ts"), "utf8");
+    expect(serve).toMatch(/runLintYielding\(docAtStart, liveRules,/);
+    expect(serve).not.toMatch(/runLintYielding\([^)]*allRules/);
+  });
 });

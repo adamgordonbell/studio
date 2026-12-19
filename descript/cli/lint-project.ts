@@ -4,7 +4,8 @@
  *
  * Usage:
  *   descript lint <project-id-or-url>            # check + report
- *   descript lint <project-id-or-url> --fix      # apply auto-fixable rules
+ *   descript lint <project-id-or-url> --fix      # apply auto-fixable rules (an opt-in rule's fix
+ *                                                #   only with --rule <it>: track-speaker-change-break)
  *   descript lint <project-id-or-url> --fix --dry-run   # plan the fix: print the edits and
  *                                                       # the re-check of the repaired doc, save nothing
  *   descript lint <project-id-or-url> --rule <name>[,<name>…]  # run only these rules (the save gate
@@ -206,7 +207,12 @@ async function main(): Promise<void> {
   // to translate the original raw-phase issues to fix-phase Edits using the
   // resolved project. The data payload on each Issue carries the rule's
   // tau/ref identifiers, so fix() can find them in the clamped project.
-  const edits = collectFixEdits(result, project, rules);
+  const edits = collectFixEdits(result, project, rules, new Set(rules.filter((r) => ruleNames?.includes(r.name)).map((r) => r.name)));
+  for (const r of rules) {
+    if (r.fixOptIn && !ruleNames?.includes(r.name) && (result.issuesByRule.get(r.name) ?? []).some((i) => i.fixable)) {
+      console.log(`   ${r.name}: not fixed — its fix runs only when named: --fix --rule ${r.name}`);
+    }
+  }
   console.log(`   ${edits.length} edit(s) from rules with explicit fixes.`);
   if (dryRun) for (const e of edits) console.log(`   - ${describeEdit(e, project)}`);
 

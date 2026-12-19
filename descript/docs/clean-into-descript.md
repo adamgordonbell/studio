@@ -323,8 +323,8 @@ None of these is a mechanism bug — all are real constraints the next person wi
   `\n` at every speaker change). Don't try to carry it through. Until 2026-12-18 nothing dropped it,
   so a project a transcript was put back into before then has these breaks on its tracks; they show
   as a paragraph break inside a sentence once the other speaker's word there is gone. The lint rule
-  `track-speaker-change-break` finds them and `lint --fix` takes them off the tracks (the sequence
-  text does not change).
+  `track-speaker-change-break` finds them and `lint --fix --rule track-speaker-change-break` takes
+  them off the tracks (the sequence text does not change; a plain `--fix` leaves them).
 - **Tokenizer parity (break #8).** `tokenizeWithTrailing` must fold the same standalone-punctuation tokens
   (`...`, `+`, lone `—`) the STT export folds, or the diff misaligns. Keep it in sync with
   `pairTextWithAlignment`.

@@ -46,7 +46,7 @@ import type { EnergyMap } from "../lib/audio/audio-energy.js";
 import type { TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { seqWindowSlices } from "../lib/resolve-formatted-words.js";
 import { resolve } from "../lib/coordinate-clock.js";
-import { allRules, runLintYielding } from "../lib/lint/index.js";
+import { liveRules, runLintYielding } from "../lib/lint/index.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import type { Issue } from "../lib/lint/types.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
@@ -648,7 +648,7 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
       if (L.rawDoc === docAtStart) L.trackEnergy = tracks;
     }
     const tRules0 = Date.now();
-    const result = await runLintYielding(docAtStart, allRules, { mix: L.energy, tracks, labelsDir: labelsDirOf(L.projectId), projectId: L.projectId });
+    const result = await runLintYielding(docAtStart, liveRules, { mix: L.energy, tracks, labelsDir: labelsDirOf(L.projectId), projectId: L.projectId });
     if (result.skipped.size) console.log(`   lint: not run — ${[...result.skipped].map(([n, l]) => `${n} (no ${l.join(", ")})`).join(", ")}`);
     // Where a relint's time goes (docs/edit-latency.md). `rules` is the wall clock across
     // the yielding pass; `in-rules` is the sum inside rule.check — the gap is what the

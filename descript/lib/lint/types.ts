@@ -78,6 +78,12 @@ export interface Rule<N extends RuleName = RuleName, L extends LayerName = Layer
   /** Produce Edits to fix the given issues. Receives the resolved project
    *  (post-clamp) so fixes can use up-to-date alignment data. */
   fix?(project: ResolvedProject, issues: Issue<N>[]): Edit[];
+  /** The fix runs only when the rule is named (`lint --fix --rule <name>`); a plain fix-all
+   *  reports the finding and leaves it. For a fix the owner has not signed off for every run. */
+  fixOptIn?: boolean;
+  /** Not run by the editor's live relint after every edit (fst-serve): too slow for that, and
+   *  nothing there acts on it. `descript lint` still runs it. */
+  cliOnly?: boolean;
   /** True if this rule's fix is applied implicitly by the load+save cycle
    *  (e.g. mutations during resolveProject). */
   fixViaSave?: boolean;

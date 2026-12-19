@@ -40,6 +40,12 @@ export interface SeqSoloWordDroppedPayload {
 const NEAR_S = 0.05;
 /** dropped words on one track this close together are one row */
 const RUN_GAP_S = 1;
+/** a track word and a sequence word this close in start time are the same word. The times are
+ *  the same numbers reached by different sums (a track's clips vs the stored alignment), so
+ *  they differ by float noise; a key of `toFixed(2)` split them whenever a time sat on a
+ *  half-hundredth (most do: the aligner's times end in 5 ms), and any edit that re-split a clip
+ *  reported every such word after it on the track as dropped. */
+const SAME_S = 0.01;
 const FILLERS = new Set(["um", "uh", "uhm", "mm", "mmm", "hmm", "mhm"]);
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
@@ -56,8 +62,26 @@ export const seqSoloWordDroppedRule = defineRule({
     for (const seq of project.sequences) {
       if (seq.tracks.length < 2) continue;
       const per = trackWordsInSeqTime(seq);
-      const kept = new Set<string>();
-      for (const w of seq.formattedWords) if (norm(w.bare)) kept.add(`${w.speaker?.speakerId}|${norm(w.bare)}|${w.startTime.toFixed(2)}`);
+      const kept = new Map<string, number[]>(); // speaker|word → start times, in order
+      for (const w of seq.formattedWords) {
+        const n = norm(w.bare);
+        if (!n) continue;
+        const k = `${w.speaker?.speakerId}|${n}`;
+        const at = kept.get(k);
+        if (at) at.push(w.startTime);
+        else kept.set(k, [w.startTime]);
+      }
+      const isKept = (speakerId: string | undefined, n: string, t: number) => {
+        const at = kept.get(`${speakerId}|${n}`);
+        if (!at) return false;
+        let lo = 0, hi = at.length; // first start ≥ t - SAME_S
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (at[mid] < t - SAME_S) lo = mid + 1;
+          else hi = mid;
+        }
+        return lo < at.length && at[lo] <= t + SAME_S;
+      };
       per.forEach((words, ti) => {
         const others = per
           .filter((_, i) => i !== ti)
@@ -82,7 +106,7 @@ export const seqSoloWordDroppedRule = defineRule({
         };
         for (const w of words) {
           const n = norm(w.bare);
-          if (!n || FILLERS.has(n) || kept.has(`${w.speaker?.speakerId}|${n}|${w.startTime.toFixed(2)}`)) continue;
+          if (!n || FILLERS.has(n) || isKept(w.speaker?.speakerId, n, w.startTime)) continue;
           // any other-speaker word within NEAR_S of this one? (others is sorted; words are in order)
           while (oi < others.length && others[oi].endTime < w.startTime - NEAR_S - 5) oi++;
           let over = false;

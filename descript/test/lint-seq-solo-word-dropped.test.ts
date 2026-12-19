@@ -9,9 +9,9 @@ import type { DescriptDocument, AlignmentWord } from "../lib/types.js";
 const w = (word: string, start: number, spk: string, len = 0.3): AlignmentWord => ({ word, startTime: start, endTime: start + len, speaker: { speakerId: spk } });
 
 /** adam: alpha bravo charlie delta; don: echo (over bravo) … foxtrot. `combined` is what the sequence stores. */
-function doc(combined: AlignmentWord[]): DescriptDocument {
+function doc(combined: AlignmentWord[], charlieAt = 1.0): DescriptDocument {
   const tl = (text: string, ref: string, id: string) => ({ id: `${id}-tl`, superTau: { id: `${id}-st`, taus: [Object.assign(makeTau({ text, mediaRefId: ref, offset: 0, duration: 12 }), { id: `${id}-tau` })] } });
-  const a = [w("alpha", 0, "spkA"), w("bravo", 0.4, "spkA"), w("charlie", 1.0, "spkA"), w("delta", 1.4, "spkA")];
+  const a = [w("alpha", 0, "spkA"), w("bravo", 0.4, "spkA"), w("charlie", charlieAt, "spkA"), w("delta", 1.4, "spkA")];
   const b = [w("echo", 0.45, "spkB"), w("foxtrot", 4.0, "spkB")];
   const ref = (id: string, alignment: AlignmentWord[], trackSceneIds?: string[]) => ({ id, audio: { duration: 12, ...(trackSceneIds ? { trackSceneIds } : {}) }, voiceover: { metadata: { alignment } } });
   const text = (ws: AlignmentWord[]) => ws.map((x) => x.word).join(" ") + "\n";
@@ -35,12 +35,20 @@ function doc(combined: AlignmentWord[]): DescriptDocument {
     ],
   } as unknown as DescriptDocument;
 }
-const check = (combined: AlignmentWord[]) => seqSoloWordDroppedRule.check(lintInputs({ doc: doc(combined) }));
+const check = (combined: AlignmentWord[], charlieAt?: number) => seqSoloWordDroppedRule.check(lintInputs({ doc: doc(combined, charlieAt) }));
 
 describe("seq-solo-word-dropped", () => {
   it("is silent when only an overlapped word is missing from the combined text", () => {
     // don's "echo" lost to adam's "bravo": a crosstalk choice
     expect(check([w("alpha", 0, "spkA"), w("bravo", 0.4, "spkA"), w("charlie", 1.0, "spkA"), w("delta", 1.4, "spkA"), w("foxtrot", 4.0, "spkB")])).toEqual([]);
+  });
+
+  it("a word kept at a time that differs only by float noise is kept", () => {
+    // 1.325 and 1.3250000000000002 are one time reached by two sums; as toFixed(2) keys they were
+    // "1.32" and "1.33", and the word was reported dropped (every such word after a clip split)
+    const all = (t: number) => [w("alpha", 0, "spkA"), w("bravo", 0.4, "spkA"), w("charlie", t, "spkA"), w("delta", 1.4, "spkA"), w("foxtrot", 4.0, "spkB")];
+    expect(check(all(1.3250000000000002), 1.325)).toEqual([]);
+    expect(check(all(1.325), 1.3250000000000002)).toEqual([]);
   });
 
   it("reports words nobody talked over, one row per run", () => {

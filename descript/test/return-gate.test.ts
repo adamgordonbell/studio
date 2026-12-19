@@ -20,6 +20,7 @@ import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import type { LogCommit } from "../lib/transport/history.js";
 import { foreignChange } from "../lib/fst/head-poll.js";
+import { compositionStage } from "../lib/episode/stage.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 
 // ─── the table ───────────────────────────────────────────────────────────────
@@ -118,6 +119,16 @@ describe("returnLogState", () => {
     expect(returnLogState(log(adopt(), raw(`jdp1:${JSON.stringify({ sequenceScenes: { 0: {} } })}`))).appTouchedSinceOurLast).toBe("yes");
     expect(returnLogState(log(adopt(), { edit: { actionType: "EDITOR/X" }, server: { main: true } })).appTouchedSinceOurLast).toBe("unknown");
     expect(returnLogState(log(adopt()), { partial: true }).appTouchedSinceOurLast).toBe("unknown");
+  });
+});
+
+describe("the gate's reset and a composition's stage", () => {
+  it("leaves a built composition rebuildable: the reset only re-cites its text", () => {
+    for (const ops of [["reset-sequence-words", "reset-sequence-breaks", RETURN_GATE_OP], [`fst:${RETURN_GATE_OP}`]]) {
+      const build: LogCommit = { ...ours(["build"], ["compositions"]), touched: { comps: ["draft"], whole: ["draft"], sections: ["compositions"] } };
+      const reset: LogCommit = { ...ours(ops), touched: { comps: ["draft"], whole: [], sections: ["sequenceScenes", "compositions"] } };
+      expect(compositionStage(log(build, reset), "draft")).toMatchObject({ state: "rebuildable" });
+    }
   });
 });
 

@@ -1412,7 +1412,21 @@ function applySetTrackWords(
   // 1) Replace the canonical alignment wholesale (every track.alignment aliases this array).
   const meta = consumers[0].mediaRef.voiceover?.metadata;
   if (!meta) throw new Error(`setTrackWords: track ${edit.trackMediaRefId} has no voiceover metadata`);
-  meta.alignment = trackWordsToRaw(words);
+  // A word the edit leaves where it was keeps what the app stored on it besides its text and
+  // times (`attrs`: the app's filler/correction flags, `tag`, `extra`). Rebuilt from the bare
+  // word, times and speaker alone, every such word lost them on any track edit, even one that
+  // only moves a break.
+  const stored = new Map<string, AlignmentWord>();
+  for (const a of meta.alignment ?? []) stored.set(`${a.word}|${a.startTime}|${a.endTime}`, a);
+  meta.alignment = trackWordsToRaw(words).map((w) => {
+    const old = stored.get(`${w.word}|${w.startTime}|${w.endTime}`);
+    return {
+      ...w,
+      ...(old?.attrs !== undefined ? { attrs: old.attrs } : {}),
+      ...(old?.tag !== undefined ? { tag: old.tag } : {}),
+      ...(old?.extra !== undefined ? { extra: old.extra } : {}),
+    };
+  });
 
   // 2) Re-render every SequenceScene reading this ref + 3) each standalone Transcript for it,
   //    by time-assignment. (Sibling sequences still need their combined rolled up — the caller
@@ -1441,6 +1455,9 @@ function renderTausFromWords(taus: Tau[], words: FormattedWord[]): void {
     // boundary-straddling word is dropped on rollup. The old raw startTime-containment
     // filter disagreed with the read path and silently lost words on split/spacered tracks.
     const inTau = sliceFormattedWords(words, seg.offset, seg.duration);
+    // A clip no word falls in has nothing to render: its text (a lone space, as the app writes
+    // it) stays rather than becoming "".
+    if (inTau.length === 0 && !(tau.text?.string ?? "").trim()) continue;
     tau.text = { ...tau.text, string: renderFormattedWords(inTau) };
   }
 }

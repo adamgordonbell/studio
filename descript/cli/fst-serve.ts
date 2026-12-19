@@ -107,7 +107,7 @@ import {
 import { computeRevert, type RevertPlan } from "../lib/fst/revert.js";
 import { computeEditorRevert, type EditorRevertPlan } from "../lib/fst/editor-revert.js";
 import { describeSelfCheck, selfCheckRun } from "../lib/fst/run-check.js";
-import { shouldReportForeignHead } from "../lib/fst/head-poll.js";
+import { foreignChange, shouldReportForeignHead, type ForeignChange } from "../lib/fst/head-poll.js";
 import { type SilenceTile } from "../lib/fst/absorb.js";
 import { planSliver } from "../lib/fst/sliver-plan.js";
 import { findingTier } from "../lib/fst/tier.js";
@@ -158,7 +158,11 @@ import type {
   StaleInfo,
   TrimBody,
   TrimSilenceBody,
+  ReturnGateBlock,
 } from "../lib/fst/routes.js";
+import { returnLogState } from "../lib/episode/rollup-version.js";
+import { returnGateOn, returnGateRows } from "../lib/episode/return-gate.js";
+import { printChainAfterReset } from "./return-gate.js";
 
 /** The port when neither --port nor FST_PORT says otherwise. */
 const DEFAULT_FST_PORT = 8772;
@@ -419,6 +423,10 @@ interface Loaded {
   // Each carries the merge commit's id so the banner's dismiss (/ack-merges) can
   // acknowledge exactly these merges; acknowledged ones don't warn again.
   warnings: MergeWarning[];
+  // The return gate on load (lib/episode/return-gate.ts): a stop or alarm blocks the editor and
+  // refuses every write; a notice (or a reset done) rides the banner.
+  returnGate?: ReturnGateBlock | null;
+  gateNotice?: { id: string; message: string } | null;
 }
 
 // Per-project high-water mark for the sync-plane seq, held for the life of the server
@@ -862,6 +870,11 @@ function loadTrackLabels(projectId: string, name: TrackName): Label[] | null {
  *  14% coverage unnoticed — this is the same fact where it can be seen. Reads
  *  through the mtime cache, so a re-tile clears the banner on the next load with no
  *  restart. Coverage is judged per track against that track's own media duration. */
+/** The banner's notices: labelings, and the return gate's notice or reset when it had one. */
+function bannerNotices(L: Loaded): { id: string; message: string }[] {
+  return [...labelCoverageNotices(L.project), ...(L.gateNotice ? [L.gateNotice] : [])];
+}
+
 function labelCoverageNotices(project: ResolvedProject): { id: string; message: string }[] {
   const out: { id: string; message: string }[] = [];
   project.tracks.forEach((t, idx) => {
@@ -1796,10 +1809,66 @@ async function main(): Promise<void> {
     }
     headDivergenceReported = true;
     console.warn(`   ⚠ project moved on the server (head ${liveHeadRef?.substring(0, 12)} != ours ${cur.headRef.substring(0, 12)}) — telling clients to reload`);
-    sseBroadcast("head-moved", { seq: cur.seq, hash: headHash(cur), source: "external" });
+    sseBroadcast("head-moved", { seq: cur.seq, hash: headHash(cur), source: "external", changed: await whatChanged(cur) });
   };
   setInterval(() => void pollHead(), HEAD_POLL_MS).unref();
 
+  // ── The return gate (lib/episode/return-gate.ts), on boot, /load and /reload: is the stored
+  // sequence text still our roll-up, and if not, did the app re-roll it? An app re-roll is
+  // reset here, through the same apply + persist + History path as any edit; anything else
+  // blocks the editor (the client's modal lists where it differs) and refuses writes.
+  const gateSkip = process.argv.includes("--no-return-gate");
+  const gateFull = process.argv.includes("--full");
+  const gateOnLoad = async (L: Loaded): Promise<void> => {
+    L.returnGate = null;
+    L.gateNotice = null;
+    if (gateSkip) return;
+    let raw;
+    try {
+      raw = await backend.commitLog(L.projectId);
+    } catch (e) {
+      console.warn(`   (return gate: the commit log could not be read: ${(e as Error).message})`);
+      raw = undefined;
+    }
+    if (raw === null) return; // offline: no log, no gate
+    const log = raw ? returnLogState(raw.commits, { partial: raw.partial }) : "unreadable";
+    const { verdict: v, reset } = returnGateOn(L.project, log, { full: gateFull });
+    if (v.action === "proceed") return;
+    console.log(`   ${v.message.split("\n").join("\n   ")}`);
+    if (v.action === "stop" || v.action === "alarm") {
+      L.returnGate = { action: v.action, message: v.message };
+      return;
+    }
+    if (v.action === "notice" || !reset || reset.steps.length === 0) {
+      L.gateNotice = { id: "return-gate", message: v.message };
+      return;
+    }
+    if (!allowWrite) {
+      L.gateNotice = { id: "return-gate", message: `${v.message} Not done: this server is read-only (--allow-write does it on load).` };
+      return;
+    }
+    for (const st of reset.steps) applyBatchEdits(L, st.edits);
+    invalidateDerived(L);
+    queuePersist(L, L.rawDoc, "return-gate");
+    const rows = returnGateRows(reset.steps);
+    try {
+      addResolved(L.projectId, rows);
+      trackPendingActions(L.seq, rows.map((r) => r.id!));
+    } catch (err) {
+      console.error(`[record-failed] return-gate: the reset is applied but NO History row was written —`, err);
+    }
+    printChainAfterReset(L.projectId, L.rawDoc);
+    L.gateNotice = { id: "return-gate", message: v.message };
+  };
+  // What the foreign commits changed, for the "changed in Descript" notice; undefined offline.
+  const whatChanged = async (L: Loaded): Promise<ForeignChange | undefined> => {
+    try {
+      const raw = await backend.commitLog(L.projectId);
+      return raw ? foreignChange(raw.commits, L.serverIndex) : undefined;
+    } catch {
+      return "unknown";
+    }
+  };
   // SSE keep-alive: a comment ping every 15s survives proxy idle windows (common 30–60s).
   // The 30s health event doubles as liveness, but this is the guaranteed keep-alive.
   // .unref() so it never holds the process open (mirrors the health interval above).
@@ -1890,13 +1959,15 @@ async function main(): Promise<void> {
         if (isStaleBaseError(err)) {
           headDivergenceReported = true; // the poll would otherwise re-fire this same divergence
           console.warn(`   ⚠ stale base on persist — project moved in Descript; telling clients to reload`);
-          sseBroadcast("head-moved", { seq: L.seq, hash: headHash(L), source: "external" });
+          void whatChanged(L).then((changed) => sseBroadcast("head-moved", { seq: L.seq, hash: headHash(L), source: "external", changed }));
         }
       } finally {
         pendingPersists--;
       }
     });
   };
+  // the boot load's gate runs here, once the persist path it may use exists
+  await gateOnLoad(cur);
 
   console.log("2. Listing recent projects for the picker...");
   let projectList: { id: string; name: string }[] = [];
@@ -1994,7 +2065,8 @@ async function main(): Promise<void> {
               defaultComp: cname(cur.defaultComp),
               allowWrite,
               warnings: cur.warnings,
-              notices: labelCoverageNotices(cur.project),
+              notices: bannerNotices(cur),
+              returnGate: cur.returnGate ?? null,
               mount,
             }),
           );
@@ -2045,6 +2117,7 @@ async function main(): Promise<void> {
           await writeChain.catch(() => {});
           await persistChain.catch(() => {}); // drain pending saves before switching heads
           cur = await loadProject(id, readLast().comps?.[id]); // resume this project's last-viewed comp
+          await gateOnLoad(cur);
           headDivergenceReported = false; // fresh head — a LATER divergence must alarm again
           rememberLast({ projectId: cur.projectId, comps: { [cur.projectId]: cname(cur.defaultComp) } });
           const found = projectList.find((p) => p.id === id);
@@ -2056,7 +2129,8 @@ async function main(): Promise<void> {
             srcNames: cur.srcNames,
             defaultComp: cname(cur.defaultComp),
             warnings: cur.warnings,
-            notices: labelCoverageNotices(cur.project),
+            notices: bannerNotices(cur),
+            returnGate: cur.returnGate ?? null,
           });
           // Other connected tabs learn the head moved under them. Merge warnings on the
           // fresh load mean an external writer touched the project (source:"external");
@@ -2092,6 +2166,7 @@ async function main(): Promise<void> {
           await persistChain.catch(() => {}); // ...or refetch a backend the persists haven't reached yet
           const prev = cur;
           cur = await loadProject(prev.projectId);
+          await gateOnLoad(cur);
           headDivergenceReported = false; // re-fetched the live head — re-arm the poll
           // Energy is NOT carried over: a sequence ref's energy is laid on the sequence clock,
           // which an external writer's spread moves. The per-file RMS is disk-cached, so the
@@ -3004,6 +3079,11 @@ async function main(): Promise<void> {
           // ── Write endpoints — only with --allow-write, and only on the edited fixture.
           if (!allowWrite) {
             sendError(405, { error: "writes disabled — start fst-serve with --allow-write" });
+            return;
+          }
+          // The return gate stopped this project on load: no write until it is understood.
+          if (cur.returnGate) {
+            sendError(409, { error: `${cur.returnGate.message.split("\n")[0]} Edits are refused until the project is reloaded with the stored text explained (or the server started with --no-return-gate).` });
             return;
           }
           // Frozen while the Descript session is unusable — an edit that can't

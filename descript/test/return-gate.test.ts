@@ -19,6 +19,7 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import type { LogCommit } from "../lib/transport/history.js";
+import { foreignChange } from "../lib/fst/head-poll.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 
 // ─── the table ───────────────────────────────────────────────────────────────
@@ -107,12 +108,26 @@ describe("returnLogState", () => {
     expect(s).toMatchObject({ appTouchedSinceOurLast: "no", appTouchedTracksOrSequenceSince: "no" });
   });
 
+  it("the editor's reset (note fst:return-gate) restarts the window too", () => {
+    expect(returnLogState(log(adopt(), app(["sequenceScenes"]), ours([`fst:${RETURN_GATE_OP}`]))).appTouchedTracksOrSequenceSince).toBe("no");
+  });
+
   it("without a replay, a commit's sections come from its own delta; an unreadable one is unknown", () => {
     const raw = (delta: string): LogCommit => ({ edit: { actionType: "EDITOR/UPDATE_SCENE" }, server: { main: true }, delta });
     expect(returnLogState(log(adopt(), raw(`jdp1:${JSON.stringify({ compositions: { 0: {} } })}`))).appTouchedSinceOurLast).toBe("no");
     expect(returnLogState(log(adopt(), raw(`jdp1:${JSON.stringify({ sequenceScenes: { 0: {} } })}`))).appTouchedSinceOurLast).toBe("yes");
     expect(returnLogState(log(adopt(), { edit: { actionType: "EDITOR/X" }, server: { main: true } })).appTouchedSinceOurLast).toBe("unknown");
     expect(returnLogState(log(adopt()), { partial: true }).appTouchedSinceOurLast).toBe("unknown");
+  });
+});
+
+describe("foreignChange (the editor's \"changed in Descript\" notice)", () => {
+  it("says tracks or sequence, compositions only, or unknown, from the commits after ours", () => {
+    const l = log(ours(["build"]), app(["compositions"]), app(["sequenceScenes"]));
+    expect(foreignChange(l, 0)).toBe("tracks-or-sequence");
+    expect(foreignChange(l.slice(0, 2), 0)).toBe("compositions-only");
+    expect(foreignChange(l, 2)).toBe("unknown"); // nothing after ours in the log yet
+    expect(foreignChange(log(ours(["build"]), { edit: { actionType: "EDITOR/X" }, server: { main: true } }), 0)).toBe("unknown");
   });
 });
 

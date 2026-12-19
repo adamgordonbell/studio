@@ -24,6 +24,8 @@ export interface FstHtmlOptions {
   // the remedy is to re-run the labeller, and until then the notice is still true.
   // Kept separate from `warnings` so /ack-merges never acks one of these.
   notices?: { id: string; message: string }[];
+  /** The return gate stopped this project on load: the client blocks behind a notice. */
+  returnGate?: { action: "stop" | "alarm"; message: string } | null;
   /** Path prefix this is proxied under ("/audio-editor"), or "" when serving the
    *  origin root. Emitted as <base href> — client/mount.ts reads it back from there. */
   mount?: string;
@@ -275,6 +277,7 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
     allowWrite: !!opts.allowWrite,
     warnings: opts.warnings ?? [],
     notices: opts.notices ?? [],
+    returnGate: opts.returnGate ?? null,
     hesitations: [...HESITATIONS], // build-time lexicon, not from opts
   });
   return (

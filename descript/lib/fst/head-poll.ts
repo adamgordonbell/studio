@@ -20,6 +20,9 @@
  * exercised by the timer without a live project.
  */
 
+import type { LogCommit } from "../transport/history.js";
+import { touchedSections, TRACK_OR_SEQUENCE } from "../episode/rollup-version.js";
+
 export interface HeadPollState {
   /** The head just read from `sparse_graph`. `undefined` = the read failed. */
   liveHeadRef: string | undefined;
@@ -60,4 +63,19 @@ export function shouldReportForeignHead(s: HeadPollState): boolean {
   // simply landed while the read was in flight — not a foreign commit.
   if (s.liveHeadRef === (s.knownHeadRefAtSend ?? s.knownHeadRef)) return false;
   return true;
+}
+
+/** What the commits after ours changed: the tracks or the sequence (the app re-rolls the
+ *  sequence text from the tracks, and the return gate will have something to say on reload),
+ *  only compositions, or cannot tell. */
+export type ForeignChange = "tracks-or-sequence" | "compositions-only" | "unknown";
+
+/** The main-line commits after `sinceIndex` (the server index of our own head), by section. */
+export function foreignChange(commits: LogCommit[], sinceIndex: number): ForeignChange {
+  const after = commits.filter((c) => c.server?.main !== false && (c.server?.index ?? -1) > sinceIndex);
+  if (after.length === 0) return "unknown";
+  const secs = after.map(touchedSections);
+  if (secs.some((s) => s?.some((x) => TRACK_OR_SEQUENCE.includes(x)))) return "tracks-or-sequence";
+  if (secs.some((s) => s === undefined)) return "unknown";
+  return "compositions-only";
 }

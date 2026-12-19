@@ -14,6 +14,8 @@ interface FstBoot {
   warnings: { id: string; message: string }[];
   /** Data-quality notices (truncated labelings) — same banner, no dismiss. */
   notices: { id: string; message: string }[];
+  /** The return gate stopped this project on load (lib/episode/return-gate.ts). */
+  returnGate: { action: "stop" | "alarm"; message: string } | null;
   hesitations: string[];
 }
 

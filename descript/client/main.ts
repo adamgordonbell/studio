@@ -160,6 +160,32 @@ function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, n
   if(b) b.onclick=async()=>{ await fetch(apiUrl("/ack-merges"),{method:"POST"}); renderWarnings([],notices); };
 }
 renderWarnings(WARNINGS,NOTICES);
+// The return gate (lib/episode/return-gate.ts) stopped this project on load: the stored sequence
+// text is not our roll-up of the tracks and the log does not say the Descript app did it. The
+// server refuses every write; this says why and where, and blocks like the foreign-head modal.
+// Amber + glyph, never red (colorblind-safe). Reload re-runs the gate against the live head.
+function blockOnReturnGate(g: { action: "stop" | "alarm"; message: string } | null | undefined){
+  const old=document.getElementById("returngate"); if(old) old.remove();
+  if(!g) return;
+  const esc=(x: string)=>x.replace(/[<>&]/g,c=>(({"<":"&lt;",">":"&gt;","&":"&amp;"} as Record<string,string>)[c]));
+  const [head,...lines]=g.message.split("\n");
+  const o=document.createElement("div"); o.id="returngate";
+  o.setAttribute("style","position:fixed;inset:0;z-index:9997;background:rgba(8,10,14,.86);"
+    +"display:flex;align-items:center;justify-content:center;font:13px/1.5 system-ui,sans-serif");
+  o.innerHTML='<div style="max-width:760px;background:#12161e;border:1px solid #d08b2c;'
+    +'border-radius:9px;padding:20px 22px;color:#e6e8ec;box-shadow:0 10px 40px rgba(0,0,0,.6)">'
+    +'<div style="font-weight:600;margin-bottom:8px;color:#f0b357">\u26a0 '+(g.action==="alarm"?"The sequence text is not ours: a bug in our tools":"The sequence text is not ours, and the log cannot say why")+'</div>'
+    +'<p style="margin:0 0 10px">'+esc(head)+'</p>'
+    +(lines.length?'<pre style="margin:0 0 14px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;opacity:.9">'+esc(lines.join("\n"))+'</pre>':'')
+    +'<p style="margin:0 0 14px;opacity:.8">Edits are refused. <code>descript check</code> shows the same; the docs (fix-runs, document-format) say what to do.</p>'
+    +'<button id="rgreload" style="background:#d08b2c;color:#12161e;border:0;border-radius:6px;'
+    +'padding:8px 16px;font-weight:600;cursor:pointer">Reload</button></div>';
+  document.body.appendChild(o);
+  const b=document.getElementById("rgreload");
+  if(b) b.addEventListener("click",function(){ b.textContent="Reloading\u2026"; b.setAttribute("disabled","");
+    fetch(apiUrl("/reload"),{method:"POST"}).then(function(){ location.reload(); },function(){ location.reload(); }); });
+}
+blockOnReturnGate(BOOT.returnGate);
 // ── "this server is running stale code" banner ──────────────────────────────
 // The server no longer restarts itself when cli//lib/ change (that used to kill whatever
 // edit was in flight). It says so instead, here, until someone applies it — one click, or
@@ -806,7 +832,7 @@ function loadProjectById(id: string): Promise<void>{
   SY.selfHeadMoves++;   // our own /load echoes head-moved back to us — swallow it (not a foreign move)
   return apiPostQuery("/load",{project:id}).then(d=>{   // POST: state-swapping, not a plain read
     curProjectId=id;   // the live project is now `id` — loadDoc/copyLocator pick it up (not the boot PROJECTID)
-    V.projName=d.project; V.srcNames=d.srcNames||[]; renderWarnings(d.warnings,d.notices);   // notices are per-project too — the switched-to project has its own labelings
+    V.projName=d.project; V.srcNames=d.srcNames||[]; renderWarnings(d.warnings,d.notices); blockOnReturnGate(d.returnGate);   // notices are per-project too — the switched-to project has its own labelings
     const o=ppick.querySelector("option[value=\""+id+"\"]"); if(o)o.textContent=d.project;
     syncChainLink();   // the episode changed with the project
     fillComps(d.comps,d.defaultComp); ppick.disabled=false; pick.disabled=false; V.scrollX=0; syncHash(); return loadDoc().then(()=>loadSegs());   // new project: fetch its /doc, then derive (A4)
@@ -991,7 +1017,7 @@ function startSSE(){
   // behind it now operates on a base Descript has moved past. Reload is the only exit, and
   // it is the correct one: the server re-fetches the live head and rebuilds from it.
   // Amber, not red: red/green carries no meaning for this user (colorblind-safe chrome).
-  function blockOnForeignHead(){
+  function blockOnForeignHead(changed?: "tracks-or-sequence" | "compositions-only" | "unknown"){
     if(document.getElementById("foreignhead")) return;   // already up — one modal, not a stack
     const o=document.createElement("div"); o.id="foreignhead";
     o.setAttribute("style","position:fixed;inset:0;z-index:9998;background:rgba(8,10,14,.86);"
@@ -1002,6 +1028,9 @@ function startSSE(){
       +'<p style="margin:0 0 10px">Someone else committed to this project \u2014 the Descript app, or a '
       +'<code>descript edit</code> run. What you are looking at is now a fork of the live document, so '
       +'editing further would compute changes against a base the server has moved past.</p>'
+      +(changed==="tracks-or-sequence"?'<p style="margin:0 0 10px"><b>What changed: the tracks or the sequence.</b> The app re-rolls the sequence text from the tracks; on reload the return gate resets it to ours (History rows) if so.</p>'
+        :changed==="compositions-only"?'<p style="margin:0 0 10px"><b>What changed: compositions only.</b> The tracks and the sequence are as they were.</p>'
+        :changed==="unknown"?'<p style="margin:0 0 10px;opacity:.8">What changed could not be read from the log.</p>':'')
       +'<p style="margin:0 0 14px;opacity:.8">Any unconfirmed edit of yours was not saved. Reload to pick up the current document.</p>'
       +'<button id="fhreload" style="background:#d08b2c;color:#12161e;border:0;border-radius:6px;'
       +'padding:8px 16px;font-weight:600;cursor:pointer">Reload</button></div>';
@@ -1033,7 +1062,7 @@ function startSSE(){
     // and invites exactly the thing that must not happen — more work on a stale base. So
     // external gets a BLOCKING modal whose only exit is a reload; another tab's /load or
     // /reload is benign (same document, we just lag) and keeps the in-place resync.
-    if(d.source==="external"){ blockOnForeignHead(); return; }
+    if(d.source==="external"){ blockOnForeignHead(d.changed); return; }
     void dropOptimismAndResync("the project moved on the server (another tab)"
       +" — refreshing to the latest. Re-check before editing; run track-sync lint if speakers drifted."); });
   // health: Descript session up/down toggles the write freeze (replaces the 30s /edit-state

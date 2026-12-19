@@ -234,6 +234,14 @@ export interface LoadResponse {
   defaultComp: string;
   warnings: BannerNote[];
   notices: BannerNote[];
+  /** the return gate stopped this project (lib/episode/return-gate.ts): edits are refused */
+  returnGate: ReturnGateBlock | null;
+}
+
+/** The return gate's stop or alarm, as the editor shows it: a blocking notice. */
+export interface ReturnGateBlock {
+  action: "stop" | "alarm";
+  message: string;
 }
 
 export interface StatusResponse {
@@ -539,7 +547,8 @@ export interface SseEvents {
   "server-stale": StaleInfo;
   restarting: { by: string; inflight: number };
   "client-changed": { file: string };
-  "head-moved": { seq: number; hash: string; source: "external" | "tab" };
+  /** `changed`: what the foreign commits touched, when the log says (lib/fst/head-poll.ts foreignChange) */
+  "head-moved": { seq: number; hash: string; source: "external" | "tab"; changed?: "tracks-or-sequence" | "compositions-only" | "unknown" };
   health: Health;
   reload: Record<string, never>;
 }

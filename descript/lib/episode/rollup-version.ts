@@ -41,7 +41,7 @@ export const rollupNoteOp = (v: number): string => `rollup-${v}`;
 /** Top-level sections of the document whose change can rewrite a sequence's text or its
  *  tracks: the track scenes, the transcripts (per track and combined), the media library (a
  *  recording's words, the combined ref's alignment), and "*" (the whole document replaced). */
-const TRACK_OR_SEQUENCE = ["sequenceScenes", "transcripts", "mediaLibrary", "*"];
+export const TRACK_OR_SEQUENCE = ["sequenceScenes", "transcripts", "mediaLibrary", "*"];
 
 export interface RollupState {
   /** the rule the sequence text was last written under by a full rebuild of ours (1: never adopted) */
@@ -90,7 +90,8 @@ export function rollupState(commits: LogCommit[], opts?: { partial?: boolean }):
     for (const op of parseCommitNote(c.edit?.message)?.ops ?? []) {
       const m = /^rollup-(\d+)$/.exec(op);
       if (m) { version = Number(m[1]); adopted = i; baseline = i; }
-      if (op === RETURN_GATE_OP) baseline = i;
+      // the gate's reset from the command line, or from the editor (whose notes read fst:<op>)
+      if (op === RETURN_GATE_OP || op === `fst:${RETURN_GATE_OP}`) baseline = i;
     }
   });
   const touched = appTouched(main.slice(baseline + 1), opts?.partial);

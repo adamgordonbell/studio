@@ -22,7 +22,7 @@ import { createBackup } from "../lib/transport/fetch.js";
 import { listProjects, fetchLiveHead, editProjectInPlace, StaleBaseError } from "../lib/transport/projects.js";
 import { getDescriptJWT, ensureFreshJwt, jwtTimeRemaining } from "../lib/transport/transport.js";
 import { downloadMediaAudio } from "../lib/transport/assets.js";
-import { serverMergeWarnings, type MergeWarning } from "../lib/transport/history.js";
+import { fetchCommitLog, serverMergeWarnings, type CommitLog, type MergeWarning } from "../lib/transport/history.js";
 import { AUDIO_CACHE_DIR, noteCacheUse } from "../lib/audio-cache-dir.js";
 import type { DescriptDocument, ProjectInfo } from "../lib/types.js";
 
@@ -58,6 +58,8 @@ export interface FstBackend {
   /** The head the backend holds now; undefined when it can't tell. */
   liveHead(projectId: string): Promise<string | undefined>;
   list(limit: number): Promise<{ id: string; name: string }[]>;
+  /** The project's commit log, unreplayed (the return gate reads it); null when there is none. */
+  commitLog(projectId: string): Promise<CommitLog | null>;
   /** Refresh the session if needed and report whether writes can persist. */
   health(): Health;
 }
@@ -113,6 +115,10 @@ export class DescriptBackend implements FstBackend {
     return (await fetchLiveHead(this.token(), projectId)).headRef;
   }
 
+  commitLog(projectId: string): Promise<CommitLog | null> {
+    return fetchCommitLog(this.token(), projectId);
+  }
+
   async list(limit: number): Promise<{ id: string; name: string }[]> {
     return (await listProjects(this.jwt ? this.token() : getDescriptJWT(), { limit })).map((p) => ({
       id: p.id,
@@ -150,6 +156,8 @@ export class LocalBackend implements FstBackend {
   private rejectPersists = 0;
   private failPersists = 0;
   private persistDelayMs = 0;
+  /** no commit log offline: the return gate does not run */
+  private readonly log: CommitLog | null = null;
   /** Persists that have landed, for tests that check the request a gesture sent. */
   readonly commits: { at: number; headRef: string; serverIndex: number }[] = [];
 
@@ -256,6 +264,11 @@ export class LocalBackend implements FstBackend {
 
   async liveHead(): Promise<string | undefined> {
     return this.head;
+  }
+
+  /** Offline there is no log: the return gate does not run. */
+  async commitLog(): Promise<CommitLog | null> {
+    return this.log;
   }
 
   async list(): Promise<{ id: string; name: string }[]> {

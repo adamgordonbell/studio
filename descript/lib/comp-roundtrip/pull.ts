@@ -91,12 +91,8 @@ export function tauWords(tau: Tau, refToWords: Map<string, RefWords>): CompWord[
   const seg = tau.audioSegment;
   if (!seg?.mediaRefId || tau.isBlocked || tau.isScriptClip) return [];
   const refWords = refToWords.get(seg.mediaRefId) ?? [];
-  const paired = compClipWords(tau, refWords);
-  const sliced = sliceFormattedWords(refWords, seg.offset, seg.duration);
-  if (!paired) return refWordsStandIn(sliced);
-  // pairTextWithAlignment keeps times but can drop the speaker: restore it from the sliced words by start time.
-  const bySt = new Map<number, FormattedWord["speaker"]>(sliced.map((w) => [w.startTime, w.speaker]));
-  return paired.map((w) => (w.speaker ? w : { ...w, speaker: bySt.get(w.startTime) }));
+  // Pairing carries each ref word's speaker onto the clip's word (wordsToAlignment).
+  return compClipWords(tau, refWords) ?? refWordsStandIn(sliceFormattedWords(refWords, seg.offset, seg.duration));
 }
 
 export interface TauMarker { id: string; text: string; location: number }

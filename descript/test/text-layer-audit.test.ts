@@ -4,10 +4,11 @@
  * drifted clip with.
  */
 import { describe, it, expect } from "vitest";
-import { asRawWords } from "../lib/text-layer.js";
+import { asRawWords, asSeqWords } from "../lib/text-layer.js";
+import { tauWords } from "../lib/comp-roundtrip/pull.js";
 import { appRollupForSequence, formattedWordsForTrack, sourceTranscriptText } from "../lib/resolve-formatted-words.js";
 import { makeTau } from "../lib/doc-helpers.js";
-import type { AlignmentWord, Tau } from "../lib/types.js";
+import type { AlignmentWord, FormattedWord, Tau } from "../lib/types.js";
 
 const word = (w: string, start: number, end: number): AlignmentWord => ({ word: w, startTime: start, endTime: end, speaker: { speakerId: "s1" } });
 const clip = (text: string, offset: number, duration: number): Tau => makeTau({ text, mediaRefId: "ref-1", offset, duration });
@@ -54,5 +55,22 @@ describe("sourceTranscriptText (create-project's source transcript)", () => {
     const out = sourceTranscriptText("Hello there.", alignment);
     expect(out.drifted).toBe(true);
     expect(out.text.trim()).toBe("hello there good bye");
+  });
+});
+
+describe("comp-roundtrip pull tauWords keeps each word's speaker", () => {
+  // Pairing copies every ref word's speaker onto the clip word paired with it, so the speaker
+  // restore pull used to run after pairing never changed anything. This fails if pairing ever
+  // drops a speaker the ref word has.
+  it("a paired clip's words carry their ref words' speakers, including a missing one", () => {
+    const ref = asSeqWords([
+      { bare: "hello", formatted: "hello", trailing: " ", startTime: 0, endTime: 1, speaker: { speakerId: "a" } },
+      { bare: "there", formatted: "there", trailing: " ", startTime: 1, endTime: 2 },
+      { bare: "good", formatted: "good", trailing: " ", startTime: 2, endTime: 3, speaker: { speakerId: "b" } },
+    ] as FormattedWord[]);
+    const tau = makeTau({ text: "Hello there, good.\n", mediaRefId: "seq", offset: 0, duration: 3 });
+    const out = tauWords(tau, new Map([["seq", ref]]));
+    expect(out.map((w) => w.formatted)).toEqual(["Hello", "there,", "good."]);
+    expect(out.map((w) => w.speaker?.speakerId)).toEqual(["a", undefined, "b"]);
   });
 });

@@ -43,6 +43,8 @@
  *   apply-effects               Add compressor + limiter to sequence scenes (legacy; dynamics now in auphonic-enhance)
  *   create-composition          Create a composition from a sequence
  *   resolve-slivers             Absorb / delete / dismiss trim-residue slivers (lib/fst/sliver-plan.ts)
+ *   reset-sequence-breaks       Put our paragraph breaks back in the stored sequence text, words kept
+ *                               (--sequence <name>, --range m:ss-m:ss; lib/sequence-breaks.ts)
  *
  * Transcript cleaning (fillers, retakes, paragraphs) happens outside the program:
  * dump the markdown, clean it externally, lift back with replace-sequence-transcript
@@ -99,13 +101,15 @@ import { followEpisode } from "../lib/episode/follow.js";
 import { dataTomlForProject } from "../lib/episode/pointers.js";
 import type { ResolvedProject, RemoveContinuersStats } from "../lib/types.js";
 import type { ApplyEffectsStats } from "../lib/apply-effects-edits.js";
+import { computeResetBreakEdits, describeWordPicks, type ResetBreaksStats } from "../lib/sequence-breaks.js";
+import { parseSpan } from "../lib/patch-word-edits.js";
 import type { TrimStats } from "../lib/trim-silence.js";
 import type { SpeedSilenceStats } from "../lib/speed-silence.js";
 import type { CreateCompositionStats } from "../lib/create-composition-edits.js";
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
-export type OperationName = "remove-continuers" | "remove-fillers" | "silence-fillers" | "redact-bleeds" | "spread-crosstalk" | "spread-tight-seam" | "apply-strikes" | "apply-effects" | "silence" | "create-composition" | "merge-contiguous" | "resolve-slivers";
+export type OperationName = "remove-continuers" | "remove-fillers" | "silence-fillers" | "redact-bleeds" | "spread-crosstalk" | "spread-tight-seam" | "apply-strikes" | "apply-effects" | "silence" | "create-composition" | "merge-contiguous" | "resolve-slivers" | "reset-sequence-breaks";
 
 /** Stats for the batch crosstalk auto-resolve (spread-crosstalk). */
 interface SpreadCrosstalkStats {
@@ -174,7 +178,7 @@ function printSpreadBatchStats(stats: SpreadCrosstalkStats, noun: { rows: string
   }
 }
 
-export type OperationStats = RemoveContinuersStats | RemoveFillersStats | SilenceFillersStats | RedactBleedsStats | SpreadCrosstalkStats | ApplyStrikesStats | ApplyEffectsStats | TrimStats | SpeedSilenceStats | CreateCompositionStats | MergeContiguousStats | ResolveSliversStats;
+export type OperationStats = RemoveContinuersStats | RemoveFillersStats | SilenceFillersStats | RedactBleedsStats | SpreadCrosstalkStats | ApplyStrikesStats | ApplyEffectsStats | TrimStats | SpeedSilenceStats | CreateCompositionStats | MergeContiguousStats | ResolveSliversStats | ResetBreaksStats;
 
 export interface Operation<S extends OperationStats> {
   description: string;
@@ -200,7 +204,7 @@ export interface Operation<S extends OperationStats> {
 // about and every downstream lint has fewer rows that are really the same place twice.
 // slivers before merge, because absorbing removes a clip and can leave the two survivors
 // contiguous — merge then collapses them. The reverse order leaves that pair uncollapsed.
-export const PIPELINE_ORDER: OperationName[] = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "silence-fillers", "redact-bleeds", "apply-effects", "silence"];
+export const PIPELINE_ORDER: OperationName[] = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "silence-fillers", "redact-bleeds", "apply-effects", "silence", "reset-sequence-breaks"];
 
 interface OperationMap {
   "silence": Operation<TrimStats | SpeedSilenceStats>;
@@ -215,6 +219,7 @@ interface OperationMap {
   "apply-effects": Operation<ApplyEffectsStats>;
   "merge-contiguous": Operation<MergeContiguousStats>;
   "resolve-slivers": Operation<ResolveSliversStats>;
+  "reset-sequence-breaks": Operation<ResetBreaksStats>;
 }
 
 /** Look up an operation by name, returning a type-erased handle safe for dynamic dispatch. */
@@ -558,6 +563,27 @@ export const OPERATIONS: OperationMap = {
       console.log(`${stats.effectsAdded} effects added`);
     },
   },
+  "reset-sequence-breaks": {
+    description: "Reset the stored sequence text's paragraph breaks and spacing to our roll-up's rule, words kept (after the app re-rolled it; see lint seq-breaks-not-ours)",
+    run: async (project, options) => {
+      const range = typeof options.range === "string" ? parseSpan(options.range) : undefined;
+      const { edits, stats } = computeResetBreakEdits(project, { sequenceName: options.sequence as string | undefined, range });
+      if (edits.length === 0) return { doc: project.doc, stats };
+      const updated = applyEdits(project, edits, { share: true });
+      return { doc: updated.doc, stats, edits };
+    },
+    nameSuffix: " (breaks reset)",
+    hasChanges: (stats) => stats.changed > 0,
+    printStats: (stats) => {
+      const kinds = Object.entries(stats.byKind).map(([k, n]) => `${n} ${k}`).join(", ");
+      const where = stats.range ? ` between ${stats.range[0].toFixed(1)}s and ${stats.range[1].toFixed(1)}s` : "";
+      console.log(`\nSequence "${stats.sequence}"${where}: ${stats.changed} of ${stats.compared} separators differ from ours${kinds ? ` (${kinds})` : ""}`);
+      if (stats.causes) console.log(`   by cause: ${stats.causes}`);
+      if (stats.words.places > 0) {
+        console.log(`   NOT touched: ${describeWordPicks(stats.words)}. This op sets separators only; a full rebuild re-picks words (and is an undo barrier).`);
+      }
+    },
+  },
   "resolve-slivers": {
     description: "Resolve trim-residue slivers: absorb build gaps (length kept), delete orphan stubs, dismiss harmless silence",
     run: async (project, options) => {
@@ -692,13 +718,15 @@ async function main(): Promise<void> {
       namedOptions.only = args[++i];
     } else if (args[i] === "--max-spread" && args[i + 1]) {
       namedOptions.maxSpread = args[++i];
+    } else if (args[i] === "--range" && args[i + 1]) {
+      namedOptions.range = args[++i];
     }
   }
 
   const positional = args.filter((a, i) => {
     if (a.startsWith("--")) return false;
     // Skip values that follow named options
-    if (i > 0 && ["--draft", "--name", "--composition", "--speed", "--silent-speed", "--sequence", "--from", "--pool", "--only", "--max-spread"].includes(args[i - 1])) return false;
+    if (i > 0 && ["--draft", "--name", "--composition", "--speed", "--silent-speed", "--sequence", "--from", "--pool", "--only", "--max-spread", "--range"].includes(args[i - 1])) return false;
     return true;
   });
 

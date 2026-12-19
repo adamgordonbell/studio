@@ -20,6 +20,7 @@ export const RULE_NAMES = [
   "doc-duplicate-effect-id",
   "doc-duplicate-scene-id",
   "seq-alignment-source-schema",
+  "seq-breaks-not-ours",
   "seq-stored-vs-rebuilt",
   "seq-text-unpairable",
   "seq-transcript-drift",

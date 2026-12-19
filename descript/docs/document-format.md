@@ -46,7 +46,38 @@ Two of these have a fallback for text that has drifted from the words under it, 
 
 Passing one layer's words where another's is declared is a compile error (`test/text-layer-types.test.ts` lists the mixes). The formatted layers are still plain `FormattedWord`s, so code that only reads bare words, times or speakers takes `FormattedWord` and does not care. Build a `setTrackWords` edit with `setTrackWordsEdit`, not a literal under `as Edit`. `test/text-layer-marks.test.ts` fails on a layer cast, on a mint outside the files that brand words, or on a `setTrackWords` literal. A few sites serve composition and sequence-scene timelines alike (anchor save/restore in `doc-helpers.ts`, `carveMediaText`) and keep loose `FormattedWord`s, marked `text-layer: undecided`.
 
+### Paragraph breaks
+
+A paragraph break is a `"\n"` in a word's `trailing`. Where each layer's breaks come from:
+
+- **Track:** the speaker's own paragraph breaks. They come from the transcription (the server's paragraphing: a break at a gap of 3 s or more, or after about 300 characters at a sentence end), and a clip's text ends its paragraph. A break where the other speaker comes in does not belong here (below).
+- **Sequence:** the roll-up writes a break after every word whose next combined word has another speaker id, and otherwise copies up the track's own spacing after the word (`ourSeparator`, `lib/resolve-formatted-words.ts`).
+- **Composition:** each clip's text comes from the sequence words it plays (`writeSequenceAlignment`, `compClipWords`), so its breaks are the sequence's, plus the clip's own end.
+
 **Speaker-change breaks belong to the sequence layer only.** The roll-up writes a `"\n"` after every sequence word that is followed by another speaker's word, whatever the tracks say. A `"\n"` on a track word that is not the last word of its clip is a real paragraph break inside that speaker's run. A track word should not carry a break where the next word in the sequence is the other speaker's. Such a break does nothing while that word follows. Once a cut removes the other speaker's word, it turns into a paragraph break in the middle of a sentence. Old cleans left these on tracks, and Descript's own transcription puts most of them there too. The lint rule `track-speaker-change-break` finds them. Its opt-in fix (`descript lint --fix --rule track-speaker-change-break`, a `setTrackTrailings` per track scene) turns each into a space and leaves the sequence text as it was. `descript revert --op lint:track-speaker-change-break` undoes it exactly. Nothing in the tools writes one back afterwards (`test/track-breaks-stay-off.test.ts`). Re-transcribing a recording in Descript does bring them back.
+
+**Our rule and the app's.** The Descript app joins its merge's output differently (`appJoinRule` in `lib/text/app-rollup.ts`, kept for comparison only). It groups the picked words into runs: consecutive steps of one clip with consecutive word positions. Then:
+
+1. inside a run, it writes the clip's text between the words (so the track's own breaks are kept);
+2. between runs, it writes a space if the run belongs to the same clip as the previous non-empty run (the run was interrupted: another track's silent placeholder won a step, or the merge skipped a word of the clip), and a `"\n"` for any other clip, on any track, with any speaker;
+3. runs that kept no words are skipped.
+
+Ours matches the app's text byte for byte on the words both merges keep, except in two cases. Both differences are deliberate, and `test/app-breaks.test.ts` pins them on the two app-written fixtures:
+
+- **A clip change on one track.** The app breaks the paragraph; we write the clip's own spacing. A cut on a speaker's own track (a removed filler, a silence) lets the sentence run on instead of starting a paragraph mid-sentence. There is 1 on one fixture.
+- **An interrupted run.** Where another track's placeholder wins a step between two words of one clip, the app writes a space and so drops the track's break there. We keep the track's `"\n"`: it is the speaker's own paragraph break, and the other track was silent. There are 9 on the other fixture.
+
+**What makes the app rewrite the sequence text.** Any edit made in the app to a track of the sequence re-rolls that sequence's text by its rule: a cut, an ignore, or a moved clip. Edits to a composition do not, and neither does opening the project. The app never rewrites track text, except when it re-transcribes the recording or when a speaker is relabelled inside one track.
+
+Observed on 2026-12-19, on a copy of a two-track episode, with track edits made in the app's sequence view:
+
+- Deleting one word on one track rebuilt the **whole** sequence text, not the stretch around the edit. Breaks went from 900 to 1,360: the stored text had been missing about 450 breaks that its tracks carry. Word picks changed in 27 places across the episode (24 words dropped, 32 added). A paragraph break appeared at the cut, by the clip-change rule ("…four authors,\nAnd yeah…").
+- The track text was untouched, except for the cut clip. That clip was split in two, and the first piece ends in a space (no break was written to the track). The other track stayed identical.
+- Deleting a word on the other track, then cutting a word and moving it, rebuilt the whole text again (37 places; 57 words dropped, 38 added). The cut-and-moved clip became three pieces with offsets and durations off the 0.1 s grid (for example 1197.644 / 2.585).
+- Our own full roll-up of the same tracks, against the app's stored text: the words differ in 6 places (5 words only the app's, 2 only ours), and the breaks in about 25 of ~1,350.
+- Not determined: whether the rebuild happens at the edit or on switching back to the composition view (switching views usually forces it).
+
+**Detect and reset.** The `seq-breaks-not-ours` lint (warn, CLI only) compares the stored separators with ours on the words both have, and reports the count and the first few places. `seq-stored-vs-rebuilt` compares words only. When the differences include the app's two departures from our rule, the message says the text "looks re-rolled by the Descript app". It counts breaks at clip changes on one track, track breaks dropped at interrupted runs, other separator differences, and word-pick differences. `descript edit reset-sequence-breaks <project> [--sequence <name>] [--range m:ss-m:ss]` sets those separators back to ours. It keeps the stored words exactly (no re-merge, unlike a rebuild) and changes the composition text citing them to match. `--dry-run` counts the changes by kind (break added, break removed, spacing) and by cause. It reports separately the word picks that differ from ours, which the reset leaves alone. A full rebuild re-picks words, and it is an undo barrier. The History row holds the old separators, so `revert` undoes it exactly (`test/reset-sequence-breaks.test.ts`).
 
 ## Top-level structure
 

@@ -20,6 +20,7 @@ import type { DocDuplicateCardLayerIdPayload } from "./rules/doc-duplicate-card-
 import type { DocDuplicateEffectIdPayload } from "./rules/doc-duplicate-effect-id.js";
 import type { DocDuplicateSceneIdPayload } from "./rules/doc-duplicate-scene-id.js";
 import type { SeqAlignmentSourceSchemaPayload } from "./rules/seq-alignment-source-schema.js";
+import type { SeqBreaksNotOursPayload } from "./rules/seq-breaks-not-ours.js";
 import type { SeqStoredVsRebuiltPayload } from "./rules/seq-stored-vs-rebuilt.js";
 import type { SeqSoloWordDroppedPayload } from "./rules/seq-solo-word-dropped.js";
 import type { SeqTranscriptDriftPayload } from "./rules/seq-transcript-drift.js";
@@ -54,6 +55,7 @@ export interface RulePayloads {
   "doc-duplicate-effect-id": DocDuplicateEffectIdPayload;
   "doc-duplicate-scene-id": DocDuplicateSceneIdPayload;
   "seq-alignment-source-schema": SeqAlignmentSourceSchemaPayload;
+  "seq-breaks-not-ours": SeqBreaksNotOursPayload;
   "seq-stored-vs-rebuilt": SeqStoredVsRebuiltPayload | undefined; // none when the tracks could not be re-derived
   "seq-text-unpairable": undefined;
   "seq-transcript-drift": SeqTranscriptDriftPayload;

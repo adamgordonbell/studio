@@ -68,6 +68,7 @@ function baseTier(i: TierInput): Tier {
     case "doc-duplicate-effect-id":
     case "doc-duplicate-scene-id":
     case "seq-alignment-source-schema":
+    case "seq-breaks-not-ours":
     case "seq-stored-vs-rebuilt":
     case "seq-text-unpairable":
     case "seq-transcript-drift":

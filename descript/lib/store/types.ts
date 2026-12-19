@@ -14,6 +14,19 @@ import type { TrackWord } from "../text-layer.js";
  * merge with the track's trailing: the undo's rebuild gives each such word, when it sits beside
  * the same next word again, THIS trailing instead.
  */
+/** One separator of the stored sequence text, set by `setSequenceBreaks`: the trailing after the
+ *  stored word `at` (storedWordKey) whose next word is `next`, `from` → `to`. Composition text
+ *  citing the pair changes with it (lib/sequence-breaks.ts): without `comps`, where its own
+ *  separator there is the same kind as `from` (break or not, or exactly `from` for a spacing
+ *  change); with `comps` (an undo), exactly those compositions (by id), each to its own value. */
+export interface SequenceBreak {
+  at: string;
+  next: string;
+  from: string;
+  to: string;
+  comps?: Record<string, string>;
+}
+
 export interface StoredTrailing {
   at: string;
   next?: string;
@@ -205,6 +218,14 @@ export type Edit =
       sequenceMediaRefIds: SeqRefId[];
       at: number;
       delta: number;
+    }
+  | {
+      /** Set separators of the stored sequence text, words untouched (no re-merge), and the
+       *  same separators in composition text citing them. `descript edit reset-sequence-breaks`;
+       *  its own inverse (lib/sequence-breaks.ts). */
+      type: "setSequenceBreaks";
+      sequenceMediaRefId: SeqRefId;
+      breaks: SequenceBreak[];
     }
   | {
       // Rebuild a sequence's combined alignment from per-track alignments,

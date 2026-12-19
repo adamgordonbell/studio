@@ -13,6 +13,7 @@ import type { ResolvedProject, Tau, Composition, CardBoundaryComponent, MarkerCo
 import { isMarkerComponent } from "../types.js";
 import { rawStandIns, trackWordsToRaw, type RefWords, type TrackWord } from "../text-layer.js";
 import { compClipWords } from "../comp-words.js";
+import { applySetSequenceBreaks } from "../sequence-breaks.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
 import { makeTau, makeTrack, uuid, saveSourceAnchors, reanchorSourceAnchors, restoreComponentOrder, resolveProject, invalidateAlignment } from "../doc-helpers.js";
 import { inheritOpenedAs } from "../project-local-id.js";
@@ -132,6 +133,9 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
         break;
       case "setTranscriptTauText":
         resolved = applySetTranscriptTauText(resolved, edit);
+        break;
+      case "setSequenceBreaks":
+        resolved = applySetSequenceBreaks(resolved, edit, resolve);
         break;
       case "copyComposition":
         resolved = applyCopyComposition(resolved, edit);

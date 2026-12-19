@@ -198,6 +198,18 @@ export const FIX_OPS: readonly FixOp[] = [
     note: "trims composition clips to a fixpoint: composition cuts, joined back on undo like remove-fillers (proven through computeTrimSilenceEdits + trimSilenceToFixpoint). Proven for the trim only: `--speed` (speed up silent parts) is a different edit shape with no exactness test, and fix-run never passes it",
   },
 
+  {
+    name: "reset-sequence-breaks",
+    source: "edit",
+    writes: ["sequence", "composition"],
+    rebuild: "none",
+    history: "inverse",
+    undoExact: "proven",
+    proof: ["test/reset-sequence-breaks.test.ts"],
+    auto: false,
+    note: "separators of the stored sequence text (and the composition text citing them) set to our roll-up's, words untouched; the row's inverse holds the old separators by word, so revert puts them back exactly (test/reset-sequence-breaks.test.ts). Not auto: run by name, after the app re-rolled the text (lint seq-breaks-not-ours)",
+  },
+
   // ── lint fixes (`lint --fix`; rows are recorded under op "lint-fix", one batch for every rule,
   //    except an opt-in rule's, which is its own run under `lint:<rule>`: lint/index.ts planFixRuns) ──
   {

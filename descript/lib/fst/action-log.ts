@@ -22,6 +22,7 @@ import { storedTrailingFor } from "../store/sequence-alignment.js";
 import { compClipWordsOrStandIn } from "../comp-words.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
+import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
 import type { Seg } from "../coordinate-clock.js";
 import type { RuleName } from "../lint/rule-names.js";
@@ -362,6 +363,10 @@ export function computeInverseEdits(preProject: ResolvedProject, edits: Edit[]):
       out.push({ type: "setSceneEffects", sceneId: ed.sceneId, effects: structuredClone(prev) });
     } else if (ed.type === "addComposition") {
       out.push({ type: "deleteComposition", compositionName: ed.name });
+    } else if (ed.type === "setSequenceBreaks") {
+      // Addressed by stored word (bare + times) and composition id: stable, no tau geometry.
+      const breaks = invertSetSequenceBreaks(preProject, ed);
+      if (breaks.length) out.push({ type: "setSequenceBreaks", sequenceMediaRefId: ed.sequenceMediaRefId, breaks });
     }
   }
   const merges = invertContiguousMerge(preProject, edits);

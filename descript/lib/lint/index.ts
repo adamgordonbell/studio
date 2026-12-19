@@ -26,6 +26,7 @@ import { compShortenGapsFlagRule } from "./rules/comp-shorten-gaps-flag.js";
 import { docDuplicateEffectIdRule } from "./rules/doc-duplicate-effect-id.js";
 import { docDuplicateCardLayerIdRule } from "./rules/doc-duplicate-card-layer-id.js";
 import { seqAlignmentSourceSchemaRule } from "./rules/seq-alignment-source-schema.js";
+import { seqBreaksNotOursRule } from "./rules/seq-breaks-not-ours.js";
 import { seqStoredVsRebuiltRule } from "./rules/seq-stored-vs-rebuilt.js";
 import { seqTextUnpairableRule } from "./rules/seq-text-unpairable.js";
 import { compComponentsUnorderedRule } from "./rules/comp-components-unordered.js";
@@ -71,6 +72,7 @@ export const allRules: Rule[] = [
   docDuplicateCardLayerIdRule,
   seqAlignmentSourceSchemaRule,
   seqStoredVsRebuiltRule,
+  seqBreaksNotOursRule,
   seqTextUnpairableRule,
   compComponentsUnorderedRule,
   trackSyncRule,

@@ -55,6 +55,19 @@ export function sequenceWordsFromStored(transcriptTaus: Tau[], combinedAlignment
   return asSeqWords(pairClipTexts(transcriptTaus, combinedAlignment, true));
 }
 
+/** One clip's crossing from raw words to track words: its text paired with the raw words its
+ *  span holds, or — where the text does not pair — those raw words standing in (rawStandIns).
+ *  Drift: the words are still real — the recording says them — so keep them with the raw
+ *  alignment spelling (no punctuation) rather than drop them. This is what Descript's own `tq`
+ *  auto-correction does when it rewrites a drifted clip from the slice. */
+function pairClip(text: string, words: AlignmentWord[]): { words: FormattedWord[]; drifted: boolean; err?: unknown } {
+  try {
+    return { words: pairTextWithAlignment(text, words), drifted: false };
+  } catch (err) {
+    return { words: rawStandIns(words), drifted: true, err };
+  }
+}
+
 /** Pair each clip's text against the alignment words under it — the layer-free core of the
  *  two above. */
 function pairClipTexts(
@@ -76,20 +89,13 @@ function pairClipTexts(
     const words = activeWordsInRange(resolved, offset, offset + duration);
     if (words.length === 0) continue;
 
-    let paired: FormattedWord[];
-    try {
-      paired = pairTextWithAlignment(tau.text.string, words);
-    } catch (err) {
+    const { words: paired, drifted, err } = pairClip(tau.text.string, words);
+    if (drifted) {
       if (strict) return [];
-      // Drift: the clip's text does not pair with the words its audio span holds. The
-      // words are still real — the recording says them — so keep them with the raw
-      // alignment spelling (no punctuation, no paragraph break) rather than drop them.
-      // This is what Descript's own `tq` auto-correction does when it rewrites a drifted
-      // clip from the slice. Dropping them was how a spread's split of an unpairable
+      // Drift (pairClip). Dropping the words was how a spread's split of an unpairable
       // clip carved "\n" text pieces and lost ~13k words from the combined alignment
       // (observed 2026-10-23): every consumer saw a clip with no words, and nothing said so.
       // The tau-text-drift lint still flags the clip; this just stops the loss cascading.
-      paired = rawStandIns(words);
       paired[paired.length - 1].trailing = "\n"; // a clip's text ends its paragraph
       warnUnpairedOnce(tau.id, words.length, err);
     }
@@ -441,17 +447,11 @@ export function appRollupInputs(
       const dur = seg?.duration ?? 0;
       const end = m + dur;
       if (seg?.mediaRefId && !tau.isScriptClip) {
-        let paired: FormattedWord[] = [];
-        const raw = activeWordsInRange(resolved, seg.offset, seg.offset + dur);
-        try {
-          paired = pairTextWithAlignment(tau.text.string, raw);
-        } catch {
-          // drift: the clip's text doesn't pair — roll up its RAW alignment words, as
-          // formattedWordsForTrack does. Placeholders only (the old fallback) dropped every
-          // word of the clip from the combined transcript: a drifted 96-word clip on one project
-          // took ~70 words out of the sequence on each re-roll (2026-10-29).
-          paired = rawStandIns(raw);
-        }
+        // Drift rolls up the clip's RAW alignment words (pairClip), as formattedWordsForTrack
+        // does. Placeholders only (the old fallback) dropped every word of the clip from the
+        // combined transcript: a drifted 96-word clip on one project took ~70 words out of the
+        // sequence on each re-roll (2026-10-29).
+        const paired = pairClip(tau.text.string, activeWordsInRange(resolved, seg.offset, seg.offset + dur)).words;
         const toSeq = (w: SeqRollWord): SeqRollWord => ({ ...w, startTime: Math.max(w.startTime - seg.offset + m, m), endTime: Math.min(w.endTime - seg.offset + m, end) });
         const ph = (s: number): SeqRollWord => toSeq({ word: "<PLACEHOLDER>", startTime: s, endTime: s + PLACEHOLDER_STEP, placeholder: true });
         let at: number = seg.offset;

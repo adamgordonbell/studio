@@ -59,12 +59,16 @@ export function sequenceWordsFromStored(transcriptTaus: Tau[], combinedAlignment
  *  span holds, or — where the text does not pair — those raw words standing in (rawStandIns).
  *  Drift: the words are still real — the recording says them — so keep them with the raw
  *  alignment spelling (no punctuation) rather than drop them. This is what Descript's own `tq`
- *  auto-correction does when it rewrites a drifted clip from the slice. */
+ *  auto-correction does when it rewrites a drifted clip from the slice. The stand-ins end the
+ *  clip's paragraph, as a clip's text does ("\n" on its last word), so the track words and the
+ *  roll-up break where a paired clip would. */
 function pairClip(text: string, words: AlignmentWord[]): { words: FormattedWord[]; drifted: boolean; err?: unknown } {
   try {
     return { words: pairTextWithAlignment(text, words), drifted: false };
   } catch (err) {
-    return { words: rawStandIns(words), drifted: true, err };
+    const standIns = rawStandIns(words);
+    if (standIns.length > 0) standIns[standIns.length - 1].trailing = "\n"; // a clip's text ends its paragraph
+    return { words: standIns, drifted: true, err };
   }
 }
 
@@ -96,7 +100,6 @@ function pairClipTexts(
       // clip carved "\n" text pieces and lost ~13k words from the combined alignment
       // (observed 2026-10-23): every consumer saw a clip with no words, and nothing said so.
       // The tau-text-drift lint still flags the clip; this just stops the loss cascading.
-      paired[paired.length - 1].trailing = "\n"; // a clip's text ends its paragraph
       warnUnpairedOnce(tau.id, words.length, err);
     }
     // The last word of a tau's text may have empty `trailing` (no whitespace

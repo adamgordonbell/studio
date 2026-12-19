@@ -1,7 +1,7 @@
 /**
  * Findings from the text-layer conversion audit: one crossing done two ways. The passing tests
- * pin the drift fallback both ways share (pairClip); each `it.fails` is a difference the audit
- * found and did not fix — it passes once the behaviour is decided and made consistent.
+ * pin the drift fallback both ways share (pairClip), including the paragraph break it ends a
+ * drifted clip with.
  */
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
@@ -30,11 +30,10 @@ describe("raw → track, drift fallback (pairClip)", () => {
   });
 });
 
-describe("audit findings", () => {
-  // The track words end a drifted clip with "\n" ("a clip's text ends its paragraph",
-  // pairClipTexts); the roll-up's inputs do not, so the same drifted clip ends its paragraph in
-  // the track text but not in a rolled-up sequence — where a clip that pairs does.
-  it.fails("a drifted clip ends its paragraph in the roll-up as a paired clip does", () => {
+describe("drifted clip paragraph break", () => {
+  // A drifted clip's stand-ins end its paragraph (pairClip), in the track words and in the
+  // roll-up alike — where a clip that pairs does. The roll-up used to drop that break.
+  it("a drifted clip ends its paragraph in the roll-up as a paired clip does", () => {
     const pairedBreak = rollUp(paired)[1].trailing;
     expect(pairedBreak).toBe("\n");
     expect(rollUp(drifted)[1].trailing).toBe(pairedBreak);

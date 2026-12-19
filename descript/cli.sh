@@ -186,8 +186,12 @@ case "$command" in
     cd "$DESCRIPT_DIR" && npx tsx cli/comp-roundtrip.ts apply "$@"
     ;;
   revert)
-    # Undo recorded edits (one row or a whole run) with FST's revert engine. DRY RUN unless --apply.
+    # Undo recorded edits (one row, a whole run, or every run of a type) with FST's revert engine. DRY RUN unless --apply.
     cd "$DESCRIPT_DIR" && npx tsx cli/revert.ts "$@"
+    ;;
+  fix-run)
+    # Automatic fix run: proven-undo ops in the table's order, each checked and undone if worse. DRY RUN unless --apply.
+    cd "$DESCRIPT_DIR" && npx tsx cli/fix-run.ts "$@"
     ;;
   create)
     cd "$DESCRIPT_DIR" && npx tsx cli/create-project.ts "$@"

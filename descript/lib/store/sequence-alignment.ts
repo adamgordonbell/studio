@@ -417,12 +417,15 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after:
   const key = (w: FormattedWord) => `${w.bare}|${w.formatted}|${w.trailing}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
   // `seed`: spans to re-merge though no track word changed there (a repair at known spots).
   let spans: [number, number][] = seed.map(([a, b]) => [a, b]);
+  // the track words the batch changed (added, removed, or re-spelt/re-spaced), by position
+  const at = (w: FormattedWord) => `${w.bare}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
+  const touched = new Set<string>();
   const n = Math.max(base.tracks.length, after.length);
   for (let i = 0; i < n; i++) {
     const b = base.tracks[i] ?? [], a = after[i] ?? [];
     const kb = new Set(b.map(key)), ka = new Set(a.map(key));
-    for (const w of a) if (!kb.has(key(w))) spans.push([w.startTime - SPLICE_PAD, w.endTime + SPLICE_PAD]);
-    for (const w of b) if (!ka.has(key(w))) spans.push([w.startTime - SPLICE_PAD, w.endTime + SPLICE_PAD]);
+    for (const w of a) if (!kb.has(key(w))) { spans.push([w.startTime - SPLICE_PAD, w.endTime + SPLICE_PAD]); touched.add(at(w)); }
+    for (const w of b) if (!ka.has(key(w))) { spans.push([w.startTime - SPLICE_PAD, w.endTime + SPLICE_PAD]); touched.add(at(w)); }
   }
   if (spans.length === 0) return base.stored.map((w) => ({ ...w }));
 
@@ -455,6 +458,7 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after:
   const out = picked.map((w) => ({ ...w }));
   const wordId = (w: FormattedWord) => `${w.speaker?.speakerId ?? ""}|${w.bare}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
   const freshAt = new Map(fresh.map((w, i) => [wordId(w), i]));
+  const storedAt = new Map(base.stored.map((w, i) => [wordId(w), i]));
   // A speaker change always breaks the paragraph (as mergeFormattedWords writes it). A stored
   // word whose neighbour changed in the splice drops a lone "\n" that marked a speaker change
   // no longer there (e.g. the continuer that split the paragraph was cut). Every other
@@ -463,10 +467,22 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after:
     const next = out[i + 1];
     if (!next) { out[i].trailing = ""; break; }
     const change = !!out[i].speaker?.speakerId && !!next.speaker?.speakerId && out[i].speaker!.speakerId !== next.speaker.speakerId;
-    // Only a STORED word can carry such a leftover. A freshly merged word's trailing is what
-    // the full rebuild writes (the track's own spacing, paragraph breaks included), and it is
-    // kept as it is, so a partial rebuild and a full one write the same text inside a span.
-    const neighbourChanged = storedNext.has(picked[i]) && storedNext.get(picked[i]) !== picked[i + 1];
+    // A freshly merged word that is a stored word the batch did not touch, beside the same
+    // neighbour as before, keeps the stored trailing: it is in the span only for being near a
+    // change. The stored text need not be what a full rebuild writes (a project's older roll-up
+    // left out paragraph breaks its tracks carry), and taking the fresh trailing there wrote
+    // those breaks into words no edit changed, which the undo could not take back out.
+    const s = storedAt.get(wordId(out[i]));
+    if (s !== undefined && !storedNext.has(picked[i]) && !touched.has(at(out[i])) && base.stored[s + 1] && wordId(base.stored[s + 1]) === wordId(next)) {
+      out[i].trailing = base.stored[s].trailing;
+      continue;
+    }
+    // Only a STORED word can carry such a leftover. Any other freshly merged word (one the batch
+    // changed, or with a new neighbour) keeps what the full rebuild writes: the track's own
+    // spacing, paragraph breaks included. A stored word's neighbour is compared by word, not
+    // by object: the stored word after it may sit in the span and come back as its fresh twin.
+    const sn = storedNext.get(picked[i]);
+    const neighbourChanged = storedNext.has(picked[i]) && (!sn || wordId(sn) !== wordId(next));
     // …and where the full rebuild has the same two words side by side, its trailing is the
     // answer for a stored word too (the break may be the track's own, which stays, or it may
     // come back when the word that was removed after it is restored).

@@ -39,7 +39,7 @@ import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../compon
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment, activeWordsInRange } from "../refresh-composition.js";
 import { formattedWordsForTrack, formattedWordsForSequence } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords } from "../text/formatted-word.js";
-import { sliceFormattedWords, formattedWordsForTau } from "../text/resolve-formatted-words.js";
+import { sliceFormattedWords, formattedWordsForTau, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { eachEffect } from "../effects.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
 import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
@@ -1957,7 +1957,7 @@ function cascadeTrackEdit(project: ResolvedProject, trackMediaRefId: string): vo
           // token walker matches against the same word set as the composition text.
           const alignment = tauWords.length > 0
             ? resolvedAlignment
-            : freshSeqWords.map(w => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime }));
+            : wordsToAlignment(freshSeqWords);
           compTaus[i] = subtractTauTextByAlignment(compTaus[i], alignment, tauWords);
           changed = true;
         } else if (editedTrack && refId === trackMediaRefId) {
@@ -1965,7 +1965,7 @@ function cascadeTrackEdit(project: ResolvedProject, trackMediaRefId: string): vo
           const tauWords = compClipWords(compTaus[i], tw) ?? [];
           const alignment = tauWords.length > 0
             ? tr
-            : tw.map(w => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime }));
+            : wordsToAlignment(tw);
           compTaus[i] = subtractTauTextByAlignment(compTaus[i], alignment, tauWords);
           changed = true;
         }

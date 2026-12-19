@@ -20,7 +20,7 @@
 import { current, isDraft } from "immer";
 import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord, AudioEnergies, Tau, DescriptDocument } from "../types.js";
 import { formattedWordsForTrack, formattedWordsForSequence, remapToSequenceTime } from "../resolve-formatted-words.js";
-import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
+import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { resolveAll, outEnd, type Slot } from "../coordinate-clock.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
 import type { SeqT } from "../clock-types.js";
@@ -153,12 +153,7 @@ export function writeSequenceAlignment(
   // settled-doc redact). It only swaps object identity for value-equal entries,
   // so the committed VALUE is byte-identical to the fresh array (every
   // equivalence test still holds).
-  const newAlignment: AlignmentWord[] = merged.map((w) => ({
-    word: w.bare,
-    startTime: w.startTime,
-    endTime: w.endTime,
-    ...(w.speaker ? { speaker: w.speaker } : {}),
-  }));
+  const newAlignment: AlignmentWord[] = wordsToAlignment(merged);
   metadata.alignment = reconcilePreservingEnds(prevAlignment, newAlignment, wordsEq);
 
   // (2) alignmentSource — contiguous {offset, duration, sceneId, tauId}

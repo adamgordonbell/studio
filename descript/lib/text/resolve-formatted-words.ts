@@ -76,15 +76,18 @@ export function sliceFormattedWords<W extends FormattedWord>(
   return words.slice(p, f + 1);
 }
 
-/** Convert FormattedWord[] to AlignmentWord-shaped objects for re-pairing. */
-function toAlignmentWords(
-  words: FormattedWord[],
+/** Formatted words back to alignment words: the bare word, its times and speaker, the
+ *  formatting dropped. The one conversion for every layer — a track's words written back as
+ *  its recording's alignment (trackWordsToRaw), a sequence's as its combined alignment, any
+ *  words re-paired against new text. */
+export function wordsToAlignment(
+  words: readonly FormattedWord[],
 ): { word: string; startTime: number; endTime: number; speaker?: { speakerId: string } }[] {
   return words.map((w) => ({
     word: w.bare,
     startTime: w.startTime,
     endTime: w.endTime,
-    speaker: w.speaker,
+    ...(w.speaker ? { speaker: w.speaker } : {}),
   }));
 }
 
@@ -119,7 +122,7 @@ export function formattedWordsForTau(
   if (sliced.length === 0) return undefined;
 
   try {
-    return pairTextWithAlignment(tau.text.string, toAlignmentWords(sliced));
+    return pairTextWithAlignment(tau.text.string, wordsToAlignment(sliced));
   } catch {
     return undefined;
   }

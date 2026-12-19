@@ -39,6 +39,7 @@
  */
 import type { RefT, SeqT, TrackT } from "./clock-types.js";
 import type { AlignmentWord, FormattedWord } from "./types.js";
+import { wordsToAlignment } from "./text/resolve-formatted-words.js";
 
 declare const textLayer: unique symbol;
 
@@ -80,7 +81,7 @@ export function rawStandIns(words: readonly AlignmentWord[]): FormattedWord[] {
 /** Track words written back as the recording's alignment (the `setTrackWords` edit): the
  *  text drops away, the bare word, times and speaker stay. */
 export function trackWordsToRaw(words: readonly TrackWord[]): RawWord[] {
-  return asRawWords(words.map((w) => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime, ...(w.speaker ? { speaker: w.speaker } : {}) })));
+  return asRawWords(wordsToAlignment(words));
 }
 
 // ─── Layer 4: a composition clip's words ────────────────────────────────────

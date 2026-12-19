@@ -17,7 +17,7 @@
 import { SPEAKER_LABEL, scanScript, type ScannedSegment, type ScriptSegment } from "../script.js";
 import * as T from "../tracked-text.js";
 import type { Range, Tracked } from "../tracked-text.js";
-import { normalizeWord } from "./match-quote.js";
+import { wordKey } from "../word-key.js";
 
 export type { Range } from "../tracked-text.js";
 
@@ -272,8 +272,8 @@ function splitTracked(segments: Seg[]): Split[] {
 
 /**
  * One word of a piece the way the build's exact tier reads it: the piece's text with hyphens and
- * dashes as word breaks (`splitHyphens`), split on white space, each word through the matcher's
- * `normalizeWord` (lower case, only `a-z`, `0-9` and `'` kept), the empty ones dropped.
+ * dashes as word breaks, split on white space, each word keyed by the one comparison rule
+ * (`wordKey`, lib/word-key.ts), the empty ones dropped: `wordKeys` of the piece, with places.
  */
 export interface DraftWord {
   /** The word as split (hyphens already breaks). */
@@ -416,7 +416,7 @@ function wordsOf(piece: Tracked): DraftWord[] {
   const broken = T.replace(piece, /[-–—]+/g, (m, src) => T.synth(" ", T.offsetAt(src, m.index)));
   const out: DraftWord[] = [];
   for (const m of broken.text.matchAll(/\S+/g)) {
-    const norm = normalizeWord(m[0]);
+    const norm = wordKey(m[0]);
     const range = T.span(T.slice(broken, m.index, m.index + m[0].length));
     if (norm && range) out.push({ text: m[0], norm, range });
   }

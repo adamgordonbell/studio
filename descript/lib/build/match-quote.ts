@@ -12,6 +12,7 @@
  * no timestamps, no Descript types, just strings.
  */
 
+import { splitHyphens, wordKey } from "../word-key.js";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -972,25 +973,17 @@ export async function matchQuoteV2(
 // cascade orchestrator (`locateOne`) drives the order.
 
 /**
- * Normalize a word for fuzzy comparison: lowercase, strip punctuation
- * except apostrophes.
+ * A word's key: the one word-comparison rule (`lib/word-key.ts`). The exact tier compares
+ * these keys; the fuzzy tiers score them. Hyphens and dashes are word breaks on both sides of
+ * matching (`splitHyphens` on the draft text, `splitAlignmentHyphens` in build-composition on the
+ * alignment): the STT glues compounds into one token ("best-known") while drafts write the words
+ * apart.
  */
 export function normalizeWord(w: string): string {
-  return (w || "").toLowerCase().replace(/[^a-z0-9']/g, "");
+  return wordKey(w || "");
 }
 
-/**
- * Hyphens (and en/em dashes) are WORD BOUNDARIES on both sides of matching.
- * The STT glues compounds into one token ("best-known", "tic-tac-toe") while
- * drafts write the words separately — normalizeWord's strip would yield
- * "bestknown", unmatchable word-by-word (observed: "perhaps the best known"
- * matcher NONE against the transcript's "best-known"). The dump/audit tokenizers already
- * split on hyphens; this brings the build-side draft text in line. The
- * alignment-word side splits in build-composition's matching corpus.
- */
-export function splitHyphens(text: string): string {
-  return text.replace(/[-–—]+/g, " ");
-}
+export { splitHyphens };
 
 /**
  * Score how well two words match (0-1).

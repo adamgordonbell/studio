@@ -81,7 +81,7 @@ describe("draftModel ranges", () => {
     expect(lines[2].indented).toBe(true);
   });
 
-  it("words: hyphens break, the matcher's normaliser", () => {
+  it("words: hyphens break, keyed by the one comparison rule", () => {
     const md = "> Sam: A well-known $1,500 didn’t 'Cause.";
     const words = draftModel(md).lines[0].pieces[0].words;
     expect(words.map((w) => [w.text, w.norm, at(md, w.range)])).toEqual([
@@ -89,8 +89,8 @@ describe("draftModel ranges", () => {
       ["well", "well", "well"],
       ["known", "known", "known"],
       ["$1,500", "1500", "$1,500"],
-      ["didn’t", "didnt", "didn’t"],
-      ["'Cause.", "'cause", "'Cause."],
+      ["didn’t", "didn't", "didn’t"],
+      ["'Cause.", "cause", "'Cause."],
     ]);
   });
 });

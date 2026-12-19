@@ -131,6 +131,8 @@ The formatter works on the lines as written, not on the parsed document: it must
 
 `tests/test_conformance.py` holds this package to both, and to `conformance/lint/`: `<name>.md` a draft with mistakes in it, `<name>.json` each line and the rule it breaks (`lint_errors` in `paragraph_parser.py`). The Descript build's draft check (`validateDraft`) is held to the same files, and every other fixture has no mistake on either side.
 
+Two words are the same word by one rule, wherever they are compared: case folded, a curly apostrophe the straight one, an apostrophe at a word's start or end ignored and one inside kept (`we're` is not `were`), a hyphen or dash a word break, any other character but a-z and 0-9 dropped (`$1,500` is `1500`). The text is never changed; this is only the key. It is `word_key.py` here (used by the words check, `lint/words.py`; the legal check compares bytes and the glossary check spellings, so neither uses it) and `descript/lib/word-key.ts` in the Descript toolkit, both held to `conformance/words/word-keys.json`.
+
 The Descript toolkit builds compositions from the same drafts with its own TypeScript parser. [descript/test/episode-format-conformance.test.ts](../descript/test/episode-format-conformance.test.ts) runs it over the same files and holds it to both readings: `parseDraft` to the paragraphs, `buildSegments` and the draft line model to the pieces. The two agree on every fixture.
 
 Struck text is in the paragraphs, flagged; a text-to-speech read skips it and the Descript build cuts it, matching what is kept on each side on its own. The pieces are not part of the grammar (it has no token for a strike or a join; both are text inside its sentences): `kept_pieces` works on the paragraphs the grammar reads.

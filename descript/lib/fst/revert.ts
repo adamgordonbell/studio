@@ -16,6 +16,7 @@
  * exactly the lane-drift corruption class of the 2026-07-17 incident.
  */
 
+import { wordKeys } from "../word-key.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
 import { asRef, later } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
@@ -670,9 +671,9 @@ function revertSilenceLane(
   // (lane.text, one string per band) gets exactly that back, provided it still says the same
   // words the alignment has there: punctuation, capitals and paragraphing survive the round
   // trip. Older rows have nothing recorded and restore the bare words, ending the paragraph.
-  // Same words, whatever the punctuation: apostrophes go too, since the transcript writes
-  // "'Cause" for the alignment's "Cause".
-  const norm = (t: string) => t.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  // Same words, whatever the punctuation: the one comparison rule (lib/word-key.ts), under
+  // which the transcript's "'Cause" is the alignment's "Cause".
+  const norm = (t: string) => wordKeys(t).join(" ");
   const recorded = (b0: number, b1: number): string | undefined => {
     const k = lane.bands.findIndex(([x0, x1]) => x0 >= b0 - MIN_TRIM_DUR && x1 <= b1 + MIN_TRIM_DUR);
     return k >= 0 ? lane.text?.[k] : undefined;

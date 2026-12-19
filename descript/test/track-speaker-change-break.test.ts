@@ -134,7 +134,9 @@ describe("track-speaker-change-break", () => {
       const words = rolled.sequences.find((s) => s.mediaRef.id === scan.sequence.mediaRef.id)!.formattedWords;
       const sid = scan.track.formattedWords[0].speaker?.speakerId;
       for (const b of scan.flagged) {
-        const i = words.findIndex((w) => w.startTime === b.seqStart && w.bare === b.bare && w.speaker?.speakerId === sid);
+        // to the microsecond: the roll-up's clock is rounded to it (ROLLUP_VERSION 2); the stored
+        // words carry the track's own float times (221.62099999999998 against 221.621)
+        const i = words.findIndex((w) => Math.abs(w.startTime - b.seqStart) < 1e-6 && w.bare === b.bare && w.speaker?.speakerId === sid);
         expect(i).toBeGreaterThanOrEqual(0);
         expect(words[i + 1].speaker?.speakerId).not.toBe(sid);
         expect(words[i].trailing).toBe("\n"); // the roll-up writes this break itself

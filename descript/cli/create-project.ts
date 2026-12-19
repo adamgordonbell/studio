@@ -22,7 +22,8 @@ import { fileURLToPath } from "node:url";
 import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { pairTextWithAlignment, renderFormattedWords } from "../lib/text/formatted-word.js";
+import { renderFormattedWords } from "../lib/text/formatted-word.js";
+import { sourceTranscriptText } from "../lib/resolve-formatted-words.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { energiesForFile } from "../lib/audio/audio-energy.js";
 import { buildAudioMediaRef, buildMediaTranscript } from "../lib/media-ref.js";
@@ -666,13 +667,8 @@ export async function main(): Promise<void> {
         // Build formatted text by pairing pipeline text with alignment
         const voiceover = sourceRef.voiceover as { metadata?: { alignment?: Array<{ word: string; startTime: number; endTime: number; speaker?: { speakerId: string } }> } } | undefined;
         const alignment = voiceover?.metadata?.alignment || [];
-        let pairedWords: ReturnType<typeof pairTextWithAlignment> = [];
-        try {
-          pairedWords = pairTextWithAlignment(formattedTexts[i] || "", alignment);
-        } catch (e) {
-          console.warn(`[create-project] Track ${i} text/alignment mismatch: ${(e as Error).message}`);
-        }
-        const transcriptText = renderFormattedWords(pairedWords);
+        const { text: transcriptText, drifted, err } = sourceTranscriptText(formattedTexts[i] || "", alignment);
+        if (drifted) console.warn(`[create-project] Track ${i} text/alignment mismatch, raw words stand in: ${(err as Error)?.message}`);
 
         // Fill in the per-source transcript tau text (created empty in step 7).
         // Without this, Descript's validity check fails: empty text vs real alignment.

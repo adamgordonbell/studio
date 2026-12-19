@@ -12,7 +12,7 @@ import type { SeqT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, Tau } from "./types.js";
 import { resolvedAlignmentForTrack, activeWordsInRange } from "./refresh-composition.js";
-import { pairTextWithAlignment, mergeFormattedWords } from "./text/formatted-word.js";
+import { pairTextWithAlignment, mergeFormattedWords, renderFormattedWords } from "./text/formatted-word.js";
 import { resolve, resolveAll, toSource, clip, outEnd, type Seg } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
 
@@ -70,6 +70,14 @@ function pairClip(text: string, words: AlignmentWord[]): { words: FormattedWord[
     if (standIns.length > 0) standIns[standIns.length - 1].trailing = "\n"; // a clip's text ends its paragraph
     return { words: standIns, drifted: true, err };
   }
+}
+
+/** A source transcript's text for a recording: `text` re-rendered against the recording's
+ *  words, or — where it does not pair — the raw words standing in (pairClip), so the transcript
+ *  is never empty against a real alignment. `err` is the pairing error, for the caller to warn. */
+export function sourceTranscriptText(text: string, alignment: AlignmentWord[]): { text: string; drifted: boolean; err?: unknown } {
+  const { words, drifted, err } = pairClip(text, alignment);
+  return { text: renderFormattedWords(words), drifted, err };
 }
 
 /** Pair each clip's text against the alignment words under it — the layer-free core of the

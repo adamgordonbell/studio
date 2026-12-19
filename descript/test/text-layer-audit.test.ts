@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { asRawWords } from "../lib/text-layer.js";
-import { appRollupForSequence, formattedWordsForTrack } from "../lib/resolve-formatted-words.js";
+import { appRollupForSequence, formattedWordsForTrack, sourceTranscriptText } from "../lib/resolve-formatted-words.js";
 import { makeTau } from "../lib/doc-helpers.js";
 import type { AlignmentWord, Tau } from "../lib/types.js";
 
@@ -41,5 +41,18 @@ describe("drifted clip paragraph break", () => {
 
   it("…while the track words already agree", () => {
     expect(formattedWordsForTrack(drifted, alignment)[1].trailing).toBe(formattedWordsForTrack(paired, alignment)[1].trailing);
+  });
+});
+
+describe("sourceTranscriptText (create-project's source transcript)", () => {
+  it("renders the text against the recording's words when it pairs", () => {
+    const out = sourceTranscriptText("Hello there. Good bye.", alignment);
+    expect(out).toMatchObject({ text: "Hello there. Good bye.", drifted: false });
+  });
+
+  it("stands the raw words in when it does not pair — never empty against a real alignment", () => {
+    const out = sourceTranscriptText("Hello there.", alignment);
+    expect(out.drifted).toBe(true);
+    expect(out.text.trim()).toBe("hello there good bye");
   });
 });

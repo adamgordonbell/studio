@@ -103,6 +103,35 @@ The comparison is only fair when nothing done after the run is still in effect. 
 
 `--past-rebuild` undoes the run anyway. The audio comes back to the bit, the text is merged the way the roll-up writes it now, and the self-check is skipped. Refusing by default matches how `revert` already treats builds on top (`--built-on-ok`): the undo would change the project in a way the command cannot promise, so you have to ask for it by name. The commit log is used rather than a marker in the local action log because it travels with the project and also records commits made on another machine.
 
+## Coming back from Descript: the return gate
+
+Work in the Descript app and work with these tools can be mixed, but some app edits rewrite text the tools rely on. The stored sequence text must be our roll-up of the tracks (`docs/document-format.md`, "Paragraph breaks").
+
+**Safe in Descript:** edits to a composition, such as cuts, reorders, a script edit, or ignoring a word in the composition. These leave the tracks and the sequence text alone.
+
+**Re-rolls the sequence text by the app's rule:** any change to a track clip of the sequence (a cut, an ignore or a moved clip), adding, removing or reordering a track, re-transcribing a recording, and deleting or merging a speaker. The app's text then differs from ours in word picks and separators.
+
+The return gate (`lib/episode/return-gate.ts`) runs before anything applies changes. It compares the stored text (words, then separators) with our roll-up and reads the commit log for an app or server commit that touched the tracks or the sequence since our last commit (`lib/episode/rollup-version.ts`, `returnLogState`):
+
+| stored text vs ours | the log | what happens |
+|---|---|---|
+| equal | anything | goes on, silently |
+| differs | an app or server commit touched the tracks or sequence since our last commit | reset to ours automatically, words then breaks, one History row each (exact undo), one line saying so, then goes on |
+| differs | none, and the text is under an older roll-up rule | a notice naming `descript edit adopt-rollup`; not done automatically, because it is an undo barrier |
+| differs | none since ours, but one before it since the text was last ours | stops: the app's text may have been carried along by our later commits, or a tool changed it; check, then `descript edit reset-sequence-words,reset-sequence-breaks` |
+| differs | none at all | ALARM: a regression or bug in our tools; stops and lists the first few places that differ |
+| differs | unreadable, partial, or a commit with no author on the tracks | stops; it does not guess |
+
+When nothing but our own commits touched the tracks or sequence since our last commit and the text is under the current rule, the gate does not compare at all. `--full` makes it compare anyway. The gate's own reset is noted `return-gate` in the commit (`fst:return-gate` from the editor), and the reader treats the text as ours again from there.
+
+Where it runs:
+
+- **Commands that apply changes:** `edit`, `fix-run --apply`, `revert --apply`, `lint --fix`, `build`, `swap`, `beds`, `patch-word`, `edit-comp`, `markers`, `comp-push`, `apply`, `add-narration`, `copy-composition`, `delete-composition`, `set-video` and `replace-media`, before they load the project (`cli/return-gate.ts`). A reset is saved as its own commit with its History rows. The episode's chain check is then printed, because composition text may have followed the sequence's. A stop or alarm exits 4 with nothing written. A run that writes nothing (a preview, `--dry-run`) gets the same report and goes on. `--no-return-gate` skips the gate, for emergencies. The repair tools that rewrite the sequence text themselves (`restore-alignment`, `repair-timings`, `carry-transcript`, `replace-sequence-transcript`) and project creation are not gated.
+- **The editor (`fst-serve`):** on boot, `/load` and `/reload`. The reset goes through the same apply, persist and History path as any edit, and the banner says what was reset and why. A stop or alarm blocks the page behind a notice listing where the text differs, and the server refuses every write until a reload finds the text explained. The "changed in Descript" notice says whether the foreign commits touched the tracks or sequence (expect a reset on reload) or compositions only. Offline there is no log, so the gate does not run.
+- **`descript check`** reports the gate's verdict as its first row, without writing anything.
+
+Not verified yet: that a real app track edit shows in the commit log as touching the track or sequence sections (`sequenceScenes`, `transcripts`, `mediaLibrary`). The fixture tests use a fabricated log.
+
 ## What is not guaranteed
 
 - **Exactness for any op not marked `proven`.** That covers the track silences, merges, spreads, slivers, strikes and every lint fix but `track-speaker-change-break`.

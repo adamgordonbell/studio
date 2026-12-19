@@ -84,6 +84,8 @@ Observed on 2026-12-19, on a copy of a two-track episode, with track edits made 
 
 **Word picks: our rule and the app's.** Our roll-up also differs from the app's in the energy that decides crosstalk picks: we place each track clip's energy at its true time, the app truncates it per clip, so on tracks cut off the 0.1 s grid the two pick differently. On the grid they are identical. Our rule has a version (2); `descript edit adopt-rollup` rebuilds a sequence's whole text under it and records it in the commit. Details, measurements and the version reader: `docs/app-rollup.md` "Energy" and "Versions".
 
+**Coming back from Descript.** Composition edits in the app are safe. A track edit re-rolls the sequence text by the app's rule: a change to a track clip, adding, removing or reordering a track, re-transcribing a recording, or deleting or merging a speaker. Before anything applies changes (the editor on load, every applying command, and the report in `descript check`), the return gate compares the stored text with ours. If an app commit since ours explains the difference, the gate resets words then separators (the two resets above, as History rows). A difference under an older rule gets a notice naming `adopt-rollup`. Any other difference stops the work and lists the places, because only a bug in our tools would cause it. The table and the details are in `docs/fix-runs.md`, "Coming back from Descript".
+
 ## Top-level structure
 
 ```

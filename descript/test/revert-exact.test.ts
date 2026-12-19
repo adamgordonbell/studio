@@ -2,11 +2,11 @@
  * revert-exact.test.ts — silencing words on a track and undoing it gives the track back
  * EXACTLY: the same clips, the same text, and the same duration to the last bit.
  *
- * The last bit matters. The sequence roll-up lays out each track clip's energy in whole
- * tenths of a second (`Math.trunc(duration * 10)`, as the app does), so a re-joined clip
- * whose duration comes back as `end - offset` (37.599999999999994 for 37.6) can lose a
- * sample, shift every later energy value on its track by 0.1 s, and change which words the
- * roll-up keeps from there on. The undo therefore restores the duration the clip had
+ * The last bit matters. The app's roll-up lays out each track clip's energy in whole
+ * tenths of a second (`Math.trunc(duration * 10)`), so a re-joined clip whose duration comes
+ * back as `end - offset` (37.599999999999994 for 37.6) can lose a sample there, shift every
+ * later energy value on its track by 0.1 s, and change which words the app keeps from there
+ * on; and the undo self-check compares durations bit for bit. The undo therefore restores the duration the clip had
  * (`AppliedLane.host`), not arithmetic on its pieces.
  */
 import { describe, it, expect } from "vitest";

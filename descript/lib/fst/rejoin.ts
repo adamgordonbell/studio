@@ -5,8 +5,8 @@
  * Silencing a word on a track splits its clip in three (audio, gain:0 spacer, audio). Undoing
  * it puts the audio back in place of the spacer, which leaves three clips flush in the
  * recording where there was one. Left that way the track gains clips with every fix-and-undo,
- * and the roll-up, which lays out energy clip by clip (`Math.trunc(duration * 10)` samples
- * each), no longer sees the layout it saw before the fix and merges the sequence text
+ * the project is not what it was before the fix, and the app's roll-up, which lays out energy
+ * clip by clip (`Math.trunc(duration * 10)` samples each), would merge the sequence text
  * differently. So the pieces are joined again, by the lossless rule `merge-contiguous` uses,
  * and the joined clip gets back the duration it had to the last bit (`AppliedLane.host`), not
  * `end - offset`.

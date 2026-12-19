@@ -3,13 +3,15 @@
  *
  * INVARIANT: a track clip's duration is never a hair UNDER a tenth of a second.
  *
- * The sequence roll-up lays each track clip's energy out in whole tenths
- * (`Math.trunc(duration * 10)`, as the app does; lib/track-grid.ts). A clip of 37.6 s has
- * 376 samples. The same clip written as 37.599999999999994, which is what `end - offset`
- * gives when an edit splits a clip and joins it again, has 375, and every later energy value
- * on that track sits 0.1 s ahead of its words. The merge then compares loudness from the
- * wrong moment and keeps different words: on a 28,000-word sequence, 98 such clips moved 289
- * words in and out of the sequence text, with nothing else about the tracks changed.
+ * The APP's roll-up lays each track clip's energy out in whole tenths
+ * (`Math.trunc(duration * 10)`; docs/app-rollup.md "Energy"). A clip of 37.6 s has 376
+ * samples. The same clip written as 37.599999999999994, which is what `end - offset` gives
+ * when an edit splits a clip and joins it again, has 375, and every later energy value on
+ * that track sits 0.1 s ahead of its words the next time the app re-rolls the text. The merge
+ * then compares loudness from the wrong moment and keeps different words: on a 28,000-word
+ * sequence, 98 such clips moved 289 words in and out of the sequence text, with nothing else
+ * about the tracks changed. (Our own roll-up places energy at its true time and does not
+ * care; the drift also means the clip is not the one it was, which the undo self-check sees.)
  *
  * A duration that is exactly a tenth never truncates low, and a duration cut at a word
  * boundary lands within a millionth under a tenth about once in 100,000 clips. So a clip in
@@ -38,7 +40,7 @@ export const driftsUnderGrid = (d: number): boolean => {
 export const trackDurationDriftRule = defineRule({
   name: "track-duration-drift",
   description:
-    "A track clip's duration sits a hair under a tenth of a second (float drift from an edit that split and re-joined it). The roll-up truncates clip durations to tenths, so the track's energy runs 0.1 s ahead of its words from that clip on and the sequence text is merged from the wrong loudness.",
+    "A track clip's duration sits a hair under a tenth of a second (float drift from an edit that split and re-joined it). The app's roll-up truncates clip durations to tenths, so when it re-rolls the text the track's energy runs 0.1 s ahead of its words from that clip on and the sequence text is merged from the wrong loudness.",
   class: "assertion",
   autoFix: false,
 
@@ -53,7 +55,7 @@ export const trackDurationDriftRule = defineRule({
         issues.push({
           rule: "track-duration-drift",
           severity: "warn",
-          message: `track scene "${scene.name ?? scene.id}" clip ${i}: duration ${d} is a hair under ${nearest} — the roll-up gives it one energy sample too few, and the rest of the track runs 0.1 s ahead`,
+          message: `track scene "${scene.name ?? scene.id}" clip ${i}: duration ${d} is a hair under ${nearest} — the app's roll-up gives it one energy sample too few, and the rest of the track runs 0.1 s ahead there`,
           location: `track scene "${scene.name ?? scene.id}"[${i}]`,
           fixable: false,
           data: { tauId: taus[i].id, duration: d, nearest },

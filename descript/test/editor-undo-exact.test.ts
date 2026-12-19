@@ -75,8 +75,8 @@ function dragInClip(p: ResolvedProject, ti: number, k: number, from = 0.3, to = 
 
 /** A redact (the editor's one-clip redact, in recording time) whose start lands INSIDE a word:
  *  on a 0.1 s grid point of its clip between the word's start and its middle, so the word is
- *  silenced (most of it lies inside) though it starts a hair before the cut, as a drag snapped
- *  outward leaves it. The silence ends after the word two on, mid-sentence; with `breakAfter`,
+ *  silenced (most of it lies inside) though it starts a hair before the cut, as a drag can
+ *  leave it. The silence ends after the word two on, mid-sentence; with `breakAfter`,
  *  at a word that ends a paragraph inside the clip. The drags above all start in a gap. */
 function straddlingRedact(p: ResolvedProject, breakAfter: boolean) {
   for (const track of p.tracks) {

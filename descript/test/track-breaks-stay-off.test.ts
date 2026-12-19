@@ -12,8 +12,8 @@
  *     not have.
  * The rule can still flag a few words after a silence (measured: 1 on the cleaned fixture, 7 and
  * 4 on the Descript-made ones), and each of them had its break on the track before the silence.
- * Those were real breaks inside one speaker's run. A silence splits clips, the roll-up lays out
- * each clip's energy in whole tenths, and the merge re-picks some crosstalk, so a break that
+ * Those were real breaks inside one speaker's run. A silence takes sound away near it, and the
+ * merge re-picks some crosstalk there, so a break that
  * used to sit before the same speaker's next word may now sit before the other speaker's.
  * Nothing put a break back; the rule's verdict depends on the roll-up, and the roll-up moved.
  * The level remove-continuers reads is synthetic (no audio in memory): every word loud on its

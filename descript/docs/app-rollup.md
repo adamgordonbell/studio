@@ -95,6 +95,16 @@ app-written text and ours differ in crosstalk picks: `112` 52 stored / 67 ours, 
 word: "that" at 6539.441, which the app's float sums started a hair inside the other track's
 placeholder and swallowed (`test/rollup-filler.test.ts`).
 
+**Our cuts are off the grid.** Track silences and cuts are laid exactly where asked (until
+2026-12-19 each edge grew outward to a 0.1 s grid point where only silence lay, to keep the
+truncating layout in step; the snap is gone). Our roll-up does not care, but the app's does: when
+the app re-rolls a sequence's text (any track edit made in the app), every off-grid clip on a
+track pulls that track's later energy early by up to 0.1 s, and its crosstalk picks drift from
+ours far from any edit (the right-hand column above). `seq-stored-vs-rebuilt` shows the difference
+afterwards; `descript edit adopt-rollup` takes the text back to ours. The spread still puts its
+inserts on the grid (`lib/track-grid.ts`), and `track-duration-drift` still warns about a clip a
+hair under a tenth.
+
 The app's layout stays in the code only as an explicit `"app-truncating"` parameter for those
 fixture tests; `test/rollup-layout-guard.test.ts` keeps it out of `lib/`, `cli/` and `client/`.
 

@@ -68,10 +68,10 @@ export interface AppliedLane {
   /** A track `silence` lane, or a composition `cut` or `mute` lane: the clip the silence
    *  (cut, strike) was made in, as it was, to the last bit. Silencing splits it in three; undoing joins the
    *  three again, and `end - offset` is not always the duration it had (37.6 comes back
-   *  37.599999999999994). The roll-up truncates each clip's duration to whole tenths of a
-   *  second to lay out its energy (the app does the same), so one clip a hair short moves
-   *  every later energy sample on the track by 0.1 s and the sequence text is merged
-   *  differently from there on. The undo gives the joined clip THIS duration back. */
+   *  37.599999999999994). The app's roll-up truncates each clip's duration to whole tenths of
+   *  a second to lay out its energy, so one clip a hair short moves every later energy sample
+   *  on the track by 0.1 s there, and the self-check (lib/fst/run-check.ts) compares durations
+   *  bit for bit. The undo gives the joined clip THIS duration back. */
   host?: { offset: number; duration: number };
   /** A track `silence` lane only: what the sequence's STORED combined text had after each word
    *  the silence removed and after the stored word just before them (lib/store/types.ts,

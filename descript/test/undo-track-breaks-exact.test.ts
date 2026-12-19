@@ -30,6 +30,7 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { stampRun, selfCheckRun } from "../lib/fst/run-check.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
+import { checkTiming, describeTiming } from "../lib/fst/timing-check.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { allRules, runLint, planFixRuns } from "../lib/lint/index.js";
 import { trackSpeakerChangeBreakRule, scanSpeakerChangeBreaks } from "../lib/lint/rules/track-speaker-change-break.js";
@@ -98,6 +99,8 @@ describe.each([
   it("revert's undo gives the whole document back byte for byte, and the self-check says ok; redo is the strip again", async () => {
     const p0 = await load();
     const { p1, rows } = strip(p0);
+    const timing = checkTiming(p0, p1, { rows }); // it changes trailings only: no word moves
+    expect(timing.violations, describeTiming(timing)).toEqual([]);
     expect(doc(p1)).not.toBe(doc(p0));
     const u = undo(p1, rows, rows);
     expect(u.refused.map((r) => r.why)).toEqual([]);

@@ -23,6 +23,7 @@ const { trimSilenceToFixpoint } = await import("../lib/audio/trim-fixpoint.js");
 const { manualEntriesForEdits } = await import("../lib/fst/record-edit.js");
 const { undoRows } = await import("../lib/fst/undo-rows.js");
 const { computeEditorRevert } = await import("../lib/fst/editor-revert.js");
+const { checkTiming, describeTiming } = await import("../lib/fst/timing-check.js");
 
 const HZ = 100;
 const words = (ws: { formatted: string; trailing: string }[]) => ws.map((w) => w.formatted + w.trailing).join("");
@@ -78,6 +79,12 @@ async function applyAndUndo(): Promise<Measured> {
 }
 
 describe("composition silence trim then undo", () => {
+  it("while applied, no track word moves", async () => {
+    const { p0, p1, rows } = await applyAndUndo();
+    const t = checkTiming(p0, p1, { rows });
+    expect(t.violations, describeTiming(t)).toEqual([]);
+  }, 180_000);
+
   it("the tracks and the sequence text are untouched, the composition text comes back", async () => {
     const { p0, cli } = await applyAndUndo();
     expect(trackClips(cli)).toStrictEqual(trackClips(p0));

@@ -16,6 +16,7 @@ import { seqBreaksNotOursRule } from "../lib/lint/rules/seq-breaks-not-ours.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
+import { checkTiming, describeTiming } from "../lib/fst/timing-check.js";
 import type { ResolvedProject } from "../lib/types.js";
 
 const text = (ws: { formatted: string; trailing: string }[]) => ws.map((w) => w.formatted + w.trailing).join("");
@@ -79,6 +80,12 @@ describe("reset-sequence-breaks", () => {
     if (!plan.ok) throw new Error(plan.reason);
     const editor = applyEdits(m.p1, plan.edits);
     expect(JSON.stringify(editor.doc)).toBe(m.docBefore);
+  });
+
+  it("no track word moves: it changes separators only", () => {
+    const t = checkTiming(m.p0, m.p1, { rows: m.rows });
+    expect(t.violations, describeTiming(t)).toEqual([]);
+    expect(t.checked).toBeGreaterThan(1000);
   });
 
   it("a time range resets only the separators after words starting inside it", () => {

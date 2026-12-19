@@ -31,6 +31,7 @@ import { buildCompCutBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
+import { checkTiming, describeTiming } from "../lib/fst/timing-check.js";
 import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject } from "../lib/types.js";
 
@@ -139,6 +140,12 @@ async function applyAndUndo(): Promise<Measured> {
 }
 
 describe("remove-fillers (a composition cut) then undo", () => {
+  it("while applied, no track word moves: the cut is the composition's, the tracks are untouched", async () => {
+    const { p0, p1, rows } = await applyAndUndo();
+    const t = checkTiming(p0, p1, { rows });
+    expect(t.violations, describeTiming(t)).toEqual([]);
+  }, 120_000);
+
   it("the words, the composition text, the sequence text and the tracks come back", async () => {
     const { p0, cli } = await applyAndUndo();
     expect(compTexts(cli)).toStrictEqual(compTexts(p0));
@@ -202,6 +209,8 @@ describe("remove-fillers (a composition cut) then undo", () => {
     const rows = manualEntriesForEdits(p0, edits, { op: "remove-fillers", comp: name });
     const p1 = applyEdits(p0, edits, { share: true });
     expect(comps(p1)).not.toEqual(comps(p0));
+    const t = checkTiming(p0, p1, { rows });
+    expect(t.violations, describeTiming(t)).toEqual([]);
     await new Promise((r) => setTimeout(r, 0));
     const r = undoRows(p1, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
     expect(r.refused.map((x) => x.why)).toEqual([]);

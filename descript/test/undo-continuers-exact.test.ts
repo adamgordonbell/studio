@@ -40,6 +40,7 @@ const { undoRows } = await import("../lib/fst/undo-rows.js");
 const { stampRun, selfCheckRun } = await import("../lib/fst/run-check.js");
 const { buildTrackRedactBatchEdits } = await import("../lib/fst/edits.js");
 const { computeEditorRevert } = await import("../lib/fst/editor-revert.js");
+const { checkTiming, describeTiming } = await import("../lib/fst/timing-check.js");
 type Row = ActionEntry;
 
 const HZ = 100;
@@ -82,7 +83,7 @@ function quietMoments(p: ResolvedProject, speaker: number, other: number, near: 
 }
 
 /** Apply then undo, measured once and shared by the cases. */
-let measured: { p0: ResolvedProject; p2: ResolvedProject; runOk: string; old: ResolvedProject; oldOk: string; editor: ResolvedProject } | null = null;
+let measured: { p0: ResolvedProject; p1: ResolvedProject; rows: Row[]; p2: ResolvedProject; runOk: string; old: ResolvedProject; oldOk: string; editor: ResolvedProject } | null = null;
 async function applyAndUndo() {
   if (measured) return measured;
   const { p0, ti, spec } = scenario();
@@ -115,7 +116,7 @@ async function applyAndUndo() {
   const oldRows = rows.map((r) => ({ ...r, applied: r.applied?.map(({ storedTrailing: _s, ...l }) => l) }));
   const o = undoRows(p1, oldRows, { live: new Set(rows.map((r) => r.id)), log: oldRows });
   const oldCheck = selfCheckRun(o.project, [...oldRows, ...o.done.map((d) => d.entry)], rows[0].runStamp!.id);
-  measured = { p0, p2: u.project, runOk: check.status, old: o.project, oldOk: oldCheck.status, editor: editorUndo(p1, rows) };
+  measured = { p0, p1, rows, p2: u.project, runOk: check.status, old: o.project, oldOk: oldCheck.status, editor: editorUndo(p1, rows) };
   return measured;
 }
 
@@ -131,6 +132,13 @@ function editorUndo(p1: ResolvedProject, rows: Row[]) {
 }
 
 describe("remove-continuers (its own builder) then undo, on a project whose stored text lacks a track's break", () => {
+  it("while applied, every kept track word plays where it did, and the words gone are the ones its rows name", async () => {
+    const { p0, p1, rows } = await applyAndUndo();
+    const t = checkTiming(p0, p1, { rows });
+    expect(t.violations, describeTiming(t)).toEqual([]);
+    expect(t.checked).toBeGreaterThan(1000);
+  }, 180_000);
+
   it("the track clips come back to the bit, and every composition's text byte for byte", async () => {
     const { p0, p2 } = await applyAndUndo();
     expect(trackClips(p2)).toStrictEqual(trackClips(p0));
@@ -177,6 +185,12 @@ describe("the same through the redact batch builder (silence-fillers, redact-ble
     expect(u.refused.map((r) => r.why)).toEqual([]);
     return { project: u.project, entries: u.done.map((d) => d.entry) };
   };
+
+  it("while applied, the timing check holds (the silence-fillers / redact-bleeds geometry)", () => {
+    const { p0, p1, rows } = silenced();
+    const t = checkTiming(p0, p1, { rows });
+    expect(t.violations, describeTiming(t)).toEqual([]);
+  }, 180_000);
 
   it("silence the break word itself, then undo: every layer byte for byte", () => {
     const { p0, p1, rows } = silenced();

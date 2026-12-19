@@ -19,8 +19,15 @@
  * re-rolled the whole sequence text (breaks at the cut, ~30 word picks changed across the
  * episode).
  *
+ * "Ours" is ROLLUP_VERSION 2 (docs/app-rollup.md "Energy"). Its separators are the old rule's;
+ * its word picks differ from the app's where track clips are off the 0.1 s grid, so on an
+ * app-written text with many such clips the word-pick count is larger than the separators
+ * alone would suggest. The signature is still read from the separators, which the energy rule
+ * does not change.
+ *
  * Not fixed by lint: `descript edit reset-sequence-breaks` puts our separators back (words
- * untouched, with a History row), whole sequence or a time range.
+ * untouched, with a History row), whole sequence or a time range; `descript edit adopt-rollup`
+ * rebuilds the whole text under our rule, words and all (an undo barrier).
  *
  * A full roll-up per sequence (~0.5 s on an episode): CLI only, as track-speaker-change-break.
  */

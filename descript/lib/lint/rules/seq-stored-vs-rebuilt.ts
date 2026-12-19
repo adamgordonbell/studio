@@ -17,10 +17,12 @@
  * which surfaced only as ~20 mystery SILENT lines at build time. `dump` now
  * reports what is stored, and this rule is where the divergence gets named.
  *
- * The re-derivation is the app's own roll-up (lib/text/app-rollup.ts), so an app-written
- * sequence rebuilds to exactly what is stored. A project last rolled up by our older merge
- * (before 2026-10-25) differs in crosstalk choices — normal, not checked. What must hold for
- * ANY valid merge:
+ * The re-derivation is our roll-up (the app's merge, lib/text/app-rollup.ts, on our inputs:
+ * ROLLUP_VERSION 2, docs/app-rollup.md "Energy"). Where every track clip is on the 0.1 s grid it
+ * is the app's to the byte, so an app-written sequence rebuilds to what is stored; off the grid
+ * the app's truncated energy picks some crosstalk words differently from ours, and so does a
+ * project last rolled up by our older merge (before 2026-10-25). Those choices are normal and
+ * not checked. What must hold for ANY valid merge:
  *   - every stored word is a word one of the tracks plays there (no invented words);
  *   - every track word missing from the stored alignment overlaps another speaker's
  *     stored word (it was dominated), never a gap with nobody else talking — the
@@ -143,7 +145,7 @@ export const seqStoredVsRebuiltRule = defineRule({
         rule: "seq-stored-vs-rebuilt",
         // one episode's gap was 4.5% of words; a handful is a merge or re-alignment difference.
         // Only a real gap is auto-fixable: the fix is a full re-merge, which replaces every
-        // stored crosstalk choice (with the app's rule, but a warn is no reason to touch them).
+        // stored crosstalk choice (with our rule, but a warn is no reason to touch them).
         severity: bad ? "error" : "warn",
         message:
           `stored alignment (${stored.length} words) is not a valid merge of its tracks: ` +

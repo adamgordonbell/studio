@@ -27,6 +27,23 @@ export interface SequenceBreak {
   comps?: Record<string, string>;
 }
 
+/** One word of a sequence's stored text as `setSequenceWords` holds it: its alignment entry
+ *  exactly as stored (flags and key order included), its formatted text and what follows it. */
+export interface StoredSequenceWord {
+  align: import("../types.js").AlignmentWord;
+  formatted: string;
+  trailing: string;
+}
+
+/** A run of stored words to replace, between two words kept on both sides: `after` and `before`
+ *  (storedWordKey; absent at the start or the end of the text). */
+export interface SequenceWordStretch {
+  after?: string;
+  before?: string;
+  from: StoredSequenceWord[];
+  to: StoredSequenceWord[];
+}
+
 export interface StoredTrailing {
   at: string;
   next?: string;
@@ -237,6 +254,16 @@ export type Edit =
       sequenceMediaRefIds: SeqRefId[];
       at: number;
       delta: number;
+    }
+  | {
+      /** Replace stretches of the stored sequence text's words (and their alignment entries),
+       *  the alignmentSource block around them and the composition clips over them, each from →
+       *  to. `descript edit reset-sequence-words`; its own inverse, swapped (lib/sequence-words.ts). */
+      type: "setSequenceWords";
+      sequenceMediaRefId: SeqRefId;
+      stretches: SequenceWordStretch[];
+      source?: { from: { offset: number; duration: number; sceneId: string; tauId: string }[]; to: { offset: number; duration: number; sceneId: string; tauId: string }[] };
+      comps?: { tauId: string; from: string; to: string }[];
     }
   | {
       /** Set separators of the stored sequence text, words untouched (no re-merge), and the

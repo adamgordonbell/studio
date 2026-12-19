@@ -216,6 +216,18 @@ export const FIX_OPS: readonly FixOp[] = [
   },
 
   {
+    name: "reset-sequence-words",
+    source: "edit",
+    writes: ["sequence", "composition"],
+    rebuild: "none",
+    history: "inverse",
+    undoExact: "proven",
+    proof: ["test/reset-sequence-words.test.ts"],
+    auto: false,
+    shiftsTime: false,
+    note: "word picks of the stored sequence text set to our roll-up's where they differ, stretch by stretch (alignment entries with their flags, the alignmentSource runs around them, the composition clips over them); every change held from → to, so the row's inverse is the edit swapped and revert gives the document back exactly (test/reset-sequence-words.test.ts, app-written fixtures, no rebuild first). A stretch changed since is refused, named. Not auto: run by name, before reset-sequence-breaks (lint seq-breaks-not-ours, seq-stored-vs-rebuilt)",
+  },
+  {
     name: "reset-sequence-breaks",
     source: "edit",
     writes: ["sequence", "composition"],

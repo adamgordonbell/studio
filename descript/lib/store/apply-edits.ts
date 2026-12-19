@@ -14,6 +14,7 @@ import { isMarkerComponent } from "../types.js";
 import { rawStandIns, trackWordsToRaw, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
 import { compClipWords } from "../comp-words.js";
 import { applySetSequenceBreaks } from "../sequence-breaks.js";
+import { applySetSequenceWords } from "../sequence-words.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
 import { makeTau, makeTrack, uuid, saveSourceAnchors, reanchorSourceAnchors, restoreComponentOrder, resolveProject, invalidateAlignment } from "../doc-helpers.js";
 import { inheritOpenedAs } from "../project-local-id.js";
@@ -136,6 +137,9 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
         break;
       case "setSequenceBreaks":
         resolved = applySetSequenceBreaks(resolved, edit, resolve);
+        break;
+      case "setSequenceWords":
+        resolved = applySetSequenceWords(resolved, edit, resolve);
         break;
       case "copyComposition":
         resolved = applyCopyComposition(resolved, edit);

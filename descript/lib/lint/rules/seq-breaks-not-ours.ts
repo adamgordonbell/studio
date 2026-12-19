@@ -27,7 +27,8 @@
  *
  * Not fixed by lint: `descript edit reset-sequence-breaks` puts our separators back (words
  * untouched, with a History row), whole sequence or a time range; `descript edit adopt-rollup`
- * rebuilds the whole text under our rule, words and all (an undo barrier).
+ * rebuilds the whole text under our rule, words and all (an undo barrier). `reset-sequence-words`, run before the
+ * breaks reset, sets the word picks stretch by stretch with exact undo (lib/sequence-words.ts).
  *
  * A full roll-up per sequence (~0.5 s on an episode): CLI only, as track-speaker-change-break.
  */
@@ -54,7 +55,7 @@ const SHOW = 5;
 export const seqBreaksNotOursRule = defineRule({
   name: "seq-breaks-not-ours",
   description:
-    "The stored sequence text has paragraph breaks or spacing our roll-up would not write (usually the Descript app re-rolled it after a track edit made there). Reset with `descript edit reset-sequence-breaks`.",
+    "The stored sequence text has paragraph breaks or spacing our roll-up would not write (usually the Descript app re-rolled it after a track edit made there). Reset with `descript edit reset-sequence-words,reset-sequence-breaks` (word picks, then separators).",
   class: "assertion",
   cliOnly: true,
   needs: ["project"],

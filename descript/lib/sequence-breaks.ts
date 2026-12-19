@@ -10,7 +10,9 @@
  * The reset (`setSequenceBreaks`) changes separators only: the stored words, their times and the
  * alignment stay exactly as they are (no re-merge, unlike a rebuild), and composition text citing
  * the sequence gets the same change where it has the stored separator there. It is its own
- * inverse, so `revert` undoes it exactly from the row's stored inverse.
+ * inverse, so `revert` undoes it exactly from the row's stored inverse. Word picks are
+ * `setSequenceWords`'s (lib/sequence-words.ts): run that first, then this, and the stored text
+ * is our roll-up byte for byte.
  *
  * `adopt-rollup` is the other way: a full rebuild, words and all, under our current roll-up rule,
  * recorded as that rule's version in the commit note (an undo barrier).
@@ -131,7 +133,8 @@ const compTakes = (own: string, b: SequenceBreak): boolean =>
   breakKind(b.from, b.to) === "spacing" ? own === b.from : own.includes("\n") === b.from.includes("\n");
 
 /** Apply a setSequenceBreaks edit to the document (in place) and re-resolve. A separator whose
- *  stored value is not `from` (the text changed since) is left alone. */
+ *  stored value is not `from`, or a pair of words no longer side by side (the text changed
+ *  since), refuses the edit, naming the pair; nothing is written. */
 export function applySetSequenceBreaks(
   project: ResolvedProject,
   edit: { sequenceMediaRefId: string; breaks: SequenceBreak[] },
@@ -147,10 +150,22 @@ export function applySetSequenceBreaks(
   if (!tau || renderFormattedWords(stored) !== tau.text.string) {
     throw new Error("setSequenceBreaks: the stored sequence text is not its words rendered (several clips or text outside the words) — not reset");
   }
+  // every separator named must be there, holding `from`: one that is not (the words or the
+  // text changed since) is refused, by the words, and nothing is written
+  const seen = new Set<string>();
+  const failed: string[] = [];
   for (let i = 0; i + 1 < stored.length; i++) {
-    const b = want.get(pairKey(storedWordKey(stored[i]), storedWordKey(stored[i + 1])));
-    if (b && stored[i].trailing === b.from) stored[i].trailing = b.to;
+    const k = pairKey(storedWordKey(stored[i]), storedWordKey(stored[i + 1]));
+    const b = want.get(k);
+    if (!b) continue;
+    seen.add(k);
+    if (stored[i].trailing === b.from) stored[i].trailing = b.to;
+    else failed.push(`after "${stored[i].formatted}" at ${stored[i].startTime.toFixed(3)}s: ${JSON.stringify(stored[i].trailing)}, not ${JSON.stringify(b.from)}`);
   }
+  for (const b of edit.breaks) {
+    if (!seen.has(pairKey(b.at, b.next))) failed.push(`after ${b.at.split("|")[0]} at ${b.at.split("|")[1]}s: no longer followed by ${b.next.split("|")[0]}`);
+  }
+  if (failed.length) throw new Error(`setSequenceBreaks: not reset, the stored text changed since: ${failed.join("; ")}`);
   // composition clips first: they pair against the stored words as they were
   for (const c of compClips(project, seq)) {
     let changed = false;

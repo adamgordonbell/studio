@@ -103,6 +103,16 @@ describe("reset-sequence-breaks", () => {
     expect(left.every((c) => c.seqStart >= 300)).toBe(true);
   });
 
+  it("refuses a separator the stored text no longer has, naming the pair, and writes nothing", () => {
+    const [edit] = m.edits;
+    const b = edit.breaks[0];
+    // already applied: the stored separator is `to`, not `from`
+    expect(() => applyEdits(m.p1, [{ ...edit, breaks: [b] }])).toThrow(/setSequenceBreaks: not reset, the stored text changed since: after ".+" at [\d.]+s: /);
+    // a pair no longer side by side
+    expect(() => applyEdits(m.p0, [{ ...edit, breaks: [{ ...b, next: "nosuchword|0.000|0.001" }] }])).toThrow(/after .+ at [\d.]+s: no longer followed by nosuchword/);
+    expect(JSON.stringify(m.p0.doc)).toBe(m.docBefore);
+  });
+
   it("nothing to reset on a sequence our roll-up wrote", () => {
     expect(computeResetBreakEdits(m.p1).edits).toEqual([]);
   });

@@ -43,8 +43,12 @@
  *   apply-effects               Add compressor + limiter to sequence scenes (legacy; dynamics now in auphonic-enhance)
  *   create-composition          Create a composition from a sequence
  *   resolve-slivers             Absorb / delete / dismiss trim-residue slivers (lib/fst/sliver-plan.ts)
+ *   reset-sequence-words        Set the stored sequence text's word picks to ours where they differ, nothing else
+ *                               (--sequence <name>, --range m:ss-m:ss; lib/sequence-words.ts)
  *   reset-sequence-breaks       Put our paragraph breaks back in the stored sequence text, words kept
- *                               (--sequence <name>, --range m:ss-m:ss; lib/sequence-breaks.ts)
+ *                               (--sequence <name>, --range m:ss-m:ss; lib/sequence-breaks.ts).
+ *                               `reset-sequence-words,reset-sequence-breaks`: the stored text becomes
+ *                               our roll-up byte for byte, one History row each
  *   adopt-rollup                Rebuild the whole sequence text under our current roll-up rule and
  *                               record its version in the commit (--sequence <name>; an undo barrier;
  *                               docs/app-rollup.md "Versions")
@@ -107,6 +111,7 @@ import type { ApplyEffectsStats } from "../lib/apply-effects-edits.js";
 import { computeAdoptRollupEdits, computeResetBreakEdits, describeWordPicks, type AdoptRollupStats, type ResetBreaksStats } from "../lib/sequence-breaks.js";
 import { rollupNoteOp } from "../lib/episode/rollup-version.js";
 import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
+import { computeResetWordEdits, type ResetWordsStats } from "../lib/sequence-words.js";
 import { parseSpan } from "../lib/patch-word-edits.js";
 import type { TrimStats } from "../lib/trim-silence.js";
 import type { SpeedSilenceStats } from "../lib/speed-silence.js";
@@ -114,7 +119,7 @@ import type { CreateCompositionStats } from "../lib/create-composition-edits.js"
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
-export type OperationName = "remove-continuers" | "remove-fillers" | "silence-fillers" | "redact-bleeds" | "spread-crosstalk" | "spread-tight-seam" | "apply-strikes" | "apply-effects" | "silence" | "create-composition" | "merge-contiguous" | "resolve-slivers" | "reset-sequence-breaks" | "adopt-rollup";
+export type OperationName = "remove-continuers" | "remove-fillers" | "silence-fillers" | "redact-bleeds" | "spread-crosstalk" | "spread-tight-seam" | "apply-strikes" | "apply-effects" | "silence" | "create-composition" | "merge-contiguous" | "resolve-slivers" | "reset-sequence-words" | "reset-sequence-breaks" | "adopt-rollup";
 
 /** Stats for the batch crosstalk auto-resolve (spread-crosstalk). */
 interface SpreadCrosstalkStats {
@@ -183,7 +188,7 @@ function printSpreadBatchStats(stats: SpreadCrosstalkStats, noun: { rows: string
   }
 }
 
-export type OperationStats = RemoveContinuersStats | RemoveFillersStats | SilenceFillersStats | RedactBleedsStats | SpreadCrosstalkStats | ApplyStrikesStats | ApplyEffectsStats | TrimStats | SpeedSilenceStats | CreateCompositionStats | MergeContiguousStats | ResolveSliversStats | ResetBreaksStats | AdoptRollupStats;
+export type OperationStats = RemoveContinuersStats | RemoveFillersStats | SilenceFillersStats | RedactBleedsStats | SpreadCrosstalkStats | ApplyStrikesStats | ApplyEffectsStats | TrimStats | SpeedSilenceStats | CreateCompositionStats | MergeContiguousStats | ResolveSliversStats | ResetWordsStats | ResetBreaksStats | AdoptRollupStats;
 
 export interface Operation<S extends OperationStats> {
   description: string;
@@ -209,7 +214,7 @@ export interface Operation<S extends OperationStats> {
 // about and every downstream lint has fewer rows that are really the same place twice.
 // slivers before merge, because absorbing removes a clip and can leave the two survivors
 // contiguous — merge then collapses them. The reverse order leaves that pair uncollapsed.
-export const PIPELINE_ORDER: OperationName[] = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "silence-fillers", "redact-bleeds", "apply-effects", "silence", "reset-sequence-breaks", "adopt-rollup"];
+export const PIPELINE_ORDER: OperationName[] = ["create-composition", "apply-strikes", "resolve-slivers", "merge-contiguous", "spread-crosstalk", "spread-tight-seam", "remove-continuers", "remove-fillers", "silence-fillers", "redact-bleeds", "apply-effects", "silence", "reset-sequence-words", "reset-sequence-breaks", "adopt-rollup"];
 
 interface OperationMap {
   "silence": Operation<TrimStats | SpeedSilenceStats>;
@@ -224,6 +229,7 @@ interface OperationMap {
   "apply-effects": Operation<ApplyEffectsStats>;
   "merge-contiguous": Operation<MergeContiguousStats>;
   "resolve-slivers": Operation<ResolveSliversStats>;
+  "reset-sequence-words": Operation<ResetWordsStats>;
   "reset-sequence-breaks": Operation<ResetBreaksStats>;
   "adopt-rollup": Operation<AdoptRollupStats>;
 }
@@ -569,6 +575,22 @@ export const OPERATIONS: OperationMap = {
       console.log(`${stats.effectsAdded} effects added`);
     },
   },
+  "reset-sequence-words": {
+    description: "Set the stored sequence text's words to our roll-up's picks where they differ (after the app re-rolled it), with the composition clips over them; separators are reset-sequence-breaks'",
+    run: async (project, options) => {
+      const range = typeof options.range === "string" ? parseSpan(options.range) : undefined;
+      const { edits, stats } = computeResetWordEdits(project, { sequenceName: options.sequence as string | undefined, range });
+      if (edits.length === 0) return { doc: project.doc, stats };
+      const updated = applyEdits(project, edits, { share: true });
+      return { doc: updated.doc, stats, edits };
+    },
+    nameSuffix: " (words reset)",
+    hasChanges: (stats) => stats.stretches > 0,
+    printStats: (stats) => {
+      const where = stats.range ? ` between ${stats.range[0].toFixed(1)}s and ${stats.range[1].toFixed(1)}s` : "";
+      console.log(`\nSequence "${stats.sequence}"${where}: ${stats.stretches} stretch${stats.stretches === 1 ? "" : "es"} where the stored words differ from ours (${stats.onlyStored} stored word${stats.onlyStored === 1 ? "" : "s"} → ${stats.onlyOurs} of ours), ${stats.comps} composition clip${stats.comps === 1 ? "" : "s"} re-rendered over them`);
+    },
+  },
   "reset-sequence-breaks": {
     description: "Reset the stored sequence text's paragraph breaks and spacing to our roll-up's rule, words kept (after the app re-rolled it; see lint seq-breaks-not-ours)",
     run: async (project, options) => {
@@ -586,7 +608,7 @@ export const OPERATIONS: OperationMap = {
       console.log(`\nSequence "${stats.sequence}"${where}: ${stats.changed} of ${stats.compared} separators differ from ours${kinds ? ` (${kinds})` : ""}`);
       if (stats.causes) console.log(`   by cause: ${stats.causes}`);
       if (stats.words.places > 0) {
-        console.log(`   NOT touched: ${describeWordPicks(stats.words)}. This op sets separators only; a full rebuild re-picks words (and is an undo barrier).`);
+        console.log(`   NOT touched: ${describeWordPicks(stats.words)}. This op sets separators only; reset-sequence-words sets the word picks.`);
       }
     },
   },

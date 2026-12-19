@@ -6,6 +6,7 @@
  *   descript revert <project | episode> --rows [--run N]   # list single rows (of run N)
  *   descript revert <project | episode> --run N [--apply]  # undo everything run N did
  *   descript revert <project | episode> --row <id> [--apply]   # undo one row (id prefix is enough)
+ *   descript revert <project | episode> --op <type> [--apply]  # undo every run of one fix type still applied, newest first
  *     [--built-on-ok]   undo a sequence-level fix even though a composition was built after it
  *     [--past-rebuild]  undo a run although the sequence text was rewritten since (not exact)
  *     [--force-inexact] save although the self-check found the text not back as it was
@@ -19,7 +20,8 @@
  * A RUN is what one command did for one fix type: the rows that share a run id (`run` on the
  * row, lib/fst/run-check.ts); for rows recorded before runs had ids, neighbouring rows of the
  * same operation within a few seconds of each other (a silence pass is several hundred rows).
- * The list numbers runs from 1, newest first.
+ * The list numbers runs from 1, newest first. `--op <type>` takes every run of that type that
+ * still has rows in effect, newest first: undo by type.
  *
  * DRY RUN unless --apply. The dry run computes every row's undo, applies them in memory, and
  * prints what could not be undone and why, then the save gate's verdict. --apply saves one
@@ -91,6 +93,13 @@ export function runsOf(entries: ActionEntry[]): Run[] {
   return runs;
 }
 
+/** The runs of fix type `op` that still have rows in effect, newest first: what `--op` undoes. */
+export function runsToUndo(forward: ActionEntry[], live: Set<string | undefined>, op: string): Run[] {
+  return runsOf(forward)
+    .filter((r) => r.op === op && r.rows.some((e) => e.id && live.has(e.id)))
+    .reverse();
+}
+
 /** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it).
  *  A row with none edited the sequence or a track, which no rebuild replaces. */
 const compsOf = (e: ActionEntry): string[] => [...new Set((e.applied ?? []).flatMap((l) => (l.comp ? [l.comp] : [])))];
@@ -98,11 +107,11 @@ const compsOf = (e: ActionEntry): string[] => [...new Set((e.applied ?? []).flat
 const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["run", "row"]);
+  const { positional, options } = parseArgs(process.argv.slice(2), ["run", "row", "op"]);
   const apply = "apply" in options;
   const [input] = positional;
   if (!input) {
-    console.error("Usage: descript revert <project | episode> [--rows] [--run N | --row <id>] [--apply]");
+    console.error("Usage: descript revert <project | episode> [--rows] [--run N | --row <id> | --op <type>] [--apply]");
     process.exit(2);
   }
   // an episode (number, folder, data.toml) or a project
@@ -126,7 +135,7 @@ async function main() {
     process.exit(2);
   }
 
-  if (!options.row && (runNo === undefined || "rows" in options)) {
+  if (!options.row && !options.op && (runNo === undefined || "rows" in options)) {
     if ("rows" in options) {
       const rows = runNo ? runs[runNo - 1].rows : forward.slice(-60);
       for (const e of rows) console.log(`${(e.id ?? "(no id)").slice(0, 10).padEnd(11)} ${when(e.at)}  ${e.op.padEnd(22)} ${compsOf(e).join(",") || "sequence"}${e.id && !live.has(e.id) ? "  (undone)" : ""}`);
@@ -142,7 +151,7 @@ async function main() {
     return;
   }
 
-  // What to undo, as units: a run, or the one row asked for.
+  // What to undo, as units: each a run (or the one row asked for), newest first.
   let units: { label: string; run?: Run; rows: ActionEntry[] }[];
   if (options.row) {
     const chosen = forward.filter((e) => e.id?.startsWith(options.row));
@@ -152,6 +161,14 @@ async function main() {
     }
     const run = runs.find((r) => r.rows.includes(chosen[0]));
     units = [{ label: `row ${chosen[0].id!.slice(0, 10)}`, run, rows: chosen }];
+  } else if (options.op) {
+    const byType = runsToUndo(forward, live, options.op);
+    if (byType.length === 0) {
+      const ops = [...new Set(forward.map((e) => e.op))];
+      console.log(`Nothing of type "${options.op}" is still applied${ops.length ? ` (types in the log: ${ops.join(", ")})` : ""}.`);
+      return;
+    }
+    units = byType.map((r) => ({ label: `run ${runs.indexOf(r) + 1} (${when(r.from)})`, run: r, rows: r.rows }));
   } else {
     const r = runs[runNo! - 1];
     units = [{ label: `run ${runNo} (${when(r.from)})`, run: r, rows: r.rows }];

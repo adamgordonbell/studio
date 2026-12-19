@@ -1,7 +1,7 @@
 """The one rule two words are compared by.
 
 The same rule as the Descript toolkit's `descript/lib/word-key.ts`, held to the
-same table (`conformance/word-keys.json`): case folded, a curly apostrophe is
+same table (`conformance/words/word-keys.json`): case folded, a curly apostrophe is
 the straight one, an apostrophe at the start or end of a word is not part of
 it (one inside is), a hyphen or dash splits a word, any other character but
 a-z and 0-9 is dropped, and a word with nothing left is no word. The text is

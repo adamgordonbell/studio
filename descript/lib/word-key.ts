@@ -13,7 +13,7 @@
  *   - any other character but a-z and 0-9 is dropped (`$1,500` → `1500`, `e.g.` → `eg`, `café` →
  *     `caf`), and a word with nothing left is no word.
  *
- * The rule's table is `episode-format/conformance/word-keys.json`; the Python side
+ * The rule's table is `episode-format/conformance/words/word-keys.json`; the Python side
  * (`episode_format.word_key`) is held to it as well.
  */
 

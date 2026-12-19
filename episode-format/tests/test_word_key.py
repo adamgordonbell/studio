@@ -6,7 +6,7 @@ import pytest
 
 from episode_format.word_key import word_key, word_keys
 
-TABLE = json.loads((Path(__file__).parent.parent / "conformance" / "word-keys.json").read_text())
+TABLE = json.loads((Path(__file__).parent.parent / "conformance" / "words" / "word-keys.json").read_text())
 
 
 @pytest.mark.parametrize("case", TABLE["cases"], ids=[c["text"] for c in TABLE["cases"]])

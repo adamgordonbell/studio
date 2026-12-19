@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tokenKey, wordKey, wordKeys } from "../lib/word-key.js";
 
-const TABLE = JSON.parse(readFileSync(join(__dirname, "..", "..", "episode-format", "conformance", "word-keys.json"), "utf8")) as { cases: { text: string; keys: string[] }[] };
+const TABLE = JSON.parse(readFileSync(join(__dirname, "..", "..", "episode-format", "conformance", "words", "word-keys.json"), "utf8")) as { cases: { text: string; keys: string[] }[] };
 
-describe("wordKeys: episode-format/conformance/word-keys.json", () => {
+describe("wordKeys: episode-format/conformance/words/word-keys.json", () => {
   for (const c of TABLE.cases) it(JSON.stringify(c.text), () => expect(wordKeys(c.text)).toEqual(c.keys));
 });
 

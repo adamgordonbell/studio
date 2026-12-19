@@ -12,6 +12,7 @@ import { produce, setAutoFreeze, current, isDraft } from "immer";
 import type { ResolvedProject, Tau, Composition, CardBoundaryComponent, MarkerComponent, TauAnchor, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord } from "../types.js";
 import { isMarkerComponent } from "../types.js";
 import { rawStandIns, trackWordsToRaw, type RefWords, type TrackWord } from "../text-layer.js";
+import { compClipWords } from "../comp-words.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
 import { makeTau, makeTrack, uuid, saveSourceAnchors, reanchorSourceAnchors, restoreComponentOrder, resolveProject, invalidateAlignment } from "../doc-helpers.js";
 import { inheritOpenedAs } from "../project-local-id.js";
@@ -1681,6 +1682,9 @@ function carveMediaText(
   // each scene tau against the raw alignment, and a "\n" over 186 words fails it).
   if (containerWords.length === 0) return specs.map((spec) => rawTextForSpan(rawAlignment, spec.offset ?? 0, spec.duration ?? 0));
 
+  // text-layer: undecided — carveText carves composition AND track-scene taus, and
+  // containerWords is whatever words the caller holds for the ref; the result is
+  // comp words or track words depending on the caller, so it stays FormattedWord.
   // Get per-tau words (composition formatting recovered via re-pairing).
   // formattedWordsForTau itself slices containerWords to the tau's range and
   // re-pairs against the tau's text — so duplicate words from overlapping
@@ -1932,7 +1936,7 @@ function cascadeTrackEdit(project: ResolvedProject, trackMediaRefId: string): vo
     // combined sequence) refresh from the edited track's own resolved alignment,
     // in the track's source time. Computed lazily — most comps have none.
     const editedTrack = seq.tracks.find((t) => t.mediaRef.id === trackMediaRefId);
-    let freshTrackWords: FormattedWord[] | undefined;
+    let freshTrackWords: TrackWord[] | undefined;
     let trackResolved: ReturnType<typeof resolvedAlignmentForTrack> | undefined;
     const trackRefData = () => {
       if (!freshTrackWords) {
@@ -1947,7 +1951,7 @@ function cascadeTrackEdit(project: ResolvedProject, trackMediaRefId: string): vo
       for (let i = 0; i < compTaus.length; i++) {
         const refId = compTaus[i].audioSegment?.mediaRefId;
         if (refId === seqMediaRefId) {
-          const tauWords = formattedWordsForTau(compTaus[i], freshSeqWords) ?? [];
+          const tauWords = compClipWords(compTaus[i], freshSeqWords) ?? [];
           // When re-pairing succeeded, use real resolved alignment (set intersection).
           // When it failed (tauWords empty), use deduped sequence words so the
           // token walker matches against the same word set as the composition text.
@@ -1958,7 +1962,7 @@ function cascadeTrackEdit(project: ResolvedProject, trackMediaRefId: string): vo
           changed = true;
         } else if (editedTrack && refId === trackMediaRefId) {
           const { freshTrackWords: tw, trackResolved: tr } = trackRefData();
-          const tauWords = formattedWordsForTau(compTaus[i], tw) ?? [];
+          const tauWords = compClipWords(compTaus[i], tw) ?? [];
           const alignment = tauWords.length > 0
             ? tr
             : tw.map(w => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime }));

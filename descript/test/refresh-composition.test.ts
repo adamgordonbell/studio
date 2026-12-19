@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { asSeqWords } from "../lib/text-layer.js";
 import {
   resolvedAlignmentForTrack,
   resolvedAlignmentForSequence,
@@ -282,7 +283,7 @@ describe("refreshComposition — with compositionFormattedWords", () => {
       audioTau("Hello, um, world!\n", 0, 2),
     ]);
 
-    const result = refreshComposition(comp, resolved, compWords);
+    const result = refreshComposition(comp, resolved, asSeqWords(compWords));
     const text = result.timeline.superTau.taus[0].text.string;
     // Preferred path should use formattedWords rendering
     expect(text).toContain("Hello,");
@@ -311,7 +312,7 @@ describe("refreshComposition", () => {
       audioTau("Great.\n", 2, 1),
     ]);
 
-    const result = refreshComposition(comp, resolved, seqWords);
+    const result = refreshComposition(comp, resolved, asSeqWords(seqWords));
     const texts = result.timeline.superTau.taus.map(t => t.text.string);
     expect(texts[0]).toContain("Hello,");
     expect(texts[0]).toContain("world!");
@@ -326,7 +327,7 @@ describe("refreshComposition", () => {
     ];
     const comp = makeComposition([audioTau("Hello.\n", 0, 1)]);
     comp.name = "my comp";
-    const result = refreshComposition(comp, resolved, seqWords);
+    const result = refreshComposition(comp, resolved, asSeqWords(seqWords));
     expect(result.name).toBe("my comp");
   });
 });

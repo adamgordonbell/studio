@@ -6,7 +6,7 @@
 import type { RefT } from "./clock-types.js";
 import type { SeqRefId, TrackRefId } from "./id-types.js";
 import type { ScriptSegment } from "./script.js";
-import type { RawWord, RefWords, TrackWord, SeqWord } from "./text-layer.js";
+import type { CompWord, RawWord, RefWords, TrackWord, SeqWord } from "./text-layer.js";
 import type { MatchPath } from "./build/match-quote.js";
 
 // ─── Branded scalar types ───────────────────────────────────────────────────
@@ -737,7 +737,7 @@ export interface ResolvedComposition {
   taus: Tau[];                           // shortcut: composition.timeline.superTau.taus
   duration: number;                      // rendered (output-clock) duration: Σ duration/speed
   sourceRefs: Map<string, MediaRef>;     // mediaRefId → MediaRef used by taus
-  formattedWords: FormattedWord<RefT>[];       // paired from composition taus; times match audioSegment.offset coordinates (sequence time for combined refs, source time for per-track refs)
+  formattedWords: CompWord[];       // layer 4 (lib/text-layer.ts): each clip's text paired from its ref's words; times match audioSegment.offset coordinates (sequence time for combined refs, source time for per-track refs)
 }
 
 /**

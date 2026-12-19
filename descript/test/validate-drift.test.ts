@@ -3,11 +3,11 @@ import { asRawWords } from "../lib/text-layer.js";
 import { validateDrift } from "../lib/validate-drift";
 import { makeTau, resolveProject } from "../lib/doc-helpers";
 import { formattedWordsForTrack, formattedWordsForSequence } from "../lib/resolve-formatted-words";
-import { formattedWordsForComposition } from "../lib/text/resolve-formatted-words";
+import { formattedWordsForComposition } from "../lib/comp-words.js";
+import type { RefWords } from "../lib/text-layer.js";
 import type {
   AlignmentWord,
   DescriptDocument,
-  FormattedWord,
   ResolvedComposition,
   ResolvedProject,
   ResolvedSequence,
@@ -453,7 +453,7 @@ function buildMultiTrackProject(opts: {
   );
 
   // Build sequenceWordsById: combined → seqFW, per-track → track.formattedWords
-  const seqWordsById = new Map<string, FormattedWord[]>();
+  const seqWordsById = new Map<string, RefWords>();
   seqWordsById.set("combined", seqFW);
   for (const t of resolvedTracks) {
     seqWordsById.set(t.mediaRef.id, t.formattedWords);

@@ -5,11 +5,12 @@
  * verifying that edits at one level propagate correctly to all others.
  */
 
-import { asRawWords } from "../lib/text-layer.js";
+import { asRawWords, asSeqWords } from "../lib/text-layer.js";
 import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers";
 import { formattedWordsForTrack, formattedWordsForSequence } from "../lib/resolve-formatted-words";
-import { formattedWordsForComposition } from "../lib/text/resolve-formatted-words";
+import { formattedWordsForComposition } from "../lib/comp-words.js";
+import type { RefWords } from "../lib/text-layer.js";
 import { renderFormattedWords } from "../lib/text/formatted-word";
 import { validateDrift } from "../lib/validate-drift";
 import type { AlignmentWord, FormattedWord, Tau, ResolvedProject, ResolvedTrack, ResolvedSequence, ResolvedComposition } from "../lib/types";
@@ -46,10 +47,10 @@ function buildProject(opts: {
   seqFormattedWords?: FormattedWord[];
 }): ResolvedProject {
   const trackFW = formattedWordsForTrack(opts.trackTaus, asRawWords(opts.trackAlignment));
-  const seqFW = opts.seqFormattedWords ?? formattedWordsForSequence(
+  const seqFW = opts.seqFormattedWords ? asSeqWords(opts.seqFormattedWords) : formattedWordsForSequence(
     [{ formattedWords: trackFW, taus: opts.trackTaus }],
   );
-  const seqWordsById = new Map<string, FormattedWord[]>();
+  const seqWordsById = new Map<string, RefWords>();
   seqWordsById.set("combined", seqFW);
   seqWordsById.set("refA", seqFW);
   const compFW = formattedWordsForComposition(opts.compTaus, seqWordsById);

@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
-import {
-  formattedWordsForComposition,
-  sliceFormattedWords,
-} from "../lib/text/resolve-formatted-words";
+import { sliceFormattedWords } from "../lib/text/resolve-formatted-words";
+import { formattedWordsForComposition } from "../lib/comp-words.js";
+import { asSeqWords, type RefWords } from "../lib/text-layer.js";
 import { makeTau } from "../lib/doc-helpers";
 import type { FormattedWord, Tau } from "../lib/types";
+
+/** A words-by-ref map whose lists stand for sequence words. */
+const seqMap = (entries: [string, FormattedWord[]][]) => new Map<string, RefWords>(entries.map(([k, v]) => [k, asSeqWords(v)]));
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -80,7 +82,7 @@ describe("sliceFormattedWords", () => {
 describe("formattedWordsForComposition", () => {
   it("single-sequence composition — slices correctly", () => {
     const taus = [audioTau("World, goodbye.", 1, 1, "seq1")];
-    const seqWords = new Map([
+    const seqWords = seqMap([
       [
         "seq1",
         [
@@ -105,7 +107,7 @@ describe("formattedWordsForComposition", () => {
       audioTau("Hello.", 0, 1, "seq1"),
       audioTau("Goodbye.", 0, 1, "seq2"),
     ];
-    const seqWords = new Map([
+    const seqWords = seqMap([
       ["seq1", [fw("hello", 0, 1)]],
       ["seq2", [fw("goodbye", 0, 1)]],
     ]);
@@ -130,7 +132,7 @@ describe("formattedWordsForComposition", () => {
     });
 
     const taus = [audio, spacer, blocked, script];
-    const seqWords = new Map([
+    const seqWords = seqMap([
       [
         "seq1",
         [fw("hello", 0, 1), fw("blocked", 1, 2)],
@@ -145,7 +147,7 @@ describe("formattedWordsForComposition", () => {
 
   it("tau text has different formatting — composition formatting wins", () => {
     const taus = [audioTau("Hello,", 0, 1, "seq1")];
-    const seqWords = new Map([
+    const seqWords = seqMap([
       ["seq1", [fw("hello", 0, 1, "hello")]],
     ]);
 
@@ -157,7 +159,7 @@ describe("formattedWordsForComposition", () => {
 
   it("empty sequence words for mediaRefId — returns empty for that tau", () => {
     const taus = [audioTau("Hello.", 0, 1, "missing-seq")];
-    const seqWords = new Map([["seq1", [fw("hello", 0, 1)]]]);
+    const seqWords = seqMap([["seq1", [fw("hello", 0, 1)]]]);
 
     const result = formattedWordsForComposition(taus, seqWords);
     expect(result).toHaveLength(0);
@@ -177,7 +179,7 @@ describe("formattedWordsForComposition — stale tau text", () => {
     fw("friend", 2, 3),
     fw("again", 3, 4),
   ];
-  const byId = new Map([["seq1", seqWords]]);
+  const byId = seqMap([["seq1", seqWords]]);
 
   it("recovers words the stored text ran out on", () => {
     // Text names 2 words; the span covers 4 — what a widened clip looks like. Strict

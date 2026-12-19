@@ -49,7 +49,8 @@
 import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord } from "./types.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits, musicLayerSceneId } from "./store/apply-edits.js";
-import { sliceFormattedWords, formattedWordsForTau } from "./text/resolve-formatted-words.js";
+import { compClipWordsOrStandIn } from "./comp-words.js";
+import type { CompWord as CompClipWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
 import { tauCompStarts } from "./coordinate-clock.js";
 import { findComp, FRAME } from "./comp-edits.js";
@@ -91,10 +92,8 @@ function isKept(t: Tau): boolean {
 }
 
 /** The tau's words in its ref's clock, paired with ITS text (composition formatting). */
-function tauWords(project: ResolvedProject, tau: Tau): FormattedWord[] {
-  const a = tau.audioSegment!;
-  const container = project.sequenceWordsById.get(a.mediaRefId!) ?? [];
-  return formattedWordsForTau(tau, container) ?? sliceFormattedWords(container, a.offset, a.duration);
+function tauWords(project: ResolvedProject, tau: Tau): CompClipWord[] {
+  return compClipWordsOrStandIn(tau, project.sequenceWordsById.get(tau.audioSegment!.mediaRefId!) ?? []);
 }
 
 /**

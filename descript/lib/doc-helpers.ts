@@ -17,7 +17,8 @@ import { renderFormattedWords } from "./text/formatted-word.js";
 import { asRef, type RefT } from "./clock-types.js";
 import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored } from "./resolve-formatted-words.js";
 import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "./text-layer.js";
-import { formattedWordsForComposition, formattedWordsForTau } from "./text/resolve-formatted-words.js";
+import { formattedWordsForTau } from "./text/resolve-formatted-words.js";
+import { formattedWordsForComposition } from "./comp-words.js";
 import { ORDERED_TRACKS, sortTrackComponents, type OrderedTrack } from "./component-order.js";
 
 /** crypto.randomUUID where available, spec-shaped v4 via getRandomValues elsewhere
@@ -266,6 +267,8 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
         const mrid = info.tau.audioSegment?.mediaRefId;
         if (mrid) {
           const seqWords = project.sequenceWordsById.get(mrid);
+          // text-layer: undecided — anchorTimelines holds composition AND sequence-scene timelines, so
+          // these are comp words or sequence-scene words depending on the timeline.
           const words = seqWords ? formattedWordsForTau(info.tau, seqWords) : undefined;
           if (words && words.length > 0) {
             const st = locationToSourceTime(words, anchor.location);
@@ -336,6 +339,8 @@ function placeBySourceTime(
   if (!target) return false;
 
   const seqWords = project.sequenceWordsById.get(mediaRefId);
+  // text-layer: undecided — anchorTimelines holds composition AND sequence-scene timelines, so
+  // these are comp words or sequence-scene words depending on the timeline.
   const words = seqWords ? formattedWordsForTau(target, seqWords) : undefined;
   anchor.tauId = target.id;
   anchor.location = words && words.length > 0
@@ -718,9 +723,6 @@ const seqRef = (r: MediaRef): ResolvedSequence["mediaRef"] => r as ResolvedSeque
 /** A track's own alignment paired with its text: TRACK time, by definition of a track. */
 const trackWordsOf = (taus: Tau[], alignment: RawWord[]): TrackWord[] =>
   formattedWordsForTrack(taus, alignment);
-/** A composition's words: each on the clock of the clip that plays it (its `offset` clock). */
-const compWordsOf = (...args: Parameters<typeof formattedWordsForComposition>): FormattedWord<RefT>[] =>
-  formattedWordsForComposition(...args) as FormattedWord<RefT>[];
 
 /** `lazyWords` — pair text with timing (formattedWords, for every track, sequence and
  *  composition) only when something reads it. That pairing is two thirds of a resolve on a
@@ -901,10 +903,10 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
     const wCompTaus = wComps?.get(comp.id)?.timeline?.superTau?.taus ?? taus;
     if (lazyWords) {
       const rc = { composition: comp, taus, duration, sourceRefs } as ResolvedComposition;
-      lazyProp(rc, "formattedWords", () => compWordsOf(wCompTaus, wordsById()));
+      lazyProp(rc, "formattedWords", () => formattedWordsForComposition(wCompTaus, wordsById()));
       return rc;
     }
-    const compFormattedWords = compWordsOf(wCompTaus, wordsById());
+    const compFormattedWords = formattedWordsForComposition(wCompTaus, wordsById());
     return { composition: comp, taus, duration, sourceRefs, formattedWords: compFormattedWords };
   });
 

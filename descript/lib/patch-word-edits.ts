@@ -37,7 +37,9 @@
 import type { ResolvedProject, ResolvedComposition, Tau, FormattedWord, MediaRef } from "./types.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
-import { sliceFormattedWords, formattedWordsForTau } from "./text/resolve-formatted-words.js";
+import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
+import { compClipWordsOrStandIn } from "./comp-words.js";
+import type { CompWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
 import { audioTaus, findComp, FRAME } from "./comp-edits.js";
 
@@ -134,10 +136,8 @@ const preview = (ws: FormattedWord[]): string => ws.map((w) => w.formatted).join
 
 /** Words of one composition clip in its ref's clock: the tau's own re-paired words (composition
  *  formatting), else the plain alignment slice for its span. */
-function clipWords(project: ResolvedProject, tau: Tau): FormattedWord[] {
-  const a = tau.audioSegment!;
-  const container = project.sequenceWordsById.get(a.mediaRefId!) ?? [];
-  return formattedWordsForTau(tau, container) ?? sliceFormattedWords(container, a.offset, a.duration);
+function clipWords(project: ResolvedProject, tau: Tau): CompWord[] {
+  return compClipWordsOrStandIn(tau, project.sequenceWordsById.get(tau.audioSegment!.mediaRefId!) ?? []);
 }
 
 /** The donor ref: default the target's; else a track scene by name, or a mediaRef by id/prefix. */

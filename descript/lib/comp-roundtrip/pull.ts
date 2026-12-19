@@ -15,8 +15,9 @@
 
 import type { FormattedWord, ResolvedProject, ResolvedComposition, Tau } from "../types.js";
 import { isMarkerComponent } from "../types.js";
-import type { RefWords } from "../text-layer.js";
-import { formattedWordsForTau, sliceFormattedWords } from "../text/resolve-formatted-words.js";
+import { refWordsStandIn, type CompWord, type RefWords } from "../text-layer.js";
+import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
+import { compClipWords } from "../comp-words.js";
 import { tokenKey } from "../word-key.js";
 import { findComp } from "../comp-edits.js";
 import { formatTime } from "../utils.js";
@@ -86,13 +87,13 @@ export function speakerOf(project: ResolvedProject, w: FormattedWord): string {
 }
 
 /** The words a comp tau plays, in order, with source times. Blocked taus, spacers and script clips play none. */
-export function tauWords(tau: Tau, refToWords: Map<string, RefWords>): FormattedWord[] {
+export function tauWords(tau: Tau, refToWords: Map<string, RefWords>): CompWord[] {
   const seg = tau.audioSegment;
   if (!seg?.mediaRefId || tau.isBlocked || tau.isScriptClip) return [];
   const refWords = refToWords.get(seg.mediaRefId) ?? [];
-  const paired = formattedWordsForTau(tau, refWords);
+  const paired = compClipWords(tau, refWords);
   const sliced = sliceFormattedWords(refWords, seg.offset, seg.duration);
-  if (!paired) return sliced;
+  if (!paired) return refWordsStandIn(sliced);
   // pairTextWithAlignment keeps times but can drop the speaker: restore it from the sliced words by start time.
   const bySt = new Map<number, FormattedWord["speaker"]>(sliced.map((w) => [w.startTime, w.speaker]));
   return paired.map((w) => (w.speaker ? w : { ...w, speaker: bySt.get(w.startTime) }));

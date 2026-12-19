@@ -32,7 +32,7 @@
  * The mints are for those, the two converters, and test fixtures; test/text-layer-marks.test.ts
  * keeps it that way.
  */
-import type { SeqT, TrackT } from "./clock-types.js";
+import type { RefT, SeqT, TrackT } from "./clock-types.js";
 import type { AlignmentWord, FormattedWord } from "./types.js";
 
 declare const textLayer: unique symbol;
@@ -78,3 +78,16 @@ export function trackWordsToRaw(words: readonly TrackWord[]): RawWord[] {
   return asRawWords(words.map((w) => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime, ...(w.speaker ? { speaker: w.speaker } : {}) })));
 }
 
+// ─── Layer 4: a composition clip's words ────────────────────────────────────
+
+/** A composition clip's word (layer 4): the clip's own text — composition formatting — paired
+ *  with the words its media ref serves, on the clip's clock. `ResolvedComposition.formattedWords`.
+ *  Made by compClipWords (lib/comp-words.ts). */
+export type CompWord = FormattedWord<RefT> & { readonly [textLayer]: "comp" };
+
+/** Mint: a composition clip's text paired with its ref's words (lib/comp-words.ts). */
+export const asCompWords = (words: FormattedWord<number>[]): CompWord[] => words as CompWord[];
+
+/** The composition drift fallback, named: where a clip's text does not pair, the words its ref
+ *  serves (sequence or track text, unchanged) stand in for the clip's own. The same objects. */
+export const refWordsStandIn = (words: RefWords): CompWord[] => words as unknown as CompWord[];

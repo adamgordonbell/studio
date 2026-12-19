@@ -8,7 +8,7 @@
 
 import { makeTrack, uuid } from "./doc-helpers.js";
 import { renderFormattedWords, normalizeWord } from "./text/formatted-word.js";
-import { sliceFormattedWords, formattedWordsForTau } from "./text/resolve-formatted-words.js";
+import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { Script, ScriptSegment } from "./script.js";
 import type {
   ResolvedComposition,
@@ -149,9 +149,7 @@ export function toMappedSegments(
     // comp.formattedWords by source-time, since overlapping comp taus
     // would duplicate.
     const refWords = refToWords.get(seg.mediaRefId) ?? [];
-    const tauFW =
-      formattedWordsForTau(tau, refWords) ??
-      sliceFormattedWords(refWords, seg.offset, seg.duration);
+    const tauFW = compClipWordsOrStandIn(tau, refWords);
 
     const seqName = refToSeqName.get(seg.mediaRefId);
     const isNarration = seqName === "Microphone" || (!seqName && !!tau.isScriptClip);

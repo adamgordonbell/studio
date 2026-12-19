@@ -17,7 +17,7 @@ import { asRef, asSeq, later, plus, type RefT, type SeqT, type TrackT } from "..
 import { spanClockOfRule } from "../lint/finding-span.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
-import { formattedWordsForTau, sliceFormattedWords } from "../text/resolve-formatted-words.js";
+import { compClipWordsOrStandIn } from "../comp-words.js";
 import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
 import type { Seg } from "../coordinate-clock.js";
@@ -248,7 +248,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
         if (removedKind === "silence" && loc.track) {
           removedLane.host = { offset: a.offset, duration: a.duration };
           const trackWords = project.tracks.find((t) => t.mediaRef.id === a.mediaRefId)?.formattedWords ?? [];
-          const words = formattedWordsForTau(loc.tau, trackWords) ?? sliceFormattedWords(trackWords, a.offset, a.duration);
+          const words = compClipWordsOrStandIn(loc.tau, trackWords);
           removedLane.text = removedSig.map(([b0, b1]) => words.filter((w) => w.startTime >= b0 - EPS && w.startTime < b1 - EPS).map((w) => w.formatted + w.trailing).join(""));
         }
         out.push(removedLane);

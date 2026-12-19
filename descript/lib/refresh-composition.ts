@@ -13,7 +13,8 @@
 
 import type { AlignmentWord, FormattedWord, Tau, Composition } from "./types.js";
 import { normalizeWord, renderFormattedWords } from "./text/formatted-word.js";
-import { formattedWordsForTau } from "./text/resolve-formatted-words.js";
+import { compClipWords } from "./comp-words.js";
+import type { RefWords } from "./text-layer.js";
 
 // ─── Resolved Alignment ────────────────────────────────────────────────────
 
@@ -224,10 +225,10 @@ export function subtractTauTextByAlignment(
 export function refreshComposition(
   comp: Composition,
   resolvedAlignment: AlignmentWord[],
-  sequenceWords: FormattedWord[],
+  sequenceWords: RefWords,
 ): Composition {
   const taus = comp.timeline.superTau.taus.map(tau => {
-    const tauWords = formattedWordsForTau(tau, sequenceWords) ?? [];
+    const tauWords = compClipWords(tau, sequenceWords) ?? [];
     return subtractTauTextByAlignment(tau, resolvedAlignment, tauWords);
   });
 

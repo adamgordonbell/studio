@@ -60,7 +60,7 @@ export function pinnedTauIds(log: ActionEntry[], except?: ActionEntry): Set<stri
 }
 
 /** Every track clip the log has recorded a silence being cut out of, by ref. */
-function recordedHosts(log: ActionEntry[]): { refId: string; host: HostClip }[] {
+export function recordedHosts(log: ActionEntry[]): { refId: string; host: HostClip }[] {
   return log.flatMap((e) => (e.applied ?? []).flatMap((l) => (l.kind === "silence" && l.track && l.host ? [{ refId: l.refId, host: l.host }] : [])));
 }
 

@@ -8,9 +8,11 @@
  * 4,678 s long), and the second undo refused ("part of the span is audible again"). The existing
  * redo test silences one word, one band. Fixed by re-silencing every band of a ref in one batch
  * (lib/fst/revert.ts `withRestoresMerged`). And a redo asks for the span the undo gave back,
- * whose end is offset + duration (125.70000000000002 for 125.7): the grid snap now takes an edge
- * that is on a grid point but for float residue as that point (lib/track-grid.ts), so the
- * redo's clips are the silence's to the bit.
+ * read back from the clips: a start read as offset + duration can sit an ulp or a few from the
+ * cut, and an end read as the spacer's start + its length too. Each cut is placed at an edge
+ * that reads back as itself (lib/clip-edge.ts `settledEdge`), and the gap's end is the next
+ * clip's offset (lib/fst/revert.ts `mapSpacers`), so the redo's clips are the silence's to the
+ * bit. Silences are laid where asked (no grid), so their edges are arbitrary floats.
  */
 import { describe, it, expect } from "vitest";
 import { freshProject, mulberry32 } from "./fst-commit-fuzz-util.js";
@@ -42,7 +44,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
     if (run) return run;
     const raw = freshProject();
     const p0 = applyEdits(raw, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: raw.sequences[0].mediaRef.id, full: true }]);
-    // word-edge silences, several per track, edges a little off the words (the grid snap moves them)
+    // word-edge silences, several per track, edges a little off the words
     const rnd = mulberry32(4242);
     const specs = p0.tracks.flatMap((t) =>
       t.formattedWords.filter((_, i) => i % 97 === 3).slice(0, 8).map((w) => ({ trackMediaRefId: t.mediaRef.id as TrackRefId, s0: w.startTime - 0.01 * rnd(), s1: w.endTime + 0.01 * rnd() })),
@@ -78,4 +80,22 @@ describe("a silence with many bands: undo, redo, undo", () => {
     }
     expect(layers(q)).toStrictEqual(layers(p1));
   }, 240_000);
+
+  it("random off-grid edges, several seeds: undo then redo is the silence to the bit", () => {
+    const raw = freshProject();
+    const p0 = applyEdits(raw, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: raw.sequences[0].mediaRef.id, full: true }]);
+    for (let seed = 1; seed <= 4; seed++) {
+      // seed 1 lays a cut whose read-back start and end were each a few ulps off before the fix
+      const rnd = mulberry32(seed * 31);
+      const specs = p0.tracks.flatMap((t) =>
+        t.formattedWords.filter((_, i) => i % (60 + seed) === seed % 7).slice(0, 8).map((w) => ({ trackMediaRefId: t.mediaRef.id as TrackRefId, s0: w.startTime - 0.02 * rnd(), s1: w.endTime + 0.02 * rnd() })),
+      );
+      const { edits } = buildTrackRedactBatchEdits(p0, specs);
+      const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });
+      const p1 = applyEdits(p0, edits);
+      const u1 = undo(p1, rows, rows);
+      const redo = undo(u1.project, u1.entries, [...rows, ...u1.entries]);
+      expect(layers(redo.project).clips, `seed ${seed}`).toStrictEqual(layers(p1).clips);
+    }
+  }, 280_000);
 });

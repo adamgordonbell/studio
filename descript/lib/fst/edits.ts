@@ -25,6 +25,7 @@
 
 import type { CompT, RefT, SeqT, TrackT } from "../clock-types.js";
 import { onGrid } from "../track-grid.js";
+import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
 import { tauCompStarts } from "../coordinate-clock.js";
 import type { ResolvedProject, Tau } from "../types.js";
@@ -436,6 +437,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     throw new Error(`redact: span [${s0.toFixed(3)}, ${s1.toFixed(3)}] too small`);
   }
 
+  if (s0 - lo >= MIN_TRIM_DUR) s0 = settledEdge(lo, s0); // the cut reads back as itself (clip-edge.ts)
   const mediaRefId = a.mediaRefId!;
   const gain = a.gain ?? 1;
   const speed = a.speed ?? 1;
@@ -790,7 +792,7 @@ export function buildTrackRedactBatchEdits(
     for (const c of merged) {
       // a kept sliver under MIN_TRIM_DUR folds into the silenced span (its length is
       // preserved by the spacer, so the track stays aligned — same as the single builder)
-      const spacerStart = c.s0 - cursor >= MIN_TRIM_DUR ? c.s0 : cursor;
+      const spacerStart = c.s0 - cursor >= MIN_TRIM_DUR ? settledEdge(cursor, c.s0) : cursor; // clip-edge.ts
       if (spacerStart > cursor) newTaus.push(audio(cursor, spacerStart - cursor));
       newTaus.push(spacer(c.s1 - spacerStart));
       cursor = c.s1;

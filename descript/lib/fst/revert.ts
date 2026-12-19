@@ -525,11 +525,15 @@ function mapSpacers(taus: Tau[], refId: string): SpacerSpan[] {
     if (left && right) cursor = Math.abs(right.start - left.end - total) <= EPS ? left.end : null;
     else if (left) cursor = left.end;
     else if (right) cursor = right.start - total;
-    for (const t of run) {
+    run.forEach((t, k) => {
       const d = t.audioSegment?.duration ?? 0;
-      out.push({ tau: t, src: cursor == null ? null : [asRef(cursor), asRef(cursor + d)] });
+      // The run's last spacer ends where the audio after it starts, to the bit: `cursor + d`
+      // can land an ulp off (36.790978342765015 for 36.79097834276501), and a redo would then
+      // re-cut there, an ulp from the silence it redoes.
+      const end = cursor == null ? null : k === run.length - 1 && right && left ? right.start : cursor + d;
+      out.push({ tau: t, src: cursor == null || end == null ? null : [asRef(cursor), asRef(end)] });
       if (cursor != null) cursor += d;
-    }
+    });
     run = [];
   };
   for (const t of taus) {

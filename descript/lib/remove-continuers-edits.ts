@@ -11,6 +11,7 @@ import type { TrackAlignment } from "./remove-continuers.js";
 import { buildHighResEnergyMap, sceneSegsForTrack, type AudioFetcher } from "./audio/audio-energy.js";
 import { rmsAsPlayedOn } from "./audio/track-clock.js";
 import type { Seg } from "./coordinate-clock.js";
+import { settledEdge } from "./clip-edge.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import type { ResolvedProject, Continuer, RemoveContinuersStats, ContinuerSpeakerStats } from "./types.js";
 
@@ -256,10 +257,12 @@ export async function computeContinuerEdits(
       const segments: { type: "audio" | "spacer"; startTime: number; endTime: number }[] = [];
       let cursor: number = tauStart;
       for (const c of widenedCs) {
-        if (c.startTime > cursor) {
-          segments.push({ type: "audio", startTime: cursor, endTime: c.startTime });
+        // the cut reads back as itself, so an undo and a redo find it to the bit (clip-edge.ts)
+        const start = c.startTime > cursor ? settledEdge(cursor, c.startTime) : c.startTime;
+        if (start > cursor) {
+          segments.push({ type: "audio", startTime: cursor, endTime: start });
         }
-        segments.push({ type: "spacer", startTime: c.startTime, endTime: c.endTime });
+        segments.push({ type: "spacer", startTime: start, endTime: c.endTime });
         cursor = c.endTime;
       }
       if (cursor < tauEnd) {

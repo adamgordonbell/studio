@@ -116,6 +116,7 @@ import { parseSpan } from "../lib/patch-word-edits.js";
 import type { TrimStats } from "../lib/trim-silence.js";
 import type { SpeedSilenceStats } from "../lib/speed-silence.js";
 import type { CreateCompositionStats } from "../lib/create-composition-edits.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
@@ -879,6 +880,8 @@ async function main(): Promise<void> {
 
   // 1. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(input);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
 
   // 2. Fetch project
   console.log(dryRun ? "\n2. Fetching project (read-only)..." : "\n2. Fetching project...");

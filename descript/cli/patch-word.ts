@@ -43,6 +43,7 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { findComp, audioTaus } from "../lib/comp-edits.js";
 import { planPatchWord, applyPatchWordPlan, describePatchWord, parseTime, parseSpan, type PatchWordSpec } from "../lib/patch-word-edits.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE =
   "Usage: descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word <w>]\n" +
@@ -73,6 +74,8 @@ async function main(): Promise<void> {
   const fadeMs = num(options.fade, "--fade");
 
   const { jwt, projectId } = await resolveProjectId(input);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: force });
   const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   // share: true — both steps are immer-safe handlers (replaceTau, addAudioPin), so the diff on save

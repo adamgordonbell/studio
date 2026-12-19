@@ -59,6 +59,7 @@ import type { ResolvedProject } from "../lib/types.js";
 import { planPush, applyPush, firstDiff } from "../lib/comp-roundtrip/push.js";
 import { timesAcross, seamView, checkSourceOrder } from "../lib/comp-roundtrip/across.js";
 import { formatTimeTenths as fmt } from "../lib/utils.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const readMap = (path: string): PullMap => JSON.parse(readFileSync(path, "utf8")) as PullMap;
 
@@ -118,6 +119,8 @@ async function push(): Promise<void> {
   if (options.comp && options.comp !== map.comp) throw new Error(`--comp "${options.comp}" but the map was pulled from "${map.comp}"`);
 
   const { jwt, projectId } = await resolveProjectId(input);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
   const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   const { project, projectInfo } = await store.load(projectId, { share: true });
@@ -239,6 +242,8 @@ async function applyDraft(): Promise<void> {
   console.log(`Episode: ${ptr.dataToml}\n         ${rel(pair.draft)} → composition "${pair.name}"`);
 
   const { jwt, projectId } = await resolveProjectId(ptr.projectId);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
   const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   const { project, projectInfo } = await store.load(projectId, { share: true });

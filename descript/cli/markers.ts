@@ -28,6 +28,7 @@ import { parseArgs, resolveProjectId } from "./shared.js";
 import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMarkdown, markerTime } from "../lib/markers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 /** Published headings are Title Case and capped by the TOC preprocessor. */
 const MAX_HEADING_LEN = 51;
@@ -46,6 +47,8 @@ async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(positional[0]);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
   const store = new ProjectStore(jwt);
   const { project, projectInfo } = await store.load(projectId, { force, share: true });
 

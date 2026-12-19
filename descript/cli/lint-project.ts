@@ -54,6 +54,7 @@ import { dataTomlForProject } from "../lib/episode/pointers.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 async function main(): Promise<void> {
   const { positional, options } = parseArgs(process.argv.slice(2), ["rule", "sources", "composition", "draft", "transcript", "sequence"]);
@@ -79,6 +80,8 @@ async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(positional[0]);
+  // the return gate, before --fix writes: is the stored sequence text still ours? (cli/return-gate.ts)
+  if (fix) await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
 
   // Phase 1: check phase reads RAW server state (pre-clamp). We use
   // createBackup so resolveProject's in-place mutations don't hide the

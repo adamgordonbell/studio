@@ -12,6 +12,7 @@ import { parseArgs, resolveProjectId } from "./shared.js";
 import { computeCopyCompositionEdits } from "../lib/copy-composition-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
@@ -47,6 +48,8 @@ async function main(): Promise<void> {
 
   // 1-2. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(projectInput);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: false, force: force });
 
   // 3. Fetch project
   console.log("\n2. Fetching project...");

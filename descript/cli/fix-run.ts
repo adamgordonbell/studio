@@ -53,6 +53,7 @@ import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import { getOperation, loadEditDefaults, type OperationName } from "./edit-project.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
+import { episodeFiles, gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 /** The doc-only lint: how many findings, how many errors, and each regression rule's count. */
 function lintCounts(doc: DescriptDocument): CheckState["lint"] {
@@ -61,14 +62,6 @@ function lintCounts(doc: DescriptDocument): CheckState["lint"] {
   for (const issues of r.issuesByRule.values()) errors += issues.filter((i) => i.severity === "error").length;
   const watch = Object.fromEntries(REGRESSION_RULES.map((rule) => [rule, r.issuesByRule.get(rule)?.length ?? 0]));
   return { total: r.total, errors, watch };
-}
-
-/** The episode's files as text, for the in-memory chain check. */
-function episodeFiles(dataToml: string): ChainFiles {
-  const ptr = loadEpisodePointers(dataToml);
-  const transcript = ptr.sequenceTranscript && fs.existsSync(ptr.sequenceTranscript) ? fs.readFileSync(ptr.sequenceTranscript, "utf8") : undefined;
-  const comps = ptr.compositions.filter((c) => c.transcript === ptr.sequenceTranscript && fs.existsSync(c.draft)).map((c) => ({ name: c.name, draft: fs.readFileSync(c.draft, "utf8") }));
-  return { sequenceName: ptr.sequenceName, transcript, comps };
 }
 
 async function main() {
@@ -113,6 +106,8 @@ async function main() {
     /* not an episode: take it as a project */
   }
   const { jwt, projectId } = await resolveProjectId(projectRef);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
   dataToml ??= dataTomlForProject(projectId);
 
   const store = new ProjectStore(jwt);

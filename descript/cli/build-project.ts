@@ -83,6 +83,7 @@ import type { BuildCompositionStats, MatchDebugInfo, Tau, ResolvedProject } from
 import type { Edit } from "../lib/store/types.js";
 import { asTrackName, type TrackName } from "../lib/id-types.js";
 import type { ScriptSegment } from "../lib/script.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 /**
  * Resolve the loud-edge cut round-up (refine-loud-cuts) options from CLI flags.
@@ -472,6 +473,8 @@ async function main(): Promise<void> {
 
   // 1. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(input);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
   const retired = episode?.retired.find((r) => r.projectId === projectId);
   if (retired && !("allow-retired" in options)) {
     console.error(`\n${episode!.dataToml} lists this project as retired${retired.note ? ` (${retired.note})` : ""}.`);

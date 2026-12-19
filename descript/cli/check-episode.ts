@@ -16,6 +16,9 @@
  *   2. draft legal              every kept piece of the draft is a cut of the transcript
  *   3. draft in place           each piece sits near its neighbours, under its speaker
  *                               (both from `episode-format draft lint --check legal`)
+ *   0. return gate              the stored sequence text is our roll-up of the tracks, or
+ *                               the log says why not (lib/episode/return-gate.ts; --full
+ *                               compares even when the log says only we touched it)
  *   4. composition = draft      the composition plays every word the draft keeps
  *                               (lint comp-draft-missing), and nothing the draft does
  *                               not have (`descript pull` would change nothing; fillers
@@ -44,6 +47,8 @@ import { findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 import { compositionStage, describeStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
+import { returnLogState } from "../lib/episode/rollup-version.js";
+import { returnGateOn, type GateAction } from "../lib/episode/return-gate.js";
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const cwd = process.env.STUDIO_CWD ?? process.cwd();
@@ -113,6 +118,7 @@ async function main() {
   // ── on Descript: the sequence and the compositions ──
   const seqLink = "sequence = transcript";
   const compLink = (name: string) => `composition = draft (${name})`;
+  let gateRow: () => void = () => {};
   let seqRow: () => void = () => row("skip", seqLink, offline ? "--offline" : "no [descript.sequence] transcript in data.toml");
   const compRows = new Map<string, () => void>(ptr.compositions.map((c) => [c.name, () => row("skip", compLink(c.name), "--offline")]));
 
@@ -139,6 +145,15 @@ async function main() {
     }
     const compNames = new Set((doc.compositions ?? []).map((c) => c.name ?? "?"));
     const log = await fetchStageLog(jwt, projectId);
+    // the return gate's verdict, as an applying command would reach it (nothing is written here)
+    const gate = returnGateOn(resolveProject(structuredClone(doc)), returnLogState(log.commits, { partial: log.partial }), { full: options.full === "true" });
+    const GATE_ROW: Record<GateAction, Verdict> = { proceed: "ok", notice: "warn", reset: "warn", stop: "fail", alarm: "fail" };
+    const [gateHead, ...gateLines] = gate.verdict.message.split("\n");
+    const gateDetail =
+      gate.verdict.action === "proceed" ? (gate.comparison === "skipped" ? "no app or server change to the tracks or sequence since our last commit (not compared; --full compares)" : "the stored sequence text is our roll-up")
+      : gate.verdict.action === "reset" ? `${gateHead} The next command that applies changes does this first.`
+      : gateHead;
+    gateRow = () => row(GATE_ROW[gate.verdict.action], "return gate", gateDetail, gateLines);
     for (const c of ptr.compositions) {
       if (!compNames.has(c.name)) continue;
       const was = draftPathFor(projectId, c.name);
@@ -210,6 +225,7 @@ const fix = fixFor(c.name);
   }
 
   // ── report, in the order the work flows ──
+  gateRow();
   seqRow();
   for (const c of ptr.compositions) {
     draftChecks(c.draft, c.transcript, rel);

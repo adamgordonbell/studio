@@ -11,6 +11,7 @@ import { parseProjectId } from "../lib/descript-api.js";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 async function main(): Promise<void> {
   const { positional, options } = parseArgs(process.argv.slice(2), []);
@@ -34,6 +35,8 @@ async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(projectInput);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: false, force: force });
 
   console.log("\n2. Fetching project...");
   const store = new ProjectStore(jwt);

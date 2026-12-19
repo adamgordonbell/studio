@@ -37,7 +37,10 @@ import { sequenceLabel } from "../doc-helpers.js";
 import { computeResetWordEdits } from "../sequence-words.js";
 import { computeResetBreakEdits, sequenceBreakChanges } from "../sequence-breaks.js";
 import { ROLLUP_VERSION } from "../resolve-formatted-words.js";
-import type { ReturnLogState } from "./rollup-version.js";
+import { RETURN_GATE_OP, type ReturnLogState } from "./rollup-version.js";
+import { manualEntriesForEdits } from "../fst/record-edit.js";
+import { stampRun } from "../fst/run-check.js";
+import type { ActionEntry } from "../fst/resolved.js";
 
 /** One place the stored words differ from ours. */
 export interface DifferingPlace {
@@ -182,3 +185,13 @@ export function returnGateOn(
   if (verdict.action !== "reset" || comparison === "skipped") return { verdict, comparison };
   return { verdict, comparison, reset: returnGateReset(project, comparison) };
 }
+
+/** The reset's History rows: one run per step, each against the project as it stood before
+ *  it, as `descript edit reset-sequence-words,reset-sequence-breaks` records them. */
+export function returnGateRows(steps: ResetStep[]): ActionEntry[] {
+  return steps.flatMap((s) => stampRun(manualEntriesForEdits(s.pre, s.edits, { op: s.op }), s.pre));
+}
+
+/** The commit note's ops for the reset: its steps, then the gate's own word (which the reader
+ *  takes as "the text is ours again from here"). */
+export const returnGateNoteOps = (steps: ResetStep[]): string[] => [...new Set(steps.map((s) => s.op)), RETURN_GATE_OP];

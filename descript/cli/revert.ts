@@ -65,6 +65,7 @@ import { parseCommitNote } from "../lib/commit-note.js";
 import { dataTomlForProject, findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 // rows of one command are written together, after its save; two commands are a save apart
 const RUN_GAP_MS = 20 * 1000;
@@ -129,6 +130,8 @@ async function main() {
     /* not an episode: take it as a project */
   }
   const { jwt, projectId } = await resolveProjectId(projectRef);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
 
   const all = readResolved(projectId);
   const live = new Set(liveActions(all).map((e) => e.id));

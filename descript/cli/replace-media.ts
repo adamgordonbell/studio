@@ -51,6 +51,7 @@ import {
   type AudioLength,
 } from "../lib/audio/audio-length.js";
 import type { DescriptDocument, MediaRef, ResolvedTrack } from "../lib/types.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 function fmtDuration(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -115,6 +116,8 @@ async function main(): Promise<void> {
   const auth = await resolveProjectId(projectSelector);
   const projectId = auth.projectId;
   let jwt = auth.jwt;
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force: false });
 
   console.log("\n2. Fetching project...");
   const fetched = await fetchDocument(jwt, projectId);

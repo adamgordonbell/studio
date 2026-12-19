@@ -61,6 +61,7 @@ import {
   audioTaus,
   findComp,
 } from "../lib/comp-edits.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE =
   "Usage: descript edit-comp <project> --comp <name> <edits.json> [--expect <comp.json>] [--apply] [--force]\n" +
@@ -89,6 +90,8 @@ async function main(): Promise<void> {
   const range = parseRange(options.range);
 
   const { jwt, projectId } = await resolveProjectId(input);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: force });
   const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   // share: true — every step goes through applyEdits' immer path (replaceTau), so the diff on save

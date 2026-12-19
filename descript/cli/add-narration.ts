@@ -35,6 +35,7 @@ import { soleComposition } from "../lib/pick-comp.js";
 import { api, ensureFreshJwt, ApiError, downloadMediaArtifact } from "../lib/descript-api.js";
 import { narrationTaus, ensureAiVoice, findExistingOverdub, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
 import type { Tau } from "../lib/types.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE = "Usage: descript add-narration <project> --comp <name> [--voice <name|id>] [--model <tts model>] [--limit N] [--dry-run]";
 
@@ -133,6 +134,8 @@ async function main(): Promise<void> {
   const limit = options.limit ? Number(options.limit) : Infinity;
 
   const { jwt: jwt0, projectId } = await resolveProjectId(input);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt0, projectId, { ...gateFlags(), dryRun, force: false });
   let jwt = jwt0;
   const fresh = () => (jwt = ensureFreshJwt(jwt));
   const store = new ProjectStore(jwt);

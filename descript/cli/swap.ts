@@ -40,6 +40,7 @@ import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";
 import { formatTime } from "../lib/utils.js";
 import type { Edit } from "../lib/store/types.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE =
   'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--apply] [--force]';
@@ -78,6 +79,8 @@ async function main(): Promise<void> {
   console.log(`   anchor: ${line.anchor === undefined ? "none" : `{@${formatAnchor(line.anchor)}} (${formatTime(line.anchor)})`}`);
 
   const { jwt, projectId } = await resolveProjectId(input);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: force });
   const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   const { project, projectInfo } = await store.load(projectId, { force, share: true });

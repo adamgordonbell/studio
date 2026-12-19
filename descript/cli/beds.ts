@@ -62,6 +62,7 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE = "Usage: descript beds <project> --comp <name> (<plan.json> | --score <score.md> [--kit kit.json]) [--apply] [--force]";
 
@@ -145,6 +146,8 @@ async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: force });
   const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });

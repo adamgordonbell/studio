@@ -37,6 +37,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { fillVideoCardLayers, pickVideoScene } from "../lib/script-convert.js";
 import { resolveProjectId } from "./shared.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 interface VideoDims { width: number; height: number; framerateNumerator: number; framerateDenominator: number }
 
@@ -121,6 +122,8 @@ async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(opts.project);
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !!opts.dryRun, force: false });
   const store = new ProjectStore(jwt);
   console.log(`\n1. Fetching project${opts.dryRun ? " (read-only)" : ""}...`);
   const { project, projectInfo } = await store.load(projectId);

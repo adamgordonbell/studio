@@ -56,7 +56,8 @@ interface FstSnap { comp: string; scrollX: number; pxps: number; total: number; 
   laneSel: { lane: number; name?: string; ref?: string; s0: number; s1: number } | null }
 interface SrcSnap { w0: number; w1: number; sel: unknown;
   rect: { left: number; top: number; width: number; height: number };
-  lanes: { NT: number; names: string[]; cssH: number; rulerCss: number; cuts: number[]; laneCuts: number[][]; taus: [number, number][][] } }
+  lanes: { NT: number; names: string[]; cssH: number; rulerCss: number; cuts: number[]; laneCuts: number[][]; taus: [number, number][][];
+    silencePv?: { s0: number; s1: number }[] | null } }
 type FstWin = Window & typeof globalThis & {
   __fst(): FstSnap;
   __src(): SrcSnap;
@@ -587,6 +588,90 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     await expect
       .poll(async () => srcAmp(page, sel!.s0 + 0.1, sel!.s1 - 0.1), { timeout: SETTLE })
       .toBeLessThan(0.01);
+  });
+
+  test("lane silence: the range drawn under the selection is the range the silence applies (snapped to the track grid)", async ({
+    page,
+    request,
+  }) => {
+    const undoBefore = (await editState(request)).undo;
+    await page.evaluate(() => {
+      const st = (window as FstWin).__fst();
+      const c = document.querySelector("#fold") as HTMLCanvasElement;
+      const r = c.getBoundingClientRect();
+      const s = st.segs.find((x) => x.type === "kept" && x.w > 80)!;
+      const px = s.x + s.w / 2 - st.scrollX;
+      c.dispatchEvent(new MouseEvent("click", { clientX: r.left + px, clientY: r.top + 130, bubbles: true }));
+    });
+    await page.waitForFunction(() => {
+      const s = (window as FstWin).__src?.();
+      return s && s.lanes && s.lanes.NT > 0 && s.w1 > s.w0;
+    });
+    await page.evaluate(() => { const s = (window as FstWin).__src(); (window as FstWin).__srcFocusAt((s.w0 + s.w1) / 2, 40); });
+    await page.waitForTimeout(150);
+    // a 0.83s span on lane 0 inside one clip, clear of the cut lines, with ends off the 0.1 s
+    // grid so the snap has something to do wherever silence allows it
+    const tgt = await page.evaluate(() => {
+      const s = (window as FstWin).__src();
+      const span = s.w1 - s.w0;
+      const x = (t: number) => s.rect.left + ((t - s.w0) / span) * s.rect.width;
+      const laneCss = (s.lanes.cssH - s.lanes.rulerCss) / s.lanes.NT;
+      const cuts = (s.lanes.laneCuts && s.lanes.laneCuts[0]) || s.lanes.cuts || [];
+      const clear = (t: number) => (cuts as number[]).every((c: number) => Math.abs(t - c) > 0.3);
+      for (const [lo, hi] of (s.lanes.taus[0] || []) as [number, number][]) {
+        for (let t0 = Math.max(lo + 0.3, s.w0 + 0.2) + 0.037; t0 + 0.83 <= Math.min(hi - 0.3, s.w1 - 0.2); t0 += 0.4) {
+          if (clear(t0) && clear(t0 + 0.83)) return { x0: x(t0), x1: x(t0 + 0.83), y: s.rect.top + s.lanes.rulerCss + laneCss * 0.5 };
+        }
+      }
+      return null;
+    });
+    expect(tgt, "a lane-0 stretch clear of cut lines").not.toBeNull();
+    await page.mouse.move(tgt!.x0, tgt!.y);
+    await page.mouse.down();
+    await page.mouse.move(tgt!.x1, tgt!.y, { steps: 10 });
+    await page.mouse.up();
+
+    const sel = await page.evaluate(() => (window as FstWin).__fst().laneSel);
+    expect(sel, "marquee produced a lane selection").toBeTruthy();
+    const pv = await page.evaluate(() => (window as FstWin).__src().lanes.silencePv);
+    expect(pv && pv.length, "the lane drew a silence preview").toBeTruthy();
+    // the button says the previewed length; the hover says the range and why
+    const btn = page.locator("#selbar button", { hasText: "silence" });
+    const total = pv!.reduce((t, x) => t + x.s1 - x.s0, 0);
+    await expect(btn).toContainText(total.toFixed(2) + "s");
+    expect(await btn.getAttribute("title")).toMatch(/^silences .*0\.1 s track grid/);
+
+    // the document before and after, read through /doc like the client does
+    const ref = (sel as { trackRef?: string }).trackRef!;
+    const quiet = async (): Promise<[number, number][]> => {
+      const dd = (await (await request.get(`/doc?comp=${COMP}`)).json()) as { doc: DescriptDocument };
+      const track = resolveProject(dd.doc).tracks.find((t) => t.mediaRef.id === ref)!;
+      const out: [number, number][] = [];
+      let pos = 0;
+      for (const t of track.scene.timeline.superTau.taus) {
+        const a = t.audioSegment;
+        const d = (a?.duration ?? 0) / (a?.speed || 1);
+        if (!a?.mediaRefId && d > 0) {
+          const last = out[out.length - 1];
+          if (last && Math.abs(last[1] - pos) < 1e-9) last[1] = pos + d;
+          else out.push([pos, pos + d]);
+        }
+        pos += d;
+      }
+      return out;
+    };
+    const before = await quiet();
+    const silResp = page.waitForResponse((r) => r.url().includes("/edit/delete-range"));
+    await btn.click();
+    expect((await silResp).ok()).toBeTruthy();
+    await expect.poll(async () => (await editState(request)).undo, { timeout: SETTLE }).toBeGreaterThan(undoBefore);
+    const after = await quiet();
+    const added = after.filter(([a, b]) => !before.some(([x, y]) => Math.abs(x - a) < 1e-9 && Math.abs(y - b) < 1e-9));
+    expect(added.length).toBe(pv!.length);
+    added.forEach(([a, b], k) => {
+      expect(Math.abs(a - pv![k].s0), "previewed start = applied start").toBeLessThan(1e-6);
+      expect(Math.abs(b - pv![k].s1), "previewed end = applied end").toBeLessThan(1e-6);
+    });
   });
 
   // ── PREVIEW_MIX: pre-commit A/B audition (client Web Audio preview mixer) ──

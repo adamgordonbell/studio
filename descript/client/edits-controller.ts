@@ -48,7 +48,8 @@
 
 import { store, rowClipSpan, rowTrackSpan, type SegLike, type LintRowLike, type FindingRowLike } from "./store.js";
 import { canApplyOptimistically, optimisticSkipReason, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
-import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits } from "../lib/fst/edits.js";
+import { buildFstEdits, buildCompRangeDeleteEdits } from "../lib/fst/edits.js";
+import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
 import { invalidate as peaksInvalidate, type InvalidationLevel } from "./peaks.js";
 import { fmt } from "./util.js";
 import { asComp, type RefT, type SeqT } from "./time.js";
@@ -333,7 +334,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // Optimistic (B1): track-form delete-range (silence-range) is track-level — it silences a
     // sequence span on one lane, changing the sequence audio → the waveform refreshes on confirm.
     if(!SY.frozen && canApplyOptimistically("silence-range")){
-      optimisticEdit("silence-range",function(w){ return buildTrackRedactRangeEdits(w,{trackMediaRefId:params.ref,speaker:params.speaker,s0:params.s0,s1:params.s1}).edits; },
+      // trackSilenceEdits: the one builder call the lane's preview reads back (silence-preview.ts)
+      optimisticEdit("silence-range",function(w){ return trackSilenceEdits(w,{op:"silence-range",trackMediaRefId:params.ref,speaker:params.speaker,s0:params.s0,s1:params.s1}); },
         {op:"silence-range",trackMediaRefId:params.ref,speaker:params.speaker,s0:params.s0,s1:params.s1},
         "/edit/delete-range",params,okMsg,"silence failed"); return; }
     logSkip("silence-range");
@@ -357,7 +359,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // `ref` (the lane's track mediaRef id, frozen at gesture time) is the stable identity;
     // speaker is the display/fallback name (lint rows still send only the voice name).
     if(!SY.frozen && canApplyOptimistically("redact")){
-      optimisticEdit("redact",function(w){ return buildFstEdits(w,{op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1,seqCoord:coord==="sequence"}); },
+      // the cut-line drag (coord "sequence") builds through trackSilenceEdits, the call its preview reads back
+      optimisticEdit("redact",function(w){ return coord==="sequence" ? trackSilenceEdits(w,{op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1}) : buildFstEdits(w,{op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1,seqCoord:false}); },
         {op:"redact",trackMediaRefId:ref,speaker:speaker,s0:s0,s1:s1,seqCoord:coord==="sequence"},
         "/edit/redact",params,ok,"redact failed"); return; }
     logSkip("redact");

@@ -52,7 +52,7 @@ import { asComp, asSeq } from "../time.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
 import { enqueueFetch, clearFetchQueue, tileSec, tileSpan, zoomBucket, tileBins, tileKey, getTile, putTile, nearestTile,
   type EditorTileKind, type WaveTileKind, type TileMode, type WaveMode, type LabelsReply } from "../peaks.js";
-import { fmtR, fmtDur, niceStep, rangeIn } from "../util.js";
+import { fmt, fmtR, fmtDur, niceStep, rangeIn } from "../util.js";
 import { A } from "../dom.js";
 import { u } from "../mount.js";
 import type { SeqLabel } from "../../lib/labels.js";
@@ -60,7 +60,7 @@ import type { PeakBin, BlendBin } from "../../lib/audio/buffer-math.js";
 import type { TrackRefId } from "../../lib/id-types.js";
 
 /** the per-frame source-lane geometry updateSelBar reads (source-lane owns it; a getter is passed) */
-type LaneInfoLike = { NT: number; names: string[]; trackIds: TrackRefId[]; ref: string | null; cssH: number; rulerCss: number } | null;
+type LaneInfoLike = { NT: number; names: string[]; trackIds: TrackRefId[]; ref: string | null; cssH: number; rulerCss: number; silencePv?: { s0: number; s1: number }[] | null } | null;
 
 export interface FoldDeps {
   /** seek + play the comp transport at comp-time c (transport.startAt) — #fold click mid-play */
@@ -1051,7 +1051,11 @@ export function createFold(deps: FoldDeps): FoldWidget {
       const laneCss=li?(li.cssH-li.rulerCss)/li.NT:40;
       x=rect.left+((SEL.laneSel!.s0+SEL.laneSel!.s1)/2-IX.srcW0)/Math.max(1e-6,IX.srcW1-IX.srcW0)*rect.width;
       y=rect.top+(li?li.rulerCss:0)+SEL.laneSel!.lane*laneCss+4;
-      selbar.appendChild(selBtn("silence "+sp+" "+(SEL.laneSel!.s1-SEL.laneSel!.s0).toFixed(2)+"s","",()=>exec("sel.deleteOrSilence"))); }
+      // the button says what Silence will cut (the lane's snapped preview), the hover says why
+      const pv=li?.silencePv, cut=pv&&pv.length?pv.reduce((t,x)=>t+x.s1-x.s0,0):SEL.laneSel!.s1-SEL.laneSel!.s0;
+      const b=selBtn("silence "+sp+" "+cut.toFixed(2)+"s","",()=>exec("sel.deleteOrSilence"));
+      if(pv&&pv.length) b.title="silences "+pv.map((x)=>fmt(x.s0)+"–"+fmt(x.s1)).join(", ")+": each edge grows to the 0.1 s track grid where only silence lies, so the track's energy stays in step with its words";
+      selbar.appendChild(b); }
     selbar.appendChild(selBtn("✕","selx",clearSel));
     selbar.style.display="flex";
     const bw=selbar.offsetWidth||120;

@@ -55,9 +55,13 @@ import { coverageSlack } from "../../lib/label-coverage.js";
 import { A } from "../dom.js";
 import type { SeqLabel } from "../../lib/labels.js";
 import type { TrackRefId } from "../../lib/id-types.js";
+import { previewTrackSilence } from "../../lib/fst/silence-preview.js";
 
 /** The per-frame source-lane geometry cache drawSrc stashes for the drag handlers. */
-type LaneInfo = { NT: number; names: string[]; trackIds: TrackRefId[]; ref: string | null; cssH: number; rulerCss: number; cuts: number[]; laneCuts: number[][]; taus: number[][][] };
+type LaneInfo = { NT: number; names: string[]; trackIds: TrackRefId[]; ref: string | null; cssH: number; rulerCss: number; cuts: number[]; laneCuts: number[][]; taus: number[][][];
+  /** what the lane selection will ACTUALLY silence (sequence time), when it is on screen — the
+   *  selbar's button and the Playwright suite read it (silencePreview below) */
+  silencePv?: { s0: number; s1: number }[] | null };
 
 export interface SourceLaneDeps {
   /** source-panel status readout (transport.updateStatus) — drawSrc opens with it */
@@ -146,6 +150,19 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   const SOVERB = SOVER_CSS * DPR;
   const SRC_HANDLE_PX = 7;   // hit-radius (css px) for a source-lane clip edge
   const SRC_MIN = 0.03;      // smallest redact span we let an edge drag produce (seconds)
+
+  // What a silence gesture on a lane will ACTUALLY cut: each side grows to the 0.1 s track grid
+  // where only silence lies, and a sliver under a frame folds in (lib/track-grid.ts). Not
+  // re-derived here: lib/fst/silence-preview.ts runs the same builder the edit runs and reads
+  // back where its spacers land. Memoised on the gesture + the doc seq, so a drag frame only
+  // recomputes when the gesture moved. Null when the edit would refuse (the plain gesture shows).
+  const pv: { key: string; spans: { s0: number; s1: number }[] | null } = { key: "", spans: null };
+  function silencePreview(op: "silence-range" | "redact", ref: TrackRefId | undefined, name: string | undefined, s0: number, s1: number){
+    const doc=store.state.doc; if(!doc.resolved||!(s1>s0)) return null;
+    const key=op+"|"+(ref??"")+"|"+(name??"")+"|"+s0+"|"+s1+"|"+doc.seq;
+    if(key!==pv.key){ const sp=previewTrackSilence(doc.resolved,{op,trackMediaRefId:ref,speaker:name,s0,s1});
+      pv.key=key; pv.spans=sp?sp.filter((x)=>!ref||x.trackMediaRefId===ref).map((x)=>({s0:x.s0,s1:x.s1})):null; }
+    return pv.spans; }
 
   /** How each gap kind (derive.ts GapKind) is drawn, and whether it carries edit affordances.
    *  `editable: false` is the whole lock: no reveal, no ✕, and srcEdgeInfo refuses to widen a
@@ -578,7 +595,11 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     // comes back). Orange/blue + hatch reads without colour.
     if(EDIT&&IX.srcEdge&&IX.srcEdge.lane<NT){ const orig=IX.srcEdge.cut;
       const intoGap=(IX.srcEdge.gapDir>0&&IX.srcEdge.pos>orig+1e-6)||(IX.srcEdge.gapDir<0&&IX.srcEdge.pos<orig-1e-6);
-      const a=sx(Math.min(orig,IX.srcEdge.pos)), b=sx(Math.max(orig,IX.srcEdge.pos)); const ly0=SRB+IX.srcEdge.lane*bandH;
+      // a silence draws what the edit will cut (snapped), a dashed tick where the pointer is
+      const raw0=Math.min(orig,IX.srcEdge.pos), raw1=Math.max(orig,IX.srcEdge.pos);
+      const sp=intoGap?null:silencePreview("redact",trackIds[IX.srcEdge.lane],names[IX.srcEdge.lane],raw0,raw1);
+      const cut0=sp?Math.min(...sp.map((x)=>x.s0)):raw0, cut1=sp?Math.max(...sp.map((x)=>x.s1)):raw1;
+      const a=sx(cut0), b=sx(cut1); const ly0=SRB+IX.srcEdge.lane*bandH;
       const fill=intoGap?"rgba(70,140,230,0.28)":"rgba(255,150,40,0.28)";
       const hatch=intoGap?"rgba(150,200,255,0.6)":"rgba(255,200,120,0.55)";
       const edge=intoGap?"#4a8de0":"#ff9628", lab=intoGap?"#7fb0ff":"#ffb24e";
@@ -587,7 +608,9 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       ctx.strokeStyle=hatch; ctx.lineWidth=1.5;
       for(let hx=a-bandH;hx<b+bandH;hx+=9){ ctx.beginPath(); ctx.moveTo(hx,ly0+bandH-26); ctx.lineTo(hx+bandH-30,ly0+4); ctx.stroke(); } ctx.restore();
       ctx.strokeStyle=edge; ctx.lineWidth=2; ctx.strokeRect(a,ly0+4,Math.max(2,b-a),bandH-30);
-      const span=Math.abs(orig-IX.srcEdge.pos);
+      for(const [r,c] of [[raw0,cut0],[raw1,cut1]]){ if(Math.abs(r-c)<1e-3) continue;
+        ctx.strokeStyle=edge; ctx.lineWidth=1; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(sx(r),ly0+4); ctx.lineTo(sx(r),ly0+bandH-26); ctx.stroke(); ctx.setLineDash([]); }
+      const span=sp?sp.reduce((t,x)=>t+x.s1-x.s0,0):Math.abs(orig-IX.srcEdge.pos);
       ctx.fillStyle=lab; ctx.font="16px -apple-system,sans-serif"; ctx.textAlign="left";
       ctx.fillText((intoGap?"restore ":"silence ")+(names[IX.srcEdge.lane]||("track "+IX.srcEdge.lane))+" · "+span.toFixed(2)+"s", a+6, ly0+22); }
     // lane marquee selection band + fine-tune handles (blue, like the fold-lane marquee)
@@ -598,6 +621,11 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       for(const X of [a,b]){ ctx.fillStyle="#7fb0ff"; ctx.fillRect(X-4,ly0+4,8,7); ctx.fillRect(X-4,ly0+bandH-33,8,7); }
       ctx.fillStyle="#7fb0ff"; ctx.font="16px -apple-system,sans-serif"; ctx.textAlign="left";
       ctx.fillText((SEL.laneSel.s1-SEL.laneSel.s0).toFixed(2)+"s selected", a+6, ly0+22);
+      // what Silence will actually cut: an orange bar with end ticks under the selection
+      const sp=silencePreview("silence-range",SEL.laneSel.trackRef??undefined,SEL.laneSel.name,SEL.laneSel.s0,SEL.laneSel.s1);
+      ux.laneInfo.silencePv=sp;
+      if(sp) for(const x of sp){ const p=sx(Math.max(w0,x.s0)), q=sx(Math.min(w1,x.s1)), y=ly0+bandH-31;
+        ctx.fillStyle="#ff9628"; ctx.fillRect(p,y,Math.max(2,q-p),4); ctx.fillRect(p,y-5,2,9); ctx.fillRect(q-2,y-5,2,9); }
       updateSelBar(); }
   }
 

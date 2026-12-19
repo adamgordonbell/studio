@@ -34,7 +34,7 @@ The run never does a full rebuild. An op whose batch re-merges the sequence beyo
 | `undoExact` | `proven`: a named test applies the fix to the fixture, undoes it the way `revert` does, and gets the clips (to the bit), the stored sequence text and every composition's text back. `unproven`: nobody has shown that. `none`: there is no undo. |
 | `auto` | May run without `--allow-unproven`. Only `proven` rows may be `auto`. |
 
-Today the automatic ops are the three **track silences**: `remove-continuers`, `silence-fillers` and `redact-bleeds`. Each is proven by `test/revert-exact.test.ts`, `test/undo-keeps-stored-breaks.test.ts` and `test/editor-undo-exact.test.ts`. The tests drive the redact batch builder, which `silence-fillers` and `redact-bleeds` use directly. `remove-continuers` has its own builder that makes the same edit shape, and its proof is the live one.
+No track silence is automatic. `remove-continuers`, `silence-fillers` and `redact-bleeds` come back exact in the cases `test/revert-exact.test.ts`, `test/undo-keeps-stored-breaks.test.ts` and `test/editor-undo-exact.test.ts` drive, but `test/undo-continuers-exact.test.ts` finds a case they do not: when the silence takes a word whose track text ends in a paragraph break that the stored sequence text lacks, the undo writes that break into the stored text. The self-check catches it.
 
 `remove-fillers` (composition cuts) is measured but not proven. `test/undo-comp-cut-exact.test.ts` shows its undo brings back every word and text layer but leaves each cut clip in flush pieces (an `it.fails` case). Every other op is `unproven` or `none`. Any `unproven` op can still be run by name with `fix-run --allow-unproven <op>`, and the output marks it "undo NOT guaranteed".
 

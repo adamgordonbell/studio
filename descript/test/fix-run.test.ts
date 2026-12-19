@@ -17,7 +17,8 @@ const clean = (errors = 0): CheckState => ({ links: [{ link: "sequence = transcr
 
 describe("planFixRun: what may run, in what order", () => {
   it("takes the table's order, refuses unproven ops unless named, never a lint fix", () => {
-    const { order, refused } = planFixRun(["redact-bleeds", "remove-continuers", "remove-fillers", "lint:seq-stored-vs-rebuilt", "nope"]);
+    const named = ["redact-bleeds", "remove-continuers"];
+    const { order, refused } = planFixRun([...named, "remove-fillers", "lint:seq-stored-vs-rebuilt", "nope"], named);
     expect(order.map((o) => o.name)).toEqual(["remove-continuers", "redact-bleeds"]);
     expect(refused.map((r) => r.op)).toEqual(["remove-fillers", "lint:seq-stored-vs-rebuilt", "nope"]);
     expect(refused[0].why).toContain("--allow-unproven remove-fillers");
@@ -50,6 +51,7 @@ describe("a fix run whose second fix type makes the check worse", () => {
     const committed: string[] = [];
     const res = await runFixes(p0, {
       ops: ["redact-bleeds", "remove-continuers"],
+      allowUnproven: ["redact-bleeds", "remove-continuers"],
       checker,
       apply: async (op, p) => {
         await tick();

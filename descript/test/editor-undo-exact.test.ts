@@ -11,12 +11,12 @@
 import { describe, it, expect } from "vitest";
 import { freshProject } from "./fst-commit-fuzz-util.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { buildTrackRedactRangeEdits } from "../lib/fst/edits.js";
+import { buildFstEdits, buildTrackRedactRangeEdits } from "../lib/fst/edits.js";
 import { attachSourceAnchors, computeAppliedLanes } from "../lib/fst/action-log.js";
 import { buildActionRow, newestRedoable, newestUndoable, type ActionEntry } from "../lib/fst/resolved.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { computeRevert } from "../lib/fst/revert.js";
-import { asSeq } from "../lib/clock-types.js";
+import { asSeq, asTrack } from "../lib/clock-types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 
@@ -71,6 +71,32 @@ function dragInClip(p: ResolvedProject, ti: number, k: number, from = 0.3, to = 
   const c = long[k];
   expect(c).toBeDefined();
   return { trackMediaRefId: track.mediaRef.id, s0: asSeq(c.s + (c.e - c.s) * from), s1: asSeq(c.s + (c.e - c.s) * to) };
+}
+
+/** A redact (the editor's one-clip redact, in recording time) whose start lands INSIDE a word:
+ *  on a 0.1 s grid point of its clip between the word's start and its middle, so the word is
+ *  silenced (most of it lies inside) though it starts a hair before the cut, as a drag snapped
+ *  outward leaves it. The silence ends after the word two on, mid-sentence; with `breakAfter`,
+ *  at a word that ends a paragraph inside the clip. The drags above all start in a gap. */
+function straddlingRedact(p: ResolvedProject, breakAfter: boolean) {
+  for (const track of p.tracks) {
+    for (const tau of track.scene.timeline.superTau.taus) {
+      const a = tau.audioSegment;
+      if (!a?.mediaRefId) continue;
+      const lo = a.offset;
+      const ws = track.formattedWords.filter((w) => w.startTime >= lo && w.endTime <= lo + a.duration);
+      for (let i = 1; i + 3 < ws.length; i++) {
+        const w = ws[i];
+        const last = ws[i + 2];
+        const g = lo + Math.ceil((w.startTime - lo) * 10 + 1e-6) / 10;
+        if (!(g > w.startTime + 0.005 && g < (w.startTime + w.endTime) / 2 - 0.005 && ws[i - 1].endTime < g)) continue;
+        if (ws[i].trailing !== " " || ws[i + 1].trailing !== " " || last.trailing.includes("\n") !== breakAfter) continue;
+        if (ws[i + 3].startTime <= last.endTime) continue;
+        return { trackMediaRefId: track.mediaRef.id, s0: g, s1: last.endTime, first: w, last, clipText: tau.text.string };
+      }
+    }
+  }
+  throw new Error("no such word in the fixture");
 }
 
 describe("the editor's undo of a track silence is exact", () => {
@@ -168,5 +194,44 @@ describe("the editor's undo of a track silence is exact", () => {
     const plain = computeRevert(p2, redoRow);
     const ed = computeEditorRevert(p2, redoRow, log);
     expect(ed).toStrictEqual(plain.ok ? { ok: true, edits: plain.edits, laneEdits: plain.edits } : plain);
+  }, 120_000);
+  it("a silence starting a hair inside a word: ⌘Z gives the clip its text back, no break where it was cut", () => {
+    const p0 = start();
+    const log: ActionEntry[] = [];
+    const r = straddlingRedact(p0, false);
+    expect(r.clipText).toContain(`${r.first.formatted} `); // the cut point is mid-sentence
+    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", trackMediaRefId: r.trackMediaRefId as never, s0: asTrack(r.s0), s1: asTrack(r.s1) }), "redact");
+    // the straddling word is the silence's: the row records it, as the split carved it out
+    const lane = log[0].applied!.find((l) => l.kind === "silence")!;
+    expect(lane.text![0].startsWith(`${r.first.formatted} `)).toBe(true);
+    const p2 = step(p1, log, "undo");
+    expect(clips(p2)).toStrictEqual(clips(p0));
+    expect(seqText(p2)).toStrictEqual(seqText(p0));
+  }, 120_000);
+
+  it("a row recorded without the straddling word (the old rule) still undoes without a break", () => {
+    const p0 = start();
+    const log: ActionEntry[] = [];
+    const r = straddlingRedact(p0, false);
+    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", trackMediaRefId: r.trackMediaRefId as never, s0: asTrack(r.s0), s1: asTrack(r.s1) }), "redact");
+    const lane = log[0].applied!.find((l) => l.kind === "silence")!;
+    lane.text = [lane.text![0].slice(`${r.first.formatted} `.length)];
+    const p2 = step(p1, log, "undo");
+    // the clips come back; the words the row did not record come back bare (no punctuation),
+    // but no paragraph break is made up where the silence was
+    const geometry = (p: ResolvedProject) => clips(p).map((t) => t.map((c) => c.slice(0, 4)));
+    expect(geometry(p2)).toStrictEqual(geometry(p0));
+    const breaks = (p: ResolvedProject) => clips(p).map((t) => t.map((c) => String(c[4]).split("\n").length));
+    expect(breaks(p2)).toStrictEqual(breaks(p0));
+  }, 120_000);
+
+  it("a real paragraph break at the end of the silenced words survives the undo", () => {
+    const p0 = start();
+    const log: ActionEntry[] = [];
+    const r = straddlingRedact(p0, true);
+    expect(r.clipText).toContain(`${r.last.formatted}\n`);
+    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", trackMediaRefId: r.trackMediaRefId as never, s0: asTrack(r.s0), s1: asTrack(r.s1) }), "redact");
+    const p2 = step(p1, log, "undo");
+    expect(clips(p2)).toStrictEqual(clips(p0));
   }, 120_000);
 });

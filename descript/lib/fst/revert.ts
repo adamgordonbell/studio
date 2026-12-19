@@ -678,12 +678,18 @@ function revertSilenceLane(
     const k = lane.bands.findIndex(([x0, x1]) => x0 >= b0 - MIN_TRIM_DUR && x1 <= b1 + MIN_TRIM_DUR);
     return k >= 0 ? lane.text?.[k] : undefined;
   };
-  const textFor = (b0: number, b1: number): string | undefined => {
+  // With no usable record, the bare words end the way the recorded text ended (what followed
+  // its last word on the track), else, as a split carves (carveMediaText), with "\n" only when
+  // the piece ends where its clip did: a restored piece with more of the recording flush after
+  // it sits mid-clip, and the undo's re-join keeps whatever this piece ends with. Rows recorded
+  // by the old start-time rule miss a word straddling a snapped edge and land here.
+  const textFor = (b0: number, b1: number, endsClip: boolean): string | undefined => {
     const words = activeWordsInRange(alignment, b0, b1);
     if (words.length === 0) return undefined;
     const was = recorded(b0, b1);
     if (was && norm(was) === norm(words.map((w) => w.word).join(" "))) return was;
-    return words.map((w) => w.word).join(" ") + "\n";
+    const tail = was?.match(/\s+$/)?.[0] ?? (endsClip ? "\n" : " ");
+    return words.map((w) => w.word).join(" ") + tail;
   };
 
   // Audio piece params from a same-ref neighbour (the redact split preserved them).
@@ -700,6 +706,16 @@ function revertSilenceLane(
   for (const { sp, bands } of bySpacer.values()) {
     const [sL, sR] = sp.src!;
     const { gain, speed } = neighbourAudio(sp.tau);
+    // Does the recording carry on after this silenced gap (the next clip of the same recording
+    // starts where the gap's silence ends)? Then a piece ending at sR is mid-clip.
+    let gapEnd = sR as number;
+    let flushAfter = false;
+    for (const t of taus.slice(taus.indexOf(sp.tau) + 1)) {
+      const a = t.audioSegment;
+      if (a && !a.mediaRefId) { gapEnd += a.duration ?? 0; continue; }
+      flushAfter = a?.mediaRefId === lane.refId && a.offset != null && Math.abs(a.offset - gapEnd) <= EPS;
+      break;
+    }
     const audio = (off: number, dur: number): TauSpec => ({
       mediaRefId: lane.refId,
       offset: off,
@@ -707,7 +723,7 @@ function revertSilenceLane(
       gain,
       speed,
       suppressAutoMerge: true,
-      text: textFor(off, off + dur),
+      text: textFor(off, off + dur, off + dur >= sR - EPS && !flushAfter),
     });
     const spacer = (dur: number): TauSpec => ({ mediaRefId: undefined, offset: 0, duration: dur, gain: 0, suppressAutoMerge: true });
     // Walk the spacer's source range emitting kept-silent/restored pieces. A sliver of

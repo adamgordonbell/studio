@@ -18,6 +18,7 @@ import { spanClockOfRule } from "../lint/finding-span.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { compClipWordsOrStandIn } from "../comp-words.js";
+import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
 import type { Seg } from "../coordinate-clock.js";
@@ -249,7 +250,12 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
           removedLane.host = { offset: a.offset, duration: a.duration };
           const trackWords = project.tracks.find((t) => t.mediaRef.id === a.mediaRefId)?.formattedWords ?? [];
           const words = compClipWordsOrStandIn(loc.tau, trackWords);
-          removedLane.text = removedSig.map(([b0, b1]) => words.filter((w) => w.startTime >= b0 - EPS && w.startTime < b1 - EPS).map((w) => w.formatted + w.trailing).join(""));
+          // The band's words by the rule the split itself carves by (sliceFormattedWords: a word
+          // straddling an edge goes to the side holding most of it), which is the rule the undo
+          // checks this text against. A start-time rule left out a word that began a hair before
+          // a snapped edge; the undo then found other words than recorded, fell back to the bare
+          // words ending in "\n", and the re-joined clip kept that break mid-sentence.
+          removedLane.text = removedSig.map(([b0, b1]) => sliceFormattedWords(words, b0, b1 - b0).map((w) => w.formatted + w.trailing).join(""));
         }
         out.push(removedLane);
       }

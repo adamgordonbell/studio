@@ -113,9 +113,21 @@ describe("computeRevert — redact (silence lanes)", () => {
     // full-gap revert: the whole spacer becomes the displaced audio
     expect(rts[0].newTaus.map((n) => [n.mediaRefId ?? "spacer", n.offset, n.duration])).toEqual([["A", 40, 1.5]]);
     // ...carrying the redacted word's text from the RAW alignment (explicit — the
-    // pre-edit formattedWords can't carve it back)
-    expect((rts[0].newTaus[0] as { text?: string }).text).toBe("um\n");
+    // pre-edit formattedWords can't carve it back). The recording carries on flush after it
+    // (t2 starts at 41.5), so the piece is mid-clip and does not end the paragraph: the undo's
+    // re-join keeps whatever it ends with.
+    expect((rts[0].newTaus[0] as { text?: string }).text).toBe("um ");
     expect(plan.edits.filter((e) => e.type === "rebuildSequenceAlignment")).toHaveLength(1);
+  });
+
+  it("a restored piece where its clip ended ends the paragraph, as a split carves it", () => {
+    // post-redact scene: [audio 0–40][spacer 1.5s], nothing of the recording after it
+    const p = fakeProject([tau("t1", "A", 0, 40), tau("sp", undefined, 0, 1.5, 0)]);
+    const plan = computeRevert(p, entry());
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const rts = plan.edits.filter((e) => e.type === "replaceTau") as RT[];
+    expect((rts[0].newTaus[0] as { text?: string }).text).toBe("um\n");
   });
 
   it("round-trips: revert of a real redact batch restores the original taus", () => {

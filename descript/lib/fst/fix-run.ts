@@ -21,22 +21,29 @@
  *             this op's change back, so nothing after it should lean on it either.
  *
  * WORSE, precisely: a chain link that held now fails or cannot be checked; a link has more
- * places that differ; or the doc-only lint reports more error-severity findings
- * (lib/episode/chain-check.ts `chainWorse`, and `checkWorse` here). Lint warnings are counted
- * and reported but do not decide: a fix is expected to move them.
+ * places that differ; following the edit into the episode's files would be refused (`sync` or
+ * `pull` would write nothing: the link cannot be brought back in step); the doc-only lint
+ * reports more error-severity findings; or a rule in REGRESSION_RULES (fix-ops.ts) reports
+ * more findings (lib/episode/chain-check.ts `chainWorse`, and `checkWorse` here). Other lint
+ * warnings are counted and reported but do not decide: a fix is expected to move them.
  */
 
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import type { ActionEntry } from "./resolved.js";
-import { FIX_OPS, fixOp, rewritesStoredText, type FixOp } from "./fix-ops.js";
-import { selfCheckRun, stampRun, textPrints, type SelfCheck } from "./run-check.js";
+import { FIX_OPS, REGRESSION_RULES, fixOp, rewritesStoredText, type FixOp } from "./fix-ops.js";
+import { describeSelfCheck, selfCheckRun, stampRun, textPrints, type SelfCheck } from "./run-check.js";
 import { undoRows } from "./undo-rows.js";
 import { chainWorse, type Link } from "../episode/chain-check.js";
 
 export interface CheckState {
   links: Link[];
-  lint: { total: number; errors: number };
+  /** doc-only lint: findings, errors, and the count of each REGRESSION_RULES rule */
+  lint: { total: number; errors: number; watch?: Record<string, number> };
+  /** what following the edit into the episode's files would refuse (`descript sync` /
+   *  `descript pull`, simulated: chain-check.ts `followFilesChecked`); empty when they would
+   *  go through */
+  follow?: string[];
 }
 
 /** How a document is judged. `evaluate(p, from)` judges `p` against the episode's files as
@@ -65,7 +72,10 @@ export interface FixRunOptions {
   commit?: (op: FixOp, project: ResolvedProject, rows: ActionEntry[]) => Promise<ResolvedProject>;
 }
 
-export type StepVerdict = "applied" | "undone" | "nothing" | "skipped" | "failed";
+/** applied: kept · undone: made it worse, taken back · nothing: no change · refused: not run,
+ *  or run and not kept for a reason other than "worse" (said in `why`) · failed: its undo did
+ *  not give the document back, and the run stopped */
+export type StepVerdict = "applied" | "undone" | "nothing" | "refused" | "failed";
 
 export interface FixRunStep {
   op: string;
@@ -95,7 +105,11 @@ export function planFixRun(ops: string[], allowUnproven: string[] = []): { order
   for (const name of ops) {
     const op = fixOp(name);
     if (!op) refused.push({ op: name, why: `not a fix type (lib/fst/fix-ops.ts lists them: ${FIX_OPS.filter((o) => o.source === "edit").map((o) => o.name).join(", ")})` });
-    else if (op.source !== "edit") refused.push({ op: name, why: "a lint fix: run `descript lint --fix --rule` for it (its rows are recorded as lint-fix, so it cannot be undone by type)" });
+    else if (op.source !== "edit")
+      refused.push({
+        op: name,
+        why: `a lint fix: run \`descript lint --fix --rule ${name.replace(/^lint:/, "")}\` for it (${op.history === "none" ? "it records no History row, so it cannot be undone at all" : "its rows are recorded under lint-fix, with every other rule's, so it cannot be undone by type"})`,
+      });
     else if (rewritesStoredText(op)) refused.push({ op: name, why: `rewrites the stored sequence text (rebuild ${op.rebuild}): never in a run` });
     else if (!op.auto && !allowUnproven.includes(name)) {
       refused.push({ op: name, why: `not automatic: its undo is ${op.undoExact === "none" ? "impossible" : "not proven exact"}${op.undoExact === "unproven" ? `; pass --allow-unproven ${name} to run it anyway` : ""}` });
@@ -106,10 +120,16 @@ export function planFixRun(ops: string[], allowUnproven: string[] = []): { order
   return { order: FIX_OPS.filter((o) => asked.has(o.name) && !bad.has(o.name)), refused };
 }
 
-/** Is `after` worse than `before`: the chain (chainWorse) or more lint errors. Empty = not worse. */
+/** Is `after` worse than `before`: the chain (chainWorse), following it into the files would
+ *  be refused, more lint errors, or more findings of a REGRESSION_RULES rule. Empty = not worse. */
 export function checkWorse(before: CheckState, after: CheckState): string[] {
   const why = chainWorse(before.links, after.links);
+  for (const r of after.follow ?? []) why.push(`a link could not be brought back in step: ${r}`);
   if (after.lint.errors > before.lint.errors) why.push(`lint errors: ${before.lint.errors} → ${after.lint.errors}`);
+  for (const rule of REGRESSION_RULES) {
+    const [b, a] = [before.lint.watch?.[rule] ?? 0, after.lint.watch?.[rule] ?? 0];
+    if (a > b) why.push(`${rule}: ${b} → ${a}`);
+  }
   return why;
 }
 
@@ -117,7 +137,7 @@ const fullRebuild = (edits: Edit[] | undefined): boolean => (edits ?? []).some((
 
 export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Promise<FixRunResult> {
   const { order, refused } = planFixRun(opts.ops, opts.allowUnproven);
-  const steps: FixRunStep[] = refused.map((r) => ({ op: r.op, verdict: "skipped", rows: 0, why: r.why }));
+  const steps: FixRunStep[] = refused.map((r) => ({ op: r.op, verdict: "refused", rows: 0, why: r.why }));
   let cur = start;
   let before = opts.checker.evaluate(cur);
   for (const op of order) {
@@ -126,12 +146,12 @@ export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Pro
     steps.push(step);
     const r = await opts.apply(op, cur);
     if (fullRebuild(r.edits)) {
-      Object.assign(step, { verdict: "skipped", why: "its batch re-merges the sequence beyond its own spans: refused mid-run" });
+      Object.assign(step, { verdict: "refused", why: "its batch re-merges the sequence beyond its own spans: refused mid-run" });
       continue;
     }
     if (r.rows.length === 0) {
       const changed = JSON.stringify(textPrints(r.project)) !== JSON.stringify(textPrints(cur));
-      Object.assign(step, changed ? { verdict: "skipped", why: "changed the document but recorded nothing to undo it with" } : { verdict: "nothing" });
+      Object.assign(step, changed ? { verdict: "refused", why: "changed the document but recorded nothing to undo it with: not kept" } : { verdict: "nothing" });
       continue;
     }
     const rows = stampRun(r.rows, cur);
@@ -165,4 +185,40 @@ export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Pro
     step.after = opts.checker.evaluate(u.project, cur);
   }
   return { project: cur, steps };
+}
+
+// ─── the report ──────────────────────────────────────────────────────────────
+
+/** Exit codes of `descript fix-run`: 0 every op asked for was kept (or had nothing to do);
+ *  3 some op was undone (it made the episode worse) or refused; 1 the run stopped (an undo
+ *  failed); 2 a usage error. */
+export const FIX_RUN_EXIT = { kept: 0, stopped: 1, usage: 2, notAllKept: 3 } as const;
+
+export function fixRunExitCode(res: Pick<FixRunResult, "steps" | "stopped">): number {
+  if (res.stopped || res.steps.some((s) => s.verdict === "failed")) return FIX_RUN_EXIT.stopped;
+  if (res.steps.some((s) => s.verdict === "undone" || s.verdict === "refused")) return FIX_RUN_EXIT.notAllKept;
+  return FIX_RUN_EXIT.kept;
+}
+
+const linkLine = (s: CheckState | undefined): string =>
+  s ? `${s.links.filter((l) => l.verdict === "fail").length} failing${s.links.some((l) => l.failing) ? ` (${s.links.reduce((n, l) => n + l.failing, 0)} places)` : ""}` : "-";
+const arrow = (a: number | undefined, b: number | undefined) => (a === undefined || b === undefined ? "-" : a === b ? `${a}` : `${a} → ${b}`);
+
+/** The run's table: one line per op, then what each verdict rests on. */
+export function fixRunTable(steps: FixRunStep[]): string[] {
+  const head = ["op".padEnd(20), "verdict".padEnd(8), "rows".padStart(5), "  chain before".padEnd(24), "chain after".padEnd(22), "follow".padEnd(9), "lint errors".padEnd(12), ...REGRESSION_RULES];
+  const out = [head.join(" ")];
+  const pad = "".padEnd(20);
+  for (const s of steps) {
+    const follow = !s.after ? "-" : s.after.follow?.length ? "REFUSED" : "ok";
+    const watch = REGRESSION_RULES.map((r) => arrow(s.before?.lint.watch?.[r], s.after?.lint.watch?.[r]).padEnd(r.length));
+    out.push(
+      [s.op.padEnd(20), s.verdict.padEnd(8), String(s.rows).padStart(5), `  ${linkLine(s.before)}`.padEnd(24), linkLine(s.after).padEnd(22), follow.padEnd(9), arrow(s.before?.lint.errors, s.after?.lint.errors).padEnd(12), ...watch].join(" "),
+    );
+    if (s.unproven && s.verdict !== "refused") out.push(`${pad} undo NOT guaranteed exact (run with --allow-unproven)`);
+    if (s.why) out.push(`${pad} ${s.verdict === "undone" || s.verdict === "failed" ? "made it worse: " : s.verdict === "refused" ? "refused: " : ""}${s.why}`);
+    for (const r of s.verdict === "undone" ? [] : (s.after?.follow ?? [])) out.push(`${pad} follow: ${r}`);
+    if (s.selfCheck) out.push(`${pad} ${describeSelfCheck(s.selfCheck).split("\n").join(`\n${pad} `)}`);
+  }
+  return out;
 }

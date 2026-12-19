@@ -129,30 +129,56 @@ export function selfCheckRun(project: ResolvedProject, log: ActionEntry[], runId
   if (rows.some((r) => r.id && liveIds.has(r.id))) return { status: "skipped", why: "the run is not wholly undone" };
   if (opts.barrier) return { status: "skipped", why: `not exact past ${opts.barrier}` };
   // Later work still in effect: forward rows after the run's first row that nothing undid,
-  // and undos of rows from before the run (those change the document too).
+  // and undos of rows from before the run (those change the document too). A later run that
+  // has itself been wholly undone is not in effect: its rows are dead, and its undo's rows
+  // (reverting rows after this run's first) cancel with it, however they were recorded.
   const first = log.indexOf(rows[0]);
   const byId = new Map(log.filter((e) => e.id).map((e) => [e.id!, e]));
   const runIds = new Set(rows.map((r) => r.id));
   const later = live.filter((e) => {
     if (log.indexOf(e) <= first || runIds.has(e.id)) return false;
     if (!e.reverts) return true;
-    if (runIds.has(e.reverts)) return false; // this run's own undo
     const target = byId.get(e.reverts);
-    return !target || log.indexOf(target) < first; // an undo of a row after the run nets out with it
+    if (!target) return true; // an undo of a row the log no longer holds: cannot tell
+    if (runIds.has(target.id)) return false; // this run's own undo
+    // an undo (or redo) of later work nets out with it; an undo of a row from before the run
+    // changed the document since the fingerprint
+    return log.indexOf(target) < first;
   });
   // A row whose every lane is on a composition touched only those compositions. Anything else
   // (a track, the sequence, a stored inverse, no lanes) may have touched everything.
   const compsTouched = new Set<string>();
-  for (const e of later) {
+  const wide = later.filter((e) => {
     const lanes = e.applied ?? [];
-    if (lanes.length === 0 || e.inverse || e.spread || e.spreadRedo || lanes.some((l) => !l.comp)) {
-      return { status: "skipped", why: `${later.length} later edit(s) still in effect, ${e.op} among them, touch the tracks or the sequence` };
-    }
-    for (const l of lanes) compsTouched.add(l.comp!);
-  }
+    return lanes.length === 0 || e.inverse || e.spread || e.spreadRedo || lanes.some((l) => !l.comp);
+  });
+  if (wide.length) return { status: "skipped", why: `${describeLater(later, byId)}, on the tracks or the sequence` };
+  for (const e of later) for (const l of e.applied ?? []) compsTouched.add(l.comp!);
   const keep = new Set(Object.keys(pre.comps).filter((c) => !compsTouched.has(c)));
   const { differs, checked } = differences(pre, textPrints(project), { tracks: true, seq: true, comps: later.length ? keep : "all" });
   return differs.length ? { status: "mismatch", differs, checked } : { status: "ok", checked };
+}
+
+/** Later work still in effect, said as runs: "a later run (redact-bleeds, 5 rows) is still
+ *  applied", "2 later runs (…; …) are still applied", "a later undo (of redact-bleeds, 3 rows)
+ *  is still applied". Rows without a run id are grouped by op. */
+export function describeLater(later: ActionEntry[], byId: Map<string, ActionEntry>): string {
+  const groups = new Map<string, { undo: boolean; what: string; n: number }>();
+  for (const e of later) {
+    const target = e.reverts ? byId.get(e.reverts) : undefined;
+    const key = e.reverts ? `undo:${target?.runStamp?.id ?? target?.op ?? "?"}` : `run:${e.runStamp?.id ?? e.op}`;
+    const g = groups.get(key) ?? { undo: !!e.reverts, what: e.reverts ? `of ${target?.op ?? "a row no longer in the log"}` : e.op, n: 0 };
+    g.n++;
+    groups.set(key, g);
+  }
+  const say = (undo: boolean) => {
+    const gs = [...groups.values()].filter((g) => g.undo === undo).map((g) => `${g.what}, ${g.n} row${g.n === 1 ? "" : "s"}`);
+    const noun = undo ? "undo" : "run";
+    return gs.length === 0 ? null : gs.length === 1 ? `a later ${noun} (${gs[0]})` : `${gs.length} later ${noun}s (${gs.join("; ")})`;
+  };
+  const parts = [say(false), say(true)].filter((x): x is string => !!x);
+  const plural = parts.length > 1 || /^\d/.test(parts[0] ?? "");
+  return `${parts.join(" and ")} ${plural ? "are" : "is"} still applied`;
 }
 
 /** One line (or a few) for a report. */

@@ -100,6 +100,13 @@ export function runsToUndo(forward: ActionEntry[], live: Set<string | undefined>
     .reverse();
 }
 
+/** A run's number in the list (`runsOf(forward).reverse()`, newest first, from 1): the one
+ *  `--run N` takes and every message uses. Found by the run's first row, so a run built by
+ *  another `runsOf` call (runsToUndo) gets the same number. */
+export function runNumber(listed: Run[], r: Run): number {
+  return listed.findIndex((x) => x.rows[0] === r.rows[0]) + 1;
+}
+
 /** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it).
  *  A row with none edited the sequence or a track, which no rebuild replaces. */
 const compsOf = (e: ActionEntry): string[] => [...new Set((e.applied ?? []).flatMap((l) => (l.comp ? [l.comp] : [])))];
@@ -168,7 +175,7 @@ async function main() {
       console.log(`Nothing of type "${options.op}" is still applied${ops.length ? ` (types in the log: ${ops.join(", ")})` : ""}.`);
       return;
     }
-    units = byType.map((r) => ({ label: `run ${runs.indexOf(r) + 1} (${when(r.from)})`, run: r, rows: r.rows }));
+    units = byType.map((r) => ({ label: `run ${runNumber(runs, r)} (${when(r.from)})`, run: r, rows: r.rows }));
   } else {
     const r = runs[runNo! - 1];
     units = [{ label: `run ${runNo} (${when(r.from)})`, run: r, rows: r.rows }];

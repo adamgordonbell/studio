@@ -20,7 +20,9 @@
  * files as they were, every such fix would "break" the first link. So a fix is judged against
  * the files as they would be after following it (`followFiles`): the transcript and its drafts
  * are synced when the transcript was in step before the fix, and a draft that said what its
- * composition played before the fix is pulled. What is left over is what the fix broke.
+ * composition played before the fix is pulled. What is left over is what the fix broke. Where
+ * the real `sync` or `pull` would refuse to write (`followFilesChecked`), the files stay as they
+ * were and the refusal is reported: that link cannot be brought back in step.
  */
 
 import type { DescriptDocument } from "../types.js";
@@ -98,34 +100,80 @@ export function chainLinks(doc: DescriptDocument, files: ChainFiles): Link[] {
   return out;
 }
 
+/** Is a draft a clean cut of a transcript (lib/episode/legal-cut.ts `legalCutText`)? Passed
+ *  in, so tests and callers without the episode-format tool can stand in for it. */
+export type LegalCheck = (draft: string, transcript: string) => { ok: boolean; line: string };
+
 /** The files as `descript sync` and `descript pull` would leave them after the edit that took
  *  `before` to `after` (see the header): only the change the edit made is carried. */
 export function followFiles(files: ChainFiles, before: DescriptDocument, after: DescriptDocument): ChainFiles {
-  if (files.transcript === undefined) return files;
+  return followFilesChecked(files, before, after).files;
+}
+
+/**
+ * `followFiles`, and what the real commands would REFUSE to write. `descript sync` writes
+ * nothing when its patched transcript would still differ from the sequence, or when a draft is
+ * not a clean cut of the transcript before or after the patch; `descript pull` writes nothing
+ * when it cannot pull or the pulled draft is not a clean cut. A refused follow leaves the files
+ * as they were, so the link it would have mended stays broken: the caller treats it as worse.
+ * The clean-cut checks need `legal` (the episode-format tool); without it only the in-process
+ * refusals are modelled.
+ */
+export function followFilesChecked(
+  files: ChainFiles,
+  before: DescriptDocument,
+  after: DescriptDocument,
+  legal?: LegalCheck,
+): { files: ChainFiles; refused: string[] } {
+  const refused: string[] = [];
+  const keep = { files, refused };
+  if (files.transcript === undefined) return keep;
   const mdBefore = seqMarkdown(before, files.sequenceName);
   const mdAfter = seqMarkdown(after, files.sequenceName);
-  if (mdBefore instanceof Error || mdAfter instanceof Error) return files;
+  if (mdBefore instanceof Error || mdAfter instanceof Error) return keep;
   // a transcript already out of step has differences of its own: syncing would carry those too
-  if (syncText(files.transcript, mdBefore).differences !== 0) return files;
+  if (syncText(files.transcript, mdBefore).differences !== 0) return keep;
   const inStep = new Set(files.comps.filter((c) => compDiffers(before, files, c.name, c.draft) === 0).map((c) => c.name));
   let transcript = files.transcript;
   let comps = files.comps;
-  if (mdAfter !== mdBefore) {
-    transcript = syncText(files.transcript, mdAfter).transcript;
-    comps = files.comps.map((c) => ({ name: c.name, draft: syncText(files.transcript!, mdAfter, c.draft).draft ?? c.draft }));
+  if (mdAfter !== mdBefore && syncText(files.transcript, mdAfter).differences > 0) {
+    const synced = syncText(files.transcript, mdAfter);
+    const patched = files.comps.map((c) => ({ name: c.name, draft: syncText(files.transcript!, mdAfter, c.draft).draft ?? c.draft }));
+    const why: string[] = [];
+    const left = syncText(synced.transcript, mdAfter).differences;
+    if (left > 0) why.push(`sync: the patched transcript would still differ from the sequence in ${left} place(s)`);
+    if (legal) {
+      for (const c of files.comps) {
+        const v = legal(c.draft, files.transcript);
+        if (!v.ok) why.push(`sync: the draft of "${c.name}" is not a clean cut before the patch (${v.line})`);
+      }
+      for (const c of patched) {
+        const v = legal(c.draft, synced.transcript);
+        if (!v.ok) why.push(`sync: the draft of "${c.name}" would not be a clean cut after the patch (${v.line})`);
+      }
+    }
+    // the real sync writes nothing at all then, and nothing after it (pull) runs either
+    if (why.length) return { files, refused: why };
+    transcript = synced.transcript;
+    comps = patched;
   }
-  return {
-    ...files,
-    transcript,
-    comps: comps.map((c) => {
-      if (!inStep.has(c.name)) return c;
-      try {
-        return { name: c.name, draft: pullComposition(structuredClone(after), files.sequenceName, c.name, transcript, c.draft).draft };
-      } catch {
+  const out = comps.map((c) => {
+    if (!inStep.has(c.name)) return c;
+    try {
+      const pulled = pullComposition(structuredClone(after), files.sequenceName, c.name, transcript, c.draft);
+      if (pulled.changes.length === 0) return c;
+      const v = legal?.(pulled.draft, transcript);
+      if (v && !v.ok) {
+        refused.push(`pull "${c.name}": the pulled draft would not be a clean cut (${v.line})`);
         return c;
       }
-    }),
-  };
+      return { name: c.name, draft: pulled.draft };
+    } catch (e) {
+      refused.push(`pull "${c.name}": ${(e as Error).message}`);
+      return c;
+    }
+  });
+  return { files: { ...files, transcript, comps: out }, refused };
 }
 
 /** Is `after` worse than `before`? Worse means: a link that held (ok) no longer does (fails or

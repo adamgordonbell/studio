@@ -15,6 +15,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { rewritesSince, selfCheckRun, stampRun } from "../lib/fst/run-check.js";
 import type { Edit } from "../lib/store/types.js";
+import { liveActions, type ActionEntry } from "../lib/fst/resolved.js";
 
 describe("the undo self-check", () => {
   it("passes when a whole run is undone and nothing else happened", async () => {
@@ -88,3 +89,39 @@ describe("a full rebuild after a run", () => {
   }, 180_000);
 });
 
+
+describe("later runs, and when they count against the check", () => {
+  it("a later run wholly undone does not count; one still applied (or redone) does, and is named as a run", async () => {
+    const p0 = start();
+    const log: ActionEntry[] = [];
+    const live = () => new Set(liveActions(log).map((e) => e.id));
+    const a = silence(p0, "redact-bleeds", specs(p0, 0, 5, 600));
+    log.push(...stampRun(a.rows, p0));
+    await tick();
+    const b = silence(a.project, "remove-continuers", specs(a.project, 1, 9, 600));
+    log.push(...stampRun(b.rows, a.project));
+    await tick();
+
+    // undo A with B still applied: skipped, and the reason names the later run
+    const early = undoRows(b.project, a.rows, { live: live(), log });
+    const check = selfCheckRun(early.project, [...log, ...early.done.map((d) => d.entry)], a.rows[0].runStamp!.id);
+    expect(check).toEqual({ status: "skipped", why: `a later run (remove-continuers, ${b.rows.length} row${b.rows.length === 1 ? "" : "s"}) is still applied, on the tracks or the sequence` });
+
+    // undo B (as `revert --op remove-continuers` would), then A: B and its undo cancel, the check is fair
+    const ub = undoRows(b.project, b.rows, { live: live(), log });
+    log.push(...ub.done.map((d) => d.entry));
+    await tick();
+    const ua = undoRows(ub.project, a.rows, { live: live(), log });
+    log.push(...ua.done.map((d) => d.entry));
+    expect(selfCheckRun(ua.project, log, a.rows[0].runStamp!.id)).toEqual(expect.objectContaining({ status: "ok" }));
+
+    // redo B (undo its undo): B is in effect again, and counts
+    await tick();
+    const redo = undoRows(ua.project, ub.done.map((d) => d.entry), { live: live(), log });
+    expect(redo.refused).toEqual([]);
+    const logRedo = [...log, ...redo.done.map((d) => d.entry)];
+    const again = selfCheckRun(redo.project, logRedo, a.rows[0].runStamp!.id);
+    expect(again.status).toBe("skipped");
+    if (again.status === "skipped") expect(again.why).toBe(`a later run (remove-continuers, ${b.rows.length} rows) is still applied, on the tracks or the sequence`);
+  }, 180_000);
+});

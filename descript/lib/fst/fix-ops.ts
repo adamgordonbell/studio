@@ -16,6 +16,8 @@
  * the run says the undo is not guaranteed.
  */
 
+import type { RuleName } from "../lint/rule-names.js";
+
 /** The parts of a project a fix writes (docs/document-format.md, "The four layers"). */
 export type Layer = "track-clips" | "track-text" | "sequence" | "composition";
 
@@ -353,3 +355,13 @@ export const rewritesStoredText = (op: FixOp): boolean => op.rebuild === "full" 
  * is one of the table's `rewritesStoredText` rows.
  */
 export const SEQUENCE_REWRITE_NOTES: readonly string[] = ["restore-alignment", "replace-sequence-transcript", "carry-transcript", "repair-timings", "seq-rewrite"];
+
+/**
+ * Lint rules whose count must not rise in a fix run, whatever their severity: a rise means the
+ * fix broke something, not that it moved findings around. `descript fix-run` judges an op worse
+ * when any of these counts goes up, and shows them in its table.
+ *
+ *   seq-solo-word-dropped   a word on a track that the combined text lost with nobody talking
+ *                           over it: build cannot place it, so the edit clips it
+ */
+export const REGRESSION_RULES: readonly RuleName[] = ["seq-solo-word-dropped"];

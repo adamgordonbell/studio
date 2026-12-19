@@ -29,8 +29,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
@@ -38,17 +36,11 @@ import { findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText, type SyncResult } from "../lib/episode/sync-text.js";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
+import { legalCutFiles } from "../lib/episode/legal-cut.js";
 
-const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const cwd = process.env.STUDIO_CWD ?? process.cwd();
 
-/** The legal check's verdict on a draft: its first line, and whether it passed with nothing out of place. */
-function legal(draft: string, transcript: string): { ok: boolean; line: string; out: string } {
-  const r = spawnSync("uv", ["run", "--quiet", "--project", path.join(STUDIO, "episode-format"), "episode-format", "draft", "lint", "--check", "legal", draft, "--anchor", transcript], { encoding: "utf8" });
-  if (r.error || r.status === null || r.status === 2) return { ok: false, line: r.error ? `could not run uv (${r.error.message})` : (r.stderr || r.stdout).trim(), out: "" };
-  const misplaced = /(\d+) piece\(s\) out of place/.exec(r.stdout);
-  return { ok: r.status === 0 && !misplaced, line: r.stdout.split("\n")[0] + (misplaced ? `; ${misplaced[1]} piece(s) out of place` : ""), out: r.stdout };
-}
+const legal = legalCutFiles;
 
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 

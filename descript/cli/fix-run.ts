@@ -8,6 +8,7 @@
  *     [--allow-unproven a,b]   run ops whose undo is not proven exact (it says so)
  *     [--composition <name>]   passed to the ops that take one (silence-fillers, redact-bleeds)
  *     [--no-sync]              with --apply: leave the episode's files for `descript sync`
+ *     [--verbose]              show the store's text validation warnings (counted otherwise)
  *
  * What may run, and in what order, is lib/fst/fix-ops.ts: the table of fix types. An op is
  * automatic only when its undo is proven exact by a test; the others are refused unless named
@@ -22,12 +23,17 @@
  * undo or self-check stops the run.
  *
  * Worse means: a link that held now fails (or can no longer be checked), a link has more
- * places that differ, or lint reports more errors.
+ * places that differ, `sync` / `pull` would refuse to carry the edit into the files (simulated,
+ * with the same legal-cut check they run: the link could not be brought back in step), lint
+ * reports more errors, or a regression rule (REGRESSION_RULES in lib/fst/fix-ops.ts) reports
+ * more findings. A line per op as it starts; the table at the end.
  *
  * Undo later by type: `descript revert <project> --op <type>`. docs/fix-runs.md has the whole
  * story, and what is not guaranteed.
  *
- * Exit 0 when every op ran or was cleanly undone, 1 when one failed or was refused, 2 on usage.
+ * Exit codes (FIX_RUN_EXIT): 0 every op asked for was kept or had nothing to do; 3 some op was
+ * undone (it made the episode worse) or refused; 1 the run stopped (an undo failed) or crashed;
+ * 2 usage.
  */
 
 import fs from "node:fs";
@@ -38,21 +44,23 @@ import { downloadMediaAudio } from "../lib/descript-api.js";
 import { allRules, isDocOnly, runLint } from "../lib/lint/index.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { addResolved } from "../lib/fst/resolved.js";
-import { describeSelfCheck } from "../lib/fst/run-check.js";
-import { planFixRun, runFixes, type CheckState, type Checker } from "../lib/fst/fix-run.js";
-import { chainLinks, followFiles, type ChainFiles } from "../lib/episode/chain-check.js";
+import { FIX_RUN_EXIT, fixRunExitCode, fixRunTable, planFixRun, runFixes, type CheckState, type Checker } from "../lib/fst/fix-run.js";
+import { chainLinks, followFilesChecked, type ChainFiles } from "../lib/episode/chain-check.js";
+import { legalCutText } from "../lib/episode/legal-cut.js";
+import { REGRESSION_RULES } from "../lib/fst/fix-ops.js";
 import { dataTomlForProject, findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import { getOperation, loadEditDefaults, type OperationName } from "./edit-project.js";
-import type { DescriptDocument } from "../lib/types.js";
+import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 
-/** The doc-only lint: how many findings, how many errors. */
+/** The doc-only lint: how many findings, how many errors, and each regression rule's count. */
 function lintCounts(doc: DescriptDocument): CheckState["lint"] {
   const r = runLint(structuredClone(doc), allRules.filter(isDocOnly));
   let errors = 0;
   for (const issues of r.issuesByRule.values()) errors += issues.filter((i) => i.severity === "error").length;
-  return { total: r.total, errors };
+  const watch = Object.fromEntries(REGRESSION_RULES.map((rule) => [rule, r.issuesByRule.get(rule)?.length ?? 0]));
+  return { total: r.total, errors, watch };
 }
 
 /** The episode's files as text, for the in-memory chain check. */
@@ -63,25 +71,35 @@ function episodeFiles(dataToml: string): ChainFiles {
   return { sequenceName: ptr.sequenceName, transcript, comps };
 }
 
-const linkLine = (s: CheckState | undefined): string =>
-  s ? `${s.links.filter((l) => l.verdict === "fail").length} failing${s.links.some((l) => l.failing) ? ` (${s.links.reduce((n, l) => n + l.failing, 0)} places)` : ""}` : "-";
-
 async function main() {
   const { positional, options } = parseArgs(process.argv.slice(2), ["ops", "allow-unproven", "composition"]);
   const apply = "apply" in options;
+  const verbose = "verbose" in options;
   const [input] = positional;
   const ops = (options.ops ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!input || ops.length === 0) {
-    console.error("Usage: descript fix-run <project | episode> --ops a,b [--apply] [--allow-unproven a,b] [--composition <name>]");
-    process.exit(2);
+    console.error("Usage: descript fix-run <project | episode> --ops a,b [--apply] [--allow-unproven a,b] [--composition <name>] [--verbose]");
+    process.exit(FIX_RUN_EXIT.usage);
   }
   const allowUnproven = (options["allow-unproven"] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const { order, refused } = planFixRun(ops, allowUnproven);
   if (order.length === 0) {
-    for (const r of refused) console.log(`refused  ${r.op}: ${r.why}`);
-    process.exit(1);
+    for (const line of fixRunTable(refused.map((r) => ({ op: r.op, verdict: "refused", rows: 0, why: r.why })))) console.log(line);
+    process.exit(FIX_RUN_EXIT.notAllKept);
   }
   console.log(`Order: ${order.map((o) => `${o.name}${o.undoExact === "proven" ? "" : " (undo NOT guaranteed)"}`).join(" → ")}`);
+  for (const r of refused) console.log(`refused  ${r.op}: ${r.why}`);
+
+  // The store prints a warning for every clip whose text and words disagree in count, a few
+  // lines each and hundreds a run: counted, and shown with --verbose.
+  let textWarnings = 0;
+  if (!verbose) {
+    const warn = console.warn.bind(console);
+    console.warn = (...args: unknown[]) => {
+      if (typeof args[0] === "string" && args[0].startsWith("Text validation warning")) textWarnings++;
+      else warn(...args);
+    };
+  }
 
   // an episode (number, folder, data.toml) or a project
   let projectRef = input;
@@ -102,14 +120,20 @@ async function main() {
   console.log(`Project: "${projectInfo.name}"${dataToml ? `\nEpisode: ${dataToml}` : "\n(no episode names this project: lint counts only)"}`);
   const inStep = dataToml ? compositionsInStep(dataToml, loaded.doc) : [];
 
+  // The episode's files as `sync` / `pull` would leave them after each op, including where
+  // they would refuse to write (the drafts held to the legal-cut check, as the real ones are).
   let files: ChainFiles | null = dataToml ? episodeFiles(dataToml) : null;
+  let followed: { to: ResolvedProject; files: ChainFiles } | null = null;
   const checker: Checker = {
-    evaluate: (p, from) => ({
-      links: files ? chainLinks(p.doc, from ? followFiles(files, from.doc, p.doc) : files) : [],
-      lint: lintCounts(p.doc),
-    }),
+    evaluate: (p, from) => {
+      if (!files) return { links: [], lint: lintCounts(p.doc) };
+      if (!from) return { links: chainLinks(p.doc, files), lint: lintCounts(p.doc) };
+      const f = followFilesChecked(files, from.doc, p.doc, legalCutText);
+      followed = { to: p, files: f.files };
+      return { links: chainLinks(p.doc, f.files), lint: lintCounts(p.doc), follow: f.refused };
+    },
     accept: (from, to) => {
-      if (files) files = followFiles(files, from.doc, to.doc);
+      if (files) files = followed?.to === to ? followed.files : followFilesChecked(files, from.doc, to.doc).files;
     },
   };
 
@@ -117,13 +141,17 @@ async function main() {
   const named: Record<string, unknown> = options.composition ? { compositionName: options.composition } : {};
   const fetchAudio = (assetGuid: string) => downloadMediaAudio(jwt, projectId, assetGuid);
   let saved = 0;
+  let n = 0;
+  const t0 = Date.now();
+  const clock = () => new Date().toTimeString().slice(0, 8);
 
   const res = await runFixes(loaded, {
     ops,
     allowUnproven,
     checker,
     apply: async (op, p) => {
-      console.log(`\n── ${op.name}`);
+      n++;
+      console.log(`\n[${n}/${order.length}] ${op.name}: started ${clock()} (${Math.round((Date.now() - t0) / 1000)} s in)`);
       const run = getOperation(op.name as OperationName);
       const result = await run.run(p, { fetchAudio, projectId, ...(defaults[op.name] ?? {}), ...named });
       run.printStats(result.stats);
@@ -135,6 +163,9 @@ async function main() {
       ? async (op, p, rows) => {
           await store.save(projectId, p, { note: { ops: [op.name] } });
           saved++;
+          // the run's time in the log is when its rows were saved, each op its own
+          const at = new Date().toISOString();
+          for (const r of rows) r.at = at;
           try {
             addResolved(projectId, rows);
             console.log(`   Saved; recorded ${rows.length} row(s) as one run.`);
@@ -147,30 +178,24 @@ async function main() {
       : undefined,
   });
 
-  console.log(`\n${"op".padEnd(20)} ${"verdict".padEnd(8)} ${"rows".padStart(5)}  ${"chain before".padEnd(22)} ${"chain after".padEnd(22)} lint errors (findings)`);
-  for (const s of res.steps) {
-    const lint = s.before && s.after ? `${s.before.lint.errors} → ${s.after.lint.errors} (${s.before.lint.total} → ${s.after.lint.total})` : "-";
-    console.log(`${s.op.padEnd(20)} ${s.verdict.padEnd(8)} ${String(s.rows).padStart(5)}  ${linkLine(s.before).padEnd(22)} ${linkLine(s.after).padEnd(22)} ${lint}`);
-    if (s.unproven && s.verdict !== "skipped") console.log(`${"".padEnd(20)} undo NOT guaranteed exact (run with --allow-unproven)`);
-    if (s.why) console.log(`${"".padEnd(20)} ${s.verdict === "undone" ? "made it worse: " : ""}${s.why}`);
-    if (s.selfCheck) console.log(`${"".padEnd(20)} ${describeSelfCheck(s.selfCheck).split("\n").join(`\n${"".padEnd(20)} `)}`);
-  }
+  if (textWarnings) console.log(`\n(${textWarnings} text validation warning(s) from the store, not shown: --verbose shows them)`);
+  console.log(`\n${"─".repeat(20)} fix-run: ${projectInfo.name} ${"─".repeat(20)}`);
+  for (const line of fixRunTable(res.steps)) console.log(line);
   if (res.stopped) console.error(`\nSTOPPED: ${res.stopped}. Nothing after it ran.`);
 
   const applied = res.steps.filter((s) => s.verdict === "applied").length;
-  if (!apply) {
-    store.discard(projectId);
-    console.log(`\n(dry run: ${applied} op(s) would be kept. --apply saves each as its own commit)`);
-  } else {
-    store.discard(projectId);
-    console.log(`\n${saved} op(s) saved. Undo one later by type: descript revert ${input} --op <type>`);
+  store.discard(projectId);
+  if (!apply) console.log(`\n(dry run: ${applied} op(s) would be kept. --apply saves each as its own commit)`);
+  else {
+    console.log(`\n${saved} op(s) saved.${saved ? ` Undo one later by type: descript revert ${input} --op <type>` : ""}`);
     if (saved && dataToml && !("no-sync" in options)) followEpisode(dataToml, inStep);
   }
-  const bad = res.stopped || refused.length || res.steps.some((s) => s.verdict === "failed" || s.verdict === "skipped");
-  process.exit(bad ? 1 : 0);
+  const code = fixRunExitCode(res);
+  if (code === FIX_RUN_EXIT.notAllKept) console.log(`(exit ${code}: not every op asked for was kept)`);
+  process.exit(code);
 }
 
 main().catch((e) => {
   console.error((e as Error).message);
-  process.exit(2);
+  process.exit(FIX_RUN_EXIT.stopped);
 });

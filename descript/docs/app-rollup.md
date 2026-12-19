@@ -100,8 +100,11 @@ placeholder and swallowed (`test/rollup-filler.test.ts`).
 truncating layout in step; the snap is gone). Our roll-up does not care, but the app's does: when
 the app re-rolls a sequence's text (any track edit made in the app), every off-grid clip on a
 track pulls that track's later energy early by up to 0.1 s, and its crosstalk picks drift from
-ours far from any edit (the right-hand column above). `seq-stored-vs-rebuilt` shows the difference
-afterwards; `descript edit adopt-rollup` takes the text back to ours. The spread still puts its
+ours far from any edit (the right-hand column above). The return gate handles that: before any
+command or the editor applies a change, it compares the stored text with ours and, when an app
+commit touched the tracks or sequence since our last one, resets the text to ours with exactly
+undoable History rows (`lib/episode/return-gate.ts`; `docs/fix-runs.md`, "Coming back from
+Descript"). The spread still puts its
 inserts on the grid (`lib/track-grid.ts`), and `track-duration-drift` still warns about a clip a
 hair under a tenth.
 

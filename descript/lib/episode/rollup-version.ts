@@ -18,12 +18,22 @@
  * says nothing of who made it. Our own commits (lib/transport/history.ts classifyCommit "cli")
  * do not count: every roll-up we write is under the current rule.
  *
- * Shaped for the load-time gate (not built yet), which needs exactly
- * { rollupVersion, appTouchedTracksOrSequenceSince }.
+ * The return gate (lib/episode/return-gate.ts) reads it through `returnLogState`, which adds
+ * the question it asks first: has an app or server commit changed the tracks or the sequence
+ * since OUR last commit? A commit whose note carries `return-gate` (the gate's own reset, words
+ * then breaks to ours) also starts the window of `appTouchedTracksOrSequenceSince`: after it the
+ * text is ours again, as after an adopting commit.
+ *
+ * What a commit changed is read from `touched` when the log was replayed (fetchStageLog), else
+ * from the top-level keys of its own delta, which needs no replay (fetchCommitLog is enough).
  */
 
 import { parseCommitNote } from "../commit-note.js";
 import { classifyCommit, type LogCommit } from "../transport/history.js";
+import { decodeDelta } from "../transport/validate-project-lib.js";
+
+/** The commit-note op of the return gate's own reset (lib/episode/return-gate.ts). */
+export const RETURN_GATE_OP = "return-gate";
 
 /** The commit-note op of the full rebuild that adopts roll-up rule `v`. */
 export const rollupNoteOp = (v: number): string => `rollup-${v}`;
@@ -43,25 +53,62 @@ export interface RollupState {
   appTouchedTracksOrSequenceSince: "yes" | "no" | "unknown";
 }
 
+/** The top-level sections a commit changed: `touched` when the log was replayed, else its own
+ *  delta's keys ("*" for a whole-document delta); undefined when neither can be read. */
+export function touchedSections(c: LogCommit): string[] | undefined {
+  if (c.touched) return c.touched.sections;
+  const raw = c.graph?.delta ?? c.delta;
+  if (raw === undefined) return undefined;
+  try {
+    const d = decodeDelta(raw).delta;
+    if (d === undefined) return [];
+    if (Array.isArray(d)) return ["*"];
+    return typeof d === "object" && d ? Object.keys(d).filter((k) => k !== "_t") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+type Touch = RollupState["appTouchedTracksOrSequenceSince"];
+
+/** Did an app or server commit among `since` change the tracks or the sequence? */
+function appTouched(since: LogCommit[], partial: boolean | undefined): Touch {
+  if (partial) return "unknown";
+  const secs = since.map(touchedSections);
+  if (secs.some((x) => x === undefined)) return "unknown";
+  const hit = since.filter((_, i) => secs[i]!.some((s) => TRACK_OR_SEQUENCE.includes(s))).map(classifyCommit);
+  // a commit with nothing to say who made it (no message, no action) could be either
+  return hit.some((src) => src === "app" || src === "server") ? "yes" : hit.includes("unknown") ? "unknown" : "no";
+}
+
 export function rollupState(commits: LogCommit[], opts?: { partial?: boolean }): RollupState {
   const main = commits.filter((c) => c.server?.main !== false);
   let version = 1;
   let adopted = -1;
+  let baseline = -1;
   main.forEach((c, i) => {
     for (const op of parseCommitNote(c.edit?.message)?.ops ?? []) {
       const m = /^rollup-(\d+)$/.exec(op);
-      if (m) { version = Number(m[1]); adopted = i; }
+      if (m) { version = Number(m[1]); adopted = i; baseline = i; }
+      if (op === RETURN_GATE_OP) baseline = i;
     }
   });
-  const since = main.slice(adopted + 1);
-  let touched: RollupState["appTouchedTracksOrSequenceSince"];
-  if (opts?.partial || since.some((c) => !c.touched)) touched = "unknown";
-  else {
-    const hit = since.filter((c) => c.touched!.sections.some((s) => TRACK_OR_SEQUENCE.includes(s))).map(classifyCommit);
-    // a commit with nothing to say who made it (no message, no action) could be either
-    touched = hit.some((src) => src === "app" || src === "server") ? "yes" : hit.includes("unknown") ? "unknown" : "no";
-  }
+  const touched = appTouched(main.slice(baseline + 1), opts?.partial);
   return { rollupVersion: version, ...(adopted >= 0 ? { adoptedAt: main[adopted].server?.index ?? adopted } : {}), appTouchedTracksOrSequenceSince: touched };
+}
+
+/** What the return gate reads from the log (lib/episode/return-gate.ts). */
+export interface ReturnLogState extends RollupState {
+  /** did an app or server commit change the tracks or the sequence after our own last commit
+   *  (after the log's start when we have none)? */
+  appTouchedSinceOurLast: Touch;
+}
+
+export function returnLogState(commits: LogCommit[], opts?: { partial?: boolean }): ReturnLogState {
+  const main = commits.filter((c) => c.server?.main !== false);
+  let last = -1;
+  main.forEach((c, i) => { if (classifyCommit(c) === "cli") last = i; });
+  return { ...rollupState(commits, opts), appTouchedSinceOurLast: appTouched(main.slice(last + 1), opts?.partial) };
 }
 
 /** One line for a report. */

@@ -5,7 +5,7 @@
  * on load and diffs on save. All transport imports are from lib/, not cli/.
  */
 
-import { fetchStageLog, type CommitLog } from "../transport/history.js";
+import { fetchCommitLog, fetchStageLog, type CommitLog } from "../transport/history.js";
 import type { CommitNote } from "../commit-note.js";
 import { createBackup, packageBackup } from "../transport/fetch.js";
 import fs from "node:fs";
@@ -173,6 +173,12 @@ export class ProjectStore {
    *  (lib/episode/stage.ts reads a composition's stage from it). */
   commitLog(projectId: string): Promise<CommitLog> {
     return fetchStageLog(this.jwt, projectId);
+  }
+
+  /** The project's commit log without the replay (what the return gate reads: each commit's
+   *  sections come from its own delta, lib/episode/rollup-version.ts touchedSections). */
+  rawCommitLog(projectId: string): Promise<CommitLog> {
+    return fetchCommitLog(this.jwt, projectId);
   }
 
   /** Discard a loaded project without saving. Clears the snapshot. */

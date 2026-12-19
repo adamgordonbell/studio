@@ -24,3 +24,21 @@ describe("wordKey / tokenKey", () => {
     expect(tokenKey("—")).toBe("");
   });
 });
+
+describe("the comparers that moved onto the rule", async () => {
+  const { compareWords } = await import("../lib/lint/rules/comp-draft-missing.js");
+  const { tokensForVerify } = await import("../lib/build/roundtrip-verify.js");
+  const { normalizeWord, splitHyphens } = await import("../lib/build/match-quote.js");
+  const text = "'Cause we’re well-known, players' $1,500 — um";
+  const keys = wordKeys(text);
+
+  it("lint, build and verify key a text the same way (verify drops fillers)", () => {
+    expect(compareWords(text)).toEqual(keys);
+    expect(splitHyphens(text).split(/\s+/).map(normalizeWord).filter(Boolean)).toEqual(keys);
+    expect(tokensForVerify(text)).toEqual(keys.filter((k) => k !== "um"));
+  });
+
+  it("an apostrophe inside a word counts to the verify now", () => {
+    expect(tokensForVerify("we're")).not.toEqual(tokensForVerify("were"));
+  });
+});

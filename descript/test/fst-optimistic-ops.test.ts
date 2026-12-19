@@ -35,7 +35,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits } from "../lib/fst/edits.js";
 import { hashDocAsync } from "../lib/hash-doc.js";
 import { mulberry32, randomFstEdit, freshProject, installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
-import { computeRevert } from "../lib/fst/revert.js";
+import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { FstEdit } from "../lib/fst/edits.js";
 
@@ -111,7 +111,7 @@ describe("optimistic-eligible ops — share path === clone path", () => {
 /**
  * UNDO / REDO. ⌘Z is a forward compensating edit (`computeRevert`), not a snapshot pop, so it
  * is optimistic-eligible on the same terms as everything above — with one asymmetry: the
- * client cannot BUILD the batch. computeRevert reaches resolved.ts, labels.ts and
+ * client cannot BUILD the batch (`computeEditorRevert`). computeRevert reaches resolved.ts, labels.ts and
  * audio-energy.ts (three node:fs subtrees), so esbuild refuses it for the browser outright.
  * The server therefore ships the computed plan alongside `avail`, stamped with the head it was
  * computed against, and the client applies that.
@@ -125,9 +125,11 @@ describe("optimistic-eligible ops — share path === clone path", () => {
 describe("undo — the shipped revert plan applies identically on both paths", () => {
   const FORWARD = ["trim", "cut", "redact"] as const;
   for (const op of FORWARD) {
-    it(`revert of ${op}: share doc is byte-identical to clone doc, base untouched`, { timeout: 60_000 }, async () => {
+    // 150s: the redact's plan applies the revert once more in memory to find the clips to join
+    it(`revert of ${op}: share doc is byte-identical to clone doc, base untouched`, { timeout: 150_000 }, async () => {
       const rng = mulberry32(0x5EED + op.length);
       let ran = 0;
+      let joined = 0;
       for (let i = 0; i < 8; i++) {
         const p0 = freshProject();
         const e = randomFstEdit(p0, rng, op) as FstEdit | null;
@@ -137,12 +139,14 @@ describe("undo — the shipped revert plan applies identically on both paths", (
         resetUuid();
         const applied = applyEdits(p0, fwd);
         // The action-log row the server would have written for that edit — the input undo
-        // picks up, and the only thing computeRevert is given besides the live doc.
+        // picks up. The plan is the one fst-serve ships: computeRevert plus, for a track
+        // silence, the re-join of the clips it split (lib/fst/editor-revert.ts).
         const rows = manualEntriesForEdits(p0, fwd, { op, comp: COMP });
         if (rows.length !== 1) continue; // multi-lane rows are the batch ops' shape, tested above
-        const plan = computeRevert(applied, rows[0]);
+        const plan = computeEditorRevert(applied, rows[0], rows);
         if (!plan.ok) continue; // a refused plan is never shipped — undo round-trips and says why
         ran++;
+        if (plan.edits.length !== plan.laneEdits.length) joined++;
 
         // Two INDEPENDENT documents at the same head, as client and server hold them, applying
         // the SAME shipped batch: the client optimistically (share/immer), the server normally.
@@ -164,6 +168,8 @@ describe("undo — the shipped revert plan applies identically on both paths", (
         expect(JSON.stringify(applied.doc), `revert of ${op}: base was mutated`).toBe(before);
       }
       expect(ran, `revert of ${op}: generated at least one real plan`).toBeGreaterThan(0);
+      // a redact's undo carries the re-join, so the batch with it is the one proven here
+      if (op === "redact") expect(joined, "revert of redact: at least one plan re-joins").toBeGreaterThan(0);
     });
   }
 });

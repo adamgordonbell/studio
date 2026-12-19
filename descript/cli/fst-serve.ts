@@ -105,6 +105,7 @@ import {
   type AppliedLane,
 } from "../lib/fst/action-log.js";
 import { computeRevert, type RevertPlan } from "../lib/fst/revert.js";
+import { computeEditorRevert, type EditorRevertPlan } from "../lib/fst/editor-revert.js";
 import { shouldReportForeignHead } from "../lib/fst/head-poll.js";
 import { type SilenceTile } from "../lib/fst/absorb.js";
 import { planSliver } from "../lib/fst/sliver-plan.js";
@@ -758,6 +759,24 @@ function recordResolved(
   return deduped.map((e) => e.id!);
 }
 
+/** computeEditorRevert memoised on (head document, row id, log length). The editor's plan for a
+ *  track-silence undo applies the revert in memory to find the clips to re-join, and `avail`
+ *  asks for it after every write (SSE) and on every /edit-state poll; the /undo that follows
+ *  asks again of the same head. The log length is in the key because the joins read the log
+ *  (other rows' clips and pinned ids), and a row is appended after the head moves. */
+const editorPlans = new WeakMap<ResolvedProject, Map<string, EditorRevertPlan>>();
+function editorRevert(project: ResolvedProject, e: ActionEntry, log: ActionEntry[]): EditorRevertPlan {
+  if (!e.id) return computeEditorRevert(project, e, log);
+  const key = `${e.id}:${log.length}`;
+  let memo = editorPlans.get(project);
+  if (!memo) editorPlans.set(project, (memo = new Map()));
+  const hit = memo.get(key);
+  if (hit) return hit;
+  const plan = computeEditorRevert(project, e, log);
+  memo.set(key, plan);
+  return plan;
+}
+
 /** computeRevert memoised on (head seq, entry id) — see Loaded.revertCache. Entries
  *  without an id (pre-slice-0) skip the memo: their compute is a cheap no-lanes bail. */
 function cachedRevert(L: Loaded, e: ActionEntry): RevertPlan {
@@ -918,7 +937,8 @@ const editAvail = (L?: Loaded | null, projectId?: string): EditAvail => {
     const plan = (target: ActionEntry | undefined): Edit[] | undefined => {
       if (!target) return undefined;
       try {
-        const p = computeRevert(L.project, target);
+        // the editor's plan (with the re-join), exactly what the /undo and /redo handlers apply
+        const p = editorRevert(L.project, target, log);
         if (!p.ok) return undefined; // refused (stale row) — ⌘Z round-trips and reports the reason
         return JSON.stringify(p.edits).length <= PLAN_MAX_BYTES ? p.edits : undefined;
       } catch {
@@ -3327,14 +3347,17 @@ async function main(): Promise<void> {
                   // Log first, snapshot when the log has nothing to offer.
                   const log = readResolved(cur.projectId);
                   const target = action === "undo" ? newestUndoable(log) : newestRedoable(log);
-                  const plan = target ? computeRevert(cur.project, target) : null;
+                  // computeEditorRevert = computeRevert + the re-join of the clips an undone
+                  // track silence had split; the row is recorded from the revert alone
+                  // (laneEdits) — lib/fst/editor-revert.ts says why.
+                  const plan = target ? editorRevert(cur.project, target, log) : null;
                   if (target && plan?.ok) {
                     op = `revert:${target.op}`;
                     revertedRowId = target.id ?? null;
                     revertedVia = action === "undo" ? "undo" : "redo";
                     revertedSpread = target.spread ?? null;
                     applyBatchEdits(cur, plan.edits);
-                    appliedEdits = plan.edits;
+                    appliedEdits = plan.laneEdits;
                     did = true;
                   } else if (!target) {
                     // Nothing in the log to reverse. For undo that can still mean a write
@@ -3433,15 +3456,16 @@ async function main(): Promise<void> {
                   // Compensating edit (slice 3): recompute against the settled head — the
                   // /lint verdict was advisory; THIS is the authoritative guard+apply, one
                   // code path (computeRevert). A failed guard throws → did:false, no apply.
-                  const entry = readResolved(cur.projectId).find((x) => x.id === revertReq.id);
+                  const log = readResolved(cur.projectId);
+                  const entry = log.find((x) => x.id === revertReq.id);
                   if (!entry) throw new Error("revert: entry not found (log rotated since?)");
                   op = `revert:${entry.op}`; // before persist/lastWrite/record — they all read op
                   revertedRowId = entry.id ?? null; // which row this reverses (ActionCommon.reverts)
                   revertedSpread = entry.spread ?? null;
-                  const plan = computeRevert(cur.project, entry);
+                  const plan = editorRevert(cur.project, entry, log);
                   if (!plan.ok) throw new Error(reversalRefusal("revert", entry, plan.reason));
                   applyBatchEdits(cur, plan.edits);
-                  appliedEdits = plan.edits;
+                  appliedEdits = plan.laneEdits; // the row: the revert, not the re-join
                 } else appliedEdits = applyFstEdit(cur, e!);
                 // Skip all bookkeeping on a CAS reject — the doc is untouched, so leave lastWrite
                 // and the persist chain exactly as the prior write left them.

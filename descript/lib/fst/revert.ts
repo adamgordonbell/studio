@@ -17,7 +17,6 @@
  */
 
 import { wordKeys } from "../word-key.js";
-import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
 import { asRef, later } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
@@ -27,6 +26,7 @@ import { renderFormattedWords } from "../text/formatted-word.js";
 import { MIN_TRIM_DUR, trackSpeakerName, buildTrackRedactBatchEdits, buildCompCutBatchEdits } from "./edits.js";
 import type { ActionEntry } from "./resolved.js";
 import { type AppliedLane, type Band } from "./action-log.js";
+import { rejoinEdits, type RestoredBands } from "./rejoin.js";
 import { attributableLanes } from "./resolved.js";
 import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
@@ -737,48 +737,12 @@ function revertSilenceLane(
 
 /**
  * After a track silence is undone the restored audio sits between the two pieces the silence
- * split its clip into: three clips where there was one, all flush in the recording. Left
- * that way the track gains clips with every fix-and-undo, and the roll-up, which samples
- * energy clip by clip, no longer sees the layout it saw before the fix and merges the
- * sequence text differently. So the clips are joined again: every run of flush clips that
- * holds a restored band, by the lossless rule `merge-contiguous` uses.
+ * split its clip into: three clips where there was one. Join them again, giving the clip its
+ * recorded duration back (`lib/fst/rejoin.ts`, shared with the editor's undo).
  *
  * Track clips are what the sequence's alignment points at: the caller owes a
  * `rebuildSequenceAlignment` after these edits (the undo already ends with one).
  */
-export function rejoinRestoredEdits(project: ResolvedProject, restored: { refId: string; bands: Band[]; host?: { offset: number; duration: number } }[]): Edit[] {
-  const edits: Edit[] = [];
-  for (const track of project.tracks) {
-    const bands = restored.filter((r) => r.refId === track.mediaRef.id).flatMap((r) => r.bands);
-    if (bands.length === 0) continue;
-    const taus: Tau[] = track.scene.timeline.superTau.taus;
-    const anchored = anchoredTauIds(track.scene.timeline);
-    const byId = new Map(taus.map((t) => [t.id, t]));
-    const holds = (id: string) => {
-      const a = byId.get(id)?.audioSegment;
-      return !!a && a.offset != null && a.duration != null && bands.some(([b0, b1]) => a.offset < b1 - EPS && a.offset + a.duration > b0 + EPS);
-    };
-    const runs = contiguousRuns(taus, anchored).runs.filter((r) => r.tauIds.some(holds));
-    if (runs.length === 0) continue;
-    // The joined clip's text is its pieces' texts end to end, except that a piece with no
-    // words carries a lone "\n" (every clip must have some text), which was never part of
-    // the transcript: left in, each undone silence would add a blank paragraph.
-    const textOf = new Map(runs.map((r) => {
-      const said = r.tauIds.map((id) => byId.get(id)?.text?.string ?? "").filter((t) => t.trim() !== "");
-      return [r.tauIds[0], said.length ? said.join("") : "\n"] as const;
-    }));
-    // …and its duration is the one the clip had before it was split, when a row recorded it
-    // (lane.host): the same clip, start and end, gets the same bits back, not `end - start`.
-    const hosts = restored.filter((r) => r.refId === track.mediaRef.id && r.host).map((r) => r.host!);
-    for (const e of buildMergeContiguousEdits(taus, anchored, runs.map((r) => r.tauIds[0]))) {
-      if (e.type === "replaceTau" && e.newTaus?.length === 1 && textOf.has(e.tauId)) {
-        const n = e.newTaus[0];
-        n.text = textOf.get(e.tauId);
-        const was = hosts.find((h) => h.offset === n.offset && Math.abs(h.offset + h.duration - ((n.offset ?? 0) + (n.duration ?? 0))) < 1e-9);
-        if (was) n.duration = was.duration;
-      }
-      edits.push(e);
-    }
-  }
-  return edits;
+export function rejoinRestoredEdits(project: ResolvedProject, restored: RestoredBands[]): Edit[] {
+  return rejoinEdits(project, restored);
 }

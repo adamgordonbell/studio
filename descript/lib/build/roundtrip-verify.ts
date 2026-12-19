@@ -14,29 +14,17 @@
  */
 
 import type { AlignmentWord } from "../types.js";
-import { normalizeWord, splitHyphens } from "./match-quote.js";
+import { wordKeys } from "../word-key.js";
 import { spanShowsWord } from "./word-coverage.js";
 import type { BuildReportEntry } from "./build-composition.js";
 
 const FILLERS = new Set(["um", "uh", "erm", "hmm", "mm"]);
 
-/** Apostrophes are cosmetic skew, not a diff: the draft writes elisions with a
- * leading apostrophe ("'cause") where the STT drops it ("cause"), so comparing
- * with apostrophes reports a spurious +[cause] -['cause] pair on every such
- * word. `sameLetters` already ignores them for the whole-segment fast path —
- * this makes the token-level diff agree. Comparison-only; matching is
- * untouched (`normalizeWord` still keeps apostrophes for the matcher). */
-function stripApostrophes(w: string): string {
-  return w.replace(/'/g, "");
-}
-
-/** Draft/span tokens, normalized like the matcher: lowercase, [a-z0-9] only,
- * fillers out, [stage directions] and ~~strikes~~ markers handled upstream. */
+/** Draft/span tokens, keyed by the one comparison rule (`wordKeys`: an apostrophe at a word's
+ * edge ignored, one inside kept, hyphens split), fillers out, [stage directions] out; ~~strikes~~
+ * markers handled upstream. */
 export function tokensForVerify(text: string): string[] {
-  return splitHyphens(text.replace(/\[[^\]]*\]/g, " "))
-    .split(/\s+/)
-    .map((w) => stripApostrophes(normalizeWord(w)))
-    .filter((w) => w !== "" && !FILLERS.has(w));
+  return wordKeys(text.replace(/\[[^\]]*\]/g, " ")).filter((w) => !FILLERS.has(w));
 }
 
 function spanTokens(alignment: readonly AlignmentWord[], startTime: number, endTime: number): string[] {
@@ -46,18 +34,17 @@ function spanTokens(alignment: readonly AlignmentWord[], startTime: number, endT
     // post-assembly verify's `plays` so the two can't disagree on which words a
     // span contributes to the transcript.
     if (spanShowsWord(startTime, endTime, w.startTime)) {
-      const t = stripApostrophes(normalizeWord(w.word));
-      if (t !== "" && !FILLERS.has(t)) out.push(t);
+      for (const t of wordKeys(w.word)) if (!FILLERS.has(t)) out.push(t);
     }
   }
   return out;
 }
 
 /** Letter-stream equality — "tic tac toe" vs "tictactoe" is tokenization skew,
- * not a real diff (sequence and track alignments split words differently).
- * Tokens arrive apostrophe-free from the tokenizers above. */
+ * not a real diff (sequence and track alignments split words differently). A
+ * looser fast path than the token diff: apostrophes do not count here. */
 function sameLetters(a: string[], b: string[]): boolean {
-  return a.join("") === b.join("");
+  return a.join("").replace(/'/g, "") === b.join("").replace(/'/g, "");
 }
 
 /** Plain LCS diff over two token arrays. Spans are short (≤ a few hundred

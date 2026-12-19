@@ -30,6 +30,13 @@ export interface TauSpec {
   effects?: import("../types.js").Effect[];  // compressor, limiter, EQ, etc.
   isScriptClip?: boolean;     // text-only tau (no audioSegment)
   defaultSpeakerId?: string;  // voice speakerId for script clip taus
+  /**
+   * A clip as it once was, without its text (an undo's re-join, lib/fst/rejoin.ts): the new
+   * tau takes every field of it (the mute flag, effects, speaker, the audio segment's other
+   * fields, the text's attributes) but its id, its text and its span, which come from this
+   * spec as usual. The fields above are ignored when it is given.
+   */
+  clip?: Omit<import("../types.js").Tau, "text"> & { attributes?: import("../types.js").Tau["text"]["attributes"] };
 }
 
 /** Marker anchored to a tau (appears on noAudioTrack as a heading label). */

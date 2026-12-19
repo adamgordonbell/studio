@@ -85,8 +85,9 @@ export const FIX_OPS: readonly FixOp[] = [
     rebuild: "none",
     history: "rows",
     undoExact: "unproven",
+    proof: ["test/undo-strikes-exact.test.ts"],
     auto: false,
-    note: "mute + cut lanes; needs a struck markdown file, so never automatic anyway",
+    note: "mute + cut lanes. The undo gives back the tracks and the sequence text, and joins the clips back, except where the strike's re-split dropped a sliver thinner than a frame: the row does not record it (action-log.ts `significant`), so that clip comes back in pieces a sliver short and the composition text loses breaks (test/undo-strikes-exact.test.ts, it.fails). Needs a struck markdown file anyway",
   },
   {
     name: "resolve-slivers",
@@ -96,7 +97,7 @@ export const FIX_OPS: readonly FixOp[] = [
     history: "rows",
     undoExact: "unproven",
     auto: false,
-    note: "absorbs move clip edges, deletes drop stubs; no apply-then-undo test",
+    note: "absorbs move clip edges, deletes drop stubs; no apply-then-undo test (it needs a labeling and trim-residue slivers the fixture does not have)",
   },
   {
     name: "merge-contiguous",
@@ -145,10 +146,10 @@ export const FIX_OPS: readonly FixOp[] = [
     writes: ["composition"],
     rebuild: "none",
     history: "rows",
-    undoExact: "unproven",
-    auto: false,
+    undoExact: "proven",
+    auto: true,
     proof: ["test/undo-comp-cut-exact.test.ts"],
-    note: "cuts composition clips. Its undo gives back every word and text layer but leaves each cut clip in flush pieces (test/undo-comp-cut-exact.test.ts, it.fails): no composition re-join yet",
+    note: "cuts composition clips; the undo restores each span and joins the pieces into the clip its row recorded (lib/fst/rejoin.ts, rejoinCompEdits): ids, spans, durations to the bit, text, gain, effects, markers. Driven through its own builder (computeRemoveFillerEdits) and the batch cut builder",
   },
   {
     name: "silence-fillers",
@@ -188,9 +189,10 @@ export const FIX_OPS: readonly FixOp[] = [
     writes: ["composition"],
     rebuild: "none",
     history: "rows",
-    undoExact: "unproven",
-    auto: false,
-    note: "trims composition clips to a fixpoint (or speeds them up); composition cuts, like remove-fillers",
+    undoExact: "proven",
+    proof: ["test/undo-comp-silence-exact.test.ts"],
+    auto: true,
+    note: "trims composition clips to a fixpoint: composition cuts, joined back on undo like remove-fillers (proven through computeTrimSilenceEdits + trimSilenceToFixpoint). Proven for the trim only: `--speed` (speed up silent parts) is a different edit shape with no exactness test, and fix-run never passes it",
   },
 
   // ── lint fixes (`lint --fix`; rows are recorded under op "lint-fix", one batch for every rule) ──

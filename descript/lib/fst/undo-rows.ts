@@ -12,8 +12,9 @@
  * rebuild is done once at the end, partial, against each sequence's words as they stood
  * before the first deferred edit (the spread pass batches the same way,
  * lib/spread-crosstalk-edits.ts). Any other shape of undo is applied whole, after the
- * rebuilds owed so far. That is the batched undo the exactness tests prove
- * (test/revert-exact.test.ts, test/undo-keeps-stored-breaks.test.ts).
+ * rebuilds owed so far. A composition cut's undo is followed by the join of the pieces into the
+ * clip its row recorded (`rejoinCompEdits`, as the editor's undo does). That is the batched
+ * undo the exactness tests prove (test/revert-exact.test.ts, test/undo-comp-cut-exact.test.ts).
  */
 
 import type { ResolvedProject } from "../types.js";
@@ -23,7 +24,7 @@ import { partialRebuildBase } from "../store/sequence-alignment.js";
 import { computeRevert, rejoinRestoredEdits } from "./revert.js";
 import { attachSourceAnchors, computeAppliedLanes, computeInverseEdits } from "./action-log.js";
 import { buildActionRow, type ActionEntry } from "./resolved.js";
-import { rejoinEdits } from "./rejoin.js";
+import { rejoinCompEdits, rejoinEdits, restoredCompBands } from "./rejoin.js";
 import { pinnedTauIds, recordedHosts } from "./editor-revert.js";
 
 export interface UndoRowsOptions {
@@ -110,6 +111,10 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
       } else {
         project = applyEdits(settle(pre), plan.edits, { share: true });
       }
+      // a composition cut's pieces, joined into the clip the row recorded (as the editor's undo
+      // does); without the log nobody can say which pieces another row names, so none are
+      const cutJoins = joinOpts ? rejoinCompEdits(project, restoredCompBands(row.applied), { pinned: joinOpts.pinned }) : [];
+      if (cutJoins.length) project = applyEdits(project, cutJoins, { share: true, rebuildLater: owed.size > 0 });
     } catch (e) {
       refused.push({ row, why: `could not be applied: ${(e as Error).message}` });
       continue;

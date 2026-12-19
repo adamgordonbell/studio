@@ -6,7 +6,9 @@
  * into. The command line then joins the pieces and gives the clip its recorded duration back
  * (`rejoinEdits`), so silence-then-undo leaves the document exactly as it was. The editor's
  * ⌘Z / ⌘⇧Z / ↩ used to stop at the restore: split clips, durations a hair off, a shifted energy
- * layout, different roll-up picks. This adds the join to those plans.
+ * layout, different roll-up picks. This adds the join to those plans. Undoing a composition
+ * cut puts the material back as a clip of its own between the pieces the cut left; the join
+ * gives the clip the row recorded back (`rejoinCompEdits`).
  *
  * WHY THE JOIN NEEDS NO HELP FROM THE LOG. A row addresses track clips by RECORDING TIME
  * (`AppliedLane`: ref + source bands, located against the live document when it is reverted),
@@ -29,7 +31,7 @@ import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { computeRevert } from "./revert.js";
 import { attributableLanes, liveActions, type ActionEntry } from "./resolved.js";
-import { rejoinEdits, type HostClip, type RestoredBands } from "./rejoin.js";
+import { rejoinCompEdits, rejoinEdits, restoredCompBands, type HostClip, type RestoredBands } from "./rejoin.js";
 
 export type EditorRevertPlan =
   | {
@@ -66,8 +68,8 @@ export function recordedHosts(log: ActionEntry[]): { refId: string; host: HostCl
 
 /**
  * `computeRevert` for the editor: the same plan, plus the join of every clip a track silence
- * being undone had split. `log` is the action log the target came from (for the clips other
- * rows recorded and the ids they pin). A plan with no track silence to undo comes back as
+ * or a composition cut being undone had split (`rejoinEdits`, `rejoinCompEdits`). `log` is the action log the target came from (for the clips other
+ * rows recorded and the ids they pin). A plan with nothing to join comes back as
  * computeRevert made it.
  */
 export function computeEditorRevert(project: ResolvedProject, entry: ActionEntry, log: ActionEntry[]): EditorRevertPlan {
@@ -75,10 +77,12 @@ export function computeEditorRevert(project: ResolvedProject, entry: ActionEntry
   if (!plan.ok) return plan;
   const plain: EditorRevertPlan = { ok: true, edits: plan.edits, laneEdits: plan.edits };
   if (!project.doc) return plain;
-  const restored: RestoredBands[] = (attributableLanes(entry) ?? [])
+  const lanes = attributableLanes(entry) ?? [];
+  const restored: RestoredBands[] = lanes
     .filter((l) => l.kind === "silence" && l.track)
     .map((l) => ({ refId: l.refId, bands: l.bands, host: l.host }));
-  if (restored.length === 0) return plain;
+  const cuts = restoredCompBands(lanes).filter((c) => c.host && c.clip);
+  if (restored.length === 0 && cuts.length === 0) return plain;
   const rebuilds = plan.edits.filter((e) => e.type === "rebuildSequenceAlignment");
   const rest = plan.edits.filter((e) => e.type !== "rebuildSequenceAlignment");
   let after: ResolvedProject;
@@ -87,7 +91,8 @@ export function computeEditorRevert(project: ResolvedProject, entry: ActionEntry
   } catch {
     return plain; // the plan itself will not apply: let the real apply say why
   }
-  const joins = rejoinEdits(after, restored, { hosts: recordedHosts(log), pinned: pinnedTauIds(log, entry) });
+  const pinned = pinnedTauIds(log, entry);
+  const joins = [...rejoinEdits(after, restored, { hosts: recordedHosts(log), pinned }), ...rejoinCompEdits(after, cuts, { pinned })];
   if (joins.length === 0) return plain;
   return { ok: true, edits: [...rest, ...joins, ...rebuilds], laneEdits: plan.edits };
 }

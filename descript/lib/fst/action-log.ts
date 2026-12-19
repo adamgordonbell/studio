@@ -61,14 +61,22 @@ export interface AppliedLane {
    *  raw alignment, which has none of the formatting: the undo puts THIS back. Absent on
    *  rows recorded before 2026-12-18, which restore the bare words. */
   text?: string[];
-  /** A track `silence` lane only: the clip the silence was cut into, as it was, to the last
-   *  bit. Silencing splits it in three; undoing joins the three again, and `end - offset` is
-   *  not always the duration it had (37.6 comes back 37.599999999999994). The roll-up
-   *  truncates each clip's duration to whole tenths of a second to lay out its energy (the
-   *  app does the same), so one clip a hair short moves every later energy sample on the
-   *  track by 0.1 s and the sequence text is merged differently from there on. The undo
-   *  gives the joined clip THIS duration back. */
+  /** A track `silence` lane, or a composition `cut` or `mute` lane: the clip the silence
+   *  (cut, strike) was made in, as it was, to the last bit. Silencing splits it in three; undoing joins the
+   *  three again, and `end - offset` is not always the duration it had (37.6 comes back
+   *  37.599999999999994). The roll-up truncates each clip's duration to whole tenths of a
+   *  second to lay out its energy (the app does the same), so one clip a hair short moves
+   *  every later energy sample on the track by 0.1 s and the sequence text is merged
+   *  differently from there on. The undo gives the joined clip THIS duration back. */
   host?: { offset: number; duration: number };
+  /** A composition `cut` or `mute` lane only (with `host`, the clip's span to the last bit):
+   *  the clip the cut (or strike) was made in, as it was: its id and every field but its text (the pieces the undo
+   *  joins carry the text back) — gain, speed, the mute flag, effects, the speaker. A cut
+   *  leaves the clip in pieces that carry only source, span, gain and speed; the undo puts the
+   *  material back between them, and joining them again gives THIS clip back
+   *  (lib/fst/rejoin.ts, `rejoinCompEdits`). Absent on rows recorded before 2026-12-19, whose
+   *  undo leaves the pieces flush. */
+  clip?: RecordedClip;
   /** Edge-moves only: where the moved edge sat BEFORE the edit (trim revert's guard:
    *  "is the edge still where my trim left it?"). Absent when both edges moved or the
    *  clip split. */
@@ -85,6 +93,15 @@ export interface AppliedLane {
    * sequence-coordinate locator). Silence/track lanes are already source-clocked — no `src`.
    */
   src?: { track: TrackName; bands: TrackBand[] };
+}
+
+/** A composition clip as it stood before a cut, without its text: `AppliedLane.clip`. */
+export type RecordedClip = NonNullable<TauSpec["clip"]>;
+
+/** The clip without its text (its text's attributes kept when it has any). */
+export function recordClip(t: Tau): RecordedClip {
+  const { text, ...rest } = structuredClone(t);
+  return text?.attributes?.length ? { ...rest, attributes: text.attributes } : rest;
 }
 
 const EPS = 1e-6;
@@ -257,10 +274,19 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
           // words ending in "\n", and the re-joined clip kept that break mid-sentence.
           removedLane.text = removedSig.map(([b0, b1]) => sliceFormattedWords(words, b0, b1 - b0).map((w) => w.formatted + w.trailing).join(""));
         }
+        if (removedKind === "cut" && loc.comp) {
+          removedLane.host = { offset: a.offset, duration: a.duration };
+          removedLane.clip = recordClip(loc.tau);
+        }
         out.push(removedLane);
       }
       if (restoredSig.length > 0) out.push({ refId: a.mediaRefId, ...lane, kind: "restore", bands: restoredSig, beforeEdge });
-      if (muted.length > 0) out.push({ refId: a.mediaRefId, ...lane, kind: "mute", bands: muted });
+      if (muted.length > 0) {
+        // a strike mutes part of a composition clip and splits it there: the undo unmutes the
+        // pieces and joins them into the clip as it was, as for a cut
+        const clipWas = loc.comp ? { host: { offset: a.offset, duration: a.duration }, clip: recordClip(loc.tau) } : {};
+        out.push({ refId: a.mediaRefId, ...lane, kind: "mute", bands: muted, ...clipWas });
+      }
       if (unmuted.length > 0) out.push({ refId: a.mediaRefId, ...lane, kind: "unmute", bands: unmuted });
     } else {
       // Old tau is a spacer. Two different shapes land here:

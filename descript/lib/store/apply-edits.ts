@@ -342,6 +342,13 @@ function applyReplaceTau(
     });
 
     if (spec.isBlocked) tau.isBlocked = true;
+    if (spec.clip) {
+      // the clip as it was: every field but id, text and span (an undo's re-join)
+      const { attributes, audioSegment, ...rest } = structuredClone(spec.clip);
+      Object.assign(tau, rest, { id: tau.id });
+      if (attributes) tau.text.attributes = attributes;
+      if (audioSegment) tau.audioSegment = { ...audioSegment, offset: tau.audioSegment!.offset, duration: spec.duration };
+    }
 
     // First new tau reuses original ID for marker stability. Later pieces (a mid-clip cut /
     // range-delete splits one tau into 2+) get a DETERMINISTIC id seeded off the original id

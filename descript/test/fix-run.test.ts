@@ -18,11 +18,15 @@ const clean = (errors = 0): CheckState => ({ links: [{ link: "sequence = transcr
 describe("planFixRun: what may run, in what order", () => {
   it("takes the table's order, refuses unproven ops unless named, never a lint fix", () => {
     const named = ["redact-bleeds", "remove-continuers"];
-    const { order, refused } = planFixRun([...named, "remove-fillers", "lint:seq-stored-vs-rebuilt", "nope"], named);
+    const { order, refused } = planFixRun([...named, "spread-crosstalk", "lint:seq-stored-vs-rebuilt", "nope"], named);
     expect(order.map((o) => o.name)).toEqual(["remove-continuers", "redact-bleeds"]);
-    expect(refused.map((r) => r.op)).toEqual(["remove-fillers", "lint:seq-stored-vs-rebuilt", "nope"]);
-    expect(refused[0].why).toContain("--allow-unproven remove-fillers");
-    expect(planFixRun(["remove-fillers"], ["remove-fillers"]).order.map((o) => o.name)).toEqual(["remove-fillers"]);
+    expect(refused.map((r) => r.op)).toEqual(["spread-crosstalk", "lint:seq-stored-vs-rebuilt", "nope"]);
+    expect(refused[0].why).toContain("--allow-unproven spread-crosstalk");
+    expect(planFixRun(["spread-crosstalk"], ["spread-crosstalk"]).order.map((o) => o.name)).toEqual(["spread-crosstalk"]);
+    // the composition cuts are automatic
+    const auto = planFixRun(["silence", "remove-fillers"]);
+    expect(auto.order.map((o) => o.name)).toEqual(["remove-fillers", "silence"]);
+    expect(auto.refused).toEqual([]);
   });
 
   it("worse is precise: a held link failing, more failing places, or more lint errors", () => {
@@ -83,12 +87,12 @@ describe("a fix run whose second fix type makes the check worse", () => {
     const p0 = start();
     const checker: Checker = { evaluate: () => clean(), accept: () => {} };
     const res = await runFixes(p0, {
-      ops: ["remove-fillers"],
-      allowUnproven: ["remove-fillers"],
+      ops: ["spread-crosstalk"],
+      allowUnproven: ["spread-crosstalk"],
       checker,
       apply: async (_op, p) => ({ project: p, rows: [] }),
     });
-    expect(res.steps).toEqual([expect.objectContaining({ op: "remove-fillers", verdict: "nothing", unproven: true })]);
+    expect(res.steps).toEqual([expect.objectContaining({ op: "spread-crosstalk", verdict: "nothing", unproven: true })]);
   });
 });
 

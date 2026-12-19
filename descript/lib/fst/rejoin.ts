@@ -1,5 +1,6 @@
 /**
- * fst/rejoin.ts — join a track clip back together after its silence is undone.
+ * fst/rejoin.ts — join a clip back together after its silence (track) or cut (composition) is
+ * undone.
  *
  * Silencing a word on a track splits its clip in three (audio, gain:0 spacer, audio). Undoing
  * it puts the audio back in place of the spacer, which leaves three clips flush in the
@@ -17,7 +18,7 @@
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit } from "../store/types.js";
-import type { Band } from "./action-log.js";
+import { recordClip, type AppliedLane, type Band, type RecordedClip } from "./action-log.js";
 
 /** A clip as it stood before a silence split it: `AppliedLane.host`. */
 export interface HostClip {
@@ -135,4 +136,100 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
     }
   }
   return edits;
+}
+
+// ─── composition clips ───────────────────────────────────────────────────────
+
+/** What an undo restored in one composition: the bands that play again, and the clip they
+ *  were cut out of, when the row recorded it (`AppliedLane.host` and `.clip`). */
+export interface RestoredCompBands {
+  comp?: string;
+  refId: string;
+  bands: Band[];
+  host?: HostClip;
+  clip?: RecordedClip;
+}
+
+/** The composition cuts and strikes among a row's lanes, as an undo restores them. */
+export function restoredCompBands(lanes: AppliedLane[] | undefined): RestoredCompBands[] {
+  return (lanes ?? []).filter((l) => (l.kind === "cut" || l.kind === "mute") && l.comp).map((l) => ({ comp: l.comp, refId: l.refId, bands: l.bands, host: l.host, clip: l.clip }));
+}
+
+/**
+ * The edits that give each composition clip a cut being undone had split its pieces back as
+ * the one clip it was: id (the first piece already has it), span and duration to the last
+ * bit, and every field the row recorded (gain, speed, mute flag, effects, speaker). The text
+ * is the pieces' texts end to end.
+ *
+ * Undoing a cut puts the removed material back as a clip of its own between the pieces the
+ * cut left, so one clip comes back as flush pieces (a filler cut twice: five). Only a row
+ * that recorded the clip (`host` and `clip`) is joined, and only when the pieces still tile
+ * exactly that span, in order, with nothing else between them; otherwise the pieces are left
+ * as they are (rows recorded before `clip`, a composition edited since, a piece whose flag,
+ * gain, speed or effects a later edit changed). A run holding a clip another live row names
+ * by id (`pinned`) is left split too. A single piece that is the
+ * recorded span is given its recorded fields and duration back. Composition clips are not
+ * what the sequence's text is built from: no rebuild is owed.
+ */
+export function rejoinCompEdits(project: ResolvedProject, restored: RestoredCompBands[], opts: Pick<RejoinOptions, "pinned"> = {}): Edit[] {
+  const edits: Edit[] = [];
+  const claimed = new Set<string>();
+  for (const r of restored) {
+    if (!r.host || !r.clip) continue;
+    const rc =
+      (r.comp && project.compositions.find((c) => c.composition.name === r.comp)) ||
+      project.compositions.find((c) => c.composition.timeline?.superTau?.taus?.some((t) => t.audioSegment?.mediaRefId === r.refId));
+    if (!rc) continue;
+    const taus: Tau[] = rc.composition.timeline.superTau.taus;
+    const w0 = r.host.offset;
+    const w1 = r.host.offset + r.host.duration;
+    // the pieces: the consecutive clips on this ref from the one that starts the span to the
+    // one that ends it, each starting where the last ended
+    const start = taus.findIndex((t) => t.audioSegment?.mediaRefId === r.refId && t.audioSegment.offset != null && Math.abs(t.audioSegment.offset - w0) <= EDGE);
+    if (start < 0) continue;
+    const pieces: Tau[] = [];
+    let end = w0;
+    for (let i = start; i < taus.length; i++) {
+      const s = spanOf(taus[i]);
+      if (!s || taus[i].audioSegment?.mediaRefId !== r.refId || Math.abs(s[0] - end) > EDGE || s[1] > w1 + EDGE) break;
+      pieces.push(taus[i]);
+      end = s[1];
+      if (Math.abs(end - w1) <= EDGE) break;
+    }
+    if (Math.abs(end - w1) > EDGE) continue; // the span is not tiled: not the clip it was
+    if (pieces.some((p) => claimed.has(p.id))) continue;
+    if (opts.pinned && pieces.slice(1).some((p) => opts.pinned!.has(p.id))) continue;
+    // Each piece must still be what the cut (and the undo) left of the clip: its mute flag,
+    // gain and speed (the pieces carry those), and its effects the clip's or none (the cut
+    // drops them). Anything else was changed by a later edit, which the join must not undo.
+    const c = r.clip;
+    const fx = JSON.stringify(c.audioSegment?.effects ?? []);
+    if (
+      pieces.some(
+        (p) =>
+          Boolean(p.isBlocked) !== Boolean(c.isBlocked) ||
+          (p.audioSegment?.gain ?? 1) !== (c.audioSegment?.gain ?? 1) ||
+          (p.audioSegment?.speed ?? 1) !== (c.audioSegment?.speed ?? 1) ||
+          ((p.audioSegment?.effects?.length ?? 0) > 0 && JSON.stringify(p.audioSegment?.effects) !== fx),
+      )
+    )
+      continue;
+    const head = pieces[0];
+    if (pieces.length === 1 && head.audioSegment!.duration === r.host.duration && sameFields(recordClip(head), r.clip)) continue;
+    for (const p of pieces) claimed.add(p.id);
+    edits.push({
+      type: "replaceTau",
+      tauId: head.id,
+      newTaus: [{ mediaRefId: r.refId, offset: w0, duration: r.host.duration, text: pieces.map((p) => p.text?.string ?? "").join(""), clip: r.clip }],
+    });
+    for (const p of pieces.slice(1)) edits.push({ type: "replaceTau", tauId: p.id, newTaus: [] });
+  }
+  return edits;
+}
+
+/** Two recorded clips alike in every field but id (keys in any order). */
+function sameFields(a: RecordedClip, b: RecordedClip): boolean {
+  const sort = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(sort) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort((v as Record<string, unknown>)[k])])) : v;
+  return JSON.stringify(sort({ ...a, id: "" })) === JSON.stringify(sort({ ...b, id: "" }));
 }

@@ -880,8 +880,10 @@ async function main(): Promise<void> {
 
   // 1. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(input);
-  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
+  // the return gate: is the stored sequence text still ours? (cli/return-gate.ts). Not for the
+  // ops that ARE its remedies (the two resets, adopt-rollup): the gate would stop the very fix.
+  const remedies = new Set(["reset-sequence-words", "reset-sequence-breaks", "adopt-rollup"]);
+  if (!sortedOps.every((o) => remedies.has(o))) await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
 
   // 2. Fetch project
   console.log(dryRun ? "\n2. Fetching project (read-only)..." : "\n2. Fetching project...");

@@ -32,7 +32,8 @@
  */
 
 import { diffWords } from "../text/word-diff.js";
-import { parse, placeDraft, normWord, spliceLine, type LinePart, type Piece } from "./sync-text.js";
+import { parse, placeDraft, spliceLine, type LinePart, type Piece } from "./sync-text.js";
+import { wordKeys } from "../word-key.js";
 
 export interface SeqWord {
   /** the word as the sequence stores it (any punctuation is ignored) */
@@ -76,7 +77,8 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
   const tr = parse(transcript);
   // sequence word ↔ transcript token. They are the same words in the same order when the
   // transcript is in step with the sequence, which the caller checks; this refuses otherwise.
-  const sw = seqWords.map((w) => ({ ...w, norm: normWord(w.text) })).filter((w) => w.norm);
+  // one entry per word key: a hyphenated sequence word is two words here, as in the transcript
+  const sw = seqWords.flatMap((w) => wordKeys(w.text).map((norm) => ({ ...w, norm })));
   if (sw.length !== tr.toks.length || sw.some((w, i) => w.norm !== tr.toks[i].norm)) {
     throw new Error("the transcript is not the sequence's text, word for word: run `descript sync` first");
   }

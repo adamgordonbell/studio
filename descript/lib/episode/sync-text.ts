@@ -36,6 +36,7 @@
 
 import { diffWords, type DiffHunk } from "../text/word-diff.js";
 import { draftModel, type DraftModelLine } from "../build/draft-model.js";
+import { wordKey, wordKeys } from "../word-key.js";
 
 const NEAR = 60; // words: how far from its neighbours an ambiguous piece may sit (as the legal check)
 
@@ -57,7 +58,6 @@ export interface Parsed {
   labels: Map<number, string>;
 }
 
-export const normWord = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9']+/g, "").replace(/^'+|'+$/g, "");
 
 /** Offsets of the start of each line. */
 function lineStarts(markdown: string): number[] {
@@ -96,8 +96,9 @@ export function parse(markdown: string): Parsed {
     const spk = l.speaker!.toLowerCase();
     for (let i = l.first - 1; i < l.last; i++) labels.set(i, `${l.label!.text} `);
     for (const p of l.pieces) {
-      for (const m of blank.slice(p.range.start, p.range.end).matchAll(/\S+/g)) {
-        const norm = normWord(m[0]);
+      // a word is a run between white space and dashes, as wordKeys splits
+      for (const m of blank.slice(p.range.start, p.range.end).matchAll(/[^\s\-–—]+/g)) {
+        const norm = wordKey(m[0]);
         if (!norm) continue;
         const at = p.range.start + m.index;
         const line = lineAt(starts, at);
@@ -234,7 +235,7 @@ export function placeDraft(old: Parsed, draft: string): PlacedDraft {
     if (!l.pieces.length) continue; // struck out whole: nothing kept
     const line = l.first - 1;
     const spk = l.speaker!.toLowerCase();
-    const ps = l.pieces.map((p, k): Piece => ({ line, k, text: p.text, spk, norms: p.text.split(/\s+/).map(normWord).filter(Boolean) }));
+    const ps = l.pieces.map((p, k): Piece => ({ line, k, text: p.text, spk, norms: wordKeys(p.text) }));
     perLine.set(line, { label: `${l.label!.text} `, pieces: ps, model: l });
     pieces.push(...ps);
   }

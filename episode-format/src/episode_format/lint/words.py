@@ -10,6 +10,7 @@ Exit code 0 when the words are the same in the same order, 1 otherwise.
 import re
 import sys
 import difflib
+from episode_format.word_key import word_keys
 from dataclasses import dataclass
 from typing import List, Optional, Set, Tuple
 
@@ -41,7 +42,7 @@ def extract_words(content: str) -> List[WordToken]:
         elif token.token_type == TokenType.NARRATION_LINE:
             text = re.sub(r"^\*\*\w[\w\s]*:\*\*\s*", "", text)
         text = re.sub(r"\*\*", "", text)
-        for word in re.findall(r"[a-z0-9]+", text.lower()):
+        for word in word_keys(text):  # the one comparison rule (word_key.py)
             words.append(WordToken(word=word, line_no=token.line_no))
     return words
 

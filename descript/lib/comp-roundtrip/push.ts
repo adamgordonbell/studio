@@ -23,7 +23,7 @@
 import type { FormattedWord, ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
-import { normalizeWord } from "../text/formatted-word.js";
+import { tokenKey } from "../word-key.js";
 import { MIN_TRIM_DUR } from "../fst/edits.js";
 import { findComp } from "../comp-edits.js";
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
@@ -45,7 +45,7 @@ export function parseEdited(md: string): EdLine[] {
     }
     const q = /^>\s*([^:]+):\s?(.*)$/.exec(line);
     if (!q) return;
-    const toks = q[2].split(/\s+/).filter(Boolean).map((t) => ({ t, n: normalizeWord(t) })).filter((x) => x.n);
+    const toks = q[2].split(/\s+/).filter(Boolean).map((t) => ({ t, n: tokenKey(t) })).filter((x) => x.n);
     out.push({ kind: "l", sp: q[1].trim(), toks, ln: i + 1 });
   });
   return out;
@@ -219,7 +219,7 @@ const MAX_SKIP = 3;
  *  MAX_SKIP other words between consecutive ones. Each hit is the src index of every token. */
 function findSeq(project: ResolvedProject, src: FormattedWord[], norms: string[], sp: string, lo = 0, hi = src.length): number[][] {
   const out: number[][] = [];
-  const is = (i: number, n: string) => normalizeWord(src[i].formatted) === n && speakerOf(project, src[i]) === sp;
+  const is = (i: number, n: string) => tokenKey(src[i].formatted) === n && speakerOf(project, src[i]) === sp;
   for (let i = Math.max(0, lo); i < hi; i++) {
     if (!is(i, norms[0])) continue;
     const pos = [i];
@@ -369,7 +369,7 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
   const expect: { sp: string; n: string }[] = [];
   for (const it of items) {
     if (it.k === "w") expect.push({ sp: W[it.g].sp, n: W[it.g].n });
-    else for (const t of it.r.words) { const n = normalizeWord(t); if (n) expect.push({ sp: it.r.sp, n }); }
+    else for (const t of it.r.words) { const n = tokenKey(t); if (n) expect.push({ sp: it.r.sp, n }); }
   }
 
   // headings: match edited headings to pulled markers by text, in order. Moving a heading (or a
@@ -384,7 +384,7 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
     if (i === undefined) { i = pulledHeads.findIndex((p, k) => !usedP.has(k) && p.h === e.text); if (i >= 0) { usedP.add(i); usedE.add(j); } else i = undefined; }
     if (i === undefined) { headingChanges.push(`new or renamed heading "${e.text}" — not applied (markers are only moved, never added)`); return; }
     // item index → word-stream index
-    let wi = 0; for (let q = 0; q < e.at; q++) { const it = items[q]; wi += it.k === "w" ? 1 : it.r.words.filter((t) => normalizeWord(t)).length; }
+    let wi = 0; for (let q = 0; q < e.at; q++) { const it = items[q]; wi += it.k === "w" ? 1 : it.r.words.filter((t) => tokenKey(t)).length; }
     heads.push({ markerId: pulledHeads[i].m, text: e.text, at: e.at, wordAt: wi });
   });
   pulledHeads.forEach((p, i) => { if (!usedP.has(i)) headingChanges.push(`heading "${p.h}" missing from the md — its marker is left where its words take it`); });

@@ -34,7 +34,7 @@
  */
 
 import { diffWords } from "../text/word-diff.js";
-import { normalizeWord } from "../text/formatted-word.js";
+import { tokenKey } from "../word-key.js";
 import { parseEdited } from "./push.js";
 import { draftModel } from "../build/draft-model.js";
 
@@ -70,7 +70,7 @@ export function draftWords(draft: string, name: Map<string, string>, unknown: Se
     if (!sp) unknown.add(label);
     for (const p of l.pieces) {
       for (const t of p.text.split(/\s+/).filter(Boolean)) {
-        const n = normalizeWord(t);
+        const n = tokenKey(t);
         if (n) out.push({ sp: sp ?? label, t, n });
       }
     }

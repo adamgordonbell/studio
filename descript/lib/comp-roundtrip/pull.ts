@@ -17,7 +17,7 @@ import type { FormattedWord, ResolvedProject, ResolvedComposition, Tau } from ".
 import { isMarkerComponent } from "../types.js";
 import type { RefWords } from "../text-layer.js";
 import { formattedWordsForTau, sliceFormattedWords } from "../text/resolve-formatted-words.js";
-import { normalizeWord } from "../text/formatted-word.js";
+import { tokenKey } from "../word-key.js";
 import { findComp } from "../comp-edits.js";
 import { formatTime } from "../utils.js";
 
@@ -29,7 +29,7 @@ export const SPLICE_GAP = 3.0;
 export interface MapWord {
   /** The word as written in the markdown (formatted, with its punctuation). */
   t: string;
-  /** normalizeWord(t) — what the diff compares. */
+  /** tokenKey(t) — what the diff compares. */
   n: string;
   /** The comp tau it plays from, and that tau's index among comp taus at pull time. */
   tau: string;
@@ -135,7 +135,7 @@ export function compWordStream(project: ResolvedProject, compName: string): { sp
   const out: { sp: string; n: string; t: string }[] = [];
   for (const tau of rc.taus) {
     for (const w of tauWords(tau, refToWords)) {
-      const n = normalizeWord(w.formatted);
+      const n = tokenKey(w.formatted);
       if (n) out.push({ sp: speakerOf(project, w), n, t: w.formatted });
     }
   }
@@ -170,7 +170,7 @@ export function pullComp(project: ResolvedProject, compName: string): PullResult
     const tw = tauWords(tau, refToWords);
     const locs = wordLocations(tau, tw);
     tw.forEach((w, wi) => {
-      const n = normalizeWord(w.formatted);
+      const n = tokenKey(w.formatted);
       // a marker belongs before the word its character location falls in (or the next one)
       const due = heads.filter((h) => h.location < locs[wi] + w.formatted.length);
       if (pending.length || due.length) {

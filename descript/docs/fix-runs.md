@@ -7,8 +7,8 @@
 A **run** is what one command did for one fix type: the action-log rows (`lib/fst/resolved.ts`) that share a run id (`runStamp` on the row). `descript edit`, `descript lint --fix` and `descript fix-run` all stamp their rows this way, one run per op. The first row of a run also carries a **fingerprint** of the document's text from before the run (`lib/fst/run-check.ts`): a hash and count of the track clips, of each sequence's stored text, and of each composition's text. Rows recorded before run ids existed are grouped the old way, as neighbouring rows of one op within 20 s.
 
 ```bash
-just descript fix-run <project|episode> --ops remove-continuers,redact-bleeds            # dry run
-just descript fix-run <project|episode> --ops remove-continuers,redact-bleeds --apply    # one commit per kept op
+just descript fix-run <project|episode> --ops remove-fillers,silence            # dry run
+just descript fix-run <project|episode> --ops remove-fillers,silence --apply    # one commit per kept op
 ```
 
 For each op, in the table's order whatever order they are given in (`lib/fst/fix-run.ts`):
@@ -34,9 +34,22 @@ The run never does a full rebuild. An op whose batch re-merges the sequence beyo
 | `undoExact` | `proven`: a named test applies the fix to the fixture, undoes it the way `revert` does, and gets the clips (to the bit), the stored sequence text and every composition's text back. `unproven`: nobody has shown that. `none`: there is no undo. |
 | `auto` | May run without `--allow-unproven`. Only `proven` rows may be `auto`. |
 
-No track silence is automatic. `remove-continuers`, `silence-fillers` and `redact-bleeds` come back exact in the cases `test/revert-exact.test.ts`, `test/undo-keeps-stored-breaks.test.ts` and `test/editor-undo-exact.test.ts` drive, but `test/undo-continuers-exact.test.ts` finds a case they do not: when the silence takes a word whose track text ends in a paragraph break that the stored sequence text lacks, the undo writes that break into the stored text. The self-check catches it.
+### Which ops are automatic, and why the others are not
 
-`remove-fillers` (composition cuts) is measured but not proven. `test/undo-comp-cut-exact.test.ts` shows its undo brings back every word and text layer but leaves each cut clip in flush pieces (an `it.fails` case). Every other op is `unproven` or `none`. Any `unproven` op can still be run by name with `fix-run --allow-unproven <op>`, and the output marks it "undo NOT guaranteed".
+**Automatic: `remove-fillers` and `silence`** (the composition silence trim). Both are composition cuts. A cut row records the clip it split (its span to the bit and every field but its text). The undo puts the cut material back and joins the pieces into that clip again (`lib/fst/rejoin.ts`, `rejoinCompEdits`): same id, same duration to the bit, the same text, gain, effects and mute flag, with markers re-anchored onto it. `test/undo-comp-cut-exact.test.ts` proves `remove-fillers` through its own builder, and `test/undo-comp-silence-exact.test.ts` proves `silence` through its own planner. Both tests cover the command line's undo and the editor's. `silence` is proven for the trim only: its `--speed` variant is a different edit, and `fix-run` never passes it.
+
+**Not automatic, with the reason:**
+
+| Op | Why not |
+|---|---|
+| `remove-continuers`, `silence-fillers`, `redact-bleeds` (the track silences) | The clips come back to the bit and the composition text byte for byte. But when the silence takes a word whose track text ends in a paragraph break that the stored sequence text lacks, the undo writes that break into the stored text: the row does not record the stored text it removed (`test/undo-continuers-exact.test.ts`, `it.fails`). The self-check catches it. |
+| `apply-strikes` | The strike's re-split drops slivers thinner than a frame beside some struck words, and the row does not record removals that thin. Those clips come back in pieces a sliver short, and the composition text loses breaks at the seams (`test/undo-strikes-exact.test.ts`, `it.fails`). It also needs a struck file. |
+| `resolve-slivers` | No apply-then-undo test: it needs a labeling and trim-residue slivers that the fixture does not have. |
+| `merge-contiguous`, `spread-crosstalk`, `spread-tight-seam` | Their rows name clip ids (a merge's stored inverse, a spread's spacers), and no exactness test exists. |
+| `create-composition`, `apply-effects` | Not cleanup fixes (one adds a composition, the other is legacy). Each is undone by a stored inverse, which no test proves exact. |
+| Every lint fix | `fix-run` never runs lint fixes (`descript lint --fix` does). Those that rewrite stored sequence text are barriers for every earlier undo. `lint:track-speaker-change-break` records no row at all. |
+
+Any `unproven` op can still be run by name with `fix-run --allow-unproven <op>`, and the output marks it "undo NOT guaranteed". The table in `lib/fst/fix-ops.ts` has a note on every row.
 
 ## Undo by type
 
@@ -64,7 +77,8 @@ The comparison is only fair when nothing done after the run is still in effect. 
 
 ## What is not guaranteed
 
-- **Exactness for any op not marked `proven`.** That covers composition cuts (`remove-fillers`, `silence`), merges, spreads, slivers, strikes and every lint fix.
+- **Exactness for any op not marked `proven`.** That covers the track silences, merges, spreads, slivers, strikes and every lint fix.
+- **A composition cut row recorded before 2026-12-19.** It has no record of the clip it split, so its undo leaves the clip in flush pieces (it plays the same).
 - **`lint:track-speaker-change-break`** (`setTrackWords`) records no row at all, so revert cannot undo it.
 - **A run undone out of order with other work still in effect.** The undo itself works, because rows locate their material by recording time. The exception is rows that name clip ids (a merge's inverse, a spread's spacers): those pieces stay split. The self-check is skipped in these cases, so exactness is not verified.
 - **Edits the log does not hold.** Edits in the Descript app and commits from another machine are not seen until the self-check compares text. App edits are not treated as rewrite barriers.

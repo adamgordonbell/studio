@@ -106,6 +106,7 @@ import {
 } from "../lib/fst/action-log.js";
 import { computeRevert, type RevertPlan } from "../lib/fst/revert.js";
 import { computeEditorRevert, type EditorRevertPlan } from "../lib/fst/editor-revert.js";
+import { describeSelfCheck, selfCheckRun } from "../lib/fst/run-check.js";
 import { shouldReportForeignHead } from "../lib/fst/head-poll.js";
 import { type SilenceTile } from "../lib/fst/absorb.js";
 import { planSliver } from "../lib/fst/sliver-plan.js";
@@ -3636,8 +3637,16 @@ async function main(): Promise<void> {
                         ...(revertedVia ? { via: revertedVia } : {}),
                       },
                     );
-                    addResolved(cur.projectId, [entry]);
+                    const logNow = addResolved(cur.projectId, [entry]);
                     ids = [entry.id!];
+                    // The undo self-check (lib/fst/run-check.ts): when this undo leaves a whole
+                    // CLI run undone, is the text back as it was before the run? Log only.
+                    const runId = revertedRowId ? logNow.find((e) => e.id === revertedRowId)?.runStamp?.id : undefined;
+                    if (runId) {
+                      const check = selfCheckRun(cur.project, logNow, runId);
+                      if (check.status === "mismatch") console.error(`[self-check-failed] ${op}: ${describeSelfCheck(check)} (expected if the sequence text was rewritten since the run)`);
+                      else if (check.status === "ok") console.log(`[self-check] ${op}: ${describeSelfCheck(check)}`);
+                    }
                   }
                   trackPendingActions(seqAtApply, ids);
                 }

@@ -36,6 +36,7 @@ import { lanesOfFinding, type AppliedLane } from "./action-log.js";
 import type { Edit } from "../store/types.js";
 import type { SpreadRecord } from "../spread-edits.js";
 import type { RuleName } from "../lint/rule-names.js";
+import type { RunStamp } from "./run-check.js";
 
 interface ActionCommon {
   /** Unique handle — revert targeting + persist-failure rollback. Absent on entries
@@ -94,6 +95,11 @@ interface ActionCommon {
    *  stored in the log instead of beside it: undo walks back over rows it did not create, redo
    *  walks forward over rows it did. One mechanism, one extra field, no second stack. */
   via?: "undo" | "redo";
+  /** The run this row belongs to: every row one command applied for one fix type shares the
+   *  id, and the first carries the document's text fingerprint from before the run, which the
+   *  undo self-check compares against (run-check.ts). Absent on rows recorded before it and
+   *  on rows written by the editor (each edit there is its own row). */
+  runStamp?: RunStamp;
 }
 
 /** A finding an edit cleared (the resolved diff) — the finding-attached entry kind. */

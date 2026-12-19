@@ -7,6 +7,8 @@
  *   descript revert <project | episode> --run N [--apply]  # undo everything run N did
  *   descript revert <project | episode> --row <id> [--apply]   # undo one row (id prefix is enough)
  *     [--built-on-ok]   undo a sequence-level fix even though a composition was built after it
+ *     [--past-rebuild]  undo a run although the sequence text was rewritten since (not exact)
+ *     [--force-inexact] save although the self-check found the text not back as it was
  *
  * Every edit these tools and FST make is appended to the project's action log with what it
  * changed, anchored to recording time (lib/fst/resolved.ts). FST's History tab undoes a row
@@ -14,9 +16,10 @@
  * browser. The undo is computed against the project as it is NOW, never replayed from a stored
  * inverse, and it is applied as a new edit: later work stays.
  *
- * A RUN is what one command did: neighbouring rows of the same operation, recorded within a
- * few seconds of each other (a silence pass is several hundred rows). The list numbers runs
- * from 1, newest first.
+ * A RUN is what one command did for one fix type: the rows that share a run id (`run` on the
+ * row, lib/fst/run-check.ts); for rows recorded before runs had ids, neighbouring rows of the
+ * same operation within a few seconds of each other (a silence pass is several hundred rows).
+ * The list numbers runs from 1, newest first.
  *
  * DRY RUN unless --apply. The dry run computes every row's undo, applies them in memory, and
  * prints what could not be undone and why, then the save gate's verdict. --apply saves one
@@ -34,7 +37,18 @@
  *     --built-on-ok: the build placed its cuts around the silence, so undoing brings the words
  *     back under cuts that were not made for them. With the flag: undo, then rebuild that
  *     composition (or listen to it).
- *   - whatever `computeRevert` refuses (the span is audible again, the clip moved, …).
+ *   - whatever `computeRevert` refuses (the span is audible again, the clip moved, …);
+ *   - a run that the sequence text was REWRITTEN after (a full rebuild, a span repair, a
+ *     transcript replace: the commit notes in lib/fst/fix-ops.ts SEQUENCE_REWRITE_NOTES),
+ *     unless --past-rebuild. The undo re-merges only its own spans, so words the rewrite
+ *     changed elsewhere stay changed and the stored text cannot come back as it was. The
+ *     audio does come back: with the flag the run is undone and the self-check is skipped.
+ *
+ * THE SELF-CHECK. A run's first row carries a fingerprint of the text as it stood before the
+ * run (lib/fst/run-check.ts). When an undo leaves a whole run undone, the text is compared
+ * with it: the track clips, each sequence's stored text, each composition's text. A difference
+ * is printed and the undo is NOT saved (exit 1) unless --force-inexact. Later work still in
+ * effect makes the comparison unfair; then the check says it was skipped and why.
  *
  * Exit 0 when every chosen row was (or would be) undone, 1 when some were refused, 2 on usage.
  */
@@ -42,14 +56,10 @@
 import fs from "node:fs";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { applyEdits } from "../lib/store/apply-edits.js";
-import { partialRebuildBase } from "../lib/store/sequence-alignment.js";
-import { addResolved, buildActionRow, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
-import { computeRevert, rejoinRestoredEdits } from "../lib/fst/revert.js";
-import { attachSourceAnchors, computeAppliedLanes, computeInverseEdits } from "../lib/fst/action-log.js";
+import { addResolved, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
+import { undoRows } from "../lib/fst/undo-rows.js";
+import { describeSelfCheck, rewritesSince, selfCheckRun, type SelfCheck } from "../lib/fst/run-check.js";
 import { parseCommitNote } from "../lib/commit-note.js";
-import type { Edit } from "../lib/store/types.js";
-import type { ResolvedProject } from "../lib/types.js";
 import { dataTomlForProject, findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
@@ -57,22 +67,26 @@ import { followEpisode } from "../lib/episode/follow.js";
 // rows of one command are written together, after its save; two commands are a save apart
 const RUN_GAP_MS = 20 * 1000;
 
-interface Run {
+export interface Run {
   op: string;
   rows: ActionEntry[];
   from: string;
   to: string;
+  /** the rows' run id, when they carry one */
+  id?: string;
 }
 
-/** Group the log into runs: neighbouring rows of one operation, each within RUN_GAP of the last. */
+/** Group the log into runs: rows sharing a run id; for rows without one, neighbouring rows of
+ *  one operation, each within RUN_GAP of the last. */
 export function runsOf(entries: ActionEntry[]): Run[] {
   const runs: Run[] = [];
   for (const e of entries) {
     const last = runs[runs.length - 1];
-    if (last && last.op === e.op && Date.parse(e.at) - Date.parse(last.to) <= RUN_GAP_MS) {
+    const same = last && last.op === e.op && (e.runStamp?.id || last.id ? e.runStamp?.id === last.id : Date.parse(e.at) - Date.parse(last.to) <= RUN_GAP_MS);
+    if (last && same) {
       last.rows.push(e);
       last.to = e.at;
-    } else runs.push({ op: e.op, rows: [e], from: e.at, to: e.at });
+    } else runs.push({ op: e.op, rows: [e], from: e.at, to: e.at, ...(e.runStamp?.id ? { id: e.runStamp.id } : {}) });
   }
   return runs;
 }
@@ -128,22 +142,30 @@ async function main() {
     return;
   }
 
-  let chosen: ActionEntry[];
+  // What to undo, as units: a run, or the one row asked for.
+  let units: { label: string; run?: Run; rows: ActionEntry[] }[];
   if (options.row) {
-    chosen = forward.filter((e) => e.id?.startsWith(options.row));
+    const chosen = forward.filter((e) => e.id?.startsWith(options.row));
     if (chosen.length !== 1) {
       console.error(chosen.length ? `"${options.row}" matches ${chosen.length} rows: give more of the id` : `No row with id ${options.row}`);
       process.exit(2);
     }
-  } else chosen = runs[runNo! - 1].rows;
+    const run = runs.find((r) => r.rows.includes(chosen[0]));
+    units = [{ label: `row ${chosen[0].id!.slice(0, 10)}`, run, rows: chosen }];
+  } else {
+    const r = runs[runNo! - 1];
+    units = [{ label: `run ${runNo} (${when(r.from)})`, run: r, rows: r.rows }];
+  }
 
   const store = new ProjectStore(jwt);
   const { project: loaded, projectInfo } = await store.load(projectId);
   console.log(`Project: "${projectInfo.name}"`);
 
-  // when each composition was last built, from the project's own log (lib/commit-note.ts)
+  // when each composition was last built, and what rewrote the sequence text, from the
+  // project's own log (lib/commit-note.ts)
+  const commits = (await store.commitLog(projectId)).commits;
   const builtAt = new Map<string, string>();
-  for (const c of (await store.commitLog(projectId)).commits) {
+  for (const c of commits) {
     if (c.server?.main === false) continue;
     const n = parseCommitNote(c.edit?.message);
     if (n?.ops.includes("build") && c.server?.timestamp) for (const name of c.touched?.whole ?? []) builtAt.set(name, c.server.timestamp);
@@ -153,96 +175,52 @@ async function main() {
   const dataToml = dataTomlForProject(projectId);
   const inStep = dataToml ? compositionsInStep(dataToml, loaded.doc) : [];
 
-  let project = loaded;
-  const done: { row: ActionEntry; entry: ActionEntry }[] = [];
-  const refused: { row: ActionEntry; why: string }[] = [];
-  const at = new Date().toISOString();
-  const owed = new Map<string, Edit>();
-  // What the owed rebuild compares against: each sequence's words as they stood BEFORE the
-  // first deferred clip edit. The rebuild re-merges only where the tracks changed since its
-  // base; taken after the edits it would see no change and write the stale combined text
-  // straight back (the words a silencing pass removed stayed out of the transcript after it
-  // was undone). The spread pass batches the same way (lib/spread-crosstalk-edits.ts).
-  let bases: Map<string, ReturnType<typeof partialRebuildBase>> | null = null;
-  let restoredBands: Parameters<typeof rejoinRestoredEdits>[1] = [];
-  const settle = (p: ResolvedProject): ResolvedProject => {
-    if (owed.size === 0) return p;
-    // join the clips the silences had split, so the rebuild sees the track as it was laid out
-    const rejoin = rejoinRestoredEdits(p, restoredBands);
-    const joined = rejoin.length ? applyEdits(p, rejoin, { rebuildLater: true }) : p;
-    const out = applyEdits(joined, [...owed.values()], { rebuildBases: bases ?? undefined });
-    owed.clear();
-    bases = null;
-    restoredBands = [];
-    return out;
-  };
-  for (const row of [...chosen].reverse()) {
-    // newest first: a later edit of the run may sit on top of an earlier one
-    if (!row.id || !live.has(row.id)) {
-      refused.push({ row, why: row.id ? "already undone" : "recorded before rows had ids" });
-      continue;
-    }
+  const refuse = (row: ActionEntry): string | null => {
     const rebuilt = compsOf(row).find((c) => (builtAt.get(c) ?? "") > row.at);
-    if (rebuilt) {
-      refused.push({ row, why: `"${rebuilt}" was rebuilt since (${when(builtAt.get(rebuilt)!)}): the clips this row changed are gone` });
-      continue;
-    }
+    if (rebuilt) return `"${rebuilt}" was rebuilt since (${when(builtAt.get(rebuilt)!)}): the clips this row changed are gone`;
     // A fix made under the compositions (a redacted bleed, a silenced backchannel) that a
     // composition was BUILT on afterwards: the build placed its cuts around the silence, and
     // undoing the fix brings the words back under those cuts, where they now play in full or
     // in part. That is a change to how the composition sounds, so it is asked for by name.
     if (compsOf(row).length === 0 && !("built-on-ok" in options)) {
       const since = [...builtAt].filter(([, t]) => t > row.at).map(([name, t]) => `"${name}" (${when(t)})`);
-      if (since.length) {
-        refused.push({ row, why: `built on since: ${since.join(", ")} was built after this fix, with its cuts placed around the silence. Undoing brings the words back under those cuts. Pass --built-on-ok to undo anyway, then rebuild (or listen to) that composition` });
-        continue;
-      }
+      if (since.length) return `built on since: ${since.join(", ")} was built after this fix, with its cuts placed around the silence. Undoing brings the words back under those cuts. Pass --built-on-ok to undo anyway, then rebuild (or listen to) that composition`;
     }
-    const plan = computeRevert(project, row);
-    if (!plan.ok) {
-      refused.push({ row, why: plan.reason });
+    return null;
+  };
+
+  let project = loaded;
+  let log = all;
+  const done: { row: ActionEntry; entry: ActionEntry }[] = [];
+  const refused: { row: ActionEntry; why: string }[] = [];
+  const checks: { label: string; check: SelfCheck }[] = [];
+  const at = new Date().toISOString();
+  for (const u of units) {
+    // The sequence text rewritten since this run: its undo cannot give the text back.
+    const barrier = rewritesSince(commits, u.run?.from ?? u.rows[0].at);
+    if (barrier.length && !("past-rebuild" in options)) {
+      const why = `the sequence text was rewritten since (${barrier.join(", ")}): the undo would not give the stored text back as it was. Pass --past-rebuild to undo anyway (the audio comes back; the text is merged as it is now)`;
+      for (const row of u.rows) if (row.id && live.has(row.id)) refused.push({ row, why });
+      console.log(`${u.label}  ${u.rows[0].op}: refused, sequence text rewritten since`);
       continue;
     }
-    if (plan.edits.length === 0) {
-      refused.push({ row, why: "nothing left to undo" });
-      continue;
+    const r = undoRows(project, u.rows, { live, refuse, noBatch: "no-batch" in options, at, log });
+    project = r.project;
+    done.push(...r.done);
+    refused.push(...r.refused);
+    log = [...log, ...r.done.map((d) => d.entry)];
+    console.log(`${u.label}  ${u.rows[0].op}: ${r.done.length} of ${u.rows.length} row(s) ${apply ? "undone" : "can be undone"}${r.refused.length ? `, ${r.refused.length} refused` : ""}${barrier.length ? `  (past ${barrier.join(", ")}: not exact)` : ""}`);
+    // the self-check, for each run this undo leaves wholly undone
+    for (const runId of new Set(r.done.flatMap((d) => (d.row.runStamp?.id ? [d.row.runStamp.id] : [])))) {
+      const check = selfCheckRun(project, log, runId, barrier.length ? { barrier: barrier.join(", ") } : {});
+      if (check.status === "skipped" && check.why === "the run is not wholly undone") continue;
+      checks.push({ label: u.label, check });
+      console.log(`  ${describeSelfCheck(check).split("\n").join("\n  ")}`);
     }
-    const pre = project;
-    try {
-      // A track-level undo is clip edits on the track plus "rebuild the sequence's transcript".
-      // That rebuild is a whole-sequence pass, and a run is hundreds of rows: do the clip edits
-      // now and the rebuild once, after the last row (the spread pass's way of batching,
-      // lib/spread-crosstalk-edits.ts). Any other shape of undo is applied whole, after the
-      // rebuilds owed so far.
-      const rebuilds = plan.edits.filter((e) => e.type === "rebuildSequenceAlignment");
-      const rest = plan.edits.filter((e) => e.type !== "rebuildSequenceAlignment");
-      if (!("no-batch" in options) && rebuilds.length > 0 && rest.every((e) => e.type === "replaceTau")) {
-        bases ??= new Map(pre.sequences.map((sq) => [sq.mediaRef.id, partialRebuildBase(sq)] as const));
-        for (const e of rebuilds) owed.set(e.sequenceMediaRefId, e);
-        project = applyEdits(pre, rest, { rebuildLater: true });
-        for (const lane of row.applied ?? []) if (lane.kind === "silence" && lane.track) restoredBands.push({ refId: lane.refId, bands: lane.bands, host: lane.host });
-      } else {
-        project = applyEdits(settle(pre), plan.edits, { share: true });
-      }
-    } catch (e) {
-      refused.push({ row, why: `could not be applied: ${(e as Error).message}` });
-      continue;
-    }
-    // the reverting row, shaped as FST writes it, so History shows the pair and can redo it
-    const lanes = computeAppliedLanes(pre, plan.edits);
-    attachSourceAnchors(pre, lanes);
-    const inverse = lanes.length === 0 ? computeInverseEdits(pre, plan.edits) : [];
-    const entry = buildActionRow({ op: `revert:${row.op}`, at, lanes, comp: row.comp, spread: row.spreadRedo }, null, {
-      ...(inverse.length ? { inverse } : {}),
-      ...(row.spread ? { spreadRedo: row.spread } : {}),
-      reverts: row.id,
-    });
-    done.push({ row, entry });
   }
 
-  project = settle(project);
-
-  console.log(`\n${done.length} of ${chosen.length} row(s) ${apply ? "undone" : "can be undone"}${refused.length ? `; ${refused.length} refused` : ""}`);
+  const chosenCount = units.reduce((n, u) => n + u.rows.length, 0);
+  console.log(`\n${done.length} of ${chosenCount} row(s) ${apply ? "undone" : "can be undone"}${refused.length ? `; ${refused.length} refused` : ""}`);
   const why = new Map<string, number>();
   for (const r of refused) why.set(r.why, (why.get(r.why) ?? 0) + 1);
   for (const [w, n] of why) console.log(`  refused ×${n}: ${w}`);
@@ -251,16 +229,22 @@ async function main() {
     store.discard(projectId);
     process.exit(refused.length ? 1 : 0);
   }
+  const inexact = checks.filter((c) => c.check.status === "mismatch");
   const gate = store.gate(projectId, project);
   console.log(gate.length ? `Save gate: ${gate.length} error(s)\n${gate.slice(0, 8).map((g) => `  ${g}`).join("\n")}` : `Save gate: clear`);
   if (!apply) {
     store.discard(projectId);
     console.log(`\n(dry run: pass --apply to save)`);
-    process.exit(gate.length || refused.length ? 1 : 0);
+    process.exit(gate.length || refused.length || inexact.length ? 1 : 0);
   }
   if (gate.length) {
     store.discard(projectId);
     console.error(`\nNot saved: the save gate failed.`);
+    process.exit(1);
+  }
+  if (inexact.length && !("force-inexact" in options)) {
+    store.discard(projectId);
+    console.error(`\nNot saved: the self-check found the text not back as it was before ${inexact.map((c) => c.label).join(", ")}. Pass --force-inexact to save anyway.`);
     process.exit(1);
   }
 
@@ -278,7 +262,7 @@ async function main() {
   }
 
   if (dataToml && !("no-sync" in options)) followEpisode(dataToml, inStep);
-  process.exit(refused.length ? 1 : 0);
+  process.exit(refused.length || inexact.length ? 1 : 0);
 }
 
 if (process.argv[1]?.endsWith("revert.ts")) {

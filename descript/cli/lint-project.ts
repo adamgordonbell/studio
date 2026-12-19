@@ -46,6 +46,10 @@ import { allRules, runLint, collectFixEdits, anyRuleReads, isDocOnly } from "../
 import type { Edit } from "../lib/store/types.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { addResolved } from "../lib/fst/resolved.js";
+import { stampRun } from "../lib/fst/run-check.js";
+import { fixOp, rewritesStoredText, type FixOp } from "../lib/fst/fix-ops.js";
+
+const NO_REWRITE = { rebuild: "none" } as FixOp;
 import { dataTomlForProject } from "../lib/episode/pointers.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
@@ -236,12 +240,17 @@ async function main(): Promise<void> {
   // asked before the save, of the document as loaded (lib/episode/follow.ts)
   const episodeToml = dataTomlForProject(projectId);
   const inStepBefore = episodeToml ? compositionsInStep(episodeToml, project.doc) : [];
-  await store.save(projectId, updated, { force, note: { ops: ["lint-fix"] } });
+  // A fix that rewrites stored sequence text where no row records it says so in the note: an
+  // earlier run's undo is not exact past it (lib/fst/fix-ops.ts, cli/revert.ts).
+  // (the rules collectFixEdits took edits from, by its own conditions)
+  const contributed = rules.filter((r) => r.fix && r.class === "assertion" && r.autoFix !== false && (!r.fixOptIn || ruleNames?.includes(r.name)) && (result.issuesByRule.get(r.name) ?? []).length > 0);
+  const rewrote = edits.length > 0 && contributed.some((r) => rewritesStoredText(fixOp(`lint:${r.name}`) ?? NO_REWRITE));
+  await store.save(projectId, updated, { force, note: { ops: rewrote ? ["lint-fix", "seq-rewrite"] : ["lint-fix"] } });
 
   // What the fixes changed, into the action log: this is what makes a fix undoable later
   // (FST's History, `descript revert`). Best-effort: the save has landed either way.
   try {
-    const rows = manualEntriesForEdits(project, edits, { op: "lint-fix" });
+    const rows = stampRun(manualEntriesForEdits(project, edits, { op: "lint-fix" }), project);
     if (rows.length) {
       addResolved(projectId, rows);
       console.log(`   Recorded ${rows.length} History ${rows.length === 1 ? "row" : "rows"} (\`descript revert\` undoes them).`);

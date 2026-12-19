@@ -50,6 +50,8 @@ export interface StageCommit {
 const KEPT = [
   "spread-crosstalk", "spread-tight-seam", "remove-continuers", "silence-fillers", "redact-bleeds", "apply-effects",
   "replace-sequence-transcript", "carry-transcript", "repair-timings", "restore-alignment", "rename-voices",
+  // `lint --fix` adds it beside lint-fix when a fix re-merged stored sequence text (lib/fst/fix-ops.ts)
+  "seq-rewrite",
   // audio ↔ video: stamps dimensions and picture layers, changes no clip; build fills the layers itself
   "set-video",
   "fst:spread", "fst:redact", "fst:silence-range", "revert:sequence",

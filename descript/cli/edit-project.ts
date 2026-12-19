@@ -77,6 +77,7 @@ import { computeMergeContiguousEdits, type MergeContiguousStats } from "../lib/m
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { ManualEntry } from "../lib/fst/resolved.js";
 import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
+import { stampRun } from "../lib/fst/run-check.js";
 import { computeContinuerEdits } from "../lib/remove-continuers-edits.js";
 import { computeRemoveFillerEdits, computeSilenceFillerEdits, type FillerPool, type RemoveFillersStats, type SilenceFillersStats } from "../lib/remove-fillers-edits.js";
 import { computeRedactBleedEdits, type RedactBleedsStats } from "../lib/redact-bleeds-edits.js";
@@ -861,11 +862,14 @@ async function main(): Promise<void> {
     // otherwise derive rows from the applied edit batch.
     if (!dryRun) {
       try {
-        if (result.historyEntries && result.historyEntries.length > 0) {
-          historyEntries.push(...result.historyEntries);
-        } else if (result.edits && result.edits.length > 0) {
-          historyEntries.push(...manualEntriesForEdits(preProject, result.edits, { op: opName, comp: namedOptions.compositionName }));
-        }
+        const rows =
+          result.historyEntries && result.historyEntries.length > 0
+            ? result.historyEntries
+            : result.edits && result.edits.length > 0
+              ? manualEntriesForEdits(preProject, result.edits, { op: opName, comp: namedOptions.compositionName })
+              : [];
+        // one run per op, with the text as it stood before it (the undo self-check, lib/fst/run-check.ts)
+        historyEntries.push(...stampRun(rows, preProject));
       } catch (err) {
         console.warn(`   (history: couldn't record ${opName}: ${(err as Error).message})`);
       }

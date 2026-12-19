@@ -33,6 +33,7 @@ Every `.md` in this directory is listed below (`ls docs/` is the check). Add a r
 | [spectro-lane.md](spectro-lane.md) | The spectrogram lane in the FST source view |
 | [audition-design.md](audition-design.md) | Audition range (Part 1: spec) + change preview (Part 2: open) |
 | [edit-history-design.md](edit-history-design.md) | Edit history, changelog views, out-of-order unresolve — design |
+| [fix-runs.md](fix-runs.md) | Automatic fix runs (`fix-run`), the fix-type table, undo by type (`revert --op`), the undo self-check, what is not guaranteed |
 | [edit-latency.md](edit-latency.md) | Where an FST edit's time goes: the measured cost model, the share-path fix, undo on the optimistic path |
 | [app-rollup.md](app-rollup.md) | The app's tracks → combined-transcript roll-up, ported: how it works, quirks kept on purpose |
 | [wav-export.md](wav-export.md) | Rendering a composition to WAV locally, sample-matched to the app's export |

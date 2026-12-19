@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { asRawWords } from "../lib/text-layer.js";
 import { formattedWordsForTrack, formattedWordsForSequence, remapToSequenceTime } from "../lib/resolve-formatted-words";
 import { makeTau } from "../lib/doc-helpers";
 import type { AlignmentWord, Tau } from "../lib/types";
@@ -29,7 +30,7 @@ function blockedTau(text: string, mediaRefId: string, offset: number, duration: 
 
 /** Compute per-track formattedWords from taus + alignment (convenience). */
 function trackFW(taus: Tau[], alignment: AlignmentWord[]): import("../lib/text-layer.js").TrackWord[] {
-  return formattedWordsForTrack(taus, alignment);
+  return formattedWordsForTrack(taus, asRawWords(alignment));
 }
 
 // ─── formattedWordsForSequence ──────────────────────────────────────────────

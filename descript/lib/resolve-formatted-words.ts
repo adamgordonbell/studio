@@ -9,7 +9,7 @@
  */
 
 import type { SeqT } from "./clock-types.js";
-import { asTrackWords, asSeqWords, type TrackWord, type SeqWord } from "./text-layer.js";
+import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, Tau } from "./types.js";
 import { resolvedAlignmentForTrack, activeWordsInRange } from "./refresh-composition.js";
 import { pairTextWithAlignment, mergeFormattedWords } from "./text/formatted-word.js";
@@ -40,7 +40,7 @@ function warnUnpairedOnce(tauId: string | undefined, wordCount: number, err: unk
 
 /** A track's words: its clips' text paired with the recording's alignment. One of the two
  *  places words are first branded (lib/text-layer.ts). */
-export function formattedWordsForTrack(taus: Tau[], alignment: AlignmentWord[]): TrackWord[] {
+export function formattedWordsForTrack(taus: Tau[], alignment: RawWord[]): TrackWord[] {
   return asTrackWords(pairClipTexts(taus, alignment));
 }
 
@@ -89,7 +89,7 @@ function pairClipTexts(
       // clip carved "\n" text pieces and lost ~13k words from the combined alignment
       // (observed 2026-10-23): every consumer saw a clip with no words, and nothing said so.
       // The tau-text-drift lint still flags the clip; this just stops the loss cascading.
-      paired = words.map((w) => ({ bare: w.word, formatted: w.word, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker, trailing: " " }));
+      paired = rawStandIns(words);
       paired[paired.length - 1].trailing = "\n"; // a clip's text ends its paragraph
       warnUnpairedOnce(tau.id, words.length, err);
     }
@@ -263,7 +263,7 @@ function remapWordsThroughScene<T extends { startTime: number; endTime: number }
  * stores Uint16 RMS chunks at 10hz on each track's mediaRef.
  */
 export function formattedWordsForSequence(
-  tracks: { formattedWords: TrackWord[]; taus: Tau[]; energies?: AudioEnergies; alignment?: AlignmentWord[] }[],
+  tracks: { formattedWords: TrackWord[]; taus: Tau[]; energies?: AudioEnergies; alignment?: RawWord[] }[],
 ): SeqWord[] {
   if (tracks.length === 0) return [];
   if (useAppRollup() && tracks.every((t) => t.alignment)) {
@@ -400,7 +400,7 @@ export type SeqRollWord = RollWord & { fw?: FormattedWord };
  * samples, so the energy array drifts against sequence time over many clips.
  */
 export function appRollupForSequence(
-  tracks: { taus: Tau[]; alignment: AlignmentWord[]; energies?: AudioEnergies }[],
+  tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[],
 ): SeqWord[] {
   const picks = appRollup(appRollupInputs(tracks), { hz: ROLLUP_HZ, keepSoloWords: rollupMode() === "keep" });
   const out: FormattedWord[] = picks.map(({ word }) => ({ ...word.fw!, startTime: word.startTime, endTime: word.endTime }));
@@ -415,7 +415,7 @@ export function appRollupForSequence(
 
 /** The merge's per-track input (module 157283 `de`): words + placeholders and energies, in sequence time. */
 export function appRollupInputs(
-  tracks: { taus: Tau[]; alignment: AlignmentWord[]; energies?: AudioEnergies }[],
+  tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[],
 ): { alignment: SeqRollWord[]; energies?: Uint16Array }[] {
   return tracks.map((t) => {
     const resolved = resolvedAlignmentForTrack(t.taus, t.alignment);
@@ -439,7 +439,7 @@ export function appRollupInputs(
           // formattedWordsForTrack does. Placeholders only (the old fallback) dropped every
           // word of the clip from the combined transcript: a drifted 96-word clip on one project
           // took ~70 words out of the sequence on each re-roll (2026-10-29).
-          paired = raw.map((w) => ({ bare: w.word, formatted: w.word, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker, trailing: " " }));
+          paired = rawStandIns(raw);
         }
         const toSeq = (w: SeqRollWord): SeqRollWord => ({ ...w, startTime: Math.max(w.startTime - seg.offset + m, m), endTime: Math.min(w.endTime - seg.offset + m, end) });
         const ph = (s: number): SeqRollWord => toSeq({ word: "<PLACEHOLDER>", startTime: s, endTime: s + PLACEHOLDER_STEP, placeholder: true });

@@ -12,11 +12,11 @@
 // custom hosts like http://tools.example/audio-editor/ (it silently broke every optimistic edit there,
 // 2026-07-18). `getRandomValues` has no such restriction, so uuid() falls back to a
 // hand-rolled v4. Same for `crypto.subtle` — see lib/hash-doc.ts.
-import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord, AlignmentWord } from "./types.js";
+import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord } from "./types.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import { asRef, type RefT } from "./clock-types.js";
 import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored } from "./resolve-formatted-words.js";
-import type { RefWords, TrackWord, SeqWord } from "./text-layer.js";
+import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "./text-layer.js";
 import { formattedWordsForComposition, formattedWordsForTau } from "./text/resolve-formatted-words.js";
 import { ORDERED_TRACKS, sortTrackComponents, type OrderedTrack } from "./component-order.js";
 
@@ -716,7 +716,7 @@ const trackRef = (r: MediaRef): ResolvedTrack["mediaRef"] => r as ResolvedTrack[
 const seqRef = (r: MediaRef): ResolvedSequence["mediaRef"] => r as ResolvedSequence["mediaRef"];
 
 /** A track's own alignment paired with its text: TRACK time, by definition of a track. */
-const trackWordsOf = (taus: Tau[], alignment: AlignmentWord[]): TrackWord[] =>
+const trackWordsOf = (taus: Tau[], alignment: RawWord[]): TrackWord[] =>
   formattedWordsForTrack(taus, alignment);
 /** A composition's words: each on the clock of the clip that plays it (its `offset` clock). */
 const compWordsOf = (...args: Parameters<typeof formattedWordsForComposition>): FormattedWord<RefT>[] =>
@@ -782,13 +782,15 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
     const taus = scene.timeline.superTau.taus;
     // formattedWords pairing off the plain twin when provided (identical values, no proxy tax).
     const wTaus = wScenes?.get(scene.id)?.timeline?.superTau?.taus ?? taus;
-    const wAlign = wRefs?.get(mediaRef.id)?.voiceover?.metadata?.alignment ?? alignment;
+    // A source ref's alignment is the recording's own words (layer 1).
+    const raw = asRawWords(alignment);
+    const wAlign = asRawWords(wRefs?.get(mediaRef.id)?.voiceover?.metadata?.alignment ?? alignment);
     if (lazyWords) {
-      const t = { scene, transcript, mediaRef: trackRef(mediaRef), alignment } as ResolvedTrack;
+      const t = { scene, transcript, mediaRef: trackRef(mediaRef), alignment: raw } as ResolvedTrack;
       lazyProp(t, "formattedWords", () => trackWordsOf(wTaus, wAlign));
       tracks.push(t);
     } else {
-      tracks.push({ scene, transcript, mediaRef: trackRef(mediaRef), alignment, formattedWords: trackWordsOf(wTaus, wAlign) });
+      tracks.push({ scene, transcript, mediaRef: trackRef(mediaRef), alignment: raw, formattedWords: trackWordsOf(wTaus, wAlign) });
     }
   }
 

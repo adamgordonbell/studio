@@ -5,6 +5,7 @@
  * verifying that edits at one level propagate correctly to all others.
  */
 
+import { asRawWords } from "../lib/text-layer.js";
 import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers";
 import { formattedWordsForTrack, formattedWordsForSequence } from "../lib/resolve-formatted-words";
@@ -44,7 +45,7 @@ function buildProject(opts: {
   compTaus: Tau[];
   seqFormattedWords?: FormattedWord[];
 }): ResolvedProject {
-  const trackFW = formattedWordsForTrack(opts.trackTaus, opts.trackAlignment);
+  const trackFW = formattedWordsForTrack(opts.trackTaus, asRawWords(opts.trackAlignment));
   const seqFW = opts.seqFormattedWords ?? formattedWordsForSequence(
     [{ formattedWords: trackFW, taus: opts.trackTaus }],
   );
@@ -95,11 +96,11 @@ describe("cross-level propagation", () => {
     ];
     const alignment = [word("hello", 0, 1), word("um", 1, 2), word("world", 2, 3)];
 
-    const trackFW = formattedWordsForTrack(trackTaus, alignment);
+    const trackFW = formattedWordsForTrack(trackTaus, asRawWords(alignment));
     expect(trackFW.map(w => w.bare)).toEqual(["hello", "world"]);
 
     const seqFW = formattedWordsForSequence(
-      [{ formattedWords: formattedWordsForTrack(trackTaus, alignment), taus: trackTaus }],
+      [{ formattedWords: formattedWordsForTrack(trackTaus, asRawWords(alignment)), taus: trackTaus }],
     );
     expect(seqFW.map(w => w.bare)).toEqual(["hello", "world"]);
     expect(seqFW.map(w => w.bare)).not.toContain("um");
@@ -115,7 +116,7 @@ describe("cross-level propagation", () => {
     const alignment = [word("hello", 0, 1), word("um", 1, 2), word("world", 2, 3)];
 
     const seqFW = formattedWordsForSequence(
-      [{ formattedWords: formattedWordsForTrack(trackTaus, alignment), taus: trackTaus }],
+      [{ formattedWords: formattedWordsForTrack(trackTaus, asRawWords(alignment)), taus: trackTaus }],
     );
     const seqWordsById = new Map([["combined", seqFW]]);
     const compTaus = [audioTau("Hello, world.", "combined", 0, 3)];
@@ -135,7 +136,7 @@ describe("cross-level propagation", () => {
     const alignment = [word("hello", 0, 1), word("um", 1, 2), word("world", 2, 3)];
 
     const seqFW = formattedWordsForSequence(
-      [{ formattedWords: formattedWordsForTrack(trackTaus, alignment), taus: trackTaus }],
+      [{ formattedWords: formattedWordsForTrack(trackTaus, asRawWords(alignment)), taus: trackTaus }],
     );
     const seqWordsById = new Map([["combined", seqFW]]);
     const compTaus = [audioTau("Hello, world.", "combined", 0, 3)];
@@ -156,11 +157,11 @@ describe("cross-level propagation", () => {
     ];
     const alignment = [word("hello", 0, 1), word("um", 1, 2), word("world", 2, 3)];
 
-    const trackFW = formattedWordsForTrack(trackTaus, alignment);
+    const trackFW = formattedWordsForTrack(trackTaus, asRawWords(alignment));
     expect(trackFW.map(w => w.bare)).toEqual(["hello", "world"]);
 
     const seqFW = formattedWordsForSequence(
-      [{ formattedWords: formattedWordsForTrack(trackTaus, alignment), taus: trackTaus }],
+      [{ formattedWords: formattedWordsForTrack(trackTaus, asRawWords(alignment)), taus: trackTaus }],
     );
     expect(seqFW.map(w => w.bare)).toEqual(["hello", "world"]);
 
@@ -186,8 +187,8 @@ describe("cross-level propagation", () => {
     const trackBAlign = [word("yeah", 0.5, 1, "B"), word("right", 1, 1.5, "B")];
 
     const seqFW = formattedWordsForSequence([
-      { formattedWords: formattedWordsForTrack(trackATaus, trackAAlign), taus: trackATaus },
-      { formattedWords: formattedWordsForTrack(trackBTaus, trackBAlign), taus: trackBTaus },
+      { formattedWords: formattedWordsForTrack(trackATaus, asRawWords(trackAAlign)), taus: trackATaus },
+      { formattedWords: formattedWordsForTrack(trackBTaus, asRawWords(trackBAlign)), taus: trackBTaus },
     ]);
 
     // "um" and "right" removed by spacers.
@@ -210,8 +211,8 @@ describe("speaker handling", () => {
       alignment: [word("yeah", 1, 2, "B")],
     };
     const result = formattedWordsForSequence([
-      { formattedWords: formattedWordsForTrack(trackA.taus, trackA.alignment), taus: trackA.taus },
-      { formattedWords: formattedWordsForTrack(trackB.taus, trackB.alignment), taus: trackB.taus },
+      { formattedWords: formattedWordsForTrack(trackA.taus, asRawWords(trackA.alignment)), taus: trackA.taus },
+      { formattedWords: formattedWordsForTrack(trackB.taus, asRawWords(trackB.alignment)), taus: trackB.taus },
     ]);
     expect(result[0].trailing).toBe("\n"); // A→B
     expect(result[1].trailing).toBe("\n"); // B→A
@@ -225,7 +226,7 @@ describe("speaker handling", () => {
       alignment: [word("hello", 0, 1, "A"), word("world", 1, 2, "A")],
     };
     const result = formattedWordsForSequence([
-      { formattedWords: formattedWordsForTrack(track.taus, track.alignment), taus: track.taus },
+      { formattedWords: formattedWordsForTrack(track.taus, asRawWords(track.alignment)), taus: track.taus },
     ]);
     expect(result[0].trailing).toBe(" ");
     expect(result[1].trailing).toBe("");
@@ -242,8 +243,8 @@ describe("speaker handling", () => {
       alignment: [word("yeah", 0.5, 1.5, "B")],
     };
     const result = formattedWordsForSequence([
-      { formattedWords: formattedWordsForTrack(trackA.taus, trackA.alignment), taus: trackA.taus },
-      { formattedWords: formattedWordsForTrack(trackB.taus, trackB.alignment), taus: trackB.taus },
+      { formattedWords: formattedWordsForTrack(trackA.taus, asRawWords(trackA.alignment)), taus: trackA.taus },
+      { formattedWords: formattedWordsForTrack(trackB.taus, asRawWords(trackB.alignment)), taus: trackB.taus },
     ]);
     // "hello" (1.5s) > "yeah" (1s) → "yeah" dropped by duration fallback
     expect(result).toHaveLength(1);
@@ -261,8 +262,8 @@ describe("speaker handling", () => {
       alignment: [word("I", 2, 3, "B"), word("agree", 3, 4, "B")],
     };
     const result = formattedWordsForSequence([
-      { formattedWords: formattedWordsForTrack(trackA.taus, trackA.alignment), taus: trackA.taus },
-      { formattedWords: formattedWordsForTrack(trackB.taus, trackB.alignment), taus: trackB.taus },
+      { formattedWords: formattedWordsForTrack(trackA.taus, asRawWords(trackA.alignment)), taus: trackA.taus },
+      { formattedWords: formattedWordsForTrack(trackB.taus, asRawWords(trackB.alignment)), taus: trackB.taus },
     ]);
     expect(result).toHaveLength(4);
     expect(result[0]).toMatchObject({ bare: "I", speaker: { speakerId: "A" } });
@@ -279,7 +280,7 @@ describe("formatting independence", () => {
     const alignment = [word("hello", 0, 1), word("world", 1, 2)];
 
     const seqFW = formattedWordsForSequence(
-      [{ formattedWords: formattedWordsForTrack(trackTaus, alignment), taus: trackTaus }],
+      [{ formattedWords: formattedWordsForTrack(trackTaus, asRawWords(alignment)), taus: trackTaus }],
     );
     // Sequence level: formatted comes from track tau text
     expect(seqFW[0].formatted).toBe("Hello,");
@@ -297,7 +298,7 @@ describe("formatting independence", () => {
     const alignment = [word("hello", 0, 1), word("world", 1, 2)];
     const taus = [audioTau("Hello world", "refA", 0, 2)];
     const seqFW = formattedWordsForSequence(
-      [{ formattedWords: formattedWordsForTrack(taus, alignment), taus }],
+      [{ formattedWords: formattedWordsForTrack(taus, asRawWords(alignment)), taus }],
     );
 
     // Sequence: no paragraph breaks (but carries track-level formatting)
@@ -315,7 +316,7 @@ describe("formatting independence", () => {
     const alignment = [word("hello", 0, 1)];
     const taus = [audioTau("hello", "refA", 0, 1)];
     const seqFW = formattedWordsForSequence(
-      [{ formattedWords: formattedWordsForTrack(taus, alignment), taus }],
+      [{ formattedWords: formattedWordsForTrack(taus, asRawWords(alignment)), taus }],
     );
     expect(seqFW[0].bare).toBe("hello");
 
@@ -339,7 +340,7 @@ describe("tau splitting", () => {
     ];
     const taus = [audioTau("hello world goodbye end", "refA", 0, 4)];
     const seqFW = formattedWordsForSequence(
-      [{ formattedWords: formattedWordsForTrack(taus, alignment), taus }],
+      [{ formattedWords: formattedWordsForTrack(taus, asRawWords(alignment)), taus }],
     );
     const seqWordsById = new Map([["combined", seqFW]]);
 
@@ -361,7 +362,7 @@ describe("tau splitting", () => {
     const alignment = [word("hello", 0, 1), word("world", 1, 2), word("goodbye", 2, 3)];
     const taus = [audioTau("hello world goodbye", "refA", 0, 3)];
     const seqFW = formattedWordsForSequence(
-      [{ formattedWords: formattedWordsForTrack(taus, alignment), taus }],
+      [{ formattedWords: formattedWordsForTrack(taus, asRawWords(alignment)), taus }],
     );
     const seqWordsById = new Map([["combined", seqFW]]);
 

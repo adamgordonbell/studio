@@ -6,7 +6,7 @@
 import type { RefT } from "./clock-types.js";
 import type { SeqRefId, TrackRefId } from "./id-types.js";
 import type { ScriptSegment } from "./script.js";
-import type { RefWords, TrackWord, SeqWord } from "./text-layer.js";
+import type { RawWord, RefWords, TrackWord, SeqWord } from "./text-layer.js";
 import type { MatchPath } from "./build/match-quote.js";
 
 // ─── Branded scalar types ───────────────────────────────────────────────────
@@ -704,7 +704,7 @@ export interface ResolvedTrack {
   scene: SequenceScene;        // layer 2: the sequenceScene (cut timeline)
   transcript: Transcript;      // per-track transcript
   mediaRef: MediaRef & { id: TrackRefId };          // layer 1: SOURCE mediaRef (voiceover, no trackSceneIds) — SHARED across sequences
-  alignment: AlignmentWord[];  // shortcut: mediaRef.voiceover.metadata.alignment — the setTrackWords edit target
+  alignment: RawWord[];  // layer 1, the recording's own words (lib/text-layer.ts). Shortcut: mediaRef.voiceover.metadata.alignment — the setTrackWords edit target
   formattedWords: TrackWord[];  // paired alignment+text: track time, track text (lib/text-layer.ts)
 }
 

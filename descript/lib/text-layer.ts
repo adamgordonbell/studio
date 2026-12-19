@@ -5,6 +5,7 @@
  * FormattedWord<C> already says which clock a word's times are on. It does not say whose text
  * (`formatted`, `trailing`) the word carries, and the layers differ:
  *
+ *   RawWord     a recording's own alignment word (layer 1): STT output, no text formatting.
  *   TrackWord   a track clip's text paired with the recording's alignment. `trailing` is the
  *               track's own spacing — a "\n" is a break the track text has (or the clip's end).
  *   SeqWord     the sequence's combined text: the stored combined transcript paired with the
@@ -23,13 +24,16 @@
  *   track → sequence  the roll-up: formattedWordsForSequence / appRollupForSequence
  *                     (lib/resolve-formatted-words.ts)
  *   sequence → track  seqWordToTrack (lib/clean-into-descript.ts), used by distributeToTracks
+ * Raw words become track words only by pairing (formattedWordsForTrack, over
+ * pairTextWithAlignment), or — where a clip's text does not pair — as named stand-ins
+ * (rawStandIns). Track words go back to raw words only through trackWordsToRaw (setTrackWords).
  * Words are first branded in two places: formattedWordsForTrack (a track's clips) and
  * sequenceWordsFromStored (a sequence's stored transcript), both in resolve-formatted-words.ts.
  * The mints are for those, the two converters, and test fixtures; test/text-layer-marks.test.ts
  * keeps it that way.
  */
 import type { SeqT, TrackT } from "./clock-types.js";
-import type { FormattedWord } from "./types.js";
+import type { AlignmentWord, FormattedWord } from "./types.js";
 
 declare const textLayer: unique symbol;
 
@@ -48,3 +52,29 @@ export type RefWords = (SeqWord | TrackWord)[];
 export const asTrackWords = <C extends number = TrackT>(words: FormattedWord<number>[]): TrackWord<C>[] => words as TrackWord<C>[];
 /** Mint: words paired from a sequence's stored transcript, or produced by a roll-up. */
 export const asSeqWords = (words: FormattedWord<number>[]): SeqWord[] => words as SeqWord[];
+
+// ─── Layer 1: the recording's raw words ─────────────────────────────────────
+
+/** A word of a recording's own alignment (layer 1): the STT output, unformatted, on the
+ *  recording's clock. `ResolvedTrack.alignment`, and what a `setTrackWords` edit writes.
+ *  Structurally it is not a FormattedWord (no `bare`/`formatted`/`trailing`), so the two never
+ *  pass for each other; the brand also keeps the COMBINED alignment of a sequence (plain
+ *  AlignmentWord, sequence time) from passing for a recording's. */
+export type RawWord = AlignmentWord & { readonly startTime: TrackT; readonly endTime: TrackT; readonly [textLayer]: "raw" };
+
+/** Mint: a recording's alignment as read from its media ref. */
+export const asRawWords = (words: AlignmentWord[]): RawWord[] => words as RawWord[];
+
+/** The drift fallback, named: alignment words standing in for formatted words where a clip's
+ *  text does not pair. The raw spelling is the text, each word followed by a space — no
+ *  punctuation, no paragraph break. The caller says which layer the stand-ins join. */
+export function rawStandIns(words: readonly AlignmentWord[]): FormattedWord[] {
+  return words.map((w) => ({ bare: w.word, formatted: w.word, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker, trailing: " " }));
+}
+
+/** Track words written back as the recording's alignment (the `setTrackWords` edit): the
+ *  text drops away, the bare word, times and speaker stay. */
+export function trackWordsToRaw(words: readonly TrackWord[]): RawWord[] {
+  return asRawWords(words.map((w) => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime, ...(w.speaker ? { speaker: w.speaker } : {}) })));
+}
+

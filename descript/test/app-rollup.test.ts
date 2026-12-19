@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { asRawWords } from "../lib/text-layer.js";
 import { appRollup, type RollWord } from "../lib/text/app-rollup.js";
 import { formattedWordsForSequence, formattedWordsForTrack, setRollup, useAppRollup } from "../lib/resolve-formatted-words.js";
 import { makeTau } from "../lib/doc-helpers.js";
@@ -59,7 +60,7 @@ describe("appRollup — the Descript app's roll-up", () => {
 describe("DESCRIPT_ROLLUP flag", () => {
   afterEach(() => setRollup(undefined));
   const taus = [makeTau({ text: "hello there", mediaRefId: "refA", offset: 0, duration: 2 })];
-  const alignment = [{ word: "hello", startTime: 0, endTime: 0.5 }, { word: "there", startTime: 0.8, endTime: 1.2 }];
+  const alignment = asRawWords([{ word: "hello", startTime: 0, endTime: 0.5 }, { word: "there", startTime: 0.8, endTime: 1.2 }]);
   const input = [{ formattedWords: formattedWordsForTrack(taus, alignment), taus, alignment }];
 
   it("is on unless DESCRIPT_ROLLUP=ours", () => {

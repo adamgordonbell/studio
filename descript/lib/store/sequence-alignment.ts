@@ -24,7 +24,7 @@ import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { resolveAll, outEnd, type Slot } from "../coordinate-clock.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
 import type { SeqT } from "../clock-types.js";
-import type { RefWords, TrackWord, SeqWord } from "../text-layer.js";
+import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "../text-layer.js";
 
 /**
  * Per-track read inputs for the rebuild, gathered off a PLAIN twin doc.
@@ -40,7 +40,7 @@ import type { RefWords, TrackWord, SeqWord } from "../text-layer.js";
 export interface TrackReadInputs {
   sceneId: string;
   taus: Tau[];
-  alignment: AlignmentWord[];
+  alignment: RawWord[];
   energies?: AudioEnergies;
 }
 
@@ -52,7 +52,7 @@ function plainTrackInputs(seq: ResolvedSequence, wordsDoc: DescriptDocument): Tr
       sceneId: t.scene.id,
       // Snapshot the (possibly spliced) draft taus to plain; unmutated tracks are identical.
       taus: isDraft(rawTaus) ? current(rawTaus) : rawTaus,
-      alignment: refs.get(t.mediaRef.id)?.voiceover?.metadata?.alignment ?? t.alignment,
+      alignment: asRawWords(refs.get(t.mediaRef.id)?.voiceover?.metadata?.alignment ?? t.alignment),
       energies: refs.get(t.mediaRef.id)?.audio?.energies ?? t.mediaRef.audio?.energies,
     };
   });

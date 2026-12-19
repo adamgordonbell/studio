@@ -11,7 +11,7 @@ import { asRef, plus } from "../clock-types.js";
 import { produce, setAutoFreeze, current, isDraft } from "immer";
 import type { ResolvedProject, Tau, Composition, CardBoundaryComponent, MarkerComponent, TauAnchor, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord } from "../types.js";
 import { isMarkerComponent } from "../types.js";
-import type { RefWords, TrackWord } from "../text-layer.js";
+import { rawStandIns, trackWordsToRaw, type RefWords, type TrackWord } from "../text-layer.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
 import { makeTau, makeTrack, uuid, saveSourceAnchors, reanchorSourceAnchors, restoreComponentOrder, resolveProject, invalidateAlignment } from "../doc-helpers.js";
 import { inheritOpenedAs } from "../project-local-id.js";
@@ -1411,12 +1411,7 @@ function applySetTrackWords(
   // 1) Replace the canonical alignment wholesale (every track.alignment aliases this array).
   const meta = consumers[0].mediaRef.voiceover?.metadata;
   if (!meta) throw new Error(`setTrackWords: track ${edit.trackMediaRefId} has no voiceover metadata`);
-  meta.alignment = words.map((w) => ({
-    word: w.bare,
-    startTime: w.startTime,
-    endTime: w.endTime,
-    ...(w.speaker ? { speaker: w.speaker } : {}),
-  }));
+  meta.alignment = trackWordsToRaw(words);
 
   // 2) Re-render every SequenceScene reading this ref + 3) each standalone Transcript for it,
   //    by time-assignment. (Sibling sequences still need their combined rolled up — the caller
@@ -1670,7 +1665,7 @@ function fillFromRaw(sliced: FormattedWord[], rawAlignment: AlignmentWord[], off
   if (raw.length === sliced.length && raw.every((w, i) => Math.abs(w.startTime - sliced[i].startTime) < 1e-6)) return sliced;
   const byStart = new Map(sliced.map((w) => [Math.round(w.startTime * 1e6), w]));
   return raw.map((w) => byStart.get(Math.round(w.startTime * 1e6))
-    ?? { bare: w.word, formatted: w.word, startTime: w.startTime, endTime: w.endTime, speaker: w.speaker, trailing: " " } as FormattedWord);
+    ?? rawStandIns([w])[0]);
 }
 
 function carveMediaText(

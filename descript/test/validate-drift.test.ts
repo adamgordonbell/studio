@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { asRawWords } from "../lib/text-layer.js";
 import { validateDrift } from "../lib/validate-drift";
 import { makeTau, resolveProject } from "../lib/doc-helpers";
 import { formattedWordsForTrack, formattedWordsForSequence } from "../lib/resolve-formatted-words";
@@ -437,7 +438,7 @@ function buildMultiTrackProject(opts: {
   compTaus: Tau[];
 }): ResolvedProject {
   const resolvedTracks: ResolvedTrack[] = opts.tracks.map((t) => {
-    const fw = formattedWordsForTrack(t.taus, t.alignment);
+    const fw = formattedWordsForTrack(t.taus, asRawWords(t.alignment));
     return {
       scene: { id: t.refId + "-scene", name: t.sceneName, timeline: { superTau: { taus: t.taus } } },
       transcript: { timeline: { superTau: { taus: [] } } },

@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { asRawWords } from "../lib/text-layer.js";
 import { formattedWordsForTrack } from "../lib/resolve-formatted-words";
 import { makeTau } from "../lib/doc-helpers";
 import type { AlignmentWord, Tau } from "../lib/types";
@@ -23,7 +24,7 @@ describe("formattedWordsForTrack", () => {
   it("single track, no edits — all words paired", () => {
     const taus = [audioTau("Hello, world.", 0, 2)];
     const alignment = [word("hello", 0, 1), word("world", 1, 2)];
-    const result = formattedWordsForTrack(taus, alignment);
+    const result = formattedWordsForTrack(taus, asRawWords(alignment));
     expect(result).toEqual([
       { bare: "hello", formatted: "Hello,", startTime: 0, endTime: 1, speaker: undefined, trailing: " " },
       { bare: "world", formatted: "world.", startTime: 1, endTime: 2, speaker: undefined, trailing: "" },
@@ -41,7 +42,7 @@ describe("formattedWordsForTrack", () => {
       word("um", 1, 2),
       word("world", 2, 3),
     ];
-    const result = formattedWordsForTrack(taus, alignment);
+    const result = formattedWordsForTrack(taus, asRawWords(alignment));
     expect(result.map(w => w.bare)).toEqual(["hello", "world"]);
     expect(result.map(w => w.formatted)).toEqual(["Hello,", "world."]);
   });
@@ -56,7 +57,7 @@ describe("formattedWordsForTrack", () => {
       word("world", 1, 2),
       word("goodbye", 3, 4),
     ];
-    const result = formattedWordsForTrack(taus, alignment);
+    const result = formattedWordsForTrack(taus, asRawWords(alignment));
     expect(result).toHaveLength(3);
     expect(result.map(w => w.bare)).toEqual(["hello", "world", "goodbye"]);
     expect(result.map(w => w.formatted)).toEqual(["Hello,", "world.", "Goodbye."]);
@@ -65,7 +66,7 @@ describe("formattedWordsForTrack", () => {
   it("punctuation-only token — absorbed into trailing", () => {
     const taus = [audioTau("Hello — world.", 0, 2)];
     const alignment = [word("hello", 0, 1), word("world", 1, 2)];
-    const result = formattedWordsForTrack(taus, alignment);
+    const result = formattedWordsForTrack(taus, asRawWords(alignment));
     expect(result).toHaveLength(2);
     expect(result[0].formatted).toBe("Hello");
     expect(result[0].trailing).toBe(" — ");
@@ -75,7 +76,7 @@ describe("formattedWordsForTrack", () => {
 
   it("empty taus — returns empty", () => {
     const alignment = [word("hello", 0, 1), word("world", 1, 2)];
-    const result = formattedWordsForTrack([], alignment);
+    const result = formattedWordsForTrack([], asRawWords(alignment));
     expect(result).toEqual([]);
   });
 });

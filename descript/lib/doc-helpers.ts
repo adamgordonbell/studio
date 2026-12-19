@@ -15,10 +15,9 @@
 import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord } from "./types.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import { asRef, type RefT } from "./clock-types.js";
-import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored } from "./resolve-formatted-words.js";
-import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "./text-layer.js";
-import { formattedWordsForTau } from "./text/resolve-formatted-words.js";
-import { formattedWordsForComposition } from "./comp-words.js";
+import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored, trackClipWords } from "./resolve-formatted-words.js";
+import { asRawWords, type CompWord, type RawWord, type RefWords, type TrackWord, type SeqWord } from "./text-layer.js";
+import { compClipWords, formattedWordsForComposition } from "./comp-words.js";
 import { ORDERED_TRACKS, sortTrackComponents, type OrderedTrack } from "./component-order.js";
 
 /** crypto.randomUUID where available, spec-shaped v4 via getRandomValues elsewhere
@@ -152,6 +151,9 @@ const ANCHOR_TRACK_NAMES = ["noAudioTrack", "cards", "pins", "cues", "LEGACY_voi
 export interface SavedSourceAnchor {
   component: Record<string, unknown>;
   timeline: Timeline;
+  /** Which kind of timeline: a composition's (its clips' words are CompWords) or a track's
+   *  scene (TrackWords). */
+  layer: AnchorLayer;
   trackName: string;
   /** The tau the anchor was on. When it survives the batch (e.g. an in-place
    *  edit, or the first keep of a split which reuses the id) it breaks ties
@@ -182,15 +184,41 @@ export interface SavedSourceAnchor {
 /** All timelines that can carry marker/card anchors: every composition plus
  *  every sequence scene. Over-covering is safe — an untouched timeline's taus
  *  are unchanged, so source-time re-anchoring is idempotent there. */
-function anchorTimelines(project: ResolvedProject): Timeline[] {
-  const tls: Timeline[] = [];
+type AnchorLayer = "comp" | "track";
+
+function anchorTimelines(project: ResolvedProject): { timeline: Timeline; layer: AnchorLayer }[] {
+  const tls: { timeline: Timeline; layer: AnchorLayer }[] = [];
   for (const comp of project.doc.compositions ?? []) {
-    if (comp.timeline) tls.push(comp.timeline);
+    if (comp.timeline) tls.push({ timeline: comp.timeline, layer: "comp" });
   }
   for (const scene of project.doc.sequenceScenes ?? []) {
-    if (scene.timeline) tls.push(scene.timeline);
+    if (scene.timeline) tls.push({ timeline: scene.timeline, layer: "track" });
   }
   return tls;
+}
+
+/** Each track ref's words, as `sequenceWordsById` holds them for track refs (the last sequence
+ *  over a recording wins there too). Memoised per project. */
+const trackWordsMemo = new WeakMap<ResolvedProject, Map<string, TrackWord[]>>();
+function trackWordsByRef(project: ResolvedProject): Map<string, TrackWord[]> {
+  let m = trackWordsMemo.get(project);
+  if (!m) {
+    m = new Map();
+    for (const seq of project.sequences) for (const t of seq.tracks) m.set(t.mediaRef.id, t.formattedWords);
+    trackWordsMemo.set(project, m);
+  }
+  return m;
+}
+
+/** A clip's words on an anchor timeline, by its layer: a composition clip's text paired with the
+ *  words of the ref it cites, a track clip's with its track's words. */
+function anchorClipWords(project: ResolvedProject, layer: AnchorLayer, tau: Tau, mediaRefId: string): CompWord[] | TrackWord[] | undefined {
+  if (layer === "comp") {
+    const ref = project.sequenceWordsById.get(mediaRefId);
+    return ref && compClipWords(tau, ref);
+  }
+  const ref = trackWordsByRef(project).get(mediaRefId);
+  return ref && trackClipWords(tau, ref);
 }
 
 /** Map a char `location` in a tau's rendered text to the source-time of the
@@ -235,7 +263,7 @@ function sourceTimeToLocation(words: FormattedWord[], sourceTime: RefT, textLen:
 export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[] {
   const saved: SavedSourceAnchor[] = [];
 
-  for (const timeline of anchorTimelines(project)) {
+  for (const { timeline, layer } of anchorTimelines(project)) {
     const taus = timeline.superTau?.taus ?? [];
     if (taus.length === 0) continue;
 
@@ -266,10 +294,7 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
         let sourceTime: RefT | undefined;
         const mrid = info.tau.audioSegment?.mediaRefId;
         if (mrid) {
-          const seqWords = project.sequenceWordsById.get(mrid);
-          // text-layer: undecided — anchorTimelines holds composition AND sequence-scene timelines, so
-          // these are comp words or sequence-scene words depending on the timeline.
-          const words = seqWords ? formattedWordsForTau(info.tau, seqWords) : undefined;
+          const words = anchorClipWords(project, layer, info.tau, mrid);
           if (words && words.length > 0) {
             const st = locationToSourceTime(words, anchor.location);
             if (st !== undefined) {
@@ -289,6 +314,7 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
         saved.push({
           component: c as Record<string, unknown>,
           timeline,
+          layer,
           trackName,
           originalTauId: anchor.tauId,
           oldOrder,
@@ -309,6 +335,7 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
  *  nearest surviving tau (unless `coverOnly`). Returns false if there is no target. */
 function placeBySourceTime(
   project: ResolvedProject,
+  layer: AnchorLayer,
   taus: Tau[],
   anchor: { tauId: string; location: number },
   mediaRefId: string,
@@ -338,10 +365,7 @@ function placeBySourceTime(
   const target = covering ?? (coverOnly ? undefined : nearest);
   if (!target) return false;
 
-  const seqWords = project.sequenceWordsById.get(mediaRefId);
-  // text-layer: undecided — anchorTimelines holds composition AND sequence-scene timelines, so
-  // these are comp words or sequence-scene words depending on the timeline.
-  const words = seqWords ? formattedWordsForTau(target, seqWords) : undefined;
+  const words = anchorClipWords(project, layer, target, mediaRefId);
   anchor.tauId = target.id;
   anchor.location = words && words.length > 0
     ? sourceTimeToLocation(words, sourceTime, target.text?.string?.length ?? 0)
@@ -449,12 +473,12 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
       if (!newIndex) indexes.set(s.timeline, (newIndex = new Map(taus.map((t, i) => [t.id, i]))));
       const n = neighbourhood(s, newIndex, taus.length);
       const within = n.hi >= n.lo ? taus.slice(n.lo, n.hi + 1) : [];
-      placed = within.length > 0 && placeBySourceTime(project, within, anchor, s.mediaRefId, s.sourceTime, s.originalTauId);
+      placed = within.length > 0 && placeBySourceTime(project, s.layer, within, anchor, s.mediaRefId, s.sourceTime, s.originalTauId);
       // A neighbour that now COVERS the word absorbed the anchor's tau (a contiguous merge
       // widens the head over it): the word is there, so the anchor goes on it.
       if (!placed) {
         const sides = [n.prev, n.next].filter((i): i is number => i !== undefined).map((i) => taus[i]);
-        placed = sides.length > 0 && placeBySourceTime(project, sides, anchor, s.mediaRefId, s.sourceTime, s.originalTauId, true);
+        placed = sides.length > 0 && placeBySourceTime(project, s.layer, sides, anchor, s.mediaRefId, s.sourceTime, s.originalTauId, true);
       }
       if (!placed && n.next !== undefined) {
         anchor.tauId = taus[n.next].id;
@@ -465,7 +489,7 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
         anchor.location = taus[n.prev].text?.string?.length ?? 0;
         placed = true;
       }
-      if (!placed) placed = placeBySourceTime(project, taus, anchor, s.mediaRefId, s.sourceTime, s.originalTauId);
+      if (!placed) placed = placeBySourceTime(project, s.layer, taus, anchor, s.mediaRefId, s.sourceTime, s.originalTauId);
     }
     if (!placed) {
       placed = placeByMaterialBefore(taus, anchor, s.materialBefore, s.originalTauId);
@@ -474,7 +498,7 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
   }
 
   // Danglers/ties can only arise on timelines we touched; clean every one.
-  for (const timeline of anchorTimelines(project)) {
+  for (const { timeline } of anchorTimelines(project)) {
     cleanDanglingAnchors(timeline);
     restoreComponentOrder(timeline);
     pinStartCard(timeline);

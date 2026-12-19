@@ -11,7 +11,7 @@ import { asRef, plus } from "../clock-types.js";
 import { produce, setAutoFreeze, current, isDraft } from "immer";
 import type { ResolvedProject, Tau, Composition, CardBoundaryComponent, MarkerComponent, TauAnchor, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord } from "../types.js";
 import { isMarkerComponent } from "../types.js";
-import { rawStandIns, trackWordsToRaw, type RefWords, type TrackWord } from "../text-layer.js";
+import { rawStandIns, trackWordsToRaw, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
 import { compClipWords } from "../comp-words.js";
 import { applySetSequenceBreaks } from "../sequence-breaks.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
@@ -38,9 +38,9 @@ export function resetWorkCounters(): void {
 
 import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment, activeWordsInRange } from "../refresh-composition.js";
-import { formattedWordsForTrack, rollUpTracks } from "../resolve-formatted-words.js";
+import { formattedWordsForTrack, rollUpTracks, trackClipWords } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
-import { sliceFormattedWords, formattedWordsForTau, wordsToAlignment } from "../text/resolve-formatted-words.js";
+import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { eachEffect } from "../effects.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
 import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
@@ -317,10 +317,11 @@ function applyReplaceTau(
   const originalTau = taus[index];
 
   // Look up pre-computed formattedWords for validation and text carving
-  const containerWords = containerWordsForTau(project, found, originalTau);
+  const from = carveSourceForTau(project, found, originalTau);
+  const containerWords = from.refWords;
 
   // Carve original text across new specs when text is omitted
-  const carvedTexts = carveText(containerWords, originalTau, edit.newTaus, rawAlignmentFor(project, originalTau));
+  const carvedTexts = carveText(from, originalTau, edit.newTaus, rawAlignmentFor(project, originalTau));
 
   // All ids already present in the doc — the collision set for piece-id minting
   // below. Rebuilt per replaceTau (the splice changes it); cheap relative to the
@@ -468,8 +469,7 @@ function applyInsertTaus(
   if (found.location.type !== "composition") throw new Error("insertTaus: only composition clips can be inserted");
   const { taus, index } = found;
   const anchor = taus[index];
-  const containerWords = containerWordsForTau(project, found, anchor);
-  const carved = carveText(containerWords, anchor, edit.newTaus, rawAlignmentFor(project, anchor));
+  const carved = carveText(carveSourceForTau(project, found, anchor), anchor, edit.newTaus, rawAlignmentFor(project, anchor));
   const existingIds = collectTauIds(project);
   const inserted = edit.newTaus.map((spec, i) => {
     if (spec.offset === undefined || spec.duration === undefined) throw new Error("insertTaus: offset and duration are required");
@@ -1672,20 +1672,28 @@ function findFormattedWordsForMediaRef(project: ResolvedProject, mediaRefId: str
  * Track-located taus return the per-track words (taus on a track don't
  * overlap in source time within the track).
  */
-function containerWordsForTau(
+/** What a clip is carved from, by the kind of timeline it is on: a composition clip's text pairs
+ *  with the words of the ref it cites (CompWord), a track clip's with its track's words
+ *  (TrackWord). `refWords` are the cited ref's words either way. */
+type CarveSource =
+  | { layer: "comp"; refWords: RefWords }
+  | { layer: "track"; refWords: TrackWord[] };
+
+/** The clip's own words, paired from its source — composition or track words, as the layer says. */
+const carveClipWords = (from: CarveSource, tau: Tau): CompWord[] | TrackWord[] | undefined =>
+  from.layer === "comp" ? compClipWords(tau, from.refWords) : trackClipWords(tau, from.refWords);
+
+function carveSourceForTau(
   project: ResolvedProject,
   tauLocation: TauLocation,
   tau: Tau,
-): RefWords {
+): CarveSource {
   const seg = tau.audioSegment;
-  if (!seg?.mediaRefId) return [];
-
   if (tauLocation.location.type === "composition") {
-    return findFormattedWordsForMediaRef(project, seg.mediaRefId);
+    return { layer: "comp", refWords: seg?.mediaRefId ? findFormattedWordsForMediaRef(project, seg.mediaRefId) : [] };
   }
-
-  const track = project.tracks.find(t => t.mediaRef.id === seg.mediaRefId);
-  return track?.formattedWords ?? [];
+  const track = seg?.mediaRefId ? project.tracks.find(t => t.mediaRef.id === seg.mediaRefId) : undefined;
+  return { layer: "track", refWords: track?.formattedWords ?? [] };
 }
 
 /**
@@ -1694,7 +1702,7 @@ function containerWordsForTau(
  * For composition taus we cannot slice `containerWords` directly by the
  * original tau's source-time range, because the words come from the source
  * mediaRef and don't carry composition-level formatting. We re-pair the
- * original tau's text against the source-time slice via `formattedWordsForTau`
+ * original tau's text against the source-time slice (`carveClipWords`)
  * to recover composition formatting, then carve those per-tau words for each
  * new spec.
  *
@@ -1709,7 +1717,7 @@ function containerWordsForTau(
  * and a swapped one "\n" — 12 drifted taus on a real video project, 2026-09-25.
  */
 function carveText(
-  containerWords: FormattedWord[],
+  from: CarveSource,
   originalTau: Tau,
   specs: TauSpec[],
   rawAlignment: AlignmentWord[] = [],
@@ -1719,7 +1727,7 @@ function carveText(
   // sliced the ref at the spacer's own [offset, offset+duration) — for the usual offset 0 the
   // recording's FIRST words — and wrote them onto the gap (found 2026-10-23 by the `descript beds`
   // smoke test).
-  const carved = carveMediaText(containerWords, originalTau, specs, rawAlignment);
+  const carved = carveMediaText(from, originalTau, specs, rawAlignment);
   return specs.map((spec, i) => (spec.mediaRefId ? carved[i] : "\n"));
 }
 
@@ -1760,13 +1768,15 @@ function fillFromRaw(sliced: FormattedWord[], rawAlignment: AlignmentWord[], off
 }
 
 function carveMediaText(
-  containerWords: FormattedWord[],
+  from: CarveSource,
   originalTau: Tau,
   specs: TauSpec[],
   rawAlignment: AlignmentWord[],
 ): string[] {
   const seg = originalTau.audioSegment;
   if (!seg?.mediaRefId) return specs.map(() => "\n");
+  // The ref's words, read only for times, bare words and formatting: either layer will do.
+  const containerWords: FormattedWord[] = from.refWords;
   // No formatted words at all for this ref: carve from the raw alignment rather than
   // writing "\n" onto audio that has words (that text drifts — Descript's `lJ` pairs
   // each scene tau against the raw alignment, and a "\n" over 186 words fails it).
@@ -1774,14 +1784,11 @@ function carveMediaText(
   const endsClip = (off: number, dur: number): boolean => off + dur >= seg.offset + seg.duration - 1e-6;
   if (containerWords.length === 0) return specs.map((spec) => rawTextForSpan(rawAlignment, spec.offset ?? 0, spec.duration ?? 0, endsClip(spec.offset ?? 0, spec.duration ?? 0)));
 
-  // text-layer: undecided — carveText carves composition AND track-scene taus, and
-  // containerWords is whatever words the caller holds for the ref; the result is
-  // comp words or track words depending on the caller, so it stays FormattedWord.
-  // Get per-tau words (composition formatting recovered via re-pairing).
-  // formattedWordsForTau itself slices containerWords to the tau's range and
-  // re-pairs against the tau's text — so duplicate words from overlapping
-  // taus elsewhere in the composition can't pollute the result.
-  const tauWords = formattedWordsForTau(originalTau, containerWords);
+  // The clip's own words (a composition clip's formatting recovered by re-pairing), by the
+  // layer the caller named (carveClipWords). The pairing slices the ref's words to the tau's
+  // range and re-pairs against the tau's text — so duplicate words from overlapping taus
+  // elsewhere in the composition can't pollute the result.
+  const tauWords = carveClipWords(from, originalTau);
   if (!tauWords || tauWords.length === 0) {
     // Fallback: re-pairing failed (text/alignment drift on the original tau).
     // Slice containerWords directly by source-time as a last resort.
@@ -1806,8 +1813,10 @@ function carveMediaText(
 
   // Each spec's words = the container slice for its own span, the original tau's formatted
   // word standing in wherever one exists at the same source time.
-  const formattedAt = new Map(tauWords.map((w) => [w.startTime, w]));
-  const lastOriginal = tauWords[tauWords.length - 1];
+  // Read by time and text only, so the layer's clock does not matter from here on.
+  const own: FormattedWord[] = tauWords;
+  const formattedAt = new Map(own.map((w) => [w.startTime, w]));
+  const lastOriginal = own[own.length - 1];
   return specs.map(spec => {
     const offset = spec.offset ?? 0;
     const duration = spec.duration ?? 0;

@@ -19,8 +19,8 @@ import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec, StoredTrailing } from "../store/types.js";
 import { invertTrailings } from "../store/types.js";
 import { storedTrailingFor } from "../store/sequence-alignment.js";
-import { compClipWordsOrStandIn } from "../comp-words.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
+import { trackClipWordsOrSlice } from "../resolve-formatted-words.js";
 import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
 import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
@@ -276,7 +276,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
         if (removedKind === "silence" && loc.track) {
           removedLane.host = { offset: a.offset, duration: a.duration };
           const trackWords = project.tracks.find((t) => t.mediaRef.id === a.mediaRefId)?.formattedWords ?? [];
-          const words = compClipWordsOrStandIn(loc.tau, trackWords);
+          const words = trackClipWordsOrSlice(loc.tau, trackWords);
           // The band's words by the rule the split itself carves by (sliceFormattedWords: a word
           // straddling an edge goes to the side holding most of it), which is the rule the undo
           // checks this text against. A start-time rule left out a word that began a hair before

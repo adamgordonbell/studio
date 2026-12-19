@@ -32,8 +32,13 @@
  * (rawStandIns). Track words go back to raw words only through trackWordsToRaw (setTrackWords).
  * Where a composition clip's text does not pair, its ref's words stand in: refWordsStandIn.
  * Words are first branded where the document is read (asRawWords, doc-helpers.ts and
- * sequence-alignment.ts) and where they are first paired: formattedWordsForTrack and
- * sequenceWordsFromStored (resolve-formatted-words.ts), compClipWords (comp-words.ts).
+ * sequence-alignment.ts) and where they are first paired: formattedWordsForTrack,
+ * sequenceWordsFromStored and trackClipWords (one track clip re-paired against its track's
+ * words; trackClipWordsOrSlice falls back to the track's own words for the span), all in
+ * resolve-formatted-words.ts, and compClipWords (comp-words.ts).
+ * Code that handles both kinds of timeline (the carve in apply-edits.ts, anchor re-placement
+ * in doc-helpers.ts) is told the layer by its caller (a "comp" | "track" tag) and pairs with
+ * compClipWords or trackClipWords to match, so no site keeps loosely typed words.
  * The mints are for those, the converters, and test fixtures; test/text-layer-marks.test.ts
  * keeps it that way.
  */

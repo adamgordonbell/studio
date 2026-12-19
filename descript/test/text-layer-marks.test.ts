@@ -8,7 +8,9 @@
  *     back from sequence to track (clean-into-descript.ts); tests may use them;
  *   - nothing in lib/, cli/ or client/ casts to a layer type with `as`;
  *   - a setTrackWords edit is built with setTrackWordsEdit, never as a literal (under `as Edit`
- *     a literal let any word list through).
+ *     a literal let any word list through);
+ *   - no site is left marked undecided: code that serves more than one layer says which one at
+ *     the call (a layer tag, as the carve and the anchor re-placement take), so its words are typed.
  *
  * Patterns are assembled from fragments so this file never matches itself.
  */
@@ -58,6 +60,7 @@ const MINTERS = [
   "lib/comp-words.ts",
   "lib/clean-into-descript.ts",
 ];
+const UNDECIDED = new RegExp("text-layer:\\s*" + "undecided");
 const LITERAL = new RegExp("type:\\s*\"set" + "TrackWords\",");
 
 describe("text-layer marks", () => {
@@ -77,6 +80,10 @@ describe("text-layer marks", () => {
 
   it("no `as` cast to a layer type outside lib/text-layer.ts", () => {
     expect(hits(["lib", "cli", "client"], CAST, ["lib/text-layer.ts"])).toEqual([]);
+  });
+
+  it("no site is marked undecided about its words' layer", () => {
+    expect(hits(["lib", "cli", "client"], UNDECIDED)).toEqual([]);
   });
 
   it("setTrackWords edits come from setTrackWordsEdit", () => {

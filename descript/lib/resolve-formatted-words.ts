@@ -15,6 +15,7 @@ import { resolvedAlignmentForTrack, activeWordsInRange } from "./refresh-composi
 import { pairTextWithAlignment, mergeFormattedWords, renderFormattedWords } from "./text/formatted-word.js";
 import { resolve, resolveAll, toSource, clip, outEnd, type Seg } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
+import { formattedWordsForTau, sliceFormattedWords } from "./text/resolve-formatted-words.js";
 
 /**
  * Compute FormattedWord[] for a track by pairing each audio tau's text
@@ -438,6 +439,21 @@ export function ourSeparator(w: FormattedWord, next: FormattedWord | undefined):
   if (!next) return "";
   if (w.speaker?.speakerId && next.speaker?.speakerId && w.speaker.speakerId !== next.speaker.speakerId) return "\n";
   return w.trailing === "" ? " " : w.trailing;
+}
+
+/** A track clip's words: its text paired with the slice of its track's words it plays (the
+ *  track-layer counterpart of compClipWords). undefined for a spacer, script or blocked clip,
+ *  an empty slice, or text that does not pair. */
+export function trackClipWords(tau: Tau, trackWords: TrackWord[]): TrackWord[] | undefined {
+  const paired = formattedWordsForTau(tau, trackWords);
+  return paired && asTrackWords(paired);
+}
+
+/** A track clip's words, or — when its text does not pair — the track's words for its span.
+ *  Callers check the clip has an audio segment. */
+export function trackClipWordsOrSlice(tau: Tau, trackWords: TrackWord[]): TrackWord[] {
+  const a = tau.audioSegment!;
+  return trackClipWords(tau, trackWords) ?? sliceFormattedWords(trackWords, a.offset, a.duration);
 }
 
 /** A sequence rolled up from its tracks' clips and recordings: each track paired

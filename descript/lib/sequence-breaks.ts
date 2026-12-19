@@ -230,7 +230,7 @@ export function computeResetBreakEdits(
 ): { edits: Extract<Edit, { type: "setSequenceBreaks" }>[]; stats: ResetBreaksStats } {
   const withTracks = project.sequences.filter((s) => s.tracks.length > 0);
   const q = opts.sequenceName?.toLowerCase();
-  const seq = q ? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q)) : withTracks[0];
+  const seq = q ? (withTracks.find((s) => sequenceLabel(s).toLowerCase() === q) ?? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q))) : withTracks[0];
   if (!seq) throw new Error(q ? `no sequence with tracks matching "${opts.sequenceName}"` : "no sequence with tracks");
   const { changes, compared, words } = sequenceBreakChanges(seq, opts.range);
   const byKind: Partial<Record<BreakKind, number>> = {};
@@ -260,7 +260,7 @@ export function computeAdoptRollupEdits(
 ): { edits: Extract<Edit, { type: "rebuildSequenceAlignment" }>[]; stats: AdoptRollupStats } {
   const withTracks = project.sequences.filter((s) => s.tracks.length > 0);
   const q = opts.sequenceName?.toLowerCase();
-  const seq = q ? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q)) : withTracks[0];
+  const seq = q ? (withTracks.find((s) => sequenceLabel(s).toLowerCase() === q) ?? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q))) : withTracks[0];
   if (!seq) throw new Error(q ? `no sequence with tracks matching "${opts.sequenceName}"` : "no sequence with tracks");
   const { changes, words } = sequenceBreakChanges(seq);
   return {

@@ -53,6 +53,8 @@ const said = (ws: readonly StoredSequenceWord[]) => (ws.length ? `"${ws.map((w) 
 
 /** An alignment entry with its times rounded to the microsecond (key order kept). */
 const atMicros = (a: AlignmentWord): AlignmentWord => ({ ...a, startTime: Math.round(a.startTime * 1e6) / 1e6, endTime: Math.round(a.endTime * 1e6) / 1e6 });
+/** JSON with keys sorted: the app and a rebuild write an entry's keys in different orders. */
+const canon = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 
 /** The stretches where the stored words differ from ours: runs between words both have alike
  *  (same word, times, formatting, speaker and flags). A word both have by bare word and times
@@ -62,7 +64,7 @@ export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA
   // Times to the microsecond: the roll-up's word clock is rounded to it (ROLLUP_VERSION 2), while
   // a stored word can carry the track's own float time (221.62099999999998 for 221.621). A word
   // equal but for that residue is kept as stored, not rewritten.
-  const alike = (i: number, j: number) => !force?.has(storedWordKey(storedW[i])) && storedW[i].formatted === ours[j].formatted && JSON.stringify(atMicros(storedA[i])) === JSON.stringify(atMicros(oursA[j]));
+  const alike = (i: number, j: number) => !force?.has(storedWordKey(storedW[i])) && storedW[i].formatted === ours[j].formatted && canon(atMicros(storedA[i])) === canon(atMicros(oursA[j]));
   const sk = new Set(storedW.map(storedWordKey)), ok = new Set(ours.map(storedWordKey));
   const out: (SequenceWordStretch & { t0: number })[] = [];
   let cur: (SequenceWordStretch & { t0: number }) | undefined;
@@ -174,7 +176,7 @@ export function computeResetWordEdits(
 ): { edits: SetSequenceWords[]; stats: ResetWordsStats } {
   const withTracks = project.sequences.filter((s) => s.tracks.length > 0);
   const q = opts.sequenceName?.toLowerCase();
-  const seq = q ? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q)) : withTracks[0];
+  const seq = q ? (withTracks.find((s) => sequenceLabel(s).toLowerCase() === q) ?? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q))) : withTracks[0];
   if (!seq) throw new Error(q ? `no sequence with tracks matching "${opts.sequenceName}"` : "no sequence with tracks");
   const stored = storedWords(seq);
   if ("reason" in stored) throw new Error(`reset-sequence-words: ${stored.reason} — not reset`);

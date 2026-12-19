@@ -38,7 +38,7 @@ export function resetWorkCounters(): void {
 import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment, activeWordsInRange } from "../refresh-composition.js";
 import { formattedWordsForTrack, rollUpTracks } from "../resolve-formatted-words.js";
-import { normalizeWord, renderFormattedWords } from "../text/formatted-word.js";
+import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import { sliceFormattedWords, formattedWordsForTau, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { eachEffect } from "../effects.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
@@ -144,6 +144,9 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
         break;
       case "setTrackWords":
         resolved = applySetTrackWords(resolved, edit);
+        break;
+      case "setTrackTrailings":
+        resolved = applySetTrackTrailings(resolved, edit);
         break;
       case "stretchCompReferences":
         resolved = applyStretchCompReferences(resolved, edit);
@@ -1447,6 +1450,64 @@ function applySetTrackWords(
 
   invalidateAlignment(doc);
   return resolve(doc);
+}
+
+// ─── setTrackTrailings ──────────────────────────────────────────────────────
+
+/** Change named words' trailing on one track scene: each clip holding one is paired with its
+ *  own text, the trailings swapped, and rendered back. Nothing is written unless every word is
+ *  found exactly once with the trailing the edit expects, in a clip whose text renders back as
+ *  itself; otherwise it throws naming each word it refuses. */
+function applySetTrackTrailings(project: ResolvedProject, edit: Extract<Edit, { type: "setTrackTrailings" }>): ResolvedProject {
+  const track = project.tracks.find((t) => t.mediaRef.id === edit.trackMediaRefId && t.scene.id === edit.sceneId);
+  if (!track) throw new Error(`setTrackTrailings: track scene ${edit.sceneId} on ${edit.trackMediaRefId} not found`);
+  const key = (startTime: number, bare: string) => `${startTime}|${bare}`;
+  const want = new Map(edit.words.map((w) => [key(w.startTime, w.bare), w]));
+  const found = new Map<string, number>();
+  const refused: string[] = [];
+  const writes: { tau: Tau; text: string }[] = [];
+  const taus = track.scene.timeline.superTau.taus;
+  const resolved = resolvedAlignmentForTrack(taus, track.alignment);
+  for (const tau of taus) {
+    const seg = tau.audioSegment;
+    if (!seg?.mediaRefId || tau.isScriptClip || tau.isBlocked) continue;
+    const raw = activeWordsInRange(resolved, seg.offset, seg.offset + seg.duration);
+    if (raw.length === 0) continue;
+    let paired: FormattedWord[];
+    try {
+      paired = pairTextWithAlignment(tau.text?.string ?? "", raw);
+    } catch {
+      continue; // a clip that does not pair holds none of the named words as text
+    }
+    let hit = false;
+    const out = paired.map((w) => {
+      const k = key(w.startTime, w.bare);
+      const c = want.get(k);
+      if (!c) return w;
+      found.set(k, (found.get(k) ?? 0) + 1);
+      if (w.trailing !== c.from) {
+        refused.push(`"${c.bare}" @${c.startTime}: its trailing is ${JSON.stringify(w.trailing)}, not ${JSON.stringify(c.from)}`);
+        return w;
+      }
+      hit = true;
+      return { ...w, trailing: c.to };
+    });
+    if (!hit) continue;
+    if (renderFormattedWords(paired) !== tau.text?.string) {
+      refused.push(`clip ${tau.id.slice(0, 8)}: its text does not render back from its words, so it cannot be changed word by word`);
+      continue;
+    }
+    writes.push({ tau, text: renderFormattedWords(out) });
+  }
+  for (const w of edit.words) {
+    const n = found.get(key(w.startTime, w.bare)) ?? 0;
+    if (n === 0) refused.push(`"${w.bare}" @${w.startTime}: no longer on the track`);
+    else if (n > 1) refused.push(`"${w.bare}" @${w.startTime}: in ${n} clips`);
+  }
+  if (refused.length) throw new Error(`setTrackTrailings: ${refused.length} word(s) refused on track scene "${track.scene.name ?? edit.sceneId}": ${refused.join("; ")}`);
+  for (const { tau, text } of writes) tau.text = { ...tau.text, string: text };
+  invalidateAlignment(project.doc);
+  return resolve(project.doc);
 }
 
 /** Rewrite each audio tau's text from the words whose startTime lies in its source span. */

@@ -7,8 +7,9 @@
  *   (a) leave a full rebuild of the sequence exactly as before (same words, same breaks), and
  *       the stored sequence text untouched;
  *   (b) take off only the flagged breaks, so every break inside one speaker's run stays;
- *   (c) leave the clips alone: count, offsets, durations; and the compositions and the
- *       recordings' alignment (including the app's word attributes);
+ *   (c) leave the clips alone: count, offsets, durations; and the compositions, the
+ *       recordings' alignment (including the app's word attributes) and each recording's own
+ *       transcript;
  *   (d) do nothing the second time.
  */
 import { describe, it, expect } from "vitest";
@@ -48,7 +49,7 @@ function holdsTheProperty(p0: ResolvedProject, opts: { expectFlagged: boolean })
   expect(scans.filter((s) => s.flagged.length && s.unfixable).map((s) => s.unfixable)).toEqual([]);
 
   const edits = fixOf(p0);
-  expect(edits.every((e) => e.type === "setTrackWords")).toBe(true);
+  expect(edits.every((e) => e.type === "setTrackTrailings")).toBe(true);
   expect(edits.length).toBe(scans.filter((s) => s.flagged.length).length); // no track held back by the fix's last check
   const p1 = applyEdits(p0, edits);
 
@@ -90,6 +91,9 @@ function holdsTheProperty(p0: ResolvedProject, opts: { expectFlagged: boolean })
     const texts = (t: typeof t0) => t.scene.timeline.superTau.taus.map((x) => unbreak(x.text?.string ?? ""));
     expect(texts(t1)).toEqual(texts(t0));
   }
+
+  const own = (p: ResolvedProject) => JSON.stringify((p.doc.transcripts ?? []).filter((t) => t.transcriptVoiceoverRefId));
+  expect(own(p1)).toBe(own(p0));
 
   // (d) a second run finds nothing, so it has nothing to apply
   expect(check(p1)).toEqual([]);
@@ -146,7 +150,7 @@ describe("track-speaker-change-break", () => {
     expect(JSON.stringify(applyEdits(p0, plain).tracks.map((t) => t.formattedWords))).toBe(JSON.stringify(p0.tracks.map((t) => t.formattedWords)));
     const named = collectFixEdits(result, p0, allRules, new Set(["track-speaker-change-break"] as const));
     expect(named.length).toBe(2);
-    expect(named.every((e) => e.type === "setTrackWords")).toBe(true);
+    expect(named.every((e) => e.type === "setTrackTrailings")).toBe(true);
   }, 120_000);
 
   it("the editor's live relint does not run it (it rolls the whole sequence up)", () => {

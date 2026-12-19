@@ -43,7 +43,7 @@ With `--apply`, each kept op's rows are recorded with the time they were saved, 
 |---|---|
 | `writes` | Which layers the fix changes: track clips, track text, sequence, composition. |
 | `rebuild` | How the sequence text is re-derived. `none`. `partial`: only spans around changed words, the default. `spans`: known spans re-merged where no word changed. `full`: the whole sequence. `spans` and `full` rewrite stored text where no row records it. |
-| `history` | What the action log keeps. `rows`: lanes located by recording time. `inverse`: a stored inverse that names clip ids or a composition. `partial`: clip changes only. `none`: nothing to undo. |
+| `history` | What the action log keeps. `rows`: lanes located by recording time. `inverse`: a stored inverse that names clip ids, a composition, or words by recording time. `partial`: clip changes only. `none`: nothing to undo. |
 | `undoExact` | `proven`: a named test applies the fix to the fixture, undoes it the way `revert` does, and gets the clips (to the bit), the stored sequence text and every composition's text back. `unproven`: nobody has shown that. `none`: there is no undo. |
 | `auto` | May run without `--allow-unproven`. Only `proven` rows may be `auto`. |
 
@@ -60,7 +60,8 @@ With `--apply`, each kept op's rows are recorded with the time they were saved, 
 | `resolve-slivers` | No apply-then-undo test: it needs a labeling and trim-residue slivers that the fixture does not have. |
 | `merge-contiguous`, `spread-crosstalk`, `spread-tight-seam` | Their rows name clip ids (a merge's stored inverse, a spread's spacers), and no exactness test exists. |
 | `create-composition`, `apply-effects` | Not cleanup fixes (one adds a composition, the other is legacy). Each is undone by a stored inverse, which no test proves exact. |
-| Every lint fix | `fix-run` never runs lint fixes (`descript lint --fix` does). Those that rewrite stored sequence text are barriers for every earlier undo. `lint:track-speaker-change-break` records no row at all. |
+| Every lint fix | `fix-run` never runs lint fixes (`descript lint --fix` does). Those that rewrite stored sequence text are barriers for every earlier undo. |
+| `lint:track-speaker-change-break` | Proven, and still not automatic: its fix is opt-in (`lint --fix --rule track-speaker-change-break`). `lint --fix` records it as its own run (op `lint:track-speaker-change-break`), separate from the other rules' `lint-fix` run. Each row stores its inverse: per track, every word it changed, by recording time and bare word, with the trailing it had. `revert --op lint:track-speaker-change-break` puts those trailings back and changes nothing else. It refuses a whole track, naming each word, if any word has gone (a later silence took it) or no longer has the trailing the fix left. `test/undo-track-breaks-exact.test.ts` covers apply then undo byte for byte on three fixtures (tracks, each recording's own transcript, stored sequence text, compositions), the self-check, redo, a silence applied after and undone first, and that refusal. `test/track-breaks-stay-off.test.ts` shows nothing afterwards puts a break back. |
 
 Any `unproven` op can still be run by name with `fix-run --allow-unproven <op>`, and the output marks it "undo NOT guaranteed". The table in `lib/fst/fix-ops.ts` has a note on every row.
 
@@ -90,9 +91,9 @@ The comparison is only fair when nothing done after the run is still in effect. 
 
 ## What is not guaranteed
 
-- **Exactness for any op not marked `proven`.** That covers the track silences, merges, spreads, slivers, strikes and every lint fix.
+- **Exactness for any op not marked `proven`.** That covers the track silences, merges, spreads, slivers, strikes and every lint fix but `track-speaker-change-break`.
 - **A composition cut row recorded before 2026-12-19.** It has no record of the clip it split, so its undo leaves the clip in flush pieces (it plays the same).
-- **`lint:track-speaker-change-break`** (`setTrackWords`) records no row at all, so revert cannot undo it.
+- **Undoing the track-break strip under a silence that took one of its words.** The track's row is refused, not partly applied. Undo the silence first.
 - **A run undone out of order with other work still in effect.** The undo itself works, because rows locate their material by recording time. The exception is rows that name clip ids (a merge's inverse, a spread's spacers): those pieces stay split. The self-check is skipped in these cases, so exactness is not verified.
 - **Edits the log does not hold.** Edits in the Descript app and commits from another machine are not seen until the self-check compares text. App edits are not treated as rewrite barriers.
 - **The fix run's chain check is a simulation.** It leaves out the two file-only links (the draft is a legal cut and is in place). It follows the files the way `sync` and `pull` would, including their refusals, but does not write them. A refusal it cannot see (pull's "draft edits would be undone", which reads the project's commit log) is not modelled. After `--apply`, the real `descript sync` / `pull` run once at the end, and `descript check` on the episode is the authority.

@@ -40,6 +40,7 @@ describe("the fix-type table", () => {
   it("edit ops come in the pipeline's order", () => {
     expect(FIX_OPS.filter((o) => o.source === "edit").map((o) => o.name)).toEqual(PIPELINE_ORDER);
     expect(fixOp("track-speaker-change-break")).toBeUndefined();
-    expect(fixOp("lint:track-speaker-change-break")?.history).toBe("none");
+    expect(fixOp("lint:track-speaker-change-break")?.undoExact).toBe("proven");
+    expect(fixOp("lint:track-speaker-change-break")?.auto).toBe(false);
   });
 });

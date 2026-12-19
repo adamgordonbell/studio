@@ -17,6 +17,7 @@ import { asRef, asSeq, later, plus, type RefT, type SeqT, type TrackT } from "..
 import { spanClockOfRule } from "../lint/finding-span.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec, StoredTrailing } from "../store/types.js";
+import { invertTrailings } from "../store/types.js";
 import { storedTrailingFor } from "../store/sequence-alignment.js";
 import { compClipWordsOrStandIn } from "../comp-words.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
@@ -332,9 +333,10 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
  * The compensating batch for edits that touch no tau, captured from the PRE-EDIT project.
  *
  * `computeAppliedLanes` above derives what an edit did by diffing tau coverage, so an op
- * that replaces no tau yields nothing — and a row with no lanes is a hole in the log. Two
+ * that replaces no tau yields nothing — and a row with no lanes is a hole in the log. Three
  * ops are in that class today (`apply-effects` → `setSceneEffects`, `create-composition` →
- * `addComposition`), and neither has a span to record; what they have is a PREVIOUS VALUE.
+ * `addComposition`, the track-speaker-change-break fix → `setTrackTrailings`), and none has a
+ * span to record; what they have is a PREVIOUS VALUE.
  * So they carry their inverse instead, stored on the row.
  *
  * Storing an inverse is the exception, not the pattern — see the never-precompute rule in
@@ -349,7 +351,11 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
 export function computeInverseEdits(preProject: ResolvedProject, edits: Edit[]): Edit[] {
   const out: Edit[] = [];
   for (const ed of edits) {
-    if (ed.type === "setSceneEffects") {
+    if (ed.type === "setTrackTrailings") {
+      // names words by recording time + bare word, and the trailing each must have: stable,
+      // and the undo refuses a word that has since moved or changed
+      out.push(invertTrailings(ed));
+    } else if (ed.type === "setSceneEffects") {
       // The scene's effects list as it stood before this edit. Cloned: the row is a durable
       // record and must not alias a doc node a later apply can replace under it.
       const prev = (preProject.doc.sequenceScenes ?? []).find((s) => s.id === ed.sceneId)?.effects ?? [];

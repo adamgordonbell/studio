@@ -42,7 +42,7 @@ import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { resolveSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
-import { allRules, runLint, collectFixEdits, anyRuleReads, isDocOnly } from "../lib/lint/index.js";
+import { allRules, runLint, planFixRuns, anyRuleReads, isDocOnly } from "../lib/lint/index.js";
 import type { Edit } from "../lib/store/types.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { addResolved } from "../lib/fst/resolved.js";
@@ -211,7 +211,8 @@ async function main(): Promise<void> {
   // to translate the original raw-phase issues to fix-phase Edits using the
   // resolved project. The data payload on each Issue carries the rule's
   // tau/ref identifiers, so fix() can find them in the clamped project.
-  const edits = collectFixEdits(result, project, rules, new Set(rules.filter((r) => ruleNames?.includes(r.name)).map((r) => r.name)));
+  const runs = planFixRuns(result, project, rules, new Set(rules.filter((r) => ruleNames?.includes(r.name)).map((r) => r.name)));
+  const edits = runs.flatMap((r) => r.edits);
   for (const r of rules) {
     if (r.fixOptIn && !ruleNames?.includes(r.name) && (result.issuesByRule.get(r.name) ?? []).some((i) => i.fixable)) {
       console.log(`   ${r.name}: not fixed — its fix runs only when named: --fix --rule ${r.name}`);
@@ -220,8 +221,13 @@ async function main(): Promise<void> {
   console.log(`   ${edits.length} edit(s) from rules with explicit fixes.`);
   if (dryRun) for (const e of edits) console.log(`   - ${describeEdit(e, project)}`);
 
+  // one run after another, each recorded against the document as it stood before it
   let updated = project;
-  if (edits.length > 0) updated = applyEdits(project, edits);
+  const applied: { op: string; edits: Edit[]; pre: ResolvedProject }[] = [];
+  for (const run of runs) {
+    applied.push({ ...run, pre: updated });
+    updated = applyEdits(updated, run.edits);
+  }
 
   if (dryRun) {
     // Show what the repaired document would lint as, under the same rules (doc-only: the
@@ -250,7 +256,7 @@ async function main(): Promise<void> {
   // What the fixes changed, into the action log: this is what makes a fix undoable later
   // (FST's History, `descript revert`). Best-effort: the save has landed either way.
   try {
-    const rows = stampRun(manualEntriesForEdits(project, edits, { op: "lint-fix" }), project);
+    const rows = applied.flatMap((r) => stampRun(manualEntriesForEdits(r.pre, r.edits, { op: r.op }), r.pre));
     if (rows.length) {
       addResolved(projectId, rows);
       console.log(`   Recorded ${rows.length} History ${rows.length === 1 ? "row" : "rows"} (\`descript revert\` undoes them).`);
@@ -277,6 +283,10 @@ function describeEdit(edit: Edit, project: ResolvedProject): string {
       return `remintDuplicateCardLayerIds: ${edit.layerId}`;
     case "remintDuplicateEffectIds":
       return `remintDuplicateEffectIds: ${edit.effectId}`;
+    case "setTrackTrailings": {
+      const name = project.tracks.find((t) => t.scene.id === edit.sceneId)?.scene.name ?? edit.sceneId;
+      return `setTrackTrailings: track "${name}", ${edit.words.length} word(s)`;
+    }
     case "setTrackWords": {
       const name = project.tracks.find((t) => t.mediaRef.id === edit.trackMediaRefId)?.scene.name ?? edit.trackMediaRefId;
       return `setTrackWords: track "${name}", ${edit.newWords.length} words`;

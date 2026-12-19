@@ -234,6 +234,22 @@ export function collectFixEdits(
   return edits;
 }
 
+/** The fix edits as the runs the action log records them in: every rule's fix together as one
+ *  run (op "lint-fix"), then each named opt-in rule's fix as its own run (op `lint:<rule>`), so
+ *  `descript revert --op lint:<rule>` undoes that one rule's fix and nothing else. Apply them
+ *  in this order and stamp each run against the document as it stood before it. */
+export function planFixRuns(
+  result: LintResult,
+  project: ResolvedProject,
+  rules: Rule[] = allRules,
+  named: ReadonlySet<RuleName> = new Set(),
+): { op: string; edits: Edit[] }[] {
+  const own = rules.filter((r) => r.fixOptIn);
+  const runs = [{ op: "lint-fix", edits: collectFixEdits(result, project, rules.filter((r) => !r.fixOptIn), named) }];
+  for (const r of own) runs.push({ op: `lint:${r.name}`, edits: collectFixEdits(result, project, [r], named) });
+  return runs.filter((r) => r.edits.length > 0);
+}
+
 /** True if any selected rule reads this layer, required or not — the caller uses it to skip
  *  resolving source audio (a download or file decode) for runs that never look at it. */
 export function anyRuleReads(layer: LayerName, rules: Rule[] = allRules): boolean {

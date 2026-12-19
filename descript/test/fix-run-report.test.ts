@@ -36,10 +36,11 @@ describe("worse", () => {
 
 describe("refusals", () => {
   it("a lint fix's refusal says what its table row says about undoing it", () => {
-    const { refused } = planFixRun(["lint:track-speaker-change-break", "lint:tau-overhang"]);
-    expect(refused[0].why).toContain("records no History row, so it cannot be undone at all");
+    const { refused } = planFixRun(["lint:track-speaker-change-break", "lint:tau-overhang", "lint:comp-shorten-gaps-flag"]);
     expect(refused[0].why).toContain("descript lint --fix --rule track-speaker-change-break");
+    expect(refused[0].why).toContain("descript revert --op lint:track-speaker-change-break");
     expect(refused[1].why).toContain("its rows are recorded under lint-fix");
+    expect(refused[2].why).toContain("records no History row, so it cannot be undone at all");
   });
 
   it("in a mixed list a refused op is shown as refused, with the reason; the exit code says not all was kept", async () => {

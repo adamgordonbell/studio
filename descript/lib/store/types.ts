@@ -141,6 +141,20 @@ export type Edit =
       text: string;
     }
   | {
+      // Change the trailing (the spacing after a word: " ", "\n", …) of named words on ONE
+      // track scene, and nothing else. Each word is named by recording time + bare word, with
+      // the trailing it must have now (`from`) and the one it gets (`to`). Only the clips holding
+      // them are re-rendered, each from its own text; the recording's alignment, its own
+      // transcript and the sequence are untouched (unlike setTrackWords, which rewrites the
+      // alignment and re-renders the transcript). All or nothing: a word that is not on the
+      // track, sits in two clips, or has another trailing than `from` fails the whole edit, named.
+      // Its inverse is the same edit with from/to swapped (lint track-speaker-change-break).
+      type: "setTrackTrailings";
+      trackMediaRefId: TrackRefId;
+      sceneId: string;
+      words: TrailingChange[];
+    }
+  | {
       type: "setSceneEffects";
       sceneId: string;
       effects: import("../types.js").Effect[];
@@ -327,6 +341,19 @@ export type Edit =
       compositionId: string;
       anchors: { markerId: string; tauId: string; location: number }[];
     };
+
+/** One word's trailing change in a `setTrackTrailings` edit: the word by recording time + bare word. */
+export interface TrailingChange {
+  startTime: number;
+  bare: string;
+  from: string;
+  to: string;
+}
+
+/** The undo of a `setTrackTrailings`: the same words, each back to the trailing it had. */
+export function invertTrailings(edit: Extract<Edit, { type: "setTrackTrailings" }>): Edit {
+  return { ...edit, words: edit.words.map((w) => ({ ...w, from: w.to, to: w.from })) };
+}
 
 /** A `setTrackWords` edit. Build it here rather than writing the literal under `as Edit`: a cast
  *  would let any word list through, and the words must be the track's own (lib/text-layer.ts) —

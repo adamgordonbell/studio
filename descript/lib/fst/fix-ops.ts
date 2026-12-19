@@ -36,7 +36,8 @@ export type Rebuild = "none" | "partial" | "spans" | "full";
 /**
  * What the action log keeps of the fix, for `descript revert` and the editor's History:
  *   rows     one row per change, located by recording time (lanes), recomputed on undo
- *   inverse  rows carrying a stored inverse (a merge's re-split, a composition's delete)
+ *   inverse  rows carrying a stored inverse (a merge's re-split, a composition's delete, the
+ *            old trailing of track words named by recording time)
  *   partial  rows for the clip changes only; the rest of the batch (text, words) is not kept
  *   none     nothing that can be undone
  */
@@ -197,7 +198,8 @@ export const FIX_OPS: readonly FixOp[] = [
     note: "trims composition clips to a fixpoint: composition cuts, joined back on undo like remove-fillers (proven through computeTrimSilenceEdits + trimSilenceToFixpoint). Proven for the trim only: `--speed` (speed up silent parts) is a different edit shape with no exactness test, and fix-run never passes it",
   },
 
-  // ── lint fixes (`lint --fix`; rows are recorded under op "lint-fix", one batch for every rule) ──
+  // ── lint fixes (`lint --fix`; rows are recorded under op "lint-fix", one batch for every rule,
+  //    except an opt-in rule's, which is its own run under `lint:<rule>`: lint/index.ts planFixRuns) ──
   {
     name: "lint:alignment-word-overlong",
     source: "lint",
@@ -283,10 +285,11 @@ export const FIX_OPS: readonly FixOp[] = [
     source: "lint",
     writes: ["track-text"],
     rebuild: "none",
-    history: "none",
-    undoExact: "none",
+    history: "inverse",
+    undoExact: "proven",
+    proof: ["test/undo-track-breaks-exact.test.ts", "test/track-breaks-stay-off.test.ts"],
     auto: false,
-    note: "setTrackWords records no History row: revert cannot undo it. Opt-in (fixOptIn)",
+    note: "setTrackTrailings per track scene, recorded as its own run (op lint:track-speaker-change-break) with the inverse stored: each word by recording time + bare word and its old trailing; the undo refuses a word that has gone or changed. Opt-in (fixOptIn), and lint fixes never run in fix-run",
   },
   {
     name: "lint:comp-shorten-gaps-flag",

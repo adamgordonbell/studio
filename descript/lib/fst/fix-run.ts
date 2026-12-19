@@ -108,7 +108,7 @@ export function planFixRun(ops: string[], allowUnproven: string[] = []): { order
     else if (op.source !== "edit")
       refused.push({
         op: name,
-        why: `a lint fix: run \`descript lint --fix --rule ${name.replace(/^lint:/, "")}\` for it (${op.history === "none" ? "it records no History row, so it cannot be undone at all" : "its rows are recorded under lint-fix, with every other rule's, so it cannot be undone by type"})`,
+        why: `a lint fix: run \`descript lint --fix --rule ${name.replace(/^lint:/, "")}\` for it (${op.history === "none" ? "it records no History row, so it cannot be undone at all" : op.undoExact === "proven" ? `its rows are its own run: \`descript revert --op ${name}\` undoes it` : "its rows are recorded under lint-fix, with every other rule's, so it cannot be undone by type"})`,
       });
     else if (rewritesStoredText(op)) refused.push({ op: name, why: `rewrites the stored sequence text (rebuild ${op.rebuild}): never in a run` });
     else if (!op.auto && !allowUnproven.includes(name)) {

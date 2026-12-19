@@ -33,37 +33,32 @@
  * other speaker's sentence.
  *
  * Descript's own transcription also puts "\n" on track words at most speaker changes (about two
- * in three on a never-cleaned project). Those are flagged too. The invariant the fix keeps — a
- * full rebuild of the sequence gives exactly the same text before and after — holds for them for
- * the same reason, so removing them is safe for the sequence as it stands. What changes is what a
- * LATER cut shows: with the other speaker's word removed, the app would have shown that native
- * break; after the fix the turn runs on. That is the point of the fix for the leftovers, and for
- * a native break it trades a paragraph the transcriber guessed for the run-on.
+ * in three on a never-cleaned project). Those are flagged too, by the owner's decision: a
+ * speaker-change break lives at the sequence level only. The app never writes one back down onto
+ * a track while editing (only a re-transcription brings them back), and the invariant the fix
+ * keeps holds for them as for the leftovers: a full rebuild of the sequence gives exactly the
+ * same text before and after.
  *
- * FIX: one `setTrackWords` per track, the words rebuilt from each clip's own text with only the
- * flagged trailings changed ("\n" → " "). No sequence rebuild follows (see `fix`). A
- * track is left unfixed (reported, `fixable: false`) when the edit could change anything else:
- *   - its recording backs more than one track scene (setTrackWords re-renders every scene and
- *     standalone transcript of the recording from one word list; the other scenes' text is
- *     their own);
- *   - a clip's text does not re-render from its own words exactly (drift, leading text): the
- *     edit renders every clip from words, so that clip would change;
- *   - a clip word is also in another clip (a recording played twice).
- * Alignment words outside every clip are carried through, spelled as the recording's own
- * transcript has them (a word no transcript holds: the track is not fixed), so the recording keeps its words where no clip plays. That standalone
- * transcript is re-rendered from the same words, as with every setTrackWords: it loses the same
- * breaks, and where it disagreed with the clip text (or was empty) it takes the clip text.
+ * FIX: one `setTrackTrailings` per track scene: each flagged word, named by recording time +
+ * bare word, from the trailing it has to the same with its "\n" made a space. Only the clips
+ * holding them are re-rendered, each from its own text; the recording's alignment, its own
+ * transcript and the stored sequence text are untouched, and no sequence rebuild follows (a
+ * partial rebuild re-merges around every changed word, and on a sequence last rolled up by an
+ * older merge it re-picks crosstalk there). `lint --fix` records the edits as their own run
+ * (op `lint:track-speaker-change-break`) whose rows carry the inverse, the same edit with each
+ * word's trailings swapped; `descript revert --op lint:track-speaker-change-break` undoes it,
+ * refusing every word that has since gone or changed. A track is left unfixed (reported,
+ * `fixable: false`) when a flagged word's clip text does not render back from its own words
+ * (drift, leading text): that clip cannot be changed word by word.
  */
 
 import { defineRule, type Issue } from "../types.js";
-import { setTrackWordsEdit, type Edit } from "../../store/types.js";
+import type { Edit } from "../../store/types.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence, ResolvedTrack, Tau } from "../../types.js";
 import type { SeqRefId, TrackRefId } from "../../id-types.js";
-import type { TrackWord } from "../../text-layer.js";
-import { appRollupInputs, rollUpTracks, formattedWordsForTrack } from "../../resolve-formatted-words.js";
+import { appRollupInputs, rollUpTracks } from "../../resolve-formatted-words.js";
 import { resolvedAlignmentForTrack, activeWordsInRange } from "../../refresh-composition.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
-import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
 import { sequenceLabel } from "../../doc-helpers.js";
 import { formatTimeTenths } from "../../utils.js";
 
@@ -77,6 +72,8 @@ export interface SpeakerChangeBreak {
   start: number;
   /** Sequence time. */
   seqStart: number;
+  /** Its trailing on the track now (what the fix changes, and what the undo puts back). */
+  trailing: string;
 }
 
 export interface TrackSpeakerChangeBreakPayload {
@@ -121,7 +118,7 @@ function clipsOf(taus: Tau[], alignment: AlignmentWord[]): { tau: Tau; words: Fo
     if (!seg?.mediaRefId || tau.isScriptClip || tau.isBlocked) continue;
     const raw = activeWordsInRange(resolved, seg.offset, seg.offset + seg.duration);
     if (raw.length === 0) {
-      // no words: setTrackWords leaves a clip like this alone when its text is blank
+      // no words: nothing in it to flag or change
       out.push({ tau, words: [], roundTrips: !(tau.text?.string ?? "").trim() });
       continue;
     }
@@ -173,12 +170,8 @@ export function scanSpeakerChangeBreaks(project: ResolvedProject): TrackBreakSca
           where.set(k, where.has(k) ? null : { tau: c.tau, index: i, last, word: w });
         });
       }
-      let unfixable: string | undefined;
-      const consumers = project.tracks.filter((t) => t.mediaRef.id === track.mediaRef.id).length;
-      if (consumers > 1) unfixable = `its recording backs ${consumers} track scenes, and the fix would rewrite them all from this one`;
-      else if (clips.some((c) => !c.roundTrips)) unfixable = `${clips.filter((c) => !c.roundTrips).length} clip(s) whose text does not re-render from its own words`;
-      else if ([...where.values()].some((v) => v === null)) unfixable = "a word sits in two clips (the recording plays twice)";
-      return { track, where, innerBreaks, clipFinalBreaks, unfixable, flagged: [] as SpeakerChangeBreak[] };
+      const stuck = new Set(clips.filter((c) => !c.roundTrips).map((c) => c.tau.id));
+      return { track, where, stuck, innerBreaks, clipFinalBreaks, flagged: [] as SpeakerChangeBreak[] };
     });
 
     for (let i = 0; i + 1 < rolled.length; i++) {
@@ -191,68 +184,25 @@ export function scanSpeakerChangeBreaks(project: ResolvedProject): TrackBreakSca
       const t = perTrack[here.track];
       const cw = t.where.get(srcKey(here.fw));
       if (!cw || cw.last) continue;
-      t.flagged.push({ tauId: cw.tau.id, index: cw.index, bare: cw.word.bare, start: cw.word.startTime, seqStart: rolled[i].startTime });
+      t.flagged.push({ tauId: cw.tau.id, index: cw.index, bare: cw.word.bare, start: cw.word.startTime, seqStart: rolled[i].startTime, trailing: cw.word.trailing });
     }
     for (const t of perTrack) {
-      scans.push({ sequence: seq, track: t.track, innerBreaks: t.innerBreaks, clipFinalBreaks: t.clipFinalBreaks, flagged: t.flagged, unfixable: t.unfixable });
+      const stuck = t.flagged.filter((b) => t.stuck.has(b.tauId)).length;
+      const unfixable = stuck ? `${stuck} of them in clips whose text does not render back from its own words` : undefined;
+      scans.push({ sequence: seq, track: t.track, innerBreaks: t.innerBreaks, clipFinalBreaks: t.clipFinalBreaks, flagged: t.flagged, unfixable });
     }
   }
   return scans;
 }
 
-/** The track's words with the flagged breaks taken off: every clip's own words (its text
- *  exactly), plus the recording's words no clip plays, as the recording's own transcript has
- *  them. Null when that cannot cover the recording's alignment word for word (the edit would
- *  then drop words from it). Every word is one the resolver already made a track word
- *  (lib/text-layer.ts); only its `trailing` is set here. */
-export function unbrokenTrackWords(project: ResolvedProject, track: ResolvedTrack, breaks: SpeakerChangeBreak[]): TrackWord[] | null {
-  const drop = new Set(breaks.map((b) => `${b.tauId}|${b.index}`));
-  const words: TrackWord[] = [];
-  const inClip = new Set<string>();
-  // track.formattedWords is the clips' paired words end to end, with the seams patched
-  // ("" → " " between clips, the last word's trailing cleared); each clip's own trailing goes back.
-  let k = 0;
-  for (const c of clipsOf(track.scene.timeline.superTau.taus, track.alignment)) {
-    if (!c.words) return null;
-    for (let i = 0; i < c.words.length; i++, k++) {
-      const w = c.words[i], tw = track.formattedWords[k];
-      if (!tw || tw.startTime !== w.startTime || tw.bare !== w.bare) return null;
-      inClip.add(srcKey(w));
-      words.push({ ...tw, trailing: drop.has(`${c.tau.id}|${i}`) ? unbreak(w.trailing) : w.trailing });
-    }
-  }
-  // The words no clip plays: the edit re-renders the recording's own transcript from this list too.
-  const own = new Map<string, TrackWord>();
-  for (const tr of project.doc.transcripts ?? []) {
-    if (tr.transcriptVoiceoverRefId !== track.mediaRef.id) continue;
-    for (const w of formattedWordsForTrack(tr.timeline?.superTau?.taus ?? [], track.alignment)) own.set(srcKey(w), w);
-  }
-  for (const a of track.alignment) {
-    const key = srcKey({ startTime: a.startTime, bare: a.word });
-    if (inClip.has(key)) continue;
-    const w = own.get(key);
-    if (!w) return null;
-    words.push(w);
-  }
-  return words.sort((x, y) => x.startTime - y.startTime);
-}
-
-/** The last check before the edit: setTrackWords re-renders each clip from the words its span
- *  takes (sliceFormattedWords), so every clip must come out as its own text with only the flagged
- *  breaks changed. A recording word no clip pairs with but a clip's span still takes (a
- *  zero-length word, a word on the occupancy edge) would land in that clip's text. Returns what
- *  would differ, or undefined. */
-export function clipsRenderedOtherwise(track: ResolvedTrack, words: TrackWord[], breaks: SpeakerChangeBreak[]): string | undefined {
-  const drop = new Set(breaks.map((b) => `${b.tauId}|${b.index}`));
-  for (const c of clipsOf(track.scene.timeline.superTau.taus, track.alignment)) {
-    const seg = c.tau.audioSegment!;
-    const want = renderFormattedWords((c.words ?? []).map((w, i) => (drop.has(`${c.tau.id}|${i}`) ? { ...w, trailing: unbreak(w.trailing) } : w)));
-    const inTau = sliceFormattedWords(words, seg.offset, seg.duration);
-    if (inTau.length === 0 && !(c.tau.text?.string ?? "").trim()) continue; // a blank wordless clip is left alone
-    const got = renderFormattedWords(inTau);
-    if (got !== want) return `clip ${c.tau.id.slice(0, 8)} would re-render as ${JSON.stringify(got.slice(0, 60))}, not ${JSON.stringify(want.slice(0, 60))}`;
-  }
-  return undefined;
+/** The fix for one track scene: its flagged words' "\n" made a space, nothing else. */
+export function stripEdit(trackMediaRefId: TrackRefId, sceneId: string, breaks: SpeakerChangeBreak[]): Edit {
+  return {
+    type: "setTrackTrailings",
+    trackMediaRefId,
+    sceneId,
+    words: breaks.map((b) => ({ startTime: b.start, bare: b.bare, from: b.trailing, to: unbreak(b.trailing) })),
+  };
 }
 
 export const trackSpeakerChangeBreakRule = defineRule({
@@ -261,8 +211,7 @@ export const trackSpeakerChangeBreakRule = defineRule({
     "A track word carries a paragraph break at a speaker change. The roll-up writes that break into the sequence text itself; on the track it is a leftover (from putting a cleaned transcript back) that turns into a mid-sentence paragraph break once a cut removes the other speaker's word. Fix: a space instead, on the track; the sequence text is unchanged.",
   class: "assertion",
   autoFix: true,
-  // Opt-in until the owner decides on Descript's own breaks (flagged too), and while the fix
-  // re-renders each recording's own transcript and has no History row to undo it.
+  // Opt-in (named: `lint --fix --rule track-speaker-change-break`) until it is made automatic.
   fixOptIn: true,
   // A full roll-up per run (~0.5 s on an episode): not on every editor relint.
   cliOnly: true,
@@ -295,26 +244,17 @@ export const trackSpeakerChangeBreakRule = defineRule({
     return issues;
   },
 
-  // No rebuildSequenceAlignment after the track edits, unlike other setTrackWords callers: the
-  // sequence text does not change (the roll-up writes these breaks itself), and a rebuild could
-  // only change something else. A partial rebuild re-merges around every changed word, and on a
-  // sequence last rolled up by an older merge it re-picks crosstalk there (on the two-speaker
-  // fixture: "It's,\nthe scoring" became "It's, it,\nscoring").
-  fix(project, issues) {
-    const edits: Edit[] = [];
-    for (const issue of issues) {
-      if (!issue.fixable) continue;
-      const d = issue.data;
-      const track = project.tracks.find((t) => t.mediaRef.id === d.trackMediaRefId && t.scene.id === d.sceneId);
-      if (!track) continue;
-      const words = unbrokenTrackWords(project, track, d.breaks);
-      const off = words ? clipsRenderedOtherwise(track, words, d.breaks) : "its words do not cover the recording's alignment (a word no clip and no transcript of the recording holds)";
-      if (off || !words) {
-        console.warn(`track-speaker-change-break: track "${track.scene.name ?? track.mediaRef.id}" not fixed — ${off}`);
-        continue;
-      }
-      edits.push(setTrackWordsEdit(track.mediaRef.id, words));
+  // No rebuildSequenceAlignment: the sequence text does not change (the roll-up writes these
+  // breaks itself), and a rebuild could only change something else.
+  fix(_project, issues) {
+    // one edit per track scene: a scene in two sequences is reported for each, with the same words
+    const byScene = new Map<string, { ref: TrackRefId; breaks: Map<string, SpeakerChangeBreak> }>();
+    for (const i of issues) {
+      if (!i.fixable) continue;
+      const e = byScene.get(i.data.sceneId) ?? { ref: i.data.trackMediaRefId, breaks: new Map() };
+      for (const b of i.data.breaks) e.breaks.set(srcKey({ startTime: b.start, bare: b.bare }), b);
+      byScene.set(i.data.sceneId, e);
     }
-    return edits;
+    return [...byScene].map(([sceneId, e]) => stripEdit(e.ref, sceneId, [...e.breaks.values()]));
   },
 });

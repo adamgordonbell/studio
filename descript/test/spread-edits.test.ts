@@ -130,6 +130,17 @@ describe("phraseEdgeAnchor", () => {
     expect(p).toBeLessThan(1.0); // whole phrase is contiguous — before its first word
     expect(p).toBeGreaterThan(0.5);
   });
+  it("no word in the span, but a labelled voiced island: the island anchors the phrase", () => {
+    // voiced bursts the transcript has no word for, running into the words that follow
+    const islands = [W(0.2, 0.5), W(0.6, 0.95)];
+    const start = phraseEdgeAnchor(words, islands, T(0.25), T(0.45), -1);
+    expect(start).toBeLessThan(0.2); // before the first burst, in the silence outside it
+    const end = phraseEdgeAnchor(words.slice(0, 3), islands, T(0.25), T(0.45), 1);
+    expect(end).toBeGreaterThan(2.3); // bursts and words are one voiced run: past its last word
+  });
+  it("no word and no island in the span is still refused", () => {
+    expect(() => phraseEdgeAnchor(words, [W(5, 5.2)], T(2.5), T(2.8), -1)).toThrow(/no word anchor/);
+  });
   it("a real gap stops the walk", () => {
     const p = phraseEdgeAnchor(words, [], T(3.05), T(3.3), -1);
     expect(p).toBeGreaterThan(2.3); // stops at the [2.3, 3.0] silence

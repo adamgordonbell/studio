@@ -187,9 +187,19 @@ export function phraseEdgeAnchor(
   /** put the cut on TRACK_GRID, inside the same silence (see TRACK_GRID) */
   grid = false,
 ): TrackT {
-  const overlapped = words.map((w, i) => ({ w, i })).filter(({ w }) => w.e > st0 && w.t < st1);
+  let overlapped = words.map((w, i) => ({ w, i })).filter(({ w }) => w.e > st0 && w.t < st1);
+  if (overlapped.length === 0 && noise.some((n) => n.e > st0 && n.t < st1)) {
+    // No WORD here, but labelled voiced content: a 'noise' island is sound the labeller heard
+    // and the transcript has no word for (a laugh, or speech said under the other speaker
+    // that the transcriber dropped). That is content with real edges, not a label hole, so
+    // the phrase is walked over words and islands together: the cut lands in the silence
+    // outside the whole voiced run, never inside it. Only reached when no word overlaps, so
+    // every plan a word anchors is unchanged; the batch still leaves wordless rows to a person.
+    words = [...words, ...noise].sort((a, b) => a.t - b.t);
+    overlapped = words.map((w, i) => ({ w, i })).filter(({ w }) => w.e > st0 && w.t < st1);
+  }
   if (overlapped.length === 0) {
-    // No word anchor here, so there is no phrase and no phrase EDGE — the function
+    // No word or island anchor here, so there is no phrase and no phrase EDGE — the function
     // cannot do what it's named for. It used to return the span edge ± 20ms, which is a
     // GUESS: on one episode's truncated labels that put the cut flush against the end of
     // "letters" and both inserts inside a 54ms window straddling the collision, so the

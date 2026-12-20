@@ -68,6 +68,7 @@ import { tauCompStarts } from "../../coordinate-clock.js";
 import { meanDb, dbFromAmp } from "../../energy-db.js";
 import { seqToTrack, trackToSeq, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
+import { spreadPlanner } from "../../spread-edits.js";
 
 const MIN_AUDIO_TAUS = 4; // skip seed/import comps
 // Output cap, applied AFTER sorting loudest-first — a safety valve against a pathological
@@ -109,9 +110,14 @@ const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 // Lowest RMS in [t0,t1] — the trough at a clip edge. A natural attack/decay dips
 // to silence at the very boundary, so its min is the floor (reads quiet); a clip
 // marooned in a word's loud body has no trough, so its min stays loud (flags).
+/** The sample a time falls on. Times reach here through clock arithmetic, so the same instant
+ *  comes out a few 1e-13 s apart from one document state to the next (a spread upstream is
+ *  enough); on a half-sample boundary a bare round then picks a different sample and a
+ *  borderline cut flips. Rounding to the microsecond first makes the answer the instant's. */
+export const sampleAt = (t: number, hz: number): number => Math.round(Math.round(t * 1e6) * (hz / 1e6));
 function minDb(rms: Float64Array, hz: number, t0: number, t1: number): number {
-  const lo = Math.max(0, Math.round(t0 * hz));
-  const hi = Math.min(rms.length - 1, Math.round(t1 * hz));
+  const lo = Math.max(0, sampleAt(t0, hz));
+  const hi = Math.min(rms.length - 1, sampleAt(t1, hz));
   let m = Infinity;
   for (let i = lo; i <= hi; i++) if (rms[i] < m) m = rms[i];
   return dbFromAmp(m === Infinity ? 0 : m);
@@ -127,6 +133,10 @@ export type TauEnergyCutPayload = {
   dipS: number | undefined;
   redact: boolean;
   tauId: string;
+  /** A bleed at a clip's START that a spread clears: the bleeding speaker goes first, the
+   *  clip's speaker moves `d` later, and the clip's start then moves on by `d` (the spread alone
+   *  stretches the clip over the new gap). s0/s1/overlap are what /edit/spread takes. */
+  bleedSpread?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
   /** Present only when the seam is closable. */
   seamGap: number | undefined;
   seamEdge: "start" | "end" | undefined;
@@ -195,7 +205,7 @@ export const tauEnergyCutRule = defineRule({
     // Distance (s) to the first sub-threshold dip on `tr`: END scans forward
     // (trailing pause), START scans back (onset silence). -1 = none within FAR.
     const dipDist = (tr: TrackEnergy, t: number, dir: 1 | -1): number => {
-      const i0 = Math.round(t * tr.hz);
+      const i0 = sampleAt(t, tr.hz);
       for (let d = 1; d <= Math.round(FAR * tr.hz); d++) {
         const i = i0 + dir * d;
         if (i < 0 || i >= tr.rms.length) break;
@@ -320,6 +330,29 @@ export const tauEnergyCutRule = defineRule({
       return { tr: worst.tr, cutDb: worst.edgeDb, cls: classify(dist), isRedact: false, wStart, wEnd, dipS: dist < 0 ? undefined : dist };
     };
 
+    // The spread that clears a bleed at a clip's start (see the payload). Offered only in that
+    // shape: two tracks, the clip's start between the spread's two insertion points, a move of
+    // a second or less, and a clip long enough to lose that much from its head.
+    let planner: ReturnType<typeof spreadPlanner> | undefined;
+    const bleedSpreadFor = (tr: TrackEnergy, wStart: TrackT | undefined, wEnd: TrackT | undefined, refId: string, clipStart: number, clipDur: number) => {
+      const two = tracksFor(refId);
+      const other = two.find((o) => o !== tr);
+      if (two.length !== 2 || !other || wStart == null || wEnd == null) return undefined;
+      const clock = requireClock(clocks, tr.name, "tau-energy-cut");
+      const q0 = trackToSeq(clock, wStart);
+      const q1 = trackToSeq(clock, plus(wEnd, -0.001));
+      if (q0 == null || q1 == null) return undefined;
+      const spec = { first: tr.name, second: other.name, s0: q0, s1: plus(q1, 0.05), overlap: q1 - q0 };
+      try {
+        planner ??= spreadPlanner(project);
+        const plan = planner.plan(spec);
+        if (!(plan.pSecond <= clipStart && clipStart <= plan.pFirst) || plan.d > 1 || clipDur < plan.d + 0.2) return undefined;
+        return { ...spec, d: plan.d };
+      } catch {
+        return undefined; // no spread can be placed here
+      }
+    };
+
     for (const comp of comps) {
       const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
       const audioTaus = taus.filter((t) => t.audioSegment?.mediaRefId);
@@ -347,6 +380,7 @@ export const tauEnergyCutRule = defineRule({
         seamGap?: number;
         seamFrom?: number;
         seamTo?: number;
+        bleedSpread?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
       };
       const found: Found[] = [];
       const starts = tauCompStarts(taus);
@@ -379,6 +413,7 @@ export const tauEnergyCutRule = defineRule({
               : null;
           if (f)
             found.push({
+              ...(f.isRedact && seqClock ? { bleedSpread: bleedSpreadFor(f.tr, f.wStart, f.wEnd, a.mediaRefId, srcStart, a.duration) } : {}),
               kind: "start",
               ct: compStart,
               jt: compStart + SEAM_EPS,
@@ -457,6 +492,7 @@ export const tauEnergyCutRule = defineRule({
             seamEdge: f.seamGap != null ? f.kind : undefined,
             seamFrom: f.seamFrom,
             seamTo: f.seamTo,
+            bleedSpread: f.bleedSpread,
           },
         });
       }

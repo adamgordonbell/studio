@@ -433,6 +433,16 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
           exec("edit.redact",i); armResolveListen(i); };
         td3.appendChild(document.createElement("br")); td3.appendChild(btn);
       }
+      // …and, where the bleed is the tail of the previous speaker's word at a clip's START, a
+      // spread instead: both speakers stay whole, the clip's start follows the moved word.
+      if(EDIT && !i.ignored && isRedact(i) && i.bleedSpread && i.tauId){
+        const s=i.bleedSpread;
+        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="⇄ Spread "+s.first+" first (+"+s.d.toFixed(1)+"s)";
+        btn.title="move "+s.second+"'s phrase "+s.d.toFixed(2)+"s later in the sequence so "+s.first+"'s word ends first, then move this clip's start onto "+s.second+"'s word — nothing is silenced; two History rows";
+        btn.style.marginLeft="4px";
+        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.bleedSpread",i); };
+        td3.appendChild(btn);
+      }
       // crosstalk rows offer BOTH sides: redact either speaker over the overlap
       // (word-extended, on that track's own source clock). Editorial pick — listen,
       // then mute whichever voice loses. The rule is mute-aware, so applying either

@@ -383,6 +383,34 @@ export function createEditsController(deps: EditsDeps): EditsController {
       .then(function(rs){ editMsg("spread "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s)"); setEditDepths(rs);
         return awaitAppliedRefresh("spread").then(function(){ armResolveListen(c0,c1!=null?c1+s.d:null); }); })
       .catch(function(err){ editMsg("spread failed: "+err.message,true); }); }
+  // A bleed at a clip's START (tau-energy-cut row carrying `bleedSpread`): the bleeding speaker's
+  // word is the tail of what came before, so they go first and the clip's own speaker moves
+  // after them. The clip's start sits between the spread's two insertion points, so the spread
+  // alone stretches the clip over the new gap and leaves the tail at its head; the start then
+  // moves on by what the clip grew, back onto the moved word. Two writes, two History rows.
+  // The second is only made when the clip grew as the offer said: anything else is left for a look.
+  function doBleedSpread(i: LintRowLike){ const s=i.bleedSpread, id=i.tauId;
+    const seg=function(){ return V.segs.find(x=>x.tauId===id&&x.type==="kept"&&x.sourceStart!=null&&x.sourceEnd!=null)||null; };
+    const before=seg();
+    if(!s||!id||!before){ editMsg("this row has no spread to make — relint and try again",true); return; }
+    const len0=before.sourceEnd!-before.sourceStart!, start0=before.sourceStart!;
+    editMsg("spreading "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s, big commit)…");
+    const c0=i.compTime;
+    postJSON("/edit/spread",{first:s.first,second:s.second,s0:s.s0,s1:s.s1,overlap:s.overlap})
+      .then(function(rs){ setEditDepths(rs); return awaitAppliedRefresh("spread"); })
+      .then(function(refused){ if(refused) return;
+        const after=seg();
+        if(!after){ editMsg("spread is in, but the clip is gone from the timeline — its start was NOT moved",true); return; }
+        const grew=(after.sourceEnd!-after.sourceStart!)-len0;
+        if(Math.abs(grew-s.d)>0.06||Math.abs(after.sourceStart!-start0)>0.005){
+          editMsg("spread is in (+"+s.d.toFixed(2)+"s), but the clip did not stretch as planned — its start was NOT moved; look at it",true); return; }
+        const params={comp:V.comp,tauId:id,edge:"start" as const,toSrcTime:after.sourceStart!+grew};
+        return postJSON("/edit/trim",params)
+          .then(function(rs){ setEditDepths(rs); return awaitAppliedRefresh("trim"); })
+          .then(function(r2){ if(r2) return;
+            editMsg("spread "+s.first+" ⇄ "+s.second+" (+"+grew.toFixed(2)+"s) and moved the clip's start onto "+s.second+"'s word");
+            armResolveListen(c0!=null?Math.max(0,c0-1.5):c0,c0!=null?c0+2:null); }); })
+      .catch(function(err){ editMsg("spread failed: "+err.message,true); }); }
   // tau-contiguous-split resolve. Sends ONLY the run head: the server re-derives the run's
   // extent from the live document, so this stays correct if the row is stale (widened since
   // the lint) and refuses outright if the seam is gone. Round-trip — the op changes tau
@@ -684,6 +712,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // edit.restoreTrack — the inverse: the source-lane edge-drag INTO a removed band brings audio back.
       { id:"edit.restoreTrack", run(arg){ restoreTrack(arg.speaker,arg.s0,arg.s1,arg.okMsg,arg.ref); } },
       { id:"edit.spread", run(arg){ doSpread(arg.i,arg.s); } },
+      { id:"edit.bleedSpread", run(arg){ doBleedSpread(arg); } },
       { id:"edit.merge", run(arg){ doMerge(arg.i); } },
       // The panel's Remove button on a tau-suspect-sliver row.
       //

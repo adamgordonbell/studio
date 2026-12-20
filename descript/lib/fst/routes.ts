@@ -148,6 +148,9 @@ export interface FindingRow extends RowCommon {
    *  takes); `seq` is the same span on the sequence clock (server stampSeq), absent if none */
   mutes?: { speaker: string; s0: TrackT; s1: TrackT; seq?: [SeqT, SeqT] | null }[];
   spreads?: { first: string; second: string; d: number }[];
+  /** tau-energy-cut, a bleed at a clip's start: the spread that clears it. s0/s1/overlap go to
+   *  /edit/spread as they are; the clip's start (`tauId`) then moves on by what it grew. */
+  bleedSpread?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
   /** tau-tight-seam: the collision size and the gap its spread offers were priced with. The
    *  spread button sends both back, so the applied move is the priced one. */
   overlap?: number;

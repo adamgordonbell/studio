@@ -108,6 +108,7 @@ export interface CommandArgs {
   "edit.redactTrack": RedactTrackArg;
   "edit.restoreTrack": RestoreTrackArg;
   "edit.spread": SpreadArg;
+  "edit.bleedSpread": LintRowLike;
   "edit.merge": MergeArg;
   "edit.removeClip": RemoveClipArg | undefined;
   "edit.removeSliver": RemoveSliverArg;

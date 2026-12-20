@@ -2577,6 +2577,9 @@ async function main(): Promise<void> {
               mutes: d.mutes?.map((m) => ({ ...m, seq: seqPair(m.seq) })),
               // per-direction de-overlap offers (tau-crosstalk) — d = seconds injected
               spreads: d.spreads,
+              // tau-energy-cut, a bleed at a clip's start: the spread that clears it (the client
+              // spreads, then moves the clip's start by the same amount)
+              bleedSpread: d.bleedSpread,
               // tau-tight-seam only: what those offers were priced with; the button sends them
               // back. Narrowed on the rule — tau-suspect-seam has a `gap` that means something else.
               ...(i.rule === "tau-tight-seam" ? { overlap: i.data.overlap, gap: i.data.gap } : {}),

@@ -32,9 +32,6 @@ import { parseArgs } from "./shared.js";
 import { formatTime } from "../lib/utils.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
-import { spreadPlanner } from "../lib/spread-edits.js";
-import { labelsDirFor } from "../lib/labels.js";
-import { asSeq } from "../lib/clock-types.js";
 import type { DescriptDocument } from "../lib/types.js";
 import type { SequenceScope } from "../lib/types.js";
 
@@ -50,6 +47,8 @@ interface Row {
   // loud cuts (tau-energy-cut): the span is on the flagged speaker's own track, `spanSeq` the same in sequence time
   spanSeq?: [number, number]; tauId?: string; category?: string; redact?: boolean; cutDb?: number;
   seamGap?: number; seamEdge?: "start" | "end";
+  /** a bleed at a clip's start: the spread that clears it (the clip's start then moves on by the same amount) */
+  bleedSpread?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
 }
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
 interface Face { t: number; edge: "start" | "end"; spread?: { first: string; second: string; d: number } }
@@ -187,30 +186,6 @@ type Clip = Extract<ReturnType<typeof loadCompSegments>[number], { kind: "audio"
 const fine = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
 const clip60 = (t: string) => (t.length > 60 ? `${t.slice(0, 28)} … ${t.slice(-28)}` : t);
 
-/** The spread that clears a bleed at a clip's START: the bleeding speaker's word is the tail of
- *  what came before, so they go first and the clip's own speaker moves after them. The clip's
- *  start sits between the two insertion points, so the spread alone would stretch the clip and
- *  leave the tail at its head: the start then moves on by the same amount, back onto the moved
- *  word. Undefined when the row is not that shape or no spread can be placed. */
-async function bleedSpread(r: Row, project: ReturnType<typeof resolveProject>, me: Clip, edge: "start" | "end"): Promise<{ first: string; second: string; s0: number; s1: number; overlap: number; d: number; trimTo: number } | undefined> {
-  if (!r.redact || edge !== "start" || !r.spanSeq || !r.speaker) return undefined;
-  const names = [...new Set(project.tracks.map((t) => t.scene.name).filter((n): n is string => !!n))];
-  const second = names.find((n) => n !== r.speaker);
-  if (names.length !== 2 || !second) return undefined;
-  const status = await get<{ projectId?: string }>("/status");
-  const labelsDir = process.env.FST_LABELS_DIR ?? (status.projectId ? labelsDirFor(status.projectId) : undefined);
-  const [a, b] = r.spanSeq;
-  const spec = { first: r.speaker, second, s0: a, s1: b + 0.05, overlap: b - a };
-  try {
-    const plan = spreadPlanner(project, labelsDir).plan({ ...spec, s0: asSeq(spec.s0), s1: asSeq(spec.s1) });
-    // only the shape described above: the clip's start between the insertion points, a short move
-    if (!(plan.pSecond <= me.sourceStart && me.sourceStart <= plan.pFirst) || plan.d > 1 || me.sourceEnd - me.sourceStart < plan.d + 0.2) return undefined;
-    return { ...spec, d: plan.d, trimTo: me.sourceStart + plan.d };
-  } catch {
-    return undefined;
-  }
-}
-
 /** A loud cut or a bleed at a cut: the clip's edge in the composition, then both tracks around
  *  that edge in sequence time with the playing side marked. */
 async function showCut(r: Row & { id: string }, comp: string, pad: number): Promise<void> {
@@ -234,8 +209,7 @@ async function showCut(r: Row & { id: string }, comp: string, pad: number): Prom
     const jump = edge === "start" ? me.sourceStart - other.sourceEnd : other.sourceStart - me.sourceEnd;
     console.log(`  across the cut the sequence ${Math.abs(jump) < 0.005 ? "is continuous (a split, nothing removed)" : jump > 0 ? `skips ${jump.toFixed(2)} s` : `jumps back ${(-jump).toFixed(2)} s`}`);
   }
-  const sp = await bleedSpread(r, around.project, me, edge);
-  await show({ ...r, srcStart: r.spanSeq[0], srcEnd: r.spanSeq[1], spanClock: "seq" }, comp, pad, { t, edge, spread: sp && { first: sp.first, second: sp.second, d: sp.d } });
+  await show({ ...r, srcStart: r.spanSeq[0], srcEnd: r.spanSeq[1], spanClock: "seq" }, comp, pad, { t, edge, spread: r.bleedSpread });
 }
 
 async function show(r: Row & { id: string }, comp: string, pad: number, face?: Face): Promise<void> {
@@ -350,7 +324,7 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
   }
   if (options.spread && r.rule === "tau-energy-cut") {
     const a = r.tauId ? await clipAround(comp, r.tauId) : undefined;
-    const sp = a && (await bleedSpread(r, a.project, a.me, / end /.test(r.message) ? "end" : "start"));
+    const sp = r.bleedSpread;
     if (!a || !sp || options.spread.replace(/-first$/, "") !== sp.first) throw new Error(sp ? `the spread here is ${sp.first}-first` : "no spread fits this row");
     await post("/edit/spread", { first: sp.first, second: sp.second, s0: sp.s0, s1: sp.s1, overlap: sp.overlap, comp });
     const st = await get<{ last?: { ok?: boolean; seconds?: number; error?: string } }>("/edit-state?settled=1");

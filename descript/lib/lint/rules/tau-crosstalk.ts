@@ -52,6 +52,7 @@ import { trackToSeq, seqWindowToSrc, requireClock, DIRECT_CLOCK, trackNamesByRef
 import { spreadPlanner } from "../../spread-edits.js";
 
 const MIN_AUDIO_TAUS = 4; // skip seed/import comps
+const WHOLE_SEQUENCE_MIN = 60; // seconds: one clip this long on a sequence is its full-length comp, not a seed
 // Scan granularity: the energy envelope's own resolution (HIGH_RES_HZ = 100), so there is
 // nothing between two sample points to miss. The points sit on an ABSOLUTE grid (multiples
 // of STEP on the clip's source clock), never counted from where a clip happens to start:
@@ -500,7 +501,10 @@ function computeDetection(inp: DetectInputs): Detection {
 
   for (const comp of comps) {
     const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-    if (taus.filter((t) => t.audioSegment?.mediaRefId).length < MIN_AUDIO_TAUS) continue;
+    // A sequence's own full-length composition is one clip over the whole sequence: not a seed
+    // comp, and where crosstalk is looked for before any draft exists. Scan it.
+    const wholeSequence = taus.some((t) => !!t.audioSegment?.mediaRefId && seqIds.has(t.audioSegment.mediaRefId) && (t.audioSegment.duration ?? 0) >= WHOLE_SEQUENCE_MIN);
+    if (!wholeSequence && taus.filter((t) => t.audioSegment?.mediaRefId).length < MIN_AUDIO_TAUS) continue;
     const compName = comp.name ?? "?";
     const starts = tauCompStarts(taus);
 

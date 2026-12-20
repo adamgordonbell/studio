@@ -428,6 +428,9 @@ interface Loaded {
   // refuses every write; a notice (or a reset done) rides the banner.
   returnGate?: ReturnGateBlock | null;
   gateNotice?: { id: string; message: string } | null;
+  // The commit log as the gate read it on load: over twins the verdict is per sequence, so a
+  // change of open sequence decides again from this (scopeTo), without another fetch.
+  gateLog?: Parameters<typeof returnGateOn>[1];
   // Sequence twins (lib/sequence-twins.ts): sequences over the same recordings. Over twins
   // `project` is resolved within the sequence the open composition plays (`scope`, from
   // `scopeComp`), so its tracks, the track audio, the lints and the edits are that twin's
@@ -1466,6 +1469,14 @@ function scopeTo(L: Loaded, comp: string | undefined): void {
   L.lintInflight = null;
   L.revertCache = { seq: -1, plans: new Map() };
   invalidateDerived(L);
+  // The return gate's verdict belongs to the sequence it compared. The other twin may sit on an
+  // older roll-up rule, or be the one the app re-rolled: decide again for the one now open. A
+  // reset is only named here, never applied on a change of composition (load and reload do it).
+  if (L.gateLog !== undefined) {
+    const { verdict: v } = returnGateOn(L.project, L.gateLog, { full: process.argv.includes("--full") });
+    L.returnGate = v.action === "stop" || v.action === "alarm" ? { action: v.action, message: v.message } : null;
+    L.gateNotice = v.action === "notice" || v.action === "reset" ? { id: "return-gate", message: v.action === "reset" ? `${v.message} Not done on a change of composition: reload the project to apply it.` : v.message } : null;
+  }
   console.log(`   twins: working in the sequence "${name}" plays${problem ? ` (⚠ ${problem})` : ""}`);
 }
 
@@ -1913,6 +1924,7 @@ async function main(): Promise<void> {
     }
     if (raw === null) return; // offline: no log, no gate
     const log = raw ? returnLogState(raw.commits, { partial: raw.partial }) : "unreadable";
+    L.gateLog = log;
     const { verdict: v, reset } = returnGateOn(L.project, log, { full: gateFull });
     if (v.action === "proceed") return;
     console.log(`   ${v.message.split("\n").join("\n   ")}`);
@@ -2380,7 +2392,7 @@ async function main(): Promise<void> {
             if (dc) await ensureCompSourced(cur, dc);
           }
           // `scope` (over twins only): the client resolves the doc within it, as this server does.
-          sendJson("/doc", { seq: cur.seq, hash: headHash(cur), doc: cur.rawDoc, ...(cur.scope ? { scope: cur.scope } : {}), ...(cur.scopeProblem ? { scopeProblem: cur.scopeProblem } : {}) });
+          sendJson("/doc", { seq: cur.seq, hash: headHash(cur), doc: cur.rawDoc, ...(cur.scope ? { scope: cur.scope } : {}), ...(cur.scopeProblem ? { scopeProblem: cur.scopeProblem } : {}), ...(cur.twins ? { notices: bannerNotices(cur), returnGate: cur.returnGate ?? null } : {}) });
         } else if (url.pathname === "/events") {
           // SSE sync channel. Must NOT go through send() (which ends the response) — this
           // socket stays open. EventSource auto-reconnects; hello re-baselines on connect.

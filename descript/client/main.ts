@@ -82,6 +82,8 @@ function loadDoc(): Promise<RouteResponse<"/doc">> {
       // Over sequence twins the server names the sequence this comp plays: resolve within it,
       // as the server does, so the lanes, words and local edits are that twin's alone.
       const rp = resolveProject(dd.doc, dd.scope ? { scope: dd.scope } : undefined);
+      // over twins the banner's notices and the return gate are the open sequence's own
+      if (dd.notices !== undefined) { renderWarnings(shownWarnings, dd.notices); blockOnReturnGate(dd.returnGate ?? null); }
       store.update("doc", (s) => {
         s.raw = dd.doc;
         s.resolved = rp;
@@ -153,8 +155,10 @@ V.comp=DEFAULT; V.projName=PROJECT; V.srcNames=BOOT.srcNames;
 // `notices` share the banner but carry NO dismiss: a truncated labeling isn't something
 // the owner can verify away, it's stale data — the button would only hide a still-true
 // message. The dismiss renders whenever there are merge warnings, and acks only those.
+let shownWarnings: Pick<BannerNote,"message">[] = [];
 function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, notes?: BannerNote[] | null){ const el=A("#mergewarn"); if(!el)return;
   const warns=list||[], notices=notes!==undefined?(notes||[]):NOTICES;
+  shownWarnings=warns;
   if(!warns.length && !notices.length){ el.classList.remove("on"); el.innerHTML=""; return; }
   const esc=(s: unknown)=>String(s).replace(/[<>&]/g,c=>(({"<":"&lt;",">":"&gt;","&":"&amp;"} as Record<string,string>)[c]));
   const row=(w: Pick<BannerNote,"message">)=>"<div><span class=\"wglyph\">\u26a0</span>"+esc(w.message??w)+"</div>";

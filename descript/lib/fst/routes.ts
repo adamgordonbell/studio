@@ -447,8 +447,9 @@ interface TileQuery {
 /** Every route the FST editor serves (the /chain/* view is lib/chain/serve.ts's own). */
 export interface Routes {
   /** `scope`, `scopeProblem`: over sequence twins only (lib/sequence-twins.ts) — the sequence the
-   *  requested comp plays, which the client resolves the doc within, or why the comp can't tell. */
-  "/doc": { method: "GET"; query: { comp?: string }; response: { seq: number; hash: string; doc: DescriptDocument; scope?: SequenceScope; scopeProblem?: string } };
+   *  requested comp plays, which the client resolves the doc within, or why the comp can't tell;
+   *  `notices` and `returnGate` as that sequence has them (the return gate is per sequence). */
+  "/doc": { method: "GET"; query: { comp?: string }; response: { seq: number; hash: string; doc: DescriptDocument; scope?: SequenceScope; scopeProblem?: string; notices?: BannerNote[]; returnGate?: ReturnGateBlock | null } };
   "/load": { method: "POST"; query: { project: string }; response: LoadResponse };
   "/last-comp": { method: "POST"; query: { comp: string }; response: { ok: true } };
   "/reload": { method: "POST"; response: { project: string; comps: string[]; reloaded: true } };

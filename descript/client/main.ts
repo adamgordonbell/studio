@@ -610,7 +610,7 @@ const REG_CTX: Ctx = { drawSrc };
 // widget header), refParam, and the fold geometry/nav compToX/clampScroll/ensureVisible/jumpTo
 //. fmt is imported from client/util.ts by the widget itself. drawSrc arrives via REG_CTX at mount.
 const transport = createTransport({ draw, refParam, compToX, clampScroll, ensureVisible, jumpTo });
-const { dropAudioWindows, updateStatus, startAt, audition, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc } = transport;
+const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc } = transport;
 // The edits controller (NOT a widget) owns the whole edit surface. Created here — after
 // transport (it uses startAt/dropAudioWindows directly) but before the other widgets, since problems
 // takes its queueRow and preview takes its editMsg. Its widget-sourced deps that don't exist yet
@@ -654,7 +654,7 @@ const fold = createFold({ startAt, audition, unfocusSrc, laneInfo: () => sourceL
 // fold's selUp removes; a forwarder here would leak as a guarded no-op listener), the layer helpers
 // (LON/labelKey) + the EDIT flag + the paint constants (DPR/WORD_MIN_PXPS/COL/TRACKCOLS/TRACKDIM/RAWCOL).
 // The pure formatters fmt/fmtR + rangeIn are imported from client/util.ts by the widget itself.
-const sourceLane = createSourceLane({ updateStatus, audition, focusSrc, srcStartAt, followTopFromSrc,
+const sourceLane = createSourceLane({ updateStatus, audition, toggleSolo, focusSrc, srcStartAt, followTopFromSrc,
   compToX, tilesPeak: fold.tilesPeak, drawTiled: fold.drawTiled, getLabels: fold.getLabels,
   drawLabels: fold.drawLabels, drawFreedom: fold.drawFreedom, updateZoomLabel: fold.updateZoomLabel,
   updateSelBar: fold.updateSelBar, LON, labelKey, selMove: fold.selMove, selUp: fold.selUp,
@@ -719,6 +719,11 @@ interface KeyBinding {
    *  goes through match/guard. */
   when?(): boolean;
 }
+/** The armed finding's stretch on the sequence clock, padded 1.5 s each side: what keys 1/2
+ *  play from one track. Null when nothing is armed or the row's span is on another clock. */
+function soloSpan(): [number, number] | null { const f=PB.audFinding;
+  if(!f||f.spanClock!=="seq"||f.srcStart==null||f.srcEnd==null) return null;
+  return [Math.max(0,f.srcStart-1.5), f.srcEnd+1.5]; }
 const KEYMAP: KeyBinding[] = [
   // ⌘Z/⌃Z undo · ⇧⌘Z/⇧⌃Z or ⌃Y redo — the standard pair. preventDefault keeps the browser's
   // own text-field undo from firing; doUndo/doRedo self-guard on SY.editAvail (and the server
@@ -748,6 +753,11 @@ const KEYMAP: KeyBinding[] = [
     run:e=>exec(e.key==="n"?"problems.next":"problems.prev") },
   // L: toggle audition loop (only meaningful with an armed range — no match otherwise, so
   // other L uses stay possible later).
+  // 1 / 2: the armed finding's stretch from ONE source track alone (what that mic heard), to
+  // tell a second voice from bleed or a laugh. Sequence-clock rows only (crosstalk, tight seam).
+  ...[0,1].map((k): KeyBinding=>({ key:String(k+1), hint:()=>"solo "+(V.srcNames[k]||"track "+(k+1))+" and play the armed stretch (Space stops)",
+    when:()=>soloSpan()!==null&&k<V.srcNames.length, match:e=>e.key===String(k+1)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&soloSpan()!==null&&k<V.srcNames.length, guard:e=>!typingTarget(e),
+    run:()=>{ const sp=soloSpan(); if(!sp) return; if(PB.soloTrack!==k) toggleSolo(k); focusSrc(sp[0]); srcStartAt(sp[0]); } })),
   { key:"l", hint:"loop the armed range", when:()=>!!PB.audRange, match:e=>(e.key==="l"||e.key==="L")&&!!PB.audRange, guard:e=>!inTag(e,"INPUT","SELECT"),
     run:()=>exec("aud.loopToggle") },
   // i: ignore the armed finding and advance — the triage loop's third key (F8/Space/i).

@@ -79,7 +79,9 @@ export interface TransportWidget {
   /** seek + play the comp transport at comp-time c (fold nav + autoRefresh resume) */
   startAt: (c: number) => void;
   /** fire-and-forget /audition of [s0,s1] on ref (dblclick handlers + passed to preview-ab) */
-  audition: (s0: number, s1: number, ref?: string | null) => void;
+  audition: (s0: number, s1: number, ref?: string | null, track?: number) => void;
+  /** solo / unsolo one source lane in the source panel (its button on the lane) */
+  toggleSolo: (lane: number) => void;
   /** take source-panel focus at source-time t (source-lane click/wheel) */
   focusSrc: (t: number | null) => void;
   /** relock the source panel to the comp transport (fold nav + #fold click) */
@@ -411,7 +413,11 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     playBand(playFrom([PB.audRange[0],PB.audRange[1]],PB.headC,PB.stoppedAtEnd)); }
   // ref = which source the s0/s1 window is in (selected segment's ref by default)
   function curRef(){ return (V.sel>=0&&V.segs[V.sel])?V.segs[V.sel].sourceId:null; }
-  function audition(s0: number, s1: number, ref?: string | null){ const a=new Audio("/audition?s0="+s0+"&s1="+s1+refParam(ref===undefined?curRef():ref)); a.play().catch(()=>{}); }
+  // `track` plays ONE source lane alone (the server's /audition?track=k): what one mic heard,
+  // to tell a second voice from bleed. One at a time: a new audition stops the last.
+  let auditionEl: HTMLAudioElement | null = null;
+  function audition(s0: number, s1: number, ref?: string | null, track?: number){ if(auditionEl) auditionEl.pause();
+    const a=new Audio(u("/audition?s0="+s0+"&s1="+s1+refParam(ref===undefined?curRef():ref)+(track===undefined?"":"&track="+track))); auditionEl=a; a.play().catch(()=>{}); }
 
   // ── source-panel focus (independent scrub / pan / zoom / play) ──
   function focusSrc(t: number | null){ PB.srcPxps=PB.srcFocus?PB.srcPxps:V.pxps;
@@ -423,7 +429,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function unfocusSrc(){ if(!PB.srcFocus)return; if(PB.srcPlaying){media.srcAudio&&media.srcAudio.pause();PB.srcPlaying=false;} PB.srcFocus=false; PR.probSrcRange=null; A("#src").classList.remove("focused"); drawSrc(); }
   function loadSrcWindow(s0: number){ s0=Math.max(0,s0); const s1=s0+SRCWIN; PB.srcWinS0=asSeq(s0); PB.srcWinS1=asSeq(s1);
     if(media.srcURL){URL.revokeObjectURL(media.srcURL);media.srcURL=null;}
-    return fetch(u("/audition?s0="+s0+"&s1="+s1+refParam(curRef()))).then(r=>r.blob()).then(b=>{
+    return fetch(u("/audition?s0="+s0+"&s1="+s1+refParam(curRef())+(PB.soloTrack===null?"":"&track="+PB.soloTrack))).then(r=>r.blob()).then(b=>{
       media.srcURL=URL.createObjectURL(b); if(!media.srcAudio)media.srcAudio=new Audio(); media.srcAudio.src=media.srcURL; applyRate(media.srcAudio);
       return new Promise(res=>{media.srcAudio!.onloadedmetadata=res; media.srcAudio!.load&&media.srcAudio!.load();}); });
   }
@@ -433,6 +439,11 @@ export function createTransport(deps: TransportDeps): TransportWidget {
     const go=()=>{ media.srcAudio!.currentTime=Math.max(0,PB.srcHead-PB.srcWinS0!); applyRate(media.srcAudio); media.srcAudio!.play().catch(()=>{}); PB.srcPlaying=true; };
     if(PB.srcWinS0===null||PB.srcHead<PB.srcWinS0||PB.srcHead>=PB.srcWinS1!-0.05) void loadSrcWindow(Math.max(0,PB.srcHead-2)).then(go); else go();   // a failed load reaches the page's unhandledrejection line
   }
+  // Solo one source lane in the source panel (its button on the lane; click again for the mix).
+  // The loaded window is the other mix, so it is dropped; playback carries on from the head.
+  function toggleSolo(k: number){ PB.soloTrack=PB.soloTrack===k?null:k; PB.srcWinS0=null; PB.srcWinS1=null;
+    if(PB.srcPlaying){ media.srcAudio&&media.srcAudio.pause(); srcStartAt(PB.srcHead); }
+    drawSrc(); }
   function srcTogglePlay(){ if(PB.srcPlaying){ media.srcAudio&&media.srcAudio.pause(); PB.srcPlaying=false; if(SY.audioStale) dropAudioWindows(); drawSrc(); } else srcStartAt(PB.srcHead); }
 
   // Map a SOURCE time (current ref's clock) to comp time — the shared splice rule
@@ -577,5 +588,5 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   };
   function realityState(){ return { active: !!rp.active, lastPath: rp.lastPath }; }
 
-  return { widget, dropAudioWindows, updateStatus, startAt, audition, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc, resetSrcPanel, pauseComp, realityState };
+  return { widget, dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc, resetSrcPanel, pauseComp, realityState };
 }

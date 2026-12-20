@@ -67,7 +67,9 @@ export interface SourceLaneDeps {
   /** source-panel status readout (transport.updateStatus) — drawSrc opens with it */
   updateStatus: () => void;
   /** fire-and-forget /audition of [s0,s1] on ref (transport.audition) — the dblclick handler */
-  audition: (s0: number, s1: number, ref?: string | null) => void;
+  audition: (s0: number, s1: number, ref?: string | null, track?: number) => void;
+  /** solo / unsolo one source lane in the source panel (transport.toggleSolo) — the lane's button */
+  toggleSolo: (lane: number) => void;
   /** take source-panel focus at source-time t (transport.focusSrc) — click / wheel */
   focusSrc: (t: number | null) => void;
   /** seek + play the source transport at source-time t (transport.srcStartAt) — click scrub */
@@ -123,9 +125,9 @@ export interface SourceLaneWidget {
 }
 
 export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
-  const { updateStatus, audition, focusSrc, srcStartAt, followTopFromSrc, compToX, tilesPeak, drawTiled,
+  const { updateStatus, focusSrc, srcStartAt, followTopFromSrc, compToX, tilesPeak, drawTiled,
     getLabels, drawLabels, drawFreedom, updateZoomLabel, updateSelBar, LON, labelKey,
-    selMove, selUp, EDIT, DPR, WORD_MIN_PXPS, COL, TRACKCOLS, TRACKDIM, RAWCOL } = deps;
+    selMove, selUp, toggleSolo, EDIT, DPR, WORD_MIN_PXPS, COL, TRACKCOLS, TRACKDIM, RAWCOL } = deps;
   const PB = store.state.playback;
   const V = store.state.view;
   const IX = store.state.interaction;
@@ -142,7 +144,9 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     /** last-drawn whole-sequence overview strip: its extent + height, so the pointer handlers
      *  can map an x back to a sequence time without re-deriving the extent. Null = not drawn. */
     overview: { seqEnd: number; h: number } | null;
-  } = { laneInfo: null, delBtn: null, overview: null };
+    /** each lane's solo button as last drawn (CSS px), for the click */
+    soloBtns: { x0: number; y0: number; x1: number; y1: number }[];
+  } = { laneInfo: null, delBtn: null, overview: null, soloBtns: [] };
   // Whole-sequence overview strip, above the ruler. Declared here (not inside drawSrc) because
   // the canvas height and the pointer hit-tests both need it. Two units on purpose: the canvas
   // draws in DEVICE px, the DOM hands us CSS px.
@@ -255,6 +259,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   function drawSrc(){
     updateStatus();
     ux.delBtn=null;   // re-stashed below only for the hovered removed band
+    ux.soloBtns=[]; const soloDraws: (()=>void)[]=[];
 
     // Lanes follow the SELECTED segment's ref: a combined-sequence clip shows both
     // mics; a narration/overdub clip shows that ref's own single track.
@@ -350,6 +355,20 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       ctx.fillStyle=TRACKCOLS[i%TRACKCOLS.length]; ctx.font="15px -apple-system,sans-serif"; ctx.textAlign="left";
       const label=names[i]||("track "+i);
       ctx.fillText(label, 8, y0+18);
+      // Solo button beside the name. Soloed: a filled pill "▶ SOLO · click for both"; the other
+      // lanes say "muted". State is in the words and the fill, never colour alone.
+      let afterLabel=0;   // where the solo button ends, so the lane hint starts after it
+      if(NT>1){ ctx.save(); const nameW=ctx.measureText(label).width; const soloed=PB.soloTrack===i, muted=PB.soloTrack!==null&&!soloed;
+        const txt=soloed?"\u25b6 SOLO \u00b7 click for both":muted?"muted \u00b7 solo":"solo";
+        ctx.font="600 14px -apple-system,sans-serif";
+        const bx=8+nameW+12, bw=ctx.measureText(txt).width+22, by=y0+2, bh=24;
+        // painted after the lanes (soloDraws), so a band or a cut handle drawn later can't cover it
+        soloDraws.push(()=>{ ctx.save(); ctx.font="600 14px -apple-system,sans-serif"; ctx.textAlign="left"; ctx.strokeStyle=TRACKCOLS[i%TRACKCOLS.length]; ctx.lineWidth=1;
+        ctx.fillStyle="#0b0e13"; ctx.fillRect(bx,by,bw,bh);
+        if(soloed){ ctx.fillStyle=TRACKCOLS[i%TRACKCOLS.length]; ctx.fillRect(bx,by,bw,bh); ctx.fillStyle="#0b0e13"; }
+        else { ctx.strokeRect(bx+0.5,by+0.5,bw,bh); ctx.fillStyle=TRACKCOLS[i%TRACKCOLS.length]; }
+        ctx.fillText(txt, bx+11, by+17); ctx.restore(); });
+        ux.soloBtns[i]={x0:bx/DPR,y0:by/DPR,x1:(bx+bw)/DPR,y1:(by+bh)/DPR}; afterLabel=bx+bw; ctx.restore(); }
       // Per-track clip EDGES (refClips[ref][i]) — the only legal redact regions. Draw a
       // grabbable handle at each clip edge in this lane so the gesture is discoverable
       // (like the top-bar trim) and the user can see where a drag is allowed to start.
@@ -377,7 +396,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
                        : "drag to silence "+(names[i]||("track "+i)), X, top-4); ctx.textAlign="left"; } }
         const lw=ctx.measureText(label).width;
         ctx.save(); ctx.fillStyle=edgesShown?"rgba(255,150,40,0.8)":"rgba(174,182,196,0.4)"; ctx.font="12px -apple-system,sans-serif";
-        ctx.fillText(edgesShown?"— grab a cut line & drag: into audio silences it, into a removed band brings it back":"— no audio on this track here", 8+lw+8, y0+18); ctx.restore();
+        ctx.fillText(edgesShown?"— grab a cut line & drag: into audio silences it, into a removed band brings it back":"— no audio on this track here", Math.max(8+lw+8, afterLabel+10), y0+18); ctx.restore();
       }
     }
     // ── whole-sequence overview ───────────────────────────────────────────────────
@@ -627,6 +646,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       if(sp) for(const x of sp){ const p=sx(Math.max(w0,x.s0)), q=sx(Math.min(w1,x.s1)), y=ly0+bandH-31;
         ctx.fillStyle="#ff9628"; ctx.fillRect(p,y,Math.max(2,q-p),4); ctx.fillRect(p,y-5,2,9); ctx.fillRect(q-2,y-5,2,9); }
       updateSelBar(); }
+    for(const d of soloDraws) d();   // last, over bands and handles
   }
 
   // ── per-track redact (op 2): grab a CUT LINE in one lane and drag it, exactly like the
@@ -736,6 +756,9 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
         focusSrc(t); PB.srcCenter=asSeq(t); drawSrc(); return true; };
       A("#src").addEventListener("click",(e: MouseEvent)=>{ if(IX.srcClickGuard){ IX.srcClickGuard=false; return; }   // a drag-redact just happened — not a seek
         if(overviewSeek(e)) return;
+        { const r0=A("#src").getBoundingClientRect(), x=e.clientX-r0.left, y=e.clientY-r0.top;
+          const hit=ux.soloBtns.findIndex((b)=>b&&x>=b.x0&&x<=b.x1&&y>=b.y0&&y<=b.y1);
+          if(hit>=0){ toggleSolo(hit); return; } }
         if(IX.srcW1<=IX.srcW0)return; const rect=A("#src").getBoundingClientRect();
         const t=IX.srcW0+(e.clientX-rect.left)/rect.width*(IX.srcW1-IX.srcW0);
         if(!PB.srcFocus){ focusSrc(t); }                            // first click = take focus + drop playhead
@@ -790,7 +813,13 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
           window.addEventListener("mousemove",selMove); window.addEventListener("mouseup",selUp); });
       }
       A("#src").addEventListener("dblclick",(e: MouseEvent)=>{ if(IX.srcW1<=IX.srcW0)return; const rect=A("#src").getBoundingClientRect();
-        const t=IX.srcW0+(e.clientX-rect.left)/rect.width*(IX.srcW1-IX.srcW0); audition(Math.max(0,t),Math.min(IX.srcW1,t+6)); });
+        const t=IX.srcW0+(e.clientX-rect.left)/rect.width*(IX.srcW1-IX.srcW0);
+        // Double-click plays from here on the source transport: the playhead moves and Space
+        // stops it (a detached audition clip showed no head and had no stop). ⌥ solos the lane
+        // under the pointer first.
+        const lane=e.altKey?srcLaneFromY(e.clientY-rect.top):-1;
+        if(lane>=0&&PB.soloTrack!==lane) toggleSolo(lane);
+        focusSrc(Math.max(0,t)); srcStartAt(Math.max(0,t)); });
       A("#src").addEventListener("wheel",(e: WheelEvent)=>{ e.preventDefault(); if(IX.srcW1<=IX.srcW0)return;
         if(!PB.srcFocus) focusSrc(null);
         if(e.shiftKey||e.ctrlKey||e.metaKey){

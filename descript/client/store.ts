@@ -205,6 +205,8 @@ export interface PlaybackSlice {
   srcCenter: SeqT;
   srcHead: SeqT;
   srcPlaying: boolean;
+  /** the ONE source lane the source panel plays alone (its solo button), null = the mix */
+  soloTrack: number | null;
   srcWinS0: SeqT | null;
   srcWinS1: SeqT | null;
   srcLoadingNext: boolean;
@@ -447,7 +449,7 @@ function initialState(): ClientState {
     view: { comp: "", thr: 5, pxps: 32, scrollX: 0, totalPx: 0, total: asComp(0), collapse: true, projName: "",
       srcNames: [], segs: [], layout: [], sel: -1, pick: null, words: [], srcWords: [], srcWordsByRef: {}, refTracks: {}, refTrackIds: {}, refClips: {}, srcRef: null, refScenes: {}, removedSpans: {}, gapKinds: {}, viewSig: "" },
     playback: { playing: false, headC: asComp(0), winC0: null, winC1: null, loadingNext: false, follow: true, rate: 1,
-      srcFocus: false, srcPxps: 32, srcCenter: asSeq(0), srcHead: asSeq(0), srcPlaying: false, srcWinS0: null, srcWinS1: null, srcLoadingNext: false, spectroLane: -1,
+      srcFocus: false, srcPxps: 32, srcCenter: asSeq(0), srcHead: asSeq(0), srcPlaying: false, soloTrack: null, srcWinS0: null, srcWinS1: null, srcLoadingNext: false, spectroLane: -1,
       audRange: null, audCoreC: null, stopAtC: null, stoppedAtEnd: false, audLoop: false,
       audSource: null, audFinding: null },
     selection: { foldSel: null, laneSel: null },

@@ -31,10 +31,11 @@ export interface DocSequence {
   rawRefIds: Set<string>;
 }
 
-export function docSequences(doc: DescriptDocument): DocSequence[] {
-  const scenes = new Map((doc.sequenceScenes ?? []).map((s) => [s.id, s]));
+export function docSequences(doc: DescriptDocument | undefined): DocSequence[] {
+  // tolerant of a partial document (a hand-built test project may carry none)
+  const scenes = new Map((doc?.sequenceScenes ?? []).map((s) => [s.id, s]));
   const out: DocSequence[] = [];
-  for (const r of doc.mediaLibrary?.mediaRefs ?? []) {
+  for (const r of doc?.mediaLibrary?.mediaRefs ?? []) {
     const ids = r.audio?.trackSceneIds;
     if (!ids || ids.length === 0) continue;
     const raw = new Set<string>();
@@ -51,7 +52,7 @@ export function docSequences(doc: DescriptDocument): DocSequence[] {
 
 /** Groups of two or more sequences that share a recording (transitively), by combined ref id,
  *  in document order. Empty for a project with no twins. */
-export function twinGroups(doc: DescriptDocument): string[][] {
+export function twinGroups(doc: DescriptDocument | undefined): string[][] {
   const seqs = docSequences(doc);
   const parent = seqs.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));

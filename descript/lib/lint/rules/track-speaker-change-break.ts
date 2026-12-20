@@ -3,7 +3,7 @@
  *
  * A paragraph break ("\n" on a word's `trailing`) at a speaker change belongs to the SEQUENCE
  * text: the roll-up writes one after every word whose next combined word is another speaker's
- * (appRollupForSequence), whatever the track says. A break inside one speaker's run is a real
+ * (sequenceRollup), whatever the track says. A break inside one speaker's run is a real
  * paragraph break and lives on the track word. Before `seqWordToTrack` (lib/clean-into-descript.ts),
  * putting a cleaned transcript back carried the speaker-change breaks down onto the track words,
  * so projects cleaned then hold them on their tracks. They do nothing while the other speaker's
@@ -56,7 +56,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence, ResolvedTrack, Tau } from "../../types.js";
 import type { SeqRefId, TrackRefId } from "../../id-types.js";
-import { appRollupInputs, rollUpTracks } from "../../resolve-formatted-words.js";
+import { rollupInputs, rollUpTracks, rollupTracksOf } from "../../resolve-formatted-words.js";
 import { resolvedAlignmentForTrack, activeWordsInRange } from "../../refresh-composition.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sequenceLabel } from "../../doc-helpers.js";
@@ -141,12 +141,12 @@ export function scanSpeakerChangeBreaks(project: ResolvedProject): TrackBreakSca
   const scans: TrackBreakScan[] = [];
   for (const seq of project.sequences) {
     if (seq.tracks.length < 2) continue;
-    const reads = seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies }));
+    const reads = rollupTracksOf(seq);
     // the roll-up a rebuild runs (rebuildSequenceFromTracks)
     const rolled = rollUpTracks(reads);
     // which track each rolled-up word came from, and its word as the clip's text has it
     const origin = new Map<string, { track: number; fw: FormattedWord } | null>();
-    appRollupInputs(reads).forEach((inp, ti) => {
+    rollupInputs(reads).forEach((inp, ti) => {
       for (const w of inp.alignment) {
         if (w.placeholder || !w.fw) continue;
         const k = rollKey({ startTime: w.startTime, endTime: w.endTime, bare: w.fw.bare, speaker: w.fw.speaker });

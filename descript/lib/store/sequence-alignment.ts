@@ -20,7 +20,7 @@
 import { current, isDraft } from "immer";
 import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord, AudioEnergies, Tau, DescriptDocument } from "../types.js";
 import type { StoredAround, StoredTrailing } from "./types.js";
-import { formattedWordsForTrack, rollUpTracks, remapToSequenceTime } from "../resolve-formatted-words.js";
+import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, remapToSequenceTime } from "../resolve-formatted-words.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { resolveAll, outEnd, type Slot } from "../coordinate-clock.js";
 import { renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
@@ -573,11 +573,7 @@ export function rebuildSequenceFromTracks(
     ? opts.formattedWordsFrom.mediaLibrary?.mediaRefs?.find((r) => r.id === seq.mediaRef.id)?.voiceover?.metadata?.alignment
     : undefined;
 
-  const merged = rollUpTracks(reads ?? seq.tracks.map((t) => ({
-    taus: t.scene.timeline.superTau.taus,
-    alignment: t.alignment,
-    energies: t.mediaRef.audio?.energies,
-  })));
+  const merged = rollUpTracks(reads ?? rollupTracksOf(seq));
   const out = opts.base ? spliceRebuild(opts.base, merged, trackWordsInSeqTime(seq, reads), opts.spans, opts.storedTrailing) : merged;
   writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevAlignment, prevWords: seq.formattedWords, storedAround: opts.storedAround });
   return out;
@@ -586,11 +582,9 @@ export function rebuildSequenceFromTracks(
 // ─── Partial rebuild ────────────────────────────────────────────────────────
 //
 // A rebuild re-merges only where the batch changed track words, and keeps the stored combined
-// words everywhere else. Written (2026-10-24) when our merge differed from the app's (~450 words
-// on a real episode), so a full re-merge after a local edit flipped every app choice. The roll-up is now
-// the app's own (lib/text/app-rollup.ts), so a full re-merge of an app-written sequence gives
-// back what is stored; the partial path stays as the smaller diff, and it leaves words a
-// project's older roll-up (ours, pre-2026-10-25) chose outside the edit alone.
+// words everywhere else. Stored text need not be what a full re-merge writes (the app's rule,
+// an older rule of ours), and a local edit must not re-pick words far from itself: so an edit
+// and its undo change only the spans around the words they touch.
 
 /** The state a partial rebuild diffs against: snapshotted before the batch runs. */
 export interface PartialRebuildBase {
@@ -611,9 +605,12 @@ export function trackWordsInSeqTime(seq: ResolvedSequence, reads?: TrackReadInpu
   });
 }
 
-export function partialRebuildBase(seq: ResolvedSequence): PartialRebuildBase | undefined {
+/** `plainDoc`: the un-drafted base the draft was made from (applyEdits' share path). Taken
+ *  before the batch mutates anything, so its tracks are the draft's: reading them plain skips
+ *  the immer proxy trap on every word (plainTrackInputs). */
+export function partialRebuildBase(seq: ResolvedSequence, plainDoc?: DescriptDocument): PartialRebuildBase | undefined {
   if (!seq.formattedWords?.length) return undefined;
-  return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(seq) };
+  return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(seq, plainDoc && plainTrackInputs(seq, plainDoc)) };
 }
 
 /** A word's name in a StoredTrailing: `bare|start|end`, sequence seconds to the millisecond. */

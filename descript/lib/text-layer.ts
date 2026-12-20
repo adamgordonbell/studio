@@ -23,7 +23,7 @@
  * FormattedWord, so code that only reads bare words, times or speakers stays untyped.
  *
  * Crossing between the layers goes through the named converters, never a cast:
- *   track → sequence  the roll-up: formattedWordsForSequence / appRollupForSequence
+ *   track → sequence  the roll-up: formattedWordsForSequence / sequenceRollup
  *                     (lib/resolve-formatted-words.ts)
  *   sequence → track  seqWordToTrack (lib/clean-into-descript.ts), used by distributeToTracks
  *   ref → composition compClipWords / formattedWordsForComposition (lib/comp-words.ts)

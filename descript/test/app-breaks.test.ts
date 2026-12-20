@@ -14,12 +14,9 @@
  * a separate, known issue, counted as it is today.)
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
+import { backupProject } from "./fixture-docs.js";
 import { appRollup, appJoinRule, type RollWord } from "../lib/text/app-rollup.js";
-import { resolveProject } from "../lib/doc-helpers.js";
-import { appRollupForSequence, appRollupInputs, type EnergyLayout } from "../lib/resolve-formatted-words.js";
+import { sequenceRollup, rollupTracksOf, rollupInputs, type EnergyLayout } from "../lib/resolve-formatted-words.js";
 import { storedWordKey } from "../lib/store/sequence-alignment.js";
 
 const real = (clip: string, pos: number, sep = " "): RollWord => ({ word: "w", startTime: 0, endTime: 0, clip, pos, sep });
@@ -49,14 +46,13 @@ type Kind = "clip change on one track" | "interrupted run";
  *  truncated clip by clip), so the separators are compared on the app's own picks. "true-time":
  *  our rule (ROLLUP_VERSION 2), whose picks differ from the app's on these many-clip tracks. */
 async function compare(file: string, layout: EnergyLayout = "app-truncating") {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures", file)));
-  const p = resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
+  const p = await backupProject(file);
   const seq = p.sequences.find((s) => s.tracks.length > 1)!;
-  const ins = seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies }));
-  const ours = appRollupForSequence(ins, undefined, layout);
+  const ins = rollupTracksOf(seq);
+  const ours = sequenceRollup(ins, undefined, layout);
   // the same merge, every step, for the app's rule and for each word's clip
   const steps: RollWord[] = [];
-  const kept = appRollup(appRollupInputs(ins, layout), { hz: 10, trace: (st) => steps.push(st.word) }).map((k) => k.word);
+  const kept = appRollup(rollupInputs(ins, layout), { hz: 10, trace: (st) => steps.push(st.word) }).map((k) => k.word);
   const app = appJoinRule(steps);
   expect(kept.length).toBe(ours.length);
   const at = new Map(ours.map((w, j) => [storedWordKey(w), j]));

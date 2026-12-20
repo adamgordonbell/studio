@@ -6,7 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { asRawWords, asSeqWords } from "../lib/text-layer.js";
 import { tauWords } from "../lib/comp-roundtrip/pull.js";
-import { appRollupForSequence, formattedWordsForTrack, sourceTranscriptText } from "../lib/resolve-formatted-words.js";
+import { sequenceRollup, formattedWordsForTrack, sourceTranscriptText } from "../lib/resolve-formatted-words.js";
 import { makeTau } from "../lib/doc-helpers.js";
 import type { AlignmentWord, FormattedWord, Tau } from "../lib/types.js";
 
@@ -18,7 +18,7 @@ const clip = (text: string, offset: number, duration: number): Tau => makeTau({ 
 const alignment = asRawWords([word("hello", 0, 1), word("there", 1, 2), word("good", 2, 3), word("bye", 3, 4)]);
 const paired = [clip("Hello there.\n", 0, 2), clip("Good bye.\n", 2, 2)];
 const drifted = [clip("Hello.\n", 0, 2), clip("Good bye.\n", 2, 2)];
-const rollUp = (taus: Tau[]) => appRollupForSequence([{ taus, alignment }]);
+const rollUp = (taus: Tau[]) => sequenceRollup([{ taus, alignment }]);
 
 describe("raw → track, drift fallback (pairClip)", () => {
   it("a drifted clip keeps its raw words in the track words", () => {

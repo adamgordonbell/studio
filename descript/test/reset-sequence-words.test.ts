@@ -12,15 +12,12 @@
  * every alignment edit does (docs/validity-and-drift.md); the undo does not claim it back.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers.js";
+import { backupProject } from "./fixture-docs.js";
+import { freshProject } from "./fst-commit-fuzz-util.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
 import { computeResetBreakEdits } from "../lib/sequence-breaks.js";
-import { appRollupForSequence } from "../lib/resolve-formatted-words.js";
+import { sequenceRollup, rollupTracksOf } from "../lib/resolve-formatted-words.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "../lib/text/resolve-formatted-words.js";
 import { storedWordKey } from "../lib/store/sequence-alignment.js";
@@ -30,15 +27,10 @@ import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import type { DescriptDocument, ResolvedProject, ResolvedSequence } from "../lib/types.js";
 
-const FIX = join(__dirname, "fixtures");
-async function load(name: string): Promise<ResolvedProject> {
-  if (name === "ui-edit") return resolveProject(JSON.parse(gunzipSync(readFileSync(join(FIX, "ui-edit/document.json.gz"))).toString("utf-8")));
-  const zip = await JSZip.loadAsync(readFileSync(join(FIX, `${name}/${name}.debackup`)));
-  return resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
-}
+const load = async (name: string): Promise<ResolvedProject> => (name === "ui-edit" ? freshProject() : backupProject(`${name}/${name}.debackup`));
 const docJson = (d: DescriptDocument) => JSON.stringify({ ...d, validity: undefined });
 const seqOf = (p: ResolvedProject) => p.sequences.find((s) => s.tracks.length > 0)!;
-const ours = (seq: ResolvedSequence) => appRollupForSequence(seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies })));
+const ours = (seq: ResolvedSequence) => sequenceRollup(rollupTracksOf(seq));
 const storedText = (seq: ResolvedSequence) => seq.transcript.timeline!.superTau!.taus!.find((t) => t.audioSegment?.mediaRefId === seq.mediaRef.id)!.text.string;
 
 /** Undo `rows` (oldest first, as the log holds them) both ways; each must give `before` back. */
@@ -64,7 +56,8 @@ const PINNED: Record<string, { stretches: number; onlyStored: number; onlyOurs: 
   "116": { stretches: 24, onlyStored: 40, onlyOurs: 47, comps: 22, emptyFrom: 4, edgeInside: 0 },
 };
 
-describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", (name) => {
+// whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
+describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout: 90_000 }, (name) => {
   let run: Awaited<ReturnType<typeof setup>> | undefined;
   async function setup() {
     const p0 = applyEdits(await load(name), []); // any apply settles the composition's card boundary

@@ -10,22 +10,13 @@
 
 import type { SeqT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
-import type { AlignmentWord, AudioEnergies, FormattedWord, Tau } from "./types.js";
+import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau } from "./types.js";
 import { resolvedAlignmentForTrack, activeWordsInRange } from "./refresh-composition.js";
 import { pairTextWithAlignment, mergeFormattedWords, renderFormattedWords } from "./text/formatted-word.js";
 import { resolve, resolveAll, toSource, clip, outEnd, type Seg } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
 import { formattedWordsForTau, sliceFormattedWords } from "./text/resolve-formatted-words.js";
 
-/**
- * Compute FormattedWord[] for a track by pairing each audio tau's text
- * against the alignment words in its time range.
- *
- * 1. Resolve alignment to active words (exclude spacer gaps)
- * 2. For each audio tau, slice the resolved alignment to [offset, offset+duration]
- * 3. Pair the tau's text against those alignment words
- * 4. Concatenate results from all audio taus
- */
 /** Once per clip per process: the resolver runs on every load and relint, so a drifted clip
  *  would otherwise log on each. Silent under vitest (fixtures drift on purpose). */
 const warnedUnpaired = new Set<string>();
@@ -39,8 +30,10 @@ function warnUnpairedOnce(tauId: string | undefined, wordCount: number, err: unk
   console.warn(`formattedWordsForTrack: clip ${key.slice(0, 8)} text does not pair; using its ${wordCount} raw alignment words — ${msg}`);
 }
 
-/** A track's words: its clips' text paired with the recording's alignment. One of the two
- *  places words are first branded (lib/text-layer.ts). */
+/** A track's words: its clips' text paired with the recording's alignment. Each audio clip's
+ *  text is paired with the recording's active words in its span [offset, offset + duration],
+ *  and the clips' words are joined in order. One of the two places words are first branded
+ *  (lib/text-layer.ts). */
 export function formattedWordsForTrack(taus: Tau[], alignment: RawWord[]): TrackWord[] {
   return asTrackWords(pairClipTexts(taus, alignment));
 }
@@ -285,7 +278,7 @@ export function formattedWordsForSequence(
 ): SeqWord[] {
   if (tracks.length === 0) return [];
   if (useAppRollup() && tracks.every((t) => t.alignment)) {
-    return appRollupForSequence(tracks.map((t) => ({ taus: t.taus, alignment: t.alignment!, energies: t.energies })));
+    return sequenceRollup(tracks.map((t) => ({ taus: t.taus, alignment: t.alignment!, energies: t.energies })));
   }
 
   const decodedRms = tracks.map(t => t.energies ? decodeRms(t.energies) : null);
@@ -379,11 +372,11 @@ function meanEnergy(decoded: DecodedRms, startTime: number, endTime: number): nu
   return sum / (clampedE - clampedS);
 }
 
-// ─── The app's roll-up (behind a flag) ─────────────────────────────────────
+// ─── The roll-up ─────────────────────────────────────────────────────────────
 //
-// Every sequence roll-up uses the Descript app's own merge (lib/text/app-rollup.ts): it reproduces
-// the app's stored roll-ups exactly (docs/app-rollup.md). `DESCRIPT_ROLLUP=ours` falls back to
-// mergeFormattedWords' energy dedup — the rollback, and a comparison point.
+// Every sequence roll-up is sequenceRollup: the port of the Descript app's merge
+// (lib/text/app-rollup.ts) on our inputs, energy at its true time (rule 2, docs/app-rollup.md).
+// `DESCRIPT_ROLLUP=ours` falls back to mergeFormattedWords' energy dedup (formattedWordsForSequence).
 
 let rollupOverride: "app" | "ours" | "keep" | undefined;
 
@@ -412,12 +405,12 @@ const PLACEHOLDER_STEP = 0.25;
  * word times as summed). 2: ours — energy at its true sequence time, word clock to the
  * microsecond, the Filler flag honoured (docs/app-rollup.md "Our rule"). A project's text says
  * which rule wrote it through the commit note of the full rebuild that adopted it
- * (`descript edit adopt-rollup`, lib/rollup-version.ts).
+ * (`descript edit adopt-rollup`, lib/episode/rollup-version.ts).
  */
 export const ROLLUP_VERSION = 2;
 
 /**
- * How the merge's energy is laid along a track (appRollupInputs):
+ * How the merge's energy is laid along a track (rollupInputs):
  *   "true-time"       ours: each clip's samples at the clip's true place on the word clock.
  *   "app-truncating"  the app's: each clip gets trunc(duration·hz) samples, copied end to end, so
  *                     every clip whose length is not a whole number of tenths pulls all later
@@ -430,20 +423,20 @@ export type EnergyLayout = "true-time" | "app-truncating";
 export type SeqRollWord = RollWord & { fw?: FormattedWord };
 
 /**
- * The roll-up, for one sequence: the input builder (appRollupInputs, after the app's module
+ * The roll-up, for one sequence: the input builder (rollupInputs, after the app's module
  * 157283 `de`) and the app's merge (lib/text/app-rollup.ts). Per track, clip by clip along its
  * timeline: the clip's words (paired with its text, as formattedWordsForTrack does) with 0.25 s
  * placeholders in the gaps, clamped to the clip, in sequence time; and the clip's RMS at 10 Hz
  * with its gain applied. A blocked clip takes no time at all (as in the app).
  */
-export function appRollupForSequence(
-  tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[],
+export function sequenceRollup(
+  tracks: RollupTrack[],
   /** Filled with each kept word's clip, `<track index>:<clip id>` (lib/sequence-breaks.ts). */
   clipsOut?: string[],
   /** Tests of the app's own rule only (EnergyLayout). */
   layout: EnergyLayout = "true-time",
 ): SeqWord[] {
-  const picks = appRollup(appRollupInputs(tracks, layout), { hz: ROLLUP_HZ, keepSoloWords: rollupMode() === "keep" });
+  const picks = appRollup(rollupInputs(tracks, layout), { hz: ROLLUP_HZ, keepSoloWords: rollupMode() === "keep" });
   if (clipsOut) for (const { word } of picks) clipsOut.push(word.clip ?? "");
   const out: FormattedWord[] = picks.map(({ word }) => ({ ...word.fw!, startTime: word.startTime, endTime: word.endTime }));
   for (let i = 0; i < out.length; i++) out[i].trailing = ourSeparator(out[i], out[i + 1]);
@@ -477,9 +470,19 @@ export function trackClipWordsOrSlice(tau: Tau, trackWords: TrackWord[]): TrackW
   return trackClipWords(tau, trackWords) ?? sliceFormattedWords(trackWords, a.offset, a.duration);
 }
 
-/** A sequence rolled up from its tracks' clips and recordings: each track paired
- *  (formattedWordsForTrack), then the roll-up (formattedWordsForSequence). */
-export function rollUpTracks(tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[]): SeqWord[] {
+/** A roll-up's input, per track: its clips, its recording's words and the recording's energy. */
+export type RollupTrack = { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies };
+
+/** A sequence's tracks as the roll-up reads them. */
+export const rollupTracksOf = (seq: ResolvedSequence): RollupTrack[] =>
+  seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies }));
+
+/** A sequence rolled up from its tracks' clips and recordings, the way a rebuild does it:
+ *  sequenceRollup, or under `DESCRIPT_ROLLUP=ours` each track paired (formattedWordsForTrack)
+ *  and merged by formattedWordsForSequence. */
+export function rollUpTracks(tracks: RollupTrack[]): SeqWord[] {
+  // the same test formattedWordsForSequence makes, without pairing every track for nothing
+  if (tracks.length > 0 && useAppRollup() && tracks.every((t) => t.alignment)) return sequenceRollup(tracks);
   return formattedWordsForSequence(tracks.map((t) => ({
     formattedWords: formattedWordsForTrack(t.taus, t.alignment),
     taus: t.taus,
@@ -514,8 +517,8 @@ const EDGE_EPS = 1e-6;
  * every clip, so the slots are the same, and floor(offset·hz + i) is the app's trunc(offset·hz) + i.
  * The array is never shorter than the word clock: max(Σ trunc(duration·hz), ceil(m_end·hz)).
  */
-export function appRollupInputs(
-  tracks: { taus: Tau[]; alignment: RawWord[]; energies?: AudioEnergies }[],
+export function rollupInputs(
+  tracks: RollupTrack[],
   /** Tests of the app's own rule only (EnergyLayout). */
   layout: EnergyLayout = "true-time",
 ): { alignment: SeqRollWord[]; energies?: Uint16Array }[] {

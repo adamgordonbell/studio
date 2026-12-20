@@ -20,8 +20,8 @@
 import type { ResolvedProject, ResolvedSequence } from "./types.js";
 import type { Edit, SequenceBreak } from "./store/types.js";
 import type { SeqRefId } from "./id-types.js";
-import { sequenceLabel } from "./doc-helpers.js";
-import { appRollupForSequence, ROLLUP_VERSION } from "./resolve-formatted-words.js";
+import { sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
+import { sequenceRollup, rollupTracksOf, ROLLUP_VERSION } from "./resolve-formatted-words.js";
 import { storedWordKey } from "./store/sequence-alignment.js";
 import { compClipWords } from "./comp-words.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
@@ -61,7 +61,7 @@ export function sequenceBreakChanges(seq: ResolvedSequence, span?: [number, numb
   const none = { changes: [], compared: 0, words: { onlyStored: 0, onlyOurs: 0, places: 0 } };
   if (stored.length < 2 || seq.tracks.length === 0) return none;
   const clips: string[] = [];
-  const ours = appRollupForSequence(seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies })), clips);
+  const ours = sequenceRollup(rollupTracksOf(seq), clips);
   const inSpan = (t: number) => !span || (t >= span[0] && t < span[1]);
   const oursAfter = new Map<string, { next: string; trailing: string; clip: string; nextClip: string }>();
   for (let j = 0; j + 1 < ours.length; j++) oursAfter.set(storedWordKey(ours[j]), { next: storedWordKey(ours[j + 1]), trailing: ours[j].trailing, clip: clips[j], nextClip: clips[j + 1] });
@@ -228,10 +228,7 @@ export function computeResetBreakEdits(
   project: ResolvedProject,
   opts: { sequenceName?: string; range?: [number, number] } = {},
 ): { edits: Extract<Edit, { type: "setSequenceBreaks" }>[]; stats: ResetBreaksStats } {
-  const withTracks = project.sequences.filter((s) => s.tracks.length > 0);
-  const q = opts.sequenceName?.toLowerCase();
-  const seq = q ? (withTracks.find((s) => sequenceLabel(s).toLowerCase() === q) ?? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q))) : withTracks[0];
-  if (!seq) throw new Error(q ? `no sequence with tracks matching "${opts.sequenceName}"` : "no sequence with tracks");
+  const seq = sequenceWithTracks(project, opts.sequenceName);
   const { changes, compared, words } = sequenceBreakChanges(seq, opts.range);
   const byKind: Partial<Record<BreakKind, number>> = {};
   for (const c of changes) byKind[c.kind] = (byKind[c.kind] ?? 0) + 1;
@@ -258,10 +255,7 @@ export function computeAdoptRollupEdits(
   project: ResolvedProject,
   opts: { sequenceName?: string } = {},
 ): { edits: Extract<Edit, { type: "rebuildSequenceAlignment" }>[]; stats: AdoptRollupStats } {
-  const withTracks = project.sequences.filter((s) => s.tracks.length > 0);
-  const q = opts.sequenceName?.toLowerCase();
-  const seq = q ? (withTracks.find((s) => sequenceLabel(s).toLowerCase() === q) ?? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q))) : withTracks[0];
-  if (!seq) throw new Error(q ? `no sequence with tracks matching "${opts.sequenceName}"` : "no sequence with tracks");
+  const seq = sequenceWithTracks(project, opts.sequenceName);
   const { changes, words } = sequenceBreakChanges(seq);
   return {
     edits: [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id as SeqRefId, full: true }],

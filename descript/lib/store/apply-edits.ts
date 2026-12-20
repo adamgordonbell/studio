@@ -39,7 +39,7 @@ export function resetWorkCounters(): void {
 
 import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment, activeWordsInRange } from "../refresh-composition.js";
-import { formattedWordsForTrack, rollUpTracks, trackClipWords } from "../resolve-formatted-words.js";
+import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, trackClipWords } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { eachEffect } from "../effects.js";
@@ -81,7 +81,7 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
   for (const e of edits) {
     if (e.type !== "rebuildSequenceAlignment" || e.full || rebuildBases.has(e.sequenceMediaRefId)) continue;
     const seq = resolved.sequences.find((s) => s.mediaRef.id === e.sequenceMediaRefId);
-    rebuildBases.set(e.sequenceMediaRefId, seq ? partialRebuildBase(seq) : undefined);
+    rebuildBases.set(e.sequenceMediaRefId, seq ? partialRebuildBase(seq, plainDoc) : undefined);
   }
 
   for (let ei = 0; ei < edits.length; ei++) {
@@ -2033,11 +2033,7 @@ function cascadeTrackEdit(project: ResolvedProject, trackMediaRefId: string): vo
     // The track taus have already been spliced (spacers added) but
     // seq.formattedWords is stale — computed before the splice.
     // Without this, formattedWordsForTau slices at wrong times.
-    const freshSeqWords = rollUpTracks(seq.tracks.map((t) => ({
-      taus: t.scene.timeline.superTau.taus,
-      alignment: t.alignment,
-      energies: t.mediaRef.audio?.energies,
-    })));
+    const freshSeqWords = rollUpTracks(rollupTracksOf(seq));
 
     // 3. Refresh composition text — only taus referencing this sequence.
     // Build per-tau formattedWords from sequence words + composition tau text,

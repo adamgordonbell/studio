@@ -3,7 +3,7 @@
  *
  * Source: web client build 2e27d4e (the one that re-merged a real episode on 2026-10-23), chunk 1212,
  * module 157283: `se` (the merge loop), `Me` (one pick), `Ie`, `Ae`, `ke`; input builder `de`
- * is in lib/resolve-formatted-words.ts (`appRollupInputs`). Status and verification: docs/app-rollup.md;
+ * is in lib/resolve-formatted-words.ts (`rollupInputs`). Status and verification: docs/app-rollup.md;
  * readable source: the prettified chunk, lines 5361–6111.
  *
  * This is NOT what lib/text/formatted-word.ts ports. That file's dedup came from the app's
@@ -46,7 +46,7 @@ export interface RollWord {
 export interface RollTrack<W extends RollWord> {
   /** Sequence-time words, in order, placeholders included. */
   alignment: W[];
-  /** RMS at `hz`, laid out along the track's timeline (see appRollupForSequence). */
+  /** RMS at `hz`, laid out along the track's timeline (see sequenceRollup). */
   energies?: ArrayLike<number>;
 }
 

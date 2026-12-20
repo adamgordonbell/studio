@@ -1,5 +1,5 @@
 /**
- * The roll-up's energy layout (lib/resolve-formatted-words.ts appRollupInputs, docs/app-rollup.md
+ * The roll-up's energy layout (lib/resolve-formatted-words.ts rollupInputs, docs/app-rollup.md
  * "Energy"): ours puts each clip's energy at its true sequence time; the app's truncates each
  * clip to whole 0.1 s samples and copies them end to end.
  *
@@ -13,7 +13,7 @@
 import { describe, it, expect } from "vitest";
 import { makeTau } from "../lib/doc-helpers.js";
 import { asRawWords } from "../lib/text-layer.js";
-import { appRollupForSequence, appRollupInputs, formattedWordsForTrack, remapToSequenceTime } from "../lib/resolve-formatted-words.js";
+import { sequenceRollup, rollupInputs, formattedWordsForTrack, remapToSequenceTime } from "../lib/resolve-formatted-words.js";
 import type { AudioEnergies, Tau } from "../lib/types.js";
 
 const HZ = 10;
@@ -60,8 +60,8 @@ describe("energy layout: on the grid, ours is the app's, byte for byte", () => {
         }
       }
       const track = [{ taus, alignment: asRawWords([]), energies }];
-      const ours = appRollupInputs(track)[0].energies!;
-      const app = appRollupInputs(track, "app-truncating")[0].energies!;
+      const ours = rollupInputs(track)[0].energies!;
+      const app = rollupInputs(track, "app-truncating")[0].energies!;
       expect({ seed, len: ours.length }).toEqual({ seed, len: app.length });
       expect({ seed, bytes: Buffer.from(ours.buffer).equals(Buffer.from(app.buffer)) }).toEqual({ seed, bytes: true });
     }
@@ -70,8 +70,8 @@ describe("energy layout: on the grid, ours is the app's, byte for byte", () => {
   it("off the grid they part: one 0.15 s clip pulls the app's later energy half a sample early", () => {
     const energies = encode(Array.from({ length: 100 }, (_, i) => i));
     const track = [{ taus: [clip(0, 0.15), clip(5, 1)], alignment: asRawWords([]), energies }];
-    const ours = Array.from(appRollupInputs(track)[0].energies!);
-    const app = Array.from(appRollupInputs(track, "app-truncating")[0].energies!);
+    const ours = Array.from(rollupInputs(track)[0].energies!);
+    const app = Array.from(rollupInputs(track, "app-truncating")[0].energies!);
     // the second clip starts at sequence 0.15: ours from slot 2 (its first sample start in it), the app's from slot 1
     expect(app.slice(0, 4)).toEqual([0, 50, 51, 52]);
     expect(ours.slice(0, 4)).toEqual([0, 1, 50, 51]);
@@ -119,17 +119,17 @@ describe("a track cut into many off-grid clips, nothing removed, rolls up as the
       expect(pieces.filter((p) => Math.abs(p.audioSegment!.duration * 10 - Math.round(p.audioSegment!.duration * 10)) > 1e-6).length).toBeGreaterThan(30);
       const cut = [{ taus: pieces, alignment: asRawWords(a), energies: ea }, ...tb];
       const key = (ws: { bare: string; startTime: number }[]) => ws.map((w) => `${w.bare}@${w.startTime.toFixed(3)}`);
-      const before = key(appRollupForSequence(uncut));
-      expect(key(appRollupForSequence(cut))).toEqual(before);
+      const before = key(sequenceRollup(uncut));
+      expect(key(sequenceRollup(cut))).toEqual(before);
       // the app's layout does not hold it (what this replaces): the cuts move its energy
-      expect(key(appRollupForSequence(cut, undefined, "app-truncating"))).not.toEqual(key(appRollupForSequence(uncut, undefined, "app-truncating")));
+      expect(key(sequenceRollup(cut, undefined, "app-truncating"))).not.toEqual(key(sequenceRollup(uncut, undefined, "app-truncating")));
     });
   }
 });
 
 describe("the roll-up's word clock against remapToSequenceTime (one clock, not yet)", () => {
   const alignment = asRawWords([{ word: "after", startTime: 10.2, endTime: 10.6, speaker: { speakerId: "a" } }]);
-  const rolled = (taus: Tau[]) => appRollupInputs([{ taus, alignment }])[0].alignment.find((w) => !w.placeholder)!.startTime;
+  const rolled = (taus: Tau[]) => rollupInputs([{ taus, alignment }])[0].alignment.find((w) => !w.placeholder)!.startTime;
   const remapped = (taus: Tau[]) => remapToSequenceTime(formattedWordsForTrack(taus, alignment), taus)[0].startTime;
 
   // A blocked track clip: the roll-up gives it no time (the app's input builder skips it,

@@ -12,12 +12,10 @@
  * speaker's overlapped word) and counted.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers.js";
+import { tick } from "./tick.js";
+import { backupProject } from "./fixture-docs.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { appRollupForSequence, appRollupInputs, type EnergyLayout } from "../lib/resolve-formatted-words.js";
+import { sequenceRollup, rollupTracksOf, rollupInputs, type EnergyLayout } from "../lib/resolve-formatted-words.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
 
@@ -25,13 +23,7 @@ const CANDIDATES = new Set(["um", "uh", "uhm", "mm", "mmm", "hmm", "mhm", "yeah"
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
 const FAR = 2;
 
-async function load(file: string): Promise<ResolvedProject> {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures", file)));
-  return resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
-}
-
 type Seq = ResolvedProject["sequences"][number];
-const inputs = (seq: Seq) => seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies }));
 const key = (w: { speaker?: { speakerId: string }; bare: string; startTime: number }) => `${w.speaker?.speakerId}|${w.bare}|${w.startTime.toFixed(3)}`;
 
 /** N filler/continuer words spread over the sequence, each well inside one audio clip. */
@@ -69,24 +61,32 @@ function silenceEdits(picks: ReturnType<typeof pickSilences>): Edit[] {
 }
 
 async function measure(file: string, n: number) {
-  const p = await load(file);
+  const p = await backupProject(file);
   const si = p.sequences.findIndex((s) => s.tracks.length > 1);
   const seq = p.sequences[si];
   const picks = pickSilences(seq, n);
   // where each silenced word sits in the sequence, and its key there
-  const before = inputs(seq);
+  const before = rollupTracksOf(seq);
+  const laid = rollupInputs(before);
   const silenced = picks.map((pk) => {
-    const w = appRollupInputs(before)[pk.ti].alignment.find((x) => x.fw && x.fw.startTime === pk.s0)!;
+    const w = laid[pk.ti].alignment.find((x) => x.fw && x.fw.startTime === pk.s0)!;
     return { at: w.startTime, key: key({ speaker: w.fw!.speaker, bare: w.fw!.bare, startTime: w.startTime }) };
   });
-  const q = applyEdits(p, silenceEdits(picks), { share: true });
-  const after = inputs(q.sequences[si]);
+  // one clip at a time, yielding between: each clip edit re-rolls the whole sequence
+  // (applyEdits' cascade), and only the tracks it leaves are measured
+  let q = p;
+  for (const e of silenceEdits(picks)) {
+    await tick();
+    q = applyEdits(q, [e], { share: true });
+  }
+  const after = rollupTracksOf(q.sequences[si]);
   const offGrid = q.sequences[si].tracks.flatMap((t) => t.scene.timeline.superTau.taus).filter((t) => {
     const d = (t.audioSegment?.duration ?? 0) * 10;
     return d - Math.trunc(d) > 1e-6;
   }).length;
+  await tick();
   const changes = (layout: EnergyLayout) => {
-    const a = appRollupForSequence(before, undefined, layout), b = appRollupForSequence(after, undefined, layout);
+    const a = sequenceRollup(before, undefined, layout), b = sequenceRollup(after, undefined, layout);
     const ka = new Set(a.map(key)), kb = new Set(b.map(key)), gone = new Set(silenced.map((s) => s.key));
     const changed = [...a.filter((w) => !kb.has(key(w))), ...b.filter((w) => !ka.has(key(w)))].filter((w) => !gone.has(key(w)));
     const far = changed.filter((w) => silenced.every((s) => Math.abs(w.startTime - s.at) > FAR));

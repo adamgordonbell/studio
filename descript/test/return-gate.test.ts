@@ -4,12 +4,10 @@
  * layout over a text we had just written), against fabricated commit logs.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import JSZip from "jszip";
+import { backupProject } from "./fixture-docs.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { appRollupForSequence } from "../lib/resolve-formatted-words.js";
+import { sequenceRollup, rollupTracksOf } from "../lib/resolve-formatted-words.js";
 import { writeSequenceAlignment } from "../lib/store/sequence-alignment.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { formatCommitNote } from "../lib/commit-note.js";
@@ -144,14 +142,11 @@ describe("foreignChange (the editor's \"changed in Descript\" notice)", () => {
 
 // ─── on a fixture ────────────────────────────────────────────────────────────
 
-async function load116(): Promise<ResolvedProject> {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures/116/116.debackup")));
-  return resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
-}
+const load116 = (): Promise<ResolvedProject> => backupProject("116/116.debackup");
 const docJson = (d: DescriptDocument) => JSON.stringify({ ...d, validity: undefined });
 const seqOf = (p: ResolvedProject) => p.sequences.find((s) => s.tracks.length > 0)!;
 const storedText = (p: ResolvedProject) => { const s = seqOf(p); return s.transcript.timeline!.superTau!.taus!.find((t) => t.audioSegment?.mediaRefId === s.mediaRef.id)!.text.string; };
-const oursText = (p: ResolvedProject) => renderFormattedWords(appRollupForSequence(seqOf(p).tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies }))));
+const oursText = (p: ResolvedProject) => renderFormattedWords(sequenceRollup(rollupTracksOf(seqOf(p))));
 
 /** The project with our text (a full rebuild), then the app's re-roll of the same tracks: its
  *  own merge with the truncating energy layout, written as the stored text. */
@@ -160,12 +155,13 @@ async function appReRolled(): Promise<{ ours: ResolvedProject; app: ResolvedProj
   const oursP = applyEdits(raw, raw.sequences.filter((s) => s.tracks.length > 0).map((s) => ({ type: "rebuildSequenceAlignment" as const, sequenceMediaRefId: s.mediaRef.id, full: true })));
   const p = resolveProject(structuredClone(oursP.doc));
   const seq = seqOf(p);
-  const appWords = appRollupForSequence(seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies })), undefined, "app-truncating");
+  const appWords = sequenceRollup(rollupTracksOf(seq), undefined, "app-truncating");
   writeSequenceAlignment(p, seq, appWords); // the app re-renders the composition text too
   return { ours: oursP, app: applyEdits(resolveProject(p.doc), []) };
 }
 
-describe("on a fixture the app re-rolled", () => {
+// whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
+describe("on a fixture the app re-rolled", { timeout: 90_000 }, () => {
   let fx: Awaited<ReturnType<typeof appReRolled>> | undefined;
   const get = async () => (fx ??= await appReRolled());
 

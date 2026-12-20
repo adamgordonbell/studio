@@ -24,8 +24,8 @@
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence } from "./types.js";
 import type { Edit, SequenceWordStretch, StoredSequenceWord } from "./store/types.js";
 import type { SeqRefId } from "./id-types.js";
-import { invalidateAlignment, sequenceLabel } from "./doc-helpers.js";
-import { appRollupForSequence } from "./resolve-formatted-words.js";
+import { invalidateAlignment, sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
+import { sequenceRollup, rollupTracksOf } from "./resolve-formatted-words.js";
 import { buildAlignmentSource, spliceAlignmentSource, storedWordKey, type AlignmentSourceEntry } from "./store/sequence-alignment.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "./text/resolve-formatted-words.js";
@@ -174,13 +174,10 @@ export function computeResetWordEdits(
   project: ResolvedProject,
   opts: { sequenceName?: string; range?: [number, number] } = {},
 ): { edits: SetSequenceWords[]; stats: ResetWordsStats } {
-  const withTracks = project.sequences.filter((s) => s.tracks.length > 0);
-  const q = opts.sequenceName?.toLowerCase();
-  const seq = q ? (withTracks.find((s) => sequenceLabel(s).toLowerCase() === q) ?? withTracks.find((s) => sequenceLabel(s).toLowerCase().includes(q))) : withTracks[0];
-  if (!seq) throw new Error(q ? `no sequence with tracks matching "${opts.sequenceName}"` : "no sequence with tracks");
+  const seq = sequenceWithTracks(project, opts.sequenceName);
   const stored = storedWords(seq);
   if ("reason" in stored) throw new Error(`reset-sequence-words: ${stored.reason} — not reset`);
-  const ours = appRollupForSequence(seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies })));
+  const ours = sequenceRollup(rollupTracksOf(seq));
   const stretches = settledStretches(stored.words, stored.alignment, ours, wordsToAlignment(ours), opts.range);
   const stats: ResetWordsStats = {
     sequence: sequenceLabel(seq),

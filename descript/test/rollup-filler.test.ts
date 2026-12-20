@@ -2,7 +2,7 @@
  * Our roll-up honours Descript's per-word Filler flag (`attrs & 4` on a recording's word), as well
  * as the merge's own word list (um, uh, …): a filler loses to a real word over it. The app's
  * merge has the same rule; the input builder now passes the flag on (lib/resolve-formatted-words.ts
- * appRollupInputs).
+ * rollupInputs).
  *
  * On the ui-edit fixture, whose sequence text the Descript app re-rolled (it carries no energy,
  * so only the merge's rules decide), our roll-up then gives back the stored words but one.
@@ -10,7 +10,7 @@
 import { describe, it, expect } from "vitest";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { asRawWords } from "../lib/text-layer.js";
-import { appRollupForSequence, appRollupInputs, FILLER_ATTR } from "../lib/resolve-formatted-words.js";
+import { sequenceRollup, rollupTracksOf, rollupInputs, FILLER_ATTR } from "../lib/resolve-formatted-words.js";
 import { loadDoc } from "./fst-commit-fuzz-util.js";
 import type { DescriptDocument } from "../lib/types.js";
 
@@ -21,16 +21,16 @@ describe("the Filler flag", () => {
   const b = asRawWords([{ word: "so", startTime: 0.05, endTime: 0.4, speaker: { speakerId: "b" } }]);
 
   it("reaches the merge's word", () => {
-    const [ta] = appRollupInputs([{ taus: taus("like"), alignment: a }]);
+    const [ta] = rollupInputs([{ taus: taus("like"), alignment: a }]);
     expect(ta.alignment.find((w) => !w.placeholder)?.filler).toBe(true);
   });
 
   it("a flagged word loses to an unflagged one over it, though it is not on the word list", () => {
-    const out = appRollupForSequence([{ taus: taus("like"), alignment: a }, { taus: taus("so"), alignment: b }]);
+    const out = sequenceRollup([{ taus: taus("like"), alignment: a }, { taus: taus("so"), alignment: b }]);
     expect(out.map((w) => w.bare)).toEqual(["so"]);
     const plain = asRawWords([{ ...a[0], attrs: 0 }]);
     // unflagged, the earlier word takes the step (no energy here to say otherwise)
-    expect(appRollupForSequence([{ taus: taus("like"), alignment: plain }, { taus: taus("so"), alignment: b }]).map((w) => w.bare)).toEqual(["like"]);
+    expect(sequenceRollup([{ taus: taus("like"), alignment: plain }, { taus: taus("so"), alignment: b }]).map((w) => w.bare)).toEqual(["like"]);
   });
 });
 
@@ -39,7 +39,7 @@ describe("the ui-edit fixture's app-written sequence text", () => {
   const diff = (doc: DescriptDocument) => {
     const p = resolveProject(doc);
     const seq = p.sequences[0];
-    const ours = appRollupForSequence(seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies })));
+    const ours = sequenceRollup(rollupTracksOf(seq));
     const st = new Set(seq.formattedWords.map(key)), ou = new Set(ours.map(key));
     return { onlyStored: seq.formattedWords.filter((w) => !ou.has(key(w))).map(key), onlyOurs: ours.filter((w) => !st.has(key(w))).map(key) };
   };

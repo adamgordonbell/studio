@@ -27,6 +27,7 @@
  * `descript validate` the result.
  */
 
+import { resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import fs from "node:fs";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
@@ -90,8 +91,10 @@ async function main(): Promise<void> {
 
   // The build's plan for the whole draft (same matcher, same edges), nothing saved.
   const oneSpeaker = "one-speaker" in options;
+  // Over sequence twins (lib/sequence-twins.ts) the build plans within the sequence this
+  // composition plays; refused when that can't be told. No twins: the project as loaded.
   const { located, edits: buildEdits, provenance } = await planBuild({
-    project,
+    project: scopedProject(project, resolveSequenceScope(project, { composition: comp })),
     projectId,
     jwt,
     segments,

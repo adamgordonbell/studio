@@ -31,6 +31,10 @@ export default defineConfig({
     // a turn of the event loop between tests, so vitest's progress RPC is answered
     // (test/setup/yield-between-tests.ts)
     setupFiles: ["test/setup/yield-between-tests.ts"],
+    // One worker per physical core, not per logical one: the whole-document tests are CPU-bound,
+    // and with a worker on every logical core one synchronous step could stretch past the RPC's
+    // 60 s (test/tick.ts). Half the workers finished the suite sooner, too (4:11 against 4:46).
+    maxWorkers: "50%",
     exclude: [
       ...configDefaults.exclude,
       ...(process.env.RUN_EVALS ? [] : EVAL_TESTS),

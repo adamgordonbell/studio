@@ -93,11 +93,26 @@ This takes every run of that op that still has rows in effect, newest first, lab
 - whatever `computeRevert` refuses;
 - a **sequence-text rewrite since the run**, read from the project's commit log (below).
 
-Then it runs the self-check on each run it leaves wholly undone. One commit is saved for the lot.
+Then it runs the self-check on each run it touched (below). One commit is saved for the lot.
 
 **The self-check.** When a run has been wholly undone, the text is fingerprinted again and compared with the fingerprint on the run's first row. A difference is printed layer by layer (for example: `sequence "…" text: differs from before the run (N words before, N now: same count, different words, breaks or punctuation)`) and the undo is **not saved** unless you pass `--force-inexact`. The editor's ⌘Z runs the same check when an undo completes a CLI run, and logs `[self-check-failed]` on a mismatch.
 
+A run left **partly** undone (some of its rows refused) is not passed over. The line says so (`partial: the run is not wholly undone (1 of 202 row(s) still applied, on "draft6")…`), and the layers the undo did give back wholly are compared, under the same rule as a full check: when every row still applied is on compositions, the tracks, the sequence text and each composition none of those rows is on. A row still applied on a track or the sequence leaves nothing comparable, and the check says it was not run.
+
 The comparison is only fair when nothing done after the run is still in effect. A later run that has itself been wholly undone is not in effect (its rows and their undo cancel), so it does not stop the check. When later work does stop it, the line says which: `a later run (redact-bleeds, 5 rows) is still applied, on the tracks or the sequence`. If later work on a composition is still in effect, the tracks, the sequence and the other compositions are still compared. If later work on a track or the sequence is still in effect, the check is skipped and says why. That includes undoing an *earlier* run of the type after a later run of another type, because the fingerprint was taken with the earlier run applied.
+
+**Exit codes** of `revert`:
+
+| code | when | saved? |
+|---|---|---|
+| `0` | every chosen row was undone (a dry run: could be) | yes, with `--apply` |
+| `1` | some rows were refused | yes: the rows that could be undone are saved, with `--apply` |
+| `1` | the self-check failed | no, unless `--force-inexact` |
+| `1` | the save gate failed | no |
+| `2` | usage, or the command crashed | no |
+| `4` | the return gate stopped it | no |
+
+A refusal is not all or nothing: with `--apply`, the rows that could be undone are saved and recorded, the refused ones stay applied, and the command exits 1. Listing the runs (`descript revert <project>`) shows what is still applied.
 
 **The rewrite barrier.** An undo re-merges only the spans around the words it restores. Words that a later full rebuild or span repair re-merged elsewhere stay as that rewrite left them, so the stored text cannot come back exactly. `revert` therefore refuses a run if a later commit's note is one of the `SEQUENCE_REWRITE_NOTES` (`lib/fst/fix-ops.ts`, the list): the repair commands that rewrite the sequence text, `seq-rewrite` (which `lint --fix` adds to its note when a fixed rule rewrites stored text, `seq-stored-vs-rebuilt`), and `adopt-rollup`'s `rollup-<version>`.
 

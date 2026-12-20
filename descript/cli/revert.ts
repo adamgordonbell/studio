@@ -50,9 +50,15 @@
  * run (lib/fst/run-check.ts). When an undo leaves a whole run undone, the text is compared
  * with it: the track clips, each sequence's stored text, each composition's text. A difference
  * is printed and the undo is NOT saved (exit 1) unless --force-inexact. Later work still in
- * effect makes the comparison unfair; then the check says it was skipped and why.
+ * effect makes the comparison unfair; then the check says it was skipped and why. A run left
+ * partly undone (some rows refused) is compared on the layers the undo gave back wholly (the
+ * tracks, the sequence text, each composition no refused row is on), held to the same rule,
+ * and its line says it was partial.
  *
- * Exit 0 when every chosen row was (or would be) undone, 1 when some were refused, 2 on usage.
+ * Exit 0 when every chosen row was (or would be) undone; 1 when some were refused (with
+ * --apply the rows that could be undone are still saved), the self-check failed (not saved
+ * without --force-inexact) or the save gate failed (not saved); 2 on usage or a crash; 4 when
+ * the return gate stops it (nothing written). docs/fix-runs.md has the table.
  */
 
 import fs from "node:fs";
@@ -66,6 +72,7 @@ import { dataTomlForProject, findDataToml, loadEpisodePointers } from "../lib/ep
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import type { ResolvedProject } from "../lib/types.js";
 
 // rows of one command are written together, after its save; two commands are a save apart
 const RUN_GAP_MS = 20 * 1000;
@@ -106,6 +113,15 @@ export function runsToUndo(forward: ActionEntry[], live: Set<string | undefined>
  *  another `runsOf` call (runsToUndo) gets the same number. */
 export function runNumber(listed: Run[], r: Run): number {
   return listed.findIndex((x) => x.rows[0] === r.rows[0]) + 1;
+}
+
+/** The self-check of every run an undo touched (`done`, against `log` with the undo's rows in
+ *  it). A run left partly undone, some of its rows refused, is not passed over: it is compared
+ *  on the layers the undo gave back wholly, and says so (`selfCheckRun`'s `partial`). A
+ *  mismatch is a mismatch either way: `revert` does not save it without --force-inexact. */
+export function selfChecks(project: ResolvedProject, log: ActionEntry[], done: { row: ActionEntry }[], label: string, barrier: string[] = []): { label: string; check: SelfCheck }[] {
+  const runIds = new Set(done.flatMap((d) => (d.row.runStamp?.id ? [d.row.runStamp.id] : [])));
+  return [...runIds].map((runId) => ({ label, check: selfCheckRun(project, log, runId, { partial: true, ...(barrier.length ? { barrier: barrier.join(", ") } : {}) }) }));
 }
 
 /** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it).
@@ -237,12 +253,9 @@ async function main() {
     refused.push(...r.refused);
     log = [...log, ...r.done.map((d) => d.entry)];
     console.log(`${u.label}  ${u.rows[0].op}: ${r.done.length} of ${u.rows.length} row(s) ${apply ? "undone" : "can be undone"}${r.refused.length ? `, ${r.refused.length} refused` : ""}${barrier.length ? `  (past ${barrier.join(", ")}: not exact)` : ""}`);
-    // the self-check, for each run this undo leaves wholly undone
-    for (const runId of new Set(r.done.flatMap((d) => (d.row.runStamp?.id ? [d.row.runStamp.id] : [])))) {
-      const check = selfCheckRun(project, log, runId, barrier.length ? { barrier: barrier.join(", ") } : {});
-      if (check.status === "skipped" && check.why === "the run is not wholly undone") continue;
-      checks.push({ label: u.label, check });
-      console.log(`  ${describeSelfCheck(check).split("\n").join("\n  ")}`);
+    for (const c of selfChecks(project, log, r.done, u.label, barrier)) {
+      checks.push(c);
+      console.log(`  ${describeSelfCheck(c.check).split("\n").join("\n  ")}`);
     }
   }
 

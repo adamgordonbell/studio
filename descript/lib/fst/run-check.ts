@@ -87,9 +87,12 @@ export function stampRun<T extends ActionEntry>(rows: T[], pre: ResolvedProject,
 }
 
 export type SelfCheck =
-  | { status: "ok"; checked: string[] }
-  | { status: "mismatch"; differs: string[]; checked: string[] }
+  | { status: "ok"; checked: string[]; partial?: string }
+  | { status: "mismatch"; differs: string[]; checked: string[]; partial?: string }
   | { status: "skipped"; why: string };
+
+/** Why a check of a run not wholly undone compared only some layers: its rows still applied. */
+const NOT_WHOLLY = "the run is not wholly undone";
 
 /** The layers that differ between two fingerprints, each said in words. `only` limits the
  *  comparison (null = all of them). */
@@ -119,15 +122,29 @@ export const rowsOfRun = (log: ActionEntry[], runId: string): ActionEntry[] => l
  * rows' targets otherwise dead). `barrier`, when set, is a sequence-text rewrite since the run
  * (`rewritesSince`): the check is then skipped with that as the reason, since the undo cannot
  * be exact past it.
+ *
+ * `partial`: a run some of whose rows are still applied (their undo was refused) is compared
+ * on the layers the undo did give back wholly, where that is well defined: when every row
+ * still applied is on compositions only, the tracks, the sequence text and each composition
+ * none of those rows is on. A row still applied on a track or the sequence leaves nothing to
+ * compare. Without `partial` such a run is skipped.
  */
-export function selfCheckRun(project: ResolvedProject, log: ActionEntry[], runId: string, opts: { barrier?: string } = {}): SelfCheck {
+export function selfCheckRun(project: ResolvedProject, log: ActionEntry[], runId: string, opts: { barrier?: string; partial?: boolean } = {}): SelfCheck {
   const rows = rowsOfRun(log, runId);
   const pre = rows.find((r) => r.runStamp?.pre)?.runStamp?.pre;
   if (!pre) return { status: "skipped", why: "the run's rows carry no fingerprint (recorded before the self-check)" };
   const live = liveActions(log);
   const liveIds = new Set(live.map((e) => e.id));
-  if (rows.some((r) => r.id && liveIds.has(r.id))) return { status: "skipped", why: "the run is not wholly undone" };
+  const still = rows.filter((r) => r.id && liveIds.has(r.id));
+  if (still.length && !opts.partial) return { status: "skipped", why: NOT_WHOLLY };
   if (opts.barrier) return { status: "skipped", why: `not exact past ${opts.barrier}` };
+  const isWide = (e: ActionEntry): boolean => {
+    const lanes = e.applied ?? [];
+    return lanes.length === 0 || !!e.inverse || !!e.spread || !!e.spreadRedo || lanes.some((l) => !l.comp);
+  };
+  if (still.some(isWide)) return { status: "skipped", why: `${NOT_WHOLLY} (${still.length} of ${rows.length} row(s) still applied, on the tracks or the sequence)` };
+  const stillComps = new Set(still.flatMap((e) => (e.applied ?? []).map((l) => l.comp!)));
+  const partial = still.length ? `${NOT_WHOLLY} (${still.length} of ${rows.length} row(s) still applied${stillComps.size ? `, on ${[...stillComps].map((c) => `"${c}"`).join(", ")}` : ""}): only the layers it gave back wholly are compared` : undefined;
   // Later work still in effect: forward rows after the run's first row that nothing undid,
   // and undos of rows from before the run (those change the document too). A later run that
   // has itself been wholly undone is not in effect: its rows are dead, and its undo's rows
@@ -147,16 +164,14 @@ export function selfCheckRun(project: ResolvedProject, log: ActionEntry[], runId
   });
   // A row whose every lane is on a composition touched only those compositions. Anything else
   // (a track, the sequence, a stored inverse, no lanes) may have touched everything.
-  const compsTouched = new Set<string>();
-  const wide = later.filter((e) => {
-    const lanes = e.applied ?? [];
-    return lanes.length === 0 || e.inverse || e.spread || e.spreadRedo || lanes.some((l) => !l.comp);
-  });
+  const compsTouched = new Set<string>(stillComps);
+  const wide = later.filter(isWide);
   if (wide.length) return { status: "skipped", why: `${describeLater(later, byId)}, on the tracks or the sequence` };
   for (const e of later) for (const l of e.applied ?? []) compsTouched.add(l.comp!);
   const keep = new Set(Object.keys(pre.comps).filter((c) => !compsTouched.has(c)));
-  const { differs, checked } = differences(pre, textPrints(project), { tracks: true, seq: true, comps: later.length ? keep : "all" });
-  return differs.length ? { status: "mismatch", differs, checked } : { status: "ok", checked };
+  const { differs, checked } = differences(pre, textPrints(project), { tracks: true, seq: true, comps: compsTouched.size ? keep : "all" });
+  const note = partial ? { partial } : {};
+  return differs.length ? { status: "mismatch", differs, checked, ...note } : { status: "ok", checked, ...note };
 }
 
 /** Later work still in effect, said as runs: "a later run (redact-bleeds, 5 rows) is still
@@ -183,9 +198,10 @@ export function describeLater(later: ActionEntry[], byId: Map<string, ActionEntr
 
 /** One line (or a few) for a report. */
 export function describeSelfCheck(c: SelfCheck): string {
-  if (c.status === "ok") return `self-check: ok (${c.checked.length} text layer(s) as before the run)`;
+  const part = c.status !== "skipped" && c.partial ? `\n  partial: ${c.partial}` : "";
+  if (c.status === "ok") return `self-check: ok (${c.checked.length} text layer(s) as before the run)${part}`;
   if (c.status === "skipped") return `self-check: not run: ${c.why}`;
-  return `SELF-CHECK FAILED: the undo did not give the text back.\n${c.differs.map((d) => `  ${d}`).join("\n")}`;
+  return `SELF-CHECK FAILED: the undo did not give the text back.\n${c.differs.map((d) => `  ${d}`).join("\n")}${part}`;
 }
 
 /** A commit as `rewritesSince` reads it (lib/transport/history.ts's LogCommit shape). */

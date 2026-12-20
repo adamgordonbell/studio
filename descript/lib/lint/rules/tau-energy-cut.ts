@@ -83,6 +83,7 @@ const TOP_N_PER_COMP = 500;
 // 110 of 293 loud cuts sit on a seam this narrow.
 const CLOSE_MAX = 0.5;
 const CONTIG = 0.02; // s — edge this close to its neighbour = continuous (no cut)
+const BOUNDARY_EPS = 1e-4; // s — a cut this close to a word's start or end is ON the boundary, not in the word
 const WIN = 0.015; // s — half-window for the windowed level at the cut
 const TOP_FRAC = 1 / 3; // a cut in the loudest third of a word's range is audible
 const LOUD_FLOOR = -40; // dB — the word's peak must clear this for the cut to matter
@@ -106,6 +107,20 @@ const VOICE_FLOOR = -40; // dB — body mean above this = the track is voiced in
 // the displayed m:ss is unchanged.
 const SEAM_EPS = 0.02;
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+
+/** The word whose span holds time t, on a list sorted by start; null when t is between words.
+ *  INSIDE means strictly inside. A snapped cut sits exactly on a word's start or end, and the
+ *  face's time reaches the rule through clock arithmetic that leaves it a few 1e-13 s either
+ *  side of that boundary: read as "≥ start" it made the cut a slice of the word on one
+ *  document state and a clean boundary on the next (a spread upstream moved rows in and out
+ *  of the list with the audio at the cut unchanged). A cut on the boundary is between words. */
+export function wordContaining<W extends { t: number; e: number }>(words: readonly W[], t: number): W | null {
+  for (const w of words) {
+    if (w.t > t - BOUNDARY_EPS) break; // sorted by start — no later word can contain t
+    if (w.e > t + BOUNDARY_EPS) return w;
+  }
+  return null;
+}
 
 // Lowest RMS in [t0,t1] — the trough at a clip edge. A natural attack/decay dips
 // to silence at the very boundary, so its min is the floor (reads quiet); a clip
@@ -137,6 +152,10 @@ export type TauEnergyCutPayload = {
    *  clip's speaker moves `d` later, and the clip's start then moves on by `d` (the spread alone
    *  stretches the clip over the new gap). s0/s1/overlap are what /edit/spread takes. */
   bleedSpread?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
+  /** A loud cut with a dip in reach: moving the edge OUT to the dip (a plain trim that plays
+   *  `by` seconds more) lets the word finish or start whole. What /edit/trim takes. Absent on a
+   *  bleed, with no dip in reach, or when the neighbouring clip is nearer than the dip. */
+  moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
   /** Present only when the seam is closable. */
   seamGap: number | undefined;
   seamEdge: "start" | "end" | undefined;
@@ -181,13 +200,7 @@ export const tauEnergyCutRule = defineRule({
 
     // Word on `tr` containing source time t (t inside [w.t,w.e)); null if the
     // cut sits between words on this track (a clean, inaudible boundary).
-    const wordAt = (tr: TrackEnergy, t: number) => {
-      for (const w of tr.words) {
-        if (w.t > t) break; // sorted by start — no later word can contain t
-        if (w.e > t) return w;
-      }
-      return null;
-    };
+    const wordAt = (tr: TrackEnergy, t: number) => wordContaining(tr.words, t);
     // Peak / floor dB across a word's span — the range the top-third test is
     // relative to.
     const wordRange = (tr: TrackEnergy, w: { t: number; e: number }) => {
@@ -381,6 +394,7 @@ export const tauEnergyCutRule = defineRule({
         seamFrom?: number;
         seamTo?: number;
         bleedSpread?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
+        edgeSrc?: number; // the face on the clip's own ref clock (what a trim of it is measured from)
       };
       const found: Found[] = [];
       const starts = tauCompStarts(taus);
@@ -415,6 +429,7 @@ export const tauEnergyCutRule = defineRule({
             found.push({
               ...(f.isRedact && seqClock ? { bleedSpread: bleedSpreadFor(f.tr, f.wStart, f.wEnd, a.mediaRefId, srcStart, a.duration) } : {}),
               kind: "start",
+              edgeSrc: srcStart,
               ct: compStart,
               jt: compStart + SEAM_EPS,
               tr: f.tr,
@@ -440,6 +455,7 @@ export const tauEnergyCutRule = defineRule({
           if (f)
             found.push({
               kind: "end",
+              edgeSrc: srcEnd,
               ct: compEnd,
               jt: Math.max(0, compEnd - SEAM_EPS),
               tr: f.tr,
@@ -493,6 +509,9 @@ export const tauEnergyCutRule = defineRule({
             seamFrom: f.seamFrom,
             seamTo: f.seamTo,
             bleedSpread: f.bleedSpread,
+            ...(!f.isRedact && f.dipS != null && f.dipS >= 0.02 && (f.seamGap == null || f.dipS < f.seamGap - 0.02) && f.edgeSrc != null
+              ? { moveEdge: { tauId: f.tauId, edge: f.kind, toSrcTime: f.kind === "start" ? f.edgeSrc - f.dipS : f.edgeSrc + f.dipS, by: f.dipS, why: `out to the dip ${f.dipS.toFixed(2)} s ${f.kind === "start" ? "before" : "past"} the cut` } }
+              : {}),
           },
         });
       }

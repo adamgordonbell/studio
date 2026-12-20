@@ -443,6 +443,16 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
         btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.bleedSpread",i); };
         td3.appendChild(btn);
       }
+      // A row whose rule worked out where the edge should be (suspect seam: the breath; loud
+      // cut: the dip): one click moves it there. A plain trim, undoable from History.
+      if(EDIT && !i.ignored && i.moveEdge){
+        const m=i.moveEdge;
+        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="⇥ Move "+m.edge+" (+"+m.by.toFixed(2)+"s)";
+        btn.title="move the clip's "+m.edge+" "+m.why+" — "+m.by.toFixed(2)+"s more of the removed audio plays; undoable from History";
+        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i));
+          exec("edit.trim",{tauId:m.tauId,edge:m.edge,toSrcTime:m.toSrcTime,orig:m.edge==="end"?m.toSrcTime-m.by:m.toSrcTime+m.by}); };
+        td3.appendChild(document.createElement("br")); td3.appendChild(btn);
+      }
       // crosstalk rows offer BOTH sides: redact either speaker over the overlap
       // (word-extended, on that track's own source clock). Editorial pick — listen,
       // then mute whichever voice loses. The rule is mute-aware, so applying either

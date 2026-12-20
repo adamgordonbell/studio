@@ -57,6 +57,9 @@ export type TauSuspectSeamPayload = {
   speaker: string;
   gap: number;
   usableNotch: boolean;
+  /** A usable breath sits just past the outgoing clip's end: moving that end out to it (a plain
+   *  trim, `by` seconds more of the removed audio) puts the beat back. What /edit/trim takes. */
+  moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
 } & SeqSpan;
 
 export const tauSuspectSeamRule = defineRule({
@@ -93,13 +96,22 @@ export const tauSuspectSeamRule = defineRule({
       return meanDb(tr, w.s0, w.s1);
     };
 
+    /** Does any track of this ref have a word in [t0,t1]? An edge move that would play one is
+     *  not a breath being put back: it is removed speech coming back (observed: the "breath"
+     *  0.28 s past a cut was the far side of the "um" the cut took out). */
+    const speechIn = (refId: string, t0: number, t1: number, seqClock: boolean): boolean =>
+      tracksFor(refId).some((tr) => {
+        const w = seqClock ? seqWindowToSrc(requireClock(clocks, tr.name, "tau-suspect-seam"), asSeq(t0), asSeq(t1)) : { s0: asTrack(t0), s1: asTrack(t1) }; // track ref cited directly: offsets are track time
+        return w != null && tr.words.some((x) => x.t < w.s1 - 0.01 && x.e > w.s0 + 0.01);
+      });
+
     for (const comp of comps) {
       const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
       if (taus.filter((t) => t.audioSegment?.mediaRefId).length < MIN_AUDIO_TAUS) continue;
       const compName = comp.name ?? "?";
       const starts = tauCompStarts(taus);
 
-      type Found = { compTime: number; speaker: string; gap: number; aEndDb: number; bStartDb: number; usable: boolean; db: number; off: number; srcStart: number; srcEnd: number };
+      type Found = { compTime: number; speaker: string; gap: number; aEndDb: number; bStartDb: number; usable: boolean; db: number; off: number; srcStart: number; srcEnd: number; aId: string; bId: string; preUsable: boolean; preOff: number; postClean: boolean };
       const found: Found[] = [];
 
       for (let i = 0; i < taus.length - 1; i++) {
@@ -140,6 +152,19 @@ export const tauSuspectSeamRule = defineRule({
           if (d < dipDb) { dipDb = d; dipOff = t - aEnd; }
         }
         const usable = clearsNotch(keptAEnd, dipDb, NOTCH);
+        // The same search on the other side: a breath just BEFORE B's start, in the removed
+        // material, that B's start could move back to. Only an offer (the message and
+        // `usableNotch` stay about A's side); used when A's side has none.
+        let preDb = Infinity, preOff = 0;
+        const lo = Math.max(b.offset - NOTCH_REACH, aEnd);
+        for (let t: number = b.offset; t >= lo; t -= 0.01) {
+          const d = dbAtSeq(kept, t - 0.005, t + 0.005, seqClock);
+          if (d < preDb) { preDb = d; preOff = b.offset - t; }
+        }
+        const preUsable = clearsNotch(keptBStart, preDb, NOTCH);
+        // an edge may move only through audio with no words in it
+        const postClean = usable && !speechIn(a.mediaRefId, aEnd, aEnd + dipOff, seqClock);
+        const preClean = preUsable && !speechIn(a.mediaRefId, b.offset - preOff, b.offset, seqClock);
 
         found.push({
           compTime: starts[i + 1],
@@ -152,6 +177,11 @@ export const tauSuspectSeamRule = defineRule({
           off: dipOff,
           srcStart: aEnd,
           srcEnd: b.offset,
+          aId: taus[i].id,
+          bId: taus[i + 1].id,
+          preUsable: preClean,
+          postClean,
+          preOff,
         });
       }
 
@@ -172,6 +202,12 @@ export const tauSuspectSeamRule = defineRule({
             speaker: f.speaker,
             gap: f.gap,
             usableNotch: f.usable,
+            // only when the breath is far enough out to be a move at all, and short of the next clip
+            ...(f.postClean && f.off >= 0.03 && f.off < f.gap - 0.02
+              ? { moveEdge: { tauId: f.aId, edge: "end" as const, toSrcTime: f.srcStart + f.off, by: f.off, why: `out to the breath ${f.off.toFixed(2)} s past the cut` } }
+              : f.preUsable && f.preOff >= 0.03 && f.preOff < f.gap - 0.02
+                ? { moveEdge: { tauId: f.bId, edge: "start" as const, toSrcTime: f.srcEnd - f.preOff, by: f.preOff, why: `back to the breath ${f.preOff.toFixed(2)} s before the cut` } }
+                : {}),
             // The removed span (sequence clock) — the join's stable identity for
             // FST ignores; comp times shift with every upstream edit, these don't.
             ...seqSpan(asSeq(f.srcStart), asSeq(f.srcEnd)), // the seam's two clip edges, on the clips' ref clock

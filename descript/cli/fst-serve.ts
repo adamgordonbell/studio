@@ -2580,6 +2580,9 @@ async function main(): Promise<void> {
               // tau-energy-cut, a bleed at a clip's start: the spread that clears it (the client
               // spreads, then moves the clip's start by the same amount)
               bleedSpread: d.bleedSpread,
+              // a ready-made trim that fixes the row (tau-suspect-seam: out to the breath;
+              // tau-energy-cut: out to the dip) — the body /edit/trim takes, plus its size and reason
+              moveEdge: d.moveEdge,
               // tau-tight-seam only: what those offers were priced with; the button sends them
               // back. Narrowed on the rule — tau-suspect-seam has a `gap` that means something else.
               ...(i.rule === "tau-tight-seam" ? { overlap: i.data.overlap, gap: i.data.gap } : {}),

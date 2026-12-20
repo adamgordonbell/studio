@@ -151,6 +151,9 @@ export interface FindingRow extends RowCommon {
   /** tau-energy-cut, a bleed at a clip's start: the spread that clears it. s0/s1/overlap go to
    *  /edit/spread as they are; the clip's start (`tauId`) then moves on by what it grew. */
   bleedSpread?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
+  /** A ready-made trim that fixes the row: the clip, which edge, and where it goes on the clip's
+   *  ref clock (/edit/trim's body); `by` seconds and `why` are for the label. */
+  moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
   /** tau-tight-seam: the collision size and the gap its spread offers were priced with. The
    *  spread button sends both back, so the applied move is the priced one. */
   overlap?: number;

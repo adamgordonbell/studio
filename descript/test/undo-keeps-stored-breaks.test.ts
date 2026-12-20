@@ -4,21 +4,18 @@
  *
  * Such projects exist: an older roll-up left out paragraph breaks the tracks carry (one
  * speaker's track breaks a paragraph, the combined text runs on). The partial rebuild
- * re-merges only a span around the words an edit changed, and inside that span it used to
- * write the fresh merge's trailing for every word, so the track's break came into the combined
- * text at a word no edit touched, and the undo, re-merging the same span, wrote it again.
- * On a real episode (with silences then snapped outward to a 0.1 s grid, which widened the
- * spans) one silencing pass and its undo added 51 breaks. A word in the span that the edit did not
- * change, beside the same neighbour as before, keeps its stored trailing.
+ * re-merges only a span around the words an edit changed; a word in the span that the edit
+ * did not change, beside the same neighbour as before, keeps its stored trailing, so the
+ * track's break does not come into the combined text at a word no edit touched. (Writing the
+ * fresh merge's trailing there added 51 breaks to a real episode over one silencing pass and
+ * its undo.) The undo is the command line's (`undoRows`).
  */
 import { describe, it, expect } from "vitest";
 import { fullRebuild, rebuildSpanStart, scenario } from "./stored-breaks-fixture.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
-import { computeRevert, rejoinRestoredEdits } from "../lib/fst/revert.js";
-import { partialRebuildBase } from "../lib/store/sequence-alignment.js";
-import type { Edit } from "../lib/store/types.js";
+import { undoRows } from "../lib/fst/undo-rows.js";
 import type { ManualEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject } from "../lib/types.js";
 
@@ -27,22 +24,11 @@ const compTexts = (p: ResolvedProject) => p.compositions.map((c) => c.formattedW
 const clips = (p: ResolvedProject) =>
   p.tracks.map((t) => t.scene.timeline.superTau.taus.map((x) => [x.id, x.audioSegment?.offset, x.audioSegment?.duration, x.text?.string]));
 
-/** The batched undo of cli/revert.ts: clip edits first, one re-join, one partial rebuild. */
+/** The command line's undo of every row. */
 function undo(start: ResolvedProject, rows: ManualEntry[]): ResolvedProject {
-  let project = start;
-  const bases = new Map(project.sequences.map((sq) => [sq.mediaRef.id, partialRebuildBase(sq)]));
-  const owed = new Map<string, Edit>();
-  const restored: Parameters<typeof rejoinRestoredEdits>[1] = [];
-  for (const row of [...rows].reverse()) {
-    const plan = computeRevert(project, row);
-    if (!plan.ok) throw new Error(plan.reason);
-    for (const e of plan.edits) if (e.type === "rebuildSequenceAlignment") owed.set(e.sequenceMediaRefId, e);
-    project = applyEdits(project, plan.edits.filter((e) => e.type !== "rebuildSequenceAlignment"), { rebuildLater: true });
-    for (const l of row.applied ?? []) if (l.kind === "silence" && l.track) restored.push({ refId: l.refId, bands: l.bands, host: l.host });
-  }
-  const joins = rejoinRestoredEdits(project, restored);
-  if (joins.length) project = applyEdits(project, joins, { rebuildLater: true });
-  return applyEdits(project, [...owed.values()], { rebuildBases: bases });
+  const u = undoRows(start, rows, { live: new Set(rows.map((r) => r.id)), log: rows });
+  expect(u.refused.map((r) => r.why)).toEqual([]);
+  return u.project;
 }
 
 describe("silence then undo on a project whose stored text lacks a track's paragraph break", () => {

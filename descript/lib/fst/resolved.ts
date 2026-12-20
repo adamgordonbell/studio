@@ -53,6 +53,10 @@ interface ActionCommon {
    *  the resolved chip list a comp-tagged row only under that comp — "what I did while
    *  working on this comp". Absent only on rows recorded before the stamp existed. */
   comp?: string;
+  /** Over sequence twins (lib/sequence-twins.ts): the sequence(s) the write was made within,
+   *  by combined ref id. The editor lists, undoes and reverts a row only within the same twin.
+   *  Absent on a project without twins, and on rows recorded before it existed. */
+  sequence?: string[];
   /** Present only on a spread row: the plan (insert points + injected duration) the
    *  revert recomputes its inverse from. A spread's per-lane `applied` bands can't
    *  reconstruct it (an insert removes no audio), so revert routes on this instead. */
@@ -135,6 +139,7 @@ export interface ActionRowCore {
   at: string;
   lanes?: AppliedLane[];
   comp?: string;
+  sequence?: string[];
   spread?: SpreadRecord;
 }
 
@@ -178,6 +183,7 @@ export function buildActionRow(
     at: core.at,
     ...(core.lanes && core.lanes.length > 0 ? { applied: core.lanes } : {}),
     ...(core.comp ? { comp: core.comp } : {}),
+    ...(core.sequence && core.sequence.length > 0 ? { sequence: core.sequence } : {}),
     ...(core.spread ? { spread: core.spread } : {}),
   };
   if (attribution) return { ...attribution, ...common };

@@ -15,7 +15,7 @@
 import type { CompT, RefT, SeqT, TrackT } from "../clock-types.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { Edit } from "../store/types.js";
-import type { DescriptDocument } from "../types.js";
+import type { DescriptDocument, SequenceScope } from "../types.js";
 import type { SeqLabel } from "../labels.js";
 import type { TrackRefId } from "../id-types.js";
 import type { PeakBin, BlendBin } from "../audio/buffer-math.js";
@@ -446,7 +446,9 @@ interface TileQuery {
 
 /** Every route the FST editor serves (the /chain/* view is lib/chain/serve.ts's own). */
 export interface Routes {
-  "/doc": { method: "GET"; query: { comp?: string }; response: { seq: number; hash: string; doc: DescriptDocument } };
+  /** `scope`, `scopeProblem`: over sequence twins only (lib/sequence-twins.ts) — the sequence the
+   *  requested comp plays, which the client resolves the doc within, or why the comp can't tell. */
+  "/doc": { method: "GET"; query: { comp?: string }; response: { seq: number; hash: string; doc: DescriptDocument; scope?: SequenceScope; scopeProblem?: string } };
   "/load": { method: "POST"; query: { project: string }; response: LoadResponse };
   "/last-comp": { method: "POST"; query: { comp: string }; response: { ok: true } };
   "/reload": { method: "POST"; response: { project: string; comps: string[]; reloaded: true } };

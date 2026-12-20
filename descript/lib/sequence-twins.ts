@@ -90,3 +90,39 @@ export function scopeDrops(doc: DescriptDocument, scope: SequenceScope | undefin
   for (const s of all) if (seqRefIds.has(s.refId)) for (const id of s.sceneIds) if (!kept.has(id)) sceneIds.add(id);
   return { seqRefIds, sceneIds };
 }
+
+/** What a composition says about the sequence scope: the twins it plays (`scope`, undefined
+ *  when the project has no twins), or why it can't tell (`problem`: it plays two twins, or none
+ *  of a twin group). Doc-level, by the composition's exact name, for the FST editor, which
+ *  re-scopes on every composition switch and must not resolve the whole project to do it. */
+export function compositionScope(
+  doc: DescriptDocument,
+  compName: string,
+): { scope?: SequenceScope; problem?: string } {
+  const groups = twinGroups(doc);
+  if (groups.length === 0) return {};
+  const refs = new Map((doc.mediaLibrary?.mediaRefs ?? []).map((r) => [r.id, r]));
+  const label = (id: string) => {
+    const r = refs.get(id) as { name?: string; displayName?: string } | undefined;
+    return `"${r?.name || r?.displayName || id.slice(0, 8)}"`;
+  };
+  const comp = (doc.compositions ?? []).find((c) => c.name === compName);
+  const cited = new Set((comp?.timeline?.superTau?.taus ?? []).map((t) => t.audioSegment?.mediaRefId).filter((x): x is string => !!x));
+  const chosen: string[] = [];
+  const open: string[][] = [];
+  for (const g of groups) {
+    const plays = g.filter((id) => cited.has(id));
+    if (plays.length > 1)
+      return { problem: `composition "${compName}" plays ${plays.length} sequences over the same recordings (${plays.map(label).join(", ")}); a track-level edit can't act on both` };
+    if (plays.length === 1) chosen.push(plays[0]);
+    else open.push(g);
+  }
+  if (open.length > 0)
+    return {
+      scope: chosen.length ? { sequenceRefIds: chosen } : undefined,
+      problem:
+        `this project has sequences over the same recordings (${open.map((g) => g.map(label).join(", ")).join("; ")}) ` +
+        `and composition "${compName}" plays none of them, so a track-level edit can't tell which one to act on`,
+    };
+  return { scope: { sequenceRefIds: chosen } };
+}

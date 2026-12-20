@@ -174,6 +174,9 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
       case "addMediaRef":
         resolved = applyAddMediaRef(resolved, edit);
         break;
+      case "addSequence":
+        resolved = applyAddSequence(resolved, edit);
+        break;
       case "moveTaus":
         resolved = applyMoveTaus(resolved, edit);
         break;
@@ -1409,6 +1412,53 @@ function applyAddMediaRef(
     const mediaFolder = doc.rootMediaFolder as { items?: unknown[] } | undefined;
     if (mediaFolder) (mediaFolder.items ??= []).push(t.id);
   }
+  return resolve(doc);
+}
+
+// ─── addSequence ────────────────────────────────────────────────────────────
+
+/** Register a new sequence (track scenes, combined ref, combined transcript) exactly as given —
+ *  see the Edit's doc. The payload is copied, never aliased. Re-resolves: the following
+ *  `rebuildSequenceAlignment` must find the new sequence. */
+function applyAddSequence(
+  project: ResolvedProject,
+  edit: Extract<Edit, { type: "addSequence" }>,
+): ResolvedProject {
+  const { doc } = project;
+  const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+  const taken = new Set<string>([
+    ...(doc.sequenceScenes ?? []).map((s) => s.id),
+    ...doc.mediaLibrary.mediaRefs.map((r) => r.id),
+    ...(doc.transcripts ?? []).map((t) => t.id),
+  ]);
+  for (const id of [...edit.scenes.map((s) => s.id), edit.mediaRef.id, edit.transcript.id]) {
+    if (taken.has(id)) throw new Error(`addSequence: id ${id} already exists`);
+  }
+  const refIds = new Set(doc.mediaLibrary.mediaRefs.map((r) => r.id));
+  for (const s of edit.scenes) {
+    for (const t of s.timeline.superTau.taus) {
+      const m = t.audioSegment?.mediaRefId;
+      if (m && !refIds.has(m)) throw new Error(`addSequence: track "${s.name ?? s.id}" plays media ref ${m}, which is not in the library`);
+    }
+  }
+  if (edit.transcript.transcriptVoiceoverRefId !== edit.mediaRef.id) {
+    throw new Error(`addSequence: transcript ${edit.transcript.id} points at ${edit.transcript.transcriptVoiceoverRefId}, not ${edit.mediaRef.id}`);
+  }
+  (doc.sequenceScenes ??= []).push(...edit.scenes.map(copy));
+  doc.mediaLibrary.mediaRefs.push(copy(edit.mediaRef));
+  (doc.transcripts ??= []).push(copy(edit.transcript));
+  // The combined ref goes in the "Sequences" folder of the media-file folder (made first in the
+  // list when the project has none), the combined transcript in the root media folder.
+  const fileFolder = doc.rootMediaFileFolder as { items?: Array<{ id?: string; items?: unknown[] }> } | undefined;
+  if (fileFolder) {
+    const items = (fileFolder.items ??= []);
+    const seqFolder = items.find((it) => it.id === "sequences" && Array.isArray(it.items));
+    const entry = { id: edit.mediaRef.id, type: "media_reference" };
+    if (seqFolder) seqFolder.items!.push(entry);
+    else items.unshift({ id: "sequences", name: "Sequences", items: [entry], type: "folder" } as { id: string; items: unknown[] });
+  }
+  const mediaFolder = doc.rootMediaFolder as { items?: unknown[] } | undefined;
+  if (mediaFolder) (mediaFolder.items ??= []).push(edit.transcript.id);
   return resolve(doc);
 }
 

@@ -19,12 +19,9 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
-import { applyEdits } from "../lib/store/apply-edits.js";
-import { renderFormattedWords } from "../lib/text/formatted-word.js";
+import { makeTrack, resolveProject } from "../lib/doc-helpers.js";
 import { sourceTranscriptText } from "../lib/resolve-formatted-words.js";
-import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
+import { addSequence } from "../lib/add-sequence.js";
 import { energiesForFile } from "../lib/audio/audio-energy.js";
 import { buildAudioMediaRef, buildMediaTranscript } from "../lib/media-ref.js";
 import {
@@ -107,25 +104,6 @@ function probeVideo(filePath: string): VideoInfo {
     framerateNum,
     framerateDen,
     audioChannels: audioStream?.channels || 2,
-  };
-}
-
-function makeTimeline(mediaRefId: string, duration: number) {
-  return {
-    id: crypto.randomUUID(),
-    superTau: {
-      id: crypto.randomUUID(),
-      type: "superTau",
-      effects: [],
-      gain: 1,
-      pan: 0,
-      taus: [makeTau({ text: "", mediaRefId, duration })],
-    },
-    noAudioTrack: makeTrack("noAudioTrack"),
-    LEGACY_voiceoverMetadataTrack: makeTrack("voiceoverMetadataTrack"),
-    pins: makeTrack("pinsTrack"),
-    cues: makeTrack("cueTrack"),
-    cards: makeTrack("cardTrack"),
   };
 }
 
@@ -654,15 +632,11 @@ export async function main(): Promise<void> {
         console.log(`   ${speakerLabels[i]}: ${alignment.length} alignment words`);
       }
 
-      // Create sequence scenes — one per source mediaRef
-      const sceneIds: string[] = [];
-      const maxDuration = Math.max(...videos.map((v) => v.duration));
+      // The track texts: each recording's words, paired with its alignment.
+      const trackTexts: string[] = [];
       for (let i = 0; i < mediaRefIds.length; i++) {
         const sourceRef = seqMediaRefs.find((r) => r.id === mediaRefIds[i]);
         if (!sourceRef) throw new Error(`Source ref ${mediaRefIds[i]} not found in fetched document`);
-
-        const sceneId = crypto.randomUUID();
-        sceneIds.push(sceneId);
 
         // Build formatted text by pairing pipeline text with alignment
         const voiceover = sourceRef.voiceover as { metadata?: { alignment?: Array<{ word: string; startTime: number; endTime: number; speaker?: { speakerId: string } }> } } | undefined;
@@ -677,175 +651,29 @@ export async function main(): Promise<void> {
         if (sourceTranscript?.timeline?.superTau?.taus?.[0]) {
           sourceTranscript.timeline.superTau.taus[0].text.string = transcriptText;
         }
-
-        const audio = sourceRef.audio as { duration: number };
-
-        const scene = {
-          name: speakerLabels[i] || videos[i].filename.replace(/\.[^.]+$/, ""),
-          gain: 1,
-          pan: 0,
-          isMuted: false,
-          isSoloed: false,
-          timeline: {
-            id: crypto.randomUUID(),
-            superTau: {
-              id: crypto.randomUUID(),
-              type: "superTau",
-              taus: [
-                {
-                  id: crypto.randomUUID(),
-                  text: { string: transcriptText, attributes: [] },
-                  audioSegment: {
-                    mediaRefId: mediaRefIds[i],
-                    offset: 0,
-                    duration: audio.duration,
-                    gain: 1,
-                    suppressAutoMerge: false,
-                    speed: 1,
-                    effects: [],
-                  },
-                  ignoreAlignment: false,
-                  isBlocked: false,
-                  isScriptClip: false,
-                },
-              ],
-              effects: [],
-              gain: 1,
-              pan: 0,
-            },
-            noAudioTrack: makeTrack("noAudioTrack"),
-            LEGACY_voiceoverMetadataTrack: {
-              type: "voiceoverMetadataTrack",
-              id: "temp:vo-meta-track",
-              components: [],
-            },
-            pins: makeTrack("pinsTrack"),
-            cues: makeTrack("cueTrack"),
-            cards: makeTrack("cardTrack"),
-          },
-          effects: [],
-          suppressRoomtone: false,
-          id: sceneId,
-          type: "sequence",
-          includeTranscript: true,
-        };
-
-        (seqEdited.sequenceScenes as unknown[]).push(scene);
-        console.log(`   Scene: "${scene.name}" (${sceneId.substring(0, 8)})`);
+        trackTexts.push(transcriptText);
       }
 
-      // Create combined mediaRef
-      const combinedRefId = crypto.randomUUID();
-
-      // The combined ref and transcript are created EMPTY here. Their alignment,
-      // alignmentSource and text are all written below by
-      // rebuildSequenceFromTracks — the one derivation every later edit already
-      // goes through.
-      //
-      // This file used to roll its own: pair each track's text with its
-      // alignment, merge, and hand-build the combined alignment + alignmentSource
-      // inline. That made L3 a thing derived TWO ways, by two code paths nothing
-      // ever compared, and they drifted (measured on a minutes-old project: 44
-      // words, ~0.2%; on a real episode, 4.5%). It also meant fixes landed in only one
-      // half — the inline alignmentSource here still wrote the
-      // {index, offset, mediaRefId} shape that writeSequenceAlignment was fixed
-      // to stop emitting because Descript's "Shorten word gaps" consumes it raw
-      // and crashes on it (lint rule seq-alignment-source-schema, which every
-      // project this command created therefore failed at birth).
-      const combinedMediaRef = {
-        id: combinedRefId,
-        assetKey: combinedRefId,
-        displayName: combinedName,
-        isBounced: false,
-        audio: {
-          duration: maxDuration,
-          trackSceneIds: sceneIds,
-          appliedDiarizationWizardResult: false,
-          diarizationRequested: false,
-          localAssetKey: `sequence-${crypto.randomUUID()}.m4a`,
-          roomtoneRequested: false,
-        },
-        voiceover: {
-          recognitionFailed: false,
-          wasImportedForAlignment: false,
-          wasRecordedInDescript: false,
-          regenerateRecognition: false,
-          metadata: {
-            voRefMetadataVersion: 1,
-            assetJson: { url: `new-asset:///alignment-${crypto.randomUUID().replace(/-/g, "")}.json` },
-            // A single throwaway entry, replaced wholesale by the rebuild below.
-            // It exists only because resolveProject refuses to classify a
-            // combined ref as a sequence while its alignment is empty
-            // (doc-helpers.ts, `alignment.length > 0`), and the rebuild needs it
-            // classified to find it.
-            //
-            // Deliberately NOT the per-track alignments concatenated: those
-            // entries are live objects on the source refs, and
-            // writeSequenceAlignment's reconcilePreservingEnds reuses prev
-            // entries by reference to keep commit diffs small. Sharing them
-            // entangles the combined array with the per-track ones, which
-            // corrupts the tracks (measured: one speaker's alignment ended with the other's
-            // first word, the track then failed to pair, and the whole speaker
-            // vanished from the sequence).
-            alignment: [{ word: "", startTime: 0, endTime: 0 }],
-            alignmentSource: [],
-          },
-        },
-      };
-      seqMediaRefs.push(combinedMediaRef);
-      console.log(`   Combined ref: "${combinedName}" (${combinedRefId.substring(0, 8)})`);
-
-      // Create combined transcript
-      const combinedTranscriptId = crypto.randomUUID();
-      (seqEdited.transcripts as unknown[]).push({
-        id: combinedTranscriptId,
+      // The sequence (one whole-file track per recording, the combined ref + transcript rolled
+      // up from them by rebuildSequenceFromTracks) and its full-sequence composition: the same
+      // code `descript add-sequence` runs (lib/add-sequence.ts).
+      const added = addSequence(resolveProject(seqEdited as unknown as DescriptDocument), {
         name: combinedName,
-        type: "transcript",
-        transcriptVoiceoverRefId: combinedRefId,
-        gain: 1,
-        pan: 0,
-        isMuted: false,
-        isSoloed: false,
-        timeline: makeTimeline(combinedRefId, maxDuration),
-        effects: [],
-        suppressRoomtone: false,
+        tracks: mediaRefIds.map((mediaRefId, i) => ({
+          mediaRefId,
+          name: speakerLabels[i] || videos[i].filename.replace(/\.[^.]+$/, ""),
+          text: trackTexts[i],
+        })),
+        duration: Math.max(...videos.map((v) => v.duration)),
+        mintId: () => crypto.randomUUID(),
       });
-      // Derive L3. Everything above built the SHAPE of the combined ref and
-      // transcript; this fills them — combined alignment, native-schema
-      // alignmentSource, and the combined transcript tau text — from the
-      // per-track transcripts, using the same merge + cross-talk dedup that
-      // `apply-edits` and `replace-sequence-transcript` run. One derivation.
-      //
-      // Caveat this does NOT fix: at create time Descript has not yet posted
-      // MEDIA/SET_ENERGIES_FOR_MEDIA_REFS, so mediaRef.audio.energies is absent
-      // and the merge falls to duration-based dedup rather than the energy
-      // algorithm Descript itself uses thereafter. That is a separate defect —
-      // the fix is to compute RMS from the local source files at create time.
-      const seqDoc = seqEdited as unknown as DescriptDocument;
-      const preRebuild = resolveProject(seqDoc);
-      const newSeq = preRebuild.sequences.find((s) => s.mediaRef.id === combinedRefId);
-      if (!newSeq) {
-        throw new Error(`create-project: combined ref ${combinedRefId} did not resolve as a sequence`);
-      }
-      const combinedText = renderFormattedWords(rebuildSequenceFromTracks(preRebuild, newSeq));
+      for (const t of added.sequence.tracks) console.log(`   Scene: "${t.scene.name}" (${t.scene.id.substring(0, 8)})`);
+      console.log(`   Combined ref: "${combinedName}" (${added.sequence.mediaRef.id.substring(0, 8)})`);
+      console.log(`   Composition: "${added.composition.compositionName}" (${added.composition.duration.toFixed(0)}s)`);
+      const seqDoc = added.project.doc;
 
-      // Replace the default blank composition with one from the sequence
-      const resolved = resolveProject(seqDoc);
-      const newSeqIdx = resolved.sequences.findIndex((sq) => sq.mediaRef.id === combinedRefId);
-      const { edits: compEdits, stats } = computeCreateCompositionEdits(resolved, {
-        compositionName: combinedName,
-        sequenceName: String(newSeqIdx), // the sequence THIS run made (--into projects have others)
-        text: combinedText,
-      });
-      const afterComp = applyEdits(resolved, compEdits);
-      // Sync mutations back to seqEdited (applyEdits clones, so copy the arrays back)
-      seqDoc.compositions = afterComp.doc.compositions;
-      if (afterComp.doc.rootCompositionFolder) {
-        seqDoc.rootCompositionFolder = afterComp.doc.rootCompositionFolder;
-      }
-      console.log(`   Composition: "${stats.compositionName}" (${stats.duration.toFixed(0)}s)`);
       // Remove the original blank composition and its folder entry (never with --into)
-      const oldCompId = intoProjectId ? undefined : seqDoc.compositions[0]?.id;
+      const oldCompId = intoProjectId ? undefined : (seqEdited as unknown as DescriptDocument).compositions[0]?.id;
       seqDoc.compositions = seqDoc.compositions.filter((c) => c.id !== oldCompId);
       if (seqDoc.rootCompositionFolder) {
         seqDoc.rootCompositionFolder.items = seqDoc.rootCompositionFolder.items.filter(
@@ -853,33 +681,12 @@ export async function main(): Promise<void> {
         );
       }
 
-      // Update folders
-      const rootMediaFileFolder = seqEdited.rootMediaFileFolder as {
-        items: Array<{ id: string; type: string; name?: string; items?: unknown[] }>;
-      };
-      // Add "Sequences" subfolder with combined ref
-      const existingSeqFolder = rootMediaFileFolder.items.find((it) => it.id === "sequences" && Array.isArray(it.items));
-      if (existingSeqFolder) {
-        existingSeqFolder.items!.push({ id: combinedRefId, type: "media_reference" });
-      } else {
-      rootMediaFileFolder.items.unshift({
-        id: "sequences",
-        name: "Sequences",
-        items: [{ id: combinedRefId, type: "media_reference" }],
-        type: "folder",
-      });
-      }
-
-      // Add combined transcript to rootMediaFolder
-      const rootMediaFolder = seqEdited.rootMediaFolder as { items: string[] };
-      rootMediaFolder.items.push(combinedTranscriptId);
-
       // Post the sequence edit
       jwt = ensureFreshJwt(jwt);
       await editProjectInPlace(jwt, {
         projectId,
         originalDoc: seqOriginal as DescriptDocument,
-        editedDoc: seqEdited as DescriptDocument,
+        editedDoc: seqDoc,
         headRef: fetchedHeadRef,
         serverIndex: fetchedServerIndex,
       });

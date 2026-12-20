@@ -373,6 +373,22 @@ export type Edit =
       transcript?: import("../types.js").Transcript;
     }
   | {
+      /**
+       * Register a new sequence over recordings already in the media library: its track scenes
+       * (`sequenceScenes`), its combined ref (the media library, filed in the "Sequences" folder)
+       * and its combined transcript (`transcripts`, the root media folder) — the shapes
+       * create-project has always written. Every id is in the payload (minted by the caller,
+       * never here). The combined text, alignment and alignmentSource are NOT written here: the
+       * ref carries a one-word placeholder alignment so it resolves as a sequence, and a
+       * `rebuildSequenceAlignment` after it derives them. Refused when an id is already taken or a
+       * track plays a ref that is not in the library. Built by lib/add-sequence.ts.
+       */
+      type: "addSequence";
+      scenes: import("../types.js").SequenceScene[];
+      mediaRef: import("../types.js").MediaRef;
+      transcript: import("../types.js").Transcript;
+    }
+  | {
       // Grow (or shrink) a sequence's recorded length metadata after a
       // length-CHANGING track-scene edit (spread). Redact-style edits are
       // length-preserving and never needed this; a spread inserts real time, so

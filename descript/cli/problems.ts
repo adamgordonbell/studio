@@ -6,6 +6,7 @@
  *   descript problems next   [--comp <name>] [--rule crosstalk]
  *   descript problems show <id|next> [--comp <name>] [--pad <seconds>]
  *   descript problems show --at <sequence time> [--span <seconds>]      any spot, row or not
+ *   descript problems spread --at <sequence time> --first <speaker> [--span <seconds>]   a spread no row offers
  *   descript problems resolve <id> --spread <speaker>-first | --mute <speaker> | --ignore  [--comp <name>]
  *
  * A client of the running FST server (`fst-serve`, $FST_URL or http://127.0.0.1:8772): the rows
@@ -262,8 +263,8 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span"]);
-  const verb = ["list", "next", "show", "resolve"].includes(positional[0]) ? positional.shift()! : "list";
+  const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "rule", "tier", "pad", "spread", "mute", "at", "span", "first"]);
+  const verb = ["list", "next", "show", "resolve", "spread"].includes(positional[0]) ? positional.shift()! : "list";
   const comp = options.comp as string | undefined;
   const filter = { rule: options.rule as string | undefined, tier: options.tier as string | undefined };
   const status = await get<{ projectId?: string }>("/status");
@@ -279,6 +280,21 @@ async function main(): Promise<void> {
     const span = options.span ? parseFloat(options.span) : 2;
     const here: Row & { id: string } = { id: "at", rule: "spot", message: `sequence ${options.at}, ${span} s`, srcStart: t, srcEnd: t + span, spanClock: "seq", compTime: null };
     await show(here, comp ?? "(sequence)", options.pad ? parseFloat(options.pad) : 1.5);
+    return;
+  }
+  if (verb === "spread") {
+    // A spread where no row offers one: the stretch and who goes first are yours; the server
+    // still plans it (phrase edges from the labels) and refuses what it cannot place.
+    if (!options.at || !options.first) throw new Error("spread: give --at <sequence time>, --first <speaker> and optionally --span <seconds> (default 1)");
+    const t = options.at.split(":").map(Number).reduce((acc, x) => acc * 60 + x, 0);
+    const span = options.span ? parseFloat(options.span) : 1;
+    const names: string[] = [];
+    for (let k = 0; k < 8; k++) { const l = await get<{ name: string | null }>(`/labels?track=${k}&s0=${t}&s1=${t + 0.1}`); if (!l.name) break; names.push(l.name); }
+    const second = names.find((n) => n !== options.first);
+    if (!names.includes(options.first) || !second || names.length !== 2) throw new Error(`spread: --first must be one of ${names.join(", ")} (two tracks)`);
+    const rep = await post<{ seconds?: number; did?: boolean; error?: string }>("/edit/spread", { first: options.first, second, s0: t, s1: t + span, ...(comp ? { comp } : {}) });
+    const st = await get<{ last?: { ok?: boolean; op?: string; seconds?: number; error?: string } }>("/edit-state");
+    console.log(st.last?.ok ? `spread at ${options.at}: ${options.first} first, ${second} +${(st.last.seconds ?? rep.seconds ?? 0).toFixed(1)} s` : `spread refused: ${st.last?.error ?? rep.error ?? "unknown"}`);
     return;
   }
   const open = await rows(comp, filter);

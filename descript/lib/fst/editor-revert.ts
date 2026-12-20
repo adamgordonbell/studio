@@ -1,12 +1,11 @@
 /**
  * fst/editor-revert.ts — the editor's undo: `computeRevert`, then the re-join the command
- * line's undo does (cli/revert.ts), in one batch.
+ * line's undo does (lib/fst/undo-rows.ts), in one batch.
  *
  * Undoing a track silence restores the audio between the two pieces the silence split its clip
- * into. The command line then joins the pieces and gives the clip its recorded duration back
- * (`rejoinEdits`), so silence-then-undo leaves the document exactly as it was. The editor's
- * ⌘Z / ⌘⇧Z / ↩ used to stop at the restore: split clips, durations a hair off, a shifted energy
- * layout, different roll-up picks. This adds the join to those plans. Undoing a composition
+ * into; the join then makes the pieces one clip again with its recorded duration
+ * (`rejoinEdits`), so silence-then-undo leaves the document exactly as it was. Without it the
+ * clip stays split, a hair off in duration, and the roll-up can pick differently. Undoing a composition
  * cut puts the material back as a clip of its own between the pieces the cut left; the join
  * gives the clip the row recorded back (`rejoinCompEdits`).
  *
@@ -68,9 +67,9 @@ export function recordedHosts(log: ActionEntry[]): { refId: string; host: HostCl
 
 /**
  * `computeRevert` for the editor: the same plan, plus the join of every clip a track silence
- * or a composition cut being undone had split (`rejoinEdits`, `rejoinCompEdits`). `log` is the action log the target came from (for the clips other
- * rows recorded and the ids they pin). A plan with nothing to join comes back as
- * computeRevert made it.
+ * or a composition cut being undone had split (`rejoinEdits`, `rejoinCompEdits`). `log` is the
+ * action log the target came from (for the clips other rows recorded and the ids they pin). A
+ * plan with nothing to join comes back as computeRevert made it.
  */
 export function computeEditorRevert(project: ResolvedProject, entry: ActionEntry, log: ActionEntry[]): EditorRevertPlan {
   const plan = computeRevert(project, entry);

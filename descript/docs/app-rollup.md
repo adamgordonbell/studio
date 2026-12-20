@@ -1,8 +1,8 @@
 # The app's roll-up (tracks → combined transcript)
 
-**Status:** the default for every sequence roll-up since 2026-10-25, on our inputs since rule 2 ("Energy"
-below). To roll back to our old merge
-(`mergeFormattedWords`), set `DESCRIPT_ROLLUP=ours`.
+**Status:** every sequence roll-up runs this port of the app's merge on our own inputs (rule 2,
+"Energy" below): `sequenceRollup` in `lib/resolve-formatted-words.ts`. `DESCRIPT_ROLLUP=ours` falls
+back to the old merge (`mergeFormattedWords`; `useAppRollup()` is false only then).
 
 ## What it is
 
@@ -12,7 +12,7 @@ combined one from the tracks after any track edit. Our old merge (`mergeFormatte
 which decides which track a word edited in the script goes back to. It never matched the app's
 roll-up. On one two-speaker episode the two differed by about 450 words, mostly crosstalk choices.
 
-The port is `lib/text/app-rollup.ts`, the merge. Its input builder is `appRollupInputs` in
+The port is `lib/text/app-rollup.ts`, the merge. Its input builder is `rollupInputs` in
 `lib/resolve-formatted-words.ts`. How the merge works:
 
 - **Gap fill:** each track's words get 0.25 s placeholder words in the gaps inside each clip.
@@ -67,7 +67,7 @@ number of tenths pulls all later energy on its track early. Measured on the app-
 That is the app's behaviour, confirmed against text it wrote: replaying its layout gives back the
 stored words of `112` and `116` but 2 + 2 and 1 + 2 (`test/app-breaks.test.ts`).
 
-**What we do.** `appRollupInputs` places each clip's energy at its true sequence time: 0.1 s slot
+**What we do.** `rollupInputs` places each clip's energy at its true sequence time: 0.1 s slot
 *j* belongs to the clip that plays at *j*/10 and reads the source sample that holds that instant.
 The word clock is rounded to the microsecond, so a split that removes nothing leaves every later
 time exactly as it was (unrounded, re-summing moves them by ~1e-13 s and the merge's exact
@@ -95,9 +95,8 @@ app-written text and ours differ in crosstalk picks: `112` 52 stored / 67 ours, 
 word: "that" at 6539.441, which the app's float sums started a hair inside the other track's
 placeholder and swallowed (`test/rollup-filler.test.ts`).
 
-**Our cuts are off the grid.** Track silences and cuts are laid exactly where asked (until
-2026-12-19 each edge grew outward to a 0.1 s grid point where only silence lay, to keep the
-truncating layout in step; the snap is gone). Our roll-up does not care, but the app's does: when
+**Our cuts are off the grid.** Track silences and cuts are laid exactly where asked, not on a
+0.1 s grid. Our roll-up does not care, but the app's does: when
 the app re-rolls a sequence's text (any track edit made in the app), every off-grid clip on a
 track pulls that track's later energy early by up to 0.1 s, and its crosstalk picks drift from
 ours far from any edit (the right-hand column above). The return gate handles that: before any
@@ -129,12 +128,11 @@ If the stored text already is what rule 2 writes there is nothing to commit, so 
 latest `rollup-<n>` note on main (none: 1). The second field says whether an app or server commit
 changed the track scenes, transcripts or media library after it. Any such commit may have re-rolled
 the whole text by the app's rule. "unknown" means the log could not be replayed, or a commit with no
-source touched them. A load-time gate on it is not built.
+source touched them. The return gate reads it through `returnLogState` (`docs/fix-runs.md`,
+"Coming back from Descript").
 
 ## Rollout (2026-10-25)
 
-- **Default on.** `useAppRollup()` in `lib/resolve-formatted-words.ts` returns true unless
-  `DESCRIPT_ROLLUP=ours`.
 - **`fixtures/120` re-rolled.** The transcripts in `test/fixtures/120/*.debackup` were rebuilt with
   this merge, so they look like what the app
   stores. `golden-rc.json` was regenerated too: its texts read slightly

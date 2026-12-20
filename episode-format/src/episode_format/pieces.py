@@ -18,7 +18,7 @@ The grammar has no token for a strike or a join (both are text inside its
 sentences), so this is a function over the paragraphs the grammar reads, not
 part of the grammar: the comments are already gone, the take anchor is already
 apart from the text, and wrapped narration is already one paragraph. It mirrors
-`buildSegments` in descript/lib/build/build-composition.ts; the conformance
+`buildSegments` in descript/lib/build/draft-model.ts; the conformance
 fixtures (`conformance/<name>.pieces.json`) hold both to the same answers.
 """
 

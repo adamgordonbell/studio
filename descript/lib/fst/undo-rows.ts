@@ -136,12 +136,13 @@ export function undoRows(start: ResolvedProject, chosen: ActionEntry[], opts: Un
 }
 
 type Rebuild = Extract<Edit, { type: "rebuildSequenceAlignment" }>;
-/** `later` with the stored trailing and surroundings of both rebuilds, `later`'s winning (per
- *  word for the trailing; the surroundings are applied in order, so `later`'s last). */
-function withStoredTrailing(earlier: Edit | undefined, later: Rebuild): Rebuild {
-  if (earlier?.type !== "rebuildSequenceAlignment") return later;
-  const was = earlier.storedTrailing ?? [];
-  const around = [...(earlier.storedAround ?? []), ...(later.storedAround ?? [])];
-  const byWord = new Map([...was, ...(later.storedTrailing ?? [])].map((p) => [p.at, p]));
-  return { ...later, ...(byWord.size ? { storedTrailing: [...byWord.values()] } : {}), ...(around.length ? { storedAround: around } : {}) };
+/** `next` (the rebuild of the row being undone now, older than the rows already owed) with the
+ *  stored trailing and surroundings of both, `next`'s winning: per word for the trailing; the
+ *  surroundings are applied in order, so `next`'s last. */
+function withStoredTrailing(owed: Edit | undefined, next: Rebuild): Rebuild {
+  if (owed?.type !== "rebuildSequenceAlignment") return next;
+  const was = owed.storedTrailing ?? [];
+  const around = [...(owed.storedAround ?? []), ...(next.storedAround ?? [])];
+  const byWord = new Map([...was, ...(next.storedTrailing ?? [])].map((p) => [p.at, p]));
+  return { ...next, ...(byWord.size ? { storedTrailing: [...byWord.values()] } : {}), ...(around.length ? { storedAround: around } : {}) };
 }

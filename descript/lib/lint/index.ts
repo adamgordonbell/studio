@@ -7,7 +7,7 @@ import type { RuleName } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { layersOf } from "./types.js";
-import { lintInputs, checkWith, runRule, type LayerName, type LintSources } from "./inputs.js";
+import { lintPlan, runRule, type LayerName, type LintSources } from "./inputs.js";
 import { alignmentWordOverlongRule } from "./rules/alignment-word-overlong.js";
 import { tauOverhangRule } from "./rules/tau-overhang.js";
 import { alignmentSuspectGapRule } from "./rules/alignment-suspect-gap.js";
@@ -166,13 +166,13 @@ export interface LintResult {
  *  `anyRuleReads`), since resolving them means decoding or downloading audio. */
 export function runLint(doc: DescriptDocument, rules: Rule[] = allRules, supplied: LintSupplied = {}): LintResult {
   const src = { doc, ...supplied };
-  const inp = lintInputs(src);
+  const plan = lintPlan(src);
   const issuesByRule = new Map<RuleName, Issue[]>();
   const skipped = new Map<RuleName, LayerName[]>();
   let total = 0;
   let fixable = 0;
   for (const rule of rules) {
-    const r = checkWith(rule, src, inp);
+    const r = plan.check(rule);
     if ("missing" in r) skipped.set(rule.name, r.missing);
     const issues = "issues" in r ? r.issues : [];
     issuesByRule.set(rule.name, issues);
@@ -188,7 +188,7 @@ export function runLint(doc: DescriptDocument, rules: Rule[] = allRules, supplie
  *  stalls; yielded, the worst stall is the single slowest rule (~250ms). */
 export async function runLintYielding(doc: DescriptDocument, rules: Rule[] = allRules, supplied: LintSupplied = {}): Promise<LintResult> {
   const src = { doc, ...supplied };
-  const inp = lintInputs(src);
+  const plan = lintPlan(src);
   const issuesByRule = new Map<RuleName, Issue[]>();
   const skipped = new Map<RuleName, LayerName[]>();
   const msByRule = new Map<RuleName, number>();
@@ -198,7 +198,7 @@ export async function runLintYielding(doc: DescriptDocument, rules: Rule[] = all
   for (const rule of rules) {
     await new Promise((r) => setImmediate(r));
     const t0 = performance.now();
-    const r = checkWith(rule, src, inp);
+    const r = plan.check(rule);
     const ms = performance.now() - t0;
     if ("missing" in r) skipped.set(rule.name, r.missing);
     const issues = "issues" in r ? r.issues : [];

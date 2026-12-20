@@ -26,11 +26,13 @@
  * it has — take `inp`, not a destructured `{ project }`, in such a rule.
  */
 
-import type { DescriptDocument, ResolvedProject } from "../types.js";
+import type { DescriptDocument, ResolvedProject, SequenceScope } from "../types.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
 import type { TrackEnergy } from "../audio/resolve-energy.js";
 import type { TrackName } from "../id-types.js";
-import type { Rule, Issue } from "./types.js";
+import { layersOf, type Rule, type Issue } from "./types.js";
+import { scopeDrops, twinGroups } from "../sequence-twins.js";
+import { trackMeta } from "../audio/resolve-energy.js";
 import type { RuleName } from "./rule-names.js";
 import { resolveProject } from "../doc-helpers.js";
 import { sceneClocks } from "../audio/track-clock.js";
@@ -94,6 +96,11 @@ export interface LintSources {
   drafts?: Record<string, string>;
   /** sequence label → transcript file, overriding the recorded pairing */
   transcripts?: Record<string, string>;
+  /** Resolve the project within this sequence scope (lib/sequence-twins.ts): the twins of the
+   *  chosen sequences, and the compositions that play them, are not there to read. The command
+   *  that acts on one sequence lints within it; `runLint` runs the track-level rules once per
+   *  twin on its own when no scope is given. */
+  scope?: SequenceScope;
 }
 
 /** A rule's view: the document, the layers it `needs`, and the layers it `wants` (those may
@@ -166,10 +173,17 @@ export function lintInputs(src: LintSources): AllInputs {
       return t;
     },
   };
+  // Within a scope, the rules that walk the document's compositions themselves see only the ones
+  // the scoped project has: a composition that plays a left-out twin is not there to judge.
+  const drops = src.scope ? scopeDrops(src.doc, src.scope) : undefined;
+  const doc: DescriptDocument =
+    drops && drops.seqRefIds.size > 0
+      ? { ...src.doc, compositions: (src.doc.compositions ?? []).filter((c) => !(c.timeline?.superTau?.taus ?? []).some((t) => drops.seqRefIds.has(t.audioSegment?.mediaRefId ?? ""))) }
+      : src.doc;
   const inp: AllInputs = {
-    doc: src.doc,
+    doc,
     get project() {
-      return (project ??= resolveProject(src.doc));
+      return (project ??= resolveProject(src.doc, src.scope ? { scope: src.scope } : undefined));
     },
     get clocks() {
       return (clocks ??= sceneClocks(inp.project));
@@ -190,10 +204,65 @@ export function checkWith<N extends RuleName>(rule: Rule<N>, src: LintSources, i
   return missing.length ? { missing } : { issues: rule.check(inp) };
 }
 
+/** A rule that reads tracks by speaker (their clocks, energy or labels): over sequence twins it
+ *  must see one twin's tracks at a time, never both as peers. */
+export const readsTracks = (rule: Rule): boolean => layersOf(rule).some((l) => l === "clocks" || l === "tracks" || l === "labels");
+
+/**
+ * The inputs a run checks rules with. With a scope given, or a document without sequence twins
+ * (lib/sequence-twins.ts), one set for every rule — exactly as before. Over twins, unscoped, the
+ * track-level rules (`readsTracks`) are checked once per twin instead: scope k takes the k-th
+ * member of every twin group, so each sequence's tracks and compositions are read on their own,
+ * each speaker's supplied energy carries that twin's track words. A finding two scopes both make
+ * (a composition that plays no twin) is kept once.
+ */
+export function lintPlan(src: LintSources): { inp: AllInputs; check<N extends RuleName>(rule: Rule<N>): { issues: Issue<N>[] } | { missing: LayerName[] } } {
+  const inp = lintInputs(src);
+  const groups = src.scope ? [] : twinGroups(src.doc);
+  if (groups.length === 0) return { inp, check: (rule) => checkWith(rule, src, inp) };
+  const n = Math.max(...groups.map((g) => g.length));
+  let per: { src: LintSources; inp: AllInputs }[] | undefined;
+  const scoped = () =>
+    (per ??= Array.from({ length: n }, (_, k) => {
+      const scope: SequenceScope = { sequenceRefIds: groups.map((g) => g[Math.min(k, g.length - 1)]) };
+      const s: LintSources = { ...src, scope };
+      if (src.tracks?.length) {
+        // the supplied energy is per speaker; a twin's own track words go with it
+        const project = resolveProject(src.doc, { scope });
+        const byName = new Map(src.tracks.map((e) => [e.name, e]));
+        s.tracks = project.tracks.flatMap((t, idx) => {
+          const meta = trackMeta(project, t, idx);
+          const e = meta && byName.get(meta.name);
+          return meta && e ? [{ ...e, speakerId: meta.speakerId, name: meta.name, words: meta.words }] : [];
+        });
+      }
+      return { src: s, inp: lintInputs(s) };
+    }));
+  return {
+    inp,
+    check<N extends RuleName>(rule: Rule<N>) {
+      if (!readsTracks(rule)) return checkWith(rule, src, inp);
+      const issues: Issue<N>[] = [];
+      const seen = new Set<string>();
+      for (const p of scoped()) {
+        const r = checkWith(rule, p.src, p.inp);
+        if ("missing" in r) return r;
+        for (const i of r.issues) {
+          const key = JSON.stringify(i);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          issues.push(i);
+        }
+      }
+      return { issues };
+    },
+  };
+}
+
 /** Run ONE rule on a document, building its inputs from what is supplied. A rule whose needs
  *  cannot be met yields no findings here; use runLint to learn that it was skipped. */
 export function runRule<N extends RuleName>(rule: Rule<N>, doc: DescriptDocument, supplied: Omit<LintSources, "doc"> = {}): Issue<N>[] {
   const src = { doc, ...supplied };
-  const r = checkWith(rule, src, lintInputs(src));
+  const r = lintPlan(src).check(rule);
   return "issues" in r ? r.issues : [];
 }

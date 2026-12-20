@@ -361,16 +361,18 @@ interface Detection {
 
 // One detection pass feeds both rules. runLint calls each rule's check() with the
 // same doc+tracks references in one pass, so memoize on those to avoid scanning
-// the whole project twice.
-const memo = new WeakMap<object, { tracks: unknown; det: Detection }>();
+// the whole project twice. The sequence scope is part of the key: over sequence twins
+// the same doc is checked once per twin (lint/inputs.ts lintPlan), each with its own tracks.
+const memo = new WeakMap<object, { tracks: unknown; scope: unknown; det: Detection }>();
 
 type DetectInputs = LintInputs<"tracks" | "project" | "clocks">;
 
 function detect(inp: DetectInputs): Detection {
   const cached = memo.get(inp.doc);
-  if (cached && cached.tracks === inp.tracks) return cached.det;
+  const scope = inp.project.scope;
+  if (cached && cached.tracks === inp.tracks && cached.scope === scope) return cached.det;
   const det = computeDetection(inp);
-  memo.set(inp.doc, { tracks: inp.tracks, det });
+  memo.set(inp.doc, { tracks: inp.tracks, scope, det });
   return det;
 }
 

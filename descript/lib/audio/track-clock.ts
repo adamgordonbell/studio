@@ -22,6 +22,7 @@ import { trackMeta } from "./resolve-energy.js";
 import type { ResolvedProject } from "../types.js";
 import { asSeq, asTrack, plus, type CompT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";
+import { twinGroups } from "../sequence-twins.js";
 
 const EPS = 0.001;
 
@@ -34,6 +35,14 @@ const EPS = 0.001;
  *  every consumer's `clocks.get(name)` then fell back to identity. */
 export function sceneClocks(project: ResolvedProject): Map<TrackName, Seg[]> {
   const clocks = new Map<TrackName, Seg[]>();
+  // Two sequences over the same recordings (lib/sequence-twins.ts) have tracks with the same
+  // names; keyed by name, one twin's clock would silently stand for the other's. Such a project
+  // is read within one sequence (resolveProject's `scope`); unscoped, refuse.
+  const twinOf = new Map<string, { group: number; seq: string }>(); // track scene id → its twin group and sequence
+  twinGroups(project.doc).forEach((g, group) => {
+    for (const sq of project.sequences) if (g.includes(sq.mediaRef.id)) for (const tr of sq.tracks) twinOf.set(tr.scene.id, { group, seq: sq.mediaRef.id });
+  });
+  const keyedBy = new Map<TrackName, string>(); // name → the scene id that set it
   project.tracks.forEach((t, idx) => {
     const taus = t.scene.timeline?.superTau?.taus ?? [];
     const meta = trackMeta(project, t, idx);
@@ -56,6 +65,15 @@ export function sceneClocks(project: ResolvedProject): Map<TrackName, Seg[]> {
     for (const slot of resolveAll(taus)) {
       if (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0) segs.push(slot.seg);
     }
+    const prev = keyedBy.get(meta.name);
+    const was = prev === undefined ? undefined : twinOf.get(prev);
+    const now = twinOf.get(t.scene.id);
+    if (was && now && was.group === now.group && was.seq !== now.seq) {
+      throw new Error(
+        `sceneClocks: two sequences over the same recordings both have a track "${meta.name}" — resolve the project within one sequence (--sequence <name>) before reading track clocks`,
+      );
+    }
+    keyedBy.set(meta.name, t.scene.id);
     clocks.set(meta.name, segs);
   });
   return clocks;

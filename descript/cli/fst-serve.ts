@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { resolveProjectId } from "./shared.js";
 import { sseSend as sseSendTo, sseBroadcast as sseBroadcastTo } from "./sse.js";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { compositionScope, docSequences, twinGroups } from "../lib/sequence-twins.js";
 import { serializeDoc } from "../lib/hash-doc.js";
 import { isStaleBaseError } from "../lib/transport/projects.js";
 import { parseProjectId } from "../lib/transport/transport.js";
@@ -123,7 +124,7 @@ import { seqMappers } from "../lib/fst/seq-mappers.js";
 import { listMarkSets, readMarkSet, readFeedback, setFeedback, markLabels, markKind, renderMarksHtml, DEFAULT_VERDICTS, type MarkRow } from "../lib/fst/marks.js";
 import type { MergeWarning } from "../lib/transport/history.js";
 import { readMergeAcks, addMergeAcks } from "../lib/fst/merge-acks.js";
-import type { ResolvedComposition, ResolvedProject } from "../lib/types.js";
+import type { ResolvedComposition, ResolvedProject, SequenceScope } from "../lib/types.js";
 import { isRuleName, type RuleName } from "../lib/lint/rule-names.js";
 import type {
   AbsorbBody,
@@ -412,7 +413,7 @@ interface Loaded {
   // /lint fetch both call ensureLint, and on a cold cache both would decode the full-episode PCM
   // concurrently (double memory + a race writing the same .rms cache) — which crashed the process.
   // Share one in-flight decode instead; cleared when it settles.
-  energyInflight: Promise<void> | null;
+  energyInflight: Promise<EnergyMap> | null;
   // Single-flight for the rule pass (mirror of energyInflight): after an apply
   // invalidates the cache, the edit chain's tail and the client's /lint both call
   // ensureLint — share one run instead of doubling the ~1s rule pass.
@@ -427,6 +428,18 @@ interface Loaded {
   // refuses every write; a notice (or a reset done) rides the banner.
   returnGate?: ReturnGateBlock | null;
   gateNotice?: { id: string; message: string } | null;
+  // Sequence twins (lib/sequence-twins.ts): sequences over the same recordings. Over twins
+  // `project` is resolved within the sequence the open composition plays (`scope`, from
+  // `scopeComp`), so its tracks, the track audio, the lints and the edits are that twin's
+  // alone; scopeTo re-scopes on every composition switch. `twins` false (the usual project):
+  // no scope ever, everything as before. `scopeProblem`: the open composition can't tell
+  // which twin (it plays both, or neither) — writes are refused with it. `scopeGen` bumps on
+  // every re-scope, so a lint or energy run begun in the old scope doesn't cache.
+  twins: boolean;
+  scope?: SequenceScope;
+  scopeComp?: string;
+  scopeProblem: string | null;
+  scopeGen: number;
 }
 
 // Per-project high-water mark for the sync-plane seq, held for the life of the server
@@ -439,7 +452,13 @@ const projectSeqHighWater = new Map<string, number>();
 async function loadProject(projectId: string, compArg?: string, explicitSources: string[] = []): Promise<Loaded> {
   // backend.load (not store.load) so we keep the raw doc — the lint rules check it directly.
   const { doc: rawDoc, project: projectInfo, headRef, serverIndex } = await backend.load(projectId);
-  const project = resolveProject(rawDoc);
+  const whole = resolveProject(rawDoc);
+  // Over sequence twins, everything below works within the sequence the opening composition
+  // plays (see Loaded.twins). No twins: `project` IS `whole`, as before.
+  const twins = twinGroups(rawDoc).length > 0;
+  const opening = twins ? pickComp(whole, compArg) ?? whole.compositions[0] : undefined;
+  const opened = opening ? compositionScope(rawDoc, cname(opening)) : {};
+  const project = opened.scope ? resolveProject(rawDoc, { scope: opened.scope }) : whole;
   // Server-merge alarm: a divergent app branch folded onto main can silently desync
   // the tracks (this morning's incident). Warn loudly at load AND hand the entries to
   // the UI banner; the fix — running track-sync — is what proves whether it did damage.
@@ -528,13 +547,13 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
       : project.tracks.map((t) => t.scene.name ?? t.mediaRef.name ?? "track");
 
   console.log(
-    `   "${projectInfo.name}" — ${project.compositions.length} comps, ${pcmPaths.length} main-source WAV(s), ` +
+    `   "${projectInfo.name}" — ${whole.compositions.length} comps, ${pcmPaths.length} main-source WAV(s), ` +
       `${refSources.size} sequence ref(s) sourced (standalone refs load on demand)` +
       (pcmPaths.length === 0 && refSources.size === 0 ? " (no audio)" : ""),
   );
 
   const refName = (id: string): string => project.mediaRefById.get(id)?.displayName ?? id.slice(0, 8);
-  const defaultComp = pickComp(project, compArg) ?? project.compositions[0];
+  const defaultComp = opening ? (pickComp(project, cname(opening)) ?? opening) : (pickComp(project, compArg) ?? project.compositions[0]);
   // Seed seq past this project's high-water so a reload/load never rewinds it (the load
   // itself is a head move, so it also consumes a fresh seq); reserve it now so back-to-back
   // loads with no edits between them still get distinct, increasing seqs.
@@ -557,7 +576,7 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
     refSources,
     refNames,
     trackPcmById,
-    compNames: project.compositions.map((c) => cname(c)),
+    compNames: whole.compositions.map((c) => cname(c)), // every composition, whichever twin it plays
     srcNames,
     defaultComp,
     refName,
@@ -568,7 +587,14 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
     energyInflight: null,
     lintInflight: null,
     warnings,
+    twins,
+    scope: opened.scope,
+    scopeComp: opening ? cname(opening) : undefined,
+    scopeProblem: opened.problem ?? null,
+    scopeGen: 0,
   };
+  if (opened.scope) console.log(`   twins: working in the sequence composition "${cname(opening!)}" plays`);
+  if (opened.problem) console.log(`   ⚠ ${opened.problem}`);
   // Source the default comp's standalone refs so the first view is correct.
   if (defaultComp) await ensureCompSourced(L, defaultComp);
   return L;
@@ -611,23 +637,28 @@ function sourcesForRef(L: Loaded, refId: string | null | undefined): TrackSource
  *  racing two full-episode PCM decodes (which crashed the process cold). Energy depends
  *  only on the source files, so it survives reloads of the edited doc; the per-track
  *  WORDS come from the doc, so trackEnergy is cached only if the head hasn't moved on. */
-async function ensureEnergy(L: Loaded, project: ResolvedProject = L.project, doc: DescriptDocument = L.rawDoc): Promise<void> {
-  if (L.energy && L.trackEnergy) return;
+async function ensureEnergy(L: Loaded, project: ResolvedProject = L.project, doc: DescriptDocument = L.rawDoc): Promise<EnergyMap | null> {
+  if (L.energy && L.trackEnergy) return L.energy;
   if (!L.energyInflight) {
+    const gen = L.scopeGen; // a re-scope mid-decode: the result is this run's, not cached
     const sources = resolveSourceAudio(undefined, L.projectId);
     const fetcher: AudioFetcher = (g) => backend.audio(L.projectId, g);
     L.energyInflight = (async () => {
       const refIds = new Set<string>();
       for (const comp of project.compositions)
         for (const t of comp.taus) if (t.audioSegment?.mediaRefId) refIds.add(t.audioSegment.mediaRefId);
-      L.energy = await resolveProjectEnergy(project, refIds, { sources, fetcher });
+      const energy = await resolveProjectEnergy(project, refIds, { sources, fetcher });
+      if (L.scopeGen === gen) L.energy = energy;
       // Per-track energy (tau-filler, tau-energy-cut, tau-suspect-seam, …). Download fallback so the
       // viewer's lints work straight from the project — no manifest / local WAVs.
       const te = await resolveTrackEnergyAsync(project, { sources, fetcher });
-      if (L.rawDoc === doc) L.trackEnergy = te;
-    })().finally(() => { L.energyInflight = null; });
+      if (L.rawDoc === doc && L.scopeGen === gen) L.trackEnergy = te;
+      return energy;
+    })();
+    const inflight = L.energyInflight;
+    void inflight.finally(() => { if (L.energyInflight === inflight) L.energyInflight = null; }).catch(() => {});
   }
-  await L.energyInflight;
+  return L.energyInflight;
 }
 
 /** Run all lint rules once for the loaded project (energy resolved from local WAVs or
@@ -642,23 +673,24 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
     // cached — the next call recomputes against the new head.
     const docAtStart = L.rawDoc;
     const projAtStart = L.project;
+    const genAtStart = L.scopeGen; // re-scoped mid-run (lib/sequence-twins.ts): return, don't cache
     // Energy depends only on the source files — reuse it across reloads of the edited doc.
     // Single-flight: concurrent callers (an edit's reload + a client /lint) share ONE cold decode
     // rather than racing two full-episode PCM decodes (which crashed the process cold).
     const sources = resolveSourceAudio(undefined, L.projectId);
     const fetcher: AudioFetcher = (g) => backend.audio(L.projectId, g);
-    await ensureEnergy(L, projAtStart, docAtStart);
-    if (!L.energy) throw new Error("energy decode failed");
+    const mix = await ensureEnergy(L, projAtStart, docAtStart);
+    if (!mix) throw new Error("energy decode failed");
     // trackEnergy can be missing here (the shared decode was for a superseded doc) —
     // re-derive for THIS doc; the PCM/.rms caches are warm, so it's ~0.3s.
     let tracks = L.trackEnergy;
     const tLint0 = Date.now();
     if (!tracks) {
       tracks = await resolveTrackEnergyAsync(projAtStart, { sources, fetcher });
-      if (L.rawDoc === docAtStart) L.trackEnergy = tracks;
+      if (L.rawDoc === docAtStart && L.scopeGen === genAtStart) L.trackEnergy = tracks;
     }
     const tRules0 = Date.now();
-    const result = await runLintYielding(docAtStart, liveRules, { mix: L.energy, tracks, labelsDir: labelsDirOf(L.projectId), projectId: L.projectId });
+    const result = await runLintYielding(docAtStart, liveRules, { mix, tracks, labelsDir: labelsDirOf(L.projectId), projectId: L.projectId, scope: projAtStart.scope });
     if (result.skipped.size) console.log(`   lint: not run — ${[...result.skipped].map(([n, l]) => `${n} (no ${l.join(", ")})`).join(", ")}`);
     // Where a relint's time goes (docs/edit-latency.md). `rules` is the wall clock across
     // the yielding pass; `in-rules` is the sum inside rule.check — the gap is what the
@@ -678,7 +710,7 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
       stampRaw(i.data, clocks);
       stampSeq(i.data, clocks);
     }
-    if (L.rawDoc === docAtStart) {
+    if (L.rawDoc === docAtStart && L.scopeGen === genAtStart) {
       L.lintIssues = all;
       // Fresh lint cached on a stable head → poke the sync plane. Fires for BOTH the
       // post-edit relint and a cold GET /lint (the head guard means we never announce a
@@ -687,7 +719,7 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
       sseBroadcast("lint-ready", { seq: L.seq, lintGen: L.lintGen });
     }
     return all;
-  })().finally(() => { L.lintInflight = null; });
+  })().finally(() => { if (L.lintInflight === run) L.lintInflight = null; }); // a re-scope may have started another
   L.lintInflight = run;
   return run;
 }
@@ -733,9 +765,9 @@ function recordResolved(
   // `reverts` and `via` are not parameters because nothing carrying them arrives, and that is now
   // enforced rather than asserted: both branches build their rows with buildActionRow, whose
   // finding-attributed overload has no slot for them.
-  meta: { spread?: SpreadRecord } = {},
+  meta: { spread?: SpreadRecord; sequence?: string[] } = {},
 ): string[] {
-  const { spread } = meta;
+  const { spread, sequence } = meta;
   // The diff is COMP-SCOPED: sameFinding is deliberately comp-blind (ignores apply
   // across comps), but a comp-level edit (cut/delete-range) clears the finding in ONE
   // comp while its twin in another comp survives — a comp-blind diff would read that
@@ -758,7 +790,7 @@ function recordResolved(
         : undefined;
     const applied = lanes.length > 0 ? lanesForFinding(lanes, { rule: fid.rule, speaker: fid.speaker, s0: fid.s0, s1: fid.s1, raw: fid.raw, seq }) : undefined;
     const comp = compOf(i) || reqComp; // finding's own comp, else the comp being worked on
-    gone.push(buildActionRow({ op, at, lanes: applied, comp, spread }, { ...fid, message: i.message }));
+    gone.push(buildActionRow({ op, at, lanes: applied, comp, sequence, spread }, { ...fid, message: i.message }));
   }
   // Dedupe intra-batch before persisting: a single lint pass can carry the same finding twice
   // (mirror rows), which would write byte-identical entries sharing this `at`. addResolved only
@@ -872,7 +904,11 @@ function loadTrackLabels(projectId: string, name: TrackName): Label[] | null {
  *  restart. Coverage is judged per track against that track's own media duration. */
 /** The banner's notices: labelings, and the return gate's notice or reset when it had one. */
 function bannerNotices(L: Loaded): { id: string; message: string }[] {
-  return [...labelCoverageNotices(L.project), ...(L.gateNotice ? [L.gateNotice] : [])];
+  return [
+    ...labelCoverageNotices(L.project),
+    ...(L.gateNotice ? [L.gateNotice] : []),
+    ...(L.scopeProblem ? [{ id: "sequence-scope", message: `${L.scopeProblem}. Edits are refused in this composition.` }] : []),
+  ];
 }
 
 function labelCoverageNotices(project: ResolvedProject): { id: string; message: string }[] {
@@ -931,7 +967,7 @@ const editAvail = (L?: Loaded | null, projectId?: string): EditAvail => {
   const id = projectId ?? L?.projectId;
   if (!id) return { undo: false, redo: false };
   try {
-    const log = readResolved(id);
+    const log = L ? scopedLog(L, readResolved(id)) : readResolved(id); // over twins: this twin's rows
     const base = editAvailability(log);
     if (!L) return base;
     // The PLANS, not just the booleans. Undo is `computeRevert(project, newestUndoable(log))`
@@ -1292,7 +1328,7 @@ function advanceHead(L: Loaded, target: DescriptDocument): void {
   projectSeqHighWater.set(L.projectId, L.seq); // so a later reload/load seeds past it, never rewinds
   L.headHash = null; // invalidate the cached head hash — recomputed lazily by headHash()
   L.rawDoc = target;
-  L.project = resolveProject(target);
+  L.project = resolveProject(target, L.scope ? { scope: L.scope } : undefined); // within the open twin (Loaded.twins)
 }
 
 /** Persist one applied revision: diff `target` against the BACKEND base and POST the
@@ -1336,7 +1372,7 @@ function applyFstEdit(L: Loaded, e: FstEdit): Edit[] {
   // fresh resolve over the already-clamped base is a no-op re-clamp (~185ms on a real episode).
   // Reuse it when the identity invariant holds; otherwise fall back to a fresh resolve.
   // Mirrors the client's applyLocalEdit reuse; the reuse-equivalence fuzz suite is the gate.
-  const working = L.project && L.project.doc === L.rawDoc ? L.project : resolveProject(L.rawDoc);
+  const working = L.project && L.project.doc === L.rawDoc ? L.project : resolveProject(L.rawDoc, L.scope ? { scope: L.scope } : undefined);
   const edits = buildFstEdits(working, e);
   const edited = applyEdits(working, edits, { share: true });
   const stack = undoStacks.get(L.projectId) ?? [];
@@ -1351,7 +1387,7 @@ function applyFstEdit(L: Loaded, e: FstEdit): Edit[] {
  *  translation (the batch already IS store edits). */
 function applyBatchEdits(L: Loaded, edits: Edit[]): void {
   const preDoc = L.rawDoc; // immutable pre-batch snapshot — one undo entry for the whole batch
-  const working = L.project && L.project.doc === L.rawDoc ? L.project : resolveProject(L.rawDoc); // reuse (see applyFstEdit)
+  const working = L.project && L.project.doc === L.rawDoc ? L.project : resolveProject(L.rawDoc, L.scope ? { scope: L.scope } : undefined); // reuse (see applyFstEdit)
   const edited = applyEdits(working, edits, { share: true });
   const stack = undoStacks.get(L.projectId) ?? [];
   stack.push(preDoc);
@@ -1387,13 +1423,58 @@ function rebuildSources(L: Loaded): void {
   const refSources = new Map<string, TrackSource[]>();
   for (const seq of L.project.sequences) {
     const tks: TrackSource[] = [];
+    const nms: string[] = [];
     for (const tr of seq.tracks) {
       const p = pcmFor(tr);
-      if (p) tks.push({ path: p, taus: requireTrackTaus(tr, "rebuildSources refSources") });
+      if (p) {
+        tks.push({ path: p, taus: requireTrackTaus(tr, "rebuildSources refSources") });
+        nms.push(tr.scene.name ?? tr.mediaRef.name ?? `track${L.project.tracks.indexOf(tr)}`);
+      }
     }
     if (tks.length) refSources.set(seq.mediaRef.id, tks);
+    // over twins a re-scope can bring in a sequence the load never sourced: name its lanes
+    if (tks.length && L.twins) L.refNames.set(seq.mediaRef.id, nms);
+  }
+  // Over twins, keep the other twin's lanes as they were: an edit here never touches its
+  // track scenes, and a second tab still open on it draws from them.
+  if (L.twins) {
+    const combined = new Set(docSequences(L.rawDoc).map((d) => d.refId));
+    for (const [id, tks] of L.refSources) if (combined.has(id) && !refSources.has(id)) refSources.set(id, tks);
   }
   L.refSources = refSources;
+}
+
+/** Over sequence twins, work within the sequence composition `comp` plays: re-resolve the
+ *  project in that scope, rebuild the track audio from it and drop everything derived from the
+ *  old one (lints, energy, revert plans). A no-op without twins, without a name, or when the
+ *  scope doesn't change. `comp` is matched as pickComp does, against every composition. */
+function scopeTo(L: Loaded, comp: string | undefined): void {
+  if (!L.twins || !comp) return;
+  const q = comp.toLowerCase();
+  const name = L.compNames.find((n) => n === comp) ?? L.compNames.find((n) => n.toLowerCase().includes(q));
+  if (!name || name === L.scopeComp) return;
+  const { scope, problem } = compositionScope(L.rawDoc, name);
+  L.scopeComp = name;
+  L.scopeProblem = problem ?? null;
+  if (JSON.stringify(scope) === JSON.stringify(L.scope)) return;
+  L.scope = scope;
+  L.scopeGen++;
+  L.project = resolveProject(L.rawDoc, scope ? { scope } : undefined);
+  L.defaultComp = pickComp(L.project, name) ?? L.defaultComp;
+  L.energy = null;
+  L.energyInflight = null;
+  L.lintInflight = null;
+  L.revertCache = { seq: -1, plans: new Map() };
+  invalidateDerived(L);
+  console.log(`   twins: working in the sequence "${name}" plays${problem ? ` (⚠ ${problem})` : ""}`);
+}
+
+/** The action log as the open scope sees it: over twins, the rows recorded in another twin are
+ *  not this one's to list, undo or revert. Rows with no `sequence` (no twins when written) stay. */
+function scopedLog(L: Loaded, log: ActionEntry[]): ActionEntry[] {
+  const within = L.scope?.sequenceRefIds;
+  if (!L.twins || !within) return log;
+  return log.filter((e) => !e.sequence || e.sequence.some((id) => within.includes(id)));
 }
 
 /** After an apply/undo/redo advanced the head: DROP the derived view state so every
@@ -2152,6 +2233,7 @@ async function main(): Promise<void> {
           }
           const comp = query("/last-comp", "comp") ?? "";
           if (comp && cur.compNames.includes(comp)) {
+            scopeTo(cur, comp); // over twins: the switched-to comp's sequence
             rememberLast({ projectId: cur.projectId, comps: { [cur.projectId]: comp } });
             sendJson("/last-comp", { ok: true });
           } else {
@@ -2165,7 +2247,7 @@ async function main(): Promise<void> {
           await writeChain.catch(() => {}); // don't race an in-flight edit's reload
           await persistChain.catch(() => {}); // ...or refetch a backend the persists haven't reached yet
           const prev = cur;
-          cur = await loadProject(prev.projectId);
+          cur = await loadProject(prev.projectId, prev.twins ? prev.scopeComp : undefined); // over twins, stay in the open one
           await gateOnLoad(cur);
           headDivergenceReported = false; // re-fetched the live head — re-arm the poll
           // Energy is NOT carried over: a sequence ref's energy is laid on the sequence clock,
@@ -2293,10 +2375,12 @@ async function main(): Promise<void> {
           // populates server-side refSources, not the doc).
           const docComp = query("/doc", "comp");
           if (docComp) {
+            scopeTo(cur, docComp); // over twins: open the sequence this comp plays
             const dc = pickComp(cur.project, docComp);
             if (dc) await ensureCompSourced(cur, dc);
           }
-          sendJson("/doc", { seq: cur.seq, hash: headHash(cur), doc: cur.rawDoc });
+          // `scope` (over twins only): the client resolves the doc within it, as this server does.
+          sendJson("/doc", { seq: cur.seq, hash: headHash(cur), doc: cur.rawDoc, ...(cur.scope ? { scope: cur.scope } : {}), ...(cur.scopeProblem ? { scopeProblem: cur.scopeProblem } : {}) });
         } else if (url.pathname === "/events") {
           // SSE sync channel. Must NOT go through send() (which ends the response) — this
           // socket stays open. EventSource auto-reconnects; hello re-baselines on connect.
@@ -2335,6 +2419,7 @@ async function main(): Promise<void> {
         } else if (url.pathname === "/lint") {
           // Problems panel: all rules, each issue resolved to a comp-time jump target where possible.
           const compName = query("/lint", "comp") ?? cname(cur.defaultComp);
+          scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
             res.writeHead(404);
@@ -2549,7 +2634,7 @@ async function main(): Promise<void> {
             // the append-only note in lib/fst/resolved.ts). The loop runs newest-first, so the
             // newest row wins — the same row "latest op/date wins" used to keep.
             const shown: FindingId[] = [];
-            for (const e of readResolved(cur.projectId).reverse()) {
+            for (const e of scopedLog(cur, readResolved(cur.projectId)).reverse()) {
               if (!isResolvedEntry(e)) continue; // manual action rows are History's (slice 2), not the resolved chip's
               if (!e.id) continue; // pre-slice-0 entries: going-forward only (owner call, 2026-07-18)
               if (e.comp && e.comp !== compName) continue; // comp-tagged rows stay in their comp
@@ -2673,6 +2758,7 @@ async function main(): Promise<void> {
           // and manual) + ignore-store rows, newest first, provenance per row. A pure
           // read over the two stores — no new store, no doc access beyond jump mapping.
           const compName = query("/history", "comp") ?? cname(cur.defaultComp);
+          scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
             res.writeHead(404);
@@ -2709,7 +2795,7 @@ async function main(): Promise<void> {
             return p == null ? null : (sm.forTrack(e.spread.first).toComp(p) ?? null);
           };
           const rows: HistoryRow[] = [];
-          const entries = readResolved(cur.projectId);
+          const entries = scopedLog(cur, readResolved(cur.projectId));
           // Two independent reasons a row cannot be reverted, asked of two different things:
           // the LOG (has this already been undone?) and the DOCUMENT (is the material still in
           // a state an inverse can address?). The log's answer used to be missing here, so a
@@ -2826,6 +2912,7 @@ async function main(): Promise<void> {
           // Review marks (lib/fst/marks.ts): points/ranges someone wants looked at, with the
           // reviewer's verdicts. /marks is the page, /marks.json the same rows as data.
           const compName = query(url.pathname, "comp") ?? cname(cur.defaultComp);
+          scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
             res.writeHead(404);
@@ -2995,6 +3082,7 @@ async function main(): Promise<void> {
           const compName = query("/audio", "comp") ?? cname(cur.defaultComp);
           const c0 = parseFloat(query("/audio", "c0") ?? "0");
           const c1 = parseFloat(query("/audio", "c1") ?? "0");
+          scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
             res.writeHead(404);
@@ -3171,12 +3259,14 @@ async function main(): Promise<void> {
               const common = readEditCommon(await readJsonBody(req).catch(() => ({}) as Record<string, unknown>));
               if (common.baseSeq !== undefined) baseSeq = common.baseSeq;
               if (common.comp !== undefined) reqComp = common.comp;
+              scopeTo(cur, reqComp); // over twins: undo within the sequence the comp plays
             } else {
             action = "commit";
             const body = await readJsonBody(req);
             const common = readEditCommon(body);
             if (common.baseSeq !== undefined) baseSeq = common.baseSeq;
             if (common.comp !== undefined) reqComp = common.comp;
+            scopeTo(cur, reqComp); // over twins: the edit acts within the sequence its comp plays
             const defComp = cname(cur.defaultComp);
             if (url.pathname === "/edit/trim") {
               const { comp, tauId, edge, toSrcTime: src, toCompTime } = readTrim(body, defComp);
@@ -3306,6 +3396,12 @@ async function main(): Promise<void> {
             // error path reads naturally; the message says what to do. Ordinary forward edits are
             // NOT blocked here — the client's modal already stops the UI, and a forward edit
             // carries no dependency on the log.
+            // Over sequence twins, a comp that can't tell which twin it edits (it plays both, or
+            // neither) takes no edit: a track-level one would act on the wrong twin.
+            if (cur.scopeProblem) {
+              sendError(409, { error: cur.scopeProblem });
+              return;
+            }
             const reversal: ReversalKind | null = action !== "commit" ? action : revertReq ? "revert" : null;
             const stale = reversal ? staleHeadRefusal(reversal, headDivergenceReported) : null;
             if (stale) {
@@ -3395,6 +3491,8 @@ async function main(): Promise<void> {
                 await prior.catch(() => {});
                 tStart = Date.now();
                 did = true;
+                // A read for another comp may have re-scoped while this write queued: back to its own.
+                scopeTo(cur, reqComp);
                 // Atomic compare-and-set (B4). The enqueue-time check at :1973 read the head
                 // BEFORE this write queued behind `prior`; a prior queued-but-unapplied write may
                 // have advanced it since (advanceHead runs at apply time, inside this serialized
@@ -3426,7 +3524,7 @@ async function main(): Promise<void> {
                   // Redo has no fallback at all: nothing predating the log can be redone,
                   // since redo means reversing an undo the log itself recorded.
                   // Log first, snapshot when the log has nothing to offer.
-                  const log = readResolved(cur.projectId);
+                  const log = scopedLog(cur, readResolved(cur.projectId)); // over twins, this twin's rows only
                   const target = action === "undo" ? newestUndoable(log) : newestRedoable(log);
                   // computeEditorRevert = computeRevert + the re-join of the clips an undone
                   // track silence had split; the row is recorded from the revert alone
@@ -3445,7 +3543,8 @@ async function main(): Promise<void> {
                     // predating the log's coverage (rows recorded before slice 0 carry no
                     // `applied`) — snapshot. For redo it means exactly nothing: a redoable row
                     // is by definition one the log recorded, so an empty answer is a no-op.
-                    did = action === "undo" ? applyUndo(cur) : false;
+                    // Not over twins: the snapshot's top may be a write made in the other twin.
+                    did = action === "undo" && !cur.twins ? applyUndo(cur) : false;
                   } else {
                     // The log HAS a target and computeRevert refused it. Do NOT quietly fall
                     // back to the snapshot: the snapshot's top is whatever the last write was,
@@ -3509,12 +3608,12 @@ async function main(): Promise<void> {
                     appliedEdits = edits;
                   } else did = false; // nothing to edit (keeps alone are not a commit)
                 } else if (silenceReq) {
-                  await ensureEnergy(cur);
-                  if (!cur.energy) throw new Error("trim-silence: no energy for this project");
+                  const mix = await ensureEnergy(cur);
+                  if (!mix) throw new Error("trim-silence: no energy for this project");
                   const rc = pickComp(cur.project, silenceReq.comp);
                   if (!rc) throw new Error(`trim-silence: no composition "${silenceReq.comp}"`);
                   const ignores = readIgnores(cur.projectId);
-                  const plan = planSilence(rc.taus, cur.energy, buildWordTimingMap(cur.project), {
+                  const plan = planSilence(rc.taus, mix, buildWordTimingMap(cur.project), {
                     // same identity /lint marks rows ignored by
                     isIgnored: (s0, s1, run) => ignores.some((e) => sameFinding(e, { rule: "tau-silence", s0, s1, run })),
                   });
@@ -3537,9 +3636,13 @@ async function main(): Promise<void> {
                   // Compensating edit (slice 3): recompute against the settled head — the
                   // /lint verdict was advisory; THIS is the authoritative guard+apply, one
                   // code path (computeRevert). A failed guard throws → did:false, no apply.
-                  const log = readResolved(cur.projectId);
+                  const log = scopedLog(cur, readResolved(cur.projectId)); // over twins, this twin's rows only
                   const entry = log.find((x) => x.id === revertReq.id);
-                  if (!entry) throw new Error("revert: entry not found (log rotated since?)");
+                  if (!entry) {
+                    if (readResolved(cur.projectId).some((x) => x.id === revertReq.id))
+                      throw new Error("revert: that row was made in the other sequence over these recordings — open a composition that plays it to revert it");
+                    throw new Error("revert: entry not found (log rotated since?)");
+                  }
                   op = `revert:${entry.op}`; // before persist/lastWrite/record — they all read op
                   revertedRowId = entry.id ?? null; // which row this reverses (ActionCommon.reverts)
                   revertedSpread = entry.spread ?? null;
@@ -3689,7 +3792,7 @@ async function main(): Promise<void> {
                     // The await above is a window in which a persist failure can revert this
                     // write's lineage — re-check before writing anything.
                     if (after && cur.persistGen === genAtApply) {
-                      ids = recordResolved(cur, before, after, op, lanes, reqComp, { spread: spreadRec });
+                      ids = recordResolved(cur, before, after, op, lanes, reqComp, { spread: spreadRec, sequence: preProject?.scope?.sequenceRefIds });
                     }
                   }
                   // A write that resolved no finding is a MANUAL action (trim, drag-redact,
@@ -3707,7 +3810,7 @@ async function main(): Promise<void> {
                     // see SpreadRecord); the reversal markers are the finding-less half of
                     // the builder's signature, unreachable from the resolved branch.
                     const entry = buildActionRow(
-                      { op, at: new Date().toISOString(), lanes, comp: mcomp, spread: spreadRec },
+                      { op, at: new Date().toISOString(), lanes, comp: mcomp, sequence: preProject?.scope?.sequenceRefIds, spread: spreadRec },
                       null,
                       {
                         inverse,

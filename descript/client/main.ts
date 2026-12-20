@@ -13,6 +13,7 @@
 // view locally instead of fetching /segments. resolveProject + deriveView run off the
 // shared lib/ engine (crypto-shimmed browser-clean); the store holds the doc plane.
 import { resolveProject } from "../lib/doc-helpers.js";
+import { twinGroups } from "../lib/sequence-twins.js";
 import { deriveView, type DerivedView } from "./derive.js";
 import { store } from "./store.js";
 import { asComp, asSeq } from "./time.js";
@@ -78,7 +79,9 @@ import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
 function loadDoc(): Promise<RouteResponse<"/doc">> {
   return apiGet("/doc", { comp: V.comp })
     .then((dd) => {
-      const rp = resolveProject(dd.doc);
+      // Over sequence twins the server names the sequence this comp plays: resolve within it,
+      // as the server does, so the lanes, words and local edits are that twin's alone.
+      const rp = resolveProject(dd.doc, dd.scope ? { scope: dd.scope } : undefined);
       store.update("doc", (s) => {
         s.raw = dd.doc;
         s.resolved = rp;
@@ -115,6 +118,8 @@ function switchComp(){
   // last-viewed comp per project (.fst-session/last.json) and resumes it on boot//load
   try{ fetch(apiUrl("/last-comp",{comp:V.comp}),{method:"POST"}).catch(()=>{}); }catch(e){}
   const rp=store.state.doc.resolved, rc=rp?pickCompByName(rp.compositions,V.comp):null;
+  // over sequence twins the comp may play the other twin: refetch so the server re-scopes and says which
+  if(rp&&rp.doc&&twinGroups(rp.doc).length>0) return loadDoc().then(()=>loadSegs());
   if(rc&&compNeedsSourcing(rc)) return loadDoc().then(()=>loadSegs());
   return loadSegs();
 }

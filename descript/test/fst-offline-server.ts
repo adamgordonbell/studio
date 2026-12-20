@@ -15,6 +15,8 @@
  *
  * `test.use({ bleeds: true })` (a worker option) serves the fixture with two true bleeds added
  * instead (test/ui-edit-bleed.ts): the fixture as saved has no redact-other row to click.
+ * `test.use({ twins: true })` serves it with a second sequence over the same recordings
+ * (test/ui-edit-twins.ts).
  */
 
 import { test as base, expect, type APIRequestContext } from "@playwright/test";
@@ -23,6 +25,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { writeBleedFixture } from "./ui-edit-bleed.js";
+import { writeTwinFixture } from "./ui-edit-twins.js";
 
 // __dirname, not import.meta: Playwright loads specs as CommonJS (package "type": "commonjs").
 const ROOT = path.join(__dirname, "..");
@@ -43,10 +46,11 @@ async function waitUp(url: string, proc: ChildProcess, log: () => string, ms = 2
   throw new Error(`offline fst-serve did not come up in ${ms}ms:\n${log()}`);
 }
 
-export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }; bleeds: boolean }>({
+export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }; bleeds: boolean; twins: boolean }>({
   bleeds: [false, { scope: "worker", option: true }],
+  twins: [false, { scope: "worker", option: true }],
   fstServer: [
-    async ({ bleeds }, use, workerInfo) => {
+    async ({ bleeds, twins }, use, workerInfo) => {
       const port = BASE_PORT + workerInfo.workerIndex;
       const env = { ...process.env };
       delete env.NODE_OPTIONS; // the harness preload breaks child node processes
@@ -54,8 +58,8 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
       // The fixture ships trimmed audio (test/fixtures/ui-edit/audio/, DVC); its decodes and
       // energy caches live apart from the live cache, which keys energy by asset guid.
       env.STUDIO_AUDIO_CACHE = path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");
-      const bleedDir = bleeds ? mkdtempSync(path.join(os.tmpdir(), "fst-bleed-")) : undefined;
-      const fixture = bleedDir ? writeBleedFixture(bleedDir) : FIXTURE;
+      const bleedDir = bleeds || twins ? mkdtempSync(path.join(os.tmpdir(), twins ? "fst-twins-" : "fst-bleed-")) : undefined;
+      const fixture = bleedDir ? (twins ? writeTwinFixture(bleedDir) : writeBleedFixture(bleedDir)) : FIXTURE;
       const proc = spawn(
         "npx",
         ["tsx", "cli/fst-serve.ts", "--offline", fixture, "--comp", "ui-edit-fixture", "--allow-write",

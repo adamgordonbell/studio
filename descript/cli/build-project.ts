@@ -31,6 +31,11 @@
  * shows (id, name, or a name fragment; ambiguous → the scenes are listed). Default:
  * the first scene carrying video — the same `pickVideoScene` pick set-video uses.
  *
+ * --sequence <name>: where the project has two sequences over the same recordings (descript
+ * add-sequence), the one the build matches against, snaps and labels with; the other is left
+ * out. With --replace, the sequence the replaced composition plays is the default; otherwise a
+ * project with such sequences needs the flag (lib/sequence-scope.ts). Otherwise ignored.
+ *
  * --one-speaker: solo recording — match against every word, ignoring stray
  * diarization speakers (otherwise a line containing one can't place).
  *
@@ -39,6 +44,7 @@
  * Lines without one match exactly as before.
  */
 
+import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -486,8 +492,20 @@ async function main(): Promise<void> {
   const store = new ProjectStore(jwt);
   console.log("\n2. Fetching project...");
   // share: true — build emits only addComposition/deleteComposition (immer-safe). Fast commit.
-  const { project, projectInfo } = await store.load(projectId, { force, share: true });
+  const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });
   console.log(`   Project: "${projectInfo.name}"`);
+  // Sequence twins (lib/sequence-twins.ts): over two sequences that play the same recordings the
+  // build matches, snaps and labels within ONE — --sequence, else the sequence the composition it
+  // replaces plays; neither refuses. No twins: no scope, as before.
+  let scope;
+  try {
+    scope = resolveSequenceScope(loaded, { sequence: options.sequence, composition: replace ? name : undefined });
+  } catch (e) {
+    store.discard(projectId);
+    throw e;
+  }
+  const project = scopedProject(loaded, scope);
+  if (scope) console.log(`   Sequence: ${describeScope(loaded, scope)} (sequences over the same recordings left out)`);
 
   // 3. Parse draft and locate segments (markdown loaded + validated in step 0)
   let segments = buildSegments(markdown);
@@ -600,7 +618,7 @@ async function main(): Promise<void> {
 
   // 4. Apply edits (computed above)
   console.log("\n4. Applying edits...");
-  const existing = project.compositions.find((c) => c.composition.name === name);
+  const existing = loaded.compositions.find((c) => c.composition.name === name); // by name over the whole project, the scope aside
   if (existing) {
     if (!replace) {
       store.discard(projectId);

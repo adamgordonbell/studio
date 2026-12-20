@@ -14,7 +14,10 @@
  *   --dry-run                 Show what would change without applying
  *   --no-sync                 After a live edit, do not run `descript sync` on the episode that names this project
  *   --composition <name>      Target composition (required for silence)
- *   --sequence <name>         Target sequence (for source operations)
+ *   --sequence <name>         Target sequence (for source operations). Where the project has two
+ *                             sequences over the same recordings (descript add-sequence), every op
+ *                             acts on one: this one, else the one --composition plays; neither
+ *                             refuses and lists them (lib/sequence-scope.ts)
  *   --speed <N>               For silence: speed up instead of trim (e.g. 2)
  *   --name <name>             Composition name (for create-composition)
  *   --draft <path>            Draft markdown path (for build — use `descript build` instead)
@@ -95,6 +98,7 @@ import { computeSpreadTightSeam } from "../lib/spread-tight-seam-edits.js";
 import { resolveTrackEnergyAsync } from "../lib/audio/resolve-energy.js";
 import { computeApplyStrikesEdits, type ApplyStrikesStats } from "../lib/apply-strikes-edits.js";
 import { resolveEditScope, scopeEdits, SCOPABLE_OPS, type EditScope } from "../lib/edit-scope.js";
+import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -901,7 +905,12 @@ async function main(): Promise<void> {
   const { project: loadedProject, projectInfo } = await store.load(projectId, { force, share: true });
   console.log(`   Project: "${projectInfo.name}"`);
 
-  let project = loadedProject;
+  // Sequence twins (lib/sequence-twins.ts): a project with two sequences over the same
+  // recordings is edited within ONE — the one --sequence names, else the one --composition plays;
+  // with neither, refuse rather than act on the first. No twins: no scope, as before.
+  const scope = resolveSequenceScope(loadedProject, { sequence: namedOptions.sequence, composition: namedOptions.compositionName });
+  let project = scopedProject(loadedProject, scope);
+  if (scope) console.log(`   Sequence: ${describeScope(loadedProject, scope)} (sequences over the same recordings left out)`);
   if (namedOptions.only) {
     SCOPE = resolveEditScope(project, namedOptions.only);
     console.log(`   --only: edits restricted to clips from ${SCOPE.resolved}`);
@@ -934,7 +943,7 @@ async function main(): Promise<void> {
     const opStart = Date.now();
     const result = await op.run(project, { fetchAudio, projectId, ...defaults, ...namedOptions });
     const opSecs = (Date.now() - opStart) / 1000;
-    project = resolveProject(result.doc);
+    project = resolveProject(result.doc, scope ? { scope } : undefined);
     allStats[opName] = result.stats;
     // Under --only the stats describe the unscoped plan; what counts is what survived the filter.
     if (SCOPE ? scopeKept > 0 : op.hasChanges(result.stats)) anyChanges = true;

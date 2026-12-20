@@ -10,6 +10,8 @@
  *     [--built-on-ok]   undo a sequence-level fix even though a composition was built after it
  *     [--past-rebuild]  undo a run although the sequence text was rewritten since (not exact)
  *     [--force-inexact] save although the self-check found the text not back as it was
+ *     [--sequence <name>] where two sequences play the same recordings: the one the rows were made on
+ *                       (else the one their composition plays; neither refuses — lib/sequence-scope.ts)
  *
  * Every edit these tools and FST make is appended to the project's action log with what it
  * changed, anchored to recording time (lib/fst/resolved.ts). FST's History tab undoes a row
@@ -66,6 +68,7 @@ import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { addResolved, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
+import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { describeSelfCheck, rewritesSince, selfCheckRun, type SelfCheck } from "../lib/fst/run-check.js";
 import { parseCommitNote } from "../lib/commit-note.js";
 import { dataTomlForProject, findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
@@ -131,11 +134,11 @@ const compsOf = (e: ActionEntry): string[] => [...new Set((e.applied ?? []).flat
 const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["run", "row", "op"]);
+  const { positional, options } = parseArgs(process.argv.slice(2), ["run", "row", "op", "sequence"]);
   const apply = "apply" in options;
   const [input] = positional;
   if (!input) {
-    console.error("Usage: descript revert <project | episode> [--rows] [--run N | --row <id> | --op <type>] [--apply]");
+    console.error("Usage: descript revert <project | episode> [--rows] [--run N | --row <id> | --op <type>] [--sequence <name>] [--apply]");
     process.exit(2);
   }
   // an episode (number, folder, data.toml) or a project
@@ -232,7 +235,18 @@ async function main() {
     return null;
   };
 
-  let project = loaded;
+  // Sequence twins (lib/sequence-twins.ts): the undo is computed within the one sequence the rows
+  // were made on — --sequence, else the composition every chosen row names; neither refuses.
+  const rowComps = [...new Set(units.flatMap((u) => u.rows.flatMap(compsOf)))];
+  let scope;
+  try {
+    scope = resolveSequenceScope(loaded, { sequence: options.sequence, composition: rowComps.length === 1 ? rowComps[0] : undefined });
+  } catch (e) {
+    store.discard(projectId);
+    throw e;
+  }
+  if (scope) console.log(`Sequence: ${describeScope(loaded, scope)} (sequences over the same recordings left out)`);
+  let project = scopedProject(loaded, scope);
   let log = all;
   const done: { row: ActionEntry; entry: ActionEntry }[] = [];
   const refused: { row: ActionEntry; why: string }[] = [];

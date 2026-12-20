@@ -7,6 +7,8 @@
  *   descript fix-run <project | episode> --ops a,b --apply            # save each kept op as its own commit
  *     [--allow-unproven a,b]   run ops whose undo is not proven exact (it says so)
  *     [--composition <name>]   passed to the ops that take one (silence-fillers, redact-bleeds)
+ *     [--sequence <name>]      where two sequences play the same recordings: the one every op acts on
+ *                              (else the one --composition plays; neither refuses — lib/sequence-scope.ts)
  *     [--no-sync]              with --apply: leave the episode's files for `descript sync`
  *     [--verbose]              show the store's text validation warnings (counted otherwise)
  *
@@ -45,6 +47,7 @@ import path from "node:path";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import { allRules, isDocOnly, runLint } from "../lib/lint/index.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -86,13 +89,13 @@ function lintCounts(doc: DescriptDocument): CheckState["lint"] {
 }
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["ops", "allow-unproven", "composition"]);
+  const { positional, options } = parseArgs(process.argv.slice(2), ["ops", "allow-unproven", "composition", "sequence"]);
   const apply = "apply" in options;
   const verbose = "verbose" in options;
   const [input] = positional;
   const ops = (options.ops ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!input || ops.length === 0) {
-    console.error("Usage: descript fix-run <project | episode> --ops a,b [--apply] [--allow-unproven a,b] [--composition <name>] [--verbose]");
+    console.error("Usage: descript fix-run <project | episode> --ops a,b [--apply] [--allow-unproven a,b] [--composition <name>] [--sequence <name>] [--verbose]");
     process.exit(FIX_RUN_EXIT.usage);
   }
   const allowUnproven = (options["allow-unproven"] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -132,8 +135,19 @@ async function main() {
   dataToml ??= dataTomlForProject(projectId);
 
   const store = new ProjectStore(jwt);
-  const { project: loaded, projectInfo } = await store.load(projectId, { share: true });
+  const { project: whole, projectInfo } = await store.load(projectId, { share: true });
   console.log(`Project: "${projectInfo.name}"${dataToml ? `\nEpisode: ${dataToml}` : "\n(no episode names this project: lint counts only)"}`);
+  // Sequence twins (lib/sequence-twins.ts): every op acts within one sequence, as `descript edit` does.
+  let scope;
+  try {
+    scope = resolveSequenceScope(whole, { sequence: options.sequence, composition: options.composition });
+  } catch (e) {
+    store.discard(projectId);
+    throw e;
+  }
+  const within = (p: ResolvedProject) => scopedProject(p, scope);
+  const loaded = within(whole);
+  if (scope) console.log(`Sequence: ${describeScope(whole, scope)} (sequences over the same recordings left out)`);
   const inStep = dataToml ? compositionsInStep(dataToml, loaded.doc) : [];
 
   // Preflight, before any op runs: an op that labels the project first needs the labels' Python
@@ -164,7 +178,10 @@ async function main() {
   };
 
   const defaults = loadEditDefaults();
-  const named: Record<string, unknown> = options.composition ? { compositionName: options.composition } : {};
+  const named: Record<string, unknown> = {
+    ...(options.composition ? { compositionName: options.composition } : {}),
+    ...(options.sequence ? { sequence: options.sequence } : {}),
+  };
   const fetchAudio = (assetGuid: string) => downloadMediaAudio(jwt, projectId, assetGuid);
   let saved = 0;
   let n = 0;
@@ -182,7 +199,7 @@ async function main() {
       const run = getOperation(op.name as OperationName);
       const result = await run.run(p, { fetchAudio, projectId, ...(defaults[op.name] ?? {}), ...named });
       run.printStats(result.stats);
-      const project = resolveProject(result.doc);
+      const project = resolveProject(result.doc, scope ? { scope } : undefined);
       const rows = result.historyEntries?.length ? result.historyEntries : result.edits?.length ? manualEntriesForEdits(p, result.edits, { op: op.name, comp: options.composition }) : [];
       return { project, rows, edits: result.edits };
     },
@@ -200,7 +217,7 @@ async function main() {
             console.warn(`   (saved, but its rows were not recorded, so it cannot be undone by type: ${(e as Error).message})`);
           }
           // the next op starts from the project as saved
-          return (await store.load(projectId, { share: true })).project;
+          return within((await store.load(projectId, { share: true })).project);
         }
       : undefined,
   });

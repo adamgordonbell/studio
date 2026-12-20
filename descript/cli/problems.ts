@@ -7,7 +7,7 @@
  *   descript problems show <id|next> [--comp <name>] [--pad <seconds>]
  *   descript problems show --at <sequence time> [--span <seconds>]      any spot, row or not
  *   descript problems spread --at <sequence time> --first <speaker> [--span <seconds>]   a spread no row offers
- *   descript problems resolve <id> --spread <speaker>-first | --mute <speaker> | --ignore  [--comp <name>]
+ *   descript problems resolve <id> --spread <speaker>-first | --mute <speaker> | --close-seam | --ignore  [--comp <name>]
  *
  * A client of the running FST server (`fst-serve`, $FST_URL or http://127.0.0.1:8772): the rows
  * are the server's own `/lint` answer for the composition, so they are the panel's rows with its
@@ -20,7 +20,9 @@
  *
  * `show` prints, for a crosstalk row: the transcript around it, then both tracks on one time
  * axis (the labelled words where they start, the level under them as blocks, the overlap
- * marked), then what can be done about it and what each choice costs.
+ * marked), then what can be done about it and what each choice costs. For a loud cut or a bleed
+ * at a cut (`--rule loud-cut`): the clips either side of the edge in the composition first, then
+ * the same two-track view around the edge with the playing side marked.
  *
  * An id is five hex characters from the rule and where the row sits on its own track, so it
  * outlives a spread made earlier in the episode. `next` is the first open row.
@@ -28,6 +30,10 @@
 import crypto from "node:crypto";
 import { parseArgs } from "./shared.js";
 import { formatTime } from "../lib/utils.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { loadCompSegments } from "../lib/fst/derive-segments.js";
+import type { DescriptDocument } from "../lib/types.js";
+import type { SequenceScope } from "../lib/types.js";
 
 const BASE = (process.env.FST_URL ?? `http://127.0.0.1:${process.env.FST_PORT ?? "8772"}`).replace(/\/$/, "");
 
@@ -38,7 +44,12 @@ interface Row {
   compTime?: number | null; compTimeEnd?: number | null; srcStart?: number; srcEnd?: number; spanClock?: string;
   speaker?: string; text?: string; mutes?: Span[]; spreads?: Offer[]; turn?: string; turnSub?: string; turnFirst?: string;
   overlap?: number; gap?: number; run?: [number, number];
+  // loud cuts (tau-energy-cut): the span is on the flagged speaker's own track, `spanSeq` the same in sequence time
+  spanSeq?: [number, number]; tauId?: string; category?: string; redact?: boolean; cutDb?: number;
+  seamGap?: number; seamEdge?: "start" | "end";
 }
+/** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
+interface Face { t: number; edge: "start" | "end" }
 interface Label { kind: string; w?: string; start: number; end: number }
 
 async function get<T>(path: string): Promise<T> {
@@ -158,7 +169,48 @@ function kindRow(labels: Label[], s0: number, per: number, cols: number): string
 
 const dbOf = (v: number) => (v > 0 ? `${(20 * Math.log10(v)).toFixed(0)} dB` : "silent");
 
-async function show(r: Row & { id: string }, comp: string, pad: number): Promise<void> {
+/** The composition's clips around one of them, from the server's document. */
+async function clipAround(comp: string, tauId: string): Promise<{ me: Clip; prev?: Clip; next?: Clip; n: number; of: number } | undefined> {
+  const d = await get<{ doc: DescriptDocument; scope?: SequenceScope }>(`/doc?comp=${encodeURIComponent(comp)}`);
+  const c = resolveProject(d.doc, d.scope ? { scope: d.scope } : undefined).compositions.find((x) => x.composition.name === comp);
+  if (!c) return undefined;
+  const clips = loadCompSegments(c).filter((x): x is Clip => x.kind === "audio");
+  const i = clips.findIndex((x) => x.tauId === tauId);
+  return i < 0 ? undefined : { me: clips[i], prev: clips[i - 1], next: clips[i + 1], n: i + 1, of: clips.length };
+}
+type Clip = Extract<ReturnType<typeof loadCompSegments>[number], { kind: "audio" }>;
+/** m:ss.ss, for spans too short for whole seconds to tell apart. */
+const fine = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
+const clip60 = (t: string) => (t.length > 60 ? `${t.slice(0, 28)} … ${t.slice(-28)}` : t);
+
+/** A loud cut or a bleed at a cut: the clip's edge in the composition, then both tracks around
+ *  that edge in sequence time with the playing side marked. */
+async function showCut(r: Row & { id: string }, comp: string, pad: number): Promise<void> {
+  const edge = / end /.test(r.message) ? "end" : "start";
+  const around = r.tauId ? await clipAround(comp, r.tauId) : undefined;
+  if (!around || !r.spanSeq) {
+    console.log(`${r.id} · ${at(r)} · ${short(r.rule)} · ${r.message}`);
+    console.log("(the clip this row names is not in the composition any more: list again)");
+    return;
+  }
+  const { me, prev, next } = around;
+  const t = edge === "start" ? me.sourceStart : me.sourceEnd;
+  const kind = r.redact ? "bleed at a cut" : "loud cut";
+  console.log(`${kind} ${r.id} · "${comp}" at ${at(r)} · the ${edge} of clip ${around.n} of ${around.of} (sequence ${formatTime(t)})`);
+  console.log(`  ${r.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+  console.log(`\nIn the composition`);
+  const other = edge === "start" ? prev : next;
+  const line = (c: Clip | undefined, tag: string) => c && console.log(`  ${tag.padEnd(9)} ${formatTime(c.outStart).padStart(8)}  seq ${formatTime(c.sourceStart)}–${formatTime(c.sourceEnd)}  “${clip60(c.text)}”`);
+  if (edge === "start") { line(prev, "before"); line(me, "THIS ▶"); } else { line(me, "THIS ◀"); line(next, "after"); }
+  if (other) {
+    const jump = edge === "start" ? me.sourceStart - other.sourceEnd : other.sourceStart - me.sourceEnd;
+    console.log(`  across the cut the sequence ${Math.abs(jump) < 0.005 ? "is continuous (a split, nothing removed)" : jump > 0 ? `skips ${jump.toFixed(2)} s` : `jumps back ${(-jump).toFixed(2)} s`}`);
+  }
+  await show({ ...r, srcStart: r.spanSeq[0], srcEnd: r.spanSeq[1], spanClock: "seq" }, comp, pad, { t, edge });
+}
+
+async function show(r: Row & { id: string }, comp: string, pad: number, face?: Face): Promise<void> {
+  if (r.rule === "tau-energy-cut" && !face) return showCut(r, comp, pad);
   if (r.srcStart == null || r.srcEnd == null || r.spanClock !== "seq") {
     console.log(`${r.id} · ${at(r)} · ${short(r.rule)} · ${r.message}`);
     console.log("(no two-track view for this kind of row yet)");
@@ -169,7 +221,9 @@ async function show(r: Row & { id: string }, comp: string, pad: number): Promise
   const cols = Math.ceil((s1 - s0) / per);
   const tracks = await trackData(s0, s0 + cols * per, cols);
   const turn = r.turn ? `${r.turn}${r.turnSub ? `: ${r.turnSub}` : ""}` : "";
-  if (r.rule === "spot") console.log(`sequence ${formatTime(r.srcStart)} to ${formatTime(r.srcEnd)} (the marked span is the stretch asked for, not a finding)`);
+  if (face) {
+    /* showCut printed the heading */
+  } else if (r.rule === "spot") console.log(`sequence ${formatTime(r.srcStart)} to ${formatTime(r.srcEnd)} (the marked span is the stretch asked for, not a finding)`);
   else {
     console.log(`${short(r.rule)} ${r.id} · "${comp}" at ${at(r)} (sequence ${formatTime(r.srcStart)}) · ${(r.srcEnd - r.srcStart).toFixed(2)} s both voiced${turn ? ` · ${turn}` : ""}`);
     console.log(`  ${r.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
@@ -204,7 +258,15 @@ async function show(r: Row & { id: string }, comp: string, pad: number): Promise
   const head = (s: string) => s.padEnd(13);
   console.log(`\nTimeline (1 column = ${per * 1000} ms, sequence time; tiler: w word, n noise, · silence)`);
   console.log(head("") + axis.join("").trimEnd());
-  console.log(head("  span") + mark.join("").trimEnd());
+  console.log(head(face ? "  word" : "  span") + mark.join("").trimEnd());
+  if (face) {
+    // the side of the edge the composition plays, and the edge itself
+    const row = Array<string>(cols).fill(" ");
+    const c = Math.max(0, Math.min(cols - 1, Math.round((face.t - s0) / per)));
+    for (let k = 0; k < cols; k++) if (face.edge === "start" ? k > c : k < c) row[k] = "═";
+    row[c] = "✂";
+    console.log(head("  plays") + row.join("").trimEnd());
+  }
   for (const t of tracks) {
     console.log(head(`  ${t.name} words`) + wordRow(t.labels, s0, per, cols));
     console.log(head(`  ${"".padEnd(t.name.length)} level`) + t.level.map(block).join(""));
@@ -212,7 +274,7 @@ async function show(r: Row & { id: string }, comp: string, pad: number): Promise
   }
 
   // numbers inside the overlap
-  console.log(`\nIn the marked span`);
+  console.log(face ? `\nIn the flagged word's span (${r.speaker ?? "?"}, ${(r.srcEnd - r.srcStart).toFixed(2)} s)` : `\nIn the marked span`);
   for (const t of tracks) {
     const lv = t.level.slice(a, b + 1);
     const rms = lv.length ? Math.sqrt(lv.reduce((x, v) => x + v * v, 0) / lv.length) : 0;
@@ -224,6 +286,18 @@ async function show(r: Row & { id: string }, comp: string, pad: number): Promise
 
   if (r.rule === "spot") return;
   console.log(`\nOptions`);
+  if (face) {
+    // both tracks' words that sit across the edge: what a cut here slices, and what a spread would have to part
+    const across = tracks.map((t) => ({ name: t.name, w: t.labels.filter((l) => l.kind === "word" && l.w && l.start < face.t + 0.3 && l.end > face.t - 0.3).map((l) => `${l.w} ${fine(l.start)}–${fine(l.end)}`) }));
+    for (const x of across) console.log(`  (within 0.3 s of the edge, ${x.name}: ${x.w.join(", ") || "no words"})`);
+    if (r.redact) console.log(`  --mute ${r.speaker}           0 s      silences ${(r.srcEnd - r.srcStart).toFixed(2)} s of ${r.speaker} on their own track (the part past the edge), everywhere the sequence is used`);
+    if (r.seamGap != null) console.log(`  --close-seam          +${r.seamGap.toFixed(2)} s   moves this clip's ${face.edge} out to meet its neighbour: the cut is gone, the removed ${r.seamGap.toFixed(2)} s plays again`);
+    if (across.every((x) => x.w.length > 0)) console.log(`  spread (by hand)               both speakers have words at this edge: \`descript problems spread --at ${formatTime(Math.max(0, face.t - 0.5))} --first <speaker> --span 1\` parts them in the sequence; the clip edge then needs re-placing`);
+    if (!r.redact && r.seamGap == null) console.log(`  (no one-step fix: the edge sits inside ${r.speaker}'s word${r.category ? `, ${r.category}` : ""}; move it in the editor, or change the draft's cut)`);
+    console.log(`  --ignore                       leave it as cut and drop it from the list`);
+    console.log(`\nresolve: descript problems resolve ${r.id} <option> --comp "${comp}"`);
+    return;
+  }
   const offers = r.spreads ?? [];
   for (const o of offers) {
     const logical = r.turnFirst && o.first === r.turnFirst;
@@ -252,6 +326,26 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
     console.log(`spread ${r.id}: ${o.first} first, ${o.second} +${o.d.toFixed(1)} s`);
     return;
   }
+  if ("close-seam" in options) {
+    if (r.rule !== "tau-energy-cut" || r.seamGap == null || !r.tauId) throw new Error("this row has no seam to close");
+    const edge = r.seamEdge === "end" ? "end" : "start";
+    const a = await clipAround(comp, r.tauId);
+    const nb = a && (edge === "start" ? a.prev : a.next);
+    if (!a || !nb) throw new Error("the clip or its neighbour is not in the composition any more: list again");
+    const target = edge === "start" ? nb.sourceEnd : nb.sourceStart;
+    const gap = edge === "start" ? a.me.sourceStart - target : target - a.me.sourceEnd;
+    if (gap <= 0.001) { console.log("that seam is already closed"); return; }
+    if (gap > 1) throw new Error(`that seam is ${gap.toFixed(2)} s now: wider than a close`);
+    await post("/edit/trim", { tauId: r.tauId, edge, toSrcTime: target, comp });
+    console.log(`closed the seam at the ${edge} of the clip (+${gap.toFixed(2)} s) (${r.id})`);
+    return;
+  }
+  if (options.mute && r.rule === "tau-energy-cut") {
+    if (!r.redact || options.mute !== r.speaker) throw new Error(r.redact ? `this row's bleed is ${r.speaker}'s` : "this row is the kept speaker's own word: muting it would delete speech");
+    await post("/edit/redact", { speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, comp });
+    console.log(`muted ${r.speaker} for ${(r.srcEnd - r.srcStart).toFixed(2)} s (${r.id})`);
+    return;
+  }
   if (options.mute) {
     const m = (r.mutes ?? []).find((x) => x.speaker === options.mute);
     if (!m) throw new Error(`no mute for ${options.mute} on this row (speakers: ${(r.mutes ?? []).map((x) => x.speaker).join(", ") || "none"})`);
@@ -259,7 +353,7 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
     console.log(`muted ${m.speaker} for ${(m.s1 - m.s0).toFixed(2)} s (${r.id})`);
     return;
   }
-  throw new Error("give one of --spread <speaker>-first, --mute <speaker>, --ignore");
+  throw new Error("give one of --spread <speaker>-first, --mute <speaker>, --close-seam, --ignore");
 }
 
 async function main(): Promise<void> {

@@ -282,7 +282,7 @@ async function main(): Promise<void> {
     await resolve(r, open.comp, options);
     const after = await rows(comp, { all: true });
     const same = after.rows.find((x) => x.id === r.id);
-    console.log(!same ? `after: ${r.id} is no longer a row` : same.resolved ? `after: ${r.id} is in the resolved log` : same.ignored ? `after: ${r.id} is ignored` : `after: ${r.id} is STILL an open row: ${same.message}`);
+    console.log(!same ? `after: ${r.id} is no longer an open row (the resolved log and History hold it; \`show --at ${formatTime(r.srcStart ?? 0)}\` looks at the spot again)` : same.resolved ? `after: ${r.id} is in the resolved log` : same.ignored ? `after: ${r.id} is ignored` : `after: ${r.id} is STILL an open row: ${same.message}`);
     return;
   }
   await show(r, open.comp, options.pad ? parseFloat(options.pad) : 1.5);

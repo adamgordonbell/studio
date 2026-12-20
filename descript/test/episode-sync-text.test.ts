@@ -1,6 +1,8 @@
 /** sync-text — a sequence text change carried into the transcript file and a draft cut from it. */
 import { describe, it, expect } from "vitest";
+import { spawnSync } from "node:child_process";
 import { syncText } from "../lib/episode/sync-text.js";
+import { legalCutText } from "../lib/episode/legal-cut.js";
 
 const md = (...lines: string[]) => lines.join("\n\n") + "\n";
 
@@ -223,3 +225,60 @@ describe("syncText reads the draft as the build does", () => {
   });
 });
 
+
+describe("syncText: paragraph breaks with no word changed beside them", () => {
+  // the roll-up gained (or lost) a break inside one turn; every word is as it was
+  const ONE = md(
+    "## AA Opening",
+    "> adam: So the first thing we did was write every rule down by hand. Then we read them all out loud to each other.",
+    "> don: That sounds slow.",
+  );
+  const TWO = md(
+    "> adam: So the first thing we did was write every rule down by hand.",
+    "> adam: Then we read them all out loud to each other.",
+    "> don: That sounds slow.",
+  );
+  const uv = spawnSync("uv", ["--version"]).status === 0;
+  const legal = (draft: string, transcript: string) => legalCutText(draft, transcript).ok;
+
+  it("a new break: the transcript takes it, words alone would have said in step", () => {
+    const r = syncText(ONE, TWO);
+    expect([r.differences, r.breaks]).toEqual([0, 1]);
+    expect(r.transcript).toBe(md("## AA Opening", ...TWO.trim().split("\n\n")));
+    const again = syncText(r.transcript, TWO);
+    expect([again.differences, again.breaks]).toEqual([0, 0]);
+  });
+
+  it("a piece spanning the new break is re-cut into one piece per line; a piece beside it is untouched", () => {
+    const draft = md("> adam: write every rule down by hand. Then we read them all", "> don: That sounds slow.");
+    const r = syncText(ONE, TWO, draft);
+    expect(r.draft).toBe(md("> adam: write every rule down by hand.", "> adam: Then we read them all", "> don: That sounds slow."));
+    expect(r.draftChanges.map((c) => c.line)).toEqual([1]);
+    expect(syncText(r.transcript, TWO, r.draft).draftChanges).toEqual([]);
+  });
+
+  it("a piece that only ends at the new break, or only starts there, is left as written", () => {
+    const draft = md("> adam: write every rule down by hand. ... read them all out loud");
+    expect(syncText(ONE, TWO, draft).draft).toBe(draft);
+  });
+
+  it("a removed break: the lines merge in the transcript, and the draft stays as written", () => {
+    const old = md("## AA Opening", ...TWO.trim().split("\n\n"));
+    const draft = md("> adam: write every rule down by hand.", "> adam: Then we read them all", "> don: That sounds slow.");
+    const r = syncText(old, ONE.replace("## AA Opening\n\n", ""), draft);
+    expect([r.differences, r.breaks]).toEqual([0, 1]);
+    expect(r.transcript).toBe(ONE);
+    expect(r.draft).toBe(draft);
+  });
+
+  it.skipIf(!uv)("the re-cut draft is a clean cut of the new transcript, both ways (episode-format legal check)", () => {
+    const spanning = md("> adam: write every rule down by hand. Then we read them all", "> don: That sounds slow.");
+    expect(legal(spanning, ONE)).toBe(true);
+    expect(legal(spanning, TWO)).toBe(false); // the failure the sync used to leave behind
+    const added = syncText(ONE, TWO, spanning);
+    expect(added.transcript).toBe(md("## AA Opening", ...TWO.trim().split("\n\n")));
+    expect(legal(added.draft!, added.transcript)).toBe(true);
+    const removed = syncText(added.transcript, ONE.replace("## AA Opening\n\n", ""), added.draft);
+    expect(legal(removed.draft!, removed.transcript)).toBe(true);
+  }, 60_000);
+});

@@ -79,8 +79,8 @@ async function main() {
   const oldTranscript = fs.readFileSync(transcriptPath, "utf8");
 
   const first = syncText(oldTranscript, seqMd);
-  if (first.differences === 0) {
-    console.log(`\nIn step already: the sequence's text is ${rel(transcriptPath)}, word for word.`);
+  if (first.differences === 0 && first.breaks === 0) {
+    console.log(`\nIn step already: the sequence's text is ${rel(transcriptPath)}, word for word and break for break.`);
     return;
   }
 
@@ -98,7 +98,7 @@ async function main() {
 
   const results = new Map<string, SyncResult>(drafts.map((d) => [d.draft, syncText(oldTranscript, seqMd, fs.readFileSync(d.draft, "utf8"))]));
 
-  console.log(`\n${rel(transcriptPath)}: ${first.differences} place(s) where the sequence's words differ, ${first.transcriptChanges.length} stretch(es) of lines swapped`);
+  console.log(`\n${rel(transcriptPath)}: ${first.differences} place(s) where the sequence's words differ, ${first.breaks} paragraph break(s) added or removed, ${first.transcriptChanges.length} stretch(es) of lines swapped`);
   for (const c of first.transcriptChanges) {
     console.log(`  line ${c.from}${c.to > c.from ? `-${c.to}` : ""}`);
     for (const l of c.before) console.log(`    - ${clip(l)}`);
@@ -129,7 +129,8 @@ async function main() {
     return;
   }
 
-  const left = syncText(first.transcript, seqMd).differences;
+  const after = syncText(first.transcript, seqMd);
+  const left = after.differences + after.breaks;
   // Judge the result before anything is written: a patched draft that is not a clean cut of
   // the patched transcript must not replace one that was (the files on disk are the only copy).
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "descript-sync-"));
@@ -156,7 +157,7 @@ async function main() {
     const r = results.get(d.draft)!;
     if (r.draftChanges.length) fs.writeFileSync(d.draft, r.draft!);
   }
-  console.log(`\nWritten. ${rel(transcriptPath)} against the sequence: ${left === 0 ? "word for word" : `${left} difference(s) LEFT (a bug: report it)`}`);
+  console.log(`\nWritten. ${rel(transcriptPath)} against the sequence: ${left === 0 ? "word for word and break for break" : `${left} difference(s) LEFT (a bug: report it)`}`);
   const bad = left > 0 || broken.length > 0;
   for (const d of drafts) {
     console.log(`${rel(d.draft)}: ${verdicts.get(d.draft)!.line.split(" — ")[0]}`);

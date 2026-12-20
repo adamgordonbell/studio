@@ -8,12 +8,16 @@
  *
  *   transcript   the lines the change touches are swapped for the sequence's own lines (as
  *                `descript dump --sequence` writes them). Every other line, heading and blank
- *                line stays byte for byte.
+ *                line stays byte for byte. A paragraph break added or removed with no word
+ *                changed beside it is a change too (`breaks`): the transcript takes the
+ *                sequence's paragraphing exactly.
  *   draft        each kept piece covers a stretch of the transcript. A piece the change does
  *                not touch is left byte for byte. A piece it touches is re-cut over the same
  *                stretch of the new text: it takes the new words, and where the stretch now
- *                crosses a speaker change it becomes several lines. New text is copied from the
- *                transcript, so it is a legal cut by construction.
+ *                crosses a line (a speaker change, or a new paragraph break inside one turn)
+ *                it becomes several lines. New text is copied from the transcript, so it is a
+ *                legal cut by construction. A removed break needs nothing: a piece inside one
+ *                old line is still inside one new line.
  *
  * Pure text in, text out: no project, no audio. The audio edit knows nothing of these files;
  * all that connects the two is the sequence's text.
@@ -140,6 +144,9 @@ export interface SyncResult {
   draft?: string;
   /** word-level differences between the old transcript and the sequence */
   differences: number;
+  /** paragraph breaks the two differ in, between words both have (a break added or removed
+   *  with no word changed beside it). Not counted in `differences`, which is words only. */
+  breaks: number;
   transcriptChanges: TranscriptChange[];
   draftChanges: DraftChange[];
   /** words that appeared at the very edge of a kept piece: not taken in, the editor decides */
@@ -302,26 +309,39 @@ export function spliceLine(placed: PlacedDraft, line: number, parts: LinePart[],
   return out + md.slice(ps[ps.length - 1].range.end, lineEnd);
 }
 
+/** Does token i start a line of the file (or is it the end)? */
+const lineStart = (p: Parsed, i: number) => i === 0 || i === p.toks.length || p.toks[i].line !== p.toks[i - 1].line;
+
+/** Matched stretches between two diffs' hunks: old [a, a+len) ↔ new [b, b+len). */
+function matchedRuns(hunks: Span[], oldLen: number): { a: number; b: number; len: number }[] {
+  const runs: { a: number; b: number; len: number }[] = [];
+  let a = 0, b = 0;
+  for (const h of hunks) {
+    runs.push({ a, b, len: h.a0 - a });
+    a = h.a1;
+    b = h.b1;
+  }
+  runs.push({ a, b, len: oldLen - a });
+  return runs;
+}
+
 export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?: string): SyncResult {
   const old = parse(oldTranscript);
   const neu = parse(sequenceMarkdown);
   const hunks = diffWords(old.toks.map(key), neu.toks.map(key)) ?? [];
-  const result: SyncResult = { transcript: oldTranscript, draft, differences: hunks.length, transcriptChanges: [], draftChanges: [], edges: [], unplaced: [], gone: [] };
-  if (hunks.length === 0) return result;
+  // paragraph breaks: words both texts have, where one starts a line and the other does not
+  let breaks = 0;
+  for (const r of matchedRuns(hunks, old.toks.length)) for (let o = 1; o < r.len; o++) if (lineStart(old, r.a + o) !== lineStart(neu, r.b + o)) breaks++;
+  const result: SyncResult = { transcript: oldTranscript, draft, differences: hunks.length, breaks, transcriptChanges: [], draftChanges: [], edges: [], unplaced: [], gone: [] };
+  if (hunks.length === 0 && breaks === 0) return result;
 
   // ── transcript: swap whole lines between the nearest points where both files start a line ──
-  const lineStart = (p: Parsed, i: number) => i === 0 || i === p.toks.length || p.toks[i].line !== p.toks[i - 1].line;
-  // matched stretches: old [a, a+len) ↔ new [b, b+len)
-  const runs: { a: number; b: number; len: number }[] = [];
-  {
-    let a = 0, b = 0;
-    for (const h of hunks) {
-      runs.push({ a, b, len: h.a0 - a });
-      a = h.a1;
-      b = h.b1;
-    }
-    runs.push({ a, b, len: old.toks.length - a });
-  }
+  // The diff here carries whether each word starts a line, so a paragraph break added or
+  // removed between two unchanged words is a change too: the transcript takes the sequence's
+  // paragraphing exactly.
+  const lineKey = (p: Parsed) => p.toks.map((t, i) => `${key(t)}|${lineStart(p, i) ? 1 : 0}`);
+  const tHunks = breaks === 0 ? hunks : (diffWords(lineKey(old), lineKey(neu)) ?? hunks);
+  const runs = matchedRuns(tHunks, old.toks.length);
   // the last point at or before hunk k's start, and the first at or after its end, where both sides start a line
   const before = (k: number): [number, number] => {
     for (let r = k; r >= 0; r--) for (let o = runs[r].len; o >= 0; o--) if (lineStart(old, runs[r].a + o) && lineStart(neu, runs[r].b + o)) return [runs[r].a + o, runs[r].b + o];
@@ -332,7 +352,7 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
     return [old.toks.length, neu.toks.length];
   };
   const regions: { a0: number; a1: number; b0: number; b1: number }[] = [];
-  hunks.forEach((_, k) => {
+  tHunks.forEach((_, k) => {
     const [a0, b0] = before(k);
     const [a1, b1] = after(k);
     const last = regions[regions.length - 1];
@@ -386,8 +406,10 @@ export function syncText(oldTranscript: string, sequenceMarkdown: string, draft?
       if (h.a0 === a) result.edges.push({ line: p.line + 1, piece: p.text, note: `just before it, the transcript now has: ${show(neu.toks.slice(h.b0, h.b1))} (${neu.toks[h.b0].spk})` });
       if (h.a0 === z) result.edges.push({ line: p.line + 1, piece: p.text, note: `just after it, the transcript now has: ${show(neu.toks.slice(h.b0, h.b1))} (${neu.toks[h.b0].spk})` });
     }
-    if (!overlaps(hunks, a, z) && !overlaps(wordHunks, a, z)) continue; // untouched
     const b0 = map.start(a), b1 = map.end(z);
+    // a paragraph break now inside it (no word changed): it is re-cut, one piece per line
+    const split = b1 > b0 && b1 <= neu.toks.length && neu.toks[b0].line !== neu.toks[b1 - 1].line;
+    if (!overlaps(hunks, a, z) && !overlaps(wordHunks, a, z) && !split) continue; // untouched
     if (b1 <= b0) {
       // every word of it left this spot. Moved a little (a spread reorders a turn)?
       const from = Math.max(0, b0 - NEAR), to = Math.min(neu.toks.length, b0 + NEAR);

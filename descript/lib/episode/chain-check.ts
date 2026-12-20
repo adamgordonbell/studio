@@ -136,11 +136,14 @@ export function followFilesChecked(
   const inStep = new Set(files.comps.filter((c) => compDiffers(before, files, c.name, c.draft) === 0).map((c) => c.name));
   let transcript = files.transcript;
   let comps = files.comps;
-  if (mdAfter !== mdBefore && syncText(files.transcript, mdAfter).differences > 0) {
-    const synced = syncText(files.transcript, mdAfter);
+  // sync writes when the words differ or only the paragraph breaks do (the link itself is words only)
+  const toSync = mdAfter !== mdBefore ? syncText(files.transcript, mdAfter) : undefined;
+  if (toSync && (toSync.differences > 0 || toSync.breaks > 0)) {
+    const synced = toSync;
     const patched = files.comps.map((c) => ({ name: c.name, draft: syncText(files.transcript!, mdAfter, c.draft).draft ?? c.draft }));
     const why: string[] = [];
-    const left = syncText(synced.transcript, mdAfter).differences;
+    const leftAfter = syncText(synced.transcript, mdAfter);
+    const left = leftAfter.differences + leftAfter.breaks;
     if (left > 0) why.push(`sync: the patched transcript would still differ from the sequence in ${left} place(s)`);
     if (legal) {
       for (const c of files.comps) {

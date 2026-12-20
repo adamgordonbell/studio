@@ -42,7 +42,7 @@ beforeAll(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "twins-check-"));
   transcript = path.join(dir, "transcript.md");
   fs.writeFileSync(transcript, sequenceMarkdown(doc, TWIN, {}));
-});
+}, 60_000); // builds the twin document: seconds alone, longer when the full suite shares the machine
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 describe("compositionScope: the twin a composition plays", () => {

@@ -9,9 +9,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
+import { backupProject } from "./fixture-docs.js";
 import { resolveProject } from "../lib/doc-helpers";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { computeMergeContiguousEdits } from "../lib/merge-contiguous-edits";
@@ -22,8 +20,7 @@ import type { ResolvedProject, Tau } from "../lib/types";
 const COMP = "test-merge-marker";
 
 async function load(): Promise<ResolvedProject> {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup")));
-  const project = resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
+  const project = await backupProject("120/120-sequence-small.debackup");
   return applyEdits(project, computeCreateCompositionEdits(project, { compositionName: COMP }).edits);
 }
 

@@ -18,11 +18,8 @@
  *     naming the word, and changes nothing; the same undo with the silence elsewhere goes through.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import JSZip from "jszip";
+import { backupProject } from "./fixture-docs.js";
 import { freshProject } from "./fst-commit-fuzz-util.js";
-import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
@@ -40,11 +37,6 @@ const RULE = "track-speaker-change-break" as const;
  *  text clears that flag so Descript recalculates (doc-helpers invalidateAlignment), and the
  *  undo, which changes clip text too, leaves it cleared. One fixture (116) has it set. */
 const doc = (p: ResolvedProject) => JSON.stringify({ ...p.doc, validity: p.doc.validity && { ...p.doc.validity, isAlignmentValid: undefined } });
-
-async function backup(rel: string): Promise<ResolvedProject> {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures", rel)));
-  return resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
-}
 
 /** The document as any applyEdits call leaves it, before the fix. */
 const settled = (p: ResolvedProject) => applyEdits(p, []);
@@ -93,8 +85,8 @@ function silenceSpecs(p0: ResolvedProject, hit: boolean) {
 
 describe.each([
   ["a project cleaned before the replace fix", async () => freshProject()],
-  ["a Descript-made sequence", () => backup("120/120-full.debackup")],
-  ["a cleaned episode with clip-final breaks", () => backup("116/116.debackup")],
+  ["a Descript-made sequence", () => backupProject("120/120-full.debackup")],
+  ["a cleaned episode with clip-final breaks", () => backupProject("116/116.debackup")],
 ])("strip the speaker-change breaks, then undo: %s", (_name, load) => {
   it("revert's undo gives the whole document back byte for byte, and the self-check says ok; redo is the strip again", async () => {
     const p0 = await load();

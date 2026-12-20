@@ -13,22 +13,16 @@
  *   (d) do nothing the second time.
  */
 import { describe, it, expect } from "vitest";
+import { backupProject } from "./fixture-docs.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import JSZip from "jszip";
 import { freshProject } from "./fst-commit-fuzz-util.js";
-import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { trackSpeakerChangeBreakRule, scanSpeakerChangeBreaks, unbreak } from "../lib/lint/rules/track-speaker-change-break.js";
 import { allRules, liveRules, runLint, collectFixEdits } from "../lib/lint/index.js";
-
-async function backup(rel: string): Promise<ResolvedProject> {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures", rel)));
-  return resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
-}
 
 const check = (p: ResolvedProject) => trackSpeakerChangeBreakRule.check({ doc: p.doc, project: p } as Parameters<typeof trackSpeakerChangeBreakRule.check>[0]);
 const fixOf = (p: ResolvedProject) => trackSpeakerChangeBreakRule.fix!(p, check(p));
@@ -110,11 +104,11 @@ describe("track-speaker-change-break", () => {
   }, 120_000);
 
   it("a Descript-made sequence: the breaks the transcriber put at speaker changes are flagged too, and safe to take off", async () => {
-    holdsTheProperty(await backup("120/120-full.debackup"), { expectFlagged: true });
+    holdsTheProperty(await backupProject("120/120-full.debackup"), { expectFlagged: true });
   }, 120_000);
 
   it("a cut Descript-made project: clip-final breaks are never flagged", async () => {
-    const p0 = await backup("116/116.debackup");
+    const p0 = await backupProject("116/116.debackup");
     const scans = scanSpeakerChangeBreaks(p0);
     expect(scans.reduce((n, s) => n + s.clipFinalBreaks, 0)).toBeGreaterThan(0);
     const { p1 } = holdsTheProperty(p0, { expectFlagged: true });

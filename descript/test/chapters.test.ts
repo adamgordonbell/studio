@@ -7,11 +7,11 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { backupProject } from "./fixture-docs.js";
 import { execFileSync } from "child_process";
 import { mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import JSZip from "jszip";
 import { resolveProject } from "../lib/doc-helpers";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { applyEdits } from "../lib/store/apply-edits";
@@ -24,8 +24,7 @@ const COMP = "test-chapters";
 
 /** The reference episode's sequence as one composition, cut into four pieces at word starts, a marker on three. */
 async function projectWithMarkers(): Promise<{ project: ResolvedProject; cuts: number[]; total: number }> {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup")));
-  let p = resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
+  let p = await backupProject("120/120-sequence-small.debackup");
   p = applyEdits(p, computeCreateCompositionEdits(p, { compositionName: COMP }).edits);
   const comp = () => p.compositions.find((c) => c.composition.name === COMP)!;
   const whole = comp().taus.find((t) => t.audioSegment?.mediaRefId)!;

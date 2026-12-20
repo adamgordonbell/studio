@@ -4,16 +4,11 @@
  * the recordings must too — the same doc, as rebuildSequenceFromTracks' plainTrackInputs reads.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
+import { backupDoc } from "./fixture-docs.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument } from "../lib/types.js";
 
-async function loadDoc(): Promise<DescriptDocument> {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup")));
-  return JSON.parse(await zip.file("document.json")!.async("string"));
-}
+const loadDoc = (): Promise<DescriptDocument> => backupDoc("120/120-sequence-small.debackup");
 
 /** Make the stored combined text unpairable, so the sequence's words are derived from its tracks. */
 function breakCombinedText(doc: DescriptDocument): void {

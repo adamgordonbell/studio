@@ -17,10 +17,9 @@
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
+import { backupProject } from "./fixture-docs.js";
 import { readFileSync } from "fs";
 import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { applyEdits, musicLayerSceneId } from "../lib/store/apply-edits.js";
 import { lintForSave } from "../lib/lint/index.js";
@@ -403,8 +402,7 @@ describe("compiled score through planBeds/applyBedsPlan (fixture 120)", () => {
   let base: ResolvedProject;
 
   beforeAll(async () => {
-    const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures/120/120-sequence.debackup")));
-    const p = resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
+    const p = await backupProject("120/120-sequence.debackup");
     base = applyEdits(p, computeCreateCompositionEdits(p, { compositionName: COMP }).edits);
   });
 

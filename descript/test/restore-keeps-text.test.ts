@@ -10,19 +10,13 @@
 
 import { asSeq } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
+import { backupProject } from "./fixture-docs.js";
 import { buildFstEdits } from "../lib/fst/edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { ResolvedProject } from "../lib/types";
 
-async function load(): Promise<ResolvedProject> {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures/120/120-full.debackup")));
-  return resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
-}
+const load = (): Promise<ResolvedProject> => backupProject("120/120-full.debackup");
 const drift = (p: ResolvedProject): string[] => {
   const r = validateDocumentDeep(p.doc) as unknown as { errors?: string[] } | string[];
   return (Array.isArray(r) ? r : r.errors ?? []).filter((e) => /drift/.test(e));

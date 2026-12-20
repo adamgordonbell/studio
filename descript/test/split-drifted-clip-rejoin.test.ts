@@ -5,9 +5,7 @@
  * re-joining the pieces (rejoinRestoredEdits, texts end to end) kept it for good.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
+import { backupDoc } from "./fixture-docs.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { rejoinRestoredEdits } from "../lib/fst/revert.js";
@@ -15,8 +13,7 @@ import type { ResolvedProject, Tau } from "../lib/types.js";
 import { asRef } from "../lib/clock-types.js";
 
 async function driftedClip(): Promise<{ p: ResolvedProject; tau: Tau; splitAt: number }> {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup")));
-  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
+  const doc = await backupDoc("120/120-sequence-small.debackup");
   const p0 = resolveProject(doc);
   const tr = p0.tracks[0];
   // The clip opening "Oh, oh. It's probably a story that doesn't make any sense, um, these days…":

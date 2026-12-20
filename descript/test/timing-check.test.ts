@@ -17,16 +17,14 @@
  * breaks it is not kept.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { backupProject } from "./fixture-docs.js";
 import { join } from "node:path";
-import JSZip from "jszip";
 import { start, specs, silence, tick } from "./fix-run-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { checkTiming, declaredShifts, describeTiming, trackWordPlacements, type TimeShift } from "../lib/fst/timing-check.js";
 import { runFixes } from "../lib/fst/fix-run.js";
-import { resolveProject } from "../lib/doc-helpers.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { computeSpreadEdits } from "../lib/spread-edits.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
@@ -126,8 +124,7 @@ describe("edits broken on purpose fail it", () => {
 
 const NO_LABELS = join(__dirname, "fixtures/120/no-labels");
 async function spread() {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup")));
-  const base = resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
+  const base = await backupProject("120/120-sequence-small.debackup");
   const p0 = applyEdits(base, computeCreateCompositionEdits(base, { compositionName: "timing" }).edits);
   const meta = p0.tracks.map((t, i) => trackMeta(p0, t, i)!);
   // the first overlap of the two tracks' words, over 0.2 s

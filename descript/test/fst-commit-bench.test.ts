@@ -23,6 +23,7 @@
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
+import { tick } from "./tick.js";
 import * as jsondiffpatch from "jsondiffpatch/with-text-diffs";
 import { diff as fstDiff } from "../lib/transport/fst-differ.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -54,7 +55,7 @@ async function measure(op: "trim" | "cut" | "redact"): Promise<OpStat> {
   const newT: number[] = [];
   let n = 0;
   for (let i = 0; n < SAMPLES && i < 400; i++) {
-    if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0)); // yield to vitest heartbeat
+    if (i % 4 === 0) await tick(); // let vitest's RPC through (tick.ts)
     const project = freshProject();
     const e = randomFstEdit(project, rng, op) as FstEdit | null;
     if (!e) continue;

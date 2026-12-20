@@ -18,6 +18,7 @@
  * the editor's (`computeEditorRevert`, one row at a time, newest first).
  */
 import { describe, it, expect, afterAll } from "vitest";
+import { tick } from "./tick.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -104,7 +105,7 @@ let measured: Measured | null = null;
 /** Measured once, shared by the cases. */
 async function applyAndUndo(): Promise<Measured> {
   if (measured) return measured;
-  await new Promise((r) => setTimeout(r, 0));
+  await tick();
   const p0 = withClipFields();
   const { name, spans } = fillerLikeCuts(p0);
   const { edits } = buildCompCutBatchEdits(p0, name, spans);
@@ -118,7 +119,7 @@ async function applyAndUndo(): Promise<Measured> {
   const anchors = (p: ResolvedProject) => JSON.stringify(p.compositions[0].composition.timeline.noAudioTrack?.components.map((c) => c.tauAnchor));
   expect(JSON.stringify(p1.compositions[0].composition)).not.toContain(EFFECT_ID);
   expect(anchors(p1)).not.toBe(anchors(p0));
-  await new Promise((r) => setTimeout(r, 0));
+  await tick();
 
   // the command line's undo
   const r = undoRows(p1, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
@@ -211,7 +212,7 @@ describe("remove-fillers (a composition cut) then undo", () => {
     expect(comps(p1)).not.toEqual(comps(p0));
     const t = checkTiming(p0, p1, { rows });
     expect(t.violations, describeTiming(t)).toEqual([]);
-    await new Promise((r) => setTimeout(r, 0));
+    await tick();
     const r = undoRows(p1, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
     expect(r.refused.map((x) => x.why)).toEqual([]);
     expect(comps(r.project)).toStrictEqual(comps(p0));

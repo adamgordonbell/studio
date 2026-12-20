@@ -14,6 +14,7 @@
  *     says ok.
  */
 import { describe, it, expect } from "vitest";
+import { tick } from "./tick.js";
 import { freshProject, mulberry32 } from "./fst-commit-fuzz-util.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
@@ -61,9 +62,10 @@ function pieces(p: ResolvedProject, edits: Edit[]) {
   return { off, worst };
 }
 
-function editorUndo(p1: ResolvedProject, rows: ActionEntry[]): ResolvedProject {
+async function editorUndo(p1: ResolvedProject, rows: ActionEntry[]): Promise<ResolvedProject> {
   let p = p1;
   for (const row of [...rows].reverse()) {
+    await tick();
     const plan = computeEditorRevert(p, row, rows);
     if (!plan.ok) throw new Error(plan.reason);
     p = applyEdits(p, plan.edits, { share: true });
@@ -72,26 +74,28 @@ function editorUndo(p1: ResolvedProject, rows: ActionEntry[]): ResolvedProject {
 }
 
 /** Silence, check, undo both ways, check. */
-function roundTrip(p0: ResolvedProject, edits: Edit[], op: string) {
+async function roundTrip(p0: ResolvedProject, edits: Edit[], op: string) {
+  await tick();
   const p1 = applyEdits(p0, edits);
   const rows = stampRun(manualEntriesForEdits(p0, edits, { op }), p0);
   const timing = checkTiming(p0, p1, { rows });
   expect(timing.ok, describeTiming(timing)).toBe(true);
   expect(timing.checked).toBeGreaterThan(0);
 
+  await tick();
   const u = undoRows(p1, rows, { live: new Set(rows.map((r) => r.id)), log: rows });
   expect(u.refused.map((r) => r.why)).toEqual([]);
   expect(clips(u.project)).toStrictEqual(clips(p0));
   expect(seqText(u.project)).toBe(seqText(p0));
   expect(selfCheckRun(u.project, [...rows, ...u.done.map((d) => d.entry)], rows[0].runStamp!.id).status).toBe("ok");
-  expect(clips(editorUndo(p1, rows))).toStrictEqual(clips(p0));
+  expect(clips(await editorUndo(p1, rows))).toStrictEqual(clips(p0));
 }
 
 describe("track silences off the grid: laid where asked, undone exactly", () => {
   const raw = freshProject();
   const p0 = applyEdits(raw, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: raw.sequences[0].mediaRef.id, full: true } as Edit]);
 
-  it("batch silences (silence-fillers, redact-bleeds) at random off-grid spans", () => {
+  it("batch silences (silence-fillers, redact-bleeds) at random off-grid spans", async () => {
     let batches = 0, off = 0;
     for (let seed = 1; seed <= 5; seed++) {
       const { edits } = buildTrackRedactBatchEdits(p0, randomSpans(p0, mulberry32(seed * 7919), 6));
@@ -100,13 +104,13 @@ describe("track silences off the grid: laid where asked, undone exactly", () => 
       const pc = pieces(p0, edits);
       expect(pc.worst, "pieces sum to the clip they replace").toBeLessThan(1e-9);
       off += pc.off;
-      roundTrip(p0, edits, seed % 2 ? "silence-fillers" : "redact-bleeds");
+      await roundTrip(p0, edits, seed % 2 ? "silence-fillers" : "redact-bleeds");
     }
     expect(batches).toBeGreaterThanOrEqual(4);
     expect(off, "pieces off the 0.1 s grid").toBeGreaterThan(batches);
   }, 240_000);
 
-  it("the editor's one-clip redact at random off-grid spans", () => {
+  it("the editor's one-clip redact at random off-grid spans", async () => {
     let ran = 0;
     for (let seed = 101; seed <= 104; seed++) {
       const [sp] = randomSpans(p0, mulberry32(seed), 1);
@@ -115,7 +119,7 @@ describe("track silences off the grid: laid where asked, undone exactly", () => 
       const pc = pieces(p0, edits);
       expect(pc.worst, "pieces sum to the clip they replace").toBeLessThan(1e-9);
       expect(pc.off).toBeGreaterThan(0);
-      roundTrip(p0, edits, "redact");
+      await roundTrip(p0, edits, "redact");
       ran++;
     }
     expect(ran).toBeGreaterThanOrEqual(3);

@@ -18,11 +18,8 @@
  * `alignmentSource` entries far from the edit, and drop the restored word's flags.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers.js";
+import { backupProject } from "./fixture-docs.js";
+import { freshProject } from "./fst-commit-fuzz-util.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -32,12 +29,9 @@ import { formattedWordsForTrack, remapToSequenceTime } from "../lib/resolve-form
 import type { DescriptDocument, ResolvedProject, Tau } from "../lib/types.js";
 import type { TrackRefId } from "../lib/id-types.js";
 
-const FIX = join(__dirname, "fixtures");
 async function load(name: string): Promise<ResolvedProject> {
-  if (name === "ui-edit") return resolveProject(JSON.parse(gunzipSync(readFileSync(join(FIX, "ui-edit/document.json.gz"))).toString("utf-8")));
-  const rel = name === "120-full" ? "120/120-full.debackup" : `${name}/${name}.debackup`;
-  const zip = await JSZip.loadAsync(readFileSync(join(FIX, rel)));
-  return resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
+  if (name === "ui-edit") return freshProject();
+  return backupProject(name === "120-full" ? "120/120-full.debackup" : `${name}/${name}.debackup`);
 }
 
 /** The document as JSON, without `validity` (see the header). */
@@ -88,7 +82,8 @@ function pickWord(p: ResolvedProject) {
 
 const FIXTURES = ["112", "116", "ui-edit", "120-full"];
 
-describe.each(FIXTURES)("one track silence on %s, no full rebuild first", (name) => {
+// whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
+describe.each(FIXTURES)("one track silence on %s, no full rebuild first", { timeout: 90_000 }, (name) => {
   let run: Awaited<ReturnType<typeof setup>> | undefined;
   async function setup() {
     const p0 = applyEdits(await load(name), []); // any apply settles the composition's card boundary

@@ -235,7 +235,8 @@ describe("redo round-trip — revert of revert (plan criterion 2)", () => {
  * The open question was redo: a `revert:spread` row carries no SpreadRecord of its own
  * (spreadRec is stamped only on the spread path), so its inverse has to come from lanes.
  */
-describe("spread — revert and redo (plan item 7)", () => {
+// whole-document work on the larger fixtures: 10-25 s alone, past 30 s under full-suite load
+describe("spread — revert and redo (plan item 7)", { timeout: 90_000 }, () => {
   installUuidMock();
 
   const applySpread = (p0: ResolvedProject) => {

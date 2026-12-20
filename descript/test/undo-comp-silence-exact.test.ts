@@ -8,6 +8,7 @@
  * the bit, text and fields), and the tracks and the stored sequence text are untouched.
  */
 import { describe, it, expect, vi } from "vitest";
+import { tick } from "./tick.js";
 import { scenario } from "./stored-breaks-fixture.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -60,7 +61,7 @@ async function applyAndUndo(): Promise<Measured> {
   });
   expect(passes).toBeGreaterThan(0);
   expect(comps(p1)).not.toEqual(comps(p0));
-  await new Promise((r) => setTimeout(r, 0));
+  await tick();
 
   const r = undoRows(p1, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
   expect(r.refused.map((x) => x.why)).toEqual([]);

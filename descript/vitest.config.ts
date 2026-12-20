@@ -28,6 +28,9 @@ export default defineConfig({
     // they queue for CPU and a different few timed out each run (5 failures one run, 15 the next).
     // 30s ends the noise; a test that is genuinely slow still fails. docs/fst-offline-plan.md.
     testTimeout: 30_000,
+    // a turn of the event loop between tests, so vitest's progress RPC is answered
+    // (test/setup/yield-between-tests.ts)
+    setupFiles: ["test/setup/yield-between-tests.ts"],
     exclude: [
       ...configDefaults.exclude,
       ...(process.env.RUN_EVALS ? [] : EVAL_TESTS),

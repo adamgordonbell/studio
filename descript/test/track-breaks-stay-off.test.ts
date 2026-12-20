@@ -20,11 +20,9 @@
  * own track, and short untranscribed sounds on each track while the other speaker talks.
  */
 import { describe, it, expect, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import JSZip from "jszip";
+import { backupProject } from "./fixture-docs.js";
+import { tick } from "./tick.js";
 import { freshProject } from "./fst-commit-fuzz-util.js";
-import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -43,11 +41,6 @@ const { manualEntriesForEdits } = await import("../lib/fst/record-edit.js");
 const { undoRows } = await import("../lib/fst/undo-rows.js");
 const { allRules, runLint, planFixRuns } = await import("../lib/lint/index.js");
 const { trackSpeakerChangeBreakRule, scanSpeakerChangeBreaks } = await import("../lib/lint/rules/track-speaker-change-break.js");
-
-async function backup(rel: string): Promise<ResolvedProject> {
-  const zip = await JSZip.loadAsync(readFileSync(join(__dirname, "fixtures", rel)));
-  return resolveProject(JSON.parse(await zip.file("document.json")!.async("string")));
-}
 
 const flagged = (p: ResolvedProject) => scanSpeakerChangeBreaks(p).reduce((n, s) => n + s.flagged.length, 0);
 
@@ -78,10 +71,11 @@ function noBreakBack(before: ResolvedProject, after: ResolvedProject, what: stri
 }
 
 /** Apply, check, undo the way `descript revert` does, check. */
-function andUndo(p: ResolvedProject, edits: Edit[], op: string) {
+async function andUndo(p: ResolvedProject, edits: Edit[], op: string) {
   expect(edits.length).toBeGreaterThan(0);
   const after = applyEdits(p, edits, { share: true });
   noBreakBack(p, after, op);
+  await tick();
   const rows: ActionEntry[] = manualEntriesForEdits(p, edits, { op });
   const u = undoRows(after, rows, { live: new Set(rows.map((r) => r.id)), log: rows });
   expect(u.refused.map((r) => r.why)).toEqual([]);
@@ -112,13 +106,18 @@ function synthEnergy(p: ResolvedProject) {
 
 describe.each([
   ["a project cleaned before the replace fix", async () => freshProject()],
-  ["a Descript-made sequence", () => backup("120/120-full.debackup")],
-  ["a cleaned episode with clip-final breaks", () => backup("116/116.debackup")],
+  ["a Descript-made sequence", () => backupProject("120/120-full.debackup")],
+  ["a cleaned episode with clip-final breaks", () => backupProject("116/116.debackup")],
 ])("after the strip, no speaker-change break comes back: %s", (_name, load) => {
+  // the strip, done once and shared: every case starts from it and none changes it
+  let stripped: Promise<ResolvedProject> | undefined;
+  const start = () => (stripped ??= load().then(strip));
+
   it("putting the transcript back (distributeToTracks, seqWordToTrack)", async () => {
-    const p1 = strip(await load());
+    const p1 = await start();
     let putBack = 0;
     for (const seq of p1.sequences.filter((s) => s.tracks.length >= 2)) {
+      await tick();
       const md = renderFormattedWords(seq.formattedWords);
       expect(md.split("\n").length).toBeGreaterThan(10); // the text put back has its speaker-change breaks
       const lift = liftCleanToSTT(seq.formattedWords, md);
@@ -131,21 +130,21 @@ describe.each([
       putBack++;
     }
     expect(putBack).toBeGreaterThan(0);
-  }, 180_000);
+  }, 120_000);
 
   it("the redact batch builder (silence-fillers, redact-bleeds), and its undo", async () => {
-    const p1 = strip(await load());
+    const p1 = await start();
     const specs = p1.tracks.flatMap((t) =>
       t.formattedWords.filter((_, i) => i % 120 === 9).map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime })),
     );
-    andUndo(p1, buildTrackRedactBatchEdits(p1, specs).edits, "silence-fillers");
-  }, 180_000);
+    await andUndo(p1, buildTrackRedactBatchEdits(p1, specs).edits, "silence-fillers");
+  }, 120_000);
 
   it("remove-continuers (its own builder), and its undo", async () => {
-    const p1 = strip(await load());
+    const p1 = await start();
     ENERGY = synthEnergy(p1);
     const { edits, continuers } = await computeContinuerEdits(p1, async () => "");
     expect(continuers.length).toBeGreaterThan(0);
-    andUndo(p1, edits, "remove-continuers");
-  }, 180_000);
+    await andUndo(p1, edits, "remove-continuers");
+  }, 120_000);
 });

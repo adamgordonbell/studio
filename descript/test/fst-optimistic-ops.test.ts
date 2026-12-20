@@ -31,6 +31,7 @@
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
+import { tick } from "./tick.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits } from "../lib/fst/edits.js";
 import { hashDocAsync } from "../lib/hash-doc.js";
@@ -57,10 +58,11 @@ describe("optimistic-eligible ops — share path === clone path", () => {
   for (const op of OPS) {
     // 60s: each iteration resolves the full ep122 fixture (~180ms) several times over, which
     // overruns the 5s default once the suite runs these alongside the other fixture-heavy files.
-    it(`${op}: share doc is byte-identical to clone doc, base untouched`, { timeout: 60_000 }, () => {
+    it(`${op}: share doc is byte-identical to clone doc, base untouched`, { timeout: 60_000 }, async () => {
       const rng = mulberry32(0xC0FFEE + op.length);
       let ran = 0;
       for (let i = 0; i < 12; i++) {
+        await tick();
         const project = freshProject();
         const e = randomFstEdit(project, rng, op) as FstEdit | null;
         if (!e) continue;
@@ -86,6 +88,7 @@ describe("optimistic-eligible ops — share path === clone path", () => {
       const rng = mulberry32(0xBEEF + op.length);
       let ran = 0;
       for (let i = 0; i < 8; i++) {
+        await tick();
         const a = freshProject();
         const e = randomFstEdit(a, rng, op) as FstEdit | null;
         if (!e) continue;
@@ -131,6 +134,7 @@ describe("undo — the shipped revert plan applies identically on both paths", (
       let ran = 0;
       let joined = 0;
       for (let i = 0; i < 8; i++) {
+        await tick();
         const p0 = freshProject();
         const e = randomFstEdit(p0, rng, op) as FstEdit | null;
         if (!e) continue;

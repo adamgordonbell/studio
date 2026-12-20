@@ -9,6 +9,7 @@
  * which the preview shows folded into the silence.
  */
 import { describe, it, expect } from "vitest";
+import { tick } from "./tick.js";
 import { freshProject, mulberry32 } from "./fst-commit-fuzz-util.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { previewTrackSilence, trackSilenceEdits, type TrackSilenceGesture } from "../lib/fst/silence-preview.js";
@@ -65,12 +66,13 @@ function audioClips(p: ResolvedProject, ref: string): { s: number; e: number }[]
 
 describe("the lane's silence preview is the range the edit applies", () => {
   for (const op of ["silence-range", "redact"] as const) {
-    it(`${op}: previewed spans === the spacers the applied edit added`, () => {
+    it(`${op}: previewed spans === the spacers the applied edit added`, async () => {
       const p = freshProject();
       const rng = mulberry32(op === "redact" ? 0x51e : 0x5e1);
       let ran = 0;
       let exact = 0;
       for (let i = 0; i < 40 && ran < 12; i++) {
+        await tick();
         const track = p.tracks[Math.floor(rng() * p.tracks.length)];
         const ref = track.mediaRef.id as TrackRefId;
         const clips = audioClips(p, ref);

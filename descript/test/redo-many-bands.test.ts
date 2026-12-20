@@ -15,6 +15,7 @@
  * bit. Silences are laid where asked (no grid), so their edges are arbitrary floats.
  */
 import { describe, it, expect } from "vitest";
+import { tick } from "./tick.js";
 import { freshProject, mulberry32 } from "./fst-commit-fuzz-util.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
@@ -56,24 +57,27 @@ describe("a silence with many bands: undo, redo, undo", () => {
     return run;
   };
 
-  it("command line: undo, redo and undo again give each state back exactly", () => {
+  it("command line: undo, redo and undo again give each state back exactly", async () => {
     const { p0, p1, rows } = setup();
     const u1 = undo(p1, rows, rows);
     expect(layers(u1.project)).toStrictEqual(layers(p0));
     const log1 = [...rows, ...u1.entries];
+    await tick();
     const redo = undo(u1.project, u1.entries, log1);
     expect(layers(redo.project)).toStrictEqual(layers(p1));
     const log2 = [...log1, ...redo.entries];
+    await tick();
     const u2 = undo(redo.project, redo.entries, log2);
     expect(layers(u2.project)).toStrictEqual(layers(p0));
   }, 240_000);
 
-  it("the editor's redo of each reverting row: the silence again", () => {
+  it("the editor's redo of each reverting row: the silence again", async () => {
     const { p1, rows } = setup();
     const u1 = undo(p1, rows, rows);
     const log1 = [...rows, ...u1.entries];
     let q = u1.project;
     for (const row of [...u1.entries].reverse()) {
+      await tick();
       const plan = computeEditorRevert(q, row, log1);
       if (!plan.ok) throw new Error(plan.reason);
       q = applyEdits(q, plan.edits);
@@ -81,10 +85,11 @@ describe("a silence with many bands: undo, redo, undo", () => {
     expect(layers(q)).toStrictEqual(layers(p1));
   }, 240_000);
 
-  it("random off-grid edges, several seeds: undo then redo is the silence to the bit", () => {
+  it("random off-grid edges, several seeds: undo then redo is the silence to the bit", async () => {
     const raw = freshProject();
     const p0 = applyEdits(raw, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: raw.sequences[0].mediaRef.id, full: true }]);
     for (let seed = 1; seed <= 4; seed++) {
+      await tick();
       // seed 1 lays a cut whose read-back start and end were each a few ulps off before the fix
       const rnd = mulberry32(seed * 31);
       const specs = p0.tracks.flatMap((t) =>
@@ -94,6 +99,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
       const rows = manualEntriesForEdits(p0, edits, { op: "silence-fillers" });
       const p1 = applyEdits(p0, edits);
       const u1 = undo(p1, rows, rows);
+      await tick();
       const redo = undo(u1.project, u1.entries, [...rows, ...u1.entries]);
       expect(layers(redo.project).clips, `seed ${seed}`).toStrictEqual(layers(p1).clips);
     }

@@ -35,6 +35,7 @@
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
+import { tick } from "./tick.js";
 import * as jsondiffpatch from "jsondiffpatch/with-text-diffs";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, type FstEdit } from "../lib/fst/edits.js";
@@ -78,9 +79,7 @@ describe(`FST commit equivalence — share path === clone path (${N} seeded edit
     let applied = 0;
 
     for (let i = 0; applied < N && i < N * 4; i++) {
-      // Yield to the event loop periodically so vitest's worker RPC heartbeat
-      // (onTaskUpdate) can fire — a long synchronous fuzz otherwise trips it.
-      if (i % 8 === 0) await new Promise((r) => setTimeout(r, 0));
+      if (i % 8 === 0) await tick(); // a long synchronous fuzz otherwise trips vitest's RPC (tick.ts)
       const project = freshProject();
       const e = randomFstEdit(project, rng);
       if (!e) continue;
@@ -136,7 +135,7 @@ describe(`FST commit equivalence — share path === clone path (${N} seeded edit
     for (const op of ["trim", "cut", "redact"] as const) {
       let done = 0;
       for (let i = 0; done < 3 && i < 200; i++) {
-        if (i % 8 === 0) await new Promise((r) => setTimeout(r, 0));
+        if (i % 8 === 0) await tick();
         const project = freshProject();
         const e = randomFstEdit(project, rng, op) as FstEdit | null;
         if (!e) continue;

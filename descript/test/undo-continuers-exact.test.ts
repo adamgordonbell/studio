@@ -24,6 +24,7 @@
  * and of the undo both reach the break.
  */
 import { describe, it, expect, vi } from "vitest";
+import { tick } from "./tick.js";
 import { scenario, fullRebuild } from "./stored-breaks-fixture.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -82,12 +83,12 @@ function quietMoments(p: ResolvedProject, speaker: number, other: number, near: 
   return out;
 }
 
-/** Apply then undo, measured once and shared by the cases. */
-let measured: { p0: ResolvedProject; p1: ResolvedProject; rows: Row[]; p2: ResolvedProject; runOk: string; old: ResolvedProject; oldOk: string; editor: ResolvedProject } | null = null;
-async function applyAndUndo() {
-  if (measured) return measured;
+/** The continuers removed: measured once and shared by the cases, as is each undo below. */
+let applied: Promise<{ p0: ResolvedProject; p1: ResolvedProject; rows: Row[] }> | undefined;
+const apply = () => (applied ??= (async () => {
   const { p0, ti, spec } = scenario();
   expect(seqText(p0)).not.toBe(seqText(fullRebuild(p0)));
+  await tick();
   const me = p0.tracks[ti].mediaRef.id;
   const other = p0.tracks.find((_, i) => i !== ti)!.mediaRef.id;
   // the fixture's word (spec: two on from the break) alone on its track, under the other's floor
@@ -103,27 +104,32 @@ async function applyAndUndo() {
   const { edits, continuers } = await computeContinuerEdits(p0, async () => "");
   expect(continuers.some((c) => c.mediaRefId === me && c.startTime <= x[0] && c.endTime >= x[1])).toBe(true);
   expect(continuers.filter((c) => c.mediaRefId === other).length).toBeGreaterThan(1);
+  await tick();
   const p1 = applyEdits(p0, edits, { share: true });
   expect(trackClips(p1)).not.toEqual(trackClips(p0));
   expect(seqText(p1)).not.toBe(seqText(p0)); // the words left the combined text, beside the break
-
   const rows = stampRun(manualEntriesForEdits(p0, edits, { op: "remove-continuers" }), p0);
+  expect(rows.some((r) => r.applied?.some((l) => l.storedTrailing?.length))).toBe(true);
+  return { p0, p1, rows };
+})());
+
+/** Undo `rows` the way `descript revert` does, then the run's self-check. */
+async function cliUndo(rows: Row[]) {
+  const { p1 } = await apply();
+  await tick();
   const u = undoRows(p1, rows, { live: new Set(rows.map((r) => r.id)), log: rows });
   expect(u.refused.map((r) => r.why)).toEqual([]);
   const check = selfCheckRun(u.project, [...rows, ...u.done.map((d) => d.entry)], rows[0].runStamp!.id);
-  expect(rows.some((r) => r.applied?.some((l) => l.storedTrailing?.length))).toBe(true);
-  // the same rows as recorded before the stored trailing was
-  const oldRows = rows.map((r) => ({ ...r, applied: r.applied?.map(({ storedTrailing: _s, ...l }) => l) }));
-  const o = undoRows(p1, oldRows, { live: new Set(rows.map((r) => r.id)), log: oldRows });
-  const oldCheck = selfCheckRun(o.project, [...oldRows, ...o.done.map((d) => d.entry)], rows[0].runStamp!.id);
-  measured = { p0, p1, rows, p2: u.project, runOk: check.status, old: o.project, oldOk: oldCheck.status, editor: editorUndo(p1, rows) };
-  return measured;
+  return { project: u.project, status: check.status };
 }
+let undone: ReturnType<typeof cliUndo> | undefined;
+const undo = async () => (undone ??= cliUndo((await apply()).rows));
 
 /** The editor's undo: one row at a time, newest first, each plan applied whole. */
-function editorUndo(p1: ResolvedProject, rows: Row[]) {
+async function editorUndo(p1: ResolvedProject, rows: Row[]) {
   let p = p1;
   for (const row of [...rows].reverse()) {
+    await tick();
     const plan = computeEditorRevert(p, row, rows);
     if (!plan.ok) throw new Error(plan.reason);
     p = applyEdits(p, plan.edits, { share: true });
@@ -133,38 +139,43 @@ function editorUndo(p1: ResolvedProject, rows: Row[]) {
 
 describe("remove-continuers (its own builder) then undo, on a project whose stored text lacks a track's break", () => {
   it("while applied, every kept track word plays where it did, and the words gone are the ones its rows name", async () => {
-    const { p0, p1, rows } = await applyAndUndo();
+    const { p0, p1, rows } = await apply();
     const t = checkTiming(p0, p1, { rows });
     expect(t.violations, describeTiming(t)).toEqual([]);
     expect(t.checked).toBeGreaterThan(1000);
-  }, 180_000);
+  }, 120_000);
 
   it("the track clips come back to the bit, and every composition's text byte for byte", async () => {
-    const { p0, p2 } = await applyAndUndo();
+    const { p0 } = await apply();
+    const { project: p2 } = await undo();
     expect(trackClips(p2)).toStrictEqual(trackClips(p0));
     expect(storedComps(p2)).toStrictEqual(storedComps(p0));
-  }, 180_000);
+  }, 120_000);
 
   it("the stored sequence text comes back byte for byte, and the self-check says ok", async () => {
-    const { p0, p2, runOk } = await applyAndUndo();
+    const { p0 } = await apply();
+    const { project: p2, status } = await undo();
     expect(storedSeq(p2)).toStrictEqual(storedSeq(p0));
-    expect(runOk).toBe("ok");
-  }, 180_000);
+    expect(status).toBe("ok");
+  }, 120_000);
 
   it("the editor's undo: track clips, stored sequence text and every composition's text as they were", async () => {
-    const { p0, editor } = await applyAndUndo();
+    const { p0, p1, rows } = await apply();
+    const editor = await editorUndo(p1, rows);
     expect(trackClips(editor)).toStrictEqual(trackClips(p0));
     expect(storedSeq(editor)).toStrictEqual(storedSeq(p0));
     expect(storedComps(editor)).toStrictEqual(storedComps(p0));
   }, 180_000);
 
   it("rows recorded before the stored trailing: one paragraph break more, at the restored word, and the self-check says so", async () => {
-    const { p0, old, oldOk } = await applyAndUndo();
+    const { p0, rows } = await apply();
+    // the same rows as recorded before the stored trailing was
+    const { project: old, status } = await cliUndo(rows.map((r) => ({ ...r, applied: r.applied?.map(({ storedTrailing: _s, ...l }) => l) })));
     const [a, b] = [(storedSeq(p0) ?? []).join(""), (storedSeq(old) ?? []).join("")];
     expect(b.split("\n").length).toBe(a.split("\n").length + 1);
     expect(b.replace("talking\nabout", "talking about")).toBe(a);
-    expect(oldOk).toBe("mismatch");
-  }, 180_000);
+    expect(status).toBe("mismatch");
+  }, 120_000);
 });
 
 describe("the same through the redact batch builder (silence-fillers, redact-bleeds)", () => {
@@ -190,17 +201,17 @@ describe("the same through the redact batch builder (silence-fillers, redact-ble
     const { p0, p1, rows } = silenced();
     const t = checkTiming(p0, p1, { rows });
     expect(t.violations, describeTiming(t)).toEqual([]);
-  }, 180_000);
+  }, 60_000);
 
   it("silence the break word itself, then undo: every layer byte for byte", () => {
     const { p0, p1, rows } = silenced();
     expect(layers(undo(p1, rows, rows).project)).toStrictEqual(layers(p0));
-  }, 180_000);
+  }, 60_000);
 
-  it("the editor's undo: the same", () => {
+  it("the editor's undo: the same", async () => {
     const { p0, p1, rows } = silenced();
-    expect(layers(editorUndo(p1, rows))).toStrictEqual(layers(p0));
-  }, 180_000);
+    expect(layers(await editorUndo(p1, rows))).toStrictEqual(layers(p0));
+  }, 60_000);
 
   it("redo after undo is the silence again; undo → redo → undo is the document as it was", () => {
     const { p0, p1, rows } = silenced();
@@ -211,5 +222,5 @@ describe("the same through the redact batch builder (silence-fillers, redact-ble
     const log2 = [...log1, ...redo.entries];
     const u2 = undo(redo.project, redo.entries, log2);
     expect(layers(u2.project)).toStrictEqual(layers(p0));
-  }, 180_000);
+  }, 60_000);
 });

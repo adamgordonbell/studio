@@ -142,6 +142,19 @@ function wordRow(labels: Label[], s0: number, per: number, cols: number): string
   return row.join("").trimEnd();
 }
 
+/** What the tiler called each column of a track: w a word, n noise (voiced but not a word:
+ *  a laugh, a breath, a knock), · silence, blank where it has no label. */
+function kindRow(labels: Label[], s0: number, per: number, cols: number): string {
+  const row = Array<string>(cols).fill(" ");
+  const glyph: Record<string, string> = { word: "w", noise: "n", silence: "·" };
+  for (let c = 0; c < cols; c++) {
+    const t = s0 + (c + 0.5) * per;
+    const l = labels.find((x) => x.start <= t && t < x.end);
+    if (l) row[c] = glyph[l.kind] ?? "?";
+  }
+  return row.join("").trimEnd();
+}
+
 const dbOf = (v: number) => (v > 0 ? `${(20 * Math.log10(v)).toFixed(0)} dB` : "silent");
 
 async function show(r: Row & { id: string }, comp: string, pad: number): Promise<void> {
@@ -188,12 +201,13 @@ async function show(r: Row & { id: string }, comp: string, pad: number): Promise
     if (c + lab.length < cols && axis.slice(c, c + lab.length + 1).every((x) => x === " ")) for (let j = 0; j < lab.length; j++) axis[c + j] = lab[j];
   }
   const head = (s: string) => s.padEnd(13);
-  console.log(`\nTimeline (1 column = ${per * 1000} ms, sequence time)`);
+  console.log(`\nTimeline (1 column = ${per * 1000} ms, sequence time; tiler: w word, n noise, · silence)`);
   console.log(head("") + axis.join("").trimEnd());
   console.log(head("  span") + mark.join("").trimEnd());
   for (const t of tracks) {
     console.log(head(`  ${t.name} words`) + wordRow(t.labels, s0, per, cols));
     console.log(head(`  ${"".padEnd(t.name.length)} level`) + t.level.map(block).join(""));
+    console.log(head(`  ${"".padEnd(t.name.length)} tiler`) + kindRow(t.labels, s0, per, cols));
   }
 
   // numbers inside the overlap
@@ -203,7 +217,8 @@ async function show(r: Row & { id: string }, comp: string, pad: number): Promise
     const rms = lv.length ? Math.sqrt(lv.reduce((x, v) => x + v * v, 0) / lv.length) : 0;
     const ws = t.labels.filter((l) => l.kind === "word" && l.w && l.start < r.srcEnd! && l.end > r.srcStart!).map((l) => l.w);
     const pause = t.labels.filter((l) => l.kind === "silence" && l.end - l.start >= 0.25).map((l) => `${formatTime(l.start)} (${(l.end - l.start).toFixed(2)} s)`);
-    console.log(`  ${t.name.padEnd(6)} ${dbOf(rms).padStart(7)}  ${ws.length} word(s)${ws.length ? `: ${ws.join(" ")}` : ""}${pause.length ? `   pauses in view: ${pause.slice(0, 4).join(", ")}` : ""}`);
+    const inSpan = t.labels.filter((l) => l.kind !== "word" && l.start < r.srcEnd! && l.end > r.srcStart!).map((l) => `${l.kind} ${(Math.min(l.end, r.srcEnd!) - Math.max(l.start, r.srcStart!)).toFixed(2)} s`);
+    console.log(`  ${t.name.padEnd(6)} ${dbOf(rms).padStart(7)}  ${ws.length} word(s)${ws.length ? `: ${ws.join(" ")}` : ""}${inSpan.length ? `   tiler: ${inSpan.join(", ")}` : ""}${pause.length ? `   pauses in view: ${pause.slice(0, 4).join(", ")}` : ""}`);
   }
 
   if (r.rule === "spot") return;

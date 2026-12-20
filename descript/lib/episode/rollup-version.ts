@@ -111,11 +111,3 @@ export function returnLogState(commits: LogCommit[], opts?: { partial?: boolean 
   main.forEach((c, i) => { if (classifyCommit(c) === "cli") last = i; });
   return { ...rollupState(commits, opts), appTouchedSinceOurLast: appTouched(main.slice(last + 1), opts?.partial) };
 }
-
-/** One line for a report. */
-export function describeRollupState(s: RollupState, current: number): string {
-  const rule = s.rollupVersion === current ? `the current roll-up rule (${current})` : `roll-up rule ${s.rollupVersion} (current: ${current}; \`descript edit adopt-rollup\` moves it)`;
-  const since = s.appTouchedTracksOrSequenceSince === "yes" ? "; the Descript app or the server has changed tracks or the sequence since, so its text may be the app's again"
-    : s.appTouchedTracksOrSequenceSince === "unknown" ? "; whether the app has rewritten it since cannot be told (the commit log could not be read through)" : "";
-  return `Sequence text written under ${rule}${since}.`;
-}

@@ -111,7 +111,11 @@ describe.each([
 ])("after the strip, no speaker-change break comes back: %s", (_name, load) => {
   // the strip, done once and shared: every case starts from it and none changes it
   let stripped: Promise<ResolvedProject> | undefined;
-  const start = () => (stripped ??= load().then(strip));
+  const start = async () => {
+    const p = await (stripped ??= load().then(async (p0) => (await tick(), strip(p0))));
+    await tick(); // the strip and what follows it are each long: yield between (test/tick.ts)
+    return p;
+  };
 
   it("putting the transcript back (distributeToTracks, seqWordToTrack)", async () => {
     const p1 = await start();
@@ -122,6 +126,7 @@ describe.each([
       expect(md.split("\n").length).toBeGreaterThan(10); // the text put back has its speaker-change breaks
       const lift = liftCleanToSTT(seq.formattedWords, md);
       if (lift.unsupported.length) continue; // a text the lift cannot take back (not a clean)
+      await tick();
       const p2 = applyEdits(p1, [
         ...distributeToTracks(lift, seq).map((u) => setTrackWordsEdit(u.trackMediaRefId, u.words)),
         { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id },
@@ -143,6 +148,7 @@ describe.each([
   it("remove-continuers (its own builder), and its undo", async () => {
     const p1 = await start();
     ENERGY = synthEnergy(p1);
+    await tick();
     const { edits, continuers } = await computeContinuerEdits(p1, async () => "");
     expect(continuers.length).toBeGreaterThan(0);
     await andUndo(p1, edits, "remove-continuers");

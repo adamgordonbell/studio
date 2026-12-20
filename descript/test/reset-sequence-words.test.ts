@@ -12,6 +12,7 @@
  * every alignment edit does (docs/validity-and-drift.md); the undo does not claim it back.
  */
 import { describe, it, expect } from "vitest";
+import { tick } from "./tick.js";
 import { backupProject } from "./fixture-docs.js";
 import { freshProject } from "./fst-commit-fuzz-util.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -62,9 +63,12 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
   async function setup() {
     const p0 = applyEdits(await load(name), []); // any apply settles the composition's card boundary
     const before = docJson(p0.doc);
+    await tick();
     const { edits, stats } = computeResetWordEdits(p0);
     const rows = manualEntriesForEdits(p0, edits, { op: "reset-sequence-words" });
+    await tick();
     const p1 = applyEdits(p0, edits);
+    await tick();
     return { p0, before, edits, stats, rows, p1 };
   }
   const get = async () => (run ??= await setup());
@@ -132,6 +136,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     const all = edits[0].stretches;
     const t = (st: (typeof all)[number]) => Math.min(...[...st.from, ...st.to].map((e) => e.align.startTime));
     const mid = t(all[Math.floor(all.length / 2)]);
+    await tick();
     const part = computeResetWordEdits(p0, { range: [0, mid] }).edits[0]?.stretches ?? [];
     expect(part.length).toBe(all.filter((st) => t(st) < mid).length);
   });

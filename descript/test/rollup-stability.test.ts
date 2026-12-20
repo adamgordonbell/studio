@@ -72,13 +72,10 @@ async function measure(file: string, n: number) {
     const w = laid[pk.ti].alignment.find((x) => x.fw && x.fw.startTime === pk.s0)!;
     return { at: w.startTime, key: key({ speaker: w.fw!.speaker, bare: w.fw!.bare, startTime: w.startTime }) };
   });
-  // one clip at a time, yielding between: each clip edit re-rolls the whole sequence
-  // (applyEdits' cascade), and only the tracks it leaves are measured
-  let q = p;
-  for (const e of silenceEdits(picks)) {
-    await tick();
-    q = applyEdits(q, [e], { share: true });
-  }
+  // only the tracks the edits leave are measured, so the sequence is not re-rolled after them
+  // (rebuildLater): that rebuild of a whole episode took minutes under full-suite load
+  const q = applyEdits(p, silenceEdits(picks), { share: true, rebuildLater: true });
+  await tick();
   const after = rollupTracksOf(q.sequences[si]);
   const offGrid = q.sequences[si].tracks.flatMap((t) => t.scene.timeline.superTau.taus).filter((t) => {
     const d = (t.audioSegment?.duration ?? 0) * 10;

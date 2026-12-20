@@ -24,7 +24,7 @@
  */
 
 import { requireSeqSpan } from "./lint/finding-span.js";
-import type { DescriptDocument, ResolvedProject } from "./types.js";
+import type { DescriptDocument, ResolvedProject, SequenceScope } from "./types.js";
 import type { TrackEnergy } from "./audio/resolve-energy.js";
 import { computeTightSeams } from "./lint/rules/tau-tight-seam.js";
 import { lintInputs } from "./lint/inputs.js";
@@ -39,8 +39,9 @@ import { finishSpreadBatch, selectSpread, type CrosstalkRow, type SpreadCrosstal
 /** How far over its priced cost a nudge may come out at apply time before the batch leaves it. */
 const APPLY_SLACK = 0.25;
 
-export function planSpreadTightSeam(doc: DescriptDocument, tracks: TrackEnergy[]): CrosstalkRow[] {
-  const issues = computeTightSeams(lintInputs({ doc, tracks }));
+export function planSpreadTightSeam(doc: DescriptDocument, tracks: TrackEnergy[], scope?: SequenceScope): CrosstalkRow[] {
+  // within the project's sequence scope: a twin's tracks are not this sequence's peers (lib/sequence-twins.ts)
+  const issues = computeTightSeams(lintInputs({ doc, tracks, ...(scope ? { scope } : {}) }));
   const rows: CrosstalkRow[] = [];
   for (const { data: d } of issues) {
     const { offers, skip } = selectSpread(d);
@@ -69,7 +70,7 @@ export function computeSpreadTightSeam(
   rawDoc: DescriptDocument,
   tracks: TrackEnergy[],
 ): SpreadCrosstalkResult {
-  const rows = planSpreadTightSeam(rawDoc, tracks);
+  const rows = planSpreadTightSeam(rawDoc, tracks, project.scope);
   return finishSpreadBatch(project, rows, (row, offer) => ({
     rule: "tau-tight-seam",
     message: row.text

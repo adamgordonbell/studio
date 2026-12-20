@@ -4,6 +4,7 @@
  * carries into the episode's transcript file.
  */
 
+import { twinGroups } from "../sequence-twins.js";
 import { resolveProject, sequenceLabel } from "../doc-helpers.js";
 import { sequenceToScript } from "../script-convert.js";
 import { coalesceScript, flattenInternalParagraphs, scriptToMarkdown } from "../script.js";
@@ -18,7 +19,15 @@ export function pickSequence(resolved: ResolvedProject, name?: string): Resolved
     if (!byName) throw new Error(`no sequence named "${name}" (have: ${seqs.map(label).join(", ")})`);
     return byName;
   }
-  return seqs.find((s) => s.tracks.length >= 2) ?? seqs[0];
+  const pick = seqs.find((s) => s.tracks.length >= 2) ?? seqs[0];
+  // Over sequence twins (lib/sequence-twins.ts) the default would be the first of several
+  // sequences with the same tracks: refuse rather than guess.
+  const twins = pick ? twinGroups(resolved.doc).find((g) => g.includes(pick.mediaRef.id)) : undefined;
+  if (twins) {
+    const names = seqs.filter((s) => twins.includes(s.mediaRef.id)).map((s) => `"${label(s)}"`).join(", ");
+    throw new Error(`the project has sequences over the same recordings (${names}): name one (\`name\` under [descript.sequence] in the episode's data.toml, or --sequence)`);
+  }
+  return pick;
 }
 
 /**

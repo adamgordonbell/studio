@@ -33,7 +33,8 @@
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
-import { sequenceLabel } from "../doc-helpers.js";
+import { resolveProject, sequenceLabel } from "../doc-helpers.js";
+import { withinSequence } from "../sequence-scope.js";
 import { computeResetWordEdits } from "../sequence-words.js";
 import { computeResetBreakEdits, sequenceBreakChanges } from "../sequence-breaks.js";
 import { ROLLUP_VERSION } from "../resolve-formatted-words.js";
@@ -73,7 +74,8 @@ export function compareWithRollup(project: ResolvedProject): RollupComparison[] 
   return project.sequences.filter((s) => s.tracks.length > 0).map((seq) => {
     const sequence = sequenceLabel(seq);
     try {
-      const { edits, stats } = computeResetWordEdits(project, { sequenceName: sequence });
+      // each sequence on its own: a twin over the same recordings is not there to match by name
+      const { edits, stats } = computeResetWordEdits(withinSequence(project, seq.mediaRef.id), { sequenceName: sequence });
       const stretches = edits[0]?.stretches ?? [];
       const places = stretches.slice(0, PLACES).map((st) => ({
         at: Math.min(...[...st.from, ...st.to].map((e) => e.align.startTime)),
@@ -165,16 +167,20 @@ export function returnGateReset(project: ResolvedProject, cmp: RollupComparison[
   let p = project;
   for (const c of cmp) {
     if (c.equal || c.error) continue;
-    const w = computeResetWordEdits(p, { sequenceName: c.sequence });
+    // within the one sequence: its twins (lib/sequence-twins.ts) are left out, then put back
+    const seq = p.sequences.find((s) => sequenceLabel(s) === c.sequence);
+    let q = seq ? withinSequence(p, seq.mediaRef.id) : p;
+    const w = computeResetWordEdits(q, { sequenceName: c.sequence });
     if (w.edits.length) {
-      steps.push({ op: "reset-sequence-words", pre: p, edits: w.edits });
-      p = applyEdits(p, w.edits, { share: true });
+      steps.push({ op: "reset-sequence-words", pre: q, edits: w.edits });
+      q = applyEdits(q, w.edits, { share: true });
     }
-    const b = computeResetBreakEdits(p, { sequenceName: c.sequence });
+    const b = computeResetBreakEdits(q, { sequenceName: c.sequence });
     if (b.edits.length) {
-      steps.push({ op: "reset-sequence-breaks", pre: p, edits: b.edits });
-      p = applyEdits(p, b.edits, { share: true });
+      steps.push({ op: "reset-sequence-breaks", pre: q, edits: b.edits });
+      q = applyEdits(q, b.edits, { share: true });
     }
+    p = q.scope ? resolveProject(q.doc) : q;
   }
   return { steps, project: p };
 }

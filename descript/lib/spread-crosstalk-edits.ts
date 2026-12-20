@@ -50,7 +50,7 @@
 
 import { requireSeqSpan } from "./lint/finding-span.js";
 import { asSeq, earlier, type SeqT } from "./clock-types.js";
-import type { DescriptDocument, ResolvedProject } from "./types.js";
+import type { DescriptDocument, ResolvedProject, SequenceScope } from "./types.js";
 import type { TrackEnergy } from "./audio/resolve-energy.js";
 import { issuesOf, runLint } from "./lint/index.js";
 import { tauCrosstalkRule, turnDirection, type Turn, type TurnSub } from "./lint/rules/tau-crosstalk.js";
@@ -383,9 +383,10 @@ export function planSpreadCrosstalk(
   rawDoc: DescriptDocument,
   tracks: TrackEnergy[],
   seqIds: Set<string>,
-  opts: { maxCost?: number } = {},
+  opts: { maxCost?: number; scope?: SequenceScope } = {},
 ): CrosstalkRow[] {
-  const res = runLint(withScannablePassthroughComps(rawDoc, seqIds), [tauCrosstalkRule], { tracks });
+  // within the caller's sequence scope (lib/sequence-twins.ts): a twin's tracks and compositions are not read
+  const res = runLint(withScannablePassthroughComps(rawDoc, seqIds), [tauCrosstalkRule], { tracks, ...(opts.scope ? { scope: opts.scope } : {}) });
   const issues = issuesOf([...res.issuesByRule.values()].flat(), "tau-crosstalk");
   const rows: CrosstalkRow[] = [];
   for (const { data: d } of issues) {
@@ -493,7 +494,7 @@ export function computeSpreadCrosstalk(
   opts: { maxCost?: number } = {},
 ): SpreadCrosstalkResult {
   const seqIds = new Set<string>(project.sequences.map((s) => s.mediaRef.id).filter(Boolean));
-  const rows = planSpreadCrosstalk(rawDoc, tracks, seqIds, opts);
+  const rows = planSpreadCrosstalk(rawDoc, tracks, seqIds, { ...opts, ...(project.scope ? { scope: project.scope } : {}) });
   return finishSpreadBatch(project, rows, (row, offer) => ({
     rule: "tau-crosstalk",
     message: row.text || `crosstalk de-overlapped (${offer.first}→${offer.second})`,

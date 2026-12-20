@@ -514,14 +514,14 @@ export function findSpreadSpacers(project: ResolvedProject, plan: SpreadPlan): {
 /** A live track spacer located by id: which track it's on, its CURRENT sequence
  *  position (the accumulated rendered time before it — the comp-stretch pivot), and
  *  its current duration. Null if the id is gone or no longer a gain:0 spacer. */
-function locateTrackSpacer(project: ResolvedProject, tauId: string): { trackRefId: string; seqPos: SeqT; duration: number } | null {
+function locateTrackSpacer(project: ResolvedProject, tauId: string): { trackRefId: string; sceneId: string; seqPos: SeqT; duration: number } | null {
   for (const t of project.tracks) {
     const taus = t.scene.timeline.superTau.taus;
     const i = taus.findIndex((tau) => tau.id === tauId);
     if (i < 0) continue;
     const a = taus[i].audioSegment;
     if (a?.mediaRefId || (a?.gain ?? 1) !== 0) return null;
-    return { trackRefId: t.mediaRef.id, seqPos: asSeq(tauCompStarts(taus)[i]), duration: a?.duration ?? 0 };
+    return { trackRefId: t.mediaRef.id, sceneId: t.scene.id, seqPos: asSeq(tauCompStarts(taus)[i]), duration: a?.duration ?? 0 };
   }
   return null;
 }
@@ -578,8 +578,10 @@ function revertBySpacerIds(project: ResolvedProject, rec: SpreadRecord, ids: { f
   if (!f || !s) return { reason: "the spread's inserted silence is gone (a later edit consumed it) — use undo" };
   if (f.duration < rec.d - 1e-3 || s.duration < rec.d - 1e-3) return { reason: "the inserted silence was shortened by a later edit — use undo" };
 
+  // by the spacers' own track scenes, not their recordings: a sequence over the same recordings
+  // (lib/sequence-twins.ts) holds the same raw refs but not these spacers
   const seqs = project.sequences.filter(
-    (sq) => sq.tracks.some((t) => t.mediaRef.id === f.trackRefId) && sq.tracks.some((t) => t.mediaRef.id === s.trackRefId),
+    (sq) => sq.tracks.some((t) => t.scene.id === f.sceneId) && sq.tracks.some((t) => t.scene.id === s.sceneId),
   );
   if (seqs.length === 0) return { reason: `spread revert: no sequence contains both ${rec.first} and ${rec.second} — use undo` };
   const seqIds = new Set(seqs.map((sq) => sq.mediaRef.id));

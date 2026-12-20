@@ -119,7 +119,8 @@ export async function computeRedactBleedEdits(
     throw new Error("No per-track audio resolvable (no local WAVs and no download path) — cannot judge cuts");
   }
 
-  const issues = runRule(tauEnergyCutRule, project.doc, { tracks });
+  // within the project's sequence scope (lib/sequence-twins.ts), as the tracks above are
+  const issues = runRule(tauEnergyCutRule, project.doc, { tracks, ...(project.scope ? { scope: project.scope } : {}) });
   const ignores = options.projectId ? readIgnores(options.projectId, options.ignoresDir) : [];
   const { targets, redactOther, listenFirst, ignored } = selectBleedTargets(issues, ignores, options.compositionName);
 

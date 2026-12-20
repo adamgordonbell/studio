@@ -28,6 +28,10 @@
  * reports more errors, or a regression rule (REGRESSION_RULES in lib/fst/fix-ops.ts) reports
  * more findings. A line per op as it starts; the table at the end.
  *
+ * Before any op runs, an op that labels the project first (remove-fillers, silence-fillers,
+ * resolve-slivers) is refused when the labels' Python environment is missing and a track's
+ * labeling is not current (`labelsPreflight`); the rest still run.
+ *
  * Undo later by type: `descript revert <project> --op <type>`. docs/fix-runs.md has the whole
  * story, and what is not guaranteed.
  *
@@ -37,6 +41,7 @@
  */
 
 import fs from "node:fs";
+import path from "node:path";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -54,6 +59,22 @@ import { followEpisode } from "../lib/episode/follow.js";
 import { getOperation, loadEditDefaults, type OperationName } from "./edit-project.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { episodeFiles, gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { LABELS_PYTHON, labelsNeedPython, labelsPythonPresent } from "./ensure-labels.js";
+
+/** The ops among `names` that would need the labels' Python environment when it is missing,
+ *  each with the reason in plain words. Empty when the environment is there. */
+export function labelsPreflight(project: ResolvedProject, names: string[], projectId?: string, present: boolean = labelsPythonPresent()): Record<string, string> {
+  if (present) return {};
+  const out: Record<string, string> = {};
+  for (const name of names) {
+    const labels = getOperation(name as OperationName)?.labels;
+    if (!labels) continue;
+    const tracks = labelsNeedPython(project, { imprint: labels.imprint, projectId });
+    if (tracks.length === 0) continue;
+    out[name] = `needs the labels' Python environment to label ${tracks.map((t) => `"${t}"`).join(", ")}${labels.imprint ? " (and score their fillers)" : ""}, and it is missing: no ${path.relative(process.cwd(), LABELS_PYTHON) || LABELS_PYTHON} (see descript/README.md)`;
+  }
+  return out;
+}
 
 /** The doc-only lint: how many findings, how many errors, and each regression rule's count. */
 function lintCounts(doc: DescriptDocument): CheckState["lint"] {
@@ -75,7 +96,7 @@ async function main() {
     process.exit(FIX_RUN_EXIT.usage);
   }
   const allowUnproven = (options["allow-unproven"] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const { order, refused } = planFixRun(ops, allowUnproven);
+  let { order, refused } = planFixRun(ops, allowUnproven);
   if (order.length === 0) {
     for (const line of fixRunTable(refused.map((r) => ({ op: r.op, verdict: "refused", rows: 0, why: r.why })))) console.log(line);
     process.exit(FIX_RUN_EXIT.notAllKept);
@@ -115,6 +136,16 @@ async function main() {
   console.log(`Project: "${projectInfo.name}"${dataToml ? `\nEpisode: ${dataToml}` : "\n(no episode names this project: lint counts only)"}`);
   const inStep = dataToml ? compositionsInStep(dataToml, loaded.doc) : [];
 
+  // Preflight, before any op runs: an op that labels the project first needs the labels' Python
+  // environment for every track whose labeling is not current. Without it the op died mid-run
+  // with a bare spawn ENOENT, after the ops before it had done their work. Refused here instead,
+  // and the rest run.
+  const unavailable = labelsPreflight(loaded, order.map((o) => o.name), projectId);
+  if (Object.keys(unavailable).length) {
+    ({ order, refused } = planFixRun(ops, allowUnproven, unavailable));
+    for (const [op, why] of Object.entries(unavailable)) console.log(`refused  ${op}: ${why}`);
+  }
+
   // The episode's files as `sync` / `pull` would leave them after each op, including where
   // they would refuse to write (the drafts held to the legal-cut check, as the real ones are).
   let files: ChainFiles | null = dataToml ? episodeFiles(dataToml) : null;
@@ -143,6 +174,7 @@ async function main() {
   const res = await runFixes(loaded, {
     ops,
     allowUnproven,
+    unavailable,
     checker,
     apply: async (op, p) => {
       n++;
@@ -190,7 +222,9 @@ async function main() {
   process.exit(code);
 }
 
-main().catch((e) => {
-  console.error((e as Error).message);
-  process.exit(FIX_RUN_EXIT.stopped);
-});
+if (process.argv[1]?.endsWith("fix-run.ts")) {
+  main().catch((e) => {
+    console.error((e as Error).message);
+    process.exit(FIX_RUN_EXIT.stopped);
+  });
+}

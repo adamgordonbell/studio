@@ -202,6 +202,10 @@ export interface Operation<S extends OperationStats> {
   hasChanges: (stats: S) => boolean;
   printStats: (stats: S) => void;
   nameSuffix: string;
+  /** The op labels the project first (`ensureLabels`, cli/ensure-labels.ts), with the imprint
+   *  pass or without: it needs the labels' Python environment whenever a track's labeling is not
+   *  current. `fix-run` checks this before any op runs (`labelsNeedPython`). */
+  labels?: { imprint: boolean };
 }
 
 // ─── Pipeline order ─────────────────────────────────────────────────────────
@@ -362,6 +366,7 @@ export const OPERATIONS: OperationMap = {
     },
   },
   "remove-fillers": {
+    labels: { imprint: true },
     description: "Excise filler words with their tails (um/uh/… from .labels/; --pool seam-safe|word-safe for the reviewed tiers)",
     run: async (project, options) => {
       const pool = options.pool as FillerPool | undefined;
@@ -414,6 +419,7 @@ export const OPERATIONS: OperationMap = {
     },
   },
   "silence-fillers": {
+    labels: { imprint: true },
     description: "Mute pool fillers the other speaker is talking over, on the filler speaker's own track (length kept; --pool as remove-fillers, default auto)",
     run: async (project, options) => {
       const pool = options.pool as FillerPool | undefined;
@@ -635,6 +641,7 @@ export const OPERATIONS: OperationMap = {
     },
   },
   "resolve-slivers": {
+    labels: { imprint: false },
     description: "Resolve trim-residue slivers: absorb build gaps (length kept), delete orphan stubs, dismiss harmless silence",
     run: async (project, options) => {
       // Self-labeling, same contract as remove-fillers: the two silence gates read the

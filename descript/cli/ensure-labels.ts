@@ -51,6 +51,61 @@ const slug = (s: string) =>
     .replace(/^-|-$/g, "")
     .slice(0, 24);
 
+type Meta = NonNullable<ReturnType<typeof trackMeta>>;
+
+/**
+ * One track's labeling files and whether their inputs are current: the label file present, the
+ * transcript it was tiled from unchanged, and the file COVERING the whole track. Coverage is a
+ * separate axis: a file tiled from a partial transcript (mid-transcription) is byte-consistent
+ * with the transcript it was built from and newer than the audio, so it stayed "fresh" forever
+ * while describing 14% of the recording. Re-tiling is the remedy and it's idempotent, so a short
+ * file simply isn't fresh. (The audio's mtime, the last axis, is ensureLabels' own.)
+ */
+function trackLabelState(dir: string, meta: Meta, t: ResolvedProject["tracks"][number]) {
+  const s = slug(meta.name);
+  const tx = path.join(dir, `${s}.transcript.json`);
+  const out = path.join(dir, `${s}.labels.json`);
+  const words = meta.words.map((w) => ({ w: w.w, t: w.t, e: w.e }));
+  const txJson = JSON.stringify({ track: meta.name, words }, null, 2);
+  const covered = labelCoverage(readTrackLabels(meta.name, dir), t.mediaRef.audio?.duration);
+  const inputsFresh = fs.existsSync(out) && fs.existsSync(tx) && fs.readFileSync(tx, "utf8") === txJson && !covered?.short;
+  return { s, tx, out, txJson, words, covered, inputsFresh };
+}
+
+/** The Python environment the tiler and the imprint pass run in. */
+export const LABELS_PYTHON = PY;
+
+/** Is the labels' Python environment there? `ensureLabels` dies with a bare spawn ENOENT
+ *  without it, but only when it has a track to tile. */
+export const labelsPythonPresent = (): boolean => fs.existsSync(PY);
+
+/**
+ * The speaker tracks `ensureLabels` would hand to Python, called the way the edit path calls it
+ * (`preferExisting`, no `force`): a track whose labeling is not current, or (with `imprint`)
+ * whose imprint pass is not at the current version. Read from the labeling files alone, without
+ * resolving any audio, so a track with no audio counts too (it would be skipped, not tiled):
+ * this errs toward "needs Python". Empty: the op can run without the environment.
+ */
+export function labelsNeedPython(project: ResolvedProject, opts: { imprint?: boolean; projectId?: string; labelsDir?: string } = {}): string[] {
+  const dir = opts.labelsDir ?? labelsDirFor(opts.projectId ?? localProjectId(project.doc));
+  const need: string[] = [];
+  project.tracks.forEach((t, idx) => {
+    const meta = trackMeta(project, t, idx);
+    if (!meta || meta.words.length === 0) return;
+    const st = trackLabelState(dir, meta, t);
+    let fresh = st.inputsFresh;
+    if (fresh && opts.imprint) {
+      try {
+        fresh = JSON.parse(fs.readFileSync(st.out, "utf8")).imprintVersion === IMPRINT_VERSION;
+      } catch {
+        fresh = false;
+      }
+    }
+    if (!fresh) need.push(meta.name);
+  });
+  return need;
+}
+
 /** ffmpeg-decode any audio file to a cached mono WAV (keyed by file identity).
  *  Used only for the download path — a local source WAV is passed through as-is
  *  so the proven tiling stays byte-identical. */
@@ -171,27 +226,12 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
       continue;
     }
 
-    const s = slug(meta.name);
-    const tx = path.join(dir, `${s}.transcript.json`);
-    const out = path.join(dir, `${s}.labels.json`);
-    const words = meta.words.map((w) => ({ w: w.w, t: w.t, e: w.e }));
-    const txJson = JSON.stringify({ track: meta.name, words }, null, 2);
+    const { s, tx, out, txJson, words, covered, inputsFresh } = trackLabelState(dir, meta, t);
 
     // 2. freshness: label file present, transcript unchanged, newer than the audio, and
-    //    COVERING the whole track. Coverage is a separate axis from the other three: a
-    //    file tiled from a partial transcript (mid-transcription) is byte-consistent with
-    //    the transcript it was built from and newer than the audio, so it stayed "fresh"
-    //    forever while describing 14% of the recording. Re-tiling is the
-    //    remedy and it's idempotent, so a short file simply isn't fresh.
-    const covered = labelCoverage(readTrackLabels(meta.name, dir), t.mediaRef.audio?.duration);
+    //    COVERING the whole track (trackLabelState has the first, second and last).
     const mtimeFresh = fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(wav).mtimeMs;
-    const fresh =
-      !opts.force &&
-      fs.existsSync(out) &&
-      fs.existsSync(tx) &&
-      fs.readFileSync(tx, "utf8") === txJson &&
-      !covered?.short &&
-      (opts.preferExisting || mtimeFresh);
+    const fresh = !opts.force && inputsFresh && (opts.preferExisting || mtimeFresh);
     if (covered?.short) log(`  re-tiling "${meta.name}" — truncated labeling (${covered.message})`);
 
     // The mtime check wasn't what made this fresh (preferExisting carried it) —

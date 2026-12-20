@@ -77,6 +77,10 @@ export interface FixRunOptions {
   /** --apply: save the kept op's document and record its rows; returns the project to go on
    *  from (the command reloads it). Absent in a dry run. */
   commit?: (op: FixOp, project: ResolvedProject, rows: ActionEntry[]) => Promise<ResolvedProject>;
+  /** Ops that cannot run on this machine, each with the reason (the command's preflight: an op
+   *  that needs the labels' Python environment when it is missing). Refused before anything
+   *  runs; the rest still run. */
+  unavailable?: Record<string, string>;
 }
 
 /** applied: kept · undone: made it worse, taken back · nothing: no change · refused: not run,
@@ -108,8 +112,9 @@ export interface FixRunResult {
   stopped?: string;
 }
 
-/** Ops in the table's order, and the ones refused before anything runs (unknown, not auto). */
-export function planFixRun(ops: string[], allowUnproven: string[] = []): { order: FixOp[]; refused: { op: string; why: string }[] } {
+/** Ops in the table's order, and the ones refused before anything runs (unknown, not auto, or
+ *  `unavailable` here). */
+export function planFixRun(ops: string[], allowUnproven: string[] = [], unavailable: Record<string, string> = {}): { order: FixOp[]; refused: { op: string; why: string }[] } {
   const refused: { op: string; why: string }[] = [];
   for (const name of ops) {
     const op = fixOp(name);
@@ -122,7 +127,7 @@ export function planFixRun(ops: string[], allowUnproven: string[] = []): { order
     else if (rewritesStoredText(op)) refused.push({ op: name, why: `rewrites the stored sequence text (rebuild ${op.rebuild}): never in a run` });
     else if (!op.auto && !allowUnproven.includes(name)) {
       refused.push({ op: name, why: `not automatic: its undo is ${op.undoExact === "none" ? "impossible" : "not proven exact"}${op.undoExact === "unproven" ? `; pass --allow-unproven ${name} to run it anyway` : ""}` });
-    }
+    } else if (unavailable[name]) refused.push({ op: name, why: unavailable[name] });
   }
   const asked = new Set(ops);
   const bad = new Set(refused.map((r) => r.op));
@@ -145,7 +150,7 @@ export function checkWorse(before: CheckState, after: CheckState): string[] {
 const fullRebuild = (edits: Edit[] | undefined): boolean => (edits ?? []).some((e) => e.type === "rebuildSequenceAlignment" && (e.full || e.spans?.length));
 
 export async function runFixes(start: ResolvedProject, opts: FixRunOptions): Promise<FixRunResult> {
-  const { order, refused } = planFixRun(opts.ops, opts.allowUnproven);
+  const { order, refused } = planFixRun(opts.ops, opts.allowUnproven, opts.unavailable);
   const steps: FixRunStep[] = refused.map((r) => ({ op: r.op, verdict: "refused", rows: 0, why: r.why }));
   let cur = start;
   let before = opts.checker.evaluate(cur);

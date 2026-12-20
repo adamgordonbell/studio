@@ -30,6 +30,8 @@ For each op, in the table's order whatever order they are given in (`lib/fst/fix
 
 The run never does a full rebuild. An op whose batch re-merges the sequence beyond its own spans is refused mid-run, and the table never lets one in.
 
+**Before any op runs**, the ops that label the project first (`remove-fillers`, `silence-fillers`, `resolve-slivers`: the `labels` field of their operation in `cli/edit-project.ts`) are checked against the labels' Python environment (`python/.venv`). When it is missing and a track's labeling is not current, so the op would have to run the tiler or the imprint pass, the op is refused with that reason and the rest of the run goes on (exit 3). Labeling that is already current needs no Python.
+
 **Output.** A line as each op starts (`[2/3] remove-fillers: started 14:02:11 (95 s in)`), the op's own report, and at the end the table: one line per op with its verdict, row count, the chain before and after, whether following into the files would go through, the timing check (`ok` or how many words are off), lint errors, and each regression rule's count. Verdicts: `applied` (kept), `undone` (made it worse, taken back), `nothing` (no change), `refused` (not run, or not kept for a reason other than worse; the reason is printed), `failed` (its undo did not give the document back; the run stopped). The store's "Text validation warning" lines are counted, not printed; `--verbose` prints them.
 
 **Exit codes** (`FIX_RUN_EXIT`): `0` every op asked for was kept or had nothing to do; `3` some op was undone or refused; `1` the run stopped (an undo failed) or crashed; `2` usage. A script can tell "all kept" from "something was taken back or left out" by 0 versus 3.

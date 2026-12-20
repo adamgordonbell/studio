@@ -48,6 +48,7 @@ export const COMMANDS: Command[] = [
 
   // Create & media
   { name: "create", group: "Create & media", file: "cli/create-project.ts", summary: "Create a new project from media files (upload, transcribe, build sequence + composition)" },
+  { name: "add-sequence", group: "Create & media", file: "cli/add-sequence.ts", summary: "A new sequence (+ its full-sequence composition) from recordings ALREADY in the project: --from <sequence> names them; fresh whole-file tracks, rolled up under the current rule; no upload, no transcription — dry run + save gate; --apply saves" },
   { name: "add-media", group: "Create & media", file: "cli/add-media.ts", summary: "Add media files to an EXISTING project (upload, transcribe, own sequence + composition)" },
   { name: "rename-voices", group: "Create & media", file: "cli/rename-voices.ts", summary: "Rename voices/speaker labels in a live project" },
   { name: "set-video", group: "Create & media", file: "cli/set-video.ts", summary: "Flip a project between audio and video (canvas size/fps from a file or flags; --scene picks the camera; --off reverts)" },

@@ -199,6 +199,10 @@ case "$command" in
   add-media)
     cd "$DESCRIPT_DIR" && npx tsx cli/add-media.ts "$@"
     ;;
+  add-sequence)
+    # A new sequence from recordings already in the project (--from <sequence>). DRY RUN unless --apply.
+    cd "$DESCRIPT_DIR" && npx tsx cli/add-sequence.ts "$@"
+    ;;
   set-video)
     cd "$DESCRIPT_DIR" && npx tsx cli/set-video.ts "$@"
     ;;

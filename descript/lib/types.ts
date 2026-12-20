@@ -757,14 +757,26 @@ export interface ResolvedComposition {
  * for final serialization.
  */
 export interface ResolvedProject {
-  sequences: ResolvedSequence[];         // all sequences (combined refs); may be empty
-  tracks: ResolvedTrack[];               // all tracks (also available via sequence.tracks)
-  compositions: ResolvedComposition[];   // enriched compositions
+  sequences: ResolvedSequence[];         // all sequences (combined refs); may be empty — within `scope` when there is one
+  tracks: ResolvedTrack[];               // all tracks (also available via sequence.tracks) — within `scope` when there is one
+  compositions: ResolvedComposition[];   // enriched compositions — within `scope` when there is one
   voiceMap: ResolvedVoiceMap;            // voice lookup
   mediaRefById: Map<string, MediaRef>;   // all mediaRefs keyed by id
   sequenceWordsById: Map<string, RefWords>; // mediaRefId → formattedWords (combined ref → its SeqWords, track ref → its TrackWords)
   standaloneMedia: MediaRef[];           // media not in any sequence
   doc: DescriptDocument;                 // the raw document (for fields we don't model)
+  /** Set when the project was resolved narrowed to some sequences (lib/sequence-twins.ts): the
+   *  sequences, tracks and compositions above leave out every sequence that plays the same
+   *  recordings as a chosen one, and the compositions that play it. `doc` is still the whole
+   *  document, so edits apply to it as ever. `applyEdits` keeps the scope on its result. */
+  scope?: SequenceScope;
+}
+
+/** Which sequence a track-level tool acts on, where a project holds several sequences over the
+ *  same recordings ("twins", lib/sequence-twins.ts): the chosen ones, by combined ref id. A twin
+ *  of a chosen sequence is left out of the resolved project; other sequences stay. */
+export interface SequenceScope {
+  sequenceRefIds: string[];
 }
 
 // ─── Build-composition pipeline types ────────────────────────────────────────

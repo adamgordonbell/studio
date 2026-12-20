@@ -1,0 +1,91 @@
+/**
+ * sequence-twins.ts — sequences that play the same recordings, and narrowing a project to one.
+ *
+ * `descript add-sequence` (and the app's own "duplicate sequence") makes a second sequence over
+ * the recordings an existing one plays: fresh track scenes with the same names and speakers,
+ * citing the same raw media refs. Two such sequences are TWINS. The track-level tools (spread,
+ * redact, continuers, fillers, the track clocks, the crosstalk lints) key tracks by speaker
+ * name and find "the" sequence by a raw ref, so over twins they would read both sequences'
+ * tracks as peers, or the first one's instead of the one asked for.
+ *
+ * The choke point: a `SequenceScope` names the chosen sequences, and `resolveProject(doc,
+ * { scope })` resolves the document as if every twin of a chosen sequence were not there — its
+ * tracks, its combined ref and the compositions that play it are left out. `doc` stays the
+ * whole document, so edits (addressed by id) apply to it as always, and `applyEdits` keeps the
+ * scope on the project it returns. Code downstream keeps iterating `project.tracks`.
+ *
+ * Sequences that share no recording with a chosen one are untouched (a narration sequence beside
+ * an interview, say). A project with no twins resolves exactly as it always did.
+ *
+ * Doc-level and dependency-free on purpose: `resolveProject` (lib/doc-helpers.ts) calls it, and
+ * the FST client bundles both.
+ */
+
+import type { DescriptDocument, SequenceScope } from "./types.js";
+
+/** A sequence as the raw document holds it: its combined ref, its track scenes, the raw
+ *  recordings those scenes play. */
+export interface DocSequence {
+  refId: string;
+  sceneIds: string[];
+  rawRefIds: Set<string>;
+}
+
+export function docSequences(doc: DescriptDocument): DocSequence[] {
+  const scenes = new Map((doc.sequenceScenes ?? []).map((s) => [s.id, s]));
+  const out: DocSequence[] = [];
+  for (const r of doc.mediaLibrary?.mediaRefs ?? []) {
+    const ids = r.audio?.trackSceneIds;
+    if (!ids || ids.length === 0) continue;
+    const raw = new Set<string>();
+    for (const id of ids) {
+      for (const t of scenes.get(id)?.timeline?.superTau?.taus ?? []) {
+        const m = t.audioSegment?.mediaRefId;
+        if (m) raw.add(m);
+      }
+    }
+    out.push({ refId: r.id, sceneIds: [...ids], rawRefIds: raw });
+  }
+  return out;
+}
+
+/** Groups of two or more sequences that share a recording (transitively), by combined ref id,
+ *  in document order. Empty for a project with no twins. */
+export function twinGroups(doc: DescriptDocument): string[][] {
+  const seqs = docSequences(doc);
+  const parent = seqs.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const byRaw = new Map<string, number>();
+  seqs.forEach((s, i) => {
+    for (const r of s.rawRefIds) {
+      const j = byRaw.get(r);
+      if (j === undefined) byRaw.set(r, i);
+      else parent[find(i)] = find(j);
+    }
+  });
+  const groups = new Map<number, string[]>();
+  seqs.forEach((s, i) => {
+    const g = groups.get(find(i)) ?? [];
+    g.push(s.refId);
+    groups.set(find(i), g);
+  });
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+
+/** What a scope leaves out of a document: every twin of a chosen sequence (combined ref ids)
+ *  and those sequences' track scenes. A twin group with no chosen member is left whole. */
+export function scopeDrops(doc: DescriptDocument, scope: SequenceScope | undefined): { seqRefIds: Set<string>; sceneIds: Set<string> } {
+  const seqRefIds = new Set<string>();
+  const sceneIds = new Set<string>();
+  if (!scope) return { seqRefIds, sceneIds };
+  const keep = new Set(scope.sequenceRefIds);
+  for (const g of twinGroups(doc)) {
+    if (!g.some((id) => keep.has(id))) continue;
+    for (const id of g) if (!keep.has(id)) seqRefIds.add(id);
+  }
+  if (seqRefIds.size === 0) return { seqRefIds, sceneIds };
+  const all = docSequences(doc);
+  const kept = new Set(all.filter((s) => !seqRefIds.has(s.refId)).flatMap((s) => s.sceneIds));
+  for (const s of all) if (seqRefIds.has(s.refId)) for (const id of s.sceneIds) if (!kept.has(id)) sceneIds.add(id);
+  return { seqRefIds, sceneIds };
+}

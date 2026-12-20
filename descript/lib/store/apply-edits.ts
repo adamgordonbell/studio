@@ -9,7 +9,7 @@
 // no node:* import (the FST client imports it through the edit builders). See A0.
 import { asRef, plus } from "../clock-types.js";
 import { produce, setAutoFreeze, current, isDraft } from "immer";
-import type { ResolvedProject, Tau, Composition, CardBoundaryComponent, MarkerComponent, TauAnchor, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord } from "../types.js";
+import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, TauAnchor, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord } from "../types.js";
 import { isMarkerComponent } from "../types.js";
 import { rawStandIns, trackWordsToRaw, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
 import { compClipWords } from "../comp-words.js";
@@ -23,10 +23,15 @@ import { inheritOpenedAs } from "../project-local-id.js";
  *  it defers the text/timing pairing (resolveProject `lazyWords`), since the caller's batch
  *  reads only track structure until its one rebuild. */
 let LAZY_WORDS = false;
+/** Set for the duration of an `applyEdits` call on a project resolved with a sequence scope
+ *  (lib/sequence-twins.ts): every resolve in it, the handlers' and the result, keeps that scope,
+ *  so a cascade or a lookup by raw ref never reaches a twin of the chosen sequence. */
+let SCOPE: SequenceScope | undefined;
 function resolve(doc: DescriptDocument, opts?: { formattedWordsFrom?: DescriptDocument }): ResolvedProject {
   if (LAZY_WORDS) workCounters.lightResolves++;
   else workCounters.fullResolves++;
-  return resolveProject(doc, LAZY_WORDS ? { ...opts, lazyWords: true } : opts);
+  const o = LAZY_WORDS ? { ...opts, lazyWords: true } : opts;
+  return resolveProject(doc, SCOPE ? { ...o, scope: SCOPE } : o);
 }
 
 /** Whole-project work done by applyEdits since the last `resetWorkCounters()` — what a batch
@@ -228,13 +233,16 @@ export function applyEdits(
 ): ResolvedProject {
   workCounters.applyCalls++;
   const prevLazy = LAZY_WORDS;
+  const prevScope = SCOPE;
   LAZY_WORDS = !!opts?.rebuildLater;
+  SCOPE = project.scope;
   try {
     const out = applyEditsInner(project, edits, opts);
     inheritOpenedAs(project.doc, out.doc);
     return out;
   } finally {
     LAZY_WORDS = prevLazy;
+    SCOPE = prevScope;
   }
 }
 
@@ -1480,9 +1488,14 @@ function applySetTrackWords(
   const { doc } = project;
   // A source ref is SHARED — the same recording can back SequenceScenes in multiple sequences
   // (see docs/document-format.md → "The four layers" → Sharing). ALL of them read this one
-  // alignment, so replacing it here must re-render EVERY consumer, not just the first.
+  // alignment, so replacing it here must re-render EVERY consumer, not just the first — a
+  // sequence a scope leaves out included (its scenes come from the document, not `tracks`).
   const consumers = project.tracks.filter((t) => t.mediaRef.id === edit.trackMediaRefId);
   if (consumers.length === 0) throw new Error(`setTrackWords: track ${edit.trackMediaRefId} not found`);
+  const inScope = new Set(consumers.map((t) => t.scene.id));
+  const outOfScope = project.scope
+    ? (doc.sequenceScenes ?? []).filter((sc) => !inScope.has(sc.id) && sc.timeline.superTau.taus.some((x) => x.audioSegment?.mediaRefId === edit.trackMediaRefId))
+    : [];
 
   const words = [...edit.newWords].sort((a, b) => a.startTime - b.startTime);
 
@@ -1510,6 +1523,7 @@ function applySetTrackWords(
   //    by time-assignment. (Sibling sequences still need their combined rolled up — the caller
   //    fans a rebuildSequenceAlignment out to every affected sequence.)
   for (const t of consumers) renderTausFromWords(t.scene.timeline.superTau.taus, words);
+  for (const sc of outOfScope) renderTausFromWords(sc.timeline.superTau.taus, words);
   for (const transcript of doc.transcripts ?? []) {
     if (transcript.transcriptVoiceoverRefId === edit.trackMediaRefId) {
       renderTausFromWords(transcript.timeline?.superTau?.taus ?? [], words);

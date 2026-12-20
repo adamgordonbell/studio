@@ -12,7 +12,8 @@
 // custom hosts like http://tools.example/audio-editor/ (it silently broke every optimistic edit there,
 // 2026-07-18). `getRandomValues` has no such restriction, so uuid() falls back to a
 // hand-rolled v4. Same for `crypto.subtle` — see lib/hash-doc.ts.
-import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord } from "./types.js";
+import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord, Composition, SequenceScope } from "./types.js";
+import { scopeDrops } from "./sequence-twins.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import { asRef, type RefT } from "./clock-types.js";
 import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored, trackClipWords } from "./resolve-formatted-words.js";
@@ -762,8 +763,14 @@ const trackWordsOf = (taus: Tau[], alignment: RawWord[]): TrackWord[] =>
  *  composition) only when something reads it. That pairing is two thirds of a resolve on a
  *  long project, and a batch that makes many track edits before one rebuild (the spread batch)
  *  never reads it in between. */
-export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFrom?: DescriptDocument; lazyWords?: boolean }): ResolvedProject {
+export function resolveProject(
+  doc: DescriptDocument,
+  opts?: { formattedWordsFrom?: DescriptDocument; lazyWords?: boolean; scope?: SequenceScope },
+): ResolvedProject {
   const lazyWords = !!opts?.lazyWords;
+  // `scope`: resolve as if every twin of a chosen sequence were not there (lib/sequence-twins.ts).
+  const scope = opts?.scope;
+  const drops = scopeDrops(doc, scope);
   const mediaRefs = doc.mediaLibrary?.mediaRefs || [];
   const seqScenes = doc.sequenceScenes || [];
   const transcripts = doc.transcripts || [];
@@ -797,6 +804,7 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
   // Build tracks: pair each sequenceScene with its transcript and mediaRef
   const tracks: ResolvedTrack[] = [];
   for (const scene of seqScenes) {
+    if (drops.sceneIds.has(scene.id)) continue;
     // Non-co-timed tracks have a leading spacer before the first audio tau — use
     // the first tau that actually carries audio, not blindly taus[0].
     const refId = scene.timeline?.superTau?.taus
@@ -832,7 +840,7 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
 
   // Find all sequences (combined refs): mediaRefs with audio.trackSceneIds
   const sequences: ResolvedSequence[] = [];
-  const combinedRefs = mediaRefs.filter((r: MediaRef) => r.audio?.trackSceneIds && r.audio.trackSceneIds.length > 0);
+  const combinedRefs = mediaRefs.filter((r: MediaRef) => r.audio?.trackSceneIds && r.audio.trackSceneIds.length > 0 && !drops.seqRefIds.has(r.id));
   for (const combinedRef of combinedRefs) {
     const alignment = combinedRef.voiceover?.metadata?.alignment;
     const transcript = transcripts.find((t) => {
@@ -922,7 +930,10 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
 
   // Build enriched compositions
   const mediaRefById = new Map(mediaRefs.map(r => [r.id, r]));
-  const compositions: ResolvedComposition[] = (doc.compositions || []).map(comp => {
+  // A composition that plays a left-out twin is left out with it.
+  const inScope = (comp: Composition) =>
+    drops.seqRefIds.size === 0 || !(comp.timeline?.superTau?.taus ?? []).some((t) => drops.seqRefIds.has(t.audioSegment?.mediaRefId ?? ""));
+  const compositions: ResolvedComposition[] = (doc.compositions || []).filter(inScope).map(comp => {
     const taus = comp.timeline?.superTau?.taus || [];
     let duration = 0;
     const sourceRefs = new Map<string, MediaRef>();
@@ -952,11 +963,11 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
     for (const t of seq.tracks) sequenceRefIds.add(t.mediaRef.id);
   }
   const standaloneMedia = mediaRefs.filter(
-    r => !sequenceRefIds.has(r.id) && (r.audio || r.video) && !r.isGlobalAsset
+    r => !sequenceRefIds.has(r.id) && !drops.seqRefIds.has(r.id) && (r.audio || r.video) && !r.isGlobalAsset
   );
 
   if (lazyWords) {
-    const rp = { sequences, tracks, compositions, voiceMap, mediaRefById, standaloneMedia, doc } as ResolvedProject;
+    const rp = { sequences, tracks, compositions, voiceMap, mediaRefById, standaloneMedia, doc, ...(scope ? { scope } : {}) } as ResolvedProject;
     lazyProp(rp, "sequenceWordsById", wordsById);
     return rp;
   }
@@ -969,5 +980,6 @@ export function resolveProject(doc: DescriptDocument, opts?: { formattedWordsFro
     sequenceWordsById: wordsById(),
     standaloneMedia,
     doc,
+    ...(scope ? { scope } : {}),
   };
 }

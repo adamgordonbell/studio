@@ -314,19 +314,27 @@ describe("computeRevert — cut (comp lanes)", () => {
     expect(plan.reason).toMatch(/audible/);
   });
 
-  it("extension carries EXPLICIT text rendered from the sequence words (carve can't grow)", () => {
+  it("an extension is carved from the clip's own text; an island carries EXPLICIT text rendered from the sequence words", () => {
+    // An extension holds the clip: carveText keeps the clip's words as the clip had them and
+    // takes the gained ones from the sequence. Rendering it all from the sequence gave the clip's
+    // last word the sequence's separator, not the clip's (undo-comp-silence-exact.test.ts).
     // gap [10,12]; words: one inside the kept clip, one inside the removed band
-    const p = fakeCompProject(
-      [tau("c1", "seq-1", 0, 10), tau("c2", "seq-1", 12, 88)],
-      [
-        { bare: "kept", t: 5, e: 6 },
-        { bare: "restored", t: 10.5, e: 11.5 },
-      ],
-    );
+    const words = [
+      { bare: "kept", t: 5, e: 6 },
+      { bare: "restored", t: 10.5, e: 11.5 },
+    ];
+    const p = fakeCompProject([tau("c1", "seq-1", 0, 10), tau("c2", "seq-1", 12, 88)], words);
     const plan = computeRevert(p, cutEntry(10, 12));
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
-    expect((plan.edits[0] as RT).newTaus[0].text).toBe("kept restored ");
+    expect((plan.edits[0] as RT).newTaus[0]).toMatchObject({ offset: 0, duration: 12 });
+    expect((plan.edits[0] as RT).newTaus[0].text).toBeUndefined();
+    // gap [10,20]; the band [10.4,11.6] is an island: no clip text to carve, so it is rendered
+    const q = fakeCompProject([tau("c1", "seq-1", 0, 10), tau("c2", "seq-1", 20, 80)], words);
+    const island = computeRevert(q, cutEntry(10.4, 11.6));
+    expect(island.ok).toBe(true);
+    if (!island.ok) return;
+    expect((island.edits[0] as RT).newTaus.map((n) => n.text)).toEqual([undefined, "restored "]);
   });
 
   it("guard: composition rearranged around the span → reason, no edits", () => {

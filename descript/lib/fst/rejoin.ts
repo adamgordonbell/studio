@@ -175,7 +175,8 @@ export function restoredCompBands(lanes: AppliedLane[] | undefined): RestoredCom
  * gain, speed or effects a later edit changed). A run holding a clip another live row names
  * by id (`pinned`) is left split too. A single piece that is the
  * recorded span is given its recorded fields and duration back. Composition clips are not
- * what the sequence's text is built from: no rebuild is owed.
+ * what the sequence's text is built from: no rebuild is owed. A piece with no words adds
+ * nothing to the text (its "\n" is only there because a clip must have text).
  */
 export function rejoinCompEdits(project: ResolvedProject, restored: RestoredCompBands[], opts: Pick<RejoinOptions, "pinned"> = {}): Edit[] {
   const edits: Edit[] = [];
@@ -190,8 +191,12 @@ export function rejoinCompEdits(project: ResolvedProject, restored: RestoredComp
     const w0 = r.host.offset;
     const w1 = r.host.offset + r.host.duration;
     // the pieces: the consecutive clips on this ref from the one that starts the span to the
-    // one that ends it, each starting where the last ended
-    const start = taus.findIndex((t) => t.audioSegment?.mediaRefId === r.refId && t.audioSegment.offset != null && Math.abs(t.audioSegment.offset - w0) <= EDGE);
+    // one that ends it, each starting where the last ended. The first is the clip's own id
+    // when it is still there (the cut's first piece keeps it): a composition that plays the
+    // same audio twice has another clip starting at the same point.
+    const startsSpan = (t: Tau) => t.audioSegment?.mediaRefId === r.refId && t.audioSegment.offset != null && Math.abs(t.audioSegment.offset - w0) <= EDGE;
+    const byId = taus.findIndex((t) => t.id === r.clip!.id && startsSpan(t));
+    const start = byId >= 0 ? byId : taus.findIndex(startsSpan);
     if (start < 0) continue;
     const pieces: Tau[] = [];
     let end = w0;
@@ -223,10 +228,15 @@ export function rejoinCompEdits(project: ResolvedProject, restored: RestoredComp
     const head = pieces[0];
     if (pieces.length === 1 && head.audioSegment!.duration === r.host.duration && sameFields(recordClip(head), r.clip)) continue;
     for (const p of pieces) claimed.add(p.id);
+    // As on a track: a piece with no words carries a lone "\n" (every clip must have some
+    // text), which was never part of the clip's text. The cut leaves one where it trims the
+    // silence after the last word short of the clip's end, and kept in, the joined clip gained
+    // a line break ("I know.\n" came back "I know.\n\n").
+    const said = pieces.map((p) => p.text?.string ?? "").filter((t) => t.trim() !== "");
     edits.push({
       type: "replaceTau",
       tauId: head.id,
-      newTaus: [{ mediaRefId: r.refId, offset: w0, duration: r.host.duration, text: pieces.map((p) => p.text?.string ?? "").join(""), clip: r.clip }],
+      newTaus: [{ mediaRefId: r.refId, offset: w0, duration: r.host.duration, text: said.length ? said.join("") : "\n", clip: r.clip }],
     });
     for (const p of pieces.slice(1)) edits.push({ type: "replaceTau", tauId: p.id, newTaus: [] });
   }

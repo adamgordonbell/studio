@@ -209,10 +209,10 @@ export const FIX_OPS: readonly FixOp[] = [
     rebuild: "none",
     history: "rows",
     undoExact: "proven",
-    proof: ["test/undo-comp-silence-exact.test.ts"],
+    proof: ["test/undo-comp-silence-exact.test.ts", "test/undo-comp-cut-overlap.test.ts"],
     auto: true,
     shiftsTime: false,
-    note: "trims composition clips to a fixpoint: composition cuts, joined back on undo like remove-fillers (proven through computeTrimSilenceEdits + trimSilenceToFixpoint). Proven for the trim only: `--speed` (speed up silent parts) is a different edit shape with no exactness test, and fix-run never passes it",
+    note: "trims composition clips to a fixpoint: composition cuts, joined back on undo like remove-fillers (proven through computeTrimSilenceEdits + trimSilenceToFixpoint, also on clips whose text ends unlike the sequence's separators and trims that leave a piece with no words; and on a composition that plays the same audio twice). Proven for the trim only: `--speed` (speed up silent parts) is a different edit shape with no exactness test, and fix-run never passes it",
   },
 
   {

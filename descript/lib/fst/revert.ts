@@ -353,7 +353,13 @@ function refreshFromSource(lane: AppliedLane, clocks: Map<TrackName, Seg[]>): Ap
     if (a == null || b == null || b - a < EPS) return lane; // can't re-project — use stored bands
     bands.push([a, b]);
   }
-  return { ...lane, bands };
+  // The recorded clip's span (`host`) is on the stored clock too. It moves with the bands when
+  // they all moved by the same amount; otherwise it no longer says where the clip is, and is
+  // dropped (the cut's undo then judges against every clip on the recording, as before `host`).
+  const d = bands.length === lane.bands.length ? bands[0][0] - lane.bands[0][0] : NaN;
+  const even = !Number.isNaN(d) && bands.every((x, i) => Math.abs(x[0] - lane.bands[i][0] - d) < EPS && Math.abs(x[1] - lane.bands[i][1] - d) < EPS);
+  const { host, ...rest } = lane;
+  return { ...rest, bands, ...(host && even ? { host: { offset: host.offset + d, duration: host.duration } } : {}) };
 }
 
 
@@ -383,17 +389,22 @@ function revertCutLane(
   if (!rc) return { reason: `composition "${lane.comp ?? "?"}" no longer in the project` };
   const taus: Tau[] = rc.composition.timeline.superTau.taus;
   // Same-ref kept clips in comp order, with their source coverage.
-  const clips = taus
+  const allClips = taus
     .map((t, i) => ({ t, i, a: t.audioSegment }))
     .filter((x) => x.a?.mediaRefId === lane.refId && x.a.offset != null && x.a.duration != null)
     .map((x) => ({ tau: x.t, order: x.i, lo: x.a!.offset, hi: x.a!.offset + x.a!.duration, a: x.a! }));
-  if (clips.length === 0) return { reason: "no clip on this source remains in the composition" };
+  if (allClips.length === 0) return { reason: "no clip on this source remains in the composition" };
+  // A row that recorded the clip it cut is judged against that clip's own pieces only. A
+  // composition can play the same stretch of the recording twice (two clips overlapping in
+  // source time); judged against every clip on the recording, the other clip's audio inside
+  // the band read as "audible again", and undoing one clip's cut refused the other's.
+  const own = ownPieces(allClips, lane);
+  const clips = own ?? allClips;
 
-  // Pieces that grow past the original tau's span need EXPLICIT text: carveText only
-  // splits the ORIGINAL tau's own text across the new specs, so an extension can never
-  // gain back the removed words from it. Render the text from the lane ref's
-  // formattedWords (the sequence still plays the span — a cut was comp-level), the
-  // same source validateText checks against.
+  // A piece wholly outside the host's span (an island restored inside the gap) needs
+  // EXPLICIT text: there is no host text to carve. Render it from the lane ref's
+  // formattedWords (the sequence still plays the span — a cut was comp-level), the same
+  // source validateText checks against. A piece holding the host is carved (below).
   const refWords = project.sequenceWordsById.get(lane.refId) ?? [];
   const textFor = (off: number, dur: number): string | undefined =>
     refWords.length > 0 ? renderFormattedWords(sliceFormattedWords(refWords, off, dur)) : undefined;
@@ -435,6 +446,11 @@ function revertCutLane(
     const L = clips.filter((c) => c.hi <= b0 + EPS).sort((x, y) => y.hi - x.hi)[0] ?? null;
     const R = clips.filter((c) => c.lo >= b1 - EPS).sort((x, y) => x.lo - y.lo)[0] ?? null;
     if (!L && !R) return { reason: "the removed band no longer borders any clip — use undo" };
+    // Judged by the row's own pieces, a band with no piece of that clip on one side must be at
+    // that end of the clip: anything else means the pieces are no longer all in a row.
+    if (own && lane.host && ((!L && b0 > lane.host.offset + MIN_TRIM_DUR) || (!R && b1 < lane.host.offset + lane.host.duration - MIN_TRIM_DUR))) {
+      return { reason: "the clip this row cut is no longer in pieces around this span — use undo" };
+    }
     if (L && R && clips.some((c) => c.order > L.order && c.order < R.order)) {
       return { reason: "the composition was rearranged around this span — use undo" };
     }
@@ -486,11 +502,15 @@ function revertCutLane(
       merged.push([host.lo, asRef(host.hi)]);
       merged.sort((p, q) => p[0] - q[0]);
     }
-    // A piece that still exactly covers the host's original span keeps the host's own text
-    // (carveText splits it); any piece that grew or is new needs text rendered explicitly.
+    // A piece that holds the host (as it was, or grown) is carved from the host's own text:
+    // carveText keeps the host's words as the clip had them, trailing included, and takes only
+    // the words it gained from the sequence. Rendering the whole piece from the sequence gave the
+    // host's last word the SEQUENCE's separator ("I know. " where the clip said "I know.\n"),
+    // and the join after the undo kept it. A piece wholly new (an island) is rendered.
     const newTaus = merged.map(([p0, p1]) => {
       const isHostSpan = Math.abs(p0 - host.lo) < EPS && Math.abs(p1 - host.hi) < EPS;
-      const s = spec(host.a, p0, p1 - p0, !isHostSpan);
+      const holdsHost = p0 < host.hi - EPS && p1 > host.lo + EPS;
+      const s = spec(host.a, p0, p1 - p0, !holdsHost);
       // Never silently drop the host's mute: a piece that IS the host keeps its flag, and a
       // piece that grew past it can't be blocked (the material outside was audible before).
       if (isHostSpan && blockedHost) s.isBlocked = true;
@@ -499,6 +519,29 @@ function revertCutLane(
     edits.push({ type: "replaceTau", tauId: host.tau.id, newTaus });
   }
   return { edits };
+}
+
+/**
+ * The pieces a cut left of the clip its row recorded (`lane.clip`, `lane.host`), in
+ * composition order: the first piece keeps the clip's id (replaceTau gives its first piece the
+ * old id), and the rest follow it among the clips on the same recording, each inside the clip's
+ * span and after the last. Null when the row recorded no clip or its first piece is gone: the
+ * caller then judges against every clip on the recording, as rows without the record always were.
+ */
+function ownPieces<C extends { tau: Tau; lo: number; hi: number }>(clips: C[], lane: AppliedLane): C[] | null {
+  if (!lane.clip?.id || !lane.host) return null;
+  const w0 = lane.host.offset;
+  const w1 = lane.host.offset + lane.host.duration;
+  const k = clips.findIndex((c) => c.tau.id === lane.clip!.id);
+  if (k < 0) return null;
+  const out: C[] = [];
+  let end = -Infinity;
+  for (const c of clips.slice(k)) {
+    if (c.lo < w0 - EPS || c.hi > w1 + EPS || c.lo < end - EPS) break;
+    out.push(c);
+    end = c.hi;
+  }
+  return out.length > 0 ? out : null;
 }
 
 // ─── silence (redact-family) ─────────────────────────────────────────────────

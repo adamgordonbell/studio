@@ -87,6 +87,7 @@ export const COMMANDS: Command[] = [
   { name: "copy-composition", group: "Compositions", file: "cli/copy-composition.ts", summary: "Copy a composition within the same project" },
   { name: "markers", group: "Compositions", file: "cli/markers.ts", summary: "List heading markers with playback times; --from relabels them in place" },
   { name: "chapters", group: "Compositions", file: "cli/chapters.ts", summary: "Heading markers as podcast chapters: Podcasting 2.0 chapters JSON, a page TOC, or ID3 CHAP/CTOC written into the exported MP3 (read-only on the project)" },
+  { name: "problems", group: "Compositions", file: "cli/problems.ts", summary: "The editor's Problems panel from the command line, one row at a time: list, next, show <id> (transcript context and both tracks on one time axis), resolve <id> --spread|--mute|--ignore; needs the FST server running" },
   { name: "seams", group: "Compositions", file: "cli/seams.ts", summary: "List every seam (where kept source pieces meet) with its source jump; --comp defaults to the only composition, --json for the video engine, --video scores visibility" },
   { name: "delete-composition", group: "Compositions", file: "cli/delete-composition.ts", summary: "Remove a composition from the project" },
 

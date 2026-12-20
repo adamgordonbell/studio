@@ -175,6 +175,10 @@ case "$command" in
   check)
     cd "$DESCRIPT_DIR" && npx tsx cli/check-episode.ts "$@"
     ;;
+  problems)
+    # A client of the running FST server: its Problems panel rows, one at a time.
+    cd "$DESCRIPT_DIR" && npx tsx cli/problems.ts "$@"
+    ;;
   sync)
     cd "$DESCRIPT_DIR" && npx tsx cli/sync-episode.ts "$@"
     ;;

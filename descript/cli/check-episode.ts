@@ -39,7 +39,8 @@ import { fileURLToPath } from "node:url";
 
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
-import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { namedSequence, sequenceTranscriptDrift } from "../lib/episode/sequence-check.js";
 import { allRules, runLint } from "../lib/lint/index.js";
 import { draftWarnings } from "../lib/build/validate-draft.js";
 import { draftPathFor, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
@@ -130,13 +131,22 @@ async function main() {
     if (retired) console.log(`   NOTE: data.toml also lists this project as retired${retired.note ? ` (${retired.note})` : ""}`);
 
     // data.toml → this machine's registry, which is where the lint rules look the files up
-    const seqs = resolveProject(structuredClone(doc)).sequences;
-    const labels = seqs.map(sequenceLabel);
-    const label = ptr.sequenceName ?? sequenceLabel(seqs.find((q) => q.tracks.length >= 2) ?? seqs[0]);
+    // The sequence data.toml names, picked as `descript sync` picks it (sequence-check.ts). Over
+    // sequence twins (lib/sequence-twins.ts) with no name, "the multi-track sequence" is two:
+    // that refuses rather than take the first.
+    const whole = resolveProject(structuredClone(doc));
+    let named: ReturnType<typeof namedSequence> | undefined;
+    let notNamed = "";
+    try {
+      named = namedSequence(whole, ptr.sequenceName);
+    } catch (e) {
+      notNamed = (e as Error).message;
+    }
+    const label = named?.label;
     const moved: string[] = [];
     if (ptr.sequenceTranscript) {
-      if (!labels.includes(label)) {
-        seqRow = () => row("fail", seqLink, `no sequence "${label}" in the project (it has: ${labels.map((l) => JSON.stringify(l)).join(", ")})`);
+      if (label === undefined) {
+        seqRow = () => row("fail", seqLink, notNamed);
       } else {
         const was = transcriptPathFor(projectId, label);
         if (was && was !== ptr.sequenceTranscript) moved.push(`sequence "${label}": registry had ${was}`);
@@ -146,7 +156,8 @@ async function main() {
     const compNames = new Set((doc.compositions ?? []).map((c) => c.name ?? "?"));
     const log = await fetchStageLog(jwt, projectId);
     // the return gate's verdict, as an applying command would reach it (nothing is written here)
-    const gate = returnGateOn(resolveProject(structuredClone(doc)), returnLogState(log.commits, { partial: log.partial }), { full: options.full === "true" });
+    // about the named sequence: over twins, the project within it (the other twin's text is not this episode's)
+    const gate = returnGateOn(named?.scope ? resolveProject(structuredClone(doc), { scope: named.scope }) : whole, returnLogState(log.commits, { partial: log.partial }), { full: options.full === "true" });
     const GATE_ROW: Record<GateAction, Verdict> = { proceed: "ok", notice: "warn", reset: "warn", stop: "fail", alarm: "fail" };
     const [gateHead, ...gateLines] = gate.verdict.message.split("\n");
     const gateDetail =
@@ -162,12 +173,12 @@ async function main() {
     }
     for (const m of moved) console.log(`   registry updated from data.toml — ${m}`);
 
-    const rules = allRules.filter((r) => r.name === "seq-transcript-drift" || r.name === "comp-draft-missing");
+    const rules = allRules.filter((r) => r.name === "comp-draft-missing");
     const result = runLint(doc, rules, { projectId });
 
-    if (ptr.sequenceTranscript && labels.includes(label)) {
-      const issues = result.issuesByRule.get("seq-transcript-drift") ?? [];
-      const not = result.skipped.get("seq-transcript-drift");
+    if (ptr.sequenceTranscript && label !== undefined) {
+      // the named sequence alone, against data.toml's file (not whatever the registry holds for others)
+      const { issues, skipped: not } = sequenceTranscriptDrift(doc, ptr.sequenceName, ptr.sequenceTranscript, projectId);
       const name = `"${label}" ↔ ${rel(ptr.sequenceTranscript)}`;
       seqRow = () =>
         not ? row("skip", seqLink, `${name}: rule could not run (needs ${not.join(", ")})`)

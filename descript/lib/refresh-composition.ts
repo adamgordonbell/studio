@@ -41,15 +41,46 @@ export function resolvedAlignmentForTrack(
 
   if (audioTaus.length === 0) return [];
 
+  const covered = (w: AlignmentWord, t: Tau): boolean => {
+    const offset = t.audioSegment!.offset;
+    const end = offset + t.audioSegment!.duration;
+    const overlap = Math.min(w.endTime, end) - Math.max(w.startTime, offset);
+    return overlap >= (w.endTime - w.startTime) * ALIGN_OCCUPANCY;
+  };
+  const coveredByAny = (w: AlignmentWord): boolean => audioTaus.some(t => covered(w, t));
+
+  // Indexed form of `coveredByAny` (it was words × clips: ~10M overlap tests per resolve of a
+  // long silenced track). A clip that starts at or after the word ends, or ends at or before
+  // it starts, overlaps it by <= 0, which can never reach a POSITIVE threshold — so only
+  // clips with offset < word end (a prefix of the offset-sorted list, by binary search) whose
+  // end > word start are tested, walking back until no earlier clip can reach the word
+  // (prefix max of clip ends). Same clips tested by the same expression; any non-finite
+  // time, or a threshold that underflows to 0, takes the plain scan.
+  const n = audioTaus.length;
+  const offs = new Float64Array(n);
+  const maxEnd = new Float64Array(n);
+  let finite = true;
+  for (let i = 0; i < n; i++) {
+    const a = audioTaus[i].audioSegment!;
+    offs[i] = a.offset;
+    const end = a.offset + a.duration;
+    if (!Number.isFinite(a.offset) || !Number.isFinite(end)) finite = false;
+    maxEnd[i] = i === 0 ? end : Math.max(maxEnd[i - 1], end);
+  }
   return alignment.filter(w => {
     const wDur = w.endTime - w.startTime;
     if (wDur <= 0) return false;
-    return audioTaus.some(t => {
-      const offset = t.audioSegment!.offset;
-      const end = offset + t.audioSegment!.duration;
-      const overlap = Math.min(w.endTime, end) - Math.max(w.startTime, offset);
-      return overlap >= wDur * ALIGN_OCCUPANCY;
-    });
+    if (!finite || !(wDur * ALIGN_OCCUPANCY > 0) || !Number.isFinite(w.startTime) || !Number.isFinite(w.endTime)) return coveredByAny(w);
+    let lo = 0, hi = n; // first clip with offset >= w.endTime
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (offs[mid] < w.endTime) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let j = lo - 1; j >= 0 && maxEnd[j] > w.startTime; j--) {
+      if (covered(w, audioTaus[j])) return true;
+    }
+    return false;
   });
 }
 
@@ -104,6 +135,12 @@ export function activeWordsInRange(
   for (let i = resolvedAlignment.length - 1; i >= p; i--) {
     if (resolvedAlignment[i].startTime < end) { f = i; break; }
   }
+  return occupancySlice(resolvedAlignment, p, f, start, end);
+}
+
+/** The tail of `activeWordsInRange` once the first word ending after `start` (p) and the last
+ *  word from p on starting before `end` (f) are found: the 50% boundary rule, then the slice. */
+function occupancySlice(resolvedAlignment: AlignmentWord[], p: number, f: number, start: number, end: number): AlignmentWord[] {
   if (f < 0) return [];
 
   if (p !== f) {
@@ -122,6 +159,56 @@ export function activeWordsInRange(
 
   if (p > f) return [];
   return resolvedAlignment.slice(p, f + 1);
+}
+
+/**
+ * `activeWordsInRange` for many ranges over ONE word list that does not change between the
+ * calls (a resolve slicing a track's words per clip: the linear scans made that clips × words).
+ * Built once in O(n), each query is two binary searches and returns exactly what
+ * `activeWordsInRange(words, start, end)` would:
+ *  - p, the first word with endTime > start, is the first index whose running MAX of endTime
+ *    exceeds start (where that max first exceeds start it is that word's own endTime);
+ *  - f, the last word from p on with startTime < end, is the last index whose running MIN of
+ *    startTime from the right is below end (symmetrically), or none when that index is < p.
+ * Both running extremes are monotone, so they binary-search. A NaN time anywhere makes the
+ * extremes meaningless, so such a list keeps the plain scan.
+ */
+export function activeWordsIndex(words: AlignmentWord[]): (start: number, end: number) => AlignmentWord[] {
+  const n = words.length;
+  const maxEnd = new Float64Array(n);
+  const minStart = new Float64Array(n);
+  let nan = false;
+  for (let i = 0; i < n; i++) {
+    const e = words[i].endTime;
+    if (Number.isNaN(e) || Number.isNaN(words[i].startTime)) nan = true;
+    maxEnd[i] = i === 0 ? e : Math.max(maxEnd[i - 1], e);
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    const s = words[i].startTime;
+    minStart[i] = i === n - 1 ? s : Math.min(minStart[i + 1], s);
+  }
+  if (nan) return (start, end) => activeWordsInRange(words, start, end);
+  return (start, end) => {
+    if (n === 0) return [];
+    // p: first i with maxEnd[i] > start
+    let lo = 0, hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (maxEnd[mid] > start) hi = mid;
+      else lo = mid + 1;
+    }
+    if (lo === n) return [];
+    const p = lo;
+    // f: last i with minStart[i] < end (minStart is non-decreasing)
+    lo = 0; hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (minStart[mid] < end) lo = mid + 1;
+      else hi = mid;
+    }
+    const f = lo - 1 >= p ? lo - 1 : -1;
+    return occupancySlice(words, p, f, start, end);
+  };
 }
 
 /**

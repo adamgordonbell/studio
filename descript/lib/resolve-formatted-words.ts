@@ -11,7 +11,7 @@
 import type { SeqT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau } from "./types.js";
-import { resolvedAlignmentForTrack, activeWordsInRange } from "./refresh-composition.js";
+import { resolvedAlignmentForTrack, activeWordsIndex } from "./refresh-composition.js";
 import { pairTextWithAlignment, mergeFormattedWords, renderFormattedWords } from "./text/formatted-word.js";
 import { resolve, resolveAll, toSource, clip, outEnd, type Seg } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
@@ -83,6 +83,7 @@ function pairClipTexts(
 ): FormattedWord[] {
   const resolved = resolvedAlignmentForTrack(taus, alignment);
   if (resolved.length === 0) return [];
+  const wordsIn = activeWordsIndex(resolved);
 
   const result: FormattedWord[] = [];
 
@@ -92,7 +93,7 @@ function pairClipTexts(
     if (tau.isBlocked) continue;
 
     const { offset, duration } = tau.audioSegment;
-    const words = activeWordsInRange(resolved, offset, offset + duration);
+    const words = wordsIn(offset, offset + duration);
     if (words.length === 0) continue;
 
     const { words: paired, drifted, err } = pairClip(tau.text.string, words);
@@ -526,6 +527,7 @@ export function rollupInputs(
   const t6 = ours ? toMicros : (x: number) => x;
   return tracks.map((t, ti) => {
     const resolved = resolvedAlignmentForTrack(t.taus, t.alignment);
+    const wordsIn = activeWordsIndex(resolved);
     const rms = t.energies ? decodeRms(t.energies) : null;
     const lens = t.taus.map((tau) => Math.trunc((tau.audioSegment?.duration ?? 0) * ROLLUP_HZ));
     let total = lens.reduce((a, b) => a + b, 0);
@@ -546,7 +548,7 @@ export function rollupInputs(
         // does. Placeholders only (the old fallback) dropped every word of the clip from the
         // combined transcript: a drifted 96-word clip on one project took ~70 words out of the
         // sequence on each re-roll (2026-10-29).
-        const raw = activeWordsInRange(resolved, seg.offset, seg.offset + dur);
+        const raw = wordsIn(seg.offset, seg.offset + dur);
         const paired = pairClip(tau.text.string, raw).words;
         // The Filler flag (ours only), by the raw word each paired word stands on (pairing skips
         // punctuation-only raw words, so by time, not by index). The app's merge reads it too,

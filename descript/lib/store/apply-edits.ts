@@ -43,7 +43,7 @@ export function resetWorkCounters(): void {
 }
 
 import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
-import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment, activeWordsInRange } from "../refresh-composition.js";
+import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment, activeWordsInRange, activeWordsIndex } from "../refresh-composition.js";
 import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, trackClipWords } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
@@ -1592,11 +1592,11 @@ function applySetTrackTrailings(project: ResolvedProject, edit: Extract<Edit, { 
   const refused: string[] = [];
   const writes: { tau: Tau; text: string }[] = [];
   const taus = track.scene.timeline.superTau.taus;
-  const resolved = resolvedAlignmentForTrack(taus, track.alignment);
+  const wordsIn = activeWordsIndex(resolvedAlignmentForTrack(taus, track.alignment));
   for (const tau of taus) {
     const seg = tau.audioSegment;
     if (!seg?.mediaRefId || tau.isScriptClip || tau.isBlocked) continue;
-    const raw = activeWordsInRange(resolved, seg.offset, seg.offset + seg.duration);
+    const raw = wordsIn(seg.offset, seg.offset + seg.duration);
     if (raw.length === 0) continue;
     let paired: FormattedWord[];
     try {
@@ -1860,7 +1860,14 @@ function carveText(
 function rawAlignmentFor(project: ResolvedProject, tau: Tau): AlignmentWord[] {
   const refId = tau.audioSegment?.mediaRefId;
   if (!refId) return [];
-  return project.mediaRefById.get(refId)?.voiceover?.metadata?.alignment ?? [];
+  const alignment = project.mediaRefById.get(refId)?.voiceover?.metadata?.alignment ?? [];
+  // Share path: the alignment is an immer draft, and carving scans it once per piece
+  // (activeWordsInRange) — every element read a proxy trap that also mints a child draft.
+  // `current` hands back the plain array with the same values: the untouched base itself
+  // when the draft is unmodified (O(1), the usual case), else a one-off plain copy. The
+  // carve only reads it. (240 silenced words on a ~28k-word episode spent ~9 s of a 15 s
+  // share-path batch in those traps; the clone path, plain all along, took 4 s.)
+  return isDraft(alignment) ? current(alignment) : alignment;
 }
 
 /** Plain text for a media span straight from the raw alignment: the words Descript's own

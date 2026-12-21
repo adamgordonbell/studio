@@ -17,6 +17,7 @@ import type { ResolvedProject, Tau, DescriptDocument } from "../lib/types.js";
 import type { TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { asTrackName } from "../lib/id-types";
 import { runRule } from "../lib/lint/inputs.js";
+import { trackWords } from "../lib/audio/resolve-energy.js";
 
 const HZ = 100;
 const LEN = 30; // s
@@ -50,13 +51,17 @@ vi.mock("../lib/spread-edits.js", async (orig) => {
 const { tauCutSoundRule } = await import("../lib/lint/rules/tau-cut-sound.js");
 
 type W = [string, number, number];
-/** A track that is LOUD over each word and QUIET elsewhere. */
-function energy(name: string, words: W[]): TrackEnergy {
+const SOFT = 0.008; // about -42 dB: under the track's floor (0.01), not yet quiet (-45 dB)
+/** A track that is LOUD over each word, SOFT over each `soft` span and QUIET elsewhere;
+ *  `aligned` are its alignment words (the rule's `tr.words`). */
+function energy(name: string, words: W[], soft: [number, number][] = [], aligned: W[] = []): TrackEnergy {
   const rms = new Float64Array(LEN * HZ).fill(QUIET);
+  for (const [a, b] of soft) for (let i = Math.round(a * HZ); i < Math.round(b * HZ); i++) rms[i] = SOFT;
   for (const [, a, b] of words) for (let i = Math.round(a * HZ); i < Math.round(b * HZ); i++) rms[i] = LOUD;
-  return { speakerId: name, name: asTrackName(name), rms, hz: HZ, threshold: 0.01, words: [] };
+  return { speakerId: name === "adam" ? "sA" : "sD", name: asTrackName(name), rms, hz: HZ, threshold: 0.01, words: trackWords(aligned.map(([w, t, e]) => ({ w, t, e }))) };
 }
-const ADAM: W[] = [["bonkers", 4.0, 5.0], ["like", 5.1, 5.6], ["a", 10, 11], ["b", 11, 12], ["hello", 15.05, 16.0], ["it", 24.0, 24.3], ["it", 24.3, 24.6]];
+const ADAM: W[] = [["dip", 1.0, 1.5], ["bonkers", 4.0, 5.0], ["like", 5.1, 5.6], ["a", 10, 11], ["b", 11, 12], ["hello", 15.05, 16.0], ["it", 24.0, 24.3], ["it", 24.3, 24.6], ["seam", 27.0, 27.8]];
+const ADAM_SOFT: [number, number][] = [[1.5, 2.5]]; // "dip" trails off above the quiet line
 const DON: W[] = [["yeah", 14.6, 15.3]];
 
 const clip = (id: string, offset: number, end: number, text: string): Tau =>
@@ -68,11 +73,14 @@ const DOC = {
       timeline: {
         superTau: {
           taus: [
+            clip("dip", 0.5, 1.4, "the dip"), // ends 100 ms before the end of its own "dip", which trails off soft
             clip("off-tile", 3.5, 5.2, "gone the bonkers."), // ends 100 ms into the removed "like"
             clip("touching", 9.5, 11.0, "a"), // ends on the tile boundary between "a" and "b"
-            clip("bleed", 15.0, 16.2, "hello"), // starts clean on adam, inside don's "yeah"
+            clip("bleed", 15.0, 16.2, "'Hello"), // starts clean on adam, inside don's "yeah" (the text's quote is no part of the word)
             clip("clean", 20, 21, "x"),
             clip("repeat", 24.3, 24.9, "it works"), // starts on the SECOND of two back-to-back "it"s
+            clip("seam", 26.9, 27.5, "the seam"), // ends inside its own "seam", 0.4 s before the next clip
+            clip("after", 27.9, 28.5, "x"),
           ],
         },
       },
@@ -88,15 +96,15 @@ beforeAll(() => {
   write("don", DON);
 });
 
-const run = () =>
-  runRule(tauCutSoundRule, DOC, { tracks: [energy("adam", ADAM), energy("don", DON)], labelsDir: dir }).map((i) => {
+const run = (donAligned: W[] = [], adamAligned: W[] = []) =>
+  runRule(tauCutSoundRule, DOC, { tracks: [energy("adam", ADAM, ADAM_SOFT, adamAligned), energy("don", DON, [], donAligned)], labelsDir: dir }).map((i) => {
     const d = i.data;
-    return { clip: d.tauId, edge: d.kind, speaker: d.speaker, what: d.category, move: d.moveEdge };
+    return { clip: d.tauId, edge: d.kind, speaker: d.speaker, what: d.category, move: d.moveEdge, mutes: d.mutes, redact: d.redact, seamGap: d.seamGap, seamEdge: d.seamEdge, seamFrom: d.seamFrom, seamTo: d.seamTo };
   });
 
 describe("tau-cut-sound", () => {
   it("reports every cut that lands on sound, and nothing else", () => {
-    expect(run().map((r) => `${r.clip} ${r.edge}`).sort()).toEqual(["bleed start", "off-tile end", "repeat start", "touching end"]);
+    expect(run().map((r) => `${r.clip} ${r.edge}`).sort()).toEqual(["bleed start", "dip end", "off-tile end", "repeat start", "seam end", "touching end"]);
   });
 
   it("a cut inside the removed neighbour's word tile moves in to the quiet before it, keeping the clip's own word", () => {
@@ -123,5 +131,45 @@ describe("tau-cut-sound", () => {
     const r = run().find((x) => x.clip === "bleed")!;
     expect(r).toMatchObject({ speaker: "don", what: "other-word", edge: "start" });
     expect(r.move).toBeUndefined();
+  });
+
+  it("…with no spread to place, a mute of their word on their own track (widened to the alignment word under the cut)", () => {
+    expect(run().find((x) => x.clip === "bleed")).toMatchObject({ redact: true, mutes: [{ speaker: "don", s0: 14.6, s1: 15.3 }] });
+    const wide = run([["yeah", 14.55, 15.3]]).find((x) => x.clip === "bleed")!;
+    expect(wide.mutes).toEqual([{ speaker: "don", s0: 14.55, s1: 15.3 }]);
+  });
+
+  it("no mute over a word the sequence's text carries as theirs, unless the other microphone has it too", () => {
+    const seq = PROJECT.sequences[0] as unknown as { formattedWords?: unknown[] };
+    seq.formattedWords = [{ bare: "Yeah,", startTime: 14.6, endTime: 15.3, speaker: { speakerId: "sD" } }];
+    try {
+      const carried = run([["yeah", 14.6, 15.3]]).find((x) => x.clip === "bleed")!;
+      expect(carried.what).toBe("other-word");
+      expect(carried.mutes).toBeUndefined();
+      expect(carried.redact).toBeUndefined();
+      // the same word on adam's microphone within 0.3 s: don's is the duplicate the sequence keeps from there
+      const twin = run([["yeah", 14.6, 15.3]], [["yeah", 14.7, 15.0]]).find((x) => x.clip === "bleed")!;
+      expect(twin.mutes).toEqual([{ speaker: "don", s0: 14.6, s1: 15.3 }]);
+    } finally {
+      delete seq.formattedWords;
+    }
+  });
+
+  it("the clip's own sound is never muted", () => {
+    expect(run().filter((x) => x.what.startsWith("own")).every((x) => x.mutes === undefined && x.redact === undefined)).toBe(true);
+  });
+
+  it("a cut on a narrow seam to the next clip of the same recording is closable", () => {
+    const r = run().find((x) => x.clip === "seam")!;
+    expect(r).toMatchObject({ what: "own-off-tile", seamEdge: "end", seamFrom: 27.5, seamTo: 27.9 });
+    expect(r.seamGap).toBeCloseTo(0.4, 6);
+    expect(run().find((x) => x.clip === "off-tile")!.seamGap).toBeUndefined(); // 3.5 s from the next: a real removal
+  });
+
+  it("no quiet spot in reach: the edge moves OUT to the dip under the track's floor, the word finishing", () => {
+    const r = run().find((x) => x.clip === "dip")!;
+    expect(r).toMatchObject({ speaker: "adam", what: "own-off-tile" });
+    expect(r.move).toMatchObject({ tauId: "dip", edge: "end", why: "out to the dip 0.10 s past the cut" });
+    expect(r.move!.toSrcTime).toBeCloseTo(1.5, 6);
   });
 });

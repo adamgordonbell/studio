@@ -1,32 +1,30 @@
 /**
- * redact-bleeds-edits.ts — batch auto-apply for the tau-energy-cut REDACT-OTHER
- * findings (crosstalk bleed over a clean cut).
+ * redact-bleeds-edits.ts — batch apply of the tau-cut-sound MUTES: the other speaker's word or
+ * noise sliced at a cut that is clean on the clip's own speaker, where no spread can part them.
  *
- * The redact-other subset is the mechanically-safe slice of tau-energy-cut: the
- * lint emits it only when, at a cut face, one track's edge is dirty (sliced
- * mid-word) while a DIFFERENT track cuts clean AND carries the kept content —
- * i.e. the dirty track is bleeding over someone else's clean cut, and silencing
- * it leaves that clean cut standing. The applied edit is the same one the FST
- * "Redact" button makes (`buildTrackRedactEdit`): length-preserving (gain:0
- * spacer), reversible via restore/undo, comp timing untouched.
+ * The rule offers a mute (`redact` + `mutes`) only when the clip's speaker is quiet at the cut,
+ * no spread fits, and the span is not speech the edit keeps (a word some clip of the composition
+ * plays whole, or a word the sequence's text carries as that speaker's with no twin on the other
+ * microphone). Silencing it leaves the clip's clean cut standing. The applied edit is the same
+ * one the FST "Redact" button makes (`buildTrackRedactEdit`): length-preserving (gain:0 spacer),
+ * reversible via restore/undo, comp timing untouched.
  *
- * The other categories (within-reach / phrase-reach / flat-loud) are never
- * auto-applied — there the flagged word IS the kept speech, and a redact would
- * delete content. Those stay listen-first in the FST panel.
+ * Rows with a spread on offer are NOT muted here: the spread is the better fix (both speakers
+ * stay whole) and is applied from the Problems panel or `descript problems resolve --spread`.
+ * The clip's own sound (own-*) is never muted — that is the kept speech.
  *
- * Findings the editor dismissed in FST (`.fst-ignores/`) are skipped. All
- * redacts go through `buildTrackRedactBatchEdits` as ONE applyEdits batch —
- * spans in the same track tau merge into one replaceTau, and the expensive
- * full-episode `rebuildSequenceAlignment` runs once per sequence instead of
- * once per span (sequential applies cost ~10s each; the batch costs one).
- * A redact silences the track across every composition sharing the sequence;
- * the composition option only scopes WHICH findings are applied (same
- * semantics as clicking the button in that comp's problems panel).
+ * Findings the editor dismissed in FST (`.fst-ignores/`) are skipped, including ones dismissed
+ * under the retired tau-energy-cut name at the same cut. All mutes go through
+ * `buildTrackRedactBatchEdits` as ONE applyEdits batch — spans in the same track tau merge into
+ * one replaceTau, and the expensive full-episode `rebuildSequenceAlignment` runs once per
+ * sequence instead of once per span (sequential applies cost ~10s each; the batch costs one).
+ * A mute silences the track across every composition sharing the sequence; the composition
+ * option only scopes WHICH findings are applied (same semantics as clicking the button in that
+ * comp's problems panel).
  */
 
-import { trackSpanOf } from "./lint/finding-span.js";
 import type { TrackT } from "./clock-types.js";
-import { tauEnergyCutRule } from "./lint/rules/tau-energy-cut.js";
+import { tauCutSoundRule } from "./lint/rules/tau-cut-sound.js";
 import { runRule } from "./lint/inputs.js";
 import { issuesOf, type IssueData } from "./lint/types.js";
 import { resolveTrackEnergyAsync } from "./audio/resolve-energy.js";
@@ -38,22 +36,26 @@ import { formatTime } from "./utils.js";
 import type { ResolvedProject } from "./types.js";
 import type { Edit } from "./store/types.js";
 
-/** One redact target lifted off a lint issue's data payload. */
+/** One mute lifted off a tau-cut-sound row. */
 export interface BleedSpec {
   speaker: string;
-  s0: TrackT; // the bleeding word's full span on `speaker`'s own track (tau-energy-cut's span)
+  s0: TrackT; // the sound's span on `speaker`'s own track (the row's `mutes` entry)
   s1: TrackT;
+  /** what was sliced: their word, or their breath/noise */
+  what: "word" | "noise";
   compName: string;
   compTime: number | null;
 }
 
 export interface RedactBleedsStats {
   compositionName: string;
-  /** All tau-energy-cut findings, split into the auto-appliable subset and the rest. */
-  findings: { redactOther: number; listenFirst: number };
+  /** All tau-cut-sound findings, split into the ones with a mute on offer and the rest. */
+  findings: { mute: number; listenFirst: number };
   ignored: number;
-  /** After dedupe (start/end faces of adjacent clips flag the same word). */
+  /** After dedupe (the end of one clip and the start of the next can slice the same sound). */
   targets: number;
+  /** of the targets: the other speaker's word / their breath or noise */
+  byWhat: { word: number; noise: number };
   applied: number;
   /** Targets whose span no longer maps to a track clip (already redacted/edited). */
   skipped: { spec: BleedSpec; reason: string }[];
@@ -63,49 +65,52 @@ export interface RedactBleedsStats {
 
 export interface RedactBleedsOptions {
   compositionName?: string;
-  /** Enables the ignore-list check + the local source-WAV manifest lookup. */
+  /** Enables the ignore-list check, and names the project's label folder. */
   projectId?: string;
+  /** Where the word labels are; default the project's own folder. */
+  labelsDir?: string;
   /** Download fallback for per-track audio when no local WAVs exist. */
   fetchAudio?: AudioFetcher;
   ignoresDir?: string;
 }
 
-/** Filter lint issues to the auto-appliable redact-other set and dedupe the
- *  word spans (pure — the testable core). */
+/** Filter lint issues to the rows with a mute on offer and dedupe the spans (pure — the
+ *  testable core). */
 export function selectBleedTargets(
   issues: readonly IssueData[],
   ignores: Parameters<typeof isIgnored>[0],
   compositionName?: string,
-): { targets: BleedSpec[]; redactOther: number; listenFirst: number; ignored: number } {
-  let redactOther = 0;
+): { targets: BleedSpec[]; mute: number; listenFirst: number; ignored: number } {
+  let mute = 0;
   let listenFirst = 0;
   let ignored = 0;
   const seen = new Set<string>();
   const targets: BleedSpec[] = [];
-  for (const { data: d } of issuesOf(issues, "tau-energy-cut")) {
-    const span = trackSpanOf(d); // a redact silences one track: only a track-time span will do
-    if (!d.redact || !span || !d.speaker) {
+  for (const { data: d } of issuesOf(issues, "tau-cut-sound")) {
+    const m = d.redact ? d.mutes?.[0] : undefined;
+    if (!m) {
       listenFirst++;
       continue;
     }
-    redactOther++;
+    mute++;
     if (compositionName && d.compName !== compositionName) continue;
-    if (isIgnored(ignores, { rule: "tau-energy-cut", speaker: d.speaker, s0: span.t0, s1: span.t1 })) {
+    if (isIgnored(ignores, { rule: "tau-cut-sound", speaker: d.speaker, s0: d.srcStart, s1: d.srcEnd })) {
       ignored++;
       continue;
     }
-    const key = `${d.speaker}:${span.t0.toFixed(3)}:${span.t1.toFixed(3)}`;
+    const key = `${m.speaker}:${m.s0.toFixed(3)}:${m.s1.toFixed(3)}`;
     if (seen.has(key)) continue;
     seen.add(key);
     targets.push({
-      speaker: d.speaker,
-      s0: span.t0,
-      s1: span.t1,
-      compName: d.compName ?? "?",
-      compTime: d.compTime ?? null,
+      speaker: m.speaker,
+      s0: m.s0,
+      s1: m.s1,
+      what: d.category === "other-word" ? "word" : "noise",
+      compName: d.compName,
+      compTime: d.compTime,
     });
   }
-  return { targets, redactOther, listenFirst, ignored };
+  return { targets, mute, listenFirst, ignored };
 }
 
 export async function computeRedactBleedEdits(
@@ -118,9 +123,14 @@ export async function computeRedactBleedEdits(
   }
 
   // within the project's sequence scope (lib/sequence-twins.ts), as the tracks above are
-  const issues = runRule(tauEnergyCutRule, project.doc, { tracks, ...(project.scope ? { scope: project.scope } : {}) });
+  const issues = runRule(tauCutSoundRule, project.doc, {
+    tracks,
+    ...(options.projectId ? { projectId: options.projectId } : {}),
+    ...(options.labelsDir ? { labelsDir: options.labelsDir } : {}),
+    ...(project.scope ? { scope: project.scope } : {}),
+  });
   const ignores = options.projectId ? readIgnores(options.projectId, options.ignoresDir) : [];
-  const { targets, redactOther, listenFirst, ignored } = selectBleedTargets(issues, ignores, options.compositionName);
+  const { targets, mute, listenFirst, ignored } = selectBleedTargets(issues, ignores, options.compositionName);
 
   const { edits, skipped: skippedRaw } = buildTrackRedactBatchEdits(
     project,
@@ -144,9 +154,10 @@ export async function computeRedactBleedEdits(
 
   const stats: RedactBleedsStats = {
     compositionName: options.compositionName ?? "(all compositions)",
-    findings: { redactOther, listenFirst },
+    findings: { mute, listenFirst },
     ignored,
     targets: targets.length,
+    byWhat: { word: targets.filter((t) => t.what === "word").length, noise: targets.filter((t) => t.what === "noise").length },
     applied,
     skipped,
     bySpeaker,

@@ -11,7 +11,7 @@
 //
 // Outbound (widget -> the rest of the client): every edit/preview/fold action goes through a
 // command id via exec() from ../registry.js — this widget owns no edit and no canvas:
-//   edit.redact / edit.redactTrack / edit.spread / edit.fillerCut / edit.ignore / edit.undo /
+//   edit.redactTrack / edit.spread / edit.spreadOut / edit.fillerCut / edit.ignore / edit.undo /
 //   edit.removePool  (registered in edits-controller.ts), preview.addABButton (widgets/preview-ab.ts),
 //   fold.showRange   (widgets/fold.ts — the geometry+draw half of the old jumpToProblem, which
 //                     reads compToX/relayout/segAtBiasAfter/draw/drawSrc, all fold-owned).
@@ -30,7 +30,7 @@
 import { store } from "../store.js";
 import { rowClipSpan, rowTrackSpan, type LintRowLike, type FindingRowLike } from "../store.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
-import { fmt, fmtWhen } from "../util.js";
+import { fmt, fmtWhen, bootMark } from "../util.js";
 import { A } from "../dom.js";
 import { u } from "../mount.js";
 import type { CompT } from "../time.js";
@@ -56,9 +56,9 @@ interface HistoryRow {
 
 // ── Pure classifiers exported for main.ts's preview family (pvIsRedactFamily/pvVariants/pvPlay
 // still call these). They close over nothing, so they live at module scope, not in the factory.
-// Redact-other (crosstalk bleed) is its own filter/label/colour, split out of the
-// loud-cut rule so the "redact the other speaker" candidates can be isolated.
-export function isRedact(i: LintRowLike){ return i.rule==="tau-energy-cut" && !!i.redact; }
+// A cut through the other speaker's sound with a mute on offer (a "bleed") is its own
+// filter/label/colour, split out of the cut-sound rule so the mute candidates can be isolated.
+export function isRedact(i: LintRowLike){ return i.rule==="tau-cut-sound" && !!i.redact && Array.isArray(i.mutes) && i.mutes.length>0; }
 /**
  * Where a finding is on the timeline RIGHT NOW, resolved from its source anchor.
  *
@@ -206,14 +206,11 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   // Reviewing these is how the auto set grows: removals here calibrate the lexicon / freeDb.
   function isSeamSafe(i: LintRowLike){ return i.rule==="tau-filler"&&!i.otherTalking&&i.category==="free"&&!allHes(i); }
   function isWordSafe(i: LintRowLike){ return i.rule==="tau-filler"&&!i.otherTalking&&i.category==="near"&&allHes(i); }
-  // Loud-cut sub-kinds. "closable" is the one that carries an ACTION (the seam is narrow
-  // enough to close), so it leads; the rest are the rule's own reach categories, which say
-  // how far a snap would have to travel. Same shape as the filler tiers: one cycling chip.
+  // Cut-sound sub-kind: "closable" carries an ACTION (the seam is narrow enough to close),
+  // so it gets its own chip stop; the rest file under the rule.
   function loudKind(i: LintRowLike){
-    if(i.rule!=="tau-energy-cut") return null;
-    if(i.seamGap!=null) return "closable";
-    return i.category==="within-reach"?"within-reach":i.category==="phrase-reach"?"phrase-reach"
-      :i.category==="flat-loud"?"flat-loud":"tau-energy-cut";
+    if(i.rule!=="tau-cut-sound") return null;
+    return i.seamGap!=null ? "closable" : null;
   }
   // A sliver's verdict (server-side, lib/fst/sliver-plan.ts) is its TIER of tau-suspect-sliver,
   // not its own rule: same finding, four populations — absorb (length kept), delete (orphan
@@ -223,7 +220,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   // The type a row files under in the type chips. Slivers are ONE type: the verdict
   // (absorb/delete/keep vs listen) already decides the tier, and the row tag shows it.
   function typeKey(i: LintRowLike){ return isRedact(i)?"redact":isAutoFiller(i)?"auto-filler":isSeamSafe(i)?"seam-safe":isWordSafe(i)?"word-safe":i.rule==="tau-suspect-sliver"?"sliver":(loudKind(i)??i.rule); }
-  function typeLabel(i: LintRowLike | string){ const rule=typeof i==="string"?i:(sliverTier(i)??i.rule); if(SLIVER_LABEL[rule]) return SLIVER_LABEL[rule]; if(typeof i!=="string"){ if(isRedact(i))return "redact"; if(isAutoFiller(i))return "auto-filler"; if(isSeamSafe(i))return "seam-safe"; if(isWordSafe(i))return "word-safe"; } if(rule==="closable"||rule==="within-reach"||rule==="phrase-reach"||rule==="flat-loud") return "loud-cut";
+  function typeLabel(i: LintRowLike | string){ const rule=typeof i==="string"?i:(sliverTier(i)??i.rule); if(SLIVER_LABEL[rule]) return SLIVER_LABEL[rule]; if(typeof i!=="string"){ if(isRedact(i))return "redact"; if(isAutoFiller(i))return "auto-filler"; if(isSeamSafe(i))return "seam-safe"; if(isWordSafe(i))return "word-safe"; } if(rule==="closable") return "cut-sound";
     return rule==="tau-energy-cut"?"loud-cut":rule.replace(/^tau-suspect-|^tau-|^alignment-|^anchor-/,""); }
   // glyph + word per verdict, so the tiers read apart without colour
   const SLIVER_LABEL: Record<string, string>={"sliver-absorb":"⊂ absorb","sliver-delete":"✕ stub","sliver-keep":"○ keep","sliver-listen":"♪ listen"};
@@ -233,7 +230,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   const CHIP_LABEL: Record<string, string>={
     "redact":"bleed", "tau-continuer":"◗ continuer", "tau-crosstalk":"⇄ crosstalk", "sliver":"sliver",
     "auto-filler":"filler·auto", "seam-safe":"filler·seam", "word-safe":"filler·word", "tau-filler":"filler·near",
-    "closable":"loud-cut·⇥ closable", "within-reach":"loud-cut·within", "phrase-reach":"loud-cut·phrase", "flat-loud":"loud-cut·flat",
+    "closable":"cut-sound·⇥ closable",
   };
   function chipLabel(key: string){ return CHIP_LABEL[key]??typeLabel(key); }
   // ── triage model (docs/fst-triage-design.md): View · Tier · Type ──────────────
@@ -258,6 +255,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       PR.pendingCleared.clear();   // fresh lint is authoritative — cleared rows come back resolved (or open, if the edit failed)
       PR.recheck=false;            // …and it is what an undo was waiting on: rows are truth again
       buildChips(); renderProbs();   // count shown in the panel title (#probtitle)
+      bootMark("lint");
     }).catch(()=>{});
   }
   function seg(cls: string, items: { on: boolean; html: string; tip: string; id?: string; click: ()=>void }[]){
@@ -351,7 +349,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     PROBNAV.length=0; PR.probIdx=-1; tombstoneTr=null;   // rebuilt below from the filtered+sorted jumpable rows (F8 walks this)
     for(const i of rows){
       const tr=document.createElement("tr");
-      tr.className=(i.compTime!=null?"jump ":"")+(isRedact(i)?"redact":i.rule==="tau-continuer"?"continuer":i.rule==="tau-energy-cut"?"seam":"")+(i.ignored?" ignoredrow":"")+(i.resolved?" resolvedrow":"")+(i.resolved&&PR.recheck?" provisional":"");
+      tr.className=(i.compTime!=null?"jump ":"")+(isRedact(i)?"redact":i.rule==="tau-continuer"?"continuer":i.rule==="tau-cut-sound"?"seam":"")+(i.ignored?" ignoredrow":"")+(i.resolved?" resolvedrow":"")+(i.resolved&&PR.recheck?" provisional":"");
       // severity as glyph + colour, never colour alone (red/amber is a colorblind trap):
       // ▲ error, ● warning, ✓ resolved — the shape carries the meaning by itself.
       // ▲ fix · ● check · ○ info (the tier), ✓ resolved, ✗ ignored. ▲ goes red on a hard error.
@@ -424,27 +422,31 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
         nt.style.cssText="margin-left:6px;width:14em;font:inherit;font-size:11px;background:#101216;color:#d6dae0;border:1px solid #39414d;border-radius:4px;padding:2px 6px";
         nt.onclick=ev=>ev.stopPropagation(); nt.onkeydown=ev=>{ ev.stopPropagation(); if(ev.key==="Enter"||ev.key==="Escape") nt.blur(); };
         nt.onchange=()=>{ saveMark(i,mk.verdict||"",nt.value).catch(markFailed); }; td3.appendChild(nt); paint(); }
-      // redact-other rows get a one-click "Redact {track}" action (op 2): silence the bleeding
-      // track over its word so the other track's clean cut stands. Re-lints; the row clears.
-      if(EDIT && !i.ignored && isRedact(i) && rowTrackSpan(i)){
-        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="Redact "+(i.speaker||"track");
-        btn.title="silence "+(i.speaker||"this track")+" over the bleed — the other track keeps playing";
-        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i));
-          exec("edit.redact",i); armResolveListen(i); };
+      // A cut through the other speaker's sound with no spread on offer gets a one-click
+      // "Redact {track}" (op 2): silence their sound on their own track so the clip's clean cut
+      // stands. Track-wide and length-preserving; re-lints, the row clears.
+      if(EDIT && !i.ignored && isRedact(i)){
+        for(const m of i.mutes!){
+          const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="Redact "+m.speaker;
+          btn.title="silence "+m.speaker+" over their sound at this cut ("+(m.s1-m.s0).toFixed(2)+"s, on their own track) — the clip's speaker keeps playing";
+          btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i));
+            exec("edit.redactTrack",{speaker:m.speaker,s0:m.s0,s1:m.s1,okMsg:"redacted "+m.speaker+" over the cut"});
+            armResolveListen(i); };
+          td3.appendChild(document.createElement("br")); td3.appendChild(btn);
+        }
+      }
+      // …or, the first offer for that kind of row, a spread that parts the two speakers: both
+      // stay whole, and a clip edge that sat in the turn follows its speaker.
+      if(EDIT && !i.ignored && i.rule==="tau-cut-sound" && i.spreadOut && i.tauId && i.cutEdge){
+        const s=i.spreadOut;
+        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="⇄ Spread "+s.first+" first (+"+s.d.toFixed(1)+"s)";
+        btn.title="move "+s.second+"'s phrase "+s.d.toFixed(2)+"s later in the sequence so "+s.first+"'s sound ends first and is out of this cut"
+          +(i.cutEdge==="start"?", then move this clip's start onto "+s.second+"'s word":"")+" — nothing is silenced; undoable from History";
+        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.spreadOut",i); };
         td3.appendChild(document.createElement("br")); td3.appendChild(btn);
       }
-      // …and, where the bleed is the tail of the previous speaker's word at a clip's START, a
-      // spread instead: both speakers stay whole, the clip's start follows the moved word.
-      if(EDIT && !i.ignored && isRedact(i) && i.bleedSpread && i.tauId){
-        const s=i.bleedSpread;
-        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="⇄ Spread "+s.first+" first (+"+s.d.toFixed(1)+"s)";
-        btn.title="move "+s.second+"'s phrase "+s.d.toFixed(2)+"s later in the sequence so "+s.first+"'s word ends first, then move this clip's start onto "+s.second+"'s word — nothing is silenced; two History rows";
-        btn.style.marginLeft="4px";
-        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.bleedSpread",i); };
-        td3.appendChild(btn);
-      }
-      // A row whose rule worked out where the edge should be (suspect seam: the breath; loud
-      // cut: the dip): one click moves it there. A plain trim, undoable from History.
+      // A row whose rule worked out where the edge should be (suspect seam: the breath; cut
+      // through a sound: the word boundary, the quiet or the dip): one click moves it there. A plain trim, undoable from History.
       if(EDIT && !i.ignored && i.moveEdge){
         const m=i.moveEdge;
         const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="⇥ Move "+m.edge+" (+"+m.by.toFixed(2)+"s)";
@@ -539,13 +541,13 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
         btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.trimSilenceOne",{i}); };
         td3.appendChild(document.createElement("br")); td3.appendChild(btn);
       }
-      // A loud cut sitting on a narrow seam is repairable rather than merely improvable:
+      // A cut sitting on a narrow seam is repairable rather than merely improvable:
       // extend the flagged face out to its neighbour and the two clips are contiguous, so
       // there is no cut left to sound bad. It is an ordinary trim — the same edit the fold
       // edge-drag commits, with the same server-side overlap guard — just aimed for you.
       // The rule only offers this across a forward-ordered same-ref seam under CLOSE_MAX,
       // so the button never proposes replaying a stretch of real removed speech.
-      if(EDIT && !i.ignored && i.rule==="tau-energy-cut" && i.seamGap!=null
+      if(EDIT && !i.ignored && i.rule==="tau-cut-sound" && i.seamGap!=null
          && i.tauId && (i.seamEdge==="start"||i.seamEdge==="end") && i.seamFrom!=null && i.seamTo!=null){
         const btn=document.createElement("button"); btn.className="redactact";
         btn.textContent="Close seam ("+(i.seamGap*1000).toFixed(0)+"ms)";
@@ -585,7 +587,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       // project write — available even without --allow-write.
       // Any row with a source span can be ignored — the span is the finding's
       // stable identity (comp times shift with every upstream edit; source spans
-      // don't). Crosstalk, suspect-seam, filler, energy-cut all carry one.
+      // don't). Crosstalk, suspect-seam, filler, cut-sound all carry one.
       // A review mark is answered, not ignored — it is not a finding and has no rule to ignore.
       if(!i.mark && i.srcStart!=null && i.srcEnd!=null && !i.resolved){
         const ig=document.createElement("button"); ig.className="ignoreact"; ig.textContent=i.ignored?"Unignore":"Ignore";
@@ -769,7 +771,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     if(i.rule==="tau-suspect-sliver"&&i.tauId){
       const ms=i.durationS!=null?i.durationS*1000:0;
       return { label:"remove "+ms.toFixed(0)+"ms clip", run:()=>{ PR.pendingCleared.add(probKey(i)); exec("edit.removeSliver",{i}); } }; }
-    if(i.rule==="tau-energy-cut"&&i.seamGap!=null&&i.tauId&&(i.seamEdge==="start"||i.seamEdge==="end")&&i.seamFrom!=null&&i.seamTo!=null)
+    if(i.rule==="tau-cut-sound"&&i.seamGap!=null&&i.tauId&&(i.seamEdge==="start"||i.seamEdge==="end")&&i.seamFrom!=null&&i.seamTo!=null)
       return { label:"close seam ("+(i.seamGap*1000).toFixed(0)+"ms)", run:()=>closeSeam(i) };
     if(i.rule==="tau-silence"&&i.srcStart!=null&&i.srcEnd!=null)
       return { label:"trim silence (−"+(i.savedS!=null?i.savedS.toFixed(2):"?")+"s)", run:()=>{ PR.pendingCleared.add(probKey(i)); exec("edit.trimSilenceOne",{i}); } };
@@ -782,7 +784,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   function closeSeam(i: LintRowLike){
     PR.pendingCleared.add(probKey(i));
     for(const r of PR.rows){
-      if(r===i||r.rule!=="tau-energy-cut"||r.seamFrom==null||r.seamTo==null) continue;
+      if(r===i||r.rule!=="tau-cut-sound"||r.seamFrom==null||r.seamTo==null) continue;
       if(Math.abs(r.seamFrom-(i.seamTo as number))<1e-6&&Math.abs(r.seamTo-(i.seamFrom as number))<1e-6)
         PR.pendingCleared.add(probKey(r));
     }

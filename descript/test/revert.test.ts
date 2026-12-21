@@ -85,7 +85,7 @@ const silenceLane = (over: Partial<AppliedLane> = {}): AppliedLane => ({
 });
 
 const entry = (over: Partial<ResolvedEntry> = {}): ResolvedEntry => ({
-  rule: "tau-energy-cut",
+  rule: "tau-cut-sound",
   speaker: "adam",
   s0: asRef(40),
   s1: asRef(41.5),

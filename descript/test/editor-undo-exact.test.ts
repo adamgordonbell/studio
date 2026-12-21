@@ -241,3 +241,30 @@ describe("the editor's undo of a track silence is exact", () => {
     expect(clips(p2)).toStrictEqual(clips(p0));
   }, 120_000);
 });
+
+describe("a silence narrower than half a word, inside it, then undone", () => {
+  // Under it no piece holds half the word (before: 30%, the silence: 40%, after: 30%), so the
+  // silence takes the word out of the transcript. The undo joins the pieces back into the clip,
+  // which holds it whole: the word comes back, and the clip's text matches its alignment again.
+  it("gives the joined clip back the word, with the clips as they were and no text drift", async () => {
+    const { runLint } = await import("../lib/lint/index.js");
+    const { tauTextDriftRule } = await import("../lib/lint/rules/tau-text-drift.js");
+    const drift = (p: ResolvedProject) => runLint(p.doc, [tauTextDriftRule], {}).issuesByRule.get("tau-text-drift")?.length ?? 0;
+    const p0 = start();
+    const track = p0.tracks[0];
+    const align = p0.mediaRefById.get(track.mediaRef.id)?.voiceover?.metadata?.alignment ?? [];
+    // a word well inside one long clip of the track
+    const clipsOf = track.scene.timeline.superTau.taus.flatMap((t) => (t.audioSegment?.mediaRefId && t.audioSegment.duration > 8 ? [[t.audioSegment.offset, t.audioSegment.offset + t.audioSegment.duration]] : []));
+    const w = align.find((x) => x.endTime - x.startTime > 0.25 && clipsOf.some(([a, b]) => x.startTime > a + 1 && x.endTime < b - 1))!;
+    expect(w, "a long word inside a clip").toBeDefined();
+    const len = w.endTime - w.startTime;
+    const log: ActionEntry[] = [];
+    const s0 = w.startTime + 0.3 * len;
+    const s1 = w.startTime + 0.7 * len;
+    const p1 = write(p0, log, buildFstEdits(p0, { op: "redact", trackMediaRefId: track.mediaRef.id as never, s0: asTrack(s0), s1: asTrack(s1) }), "redact");
+    expect(drift(p1)).toBe(drift(p0));
+    const p2 = step(p1, log, "undo");
+    expect(clips(p2).map((c) => c.map((x) => x.slice(0, 6)))).toStrictEqual(clips(p0).map((c) => c.map((x) => x.slice(0, 6))));
+    expect(drift(p2), "the joined clip says the word again").toBe(drift(p0));
+  }, 120_000);
+});

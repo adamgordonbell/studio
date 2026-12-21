@@ -8,7 +8,7 @@
  *
  *   - Structural invariants (trim edge landed, comp shrank/held, no collateral drift,
  *     no text-drift) run HERMETICALLY from the committed fixture doc — no audio.
- *   - The lint-ORACLE invariants (the clicked redact-other / filler row is GONE on re-lint,
+ *   - The lint-ORACLE invariants (the clicked mute / filler row is GONE on re-lint,
  *     no new issues) need per-track energy. They run when the fixture's source WAVs are
  *     named in DESCRIPT_FIXTURE_WAVS (a comma list, one per track) and `it.skip` otherwise. A checkout without the audio still
  *     gets the structural gate; with it we get the full oracle.
@@ -24,7 +24,8 @@ import { deriveViewSegments } from "../lib/fst/derive-segments.js";
 import type { ViewSegment } from "../lib/fst/types.js";
 import { applyFstEdit, type TrimSpec, type RedactSpec, type CutSpec } from "../lib/fst/edits.js";
 import { runLint } from "../lib/lint/index.js";
-import { tauEnergyCutRule } from "../lib/lint/rules/tau-energy-cut.js";
+import { tauCutSoundRule } from "../lib/lint/rules/tau-cut-sound.js";
+import { withBleeds } from "./ui-edit-bleed.js";
 import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift.js";
 import { resolveTrackEnergy } from "../lib/audio/resolve-energy.js";
@@ -66,7 +67,7 @@ const hasAudio = WAVS.length >= 2;
 /** /lint-shaped rows for COMP from a re-resolved project (the oracle). */
 function lintRows(project: ResolvedProject): INV.LintRow[] {
   const tracks = resolveTrackEnergy(project, WAVS);
-  const res = runLint(project.doc, [tauEnergyCutRule, tauFillerRule, tauTextDriftRule], {
+  const res = runLint(project.doc, [tauCutSoundRule, tauFillerRule, tauTextDriftRule], {
     tracks,
     labelsDir: FIXTURE_LABELS,
   });
@@ -81,6 +82,7 @@ function lintRows(project: ResolvedProject): INV.LintRow[] {
         redact?: boolean;
         speaker?: string;
         text?: string;
+        mutes?: { speaker: string; s0: number; s1: number }[];
       };
       if (d.compName !== COMP) continue;
       rows.push({
@@ -91,6 +93,7 @@ function lintRows(project: ResolvedProject): INV.LintRow[] {
         redact: d.redact,
         speaker: d.speaker,
         text: d.text,
+        mutes: d.mutes,
       });
     }
   }
@@ -221,64 +224,29 @@ describe("FST track-redact — structural invariants (no audio)", () => {
   });
 });
 
-// ─── UC1 — redact-other cleared on re-lint (the lint IS the oracle) ───────────────
+// ─── UC1 — a mute row cleared on re-lint (the lint IS the oracle) ─────────────────
+// On the fixture with its two true bleeds (test/ui-edit-bleed.ts): one is a cut through the other
+// speaker's word with no spread to place (a mute row), the other has a spread on offer (no mute).
 
-describe.skipIf(!hasAudio)("UC1 — silence a bleeding track clears its redact-other row", () => {
-  const base = fresh();
+describe.skipIf(!hasAudio)("UC1 — silence the other speaker's word at a cut: its mute row clears", () => {
+  const base = resolveProject(withBleeds(loadDoc()));
   const baseRows = lintRows(base);
-  const redacts = baseRows.filter((r) => r.rule === "tau-energy-cut" && r.redact);
+  const mutes = baseRows.filter((r) => r.rule === "tau-cut-sound" && r.redact && r.mutes?.length);
 
-  it("fixture exposes exactly the two redact-others (adam, don)", () => {
-    expect(redacts.length).toBe(2);
-    expect(redacts.map((m) => m.speaker).sort()).toEqual(["adam", "don"]);
+  it("the bleed fixture exposes exactly one mute row (adam's \"Yeah\"; don's has a spread instead)", () => {
+    expect(mutes.map((m) => m.speaker)).toEqual(["adam"]);
   });
 
-  // each redact applied independently to the pristine fixture
-  for (const m of redacts) {
-    it(`redact ${m.speaker} @${m.compTime?.toFixed(0)}s → row clears, no new issues, no drift`, () => {
-      // recover the bleeding word's span from the lint payload (added to tau-energy-cut)
-      const tracks0 = resolveTrackEnergy(base, WAVS);
-      const raw = runLint(base.doc, [tauEnergyCutRule], { tracks: tracks0 }).issuesByRule.get("tau-energy-cut") ?? [];
-      const hit = raw
-        .map(
-          (i) =>
-            i.data as { compName?: string; speaker?: string; redact?: boolean; srcStart?: number; srcEnd?: number },
-        )
-        .find((d) => d.compName === COMP && d.redact && d.speaker === m.speaker);
-      expect(hit?.srcStart, "redact row carries the bleeding-word span").toBeTypeOf("number");
-      const spec: RedactSpec = {
-        op: "redact",
-        speaker: m.speaker,
-        s0: asTrack(hit!.srcStart!),
-        s1: asTrack(hit!.srcEnd!),
-      };
+  for (const m of mutes) {
+    it(`mute ${m.speaker} @${m.compTime?.toFixed(0)}s → row clears, no new issues, no drift`, () => {
+      const [mu] = m.mutes!;
+      const spec: RedactSpec = { op: "redact", speaker: mu.speaker, s0: asTrack(mu.s0), s1: asTrack(mu.s1) };
       const after = lintRows(applyFstEdit(base, spec));
       ck(INV.issueCleared(after, m));
       ck(INV.noTextDrift(after));
       ck(INV.noNewIssues(baseRows, after));
     });
   }
-
-  it("redacting BOTH bleeding tracks clears both redact-others together", () => {
-    let p = base;
-    for (const m of redacts) {
-      const raw =
-        runLint(p.doc, [tauEnergyCutRule], { tracks: resolveTrackEnergy(p, WAVS) }).issuesByRule.get(
-          "tau-energy-cut",
-        ) ?? [];
-      const hit = raw
-        .map(
-          (i) =>
-            i.data as { compName?: string; speaker?: string; redact?: boolean; srcStart?: number; srcEnd?: number },
-        )
-        .find((d) => d.compName === COMP && d.redact && d.speaker === m.speaker);
-      if (!hit?.srcStart) continue;
-      p = applyFstEdit(p, { op: "redact", speaker: m.speaker, s0: asTrack(hit.srcStart), s1: asTrack(hit.srcEnd!) });
-    }
-    const after = lintRows(p);
-    expect(after.filter((r) => r.rule === "tau-energy-cut" && r.redact).length).toBe(0);
-    ck(INV.noTextDrift(after));
-  });
 });
 
 // ─── UC2 — free fillers excised (interior comp-trim); the lint IS the oracle ────

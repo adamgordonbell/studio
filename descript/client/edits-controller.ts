@@ -12,18 +12,18 @@
 // setEditDepths, applyFreeze/setHealth, queueRow, autoRefresh/awaitAppliedRefresh, the optimistic-
 // write driver (optimisticEdit + onOptimisticConfirm/onOptimisticDropped/dropOptimismAndResync/
 // logConfirm + the __optimisticStats tally), reseatAtSeam, the do-family (doTrim, doDeleteSel,
-// doSilenceSel, doRedact, redactTrack, doSpread, restoreTrack, doFillerCut, doRemovePool, doIgnore,
+// doSilenceSel, redactTrack, doSpread, restoreTrack, doFillerCut, doRemovePool, doIgnore,
 // doUndo, doRedo). Only four body references change (the widgets/forwarders these
 // call are not in scope here, so they arrive via `deps`): sourceLane.laneInfo()→laneInfo(),
 // preview.pvRecheckHint()→pvRecheckHint(), problems.buildChips()→buildChips(), problems.renderProbs()
 // →renderProbs(). Everything else is byte-identical, comments included.
 //
 // Commands (the registry surface — replaces main.ts's old `edits`/`selection` stubs): it registers
-// ALL edit.* itself — edit.redact, edit.trim, edit.redactTrack, edit.restoreTrack, edit.spread,
+// ALL edit.* itself — edit.trim, edit.redactTrack, edit.restoreTrack, edit.spread,
 // edit.fillerCut, edit.ignore, edit.undo, edit.redo, edit.deleteSel, edit.silenceSel, edit.removePool
 // — plus sel.deleteOrSilence (the foldSel-vs-laneSel pair; the choice stays inside the body — it is
 // the action, not a guard). Ids + arg shapes are EXACTLY as before for the ones already exec'd from
-// problems.ts / source-lane.ts / fold.ts (edit.redact/redactTrack/restoreTrack/spread/fillerCut/
+// problems.ts / source-lane.ts / fold.ts (edit.redactTrack/restoreTrack/spread/fillerCut/
 // ignore/undo/removePool/trim + sel.deleteOrSilence). edit.redo/edit.deleteSel/edit.silenceSel are
 // registered here too, wrapping doRedo/doDeleteSel/doSilenceSel (no new exec caller today, so runtime behavior is
 // unchanged; they exist so any surface CAN invoke them, the point of the widget-neutral controller).
@@ -46,7 +46,7 @@
 // through client/api.ts, so request bodies and replies are typed by the route contract
 // (lib/fst/routes.ts); command args are typed by registry.ts CommandArgs.
 
-import { store, rowClipSpan, rowTrackSpan, type SegLike, type LintRowLike, type FindingRowLike } from "./store.js";
+import { store, rowClipSpan, type SegLike, type LintRowLike, type FindingRowLike } from "./store.js";
 import { canApplyOptimistically, optimisticSkipReason, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
 import { buildFstEdits, buildCompRangeDeleteEdits } from "../lib/fst/edits.js";
 import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
@@ -63,7 +63,7 @@ import { apiGet, apiPost, ApiError } from "./api.js";
 import type { TrackRefId } from "../lib/id-types.js";
 
 /** Widest seam "Close seam" will close, mirroring the rule's own CLOSE_MAX
- *  (lib/lint/rules/tau-energy-cut.ts). The rule decides which rows get the offer; this is
+ *  (lib/lint/rules/tau-cut-sound.ts). The rule decides which rows get the offer; this is
  *  the re-check against LIVE geometry, so a seam that grew since the lint is refused. */
 const SEAM_CLOSE_MAX = 0.5;
 
@@ -342,20 +342,18 @@ export function createEditsController(deps: EditsDeps): EditsController {
     postJSON("/edit/delete-range",params)
       .then(function(rs){ editMsg(okMsg); setEditDepths(rs); void awaitAppliedRefresh("silence-range"); })
       .catch(function(err){ editMsg("silence failed: "+err.message,true); }); }
-  function doRedact(i: LintRowLike){ const ts=rowTrackSpan(i); if(!ts){ editMsg("no bleed span on this row",true); return; }
-    redactTrack(ts.speaker,ts.t0,ts.t1,"redacted "+ts.speaker+" over the bleed"); }
   // silence ONE track over [s0,s1]. coord="sequence" for the source-panel cut-line drag
-  // (s0,s1 are sequence/x-axis time); the redact-other row omits it (source time).
+  // (s0,s1 are sequence/x-axis time); the cut-sound mute row omits it (source time).
   function redactTrack(speaker: string, s0: RefT, s1: RefT, okMsg?: string, coord?: "sequence", ref?: TrackRefId){ editMsg("redacting "+speaker+"…");
     const params={speaker:speaker,ref:ref,s0:s0,s1:s1,coord:coord};
     // Length-preserving AND already on the sequence clock (only when coord="sequence" — the
-    // redact-other row sends SOURCE time, which is a different axis from the tiles') → the
+    // mute row sends SOURCE time, which is a different axis from the tiles') → the
     // waveform only has to drop the tiles over [s0,s1] instead of the whole canvas.
     SY.pendingPeakSpan = coord==="sequence" ? {op:"redact",s0:s0,s1:s1} : null;
     const ok=okMsg||("redacted "+speaker);
     // Optimistic (B1): redact is track-level — it splits the track scene with a gain:0 spacer,
     // changing the sequence audio → the waveform refreshes on confirm. seqCoord mirrors the
-    // server's coord:"sequence" (source-panel cut-line drag) vs source-time (redact-other row).
+    // server's coord:"sequence" (source-panel cut-line drag) vs source-time (mute row).
     // `ref` (the lane's track mediaRef id, frozen at gesture time) is the stable identity;
     // speaker is the display/fallback name (lint rows still send only the voice name).
     if(!SY.frozen && canApplyOptimistically("redact")){
@@ -383,33 +381,41 @@ export function createEditsController(deps: EditsDeps): EditsController {
       .then(function(rs){ editMsg("spread "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s)"); setEditDepths(rs);
         return awaitAppliedRefresh("spread").then(function(){ armResolveListen(c0,c1!=null?c1+s.d:null); }); })
       .catch(function(err){ editMsg("spread failed: "+err.message,true); }); }
-  // A bleed at a clip's START (tau-energy-cut row carrying `bleedSpread`): the bleeding speaker's
-  // word is the tail of what came before, so they go first and the clip's own speaker moves
-  // after them. The clip's start sits between the spread's two insertion points, so the spread
-  // alone stretches the clip over the new gap and leaves the tail at its head; the start then
-  // moves on by what the clip grew, back onto the moved word. Two writes, two History rows.
-  // The second is only made when the clip grew as the offer said: anything else is left for a look.
-  function doBleedSpread(i: LintRowLike){ const s=i.bleedSpread, id=i.tauId;
+  // The other speaker's sound at a cut (tau-cut-sound row carrying `spreadOut`): a spread parts
+  // the two speakers so their sound is no longer at the cut. At a clip's START their sound is the
+  // tail of what came before, so they go first and the clip's own speaker moves after them; the
+  // clip's start sits between the spread's two insertion points, so the spread alone stretches the
+  // clip over the new gap and leaves their tail at its head, and the start then moves on by what
+  // the clip grew, back onto its speaker's moved word. At a clip's END the clip's speaker goes
+  // first and their sound moves on past the cut; if the clip stretched over the gap, its end moves
+  // back by the same amount, to where it was. Two writes, two History rows; the second is only
+  // made when the clip grew as the offer said (or, at an end, not at all): anything else is left
+  // for a look.
+  function doSpreadOut(i: LintRowLike){ const s=i.spreadOut, id=i.tauId, edge=i.cutEdge;
     const seg=function(){ return V.segs.find(x=>x.tauId===id&&x.type==="kept"&&x.sourceStart!=null&&x.sourceEnd!=null)||null; };
     const before=seg();
-    if(!s||!id||!before){ editMsg("this row has no spread to make — relint and try again",true); return; }
+    if(!s||!id||!before||!edge){ editMsg("this row has no spread to make — relint and try again",true); return; }
     const len0=before.sourceEnd!-before.sourceStart!, start0=before.sourceStart!;
     editMsg("spreading "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s, big commit)…");
     const c0=i.compTime;
+    const done=function(what: string){ editMsg("spread "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s)"+what);
+      armResolveListen(c0!=null?Math.max(0,c0-1.5):c0,c0!=null?c0+2:null); };
     postJSON("/edit/spread",{first:s.first,second:s.second,s0:s.s0,s1:s.s1,overlap:s.overlap})
       .then(function(rs){ setEditDepths(rs); return awaitAppliedRefresh("spread"); })
       .then(function(refused){ if(refused) return;
         const after=seg();
-        if(!after){ editMsg("spread is in, but the clip is gone from the timeline — its start was NOT moved",true); return; }
+        if(!after){ editMsg("spread is in, but the clip is gone from the timeline — its "+edge+" was NOT moved",true); return; }
         const grew=(after.sourceEnd!-after.sourceStart!)-len0;
+        if(edge==="end"&&Math.abs(grew)<=0.005){ done(""); return; }
         if(Math.abs(grew-s.d)>0.06||Math.abs(after.sourceStart!-start0)>0.005){
-          editMsg("spread is in (+"+s.d.toFixed(2)+"s), but the clip did not stretch as planned — its start was NOT moved; look at it",true); return; }
-        const params={comp:V.comp,tauId:id,edge:"start" as const,toSrcTime:after.sourceStart!+grew};
+          editMsg("spread is in (+"+s.d.toFixed(2)+"s), but the clip did not stretch as planned — its "+edge+" was NOT moved; look at it",true); return; }
+        const params=edge==="start"
+          ? {comp:V.comp,tauId:id,edge:"start" as const,toSrcTime:after.sourceStart!+grew}
+          : {comp:V.comp,tauId:id,edge:"end" as const,toSrcTime:after.sourceEnd!-grew};
         return postJSON("/edit/trim",params)
           .then(function(rs){ setEditDepths(rs); return awaitAppliedRefresh("trim"); })
           .then(function(r2){ if(r2) return;
-            editMsg("spread "+s.first+" ⇄ "+s.second+" (+"+grew.toFixed(2)+"s) and moved the clip's start onto "+s.second+"'s word");
-            armResolveListen(c0!=null?Math.max(0,c0-1.5):c0,c0!=null?c0+2:null); }); })
+            done(edge==="start" ? " and moved the clip's start onto "+s.second+"'s word" : " and moved the clip's end back to where it was"); }); })
       .catch(function(err){ editMsg("spread failed: "+err.message,true); }); }
   // tau-contiguous-split resolve. Sends ONLY the run head: the server re-derives the run's
   // extent from the live document, so this stays correct if the row is stale (widened since
@@ -702,17 +708,16 @@ export function createEditsController(deps: EditsDeps): EditsController {
       if(EDIT){ const eb=A("#editbadge"); if(eb)eb.style.display="inline-block"; setEditDepths(); }
     },
     commands: [
-      { id:"edit.redact", run(arg){ doRedact(arg); } },
       // edit.trim — the trim COMMIT (fold's winDragUp dispatches it). arg = {tauId,edge,
       // toSrcTime,orig} (TrimArg); the optimistic/round-trip write lives in doTrim.
       { id:"edit.trim", run(arg){ doTrim(arg); } },
       // edit.redactTrack carries the optional coord ("sequence" for the source-panel cut-line drag —
-      // s0/s1 are sequence/x-axis time; omitted = source time, as the redact-other row passes). The
+      // s0/s1 are sequence/x-axis time; omitted = source time, as the cut-sound mute row passes). The
       { id:"edit.redactTrack", run(arg){ redactTrack(arg.speaker,arg.s0,arg.s1,arg.okMsg,arg.coord,arg.ref); } },
       // edit.restoreTrack — the inverse: the source-lane edge-drag INTO a removed band brings audio back.
       { id:"edit.restoreTrack", run(arg){ restoreTrack(arg.speaker,arg.s0,arg.s1,arg.okMsg,arg.ref); } },
       { id:"edit.spread", run(arg){ doSpread(arg.i,arg.s); } },
-      { id:"edit.bleedSpread", run(arg){ doBleedSpread(arg); } },
+      { id:"edit.spreadOut", run(arg){ doSpreadOut(arg); } },
       { id:"edit.merge", run(arg){ doMerge(arg.i); } },
       // The panel's Remove button on a tau-suspect-sliver row.
       //
@@ -756,7 +761,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
             .then(function(rs){ editMsg("absorbed into the "+where+" clip — comp length unchanged"); setEditDepths(rs);
               return awaitAppliedRefresh("absorb"); })
             .catch(function(err){ editMsg("absorb failed: "+err.message,true); }); } },
-      // The panel's "Close seam" button (and `x`) on a closable tau-energy-cut row.
+      // The panel's "Close seam" button (and `x`) on a closable tau-cut-sound row.
       //
       // Resolves the seam from the LIVE segments, not the row's seamFrom/seamTo. Those are
       // source-clock so they survive comp ripple, but they do NOT survive the seam's own

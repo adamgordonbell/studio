@@ -175,14 +175,14 @@ describe("fst/ignores", () => {
     expect(readIgnores(pid, dir)).toEqual([]);
     addIgnore(pid, { rule: "tau-filler", speaker: "adam", s0: asRef(12.345), s1: asRef(12.9), text: "um" }, dir);
     addIgnore(pid, { rule: "tau-filler", speaker: "adam", s0: asRef(12.345), s1: asRef(12.9) }, dir); // dup — dropped
-    addIgnore(pid, { rule: "tau-energy-cut", speaker: "don", s0: asRef(100.0), s1: asRef(100.4) }, dir);
+    addIgnore(pid, { rule: "tau-cut-sound", speaker: "don", s0: asRef(100.0), s1: asRef(100.4) }, dir);
     const list = readIgnores(pid, dir);
     expect(list).toHaveLength(2);
 
     // same finding, float-formatting wobble → still ignored
     expect(isIgnored(list, { rule: "tau-filler", speaker: "adam", s0: 12.3451, s1: 12.8999 })).toBe(true);
     // different rule / speaker / span → not ignored
-    expect(isIgnored(list, { rule: "tau-energy-cut", speaker: "adam", s0: 12.345, s1: 12.9 })).toBe(false);
+    expect(isIgnored(list, { rule: "tau-cut-sound", speaker: "adam", s0: 12.345, s1: 12.9 })).toBe(false);
     expect(isIgnored(list, { rule: "tau-filler", speaker: "don", s0: 12.345, s1: 12.9 })).toBe(false);
     expect(isIgnored(list, { rule: "tau-filler", speaker: "adam", s0: 12.5, s1: 12.9 })).toBe(false);
   });
@@ -196,7 +196,7 @@ describe("fst/ignores", () => {
     expect(before).toHaveLength(2);
     const after = removeIgnore(pid, { rule: "tau-filler", speaker: "adam", s0: 12.345, s1: 12.9 }, dir);
     expect(after).toHaveLength(1);
-    expect(after[0].rule).toBe("tau-energy-cut");
+    expect(after[0].rule).toBe("tau-cut-sound");
     expect(readIgnores(pid, dir)).toEqual(after); // persisted
     // removing a non-existent entry is a no-op
     expect(removeIgnore(pid, { rule: "tau-filler", speaker: "adam", s0: 1, s1: 2 }, dir)).toHaveLength(1);

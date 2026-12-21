@@ -12,7 +12,7 @@ import { defineConfig } from "@playwright/test";
 //   fst-sequence-twins.spec.ts — two sequences over the same recordings: each comp's own (API only)
 export default defineConfig({
   testDir: "test",
-  testMatch: ["fst-edit-ui.spec.ts", "fst-server-api.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-sequence-twins.spec.ts"],
+  testMatch: ["fst-edit-ui.spec.ts", "fst-server-api.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-sequence-twins.spec.ts", "fst-doc-cache.spec.ts"],
   fullyParallel: true,
   // ~750 MB per server (the decoded fixture audio); 4 is comfortable on this machine.
   workers: process.env.FST_WORKERS ? Number(process.env.FST_WORKERS) : 4,

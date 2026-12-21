@@ -43,3 +43,10 @@ export function srcToCompAt(segs: SrcCompSeg[], ref: string | null | undefined, 
 }
 /** [lo,hi) indices of words in arr with start-time in [a,b); arr is sorted by t (was main.ts rangeIn) */
 export function rangeIn(arr: readonly {t: number}[],a: number,b: number): number[]{ let L=0,R=arr.length; while(L<R){const m=(L+R)>>1; if(arr[m].t<a)L=m+1;else R=m;} const lo=L; R=arr.length; while(L<R){const m=(L+R)>>1; if(arr[m].t<b)L=m+1;else R=m;} return [lo,L]; }
+/** Boot timeline: a `fst:<name>` performance mark, set once per page (the first doc fetch,
+ *  first draw, first lint). Later calls are no-ops, so post-edit refreshes don't grow the
+ *  entry buffer. Read with `performance.getEntriesByType("mark")`; scripts/fst-boot-timing.cjs
+ *  prints the timeline. */
+export function bootMark(name: string): void {
+  try{ const n="fst:"+name; if(performance.getEntriesByName(n,"mark").length===0) performance.mark(n); }catch(_){ /* no performance API */ }
+}

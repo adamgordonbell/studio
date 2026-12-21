@@ -32,8 +32,9 @@ import { tauCompStarts } from "../../coordinate-clock.js";
 const MIN_GAP_SEC = 2.0;
 const MAX_GAP_SEC = 15.0;
 const MAX_TAU_SEC = 60.0;
-// Output cap, applied AFTER sorting largest-gap-first. Silent truncation — see the note on
-// tau-energy-cut's cap. Raised from 10 on 2026-07-31 to sit above any real episode.
+// Output cap, applied AFTER sorting largest-gap-first. It truncates SILENTLY (a capped list looks
+// like one that never gets shorter, every fix promoting the next in), so it sits above any real
+// episode: raised from 10 on 2026-07-31.
 const TOP_N_PER_COMP = 500;
 const MAX_WORD_DURATION = 2.0;
 

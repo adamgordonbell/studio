@@ -5,7 +5,7 @@
  * overlong) alignment word. The gate added here: only assert when redacting one
  * track WON'T fix it — i.e. the KEPT speaker is itself loud across the overshoot.
  * A quiet kept track means the overshoot is benign dead air OR the other speaker
- * bleeding through (a tau-energy-cut redact-other) — neither is overhang's to trim.
+ * bleeding through (a tau-cut-sound row on the other speaker) — neither is overhang's to trim.
  */
 
 import { describe, it, expect } from "vitest";

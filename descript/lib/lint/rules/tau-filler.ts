@@ -15,7 +15,7 @@
  * Embedded fillers (an edge ≥candDb, or the other speaker voiced under it) are not
  * surfaced — removing them clicks.
  *
- * This is the cut-side mirror of tau-energy-cut (which flags dirty edges). A
+ * This is the cut-side mirror of tau-cut-sound (which flags edges on sound). A
  * suspicion, never auto-fixed: WHICH free-standing fillers to drop is editorial
  * (the editor keeps ~90% of them), so this lists candidates for review, not a
  * verdict. Listen first.

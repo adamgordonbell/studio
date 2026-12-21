@@ -16,7 +16,8 @@
  */
 
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
-import type { ResolvedProject, Tau } from "../types.js";
+import { activeWordsInRange } from "../refresh-composition.js";
+import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { recordClip, type AppliedLane, type Band, type RecordedClip } from "./action-log.js";
 
@@ -119,14 +120,11 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
       }
       if (chosen.length < 2) continue;
       if (opts.pinned && chosen.some((p) => opts.pinned!.has(p.id))) continue;
-      // The joined clip's text is its pieces' texts end to end, except that a piece with no
-      // words carries a lone "\n" (every clip must have some text), which was never part of
-      // the transcript: left in, each undone silence would add a blank paragraph.
-      const said = chosen.map((p) => p.text?.string ?? "").filter((t) => t.trim() !== "");
+      const text = joinedText(chosen, project.mediaRefById.get(ref)?.voiceover?.metadata?.alignment ?? []);
       for (const e of buildMergeContiguousEdits(chosen, anchored)) {
         if (e.type === "replaceTau" && e.newTaus?.length === 1) {
           const n = e.newTaus[0];
-          n.text = said.length ? said.join("") : "\n";
+          n.text = text;
           // …and its duration is the one the clip had before it was split, when that is the
           // clip this join recreates: the same start and end get the same bits back.
           const was = [host, ...hosts].find(
@@ -142,6 +140,38 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
     }
   }
   return edits;
+}
+
+/**
+ * The text of track pieces joined back into one clip: their texts end to end, except that a
+ * piece with no words carries a lone "\n" (every clip must have some text), which was never
+ * part of the transcript: left in, each undone silence would add a blank paragraph.
+ *
+ * …plus any word of the recording that NO piece holds but the joined clip does. A clip holds
+ * a word when at least half of it lies inside (activeWordsInRange), so a silence narrower
+ * than half a word, inside it, leaves that word in none of the three pieces: the audio before
+ * and after each hold too little of it, and so does the restored band. The silence dropped it
+ * from the transcript, the undo plays it again, and the joined clip, which holds it whole,
+ * must say it: without it the clip's text is a word short of its alignment (tau-text-drift).
+ * It goes back, bare, where it falls among the pieces.
+ */
+function joinedText(pieces: Tau[], alignment: AlignmentWord[]): string {
+  const spans = pieces.map((p) => spanOf(p)!);
+  const key = (w: AlignmentWord) => `${w.startTime}:${w.endTime}`;
+  const held = new Set(spans.flatMap(([a, b]) => activeWordsInRange(alignment, a, b).map(key)));
+  const lost = activeWordsInRange(alignment, spans[0][0], spans[spans.length - 1][1]).filter((w) => !held.has(key(w)));
+  let out = "";
+  let k = 0;
+  pieces.forEach((p, i) => {
+    const t = p.text?.string ?? "";
+    if (t.trim() !== "") out += t;
+    const next = i + 1 < pieces.length ? spans[i + 1][0] : Infinity;
+    for (; k < lost.length && (lost[k].startTime + lost[k].endTime) / 2 < next; k++) {
+      if (out !== "" && !/\s$/.test(out)) out += " ";
+      out += `${lost[k].word} `;
+    }
+  });
+  return out !== "" ? out : "\n";
 }
 
 // ─── composition clips ───────────────────────────────────────────────────────

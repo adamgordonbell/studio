@@ -22,10 +22,10 @@ flowchart TD
 
     O --> U1["<b>build</b>: where each cut lands"]
     O --> U2["<b>FST</b>: word/silence overlays, label coverage"]
-    O --> U3["<b>lints</b>: tau-filler"]
+    O --> U3["<b>lints</b>: tau-filler, tau-cut-sound (what a cut slices)"]
     O --> U4["<b>remove-fillers / spread</b>: which fillers are safe to cut, cut placement"]
 
-    A -.->|"read directly, labels NOT used"| X["loud-start + no-breath checks<br/>(tau-energy-cut, tau-suspect-seam)<br/>measure the audio itself as a cross-check"]
+    A -.->|"read directly"| X["sound-at-the-cut + no-breath checks<br/>(tau-cut-sound: the level decides, labels only describe it;<br/>tau-suspect-seam: labels NOT used)<br/>measure the audio itself as a cross-check"]
 ```
 
 ## Notes

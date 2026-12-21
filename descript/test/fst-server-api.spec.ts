@@ -27,14 +27,14 @@ async function resolvedRow(request: APIRequestContext, op: string): Promise<Lint
   return (d.issues as LintIssue[]).find((i) => i.resolved && i.resolvedOp === op && i.entryId);
 }
 
-/** The redact request (what a redact-other row's Redact button sends): silence one track over
- *  a word, in source time. The fixture's two loud cuts name a word each ("Yeah", on adam's and on
- *  don's track); since tau-energy-cut stopped offering a redact for a word the sequence carries
- *  as its speaker's (c726ca75), neither is a redact-other row, so the request is made on the
- *  first of them directly. Silencing the word takes the loud cut away, and its row clears. */
+/** The redact request (what a mute row's Redact button sends): silence one track over a span, in
+ *  source time. The fixture's two tau-cut-sound rows are cuts through the other speaker's "Yeah"
+ *  (on adam's and on don's track); neither offers a mute (the sequence carries both words, and a
+ *  spread is offered instead), so the request is made over the first row's own span directly.
+ *  Silencing the sound at the cut takes it away, and its row clears. */
 async function redactFirstLoudCut(request: APIRequestContext): Promise<void> {
-  const r = (await openRows(request)).find((i) => i.rule === "tau-energy-cut");
-  expect(r, "a loud-cut row").toBeTruthy();
+  const r = (await openRows(request)).find((i) => i.rule === "tau-cut-sound");
+  expect(r, "a cut-sound row").toBeTruthy();
   const res = await request.post("/edit/redact", { data: { speaker: r!.speaker, s0: r!.srcStart, s1: r!.srcEnd } });
   expect(res.ok(), await res.text()).toBeTruthy();
 }
@@ -50,13 +50,13 @@ async function cutFirstFreeFiller(request: APIRequestContext): Promise<void> {
   expect(res.ok(), await res.text()).toBeTruthy();
 }
 
-const loudCuts = async (request: APIRequestContext) => (await openRows(request)).filter((i) => i.rule === "tau-energy-cut").length;
+const loudCuts = async (request: APIRequestContext) => (await openRows(request)).filter((i) => i.rule === "tau-cut-sound").length;
 const fillers = async (request: APIRequestContext) => freeFillers(await getLintRows(request)).length;
 
 test.describe("FST write path — API only", () => {
-  test("redact a loud cut's word: the row clears, no text-drift", async ({ request }) => {
-    expect(await loudCuts(request), "fixture has 2 loud cuts").toBe(2);
-    expect(redactOthers(await getLintRows(request)), "neither offers a redact: the sequence carries both words").toHaveLength(0);
+  test("redact the sound at a cut: the row clears, no text-drift", async ({ request }) => {
+    expect(await loudCuts(request), "fixture has 2 cuts through a sound").toBe(2);
+    expect(redactOthers(await getLintRows(request)), "neither offers a mute: the sequence carries both words").toHaveLength(0);
     await redactFirstLoudCut(request);
     await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(1);
     expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after redact").toBeTruthy();
@@ -79,14 +79,14 @@ test.describe("FST write path — API only", () => {
     await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(1);
   });
 
-  test("revert a redact: the loud cut re-opens, no text-drift, and the revert is itself undoable", async ({ request }) => {
+  test("revert a redact: the cut's row re-opens, no text-drift, and the revert is itself undoable", async ({ request }) => {
     await redactFirstLoudCut(request);
     await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(1);
     // the resolved entry surfaces on /lint with a live guard verdict + revert handle
     await expect.poll(async () => (await resolvedRow(request, "redact"))?.revert?.ok === true, { timeout: SETTLE }).toBe(true);
     const row = await resolvedRow(request, "redact");
     expect((await request.post("/edit/revert", { data: { id: row!.entryId } })).ok()).toBeTruthy();
-    // relint re-detects the loud cut: the finding re-opens, no explicit unresolve state anywhere
+    // relint re-detects the cut through the sound: the finding re-opens, no explicit unresolve state anywhere
     await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(2);
     expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after revert").toBeTruthy();
     // the revert is an ordinary forward edit: one undo re-applies the redact
@@ -142,5 +142,26 @@ test.describe("FST write path — API only", () => {
     await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(3);
     expect((await request.post("/redo", { data: {} })).ok(), "/redo re-applies the undone edit").toBeTruthy();
     await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
+  });
+
+  // The browser doc cache's validation (client/doc-cache.ts): `have` = the hash of a copy the
+  // tab already holds. Only the head's exact hash drops the doc; anything else gets the doc, and
+  // after an edit the old hash no longer matches.
+  test("/doc?have=: the head's hash leaves the doc out, any other hash gets it", async ({ request }) => {
+    type Doc = { seq: number; hash: string; doc?: unknown; projectId?: string };
+    const get = async (have?: string): Promise<Doc> =>
+      (await (await request.get(`/doc?comp=${COMP}` + (have ? `&have=${have}` : ""))).json()) as Doc;
+    const full = await get();
+    expect(full.doc, "no have: the doc").toBeTruthy();
+    expect(full.projectId).toBe("offline-fixture");
+    const same = await get(full.hash);
+    expect(same.doc, "have = head: no doc").toBeUndefined();
+    expect([same.seq, same.hash]).toEqual([full.seq, full.hash]);
+    expect((await get("0".repeat(40))).doc, "have = something else: the doc").toBeTruthy();
+    await cutFirstFreeFiller(request);
+    await expect.poll(async () => (await get()).hash, { timeout: SETTLE }).not.toBe(full.hash);
+    const moved = await get(full.hash);
+    expect(moved.doc, "have = the pre-edit hash: the new doc").toBeTruthy();
+    expect(moved.hash).not.toBe(full.hash);
   });
 });

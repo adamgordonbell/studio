@@ -484,7 +484,7 @@ test.describe("Gate 2 — PCM equivalence harness (read-only)", () => {
   test("raw: window spanning a TRACK REDACT matches /audio (the hole is client-side)", async ({ page, request }) => {
     const v = await getView(request);
     // Self-arming (same rule as the comp-silence test): needs a lane-scene gap
-    // overlapping a kept span. This fixture carries two (redact-others on lane 0).
+    // overlapping a kept span. This fixture carries two (cut-sound rows on lane 0).
     const rw = redactWindow(v);
     test.skip(!rw, "fixture has no track redact overlapping a kept clip");
     const r = await runJob(page, rawRealityJob(v, rw!.c0, rw!.c1));

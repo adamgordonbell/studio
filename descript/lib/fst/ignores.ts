@@ -1,7 +1,7 @@
 /**
  * fst/ignores.ts — persisted per-project dismissals for lint findings.
  *
- * The problems panel's suspicion rows (tau-filler, tau-energy-cut) are editorial
+ * The problems panel's suspicion rows (tau-filler, tau-cut-sound) are editorial
  * calls: the editor keeps most of them. "Ignore" records that call so the finding
  * stops resurfacing on every re-lint. One JSON file per project under
  * `.fst-ignores/` (gitignored, like `.labels/`), keyed by the finding's stable
@@ -22,7 +22,7 @@ import { sameFinding, type FindingProbe, type RawSpans } from "./finding-id.js";
 import type { RuleName } from "../lint/rule-names.js";
 
 export interface IgnoreEntry {
-  rule: RuleName; // lint rule name (tau-filler, tau-energy-cut, …)
+  rule: RuleName; // lint rule name (tau-filler, tau-cut-sound, …; a retired name on an older entry)
   speaker?: string; // track/speaker name the finding was reported on
   /** The finding's span on the clock its RULE files on (finding-id.ts `FindingId.s0`). */
   s0: RefT;

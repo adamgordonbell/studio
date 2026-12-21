@@ -658,7 +658,7 @@ async function ensureEnergy(L: Loaded, project: ResolvedProject = L.project, doc
         for (const t of comp.taus) if (t.audioSegment?.mediaRefId) refIds.add(t.audioSegment.mediaRefId);
       const energy = await resolveProjectEnergy(project, refIds, { fetcher });
       if (L.scopeGen === gen) L.energy = energy;
-      // Per-track energy (tau-filler, tau-energy-cut, tau-suspect-seam, …). Download fallback so the
+      // Per-track energy (tau-filler, tau-cut-sound, tau-suspect-seam, …). Download fallback so the
       // viewer's lints work straight from the project — no manifest / local WAVs.
       const te = await resolveTrackEnergyAsync(project, { fetcher });
       if (L.rawDoc === doc && L.scopeGen === gen) L.trackEnergy = te;
@@ -1521,7 +1521,7 @@ function scopedLog(L: Loaded, log: ActionEntry[]): ActionEntry[] {
 
 /** After an apply/undo/redo advanced the head: DROP the derived view state so every
  *  read recomputes against the new doc. The track WORDS must refresh — a redacted word
- *  leaves the alignment, which is exactly what makes its redact-other row clear on
+ *  leaves the alignment, which is exactly what makes its mute row clear on
  *  re-lint. The source RMS energy is unchanged by an edit (disk-cached), so the
  *  recompute is fast. The relint itself runs in the edit chain's tail (or on the next
  *  /lint, whichever comes first — ensureLint single-flights them). */
@@ -2102,21 +2102,31 @@ async function main(): Promise<void> {
 
   // Re-fetch the 30 most-recent projects and keep the currently-served one pinned at the
   // top even if it's fallen out of that window. The picker is rendered inline in the `/`
-  // page shell, so re-running this before each shell render means a browser refresh always
-  // shows projects created since boot (they otherwise never appeared — the list was a
-  // boot-time snapshot). Best-effort: a transient list failure keeps the prior list rather
-  // than blanking the picker. Throttled so rapid reloads don't each hit the API.
+  // page shell. The shell does NOT wait for this: it renders with the list it has and starts
+  // a refresh behind it (stale-while-revalidate), so a project created since boot shows up
+  // on the next page load. Waiting cost every new tab a Descript round trip before its first
+  // byte (0.3-0.7 s measured, 21 s once when the list call stalled). Best-effort: a transient
+  // list failure keeps the prior list rather than blanking the picker. Throttled and
+  // single-flighted so rapid reloads don't each hit the API.
   let lastProjectListFetch = 0;
-  const refreshProjectList = async (force = false) => {
-    if (!force && Date.now() - lastProjectListFetch < 3000) return;
-    try {
-      const fresh = await backend.list(30);
-      if (fresh.length > 0) projectList = fresh;
-      lastProjectListFetch = Date.now();
-    } catch {
-      /* keep the existing list on a transient list failure */
-    }
+  let projectListInflight: Promise<void> | null = null;
+  const pinCurrentProject = () => {
     if (!projectList.some((p) => p.id === cur.projectId)) projectList.unshift({ id: cur.projectId, name: cur.name });
+  };
+  const refreshProjectList = (force = false): Promise<void> => {
+    if (projectListInflight) return projectListInflight;
+    if (!force && Date.now() - lastProjectListFetch < 3000) return Promise.resolve();
+    projectListInflight = (async () => {
+      try {
+        const fresh = await backend.list(30);
+        if (fresh.length > 0) projectList = fresh;
+        lastProjectListFetch = Date.now();
+      } catch {
+        /* keep the existing list on a transient list failure */
+      }
+      pinCurrentProject();
+    })().finally(() => { projectListInflight = null; });
+    return projectListInflight;
   };
   await refreshProjectList(true);
 
@@ -2179,9 +2189,10 @@ async function main(): Promise<void> {
         if (await handleChain(url, send, (pid) => (pid === cur.projectId ? cur.rawDoc : null), mount)) {
           return;
         } else if (url.pathname === "/") {
-          // The page shell (chrome + boot object) for the esbuild bundle client.
-          // Refresh the picker first so a reload surfaces projects created since boot.
-          await refreshProjectList();
+          // The page shell (chrome + boot object) for the esbuild bundle client. The picker
+          // list refreshes behind the reply (see refreshProjectList), never in front of it.
+          void refreshProjectList();
+          pinCurrentProject();
           send(
             "text/html",
             renderFstHtml({
@@ -2427,7 +2438,12 @@ async function main(): Promise<void> {
             if (dc) await ensureCompSourced(cur, dc);
           }
           // `scope` (over twins only): the client resolves the doc within it, as this server does.
-          sendJson("/doc", { seq: cur.seq, hash: headHash(cur), doc: cur.rawDoc, ...(cur.scope ? { scope: cur.scope } : {}), ...(cur.scopeProblem ? { scopeProblem: cur.scopeProblem } : {}), ...(cur.twins ? { notices: bannerNotices(cur), returnGate: cur.returnGate ?? null } : {}) });
+          // `have` = the hash of the copy the browser's doc cache holds (client/doc-cache.ts).
+          // When it is the head's hash, the doc is left out: that copy IS the head, and skipping
+          // the stringify + gzip of a 15 MB doc is most of what a new tab waits on.
+          const hash = headHash(cur);
+          const current = query("/doc", "have") === hash;
+          sendJson("/doc", { seq: cur.seq, hash, ...(current ? {} : { doc: cur.rawDoc }), projectId: cur.projectId, ...(cur.scope ? { scope: cur.scope } : {}), ...(cur.scopeProblem ? { scopeProblem: cur.scopeProblem } : {}), ...(cur.twins ? { notices: bannerNotices(cur), returnGate: cur.returnGate ?? null } : {}) });
         } else if (url.pathname === "/events") {
           // SSE sync channel. Must NOT go through send() (which ends the response) — this
           // socket stays open. EventSource auto-reconnects; hello re-baselines on connect.
@@ -2607,18 +2623,17 @@ async function main(): Promise<void> {
               text: d.text,
               conf: d.conf,
               confWhy: d.confWhy,
-              // per-speaker redact offers (tau-crosstalk) — word-extended spans on
-              // each track's own source clock
+              // per-speaker redact offers (tau-crosstalk; tau-cut-sound's mute of the other
+              // speaker's sound) — spans on each track's own source clock
               mutes: d.mutes?.map((m) => ({ ...m, seq: seqPair(m.seq) })),
               // per-direction de-overlap offers (tau-crosstalk) — d = seconds injected
               spreads: d.spreads,
-              // tau-energy-cut, a bleed at a clip's start: the spread that clears it (the client
-              // spreads, then moves the clip's start by the same amount)
-              bleedSpread: d.bleedSpread,
               // a ready-made trim that fixes the row (tau-suspect-seam: out to the breath;
-              // tau-energy-cut: out to the dip) — the body /edit/trim takes, plus its size and reason
+              // tau-cut-sound: to the word boundary, the quiet or the dip) — the body /edit/trim
+              // takes, plus its size and reason
               moveEdge: d.moveEdge,
               // tau-cut-sound, the other speaker's sound at a cut: the spread that takes it out
+              // (the client follows a clip start that sat in the turn onto the moved speaker)
               spreadOut: d.spreadOut,
               // tau-tight-seam only: what those offers were priced with; the button sends them
               // back. Narrowed on the rule — tau-suspect-seam has a `gap` that means something else.
@@ -2633,8 +2648,9 @@ async function main(): Promise<void> {
               durationS: d.durationS,   // tau-suspect-sliver's Remove-button label
               tauId: d.tauId,           // the finding's own clip — lets an action re-resolve its LIVE span
               refId: d.refId,           // that clip's mediaRefId — the clock seqStart/seqEnd live on (tau-filler)
-              cutDb: d.cutDb,           // tau-energy-cut's loudness at the cut (feeds the tier)
-              seamGap: d.seamGap,       // tau-energy-cut's Close-seam offer (absent = not closable)
+              cutDb: d.cutDb,           // tau-cut-sound's level at the cut
+              cutEdge: i.rule === "tau-cut-sound" ? i.data.kind : undefined, // …and which edge of the clip it is
+              seamGap: d.seamGap,       // tau-cut-sound's Close-seam offer (absent = not closable)
               seamEdge: d.seamEdge,
               seamFrom: d.seamFrom,
               seamTo: d.seamTo,
@@ -2649,16 +2665,6 @@ async function main(): Promise<void> {
             });
           }
           for (const r of rows) r.tier = findingTier(r);
-          // tau-cut-sound is the general "this cut slices a sound" check; tau-energy-cut is the
-          // older one it grew out of. Where both report the same clip edge, the older row is
-          // dropped unless it carries an action the new one does not have yet (mute the bleed,
-          // close the seam, its own spread or move), or is already a resolved row in the log.
-          const cutSoundAt = rows.filter((r) => r.rule === "tau-cut-sound" && r.tauId);
-          for (let k = rows.length - 1; k >= 0; k--) {
-            const r = rows[k];
-            if (r.rule !== "tau-energy-cut" || r.resolved || r.redact || r.seamGap != null || r.bleedSpread || r.moveEdge) continue;
-            if (cutSoundAt.some((c) => c.tauId === r.tauId && Math.abs((c.compTime ?? -9) - (r.compTime ?? 9)) < 0.5)) rows.splice(k, 1);
-          }
           // Mark findings the editor dismissed (persisted per project in .fst-ignores/).
           // Marked, not dropped — the panel hides them behind an "ignored" chip so they
           // stay reviewable/un-ignorable in the UI.
@@ -2804,10 +2810,10 @@ async function main(): Promise<void> {
               }
             }
           }
-          // loud→loud seams first, then comp issues by comp-time, doc-global last
+          // comp issues by comp-time, doc-global last
           for (const r of rows) delete r.raw; // matching-only — keep the payload lean
           const all: LintRow[] = [...rows, ...markRows];
-          const rank = (r: LintRow) => (r.rule === "tau-energy-cut" ? 0 : r.scope === "global" ? 2 : 1);
+          const rank = (r: LintRow) => (r.scope === "global" ? 1 : 0);
           all.sort((a, b) => rank(a) - rank(b) || (a.compTime ?? 1e9) - (b.compTime ?? 1e9));
           send(
             "application/json",
@@ -3407,7 +3413,7 @@ async function main(): Promise<void> {
                 return;
               }
               // The source-panel cut-line drag sends SEQUENCE time (coord:"sequence"); the
-              // lint redact-other row sends source time (no coord). seqCoord makes the
+              // lint mute row sends source time (no coord). seqCoord makes the
               // builder resolve the tau by sequence position — correct across spacers/offsets.
               const { speaker, trackMediaRefId, s0, s1, seqCoord } = r;
               e = seqCoord

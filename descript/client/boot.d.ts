@@ -28,6 +28,8 @@ interface Window {
   __previewAB?: (rowIdx?: number, variant?: number) => unknown;
   // Optimistic-apply confirmation tally the console/tests read (main.ts logConfirm).
   __optimisticStats?: Record<string, number>;
+  /** where the last /doc came from (client/doc-cache.ts) — boot timing + the cache spec */
+  __docCache?: { source: string; reason?: string; writes: number };
   // Transport event ring buffer (widgets/transport.ts audLog) — the field-report diagnostic:
   // every arm/disarm/play/pause/seek/window-load with its args, last 80 events. Read it in
   // the console after a misbehaving gesture instead of reconstructing the sequence by guess.

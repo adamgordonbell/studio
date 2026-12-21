@@ -129,6 +129,12 @@ export type TauCutSoundPayload = {
   seamEdge?: "start" | "end";
   seamFrom?: number;
   seamTo?: number;
+  /** Why an offer that applies to this kind of row is missing: each edge-move candidate tried
+   *  (`move`, own-* rows with no `moveEdge`), and why no spread / mute (other-* rows without one).
+   *  Each entry starts with a code (`loud`, `text`, `gains`, `loses`, `neighbour`, `clip`, `scene`,
+   *  `clock`, `reach`, `no-quiet`, `no-dip`, `no-owner`, `planner`, …) and then the detail. What
+   *  `descript cut-sound plan` reads to say why a row has no mechanical fix. */
+  refused?: { move?: string[]; spread?: string; mute?: string };
 } & TrackSpan;
 
 /** Lowest level in [t0,t1] on a track, dB. */
@@ -163,6 +169,15 @@ function midpointIn(words: readonly { t: number; e: number }[], lo: number, hi: 
     if ((w.t + w.e) / 2 > lo && (w.t + w.e) / 2 < hi) return true;
   }
   return false;
+}
+
+/** The `refused` field, present only when it says something. */
+function refused(move: string[] | undefined, spread: string | undefined, mute: string | undefined): { refused?: TauCutSoundPayload["refused"] } {
+  const r: NonNullable<TauCutSoundPayload["refused"]> = {};
+  if (move?.length) r.move = move;
+  if (spread) r.spread = spread;
+  if (mute) r.mute = mute;
+  return Object.keys(r).length ? { refused: r } : {};
 }
 
 export const tauCutSoundRule = defineRule({
@@ -311,21 +326,30 @@ export const tauCutSoundRule = defineRule({
           // every track, with no word gained or lost?
           // `reach` and `quietDb` are the move to a dip's: further, and quiet on the loud track
           // means under that track's own floor.
-          const ok = (dx: number, reach = REACH, quietDb: (tr: TrackEnergy) => number = () => QUIET_DB): boolean => {
+          // `refuse` says why not (null = it does); `ok` is the yes/no.
+          const refuse = (dx: number, reach = REACH, quietDb: (tr: TrackEnergy) => number = () => QUIET_DB): string | null => {
             const by = Math.abs(dx);
-            if (by < MIN_MOVE || by > reach) return false;
+            if (by < MIN_MOVE) return "tiny";
+            if (by > reach) return `reach ${by.toFixed(2)} s > ${reach} s`;
             const outward = Math.sign(dx) === out;
-            if (outward && nbEdge != null && Math.abs(nbEdge - x) < 1 && by > Math.abs(nbEdge - x) - CONTIG) return false; // would run into the neighbour's audio
-            if (!outward && by > a.duration - 0.2) return false;
+            if (outward && nbEdge != null && Math.abs(nbEdge - x) < 1 && by > Math.abs(nbEdge - x) - CONTIG) return `neighbour (its audio ${Math.abs(nbEdge - x).toFixed(2)} s away)`; // would run into the neighbour's audio
+            if (!outward && by > a.duration - 0.2) return "clip too short";
             for (const f of faces) {
               const t0 = f.t, t1 = at(f.tr, dx);
-              if (t0 == null || t1 == null) return false; // a scene edge in the way: not a plain move
-              if (Math.abs(t1 - t0 - dx) > 0.005) return false; // the track's clock is not continuous across the move
-              if (level(f.tr, dx) > quietDb(f.tr)) return false;
+              // a track that plays nothing at the cut, at the move, or anywhere between (a muted or
+              // spread-out stretch) is silent across the move: nothing of it can be sliced or gained
+              if (t0 == null && t1 == null && Array.from({ length: Math.ceil(by / STEP) }, (_, k) => at(f.tr, (Math.sign(dx) * k * STEP))).every((t) => t == null)) continue;
+              if (t0 == null || t1 == null) return `scene edge on ${f.tr.name} (${t0 == null && t1 == null ? "plays nothing at the cut or the move" : t0 == null ? "plays nothing at the cut" : "plays nothing at the move"})`; // a scene edge in the way: not a plain move
+              if (Math.abs(t1 - t0 - dx) > 0.005) return `clock jump on ${f.tr.name}`; // the track's clock is not continuous across the move
+              const lv = level(f.tr, dx);
+              if (lv > quietDb(f.tr)) return `loud ${f.tr.name} ${lv.toFixed(0)} dB`;
               const lo = Math.min(t0, t1), hi = Math.max(t0, t1);
               // the alignment's words decide the composition's TEXT: a word whose middle the move
               // crosses would join or leave the clip's text
-              if (midpointIn(f.tr.words, lo, hi)) return false;
+              if (midpointIn(f.tr.words, lo, hi)) {
+                const w = f.tr.words.find((w) => (w.t + w.e) / 2 > lo && (w.t + w.e) / 2 < hi);
+                return `text ${f.tr.name} “${w?.w ?? "?"}”`;
+              }
               const own = owner?.tr === f.tr ? edgeWordOn(f) : undefined;
               const T = tiles(f.tr);
               const [k0, k1] = candidates(T, "start-end", tileStart, tileEnd, lo + 0.01, hi - 0.01); // the only tiles the test below can stop at
@@ -333,16 +357,18 @@ export const tauCutSoundRule = defineRule({
                 const l = T[k];
                 if (l.kind !== "word" || l.end <= lo + 0.01 || l.start >= hi - 0.01) continue;
                 // outward: more of the clip's own edge word is fine, any other word is a word gained.
-                if (outward) { if (l !== own) return false; continue; }
+                if (outward) { if (l !== own) return `gains ${f.tr.name} “${l.w ?? "?"}”`; continue; }
                 // inward: a tile that straddles the edge is the removed neighbour's sliver, and its
                 // going is the point. The clip's own edge word, and any word that lies wholly on
                 // the clip's side of the edge (kept speech, on either track), must stay.
                 const keptSide = edge === "start" ? l.start >= t0 - 0.01 : l.end <= t0 + 0.01;
-                if (l === own || keptSide) return false;
+                if (l === own || keptSide) return `loses ${f.tr.name} “${l.w ?? "?"}”${l === own ? " (the edge word)" : ""}`;
               }
             }
-            return true;
+            return null;
           };
+          const ok = (dx: number, reach = REACH, quietDb?: (tr: TrackEnergy) => number): boolean => refuse(dx, reach, quietDb) == null;
+          const moveRefused: string[] = [];
           const cands: { dx: number; why: string }[] = [];
           if (what === "own-off-tile" && tile) {
             const b = toStart < toEnd ? tile.start : tile.end; // the nearest tile boundary
@@ -351,28 +377,37 @@ export const tauCutSoundRule = defineRule({
           }
           if (what !== "other-word" && what !== "other-noise") {
             for (const dir of [1, -1]) {
+              let found = false;
               for (let k = Math.ceil(MIN_MOVE / STEP); k * STEP <= REACH; k++) {
                 const dx = dir * k * STEP;
                 if (level(loud.tr, dx) > QUIET_DB) continue;
                 cands.push({ dx, why: `${dir === out ? "out" : "in"} to the quiet ${Math.abs(dx).toFixed(2)} s away` });
+                found = true;
                 break;
               }
+              if (!found) moveRefused.push(`no-quiet ${dir === out ? "out" : "in"}: ${loud.tr.name} never under ${QUIET_DB} dB within ${REACH} s`);
             }
           }
           let best = cands.filter((c) => ok(c.dx)).sort((p, q) => Math.abs(p.dx) - Math.abs(q.dx))[0];
+          if (!best) for (const c of cands) moveRefused.push(`${c.why}: ${refuse(c.dx)}`);
           // The clip's own sound with no quiet spot in reach: OUT to the first dip under the loud
           // track's floor (its snap threshold), so the word or breath finishes. The same word test.
           if (!best && !what.startsWith("other")) {
             const i0 = sampleAt(loud.t, loud.tr.hz);
+            let dip = false;
             for (let d = 1; d <= Math.round(DIP_REACH * loud.tr.hz); d++) {
               const k = i0 + out * d;
               if (k < 0 || k >= loud.tr.rms.length) break;
               if (loud.tr.rms[k] >= loud.tr.threshold) continue;
               const dx = (out * d) / loud.tr.hz;
               const floorDb = dbFromAmp(loud.tr.threshold);
-              if (ok(dx, DIP_REACH, (tr) => (tr === loud.tr ? floorDb : QUIET_DB))) best = { dx, why: `out to the dip ${Math.abs(dx).toFixed(2)} s ${edge === "start" ? "before" : "past"} the cut` };
+              const no = refuse(dx, DIP_REACH, (tr) => (tr === loud.tr ? floorDb : QUIET_DB));
+              if (no == null) best = { dx, why: `out to the dip ${Math.abs(dx).toFixed(2)} s ${edge === "start" ? "before" : "past"} the cut` };
+              else moveRefused.push(`out to the dip ${Math.abs(dx).toFixed(2)} s away: ${no}`);
+              dip = true;
               break;
             }
+            if (!dip) moveRefused.push(`no-dip: ${loud.tr.name} never under its floor within ${DIP_REACH} s out`);
           }
           // the same instant on the clip's own clock, checked through the loud track's clock
           const toSeq = best ? trackToSeq(clockOf(loud.tr), asTrack(loud.t + best.dx)) : null;
@@ -380,6 +415,8 @@ export const tauCutSoundRule = defineRule({
           // The other speaker's sound: a spread parts the two. Offered only when the planner can
           // place it, it costs at most a second, and their track is quiet where the cut then sits.
           let spreadOut: TauCutSoundPayload["spreadOut"];
+          let spreadRefused: string | undefined;
+          if (what.startsWith("other")) spreadRefused = !owner ? "no-owner: the clip's edge word is on no single track" : !tile || (tile.kind !== "word" && tile.kind !== "noise") ? "no-tile: no word or noise tile at the cut" : trs.length !== 2 ? `tracks: ${trs.length}, not 2` : undefined;
           if ((what === "other-word" || what === "other-noise") && owner && tile && (tile.kind === "word" || tile.kind === "noise") && trs.length === 2) {
             const oc = clockOf(loud.tr);
             const q0 = trackToSeq(oc, tile.start);
@@ -412,15 +449,28 @@ export const tauCutSoundRule = defineRule({
                 const stay = sounds(firstTr, plan.pSecond - 1, plan.pFirst).filter((b) => b.s0 < plan.pFirst);
                 const lands = sounds(secondTr, plan.pSecond, plan.pFirst + 1).some((m) => m.s0 >= plan.pSecond - 0.01 && stay.some((b) => Math.min(m.s1 + plan.d, b.s1) - Math.max(m.s0 + plan.d, b.s0) >= 0.1));
                 if (clear && inTurn && !lands && plan.d <= 1 && a.duration >= plan.d + 0.2) spreadOut = { ...spec, d: plan.d };
+                else
+                  spreadRefused = !clear
+                    ? `not-clear: ${loud.tr.name} is not quiet at the cut once spread (+${plan.d.toFixed(2)} s)`
+                    : !inTurn
+                      ? `not-in-turn: the cut is outside the parted turn (${plan.pSecond.toFixed(2)}–${plan.pFirst.toFixed(2)})`
+                      : lands
+                        ? "lands: the moved speaker's sound would land on the other's"
+                        : plan.d > 1
+                          ? `too-far: +${plan.d.toFixed(2)} s`
+                          : `clip-short: the clip is ${a.duration.toFixed(2)} s, the spread ${plan.d.toFixed(2)} s`;
               } catch (e) {
                 if (!(e instanceof SpreadRefusal)) throw e; // no spread can be placed here; anything else is a real failure
+                spreadRefused = `planner: ${e.message.replace(/^spread: /, "")}`;
               }
-            }
+            } else spreadRefused = "clock: their tile is not in the sequence";
           }
 
           // No spread: silence their sound on their own track, so the clip's clean cut stands.
           // Only where the clip's speaker IS clean at the cut, and never over speech the edit keeps.
           let mute: { speaker: string; s0: TrackT; s1: TrackT } | undefined;
+          let muteRefused: string | undefined;
+          if (!spreadOut && what.startsWith("other")) muteRefused = !owner ? "no-owner" : owner.db >= CUT_SOUND_DB ? `own-loud: ${owner.tr.name} is ${owner.db.toFixed(0)} dB at the cut too` : !tile || (tile.kind !== "word" && tile.kind !== "noise") ? "no-tile" : undefined;
           if (!spreadOut && what.startsWith("other") && owner && owner.db < CUT_SOUND_DB && tile && (tile.kind === "word" || tile.kind === "noise")) {
             // the tile, widened to the alignment word under the cut: silencing the whole word drops
             // it from the track's words, so nothing of it is left to slice
@@ -433,6 +483,7 @@ export const tauCutSoundRule = defineRule({
               (w) => (w.t + w.e) / 2 > s0 && (w.t + w.e) / 2 < s1 && (keptElsewhere(loud.tr, w, ref) || carriedBySequence(loud.tr, others, w, ref)),
             );
             if (!speech) mute = { speaker: loud.tr.name, s0, s1 };
+            else muteRefused = `speech: ${loud.tr.name}'s “${loud.tr.words.find((w) => (w.t + w.e) / 2 > s0 && (w.t + w.e) / 2 < s1)?.w ?? "?"}” there is kept speech (played whole by a clip, or the sequence's text)`;
           }
 
           // The seam, when it is closable: the neighbour plays the same ref, forward-ordered, with
@@ -467,6 +518,7 @@ export const tauCutSoundRule = defineRule({
               ...(spreadOut ? { spreadOut } : {}),
               ...(mute ? { mutes: [mute], redact: true as const } : {}),
               ...(closable ? { seamGap: gap, seamEdge: edge, seamFrom: x, seamTo: nbEdge! } : {}),
+              ...(refused(!best && !what.startsWith("other") ? moveRefused : undefined, spreadOut ? undefined : spreadRefused, mute || spreadOut ? undefined : muteRefused)),
               ...trackSpan(asTrack(loud.t - 0.02), asTrack(loud.t + 0.02)), // the sliced instant on that speaker's own track: it never moves
             },
           });

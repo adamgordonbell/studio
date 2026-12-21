@@ -32,6 +32,13 @@ const mkTrack = (ref: string, speakerId: string): ResolvedProject["tracks"][numb
   }) as unknown as ResolvedProject["tracks"][number];
 const adamT = mkTrack("srcA", "sA");
 const donT = mkTrack("srcD", "sD");
+// don's track plays nothing from 2.8 to 6.5 s (a muted stretch, as a redact leaves): a track with
+// no scene across an edge move is quiet there, not a wall
+(donT.scene.timeline!.superTau!.taus as unknown) = [
+  { id: "st-srcD-a", audioSegment: { mediaRefId: "srcD", offset: 0, duration: 2.8 } },
+  { id: "st-srcD-m", audioSegment: { mediaRefId: "srcD", offset: 2.8, duration: 3.7, gain: 0 } },
+  { id: "st-srcD-b", audioSegment: { mediaRefId: "srcD", offset: 6.5, duration: LEN - 6.5 } },
+];
 const PROJECT = {
   tracks: [adamT, donT],
   sequences: [{ mediaRef: { id: "SEQ" }, tracks: [adamT, donT] }],
@@ -99,7 +106,7 @@ beforeAll(() => {
 const run = (donAligned: W[] = [], adamAligned: W[] = []) =>
   runRule(tauCutSoundRule, DOC, { tracks: [energy("adam", ADAM, ADAM_SOFT, adamAligned), energy("don", DON, [], donAligned)], labelsDir: dir }).map((i) => {
     const d = i.data;
-    return { clip: d.tauId, edge: d.kind, speaker: d.speaker, what: d.category, move: d.moveEdge, mutes: d.mutes, redact: d.redact, seamGap: d.seamGap, seamEdge: d.seamEdge, seamFrom: d.seamFrom, seamTo: d.seamTo };
+    return { clip: d.tauId, edge: d.kind, speaker: d.speaker, what: d.category, move: d.moveEdge, mutes: d.mutes, redact: d.redact, seamGap: d.seamGap, seamEdge: d.seamEdge, seamFrom: d.seamFrom, seamTo: d.seamTo, refused: d.refused };
   });
 
 describe("tau-cut-sound", () => {
@@ -119,6 +126,17 @@ describe("tau-cut-sound", () => {
     const r = run().find((x) => x.clip === "touching")!;
     expect(r).toMatchObject({ speaker: "adam", what: "own-touching" });
     expect(r.move).toBeUndefined();
+  });
+
+  it("a row with no fix says why each candidate was refused; a row with its fix says nothing", () => {
+    const touching = run().find((x) => x.clip === "touching")!;
+    // between "a" and "b" (10–11, 11–12): moving out plays "b", moving in loses "a", and so on
+    expect(touching.refused?.move?.length).toBeGreaterThan(0);
+    expect(touching.refused!.move!.every((m) => /^(no-quiet|no-dip|in |out )/.test(m))).toBe(true);
+    expect(run().find((x) => x.clip === "off-tile")!.refused).toBeUndefined();
+    // the other speaker's word: the spread planner's refusal is the reason (here it never plans one)
+    const bleed = run().find((x) => x.clip === "bleed")!;
+    expect(bleed.refused).toEqual({ spread: "planner: no spread in this fixture" });
   });
 
   it("a repeated word: the clip's own is the nearer one, so no move out through the first", () => {

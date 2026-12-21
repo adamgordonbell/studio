@@ -2774,6 +2774,7 @@ async function main(): Promise<void> {
               seamEdge: d.seamEdge,
               seamFrom: d.seamFrom,
               seamTo: d.seamTo,
+              refused: d.refused,       // tau-cut-sound: why the fixes it could not offer were refused
               savedS: d.savedS,         // tau-silence: the Trim button's label + the batch total
               silenceKind: d.silenceKind,
               ...(() => {

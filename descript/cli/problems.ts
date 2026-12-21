@@ -49,6 +49,8 @@ interface Row {
   // cuts through a sound (tau-cut-sound): the span is on the sliced speaker's own track, `spanSeq` the same in sequence time
   spanSeq?: [number, number]; tauId?: string; redact?: boolean; cutDb?: number;
   seamGap?: number; seamEdge?: "start" | "end";
+  /** tau-cut-sound: why the rule offered no move / spread / mute */
+  refused?: { move?: string[]; spread?: string; mute?: string };
   // tau-silence: the whole quiet run and what trimming it saves; tau-filler: the cut span on the clip's clock
   runStart?: number; runEnd?: number; savedS?: number; durationS?: number; seqStart?: number; seqEnd?: number; refId?: string; category?: string;
   /** a ready-made trim that fixes the row (out to the breath / the dip) */
@@ -420,7 +422,8 @@ async function show(r: Row & { id: string }, comp: string, pad: number, face?: F
     if (r.seamGap != null) console.log(`  --close-seam          +${r.seamGap.toFixed(2)} s   moves this clip's ${face.edge} out to meet its neighbour: the cut is gone, the removed ${r.seamGap.toFixed(2)} s plays again`);
     if (r.spreadOut) console.log(`  --spread ${r.spreadOut.first}-first   +${r.spreadOut.d.toFixed(1)} s   ${r.spreadOut.second}'s sound moves after ${r.spreadOut.first}'s in the sequence, out of this cut; a clip edge that sat in the turn follows its speaker`);
     if (!r.spreadOut && across.every((x) => x.w.length > 0)) console.log(`  spread (by hand)               both speakers have words at this edge: \`descript problems spread --at ${formatTime(Math.max(0, face.t - 0.5))} --first <speaker> --span 1\` parts them in the sequence; the clip edge then needs re-placing`);
-    if (!r.redact && r.seamGap == null && !r.moveEdge && !r.spreadOut) console.log(`  (no one-step fix: the edge sits inside ${r.speaker}'s word${r.category ? `, ${r.category}` : ""}; move it in the editor, or change the draft's cut)`);
+    if (!r.redact && r.seamGap == null && !r.moveEdge && !r.spreadOut) console.log(`  (no one-step fix: the edge sits inside ${r.speaker}'s word${r.category ? `, ${r.category}` : ""}; move it in the editor, or change the draft's cut: \`descript cut-sound plan\` lists the word changes)`);
+    for (const why of [...(r.refused?.move ?? []), ...(r.refused?.spread ? [`spread: ${r.refused.spread}`] : []), ...(r.refused?.mute ? [`mute: ${r.refused.mute}`] : [])]) console.log(`  refused: ${why}`);
     console.log(`  --ignore                       leave it as cut and drop it from the list`);
     console.log(`\nresolve: descript problems resolve ${r.id} <option> --comp "${comp}"`);
     return;

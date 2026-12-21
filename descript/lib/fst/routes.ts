@@ -185,6 +185,8 @@ export interface FindingRow extends RowCommon {
   seamEdge?: string;
   seamFrom?: number;
   seamTo?: number;
+  /** tau-cut-sound: why an offer that applies to the row is missing (the rule's reasons) */
+  refused?: { move?: string[]; spread?: string; mute?: string };
   /** tau-suspect-sliver, present ONLY when the labeling clears both silence gates
    *  (lib/fst/absorb.ts): the length-PRESERVING resolve. Absent means Remove is the only offer. */
   absorb?: AbsorbOffer;

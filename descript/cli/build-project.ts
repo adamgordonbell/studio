@@ -60,6 +60,7 @@ import {
   type EnergyLookup,
   type TrackEnergy,
   type LabelAnchors,
+  type LabelNoise,
   type LabelAnchor,
   type RefineLoudCuts,
   type SpecProvenance,
@@ -333,6 +334,8 @@ export async function planBuild(
   // places each cut at these instead of re-walking RMS; the RMS snap above remains
   // the fallback for any word the tiler couldn't anchor / a track with no labeling.
   const labelAnchors: LabelAnchors = new Map();
+  // ...and its noise tiles (neither word nor silence): sound an edge must not ride into.
+  const labelNoise: LabelNoise = new Map();
   if (!args.noLabel) {
     project.tracks.forEach((t, idx) => {
       const meta = trackMeta(project, t, idx);
@@ -357,6 +360,12 @@ export async function planBuild(
           return tail > w.e ? { ...w, tail } : w;
         });
       if (words.length) labelAnchors.set(meta.speakerId, words);
+      const noise = labels
+        .filter((l) => l.kind !== "word" && l.kind !== "silence")
+        .map((l) => ({ s: trackToSeq(clock, l.start), e: trackToSeq(clock, l.end) }))
+        .filter((w): w is { s: SeqT; e: SeqT } => w.s != null && w.e != null && w.e > w.s)
+        .sort((a, b) => a.s - b.s);
+      if (noise.length) labelNoise.set(meta.speakerId, noise);
     });
     if (labelAnchors.size)
       console.log(`\n   [label] cut placement from labeling anchors for ${labelAnchors.size} track(s)`);
@@ -365,7 +374,7 @@ export async function planBuild(
   // Compute edits up front (pure, no API) so we can count what will actually be
   // emitted — including silent text-only taus — and report it before saving.
   const edits = computeBuildCompositionEdits(
-    args.segments, located, project, args.name, snap, trackSnap, labelAnchors, args.refine, args.scene, provenance,
+    args.segments, located, project, args.name, snap, trackSnap, labelAnchors, args.refine, args.scene, provenance, labelNoise,
   );
   return { located, edits, provenance };
 }

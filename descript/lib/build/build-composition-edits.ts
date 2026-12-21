@@ -52,6 +52,8 @@ type SnapMeta = {
    * start past it (it would play that word's tail / the whole word). */
   prevWordEnd: number | null;
   endSpeaker?: string;
+  /** Start of the clip's last kept word (alignment): where the search for its trailing pause begins. */
+  endWordStart?: number;
   endWordOffset: number;
   nextWordStart: number | null;
   contigNext?: boolean;
@@ -263,6 +265,7 @@ function mergeTaus(
       a.continuesAsParagraph = b.continuesAsParagraph;
       if (ma && mb) {
         ma.endSpeaker = mb.endSpeaker;
+        ma.endWordStart = mb.endWordStart;
         ma.endWordOffset = mb.endWordOffset;
         ma.nextWordStart = mb.nextWordStart;
         ma.contigNext = mb.contigNext;
@@ -309,6 +312,150 @@ export type LabelAnchor = {
   tail?: number;
 };
 export type LabelAnchors = Map<string, LabelAnchor[]>;
+/** The labeling's NOISE tiles per speaker (breaths, clicks, room sound: what is neither a word
+ *  nor silence), sequence time, sorted by `s`. Edge placement reads them as sound: an end stops
+ *  before the other speaker's noise, a start is not slid back into the kept speaker's. */
+export type LabelNoise = Map<string, { s: number; e: number }[]>;
+
+// ── Clean edges (stage F) ───────────────────────────────────────────────────────────
+// The labeling anchor of a word is its TILE, and a tile can hold more than the word: the
+// tiler's word edges follow the alignment, which here and there stretches a word over the
+// pause after it ("…bed at 8:00" ran 0.85 s past the sound, up to the next word) or over the
+// noise before it ("And" started on 0.3 s of breath). Stages A–E trust the tile edge, so the
+// cut rode the pause into the other speaker's noise, or started on the breath. Stage F reads
+// the kept speaker's own level inside that stretch and moves the edge back to the word.
+/** dB — kept-track level at or under this is quiet (the cut-sound lint's QUIET_DB). */
+const EDGE_QUIET_DB = -45;
+/** s — the kept track must stay quiet this long after the word before an end may stop early:
+ *  a real pause, not a stop consonant inside the word. */
+const EDGE_PAUSE_S = 0.15;
+/** s — an end that stops early keeps at least this much of the pause after the word. */
+const EDGE_MIN_TAIL = 0.1;
+/** s — an edge move smaller than this is not made. */
+const EDGE_MIN_MOVE = 0.05;
+/** dB — a start moves in only past sound this much quieter than the word it starts. */
+const START_NOISE_GAP_DB = 10;
+/** s — a start moved in to a word keeps this much before the alignment's onset. */
+const START_PREROLL = 0.05;
+/** s — how far before that pre-roll a quieter landing spot is looked for. */
+const START_DIP_REACH = 0.15;
+/** s — a kept-speaker noise tile ending this close before the start counts as noise at the start. */
+const START_NOISE_TOUCH = 0.05;
+
+/** Loudest window (NOTCH_EDGE_WIN long, 10 ms steps) in [t0, t1], dB. */
+function maxWinDb(e: TrackE, t0: number, t1: number): number {
+  let m = -Infinity;
+  for (let t = t0; t <= t1 - NOTCH_EDGE_WIN + 1e-9; t += 0.01) m = Math.max(m, meanDb(e, t, t + NOTCH_EDGE_WIN));
+  return m === -Infinity ? meanDb(e, t0, t1) : m;
+}
+
+/**
+ * Stage F of an END: stop before the next sound when the kept word's tile ran on past it.
+ * From the kept word's start, find where the kept track goes quiet for EDGE_PAUSE_S (the word
+ * is over); then the first sound on ANY OTHER track before the edge — its level over
+ * NOTCH_LOUD_DB, or (labels) the start of one of its word tiles or audible noise tiles. The
+ * edge moves to just before that sound when the kept track stays quiet all the way to it.
+ * Nothing changes when the stretch is clean (no other sound before the edge), when the kept
+ * track sounds again first (the word may go on), or without per-track energy.
+ */
+function stopBeforeNextSound(
+  end: number,
+  m: SnapMeta,
+  la: LabelAnchor | undefined,
+  trackSnap: TrackEnergy | undefined,
+  labelAnchors: LabelAnchors | undefined,
+  labelNoise: LabelNoise | undefined,
+): number {
+  if (!m.endSpeaker || !trackSnap) return end;
+  const te = trackSnap.bySpeaker.get(m.endSpeaker);
+  if (!te) return end;
+  const from = Math.max(la?.s ?? -Infinity, m.endWordStart ?? -Infinity);
+  if (!Number.isFinite(from) || from >= end) return end;
+  // q: the kept word is over (the kept track quiet for EDGE_PAUSE_S from here)
+  let q: number | null = null;
+  for (let t = from; t + EDGE_PAUSE_S <= end + 1e-9; t += 0.01) {
+    if (maxWinDb(te, t, t + EDGE_PAUSE_S) <= EDGE_QUIET_DB) {
+      q = t;
+      break;
+    }
+  }
+  if (q == null) return end;
+  // o: the first sound on another track in (q, end)
+  let o = Infinity;
+  for (const [sid, e] of trackSnap.bySpeaker) {
+    if (sid === m.endSpeaker) continue;
+    for (let t = q; t < Math.min(o, end); t += 0.01) {
+      if (meanDb(e, t, t + NOTCH_EDGE_WIN) > NOTCH_LOUD_DB) {
+        o = t;
+        break;
+      }
+    }
+  }
+  const tileOnset = (spans: Iterable<[string, { s: number; e: number }[]]>, audible: (sid: string, w: { s: number; e: number }) => boolean) => {
+    for (const [sid, ws] of spans) {
+      if (sid === m.endSpeaker) continue;
+      for (const w of ws) {
+        if (w.s >= o || w.s >= end) break;
+        if (w.s > q && audible(sid, w)) o = w.s;
+      }
+    }
+  };
+  if (labelAnchors) tileOnset(labelAnchors, () => true); // another speaker's word: always sound
+  if (labelNoise) {
+    tileOnset(labelNoise, (sid, w) => {
+      const e = trackSnap.bySpeaker.get(sid);
+      return !!e && maxWinDb(e, w.s, w.e) > EDGE_QUIET_DB; // a noise tile you can hear
+    });
+  }
+  if (!(o < end) || o - q < EDGE_PAUSE_S) return end;
+  if (maxWinDb(te, q, o) > EDGE_QUIET_DB) return end; // the kept speaker sounds again before it
+  const to = Math.max(q + EDGE_MIN_TAIL, o - NOTCH_EDGE_WIN);
+  return to < end - EDGE_MIN_MOVE ? to : end;
+}
+
+/**
+ * Stage F of a START: start at the word, not on the noise before it. When the edge sits well
+ * before the kept word's alignment onset, everything between is at least START_NOISE_GAP_DB
+ * quieter than the word itself (a breath, a click, room noise: not the word's own soft onset),
+ * and a quiet dip (≤ NOTCH_LOUD_DB) sits within START_DIP_REACH before the onset's pre-roll,
+ * the start moves in to that dip — a clean cut right before the word. No dip, no move: a cut
+ * that would still land in sound is no better than the one it replaces.
+ * With labels the stretch must hold one of the kept speaker's noise tiles (the labeling says
+ * there IS noise there) and no other word tile of theirs (the alignment's onset could have
+ * drifted onto the word before). Without labels the level alone decides. Without per-track
+ * energy, nothing changes.
+ */
+function startAtTheWord(
+  offset: number,
+  m: SnapMeta,
+  la: LabelAnchor | undefined,
+  trackSnap: TrackEnergy | undefined,
+  labelAnchors: LabelAnchors | undefined,
+  labelNoise: LabelNoise | undefined,
+): number {
+  if (!m.startSpeaker || !trackSnap) return offset;
+  const te = trackSnap.bySpeaker.get(m.startSpeaker);
+  if (!te) return offset;
+  const onset = m.startWordOnset;
+  const hi = onset - START_PREROLL;
+  if (hi < offset + EDGE_MIN_MOVE) return offset;
+  const wordDb = maxWinDb(te, onset, onset + 0.15);
+  if (wordDb <= NOTCH_LOUD_DB) return offset; // a quiet word: its onset can't be told from noise
+  if (maxWinDb(te, offset, hi) > wordDb - START_NOISE_GAP_DB) return offset; // something word-loud before the onset
+  if (labelAnchors?.size) {
+    for (const w of labelAnchors.get(m.startSpeaker) ?? []) {
+      if (w.s >= hi) break;
+      if (w !== la && w.e > offset + 1e-6) return offset; // another word of the kept speaker in the stretch
+    }
+    const noise = labelNoise?.get(m.startSpeaker) ?? [];
+    // noise in the stretch, or ending right at the start (the tile edge the start sits on)
+    if (!noise.some((n) => n.e > offset - START_NOISE_TOUCH && n.s < hi)) return offset;
+  }
+  for (let t = hi; t >= Math.max(offset, hi - START_DIP_REACH) - 1e-9; t -= 0.01) {
+    if (meanDb(te, t, t + NOTCH_EDGE_WIN) <= NOTCH_LOUD_DB) return t > offset + EDGE_MIN_MOVE ? t : offset;
+  }
+  return offset;
+}
 
 /** The labeling word whose span is closest to the raw alignment mark `t` (0 if
  *  `t` is inside it). Falls back (undefined) when no word is within `tol` — an
@@ -505,6 +652,7 @@ function placeStartEdge(
   trackSnap: TrackEnergy | undefined,
   labelAnchors: LabelAnchors | undefined,
   refine: RefineLoudCuts | undefined,
+  labelNoise?: LabelNoise,
 ): { offset: number; refineStartTo: number | null } {
   let offset = spec.offset ?? 0;
   let refineStartTo: number | null = null;
@@ -558,6 +706,13 @@ function placeStartEdge(
       }
     }
   }
+  // F. AT THE WORD — a start left on noise ahead of the word moves in to the word (an E slide
+  // into that noise included).
+  const atWord = startAtTheWord(offset, m, la, trackSnap, labelAnchors, labelNoise);
+  if (atWord > offset) {
+    offset = atWord;
+    refineStartTo = null;
+  }
   return { offset, refineStartTo };
 }
 
@@ -601,6 +756,7 @@ function placeEndEdge(
   trackSnap: TrackEnergy | undefined,
   labelAnchors: LabelAnchors | undefined,
   refine: RefineLoudCuts | undefined,
+  labelNoise?: LabelNoise,
 ): { end: number; refineEndFrom: number | null; slideEndTo: number | null } {
   let end = (spec.offset ?? 0) + (spec.duration ?? 0);
   let refineEndFrom: number | null = null;
@@ -712,6 +868,14 @@ function placeEndEdge(
       }
     }
   }
+  // F. NEXT SOUND — the word's tile (and the carries after it) may run on past the word into
+  // a sound on the other track; stop before it. Not after a slide: that edge was placed on
+  // purpose at a breath.
+  if (slideEndTo == null) {
+    const stopped = stopBeforeNextSound(end, m, la, trackSnap, labelAnchors, labelNoise);
+    if (trace.length && stopped !== end) trace.push(`F next sound ${end.toFixed(2)} → ${stopped.toFixed(2)}`);
+    end = stopped;
+  }
   if (trace.length) {
     if (slideEndTo != null) trace.push(`E slide ${refineEndFrom?.toFixed(2)} → ${slideEndTo.toFixed(2)} → ${end.toFixed(2)}`);
     console.log(`   [edge-debug] end @${m.endWordOffset.toFixed(2)}: ${trace.join(" | ")}`);
@@ -794,6 +958,7 @@ function snapTaus(
   labelAnchors?: LabelAnchors,
   deviations?: AssemblyDeviation[],
   refine?: RefineLoudCuts,
+  labelNoise?: LabelNoise,
 ): void {
   // Loud-edge cut round-up (refine-loud-cuts, in placeStartEdge/placeEndEdge): where
   // a real cut lands on a LOUD kept-track edge (an embedded/loud cut on the kept
@@ -823,10 +988,10 @@ function snapTaus(
     const endIsCut = k === specs.length - 1 || !m.contigNext;
 
     if (startIsCut) {
-      ({ offset, refineStartTo } = placeStartEdge(spec, m, snapE, trackSnap, labelAnchors, refine));
+      ({ offset, refineStartTo } = placeStartEdge(spec, m, snapE, trackSnap, labelAnchors, refine, labelNoise));
     }
     if (endIsCut) {
-      ({ end, refineEndFrom, slideEndTo } = placeEndEdge(spec, m, snapE, trackSnap, labelAnchors, refine));
+      ({ end, refineEndFrom, slideEndTo } = placeEndEdge(spec, m, snapE, trackSnap, labelAnchors, refine, labelNoise));
     }
 
     if (end > offset) {
@@ -869,6 +1034,8 @@ export function computeBuildCompositionEdits(
   scene?: string,
   /** Filled (when given) with spec → the draft segments it plays. Changes nothing else. */
   provenance?: SpecProvenance,
+  /** The labeling's noise tiles per speaker (stage F reads them as sound). */
+  labelNoise?: LabelNoise,
 ): Edit[] {
   const { segmentMatches } = located;
 
@@ -1083,6 +1250,7 @@ export function computeBuildCompositionEdits(
         startWordOnset: first.startTime,
         prevWordEnd: prevSrcWord ? prevSrcWord.endTime : null,
         endSpeaker: last.speaker?.speakerId,
+        endWordStart: last.startTime,
         endWordOffset: last.endTime,
         nextWordStart: nextSrcWord ? nextSrcWord.startTime : null,
       });
@@ -1091,7 +1259,7 @@ export function computeBuildCompositionEdits(
 
   if (snap) mergeTaus(specs, markers, cardBoundaries, snap, snapMeta, deviations, provenance);
 
-  if (snap || trackSnap || labelAnchors) snapTaus(specs, snap, trackSnap, snapMeta, labelAnchors, deviations, refine);
+  if (snap || trackSnap || labelAnchors) snapTaus(specs, snap, trackSnap, snapMeta, labelAnchors, deviations, refine, labelNoise);
 
   // Post-assembly verify: diff final tau coverage against the matched-span
   // intent; every word-level deviation is labeled by the pass that recorded it

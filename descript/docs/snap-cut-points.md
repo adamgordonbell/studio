@@ -267,3 +267,27 @@ the neighbouring word: an end may not pass the next word's onset, a start may no
 previous word's end. A slide that crossed one would play a word the draft cut, and a composition
 is held to its draft's words. A cut with no quiet inside those bounds stays where it is and the
 cut-sound lint reports it.
+
+## Stage F: the word's tile can hold more than the word
+
+Placement starts from the labeling's word tile, and the tile follows the alignment, which here and
+there stretches a word over the pause after it or the noise before it. On episode 122 (draft7) the
+tile of "…go to bed at 8:00." ran 0.85 s past the sound, up to the next word, and the cut sat in
+the other speaker's noise; the tile of "And" started on 0.3 s of breath. After A–E, stage F
+(`stopBeforeNextSound` / `startAtTheWord` in `build-composition-edits.ts`) reads the kept
+speaker's own level inside that stretch:
+
+- **End.** From the kept word's start, find where the kept track goes quiet for 0.15 s (the word
+  is over). If another track sounds before the edge (level over −40 dB, or, with labels, one of
+  its word tiles or a noise tile louder than −45 dB starts), and the kept track stays quiet up to
+  that sound, the end moves to just before it, keeping at least 0.1 s of the pause. A clean
+  stretch keeps its edge; a kept track that sounds again first (the word may go on) keeps it too;
+  an end the slide placed is left alone.
+- **Start.** If the start sits ≥ 0.1 s before the kept word's alignment onset, everything between
+  is ≥ 10 dB quieter than the word, and a quiet dip (≤ −40 dB) lies within 0.15 s before the
+  onset's 50 ms pre-roll, the start moves to that dip. With labels the stretch must hold (or
+  touch) one of the kept speaker's noise tiles and no other word tile of theirs. No dip, no move.
+
+Without labels both run on the level alone (and the alignment's word times); without per-track
+energy nothing changes. On draft7 this moved 24 edges (19 ends, 5 starts), removed 3 cut-sound
+rows and added none.

@@ -693,3 +693,136 @@ describe("snapTaus notch-slide round-up (refine)", () => {
     expect(spec.offset).toBeCloseTo(1.0, 5);
   });
 });
+
+// Stage F — a word's label tile can hold more than the word: the alignment stretches a word over
+// the pause after it or the noise before it, and the tile follows. Real case: episode 122 draft7
+// 0:24 ("…I go to bed at 8:00." ran 0.85 s past the sound into Don's noise) and 4:55 (the clip
+// started on 0.3 s of breath before "And").
+describe("snapTaus stage F: clean edges", () => {
+  const ADAM = "spk-adam";
+  const DON = "spk-don";
+  type A = { s: number; e: number; tail?: number };
+  const HZ = 100;
+  const QUIET = 0.0005; // ≈ −66 dB
+  const SPEECH = 0.05; // ≈ −26 dB
+
+  /** A 4 s envelope: QUIET except the given [t0, t1, amplitude] spans. */
+  function env(spans: [number, number, number][]) {
+    const rms = new Float64Array(4 * HZ).fill(QUIET);
+    for (const [a, b, v] of spans) for (let i = Math.round(a * HZ); i < Math.round(b * HZ); i++) rms[i] = v;
+    return { rms, hz: HZ, threshold: 0.01 };
+  }
+
+  function build(opts: {
+    alignment: AlignmentWord[];
+    match: [number, number];
+    text: string;
+    adam: ReturnType<typeof env>;
+    don: ReturnType<typeof env>;
+    labels?: { adam: A[]; don?: A[]; adamNoise?: A[]; donNoise?: A[] };
+  }) {
+    const trackRef = makeMediaRef("track-1", opts.alignment);
+    const combinedRef = makeMediaRef("combined-1", opts.alignment, { trackSceneIds: ["scene-1"] });
+    const doc: DescriptDocument = {
+      documentVersion: 1,
+      projectId: "test-project",
+      mediaLibrary: { mediaRefs: [trackRef, combinedRef] },
+      compositions: [],
+      sequenceScenes: [makeScene("scene-1", "track-1")],
+      transcripts: [makeTranscript("track-1"), makeTranscript("combined-1")],
+      voices: [],
+    };
+    const project = resolveProject(doc);
+    const seg: ScriptSegment = { type: "speech", text: opts.text, speaker: "Alice" };
+    const located = makeLocateResult([[seg, { match: mkMatch(opts.match[0], opts.match[1], 0.9), mediaRefId: "combined-1", alignment: opts.alignment }]]);
+    const trackSnap = { bySpeaker: new Map([[ADAM, opts.adam], [DON, opts.don]]), othersBySpeaker: new Map() };
+    const L = opts.labels;
+    const anchors = L ? new Map<string, A[]>([[ADAM, L.adam], ...(L.don ? [[DON, L.don] as [string, A[]]] : [])]) : undefined;
+    const noise = L ? new Map<string, A[]>([...(L.adamNoise ? [[ADAM, L.adamNoise] as [string, A[]]] : []), ...(L.donNoise ? [[DON, L.donNoise] as [string, A[]]] : [])]) : undefined;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const edits = computeBuildCompositionEdits([seg], located, project, "F", undefined, trackSnap as any, anchors, undefined, undefined, undefined, noise);
+    const edit = edits[0];
+    if (edit.type !== "addComposition") throw new Error("expected addComposition");
+    const spec = edit.specs[0];
+    return { start: spec.offset!, end: spec.offset! + spec.duration! };
+  }
+
+  describe("end: stop before the other speaker's sound", () => {
+    // "go" is said 1.3–1.55; the alignment (and so the tile) stretches it to 2.4, where "Um" starts.
+    const alignment = [word("I", 1.0, 1.2, ADAM), word("go", 1.3, 2.4, ADAM), word("Um", 2.4, 2.7, ADAM)];
+    const adamLabels: A[] = [{ s: 1.0, e: 1.2, tail: 1.3 }, { s: 1.3, e: 2.4, tail: 2.4 }, { s: 2.4, e: 2.7 }];
+    const adam = env([[1.0, 1.2, SPEECH], [1.3, 1.55, SPEECH], [2.38, 2.7, SPEECH]]);
+    const donNoise = env([[2.1, 2.5, SPEECH]]); // Don's noise inside the stretched tile
+    const base = { alignment, match: [1.0, 2.4] as [number, number], text: "I go", adam };
+
+    it("the edge that rode the tile into Don's noise stops before it, keeping the pause", () => {
+      const { end } = build({ ...base, don: donNoise, labels: { adam: adamLabels, donNoise: [{ s: 2.1, e: 2.5 }] } });
+      expect(end).toBeGreaterThan(1.65); // the word and a pause after it
+      expect(end).toBeLessThan(2.1); // not Don's noise
+    });
+
+    it("a clean stretch keeps the existing edge", () => {
+      const { end } = build({ ...base, don: env([]), labels: { adam: adamLabels } });
+      expect(end).toBeCloseTo(2.4, 5);
+    });
+
+    it("never cuts when the kept speaker sounds again before the other sound (the word may go on)", () => {
+      const adamAgain = env([[1.0, 1.2, SPEECH], [1.3, 1.55, SPEECH], [1.8, 1.9, SPEECH], [2.38, 2.7, SPEECH]]);
+      const { end } = build({ ...base, adam: adamAgain, don: donNoise, labels: { adam: adamLabels, donNoise: [{ s: 2.1, e: 2.5 }] } });
+      expect(end).toBeCloseTo(2.4, 5);
+    });
+
+    it("an other-speaker word tile starting inside the stretch stops it too", () => {
+      const { end } = build({ ...base, don: env([]), labels: { adam: adamLabels, don: [{ s: 2.0, e: 2.3 }] } });
+      expect(end).toBeLessThan(2.0);
+      expect(end).toBeGreaterThan(1.65);
+    });
+
+    it("labels add a soft noise the level alone misses (−43 dB: under the loud floor, over quiet)", () => {
+      const soft = env([[2.1, 2.5, 0.007]]);
+      const labeled = build({ ...base, don: soft, labels: { adam: adamLabels, donNoise: [{ s: 2.1, e: 2.5 }] } });
+      expect(labeled.end).toBeLessThan(2.1);
+      const unlabeled = build({ ...base, don: soft, labels: { adam: adamLabels } });
+      expect(unlabeled.end).toBeCloseTo(2.4, 5);
+    });
+
+    it("without labels the level alone stops the edge before a loud noise", () => {
+      const { end } = build({ ...base, don: donNoise });
+      expect(end).toBeGreaterThan(1.55);
+      expect(end).toBeLessThan(2.1);
+    });
+  });
+
+  describe("start: at the word, not on the noise before it", () => {
+    // "And" is said from 1.5 (−14 dB); its tile starts at 1.2, on breath noise (−35 dB) that
+    // runs 1.0–1.5 with a short dip at 1.42–1.46.
+    const alignment = [word("Yeah", 0.5, 0.8, ADAM), word("And", 1.5, 1.8, ADAM), word("like", 1.85, 2.0, ADAM)];
+    const WORD = 0.2, BREATH = 0.018;
+    const adamLabels: A[] = [{ s: 0.5, e: 0.8, tail: 1.2 }, { s: 1.2, e: 1.8, tail: 1.85 }, { s: 1.85, e: 2.0 }];
+    const breathy = env([[0.5, 0.8, SPEECH], [1.0, 1.42, BREATH], [1.46, 1.5, BREATH], [1.5, 2.0, WORD]]);
+    const base = { alignment, match: [1.5, 2.0] as [number, number], text: "And like", don: env([]) };
+
+    it("moves the start off the breath to the dip right before the word", () => {
+      const { start } = build({ ...base, adam: breathy, labels: { adam: adamLabels, adamNoise: [{ s: 1.0, e: 1.2 }] } });
+      expect(start).toBeGreaterThanOrEqual(1.4);
+      expect(start).toBeLessThan(1.5);
+    });
+
+    it("stays when the labeling has no noise there", () => {
+      const { start } = build({ ...base, adam: breathy, labels: { adam: adamLabels } });
+      expect(start).toBeCloseTo(1.2, 5);
+    });
+
+    it("stays when there is no quiet spot to cut in before the word", () => {
+      const noDip = env([[0.5, 0.8, SPEECH], [1.0, 1.5, BREATH], [1.5, 2.0, WORD]]);
+      const { start } = build({ ...base, adam: noDip, labels: { adam: adamLabels, adamNoise: [{ s: 1.0, e: 1.2 }] } });
+      expect(start).toBeCloseTo(1.2, 5);
+    });
+
+    it("stays when what comes before is nearly as loud as the word (its own onset, not noise)", () => {
+      const loudOnset = env([[0.5, 0.8, SPEECH], [1.0, 1.42, 0.1], [1.46, 1.5, 0.1], [1.5, 2.0, WORD]]);
+      const { start } = build({ ...base, adam: loudOnset, labels: { adam: adamLabels, adamNoise: [{ s: 1.0, e: 1.2 }] } });
+      expect(start).toBeCloseTo(1.2, 5);
+    });
+  });
+});

@@ -29,6 +29,8 @@ import { sseSend as sseSendTo, sseBroadcast as sseBroadcastTo } from "./sse.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { compositionScope, docSequences, twinGroups } from "../lib/sequence-twins.js";
 import { serializeDoc } from "../lib/hash-doc.js";
+import { codeStamp, lintCacheKey, readLintCache, writeLintCache } from "../lib/fst/lint-cache.js";
+import { draftManifestFiles } from "../lib/build/draft-registry.js";
 import { isStaleBaseError } from "../lib/transport/projects.js";
 import { parseProjectId } from "../lib/transport/transport.js";
 import { DescriptBackend, LocalBackend, type FstBackend } from "./fst-backend.js";
@@ -454,7 +456,9 @@ const projectSeqHighWater = new Map<string, number>();
 async function loadProject(projectId: string, compArg?: string, explicitSources: string[] = []): Promise<Loaded> {
   // backend.load (not store.load) so we keep the raw doc — the lint rules check it directly.
   const { doc: rawDoc, project: projectInfo, headRef, serverIndex } = await backend.load(projectId);
+  const tRes0 = Date.now();
   const whole = resolveProject(rawDoc);
+  const tRes1 = Date.now();
   // Over sequence twins, everything below works within the sequence the opening composition
   // plays (see Loaded.twins). No twins: `project` IS `whole`, as before.
   const twins = twinGroups(rawDoc).length > 0;
@@ -465,7 +469,10 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
   // the tracks (this morning's incident). Warn loudly at load AND hand the entries to
   // the UI banner; the fix — running track-sync — is what proves whether it did damage.
   // Acknowledged merges (banner dismiss → .fst-acks/) stay quiet; new merges alarm anew.
+  const tLoad0 = Date.now();
+  console.log(`   ⏱ load: resolve ${tRes1 - tRes0}ms · scoped resolve ${tLoad0 - tRes1}ms`);
   const warnings = await backend.mergeWarnings(projectId, readMergeAcks(projectId));
+  const tLoad1 = Date.now();
   for (const w of warnings) console.log(`   ⚠ ${w.message}`);
   // A viewer draws the audio the composition REFERENCES (download by assetGuid),
   // so it can never diverge from Descript. Local WAVs are used ONLY when passed
@@ -511,6 +518,7 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
     trackPcm.push(path);
   }
 
+  console.log(`   ⏱ load: merge warnings ${tLoad1 - tLoad0}ms · track audio ${Date.now() - tLoad1}ms`);
   const trackSources: TrackSource[] = project.tracks
     .map((tr, i) => (trackPcm[i] ? { path: trackPcm[i], taus: requireTrackTaus(tr, "loadProject") } : null))
     .filter((ts): ts is TrackSource => ts !== null);
@@ -665,6 +673,10 @@ async function ensureEnergy(L: Loaded, project: ResolvedProject = L.project, doc
 /** Run all lint rules once for the loaded project (energy resolved from local WAVs or
  *  downloaded), cache on the Loaded. The expensive part is energy resolution for the
  *  audio rules — cached on disk as .rms after the first run. */
+/** Set at boot (never under --offline): reuse a lint whose every input is unchanged. */
+let LINT_CACHE_ON = false;
+const LINT_CODE_STAMP = codeStamp(["lib", "cli"].map((d) => path.join(path.dirname(fileURLToPath(import.meta.url)), "..", d)));
+
 async function ensureLint(L: Loaded): Promise<Issue[]> {
   if (L.lintIssues) return L.lintIssues;
   if (L.lintInflight) return L.lintInflight;
@@ -679,6 +691,28 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
     // Single-flight: concurrent callers (an edit's reload + a client /lint) share ONE cold decode
     // rather than racing two full-episode PCM decodes (which crashed the process cold).
     const fetcher: AudioFetcher = (g) => backend.audio(L.projectId, g);
+    // The same document, code and input files as a lint already on disk: that lint (lib/fst/lint-cache.ts).
+    // Not under --offline: the test server always runs the rules it is there to test.
+    const cacheKey = LINT_CACHE_ON
+      ? lintCacheKey({
+          docHash: L.rawDoc === docAtStart ? headHash(L) : hashDoc(docAtStart),
+          scope: projAtStart.scope,
+          code: LINT_CODE_STAMP,
+          dirs: [labelsDirOf(L.projectId)],
+          files: draftManifestFiles(L.projectId),
+        })
+      : null;
+    const cached = cacheKey ? readLintCache<Issue>(L.projectId, cacheKey) : null;
+    if (cached) {
+      console.log(`   ⏱ lint: ${cached.length} issue(s) from the cache (document, code and input files unchanged)`);
+      void ensureEnergy(L, projAtStart, docAtStart).catch(() => {}); // edits and audio rules want it soon; nobody waits for it here
+      if (L.rawDoc === docAtStart && L.scopeGen === genAtStart) {
+        L.lintIssues = cached;
+        L.lintGen++;
+        sseBroadcast("lint-ready", { seq: L.seq, lintGen: L.lintGen });
+      }
+      return cached;
+    }
     const mix = await ensureEnergy(L, projAtStart, docAtStart);
     if (!mix) throw new Error("energy decode failed");
     // trackEnergy can be missing here (the shared decode was for a superseded doc) —
@@ -710,6 +744,7 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
       stampRaw(i.data, clocks);
       stampSeq(i.data, clocks);
     }
+    if (cacheKey) writeLintCache(L.projectId, cacheKey, all);
     if (L.rawDoc === docAtStart && L.scopeGen === genAtStart) {
       L.lintIssues = all;
       // Fresh lint cached on a stable head → poke the sync plane. Fires for BOTH the
@@ -1709,6 +1744,7 @@ async function main(): Promise<void> {
   } = parse(process.argv.slice(2));
   // State folders (ignores, resolve log, acks, session) under one dir. Offline always gets
   // one — a temp dir if none is given — so an offline run never touches the real state.
+  LINT_CACHE_ON = !offline && !process.argv.includes("--no-lint-cache");
   if (stateDir) process.env.FST_STATE_DIR = path.resolve(stateDir);
   else if (offline) process.env.FST_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "fst-state-"));
   if (process.env.FST_STATE_DIR) console.log(`   state dir: ${process.env.FST_STATE_DIR}`);
@@ -1912,6 +1948,7 @@ async function main(): Promise<void> {
     L.gateNotice = null;
     if (gateSkip) return;
     let raw;
+    const tGate0 = Date.now();
     try {
       raw = await backend.commitLog(L.projectId);
     } catch (e) {
@@ -1921,7 +1958,9 @@ async function main(): Promise<void> {
     if (raw === null) return; // offline: no log, no gate
     const log = raw ? returnLogState(raw.commits, { partial: raw.partial }) : "unreadable";
     L.gateLog = log;
+    const tGate1 = Date.now();
     const { verdict: v, reset } = returnGateOn(L.project, log, { full: gateFull });
+    console.log(`   ⏱ return gate: commit log ${tGate1 - tGate0}ms · compare ${Date.now() - tGate1}ms`);
     if (v.action === "proceed") return;
     console.log(`   ${v.message.split("\n").join("\n   ")}`);
     if (v.action === "stop" || v.action === "alarm") {

@@ -15,6 +15,11 @@ import { fileURLToPath } from "node:url";
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", ".draft-manifests");
 const fileFor = (projectId: string, dir: string) => path.join(dir, `${projectId}.json`);
 
+/** The pairing file itself and every file it names: what a cached lint must be keyed on. */
+export function draftManifestFiles(projectId: string, dir: string = DIR): string[] {
+  return [fileFor(projectId, dir), ...Object.values(readDraftManifest(projectId, dir))];
+}
+
 export function readDraftManifest(projectId: string, dir: string = DIR): Record<string, string> {
   try {
     const m: unknown = JSON.parse(fs.readFileSync(fileFor(projectId, dir), "utf8"));

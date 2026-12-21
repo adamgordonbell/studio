@@ -58,12 +58,44 @@ export interface CommitLog {
  * Fetch the full commit log for a project, chronologically ordered.
  * Returns every commit the server retains, with `server.timestamp`.
  */
+/** The log as last read, per project, for this process. The log only grows (every change,
+ *  an undo included, is a new commit with the next server index), so a later read asks the
+ *  server only for what came after: a full read of a long project is several seconds and the
+ *  editor's start-up used to make three of them. */
+const logMemo = new Map<string, CommitLog>();
+
+/** Test seam: forget what was read. */
+export function resetCommitLogMemo(): void {
+  logMemo.clear();
+}
+
 export async function fetchCommitLog(jwt: string, projectId: string): Promise<CommitLog> {
+  const had = logMemo.get(projectId);
+  if (had && !had.partial && had.commits.length > 0) {
+    try {
+      const tail = await readLogFrom(jwt, projectId, had.index);
+      const first = tail.commits[0]?.server?.index;
+      // What comes back must start exactly where the memo ends; anything else and the memo is not trusted.
+      if (tail.commits.length === 0 || first === had.index) {
+        const merged: CommitLog = { commits: [...had.commits, ...tail.commits], index: tail.commits.length ? tail.index : had.index, partial: tail.partial };
+        logMemo.set(projectId, merged);
+        return { ...merged, commits: [...merged.commits] };
+      }
+    } catch {
+      /* fall through to a full read */
+    }
+  }
+  const full = await readLogFrom(jwt, projectId, 0);
+  logMemo.set(projectId, full);
+  return { ...full, commits: [...full.commits] };
+}
+
+async function readLogFrom(jwt: string, projectId: string, from: number): Promise<CommitLog> {
   // The server hands the log back 500 commits at a time, oldest first: `partial` says there
   // is more, and `index` is where the next page starts. Read every page: the newest commits
   // are the ones a stage or provenance question is about, and they are on the LAST page.
   const commits: LogCommit[] = [];
-  let index = 0;
+  let index = from;
   let partial = false;
   for (let page = 0; page < MAX_LOG_PAGES; page++) {
     const result = await api<{ commits?: LogCommit[]; index?: number; partial?: boolean }>(

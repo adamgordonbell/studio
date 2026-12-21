@@ -246,9 +246,19 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
     if (fresh) {
       log(`  fresh "${meta.name}" — ${path.basename(out)}`);
     } else {
-      fs.writeFileSync(tx, txJson);
+      // The transcript file is what says "these labels are for these words". It takes its
+      // place only once the tiler has succeeded: written first, a tiler that failed (or was
+      // never installed) left old labels beside a new transcript, which reads as fresh.
+      const txNew = `${tx}.tmp-${process.pid}`;
+      fs.writeFileSync(txNew, txJson);
       log(`\n=== tiling "${meta.name}" (${words.length} words) ===`);
-      execFileSync(PY, [TILE, wav, tx, "-o", out], { stdio: opts.quiet ? "ignore" : "inherit" });
+      try {
+        if (!fs.existsSync(PY)) throw new Error(`the tiler's Python environment is missing (${PY}); see the README's Python tools note`);
+        execFileSync(PY, [TILE, wav, txNew, "-o", out], { stdio: opts.quiet ? "ignore" : "inherit" });
+        fs.renameSync(txNew, tx);
+      } finally {
+        fs.rmSync(txNew, { force: true });
+      }
       retiled.push(meta.name);
       didRetile = true;
     }

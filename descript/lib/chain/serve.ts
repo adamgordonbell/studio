@@ -35,7 +35,9 @@ import {
   type PeakMode,
 } from "../audio/wav-peaks.js";
 import { spectroFromArray, SPECTRO_MAX_TIME_BINS, SPECTRO_MAX_BANDS } from "../audio/spectro.js";
-import { readTrackLabels, labelsDirFor, type TileLabel } from "../labels.js";
+import { readTrackLabelsByName, labelsDirFor, type TileLabel } from "../labels.js";
+import { resolveProject } from "../doc-helpers.js";
+import type { DescriptDocument, ResolvedProject } from "../types.js";
 import { asTrackName } from "../id-types.js";
 import { loadChain, type ChainManifest } from "./manifest.js";
 import { renderChainHtml } from "./page.js";
@@ -57,6 +59,14 @@ type Send = (contentType: string, body: string | Buffer) => void;
  * it (waveforms and audio need no transcript), and simply has no word strip.
  */
 export type DocProvider = (projectId: string) => unknown | null;
+
+/** The open document, resolved once per document object (a label lookup per lane request). */
+const resolved = new WeakMap<object, ResolvedProject>();
+const projectOf = (doc: unknown): ResolvedProject => {
+  let p = resolved.get(doc as object);
+  if (!p) resolved.set(doc as object, (p = resolveProject(doc as DescriptDocument, { lazyWords: true })));
+  return p;
+};
 
 interface AlignedWord {
   word: string;
@@ -273,7 +283,7 @@ export async function handleChain(url: URL, send: Send, getDoc?: DocProvider, mo
   }
 
   // ── per-track words, drawn INTO each lane ─────────────────────────────────
-  // From the producer's `.labels/<slug>.labels.json` rather than the combined
+  // From the producer's labeling file (`.labels/<projectId>/`) rather than the combined
   // alignment: these are per-track anchors on the source clock, so a lane shows
   // the words of its own mic — which is the whole point when the question is
   // whether a word survived on the track that owns it.
@@ -283,7 +293,10 @@ export async function handleChain(url: URL, send: Send, getDoc?: DocProvider, mo
     const s1 = parseFloat(url.searchParams.get("s1") ?? "0");
     let labels: TileLabel[] | null = null;
     try {
-      labels = chain.projectId ? readTrackLabels(speaker, labelsDirFor(chain.projectId)) : null;
+      // which file is this speaker's is a question about the project's tracks (lib/labels.ts
+      // trackLabelFile), so it needs the open document; without it there is no word strip
+      const doc = chain.projectId && getDoc ? getDoc(chain.projectId) : null;
+      labels = chain.projectId && doc ? readTrackLabelsByName(projectOf(doc), speaker, labelsDirFor(chain.projectId)) : null;
     } catch {
       labels = null;
     }

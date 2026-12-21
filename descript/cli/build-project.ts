@@ -337,7 +337,7 @@ export async function planBuild(
     project.tracks.forEach((t, idx) => {
       const meta = trackMeta(project, t, idx);
       if (!meta) return;
-      const labels = readTrackLabels(meta.name, labelsDirFor(localProjectId(project.doc)));
+      const labels = readTrackLabels(project, t, meta, labelsDirFor(localProjectId(project.doc)));
       if (!labels) return;
       // The tiling is complete (word | silence | noise), so the run after a word
       // extends exactly to the next word's onset — that span is the word's `tail`

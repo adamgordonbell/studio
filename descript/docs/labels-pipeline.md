@@ -17,7 +17,7 @@ flowchart TD
         I --> S{"--segments?"}
         S -->|yes| G["<b>segment_fill.py</b> — phrase grouping<br/><b>Claude Sonnet</b> via claude -p<br/>marks thought-group boundaries → logicalSegments<br/>(nothing reads these yet)"]
         S -->|no| O
-        G --> O["&lt;speaker&gt;.labels.json<br/>every instant = word | silence | noise"]
+        G --> O["&lt;speaker&gt;.&lt;rec&gt;-&lt;words&gt;.labels.json<br/>every instant = word | silence | noise"]
     end
 
     O --> U1["<b>build</b>: where each cut lands"]
@@ -43,3 +43,16 @@ flowchart TD
   audio + words + algorithm version. The filler and phrase passes rerun only when the words
   moved or their version changed. Since 2026-12-03 each project has its own folder, so
   switching projects no longer overwrites another project's labels.
+- **One file per recording + word list** (since 2026-12-21): the name carries the recording's
+  asset guid and a hash of the track's words, so two sequences over the same recordings keep
+  separate labelings once their words differ, and share one while they don't. Older
+  `<speaker>.labels.json` files are renamed on the next `label` run without re-tiling, and
+  files no track can use any more are pruned. Details: [labels-format.md](labels-format.md#the-file-name-which-file-is-a-tracks).
+- **What a diverged twin still re-pays:** the whole tiling. `tile.py`'s per-frame features
+  (RMS, Silero VAD, spectral flatness, fine RMS) depend only on the audio, but they are computed
+  per chunk, and the chunks are cut at gaps in the word list, so today they can't be reused
+  across word lists. Computing them once per recording and caching them by recording would let
+  a twin (or any re-tile after an edit) skip the VAD pass, but changes VAD context at chunk
+  edges, so it needs an `ALGO_VERSION` bump and a golden re-check (item p-am5kb). The tiler's
+  own cache (`python/.cache/tile`) is keyed by audio path + words, so an identical re-tile is
+  already free.

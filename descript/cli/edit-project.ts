@@ -646,15 +646,14 @@ export const OPERATIONS: OperationMap = {
         preferExisting: true,
         projectId: options.projectId as string | undefined,
       });
-      // trackMeta is THE name resolver — the label producer writes files under
-      // `slug(voiceMap.byId.get(speakerId))` ("host"), not the scene or media name. Deriving
-      // it any other way reads no labeling, and the failure is silent: every sliver reports
-      // "not labelled silence" and the op looks like a clean no-op. Ask the same function
-      // ensure-labels asks.
+      // trackMeta is THE name resolver, and `readTrackLabels` (lib/labels.ts trackLabelFile) the
+      // file resolver ensure-labels writes through. Deriving either any other way reads no
+      // labeling, and the failure is silent: every sliver reports "not labelled silence" and the
+      // op looks like a clean no-op.
       const tracks = project.tracks
         .map((t, i) => {
           const meta = trackMeta(project, t, i);
-          return meta ? { track: { name: meta.name, speakerId: meta.speakerId }, labels: readTrackLabels(meta.name, labelsDirFor(localProjectId(project.doc))) ?? [] } : null;
+          return meta ? { track: { name: meta.name, speakerId: meta.speakerId }, labels: readTrackLabels(project, t, meta, labelsDirFor(localProjectId(project.doc))) ?? [] } : null;
         })
         .filter((x): x is NonNullable<typeof x> => x !== null);
       // Say it out loud rather than reporting a clean run off no data.

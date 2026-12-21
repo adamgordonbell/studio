@@ -42,7 +42,7 @@ import {
   resolveTrackEnergyAsync,
   trackMeta,
 } from "../lib/audio/resolve-energy.js";
-import { type TileLabel, labelSlug, labelsFileStamp, readTrackLabels, labelCoverage, labelsDirFor, RELABEL_HINT } from "../lib/labels.js";
+import { type TileLabel, labelSlug, labelsFileStamp, trackNamed, trackLabelFile, readLabelFile, labelCoverage, labelsDirFor, RELABEL_HINT } from "../lib/labels.js";
 import { localProjectId } from "../lib/project-local-id.js";
 import type { EnergyMap } from "../lib/audio/audio-energy.js";
 import type { TrackEnergy } from "../lib/audio/resolve-energy.js";
@@ -877,7 +877,8 @@ async function ensureTrackEnergy(L: Loaded): Promise<TrackEnergy[]> {
 
 // ── Labeling (the new labeled file) ────────────────────────────────────────────
 // Per-track word|silence|noise labeling produced by `descript label <project>`
-// (python/tile.py), read from descript/.labels/<trackSlug>.labels.json. Replaces the
+// (python/tile.py), read from descript/.labels/<projectId>/ (lib/labels.ts trackLabelFile says
+// which file is a track's — keyed by recording + words, so sequence twins don't share one slot). Replaces the
 // snap/content/tail WordBounds for the viewer — see docs/word-boundary-tiling.md.
 // kind is OPEN-VOCAB — whatever the labeler emits (today word|silence|noise). The
 // viewer derives its layer toggles from the distinct kinds present, so adding/renaming
@@ -895,7 +896,7 @@ type Label = TileLabel;
  *  silently reading whatever episode was last tiled, so its filler counts tracked the
  *  developer's working tree. `--labels-dir` pins it, the same fix the spread unit tests got. */
 let LABELS_DIR: string | undefined;
-const labelsCache = new Map<string, { stamp: string | null; labels: Label[] | null }>();
+const labelsCache = new Map<string, string | null>(); // track → file stamp last logged
 /** The silence map sliver plans read, keyed by the mediaRefId comp taus cite. Comp clips
  *  normally reference the COMBINED sequence ref, so the honest question for them is "is the
  *  combined audio silent here" — combineLabelings' silence INTERSECTION (silent only where
@@ -905,7 +906,7 @@ const labelsCache = new Map<string, { stamp: string | null; labels: Label[] | nu
 async function sliverTiles(L: Loaded): Promise<Record<string, SilenceTile[]>> {
   try {
     const etracks = await ensureTrackEnergy(L);
-    return silenceTilesByRef(L.project, etracks.map((tr) => ({ track: tr, labels: loadTrackLabels(L.projectId, tr.name) ?? [] })));
+    return silenceTilesByRef(L.project, etracks.map((tr) => ({ track: tr, labels: loadTrackLabels(L, tr.name) ?? [] })));
   } catch (err) {
     console.warn(`   slivers: labeling unavailable — ${(err as Error).message}`);
     return {};
@@ -916,18 +917,25 @@ async function sliverTiles(L: Loaded): Promise<Record<string, SilenceTile[]>> {
  *  project's own folder, so FST can never show another episode's "host" labels. */
 const labelsDirOf = (projectId: string) => LABELS_DIR ?? labelsDirFor(projectId);
 
-function loadTrackLabels(projectId: string, name: TrackName): Label[] | null {
-  const dir = labelsDirOf(projectId);
-  const key = path.join(dir, labelSlug(name));
-  const stamp = labelsFileStamp(name, dir);
-  const hit = labelsCache.get(key);
-  if (hit && hit.stamp === stamp) return hit.labels;
-  const labels = readTrackLabels(name, dir);
-  labelsCache.set(key, { stamp, labels });
-  console.log(
-    `labels: ${hit ? "re-read" : "read"} ${key} — ${labels?.length ?? 0} tiles` +
-      (labels?.length ? ` (0–${labels[labels.length - 1].end.toFixed(1)}s)` : " (NO LABELING FILE — run `just descript label`)"),
-  );
+/** The labeling of the track `name` names in this (scoped) project — over twins, the open
+ *  sequence's own track's file. The parse is cached by file stamp in lib/labels.ts; this logs
+ *  which file was read whenever that changes. */
+function loadTrackLabels(L: { project: ResolvedProject; projectId: string }, name: TrackName): Label[] | null {
+  const dir = labelsDirOf(L.projectId);
+  const tr = trackNamed(L.project, name);
+  const found = tr ? trackLabelFile(L.project, tr.t, tr.meta, dir) : null;
+  const labels = readLabelFile(found?.file ?? null);
+  const key = path.join(dir, `${labelSlug(name)}#${tr?.t.scene.id ?? "?"}`);
+  const stamp = labelsFileStamp(found?.file ?? null);
+  const had = labelsCache.has(key);
+  if (!had || labelsCache.get(key) !== stamp) {
+    labelsCache.set(key, stamp);
+    console.log(
+      `labels: ${had ? "re-read" : "read"} ${found?.file ?? key} — ${labels?.length ?? 0} tiles` +
+        (found?.state === "stale" ? " (STALE: made from older words — `just descript label` refreshes it)" : "") +
+        (labels?.length ? ` (0–${labels[labels.length - 1].end.toFixed(1)}s)` : " (NO LABELING FILE — run `just descript label`)"),
+    );
+  }
   return labels;
 }
 
@@ -950,7 +958,7 @@ function labelCoverageNotices(project: ResolvedProject): { id: string; message: 
   project.tracks.forEach((t, idx) => {
     const meta = trackMeta(project, t, idx);
     if (!meta) return;
-    const cov = labelCoverage(loadTrackLabels(localProjectId(project.doc), meta.name), t.mediaRef.audio?.duration);
+    const cov = labelCoverage(loadTrackLabels({ project, projectId: localProjectId(project.doc) }, meta.name), t.mediaRef.audio?.duration);
     if (cov?.short) out.push({ id: `labels:${labelSlug(meta.name)}`, message: `${meta.name}: ${cov.message} — ${RELABEL_HINT}` });
   });
   return out;
@@ -3035,7 +3043,7 @@ async function main(): Promise<void> {
           const tracks = await ensureTrackEnergy(cur);
           const seen = new Map<string, boolean>(); // kind -> hasText (sticky-true)
           for (const tr of tracks) {
-            for (const l of loadTrackLabels(cur.projectId, tr.name) ?? []) {
+            for (const l of loadTrackLabels(cur, tr.name) ?? []) {
               seen.set(l.kind, (seen.get(l.kind) ?? false) || l.w !== "");
             }
           }
@@ -3067,7 +3075,7 @@ async function main(): Promise<void> {
             : allTracks;
           if (query("/labels", "combined") === "1") {
             const tracks = lanes.filter((te): te is (typeof allTracks)[number] => !!te);
-            const lifted = tracks.map((tr) => labelsToSequence(cur.project, tr, loadTrackLabels(cur.projectId, tr.name) ?? []));
+            const lifted = tracks.map((tr) => labelsToSequence(cur.project, tr, loadTrackLabels(cur, tr.name) ?? []));
             // review marks are appended AFTER the roll-up (display only; they are not tiles)
             const marks = tracks.flatMap((tr) => labelsToSequence(cur.project, tr, markLabels(cur.projectId, tr.name)));
             const all = [...combineLabelings(lifted), ...marks];
@@ -3076,7 +3084,7 @@ async function main(): Promise<void> {
           } else {
             const k = parseInt(query("/labels", "track") ?? "0", 10);
             const tr = lanes[k];
-            const raw = tr ? loadTrackLabels(cur.projectId, tr.name) : null;
+            const raw = tr ? loadTrackLabels(cur, tr.name) : null;
             if (!tr || !raw) {
               sendJson("/labels", { track: k, name: tr?.name ?? null, labels: [] });
             } else {
@@ -3674,7 +3682,7 @@ async function main(): Promise<void> {
                     isIgnored: (s0, s1) => ignores.some((e) => sameFinding(e, { rule: "tau-suspect-sliver", s0, s1 })),
                     // the rule's pause verdict, from the labels /lint reads: a piece of a pause is
                     // info already, so it gets no dismissal
-                    labelsFor: (name) => loadTrackLabels(cur.projectId, name),
+                    labelsFor: (name) => loadTrackLabels(cur, name),
                   });
                   sliverStats = s;
                   // Harmless silences become dismissals — local review state, recorded the same

@@ -3,7 +3,8 @@
  *
  * Turns each speech-bearing track into the labeling file every consumer reads
  * (FST's /labels route, the lints, eventually build): corrected word anchors +
- * silence/noise ranges in SOURCE time, written to `.labels/<trackSlug>.labels.json`
+ * silence/noise ranges in SOURCE time, written to `.labels/<projectId>/<slug>.<rec>-<words>.labels.json`
+ * (keyed by recording + word list: lib/labels.ts `trackLabelFile`)
  * by `python/tile.py` (energy + silero VAD; 0 gross/0 severe vs golden).
  *
  * Generic — no hardcoded per-project WAV map. Per track, the source audio is resolved in priority
@@ -13,8 +14,8 @@
  *   2. else download the track's OWN asset by assetGuid via the `fetcher` and
  *      ffmpeg-decode it to a cached mono WAV (any format → WAV the tiler reads).
  *
- * Freshness: a track is skipped when its label file already exists, its
- * transcript inputs are unchanged, and the label file is newer than its audio —
+ * Freshness: a track is skipped when the file keyed by its recording and its current words
+ * exists (with its transcript sidecar), and the label file is newer than its audio —
  * so this is cheap to call as a build pre-step. `force` re-tiles regardless.
  * (`tile.py` also content-hash caches internally; this is the outer guard.)
  *
@@ -30,7 +31,19 @@ import { fileURLToPath } from "node:url";
 import type { ResolvedProject } from "../lib/types.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
-import { readTrackLabels, labelCoverage, labelsDirFor, LABELS_ROOT } from "../lib/labels.js";
+import {
+  labelCoverage,
+  labelsDirFor,
+  LABELS_ROOT,
+  labelWordList,
+  trackLabelFile,
+  trackLabelKey,
+  readLabelFile,
+  keyedLabelFiles,
+  legacyBelongsTo,
+  legacyWordsHash,
+} from "../lib/labels.js";
+import { resolveProject } from "../lib/doc-helpers.js";
 import { localProjectId } from "../lib/project-local-id.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -45,32 +58,108 @@ const SEGMENT_VERSION = "seg-v1";
 // Must match IMPRINT_VERSION in imprint_fill.py (the script's own freshness key).
 const IMPRINT_VERSION = "imp-v4";
 
-const slug = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 24);
-
 type Meta = NonNullable<ReturnType<typeof trackMeta>>;
+type Track = ResolvedProject["tracks"][number];
 
 /**
- * One track's labeling files and whether their inputs are current: the label file present, the
- * transcript it was tiled from unchanged, and the file COVERING the whole track. Coverage is a
- * separate axis: a file tiled from a partial transcript (mid-transcription) is byte-consistent
- * with the transcript it was built from and newer than the audio, so it stayed "fresh" forever
- * while describing 14% of the recording. Re-tiling is the remedy and it's idempotent, so a short
- * file simply isn't fresh. (The audio's mtime, the last axis, is ensureLabels' own.)
+ * One track's labeling files and whether they are current: the file keyed by this track's
+ * recording and its words NOW (`trackLabelFile` in lib/labels.ts — the key is the freshness
+ * test: other words, other file), with its transcript sidecar, COVERING the whole track.
+ * Coverage is a separate axis: a file tiled from a partial transcript (mid-transcription) is
+ * consistent with the words it was built from and newer than the audio, so it stayed "fresh"
+ * forever while describing 14% of the recording. Re-tiling is the remedy and it's idempotent,
+ * so a short file simply isn't fresh. (The audio's mtime, the last axis, is ensureLabels' own.)
+ *
+ * `out`/`tx` are where this track's labeling lives when current: the found file (an old
+ * name-keyed one whose words match counts, until `adoptLegacyLabels` renames it), else the
+ * keyed name a tiling writes.
  */
-function trackLabelState(dir: string, meta: Meta, t: ResolvedProject["tracks"][number]) {
-  const s = slug(meta.name);
-  const tx = path.join(dir, `${s}.transcript.json`);
-  const out = path.join(dir, `${s}.labels.json`);
-  const words = meta.words.map((w) => ({ w: w.w, t: w.t, e: w.e }));
+function trackLabelState(project: ResolvedProject, dir: string, meta: Meta, t: Track) {
+  const found = trackLabelFile(project, t, meta, dir);
+  const { key } = found;
+  const current = found.state === "current" && found.file !== null && !found.file.endsWith(".gz");
+  const out = current ? found.file! : path.join(dir, `${key.stem}.labels.json`);
+  const tx = current ? found.sidecar! : path.join(dir, `${key.stem}.transcript.json`);
+  const words = labelWordList(meta.words);
   const txJson = JSON.stringify({ track: meta.name, words }, null, 2);
-  const covered = labelCoverage(readTrackLabels(meta.name, dir), t.mediaRef.audio?.duration);
-  const inputsFresh = fs.existsSync(out) && fs.existsSync(tx) && fs.readFileSync(tx, "utf8") === txJson && !covered?.short;
-  return { s, tx, out, txJson, words, covered, inputsFresh };
+  const covered = labelCoverage(current ? readLabelFile(out) : null, t.mediaRef.audio?.duration);
+  const inputsFresh = current && fs.existsSync(tx) && !covered?.short;
+  return { s: key.slug, key, tx, out, txJson, words, covered, inputsFresh };
+}
+
+/**
+ * Rename the old name-keyed labelings (`<slug>.labels.json` + `<slug>.transcript.json`, before
+ * keys carried the recording and the words) to their keyed names, so they are found as current
+ * by the track they were tiled for — no re-tile. The words part of the new name is the hash of
+ * the words the sidecar holds (what the file was made from), and the recording part is the one
+ * recording every track of that name plays (`legacyBelongsTo`); a name shared by tracks on
+ * DIFFERENT recordings can't say whose audio it describes, and is left where it is (and not
+ * read). A plain file only: a `.gz` is a committed fixture, which no command rewrites.
+ */
+export function adoptLegacyLabels(project: ResolvedProject, dir: string, log: (m: string) => void = () => {}): string[] {
+  const moved: string[] = [];
+  const seen = new Set<string>();
+  project.tracks.forEach((t, idx) => {
+    const meta = trackMeta(project, t, idx);
+    if (!meta) return;
+    const key = trackLabelKey(t, meta);
+    if (seen.has(key.slug)) return;
+    seen.add(key.slug);
+    const legacy = path.join(dir, `${key.slug}.labels.json`);
+    const sidecar = path.join(dir, `${key.slug}.transcript.json`);
+    if (!fs.existsSync(legacy) || !legacyBelongsTo(project, dir, key)) return;
+    const words = legacyWordsHash(sidecar);
+    if (!words) return; // no record of the words it was made from: leave it, a tiling replaces it
+    const stem = `${key.slug}.${key.rec}-${words}`;
+    const to = path.join(dir, `${stem}.labels.json`);
+    if (fs.existsSync(to)) return;
+    try {
+      fs.renameSync(sidecar, path.join(dir, `${stem}.transcript.json`));
+      fs.renameSync(legacy, to);
+    } catch {
+      return; // another process got there first
+    }
+    moved.push(stem);
+    log(`  adopted ${key.slug}.labels.json → ${stem}.labels.json`);
+  });
+  return moved;
+}
+
+/**
+ * Delete labelings no track can use any more, so the content-addressed folder stays bounded
+ * (one file per recording + word list ever tiled, ~10 MB each on a long episode). Judged on the
+ * WHOLE document (both twins, whatever the scope): a file is kept when it is some track's current
+ * key, or when it is the newest file of a recording that still has a track without a current file
+ * of its own (the stale fallback readers take until a re-tile). Everything else is superseded and
+ * goes (labels + sidecar), including files for a recording the document no longer plays. Old name-keyed files and `.gz` fixtures are not touched.
+ */
+export function pruneLabels(project: ResolvedProject, dir: string, log: (m: string) => void = () => {}): string[] {
+  const whole = project.scope ? resolveProject(project.doc) : project;
+  const currentIds = new Set<string>();
+  const recsWithoutCurrent = new Set<string>();
+  const files = keyedLabelFiles(dir);
+  whole.tracks.forEach((t, idx) => {
+    const meta = trackMeta(whole, t, idx);
+    if (!meta || meta.words.length === 0) return;
+    const key = trackLabelKey(t, meta);
+    currentIds.add(key.id);
+    if (!files.some((f) => f.id === key.id)) recsWithoutCurrent.add(key.rec);
+  });
+  // the stale fallback a reader takes for a track without its own file: the newest per recording
+  const fallback = new Set<string>();
+  for (const rec of recsWithoutCurrent) {
+    const newest = files.filter((f) => f.rec === rec && !f.file.endsWith(".gz")).sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+    if (newest) fallback.add(newest.file);
+  }
+  const removed: string[] = [];
+  for (const f of files) {
+    if (f.file.endsWith(".gz") || currentIds.has(f.id) || fallback.has(f.file)) continue;
+    fs.rmSync(f.file, { force: true });
+    fs.rmSync(f.file.replace(/\.labels\.json$/, ".transcript.json"), { force: true });
+    removed.push(path.basename(f.file));
+    log(`  pruned ${path.basename(f.file)} (no track has these words any more)`);
+  }
+  return removed;
 }
 
 /** The Python environment the tiler and the imprint pass run in (made by uv; see `labelsPython`). */
@@ -122,7 +211,7 @@ export function labelsNeedPython(project: ResolvedProject, opts: { imprint?: boo
   project.tracks.forEach((t, idx) => {
     const meta = trackMeta(project, t, idx);
     if (!meta || meta.words.length === 0) return;
-    const st = trackLabelState(dir, meta, t);
+    const st = trackLabelState(project, dir, meta, t);
     let fresh = st.inputsFresh;
     if (fresh && opts.imprint) {
       try {
@@ -212,16 +301,21 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
   const segmented: string[] = [];
   const skipped: string[] = [];
 
-  // Prior index.json's audio, keyed by slug — consulted when preferExisting
-  // skips the mtime check (see below), so index.json keeps reporting the
-  // audio the on-disk labels were actually built from.
-  const prevAudioBySlug = new Map<string, string>();
+  // Prior index.json's audio, keyed by file (and, for an index written before files were keyed
+  // by recording + words, by slug) — consulted when preferExisting skips the mtime check (see
+  // below), so index.json keeps reporting the audio the on-disk labels were actually built from.
+  const prevAudio = new Map<string, string>();
   try {
     const prevIndex = JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8"));
-    for (const e of prevIndex.tracks ?? []) prevAudioBySlug.set(e.slug, e.audio);
+    for (const e of prevIndex.tracks ?? []) {
+      prevAudio.set(e.file, e.audio);
+      if (e.file === `${e.slug}.labels.json`) prevAudio.set(`slug:${e.slug}`, e.audio);
+    }
   } catch {
     /* no prior index.json */
   }
+  // Old name-keyed files become keyed ones before anything is judged (no re-tile for them).
+  adoptLegacyLabels(project, dir, log);
 
   for (let idx = 0; idx < project.tracks.length; idx++) {
     const t = project.tracks[idx];
@@ -252,7 +346,7 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
       continue;
     }
 
-    const { s, tx, out, txJson, words, covered, inputsFresh } = trackLabelState(dir, meta, t);
+    const { s, tx, out, txJson, words, covered, inputsFresh } = trackLabelState(project, dir, meta, t);
 
     // 2. freshness: label file present, transcript unchanged, newer than the audio, and
     //    COVERING the whole track (trackLabelState has the first, second and last).
@@ -263,7 +357,8 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
     // The mtime check wasn't what made this fresh (preferExisting carried it) —
     // the labels were built from a different audio resolution than `wav`, so
     // report the audio index.json already had rather than the one just resolved.
-    const audio = fresh && !mtimeFresh && prevAudioBySlug.has(s) ? prevAudioBySlug.get(s)! : wav;
+    const prev = prevAudio.get(path.basename(out)) ?? prevAudio.get(`slug:${s}`);
+    const audio = fresh && !mtimeFresh && prev ? prev : wav;
     const entry: LabelIndexEntry = {
       name: meta.name,
       slug: s,
@@ -276,17 +371,20 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
     if (fresh) {
       log(`  fresh "${meta.name}" — ${path.basename(out)}`);
     } else {
-      // The transcript file is what says "these labels are for these words". It takes its
-      // place only once the tiler has succeeded: written first, a tiler that failed (or was
-      // never installed) left old labels beside a new transcript, which reads as fresh.
+      // The file's name says "these labels are for these words", so it takes its place only
+      // once the tiler has succeeded (the tiler writes in place; a failed or killed run must not
+      // leave a half file under a current name), and the transcript beside it first.
       const txNew = `${tx}.tmp-${process.pid}`;
+      const outNew = `${out}.tmp-${process.pid}`;
       fs.writeFileSync(txNew, txJson);
       log(`\n=== tiling "${meta.name}" (${words.length} words) ===`);
       try {
-        runPython([TILE, wav, txNew, "-o", out], opts.quiet);
+        runPython([TILE, wav, txNew, "-o", outNew], opts.quiet);
         fs.renameSync(txNew, tx);
+        fs.renameSync(outNew, out);
       } finally {
         fs.rmSync(txNew, { force: true });
+        fs.rmSync(outNew, { force: true });
       }
       retiled.push(meta.name);
       didRetile = true;
@@ -346,5 +444,6 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
     path.join(dir, "index.json"),
     JSON.stringify({ project: opts.projectId ?? null, tracks: written }, null, 2),
   );
+  pruneLabels(project, dir, log);
   return { written, retiled, segmented, skipped, dir };
 }

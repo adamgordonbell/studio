@@ -35,7 +35,7 @@ A misspoken word is fixed in the project, not on the export (the pipeline rule):
 
 Transcript cleaning (fillers, retakes, paragraphs) is external: `dump --sequence` → clean the markdown outside → `replace-sequence-transcript`. See [docs/clean-into-descript.md](docs/clean-into-descript.md); the retake-removal spec lives in `reference/remove-retakes/`.
 
-Per-track labeling (`.labels/<projectId>/<slug>.labels.json`, one folder per project, from `python/tile.py` via `ensureLabels`) carries word anchors + silences; how it is made: [docs/labels-pipeline.md](docs/labels-pipeline.md); format (tile fields vs sidecar diagnostics like `sttOk`/`imprint`) in [docs/labels-format.md](docs/labels-format.md). The optional `--segments` pass adds coarse thought-group `logicalSegments` (an LLM step, `segment_fill.py`, consumed by nothing yet); see [docs/logical-segments.md](docs/logical-segments.md).
+Per-track labeling (`.labels/<projectId>/<slug>.<rec>-<words>.labels.json` — keyed by recording + the track's words, so sequence twins don't clobber each other; resolved only through `trackLabelFile` in `lib/labels.ts` — one folder per project, from `python/tile.py` via `ensureLabels`) carries word anchors + silences; how it is made: [docs/labels-pipeline.md](docs/labels-pipeline.md); format (tile fields vs sidecar diagnostics like `sttOk`/`imprint`) in [docs/labels-format.md](docs/labels-format.md). The optional `--segments` pass adds coarse thought-group `logicalSegments` (an LLM step, `segment_fill.py`, consumed by nothing yet); see [docs/logical-segments.md](docs/logical-segments.md).
 
 ## Architecture
 

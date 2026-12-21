@@ -14,7 +14,7 @@ words. It is therefore opt-in and slow, and kept out of the deterministic tiler.
 
 ## Data shape
 
-Merged into the track's `.labels/<projectId>/<slug>.labels.json`:
+Merged into the track's labeling file (`.labels/<projectId>/<slug>.<rec>-<words>.labels.json`):
 
 ```json
 "logicalSegments": [

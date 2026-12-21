@@ -18,7 +18,7 @@ silence** — otherwise it clicks or clips a breath.
 
 ## Detection pipeline
 
-1. `just descript label <project>` runs `python/tile.py` → `.labels/<track>.labels.json`:
+1. `just descript label <project>` runs `python/tile.py` → `.labels/<projectId>/<track>.<rec>-<words>.labels.json`:
    per-track word/silence/noise tiles with `startDb`/`endDb` (dB above the noise floor
    at each word boundary; ~0 = the edge dips to real silence). File format:
    [labels-format.md](labels-format.md).

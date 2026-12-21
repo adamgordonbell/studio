@@ -1,10 +1,50 @@
-# The labels file — `.labels/<projectId>/<trackSlug>.labels.json`
+# The labels file — `.labels/<projectId>/<slug>.<rec>-<words>.labels.json`
 
-One file per track, produced ahead of time by the Python label passes
+One file per recording + word list (so per track), produced ahead of time by the Python label passes
 (`cli/ensure-labels.ts` orchestrates them), read at app time by the TS consumers
 (`detectFillers`, the lint rules, FST). TS type: `TileLabel` in `lib/labels.ts`.
 Shared constants (lexicon, dB tiers, conf thresholds) live in
 `labels-contract.json` at the repo root — both sides load that file.
+
+## The file name: which file is a track's
+
+A labeling measures one recording (its tiles are in that recording's own time) as cut by one
+word list (the track's words `{w,t,e}`, which the tiler snaps). The name is keyed by exactly
+those two:
+
+```
+<slug>.<rec>-<words>.labels.json        the labeling
+<slug>.<rec>-<words>.transcript.json    the words it was tiled from (the tiler's input)
+```
+
+- `rec` — the first 8 characters of the track's recording asset guid (`mediaRef.assetGuid`,
+  else the ref id). The guid, not an audio hash: every reader finds the file from the document
+  alone, and the document carries the guid but no hash. Sequence twins cite the same recording
+  ref, so they share it.
+- `words` — sha1 of the word list, 12 hex. A different word list is a different file, so
+  freshness is "does the file for my key exist" (plus coverage).
+- `slug` — the speaker name, for people reading the folder; not part of the identity.
+
+So twins whose tracks hold the same words share one file, and once one twin's words move it gets
+its own: the other twin's labeling is never overwritten. (Until 2026-12-21 the name was
+`<slug>.labels.json`, one slot per speaker name, and every re-tile of one twin staled the other.)
+
+`trackLabelFile` in `lib/labels.ts` is the one resolver every reader and `ensureLabels` go
+through. For a track it returns, best first: the file for its key (**current**); the old
+`<slug>.labels.json`, only when every track of that name in the whole document plays this
+recording (and the old `index.json`, where it names the audio, agrees) — current if its sidecar
+holds this track's words; else the newest file for the same recording (**stale**: same audio,
+older words — what readers have always used between an edit and the next re-tile). A file for
+another recording is never read. Name-only callers (the lint layer, FST's label routes) go
+through `readTrackLabelsByName`, which reads nothing when the name is ambiguous (an unscoped
+project over twins).
+
+`ensureLabels` renames old name-keyed files to their keyed names first (`adoptLegacyLabels`: the
+words part is the hash of the words their sidecar holds), so a project labelled before the change
+needs no re-tile. After a run it prunes (`pruneLabels`, judged on the whole document): it keeps
+each track's current file, and for a recording that still has a track without one, the newest
+file (the stale fallback); everything else is deleted, labels and sidecar. `.gz` files (committed
+fixtures) are never moved or pruned.
 
 ## Top level
 

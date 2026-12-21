@@ -473,3 +473,70 @@ describe("renderAudio", () => {
     expect(result.samples[4]).toBe(0.7);
   });
 });
+
+// --- planEdits: a pause across a clip boundary ---
+
+describe("planEdits: pads stay on the clip they adjoin", () => {
+  // Draft7 0:17: clip A ends "…I know." plus a pause, the build cut "Sorry. Which…", clip B
+  // starts just before "I mean". Heard as one silence; the back pad used to reach back across
+  // the A|B boundary and leave A's last ~0.1 s as a clip with no words.
+  const HZ = 100;
+  function plan(taus: Tau[], regions: SilentRegion[], words: [number, number][]) {
+    const energyMap: EnergyMap = new Map([["ref1", { rms: new Float64Array(20 * HZ), hz: HZ }]]);
+    const a = renderAudio(taus, energyMap);
+    const wtm: WordTimingMap = new Map([["ref1", words.map(([startTime, endTime]) => ({ startTime, endTime }))]]);
+    return planEdits(regions, buildTauMap(taus, a.sampleRate), a, wtm, 0.35, 0.15);
+  }
+  const region = (start: number, end: number): SilentRegion => ({ start, end, duration: end - start });
+  /** Output seconds of the region a plan keeps, per clip (clip index → kept seconds). */
+  const keptIn = (taus: Tau[], edits: TauEdit[], ti: number, s0: number, s1: number) => {
+    const e = edits.find((x) => x.tauIndex === ti);
+    const as = taus[ti].audioSegment!;
+    const keeps = !e ? [{ offset: as.offset, duration: as.duration }] : e.type === "remove" ? [] : e.type === "shrink" ? [{ offset: e.newOffset, duration: e.newDuration }] : e.keeps;
+    return keeps.reduce((s, k) => s + Math.max(0, Math.min(k.offset + k.duration, s1) - Math.max(k.offset, s0)), 0);
+  };
+
+  it("a back pad that would cross into the clip before is kept on the next clip, the rest added in front", () => {
+    // A: src 0–5 (word ends 3.0), B: src 10–13 (word starts 10.05). "Sorry" (5.05–6) was cut.
+    const taus_ = [tau("a", "ref1", 0, 5), tau("b", "ref1", 10, 3)];
+    const edits = plan(taus_, [region(3.0, 5.05)], [[0, 3.0], [5.05, 6], [10.05, 12]]);
+    // A shrinks to its words plus 0.45 s; nothing of A after the cut; B is untouched
+    expect(edits).toEqual([{ type: "shrink", tauIndex: 0, newOffset: 0, newDuration: expect.closeTo(3.45, 6) }]);
+    // the pause heard is still front + back pad: 0.45 s on A, B's own 0.05 s lead-in
+    expect(keptIn(taus_, edits, 0, 3.0, 5) + keptIn(taus_, edits, 1, 10, 10.05)).toBeCloseTo(0.5, 6);
+  });
+
+  it("a front pad that would cross into the next clip is kept on the clip before, the rest added behind", () => {
+    // A: src 0–3.1 (word ends 3.0), B: src 10–14 (word starts 11.5); a cut word ends at 9.95.
+    const taus_ = [tau("a", "ref1", 0, 3.1), tau("b", "ref1", 10, 4)];
+    const edits = plan(taus_, [region(3.0, 4.6)], [[0, 3.0], [9.5, 9.95], [11.5, 14]]);
+    // A keeps its 0.1 s tail; B loses its front up to 0.4 s before its word — no piece of B before the cut
+    expect(edits).toEqual([{ type: "shrink", tauIndex: 1, newOffset: expect.closeTo(11.1, 6), newDuration: expect.closeTo(2.9, 6) }]);
+    expect(keptIn(taus_, edits, 0, 3.0, 3.1) + keptIn(taus_, edits, 1, 10, 11.5)).toBeCloseTo(0.5, 6);
+  });
+
+  it("a boundary less than a sample past the region's end counts as its end", () => {
+    // the region (whole samples) stops 2 ms short of B's start: A's tail is silent to its end
+    const taus_ = [tau("a", "ref1", 0, 5.002), tau("b", "ref1", 10, 3)];
+    const edits = plan(taus_, [region(3.0, 5.0)], [[0, 3.0], [10.0, 12]]);
+    expect(edits).toHaveLength(1);
+    expect(edits[0]).toMatchObject({ type: "shrink", tauIndex: 0, newOffset: 0 });
+    expect((edits[0] as { newDuration: number }).newDuration).toBeCloseTo(3.502, 6);
+  });
+
+  it("cuts as before when the boundary falls inside the cut", () => {
+    // 2 s of A's tail + 2 s of B's lead-in: the middle cut [3.35, 6.85] spans the boundary at 5
+    const taus_ = [tau("a", "ref1", 0, 5), tau("b", "ref1", 10, 5)];
+    const edits = plan(taus_, [region(3.0, 7.0)], [[0, 3.0], [12, 15]]);
+    expect(edits).toEqual([
+      { type: "shrink", tauIndex: 1, newOffset: expect.closeTo(11.85, 6), newDuration: expect.closeTo(3.15, 6) },
+      { type: "shrink", tauIndex: 0, newOffset: 0, newDuration: expect.closeTo(3.35, 6) },
+    ]);
+  });
+
+  it("cuts the middle of a silence inside one clip exactly as before", () => {
+    const taus_ = [tau("a", "ref1", 0, 10)];
+    const edits = plan(taus_, [region(3.0, 6.0)], [[0, 3.0], [6.0, 10]]);
+    expect(edits).toEqual([{ type: "split", tauIndex: 0, keeps: [{ offset: 0, duration: expect.closeTo(3.35, 6) }, { offset: expect.closeTo(5.85, 6), duration: expect.closeTo(4.15, 6) }] }]);
+  });
+});

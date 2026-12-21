@@ -15,6 +15,12 @@
  * failure buildCompCutBatchEdits documents for multi-band strikes). The plan is re-taken on the
  * live document for the same reason. Deletes go last, by id, in one batch.
  *
+ * ANCHORS ONCE, NOT PER SCRAP. Planning reads clips, never markers or cards, and the callers
+ * apply the returned edit list to the original project in one ordinary call (which saves and
+ * re-places anchors once). So the per-scrap applies are an anchor batch (applyEdits
+ * `anchorsLater`): the save/re-place that was half of each scrap's cost is skipped. `settle`
+ * closes the batch on the loop's own document, for a caller (or a test) that reads it.
+ *
  * KEEPS ARE NOT EDITS. They come back as `keeps` (rule + source span) for the caller to record
  * as dismissals in the FST ignore store, so they leave the open list but stay reviewable.
  */
@@ -25,7 +31,7 @@ import type { Edit } from "./store/types.js";
 import type { SilenceTile } from "./fst/absorb.js";
 import { planSliver, type SliverAction } from "./fst/sliver-plan.js";
 import { buildAbsorbSliverEdits, buildRemoveTausEdits } from "./fst/edits.js";
-import { applyEdits } from "./store/apply-edits.js";
+import { applyEdits, beginAnchorBatch } from "./store/apply-edits.js";
 import { computeSlivers } from "./lint/rules/tau-suspect-sliver.js";
 
 export interface ResolveSliversStats {
@@ -68,8 +74,14 @@ export function computeResolveSliverEdits(
     /** Test seam: pair every word with its timing after each scrap, as this pass used to.
      *  The edit list must be the same either way (test/resolve-slivers-batch.test.ts). */
     eagerWords?: boolean;
+    /** Test seam: save and re-place anchors on every scrap's apply, as this pass used to.
+     *  Same edit list either way (test/range-delete.test.ts). */
+    eagerAnchors?: boolean;
+    /** Re-place the anchors on the returned `project` (the loop's document): without it the
+     *  loop document's markers/cards are left where they were, fine for planning only. */
+    settle?: boolean;
   },
-): { edits: Edit[]; stats: ResolveSliversStats; keeps: SliverKeep[] } {
+): { edits: Edit[]; stats: ResolveSliversStats; keeps: SliverKeep[]; project: ResolvedProject } {
   const comps = project.compositions;
   const rc = opts.compositionName
     ? comps.find((c) => c.composition.name === opts.compositionName)
@@ -80,7 +92,7 @@ export function computeResolveSliverEdits(
     deleted: 0, secondsDeleted: 0, kept: 0, listen: 0, sample: [],
   };
   const keeps: SliverKeep[] = [];
-  if (!rc) return { edits: [], stats, keeps };
+  if (!rc) return { edits: [], stats, keeps, project };
 
   // The rule is the single definition of "sliver" — re-deriving the geometry here would be a
   // second one, free to drift. Filter its findings to this composition.
@@ -90,11 +102,13 @@ export function computeResolveSliverEdits(
     return !(opts.isIgnored && d.srcStart != null && d.srcEnd != null && opts.isIgnored(d.srcStart, d.srcEnd));
   });
   stats.slivers = findings.length;
-  if (findings.length === 0) return { edits: [], stats, keeps };
+  if (findings.length === 0) return { edits: [], stats, keeps, project };
 
   const all: Edit[] = [];
   const toDelete: string[] = [];
   let cur = project;
+  const lazyWords = !opts.eagerWords;
+  const anchors = opts.eagerAnchors ? undefined : beginAnchorBatch(project);
   const note = (time: number | undefined, action: SliverAction, why: string) => {
     if (stats.sample.length < 12) stats.sample.push({ time: mss(time ?? 0), action, why });
   };
@@ -110,7 +124,7 @@ export function computeResolveSliverEdits(
         const edits = buildAbsorbSliverEdits(cur, {
           op: "absorb", comp: compositionName, sliverTauId: d.tauId, tauId: offer.tauId, edge: offer.edge, toSrcTime: offer.toSrcTime,
         });
-        cur = applyEdits(cur, edits, { share: true, lazyWords: !opts.eagerWords });
+        cur = applyEdits(cur, edits, { share: true, lazyWords, anchorsLater: !!anchors });
         all.push(...edits);
       } catch {
         // A neighbour an earlier absorb in this same pass already consumed, or a bound the
@@ -137,5 +151,6 @@ export function computeResolveSliverEdits(
     }
   }
   if (toDelete.length > 0) all.push(...buildRemoveTausEdits(cur, { op: "remove-taus", comp: compositionName, tauIds: toDelete }));
-  return { edits: all, stats, keeps };
+  if (anchors && opts.settle && cur !== project) cur = applyEdits(cur, [], { share: true, lazyWords, anchorBatch: anchors });
+  return { edits: all, stats, keeps, project: cur };
 }

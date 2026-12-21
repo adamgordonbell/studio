@@ -50,7 +50,7 @@ const N = Number(process.env.FUZZ_N ?? 120);
 const SEED = Number(process.env.FUZZ_SEED ?? 0xC0FFEE);
 // Each iteration runs applyEdits twice (clone + share); the redact rebuild is heavy, so budget
 // generously and scale with N. (~0.7s/iter worst case → headroom.)
-const FUZZ_TIMEOUT = Math.max(60_000, N * 1500);
+const FUZZ_TIMEOUT = Math.max(60_000, N * 5000); // 1.5 s per edit timed out every run on an 8-core Intel Mac (2026-12-21: passed in 101-259 s)
 
 beforeAll(() => installUuidMock());
 

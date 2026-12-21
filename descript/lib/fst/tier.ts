@@ -57,9 +57,10 @@ function baseTier(i: TierInput): Tier {
       if (i.category === "flat-loud") return "check";
       return i.cutDb != null && i.cutDb < LOUD_CUT_FIX_DB ? "check" : "fix";
     case "tau-cut-sound":
-      // Fix is for a row with its fix on it: a ready edge move. Two words spoken with no gap
-      // have no better cut nearby (info); the rest need an ear or a spread (check).
-      return i.moveEdge || i.spreadOut ? "fix" : i.category === "own-touching" ? "info" : "check";
+      // Check, even with a ready edge move or spread on the row: the owner listens to these
+      // before taking the fix (2026-12-21). Two words spoken with no gap have no better cut
+      // nearby (info).
+      return i.category === "own-touching" ? "info" : "check";
     case "tau-continuer":   // a backchannel under the talker
     case "tau-filler":
     case "tau-suspect-seam":

@@ -29,7 +29,7 @@ import { mulberry32, randomFstEdit, loadDoc, cloneJson, installUuidMock, resetUu
 
 const N = Number(process.env.FUZZ_N ?? 60);
 const SEED = Number(process.env.FUZZ_SEED ?? 0xBEEF01);
-const FUZZ_TIMEOUT = Math.max(60_000, N * 1500);
+const FUZZ_TIMEOUT = Math.max(60_000, N * 5000); // 1.5 s per edit timed out every run on an 8-core Intel Mac (2026-12-21: passed in 101-259 s)
 
 beforeAll(() => installUuidMock());
 

@@ -9,6 +9,7 @@
  * key, which is a miss, and a miss is only the lint we would have run anyway.
  *
  * One entry per project (the latest head); it is cache, under the Descript cache root.
+ * Within a run of the server, relints after edits reuse per rule instead (lib/lint/reuse.ts).
  */
 
 import crypto from "node:crypto";

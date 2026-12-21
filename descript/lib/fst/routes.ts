@@ -273,6 +273,10 @@ export interface StatusResponse {
   idleMs: number;
   sseClients: number;
   recentActivity: { path: string; at: number }[];
+  /** Reused relints checked against a full one in the background (cli/fst-serve.ts
+   *  verifyReusedLint): how many matched or not, and the last that didn't. Nonzero
+   *  `mismatches` means a lint rule's reuse declaration is wrong. */
+  lintCheck: { checked: number; mismatches: number; superseded: number; lastMismatch: null | { at: number; projectId: string; rules: string[] } };
 }
 
 export interface EditStateResponse extends StackDepths {

@@ -69,6 +69,16 @@ test.describe("FST write path — API only", () => {
     expect(INV.noTextDrift(await getLintRows(request)).ok, "no text-drift after filler removal").toBeTruthy();
   });
 
+  test("a relint that reused findings is checked by a full one when the server is quiet, and agrees", async ({ request }) => {
+    const lintCheck = async () => (await (await request.get("/status")).json()).lintCheck as { checked: number; mismatches: number };
+    const before = await lintCheck();
+    // a composition edit: the sequence-reading rules' findings are kept (cli/fst-serve.ts verifyReusedLint)
+    await cutFirstFreeFiller(request);
+    await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
+    await expect.poll(async () => (await lintCheck()).checked, { timeout: SETTLE }).toBeGreaterThan(before.checked);
+    expect((await lintCheck()).mismatches).toBe(before.mismatches);
+  });
+
   test("undo then redo re-applies the edit", async ({ request }) => {
     await redactFirstLoudCut(request);
     await expect.poll(() => loudCuts(request), { timeout: SETTLE }).toBe(1);

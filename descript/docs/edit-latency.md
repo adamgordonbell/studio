@@ -132,3 +132,56 @@ round-trips, every millisecond of that delay was a window in which ⌘Z was slow
 (⌘Z itself) record without waiting for a relint, so consecutive presses stay on the fast path;
 a forward edit's row still waits on the resolved-diff relint, so the first ⌘Z after an edit can
 still round-trip — that is the remaining gap, and it costs exactly what it costs today.
+
+## Relint after an edit: reuse, checked (2026-12-21)
+
+Every edit relints the whole scope. On a two-hour episode (draft7: 600 clips, 2 tracks, twins) that
+was ~0.87 s of energy re-derivation plus ~7.9 s of rules, whatever the edit. Two changes:
+
+**Exact speedups (same rows, by construction).** Percentiles by selection instead of a full sort
+(`lib/audio/order-stat.ts`; the track snap threshold is also memoised per envelope, and `.rms`
+envelopes are memoised by file stat), and binary-searched span lookups over sorted word/tile lists
+(`lib/span-index.ts`) in the spread planner and tau-cut-sound. Energy per edit 0.87 s → ~0.04 s; a
+full relint 7.9 s → ~3.9 s.
+
+**Reuse (`lib/lint/reuse.ts`).** The server holds one `LintReuse` per open project. A rule that
+declares what it reads (`docReads` on the rule, lib/lint/types.ts) keeps its result against a hash
+of the WHOLE of that input — there is no span-scoped or partial rerun:
+
+- `"sequences"`: the document without its compositions (sequences, tracks, transcripts, media refs).
+  A composition edit can't change these rows. seq-stored-vs-rebuilt, tau-tight-seam,
+  seq-solo-word-dropped, track-sync, seq-alignment-source-schema, seq-text-unpairable,
+  track-duration-drift, alignment-word-overlong, alignment-suspect-gap.
+- `"per-composition"`: that, plus each composition on its own; the rule is run on a view holding
+  only the compositions whose hash changed. tau-silence, tau-cut-sound, tau-suspect-seam,
+  tau-crosstalk, tau-continuer.
+- No declaration: rerun every time (the default). tau-filler and tau-text-drift keep their
+  composition-free part in a `staged` step keyed like a "sequences" rule.
+
+Everything else a rule reads — scope, track and mix envelopes, label files, draft/transcript
+pairing — is in a context key; a change to any of it is a miss. The last four results per rule
+(by context and base) and a few old composition versions are kept, so an undo lands on findings
+already computed. Not used for a split (twin)
+plan.
+
+**Checked.** A relint that kept anything is served at once; when the server is quiet a full relint
+of the same head runs in the background (cli/fst-serve.ts `verifyReusedLint`). If it differs, the
+panel gets the full rows (new lintGen), the reuse store is dropped, and the mismatch is logged
+(`✖✖ LINT REUSE MISMATCH … in <rules>`) and counted in `/status` → `lintCheck`. A nonzero
+`mismatches` means a declaration is wrong. The `⏱ lint` line shows what was kept.
+
+Measured on that episode, per edit (energy + rules, rows byte-identical to a full relint at every
+step of a 14-edit chain):
+
+| edit | before | after |
+|---|---|---|
+| comp trim / cut / clip removal / comp silence trim | 8.8 s | ~1.3 s |
+| undo back to a head linted in the last four relints (either kind) | 8.8 s | ~0.75 s |
+| track redact / redact batch / spread | 8.8 s | ~4.1 s (no reuse: the sequences changed) |
+
+Track edits gain only the exact speedups: what remains there is tau-crosstalk's scan of the
+whole-sequence composition (~1.2 s) and seq-stored-vs-rebuilt (~1.1 s: a clone and an unscoped
+resolve of the document, then a rebuild per sequence). Hashing the keys is ~150 ms per relint.
+Tests: `test/lint-reuse.test.ts` (exact tier: a seeded edit run on the ui-edit fixture, reuse vs
+full after every step; declarations; label/audio changes drop what was kept) and the `/status`
+check in `test/fst-server-api.spec.ts`.

@@ -49,7 +49,7 @@ import type { EnergyMap } from "../lib/audio/audio-energy.js";
 import type { TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { seqWindowSlices } from "../lib/resolve-formatted-words.js";
 import { resolve } from "../lib/coordinate-clock.js";
-import { liveRules, runLintYielding } from "../lib/lint/index.js";
+import { liveRules, runLintYielding, LintReuse } from "../lib/lint/index.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import type { Issue } from "../lib/lint/types.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
@@ -424,6 +424,10 @@ interface Loaded {
   // invalidates the cache, the edit chain's tail and the client's /lint both call
   // ensureLint — share one run instead of doubling the ~1s rule pass.
   lintInflight: Promise<Issue[]> | null;
+  // What the last relints found, kept per rule against exactly what each rule reads (the
+  // sequences, each composition): a relint after an edit reruns only the rules — and for the
+  // per-composition ones, only the compositions — the edit changed (lib/lint/reuse.ts).
+  lintReuse: LintReuse;
   // Load-time alarms surfaced to the UI (banner) as well as the console. Currently
   // server-merge warnings: a divergent app branch folded onto the sequence may have
   // desynced the tracks (this morning's incident) — the banner points at track-sync.
@@ -602,6 +606,7 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
     trackEnergy: null,
     energyInflight: null,
     lintInflight: null,
+    lintReuse: new LintReuse(),
     warnings,
     twins,
     scope: opened.scope,
@@ -683,6 +688,58 @@ async function ensureEnergy(L: Loaded, project: ResolvedProject = L.project, doc
 let LINT_CACHE_ON = false;
 const LINT_CODE_STAMP = codeStamp(["lib", "cli"].map((d) => path.join(path.dirname(fileURLToPath(import.meta.url)), "..", d)));
 
+/** The background check on reused relints (verifyReusedLint): counts for /status. */
+const lintCheck = { checked: 0, mismatches: 0, superseded: 0, lastMismatch: null as null | { at: number; projectId: string; rules: string[] } };
+
+/** How long the server must have been quiet (no lint running) before the check starts. */
+const LINT_CHECK_DELAY_MS = 1500;
+
+/**
+ * The safety net under lint reuse. A relint that kept anything from an earlier one is served at
+ * once; then, when the server is quiet, the same document is linted again from scratch. Equal →
+ * counted and done. Different → a rule's `docReads` (or a `staged` part) is wrong: the panel gets
+ * the full result (a new lintGen, lint-ready), the reuse store is dropped, and the mismatch is
+ * logged loudly and counted in /status — a wrong declaration shows itself instead of hiding.
+ * A newer edit or re-scope ends the check (counted as superseded): the next relint gets its own.
+ */
+function verifyReusedLint(L: Loaded, doc: DescriptDocument, proj: ResolvedProject, served: string, supplied: Parameters<typeof runLintYielding>[2], cacheKey: string | null): void {
+  const gen = L.scopeGen;
+  const current = () => L.rawDoc === doc && L.scopeGen === gen;
+  setTimeout(() => {
+    void (async () => {
+      while (L.lintInflight) await L.lintInflight.catch(() => {}); // after any relint in flight
+      if (!current()) {
+        lintCheck.superseded++;
+        return;
+      }
+      const full = await runLintYielding(doc, liveRules, supplied, { stop: () => !current() });
+      if (full.stopped || !current()) {
+        lintCheck.superseded++;
+        return;
+      }
+      lintCheck.checked++;
+      if (JSON.stringify([...full.issuesByRule]) === served) return;
+      const servedByRule = new Map(JSON.parse(served) as [string, unknown][]);
+      const rules = [...full.issuesByRule].filter(([n, xs]) => JSON.stringify(xs) !== JSON.stringify(servedByRule.get(n) ?? [])).map(([n]) => n);
+      lintCheck.mismatches++;
+      lintCheck.lastMismatch = { at: Date.now(), projectId: L.projectId, rules };
+      console.error(`   ✖✖ LINT REUSE MISMATCH (${L.projectId.slice(0, 8)}): the reused relint differed from a full one in ${rules.join(", ")} — showing the full result; a docReads declaration or staged part is wrong (lib/lint/reuse.ts)`);
+      L.lintReuse.clear();
+      const all: Issue[] = [];
+      for (const arr of full.issuesByRule.values()) all.push(...arr);
+      const clocks = sceneClocks(proj);
+      for (const i of all) {
+        stampRaw(i.data, clocks);
+        stampSeq(i.data, clocks);
+      }
+      if (cacheKey) writeLintCache(L.projectId, cacheKey, all); // the on-disk copy took the reused rows
+      L.lintIssues = all;
+      L.lintGen++;
+      sseBroadcast("lint-ready", { seq: L.seq, lintGen: L.lintGen });
+    })().catch((e) => console.error(`   lint check failed: ${(e as Error).message}`));
+  }, LINT_CHECK_DELAY_MS);
+}
+
 async function ensureLint(L: Loaded): Promise<Issue[]> {
   if (L.lintIssues) return L.lintIssues;
   if (L.lintInflight) return L.lintInflight;
@@ -719,6 +776,7 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
       }
       return cached;
     }
+    const tEnergy0 = Date.now();
     const mix = await ensureEnergy(L, projAtStart, docAtStart);
     if (!mix) throw new Error("energy decode failed");
     // trackEnergy can be missing here (the shared decode was for a superseded doc) —
@@ -730,7 +788,10 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
       if (L.rawDoc === docAtStart && L.scopeGen === genAtStart) L.trackEnergy = tracks;
     }
     const tRules0 = Date.now();
-    const result = await runLintYielding(docAtStart, liveRules, { mix, tracks, labelsDir: labelsDirOf(L.projectId), projectId: L.projectId, scope: projAtStart.scope });
+    const supplied = { mix, tracks, labelsDir: labelsDirOf(L.projectId), projectId: L.projectId, scope: projAtStart.scope };
+    const result = await runLintYielding(docAtStart, liveRules, supplied, { reuse: L.lintReuse });
+    // anything kept from an earlier relint → a full one checks it when the server is quiet
+    const reused = result.reuse && result.reuse.rules + result.reuse.comps > 0 ? JSON.stringify([...result.issuesByRule]) : null;
     if (result.skipped.size) console.log(`   lint: not run — ${[...result.skipped].map(([n, l]) => `${n} (no ${l.join(", ")})`).join(", ")}`);
     // Where a relint's time goes (docs/edit-latency.md). `rules` is the wall clock across
     // the yielding pass; `in-rules` is the sum inside rule.check — the gap is what the
@@ -738,7 +799,9 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
     {
       const wall = Date.now() - tRules0;
       const slow = [...(result.msByRule ?? [])].filter(([, ms]) => ms >= 100).sort((a, b) => b[1] - a[1]).map(([n, ms]) => `${n} ${Math.round(ms)}`);
-      console.log(`   ⏱ lint: trackEnergy ${tRules0 - tLint0}ms · rules ${wall}ms (in-rules ${Math.round(result.ruleMs ?? 0)}ms)${slow.length ? " · slow: " + slow.join(", ") : ""}`);
+      const r = result.reuse;
+      const kept = r ? ` · kept ${r.rules} rule(s) whole, ${r.comps} composition slice(s), re-ran ${r.rerunComps} (keys ${Math.round(r.keyMs)}ms)` : "";
+      console.log(`   ⏱ lint: energy ${tLint0 - tEnergy0}ms · trackEnergy ${tRules0 - tLint0}ms · rules ${wall}ms (in-rules ${Math.round(result.ruleMs ?? 0)}ms)${kept}${slow.length ? " · slow: " + slow.join(", ") : ""}`);
     }
     const all: Issue[] = [];
     for (const arr of result.issuesByRule.values()) all.push(...arr);
@@ -758,6 +821,7 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
       // result for a head that already moved on). seq names the head this lint describes.
       L.lintGen++;
       sseBroadcast("lint-ready", { seq: L.seq, lintGen: L.lintGen });
+      if (reused) verifyReusedLint(L, docAtStart, projAtStart, reused, supplied, cacheKey);
     }
     return all;
   })().finally(() => { if (L.lintInflight === run) L.lintInflight = null; }); // a re-scope may have started another
@@ -2401,6 +2465,7 @@ async function main(): Promise<void> {
               idleMs: Date.now() - lastActivity,
               sseClients: sseClients.size,
               recentActivity: recentActivity.filter((r) => r !== null).sort((a, b) => a.at - b.at),
+              lintCheck,
             });
         } else if (url.pathname === "/activity") {
           // Interaction heartbeat from the client (throttled to one per ~30s while a

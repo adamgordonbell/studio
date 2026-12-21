@@ -2438,7 +2438,12 @@ async function main(): Promise<void> {
             if (dc) await ensureCompSourced(cur, dc);
           }
           // `scope` (over twins only): the client resolves the doc within it, as this server does.
-          sendJson("/doc", { seq: cur.seq, hash: headHash(cur), doc: cur.rawDoc, ...(cur.scope ? { scope: cur.scope } : {}), ...(cur.scopeProblem ? { scopeProblem: cur.scopeProblem } : {}), ...(cur.twins ? { notices: bannerNotices(cur), returnGate: cur.returnGate ?? null } : {}) });
+          // `have` = the hash of the copy the browser's doc cache holds (client/doc-cache.ts).
+          // When it is the head's hash, the doc is left out: that copy IS the head, and skipping
+          // the stringify + gzip of a 15 MB doc is most of what a new tab waits on.
+          const hash = headHash(cur);
+          const current = query("/doc", "have") === hash;
+          sendJson("/doc", { seq: cur.seq, hash, ...(current ? {} : { doc: cur.rawDoc }), projectId: cur.projectId, ...(cur.scope ? { scope: cur.scope } : {}), ...(cur.scopeProblem ? { scopeProblem: cur.scopeProblem } : {}), ...(cur.twins ? { notices: bannerNotices(cur), returnGate: cur.returnGate ?? null } : {}) });
         } else if (url.pathname === "/events") {
           // SSE sync channel. Must NOT go through send() (which ends the response) — this
           // socket stays open. EventSource auto-reconnects; hello re-baselines on connect.

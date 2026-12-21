@@ -69,19 +69,51 @@ import { createEditsController } from "./edits-controller.js";
 // The composition-by-name matcher is shared with fst-serve (server) — one copy in lib/pick-comp.ts.
 import { pickCompByName } from "../lib/pick-comp.js";
 import { A } from "./dom.js";
+import { bootMark } from "./util.js";
+import { readCachedDoc, writeCachedDoc, touchCachedDoc, whenIdle, docCacheStats, UNREADABLE } from "./doc-cache.js";
 import { u } from "./mount.js";
 import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
-import type { ResolvedComposition } from "../lib/types.js";
+import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
 // GET /doc (whole doc + seq + hash, gzip auto-gunzipped), resolveProject, stash into the
 // store's doc plane. `?comp=` makes the server source that comp's standalone refs (A7/R1) so
-// /peaks//audio//audition work. Returns the raw payload for callers that want seq/hash.
-function loadDoc(): Promise<RouteResponse<"/doc">> {
-  return apiGet("/doc", { comp: V.comp })
+// /peaks//audio//audition work. Returns the payload (doc always filled) for callers that want
+// seq/hash. The browser doc cache (client/doc-cache.ts) rides along: the cached copy's hash goes
+// up as `have`, and when the server answers "that is my head" the doc comes from IndexedDB
+// instead of the wire. seq/hash always come from the server, never from the cache.
+/** `from`: where the bytes came from; `rewrite`: the cache vouched for bytes it could not read. */
+type DocReply = RouteResponse<"/doc"> & { doc: DescriptDocument; from: "network" | "cache"; rewrite?: boolean };
+function fetchDoc(): Promise<DocReply> {
+  const pid=curProjectId, cached=readCachedDoc(pid);
+  const full=(rewrite?: boolean): Promise<DocReply> => apiGet("/doc", { comp: V.comp }).then((dd) => {
+    if (!dd.doc) throw new Error("/doc sent no document");
+    return { ...dd, doc: dd.doc, from: "network", rewrite };
+  });
+  return cached.hash.then((have) => {
+    if (!have) { docCacheStats.source = "network"; docCacheStats.reason = "no cached copy"; return full(); }
+    return apiGet("/doc", { comp: V.comp, have }).then(async (dd): Promise<DocReply> => {
+      if (dd.doc) { docCacheStats.source = "network"; docCacheStats.reason = "server head moved past the cached copy"; return { ...dd, doc: dd.doc, from: "network" }; }
+      const text = await cached.text();
+      let doc: DescriptDocument | null = null;
+      try { if (text !== null) doc = JSON.parse(text) as DescriptDocument; } catch { doc = null; }
+      // The server vouched for the hash but the bytes are gone (evicted, or torn by another
+      // tab's write between the two reads): ask again, plainly.
+      if (!doc) { docCacheStats.source = "network"; docCacheStats.reason = UNREADABLE; return full(true); }
+      docCacheStats.source = "cache"; docCacheStats.reason = undefined;
+      void touchCachedDoc(dd.projectId ?? pid);
+      return { ...dd, doc, from: "cache" };
+    });
+  });
+}
+function loadDoc(): Promise<DocReply> {
+  bootMark("doc-start");
+  return fetchDoc()
     .then((dd) => {
+      bootMark("doc-json");
       // Over sequence twins the server names the sequence this comp plays: resolve within it,
       // as the server does, so the lanes, words and local edits are that twin's alone.
       const rp = resolveProject(dd.doc, dd.scope ? { scope: dd.scope } : undefined);
+      bootMark("doc-resolved");
       // over twins the banner's notices and the return gate are the open sequence's own
       if (dd.notices !== undefined) { renderWarnings(shownWarnings, dd.notices); blockOnReturnGate(dd.returnGate ?? null); }
       store.update("doc", (s) => {
@@ -95,6 +127,14 @@ function loadDoc(): Promise<RouteResponse<"/doc">> {
         s.comp = V.comp;
         s.allowWrite = ALLOWWRITE;
       });
+      // A downloaded doc goes into the cache once the tab is idle — only if it is STILL the
+      // doc on screen then (no edit or refresh has replaced it), so the stored bytes always
+      // match the hash they are filed under.
+      if (dd.from === "network") {
+        const doc = dd.doc, hash = dd.hash, pid = dd.projectId ?? curProjectId, rewrite = dd.rewrite === true;
+        whenIdle(() => { void writeCachedDoc(pid, hash, doc,
+          () => store.state.doc.raw === doc && store.state.doc.hash === hash && !store.state.sync.pending, { rewrite }); });
+      }
       return dd;
     });
 }
@@ -433,7 +473,7 @@ function loadSegs(quiet?: boolean){
     A("#hdr").textContent=V.projName+" \u00b7 "+d.comp;
     const kept=V.segs.filter(s=>s.type==="kept").length, cuts=V.segs.filter(s=>s.type==="visible-cut").length;
     A("#stat").textContent=" \u00b7 "+kept+" kept / "+cuts+" visible-cut / "+V.segs.length+" segs";
-    relayout(); drawSrc(); clearBusy();
+    relayout(); drawSrc(); clearBusy(); bootMark("first-draw");
     // Row list truth WITHOUT waiting for the server relint (~1.4s): re-render now from
     // the previous LINT minus the rows just applied (pendingCleared — we know they're
     // gone). Stale rows' compTimes can be off by the cut length until /lint lands.
@@ -629,6 +669,7 @@ const edits = createEditsController({
 const { editMsg, setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow } = edits;
 // __optimisticStats stays exposed FROM main.ts (frozen hook shape) off the controller's stats object.
 try{ window.__optimisticStats=edits.optimisticStats; }catch(_){}
+try{ window.__docCache=docCacheStats; }catch(_){}
 // The fold lane is a real widget now (the last canvas): it owns the fold geometry/layout/
 // camera, the tile pipeline, the painter + label family, zoom, nav, the trim edge-drag, the marquee,
 // and the #fold event handlers. main.ts keeps hoisted FORWARDERS (below, near drawSrc) so every

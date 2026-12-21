@@ -143,4 +143,25 @@ test.describe("FST write path — API only", () => {
     expect((await request.post("/redo", { data: {} })).ok(), "/redo re-applies the undone edit").toBeTruthy();
     await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
   });
+
+  // The browser doc cache's validation (client/doc-cache.ts): `have` = the hash of a copy the
+  // tab already holds. Only the head's exact hash drops the doc; anything else gets the doc, and
+  // after an edit the old hash no longer matches.
+  test("/doc?have=: the head's hash leaves the doc out, any other hash gets it", async ({ request }) => {
+    type Doc = { seq: number; hash: string; doc?: unknown; projectId?: string };
+    const get = async (have?: string): Promise<Doc> =>
+      (await (await request.get(`/doc?comp=${COMP}` + (have ? `&have=${have}` : ""))).json()) as Doc;
+    const full = await get();
+    expect(full.doc, "no have: the doc").toBeTruthy();
+    expect(full.projectId).toBe("offline-fixture");
+    const same = await get(full.hash);
+    expect(same.doc, "have = head: no doc").toBeUndefined();
+    expect([same.seq, same.hash]).toEqual([full.seq, full.hash]);
+    expect((await get("0".repeat(40))).doc, "have = something else: the doc").toBeTruthy();
+    await cutFirstFreeFiller(request);
+    await expect.poll(async () => (await get()).hash, { timeout: SETTLE }).not.toBe(full.hash);
+    const moved = await get(full.hash);
+    expect(moved.doc, "have = the pre-edit hash: the new doc").toBeTruthy();
+    expect(moved.hash).not.toBe(full.hash);
+  });
 });

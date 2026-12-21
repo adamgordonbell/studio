@@ -463,8 +463,11 @@ interface TileQuery {
 export interface Routes {
   /** `scope`, `scopeProblem`: over sequence twins only (lib/sequence-twins.ts) — the sequence the
    *  requested comp plays, which the client resolves the doc within, or why the comp can't tell;
-   *  `notices` and `returnGate` as that sequence has them (the return gate is per sequence). */
-  "/doc": { method: "GET"; query: { comp?: string }; response: { seq: number; hash: string; doc: DescriptDocument; scope?: SequenceScope; scopeProblem?: string; notices?: BannerNote[]; returnGate?: ReturnGateBlock | null } };
+   *  `notices` and `returnGate` as that sequence has them (the return gate is per sequence).
+   *  `have`: the hash of a copy the browser already holds (client/doc-cache.ts). When it IS the
+   *  head's hash the reply leaves `doc` out — the caller's copy is current, byte for byte;
+   *  otherwise, and whenever `have` is absent, `doc` is the head. `projectId`: whose doc this is. */
+  "/doc": { method: "GET"; query: { comp?: string; have?: string }; response: { seq: number; hash: string; doc?: DescriptDocument; projectId?: string; scope?: SequenceScope; scopeProblem?: string; notices?: BannerNote[]; returnGate?: ReturnGateBlock | null } };
   "/load": { method: "POST"; query: { project: string }; response: LoadResponse };
   "/last-comp": { method: "POST"; query: { comp: string }; response: { ok: true } };
   "/reload": { method: "POST"; response: { project: string; comps: string[]; reloaded: true } };

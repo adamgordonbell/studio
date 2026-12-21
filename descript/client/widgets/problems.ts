@@ -30,7 +30,7 @@
 import { store } from "../store.js";
 import { rowClipSpan, rowTrackSpan, type LintRowLike, type FindingRowLike } from "../store.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
-import { fmt, fmtWhen } from "../util.js";
+import { fmt, fmtWhen, bootMark } from "../util.js";
 import { A } from "../dom.js";
 import { u } from "../mount.js";
 import type { CompT } from "../time.js";
@@ -258,6 +258,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       PR.pendingCleared.clear();   // fresh lint is authoritative — cleared rows come back resolved (or open, if the edit failed)
       PR.recheck=false;            // …and it is what an undo was waiting on: rows are truth again
       buildChips(); renderProbs();   // count shown in the panel title (#probtitle)
+      bootMark("lint");
     }).catch(()=>{});
   }
   function seg(cls: string, items: { on: boolean; html: string; tip: string; id?: string; click: ()=>void }[]){

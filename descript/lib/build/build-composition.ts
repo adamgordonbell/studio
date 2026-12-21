@@ -33,6 +33,7 @@ import {
   makeGapOccupancy,
   preferImmediateRetake,
 } from "./match-quote.js";
+import { preferContiguousPieces } from "./contiguous-take.js";
 import {
   locateOne,
   locateOneWithTrace,
@@ -1758,6 +1759,30 @@ export async function locateSegments(
         `   [BRIDGE] ${formatTime(r.startTime)}-${formatTime(r.endTime)} ${rep.speaker}: ` +
         `"${seg.text.substring(0, 60)}" (dominated fragment ${frag}, gap kept)`,
       );
+    }
+  }
+
+  // ── Stage 2b⅞: Contiguous take for ellipsis pieces ──
+  // A short `... `-split piece can land on an earlier instance of its words while the speaker
+  // says it and the next piece in one run (contiguous-take.ts).
+  for (const mv of preferContiguousPieces(matchSegments, {
+    matchOf: (seg) => segmentMatches.get(seg)?.match,
+    corpusOf: (seg) => {
+      const info = isQuote(seg) ? speakerMapping.get(seg.speaker!.toLowerCase()) : undefined;
+      return info ? lookupSpeakerAlignment(info) : undefined;
+    },
+    gapOccupied,
+  })) {
+    const mi = segmentMatches.get(mv.seg)!;
+    console.log(
+      `   [CONTIG] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker}: "${mv.seg.text.substring(0, 60)}" ` +
+        `(said right before the next piece; was ${formatTime(mv.from.startTime)}-${formatTime(mv.from.endTime)})`,
+    );
+    mi.match = mv.to;
+    const rep = reportBySeg.get(mv.seg);
+    if (rep) {
+      rep.startTime = mv.to.startTime;
+      rep.endTime = mv.to.endTime;
     }
   }
 

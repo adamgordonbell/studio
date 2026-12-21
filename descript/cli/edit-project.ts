@@ -968,7 +968,10 @@ async function main(): Promise<void> {
   // recorded before the save and whether or not anything else changed. Identity matches
   // what FST's own /ignore records: source span + raw-clock spans against the loaded doc.
   if (!dryRun && keeps.length > 0) {
-    for (const k of keeps) addIgnore(projectId, { ...k, raw: rawForFinding(loadedProject, k.rule, k.s0, k.s1), comp: namedOptions.compositionName as string | undefined });
+    // within the chosen sequence: over two sequences of the same recordings a track name is two
+    // tracks, and reading clocks on the whole project refuses (after the plan, before the save)
+    const loaded = scopedProject(loadedProject, scope);
+    for (const k of keeps) addIgnore(projectId, { ...k, raw: rawForFinding(loaded, k.rule, k.s0, k.s1), comp: namedOptions.compositionName as string | undefined });
     console.log(`   Dismissed ${keeps.length} harmless sliver(s) in FST.`);
   }
 

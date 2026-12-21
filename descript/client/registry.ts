@@ -103,12 +103,11 @@ export interface PreviewABArg { td: HTMLElement; tr: HTMLElement; i: LintRowLike
 // The id→arg contract. `void` = a no-arg command (the handler takes no param). Every registered
 // id and every exec() call site is checked against this map.
 export interface CommandArgs {
-  "edit.redact": LintRowLike;
   "edit.trim": TrimArg;
   "edit.redactTrack": RedactTrackArg;
   "edit.restoreTrack": RestoreTrackArg;
   "edit.spread": SpreadArg;
-  "edit.bleedSpread": LintRowLike;
+  "edit.spreadOut": LintRowLike;
   "edit.merge": MergeArg;
   "edit.removeClip": RemoveClipArg | undefined;
   "edit.removeSliver": RemoveSliverArg;

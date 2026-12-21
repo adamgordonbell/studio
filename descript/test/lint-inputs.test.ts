@@ -5,7 +5,7 @@
 import { describe, it, expect } from "vitest";
 import { allRules, runLint, runRule, isDocOnly, anyRuleReads } from "../lib/lint/index.js";
 import { lintInputs, missingLayers } from "../lib/lint/inputs.js";
-import { tauEnergyCutRule } from "../lib/lint/rules/tau-energy-cut.js";
+import { tauCutSoundRule } from "../lib/lint/rules/tau-cut-sound.js";
 import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import type { DescriptDocument } from "../lib/types.js";
 
@@ -25,12 +25,12 @@ describe("lint inputs", () => {
   });
 
   it("the runner reports a rule it could not run, instead of an unexplained empty result", () => {
-    const res = runLint(EMPTY, [tauEnergyCutRule, tauOverhangRule]);
-    expect(res.skipped.get("tau-energy-cut")).toEqual(["tracks"]);
-    expect(res.issuesByRule.get("tau-energy-cut")).toEqual([]);
+    const res = runLint(EMPTY, [tauCutSoundRule, tauOverhangRule]);
+    expect(res.skipped.get("tau-cut-sound")).toEqual(["tracks"]);
+    expect(res.issuesByRule.get("tau-cut-sound")).toEqual([]);
     // tau-overhang only WANTS audio: it runs without it
     expect(res.skipped.has("tau-overhang")).toBe(false);
-    expect(runRule(tauEnergyCutRule, EMPTY)).toEqual([]);
+    expect(runRule(tauCutSoundRule, EMPTY)).toEqual([]);
   });
 
   it("every rule that needs a source layer is not doc-only, and the audio lookups agree", () => {
@@ -39,7 +39,7 @@ describe("lint inputs", () => {
       if (src) expect(isDocOnly(r), r.name).toBe(false);
     }
     expect(anyRuleReads("tracks")).toBe(true);
-    expect(anyRuleReads("mix", [tauEnergyCutRule])).toBe(false);
+    expect(anyRuleReads("mix", [tauCutSoundRule])).toBe(false);
     expect(anyRuleReads("mix", [tauOverhangRule])).toBe(true);
   });
 });

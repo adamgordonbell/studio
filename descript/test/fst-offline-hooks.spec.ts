@@ -62,9 +62,9 @@ test.describe("FST under backend failures (offline injection)", () => {
     const rows = (await (await request.get(`/lint?comp=${COMP}`)).json()).issues as {
       rule: string; redact?: boolean; category?: string; speaker?: string; srcStart?: number; srcEnd?: number;
       seqStart?: number; seqEnd?: number; tauId?: string; refId?: string; resolved?: boolean }[];
-    // a loud cut's word to redact: the fixture has no redact-other row since tau-energy-cut stopped
-    // offering one for a word the sequence carries as its speaker's (fst-server-api.spec.ts)
-    const loudCut = (r: { resolved?: boolean; rule: string }) => !r.resolved && r.rule === "tau-energy-cut";
+    // a cut through a sound to redact over: the fixture has no mute row (each of its two cuts has a
+    // spread on offer instead, fst-server-api.spec.ts), so the redact is over the row's own span
+    const loudCut = (r: { resolved?: boolean; rule: string }) => !r.resolved && r.rule === "tau-cut-sound";
     const bleed = rows.find(loudCut)!;
     const filler = rows.find((i) => !i.resolved && i.rule === "tau-filler" && i.category === "free")!;
     const t0 = Date.now();

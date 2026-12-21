@@ -35,6 +35,8 @@ export interface LintRow {
   redact?: boolean;
   speaker?: string;
   text?: string;
+  /** tau-cut-sound: the mute on offer (track time on its speaker's track) */
+  mutes?: { speaker: string; s0: number; s1: number }[];
 }
 
 type Kept = Extract<ViewSegment, { type: "kept" }>;

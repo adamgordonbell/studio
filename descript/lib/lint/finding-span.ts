@@ -4,8 +4,8 @@
  * Every spanned finding files `srcStart`/`srcEnd` in its Issue.data. Those two numbers are
  * NOT on one clock across the rules (docs/coordinate-system.md):
  *
- *   - "track": one speaker's own recording (tau-filler's label cut span, tau-energy-cut's
- *     bleeding word). Never moves with edits; `speaker` says whose track.
+ *   - "track": one speaker's own recording (tau-filler's label cut span, tau-cut-sound's
+ *     sliced instant). Never moves with edits; `speaker` says whose track.
  *   - "seq":   the clock of the media ref the clip cites — sequence time for a clip on the
  *     combined sequence, which is every clip in an ordinary project. Shifts for everything
  *     after an inserted spacer.
@@ -36,7 +36,11 @@ export type NoSpan = { srcStart?: never; srcEnd?: never; spanClock?: never };
  *  rows that carry no `spanClock`: every ignore and resolved-log entry (they store only
  *  rule + span) and anything recorded before the field existed. test/finding-span-clock
  *  holds each rule's emitted `spanClock` to it. */
-const TRACK_SPAN_RULES: ReadonlySet<RuleName> = new Set<RuleName>(["tau-filler", "tau-energy-cut", "tau-cut-sound"]);
+const TRACK_SPAN_RULES: ReadonlySet<RuleName> = new Set<RuleName>([
+  "tau-filler",
+  "tau-cut-sound",
+  "tau-energy-cut", // retired; its stored ignores and resolved rows hold the bleeding word's span on its track
+]);
 
 /** The clock a rule files its span on. */
 export const spanClockOfRule = (rule: RuleName): SpanClock => (TRACK_SPAN_RULES.has(rule) ? "track" : "seq");

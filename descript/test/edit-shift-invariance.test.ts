@@ -46,7 +46,13 @@ vi.mock("../lib/doc-helpers.js", async (orig) => ({
   ...(await orig<typeof import("../lib/doc-helpers.js")>()),
   resolveProject: () => PROJECT,
 }));
-const { tauEnergyCutRule } = await import("../lib/lint/rules/tau-energy-cut.js");
+// …and offers a mute only where no spread fits: here none does (the spread case below runs the
+// real planner through computeSpreadEdits, which this does not replace).
+vi.mock("../lib/spread-edits.js", async (orig) => {
+  const real = await orig<typeof import("../lib/spread-edits.js")>();
+  return { ...real, spreadPlanner: () => ({ plan: () => { throw new real.SpreadRefusal("no spread in this fixture"); }, ctx: () => { throw new Error("unused"); } }) };
+});
+const { tauCutSoundRule } = await import("../lib/lint/rules/tau-cut-sound.js");
 const { selectBleedTargets } = await import("../lib/redact-bleeds-edits.js");
 const { trackWords } = await import("../lib/audio/resolve-energy.js");
 const { computeSpreadEdits } = await import("../lib/spread-edits.js");
@@ -384,8 +390,8 @@ describe("batch steps take the same audio however the clocks are laid out", () =
 
   describe("redact-bleeds (the lint row → the silence)", () => {
     const HZ = 100;
-    // the composition keeps 8–12, 14–18, 20–24, 26–30. xa is cut cleanly at every face;
-    // xb says one word straight across the cut at 18.
+    // the composition keeps 8–12, 14–18, 20–24, 26–30, one word of xa's each. xa is cut cleanly
+    // at every face; xb says one word straight across the cut at 18.
     const CLIPS: [number, number][] = [[8, 12], [14, 18], [20, 24], [26, 30]];
     const LOUD: Record<"xa" | "xb", [number, number][]> = { xa: [[8.05, 11.95], [14.05, 17.95], [20.05, 23.95], [26.05, 29.95]], xb: [[17.5, 18.4]] };
     const energyOf = (L: Layout, who: "xa" | "xb") => {
@@ -394,10 +400,24 @@ describe("batch steps take the same audio however the clocks are laid out", () =
       for (const [a, b] of LOUD[who]) for (let i = Math.round((a + lead) * HZ); i < Math.round((b + lead) * HZ); i++) rms[i] = 0.3;
       return { speakerId: who, name: asTrackName(who), rms, hz: HZ, threshold: 0.01, words: trackWords(LOUD[who].map(([t, e]) => ({ t: t + lead, e: e + lead, w: who }))) };
     };
+    const WORDS: Record<"xa" | "xb", string[]> = { xa: ["one", "two", "three", "four"], xb: ["well"] };
+    /** The word tiles, on each track's own clock. */
+    const tilesDir = (L: Layout) => {
+      const dir = path.join(tmp, `bleed-${L.name}`);
+      fs.mkdirSync(dir, { recursive: true });
+      for (const who of ["xa", "xb"] as const) {
+        const labels = LOUD[who].map(([t, e], k) =>
+          trackLabel({ kind: "word", w: WORDS[who][k], start: trackOf(L, who, t), end: trackOf(L, who, e), startKind: "silence", endKind: "silence", startDb: 0, endDb: 0, sttOk: true }),
+        );
+        fs.writeFileSync(path.join(dir, `${who}.labels.json`), JSON.stringify({ labels }));
+      }
+      return dir;
+    };
     const run = (L: Layout) => {
       const p = build(L, CLIPS);
+      p.compositions[0].taus.forEach((t, k) => (t.text = { string: WORDS.xa[k] } as Tau["text"]));
       PROJECT = p;
-      const issues = runRule(tauEnergyCutRule, p.doc, { tracks: [energyOf(L, "xa"), energyOf(L, "xb")] });
+      const issues = runRule(tauCutSoundRule, p.doc, { tracks: [energyOf(L, "xa"), energyOf(L, "xb")], labelsDir: tilesDir(L) });
       const { targets } = selectBleedTargets(issues, [], "c");
       const { edits } = buildTrackRedactBatchEdits(p, targets.map((t) => ({ speaker: t.speaker, s0: t.s0, s1: t.s1 })));
       return { who: targets.map((t) => t.speaker), after: after(L, p, edits), before: after(L, p, []) };

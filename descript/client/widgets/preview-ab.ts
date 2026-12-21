@@ -54,7 +54,7 @@ export interface PreviewDeps {
   audition: (s0: number, s1: number, ref?: string) => void;
   /** does this op invalidate the peak tiles (main.ts opInvalidatesPeaks) — for the recheck hint */
   opInvalidatesPeaks: (op: unknown) => boolean;
-  /** loud-cut-with-redact classifier (widgets/problems.ts isRedact) */
+  /** cut-sound-with-a-mute classifier (widgets/problems.ts isRedact) */
   isRedact: (i: LintRowLike) => boolean;
   /** stable per-finding identity key, used as the buffer-cache site id (widgets/problems.ts probKey) */
   probKey: (i: LintRowLike) => string;
@@ -119,7 +119,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
   // The A/B variants for a row: [0]=no-op, then one redact per target speaker.
   function pvVariants(i: LintRowLike){
     const out: PvVariant[]=[{label:"no redact",spans:[]}];
-    for(const r of rowRedactsOnSeq(i, isRedact(i))) out.push({label:"redact "+r.speaker,spans:[r]});
+    for(const r of rowRedactsOnSeq(i)) out.push({label:"redact "+r.speaker,spans:[r]});
     return out;
   }
   // Conservative per-region speed gate: Web Audio playbackRate shifts pitch, so a window

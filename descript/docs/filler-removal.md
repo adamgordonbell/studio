@@ -201,7 +201,7 @@ run start).
 | Embedded filler cut | Audible click | Category never surfaced as removable |
 | Filler under the other speaker cut | Their words go with it | `otherTalking` rows are in no cut pool; Silence only |
 | Upgrade dip is actually a soft word onset | Cut takes part of the NEXT word | Outward dip search stops at neighbour word boundaries (v3.1); rescued rows stay reviewable |
-| Batch creates NEW seam problems | One default-pool batch added 2 `tau-energy-cut` + 1 `tau-suspect-seam` findings | Post-apply re-lint runs automatically; new rows land in the problems panel (the "ear queue") |
+| Batch creates NEW seam problems | One default-pool batch added 2 `tau-energy-cut` (since replaced by `tau-cut-sound`) + 1 `tau-suspect-seam` findings | Post-apply re-lint runs automatically; new rows land in the problems panel (the "ear queue") |
 | Comp times shift under you | A 45s batch moved every downstream lint row's timestamp | Rows re-derive on re-lint; finding identity is raw-clock so ignores/resolved survive |
 | Word already edited away | Hit's span no longer inside any kept clip | Skipped + counted in stats (`covered` vs selected) |
 | Regret | — | One undo reverts the whole batch; hard rollback anchor = the `pre-edit` snapshot comp taken before the mechanical passes |

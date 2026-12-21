@@ -1,10 +1,10 @@
 /**
  * Per-track energy in a time window — the primitive shared by the build's
- * edge/notch search and the audio-gate lints (tau-energy-cut, tau-suspect-seam).
+ * edge/notch search and the audio-gate lints (tau-cut-sound, tau-suspect-seam).
  *
  * This math lived in THREE files with identical bodies: `meanEnergy`/`meanDb` in
  * build-composition-edits.ts, `meanDb` in tau-suspect-seam.ts, and `meanDb` in
- * tau-energy-cut.ts, each with its own `dB` scalar. The build's loud-edge slide is
+ * the old tau-energy-cut.ts, each with its own `dB` scalar. The build's loud-edge slide is
  * correct "by construction" only while it measures an edge the SAME way the seam
  * lint that defines the flag does — three independent copies of that measurement
  * is exactly how the two silently drift apart. One definition here keeps them
@@ -44,6 +44,12 @@ export function meanAmp<C extends number = number>(e: EnergyWindow<C>, t0: NoInf
   }
   return n ? Math.sqrt(s / n) : 0;
 }
+
+/** The envelope sample a time falls on. Times reach a lint through clock arithmetic, so the
+ *  same instant comes out a few 1e-13 s apart from one document state to the next (a spread
+ *  upstream is enough); on a half-sample boundary a bare round then picks a different sample
+ *  and a borderline cut flips. Rounding to the microsecond first makes the answer the instant's. */
+export const sampleAt = (t: number, hz: number): number => Math.round(Math.round(t * 1e6) * (hz / 1e6));
 
 /** Mean energy over [t0,t1] in dB — the level the audible-cut lints and the
  *  build's notch search both measure an edge with. */

@@ -415,7 +415,7 @@ export function liveActions(entries: ActionEntry[]): ActionEntry[] {
   //
   // A reverter names ONE target id, but one physical edit can be recorded as SEVERAL rows: the
   // resolved diff writes a row per finding the write cleared, and a single redact routinely
-  // clears two (a `tau-energy-cut` bleed and a `tau-suspect-seam` at the same place), each
+  // clears two (a `tau-cut-sound` mute and a `tau-suspect-seam` at the same place), each
   // carrying the SAME applied lane because there was only ever one silence. Reversing one of
   // them restores that lane, which leaves the siblings live, still advertising ↩ and still
   // counted by `newestUndoable` — so ⌘Z stayed available after an undo and every press refused

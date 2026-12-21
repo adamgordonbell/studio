@@ -226,8 +226,8 @@ describe("lanesForFinding — each lane on its own clock", () => {
   });
 
   it("a composition lane also matches through its track anchor, and narrows the anchor with it", () => {
-    // a track-clock finding (tau-energy-cut on don): no sequence span at all
-    const [sub] = lanesForFinding([compLane], { rule: "tau-energy-cut", speaker: "don", s0: 1000, s1: 1000.4, raw: { [asTrackName("don")]: [asTrack(1000), asTrack(1000.4)] } });
+    // a track-clock finding (tau-cut-sound on don): no sequence span at all
+    const [sub] = lanesForFinding([compLane], { rule: "tau-cut-sound", speaker: "don", s0: 1000, s1: 1000.4, raw: { [asTrackName("don")]: [asTrack(1000), asTrack(1000.4)] } });
     expect(sub.bands).toEqual([[1185, 1185.4]]);
     expect(sub.src?.bands).toEqual([[1000, 1000.4]]);
   });

@@ -157,3 +157,18 @@ describe("ignore + resolved stores with raw identity", () => {
     expect(sameFinding(list[0] as FindingId, list[1] as FindingId), "still one finding for display purposes").toBe(true);
   });
 });
+
+describe("sameFinding — a row stored under the retired tau-energy-cut", () => {
+  // the old row named the sliced word's span on its track; tau-cut-sound names the cut instant ±0.02 s
+  const old = { rule: "tau-energy-cut" as const, speaker: "don", s0: 100.0, s1: 100.4 };
+  const cut = (at: number, speaker = "don") => ({ rule: "tau-cut-sound" as const, speaker, s0: at - 0.02, s1: at + 0.02 });
+  it("is the cut-sound row whose cut is inside that word, on the same track, either way round", () => {
+    expect(sameFinding(old, cut(100.1))).toBe(true);
+    expect(sameFinding(cut(100.38), old)).toBe(true);
+  });
+  it("is not a cut outside the word, on another track, or another rule's row", () => {
+    expect(sameFinding(old, cut(100.6))).toBe(false);
+    expect(sameFinding(old, cut(100.1, "adam"))).toBe(false);
+    expect(sameFinding(old, { ...cut(100.1), rule: "tau-filler" })).toBe(false);
+  });
+});

@@ -47,8 +47,8 @@ test.describe("FST over sequence twins — API only", () => {
     expect(a.scopeProblem).toBeUndefined();
 
     const rowsA = await lint(request, COMP);
-    // the fixture's own list: its two loud cuts, once each, and nothing of the twin's composition
-    expect(rowsA.filter((i) => i.rule === "tau-energy-cut")).toHaveLength(2);
+    // the fixture's own list: its two cuts through a sound, once each, and nothing of the twin's composition
+    expect(rowsA.filter((i) => i.rule === "tau-cut-sound")).toHaveLength(2);
     expect(new Set(rowsA.map((i) => JSON.stringify(i))).size, "no row twice").toBe(rowsA.length);
     expect(rowsA.some((i) => i.compName === TWIN)).toBe(false);
 
@@ -56,7 +56,7 @@ test.describe("FST over sequence twins — API only", () => {
     expect(b.scope).toEqual({ sequenceRefIds: [newRef] });
     const rowsB = await lint(request, TWIN);
     // the twin plays its recordings whole: none of the old sequence's cuts
-    expect(rowsB.filter((i) => i.rule === "tau-energy-cut")).toHaveLength(0);
+    expect(rowsB.filter((i) => i.rule === "tau-cut-sound")).toHaveLength(0);
     expect(rowsB.some((i) => i.compName === COMP || i.compName === `${COMP}-orig`)).toBe(false);
 
     // back again: the same list as the first time
@@ -92,7 +92,7 @@ test.describe("FST over sequence twins — API only", () => {
     const new0 = scenesOf(d0.doc, newRef);
     const raw0 = await peaks(request, `ref=${newRef}&track=0&raw=1`);
 
-    // silence adam's "Yeah" (the fixture's first loud cut) on the twin's track
+    // silence adam's "Yeah" (the fixture's first cut-sound row) on the twin's track
     const r = await request.post("/edit/redact", { data: { speaker: "adam", s0: 5725.294, s1: 5725.393, comp: TWIN } });
     expect(r.ok(), await r.text()).toBeTruthy();
     expect((await editState(request)).avail?.undo).toBe(true);

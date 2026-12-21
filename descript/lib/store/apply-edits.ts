@@ -16,7 +16,7 @@ import { compClipWords } from "../comp-words.js";
 import { applySetSequenceBreaks } from "../sequence-breaks.js";
 import { applySetSequenceWords } from "../sequence-words.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
-import { makeTau, makeTrack, uuid, saveSourceAnchors, reanchorSourceAnchors, restoreComponentOrder, resolveProject, invalidateAlignment } from "../doc-helpers.js";
+import { makeTau, makeTrack, uuid, saveSourceAnchors, reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, resolveProject, invalidateAlignment, type SavedSourceAnchor } from "../doc-helpers.js";
 import { inheritOpenedAs } from "../project-local-id.js";
 
 /** Set for the duration of an `applyEdits(.., { rebuildLater: true })` call: every resolve in
@@ -68,7 +68,7 @@ setAutoFreeze(false);
  *  `plainDoc` — the un-drafted base (share path only). The rebuild reads its ~28k-word
  *  source alignment/energies off this plain twin instead of the immer draft (identical
  *  values, no proxy trap). Omitted on the clone path (the doc is already plain). */
-function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: DescriptDocument, rebuildLater = false, givenBases?: Map<string, PartialRebuildBase | undefined>): ResolvedProject {
+function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: DescriptDocument, rebuildLater = false, givenBases?: Map<string, PartialRebuildBase | undefined>, anchors?: AnchorBatch | "later"): ResolvedProject {
   // Marker/card re-anchoring is a BATCH operation: save every anchor's source
   // position once, before any tau surgery, and re-place them once after the
   // whole list settles. Doing it per-replaceTau (the old behaviour) re-saved
@@ -77,7 +77,13 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
   // the doc, so they survive the re-resolves individual handlers do.
   // rebuildLater: this call is one slice of a caller's batch that touches only track taus —
   // anchors live on composition timelines, which the caller's final (ordinary) call covers.
-  const savedAnchors = rebuildLater ? [] : saveSourceAnchors(resolved);
+  // anchors "later": a slice of a caller's anchor batch (beginAnchorBatch) — no save, no re-place;
+  // an AnchorBatch: the batch's closing call, which re-places the anchors saved before slice one.
+  const savedAnchors = anchors === "later" || (rebuildLater && !anchors)
+    ? []
+    : anchors
+      ? rebindSourceAnchors(resolved, anchors.saved)
+      : saveSourceAnchors(resolved);
 
   // Partial rebuilds diff each sequence's track words against their state before the batch.
   // `givenBases`: a caller that spread one batch over several applyEdits calls (rebuildLater)
@@ -209,6 +215,38 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
 }
 
 /**
+ * An anchor batch — the composition-side twin of `rebuildLater`. A caller that applies one
+ * logical batch of clip edits as several applyEdits calls (each planned on the previous one's
+ * output, like the sliver pass) would otherwise save and re-place every marker/card anchor per
+ * call: a walk pairing every clip's words, most of each call's cost on a long episode, and a
+ * per-slice re-place the single-call form of the same batch never does.
+ *
+ *   const anchors = beginAnchorBatch(project);              // save once, before slice one
+ *   cur = applyEdits(cur, slice, { anchorsLater: true });   // per slice: tau surgery only
+ *   cur = applyEdits(cur, last, { anchorBatch: anchors });  // re-place once (`last` may be [])
+ *
+ * Between those calls anchors are left where they were — some on clips a slice removed — so
+ * the intermediate documents are for planning, not for saving. Slices must not add, remove or
+ * reorder anchor components (markers, cards: setMarkers, sortCompositionComponents, …); the
+ * close finds each saved component again by position and throws if it moved.
+ */
+export interface AnchorBatch { readonly saved: readonly SavedSourceAnchor[] }
+export function beginAnchorBatch(project: ResolvedProject): AnchorBatch {
+  return { saved: saveSourceAnchors(project) };
+}
+
+type ApplyOpts = {
+  share?: boolean;
+  rebuildLater?: boolean;
+  lazyWords?: boolean;
+  rebuildBases?: Map<string, PartialRebuildBase | undefined>;
+  /** A slice of an anchor batch (beginAnchorBatch): skip the anchor save and re-place. */
+  anchorsLater?: boolean;
+  /** The anchor batch's closing call: re-place the anchors it saved, instead of saving now. */
+  anchorBatch?: AnchorBatch;
+};
+
+/**
  * Apply a list of edits to a resolved project, returning a new ResolvedProject.
  * Pure — the input project is never mutated.
  *
@@ -229,8 +267,9 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
 export function applyEdits(
   project: ResolvedProject,
   edits: Edit[],
-  opts?: { share?: boolean; rebuildLater?: boolean; lazyWords?: boolean; rebuildBases?: Map<string, PartialRebuildBase | undefined> },
+  opts?: ApplyOpts,
 ): ResolvedProject {
+  if (opts?.anchorsLater && opts.anchorBatch) throw new Error("applyEdits: anchorsLater and anchorBatch are exclusive");
   workCounters.applyCalls++;
   const prevLazy = LAZY_WORDS;
   const prevScope = SCOPE;
@@ -252,8 +291,9 @@ export function applyEdits(
 function applyEditsInner(
   project: ResolvedProject,
   edits: Edit[],
-  opts?: { share?: boolean; rebuildLater?: boolean; lazyWords?: boolean; rebuildBases?: Map<string, PartialRebuildBase | undefined> },
+  opts?: ApplyOpts,
 ): ResolvedProject {
+  const anchors = opts?.anchorBatch ?? (opts?.anchorsLater ? "later" : undefined);
   if (opts?.share) {
     const editedDoc = produce(project.doc, (draft) => {
       // Mutate through the draft; handlers re-resolve against it as needed. No return
@@ -263,7 +303,7 @@ function applyEditsInner(
       // draft is byte-identical to it here (no splice has run yet), so the ~28k/54k-word
       // pairing skips the immer proxy trap on every alignment read (~0.4s → ~0.1s) while
       // returning an identical resolved project. Safe ONLY because it precedes mutation.
-      applyEditList(resolve(draft as DescriptDocument, { formattedWordsFrom: project.doc }), edits, project.doc, opts.rebuildLater, opts.rebuildBases);
+      applyEditList(resolve(draft as DescriptDocument, { formattedWordsFrom: project.doc }), edits, project.doc, opts.rebuildLater, opts.rebuildBases, anchors);
       ensureCompositionStartCards(draft as DescriptDocument); // Descript card invariant
     });
     return resolve(editedDoc);
@@ -271,7 +311,7 @@ function applyEditsInner(
 
   const doc = structuredClone(project.doc);
   // Re-resolve after clone so pointers are into the clone
-  const resolved = applyEditList(resolve(doc), edits, undefined, opts?.rebuildLater, opts?.rebuildBases);
+  const resolved = applyEditList(resolve(doc), edits, undefined, opts?.rebuildLater, opts?.rebuildBases, anchors);
   ensureCompositionStartCards(resolved.doc); // Descript card invariant
   // Final re-resolve ensures a clean return value regardless of which
   // handlers skipped their own resolveProject call.

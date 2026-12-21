@@ -180,6 +180,11 @@ export interface SavedSourceAnchor {
    *  this number where it was, and would move a composition time. It is only ever compared
    *  with the same sum over the new tau list (placeByMaterialBefore). */
   materialBefore: number;
+  /** Where the component sat when saved — its timeline's owner (a composition or a sequence
+   *  scene, by id), anchor track and index — so a batch that spans several copy-on-write
+   *  applies can find the same component in a later document (`rebindSourceAnchors`). */
+  owner: { layer: AnchorLayer; id: string };
+  componentIndex: number;
 }
 
 /** All timelines that can carry marker/card anchors: every composition plus
@@ -187,13 +192,13 @@ export interface SavedSourceAnchor {
  *  are unchanged, so source-time re-anchoring is idempotent there. */
 type AnchorLayer = "comp" | "track";
 
-function anchorTimelines(project: ResolvedProject): { timeline: Timeline; layer: AnchorLayer }[] {
-  const tls: { timeline: Timeline; layer: AnchorLayer }[] = [];
+function anchorTimelines(project: ResolvedProject): { timeline: Timeline; layer: AnchorLayer; id: string }[] {
+  const tls: { timeline: Timeline; layer: AnchorLayer; id: string }[] = [];
   for (const comp of project.doc.compositions ?? []) {
-    if (comp.timeline) tls.push({ timeline: comp.timeline, layer: "comp" });
+    if (comp.timeline) tls.push({ timeline: comp.timeline, layer: "comp", id: comp.id });
   }
   for (const scene of project.doc.sequenceScenes ?? []) {
-    if (scene.timeline) tls.push({ timeline: scene.timeline, layer: "track" });
+    if (scene.timeline) tls.push({ timeline: scene.timeline, layer: "track", id: scene.id });
   }
   return tls;
 }
@@ -264,7 +269,7 @@ function sourceTimeToLocation(words: FormattedWord[], sourceTime: RefT, textLen:
 export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[] {
   const saved: SavedSourceAnchor[] = [];
 
-  for (const { timeline, layer } of anchorTimelines(project)) {
+  for (const { timeline, layer, id } of anchorTimelines(project)) {
     const taus = timeline.superTau?.taus ?? [];
     if (taus.length === 0) continue;
 
@@ -281,7 +286,7 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
       const track = timeline[trackName];
       if (!track?.components) continue;
 
-      for (const c of track.components) {
+      for (const [componentIndex, c] of track.components.entries()) {
         const anchor = (c as { tauAnchor?: { tauId: string; location: number } }).tauAnchor;
         if (!anchor) continue;
         const info = tauInfo.get(anchor.tauId);
@@ -323,12 +328,37 @@ export function saveSourceAnchors(project: ResolvedProject): SavedSourceAnchor[]
           mediaRefId,
           sourceTime,
           materialBefore,
+          owner: { layer, id },
+          componentIndex,
         });
       }
     }
   }
 
   return saved;
+}
+
+/**
+ * Point anchors saved against an EARLIER document at the same components in `project.doc`.
+ * Saved anchors are live references; a copy-on-write apply (immer `share`) hands the next call
+ * new objects for every touched timeline, so anchors saved before a multi-call batch would
+ * re-place components of a document nobody reads any more. Rebinding goes by where each
+ * component sat (owner id, anchor track, index). Valid only when nothing between the save and
+ * now added, removed or reordered anchor components — which is what deferring the anchor pass
+ * guarantees (applyEdits `anchorsLater` skips the one step that does: the re-place, with its
+ * dangler clean and sort). Throws rather than guess when a component is not where it was.
+ */
+export function rebindSourceAnchors(project: ResolvedProject, saved: readonly SavedSourceAnchor[]): SavedSourceAnchor[] {
+  const byOwner = new Map(anchorTimelines(project).map((t) => [`${t.layer}:${t.id}`, t.timeline]));
+  return saved.map((s) => {
+    const timeline = byOwner.get(`${s.owner.layer}:${s.owner.id}`);
+    const component = (timeline?.[s.trackName as (typeof ANCHOR_TRACK_NAMES)[number]]?.components?.[s.componentIndex]) as Record<string, unknown> | undefined;
+    const was = s.component.id;
+    if (!timeline || !component || (was !== undefined && component.id !== was)) {
+      throw new Error(`rebindSourceAnchors: ${s.trackName}[${s.componentIndex}] of ${s.owner.layer} ${s.owner.id} is not the component that was saved`);
+    }
+    return { ...s, timeline, component };
+  });
 }
 
 /** Place one anchor by source-time onto the tau (same mediaRef) whose source
@@ -664,6 +694,18 @@ function clampAlignmentEndTimes(alignment: { startTime: number; endTime: number 
   }
 }
 
+/** Would `clampAlignmentEndTimes` write anything? Read-only: true when some word trips either
+ *  test. When none does, the clamp is a no-op (each write is guarded by its own test, and the
+ *  first never fires, so the second sees the original values). */
+function alignmentNeedsClamp(alignment: readonly { startTime: number; endTime: number }[]): boolean {
+  for (let i = 0; i < alignment.length; i++) {
+    const w = alignment[i];
+    if (w.endTime - w.startTime > MAX_WORD_DURATION) return true;
+    if (i + 1 < alignment.length && w.endTime > alignment[i + 1].startTime) return true;
+  }
+  return false;
+}
+
 /** Convert any non-integer `tauAnchor.location` values to integer character
  *  offsets. Descript asserts integer locations (chunk-5007/76768 →
  *  ../143948 `j` comparator → `getTimeOffsetForTextOffset`). Pre-fix,
@@ -793,9 +835,16 @@ export function resolveProject(
 
   // Clean degenerate alignment data (corrupt word endTimes from upstream STT)
   // once at load time so all downstream consumers see sane bounds.
+  // With a plain twin (same words, by the formattedWordsFrom contract) the clamp's no-op
+  // verdict is read off the twin: the clamp writes nothing unless a word trips one of its two
+  // tests, so a twin array that trips neither means the draft's walk — a proxy trap per read,
+  // every word of every recording, on every batched apply — would change nothing.
   for (const ref of mediaRefs) {
     const a = ref.voiceover?.metadata?.alignment;
-    if (a && a.length > 0) clampAlignmentEndTimes(a);
+    if (!a || a.length === 0) continue;
+    const twin = wRefs?.get(ref.id)?.voiceover?.metadata?.alignment;
+    if (twin && twin !== a && twin.length === a.length && !alignmentNeedsClamp(twin)) continue;
+    clampAlignmentEndTimes(a);
   }
 
   // Heal any non-integer tauAnchor.location values from legacy reanchor.

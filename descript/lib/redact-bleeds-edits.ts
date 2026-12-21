@@ -29,7 +29,7 @@ import type { TrackT } from "./clock-types.js";
 import { tauEnergyCutRule } from "./lint/rules/tau-energy-cut.js";
 import { runRule } from "./lint/inputs.js";
 import { issuesOf, type IssueData } from "./lint/types.js";
-import { resolveTrackEnergyAsync, resolveSourceAudio } from "./audio/resolve-energy.js";
+import { resolveTrackEnergyAsync } from "./audio/resolve-energy.js";
 import type { AudioFetcher } from "./audio/audio-energy.js";
 import { buildTrackRedactBatchEdits } from "./fst/edits.js";
 import { applyEdits } from "./store/apply-edits.js";
@@ -112,9 +112,7 @@ export async function computeRedactBleedEdits(
   project: ResolvedProject,
   options: RedactBleedsOptions = {},
 ): Promise<{ project: ResolvedProject; stats: RedactBleedsStats; edits: Edit[] }> {
-  // Per-track energy: local WAVs when the manifest knows them, else download.
-  const sources = options.projectId ? resolveSourceAudio(undefined, options.projectId) : [];
-  const tracks = await resolveTrackEnergyAsync(project, { sources, fetcher: options.fetchAudio });
+  const tracks = await resolveTrackEnergyAsync(project, { fetcher: options.fetchAudio });
   if (tracks.length === 0) {
     throw new Error("No per-track audio resolvable (no local WAVs and no download path) — cannot judge cuts");
   }

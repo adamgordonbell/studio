@@ -42,7 +42,7 @@ describe.skipIf(!existsSync(AUDIO))("the ui-edit fixture with its two bleeds", (
       throw new Error(`no audio for ${guid}`);
     };
     lint = async (doc) => {
-      const tracks = await resolveTrackEnergyAsync(resolveProject(doc), { sources: [], fetcher });
+      const tracks = await resolveTrackEnergyAsync(resolveProject(doc), { fetcher });
       const r = runLint(doc, [tauEnergyCutRule, tauTextDriftRule], { tracks });
       return {
         // the composition the specs open (`--comp ui-edit-fixture`)

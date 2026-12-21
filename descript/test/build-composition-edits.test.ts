@@ -512,7 +512,7 @@ describe("snapTaus notch-slide round-up (refine)", () => {
   const DON = "spk-don";
 
   type A = { s: number; e: number; tail?: number };
-  type UF = { reach: number; loudDb: number; gainDb: number; reachScale: number; keepText?: boolean };
+  type UF = { reach: number; loudDb: number; gainDb: number; reachScale: number };
   const UF: UF = { reach: 0.35, loudDb: -40, gainDb: 10, reachScale: 0 };
 
   function fillProject() {
@@ -607,10 +607,8 @@ describe("snapTaus notch-slide round-up (refine)", () => {
     expect(spec.offset! + spec.duration!).toBeCloseTo(1.6, 5);
   });
 
-  it("keepText: the slide does not pass the next word's onset to reach a dip", () => {
-    const swept = fillSpec({ quiet: [[1.85, 2.0]], matchEnd: 1.5, adam: runOn, refine: UF });
-    expect(swept.offset! + swept.duration!).toBeGreaterThan(1.8); // the default slide takes "three" in
-    const kept = fillSpec({ quiet: [[1.85, 2.0]], matchEnd: 1.5, adam: runOn, refine: { ...UF, keepText: true } });
+  it("the slide does not pass the next word's onset to reach a dip", () => {
+    const kept = fillSpec({ quiet: [[1.85, 2.0]], matchEnd: 1.5, adam: runOn, refine: UF });
     expect(kept.offset! + kept.duration!).toBeCloseTo(1.6, 5);
   });
 
@@ -675,22 +673,15 @@ describe("snapTaus notch-slide round-up (refine)", () => {
     expect(end).toBeLessThan(2.0); // stopped at the 2.0 sound, not swept to 2.5
   });
 
-  it("build tags a slide-re-added word refine-loud-cuts, not an edge-echo defect", () => {
-    // Match "one two" (ends 1.5); a breath dip sits past "three" (1.6-1.8). The end
-    // slide rides out to the dip, sweeping "three" back in — the deviation 3-region
-    // split must log that as an intentional refine-loud-cuts re-add (side end), so
-    // the assembly verify counts it as a re-add and NOT an echo/unattributed defect.
+  it("the slide never re-adds a word: a dip past the next word is out of reach", () => {
+    // Match "one two" (ends 1.5); a breath dip sits past "three" (1.6-1.8). Riding out to the
+    // dip would sweep "three" back in, and a composition is held to its draft's words.
     const { spec, located } = buildFill({ quiet: [[1.8, 2.0]], refine: UF, matchEnd: 1.5 });
-    expect(spec.offset! + spec.duration!).toBeGreaterThan(1.75); // slid past "three" (1.6-1.8)
+    expect(spec.offset! + spec.duration!).toBeLessThanOrEqual(1.6 + 1e-6);
     const a = located.stats.assembly!;
-    expect(a.refineWords).toBe(1);
+    expect(a.refineWords).toBe(0);
     expect(a.echoWords).toBe(0);
     expect(a.unattributedWords).toBe(0);
-    expect(a.findings.find((f) => f.word === "three")).toMatchObject({
-      cause: "refine-loud-cuts",
-      refineSide: "end",
-      intentional: true,
-    });
   });
 
   it("start edge takes NO leading-silence carry — offset stays at the word anchor", () => {

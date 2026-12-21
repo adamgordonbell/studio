@@ -35,7 +35,6 @@ import { DescriptBackend, LocalBackend, type FstBackend } from "./fst-backend.js
 import { fstStateDir } from "../lib/fst/state-dir.js";
 import { trimAudioCache } from "../lib/audio-cache-dir.js";
 import {
-  resolveSourceAudio,
   expandSourceFiles,
   resolveProjectEnergy,
   resolveTrackEnergyAsync,
@@ -644,17 +643,16 @@ async function ensureEnergy(L: Loaded, project: ResolvedProject = L.project, doc
   if (L.energy && L.trackEnergy) return L.energy;
   if (!L.energyInflight) {
     const gen = L.scopeGen; // a re-scope mid-decode: the result is this run's, not cached
-    const sources = resolveSourceAudio(undefined, L.projectId);
     const fetcher: AudioFetcher = (g) => backend.audio(L.projectId, g);
     L.energyInflight = (async () => {
       const refIds = new Set<string>();
       for (const comp of project.compositions)
         for (const t of comp.taus) if (t.audioSegment?.mediaRefId) refIds.add(t.audioSegment.mediaRefId);
-      const energy = await resolveProjectEnergy(project, refIds, { sources, fetcher });
+      const energy = await resolveProjectEnergy(project, refIds, { fetcher });
       if (L.scopeGen === gen) L.energy = energy;
       // Per-track energy (tau-filler, tau-energy-cut, tau-suspect-seam, …). Download fallback so the
       // viewer's lints work straight from the project — no manifest / local WAVs.
-      const te = await resolveTrackEnergyAsync(project, { sources, fetcher });
+      const te = await resolveTrackEnergyAsync(project, { fetcher });
       if (L.rawDoc === doc && L.scopeGen === gen) L.trackEnergy = te;
       return energy;
     })();
@@ -680,7 +678,6 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
     // Energy depends only on the source files — reuse it across reloads of the edited doc.
     // Single-flight: concurrent callers (an edit's reload + a client /lint) share ONE cold decode
     // rather than racing two full-episode PCM decodes (which crashed the process cold).
-    const sources = resolveSourceAudio(undefined, L.projectId);
     const fetcher: AudioFetcher = (g) => backend.audio(L.projectId, g);
     const mix = await ensureEnergy(L, projAtStart, docAtStart);
     if (!mix) throw new Error("energy decode failed");
@@ -689,7 +686,7 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
     let tracks = L.trackEnergy;
     const tLint0 = Date.now();
     if (!tracks) {
-      tracks = await resolveTrackEnergyAsync(projAtStart, { sources, fetcher });
+      tracks = await resolveTrackEnergyAsync(projAtStart, { fetcher });
       if (L.rawDoc === docAtStart && L.scopeGen === genAtStart) L.trackEnergy = tracks;
     }
     const tRules0 = Date.now();
@@ -837,9 +834,8 @@ function cachedRevert(L: Loaded, e: ActionEntry): RevertPlan {
  *  Lighter than ensureLint — the tiling viewer doesn't need the rule pass. */
 async function ensureTrackEnergy(L: Loaded): Promise<TrackEnergy[]> {
   if (!L.trackEnergy) {
-    const sources = resolveSourceAudio(undefined, L.projectId);
     const fetcher: AudioFetcher = (g) => backend.audio(L.projectId, g);
-    L.trackEnergy = await resolveTrackEnergyAsync(L.project, { sources, fetcher });
+    L.trackEnergy = await resolveTrackEnergyAsync(L.project, { fetcher });
   }
   return L.trackEnergy;
 }

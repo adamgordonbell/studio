@@ -101,8 +101,7 @@ clean): batch filters are `conf !== "low"` in `remove-fillers-edits.ts`
 (`trusted`) and `cli/fst-html.ts` (`updateRemoveAll`) — imprint rescues and
 two-signal upgrades ride `default` pool filler removal. `edit remove-fillers`
 is **one command end-to-end**: it self-labels via `ensureLabels` (tile +
-imprint, freshness-guarded no-ops when current; source audio from the project's
-source manifest when present, else download+decode) before computing the batch.
+imprint, freshness-guarded no-ops when current; source audio through the fetcher: the asset's slot in the audio cache) before computing the batch.
 
 Two traps found doing this, both fixed: (1) the edit path's ensureLabels used to
 re-tile silently because a fresh download always looks newer than the labels —

@@ -5,6 +5,8 @@
  *
  *   [descript]
  *   project_id = "<uuid>"                 # the project the episode is being cut in
+ *   source_audio = ["<adam.wav>", "<don.wav>"]   # optional: the files it was made from,
+ *                                         # wherever they are kept (a Drive folder is fine)
  *
  *   [descript.sequence]
  *   name = "adam and don"                 # optional: default is the multi-track sequence
@@ -48,6 +50,9 @@ export interface EpisodePointers {
   /** absolute; undefined when the table names no sequence transcript */
   sequenceTranscript?: string;
   compositions: CompositionPointer[];
+  /** absolute: the files the project was made from (`source_audio`); empty when not named.
+   *  Build reads them where it would download (`seedSourceAudio`), checked by size and MD5. */
+  sourceAudio: string[];
   retired: { projectId: string; note?: string }[];
 }
 
@@ -124,7 +129,8 @@ export function loadEpisodePointers(dataToml: string): EpisodePointers {
     return { name, draft: at(draft), transcript };
   });
   const retired = list(d.retired).flatMap((r) => (str(r.project_id) ? [{ projectId: str(r.project_id)!, note: str(r.note) }] : []));
-  return { dataToml: path.resolve(dataToml), episodeDir, projectId, sequenceName: str(seq.name), sequenceTranscript, compositions, retired };
+  const sourceAudio = (Array.isArray(d.source_audio) ? d.source_audio : []).flatMap((f) => (str(f) ? [at(str(f)!)] : []));
+  return { dataToml: path.resolve(dataToml), episodeDir, projectId, sequenceName: str(seq.name), sequenceTranscript, compositions, sourceAudio, retired };
 }
 
 // ─── build's half: recording a composition's draft ───────────────────────────
@@ -209,4 +215,32 @@ export function recordComposition(dataToml: string, projectId: string, name: str
     fs.rmSync(tmp, { force: true });
   }
   return have ? "updated" : "added";
+}
+
+/**
+ * Write "this project was made from these files" into data.toml's `[descript]` table, as
+ * `source_audio` on the line after `project_id`. Only when the table names this project and
+ * has no `source_audio` yet ("unchanged" otherwise: a pointer someone set is never replaced).
+ * Edited as text and re-read before it is saved, like `recordComposition`.
+ */
+export function recordSourceAudio(dataToml: string, projectId: string, files: string[]): Recorded {
+  const ptr = loadEpisodePointers(dataToml);
+  if (ptr.projectId !== projectId) return "other-project";
+  if (ptr.sourceAudio.length > 0 || files.length === 0) return "unchanged";
+  const abs = files.map((f) => path.resolve(f));
+  const lines = fs.readFileSync(dataToml, "utf8").split("\n");
+  const header = lines.findIndex((l) => /^\s*\[descript\]/.test(l));
+  const at = lines.findIndex((l, i) => i > header && /^\s*project_id\s*=/.test(l));
+  if (header === -1 || at === -1) throw new Error(`${dataToml}: could not find [descript]'s project_id line to add source_audio after`);
+  lines.splice(at + 1, 0, "# the files this project was made from; build reads them where it would download", "source_audio = [", ...abs.map((f) => `  ${quote(f)},`), "]");
+  const tmp = `${dataToml}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, lines.join("\n"));
+  try {
+    const after = loadEpisodePointers(tmp).sourceAudio;
+    if (after.length !== abs.length || after.some((f, i) => f !== abs[i])) throw new Error(`${dataToml}: the source_audio edit did not read back; file left as it was`);
+    fs.renameSync(tmp, dataToml);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  return "added";
 }

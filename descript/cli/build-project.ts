@@ -50,7 +50,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { registerDraft } from "../lib/build/draft-registry.js";
-import { loadEpisodePointers, pointersForDraft, recordComposition } from "../lib/episode/pointers.js";
+import { loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio } from "../lib/episode/pointers.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 import { buildSegments, locateSegments } from "../lib/build/build-composition.js";
@@ -65,18 +65,16 @@ import {
   type SpecProvenance,
 } from "../lib/build/build-composition-edits.js";
 import {
-  buildEnergyMapFromFiles,
   buildHighResEnergyMap,
-  computeRMSCachedByFile,
   HIGH_RES_HZ,
   type AudioFetcher,
   type EnergyMap,
 } from "../lib/audio/audio-energy.js";
 import { printAssemblySummary } from "../lib/build/assembly-verify.js";
 import { NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH } from "../lib/notch-gate.js";
-import { resolveSourceAudio, resolveTrackEnergyAsync, trackMeta } from "../lib/audio/resolve-energy.js";
+import { seedSourceAudio, expandSourceFiles, resolveTrackEnergyAsync, trackMeta } from "../lib/audio/resolve-energy.js";
 import { resolveAll } from "../lib/coordinate-clock.js";
-import { downloadMediaAudio } from "../lib/descript-api.js";
+import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import { ensureLabels } from "./ensure-labels.js";
 import { localProjectId } from "../lib/project-local-id.js";
 import { readTrackLabels, labelsDirFor } from "../lib/labels.js";
@@ -87,7 +85,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import type { BuildCompositionStats, MatchDebugInfo, Tau, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
-import { asTrackName, type TrackName } from "../lib/id-types.js";
+import type { TrackName } from "../lib/id-types.js";
 import type { ScriptSegment } from "../lib/script.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
@@ -177,42 +175,20 @@ function rmsToSequenceClock(rms: Float64Array, hz: number, segs: Seg[] | undefin
   return out;
 }
 
-/** The local source WAV for a track: by the track name's first three letters, else by index. */
-function sourceForTrack(sources: string[], name: string, idx: number): string | undefined {
-  const key = name.slice(0, 3);
-  return sources.find((w) => path.basename(w).toLowerCase().startsWith(key)) ?? sources[idx];
-}
-
 type SnapTrack = { speakerId: string; name: string; rms: Float64Array; threshold: number };
 
-function buildTrackSnap(project: ResolvedProject, sources: string[], clocks?: Map<TrackName, Seg[]>): TrackEnergy | undefined {
-  if (sources.length === 0) return undefined;
-  const tracks: SnapTrack[] = [];
-  project.tracks.forEach((t, idx) => {
-    const speakerId = t.formattedWords.find((w) => w.speaker)?.speaker?.speakerId;
-    if (!speakerId) return;
-    // voiceMap.byId maps voice id | speakerId → display name.
-    const name = asTrackName((project.voiceMap.byId.get(speakerId) ?? `track${idx}`).toLowerCase());
-    const wav = sourceForTrack(sources, name, idx);
-    if (!wav) return;
-    const raw = computeRMSCachedByFile(wav);
-    const rms = rmsToSequenceClock(raw, HIGH_RES_HZ, clocks?.get(name));
-    tracks.push({ speakerId, name, rms, threshold: snapThreshold(raw) });
-    console.log(`   [snap] per-track ${name} ← ${path.basename(wav)}`);
-  });
-  return trackSnapOf(tracks);
-}
-
-/** Per-track energy with no local source files: each track's own audio pulled from Descript
- *  (cached on disk, the same pull the lint makes). Without this a build from Descript's audio
- *  had only the COMBINED signal, so every step that judges an edge on the kept speaker's own
- *  track (the per-track placement, the trailing-silence walk, the retreat and the slide)
- *  was skipped, and the cuts it left loud came back as lint rows. */
+/**
+ * Per-speaker energy for placing clip edges: each track's own audio through the fetcher (the
+ * same pull the lint makes), on the sequence clock. An edge is judged on the kept word's OWN
+ * speaker track: in overlaps the combined envelope never dips (the other speaker fills the
+ * gap), the speaker's own track does. `othersBySpeaker` is the max of all OTHER tracks, used
+ * to stop an end-cut carrying into the other speaker. See docs/snap-cut-points.md.
+ */
 async function fetchTrackSnap(project: ResolvedProject, fetcher: AudioFetcher, clocks?: Map<TrackName, Seg[]>): Promise<TrackEnergy | undefined> {
   const tracks: SnapTrack[] = [];
   for (const t of await resolveTrackEnergyAsync(project, { fetcher })) {
     tracks.push({ speakerId: t.speakerId, name: t.name, rms: rmsToSequenceClock(t.rms, HIGH_RES_HZ, clocks?.get(t.name)), threshold: t.threshold });
-    console.log(`   [snap] per-track ${t.name} ← Descript audio`);
+    console.log(`   [snap] per-track ${t.name}`);
   }
   return trackSnapOf(tracks);
 }
@@ -239,9 +215,6 @@ function trackSnapOf(tracks: SnapTrack[]): TrackEnergy | undefined {
   return { bySpeaker, othersBySpeaker };
 }
 
-// resolveSourceAudio now lives in lib/audio/resolve-energy.ts (shared with the
-// seams command and any other energy-resolving caller).
-
 /** `--speakers "narrator:Host,host:Host,guest:Guest"` → draft speaker (lowercased) → voice name. */
 export function parseSpeakersOpt(speakersOpt: string | undefined): Map<string, string> | undefined {
   if (!speakersOpt) return undefined;
@@ -263,12 +236,17 @@ export interface PlanBuildArgs {
   name: string;
   speakerOverrides?: Map<string, string>;
   locate: { skipNarration?: boolean; cascadeDebug?: boolean; oneSpeaker?: boolean };
-  sourceAudio?: string;
+  /** Local files the project was made from: `--source-audio`, or the episode's `source_audio`. */
+  sourceAudio?: string | string[];
+  /** The files come from the episode's data.toml, not this command line: a stale one is reported, not fatal. */
+  sourceAudioLenient?: boolean;
+  /** Told how many files were put in place of downloads. */
+  onSourceAudio?: (seeded: number) => void;
   refine?: RefineLoudCuts;
   scene?: string;
   noLabel?: boolean;
   /** Runs after matching, before source energy is read (build: the labeling pre-step). */
-  beforeEnergy?: (sources: string[]) => Promise<void>;
+  beforeEnergy?: () => Promise<void>;
 }
 
 /**
@@ -293,24 +271,20 @@ export async function planBuild(
     args.locate,
   );
 
-  // Boundary snapping needs a high-res source energy map for every matched
-  // mediaRef (composite/combined-sequence refs are resolved to their underlying
-  // tracks and combined by max-energy — silence = all tracks quiet). Resolve it
-  // in priority order:
-  //   1. local source WAVs (the files we uploaded to Descript — normally still
-  //      on the Drive mount), max-combined per matched ref. Fastest, no network.
-  //   2. pull the same audio back down from Descript (one network hop) when no
-  //      local source is configured.
-  // With energy, edges snap to real silence troughs; with neither source the
-  // build degrades per-ref to alignment-only (contiguous) joins.
+  // Boundary snapping needs a high-res energy map for every matched mediaRef (a combined
+  // sequence ref resolves to its tracks, combined by max: silence = every track quiet), and
+  // each speaker's own track. Both come through the fetcher, which returns an asset's slot in
+  // the audio cache: a download, or the uploaded file itself when `--source-audio` named it.
+  // With no audio at all the build degrades per-ref to alignment-only (contiguous) joins.
   const refIds = new Set<string>();
   for (const m of located.segmentMatches.values()) if (m.mediaRefId) refIds.add(m.mediaRefId);
 
   let snap: EnergyLookup | undefined;
   let trackSnap: TrackEnergy | undefined;
-  const sources = resolveSourceAudio(args.sourceAudio, projectId);
+  args.onSourceAudio?.(await seedSourceAudio(project, args.sourceAudio, (g) => assetAudioIdentity(jwt, projectId, g), { lenient: args.sourceAudioLenient }));
+  const fetchAudio: AudioFetcher = (g) => downloadMediaAudio(jwt, projectId, g);
 
-  await args.beforeEnergy?.(sources);
+  await args.beforeEnergy?.();
 
   // CLOCK ASSUMPTION (load-bearing): the whole snap/label placement below reads
   // per-track RAW data (WAV RMS, .labels/ anchors) against SEQUENCE-clock word
@@ -346,41 +320,10 @@ export async function planBuild(
     }
   }
 
-  if (sources.length > 0) {
-    console.log(`\n   [snap] source energy from ${sources.length} local file(s):`);
-    for (const f of sources) console.log(`     ${f}`);
-    const emap: EnergyMap = new Map();
-    if (clocks) {
-      // Combined-from-files energy on the SEQUENCE clock: each file through its own
-      // track's clock, then max-combined (what buildEnergyMapFromFiles does on raw).
-      const arrays: Float64Array[] = [];
-      project.tracks.forEach((t, idx) => {
-        const meta = trackMeta(project, t, idx);
-        const wav = meta ? sourceForTrack(sources, meta.name, idx) : undefined;
-        if (!meta || !wav) return;
-        arrays.push(rmsToSequenceClock(computeRMSCachedByFile(wav), HIGH_RES_HZ, clocks.get(meta.name)));
-      });
-      const len = Math.max(0, ...arrays.map((a) => a.length));
-      const combined = new Float64Array(len);
-      for (const a of arrays) for (let i = 0; i < a.length; i++) if (a[i] > combined[i]) combined[i] = a[i];
-      for (const id of refIds) emap.set(id, { rms: combined, hz: HIGH_RES_HZ });
-    } else {
-      for (const id of refIds) for (const [k, v] of buildEnergyMapFromFiles(id, sources)) emap.set(k, v);
-    }
-    snap = thresholdMap(emap);
-    // Per-track snap (word boundaries on the kept speaker's own track). Falls
-    // back to the combined `snap` per-edge when a word's speaker has no track.
-    trackSnap = buildTrackSnap(project, sources, clocks);
-  } else if (refIds.size > 0) {
-    console.log(`\n   [snap] no local source audio — pulling ${refIds.size} ref(s) from Descript`);
-    const fetchAudio: AudioFetcher = (g) => downloadMediaAudio(jwt, projectId, g);
+  if (refIds.size > 0) {
     const taus = [...refIds].map((id) => ({ audioSegment: { mediaRefId: id } }) as Tau);
-    const emap = await buildHighResEnergyMap(project, taus, fetchAudio);
-    snap = thresholdMap(emap);
+    snap = thresholdMap(await buildHighResEnergyMap(project, taus, fetchAudio));
     trackSnap = await fetchTrackSnap(project, fetchAudio, clocks);
-    // New ground for the slide (it never ran without per-track energy), so it starts out
-    // text-preserving here; with local source files it keeps its validated behaviour.
-    if (args.refine) args.refine = { ...args.refine, keepText: true };
   }
   if (!snap || snap.size === 0) {
     console.log("\n   [snap] no source energy available — boundaries fall back to alignment-only (contiguous) joins");
@@ -562,7 +505,17 @@ async function main(): Promise<void> {
     name,
     speakerOverrides,
     locate: { skipNarration, cascadeDebug, oneSpeaker },
-    sourceAudio: options["source-audio"],
+    // The files this project was made from: named here, else the episode's standing pointer.
+    sourceAudio: options["source-audio"] ?? (episode?.projectId === projectId ? episode.sourceAudio : undefined),
+    sourceAudioLenient: !options["source-audio"],
+    onSourceAudio: (seeded) => {
+      // Files named here that proved to be the uploads become the episode's pointer.
+      if (seeded === 0 || !options["source-audio"] || !episode || dryRun) return;
+      const files = expandSourceFiles(options["source-audio"]);
+      if (files.length !== seeded) return; // a folder with other files in it: not a clean list to record
+      const did = recordSourceAudio(episode.dataToml, projectId, files);
+      if (did === "added") console.log(`   ${episode.dataToml}: source_audio recorded (${files.length} file(s))`);
+    },
     refine,
     scene: options.scene,
     noLabel,
@@ -573,10 +526,10 @@ async function main(): Promise<void> {
     beforeEnergy:
       noLabel || dryRun
         ? undefined
-        : async (sources) => {
+        : async () => {
             try {
               const fetcher: AudioFetcher = (g) => downloadMediaAudio(jwt, projectId, g);
-              const lab = await ensureLabels(project, { sources, fetcher, force, segments: withSegments, projectId });
+              const lab = await ensureLabels(project, { fetcher, force, segments: withSegments, projectId });
               console.log(
                 `\n   [label] ${lab.written.length} track labeling file(s) current` +
                   (lab.retiled.length ? ` (${lab.retiled.length} re-tiled)` : "") +

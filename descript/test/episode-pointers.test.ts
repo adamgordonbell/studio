@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { findDataToml, loadEpisodePointers, pointersForDraft, recordComposition } from "../lib/episode/pointers.js";
+import { findDataToml, loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio } from "../lib/episode/pointers.js";
 
 const dirs: string[] = [];
 function episode(toml: string): string {
@@ -116,5 +116,20 @@ describe("episode pointers", () => {
     const root = episode(FULL);
     expect(pointersForDraft(path.join(root, "122", "rebuild", "draft6.md"))?.projectId).toBe("p-1");
     expect(pointersForDraft(path.join(os.tmpdir(), "no-such-episode-folder", "draft.md"))).toBeNull();
+  });
+
+  it("source_audio: none named reads as empty; the record adds it under project_id once, and never replaces one", () => {
+    const root = episode(FULL);
+    const file = path.join(root, "122", "data.toml");
+    const before = loadEpisodePointers(file);
+    expect(before.sourceAudio).toEqual([]);
+    expect(recordSourceAudio(file, "p-other", ["/audio/adam.wav"])).toBe("other-project");
+    expect(recordSourceAudio(file, "p-1", ["/audio/adam.wav", "/audio/don, take 2.wav"])).toBe("added");
+    const after = loadEpisodePointers(file);
+    expect(after.sourceAudio).toEqual(["/audio/adam.wav", "/audio/don, take 2.wav"]);
+    expect({ ...after, sourceAudio: [] }).toEqual(before); // nothing else moved
+    expect(fs.readFileSync(file, "utf8")).toMatch(/project_id = "p-1".*\n# the files this project was made from[^\n]*\nsource_audio = \[\n/);
+    expect(recordSourceAudio(file, "p-1", ["/elsewhere/adam.wav"])).toBe("unchanged");
+    expect(loadEpisodePointers(file).sourceAudio).toEqual(after.sourceAudio);
   });
 });

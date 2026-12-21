@@ -14,8 +14,8 @@
 
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { resolveSourceAudio } from "../lib/audio/resolve-energy.js";
-import { downloadMediaAudio } from "../lib/descript-api.js";
+import { seedSourceAudio } from "../lib/audio/resolve-energy.js";
+import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import { ensureLabels } from "./ensure-labels.js";
 
@@ -32,15 +32,11 @@ async function main() {
   const { project, projectInfo } = await store.load(projectId, { force: true });
   console.log(`   Project: "${projectInfo.name}" — ${project.tracks.length} track(s)`);
 
-  const sources = resolveSourceAudio(options.source ?? options["source-audio"], projectId);
-  if (sources.length > 0) {
-    console.log(`   Source audio: ${sources.length} local file(s)`);
-  } else {
-    console.log("   No local --source — downloading per-track audio from Descript");
-  }
+  // --source: the uploaded files are here, so link them where the downloads would go.
+  await seedSourceAudio(project, options.source ?? options["source-audio"], (g) => assetAudioIdentity(jwt, projectId, g));
   const fetcher: AudioFetcher = (g) => downloadMediaAudio(jwt, projectId, g);
 
-  const res = await ensureLabels(project, { sources, fetcher, force, segments, imprint, projectId });
+  const res = await ensureLabels(project, { fetcher, force, segments, imprint, projectId });
   store.discard(projectId);
 
   console.log(

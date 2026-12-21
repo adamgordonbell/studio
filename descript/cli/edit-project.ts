@@ -80,7 +80,6 @@ import { silenceTilesByRef } from "../lib/label-lift.js";
 import { computeResolveSliverEdits, type ResolveSliversStats, type SliverKeep } from "../lib/resolve-slivers-edits.js";
 import { addIgnore, readIgnores } from "../lib/fst/ignores.js";
 import { rawForFinding, sameFinding } from "../lib/fst/finding-id.js";
-import { resolveSourceAudio } from "../lib/audio/resolve-energy.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits, workCounters, resetWorkCounters } from "../lib/store/apply-edits.js";
@@ -274,7 +273,6 @@ export const OPERATIONS: OperationMap = {
         const { edits, stats } = await computeSpeedSilenceEdits(project, {
           compositionName: options.compositionName as string | undefined,
           fetchAudio,
-          sources: resolveSourceAudio(options.sources as string | undefined, options.projectId as string),
           silentSpeed: parseFloat(speed),
         });
         const scopedEdits = scoped(project, options, edits);
@@ -292,7 +290,6 @@ export const OPERATIONS: OperationMap = {
       const trimOpts = {
         compositionName: options.compositionName as string | undefined,
         fetchAudio,
-        sources: resolveSourceAudio(options.sources as string | undefined, options.projectId as string),
         isIgnored: (s0: number, s1: number, run?: [number, number]) =>
           silenceIgnores.some((e) => sameFinding(e, { rule: "tau-silence", s0, s1, run })),
       };
@@ -380,11 +377,9 @@ export const OPERATIONS: OperationMap = {
       // Self-labeling: a fresh project gets tiled AND imprint-scored right here
       // (both freshness-guarded no-ops when current), so remove-fillers is one
       // command — labels, imprint rescue, then the batch cut. Source audio comes
-      // from the project's source manifest when one exists (the SAME local WAVs
-      // the labels were built from — a downloaded re-decode must never silently
-      // re-tile them, see preferExisting), else the download fetcher.
+      // through the fetcher; existing labels are kept (preferExisting), so a re-decode never
+      // silently re-tiles them.
       await ensureLabels(project, {
-        sources: resolveSourceAudio(undefined, options.projectId as string),
         fetcher: options.fetchAudio as AudioFetcher | undefined,
         imprint: true,
         preferExisting: true,
@@ -432,7 +427,6 @@ export const OPERATIONS: OperationMap = {
       }
       // Same self-labeling as remove-fillers: the two passes must read the same labels.
       await ensureLabels(project, {
-        sources: resolveSourceAudio(undefined, options.projectId as string),
         fetcher: options.fetchAudio as AudioFetcher | undefined,
         imprint: true,
         preferExisting: true,
@@ -499,10 +493,8 @@ export const OPERATIONS: OperationMap = {
   "spread-crosstalk": {
     description: "De-overlap every crosstalk lint row (floor switches + yields) in the turn-consistent direction — the holder/finisher plays first (batch of the FST resolve button; --max-spread <s> leaves dearer rows for manual)",
     run: async (project, options) => {
-      // Per-track energy the crosstalk rule needs: local source WAVs when the manifest
-      // knows them, else the download fetcher (same resolution as redact-bleeds).
+      // Per-track energy the crosstalk rule needs, through the fetcher (as redact-bleeds).
       const tracks = await resolveTrackEnergyAsync(project, {
-        sources: resolveSourceAudio(options.sources as string | undefined, options.projectId as string),
         fetcher: options.fetchAudio as AudioFetcher | undefined,
       });
       if (tracks.length < 2) {
@@ -523,7 +515,6 @@ export const OPERATIONS: OperationMap = {
     description: "Open every tight-seam (graze) lint row — a MINOR de-overlap so the turn has a clean cut (batch of the FST resolve button)",
     run: async (project, options) => {
       const tracks = await resolveTrackEnergyAsync(project, {
-        sources: resolveSourceAudio(options.sources as string | undefined, options.projectId as string),
         fetcher: options.fetchAudio as AudioFetcher | undefined,
       });
       if (tracks.length < 2) {
@@ -652,7 +643,6 @@ export const OPERATIONS: OperationMap = {
       // labeling, so a project that has never been tiled would otherwise silently absorb
       // nothing and report a clean run. Freshness-guarded, so it is a no-op when current.
       await ensureLabels(project, {
-        sources: resolveSourceAudio(undefined, options.projectId as string),
         fetcher: options.fetchAudio as AudioFetcher | undefined,
         preferExisting: true,
         projectId: options.projectId as string | undefined,

@@ -1,26 +1,24 @@
 /**
  * resolve-energy.ts — the single front door for "loudness for this project."
  *
- * Two ways the CLI gets per-ref RMS energy: from the local source WAVs we
- * uploaded to Descript (fast, on the Drive mount, recorded in the per-project
- * manifest) or by downloading each ref's audio from Descript. This module
- * unifies both so every command/rule asks the same way, instead of each
- * re-implementing resolution (build, view-waveform, seams, …).
+ * Every command and rule gets energy the same way: ask the AudioFetcher for an asset and
+ * measure the file it returns. The fetcher returns the asset's slot in the audio cache, which
+ * holds a download or, when the uploaded file is on this machine and was named with
+ * `--source-audio`, a link to that file (`seedSourceAudio`). There is no second, local-file
+ * path through the energy code.
  *
- * Stays inside the audio concern boundary: takes a list of source files and/or
- * an AudioFetcher callback — never jwt/projectId or transport.
+ * Stays inside the audio concern boundary: takes an AudioFetcher callback, never
+ * jwt/projectId or transport.
  */
 
 import { asTrack, type TrackT } from "../clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { audioSlotPath, isCloudFile, seedAudioSlot } from "../audio-cache-dir.js";
 import {
-  buildEnergyMapFromFiles,
   buildHighResEnergyMap,
-  combineOnSequenceClock,
   computeRMSCachedByFile,
-  sceneSegsForTrack,
-  sourceManifestPath,
   HIGH_RES_HZ,
   type EnergyMap,
   type AudioFetcher,
@@ -106,21 +104,17 @@ const trackEntry = (meta: NonNullable<ReturnType<typeof trackMeta>>, rms: Float6
   threshold: trackSnapThreshold(rms),
 });
 
-/** Name-match a local source WAV to a track (3-char speaker prefix, positional
- *  fallback). Returns undefined when there are no sources. */
-export function matchWav(name: string, idx: number, sources: string[]): string | undefined {
-  if (sources.length === 0) return undefined;
-  const key = name.slice(0, 3);
-  return sources.find((w) => path.basename(w).toLowerCase().startsWith(key)) ?? sources[idx];
-}
-
-export function resolveTrackEnergy(project: ResolvedProject, sources: string[]): TrackEnergy[] {
-  if (sources.length === 0) return [];
+/** Per-track energy from a list of local files, name-matched to the tracks (3-letter speaker
+ *  prefix, else by position). For tests and offline fixtures that hold the WAVs and have no
+ *  project to fetch from; commands use `resolveTrackEnergyAsync`. */
+export function resolveTrackEnergy(project: ResolvedProject, files: string[]): TrackEnergy[] {
+  if (files.length === 0) return [];
   const out: TrackEnergy[] = [];
   project.tracks.forEach((t, idx) => {
     const meta = trackMeta(project, t, idx);
     if (!meta) return;
-    const wav = matchWav(meta.name, idx, sources);
+    const key = meta.name.slice(0, 3);
+    const wav = files.find((w) => path.basename(w).toLowerCase().startsWith(key)) ?? files[idx];
     if (!wav) return;
     out.push(trackEntry(meta, computeRMSCachedByFile(wav)));
   });
@@ -128,166 +122,140 @@ export function resolveTrackEnergy(project: ResolvedProject, sources: string[]):
 }
 
 /**
- * Download-capable per-track energy: prefer a local WAV (name-matched), else
- * download the track's OWN asset by assetGuid via the fetcher. Lets a VIEWER
- * (fst-serve's lints) get per-track energy straight from the project — no local
- * files, no manifest — the same way `resolveProjectEnergy` already downloads the
- * combined refs. One entry per speaker-carrying track that resolves to audio.
+ * Per-track energy: each speaker track's OWN asset, through the fetcher. The fetcher returns
+ * the asset's slot in the audio cache: a download, or a link to the local file that was
+ * uploaded when one was seeded there (`seedSourceAudio`), so there is one path either way.
+ * One entry per speaker-carrying track that resolves to audio.
  */
-export async function resolveTrackEnergyAsync(
-  project: ResolvedProject,
-  opts: { sources?: string[]; fetcher?: AudioFetcher },
-): Promise<TrackEnergy[]> {
-  const sources = opts.sources ?? [];
+export async function resolveTrackEnergyAsync(project: ResolvedProject, opts: { fetcher?: AudioFetcher }): Promise<TrackEnergy[]> {
   const out: TrackEnergy[] = [];
+  if (!opts.fetcher) return out;
   for (let idx = 0; idx < project.tracks.length; idx++) {
     const t = project.tracks[idx];
     const meta = trackMeta(project, t, idx);
-    if (!meta) continue;
-    const wav = matchWav(meta.name, idx, sources);
-    let rms: Float64Array | null = null;
-    if (wav) rms = computeRMSCachedByFile(wav);
-    else if (opts.fetcher) {
-      const guid = t.mediaRef?.assetGuid;
-      if (guid) {
-        try {
-          rms = computeRMSCachedByFile(await opts.fetcher(guid));
-        } catch {
-          rms = null; // track asset unavailable — skip this track, not the whole pass
-        }
-      }
+    const guid = t.mediaRef?.assetGuid;
+    if (!meta || !guid) continue;
+    try {
+      out.push(trackEntry(meta, computeRMSCachedByFile(await opts.fetcher(guid))));
+    } catch {
+      // track asset unavailable: skip this track, not the whole pass
     }
-    if (rms) out.push(trackEntry(meta, rms));
   }
   return out;
 }
 
-/**
- * Expand a comma-list of files and/or directories (dirs globbed for audio) into
- * a deduped list of existing audio files. Pure path resolution — NO manifest
- * read or write — so a viewer can honor an explicit --source without inheriting
- * (or mutating) the build's per-project manifest. Falls back to SNAP_WAVS env.
- */
+/** Expand a comma-list of files and/or directories (directories globbed for audio) into a
+ *  deduped list of existing audio files. */
 export function expandSourceFiles(opt: string | undefined): string[] {
-  const raw = opt || process.env.SNAP_WAVS;
   const files: string[] = [];
-  if (raw) {
-    for (const entry of raw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)) {
-      if (fs.existsSync(entry) && fs.statSync(entry).isDirectory()) {
-        files.push(
-          ...fs
-            .readdirSync(entry)
-            .filter((f) => /\.(wav|flac|m4a|mp3|aiff?)$/i.test(f))
-            .map((f) => path.join(entry, f)),
-        );
-      } else {
-        files.push(entry);
-      }
+  for (const entry of (opt ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)) {
+    if (fs.existsSync(entry) && fs.statSync(entry).isDirectory()) {
+      files.push(
+        ...fs
+          .readdirSync(entry)
+          .filter((f) => /\.(wav|flac|m4a|mp3|aiff?)$/i.test(f))
+          .map((f) => path.join(entry, f)),
+      );
+    } else {
+      files.push(entry);
     }
   }
   return [...new Set(files)].filter((f) => fs.existsSync(f));
 }
 
+/** What Descript recorded for an asset's uploaded file. */
+export type AssetIdentity = { size: number; md5: string };
+
+function md5OfFile(file: string): string {
+  const hash = createHash("md5");
+  const fd = fs.openSync(file, "r");
+  try {
+    const buf = Buffer.alloc(1 << 22);
+    for (let n = fs.readSync(fd, buf, 0, buf.length, null); n > 0; n = fs.readSync(fd, buf, 0, buf.length, null)) hash.update(buf.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
 /**
- * Resolve the local source audio for a project. Accepts a comma-list of files
- * and/or directories (dirs globbed for audio); falls back to the per-project
- * manifest, then the SNAP_WAVS env. When resolved from an explicit source, the
- * manifest is written so later runs need no flag. These are the WAVs uploaded
- * to Descript — normally still on the Drive mount.
+ * `--source-audio`: the files that were uploaded to this project are on this machine, so use
+ * them where a download would go. Each file is matched to the asset it was uploaded as and
+ * linked into that asset's slot in the audio cache (`seedAudioSlot`); everything downstream
+ * then finds it through the ordinary fetcher. Nothing is remembered per project: the link IS
+ * the record, and a project with no link downloads.
  *
- * NOTE: the manifest is for the BUILD's snap energy. A *viewer* (fst-serve)
- * must NOT read it — it draws the composition's referenced media instead, so it
- * can't diverge from Descript. Viewers use expandSourceFiles for explicit
- * --source only. See fst-serve loadProject.
+ * A file is accepted only as the asset it provably is: the byte size and MD5 Descript recorded
+ * at upload (`identify`, the transport's artifact lookup). Names play no part. A file that
+ * matches nothing is an error, not a guess: two processings of one recording are the same
+ * length to the sample, and a re-processed WAV standing in for what Descript plays is how a
+ * build once cut on audio the composition does not contain.
  */
-export function resolveSourceAudio(opt: string | undefined, projectId: string): string[] {
-  const raw = opt || process.env.SNAP_WAVS;
-  let files = expandSourceFiles(opt);
-  const manifest = sourceManifestPath(projectId);
-  if (files.length === 0 && fs.existsSync(manifest)) {
-    try {
-      files = JSON.parse(fs.readFileSync(manifest, "utf-8")) as string[];
-    } catch {
-      /* ignore malformed manifest */
-    }
-  }
-  files = [...new Set(files)].filter((f) => fs.existsSync(f));
-  if (files.length > 0 && raw) fs.writeFileSync(manifest, JSON.stringify(files, null, 2));
-  return files;
-}
-
-/**
- * Build a per-ref RMS energy map for the given refs. Prefers local source WAVs
- * (each ref mapped from the combined-track energy); falls back to downloading
- * each ref from Descript via the fetcher. Returns an empty map if neither is
- * available (callers degrade to alignment-only / skip energy work).
- */
-/**
- * Energy for a composition's taus: from local source WAVs when the caller has them
- * (`--source-audio`, `SNAP_WAVS`, or the project's source manifest the build wrote),
- * else by downloading each ref. The download path dies past 2 GB (Node buffer) — a
- * 49-min 1080p ref — and leaves an empty cache file, so local sources aren't just faster.
- */
-export async function energyForTaus(
+export async function seedSourceAudio(
   project: ResolvedProject,
-  taus: Tau[],
-  fetcher: AudioFetcher,
-  sources?: string[],
-): Promise<EnergyMap> {
-  if (sources && sources.length > 0) {
-    const ids = new Set(taus.map((t) => t.audioSegment?.mediaRefId).filter((x): x is string => !!x));
-    console.log(`  Energy (100hz) from ${sources.length} local source file(s): ${sources.map((s) => path.basename(s)).join(", ")}`);
-    return resolveProjectEnergy(project, ids, { sources });
+  opt: string | string[] | undefined,
+  identify: (assetGuid: string) => Promise<AssetIdentity | null>,
+  opts: { log?: (s: string) => void; cacheDir?: string; lenient?: boolean; mode?: "auto" | "link" | "copy" } = {},
+): Promise<number> {
+  const given = (Array.isArray(opt) ? opt : (opt ?? "").split(",")).map((e) => e.trim()).filter(Boolean);
+  if (given.length === 0) return 0;
+  const log = opts.log ?? console.log;
+  // `lenient` is for files named by standing configuration (the episode's data.toml), not by
+  // this command line: a stale pointer is reported and the run goes on with Descript's audio.
+  const fail = (msg: string): number => {
+    if (!opts.lenient) throw new Error(`--source-audio: ${msg}. Leave the flag off to use Descript's audio.`);
+    log(`   [audio] local source files not used: ${msg}`);
+    return 0;
+  };
+  // Only assets whose slot is empty need a file; with none, nothing is read or looked up.
+  const wanted = new Map<string, string>();
+  for (const ref of project.doc.mediaLibrary.mediaRefs) {
+    if (!ref.assetGuid || !ref.audio || ref.audio.trackSceneIds?.length || wanted.has(ref.assetGuid)) continue;
+    if (!fs.existsSync(audioSlotPath(ref.assetGuid, "transcribable", opts.cacheDir))) wanted.set(ref.assetGuid, ref.displayName ?? ref.id.slice(0, 8));
   }
-  console.log("  Downloading audio for high-res energy analysis (100hz)...");
-  return buildHighResEnergyMap(project, taus, fetcher);
+  if (wanted.size === 0) return 0;
+  const files = expandSourceFiles(given.join(","));
+  if (files.length === 0) return fail(`no audio files at ${given.join(", ")}`);
+  // A file named outright must match; a file that came in with a folder is only tried.
+  const named = new Set(given.map((e) => path.resolve(e)));
+  const assets = new Map<string, { name: string; identity: AssetIdentity | null }>();
+  for (const [guid, name] of wanted) assets.set(guid, { name, identity: await identify(guid) });
+  let seeded = 0;
+  for (const file of files) {
+    const size = fs.statSync(file).size;
+    const sameSize = [...assets].filter(([, a]) => a.identity?.size === size);
+    const md5 = sameSize.length > 0 ? md5OfFile(file) : null;
+    const hit = sameSize.find(([, a]) => a.identity?.md5 === md5);
+    if (!hit) {
+      if (!named.has(path.resolve(file))) continue;
+      fail(`${path.basename(file)} is not a file this project was made from ` + (sameSize.length > 0 ? `(same size as "${sameSize[0][1].name}", different content)` : `(no media of its size)`));
+      continue;
+    }
+    const cloud = opts.mode === "copy" || (opts.mode !== "link" && isCloudFile(file));
+    if (cloud) log(`   [audio] ${path.basename(file)} is "${hit[1].name}", on a cloud mount: copying it into the audio cache…`);
+    seedAudioSlot(hit[0], file, opts.cacheDir, opts.mode);
+    if (!cloud) log(`   [audio] ${path.basename(file)} is "${hit[1].name}": read in place, no download`);
+    assets.delete(hit[0]);
+    seeded++;
+  }
+  if (seeded === 0 && !opts.lenient) return fail(`none of the ${files.length} file(s) at ${given.join(", ")} is a file this project was made from`);
+  return seeded;
 }
 
-/** A sequence's combined energy on the SEQUENCE clock from local per-track files, or null
- *  when its tracks can't each be matched to a file (caller falls back to the raw combine). */
-function layLocalTracks(project: ResolvedProject, tracks: ResolvedProject["tracks"], sources: string[]): Float64Array | null {
-  const laid: { rms: Float64Array; segs: ReturnType<typeof sceneSegsForTrack>["segs"] }[] = [];
-  const used = new Set<string>();
-  let seqLen = 0;
-  for (const track of tracks) {
-    const idx = project.tracks.indexOf(track);
-    const meta = trackMeta(project, track, idx);
-    if (!meta) continue; // no speaker on it — nothing to lay
-    const wav = matchWav(meta.name, idx, sources);
-    if (!wav || used.has(wav)) return null;
-    used.add(wav);
-    const rms = computeRMSCachedByFile(wav);
-    const { segs, end } = sceneSegsForTrack(track, rms.length);
-    laid.push({ rms, segs });
-    if (end > seqLen) seqLen = end;
-  }
-  return laid.length ? combineOnSequenceClock(laid, seqLen) : null;
+/** Energy for a composition's taus, each ref's audio through the fetcher. */
+export async function energyForTaus(project: ResolvedProject, taus: Tau[], fetcher: AudioFetcher): Promise<EnergyMap> {
+  return buildHighResEnergyMap(project, taus, fetcher);
 }
 
 export async function resolveProjectEnergy(
   project: ResolvedProject,
   refIds: Iterable<string>,
-  opts: { sources?: string[]; fetcher?: AudioFetcher },
+  opts: { fetcher?: AudioFetcher },
 ): Promise<EnergyMap> {
   const ids = [...refIds];
-  if (opts.sources && opts.sources.length > 0) {
-    const emap: EnergyMap = new Map();
-    for (const id of ids) {
-      // A SEQUENCE ref is read on the sequence clock (a comp tau's offset is sequence time),
-      // so each track's file energy has to be laid through its scene first. Indexing the
-      // files by raw time is right only while the scene is an identity layout: every spread
-      // inserts a spacer, and after one episode's 156 spreads the raw index was up to 185 s off —
-      // trim-silence then "found" silence in speech and cut it (2026-12-04).
-      const seq = project.sequences.find((q) => q.mediaRef.id === id);
-      const laid = seq ? layLocalTracks(project, seq.tracks, opts.sources) : null;
-      if (laid) emap.set(id, { rms: laid, hz: HIGH_RES_HZ });
-      else for (const [k, v] of buildEnergyMapFromFiles(id, opts.sources)) emap.set(k, v);
-    }
-    return emap;
-  }
   if (opts.fetcher && ids.length > 0) {
     const taus = ids.map((id) => ({ audioSegment: { mediaRefId: id } }) as Tau);
     return buildHighResEnergyMap(project, taus, opts.fetcher);

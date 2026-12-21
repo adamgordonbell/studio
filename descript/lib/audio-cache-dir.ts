@@ -27,6 +27,84 @@ export const DESCRIPT_CACHE_DIR =
 
 export const AUDIO_CACHE_DIR = process.env.STUDIO_AUDIO_CACHE ?? path.join(DESCRIPT_CACHE_DIR, "audio");
 
+// ── the slot ─────────────────────────────────────────────────────────────────
+// An asset's audio has ONE place on this machine: `<guid>.audio` here (`<guid>.original.audio`
+// for the untouched upload). Every consumer asks the fetcher for the asset and gets that path.
+// The slot is filled one of two ways: the download writes the file, or, when the file that was
+// uploaded is still on this machine, `seedAudioSlot` puts a symbolic link to it there. So there
+// is no separate "local files" path anywhere downstream.
+
+/** Where an asset's audio is cached. */
+export function audioSlotPath(assetGuid: string, quality: "original" | "transcribable" = "transcribable", dir: string = AUDIO_CACHE_DIR): string {
+  return path.join(dir, `${assetGuid}${quality === "original" ? ".original" : ""}.audio`);
+}
+
+/** A file on a cloud-synced mount (macOS File Provider: Google Drive, Dropbox, iCloud). Reading
+ *  it can stream from the network, so it is too slow to work from in place. */
+export function isCloudFile(file: string): boolean {
+  let real = path.resolve(file);
+  try {
+    real = fs.realpathSync(real);
+  } catch {
+    /* judge the path as given */
+  }
+  return real.includes(`${path.sep}Library${path.sep}CloudStorage${path.sep}`) || real.includes(`${path.sep}Library${path.sep}Mobile Documents${path.sep}`);
+}
+
+/**
+ * Put a local file (the one that was uploaded as this asset) in the asset's slots, so nothing
+ * downloads it. Returns the slots it filled. A slot that already holds a file is left alone.
+ *
+ * - A file on local disk is LINKED (a symbolic link, not a hard link): it stays where it is,
+ *   the cache never owns it, and if it moves the link is dead, which `fs.existsSync` reads as
+ *   an empty slot, so the next fetch downloads.
+ * - A file on a cloud mount is COPIED in once (`mode` "auto" decides by `isCloudFile`): one slow
+ *   read, then everything works from local disk. The copy is ordinary cache: unused for the TTL
+ *   it is evicted, and the next use fills the slot again.
+ */
+export function seedAudioSlot(assetGuid: string, localFile: string, dir: string = AUDIO_CACHE_DIR, mode: "auto" | "link" | "copy" = "auto"): string[] {
+  const target = path.resolve(localFile);
+  if (!fs.existsSync(target)) throw new Error(`seedAudioSlot: no such file: ${target}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const copy = mode === "copy" || (mode === "auto" && isCloudFile(target));
+  const filled: string[] = [];
+  // Empty a slot for filling: false when it holds a real file, or already the right link.
+  const clear = (slot: string, want: string): boolean => {
+    let st: fs.Stats | null = null;
+    try {
+      st = fs.lstatSync(slot);
+    } catch {
+      return true;
+    }
+    if (!st.isSymbolicLink()) return false;
+    if (fs.existsSync(slot) && fs.realpathSync(slot) === fs.realpathSync(want)) return false;
+    fs.unlinkSync(slot);
+    return true;
+  };
+  const main = audioSlotPath(assetGuid, "transcribable", dir);
+  const original = audioSlotPath(assetGuid, "original", dir);
+  if (copy) {
+    if (clear(main, main)) {
+      const tmp = `${main}.tmp-${process.pid}`;
+      fs.copyFileSync(target, tmp);
+      fs.renameSync(tmp, main);
+      filled.push(main);
+    }
+    // the untouched upload is the same file: point that slot at the copy
+    if (clear(original, main)) {
+      fs.symlinkSync(path.basename(main), original);
+      filled.push(original);
+    }
+  } else {
+    for (const slot of [main, original]) {
+      if (!clear(slot, target)) continue;
+      fs.symlinkSync(target, slot);
+      filled.push(slot);
+    }
+  }
+  return filled;
+}
+
 // ── garbage collection ───────────────────────────────────────────────────────
 // Nothing in here is precious: a `<guid>.audio` re-downloads, a `peaks-*.f32`
 // re-decodes with one ffmpeg run, a `.rms` recomputes. Left alone it reached
@@ -109,9 +187,7 @@ function isTmpName(name: string): boolean {
  *
  * Safe to run at any moment, including while the server is serving peaks from these files:
  * readers reopen per call and `cachedPcmIfReady()` already treats a missing file as "needs a
- * cold decode". The whole tree is scanned, including `mts/`. (Source manifests used to hide in a
- * `manifests/` subdir here; they're per-project state, not cache, and now live in
- * `descript/.source-manifests/` — see sourceManifestPath.)
+ * cold decode". The whole tree is scanned, including `mts/`.
  */
 export function trimAudioCache(opts: TrimOptions = {}): TrimResult {
   const dir = opts.dir ?? AUDIO_CACHE_DIR;
@@ -139,6 +215,9 @@ export function trimAudioCache(opts: TrimOptions = {}): TrimResult {
         const st = fs.lstatSync(file);
         if (st.isDirectory()) out.push(...(walk(file) ?? []));
         else if (st.isFile()) out.push(file);
+        // A seeded slot (seedAudioSlot) is a link to a file outside the cache: it has no size
+        // to evict, so it is never an entry. One whose file is gone is removed.
+        else if (st.isSymbolicLink() && !fs.existsSync(file) && !opts.dryRun) fs.unlinkSync(file);
       } catch {
         /* vanished mid-scan */
       }
@@ -254,6 +333,8 @@ export function noteCacheUse(paths: string | readonly string[]): void {
     if (prev !== undefined && now - prev < noteThrottleMs) continue;
     lastNoted.set(p, now);
     try {
+      // A seeded slot is a link to the user's own file (see seedAudioSlot): never stamp through it.
+      if (fs.lstatSync(p).isSymbolicLink()) continue;
       const st = fs.statSync(p);
       fs.utimesSync(p, new Date(now), st.mtime);
     } catch {

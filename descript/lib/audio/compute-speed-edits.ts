@@ -33,8 +33,6 @@ const PAD = 0.25;
 interface ComputeSpeedOptions {
   compositionName?: string;
   fetchAudio: AudioFetcher;
-  /** Local source WAVs; energy comes from these instead of a download (see energyForTaus). */
-  sources?: string[];
   silentSpeed?: number;
   silenceThreshold?: number;
   minSilence?: number;
@@ -48,7 +46,6 @@ export async function computeSpeedSilenceEdits(
   const {
     compositionName,
     fetchAudio,
-    sources,
     silentSpeed = DEFAULT_SILENT_SPEED,
     silenceThreshold,
     minSilence = MIN_SILENCE,
@@ -65,8 +62,8 @@ export async function computeSpeedSilenceEdits(
   const taus: Tau[] = comp.timeline.superTau.taus;
   const audioTaus = taus.filter(t => t.audioSegment?.mediaRefId).length;
 
-  // Layer 1: Render — 100hz RMS from local source WAVs when we have them, else download
-  const energyMap = await energyForTaus(project, taus, fetchAudio, sources);
+  // Layer 1: Render — 100hz RMS of each ref, through the fetcher
+  const energyMap = await energyForTaus(project, taus, fetchAudio);
 
   const audio = renderAudio(taus, energyMap);
   const mapping = buildTauMap(taus, audio.sampleRate);

@@ -7,7 +7,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { AUDIO_CACHE_DIR, noteCacheUse } from "../audio-cache-dir.js";
@@ -154,24 +153,39 @@ function computeRMS(audioPath: string): Float64Array {
   execSync(
     `ffmpeg -y -i ${JSON.stringify(audioPath)} -ac 1 -f f32le -ar 44100 ${JSON.stringify(tmpPcm)} 2>/dev/null`,
   );
-  const pcmBuf = fs.readFileSync(tmpPcm);
-  const samples = new Float32Array(pcmBuf.buffer, pcmBuf.byteOffset, pcmBuf.byteLength / 4);
-  fs.unlinkSync(tmpPcm);
+  // Read the decoded samples a window-aligned block at a time: the whole file in one buffer
+  // hits Node's 2 GB limit at about 3.3 hours of audio.
   const sampleRate = 44100;
   const windowSize = Math.floor(sampleRate / HIGH_RES_HZ); // 441 samples per 10ms window
-  const numWindows = Math.ceil(samples.length / windowSize);
-  const rms = new Float64Array(numWindows);
-
-  for (let w = 0; w < numWindows; w++) {
-    const start = w * windowSize;
-    const end = Math.min(start + windowSize, samples.length);
-    let sumSq = 0;
-    for (let i = start; i < end; i++) {
-      sumSq += samples[i] * samples[i];
+  const totalSamples = Math.floor(fs.statSync(tmpPcm).size / 4);
+  const rms = new Float64Array(Math.ceil(totalSamples / windowSize));
+  const block = Buffer.alloc(windowSize * 4 * 4096);
+  const fd = fs.openSync(tmpPcm, "r");
+  try {
+    let w = 0;
+    for (let done = 0; done < totalSamples; ) {
+      const want = Math.min(block.length, (totalSamples - done) * 4);
+      let got = 0;
+      while (got < want) {
+        const n = fs.readSync(fd, block, got, want - got, done * 4 + got);
+        if (n <= 0) break;
+        got += n;
+      }
+      const n = Math.floor(got / 4);
+      if (n === 0) break;
+      const samples = new Float32Array(block.buffer, block.byteOffset, n);
+      for (let start = 0; start < n; start += windowSize) {
+        const end = Math.min(start + windowSize, n);
+        let sumSq = 0;
+        for (let k = start; k < end; k++) sumSq += samples[k] * samples[k];
+        rms[w++] = Math.sqrt(sumSq / (end - start));
+      }
+      done += n;
     }
-    rms[w] = Math.sqrt(sumSq / (end - start));
+  } finally {
+    fs.closeSync(fd);
+    fs.unlinkSync(tmpPcm);
   }
-
   return rms;
 }
 
@@ -247,26 +261,6 @@ export function combineOnSequenceClock(laid: { rms: Float64Array; segs: Seg[] }[
 }
 
 /**
- * Build an energy map entry directly from local source files (the WAVs we
- * uploaded to Descript, when they are still on disk). Each file is
- * decoded + RMS'd (cached), then max-combined across files (silence = every file
- * quiet at that instant), the same combine rule used for composite refs. This is
- * the production energy path for boundary snapping — faster and more reliable
- * than re-downloading derived assets from Descript.
- */
-export function buildEnergyMapFromFiles(refId: string, filePaths: string[]): EnergyMap {
-  const arrays = filePaths.map((p) => computeRMSCachedByFile(p));
-  const maxLen = Math.max(...arrays.map((a) => a.length));
-  const combined = new Float64Array(maxLen);
-  for (const a of arrays) {
-    for (let i = 0; i < a.length; i++) if (a[i] > combined[i]) combined[i] = a[i];
-  }
-  const map: EnergyMap = new Map();
-  map.set(refId, { rms: combined, hz: HIGH_RES_HZ });
-  return map;
-}
-
-/**
  * Encode an RMS array into Descript's stored `mediaRef.audio.energies` shape,
  * the input the cross-talk dominance dedup actually runs on.
  *
@@ -327,23 +321,6 @@ export function energiesForFile(filePath: string): AudioEnergies {
   return encodeRmsToAudioEnergies(computeRMSCachedByFile(filePath));
 }
 
-/**
- * Path to the per-project source-audio manifest (list of local WAV paths).
- *
- * Lives in `descript/.source-manifests/`, beside `.fst-ignores/` — it records what the
- * user passed via `--source`/`SNAP_WAVS`, so it's per-project state, not cache: nothing
- * can regenerate it, and it must survive a cache wipe. (It used to live under
- * AUDIO_CACHE_DIR/manifests, where the GC needed a carve-out to spare it.)
- */
-export function sourceManifestPath(projectId: string): string {
-  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", ".source-manifests");
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `${projectId}.json`);
-  // One-time migration from the old cache location.
-  const legacy = path.join(AUDIO_CACHE_DIR, "manifests", `${projectId}.json`);
-  if (!fs.existsSync(file) && fs.existsSync(legacy)) fs.renameSync(legacy, file);
-  return file;
-}
 
 // --- Adaptive threshold ---
 

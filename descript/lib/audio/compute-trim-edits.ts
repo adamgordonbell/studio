@@ -46,10 +46,6 @@ import type { TrimStats } from "./trim-silence.js";
 interface ComputeTrimOptions {
   compositionName?: string;
   fetchAudio: AudioFetcher;
-  /** Local source WAVs (the build's `--source-audio` / project manifest): energy comes
-   *  from these instead of downloading the refs, which fails past 2 GB (a 49-min 1080p
-   *  video ref) and re-decodes nothing. */
-  sources?: string[];
   silenceThreshold?: number;
   minSilence?: number;
   frontPad?: number;
@@ -66,7 +62,6 @@ export async function computeTrimSilenceEdits(
   const {
     compositionName,
     fetchAudio,
-    sources,
     silenceThreshold,
     minSilence = MIN_SILENCE,
     frontPad = FRONT_PAD,
@@ -84,8 +79,8 @@ export async function computeTrimSilenceEdits(
   const taus: Tau[] = comp.timeline.superTau.taus;
   const audioTaus = taus.filter(t => t.audioSegment?.mediaRefId).length;
 
-  // Layer 1: Render — 100hz RMS from local source WAVs when we have them, else download
-  const energyMap = await energyForTaus(project, taus, fetchAudio, sources);
+  // Layer 1: Render — 100hz RMS of each ref, through the fetcher
+  const energyMap = await energyForTaus(project, taus, fetchAudio);
   const wordTimingMap = buildWordTimingMap(project);
 
   // Layers 2+3: one plan — regions, per-region items, and the batch minus dismissals.

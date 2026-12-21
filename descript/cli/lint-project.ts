@@ -11,7 +11,7 @@
  *   descript lint <project-id-or-url> --rule <name>[,<name>…]  # run only these rules (the save gate
  *                                                   checks the whole doc, so co-occurring errors are fixed together)
  *   descript lint <project-id-or-url> --composition <name>  # one composition only
- *   descript lint <project-id-or-url> --sources <files|dirs>  # local WAVs for per-track rules
+ *   descript lint <project-id-or-url> --sources <files|dirs>  # the uploaded files, used in place of downloads
  *   descript lint <project-id-or-url> --draft <path> [--composition <name>]  # record which draft a composition was built from
  *   descript lint <project-id-or-url> --transcript <path> [--sequence <label>]  # record the transcript file a sequence's text matches
  *
@@ -39,8 +39,8 @@ import { createBackup } from "../lib/transport/fetch.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
-import { resolveSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
-import { downloadMediaAudio } from "../lib/descript-api.js";
+import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
+import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
 import { allRules, runLint, planFixRuns, anyRuleReads, isDocOnly } from "../lib/lint/index.js";
 import type { Edit } from "../lib/store/types.js";
@@ -148,26 +148,21 @@ async function main(): Promise<void> {
     const refIds = new Set<string>();
     for (const comp of project.compositions)
       for (const t of comp.taus) if (t.audioSegment?.mediaRefId) refIds.add(t.audioSegment.mediaRefId);
-    const sources = resolveSourceAudio(options.sources, projectId);
+    const seeded = await seedSourceAudio(project, options.sources, (g) => assetAudioIdentity(jwt, projectId, g));
     const fetcher: AudioFetcher = (g) => downloadMediaAudio(jwt, projectId, g);
     if (anyRuleReads("mix", rules)) {
       console.log(
-        sources.length > 0
-          ? `   [audio] energy from ${sources.length} local source file(s)`
-          : `   [audio] downloading ${refIds.size} ref(s) from Descript`,
+        seeded > 0 ? `   [audio] energy for ${refIds.size} ref(s), ${seeded} local file(s) in place of downloads` : `   [audio] energy for ${refIds.size} ref(s) from Descript's audio`,
       );
-      audio = await resolveProjectEnergy(project, refIds, { sources, fetcher });
+      audio = await resolveProjectEnergy(project, refIds, { fetcher });
     }
-    // Per-track energy (per-speaker): prefer local source WAVs (--sources), else
-    // fetch each track's asset from Descript via the fetcher — the same path the
-    // edit ops use. Passing only local WAVs here (the old resolveTrackEnergy) made
-    // per-track rules report a false clean on any project without a source manifest.
+    // Per-track energy (per-speaker): each track's own asset through the fetcher, the same
+    // path the edit ops use.
     if (anyRuleReads("tracks", rules)) {
-      tracks = await resolveTrackEnergyAsync(project, { sources, fetcher });
+      tracks = await resolveTrackEnergyAsync(project, { fetcher });
       console.log(
         tracks.length > 0
-          ? `   [audio] per-track energy for ${tracks.map((t) => t.name).join(", ")}` +
-              (sources.length > 0 ? "" : " (fetched from Descript)")
+          ? `   [audio] per-track energy for ${tracks.map((t) => t.name).join(", ")}`
           : `   [audio] per-track rules skipped — no per-track audio available`,
       );
     }

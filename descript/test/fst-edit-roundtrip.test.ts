@@ -10,8 +10,7 @@
  *     no text-drift) run HERMETICALLY from the committed fixture doc — no audio.
  *   - The lint-ORACLE invariants (the clicked redact-other / filler row is GONE on re-lint,
  *     no new issues) need per-track energy. They run when the fixture's source WAVs are
- *     present — the source manifest fst-serve writes for the project named in
- *     DESCRIPT_FIXTURE_PROJECT — and `it.skip` otherwise. A checkout without the audio still
+ *     named in DESCRIPT_FIXTURE_WAVS (a comma list, one per track) and `it.skip` otherwise. A checkout without the audio still
  *     gets the structural gate; with it we get the full oracle.
  */
 
@@ -37,8 +36,6 @@ const FIXTURE_GZ = join(__dirname, "fixtures/ui-edit/document.json.gz");
 // Committed, fixture-scoped labels: the filler oracle reads THESE, not the
 // shared mutable descript/.labels, so re-tiling any adam/don project can't clobber it.
 const FIXTURE_LABELS = join(__dirname, "fixtures/ui-edit/labels");
-const FIXTURE_PROJECT = process.env.DESCRIPT_FIXTURE_PROJECT;
-const MANIFEST = FIXTURE_PROJECT ? join(__dirname, `../.source-manifests/${FIXTURE_PROJECT}.json`) : undefined;
 
 function loadDoc(): DescriptDocument {
   return JSON.parse(gunzipSync(readFileSync(FIXTURE_GZ)).toString("utf-8")) as DescriptDocument;
@@ -58,12 +55,10 @@ const ck = (c: INV.Check) => {
 
 // ─── source WAVs for the lint oracle (skip the oracle suites without them) ──────
 function sourceWavs(): string[] {
-  if (!MANIFEST || !existsSync(MANIFEST)) return [];
-  try {
-    return (JSON.parse(readFileSync(MANIFEST, "utf-8")) as string[]).filter((f) => existsSync(f));
-  } catch {
-    return [];
-  }
+  return (process.env.DESCRIPT_FIXTURE_WAVS ?? "")
+    .split(",")
+    .map((f) => f.trim())
+    .filter((f) => f && existsSync(f));
 }
 const WAVS = sourceWavs();
 const hasAudio = WAVS.length >= 2;

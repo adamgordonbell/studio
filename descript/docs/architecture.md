@@ -59,6 +59,14 @@ Five isolated concern areas, enforced by ESLint `no-restricted-imports` rules. F
 
 **Operations can't import transport** — an operation that fetches its own data needs auth, network, and a live Descript account to test. The silence and remove-continuers tests run in milliseconds with in-memory data. That's only possible because operations take resolved data in and hand mutations back, never reaching for the network themselves. An `AudioFetcher` callback is the seam: the operation says "I need this audio," the CLI layer decides how to get it.
 
+**One place for an asset's audio** — the fetcher returns an asset's slot in the audio cache (`<assetGuid>.audio` under `STUDIO_AUDIO_CACHE`), and every consumer (the tiler, the build, the lints, the editor) reads that file. There is no per-project list of local files and no second code path for them. The slot is filled one of three ways:
+
+- a download from Descript;
+- the uploaded file itself, when it is on local disk: a symbolic link to it. If the file moves, the link is dead, reads as an empty slot, and the next fetch downloads;
+- the uploaded file, when it is on a cloud mount (Google Drive, Dropbox, iCloud): copied in once, because reading it in place streams from the network. The copy is ordinary cache and is evicted when unused.
+
+`descript create` fills the slot with what it uploads. For an existing project, name the files with `--source-audio <files|folder>` (build, swap, label; `--sources` on lint), or once in the episode's `data.toml` as `source_audio = [...]` under `[descript]`, which build reads by default and writes the first time the flag's files prove to be the uploads. A file is accepted only as the asset whose recorded size and MD5 it has, so another processing of the same recording (same length, same size) is refused. When the slots are already filled none of this runs.
+
 **Text can't import document model** — text-layer files take strings/word lists and return the same. That means every text transform is testable with a string literal, reusable outside Descript, and immune to changes in the tau/composition structure. The moment a text file imports `types.ts`, every text test needs a document fixture and every type change ripples into text logic.
 
 **Concerns at the same depth can't cross-import** — audio analysis and text processing evolve independently. If `trim-silence` imported text-layer internals, a change to text handling could break silence detection. These things have nothing to do with each other and the import graph should reflect that.

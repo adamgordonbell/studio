@@ -23,6 +23,7 @@ import { makeTrack, resolveProject } from "../lib/doc-helpers.js";
 import { sourceTranscriptText } from "../lib/resolve-formatted-words.js";
 import { addSequence } from "../lib/add-sequence.js";
 import { energiesForFile } from "../lib/audio/audio-energy.js";
+import { seedAudioSlot } from "../lib/audio-cache-dir.js";
 import { buildAudioMediaRef, buildMediaTranscript } from "../lib/media-ref.js";
 import {
   getDescriptJWT,
@@ -334,6 +335,9 @@ export async function main(): Promise<void> {
         jwt = ensureFreshJwt(jwt);
         const result = await uploadAsset(jwt, projectId, video);
         uploadResults.push(result);
+        // The file just uploaded IS this asset: link it where a download would go, so the
+        // tiler, the build and the lints read it in place and never pull it back down.
+        if (/^(wav|flac|m4a|mp3|aiff?)$/i.test(video.ext)) seedAudioSlot(result.assetGuid, video.path);
       }
     }
 

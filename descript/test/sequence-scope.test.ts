@@ -215,7 +215,7 @@ describe.skipIf(!existsSync(AUDIO))("the track-level ops, scoped (fixture audio)
   let energy: (p: ResolvedProject) => Promise<TrackEnergy[]>;
   beforeAll(() => {
     process.env.STUDIO_AUDIO_CACHE ??= path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");
-    energy = (p) => resolveTrackEnergyAsync(p, { sources: [], fetcher });
+    energy = (p) => resolveTrackEnergyAsync(p, { fetcher });
   });
 
   const seqIds = (p: ResolvedProject) => new Set<string>(p.sequences.map((s) => s.mediaRef.id));

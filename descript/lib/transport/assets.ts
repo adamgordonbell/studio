@@ -114,6 +114,8 @@ export async function downloadMediaArtifact(
   const cacheExt = opts.type === "video" ? "video" : "audio";
   fs.mkdirSync(cacheDir, { recursive: true });
   const cachedPath = path.join(cacheDir, `${assetGuid}${qualitySuffix}.${cacheExt}`);
+  // existsSync follows links: a slot seeded with a local file (seedAudioSlot) is a hit, and one
+  // whose file has since moved reads as empty, so the download below replaces the dead link.
   if (fs.existsSync(cachedPath)) {
     noteCacheUse(cachedPath); // serving from cache is a use — reads don't move atime (see audio-cache-dir)
     return cachedPath;
@@ -233,6 +235,22 @@ export async function downloadMediaArtifact(
   // opportunistically here; throttled inside, and the file just written is protected.
   maybeTrimAudioCache([cachedPath]);
   return cachedPath;
+}
+
+/**
+ * The byte size and MD5 Descript recorded for an asset's ORIGINAL uploaded audio, or null when
+ * it has none. This is how a local file is proved to be the one that was uploaded
+ * (`seedSourceAudio`), with no download.
+ */
+export async function assetAudioIdentity(jwt: string, projectId: string, assetGuid: string): Promise<{ size: number; md5: string } | null> {
+  const result = await api<Artifact[] | { data: Artifact[] }>("GET", `/projects/${projectId}/media_assets/${assetGuid}/artifacts`, null, jwt);
+  assertArtifacts(result, `GET /projects/${projectId}/media_assets/${assetGuid}/artifacts`);
+  for (const a of Array.isArray(result) ? result : result.data) {
+    const x = a as Artifact & { size?: number; md5?: string; file_extension?: string };
+    const ext = String(x.file_extension ?? "").toLowerCase().replace(/^\./, "");
+    if (x.quality === "original" && ext !== "json" && typeof x.size === "number" && typeof x.md5 === "string") return { size: x.size, md5: x.md5 };
+  }
+  return null;
 }
 
 /** Convenience wrapper — downloads audio artifact (backward-compatible). */

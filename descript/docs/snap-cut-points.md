@@ -259,3 +259,11 @@ t=2477.269 e=2477.529 k=1 'reading'
   trough (≈ the existing cut, maybe +a hair for the breath). Symmetric to case A
   (start edge on Guest's track). Together A+C show both edges need per-track snap
   keyed to the kept word's speaker.
+
+## The build never adds a word
+
+The last placement step slides a cut that is still loud to the nearest quiet dip. It stops at
+the neighbouring word: an end may not pass the next word's onset, a start may not go before the
+previous word's end. A slide that crossed one would play a word the draft cut, and a composition
+is held to its draft's words. A cut with no quiet inside those bounds stays where it is and the
+cut-sound lint reports it.

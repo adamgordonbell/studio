@@ -377,15 +377,14 @@ function carryTrailingSilence(
  *  proportionally more reach (`reach += reachScale·(edgeDb − loudDb)`), so a
  *  barely-loud cut barely moves and a very loud one searches farther. `reachScale:
  *  0` = fixed reach. reach/reachScale are the build's OWN search, not shared. */
+/** The loud-cut slide's knobs. The slide never takes in a word: an end stops at the next
+ *  word's onset, a start at the previous word's end, so a build cannot add text its draft
+ *  does not have. A cut with no quiet inside those bounds stays put and the lint reports it. */
 export type RefineLoudCuts = {
   reach: number;
   loudDb: number;
   gainDb: number;
   reachScale: number;
-  /** The slide may not take in a word: an end stops at the next word's onset, a start at the
-   *  previous word's end. Without it a slide re-adds the same speaker's words it sweeps over
-   *  (reported as REFINE-CUT), which a composition held to its draft cannot have. */
-  keepText?: boolean;
 };
 
 /** Effective reach for an edge at `edgeDb`: base reach plus a loudness-coupled
@@ -552,7 +551,7 @@ function placeStartEdge(
     const te = trackSnap?.bySpeaker.get(m.startSpeaker);
     if (te) {
       const slid = slideStartToNotch(te, offset, refine);
-      const takesWord = refine.keepText && slid != null && m.prevWordEnd != null && slid < m.prevWordEnd - 1e-6;
+      const takesWord = slid != null && m.prevWordEnd != null && slid < m.prevWordEnd - 1e-6;
       if (slid != null && slid < offset && !takesWord && !otherOnsetWithin(labelAnchors, m.startSpeaker, slid, offset)) {
         refineStartTo = offset;
         offset = slid;
@@ -689,7 +688,7 @@ function placeEndEdge(
     const te = trackSnap?.bySpeaker.get(m.endSpeaker);
     if (te) {
       const slid = slideEndToNotch(te, end, refine);
-      const takesWord = refine.keepText && slid != null && m.nextWordStart != null && slid > m.nextWordStart + 1e-6;
+      const takesWord = slid != null && m.nextWordStart != null && slid > m.nextWordStart + 1e-6;
       if (slid != null && slid > end && !takesWord && !otherOnsetWithin(labelAnchors, m.endSpeaker, end, slid)) {
         refineEndFrom = end;
         end = slid;

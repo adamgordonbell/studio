@@ -29,7 +29,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ResolvedProject } from "../lib/types.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
-import { trackMeta, matchWav } from "../lib/audio/resolve-energy.js";
+import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { readTrackLabels, labelCoverage, labelsDirFor, LABELS_ROOT } from "../lib/labels.js";
 import { localProjectId } from "../lib/project-local-id.js";
 
@@ -123,8 +123,6 @@ function decodeToCachedWav(src: string, cacheDir: string): string {
 }
 
 export interface EnsureLabelsOpts {
-  /** Local source WAVs (name-matched per track); preferred over downloading. */
-  sources?: string[];
   /** Download a track's asset by assetGuid → file path (e.g. downloadMediaAudio-bound). */
   fetcher?: AudioFetcher;
   /** Re-tile every track even if its label file looks fresh. */
@@ -172,7 +170,6 @@ export interface EnsureLabelsResult {
  * pre-step. Returns what was written / retiled / skipped.
  */
 export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsOpts = {}): Promise<EnsureLabelsResult> {
-  const sources = opts.sources ?? [];
   // Per-project folder (see LABELS_ROOT); the decoded-audio cache is keyed by asset guid, so
   // it stays shared at the root rather than being re-downloaded per project.
   const dir = opts.labelsDir ?? labelsDirFor(opts.projectId ?? localProjectId(project.doc));
@@ -206,9 +203,8 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
     }
 
     // 1. resolve a WAV the tiler can read: local source first, else download+decode.
-    let wav: string | undefined = matchWav(meta.name, idx, sources);
-    if (wav && !fs.existsSync(wav)) wav = undefined;
-    if (!wav && opts.fetcher) {
+    let wav: string | undefined;
+    if (opts.fetcher) {
       const guid = t.mediaRef?.assetGuid;
       if (guid) {
         try {
@@ -221,7 +217,7 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
       }
     }
     if (!wav || !fs.existsSync(wav)) {
-      log(`  skip "${meta.name}" — no source audio (pass --source or a fetcher)`);
+      log(`  skip "${meta.name}" — no audio for its asset`);
       skipped.push(meta.name);
       continue;
     }

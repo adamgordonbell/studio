@@ -1,7 +1,7 @@
 /**
  * project-local-id.ts — the id a project's LOCAL state is filed under.
  *
- * Labels, the draft/transcript pairings, source manifests and FST ignores live in folders named
+ * Labels, the draft/transcript pairings and FST ignores live in folders named
  * by project id — the id the project is opened by. A document also carries a `projectId` field,
  * and it is not always that id: a clone's document keeps its SOURCE project's id, and so did
  * every project made by `descript create` before 2026-12-05. Reading local state by the

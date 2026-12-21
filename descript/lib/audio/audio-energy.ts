@@ -11,6 +11,7 @@ import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { AUDIO_CACHE_DIR, noteCacheUse } from "../audio-cache-dir.js";
 import { resolveAll, outEnd, type Seg } from "../coordinate-clock.js";
+import { kthSmallest, positives } from "./order-stat.js";
 import type { Tau, ResolvedProject, ResolvedComposition, Composition, AudioEnergies } from "../types.js";
 
 /** Downloads audio for an asset and returns the local file path. */
@@ -121,9 +122,7 @@ async function fetchOrCacheRMS(
 
   if (fs.existsSync(rmsPath)) {
     noteCacheUse(rmsPath);
-    const buf = fs.readFileSync(rmsPath);
-    const rms = new Float64Array(buf.buffer, buf.byteOffset + 8, (buf.byteLength - 8) / 8);
-    return rms;
+    return readRmsFile(rmsPath);
   }
 
   const audioPath = await fetchAudio(assetGuid);
@@ -189,6 +188,25 @@ function computeRMS(audioPath: string): Float64Array {
   return rms;
 }
 
+/** The .rms files read in this process, by path, with the size and mtime they were read at. A
+ *  server re-derives the track energy after every edit, and re-reading ~8 MB a track each time
+ *  also handed out a NEW array for the same audio — so nothing downstream could tell "same
+ *  envelope" without comparing it. A changed file (size or mtime) is read again. Callers treat
+ *  an envelope as read-only (nothing writes into one once made). */
+const rmsRead = new Map<string, { size: number; mtimeMs: number; rms: Float64Array }>();
+const RMS_READ_MAX = 16;
+function readRmsFile(rmsPath: string): Float64Array {
+  const st = fs.statSync(rmsPath);
+  const hit = rmsRead.get(rmsPath);
+  if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) return hit.rms;
+  const buf = fs.readFileSync(rmsPath);
+  const rms = new Float64Array(buf.buffer, buf.byteOffset + 8, (buf.byteLength - 8) / 8);
+  rmsRead.delete(rmsPath);
+  rmsRead.set(rmsPath, { size: st.size, mtimeMs: st.mtimeMs, rms });
+  if (rmsRead.size > RMS_READ_MAX) rmsRead.delete(rmsRead.keys().next().value!);
+  return rms;
+}
+
 /** Stable cache key for a local file: resolved path + size + mtime. */
 function fileIdentityKey(filePath: string): string {
   const st = fs.statSync(filePath);
@@ -208,8 +226,7 @@ export function computeRMSCachedByFile(filePath: string): Float64Array {
   const rmsPath = path.join(AUDIO_CACHE_DIR, `file-${fileIdentityKey(filePath)}.rms`);
   if (fs.existsSync(rmsPath)) {
     noteCacheUse(rmsPath);
-    const buf = fs.readFileSync(rmsPath);
-    return new Float64Array(buf.buffer, buf.byteOffset + 8, (buf.byteLength - 8) / 8);
+    return readRmsFile(rmsPath);
   }
   const rms = computeRMS(filePath);
   const hzBuf = new Float64Array([HIGH_RES_HZ]);
@@ -386,16 +403,15 @@ export function computeLocalThreshold(
   const out = new Float64Array(n);
   if (n === 0) return out;
 
-  // Global stats → clamp band + short-audio fallback.
-  const nz: number[] = [];
-  for (let i = 0; i < n; i++) if (samples[i] > 0) nz.push(samples[i]);
-  if (nz.length < 100) {
+  // Global stats → clamp band + short-audio fallback. Percentiles by selection, not a sort:
+  // the same values (lib/audio/order-stat.ts), a fraction of the time.
+  const { a: nz, n: nzLen } = positives(samples);
+  if (nzLen < 100) {
     out.fill(SILENCE_THRESHOLD_FLOAT);
     return out;
   }
-  nz.sort((a, b) => a - b);
-  const gp5 = nz[Math.floor(nz.length * 0.05)];
-  const gp90 = nz[Math.floor(nz.length * 0.90)];
+  const gp5 = kthSmallest(nz, nzLen, Math.floor(nzLen * 0.05));
+  const gp90 = kthSmallest(nz, nzLen, Math.floor(nzLen * 0.90));
   const absFloor = Math.max(gp5 * 3, gp90 * 0.05);
   const absCeil = gp90 * 0.35;
 
@@ -404,17 +420,17 @@ export function computeLocalThreshold(
   const stride = 4; // subsample the window for the percentile estimate
 
   const pts: { at: number; thr: number }[] = [];
+  const win = new Float64Array(Math.ceil((2 * half) / stride) + 1);
   for (let g = 0; g < n; g += grid) {
     const lo = Math.max(0, g - half);
     const hi = Math.min(n, g + half);
-    const win: number[] = [];
-    for (let i = lo; i < hi; i += stride) if (samples[i] > 0) win.push(samples[i]);
+    let len = 0;
+    for (let i = lo; i < hi; i += stride) if (samples[i] > 0) win[len++] = samples[i];
     let thr: number;
-    if (win.length < 20) {
+    if (len < 20) {
       thr = absFloor; // window is essentially all silence → low floor so it registers
     } else {
-      win.sort((a, b) => a - b);
-      thr = win[Math.floor(win.length * 0.9)] * fraction;
+      thr = kthSmallest(win, len, Math.floor(len * 0.9)) * fraction;
     }
     pts.push({ at: g, thr: Math.min(absCeil, Math.max(absFloor, thr)) });
   }

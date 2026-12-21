@@ -25,6 +25,7 @@ import {
 } from "./audio-energy.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import { asTrackName, type TrackName } from "../id-types.js";
+import { kthSmallest, positives } from "./order-stat.js";
 
 /** One source track's energy, keyed to a speaker. The list form lets a caller
  *  pick the "kept" track at any boundary by argmax (no alignment metadata
@@ -51,15 +52,21 @@ export function trackWords(words: { t: number; e: number; w: string }[]): TrackE
   return words.map((w) => ({ t: asTrack(w.t), e: asTrack(w.e), w: w.w }));
 }
 
+/** Per envelope: an envelope is never written once made, and a server asks again after every
+ *  edit for the same (memoised, lib/audio/audio-energy.ts) track envelope. */
+const snapMemo = new WeakMap<Float64Array, number>();
+
 /** Snap/seam threshold: anchored to the noise floor so a cut can't stop inside
  *  a decaying tail. max(p10×3, p90×0.05). Shared with the build. */
 export function trackSnapThreshold(rms: Float64Array): number {
-  const nz: number[] = [];
-  for (let i = 0; i < rms.length; i++) if (rms[i] > 0) nz.push(rms[i]);
-  if (nz.length < 100) return 0.01;
-  nz.sort((a, b) => a - b);
-  const pct = (p: number) => nz[Math.min(nz.length - 1, Math.floor(nz.length * p))];
-  return Math.max(pct(0.1) * 3, pct(0.9) * 0.05);
+  const hit = snapMemo.get(rms);
+  if (hit !== undefined) return hit;
+  const { a: nz, n } = positives(rms);
+  // percentiles by selection: the values a sort gives (lib/audio/order-stat.ts)
+  const pct = (p: number) => kthSmallest(nz, n, Math.min(n - 1, Math.floor(n * p)));
+  const thr = n < 100 ? 0.01 : Math.max(pct(0.1) * 3, pct(0.9) * 0.05);
+  snapMemo.set(rms, thr);
+  return thr;
 }
 
 /**

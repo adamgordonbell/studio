@@ -57,6 +57,7 @@ import type { ResolvedProject } from "./types.js";
 import type { Edit } from "./store/types.js";
 import type { SeqRefId, TrackName, TrackRefId } from "./id-types.js";
 import { tauCompStarts, type Seg } from "./coordinate-clock.js";
+import { candidates, maxEndTo, startsBefore } from "./span-index.js";
 
 /** Inter-word silence at/above this is a phrase edge — a legal insert point. */
 export const PHRASE_GAP = 0.15;
@@ -167,6 +168,28 @@ function snapInto(x: number, lo: number, hi: number): number {
  *  the phrase (a trailing laugh or breath). Farther than this it is its own event. */
 export const ISLAND_REACH = 0.4;
 
+const spanT = (x: TrackSpan): number => x.t;
+const spanE = (x: TrackSpan): number => x.e;
+
+/** The first and last index of a span overlapping (st0, st1) — `e > st0 && t < st1` — or null. */
+function overlapEnds(xs: TrackSpan[], st0: number, st1: number): { first: number; last: number } | null {
+  const [from, to] = candidates(xs, "t-e", spanT, spanE, st0, st1);
+  let first = -1;
+  for (let k = from; k < to; k++) if (xs[k].e > st0 && xs[k].t < st1) { first = k; break; }
+  if (first < 0) return null;
+  let last = first;
+  for (let k = to - 1; k > first; k--) if (xs[k].e > st0 && xs[k].t < st1) { last = k; break; }
+  return { first, last };
+}
+
+/** A copy of the islands sorted by start (stable), made once per island list. */
+const sortedNoise = new WeakMap<TrackSpan[], TrackSpan[]>();
+function sortedByStart(noise: TrackSpan[]): TrackSpan[] {
+  let s = sortedNoise.get(noise);
+  if (!s) sortedNoise.set(noise, (s = [...noise].sort((a, b) => a.t - b.t)));
+  return s;
+}
+
 /** Walk from the words overlapping [st0,st1] (raw clock) to the phrase edge, then
  *  place the cut in the TRUE silence just past the phrase's outermost content — a
  *  word edge OR a 'noise' island (breath / voiced orphan) sitting in the edge gap.
@@ -187,8 +210,10 @@ export function phraseEdgeAnchor(
   /** put the cut on TRACK_GRID, inside the same silence (see TRACK_GRID) */
   grid = false,
 ): TrackT {
-  let overlapped = words.map((w, i) => ({ w, i })).filter(({ w }) => w.e > st0 && w.t < st1);
-  if (overlapped.length === 0 && noise.some((n) => n.e > st0 && n.t < st1)) {
+  // The first and last word overlapping [st0, st1] — over an index range (lib/span-index.ts),
+  // not the whole list: this runs twice per plan, and a lint prices hundreds of plans.
+  let overlapped = overlapEnds(words, st0, st1);
+  if (overlapped === null && overlapEnds(noise, st0, st1) !== null) {
     // No WORD here, but labelled voiced content: a 'noise' island is sound the labeller heard
     // and the transcript has no word for (a laugh, or speech said under the other speaker
     // that the transcriber dropped). That is content with real edges, not a label hole, so
@@ -196,9 +221,9 @@ export function phraseEdgeAnchor(
     // outside the whole voiced run, never inside it. Only reached when no word overlaps, so
     // every plan a word anchors is unchanged; the batch still leaves wordless rows to a person.
     words = [...words, ...noise].sort((a, b) => a.t - b.t);
-    overlapped = words.map((w, i) => ({ w, i })).filter(({ w }) => w.e > st0 && w.t < st1);
+    overlapped = overlapEnds(words, st0, st1);
   }
-  if (overlapped.length === 0) {
+  if (overlapped === null) {
     // No word or island anchor here, so there is no phrase and no phrase EDGE — the function
     // cannot do what it's named for. It used to return the span edge ± 20ms, which is a
     // GUESS: on one episode's truncated labels that put the cut flush against the end of
@@ -212,7 +237,7 @@ export function phraseEdgeAnchor(
         `— the labeling has no word there (label hole, or it doesn't reach this far); ${RELABEL_HINT}`,
     );
   }
-  let i = dir === 1 ? overlapped[overlapped.length - 1].i : overlapped[0].i;
+  let i = dir === 1 ? overlapped.last : overlapped.first;
   // contiguous run: hop while the silence to the neighbour is under PHRASE_GAP
   for (;;) {
     const j = i + dir;
@@ -226,18 +251,42 @@ export function phraseEdgeAnchor(
   // speaker may say nothing for a minute while the other talks — and a laugh far out in it
   // is not this phrase's tail: taking it moved the insert point up to 43 s away (seen once,
   // once the labeller started finding laughs), leaving the two tracks offset for that long.
-  const sorted = [...noise].sort((a, b) => a.t - b.t);
+  const sorted = sortedByStart(noise);
+  // The island walks below visit `sorted` in order and skip only islands they could never take
+  // (each takes an island only past the edge so far, and the edge only moves outward), so the
+  // edge they find is the full walk's.
+  const maxE = maxEndTo(sorted, "t-e", spanT, spanE);
   if (dir === 1) {
     const gapEnd = i + 1 < words.length ? words[i + 1].t : Infinity;
     // outermost content edge in [wordEnd, gapEnd): the word end, or any noise island past it
     let edge = words[i].e;
-    for (const n of sorted) if (n.e > edge + EPS && n.t < gapEnd - EPS && n.t - edge < ISLAND_REACH) edge = later(edge, n.e);
+    // islands ending at or before the first edge can't be taken (the edge only grows)
+    let k = 0;
+    if (maxE) {
+      let a = 0, b = sorted.length;
+      while (a < b) { const mid = (a + b) >>> 1; if (maxE[mid] > edge + EPS) b = mid; else a = mid + 1; }
+      k = a;
+    }
+    for (; k < sorted.length; k++) {
+      const n = sorted[k];
+      // sorted by start: once one starts at/after the gap's end, or out of reach of an edge that
+      // can then no longer move, so does every later one
+      if (maxE && (n.t >= gapEnd - EPS || n.t - edge >= ISLAND_REACH)) break;
+      if (n.e > edge + EPS && n.t < gapEnd - EPS && n.t - edge < ISLAND_REACH) edge = later(edge, n.e);
+    }
     const at = plus(edge, Math.min((gapEnd - edge) / 2, TRAIL));
     return grid ? asTrack(snapInto(at, edge + GRID_MARGIN, Math.min(gapEnd - GRID_MARGIN, edge + 2 * TRAIL))) : at;
   }
   const gapStart = i > 0 ? words[i - 1].e : 0;
   let edge = words[i].t;
-  for (const n of [...sorted].reverse()) if (n.t < edge - EPS && n.e > gapStart + EPS && edge - n.e < ISLAND_REACH) edge = earlier(edge, n.t);
+  // backward from the last island starting before the first edge (later ones can't be taken:
+  // the edge only moves earlier); stop once nothing at or before can end within reach
+  let k = maxE ? startsBefore(sorted, "t-e", spanT, spanE, edge - EPS) - 1 : sorted.length - 1;
+  for (; k >= 0; k--) {
+    const n = sorted[k];
+    if (maxE && (maxE[k] <= gapStart + EPS || edge - maxE[k] >= ISLAND_REACH)) break;
+    if (n.t < edge - EPS && n.e > gapStart + EPS && edge - n.e < ISLAND_REACH) edge = earlier(edge, n.t);
+  }
   const at = plus(edge, -Math.min((edge - gapStart) / 2, TRAIL));
   return grid ? asTrack(snapInto(at, Math.max(gapStart + GRID_MARGIN, edge - 2 * TRAIL), edge - GRID_MARGIN)) : at;
 }
@@ -322,9 +371,16 @@ function planWith(first: SpeakerCtx, second: SpeakerCtx, spec: Omit<SpreadSpec, 
  *  post-spread relint is the backstop for any residual overlap it hides). */
 function seqWordsIn(ctx: SpeakerCtx, lo: number, hi: number): { s0: number; s1: number }[] {
   const out: { s0: number; s1: number }[] = [];
-  for (const m of seqWords(ctx)) if (m.s1 > lo + EPS && m.s0 < hi - EPS) out.push(m);
+  const ws = seqWords(ctx);
+  const [from, to] = candidates(ws, "s0-s1", seqS0, seqS1, lo + EPS, hi - EPS); // the scan's own bounds (lib/span-index.ts)
+  for (let k = from; k < to; k++) {
+    const m = ws[k];
+    if (m.s1 > lo + EPS && m.s0 < hi - EPS) out.push(m);
+  }
   return out;
 }
+const seqS0 = (m: { s0: number }): number => m.s0;
+const seqS1 = (m: { s1: number }): number => m.s1;
 
 /** A speaker's played words on the sequence clock, mapped once per context. Mapping a word
  *  walks the scene's segments, and a lint pass plans two directions for hundreds of seams:

@@ -56,6 +56,7 @@ import { dbFromAmp, sampleAt } from "../../energy-db.js";
 import { seqToTrack, trackToSeq, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import type { TileLabel } from "../../labels.js";
+import { candidates, valueRange } from "../../span-index.js";
 import { spreadPlanner, SpreadRefusal } from "../../spread-edits.js";
 
 const MIN_AUDIO_TAUS = 4; // skip seed/import comps
@@ -137,6 +138,31 @@ function minDb(tr: TrackEnergy, t0: number, t1: number): number {
   let m = Infinity;
   for (let i = lo; i <= hi; i++) if (tr.rms[i] < m) m = tr.rms[i];
   return dbFromAmp(m === Infinity ? 0 : m);
+}
+
+const tileStart = (l: TileLabel): number => l.start;
+const tileEnd = (l: TileLabel): number => l.end;
+const wordT = (w: { t: number }): number => w.t;
+const wordE = (w: { e: number }): number => w.e;
+
+/** The first tile holding t (`start <= t < end`), or -1 — over an index range (lib/span-index.ts):
+ *  tiles before it all end at or before t, tiles after it all start after t. */
+function tileAt(L: TileLabel[], t: number): number {
+  const [from] = candidates(L, "start-end", tileStart, tileEnd, t, t);
+  const [, to] = valueRange(L, "start", tileStart, -Infinity, t);
+  for (let k = from; k < to; k++) if (L[k].start <= t && t < L[k].end) return k;
+  return -1;
+}
+
+/** Does some word's midpoint lie strictly inside (lo, hi)? A midpoint lies within its word, so
+ *  only words overlapping (lo, hi) can — when every word ends at or after it starts. */
+function midpointIn(words: readonly { t: number; e: number }[], lo: number, hi: number): boolean {
+  const [k0, k1] = candidates(words, "t-e", wordT, wordE, lo, hi, true);
+  for (let k = k0; k < k1; k++) {
+    const w = words[k];
+    if ((w.t + w.e) / 2 > lo && (w.t + w.e) / 2 < hi) return true;
+  }
+  return false;
 }
 
 export const tauCutSoundRule = defineRule({
@@ -255,7 +281,13 @@ export const tauCutSoundRule = defineRule({
             if (f.t == null || !tok) return undefined;
             const off = (l: TileLabel) => Math.abs((edge === "start" ? l.start : l.end) - f.t!);
             let best: TileLabel | undefined;
-            for (const l of tiles(f.tr)) if (l.kind === "word" && plain(l.w) === tok && off(l) < OWNER_REACH && (!best || off(l) < off(best))) best = l;
+            // only tiles whose edge is within reach can qualify: scan that index range, a hair wide
+            const T = tiles(f.tr);
+            const [k0, k1] = edge === "start" ? valueRange(T, "start", tileStart, f.t - OWNER_REACH - 1e-6, f.t + OWNER_REACH + 1e-6) : valueRange(T, "end", tileEnd, f.t - OWNER_REACH - 1e-6, f.t + OWNER_REACH + 1e-6);
+            for (let k = k0; k < k1; k++) {
+              const l = T[k];
+              if (l.kind === "word" && plain(l.w) === tok && off(l) < OWNER_REACH && (!best || off(l) < off(best))) best = l;
+            }
             return best;
           };
           const owners = faces.filter((f) => edgeWordOn(f));
@@ -263,7 +295,7 @@ export const tauCutSoundRule = defineRule({
 
           // What the loud track's tiles say sits at the cut.
           const L = tiles(loud.tr);
-          const ti = L.findIndex((l) => l.start <= loud.t! && loud.t! < l.end);
+          const ti = tileAt(L, loud.t);
           const tile = L[ti];
           const toStart = tile ? loud.t - tile.start : Infinity, toEnd = tile ? tile.end - loud.t : Infinity;
           const onBoundary = Math.min(toStart, toEnd) <= ON_TILE;
@@ -292,9 +324,12 @@ export const tauCutSoundRule = defineRule({
               const lo = Math.min(t0, t1), hi = Math.max(t0, t1);
               // the alignment's words decide the composition's TEXT: a word whose middle the move
               // crosses would join or leave the clip's text
-              if (f.tr.words.some((w) => (w.t + w.e) / 2 > lo && (w.t + w.e) / 2 < hi)) return false;
+              if (midpointIn(f.tr.words, lo, hi)) return false;
               const own = owner?.tr === f.tr ? edgeWordOn(f) : undefined;
-              for (const l of tiles(f.tr)) {
+              const T = tiles(f.tr);
+              const [k0, k1] = candidates(T, "start-end", tileStart, tileEnd, lo + 0.01, hi - 0.01); // the only tiles the test below can stop at
+              for (let k = k0; k < k1; k++) {
+                const l = T[k];
                 if (l.kind !== "word" || l.end <= lo + 0.01 || l.start >= hi - 0.01) continue;
                 // outward: more of the clip's own edge word is fine, any other word is a word gained.
                 if (outward) { if (l !== own) return false; continue; }

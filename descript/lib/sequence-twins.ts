@@ -126,3 +126,39 @@ export function compositionScope(
     };
   return { scope: { sequenceRefIds: chosen } };
 }
+
+/** Something in the document that plays a sequence's combined ref: a clip (tau) citing it. */
+export interface SequenceCiter {
+  kind: "composition" | "pin" | "restorable scene" | "track scene" | "transcript";
+  id: string;
+  name: string;
+  /** how many of its clips cite the ref */
+  clips: number;
+}
+
+/** Every scene that plays the combined ref `refId`, apart from the sequence's own parts (its
+ *  combined transcripts, which voice the ref, and its track scenes, which never cite it). What
+ *  `descript delete-sequence` refuses on. Doc-level and dependency-free like the rest of this
+ *  file (the apply path calls it). */
+export function sequenceCiters(doc: DescriptDocument, refId: string): SequenceCiter[] {
+  const own = new Set<string>();
+  for (const r of doc.mediaLibrary?.mediaRefs ?? []) if (r.id === refId) for (const id of r.audio?.trackSceneIds ?? []) own.add(id);
+  for (const t of doc.transcripts ?? []) if (t.transcriptVoiceoverRefId === refId) own.add(t.id);
+  type Scene = { id: string; name?: string; timeline?: { superTau?: { taus?: Array<{ audioSegment?: { mediaRefId?: string } }> } } };
+  const lists: Array<[SequenceCiter["kind"], Scene[]]> = [
+    ["composition", (doc.compositions ?? []) as Scene[]],
+    ["pin", (doc.pinScenes ?? []) as Scene[]],
+    ["restorable scene", (doc.restorableScenes ?? []) as Scene[]],
+    ["track scene", (doc.sequenceScenes ?? []) as Scene[]],
+    ["transcript", (doc.transcripts ?? []) as Scene[]],
+  ];
+  const out: SequenceCiter[] = [];
+  for (const [kind, scenes] of lists) {
+    for (const s of scenes) {
+      if (!s || own.has(s.id)) continue;
+      const clips = (s.timeline?.superTau?.taus ?? []).filter((t) => t.audioSegment?.mediaRefId === refId).length;
+      if (clips > 0) out.push({ kind, id: s.id, name: s.name ?? "", clips });
+    }
+  }
+  return out;
+}

@@ -166,6 +166,10 @@ case "$command" in
   delete-composition)
     cd "$DESCRIPT_DIR" && npx tsx cli/delete-composition.ts "$@"
     ;;
+  delete-sequence)
+    # Retire a sequence (the inverse of add-sequence); refused while a composition plays it. DRY RUN unless --apply.
+    cd "$DESCRIPT_DIR" && npx tsx cli/delete-sequence.ts "$@"
+    ;;
   validate)
     cd "$DESCRIPT_DIR" && npx tsx cli/validate-project.ts "$@"
     ;;

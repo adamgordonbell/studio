@@ -389,6 +389,19 @@ export type Edit =
       transcript: import("../types.js").Transcript;
     }
   | {
+      /**
+       * Remove a sequence: exactly what `addSequence` (and the app's CREATE_SEQUENCE) makes —
+       * its combined ref and that ref's "Sequences" folder entry, the combined transcript(s)
+       * voicing the ref and their root-media-folder entries, and the track scenes the ref lists
+       * in `audio.trackSceneIds`. The recordings the tracks play (raw refs, their per-file
+       * transcripts, voices) are shared with other sequences and are never touched. Refused when
+       * anything else still plays the combined ref (a composition, pin or other scene clip), or
+       * another sequence lists one of its track scenes. Planned by lib/delete-sequence.ts.
+       */
+      type: "deleteSequence";
+      sequenceMediaRefId: SeqRefId;
+    }
+  | {
       // Grow (or shrink) a sequence's recorded length metadata after a
       // length-CHANGING track-scene edit (spread). Redact-style edits are
       // length-preserving and never needed this; a spread inserts real time, so

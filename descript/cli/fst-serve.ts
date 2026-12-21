@@ -2102,21 +2102,31 @@ async function main(): Promise<void> {
 
   // Re-fetch the 30 most-recent projects and keep the currently-served one pinned at the
   // top even if it's fallen out of that window. The picker is rendered inline in the `/`
-  // page shell, so re-running this before each shell render means a browser refresh always
-  // shows projects created since boot (they otherwise never appeared — the list was a
-  // boot-time snapshot). Best-effort: a transient list failure keeps the prior list rather
-  // than blanking the picker. Throttled so rapid reloads don't each hit the API.
+  // page shell. The shell does NOT wait for this: it renders with the list it has and starts
+  // a refresh behind it (stale-while-revalidate), so a project created since boot shows up
+  // on the next page load. Waiting cost every new tab a Descript round trip before its first
+  // byte (0.3-0.7 s measured, 21 s once when the list call stalled). Best-effort: a transient
+  // list failure keeps the prior list rather than blanking the picker. Throttled and
+  // single-flighted so rapid reloads don't each hit the API.
   let lastProjectListFetch = 0;
-  const refreshProjectList = async (force = false) => {
-    if (!force && Date.now() - lastProjectListFetch < 3000) return;
-    try {
-      const fresh = await backend.list(30);
-      if (fresh.length > 0) projectList = fresh;
-      lastProjectListFetch = Date.now();
-    } catch {
-      /* keep the existing list on a transient list failure */
-    }
+  let projectListInflight: Promise<void> | null = null;
+  const pinCurrentProject = () => {
     if (!projectList.some((p) => p.id === cur.projectId)) projectList.unshift({ id: cur.projectId, name: cur.name });
+  };
+  const refreshProjectList = (force = false): Promise<void> => {
+    if (projectListInflight) return projectListInflight;
+    if (!force && Date.now() - lastProjectListFetch < 3000) return Promise.resolve();
+    projectListInflight = (async () => {
+      try {
+        const fresh = await backend.list(30);
+        if (fresh.length > 0) projectList = fresh;
+        lastProjectListFetch = Date.now();
+      } catch {
+        /* keep the existing list on a transient list failure */
+      }
+      pinCurrentProject();
+    })().finally(() => { projectListInflight = null; });
+    return projectListInflight;
   };
   await refreshProjectList(true);
 
@@ -2179,9 +2189,10 @@ async function main(): Promise<void> {
         if (await handleChain(url, send, (pid) => (pid === cur.projectId ? cur.rawDoc : null), mount)) {
           return;
         } else if (url.pathname === "/") {
-          // The page shell (chrome + boot object) for the esbuild bundle client.
-          // Refresh the picker first so a reload surfaces projects created since boot.
-          await refreshProjectList();
+          // The page shell (chrome + boot object) for the esbuild bundle client. The picker
+          // list refreshes behind the reply (see refreshProjectList), never in front of it.
+          void refreshProjectList();
+          pinCurrentProject();
           send(
             "text/html",
             renderFstHtml({

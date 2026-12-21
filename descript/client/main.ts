@@ -454,7 +454,7 @@ function loadSegs(quiet?: boolean){
 // fires (loadDoc().then(loadSegs) at boot), so the forward is always live.
 function drawSrc(){ sourceLane.drawSrc(); }
 
-// ── inline editing — drag a kept clip's edge to TRIM (op 1), or use a redact-other row's
+// ── inline editing — drag a kept clip's edge to TRIM (op 1), or use a mute row's
 // "Redact {track}" action (op 2). Only active with --allow-write. Like Descript: edge
 // handles + ew-resize cursor, word-boundary snap, the trimmed span greyed (not vanished),
 // visible undo.
@@ -681,7 +681,7 @@ const WIDGETS: Widget[] = [
   ] },
   problems.widget,
   // edits controller (NOT a widget but registers through the Widget interface): owns ALL
-  // edit.* commands (edit.redact/trim/redactTrack/restoreTrack/spread/fillerCut/ignore/undo/redo/
+  // edit.* commands (edit.trim/redactTrack/restoreTrack/spread/fillerCut/ignore/undo/redo/
   // deleteSel/silenceSel/removePool) + sel.deleteOrSilence, exec'd from problems.ts / source-lane.ts /
   // fold.ts / the keyboard. Its mount wires the #undo/#redoBtn buttons + the boot edit-badge/depths.
   edits.widget,

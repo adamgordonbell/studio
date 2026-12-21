@@ -17,8 +17,8 @@
  *      holds sequence length constant so the *other* track and comp length are
  *      untouched; the rebuild drops the silenced words from all four parallel
  *      structures (no comp-tau text drift). Redacting the FULL bleeding word removes
- *      it from the track's formattedWords, so the audible-cut lint's `wordAt(seam)`
- *      goes null on re-lint → the redact-other row clears.
+ *      it from the track's formattedWords, and its track plays silence there, so the
+ *      cut-sound mute row clears on re-lint.
  *
  * Pure and server-free — applyEdits + ProjectStore live one layer up (fst-serve).
  */
@@ -52,7 +52,7 @@ export interface RedactSpec {
   trackMediaRefId?: TrackRefId;
   speaker?: string;
   /** Span to silence. By default in the track's SOURCE coordinate (audioSegment.offset
-   *  space) — the lint redact-other path. When `seqCoord` is set the span is in SEQUENCE
+   *  space) — the lint mute path. When `seqCoord` is set the span is in SEQUENCE
    *  (combined-timeline) time — the source-panel cut-line drag — and is resolved by
    *  walking the tau sequence positions, which is correct across length-preserving
    *  spacers (where source time repeats) and offset/sped tracks. */
@@ -412,7 +412,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     s0 = Math.max(a.offset, a.offset + (spec.s0 - hit.seqStart) * hit.speed);
     s1 = Math.min(a.offset + a.duration, a.offset + (spec.s1 - hit.seqStart) * hit.speed);
   } else {
-    // SOURCE-coordinate span (lint redact-other). The audio tau whose source range
+    // SOURCE-coordinate span (a lint mute row). The audio tau whose source range
     // contains the span. (Ambiguous if spacers make a source time repeat — callers with
     // that risk should use seqCoord.)
     const found = taus.find((t) => {

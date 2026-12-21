@@ -30,9 +30,9 @@
  *     trims the tau, is the right remedy).
  *   - kept track QUIET → either dead air (benign) OR the loudness is the OTHER
  *     speaker bleeding through. Both are fixable WITHOUT trimming this tau —
- *     silence is benign, and a bleed is a `tau-energy-cut` `redact-other` (the
- *     more specific, better diagnosis: mute the offending track, keep the
- *     audio). Suppress here so overhang and redact-other don't double-flag the
+ *     silence is benign, and a bleed is a `tau-cut-sound` other-speaker row (the
+ *     more specific, better diagnosis: spread or mute the offending track, keep
+ *     the audio). Suppress here so overhang and that row don't double-flag the
  *     same seam, and so overhang never recommends a lossy trim that would
  *     discard the other speaker's real speech. (Combined-RMS, the old
  *     `overshootDb`, can see loud-vs-silent but NOT whose voice it is — hence
@@ -203,7 +203,7 @@ export const tauOverhangRule = defineRule({
         // the KEPT speaker (loudest track in the tail just before the overshoot)
         // is itself loud across the overshoot. A quiet kept track means the
         // overshoot is benign dead air OR the other speaker bleeding through (a
-        // tau-energy-cut redact-other), neither of which this lossy trim should
+        // tau-cut-sound other-speaker row), neither of which this lossy trim should
         // own. Falls back to the combined-RMS annotation when no per-track WAVs.
         let keptNote = "";
         if (tracks && tracks.length > 0) {

@@ -41,7 +41,7 @@
  *   remove-continuers           Remove listener continuers (floor model + audio energy)
  *   remove-fillers              Excise filler words + their tails (um/uh/…, from .labels/)
  *   silence-fillers             Mute, on the speaker's own track, pool fillers the other speaker talks over (a cut would take both)
- *   redact-bleeds               Silence crosstalk bleeding over the other track's clean cut
+ *   redact-bleeds               Silence the other speaker's sound sliced at a clean cut, where no spread fits
  *   apply-strikes               Apply ~~struck~~ markdown back as blocked taus (--from <file>)
  *   apply-effects               Add compressor + limiter to sequence scenes (legacy; dynamics now in auphonic-enhance)
  *   create-composition          Create a composition from a sequence
@@ -459,7 +459,7 @@ export const OPERATIONS: OperationMap = {
     },
   },
   "redact-bleeds": {
-    description: "Silence crosstalk bleeding over the other track's clean cut (redact-other lint rows)",
+    description: "Silence the other speaker's word or noise sliced at a clean cut, where no spread fits (tau-cut-sound mute rows)",
     run: async (project, options) => {
       const { project: updated, stats, edits } = await computeRedactBleedEdits(project, {
         compositionName: options.compositionName as string | undefined,
@@ -473,9 +473,9 @@ export const OPERATIONS: OperationMap = {
     printStats: (stats) => {
       const f = stats.findings;
       console.log(`\nScope: ${stats.compositionName}`);
-      console.log(`tau-energy-cut findings: ${f.redactOther} redact-other (auto-appliable), ${f.listenFirst} listen-first (never auto-applied)`);
+      console.log(`tau-cut-sound findings: ${f.mute} with a mute on offer, ${f.listenFirst} without (never muted here: the clip's own sound, or a spread is the fix)`);
       if (stats.ignored > 0) console.log(`Ignored in FST — skipped: ${stats.ignored}`);
-      console.log(`Redacted: ${stats.applied} of ${stats.targets} bleed spans`);
+      console.log(`Redacted: ${stats.applied} of ${stats.targets} spans (${stats.byWhat.word} the other speaker's word, ${stats.byWhat.noise} their breath or noise)`);
       for (const [name, info] of Object.entries(stats.bySpeaker)) {
         console.log(`  ${name}: ${info.count} spans (${info.seconds.toFixed(2)}s silenced)`);
       }
@@ -486,7 +486,6 @@ export const OPERATIONS: OperationMap = {
         console.log(`Sample (comp time · track · source span):`);
         for (const s of stats.sample) console.log(`  ${s.time} ${s.speaker} ${s.span}`);
       }
-      console.log(`\nNote: the lint reports the 25 loudest cuts per comp — re-run after applying to catch any below the cap.`);
       console.log(`Every redact is reversible in FST (drag the removed band back / undo).`);
     },
   },

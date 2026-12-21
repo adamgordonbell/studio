@@ -33,7 +33,7 @@ A bare number becomes a time only through one of the `as*` markers, at the place
 
 **A lint finding's span** (`srcStart`/`srcEnd` in `Issue.data`) is not on one clock across the rules, so it travels with a `spanClock` tag (`lib/lint/finding-span.ts`):
 
-- `"track"`: `tau-filler`, `tau-energy-cut`. The span is on `speaker`'s own track and never moves.
+- `"track"`: `tau-filler`, `tau-cut-sound` (and the retired `tau-energy-cut`, whose stored ignores and resolved rows still carry track spans). The span is on `speaker`'s own track and never moves.
 - `"seq"`: every other spanned rule. The span is on the clip's ref clock and shifts for everything after an inserted spacer.
 
 Rules build the pair with `trackSpan(..)` / `seqSpan(..)`; readers that act on it use `trackSpanOf` / `seqSpanOf`, which refuse a span on the other clock. Stored entries (ignores, the resolved log) keep only rule + span, so `spanClockOfRule(rule)` answers for them, and `durableSpans(entry)` in `lib/fst/finding-id.ts` gives an entry's place on the track clocks — the only place that survives edits. A recorded sequence time is stale after any upstream spacer; use it only when there is nothing else.

@@ -9,9 +9,7 @@
  * final cut-down), disagree → unblock in Descript and the word returns.
  *
  * A suspicion by definition — every strike is an editorial candidate awaiting
- * a verdict, never auto-fixed. The audible-cut audit (tau-energy-cut) skips
- * faces adjacent to blocked taus for the same reason: the mute is transient
- * state, and its edges belong to THIS review, not the cut audit.
+ * a verdict, never auto-fixed.
  */
 
 import { asSeq } from "../../clock-types.js";

@@ -4,11 +4,11 @@
  * The "no-breath join". Two consecutive same-source clips joined across removed
  * material where the SAME speaker is loud on BOTH sides — a phrase butting
  * straight into the next phrase with no breath between, the classic choppiness
- * signature. This is the COMPLEMENT of tau-energy-cut: energy-cut catches an edge
- * sliced mid-word; this catches a join whose edges are clean but which removed the
- * breath. A label-driven build lands cuts on clean word boundaries, so the
- * residual problem shifts here — these are the seams energy-cut structurally
- * cannot see.
+ * signature. This is the COMPLEMENT of tau-cut-sound: that catches an edge
+ * that lands on sound; this catches a join whose edges are clean but which removed
+ * the breath. A label-driven build lands cuts on clean word boundaries, so the
+ * residual problem shifts here — these are the seams an edge-level check
+ * structurally cannot see.
  *
  * PER-TRACK BY DESIGN (the dedup). The old version measured "loud→loud" on the
  * COMBINED RMS, which is masked in overlaps: a clean turn (host ends, guest begins)
@@ -18,7 +18,7 @@
  *   - keeps the real same-speaker no-breath joins,
  *   - drops cross-talk masking AND natural speaker turns (different speaker each
  *     side = a turn, not a choppy butt),
- *   - barely overlaps tau-energy-cut (different defect), so the lint stays
+ *   - barely overlaps tau-cut-sound (different defect), so the lint stays
  *     non-duplicated.
  * RMS BY DESIGN, like the other audible-cut lints — it audits the audio directly
  * and does NOT read the labeling file.
@@ -39,8 +39,9 @@ import { seqWindowToSrc, requireClock, trackNamesByRef } from "../../audio/track
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 
 const MIN_AUDIO_TAUS = 4; // skip seed/import comps
-// Output cap, applied AFTER sorting largest-gap-first. Silent truncation — see the note on
-// tau-energy-cut's cap. Raised from 10 on 2026-07-31 to sit above any real episode.
+// Output cap, applied AFTER sorting largest-gap-first. It truncates SILENTLY (a capped list looks
+// like one that never gets shorter, every fix promoting the next in), so it sits above any real
+// episode: raised from 10 on 2026-07-31.
 const TOP_N_PER_COMP = 500;
 const MIN_GAP = 0.02; // s — at/below this the clips are contiguous/overlap (no removed material)
 const MAX_GAP = 8;    // s — above this the removed span is a natural pause, not a choppy cut
@@ -65,7 +66,7 @@ export type TauSuspectSeamPayload = {
 export const tauSuspectSeamRule = defineRule({
   name: "tau-suspect-seam",
   description:
-    "No-breath join: two same-source clips joined across removed speech with the SAME speaker loud on both sides (potential choppiness). The complement of tau-energy-cut (clean edges, missing breath). Per-track. Listen first; never auto-fix.",
+    "No-breath join: two same-source clips joined across removed speech with the SAME speaker loud on both sides (potential choppiness). The complement of tau-cut-sound (clean edges, missing breath). Per-track. Listen first; never auto-fix.",
   class: "suspicion",
 
   needs: ["tracks", "project", "clocks"],

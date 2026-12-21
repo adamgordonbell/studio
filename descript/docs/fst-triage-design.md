@@ -18,14 +18,14 @@ Explanations are hover titles on each control and badge.
 
 | Tier | Rules |
 | --- | --- |
-| ▲ Fix | crosstalk the spread left · suspect gap (missing word) · bleed · loud cut (within-reach, phrase-reach, closable) at −30 dB or louder · any `error` row |
-| ● Check | continuer · filler (high, rescued) · no-breath seam · sliver to listen · loud cut flat-loud or quieter than −30 dB · any rule not named here |
-| ○ Info | tight seam · silence · sequence (`seq-*`) warnings · planned slivers (absorb, delete, keep) · contiguous split · trim candidate · alignment warnings |
+| ▲ Fix | crosstalk the spread left · suspect gap (missing word) · any `error` row |
+| ● Check | continuer · filler (high, rescued) · no-breath seam · sliver to listen · a cut through a sound, even with its fix on it (an edge move, a spread, a mute of the other speaker: "bleed", a Close seam): listened to before the fix is taken · any rule not named here |
+| ○ Info | cut between two words spoken with no gap · tight seam · silence · sequence (`seq-*`) warnings · planned slivers (absorb, delete, keep) · contiguous split · trim candidate · alignment warnings |
 
 Low confidence moves Fix → Check and Check → Info. It never moves an `error`.
 
 The server stamps the tier on each `/lint` row, so the rule lives in one place.
-## Example counts (the same draft, 2026-12-04)
+## Example counts (the same draft, 2026-12-04; "loud cut" was tau-energy-cut, since replaced by tau-cut-sound)
 | Tier | Rows |
 | --- | --- |
 | ▲ Fix | 83: loud cut 46, crosstalk 15, suspect gap 13, bleed 9 |

@@ -1,17 +1,18 @@
 /**
  * ui-edit-bleed.ts — the ui-edit fixture with two true bleeds, for the editor's browser specs.
  *
- * The specs click a redact-other row (tau-energy-cut: a loud cut on one track over a clean,
- * voiced kept track). The fixture had two, each a speaker's "Yeah" heard at a cut. Since the rule
- * stopped offering a redact for a word the sequence carries as that speaker's (c726ca75), they
- * are loud cuts: both "Yeah"s are in the sequence text as their speakers' words, and nothing
- * says they are not speech. The rule still calls a word a bleed when the OTHER track has the
- * same word within 0.3 s: the word heard on both microphones, the sequence able to keep it from
- * there. So this adds that other copy, and nothing else: one "Yeah" on each track, just after
- * the other speaker's, in the clip that plays there (its text and its recording's alignment).
- * Each copy starts after the cut it twins, so the cut lands in no word on its track and that
- * track stays the clean kept one. The audio is the fixture's own. `test/ui-edit-bleed.test.ts`
- * holds it to exactly the two redact-other rows the specs use.
+ * The fixture's two cuts through the other speaker's "Yeah" are not mutes as shipped: both
+ * "Yeah"s are in the sequence text as their speakers' words, and nothing says they are not speech
+ * (tau-cut-sound offers no mute over a word the sequence carries as that speaker's). It still
+ * calls a word a bleed when the OTHER track has the same word within 0.3 s: the word heard on both
+ * microphones, the sequence able to keep it from there. So this adds that other copy, and nothing
+ * else: one "Yeah" on each track, just after the other speaker's, in the clip that plays there
+ * (its text and its recording's alignment). Each copy starts after the cut it twins, so the cut
+ * lands in no word on its track and that track stays the clean one. The audio is the fixture's own.
+ *
+ * With the copies, adam's "Yeah" has no spread left to place, so its row offers the mute (the
+ * Redact button, `tr.redact`); don's still has a spread, which is offered instead.
+ * `test/ui-edit-bleed.test.ts` holds it to exactly that one mute row.
  */
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync, existsSync } from "fs";
 import { gunzipSync, gzipSync } from "zlib";

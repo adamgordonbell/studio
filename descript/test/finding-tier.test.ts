@@ -5,16 +5,19 @@ describe("findingTier", () => {
   it("puts audible defects in fix", () => {
     expect(findingTier({ rule: "tau-crosstalk" })).toBe("fix");
     expect(findingTier({ rule: "tau-suspect-gap" })).toBe("fix");
-    expect(findingTier({ rule: "tau-energy-cut", redact: true, category: "redact-other" })).toBe("fix");
-    expect(findingTier({ rule: "tau-energy-cut", category: "within-reach", cutDb: -18 })).toBe("fix");
     expect(findingTier({ rule: "seq-stored-vs-rebuilt", severity: "error" })).toBe("fix");
   });
   it("keeps fillers and quiet cuts out of fix", () => {
     expect(findingTier({ rule: "tau-filler", category: "near", conf: "high" })).toBe("check");
     expect(findingTier({ rule: "tau-filler", category: "near", conf: "rescued" })).toBe("check");
     expect(findingTier({ rule: "tau-continuer" })).toBe("check");
-    expect(findingTier({ rule: "tau-energy-cut", category: "within-reach", cutDb: -37 })).toBe("check");
-    expect(findingTier({ rule: "tau-energy-cut", category: "flat-loud", cutDb: -10 })).toBe("check");
+    expect(findingTier({ rule: "tau-cut-sound", category: "own-off-tile", cutDb: -10 })).toBe("check");
+    // listened to before the fix is taken, whatever the row offers
+    expect(findingTier({ rule: "tau-cut-sound", category: "other-word", redact: true })).toBe("check");
+    expect(findingTier({ rule: "tau-cut-sound", category: "other-noise", spreadOut: {} })).toBe("check");
+    expect(findingTier({ rule: "tau-cut-sound", category: "own-off-tile", moveEdge: {} })).toBe("check");
+    expect(findingTier({ rule: "tau-cut-sound", category: "own-touching" })).toBe("info");
+    expect(findingTier({ rule: "tau-energy-cut" })).toBe("check"); // retired: only a stored row carries it
   });
   it("low confidence drops one tier", () => {
     expect(findingTier({ rule: "tau-filler", category: "near", conf: "low" })).toBe("info");

@@ -32,9 +32,11 @@ export async function getLintRows(req: APIRequestContext): Promise<INV.LintRow[]
     redact: i.redact,
     speaker: i.speaker,
     text: i.text,
+    mutes: i.mutes,
   }));
 }
-export const redactOthers = (rows: INV.LintRow[]) => rows.filter((r) => r.rule === "tau-energy-cut" && r.redact);
+/** tau-cut-sound rows with a mute on offer (the Redact button). */
+export const redactOthers = (rows: INV.LintRow[]) => rows.filter((r) => r.rule === "tau-cut-sound" && r.redact);
 export const freeFillers = (rows: INV.LintRow[]) => rows.filter((r) => r.rule === "tau-filler" && r.category === "free");
 
 // Eventually-consistent: wait for the DURABLE barrier (?settled=1 — apply + relint +

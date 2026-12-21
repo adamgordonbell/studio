@@ -26,7 +26,6 @@ import type { SeqSoloWordDroppedPayload } from "./rules/seq-solo-word-dropped.js
 import type { SeqTranscriptDriftPayload } from "./rules/seq-transcript-drift.js";
 import type { TauContiguousSplitPayload } from "./rules/tau-contiguous-split.js";
 import type { TauContinuerPayload, TauCrosstalkPayload } from "./rules/tau-crosstalk.js";
-import type { TauEnergyCutPayload } from "./rules/tau-energy-cut.js";
 import type { TauFillerPayload } from "./rules/tau-filler.js";
 import type { TauIdUniquePayload } from "./rules/tau-id-unique.js";
 import type { TrackDurationDriftPayload } from "./rules/track-duration-drift.js";
@@ -64,7 +63,7 @@ export interface RulePayloads {
   "tau-contiguous-split": TauContiguousSplitPayload;
   "tau-continuer": TauContinuerPayload;
   "tau-crosstalk": TauCrosstalkPayload;
-  "tau-energy-cut": TauEnergyCutPayload;
+  "tau-energy-cut": undefined; // retired (rule-names.ts): no rule emits it
   "tau-filler": TauFillerPayload | undefined; // none on the truncated-labeling row
   "tau-id-unique": TauIdUniquePayload;
   "track-duration-drift": TrackDurationDriftPayload;

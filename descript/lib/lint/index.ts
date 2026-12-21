@@ -15,7 +15,6 @@ import { anchorLocationFractionalRule } from "./rules/anchor-location-fractional
 import { tauTextDriftRule } from "./rules/tau-text-drift.js";
 import { tauPertrackSourceRule } from "./rules/tau-pertrack-source.js";
 import { tauSuspectGapRule } from "./rules/tau-suspect-gap.js";
-import { tauEnergyCutRule } from "./rules/tau-energy-cut.js";
 import { tauSuspectSeamRule } from "./rules/tau-suspect-seam.js";
 import { tauCutSoundRule } from "./rules/tau-cut-sound.js";
 import { tauCrosstalkRule, tauContinuerRule } from "./rules/tau-crosstalk.js";
@@ -45,13 +44,14 @@ import { seqTranscriptDriftRule } from "./rules/seq-transcript-drift.js";
 import { seqSoloWordDroppedRule } from "./rules/seq-solo-word-dropped.js";
 
 // The two audible-cut rules are COMPLEMENTARY, not duplicates, so both register:
-//   - tau-energy-cut: an edge sliced mid-word (per-face, both tracks, top-third).
+//   - tau-cut-sound: an edge that lands on audible sound on some track (the clip's own word
+//     or breath, or the other speaker's), with the fix it has on offer.
 //   - tau-suspect-seam: a clean-edged join that removed the breath (same speaker
 //     loud both sides). On a label-driven build the cuts are clean, so this is
-//     the dominant residual — energy-cut can't see it. Both per-track; on a real episode
-//     they overlap < 10%.
-// tau-midword-cut (per-track, kept-speaker-only mid-word) was fully subsumed by
-// tau-energy-cut and has been removed.
+//     the dominant residual, and an edge-level check can't see it.
+// tau-midword-cut and then tau-energy-cut (an edge in the loud third of an alignment word)
+// were each subsumed by the rule after them and removed; tau-energy-cut's name stays only for
+// stored rows (rule-names.ts RETIRED_RULE_NAMES).
 export const allRules: Rule[] = [
   alignmentWordOverlongRule,
   tauOverhangRule,
@@ -60,7 +60,6 @@ export const allRules: Rule[] = [
   tauTextDriftRule,
   tauPertrackSourceRule,
   tauSuspectGapRule,
-  tauEnergyCutRule,
   tauSuspectSeamRule,
   tauCutSoundRule,
   tauCrosstalkRule,

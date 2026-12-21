@@ -30,9 +30,6 @@ export interface TierInput {
   spreadOut?: unknown;
 }
 
-/** Loud cuts quieter than this are clipped edges you mostly won't hear: Check, not Fix. */
-export const LOUD_CUT_FIX_DB = -30;
-
 const INFO_RULES = new Set([
   "tau-tight-seam",        // a tight turn on the raw tracks; most never reach the output
   "tau-silence",           // a long gap: pacing, not a defect
@@ -50,14 +47,11 @@ function baseTier(i: TierInput): Tier {
     case "tau-suspect-gap": // possible missing word
     case "comp-draft-missing": // words the draft keeps are not played
       return "fix";
-    case "tau-energy-cut":
-      if (i.redact) return "fix"; // the other voice is audible in this mic
-      if (i.category === "flat-loud") return "check";
-      return i.cutDb != null && i.cutDb < LOUD_CUT_FIX_DB ? "check" : "fix";
     case "tau-cut-sound":
-      // Fix is for a row with its fix on it: a ready edge move. Two words spoken with no gap
-      // have no better cut nearby (info); the rest need an ear or a spread (check).
-      return i.moveEdge || i.spreadOut ? "fix" : i.category === "own-touching" ? "info" : "check";
+      // Check, even with a ready edge move, spread or mute on the row: the owner listens to these
+      // before taking the fix (2026-12-21). Two words spoken with no gap have no better cut
+      // nearby (info).
+      return i.category === "own-touching" ? "info" : "check";
     case "tau-continuer":   // a backchannel under the talker
     case "tau-filler":
     case "tau-suspect-seam":
@@ -93,6 +87,7 @@ function baseTier(i: TierInput): Tier {
     case "tau-tight-seam":
     case "tau-trim-candidate":
     case "track-sync":
+    case "tau-energy-cut": // retired: only stored rows carry it
       break;
   }
   if (INFO_RULES.has(i.rule) || i.rule.startsWith("seq-")) return "info";

@@ -39,7 +39,7 @@ async function openRows(request: APIRequestContext): Promise<Row[]> {
   return (d.issues as Row[]).filter((i) => !i.resolved);
 }
 const bleeds = async (request: APIRequestContext) =>
-  (await openRows(request)).filter((i) => i.rule === "tau-energy-cut" && i.redact).length;
+  (await openRows(request)).filter((i) => i.rule === "tau-cut-sound").length;
 const freeFillers = async (request: APIRequestContext) =>
   (await openRows(request)).filter((i) => i.rule === "tau-filler" && i.category === "free").length;
 async function settle(request: APIRequestContext): Promise<{ last?: { ok?: boolean; error?: string } | null }> {
@@ -69,7 +69,7 @@ test.describe.serial("FST live smoke — real Descript", () => {
       console.log("fixture project drifted — resetting it before the smoke run");
       await resetLiveFixture(request);
     }
-    expect(await bleeds(request), "fixture has 2 redact-others").toBe(2);
+    expect(await bleeds(request), "fixture has 2 cuts through the other speaker's word").toBe(2);
     expect(await freeFillers(request), "fixture has 3 free fillers").toBe(3);
   });
 
@@ -83,7 +83,7 @@ test.describe.serial("FST live smoke — real Descript", () => {
   });
 
   test("an edit commits to Descript, and its undo commits the reversal", async ({ request }) => {
-    const b = (await openRows(request)).find((i) => i.rule === "tau-energy-cut" && i.redact)!;
+    const b = (await openRows(request)).find((i) => i.rule === "tau-cut-sound")!;
     expect(
       (
         await request.post("/edit/redact", {

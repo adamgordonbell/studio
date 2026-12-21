@@ -143,18 +143,18 @@ export interface FindingRow extends RowCommon {
   revert?: { ok: boolean; reason?: string };
   conf?: string;
   confWhy?: string;
+  /** tau-cut-sound: a mute of the other speaker's sound is on offer (in `mutes`) */
   redact?: boolean;
   /** per-speaker redact offers: s0/s1 are track time on `speaker`'s track (what /edit/redact
    *  takes); `seq` is the same span on the sequence clock (server stampSeq), absent if none */
   mutes?: { speaker: string; s0: TrackT; s1: TrackT; seq?: [SeqT, SeqT] | null }[];
   spreads?: { first: string; second: string; d: number }[];
-  /** tau-energy-cut, a bleed at a clip's start: the spread that clears it. s0/s1/overlap go to
-   *  /edit/spread as they are; the clip's start (`tauId`) then moves on by what it grew. */
-  bleedSpread?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
   /** A ready-made trim that fixes the row: the clip, which edge, and where it goes on the clip's
    *  ref clock (/edit/trim's body); `by` seconds and `why` are for the label. */
   moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
-  /** tau-cut-sound: the spread that takes the other speaker's sound out of the cut */
+  /** tau-cut-sound: the spread that takes the other speaker's sound out of the cut. s0/s1/overlap
+   *  go to /edit/spread as they are; a clip START that sat in the turn then moves on by what the
+   *  clip grew, onto the moved speaker (the panel's button does both). */
   spreadOut?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
   /** tau-tight-seam: the collision size and the gap its spread offers were priced with. The
    *  spread button sends both back, so the applied move is the priced one. */
@@ -174,9 +174,11 @@ export interface FindingRow extends RowCommon {
   /** The finding's own clip. An action must re-resolve this against the LIVE segments to
    *  get a span to edit — a row's compTime is lint-time geometry. */
   tauId?: string;
-  /** tau-energy-cut's loudness at the cut (one input to the tier) */
+  /** tau-cut-sound's level at the cut */
   cutDb?: number;
-  /** tau-energy-cut, present ONLY when the flagged face sits on a narrow, forward-ordered
+  /** tau-cut-sound: which edge of its clip (`tauId`) the cut is */
+  cutEdge?: "start" | "end";
+  /** tau-cut-sound, present ONLY when the flagged edge sits on a narrow, forward-ordered
    *  same-ref seam: a ready-made trim that makes the two clips contiguous. seamFrom is the
    *  edge's current source time (the trim's `orig`), seamTo the neighbour's. */
   seamGap?: number;

@@ -10,7 +10,7 @@ import { describe, it, expectTypeOf } from "vitest";
 import type { RulePayloads } from "../lib/lint/payloads.js";
 import type { RuleName } from "../lib/lint/rule-names.js";
 import type { Issue, Rule } from "../lib/lint/types.js";
-import type { TauEnergyCutPayload } from "../lib/lint/rules/tau-energy-cut.js";
+import type { TauCutSoundPayload } from "../lib/lint/rules/tau-cut-sound.js";
 import type { allRules } from "../lib/lint/index.js";
 
 describe("rule payloads", () => {
@@ -19,12 +19,12 @@ describe("rule payloads", () => {
   });
 
   it("narrowing an issue on its rule types its data", () => {
-    expectTypeOf<Extract<Issue, { rule: "tau-energy-cut" }>["data"]>().toEqualTypeOf<TauEnergyCutPayload>();
+    expectTypeOf<Extract<Issue, { rule: "tau-cut-sound" }>["data"]>().toEqualTypeOf<TauCutSoundPayload>();
     expectTypeOf<Issue<"seq-text-unpairable">["data"]>().toEqualTypeOf<undefined>();
   });
 
   it("a rule's fix receives its own rule's issues", () => {
-    expectTypeOf<Parameters<NonNullable<Rule<"tau-energy-cut">["fix"]>>[1]>().toEqualTypeOf<Issue<"tau-energy-cut">[]>();
+    expectTypeOf<Parameters<NonNullable<Rule<"tau-cut-sound">["fix"]>>[1]>().toEqualTypeOf<Issue<"tau-cut-sound">[]>();
     expectTypeOf<(typeof allRules)[number]>().toEqualTypeOf<Rule>();
   });
 });

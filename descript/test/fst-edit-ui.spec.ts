@@ -130,8 +130,9 @@ async function waitReady(page: Page): Promise<void> {
   await expect(page.locator("#probbody tr").first()).toBeVisible();
 }
 
-// The redact-other rows these tests click are two true bleeds added to a copy of the fixture
-// (test/ui-edit-bleed.ts; held to exactly those rows by test/ui-edit-bleed.test.ts).
+// The mute row these tests click (a tau-cut-sound row with a Redact button: tr.redact) comes from
+// two true bleeds added to a copy of the fixture (test/ui-edit-bleed.ts; held to exactly that one
+// row by test/ui-edit-bleed.test.ts — the other bleed has a spread on offer instead).
 test.use({ bleeds: true });
 
 test.describe("FST inline editor — real-browser drag + actions", () => {
@@ -196,18 +197,18 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
   // redo round trips, history order) is checked without a browser in fst-server-api.spec.ts.
   // Here: the button sends its row's edit, and the table drops the row.
   test("row actions: Redact sends the bleed's track + span, Remove sends the filler's span; each row leaves the table", async ({ page }) => {
-    // Redact on a REDACT-OTHER row (tr.redact) — crosstalk/continuer rows carry identical
-    // "Redact {speaker}" buttons, so scope by the row, not the button name.
-    const bleed = (await row(page, { rule: "tau-energy-cut", cat: "redact-other" }));
+    // Redact on a cut-sound row with a mute on offer (tr.redact) — crosstalk/continuer rows carry
+    // identical "Redact {speaker}" buttons, so scope by the row, not the button name.
+    const bleed = page.locator("#probbody tr.redact").first();
     const bleedKey = await bleed.getAttribute("data-key");
+    const [mute] = redactOthers(await getLintRows(page.request))[0].mutes!;
     const redactReq = page.waitForRequest((r) => r.url().includes("/edit/redact"));
     await bleed.getByRole("button", { name: /^Redact / }).click();
     const rb = JSON.parse((await redactReq).postData() ?? "{}") as { speaker?: string; s0?: number; s1?: number };
-    // the row key is rule|speaker|srcStart|srcEnd — the request must name the same track + span
-    const [, kSpeaker, kS0, kS1] = bleedKey!.split("|");
-    expect(rb.speaker, "redact names the bleeding track").toBe(kSpeaker);
-    expect(rb.s0!.toFixed(3)).toBe(kS0);
-    expect(rb.s1!.toFixed(3)).toBe(kS1);
+    // the request names the row's mute: their track, over their sound at the cut
+    expect(rb.speaker, "redact names the bleeding track").toBe(mute.speaker);
+    expect(rb.s0!.toFixed(3)).toBe(mute.s0.toFixed(3));
+    expect(rb.s1!.toFixed(3)).toBe(mute.s1.toFixed(3));
     await expect(page.locator(`#probbody tr[data-key="${bleedKey}"]`), "the redacted row leaves the To do table").toHaveCount(0, { timeout: SETTLE });
 
     // Remove on a FREE filler — near fillers carry a listen-first "Remove … (near)" instead
@@ -222,13 +223,13 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
   });
 
   test("redo: undo then redo re-applies the edit", async ({ page, request }) => {
-    expect(redactOthers(await getLintRows(request)).length).toBe(2);
+    expect(redactOthers(await getLintRows(request)).length).toBe(1);
 
-    // redact one track (scope to a redact-other row — see the redact test above)
+    // redact one track (scope to the mute row — see the redact test above)
     await page.locator("#probbody tr.redact").first().getByRole("button", { name: /^Redact / }).click();
-    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
+    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(0);
 
-    // undo → back to 2, redo enabled. The POST must carry {baseSeq}: ⌘Z is an OPTIMISTIC write
+    // undo → the row is back, redo enabled. The POST must carry {baseSeq}: ⌘Z is an OPTIMISTIC write
     // now — it applies the revert plan the server shipped with `avail` locally, at 0ms, and the
     // baseSeq is what the server CASes against before confirming with {seq,hash}. Without it the
     // undo silently fell back to the ~600ms refetch path and this test would still pass.
@@ -238,20 +239,21 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
       (JSON.parse((await undoReq).postData() ?? "{}") as { baseSeq?: number }).baseSeq,
       "undo took the round-trip path — no baseSeq in the POST",
     ).toEqual(expect.any(Number));
-    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(2);
+    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
     await expect(page.locator("#redoBtn")).toBeEnabled();
 
-    // redo → redact re-applied, back to 1
+    // redo → redact re-applied, the row gone again
     const redoResp = page.waitForResponse((r) => r.url().includes("/redo"));
     await page.locator("#redoBtn").click();
     expect((await redoResp).ok()).toBeTruthy();
-    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
+    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(0);
   });
 
   test("Done view: ↩ revert on a resolved redact sends /edit/revert for that entry", async ({ page, request }) => {
     // make the edit through the API — this test is about the Done view's button
-    const r = (await (await request.get(`/lint?comp=${COMP}`)).json()).issues.find((i: LintIssue & { srcEnd?: number }) => i.rule === "tau-energy-cut" && i.redact);
-    expect((await request.post("/edit/redact", { data: { speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd } })).ok()).toBeTruthy();
+    const r = (await (await request.get(`/lint?comp=${COMP}`)).json()).issues.find((i: LintIssue) => i.rule === "tau-cut-sound" && i.redact);
+    const [m] = r.mutes!;
+    expect((await request.post("/edit/redact", { data: { speaker: m.speaker, s0: m.s0, s1: m.s1 } })).ok()).toBeTruthy();
     // one redact can resolve more than one finding, each its own entry — any of them is "this redact"
     const resolved = async (): Promise<LintIssue[]> =>
       ((await (await request.get(`/lint?comp=${COMP}`)).json()).issues as LintIssue[]).filter((i) => i.resolved && i.resolvedOp === "redact" && i.entryId);
@@ -267,8 +269,9 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
   });
 
   test("History view: the table swaps to the action feed, newest first; To do brings the lint rows back", async ({ page, request }) => {
-    const r = (await (await request.get(`/lint?comp=${COMP}`)).json()).issues.find((i: LintIssue & { srcEnd?: number }) => i.rule === "tau-energy-cut" && i.redact);
-    expect((await request.post("/edit/redact", { data: { speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd } })).ok()).toBeTruthy();
+    const r = (await (await request.get(`/lint?comp=${COMP}`)).json()).issues.find((i: LintIssue) => i.rule === "tau-cut-sound" && i.redact);
+    const [m] = r.mutes!;
+    expect((await request.post("/edit/redact", { data: { speaker: m.speaker, s0: m.s0, s1: m.s1 } })).ok()).toBeTruthy();
     await expect.poll(async () => page.locator("#historyChip").count(), { timeout: SETTLE }).toBeGreaterThan(0);
     await page.locator("#historyChip").click();
     await expect(page.locator("#probbody tr").first()).toContainText(/redact/, { timeout: SETTLE });
@@ -686,7 +689,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     page,
     request,
   }) => {
-    // S5: the A/B affordance renders on a redact-other row.
+    // S5: the A/B affordance renders on a mute row.
     const row = page.locator("#probbody tr.redact").first();
     const ab = row.getByRole("button", { name: /A\/B/ });
     await expect(ab, "redact row carries a ▶ A/B preview button").toBeVisible();
@@ -721,7 +724,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     await expect(page.locator("#hint"), "redact commit shows the recheck hint").toContainText("recheck the seam", {
       timeout: SETTLE,
     });
-    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
+    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(0);
   });
 
   // ── fold-lane discoverability closures (the conceded manual-smoke gap) ────────
@@ -1241,7 +1244,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     const redactResp = page.waitForResponse((r) => r.url().includes("/edit/redact"));
     await page.locator("#probbody tr.redact").first().getByRole("button", { name: /^Redact / }).click();
     expect((await redactResp).ok()).toBeTruthy();
-    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
+    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(0);
     expect((await page.evaluate(() => (window as FstWin).__fst())).total, "a track redact is length-preserving").toBeCloseTo(totalBefore, 3);
 
     // Disarm the band the Redact click armed and park the head back at 0 — same window.
@@ -1253,7 +1256,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
 
     // undo the redact: replay restores the audio, still zero refetches (pages immutable)
     await page.locator("#undoBtn").click();
-    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(2);
+    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
     await page.keyboard.press("Escape"); // the undo re-arm must not bound the replay
     await goHome();
     await playPause();
@@ -1262,7 +1265,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
 
     // redo the redact: the hole comes back, still from the same decoded pages
     await page.locator("#redoBtn").click();
-    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
+    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(0);
     await page.keyboard.press("Escape"); // a redo re-arm must not bound the replay
     await goHome();
     await playPause();
@@ -1305,12 +1308,12 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
 
   test("audition (⌘Z symmetry, length-preserving): undoing a redact re-arms around the restored track span", async ({ page, request }) => {
     const row = redactOthers(await getLintRows(request))[0];
-    expect(row, "fixture has a redact-other row").toBeTruthy();
+    expect(row, "fixture has a mute row").toBeTruthy();
 
     const redactResp = page.waitForResponse((r) => r.url().includes("/edit/redact"));
     await page.locator("#probbody tr.redact").first().getByRole("button", { name: /^Redact / }).click();
     expect((await redactResp).ok()).toBeTruthy();
-    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
+    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(0);
 
     // disarm whatever the row interaction armed, so the only thing that can arm below IS the undo re-arm
     await page.keyboard.press("Escape");
@@ -1319,7 +1322,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     // a redact is length-preserving: the comp layout doesn't move, but the undo restores lane
     // audio — the refClips diff must arm a real-width range near the finding
     await page.locator("#undoBtn").click();
-    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(2);
+    await expect.poll(async () => redactOthers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(1);
     await page.waitForFunction(() => { const s = (window as FstWin).__fst();
       return s.aud.range && (s.aud.range[1] - s.aud.range[0]) > 0.02; }, undefined, { timeout: 30_000 });
     if (row.compTime != null) {

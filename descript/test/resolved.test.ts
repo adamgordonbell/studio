@@ -589,7 +589,7 @@ describe("REVERSED_IN_LOG is copied into the Playwright drains", () => {
 });
 
 // Regression: one write, several finding rows (found live on the Playwright fixture, 2026-07-30).
-// A redact cleared a tau-energy-cut AND a tau-suspect-seam at the same place; both rows carried
+// A redact cleared a loud-cut row (then tau-energy-cut) AND a tau-suspect-seam at the same place; both rows carried
 // the SAME applied lane, because there was one silence. Undo reversed one and left the other
 // live, so ⌘Z stayed lit and every press refused "part of the span is audible again".
 describe("a reversal retires every row recording the same physical edit", () => {
@@ -599,7 +599,7 @@ describe("a reversal retires every row recording the same physical edit", () => 
 
   it("undoing one sibling drops them all from liveActions", () => {
     const log: ActionEntry[] = [
-      sibling("bleed", "tau-energy-cut"),
+      sibling("bleed", "tau-cut-sound"),
       sibling("seam", "tau-suspect-seam"),
       { id: "u1", op: "revert:redact", at: "2026-07-30T01:32:02.983Z", applied: lane, reverts: "seam", via: "undo", manual: true } as ActionEntry,
     ];
@@ -623,7 +623,7 @@ describe("a reversal retires every row recording the same physical edit", () => 
 
   it("redo brings the whole batch back", () => {
     const log: ActionEntry[] = [
-      sibling("bleed", "tau-energy-cut"),
+      sibling("bleed", "tau-cut-sound"),
       sibling("seam", "tau-suspect-seam"),
       { id: "u1", op: "revert:redact", at: "2026-07-30T01:32:02.983Z", applied: lane, reverts: "seam", via: "undo", manual: true } as ActionEntry,
       { id: "r1", op: "revert:revert:redact", at: "2026-07-30T01:32:05.0Z", applied: lane, reverts: "u1", via: "redo", manual: true } as ActionEntry,
@@ -634,8 +634,8 @@ describe("a reversal retires every row recording the same physical edit", () => 
   it("does NOT batch rows whose lanes differ — disjoint findings stay independently revertible", () => {
     const other = [{ refId: "r", track: "adam", kind: "silence" as const, bands: [[10, 11]] as Band[] }];
     const log: ActionEntry[] = [
-      sibling("bleed", "tau-energy-cut"),
-      { ...(sibling("elsewhere", "tau-energy-cut") as ResolvedEntry), applied: other } as ActionEntry,
+      sibling("bleed", "tau-cut-sound"),
+      { ...(sibling("elsewhere", "tau-cut-sound") as ResolvedEntry), applied: other } as ActionEntry,
       { id: "u1", op: "revert:redact", at: "2026-07-30T01:32:02.983Z", applied: lane, reverts: "bleed", via: "undo", manual: true } as ActionEntry,
     ];
     expect(liveActions(log).map((e) => e.id)).toEqual(["elsewhere", "u1"]);

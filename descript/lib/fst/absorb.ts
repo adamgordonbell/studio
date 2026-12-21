@@ -39,7 +39,7 @@ export interface SilenceTile {
   end: number;
 }
 
-/** A ready-made absorb, in the same shape tau-energy-cut's "close seam" offer uses: name
+/** A ready-made absorb, in the same shape tau-cut-sound's "close seam" offer uses: name
  *  the clip and the edge, and give the source time to drag that edge to. */
 export interface AbsorbOffer {
   /** the neighbour that grows (NOT the sliver) */

@@ -273,7 +273,7 @@ export interface LintMarker {
   /** severity as SHAPE, not colour (red/amber alone is a colorblind trap) */
   err: boolean;
   rule: RowRule;
-  /** the panel's own short name for this finding ("loud-cut", "filler", "sliver") — drawn on
+  /** the panel's own short name for this finding ("cut-sound", "filler", "sliver") — drawn on
    *  the flag where there is room, so the lane reads without cross-referencing the list. */
   label: string;
 }
@@ -327,14 +327,10 @@ export function rowClipSpan(i: LintRowLike): { s0: RefT; s1: RefT } | null {
 
 /** The redacts a row offers, each as a span on the SEQUENCE clock — the one clock all the
  *  lanes share, so the one an A/B preview window and its level dips have to be on. A row's
- *  own track-time span and its `mutes` are per-speaker track times; the server files where
- *  each plays on the sequence (stampSeq). An offer the server could not place is left out. */
-export function rowRedactsOnSeq(i: LintRowLike, own: boolean): { speaker: string; s0: SeqT; s1: SeqT }[] {
+ *  `mutes` are per-speaker track times; the server files where each plays on the sequence
+ *  (stampSeq). An offer the server could not place is left out. */
+export function rowRedactsOnSeq(i: LintRowLike): { speaker: string; s0: SeqT; s1: SeqT }[] {
   const out: { speaker: string; s0: SeqT; s1: SeqT }[] = [];
-  if (own) {
-    if (i.spanClock === "track" && i.speaker && i.spanSeq) out.push({ speaker: i.speaker, s0: i.spanSeq[0], s1: i.spanSeq[1] });
-    return out;
-  }
   for (const m of i.mutes ?? []) if (m.seq) out.push({ speaker: m.speaker, s0: m.seq[0], s1: m.seq[1] });
   return out;
 }

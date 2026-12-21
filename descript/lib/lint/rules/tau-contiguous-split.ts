@@ -17,7 +17,7 @@
  *
  * PURE GEOMETRY, hence assertion class: same ref, forward, gap within EPS. No
  * audio, no labels, no per-track energy — unlike the audible-cut rules
- * (tau-suspect-seam, tau-energy-cut), which judge whether a REAL cut sounds bad.
+ * (tau-suspect-seam, tau-cut-sound), which judge whether a REAL cut sounds bad.
  * This one judges whether a cut exists at all. Complementary, never overlapping:
  * tau-suspect-seam explicitly skips `gap <= MIN_GAP`, which is precisely this set.
  *

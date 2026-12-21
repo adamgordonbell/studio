@@ -14,7 +14,7 @@
  * tracks, full length but silent outside the span the fixture plays, as FLAC.
  *
  * `test.use({ bleeds: true })` (a worker option) serves the fixture with two true bleeds added
- * instead (test/ui-edit-bleed.ts): the fixture as saved has no redact-other row to click.
+ * instead (test/ui-edit-bleed.ts): the fixture as saved has no mute row (a tau-cut-sound row with a Redact button) to click.
  * `test.use({ twins: true })` serves it with a second sequence over the same recordings
  * (test/ui-edit-twins.ts).
  */

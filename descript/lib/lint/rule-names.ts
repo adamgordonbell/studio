@@ -29,7 +29,6 @@ export const RULE_NAMES = [
   "tau-continuer",
   "tau-crosstalk",
   "tau-cut-sound",
-  "tau-energy-cut",
   "tau-filler",
   "tau-id-unique",
   "track-duration-drift",
@@ -47,13 +46,23 @@ export const RULE_NAMES = [
   "track-sync",
 ] as const;
 
-export type RuleName = (typeof RULE_NAMES)[number];
+/** Rules that are gone. No rule emits one, but ignores and resolved-log rows stored under its name
+ *  are still read: the clock their span is on (lint/finding-span.ts), a resolved row's marker, an
+ *  un-ignore from History. So the name stays a RuleName, and nothing registers it
+ *  (test/rule-names).
+ *
+ *  - tau-energy-cut: replaced by tau-cut-sound, which carries its offers (mute, close seam, the
+ *    spread, the move out to a dip). An ignore stored under it still dismisses the cut-sound row
+ *    at the same cut (lib/fst/finding-id.ts `sameFinding`). */
+export const RETIRED_RULE_NAMES = ["tau-energy-cut"] as const;
+
+export type RuleName = (typeof RULE_NAMES)[number] | (typeof RETIRED_RULE_NAMES)[number];
 
 /** What a problems-panel row can carry: a lint rule, or `mark-<set>` for a review mark that
  *  rides the panel as a row. Questions asked of a row take this; anything stored takes RuleName. */
 export type RowRule = RuleName | `mark-${string}`;
 
-const NAMES: ReadonlySet<string> = new Set(RULE_NAMES);
+const NAMES: ReadonlySet<string> = new Set([...RULE_NAMES, ...RETIRED_RULE_NAMES]);
 
 /** For a name arriving from outside the program (a request body, a file on disk). */
 export const isRuleName = (s: unknown): s is RuleName => typeof s === "string" && NAMES.has(s);

@@ -18,6 +18,7 @@ import type { TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { asTrackName } from "../lib/id-types";
 import { runRule } from "../lib/lint/inputs.js";
 import { trackWords } from "../lib/audio/resolve-energy.js";
+import type { TileLabel } from "../lib/labels.js";
 
 const HZ = 100;
 const LEN = 30; // s
@@ -55,7 +56,7 @@ vi.mock("../lib/spread-edits.js", async (orig) => {
   const real = await orig<typeof import("../lib/spread-edits.js")>();
   return { ...real, spreadPlanner: () => ({ plan: () => { throw new real.SpreadRefusal("no spread in this fixture"); }, ctx: () => { throw new Error("unused"); } }) };
 });
-const { tauCutSoundRule } = await import("../lib/lint/rules/tau-cut-sound.js");
+const { tauCutSoundRule, grazesKeptWord } = await import("../lib/lint/rules/tau-cut-sound.js");
 
 type W = [string, number, number];
 const SOFT = 0.008; // about -42 dB: under the track's floor (0.01), not yet quiet (-45 dB)
@@ -67,7 +68,7 @@ function energy(name: string, words: W[], soft: [number, number][] = [], aligned
   for (const [, a, b] of words) for (let i = Math.round(a * HZ); i < Math.round(b * HZ); i++) rms[i] = LOUD;
   return { speakerId: name === "adam" ? "sA" : "sD", name: asTrackName(name), rms, hz: HZ, threshold: 0.01, words: trackWords(aligned.map(([w, t, e]) => ({ w, t, e }))) };
 }
-const ADAM: W[] = [["dip", 1.0, 1.5], ["bonkers", 4.0, 5.0], ["like", 5.1, 5.6], ["a", 10, 11], ["b", 11, 12], ["hello", 15.05, 16.0], ["it", 24.0, 24.3], ["it", 24.3, 24.6], ["seam", 27.0, 27.8]];
+const ADAM: W[] = [["dip", 1.0, 1.5], ["bonkers", 4.0, 5.0], ["like", 5.1, 5.6], ["a", 10, 11], ["b", 11, 12], ["hello", 15.05, 16.0], ["graze", 7.0, 7.5], ["it", 24.0, 24.3], ["it", 24.3, 24.6], ["seam", 27.0, 27.8]];
 const ADAM_SOFT: [number, number][] = [[1.5, 2.5]]; // "dip" trails off above the quiet line
 const DON: W[] = [["yeah", 14.6, 15.3]];
 
@@ -82,6 +83,7 @@ const DOC = {
           taus: [
             clip("dip", 0.5, 1.4, "the dip"), // ends 100 ms before the end of its own "dip", which trails off soft
             clip("off-tile", 3.5, 5.2, "gone the bonkers."), // ends 100 ms into the removed "like"
+            clip("graze", 6.6, 7.46, "the graze"), // ends 40 ms before the end of its own "graze": the word's own ending
             clip("touching", 9.5, 11.0, "a"), // ends on the tile boundary between "a" and "b"
             clip("bleed", 15.0, 16.2, "'Hello"), // starts clean on adam, inside don's "yeah" (the text's quote is no part of the word)
             clip("clean", 20, 21, "x"),
@@ -103,15 +105,49 @@ beforeAll(() => {
   write("don", DON);
 });
 
-const run = (donAligned: W[] = [], adamAligned: W[] = []) =>
-  runRule(tauCutSoundRule, DOC, { tracks: [energy("adam", ADAM, ADAM_SOFT, adamAligned), energy("don", DON, [], donAligned)], labelsDir: dir }).map((i) => {
+/** `donLoud`: extra sound on don's track (audio only, no tile): crosstalk near a cut */
+const run = (donAligned: W[] = [], adamAligned: W[] = [], donLoud: W[] = []) =>
+  runRule(tauCutSoundRule, DOC, { tracks: [energy("adam", ADAM, ADAM_SOFT, adamAligned), energy("don", [...DON, ...donLoud], [], donAligned)], labelsDir: dir }).map((i) => {
     const d = i.data;
     return { clip: d.tauId, edge: d.kind, speaker: d.speaker, what: d.category, move: d.moveEdge, mutes: d.mutes, redact: d.redact, seamGap: d.seamGap, seamEdge: d.seamEdge, seamFrom: d.seamFrom, seamTo: d.seamTo, refused: d.refused };
   });
 
 describe("tau-cut-sound", () => {
   it("reports every cut that lands on sound, and nothing else", () => {
-    expect(run().map((r) => `${r.clip} ${r.edge}`).sort()).toEqual(["bleed start", "dip end", "off-tile end", "repeat start", "seam end", "touching end"]);
+    // "graze", "touching" and "repeat" only graze the word the clip keeps: below
+    expect(run().map((r) => `${r.clip} ${r.edge}`).sort()).toEqual(["bleed start", "dip end", "off-tile end", "seam end"]);
+  });
+
+  it("a cut that only grazes the clip's own kept edge word is not raised; deeper into it, it is", () => {
+    // on the boundary between touching words ("a"|"b", the second "it"), or 40 ms inside the end
+    // of "graze": the word's own ending or start, nothing sliced
+    const rows = run();
+    for (const c of ["touching", "repeat", "graze"]) expect(rows.find((x) => x.clip === c)).toBeUndefined();
+    // 100 ms before the end of its own "dip": that takes a piece off the word
+    expect(rows.find((x) => x.clip === "dip")).toMatchObject({ what: "own-off-tile" });
+    // the removed neighbour's word at the cut ("like") is still a slice
+    expect(rows.find((x) => x.clip === "off-tile")).toMatchObject({ what: "own-off-tile" });
+  });
+
+  it("…unless the other track sounds within reach of the cut: crosstalk at the seam keeps the row", () => {
+    const rows = run([], [], [["", 11.1, 11.3], ["", 7.6, 7.7]]);
+    expect(rows.find((x) => x.clip === "touching")).toMatchObject({ speaker: "adam", what: "own-touching" });
+    expect(rows.find((x) => x.clip === "graze")).toMatchObject({ speaker: "adam", what: "own-off-tile" });
+    // 0.4 s away is out of reach
+    expect(run([], [], [["", 11.4, 11.6]]).find((x) => x.clip === "touching")).toBeUndefined();
+  });
+
+  it("grazesKeptWord: the clip's own edge word, at most GRAZE in from its removed-side edge", () => {
+    const T = [
+      { kind: "word", w: "a", start: 10, end: 11 },
+      { kind: "word", w: "b", start: 11, end: 12 },
+    ] as TileLabel[];
+    expect(grazesKeptWord(T, 11.0, "end", "a")).toBe(true); // on the boundary: the clip's side is "a"
+    expect(grazesKeptWord(T, 10.96, "end", "a")).toBe(true); // 40 ms in
+    expect(grazesKeptWord(T, 10.9, "end", "a")).toBe(false); // 100 ms in: a piece of the word goes
+    expect(grazesKeptWord(T, 11.02, "end", "a")).toBe(false); // inside "b", the removed neighbour
+    expect(grazesKeptWord(T, 11.0, "start", "b")).toBe(true);
+    expect(grazesKeptWord(T, 11.0, "start", "x")).toBe(false); // not the clip's edge word
   });
 
   it("a cut inside the removed neighbour's word tile moves in to the quiet before it, keeping the clip's own word", () => {
@@ -122,14 +158,17 @@ describe("tau-cut-sound", () => {
     expect(r.move!.toSrcTime).toBeLessThanOrEqual(5.12); // and the edge is out of "like" (starts 5.1)
   });
 
+  // the touching-word cases below carry crosstalk (don, just past the cut), which keeps their rows
+  const XT: W[] = [["", 11.1, 11.3], ["", 24.45, 24.55]];
+
   it("two words spoken with no gap: reported, with no move on offer", () => {
-    const r = run().find((x) => x.clip === "touching")!;
+    const r = run([], [], XT).find((x) => x.clip === "touching")!;
     expect(r).toMatchObject({ speaker: "adam", what: "own-touching" });
     expect(r.move).toBeUndefined();
   });
 
   it("a row with no fix says why each candidate was refused; a row with its fix says nothing", () => {
-    const touching = run().find((x) => x.clip === "touching")!;
+    const touching = run([], [], XT).find((x) => x.clip === "touching")!;
     // between "a" and "b" (10–11, 11–12): moving out plays "b", moving in loses "a", and so on
     expect(touching.refused?.move?.length).toBeGreaterThan(0);
     expect(touching.refused!.move!.every((m) => /^(no-quiet|no-dip|in |out )/.test(m))).toBe(true);
@@ -140,7 +179,7 @@ describe("tau-cut-sound", () => {
   });
 
   it("a repeated word: the clip's own is the nearer one, so no move out through the first", () => {
-    const r = run().find((x) => x.clip === "repeat")!;
+    const r = run([], [], XT).find((x) => x.clip === "repeat")!;
     expect(r).toMatchObject({ speaker: "adam", what: "own-touching" });
     expect(r.move).toBeUndefined(); // 0.3 s out is quiet, but it would play the first "it"
   });

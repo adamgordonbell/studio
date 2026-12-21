@@ -29,7 +29,7 @@
 import type { ResolvedProject, ResolvedComposition } from "./types.js";
 import type { TileLabel } from "./labels.js";
 import type { Seg } from "./coordinate-clock.js";
-import type { TauCutSoundPayload } from "./lint/rules/tau-cut-sound.js";
+import { slicedAt, type TauCutSoundPayload } from "./lint/rules/tau-cut-sound.js";
 import type { CompEditSpec } from "./comp-edits.js";
 import { audioTaus } from "./comp-edits.js";
 import { loadCompSegments } from "./fst/derive-segments.js";
@@ -158,11 +158,10 @@ export function planCutSounds({ project, compName, rows, clocks, tiles }: CutSou
     const clock = clocks.get(name);
     const T = tiles(name);
     const tCut = (r.srcStart + r.srcEnd) / 2; // the sliced instant, on that track
-    // the tile the cut is in; on a boundary, the one on the side the clip plays
-    const inside = edge === "start" ? tCut + 0.001 : tCut - 0.001;
-    const sl = T.find((l) => l.start <= inside && inside < l.end && l.kind !== "silence") ?? T.find((l) => l.start - 0.03 <= tCut && tCut < l.end + 0.03 && l.kind !== "silence");
+    // the tile the cut is in; on a boundary, the one on the side the clip plays (the rule's own reading)
     const edgeTok = plain((edge === "start" ? toks[0] : toks[toks.length - 1]) ?? "");
-    const sliced = sl ? { w: sl.w, kind: sl.kind, keptWord: sl.kind === "word" && plain(sl.w) === edgeTok } : undefined;
+    const sl = slicedAt(T, tCut, edge, edgeTok);
+    const sliced = sl ? { w: sl.tile.w, kind: sl.tile.kind, keptWord: sl.keptWord } : undefined;
     const others = trackNames.filter((n) => n !== name);
     const otherAt = (seqT: number) =>
       others.map((o) => `${o} ${tileKindAt(tiles(o), clocks.get(o) ? seqToTrack(clocks.get(o)!, asSeq(seqT)) : null)}`).join(", ") || "no other track";

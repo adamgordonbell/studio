@@ -18,7 +18,7 @@ Explanations are hover titles on each control and badge.
 
 | Tier | Rules |
 | --- | --- |
-| ▲ Fix | crosstalk the spread left · suspect gap (missing word) · every cut through a sound (with or without its fix on the row: an edge move, a spread, a mute of the other speaker, a Close seam; also between two words spoken with no gap) · any `error` row |
+| ▲ Fix | crosstalk the spread left · suspect gap (missing word) · every cut through a sound (with or without its fix on the row: an edge move, a spread, a mute of the other speaker, a Close seam; also between two words spoken with no gap) · any `error` row. A cut that only grazes the word the clip keeps (on its boundary, or ≤ 50 ms inside its far edge) is no row at all, unless the other speaker sounds within 0.25 s of it: `GRAZE` in `lib/lint/rules/tau-cut-sound.ts` |
 | ● Check | continuer · filler (high, rescued) · no-breath seam · sliver to listen · wordless clip that is not a clean pause (any length; `lib/pause-piece.ts`) · any rule not named here |
 | ○ Info | tight seam · silence · sequence (`seq-*`) warnings · piece of a pause (source in order, silence or noise on every track, no track word) · planned slivers (absorb, delete, keep) when there are no labels to judge by · contiguous split · trim candidate · alignment warnings |
 

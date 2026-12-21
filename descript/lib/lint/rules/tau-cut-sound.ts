@@ -14,6 +14,17 @@
  *   - own-noise     the clip's own speaker, a breath or other noise at the edge.
  *   - own-touching  the cut IS on a tile boundary, between two words spoken with no gap.
  *                   Nothing better is near: reported without a fix, at the lowest tier.
+ *
+ * A cut that only grazes the word the clip KEEPS is not raised at all: an own-off-tile or
+ * own-touching cut whose sliced tile (`slicedAt`, what the planner reports as `context.sliced`) is
+ * the clip's own edge word, at most GRAZE inside that word's far edge. That is the word's natural
+ * ending (or start) as the speaker said it; the level there is the word, not a slice of anything,
+ * and a listener hears nothing (owner listening, ep 122 draft7: "company", "you" 42 ms in, "it's",
+ * "this"). The removed neighbour touching it with no gap, loud as it is, does not change that (it
+ * was loud at every one of those). One exception keeps the row: the OTHER track sounding within
+ * REACH of the cut (≥ CUT_SOUND_DB), crosstalk at the seam, the one case of these where the owner
+ * did hear something and took a spread. A cut deeper into the kept word, or inside the removed
+ * neighbour's tile, or on a noise, is raised as before.
  *   - other-word / other-noise
  *                   the other speaker's word or noise, at a cut that is clean on the clip's
  *                   speaker. A spread moves it out of the cut; no move of this edge helps.
@@ -79,6 +90,9 @@ const CLOSE_MAX = 0.5;
 const BOUNDARY_EPS = 1e-4; // s — a time this close to a word's start or end is ON the boundary, not in the word
 const CARRIED_S = 0.05; // s — the same word: start times this close on the sequence clock
 const TWIN_S = 0.3; // s — a duplicate on another microphone: the same word this close
+/** s — a cut at most this far inside the clip's own edge word (from the word's removed-side edge)
+ *  only grazes it: the word's natural ending or start, not raised. Heard: 42 ms, inaudible. */
+export const GRAZE = 0.05;
 
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 /** A word as compared across text and labels: lower-case letters, digits and inner apostrophes
@@ -144,6 +158,34 @@ function minDb(tr: TrackEnergy, t0: number, t1: number): number {
   let m = Infinity;
   for (let i = lo; i <= hi; i++) if (tr.rms[i] < m) m = tr.rms[i];
   return dbFromAmp(m === Infinity ? 0 : m);
+}
+
+/** What a cut at track time `tCut` slices on its speaker's tiles: the non-silence tile it is in
+ *  (on a boundary, the one on the side the clip plays), else one within ON_TILE of it; and
+ *  whether that tile is the clip's own edge word (`edgeTok`, already `plain`). The rule's
+ *  kept-word test and the planner's `context.sliced` (lib/cut-sound-plan.ts) both read this. */
+export function slicedAt(T: readonly TileLabel[], tCut: number, edge: "start" | "end", edgeTok: string): { tile: TileLabel; keptWord: boolean } | undefined {
+  const inside = edge === "start" ? tCut + 0.001 : tCut - 0.001;
+  const tile = T.find((l) => l.start <= inside && inside < l.end && l.kind !== "silence") ?? T.find((l) => l.start - ON_TILE <= tCut && tCut < l.end + ON_TILE && l.kind !== "silence");
+  return tile && { tile, keptWord: tile.kind === "word" && plain(tile.w) === edgeTok };
+}
+
+/** Does the cut only graze the clip's own kept edge word (GRAZE)? Then the level at it is the word's
+ *  own ending or start, and nothing was sliced. */
+export function grazesKeptWord(T: readonly TileLabel[], tCut: number, edge: "start" | "end", edgeTok: string): boolean {
+  const s = slicedAt(T, tCut, edge, edgeTok);
+  if (!s?.keptWord) return false;
+  const depth = edge === "end" ? s.tile.end - tCut : tCut - s.tile.start; // how much of the word the cut takes off
+  return depth <= GRAZE;
+}
+
+/** Highest level in [t0,t1] on a track, dB. */
+function maxDb(tr: TrackEnergy, t0: number, t1: number): number {
+  const lo = Math.max(0, sampleAt(t0, tr.hz));
+  const hi = Math.min(tr.rms.length - 1, sampleAt(t1, tr.hz));
+  let m = 0;
+  for (let i = lo; i <= hi; i++) if (tr.rms[i] > m) m = tr.rms[i];
+  return dbFromAmp(m);
 }
 
 const tileStart = (l: TileLabel): number => l.start;
@@ -321,6 +363,13 @@ export const tauCutSoundRule = defineRule({
           else if (tile?.kind === "word" && !onBoundary) what = "own-off-tile";
           else if (tile?.kind === "word" && across?.kind === "word") what = "own-touching";
           else what = "own-noise";
+
+          // Only the kept word's own ending (or start): nothing was sliced, so no row, unless the
+          // other track sounds within reach of the cut (crosstalk at the seam: a spread's business).
+          if ((what === "own-off-tile" || what === "own-touching") && tok && grazesKeptWord(L, loud.t, edge, tok)) {
+            const crosstalk = faces.some((f) => f.tr !== loud.tr && f.t != null && maxDb(f.tr, f.t - REACH, f.t + REACH) >= CUT_SOUND_DB);
+            if (!crosstalk) continue;
+          }
 
           // A move of this edge by dx (sequence seconds; + is later): does it land in quiet on
           // every track, with no word gained or lost?

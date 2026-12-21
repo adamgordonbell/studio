@@ -148,6 +148,54 @@ export function seqWindowToSrc(segs: Seg[], t0: SeqT, t1: SeqT): { s0: TrackT; s
   return s1 > s0 ? { s0: asTrack(s0), s1: asTrack(s1) } : null;
 }
 
+/**
+ * `seqWindowToSrc` for many windows over ONE clock that does not change between the calls (a
+ * lint sampling every 10 ms of a composition: the linear seg search per sample was most of the
+ * crosstalk rule). Returns exactly what `seqWindowToSrc(segs, t0, t1)` returns. With segs in
+ * output order — outStart and outEnd each non-decreasing, as a scene's clock is — the first seg
+ * with `mid < outEnd` is the only one that can pass the first test (every later one starts at
+ * or after it), and the first seg with `mid - outStart < EPS` the only one that can pass the
+ * second; both are found by binary search and then checked with the same expressions. A clock
+ * not in that order (or with a NaN) keeps the plain search.
+ */
+export function seqWindowToSrcIndex(segs: Seg[]): (t0: SeqT, t1: SeqT) => { s0: TrackT; s1: TrackT } | null {
+  const n = segs.length;
+  const starts = new Float64Array(n);
+  const ends = new Float64Array(n);
+  let ordered = true;
+  for (let i = 0; i < n; i++) {
+    starts[i] = segs[i].outStart;
+    ends[i] = outEnd(segs[i]);
+    if (Number.isNaN(starts[i]) || Number.isNaN(ends[i]) || (i > 0 && (starts[i] < starts[i - 1] || ends[i] < ends[i - 1]))) ordered = false;
+  }
+  if (!ordered) return (t0, t1) => seqWindowToSrc(segs, t0, t1);
+  const pick = (mid: number): Seg | undefined => {
+    let lo = 0, hi = n; // first seg with mid < outEnd
+    while (lo < hi) {
+      const m = (lo + hi) >>> 1;
+      if (mid < ends[m]) hi = m;
+      else lo = m + 1;
+    }
+    if (lo < n && mid >= segs[lo].outStart - EPS && mid < outEnd(segs[lo])) return segs[lo];
+    lo = 0; hi = n; // first seg with mid - outStart < EPS
+    while (lo < hi) {
+      const m = (lo + hi) >>> 1;
+      if (mid - starts[m] < EPS) hi = m;
+      else lo = m + 1;
+    }
+    return lo < n && Math.abs(mid - segs[lo].outStart) < EPS ? segs[lo] : undefined;
+  };
+  return (t0, t1) => {
+    const mid = (t0 + t1) / 2;
+    const seg = pick(mid);
+    if (!seg) return null;
+    const st = seg.srcStart + (mid - seg.outStart) * seg.speed;
+    const s0 = Math.max(seg.srcStart, st - (mid - t0) * seg.speed);
+    const s1 = Math.min(seg.srcEnd, st + (t1 - mid) * seg.speed);
+    return s1 > s0 ? { s0: asTrack(s0), s1: asTrack(s1) } : null;
+  };
+}
+
 /** Raw source span → sequence span. Requires both endpoints inside ONE scene
  *  seg (a span whose material is partially cut or split at the track level has
  *  no contiguous sequence image) — null otherwise. */

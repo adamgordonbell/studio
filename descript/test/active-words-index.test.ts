@@ -8,6 +8,9 @@ import { describe, it, expect } from "vitest";
 import { activeWordsInRange, activeWordsIndex, resolvedAlignmentForTrack } from "../lib/refresh-composition.js";
 import { sliceFormattedWords, wordSliceIndex } from "../lib/text/resolve-formatted-words.js";
 import { growSplicedSpans, growSplicedSpansScan } from "../lib/store/sequence-alignment.js";
+import { seqWindowToSrc, seqWindowToSrcIndex } from "../lib/audio/track-clock.js";
+import { asSeq } from "../lib/clock-types.js";
+import type { Seg } from "../lib/coordinate-clock.js";
 import type { AlignmentWord, FormattedWord, Tau } from "../lib/types.js";
 
 function rng(seed: number): () => number {
@@ -130,6 +133,31 @@ describe("growSplicedSpans", () => {
         });
       };
       expect(growSplicedSpans(spans(), ws), `seed ${seed}`).toEqual(growSplicedSpansScan(spans(), ws));
+    }
+  });
+});
+
+describe("seqWindowToSrcIndex", () => {
+  it("returns exactly what seqWindowToSrc returns, on ordered and unordered clocks", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const r = rng(seed * 17);
+      const segs: Seg[] = [];
+      let out = 0;
+      const n = Math.floor(r() * 12);
+      for (let i = 0; i < n; i++) {
+        const len = Math.round(r() * 8) / 4; // zero-length segs too
+        const speed = r() < 0.2 ? 1.25 : 1;
+        const src = Math.round(r() * 80) / 4;
+        out += r() < 0.3 ? 0.0005 : 0; // starts a hair apart (inside EPS)
+        segs.push({ outStart: out, refId: "m", srcStart: src, srcEnd: src + len * speed, speed });
+        out += r() < 0.15 ? -0.5 : len; // an occasional overlap breaks the order
+      }
+      const at = seqWindowToSrcIndex(segs);
+      for (let q = 0; q < 60; q++) {
+        const t = Math.round(r() * (out + 2) * 100) / 100 - 0.5;
+        const w = Math.round(r() * 8) / 100;
+        expect(at(asSeq(t - w), asSeq(t + w)), `seed ${seed} t ${t}`).toEqual(seqWindowToSrc(segs, asSeq(t - w), asSeq(t + w)));
+      }
     }
   });
 });

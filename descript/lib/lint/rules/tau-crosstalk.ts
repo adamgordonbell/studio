@@ -48,7 +48,7 @@ import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
 import { meanDb, meanAmp } from "../../energy-db.js";
 import { NOTCH_LOUD_DB } from "../../notch-gate.js";
-import { trackToSeq, seqWindowToSrc, requireClock, DIRECT_CLOCK, trackNamesByRef, requireSeqSpanToTrack } from "../../audio/track-clock.js";
+import { trackToSeq, seqWindowToSrcIndex, requireClock, DIRECT_CLOCK, trackNamesByRef, requireSeqSpanToTrack } from "../../audio/track-clock.js";
 import { spreadPlanner } from "../../spread-edits.js";
 
 const MIN_AUDIO_TAUS = 4; // skip seed/import comps
@@ -411,9 +411,16 @@ function computeDetection(inp: DetectInputs): Detection {
 
   // Window-mapped, not point-mapped: the whole ±WIN read must come from PLAYED
   // material (a point map leaks into a redact gap's silenced-but-raw-loud span).
+  // One window index per track clock: the scan below asks for millions of windows.
+  const windowIndex = new Map<TrackEnergy["name"], ReturnType<typeof seqWindowToSrcIndex>>();
+  const windowOf = (name: TrackEnergy["name"]) => {
+    let f = windowIndex.get(name);
+    if (!f) windowIndex.set(name, (f = seqWindowToSrcIndex(requireClock(clocks, name, "tau-crosstalk"))));
+    return f;
+  };
   const voicedAt = (tr: TrackEnergy, t: number, seqClock: boolean) => {
     const w = seqClock
-      ? seqWindowToSrc(requireClock(clocks, tr.name, "tau-crosstalk"), asSeq(t - WIN), asSeq(t + WIN))
+      ? windowOf(tr.name)(asSeq(t - WIN), asSeq(t + WIN))
       : { s0: asTrack(t - WIN), s1: asTrack(t + WIN) }; // the clip cites a track ref directly: its offsets are track time
     return w != null && meanDb(tr, w.s0, w.s1) > NOTCH_LOUD_DB;
   };

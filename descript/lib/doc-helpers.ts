@@ -640,11 +640,16 @@ export function cleanDanglingAnchors(timeline: Timeline): number {
     if (!track?.components) continue;
 
     const before = track.components.length;
-    track.components = track.components.filter(c => {
+    const kept = track.components.filter(c => {
       const anchor = (c as { tauAnchor?: { tauId: string } }).tauAnchor;
       return !anchor || tauIds.has(anchor.tauId);
     });
-    removed += before - track.components.length;
+    // Reassign only when something went: an untouched array keeps its reference, so an immer
+    // draft stays clean and the commit diff can match the timeline by reference (a sequence
+    // delete otherwise rewrote every later track scene field by field into the one before it).
+    if (kept.length === before) continue;
+    track.components = kept;
+    removed += before - kept.length;
   }
 
   return removed;

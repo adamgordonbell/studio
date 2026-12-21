@@ -193,8 +193,14 @@ function findIds(doc: unknown, ids: Set<string>, limit = 20): string[] {
 }
 
 /** Apply the plan's edit. Pure: `project` is not mutated. Throws when something still plays the
- *  sequence (the apply handler's own refusal). */
-export function deleteSequence(project: ResolvedProject, plan: DeleteSequencePlan): DeleteSequenceResult {
+ *  sequence (the apply handler's own refusal).
+ *
+ *  `share` (pass it with a `store.load(…, { share: true })` project, as the command does): the
+ *  edited document shares every untouched object with the loaded one, so the commit diff matches
+ *  the survivors by reference and records only the removals. Without it the diff matches the
+ *  media-ref array by position and rewrites each later ref field by field into the next one —
+ *  the same end state, but a commit that touches the recordings' refs. */
+export function deleteSequence(project: ResolvedProject, plan: DeleteSequencePlan, opts: { share?: boolean } = {}): DeleteSequenceResult {
   const doc = project.doc;
   const gone = new Set<string>([plan.ref.id, ...plan.scenes.map((s) => s.id), ...plan.transcripts.map((t) => t.id)]);
   const removed: unknown[] = [
@@ -202,7 +208,7 @@ export function deleteSequence(project: ResolvedProject, plan: DeleteSequencePla
     ...(doc.sequenceScenes ?? []).filter((s) => gone.has(s.id)),
     ...(doc.transcripts ?? []).filter((t) => gone.has(t.id)),
   ];
-  const after = applyEdits(project, [plan.edit]);
+  const after = applyEdits(project, [plan.edit], { share: !!opts.share });
   // Measured against the project as ANY save leaves it (the start-card heal), so only this
   // edit's doing counts.
   const baseline = existingObjects(applyEdits(project, []).doc);

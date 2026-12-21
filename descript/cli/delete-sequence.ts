@@ -53,7 +53,8 @@ async function main(): Promise<void> {
   await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force });
   const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
-  const { project: loaded, projectInfo } = await store.load(projectId, { force });
+  // share: the commit then records only the removals (lib/delete-sequence.ts, deleteSequence).
+  const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });
   console.log(`   Project: "${projectInfo.name}" (${loaded.sequences.length} sequence(s), ${loaded.compositions.length} composition(s))`);
 
   console.log(`\n3. Planning...`);
@@ -90,7 +91,7 @@ async function main(): Promise<void> {
 
   let result;
   try {
-    result = deleteSequence(loaded, plan);
+    result = deleteSequence(loaded, plan, { share: true });
   } catch (e) {
     store.discard(projectId);
     console.error(`   Refused: ${(e as Error).message}`);

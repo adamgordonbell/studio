@@ -21,6 +21,7 @@ import { resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { sceneClocks } from "../lib/audio/track-clock.js";
 import { lintForSave, runLint } from "../lib/lint/index.js";
 import { validateDocumentDeep } from "../lib/validate-project-lib.js";
+import { diff } from "../lib/transport/fst-differ.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 
 const NAME = "fresh roll";
@@ -55,7 +56,7 @@ beforeAll(() => {
   twin = addSequence(before, { ...plan.spec, mintId: counter() }, { stripSpeakerChangeBreaks: true }).project;
   newRef = twin.sequences.find((s) => sequenceLabel(s) === NAME)!.mediaRef.id;
   expect(twinGroups(twin.doc)).toEqual([[oldRef, newRef]]);
-});
+}, 60_000); // add-sequence on the fixture: seconds alone, past the 10 s default under a loaded full suite
 
 describe("naming the sequence", () => {
   it("exact names only: a part of a name is refused, listing what contains it", () => {
@@ -113,7 +114,7 @@ describe("retiring the old twin (the real case)", () => {
     expect(r.dangling).toEqual([]);
     expect(r.twinsAfter).toEqual([]);
     after = r.project;
-  });
+  }, 60_000);
 
   it("the plan: the combined ref, its transcript, its two tracks and two folder entries go; the recordings stay", () => {
     const old = twin.sequences.find((s) => s.mediaRef.id === oldRef)!;
@@ -151,6 +152,22 @@ describe("retiring the old twin (the real case)", () => {
     expect(json(after.compositions.map((c) => c.taus))).toBe(json(survivorScoped.compositions.map((c) => c.taus)));
     expect(json(sceneClocks(after))).toBe(json(sceneClocks(survivorScoped)));
     expect(() => sceneClocks(noOldComps)).toThrow(/two sequences over the same recordings/);
+  });
+
+  it("the commit (share path, as the command saves): only removals — no surviving object is rewritten", () => {
+    const shared = deleteSequence(noOldComps, plan, { share: true }).project;
+    expect(withoutValidity(shared.doc)).toEqual(withoutValidity(after.doc));
+    const delta = diff(noOldComps.doc, shared.doc) as Record<string, unknown>;
+    expect(Object.keys(delta).sort()).toEqual(["mediaLibrary", "rootMediaFileFolder", "rootMediaFolder", "sequenceScenes", "transcripts"]);
+    const removals = (arr: unknown) => {
+      const ops = Object.entries(arr as Record<string, unknown>).filter(([k]) => k !== "_t");
+      expect(ops.every(([k, v]) => k.startsWith("_") && Array.isArray(v) && v[1] === 0 && v[2] === 0)).toBe(true);
+      return ops.map(([, v]) => ((v as unknown[])[0] as { id?: string })?.id ?? (v as unknown[])[0]);
+    };
+    expect(removals((delta.mediaLibrary as { mediaRefs: unknown }).mediaRefs)).toEqual([plan.ref.id]);
+    expect(removals(delta.sequenceScenes).sort()).toEqual(plan.scenes.map((x) => x.id).sort());
+    expect(removals(delta.transcripts)).toEqual(plan.transcripts.map((t) => t.id));
+    expect(removals((delta.rootMediaFolder as { items: unknown }).items)).toEqual(plan.transcripts.map((t) => t.id));
   });
 
   it("valid, the save gate passes, and lint finds nothing new", () => {

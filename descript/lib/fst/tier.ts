@@ -24,6 +24,8 @@ export interface TierInput {
   redact?: boolean;
   cutDb?: number;
   sliverAction?: string;
+  /** tau-suspect-sliver's pause verdict (lib/pause-piece.ts); absent = not judged */
+  pause?: boolean;
   /** a ready edge move rides on the row */
   moveEdge?: unknown;
   /** a spread that takes the other speaker's sound out of the cut rides on the row */
@@ -57,7 +59,11 @@ function baseTier(i: TierInput): Tier {
     case "tau-suspect-seam":
       return "check";
     case "tau-suspect-sliver":
-      // absorb / delete / keep are planned and safe; only "listen" (or no plan) needs an ear
+      // A piece of a pause (source in order, silence on every track, no track word) is info;
+      // a wordless clip that fails those tests is a check whatever its plan. Unjudged (no
+      // labels): absorb / delete / keep are planned and safe; only "listen" (or no plan) needs an ear.
+      if (i.pause === true) return "info";
+      if (i.pause === false) return "check";
       return i.sliverAction && i.sliverAction !== "listen" ? "info" : "check";
     // tiered below, by INFO_RULES and the seq- prefix
     case "alignment-suspect-gap":

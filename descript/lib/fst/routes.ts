@@ -191,6 +191,9 @@ export interface FindingRow extends RowCommon {
   /** tau-suspect-sliver's verdict (lib/fst/sliver-plan.ts); sliverWhy is the badge's hover. */
   sliverAction?: SliverAction;
   sliverWhy?: string;
+  /** tau-suspect-sliver: a piece of a pause (lib/pause-piece.ts) — info, not a concern. False
+   *  = wordless but not a clean pause (check). Absent = not judged (no labels). Feeds the tier. */
+  pause?: boolean;
   /** tau-silence: output seconds the planned cut removes, and what it does to the clip
    *  (shrink | split | remove). */
   savedS?: number;

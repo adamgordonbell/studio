@@ -103,6 +103,68 @@ export function snapKeepsToWords(
 }
 
 /**
+ * Where to cut one silent region, on the output clock: the middle, keeping `frontPad` after
+ * the sound before it and `backPad` before the sound after it — unless a kept pad would
+ * straddle a clip boundary.
+ *
+ * Why: a silence the listener hears as one can span a clip boundary (a cut). At draft7 0:17
+ * clip A ends "…I know." plus a pause, the build cut "Sorry. Which…", and clip B starts
+ * 2 ms before "I mean". The 0.15 s back pad reached back across the A|B boundary into A's
+ * tail, so with the middle removed the last 0.148 s of A stood alone between two cuts: a clip
+ * with no words (a sliver). One silence run made 102 wordless clips on draft7; 57 of the 68
+ * the sliver pass later met were its.
+ *
+ * So each kept pad stays on the clip that holds the sound it adjoins: the front pad inside
+ * the clip the region starts after (`before`), the back pad inside the clip it ends in
+ * (`after`). The cut keeps its LENGTH and slides: what one side's clip can't hold, the other
+ * side keeps (B's 2 ms lead-in, and 0.498 s after "I know."), so the pause the listener
+ * hears is the same 0.5 s and every kept piece stays attached to a clip with sound. A region
+ * inside one clip, or whose boundaries all fall inside the cut, is cut exactly as before.
+ * When the two end clips can't hold the whole keep between them (clips in between, and too
+ * little silence on either end), it is cut as before too.
+ *
+ * Exported for tests.
+ */
+export function placeCut(
+  region: SilentRegion,
+  tauIndex: TauMapping["tauIndex"],
+  taus: TauMapping["taus"],
+  tauStarts: number[],
+  sampleRate: number,
+  frontPad: number,
+  backPad: number,
+): { cutStart: number; cutEnd: number } | null {
+  const r0 = region.start;
+  const r1 = region.end;
+  const cutStart = r0 + frontPad;
+  const cutEnd = r1 - backPad;
+  if (cutEnd <= cutStart) return null;
+  const len = cutEnd - cutStart;
+  const tauEnd = (ti: number) => tauStarts[ti] + (taus[ti].audioSegment?.duration ?? 0) / (taus[ti].audioSegment?.speed || 1);
+  // The clip holding the last sample before the region, and the one holding the first after
+  // it. At the composition's start or end there is no such clip, and no limit on that side.
+  const s0 = Math.round(r0 * sampleRate) - 1;
+  const s1 = Math.round(r1 * sampleRate);
+  const before = s0 >= 0 && s0 < tauIndex.length ? tauIndex[s0] : undefined;
+  const after = s1 >= 0 && s1 < tauIndex.length ? tauIndex[s1] : undefined;
+  if (before !== undefined && before === after) return { cutStart, cutEnd };
+  const endBefore = before !== undefined ? tauEnd(before) : Infinity;
+  const startAfter = after !== undefined ? tauStarts[after] : -Infinity;
+  // The region's edges are whole samples and a clip's are not: a boundary less than a sample
+  // past the region's edge is the region's edge (2 ms short of a boundary on draft7 otherwise
+  // stayed behind as a 0.15 s piece).
+  const tol = 1 / sampleRate + 1e-9;
+  const lo0 = endBefore < r0 && r0 - endBefore <= tol ? endBefore : r0;
+  const hi1 = startAfter > r1 && startAfter - r1 <= tol ? startAfter : r1;
+  // cutStart may run no later than the end of `before`; cutEnd no earlier than the start of `after`.
+  const hi = Math.min(endBefore, hi1 - len);
+  const lo = Math.max(startAfter - len, lo0);
+  if (lo > hi + 1e-9) return { cutStart, cutEnd };
+  const at = Math.min(Math.max(cutStart, lo), hi);
+  return { cutStart: at, cutEnd: at + len };
+}
+
+/**
  * Convert silent regions into tau edits by projecting through the tau map.
  *
  * For each silent region (trimmed by asymmetric pad):
@@ -124,12 +186,14 @@ export function planEdits(
   const { sampleRate } = audio;
   const edits: TauEdit[] = [];
   const editsByTau = new Map<number, { cutStart: number; cutEnd: number }[]>();
+  // Per-tau output-clock starts from the coordinate clock (rendered = duration / speed) —
+  // the same space renderAudio/buildTauMap stitched.
+  const tauStarts = tauCompStarts(taus);
 
   for (const region of regions) {
-    // Asymmetric pad: more pad after previous sound, less before next sound
-    const cutStart = region.start + frontPad;
-    const cutEnd = region.end - backPad;
-    if (cutEnd <= cutStart) continue; // pad consumed the entire region
+    const cut = placeCut(region, tauIndex, taus, tauStarts, sampleRate, frontPad, backPad);
+    if (!cut) continue; // pad consumed the entire region
+    const { cutStart, cutEnd } = cut;
 
     // Find which taus this cut overlaps
     const startSample = Math.floor(cutStart * sampleRate);
@@ -147,11 +211,7 @@ export function planEdits(
     }
   }
 
-  // Now convert accumulated cuts into edits per tau. Per-tau output-clock
-  // starts come from the coordinate clock (rendered = duration / speed) —
-  // the same space renderAudio/buildTauMap stitched.
-  const tauStarts = tauCompStarts(taus);
-
+  // Now convert accumulated cuts into edits per tau.
   for (const [ti, cuts] of editsByTau) {
     const tau = taus[ti];
     const as = tau.audioSegment;
@@ -195,7 +255,15 @@ export function planEdits(
     // Descript's "shorten to 0.5s" semantics; drop cuts too small to be
     // worth a split afterwards. Pads are output-clock seconds → ×speed for
     // source time.
-    const wordsForClamp = as.mediaRefId ? wordTimingMap.get(as.mediaRefId) : undefined;
+    //
+    // Only words this clip PLAYS count (those overlapping its source span). A word just past
+    // the clip's end in source — one the composition cut, e.g. the "Sorry" a draft cut
+    // after "I know." — is not heard here; clamping to it pulled a cut that ran to the clip's
+    // end back short of it and left the clip's last ~0.1 s as a wordless clip of its own.
+    // A cut in the middle of a clip with words on both sides is clamped exactly as before.
+    const clipEnd = as.offset + as.duration;
+    const refWordsAll = as.mediaRefId ? wordTimingMap.get(as.mediaRefId) : undefined;
+    const wordsForClamp = refWordsAll?.filter(w => w.endTime > as.offset && w.startTime < clipEnd);
     // Smaller cuts aren't worth a seam. With the word-edge pads this makes the
     // effective rule "aligned word gap > frontPad+backPad+MIN_REMOVAL (0.75s)
     // → shorten to 0.5s" — the same shape as Descript's shorten-word-gaps

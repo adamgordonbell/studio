@@ -269,6 +269,8 @@ For combined-ref taus, this is sequence time. For per-track-ref taus, this is tr
 
 Word snapping ensures cuts don't split words: if a boundary straddles a word, snap backward (for start) or forward (for end) to include the full word.
 
+**Pads across a clip boundary.** Each cut keeps a front pad (0.35 s) after the sound before it and a back pad (0.15 s) before the sound after it. Where one silence spans a clip boundary (a cut the build made), each pad stays on the clip that holds the sound it adjoins, and the cut slides, at the same length, to make up what that clip can't hold from the other side (`placeCut` in `lib/audio/trim-silence.ts`). Otherwise a pad reaching across the boundary would leave a scrap of the other clip as a clip of its own with no words between two cuts. For the same reason, the word clamp that re-bases pads on word edges counts only the words a clip plays, never one just past its end in source that the composition cut.
+
 ### Drift validation
 
 `validateDrift` checks all three levels and both boundaries, called at save time:

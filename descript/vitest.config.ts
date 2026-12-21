@@ -74,6 +74,6 @@ export default defineConfig({
       ...(process.env.RUN_HEAVY ? [] : HEAVY_TESTS),
       ...(process.env.RUN_EXACT ? [] : EXACT_TESTS),
     ],
-    ...(process.env.RUN_HEAVY ? { fileParallelism: false, testTimeout: 600_000 } : {}),
+    ...(process.env.RUN_HEAVY ? { fileParallelism: false, testTimeout: 600_000, hookTimeout: 120_000 } : {}),
   },
 });

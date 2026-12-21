@@ -10,8 +10,11 @@
  * Twice: on the fixture as it is, and on a fabricated version whose clip endings are not the
  * sequence's separators (`endingsUnlikeSequence`). Descript's own clips end their text with a
  * line break wherever they end, where the sequence runs on with a space; and a clip that ends
- * in a long pause just before the next clip's first word is trimmed short of its end (the back
- * pad sits inside it), leaving a piece with no words. On the plain fixture neither happens, and
+ * in a long pause with a breath in it, just before the next clip's first word, is trimmed short
+ * of the breath, leaving the breath and the pad before it as a piece with no words. (The trim
+ * once left such a piece wherever the back pad crossed into the clip before; it now keeps a pad
+ * on the clip it adjoins (lib/audio/trim-silence.ts placeCut), so the breath is what makes the
+ * piece here.) On the plain fixture neither happens, and
  * the undo once came back with the sequence's space before the clip's break ("I know. \n" for
  * "I know.\n") or a second break from the wordless piece: 99 of 202 rejoined clips on a live
  * trial.
@@ -39,15 +42,19 @@ const HZ = 100;
 const words = (ws: { formatted: string; trailing: string }[]) => ws.map((w) => w.formatted + w.trailing).join("");
 const seqText = (p: ResolvedProject) => words(p.sequences[0].formattedWords);
 
-/** The sequence's level on its own clock: loud over its words, quiet between. */
-function energyFor(p: ResolvedProject) {
+/** The sequence's level on its own clock: loud over its words (and over any `breaths`, sound
+ *  with no word), quiet between. */
+function energyFor(p: ResolvedProject, breaths: [number, number][] = []) {
   const seq = p.sequences[0];
   const ws = seq.formattedWords;
   const end = ws[ws.length - 1].endTime + 5;
   const rms = new Float64Array(Math.ceil(end * HZ)).fill(0.0001);
-  for (const w of ws) for (let i = Math.round(w.startTime * HZ); i < Math.round(w.endTime * HZ); i++) rms[i] = 0.3;
+  for (const w of [...ws.map((w) => [w.startTime, w.endTime]), ...breaths]) for (let i = Math.round(w[0] * HZ); i < Math.round(w[1] * HZ); i++) rms[i] = 0.3;
   return new Map([[seq.mediaRef.id, { rms, hz: HZ }]]);
 }
+
+/** Breaths endingsUnlikeSequence put in its first halves' closing pauses (sequence clock). */
+const BREATHS: [number, number][] = [];
 
 const clipCount = (p: ResolvedProject) => p.compositions[0].taus.length;
 
@@ -55,7 +62,9 @@ const clipCount = (p: ResolvedProject) => p.compositions[0].taus.length;
  * The fixture with clip endings unlike the sequence's. Each clip of the first composition that
  * holds a pause of over a second between two words is split in two at the second word, the
  * first half's text ending in a line break where the sequence has a space: the shape of an app
- * clip that ends in a pause, followed by a clip that starts on its first word.
+ * clip that ends in a pause, followed by a clip that starts on its first word. A breath (sound,
+ * no word) sits 0.25–0.35 s before each split, so the trim stops short of it and leaves the
+ * first half's tail as a piece with no words.
  */
 function endingsUnlikeSequence(): ResolvedProject {
   const { p0 } = scenario();
@@ -70,6 +79,7 @@ function endingsUnlikeSequence(): ResolvedProject {
     const k = ws.findIndex((w, i) => i > 0 && i < ws.length - 1 && w.startTime - ws[i - 1].endTime > 1.0 && ws[i - 1].trailing === " ");
     if (k < 0) continue;
     const at = ws[k].startTime - 0.01;
+    BREATHS.push([at - 0.35, at - 0.25]);
     edits.push({
       type: "replaceTau",
       tauId: t.id,
@@ -99,7 +109,7 @@ async function applyAndUndo(fixture: () => ResolvedProject): Promise<Measured> {
   const hit = measured.get(fixture.name);
   if (hit) return hit;
   const p0 = fixture();
-  ENERGY = energyFor(p0);
+  ENERGY = energyFor(p0, fixture === endingsUnlikeSequence ? BREATHS : []);
   const name = p0.compositions[0].composition.name!;
   const rows: ManualEntry[] = [];
   const { project: p1, passes } = await trimSilenceToFixpoint(p0, {

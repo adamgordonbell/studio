@@ -1,7 +1,7 @@
 /**
  * fst/sliver-plan.ts — what to do with one tau-suspect-sliver, decided from the labeling.
  *
- * The sliver rule is geometry only (wordless, under 0.5s); it cannot tell the kinds apart. On
+ * The sliver rule's geometry (wordless, under 0.5s) cannot tell the kinds apart. On
  * one project (2026-10-30) the census of every comp came out as three populations plus a remainder,
  * and each has one right move:
  *
@@ -24,10 +24,17 @@
  * Tiles are the same silence map absorb uses (keyed by the mediaRefId comp taus cite, already
  * lifted to that clock). A span the labeling does not cover counts as NOT silent, so missing
  * labels push a sliver towards `listen`, never towards a silent dismissal.
+ *
+ * The rule's pause verdict (`pause`, lib/pause-piece.ts) narrows `keep`: silence the labels
+ * show on the combined map is kept only when the clip is not known to fail the pause tests (a
+ * clip out of source order, or with a cut word's start on one track, goes to `listen` with the
+ * reason). A wordless clip of SLIVER_MAX or longer — reported only when it fails those tests —
+ * is never absorbed or deleted here: always `listen`.
  */
 
 import type { Tau } from "../types.js";
 import { absorbOfferFor, isSilentSpan, type AbsorbOffer, type SilenceTile } from "./absorb.js";
+import { SLIVER_MAX } from "../lint/rules/tau-suspect-sliver.js";
 
 export type SliverAction = "absorb" | "delete" | "keep" | "listen";
 
@@ -51,12 +58,16 @@ export function planSliver(
   taus: readonly Tau[],
   sliverTauId: string,
   tiles: Readonly<Record<string, readonly SilenceTile[]>>,
+  /** the finding's pause verdict (`pause` / `pauseWhy` on its data), when it has one */
+  pause?: { pause?: boolean; pauseWhy?: string },
 ): SliverPlan | null {
   const idx = taus.findIndex((t) => t.id === sliverTauId);
   const seg = idx >= 0 ? taus[idx].audioSegment : undefined;
   if (!seg?.mediaRefId || seg.duration == null) return null;
   const s0 = seg.offset, s1 = seg.offset + seg.duration;
   const rendered = seg.duration / (seg.speed || 1);
+  const notPause = pause?.pause === false ? `not a clean pause (${pause.pauseWhy ?? "fails the pause tests"})` : null;
+  if (rendered >= SLIVER_MAX) return { action: "listen", why: `${rendered.toFixed(2)}s with no words, ${notPause ?? "not a clean pause"} — needs an ear` };
 
   const offer = absorbOfferFor(taus, sliverTauId, tiles);
   if (offer) return { action: "absorb", why: `silence — ${offer.side === "prev" ? "previous" : "next"} clip grows over it, length unchanged`, absorb: offer };
@@ -73,6 +84,7 @@ export function planSliver(
   const ms = `${Math.round(rendered * 1000)}ms`;
 
   if (orphan && rendered < DELETE_MAX) return { action: "delete", why: `${ms} trim stub, continues neither neighbour${labelled && !silent ? " — carries a chip of cut audio" : ""}` };
+  if (silent && notPause) return { action: "listen", why: `${ms} of labelled silence, but ${notPause} — needs an ear` };
   if (silent) return { action: "keep", why: `${ms} of silence between cuts — harmless; a neighbour can't grow over it without taking in words` };
   return { action: "listen", why: labelled ? `${ms} of ${orphan ? "isolated " : ""}voice — a breath or a word fragment; needs an ear` : `${ms}, no labeling here — needs an ear` };
 }

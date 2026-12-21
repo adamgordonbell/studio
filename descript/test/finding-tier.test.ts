@@ -30,4 +30,11 @@ describe("findingTier", () => {
     expect(findingTier({ rule: "tau-tight-seam" })).toBe("info");
     expect(findingTier({ rule: "seq-stored-vs-rebuilt", severity: "warn" })).toBe("info");
   });
+  it("a piece of a pause is info whatever its plan; a wordless clip that fails the tests is check", () => {
+    expect(findingTier({ rule: "tau-suspect-sliver", sliverAction: "listen", pause: true })).toBe("info");
+    expect(findingTier({ rule: "tau-suspect-sliver", sliverAction: "absorb", pause: false })).toBe("check");
+    expect(findingTier({ rule: "tau-suspect-sliver", sliverAction: "keep", pause: false })).toBe("check");
+    // not judged (no labels): the plan decides, as before
+    expect(findingTier({ rule: "tau-suspect-sliver", sliverAction: "keep" })).toBe("info");
+  });
 });

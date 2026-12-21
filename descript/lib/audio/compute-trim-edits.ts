@@ -24,7 +24,9 @@
  *      still wouldn't reflect inserted edits.
  *   3. It floors, never zeroes — each gap keeps FRONT_PAD + BACK_PAD (~0.5s) of
  *      silence (see planEdits), so phrases never hard-butt. That residual beat is a
- *      naturalness lever tuned in audio terms, not a label property.
+ *      naturalness lever tuned in audio terms, not a label property. Where a silence
+ *      spans a clip boundary, each pad stays on the clip it adjoins (placeCut), so the
+ *      trim never leaves a scrap of a clip as a wordless clip between two cuts.
  *
  * Spacers: intentional text-only gap/spacer taus are skipped (no mediaRefId →
  * planEdits :~141 `continue`, and they contribute 0 to the render so no region maps

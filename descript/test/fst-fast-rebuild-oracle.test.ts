@@ -21,7 +21,7 @@
 import { asRef, asSeq, asTrack } from "../lib/clock-types";
 import { describe, it, expect, beforeAll } from "vitest";
 import { vi } from "vitest";
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 180_000 }); // ~25-60 s per test on an 8-core Intel Mac under load (2026-12-21); 30 s timed out every run
 
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";

@@ -29,7 +29,7 @@
  */
 
 import { trackSpan, type TrackSpan } from "../finding-span.js";
-import { asSeq, asTrack, type TrackT } from "../../clock-types.js";
+import { asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
@@ -38,6 +38,7 @@ import { seqToTrack, trackToSeq, requireClock, trackNamesByRef } from "../../aud
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import type { TileLabel } from "../../labels.js";
 import { sampleAt } from "./tau-energy-cut.js";
+import { spreadPlanner, SpreadRefusal } from "../../spread-edits.js";
 
 const MIN_AUDIO_TAUS = 4; // skip seed/import comps
 const CONTIG = 0.02; // s — an edge this close to its neighbour's is continuous: no cut
@@ -70,6 +71,11 @@ export type TauCutSoundPayload = {
   /** A plain trim of this clip's edge that lands it in quiet on every track with no word gained
    *  or lost. What /edit/trim takes, plus its size and reason. */
   moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
+  /** The other speaker's word or noise at this cut, and a spread that takes it out of the cut:
+   *  at a clip's START their sound goes first and the clip's speaker (and the clip's start) moves
+   *  `d` later; at a clip's END the clip's speaker goes first and their sound moves `d` later,
+   *  past the cut. s0/s1/overlap are what /edit/spread takes (sequence time). */
+  spreadOut?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
 } & TrackSpan;
 
 /** Lowest level in [t0,t1] on a track, dB. */
@@ -99,6 +105,8 @@ export const tauCutSoundRule = defineRule({
       if (!l) tilesOf.set(tr.name, (l = labels.forTrack(tr.name) ?? []));
       return l;
     };
+
+    let planner: ReturnType<typeof spreadPlanner> | undefined;
 
     for (const comp of comps) {
       const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
@@ -214,6 +222,47 @@ export const tauCutSoundRule = defineRule({
           // the same instant on the clip's own clock, checked through the loud track's clock
           const toSeq = best ? trackToSeq(clockOf(loud.tr), asTrack(loud.t + best.dx)) : null;
 
+          // The other speaker's sound: a spread parts the two. Offered only when the planner can
+          // place it, it costs at most a second, and their track is quiet where the cut then sits.
+          let spreadOut: TauCutSoundPayload["spreadOut"];
+          if ((what === "other-word" || what === "other-noise") && owner && tile && (tile.kind === "word" || tile.kind === "noise") && trs.length === 2) {
+            const oc = clockOf(loud.tr);
+            const q0 = trackToSeq(oc, tile.start);
+            const q1 = trackToSeq(oc, asTrack(tile.end - 0.001));
+            if (q0 != null && q1 != null) {
+              const first = edge === "start" ? loud.tr.name : owner.tr.name;
+              const second = edge === "start" ? owner.tr.name : loud.tr.name;
+              const spec = { first, second, s0: q0, s1: plus(q1, 0.05), overlap: Math.max(0.02, edge === "start" ? q1 - x : x - q0) };
+              try {
+                planner ??= spreadPlanner(project);
+                const plan = planner.plan(spec);
+                // where the cut sits on THEIR track once the spread is in: `d` further into their
+                // sound's far side (a start follows its speaker later; an end stays and they move on)
+                const tNew = edge === "start" ? loud.t + plan.d : loud.t - plan.d;
+                const clear = edge === "start" ? tNew >= tile.end - 0.01 && minDb(loud.tr, tNew, tNew + WIN) <= QUIET_DB : tNew <= tile.start + 0.01 && minDb(loud.tr, tNew - WIN, tNew) <= QUIET_DB;
+                const inTurn = edge === "start" ? plan.pSecond <= x + 0.05 && x <= plan.pFirst : plan.pSecond <= x && x <= plan.pFirst + 0.3;
+                // The planner clears word against word. A laugh or a breath is no word to it, so
+                // check sounds too: nothing of the moved speaker's (word, or a noise long enough
+                // to hear) may land on the staying speaker's sound that plays before the gap.
+                const firstTr = edge === "start" ? loud.tr : owner.tr, secondTr = edge === "start" ? owner.tr : loud.tr;
+                const sounds = (tr: TrackEnergy, lo: number, hi: number) => {
+                  const c = clockOf(tr), out: { s0: number; s1: number }[] = [];
+                  for (const l of tiles(tr)) {
+                    if (l.kind === "silence" || (l.kind === "noise" && l.end - l.start < 0.15)) continue;
+                    const s0 = trackToSeq(c, l.start), s1 = trackToSeq(c, asTrack(l.end - 0.001));
+                    if (s0 != null && s1 != null && s1 > lo && s0 < hi) out.push({ s0, s1 });
+                  }
+                  return out;
+                };
+                const stay = sounds(firstTr, plan.pSecond - 1, plan.pFirst).filter((b) => b.s0 < plan.pFirst);
+                const lands = sounds(secondTr, plan.pSecond, plan.pFirst + 1).some((m) => m.s0 >= plan.pSecond - 0.01 && stay.some((b) => Math.min(m.s1 + plan.d, b.s1) - Math.max(m.s0 + plan.d, b.s0) >= 0.1));
+                if (clear && inTurn && !lands && plan.d <= 1 && a.duration >= plan.d + 0.2) spreadOut = { ...spec, d: plan.d };
+              } catch (e) {
+                if (!(e instanceof SpreadRefusal)) throw e; // no spread can be placed here; anything else is a real failure
+              }
+            }
+          }
+
           const compTime = edge === "start" ? starts[i] : starts[i] + a.duration / (a.speed || 1);
           const whose = what.startsWith("other") ? `${loud.tr.name} (the other speaker)` : loud.tr.name;
           const whatStr: Record<CutSoundWhat, string> = {
@@ -226,7 +275,7 @@ export const tauCutSoundRule = defineRule({
           issues.push({
             rule: "tau-cut-sound",
             severity: "warn",
-            message: `${mss(compTime)}: sound cut at clip ${edge} on ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}`,
+            message: `${mss(compTime)}: sound cut at clip ${edge} on ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}`,
             location: `composition "${compName}"`,
             fixable: false, // suspicion: a person approves the move
             data: {
@@ -238,6 +287,7 @@ export const tauCutSoundRule = defineRule({
               category: what,
               tauId: tau.id,
               ...(best && toSeq != null ? { moveEdge: { tauId: tau.id, edge, toSrcTime: x + best.dx, by: Math.abs(best.dx), why: best.why } } : {}),
+              ...(spreadOut ? { spreadOut } : {}),
               ...trackSpan(asTrack(loud.t - 0.02), asTrack(loud.t + 0.02)), // the sliced instant on that speaker's own track: it never moves
             },
           });

@@ -55,6 +55,8 @@ interface Row {
   moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
   /** a bleed at a clip's start: the spread that clears it (the clip's start then moves on by the same amount) */
   bleedSpread?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
+  /** tau-cut-sound: the spread that takes the other speaker's sound out of the cut */
+  spreadOut?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
 }
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
 interface Face { t: number; edge: "start" | "end"; spread?: { first: string; second: string; d: number } }
@@ -75,7 +77,13 @@ async function get<T>(path: string): Promise<T> {
   if (!r.ok) throw new Error(`${path}: ${r.status} ${(await r.text()).slice(0, 200)}`);
   return (await r.json()) as T;
 }
+/** Inside a batch (several rows, one option): each write is sent with `defer`, so the server
+ *  skips its relint, and the CLI waits only for the write to apply. One relint and one wait
+ *  for the save close the batch. */
+let BATCH = false;
+const settled = () => (BATCH ? "/edit-state" : "/edit-state?settled=1");
 async function post<T>(path: string, body: unknown): Promise<T> {
+  if (BATCH && path.startsWith("/edit/") && body && typeof body === "object") body = { ...(body), defer: true };
   const r = await fetch(BASE + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const text = await r.text();
   if (!r.ok) throw new Error(`${path}: ${r.status} ${text.slice(0, 400)}`);
@@ -102,17 +110,17 @@ async function rows(comp: string | undefined, opts: { rule?: string; tier?: stri
   const q = comp ? `?comp=${encodeURIComponent(comp)}` : "";
   const d = await get<{ comp: string; issues: Row[] }>(`/lint${q}`);
   const rule = ruleName(opts.rule);
-  const list = d.issues
-    .filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!rule || r.rule === rule) && (!opts.tier || (r.tier ?? "check") === opts.tier))
-    .map((r) => ({ ...r, id: rowId(r) }))
-    .sort((a, b) => (a.compTime ?? a.srcStart ?? 0) - (b.compTime ?? b.srcStart ?? 0));
-  // the same stretch of tape played twice in a composition is two rows with one identity: number the later ones
+  // Ids are numbered over EVERY row before any filter: the same stretch of tape played twice in
+  // a composition is two rows with one identity, the later ones get -2, -3. Numbered after the
+  // filter, an id named a different row under `--tier fix` than in the full list.
+  const every = d.issues.map((r) => ({ ...r, id: rowId(r) })).sort((a, b) => (a.compTime ?? a.srcStart ?? 0) - (b.compTime ?? b.srcStart ?? 0));
   const seen = new Map<string, number>();
-  for (const r of list) {
+  for (const r of every) {
     const n = (seen.get(r.id) ?? 0) + 1;
     seen.set(r.id, n);
     if (n > 1) r.id = `${r.id}-${n}`;
   }
+  const list = every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!rule || r.rule === rule) && (!opts.tier || (r.tier ?? "check") === opts.tier));
   return { comp: d.comp, rows: list };
 }
 
@@ -233,7 +241,7 @@ async function followSpread(comp: string, before: Clip[], tracks: TrackWords, pl
   };
   const trim = async (tauId: string, edge: "start" | "end", to: number) => {
     await post("/edit/trim", { tauId, edge, toSrcTime: to, comp });
-    const st = await get<{ last?: { ok?: boolean; error?: string } }>("/edit-state?settled=1");
+    const st = await get<{ last?: { ok?: boolean; error?: string } }>(settled());
     if (st.last?.ok === false) throw new Error(`the spread is in, but moving a clip's ${edge} was refused: ${st.last.error ?? "unknown"}`);
   };
   const said: string[] = [];
@@ -412,6 +420,7 @@ async function show(r: Row & { id: string }, comp: string, pad: number, face?: F
       console.log(`  --move-edge           ${inward ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s   moves this clip's ${r.moveEdge.edge} ${r.moveEdge.why}: ${inward ? "that sliver of the removed sound no longer plays" : r.rule === "tau-cut-sound" ? "the sound finishes, with that much more audio" : "the word plays whole, with that much more of the removed audio"}`);
     }
     if (r.seamGap != null) console.log(`  --close-seam          +${r.seamGap.toFixed(2)} s   moves this clip's ${face.edge} out to meet its neighbour: the cut is gone, the removed ${r.seamGap.toFixed(2)} s plays again`);
+    if (r.spreadOut) console.log(`  --spread ${r.spreadOut.first}-first   +${r.spreadOut.d.toFixed(1)} s   ${r.spreadOut.second}'s sound moves after ${r.spreadOut.first}'s in the sequence, out of this cut; a clip edge that sat in the turn follows its speaker`);
     if (face.spread) console.log(`  --spread ${face.spread.first}-first   +${face.spread.d.toFixed(1)} s   ${face.spread.second}'s phrase moves after ${face.spread.first}'s word in the sequence, and this clip's start moves with it: both stay whole`);
     else if (across.every((x) => x.w.length > 0)) console.log(`  spread (by hand)               both speakers have words at this edge: \`descript problems spread --at ${formatTime(Math.max(0, face.t - 0.5))} --first <speaker> --span 1\` parts them in the sequence; the clip edge then needs re-placing`);
     if (!r.redact && r.seamGap == null && !r.moveEdge) console.log(`  (no one-step fix: the edge sits inside ${r.speaker}'s word${r.category ? `, ${r.category}` : ""}; move it in the editor, or change the draft's cut)`);
@@ -444,6 +453,7 @@ async function show(r: Row & { id: string }, comp: string, pad: number, face?: F
 
 /** The option the row itself points at, as the flag `resolve` takes; undefined = listen and judge. */
 function suggest(r: Row): { flag: string; why: string } | undefined {
+  if (r.spreadOut) return { flag: `--spread ${r.spreadOut.first}-first`, why: `the other speaker's sound leaves the cut (+${r.spreadOut.d.toFixed(1)} s)` };
   if (r.bleedSpread) return { flag: `--spread ${r.bleedSpread.first}-first`, why: `both speakers stay whole (+${r.bleedSpread.d.toFixed(1)} s)` };
   if (r.moveEdge) return { flag: "--move-edge", why: `${r.moveEdge.why} (+${r.moveEdge.by.toFixed(2)} s)` };
   if (r.rule === "tau-energy-cut" && r.seamGap != null) return { flag: "--close-seam", why: `the ${r.seamGap.toFixed(2)} s between the clips plays again and the cut is gone` };
@@ -488,7 +498,7 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
     const m = r.moveEdge;
     if (!m) throw new Error("this row has no edge move on offer");
     await post("/edit/trim", { tauId: m.tauId, edge: m.edge, toSrcTime: m.toSrcTime, comp });
-    const st = await get<{ last?: { ok?: boolean; error?: string } }>("/edit-state?settled=1");
+    const st = await get<{ last?: { ok?: boolean; error?: string } }>(settled());
     if (st.last?.ok === false) throw new Error(`move refused: ${st.last.error ?? "unknown"}`);
     forgetClips();
     console.log(`moved the clip's ${m.edge} ${m.why} (${/^in /.test(m.why) ? "−" : "+"}${m.by.toFixed(2)} s) (${r.id})`);
@@ -498,7 +508,7 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
   if ("trim" in options) {
     if (r.rule !== "tau-silence") throw new Error("--trim is for a silence row");
     await post("/edit/trim-silence", { s0: r.srcStart, s1: r.srcEnd, ...(r.runStart != null && r.runEnd != null ? { run: [r.runStart, r.runEnd] } : {}), comp });
-    const st = await get<{ last?: { ok?: boolean; error?: string } }>("/edit-state?settled=1");
+    const st = await get<{ last?: { ok?: boolean; error?: string } }>(settled());
     if (st.last?.ok === false) throw new Error(`trim refused: ${st.last.error ?? "unknown"}`);
     forgetClips();
     console.log(`trimmed the pause (−${(r.savedS ?? 0).toFixed(2)} s) (${r.id})`);
@@ -507,7 +517,7 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
   if ("cut" in options) {
     if (r.rule !== "tau-filler" || r.seqStart == null || r.seqEnd == null) throw new Error("--cut is for a filler row");
     await post("/edit/cut", { tauId: r.tauId, refId: r.refId, s0: r.seqStart, s1: r.seqEnd, comp });
-    const st = await get<{ last?: { ok?: boolean; error?: string } }>("/edit-state?settled=1");
+    const st = await get<{ last?: { ok?: boolean; error?: string } }>(settled());
     if (st.last?.ok === false) throw new Error(`cut refused: ${st.last.error ?? "unknown"}`);
     forgetClips();
     console.log(`cut “${r.text ?? "filler"}” (−${(r.seqEnd - r.seqStart).toFixed(2)} s) (${r.id})`);
@@ -518,12 +528,26 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
     console.log(`ignored ${r.id} (${rep.ignored} ignored in all)`);
     return;
   }
+  if (options.spread && r.spreadOut) {
+    const sp = r.spreadOut;
+    if (options.spread.replace(/-first$/, "") !== sp.first) throw new Error(`the spread here is ${sp.first}-first`);
+    const before = (await compClips(comp))?.clips ?? [];
+    const tracks = await wordsAround(sp.s0 - 6, sp.s1 + 6);
+    await post("/edit/spread", { first: sp.first, second: sp.second, s0: sp.s0, s1: sp.s1, overlap: sp.overlap, comp });
+    const st = await get<{ last?: { ok?: boolean; error?: string; spread?: { pFirst: number; pSecond: number; d: number } } }>(settled());
+    if (!st.last?.ok) throw new Error(`spread refused: ${st.last?.error ?? "unknown"}`);
+    console.log(`spread ${r.id}: ${sp.first} first, ${sp.second} +${(st.last.spread?.d ?? sp.d).toFixed(1)} s`);
+    forgetClips();
+    if (!st.last.spread) { console.log("  (the server did not say where the gap went: clips left as the spread put them)"); return; }
+    await followSpread(comp, before, tracks, { ...st.last.spread, second: sp.second });
+    return;
+  }
   if (options.spread && r.rule === "tau-energy-cut") {
     const a = r.tauId ? await clipAround(comp, r.tauId) : undefined;
     const sp = r.bleedSpread;
     if (!a || !sp || options.spread.replace(/-first$/, "") !== sp.first) throw new Error(sp ? `the spread here is ${sp.first}-first` : "no spread fits this row");
     await post("/edit/spread", { first: sp.first, second: sp.second, s0: sp.s0, s1: sp.s1, overlap: sp.overlap, comp });
-    const st = await get<{ last?: { ok?: boolean; seconds?: number; error?: string } }>("/edit-state?settled=1");
+    const st = await get<{ last?: { ok?: boolean; seconds?: number; error?: string } }>(settled());
     if (!st.last?.ok) throw new Error(`spread refused: ${st.last?.error ?? "unknown"}`);
     // the spread stretched this clip over the new gap: where is its start now, and where should it be
     const after = await clipAround(comp, r.tauId!);
@@ -541,7 +565,7 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
     const before = (await compClips(comp))?.clips ?? [];
     const tracks = await wordsAround(r.srcStart - 6, r.srcEnd + 6);
     await post("/edit/spread", { first: o.first, second: o.second, s0: r.srcStart, s1: r.srcEnd, overlap: r.overlap, gap: r.gap, comp });
-    const st = await get<{ last?: { ok?: boolean; error?: string; spread?: { pFirst: number; pSecond: number; d: number } } }>("/edit-state?settled=1");
+    const st = await get<{ last?: { ok?: boolean; error?: string; spread?: { pFirst: number; pSecond: number; d: number } } }>(settled());
     if (!st.last?.ok) throw new Error(`spread refused: ${st.last?.error ?? "unknown"}`);
     console.log(`spread ${r.id}: ${o.first} first, ${o.second} +${o.d.toFixed(1)} s`);
     forgetClips();
@@ -625,6 +649,47 @@ async function main(): Promise<void> {
     return;
   }
   if (verb === "resolve" && positional.length > 1) {
+    // An edge move is planned in clip-and-recording terms and a cut's spread in sequence time:
+    // both can be read once, from this listing, and applied as a batch with one relint at the
+    // end. Spreads go last to first, so one never shifts a span still to come; a row within a
+    // few seconds of the spread just applied is held back (its span may have moved).
+    const picked = positional.map((id) => open.rows.find((x) => x.id === id));
+    const has = (r: Row) => ("move-edge" in options ? !!r.moveEdge : !!r.spreadOut);
+    const batchable = "move-edge" in options || (!!options.spread && picked.some((r) => r?.spreadOut));
+    if (batchable) {
+      const todo = picked.filter((r): r is Row & { id: string } => !!r && has(r));
+      for (const [k, id] of positional.entries()) {
+        if (!picked[k]) console.log(`${id}: not an open row, skipped`);
+        else if (!has(picked[k])) console.log(`${id}: no ${"move-edge" in options ? "edge move" : "spread"} on offer for this row, skipped`);
+      }
+      if (options.spread) todo.sort((a, b) => b.spreadOut!.s0 - a.spreadOut!.s0);
+      const held: string[] = [];
+      let floor = Infinity, done = 0;
+      BATCH = true;
+      try {
+        for (const r of todo) {
+          if (options.spread && r.spreadOut && r.spreadOut.s1 > floor - 3) { held.push(r.id); continue; }
+          try {
+            await resolve(r, open.comp, options.spread && r.spreadOut ? { ...options, spread: `${r.spreadOut.first}-first` } : options);
+            done++;
+            if (options.spread && r.spreadOut) floor = Math.min(floor, r.spreadOut.s0 - 1);
+          } catch (e) {
+            console.log(`${r.id}: NOT done: ${(e as Error).message}`);
+          }
+          forgetClips();
+        }
+      } finally {
+        BATCH = false;
+      }
+      const st = await get<{ last?: { ok?: boolean; error?: string } }>("/edit-state?settled=1");
+      if (st.last?.ok === false) console.log(`the last write did not save: ${st.last.error ?? "unknown"}`);
+      const after = await rows(comp, filter);
+      const still = todo.filter((r) => !held.includes(r.id) && after.rows.some((x) => x.id === r.id)).map((r) => r.id);
+      console.log(`batch: ${done} applied, saved, relinted once; ${after.rows.length} row(s) now open under this filter`);
+      if (still.length) console.log(`  still listed after the edit: ${still.join(" ")}`);
+      if (held.length) console.log(`  held back (within 3 s of another spread in this batch, so its span moved): ${held.join(" ")}: list again and resolve`);
+      return;
+    }
     // several rows, one option: each is found again by id after the one before it (ids outlive an edit)
     for (const id of positional) {
       const now = await rows(comp, filter);

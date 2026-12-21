@@ -1161,7 +1161,7 @@ const num = (v: unknown): number | undefined => (typeof v === "number" ? v : und
 const numPair = (v: unknown): [number, number] | undefined =>
   Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number" ? [v[0], v[1]] : undefined;
 
-const readEditCommon = (b: Raw<EditCommon>): EditCommon => ({ baseSeq: num(b.baseSeq), comp: str(b.comp) });
+const readEditCommon = (b: Raw<EditCommon>): EditCommon => ({ baseSeq: num(b.baseSeq), comp: str(b.comp), defer: b.defer === true });
 
 /** /edit/trim. Validated by the handler: a toCompTime has to be mapped through the clip first. */
 const readTrim = (b: Raw<TrimBody>, defComp: string): TrimBody & { comp: string } => ({
@@ -2583,6 +2583,8 @@ async function main(): Promise<void> {
               // a ready-made trim that fixes the row (tau-suspect-seam: out to the breath;
               // tau-energy-cut: out to the dip) — the body /edit/trim takes, plus its size and reason
               moveEdge: d.moveEdge,
+              // tau-cut-sound, the other speaker's sound at a cut: the spread that takes it out
+              spreadOut: d.spreadOut,
               // tau-tight-seam only: what those offers were priced with; the button sends them
               // back. Narrowed on the rule — tau-suspect-seam has a `gap` that means something else.
               ...(i.rule === "tau-tight-seam" ? { overlap: i.data.overlap, gap: i.data.gap } : {}),
@@ -3265,6 +3267,8 @@ async function main(): Promise<void> {
             // stamps it on every /edit/ body) — every new action-log row scopes to it,
             // so History reads "what I did while working on this comp" (owner call).
             let reqComp: string | undefined;
+            // a batch's write (EditCommon.defer): no finding diff, no relint in its tail
+            let deferLint = false;
             // A refused body: the route's 400, before anything is queued.
             const reject400 = (r: Refusal): void => sendError(400, r);
             if (url.pathname === "/undo" || url.pathname === "/redo") {
@@ -3284,6 +3288,7 @@ async function main(): Promise<void> {
             const common = readEditCommon(body);
             if (common.baseSeq !== undefined) baseSeq = common.baseSeq;
             if (common.comp !== undefined) reqComp = common.comp;
+            deferLint = common.defer === true;
             scopeTo(cur, reqComp); // over twins: the edit acts within the sequence its comp plays
             const defComp = cname(cur.defaultComp);
             if (url.pathname === "/edit/trim") {
@@ -3674,7 +3679,7 @@ async function main(): Promise<void> {
                 if (!casRejected) {
                   // Pre-edit findings (raw-stamped at their own detection time) for the
                   // resolved diff — invalidateDerived nulls the field, so capture first.
-                  before = cur.lintIssues;
+                  before = deferLint ? null : cur.lintIssues;
                   seqAtApply = cur.seq;
                   genAtApply = cur.persistGen;
                   if (did) {
@@ -3876,7 +3881,7 @@ async function main(): Promise<void> {
               // stale lint cache the next /lint recomputes. Reverting writes reach the network
               // here for the first time, which is exactly the point — the row is already durable.
               try {
-                if (did && !relinted) await ensureLint(cur);
+                if (did && !relinted && !deferLint) await ensureLint(cur);
               } catch (err) {
                 console.error(`[relint] ${op}:`, err);
               } finally {

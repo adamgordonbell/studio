@@ -154,6 +154,8 @@ export interface FindingRow extends RowCommon {
   /** A ready-made trim that fixes the row: the clip, which edge, and where it goes on the clip's
    *  ref clock (/edit/trim's body); `by` seconds and `why` are for the label. */
   moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
+  /** tau-cut-sound: the spread that takes the other speaker's sound out of the cut */
+  spreadOut?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
   /** tau-tight-seam: the collision size and the gap its spread offers were priced with. The
    *  spread button sends both back, so the applied move is the priced one. */
   overlap?: number;
@@ -281,6 +283,10 @@ export interface EditStateResponse extends StackDepths {
 export interface EditCommon {
   comp?: string;
   baseSeq?: number;
+  /** One write of a batch a tool is driving: skip the finding diff and the relint after this
+   *  write (the caller relints once at the end). The write still gets its History row, with
+   *  its full lanes, so it is undoable; the row just names no finding. */
+  defer?: boolean;
 }
 
 export interface TrimBody extends EditCommon {

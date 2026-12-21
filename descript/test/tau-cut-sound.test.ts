@@ -41,6 +41,12 @@ vi.mock("../lib/doc-helpers.js", async (orig) => ({
   ...(await orig<typeof import("../lib/doc-helpers.js")>()),
   resolveProject: () => PROJECT,
 }));
+// The spread planner reads a real project's scenes and label files; here it has no spread to
+// offer (its own tests cover planning), so the "other speaker" row is judged without one.
+vi.mock("../lib/spread-edits.js", async (orig) => {
+  const real = await orig<typeof import("../lib/spread-edits.js")>();
+  return { ...real, spreadPlanner: () => ({ plan: () => { throw new real.SpreadRefusal("no spread in this fixture"); }, ctx: () => { throw new Error("unused"); } }) };
+});
 const { tauCutSoundRule } = await import("../lib/lint/rules/tau-cut-sound.js");
 
 type W = [string, number, number];

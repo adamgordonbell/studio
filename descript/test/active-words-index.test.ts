@@ -1,12 +1,14 @@
 /**
- * The indexed word-range reads (`activeWordsIndex`, and the clip index inside
- * `resolvedAlignmentForTrack`) are speedups of plain scans, so they must return exactly what the
- * scans do — on any word list, sorted or not, overlapping or not, with NaN/Infinity times.
+ * The indexed word-range reads (`activeWordsIndex`/`wordSliceIndex`, the clip index inside
+ * `resolvedAlignmentForTrack`, the partial rebuild's span growth) are speedups of plain scans,
+ * so they must return exactly what the scans do — on any word list, sorted or not, overlapping or not, with NaN/Infinity times.
  * The scans are restated here as the oracle.
  */
 import { describe, it, expect } from "vitest";
 import { activeWordsInRange, activeWordsIndex, resolvedAlignmentForTrack } from "../lib/refresh-composition.js";
-import type { AlignmentWord, Tau } from "../lib/types.js";
+import { sliceFormattedWords, wordSliceIndex } from "../lib/text/resolve-formatted-words.js";
+import { growSplicedSpans, growSplicedSpansScan } from "../lib/store/sequence-alignment.js";
+import type { AlignmentWord, FormattedWord, Tau } from "../lib/types.js";
 
 function rng(seed: number): () => number {
   let a = seed >>> 0;
@@ -96,6 +98,38 @@ describe("resolvedAlignmentForTrack (indexed clip lookup)", () => {
       const ws = words(r, Math.floor(r() * 40), { sorted: r() < 0.5, weird: seed % 4 === 0 });
       const ts = taus(r, Math.floor(r() * 12), seed % 6 === 0);
       expect(resolvedAlignmentForTrack(ts, ws), `seed ${seed}`).toEqual(scanTrack(ts, ws));
+    }
+  });
+});
+
+describe("wordSliceIndex", () => {
+  it("returns exactly what sliceFormattedWords returns (offset, offset + duration)", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const r = rng(seed * 7);
+      const ws = words(r, Math.floor(r() * 30), { sorted: r() < 0.6, weird: seed % 5 === 0 }) as unknown as FormattedWord[];
+      const at = wordSliceIndex(ws);
+      for (let q = 0; q < 40; q++) {
+        const off = Math.round(r() * 44 - 2) / 4 + (q % 3 === 0 ? 0.1 : 0);
+        const dur = Math.round(r() * 20 - 2) / 4 + (q % 4 === 0 ? 0.2 : 0);
+        expect(at(off, off + dur), `seed ${seed} ${off}+${dur}`).toEqual(sliceFormattedWords(ws, off, dur));
+      }
+    }
+  });
+});
+
+describe("growSplicedSpans", () => {
+  it("reaches the same spans as growing every edge against every word", () => {
+    for (let seed = 1; seed <= 400; seed++) {
+      const r = rng(seed * 13);
+      const ws = words(r, Math.floor(r() * 60), { sorted: r() < 0.5, weird: seed % 7 === 0 }).filter((w) => w.endTime >= w.startTime || r() < 0.3);
+      const spans = (): [number, number][] => {
+        const rr = rng(seed * 101);
+        return Array.from({ length: 1 + Math.floor(rr() * 6) }, () => {
+          const a = Math.round(rr() * 160) / 16;
+          return [a, a + Math.round(rr() * 16) / 16] as [number, number];
+        });
+      };
+      expect(growSplicedSpans(spans(), ws), `seed ${seed}`).toEqual(growSplicedSpansScan(spans(), ws));
     }
   });
 });

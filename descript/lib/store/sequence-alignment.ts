@@ -21,7 +21,7 @@ import { current, isDraft } from "immer";
 import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord, AudioEnergies, Tau, DescriptDocument } from "../types.js";
 import type { StoredAround, StoredTrailing } from "./types.js";
 import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, remapToSequenceTime } from "../resolve-formatted-words.js";
-import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
+import { sliceFormattedWords, wordsToAlignment, wordSliceIndex } from "../text/resolve-formatted-words.js";
 import { resolveAll, outEnd, type Slot } from "../coordinate-clock.js";
 import { renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import type { SeqT } from "../clock-types.js";
@@ -217,6 +217,14 @@ export function writeSequenceAlignment(
     }
     return words;
   };
+  // Every clip slices the same few word lists (none of them changes in this loop): through one
+  // index each rather than a scan of the whole list per clip.
+  const slicers = new Map<readonly FormattedWord[], (start: number, end: number) => FormattedWord[]>();
+  const sliceOf = (words: FormattedWord[], offset: number, duration: number): FormattedWord[] => {
+    let slice = slicers.get(words);
+    if (!slice) slicers.set(words, (slice = wordSliceIndex(words)));
+    return slice(offset, offset + duration);
+  };
   for (const rc of project.compositions) {
     const taus = rc.composition.timeline.superTau.taus;
     for (let i = 0; i < taus.length; i++) {
@@ -228,11 +236,11 @@ export function writeSequenceAlignment(
       if (tau.isScriptClip || tau.isBlocked) continue;
       // A clip renders the words of whatever it cites: sequence words for the sequence ref, track words for a track ref.
       const cited: RefWords = isSeqRef ? merged : wordsForTrackRef(seg.mediaRefId);
-      const sliced = sliceFormattedWords(cited, seg.offset, seg.duration);
+      const sliced = sliceOf(cited, seg.offset, seg.duration);
       // A sequence clip whose words did not change keeps its own text, which can carry the
       // composition's own case and punctuation: re-rendering every clip flattened all of them
       // on every edit. It is re-rendered when its words changed or its text no longer pairs.
-      if (isSeqRef && opts.prevWords && sameSlice(sliceFormattedWords(opts.prevWords, seg.offset, seg.duration), sliced) && pairsWith(tau.text.string, sliced)) continue;
+      if (isSeqRef && opts.prevWords && sameSlice(sliceOf(opts.prevWords, seg.offset, seg.duration), sliced) && pairsWith(tau.text.string, sliced)) continue;
       const trailing = tau.text.string.match(/(\s*)$/)?.[1] || " ";
       const newText = sliced.length > 0
         ? renderFormattedWords(sliced).trimEnd() + trailing
@@ -640,6 +648,92 @@ export function storedTrailingFor(seq: ResolvedSequence, taus: Tau[], removed: F
   }));
 }
 
+/** Sort and merge spans that overlap or touch (in place on fresh pairs). */
+function mergeSpans(spans: [number, number][]): [number, number][] {
+  spans.sort((x, y) => x[0] - y[0]);
+  const merged: [number, number][] = [];
+  for (const sp of spans) {
+    const last = merged[merged.length - 1];
+    if (last && sp[0] <= last[1]) last[1] = Math.max(last[1], sp[1]);
+    else merged.push([sp[0], sp[1]]);
+  }
+  return merged;
+}
+
+/** The splice spans, merged and grown until no word straddles an edge (starts before it and
+ *  ends after it): the least such superset of the spans, so how it is reached does not change
+ *  it. Returned sorted and disjoint. This is the plain form — every span edge against every
+ *  word, per pass — kept for lists with a non-finite time and as the test oracle. */
+export function growSplicedSpansScan(spans: [number, number][], all: readonly { startTime: number; endTime: number }[]): [number, number][] {
+  for (let changed = true; changed; ) {
+    changed = false;
+    const merged = mergeSpans(spans);
+    for (const sp of merged) {
+      for (const w of all) {
+        if (w.startTime < sp[0] && w.endTime > sp[0]) { sp[0] = w.startTime; changed = true; }
+        if (w.startTime < sp[1] && w.endTime > sp[1]) { sp[1] = w.endTime; changed = true; }
+      }
+    }
+    spans = merged;
+  }
+  return spans;
+}
+
+/** `growSplicedSpansScan` by index (a batch silence's few hundred spans × ~110k words was the
+ *  bulk of a partial rebuild). Words sorted by start with a running max of their ends: of the
+ *  words starting before an edge x, one straddles x iff that running max exceeds x; the first
+ *  index where it does is the straddler with the smallest start (the left edge's next stop),
+ *  and the max itself is the straddler with the largest end (the right edge's). Each step adds
+ *  exactly a straddling word's extent, as the scan does, so both reach the same least span set. */
+export function growSplicedSpans(spans: [number, number][], all: readonly { startTime: number; endTime: number }[]): [number, number][] {
+  const finite = (x: number) => Number.isFinite(x);
+  if (!spans.every(([a, b]) => finite(a) && finite(b)) || !all.every((w) => finite(w.startTime) && finite(w.endTime))) {
+    return growSplicedSpansScan(spans, all);
+  }
+  const order = all.map((w) => w).sort((x, y) => x.startTime - y.startTime);
+  const n = order.length;
+  const starts = new Float64Array(n);
+  const maxEnd = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    starts[i] = order[i].startTime;
+    maxEnd[i] = i === 0 ? order[i].endTime : Math.max(maxEnd[i - 1], order[i].endTime);
+  }
+  /** How many words start before x. */
+  const below = (x: number): number => {
+    let lo = 0, hi = n;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (starts[mid] < x) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const leftStop = (x: number): number => {
+    const k = below(x);
+    let lo = 0, hi = k; // first i < k with maxEnd[i] > x
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (maxEnd[mid] > x) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo < k ? starts[lo] : x;
+  };
+  const rightStop = (x: number): number => {
+    const k = below(x);
+    return k > 0 && maxEnd[k - 1] > x ? maxEnd[k - 1] : x;
+  };
+  for (let changed = true; changed; ) {
+    changed = false;
+    const merged = mergeSpans(spans);
+    for (const sp of merged) {
+      for (let x = leftStop(sp[0]); x < sp[0]; x = leftStop(sp[0])) { sp[0] = x; changed = true; }
+      for (let x = rightStop(sp[1]); x > sp[1]; x = rightStop(sp[1])) { sp[1] = x; changed = true; }
+    }
+    spans = merged;
+  }
+  return spans;
+}
+
 /** Stored words outside the spans where track words changed, freshly merged words inside.
  *  `pins` (an undo of a track silence): the stored trailing recorded for words the silence
  *  removed and the word before them. Those words come back "touched" and would take the fresh
@@ -663,27 +757,17 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after:
 
   // Grow each span until no word (stored, fresh, or on any track) straddles its edge, so an
   // overlap cluster is decided as a whole, by one rule.
-  const all = [...base.stored, ...fresh, ...after.flat(), ...base.tracks.flat()];
-  for (let changed = true; changed; ) {
-    changed = false;
-    spans.sort((x, y) => x[0] - y[0]);
-    const merged: [number, number][] = [];
-    for (const sp of spans) {
-      const last = merged[merged.length - 1];
-      if (last && sp[0] <= last[1]) last[1] = Math.max(last[1], sp[1]);
-      else merged.push([sp[0], sp[1]]);
-    }
-    for (const sp of merged) {
-      for (const w of all) {
-        if (w.startTime < sp[0] && w.endTime > sp[0]) { sp[0] = w.startTime; changed = true; }
-        if (w.startTime < sp[1] && w.endTime > sp[1]) { sp[1] = w.endTime; changed = true; }
-      }
-    }
-    spans = merged;
-  }
+  spans = growSplicedSpans(spans, [...base.stored, ...fresh, ...after.flat(), ...base.tracks.flat()]);
   const inSpan = (w: FormattedWord) => {
     const m = (w.startTime + w.endTime) / 2;
-    return spans.some(([a, b]) => m >= a && m <= b);
+    // spans are sorted and disjoint: only the last one starting at or before m can hold it
+    let lo = 0, hi = spans.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (spans[mid][0] <= m) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo > 0 && m <= spans[lo - 1][1];
   };
   const storedNext = new Map<FormattedWord, FormattedWord | undefined>(base.stored.map((w, i) => [w, base.stored[i + 1]]));
   const picked = [...base.stored.filter((w) => !inSpan(w)), ...fresh.filter(inSpan)].sort((x, y) => x.startTime - y.startTime);

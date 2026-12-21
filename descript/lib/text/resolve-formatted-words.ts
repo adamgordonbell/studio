@@ -76,6 +76,91 @@ export function sliceFormattedWords<W extends FormattedWord>(
   return words.slice(p, f + 1);
 }
 
+/**
+ * `sliceFormattedWords` for many spans over ONE word list that does not change between the
+ * calls (each clip of a composition or track slicing the same ref's words: the linear scans
+ * made that clips × words). Built once in O(n), each query `(start, end)` — end being
+ * `offset + duration` as the slice computes it — is two binary searches and returns exactly
+ * what the slice (or refresh-composition's `activeWordsInRange`, the same rule) returns:
+ *  - p, the first word with endTime > start, is the first index whose running MAX of endTime
+ *    exceeds start (where that max first exceeds start it is that word's own endTime);
+ *  - f, the last word from p on with startTime < end, is the last index whose running MIN of
+ *    startTime from the right is below end (symmetrically), or none when that index is < p.
+ * Both running extremes are monotone, so they binary-search. A NaN time anywhere makes the
+ * extremes meaningless, so such a list keeps the plain scan.
+ */
+export function wordSliceIndex<W extends { startTime: number; endTime: number }>(words: W[]): (start: number, end: number) => W[] {
+  const n = words.length;
+  const maxEnd = new Float64Array(n);
+  const minStart = new Float64Array(n);
+  let nan = false;
+  for (let i = 0; i < n; i++) {
+    const e = words[i].endTime;
+    if (Number.isNaN(e) || Number.isNaN(words[i].startTime)) nan = true;
+    maxEnd[i] = i === 0 ? e : Math.max(maxEnd[i - 1], e);
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    const s = words[i].startTime;
+    minStart[i] = i === n - 1 ? s : Math.min(minStart[i + 1], s);
+  }
+  if (nan) return (start, end) => sliceByScan(words, start, end);
+  return (start, end) => {
+    if (n === 0) return [];
+    let lo = 0, hi = n; // p: first i with maxEnd[i] > start
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (maxEnd[mid] > start) hi = mid;
+      else lo = mid + 1;
+    }
+    if (lo === n) return [];
+    const p = lo;
+    lo = 0; hi = n; // f: last i with minStart[i] < end (minStart is non-decreasing)
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (minStart[mid] < end) lo = mid + 1;
+      else hi = mid;
+    }
+    return occupancyTrim(words, p, lo - 1 >= p ? lo - 1 : -1, start, end);
+  };
+}
+
+/** The two scans of the slice, then its boundary rule. */
+function sliceByScan<W extends { startTime: number; endTime: number }>(words: W[], start: number, end: number): W[] {
+  if (words.length === 0) return [];
+  let p = -1;
+  for (let i = 0; i < words.length; i++) {
+    if (words[i].endTime > start) { p = i; break; }
+  }
+  if (p < 0) return [];
+  let f = -1;
+  for (let i = words.length - 1; i >= p; i--) {
+    if (words[i].startTime < end) { f = i; break; }
+  }
+  return occupancyTrim(words, p, f, start, end);
+}
+
+/** The slice's boundary rule once p (first word ending after start) and f (last word from p on
+ *  starting before end, -1 for none) are known: a boundary word stays when at least half of it
+ *  is inside. */
+function occupancyTrim<W extends { startTime: number; endTime: number }>(words: W[], p: number, f: number, start: number, end: number): W[] {
+  if (f < 0) return [];
+  if (p !== f) {
+    const first = words[p];
+    const r0 = (first.endTime - first.startTime) * SLICE_OCCUPANCY;
+    if (first.startTime < start && first.endTime - start < r0) p += 1;
+    const last = words[f];
+    const r1 = (last.endTime - last.startTime) * SLICE_OCCUPANCY;
+    if (last.endTime > end && end - last.startTime <= r1) f -= 1;
+  } else {
+    const w = words[p];
+    const r = (w.endTime - w.startTime) * SLICE_OCCUPANCY;
+    const inside = Math.min(w.endTime, end) - Math.max(w.startTime, start);
+    if (inside < r) return [];
+  }
+  if (p > f) return [];
+  return words.slice(p, f + 1);
+}
+
 /** Formatted words back to alignment words: the bare word, its times and speaker, the
  *  formatting dropped. The one conversion for every layer — a track's words written back as
  *  its recording's alignment (trackWordsToRaw), a sequence's as its combined alignment, any
@@ -121,7 +206,12 @@ export function formattedWordsForTau(
   if (tau.isBlocked) return undefined;
 
   const { offset, duration } = tau.audioSegment;
-  const sliced = sliceFormattedWords(sequenceWords, offset, duration);
+  return pairSlice(tau, sliceFormattedWords(sequenceWords, offset, duration));
+}
+
+/** `formattedWordsForTau` once the clip's slice of the words is in hand (a caller slicing many
+ *  clips through one wordSliceIndex). */
+export function pairSlice(tau: Tau, sliced: FormattedWord[]): FormattedWord[] | undefined {
   if (sliced.length === 0) return undefined;
 
   try {

@@ -14,6 +14,7 @@
 import type { AlignmentWord, FormattedWord, Tau, Composition } from "./types.js";
 import { normalizeWord, renderFormattedWords } from "./text/formatted-word.js";
 import { compClipWords } from "./comp-words.js";
+import { wordSliceIndex } from "./text/resolve-formatted-words.js";
 import type { RefWords } from "./text-layer.js";
 
 // ─── Resolved Alignment ────────────────────────────────────────────────────
@@ -135,12 +136,6 @@ export function activeWordsInRange(
   for (let i = resolvedAlignment.length - 1; i >= p; i--) {
     if (resolvedAlignment[i].startTime < end) { f = i; break; }
   }
-  return occupancySlice(resolvedAlignment, p, f, start, end);
-}
-
-/** The tail of `activeWordsInRange` once the first word ending after `start` (p) and the last
- *  word from p on starting before `end` (f) are found: the 50% boundary rule, then the slice. */
-function occupancySlice(resolvedAlignment: AlignmentWord[], p: number, f: number, start: number, end: number): AlignmentWord[] {
   if (f < 0) return [];
 
   if (p !== f) {
@@ -164,51 +159,10 @@ function occupancySlice(resolvedAlignment: AlignmentWord[], p: number, f: number
 /**
  * `activeWordsInRange` for many ranges over ONE word list that does not change between the
  * calls (a resolve slicing a track's words per clip: the linear scans made that clips × words).
- * Built once in O(n), each query is two binary searches and returns exactly what
- * `activeWordsInRange(words, start, end)` would:
- *  - p, the first word with endTime > start, is the first index whose running MAX of endTime
- *    exceeds start (where that max first exceeds start it is that word's own endTime);
- *  - f, the last word from p on with startTime < end, is the last index whose running MIN of
- *    startTime from the right is below end (symmetrically), or none when that index is < p.
- * Both running extremes are monotone, so they binary-search. A NaN time anywhere makes the
- * extremes meaningless, so such a list keeps the plain scan.
+ * The same 50% rule as `sliceFormattedWords`, so it is that module's index (wordSliceIndex).
  */
 export function activeWordsIndex(words: AlignmentWord[]): (start: number, end: number) => AlignmentWord[] {
-  const n = words.length;
-  const maxEnd = new Float64Array(n);
-  const minStart = new Float64Array(n);
-  let nan = false;
-  for (let i = 0; i < n; i++) {
-    const e = words[i].endTime;
-    if (Number.isNaN(e) || Number.isNaN(words[i].startTime)) nan = true;
-    maxEnd[i] = i === 0 ? e : Math.max(maxEnd[i - 1], e);
-  }
-  for (let i = n - 1; i >= 0; i--) {
-    const s = words[i].startTime;
-    minStart[i] = i === n - 1 ? s : Math.min(minStart[i + 1], s);
-  }
-  if (nan) return (start, end) => activeWordsInRange(words, start, end);
-  return (start, end) => {
-    if (n === 0) return [];
-    // p: first i with maxEnd[i] > start
-    let lo = 0, hi = n;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (maxEnd[mid] > start) hi = mid;
-      else lo = mid + 1;
-    }
-    if (lo === n) return [];
-    const p = lo;
-    // f: last i with minStart[i] < end (minStart is non-decreasing)
-    lo = 0; hi = n;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (minStart[mid] < end) lo = mid + 1;
-      else hi = mid;
-    }
-    const f = lo - 1 >= p ? lo - 1 : -1;
-    return occupancySlice(words, p, f, start, end);
-  };
+  return wordSliceIndex(words);
 }
 
 /**

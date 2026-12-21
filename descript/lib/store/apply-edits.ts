@@ -18,6 +18,7 @@ import { applySetSequenceWords } from "../sequence-words.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
 import { makeTau, makeTrack, uuid, saveSourceAnchors, reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, resolveProject, invalidateAlignment, type SavedSourceAnchor } from "../doc-helpers.js";
 import { inheritOpenedAs } from "../project-local-id.js";
+import { sequenceCiters } from "../sequence-twins.js";
 
 /** Set for the duration of an `applyEdits(.., { rebuildLater: true })` call: every resolve in
  *  it defers the text/timing pairing (resolveProject `lazyWords`), since the caller's batch
@@ -187,6 +188,9 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
         break;
       case "addSequence":
         resolved = applyAddSequence(resolved, edit);
+        break;
+      case "deleteSequence":
+        resolved = applyDeleteSequence(resolved, edit);
         break;
       case "moveTaus":
         resolved = applyMoveTaus(resolved, edit);
@@ -1510,6 +1514,50 @@ function applyAddSequence(
   }
   const mediaFolder = doc.rootMediaFolder as { items?: unknown[] } | undefined;
   if (mediaFolder) (mediaFolder.items ??= []).push(edit.transcript.id);
+  return resolve(doc);
+}
+
+// ─── deleteSequence ─────────────────────────────────────────────────────────
+
+/** Remove a sequence — the objects `applyAddSequence` registers, and their folder entries — see
+ *  the Edit's doc. Refuses (nothing changed) when the ref is not a sequence's combined ref,
+ *  something else still plays it, or another sequence shares one of its track scenes. Immer-safe:
+ *  arrays are reassigned, never spliced. */
+function applyDeleteSequence(
+  project: ResolvedProject,
+  edit: Extract<Edit, { type: "deleteSequence" }>,
+): ResolvedProject {
+  const { doc } = project;
+  const refId = edit.sequenceMediaRefId as string;
+  const ref = doc.mediaLibrary.mediaRefs.find((r) => r.id === refId);
+  const sceneIds = ref?.audio?.trackSceneIds ?? [];
+  if (!ref || sceneIds.length === 0) throw new Error(`deleteSequence: ${refId} is not a sequence's combined media ref`);
+  const own = new Set<string>(sceneIds);
+  for (const r of doc.mediaLibrary.mediaRefs) {
+    if (r.id === refId) continue;
+    const shared = (r.audio?.trackSceneIds ?? []).filter((id) => own.has(id));
+    if (shared.length > 0) throw new Error(`deleteSequence: sequence ${r.id} also lists track scene(s) ${shared.join(", ")}`);
+  }
+  const citers = sequenceCiters(doc, refId);
+  if (citers.length > 0) {
+    throw new Error(`deleteSequence: still played by ${citers.map((c) => `${c.kind} "${c.name || c.id}"`).join(", ")}`);
+  }
+  const transcriptIds = new Set((doc.transcripts ?? []).filter((t) => t.transcriptVoiceoverRefId === refId).map((t) => t.id));
+  const gone = new Set<string>([refId, ...own, ...transcriptIds]);
+  doc.mediaLibrary.mediaRefs = doc.mediaLibrary.mediaRefs.filter((r) => r.id !== refId);
+  doc.sequenceScenes = (doc.sequenceScenes ?? []).filter((s) => !own.has(s.id));
+  doc.transcripts = (doc.transcripts ?? []).filter((t) => !transcriptIds.has(t.id));
+  // Folder entries: the combined ref sits in "Sequences" (rootMediaFileFolder), the transcript in
+  // rootMediaFolder (a bare id string there). Every root folder is swept, nested folders included,
+  // so no entry is left naming a removed object. Folders themselves stay, even when emptied.
+  const prune = (folder: unknown): void => {
+    const f = folder as { items?: unknown[] } | undefined;
+    if (!f || !Array.isArray(f.items)) return;
+    f.items = f.items.filter((it) => !gone.has(typeof it === "string" ? it : (it as { id?: string })?.id ?? ""));
+    for (const it of f.items) if (it && typeof it === "object") prune(it);
+  };
+  for (const root of [doc.rootFolder, doc.rootCompositionFolder, doc.rootMediaFileFolder, doc.rootSceneFolder, doc.rootMediaFolder]) prune(root);
+  invalidateAlignment(doc);
   return resolve(doc);
 }
 

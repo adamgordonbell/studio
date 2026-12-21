@@ -91,6 +91,7 @@ export const COMMANDS: Command[] = [
   { name: "problems", group: "Compositions", file: "cli/problems.ts", summary: "The editor's Problems panel from the command line, one row at a time: list, next, show <id> (transcript context and both tracks on one time axis), resolve <id> --spread|--mute|--ignore; needs the FST server running" },
   { name: "seams", group: "Compositions", file: "cli/seams.ts", summary: "List every seam (where kept source pieces meet) with its source jump; --comp defaults to the only composition, --json for the video engine, --video scores visibility" },
   { name: "delete-composition", group: "Compositions", file: "cli/delete-composition.ts", summary: "Remove a composition from the project" },
+  { name: "delete-sequence", group: "Compositions", file: "cli/delete-sequence.ts", summary: "Retire a sequence (exact name): its combined ref, combined transcript and track scenes; the shared recordings stay; refused while a composition plays it — dry run + save gate; --apply saves" },
 
   // Labeling & view
   { name: "label", group: "Labeling & view", file: "cli/label-project.ts", summary: "Produce per-track labeling files (.labels/) that FST, lints, and build read" },

@@ -1,6 +1,6 @@
 /**
- * fix-run-helpers.ts — track silences on the fixture project as fix runs, for the fix-run,
- * undo-by-type and self-check tests.
+ * fix-run-helpers.ts — track silences on the fixture project as fix runs, for the fix-run and
+ * self-check tests (undo-self-check holds the undo-by-type case too).
  */
 import { expect } from "vitest";
 import { freshProject } from "./fst-commit-fuzz-util.js";

@@ -348,7 +348,7 @@ export const FIX_OPS: readonly FixOp[] = [
     rebuild: "none",
     history: "inverse",
     undoExact: "proven",
-    proof: ["test/undo-track-breaks-exact.test.ts", "test/track-breaks-stay-off.test.ts"],
+    proof: ["test/track-breaks-ui-edit.test.ts", "test/track-breaks-120.test.ts", "test/track-breaks-116.test.ts"],
     auto: false,
     shiftsTime: false,
     note: "setTrackTrailings per track scene, recorded as its own run (op lint:track-speaker-change-break) with the inverse stored: each word by recording time + bare word and its old trailing; the undo refuses a word that has gone or changed. Opt-in (fixOptIn), and lint fixes never run in fix-run",

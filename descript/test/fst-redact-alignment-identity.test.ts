@@ -28,6 +28,7 @@ import { buildFstEdits } from "../lib/fst/edits.js";
 import type { AlignmentWord, DescriptDocument } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { loadDoc, installUuidMock, resetUuid } from "./fst-commit-fuzz-util.js";
+import { shared } from "./exact-fixtures.js";
 
 beforeAll(() => installUuidMock());
 
@@ -38,8 +39,10 @@ const alignmentOf = (doc: DescriptDocument, seqRefId: string): AlignmentWord[] =
 };
 
 /** A doc whose combined alignment is already in our roll-up form (the steady state
- *  after any prior rebuild-based edit) — the case FST inline editing actually hits. */
-function settledDoc(): DescriptDocument {
+ *  after any prior rebuild-based edit) — the case FST inline editing actually hits. Made once
+ *  for the file; each case resolves its own projects off it. */
+const settledDoc = (): DescriptDocument => shared("settled", makeSettledDoc, (d) => [d]);
+function makeSettledDoc(): DescriptDocument {
   const seqRefId = resolveProject(loadDoc()).sequences[0].mediaRef.id;
   return applyEdits(resolveProject(loadDoc()), [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: seqRefId } as Edit]).doc;
 }

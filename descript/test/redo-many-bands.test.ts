@@ -16,7 +16,8 @@
  */
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
-import { freshProject, mulberry32 } from "./fst-commit-fuzz-util.js";
+import { mulberry32 } from "./fst-commit-fuzz-util.js";
+import { rolledUp } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -43,8 +44,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
   let run: { p0: ResolvedProject; p1: ResolvedProject; rows: ActionEntry[] } | undefined;
   const setup = () => {
     if (run) return run;
-    const raw = freshProject();
-    const p0 = applyEdits(raw, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: raw.sequences[0].mediaRef.id, full: true }]);
+    const p0 = rolledUp();
     // word-edge silences, several per track, edges a little off the words
     const rnd = mulberry32(4242);
     const specs = p0.tracks.flatMap((t) =>
@@ -86,8 +86,7 @@ describe("a silence with many bands: undo, redo, undo", () => {
   }, 240_000);
 
   it("random off-grid edges, several seeds: undo then redo is the silence to the bit", async () => {
-    const raw = freshProject();
-    const p0 = applyEdits(raw, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: raw.sequences[0].mediaRef.id, full: true }]);
+    const p0 = rolledUp();
     for (let seed = 1; seed <= 4; seed++) {
       await tick();
       // seed 1 lays a cut whose read-back start and end were each a few ulps off before the fix

@@ -10,7 +10,8 @@
  */
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
-import { freshProject, mulberry32 } from "./fst-commit-fuzz-util.js";
+import { mulberry32 } from "./fst-commit-fuzz-util.js";
+import { uiEdit } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { previewTrackSilence, trackSilenceEdits, type TrackSilenceGesture } from "../lib/fst/silence-preview.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -67,7 +68,7 @@ function audioClips(p: ResolvedProject, ref: string): { s: number; e: number }[]
 describe("the lane's silence preview is the range the edit applies", () => {
   for (const op of ["silence-range", "redact"] as const) {
     it(`${op}: previewed spans === the spacers the applied edit added`, async () => {
-      const p = freshProject();
+      const p = uiEdit();
       const rng = mulberry32(op === "redact" ? 0x51e : 0x5e1);
       let ran = 0;
       let exact = 0;
@@ -102,7 +103,7 @@ describe("the lane's silence preview is the range the edit applies", () => {
   }
 
   it("a kept sliver under a frame folds into the silence, and the preview shows it", () => {
-    const p = freshProject();
+    const p = uiEdit();
     const ref = p.tracks[0].mediaRef.id as TrackRefId;
     const c = audioClips(p, ref)[0];
     const g: TrackSilenceGesture = { op: "silence-range", trackMediaRefId: ref, s0: c.e - 1.003, s1: c.e - 0.01 };
@@ -117,7 +118,7 @@ describe("the lane's silence preview is the range the edit applies", () => {
   });
 
   it("an edit that would refuse previews nothing", () => {
-    const p = freshProject();
+    const p = uiEdit();
     const ref = p.tracks[0].mediaRef.id as TrackRefId;
     expect(previewTrackSilence(p, { op: "silence-range", trackMediaRefId: ref, s0: 5, s1: 5 })).toBeNull();
   });

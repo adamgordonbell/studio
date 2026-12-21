@@ -9,7 +9,7 @@
  * reverting row.
  */
 import { describe, it, expect } from "vitest";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { rolledUp, trackClips } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, buildTrackRedactRangeEdits } from "../lib/fst/edits.js";
 import { attachSourceAnchors, computeAppliedLanes } from "../lib/fst/action-log.js";
@@ -20,8 +20,7 @@ import { asSeq, asTrack } from "../lib/clock-types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
 
-const clips = (p: ResolvedProject) =>
-  p.tracks.map((t) => t.scene.timeline.superTau.taus.map((x) => [x.id, x.audioSegment?.mediaRefId, x.audioSegment?.offset, x.audioSegment?.duration, x.text?.string]));
+const clips = trackClips;
 const seqText = (p: ResolvedProject) => p.sequences.map((s) => s.formattedWords.map((w) => w.formatted + w.trailing).join(""));
 
 /** A forward write, recorded as fst-serve records a manual one: one row, every lane. */
@@ -50,10 +49,21 @@ function step(p: ResolvedProject, log: ActionEntry[], how: "undo" | "redo" | Act
   return next;
 }
 
-/** The roll-up's own reading of the fixture's tracks, so the claims are about the undo. */
-function start(): ResolvedProject {
-  const raw = freshProject();
-  return applyEdits(raw, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: raw.sequences[0].mediaRef.id, full: true } as Edit]);
+/** The roll-up's own reading of the fixture's tracks, so the claims are about the undo; loaded
+ *  once for the file (exact-fixtures.ts). */
+const start = rolledUp;
+
+/** The silence four cases start from (track 0, its third long clip), written once; each case
+ *  gets its own log holding its own copy of the row. */
+let first: { p1: ResolvedProject; row: ActionEntry } | undefined;
+function firstSilence(log: ActionEntry[]): { p0: ResolvedProject; p1: ResolvedProject } {
+  const p0 = start();
+  if (!first) {
+    const l: ActionEntry[] = [];
+    first = { p1: write(p0, l, buildTrackRedactRangeEdits(p0, dragInClip(p0, 0, 2)).edits, "silence-range"), row: l[0] };
+  }
+  log.push(structuredClone(first.row));
+  return { p0, p1: first.p1 };
 }
 
 /** A sequence-time stretch inside one clip of track `ti`, the shape of a drag on its lane:
@@ -101,9 +111,8 @@ function straddlingRedact(p: ResolvedProject, breakAfter: boolean) {
 
 describe("the editor's undo of a track silence is exact", () => {
   it("silence then ⌘Z: tracks strictly equal (ids, offsets, durations to the bit, text) and the same sequence text", () => {
-    const p0 = start();
     const log: ActionEntry[] = [];
-    const p1 = write(p0, log, buildTrackRedactRangeEdits(p0, dragInClip(p0, 0, 2)).edits, "silence-range");
+    const { p0, p1 } = firstSilence(log);
     expect(clips(p1)).not.toEqual(clips(p0));
     const p2 = step(p1, log, "undo");
     expect(clips(p2)).toStrictEqual(clips(p0));
@@ -111,9 +120,8 @@ describe("the editor's undo of a track silence is exact", () => {
   }, 120_000);
 
   it("the plain computeRevert plan leaves the clip split (what the join is for)", () => {
-    const p0 = start();
     const log: ActionEntry[] = [];
-    const p1 = write(p0, log, buildTrackRedactRangeEdits(p0, dragInClip(p0, 0, 2)).edits, "silence-range");
+    const { p0, p1 } = firstSilence(log);
     const plain = computeRevert(p1, newestUndoable(log)!);
     expect(plain.ok).toBe(true);
     if (!plain.ok) return;
@@ -159,9 +167,8 @@ describe("the editor's undo of a track silence is exact", () => {
   }, 120_000);
 
   it("a piece another live row names by id is left split, and that row still applies", () => {
-    const p0 = start();
     const log: ActionEntry[] = [];
-    const p1 = write(p0, log, buildTrackRedactRangeEdits(p0, dragInClip(p0, 0, 2)).edits, "silence-range");
+    const { p0, p1 } = firstSilence(log);
     const silenced = log[0];
     // a later live row whose stored inverse addresses the left piece by id (the shape a
     // contiguous-merge row stores): joining would delete or rewrite what it names
@@ -186,9 +193,8 @@ describe("the editor's undo of a track silence is exact", () => {
   }, 120_000);
 
   it("a row with no track silence comes back as computeRevert made it", () => {
-    const p0 = start();
     const log: ActionEntry[] = [];
-    const p1 = write(p0, log, buildTrackRedactRangeEdits(p0, dragInClip(p0, 0, 2)).edits, "silence-range");
+    const { p1 } = firstSilence(log);
     const p2 = step(p1, log, "undo");
     const redoRow = newestRedoable(log)!;
     const plain = computeRevert(p2, redoRow);

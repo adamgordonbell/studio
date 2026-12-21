@@ -27,19 +27,19 @@ const HEAVY_TESTS = [
 // `npm run test:exact`. Run them after touching the edit engine, undo/revert, the redact or
 // silence builders, or the sequence rebuild — the same trigger as test:heavy.
 const EXACT_TESTS = [
-  "test/track-breaks-stay-off.test.ts",
+  "test/track-breaks-ui-edit.test.ts",
+  "test/track-breaks-120.test.ts",
+  "test/track-breaks-116.test.ts",
   "test/fst-optimistic-ops.test.ts",
   "test/silence-off-grid-undo.test.ts",
   "test/revert-roundtrip.test.ts",
   "test/reset-sequence-words.test.ts",
   "test/undo-continuers-exact.test.ts",
-  "test/undo-track-breaks-exact.test.ts",
   "test/editor-undo-exact.test.ts",
   "test/undo-self-check.test.ts",
   "test/silence-preview.test.ts",
   "test/redo-many-bands.test.ts",
   "test/undo-silence-collateral.test.ts",
-  "test/undo-by-type.test.ts",
   "test/undo-comp-silence-exact.test.ts",
   "test/undo-comp-cut-exact.test.ts",
   "test/fst-restore-roundtrip.test.ts",

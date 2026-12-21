@@ -25,7 +25,8 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { tick } from "./tick.js";
-import { scenario, fullRebuild } from "./stored-breaks-fixture.js";
+import { fullRebuild } from "./stored-breaks-fixture.js";
+import { storedBreaks as scenario, trackClips, storedSeq, storedComps, editorUndo } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
@@ -40,20 +41,12 @@ const { manualEntriesForEdits } = await import("../lib/fst/record-edit.js");
 const { undoRows } = await import("../lib/fst/undo-rows.js");
 const { stampRun, selfCheckRun } = await import("../lib/fst/run-check.js");
 const { buildTrackRedactBatchEdits } = await import("../lib/fst/edits.js");
-const { computeEditorRevert } = await import("../lib/fst/editor-revert.js");
 const { checkTiming, describeTiming } = await import("../lib/fst/timing-check.js");
 type Row = ActionEntry;
 
 const HZ = 100;
 const words = (ws: { formatted: string; trailing: string }[]) => ws.map((w) => w.formatted + w.trailing).join("");
 const seqText = (p: ResolvedProject) => words(p.sequences[0].formattedWords);
-const trackClips = (p: ResolvedProject) =>
-  p.tracks.map((t) =>
-    t.scene.timeline.superTau.taus.map((x) => [x.id, x.audioSegment?.mediaRefId, x.audioSegment?.offset, x.audioSegment?.duration, x.audioSegment?.gain, x.audioSegment?.speed, x.text?.string]),
-  );
-/** The stored texts: the sequence's transcript and every composition clip's, as the document holds them. */
-const storedSeq = (p: ResolvedProject) => (p.doc.transcripts ?? []).find((t) => t.id === p.sequences[0].transcript?.id)?.timeline.superTau.taus.map((t) => t.text?.string);
-const storedComps = (p: ResolvedProject) => p.compositions.map((c) => c.taus.map((t) => t.text?.string));
 
 type Band = [number, number];
 /** Words loud on their own track, then per track: `quiet` bands silenced, `loud` bands sounded. */
@@ -124,18 +117,6 @@ async function cliUndo(rows: Row[]) {
 }
 let undone: ReturnType<typeof cliUndo> | undefined;
 const undo = async () => (undone ??= cliUndo((await apply()).rows));
-
-/** The editor's undo: one row at a time, newest first, each plan applied whole. */
-async function editorUndo(p1: ResolvedProject, rows: Row[]) {
-  let p = p1;
-  for (const row of [...rows].reverse()) {
-    await tick();
-    const plan = computeEditorRevert(p, row, rows);
-    if (!plan.ok) throw new Error(plan.reason);
-    p = applyEdits(p, plan.edits, { share: true });
-  }
-  return p;
-}
 
 describe("remove-continuers (its own builder) then undo, on a project whose stored text lacks a track's break", () => {
   it("while applied, every kept track word plays where it did, and the words gone are the ones its rows name", async () => {

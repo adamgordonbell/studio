@@ -25,13 +25,12 @@ import path from "node:path";
 import { trackLabel } from "../lib/labels.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { computeRemoveFillerEdits } from "../lib/remove-fillers-edits.js";
-import { scenario } from "./stored-breaks-fixture.js";
+import { storedBreaks as scenario, shared, comps, trackClips, cliUndo, editorUndo } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { buildCompCutBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
-import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { checkTiming, describeTiming } from "../lib/fst/timing-check.js";
 import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -39,12 +38,6 @@ import type { ResolvedProject } from "../lib/types.js";
 const words = (ws: { formatted: string; trailing: string }[]) => ws.map((w) => w.formatted + w.trailing).join("");
 const seqText = (p: ResolvedProject) => words(p.sequences[0].formattedWords);
 const compTexts = (p: ResolvedProject) => p.compositions.map((c) => words(c.formattedWords));
-const sorted = (v: unknown): unknown =>
-  Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
-/** Every composition whole: its clips (every field, ids included) and its other tracks (markers, cards). */
-const comps = (p: ResolvedProject) => p.compositions.map((c) => sorted(c.composition));
-const trackClips = (p: ResolvedProject) =>
-  p.tracks.map((t) => t.scene.timeline.superTau.taus.map((x) => [x.id, x.audioSegment?.offset, x.audioSegment?.duration, x.text?.string]));
 
 const EFFECT_ID = "0f0f0f0f-0000-4000-8000-000000000001";
 
@@ -71,8 +64,9 @@ function fillerLikeCuts(p: ResolvedProject) {
 }
 
 /** The fixture with per-clip fields on the clips the cuts will split: a gain on one, an effect
- *  on another, and a marker anchored inside a third, after its cuts. */
-function withClipFields() {
+ *  on another, and a marker anchored inside a third, after its cuts. Made once for the file. */
+const withClipFields = () => shared("with-clip-fields", makeWithClipFields, (p) => [p.doc]);
+function makeWithClipFields() {
   const { p0: base } = scenario();
   const { cutClips } = fillerLikeCuts(base);
   expect(cutClips.length).toBeGreaterThan(3);
@@ -122,17 +116,10 @@ async function applyAndUndo(): Promise<Measured> {
   await tick();
 
   // the command line's undo
-  const r = undoRows(p1, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
-  expect(r.refused.map((x) => x.why)).toEqual([]);
+  const r = cliUndo(p1, rows);
 
   // the editor's: one row at a time, newest first, the plan applied whole
-  let editor = p1;
-  const log: ActionEntry[] = [...rows];
-  for (const row of [...rows].reverse()) {
-    const plan = computeEditorRevert(editor, row, log);
-    if (!plan.ok) throw new Error(plan.reason);
-    editor = applyEdits(editor, plan.edits, { share: true });
-  }
+  const editor = await editorUndo(p1, rows);
   // what the undo alone leaves, before the join (old rows, recorded without the clip)
   const old = rows.map((x) => ({ ...x, applied: x.applied?.map(({ clip: _c, ...l }) => l) }));
   const flush = undoRows(p1, old, { live: new Set(rows.map((x) => x.id)), log: old }).project;
@@ -213,18 +200,11 @@ describe("remove-fillers (a composition cut) then undo", () => {
     const t = checkTiming(p0, p1, { rows });
     expect(t.violations, describeTiming(t)).toEqual([]);
     await tick();
-    const r = undoRows(p1, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
-    expect(r.refused.map((x) => x.why)).toEqual([]);
+    const r = cliUndo(p1, rows);
     expect(comps(r.project)).toStrictEqual(comps(p0));
     expect(seqText(r.project)).toBe(seqText(p0));
     expect(trackClips(r.project)).toStrictEqual(trackClips(p0));
-    let editor = p1;
-    for (const row of [...rows].reverse()) {
-      const plan = computeEditorRevert(editor, row, rows);
-      if (!plan.ok) throw new Error(plan.reason);
-      editor = applyEdits(editor, plan.edits, { share: true });
-    }
-    expect(comps(editor)).toStrictEqual(comps(p0));
+    expect(comps(await editorUndo(p1, rows))).toStrictEqual(comps(p0));
   }, 120_000);
 });
 

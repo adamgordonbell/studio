@@ -10,7 +10,7 @@
  * (`AppliedLane.host`), not arithmetic on its pieces.
  */
 import { describe, it, expect } from "vitest";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { rolledUp } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -47,8 +47,7 @@ describe("silence then undo leaves the tracks and the sequence text exactly as t
   it("clip count, offsets, durations (to the bit), clip text and sequence text all return", () => {
     // The fixture's sequence text was not written by this roll-up, so start from the roll-up's
     // own reading of the tracks: the claim is about the undo, not about that first difference.
-    const raw = freshProject();
-    const p0 = applyEdits(raw, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: raw.sequences[0].mediaRef.id, full: true } as Edit]);
+    const p0 = rolledUp();
     // a word from every third clip-ish stretch of each track, so many clips are split and re-joined
     const specs = p0.tracks.flatMap((t) =>
       t.formattedWords.filter((_, i) => i % 150 === 4).map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime })),

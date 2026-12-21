@@ -8,9 +8,13 @@
  * compositions, the tracks, the sequence text and each composition no refused row is on. A
  * mismatch there fails the same way a full check's does. A row still applied on a track or the
  * sequence leaves nothing to compare, and the check says why.
+ *
+ * The fixture and the two composition cuts are made once for the file (exact-fixtures.ts); each
+ * case stamps its own copy of the rows.
  */
 import { describe, it, expect } from "vitest";
-import { silence, specs, start, tick } from "./fix-run-helpers.js";
+import { silence, specs, tick } from "./fix-run-helpers.js";
+import { rolledUp as start } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { keptPiecesAfterCuts } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -37,15 +41,23 @@ function compCut(p: ResolvedProject, ci: number): { project: ResolvedProject; ro
   throw new Error("no pause in the composition");
 }
 
-/** One `silence` run of two rows, one on each composition, undone with the second refused. */
-async function halfUndone(tamper?: (p: ResolvedProject) => ResolvedProject) {
+let cuts: { a: ReturnType<typeof compCut>; b: ReturnType<typeof compCut> } | undefined;
+/** A pause cut in each of the first two compositions, one after the other: made once. */
+function twoCuts() {
+  if (cuts) return cuts;
   const p0 = start();
   expect(p0.compositions.length).toBeGreaterThan(1);
   const a = compCut(p0, 0);
-  const b = compCut(a.project, 1);
-  const rows = stampRun([...a.rows, ...b.rows], p0);
+  return (cuts = { a, b: compCut(a.project, 1) });
+}
+
+/** One `silence` run of two rows, one on each composition, undone with the second refused. */
+async function halfUndone(tamper?: (p: ResolvedProject) => ResolvedProject) {
+  const p0 = start();
+  const { a, b } = twoCuts();
+  const rows = stampRun(structuredClone([...a.rows, ...b.rows]), p0);
   await tick();
-  const kept = b.rows[0];
+  const kept = rows[a.rows.length];
   const from = tamper ? tamper(b.project) : b.project;
   const u = undoRows(from, rows, { live: new Set(rows.map((x) => x.id)), log: rows, refuse: (row) => (row === kept ? "refused for the test" : null) });
   expect(u.refused.map((x) => x.row)).toEqual([kept]);
@@ -92,9 +104,9 @@ describe("the self-check of a run left partly undone", () => {
 
   it("a refused row on a track leaves nothing comparable, and says so", async () => {
     const p0 = start();
-    const a = compCut(p0, 0);
+    const { a } = twoCuts();
     const t = silence(a.project, "silence", specs(a.project, 0, 3, 500));
-    const rows = stampRun([...a.rows, ...t.rows], p0);
+    const rows = stampRun([...structuredClone(a.rows), ...t.rows], p0);
     await tick();
     const kept = t.rows[0];
     const u = undoRows(t.project, rows, { live: new Set(rows.map((x) => x.id)), log: rows, refuse: (row) => (row === kept ? "refused for the test" : null) });

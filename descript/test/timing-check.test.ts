@@ -8,7 +8,7 @@
  * (The other ops are checked on their own fixtures, in their exactness tests: remove-continuers
  * and the batch silence in undo-continuers-exact, remove-fillers in undo-comp-cut-exact, the
  * composition silence in undo-comp-silence-exact, the track-break strip in
- * undo-track-breaks-exact, reset-sequence-breaks in its own test.)
+ * track-breaks-cases, reset-sequence-breaks in its own test.)
  *
  * Fails on edits broken on purpose: a spread that inserts more time on one track than on the
  * other, a clip whose offset into the recording moved 0.5 s with its duration and text left

@@ -6,22 +6,43 @@
  *   - it trips when the text is changed between a run and its undo by something the log does
  *     not hold, and says which text;
  *   - a full rebuild after a run is seen in the commit log (`rewritesSince`), and past it the
- *     undo is not exact (why `revert` refuses past one without --past-rebuild).
+ *     undo is not exact (why `revert` refuses past one without --past-rebuild);
+ *   - a later run counts against the check while it is applied, not once wholly undone.
+ *
+ * And `descript revert --op <type>` (was undo-by-type.test.ts): every run of that fix type still
+ * in effect is taken back, newest first, and nothing of another type; the other type's run stays
+ * and still undoes exactly. It builds on the same two runs as the later-runs case.
+ *
+ * The fixture and the runs several cases share are made once for the file (exact-fixtures.ts);
+ * each case stamps its own copy of the rows (`stampRun` writes the stamp into them).
  */
 import { describe, it, expect } from "vitest";
-import { clips, seqText, silence, specs, start, tick } from "./fix-run-helpers.js";
-import { scenario, fullRebuild } from "./stored-breaks-fixture.js";
+import { clips, seqText, silence, specs, tick, type Spec } from "./fix-run-helpers.js";
+import { rolledUp as start, storedBreaks as scenario } from "./exact-fixtures.js";
+import { fullRebuild } from "./stored-breaks-fixture.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { rewritesSince, selfCheckRun, stampRun } from "../lib/fst/run-check.js";
 import type { Edit } from "../lib/store/types.js";
 import { liveActions, type ActionEntry } from "../lib/fst/resolved.js";
+import { runsToUndo } from "../cli/revert.js";
+import type { ResolvedProject } from "../lib/types.js";
+
+const memo = new Map<string, ReturnType<typeof silence>>();
+/** `silence(...)`, made once for the file under `key`; the caller stamps a copy of its rows. */
+const once = (key: string, make: () => ReturnType<typeof silence>) => memo.get(key) ?? (memo.set(key, make()), memo.get(key)!);
+const own = (rows: ActionEntry[]) => structuredClone(rows);
+/** A redact-bleeds run on track 0: every 500th word from the 3rd. */
+const bleeds = () => once("bleeds", () => silence(start(), "redact-bleeds", specs(start(), 0, 3, 500)));
+/** Two runs, one on the other: redact-bleeds on track 0, then remove-continuers on track 1. */
+const runA = () => once("A", () => silence(start(), "redact-bleeds", specs(start(), 0, 5, 600)));
+const runB = () => once("B", () => silence(runA().project, "remove-continuers", specs(runA().project, 1, 9, 600)));
 
 describe("the undo self-check", () => {
   it("passes when a whole run is undone and nothing else happened", async () => {
     const p0 = start();
-    const r = silence(p0, "redact-bleeds", specs(p0, 0, 3, 500));
-    const rows = stampRun(r.rows, p0);
+    const r = bleeds();
+    const rows = stampRun(own(r.rows), p0);
     await tick();
     const u = undoRows(r.project, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
     const log = [...rows, ...u.done.map((d) => d.entry)];
@@ -33,8 +54,8 @@ describe("the undo self-check", () => {
 
   it("trips when the text is changed between the run and its undo by something the log does not hold", async () => {
     const p0 = start();
-    const r = silence(p0, "redact-bleeds", specs(p0, 0, 3, 500));
-    const rows = stampRun(r.rows, p0);
+    const r = bleeds();
+    const rows = stampRun(own(r.rows), p0);
     await tick();
     // between the run and its undo, the sequence's stored text gets a paragraph break the log
     // knows nothing of (a hand edit of the transcript, a fix that records no row)
@@ -95,11 +116,12 @@ describe("later runs, and when they count against the check", () => {
     const p0 = start();
     const log: ActionEntry[] = [];
     const live = () => new Set(liveActions(log).map((e) => e.id));
-    const a = silence(p0, "redact-bleeds", specs(p0, 0, 5, 600));
-    log.push(...stampRun(a.rows, p0));
+    const A = runA(), B = runB();
+    const a = { ...A, rows: stampRun(own(A.rows), p0) };
+    log.push(...a.rows);
     await tick();
-    const b = silence(a.project, "remove-continuers", specs(a.project, 1, 9, 600));
-    log.push(...stampRun(b.rows, a.project));
+    const b = { ...B, rows: stampRun(own(B.rows), A.project) };
+    log.push(...b.rows);
     await tick();
 
     // undo A with B still applied: skipped, and the reason names the later run
@@ -123,5 +145,59 @@ describe("later runs, and when they count against the check", () => {
     const again = selfCheckRun(redo.project, logRedo, a.rows[0].runStamp!.id);
     expect(again.status).toBe("skipped");
     if (again.status === "skipped") expect(again.why).toBe(`a later run (remove-continuers, ${b.rows.length} rows) is still applied, on the tracks or the sequence`);
+  }, 180_000);
+});
+
+describe("undo by type", () => {
+  it("takes back every run of the type, newest first, and nothing of the other type", async () => {
+    const p0 = start();
+    const log: ActionEntry[] = [];
+    const run = (p: ResolvedProject, op: string, s: Spec[]) => {
+      const r = silence(p, op, s);
+      log.push(...stampRun(r.rows, p));
+      return r.project;
+    };
+    // the first two runs as the later-runs case makes them
+    const A = runA(), B = runB();
+    log.push(...stampRun(own(A.rows), p0));
+    log.push(...stampRun(own(B.rows), A.project));
+    const p2 = B.project;
+    await tick();
+    const p3 = run(p2, "redact-bleeds", specs(p2, 0, 305, 600));
+    // the reference: the other type alone
+    await tick();
+    const only = silence(p0, "remove-continuers", specs(p0, 1, 9, 600)).project;
+
+    const live = () => new Set(liveActions(log).map((e) => e.id));
+    const runs = runsToUndo(log, live(), "redact-bleeds");
+    expect(runs.map((r) => r.rows[0].runStamp?.id)).toEqual([log.at(-1)!.runStamp?.id, log[0].runStamp?.id]); // newest first
+    let p = p3;
+    for (const r of runs) {
+      await tick();
+      const u = undoRows(p, r.rows, { live: live(), log });
+      expect(u.refused).toEqual([]);
+      p = u.project;
+      log.push(...u.done.map((d) => d.entry));
+    }
+    expect(runsToUndo(log, live(), "redact-bleeds")).toEqual([]);
+    expect(runsToUndo(log, live(), "remove-continuers")).toHaveLength(1);
+    // what is left is the other type's work (its clips minted new ids, so compared without)
+    expect(clips(p, false)).toStrictEqual(clips(only, false));
+    expect(seqText(p)).toBe(seqText(only));
+    // the newest bleeds run was undone with the older one still applied: track 0 still had it,
+    // so that check could not be fair. The older one's undo left the continuers in effect on
+    // track 1: skipped too, and saying why.
+    const first = log[0].runStamp!.id;
+    expect(selfCheckRun(p, log, first)).toEqual(expect.objectContaining({ status: "skipped" }));
+    // and the continuers still come out exactly: everything is back as it started
+    await tick();
+    const rest = runsToUndo(log, live(), "remove-continuers")[0];
+    const u = undoRows(p, rest.rows, { live: live(), log });
+    log.push(...u.done.map((d) => d.entry));
+    expect(clips(u.project)).toStrictEqual(clips(p0));
+    expect(seqText(u.project)).toBe(seqText(p0));
+    // its fingerprint was taken with the first bleeds run applied, and that run's undo came
+    // after it: not comparable, so the check stands aside rather than crying wolf
+    expect(selfCheckRun(u.project, log, rest.rows[0].runStamp!.id)).toEqual(expect.objectContaining({ status: "skipped" }));
   }, 180_000);
 });

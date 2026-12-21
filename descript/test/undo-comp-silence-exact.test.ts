@@ -18,7 +18,7 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { tick } from "./tick.js";
-import { scenario } from "./stored-breaks-fixture.js";
+import { storedBreaks as scenario, comps, trackClips, editorUndo, cliUndo } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -33,17 +33,11 @@ const { computeTrimSilenceEdits } = await import("../lib/audio/compute-trim-edit
 const { trimSilenceToFixpoint } = await import("../lib/audio/trim-fixpoint.js");
 const { manualEntriesForEdits } = await import("../lib/fst/record-edit.js");
 const { undoRows } = await import("../lib/fst/undo-rows.js");
-const { computeEditorRevert } = await import("../lib/fst/editor-revert.js");
 const { checkTiming, describeTiming } = await import("../lib/fst/timing-check.js");
 
 const HZ = 100;
 const words = (ws: { formatted: string; trailing: string }[]) => ws.map((w) => w.formatted + w.trailing).join("");
 const seqText = (p: ResolvedProject) => words(p.sequences[0].formattedWords);
-const sorted = (v: unknown): unknown =>
-  Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
-const comps = (p: ResolvedProject) => p.compositions.map((c) => sorted(c.composition));
-const trackClips = (p: ResolvedProject) =>
-  p.tracks.map((t) => t.scene.timeline.superTau.taus.map((x) => [x.id, x.audioSegment?.offset, x.audioSegment?.duration, x.text?.string]));
 
 /** The sequence's level on its own clock: loud over its words, quiet between. */
 function energyFor(p: ResolvedProject) {
@@ -117,14 +111,8 @@ async function applyAndUndo(fixture: () => ResolvedProject): Promise<Measured> {
   expect(comps(p1)).not.toEqual(comps(p0));
   await tick();
 
-  const r = undoRows(p1, rows, { live: new Set(rows.map((x) => x.id)), log: rows });
-  expect(r.refused.map((x) => x.why)).toEqual([]);
-  let editor = p1;
-  for (const row of [...rows].reverse()) {
-    const plan = computeEditorRevert(editor, row, rows);
-    if (!plan.ok) throw new Error(plan.reason);
-    editor = applyEdits(editor, plan.edits, { share: true });
-  }
+  const r = cliUndo(p1, rows);
+  const editor = await editorUndo(p1, rows);
   const old = rows.map((x) => ({ ...x, applied: x.applied?.map(({ clip: _c, ...l }) => l) }));
   const flush = undoRows(p1, old, { live: new Set(rows.map((x) => x.id)), log: old }).project;
   // what the undo alone would leave (rows recorded without the clip): the trimmed clips in pieces

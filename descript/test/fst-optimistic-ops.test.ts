@@ -36,6 +36,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits } from "../lib/fst/edits.js";
 import { hashDocAsync } from "../lib/hash-doc.js";
 import { mulberry32, randomFstEdit, freshProject, installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
+import { uiEdit } from "./exact-fixtures.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { FstEdit } from "../lib/fst/edits.js";
@@ -56,14 +57,15 @@ const OPS = ["remove-taus"] as const;
 
 describe("optimistic-eligible ops — share path === clone path", () => {
   for (const op of OPS) {
-    // 60s: each iteration resolves the full ep122 fixture (~180ms) several times over, which
-    // overruns the 5s default once the suite runs these alongside the other fixture-heavy files.
+    // The base each iteration edits is the fixture loaded once for the file (`uiEdit`): the base
+    // is never changed (that is one of the claims). A document that must be independent of it
+    // (the server's copy) is loaded fresh. 60s: several whole-document applies per iteration.
     it(`${op}: share doc is byte-identical to clone doc, base untouched`, { timeout: 60_000 }, async () => {
       const rng = mulberry32(0xC0FFEE + op.length);
       let ran = 0;
       for (let i = 0; i < 12; i++) {
         await tick();
-        const project = freshProject();
+        const project = uiEdit();
         const e = randomFstEdit(project, rng, op) as FstEdit | null;
         if (!e) continue;
         const edits = buildFstEdits(project, e);
@@ -89,7 +91,7 @@ describe("optimistic-eligible ops — share path === clone path", () => {
       let ran = 0;
       for (let i = 0; i < 8; i++) {
         await tick();
-        const a = freshProject();
+        const a = uiEdit();
         const e = randomFstEdit(a, rng, op) as FstEdit | null;
         if (!e) continue;
         const edits = buildFstEdits(a, e);
@@ -135,7 +137,7 @@ describe("undo — the shipped revert plan applies identically on both paths", (
       let joined = 0;
       for (let i = 0; i < 8; i++) {
         await tick();
-        const p0 = freshProject();
+        const p0 = uiEdit();
         const e = randomFstEdit(p0, rng, op) as FstEdit | null;
         if (!e) continue;
         const fwd = buildFstEdits(p0, e);

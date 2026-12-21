@@ -19,13 +19,14 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { computeCopyCompositionEdits } from "../lib/copy-composition-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import { freshProject, installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
+import { installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
+import { uiEdit } from "./exact-fixtures.js";
 
 beforeAll(() => installUuidMock());
 
 /** Apply the same edits clone-path and share-path; assert byte-identical doc + base untouched. */
-function assertShareEquivalent(label: string, makeEdits: (p: ReturnType<typeof freshProject>) => Edit[]) {
-  const project = freshProject();
+function assertShareEquivalent(label: string, makeEdits: (p: ReturnType<typeof uiEdit>) => Edit[]) {
+  const project = uiEdit(); // loaded once for the file; the claim includes that it is left alone
   const edits = makeEdits(project);
   expect(edits.length, `${label}: produced edits`).toBeGreaterThan(0);
 

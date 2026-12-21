@@ -15,7 +15,8 @@
  */
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
-import { freshProject, mulberry32 } from "./fst-commit-fuzz-util.js";
+import { mulberry32 } from "./fst-commit-fuzz-util.js";
+import { rolledUp } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -92,10 +93,8 @@ async function roundTrip(p0: ResolvedProject, edits: Edit[], op: string) {
 }
 
 describe("track silences off the grid: laid where asked, undone exactly", () => {
-  const raw = freshProject();
-  const p0 = applyEdits(raw, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: raw.sequences[0].mediaRef.id, full: true } as Edit]);
-
   it("batch silences (silence-fillers, redact-bleeds) at random off-grid spans", async () => {
+    const p0 = rolledUp();
     let batches = 0, off = 0;
     for (let seed = 1; seed <= 5; seed++) {
       const { edits } = buildTrackRedactBatchEdits(p0, randomSpans(p0, mulberry32(seed * 7919), 6));
@@ -111,6 +110,7 @@ describe("track silences off the grid: laid where asked, undone exactly", () => 
   }, 240_000);
 
   it("the editor's one-clip redact at random off-grid spans", async () => {
+    const p0 = rolledUp();
     let ran = 0;
     for (let seed = 101; seed <= 104; seed++) {
       const [sp] = randomSpans(p0, mulberry32(seed), 1);

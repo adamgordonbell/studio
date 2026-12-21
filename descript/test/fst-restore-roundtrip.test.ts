@@ -12,7 +12,7 @@
 
 import { asSeq, asTrack } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { uiEdit, shared } from "./exact-fixtures.js";
 import { applyFstEdit, MIN_TRIM_DUR } from "../lib/fst/edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
@@ -29,9 +29,11 @@ const seqStartOf = (taus: Tau[], idx: number): number => {
 const isSpacer = (t: Tau): boolean => !!t.audioSegment && !t.audioSegment.mediaRefId && (t.audioSegment.gain ?? 1) === 0;
 
 describe("FST restore (the reverse of redact)", () => {
-  // pick a track with a ≥4s audio tau and redact a 1.0s source span inside it → a 1.0s spacer
-  function setup() {
-    const p0 = freshProject();
+  // pick a track with a ≥4s audio tau and redact a 1.0s source span inside it → a 1.0s spacer;
+  // made once for the file, each case restores on it
+  const setup = () => shared("redacted", makeSetup, (s) => [s.p1.doc]);
+  function makeSetup() {
+    const p0 = uiEdit();
     const tr = p0.tracks.find((t) => trackTaus(p0, t.mediaRef.id).some((x) => x.audioSegment?.mediaRefId && (x.audioSegment.duration ?? 0) > 4))!;
     const refId = tr.mediaRef.id;
     const taus0 = trackTaus(p0, refId);
@@ -120,8 +122,9 @@ describe("FST restore across a RUN of adjacent spacers", () => {
   // consecutive spacers (0.156 + 0.030 + 0.280); the client coalesces adjacent spacers into
   // one gap (classifyGaps) but the builder matched a single tau at a time, so nothing covered
   // the dragged span. Two halves to the fix: match the run, and stop producing runs.
-  function withRun() {
-    const p0 = freshProject();
+  const withRun = () => shared("run", makeRun, (s) => [s.p.doc]);
+  function makeRun() {
+    const p0 = uiEdit();
     const tr = p0.tracks.find((t) => trackTaus(p0, t.mediaRef.id).some((x) => x.audioSegment?.mediaRefId && (x.audioSegment.duration ?? 0) > 6))!;
     const refId = tr.mediaRef.id;
     const taus0 = trackTaus(p0, refId);

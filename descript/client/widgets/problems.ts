@@ -101,8 +101,10 @@ function liveCompTime(i: LintRowLike, end = false): number | null {
   const src = cs ? (end ? cs.s1 : cs.s0) : null;
   // No usable offset, or one outside this clip's own source span (a stale or
   // different-clock value): fall back to the clip's edges, which are still correct.
+  // A row about one EDGE of the clip (tau-cut-sound's cutEdge) is at that edge: a cut at the
+  // clip's end is not at its start.
   if(src==null||s.sourceStart==null||s.sourceEnd==null||src<s.sourceStart||src>s.sourceEnd)
-    return end ? s.outEnd : s.outStart;
+    return (i.cutEdge ? i.cutEdge==="end" : end) ? s.outEnd : s.outStart;
   return s.outStart+(src-s.sourceStart)/(s.speed??1);
 }
 

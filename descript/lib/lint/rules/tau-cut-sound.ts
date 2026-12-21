@@ -503,7 +503,7 @@ export const tauCutSoundRule = defineRule({
           issues.push({
             rule: "tau-cut-sound",
             severity: "warn",
-            message: `${mss(compTime)}: sound cut at clip ${edge} on ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${gap.toFixed(2)} s)` : ""}`,
+            message: `${mss(compTime)}: ${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${gap.toFixed(2)} s)` : ""}`,
             location: `composition "${compName}"`,
             fixable: false, // suspicion: a person approves the move
             data: {

@@ -64,7 +64,7 @@ directory you run the command from. The files are plain `KEY=VALUE` lines; the r
 | `DESCRIPT_MUSIC_KIT` | none | Default `kit.json` for `beds --score` when `--kit` is not given and none sits beside the score |
 | `DESCRIPT_FIXTURE_PROJECT` | none | Your copy of the UI-edit fixture project, for `just test-fst-live` and `reset-fixture` |
 
-The Python tools (`tile`, `label`) need a virtualenv at `python/.venv`.
+The Python tools (`tile`, `label`) run through [uv](https://docs.astral.sh/uv/), which makes their environment from `python/pyproject.toml` on first use (it downloads torch once). There is no setup step. Without uv, an environment made by hand at `python/.venv` is used.
 
 ## Commands
 

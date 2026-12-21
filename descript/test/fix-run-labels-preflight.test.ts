@@ -38,7 +38,7 @@ describe("which ops need the labels' Python environment", () => {
     const out = labelsPreflight(p, ["remove-fillers", "silence-fillers", "resolve-slivers", "remove-continuers", "silence"], id, false);
     expect(out["resolve-slivers"]).not.toContain("fillers");
     expect(Object.keys(out).sort()).toEqual(["remove-fillers", "resolve-slivers", "silence-fillers"]);
-    expect(out["remove-fillers"]).toMatch(/^needs the labels' Python environment to label ".+" \(and score their fillers\), and it is missing: no .*python\/\.venv\/bin\/python \(see descript\/README\.md\)$/);
+    expect(out["remove-fillers"]).toMatch(/^needs the labels' Python environment to label ".+" \(and score their fillers\), and they cannot run here: uv .* is not installed and there is no python\/\.venv \(see descript\/README\.md\)$/);
   });
 
   it("not for a track whose labeling is current; the imprint pass is its own need", () => {

@@ -366,6 +366,18 @@ describe("computeResolveSliverEdits", () => {
     assertNoDrift(after);
   }, 120_000);
 
+  it("plans the same edits whether words are paired after every scrap or only where read", () => {
+    // The pass re-reads the project after each absorb. Pairing every word with its timing on
+    // each of those was most of five minutes on a long episode; deferring it must change nothing.
+    const staged = withSlivers(base, 4);
+    const tiles = allSilent(staged);
+    const lazy = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles });
+    const eager = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles, eagerWords: true });
+    expect(lazy.stats.absorbed).toBeGreaterThan(1);
+    expect(lazy.edits).toEqual(eager.edits);
+    expect(lazy.stats).toEqual(eager.stats);
+  }, 120_000);
+
   it("makes no offer at all when there is no labeling — never a silent clean run", () => {
     // An empty tiles map is "we know nothing", and knowing nothing must not read as silence.
     // The CLI op prints a warning for this case; the computation's job is to absorb zero.

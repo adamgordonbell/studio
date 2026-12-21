@@ -229,12 +229,15 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
 export function applyEdits(
   project: ResolvedProject,
   edits: Edit[],
-  opts?: { share?: boolean; rebuildLater?: boolean; rebuildBases?: Map<string, PartialRebuildBase | undefined> },
+  opts?: { share?: boolean; rebuildLater?: boolean; lazyWords?: boolean; rebuildBases?: Map<string, PartialRebuildBase | undefined> },
 ): ResolvedProject {
   workCounters.applyCalls++;
   const prevLazy = LAZY_WORDS;
   const prevScope = SCOPE;
-  LAZY_WORDS = !!opts?.rebuildLater;
+  // `lazyWords` alone: the same deferred pairing with nothing else skipped, for a caller that
+  // plans many edits one after another and reads words only where an edit needs them
+  // (the sliver pass: one resolve-pair per scrap was five minutes on a long episode).
+  LAZY_WORDS = !!(opts?.rebuildLater || opts?.lazyWords);
   SCOPE = project.scope;
   try {
     const out = applyEditsInner(project, edits, opts);
@@ -249,7 +252,7 @@ export function applyEdits(
 function applyEditsInner(
   project: ResolvedProject,
   edits: Edit[],
-  opts?: { share?: boolean; rebuildLater?: boolean; rebuildBases?: Map<string, PartialRebuildBase | undefined> },
+  opts?: { share?: boolean; rebuildLater?: boolean; lazyWords?: boolean; rebuildBases?: Map<string, PartialRebuildBase | undefined> },
 ): ResolvedProject {
   if (opts?.share) {
     const editedDoc = produce(project.doc, (draft) => {

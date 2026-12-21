@@ -16,6 +16,7 @@
  *   2. draft legal              every kept piece of the draft is a cut of the transcript
  *   3. draft in place           each piece sits near its neighbours, under its speaker
  *                               (both from `episode-format draft lint --check legal`)
+ *   0b. labels current         each track's labels exist and were made from its current words
  *   0. return gate              the stored sequence text is our roll-up of the tracks, or
  *                               the log says why not (lib/episode/return-gate.ts; --full
  *                               compares even when the log says only we touched it)
@@ -32,6 +33,7 @@
  * nothing failed but a link could not be checked (a skip is not a pass; --offline is exempt).
  */
 
+import { labelsNeedPython } from "./ensure-labels.js";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -120,6 +122,7 @@ async function main() {
   const seqLink = "sequence = transcript";
   const compLink = (name: string) => `composition = draft (${name})`;
   let gateRow: () => void = () => {};
+  let labelsRow: () => void = () => row("skip", "labels current", "--offline");
   let seqRow: () => void = () => row("skip", seqLink, offline ? "--offline" : "no [descript.sequence] transcript in data.toml");
   const compRows = new Map<string, () => void>(ptr.compositions.map((c) => [c.name, () => row("skip", compLink(c.name), "--offline")]));
 
@@ -165,6 +168,17 @@ async function main() {
       : gate.verdict.action === "reset" ? `${gateHead} The next command that applies changes does this first.`
       : gateHead;
     gateRow = () => row(GATE_ROW[gate.verdict.action], "return gate", gateDetail, gateLines);
+    // the tracks' labels (word edges, silences): what build places cuts by and what the audio
+    // lints and label-reading fixes judge with. Missing or made from older words, they are wrong quietly.
+    {
+      const scoped = named?.scope ? resolveProject(structuredClone(doc), { scope: named.scope }) : whole;
+      const stale = labelsNeedPython(scoped, { projectId });
+      const all = scoped.tracks.length;
+      labelsRow = () =>
+        stale.length
+          ? row("fail", "labels current", `${stale.map((n) => `"${n}"`).join(", ")}: no labels, or labels made from older words. \`descript label ${projectId.slice(0, 8)}\` makes them`)
+          : row("ok", "labels current", `${all} track(s)`);
+    }
     for (const c of ptr.compositions) {
       if (!compNames.has(c.name)) continue;
       const was = draftPathFor(projectId, c.name);
@@ -237,6 +251,7 @@ const fix = fixFor(c.name);
 
   // ── report, in the order the work flows ──
   gateRow();
+  labelsRow();
   seqRow();
   for (const c of ptr.compositions) {
     draftChecks(c.draft, c.transcript, rel);

@@ -34,7 +34,8 @@ import { readTrackLabels, labelCoverage, labelsDirFor, LABELS_ROOT } from "../li
 import { localProjectId } from "../lib/project-local-id.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PY = path.join(HERE, "..", "python", ".venv", "bin", "python");
+const PY_DIR = path.join(HERE, "..", "python");
+const PY = path.join(PY_DIR, ".venv", "bin", "python");
 const TILE = path.join(HERE, "..", "python", "tile.py");
 const SEGMENT_FILL = path.join(HERE, "..", "python", "segment_fill.py");
 const IMPRINT_FILL = path.join(HERE, "..", "python", "imprint_fill.py");
@@ -72,12 +73,41 @@ function trackLabelState(dir: string, meta: Meta, t: ResolvedProject["tracks"][n
   return { s, tx, out, txJson, words, covered, inputsFresh };
 }
 
-/** The Python environment the tiler and the imprint pass run in. */
+/** The Python environment the tiler and the imprint pass run in (made by uv; see `labelsPython`). */
 export const LABELS_PYTHON = PY;
 
-/** Is the labels' Python environment there? `ensureLabels` dies with a bare spawn ENOENT
- *  without it, but only when it has a track to tile. */
-export const labelsPythonPresent = (): boolean => fs.existsSync(PY);
+let uvOnPath: boolean | undefined;
+const haveUv = (): boolean => {
+  if (uvOnPath === undefined) {
+    try {
+      execFileSync("uv", ["--version"], { stdio: "ignore" });
+      uvOnPath = true;
+    } catch {
+      uvOnPath = false;
+    }
+  }
+  return uvOnPath;
+};
+
+/**
+ * How to start a Python script of `python/`: through uv, which makes or repairs `python/.venv`
+ * from `python/pyproject.toml` + `uv.lock` on the way, so there is no setup step to have missed.
+ * Without uv, an environment someone made by hand at `python/.venv` is used as it is. Neither:
+ * an error that says what to install.
+ */
+export function labelsPython(): { cmd: string; pre: string[] } {
+  if (haveUv()) return { cmd: "uv", pre: ["run", "--quiet", "--project", PY_DIR, "python"] };
+  if (fs.existsSync(PY)) return { cmd: PY, pre: [] };
+  throw new Error(`the labels' Python tools need uv (https://docs.astral.sh/uv/), which is not installed, and there is no environment at ${PY}`);
+}
+
+function runPython(args: string[], quiet: boolean | undefined): void {
+  const py = labelsPython();
+  execFileSync(py.cmd, [...py.pre, ...args], { stdio: quiet ? "ignore" : "inherit" });
+}
+
+/** Can the labels' Python tools run here: uv on the PATH, or an environment made by hand. */
+export const labelsPythonPresent = (): boolean => haveUv() || fs.existsSync(PY);
 
 /**
  * The speaker tracks `ensureLabels` would hand to Python, called the way the edit path calls it
@@ -253,8 +283,7 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
       fs.writeFileSync(txNew, txJson);
       log(`\n=== tiling "${meta.name}" (${words.length} words) ===`);
       try {
-        if (!fs.existsSync(PY)) throw new Error(`the tiler's Python environment is missing (${PY}); see the README's Python tools note`);
-        execFileSync(PY, [TILE, wav, txNew, "-o", out], { stdio: opts.quiet ? "ignore" : "inherit" });
+        runPython([TILE, wav, txNew, "-o", out], opts.quiet);
         fs.renameSync(txNew, tx);
       } finally {
         fs.rmSync(txNew, { force: true });
@@ -283,7 +312,7 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
         log(`\n=== logical-segment pass "${meta.name}" ===`);
         const segArgs = [SEGMENT_FILL, out, "--version", SEGMENT_VERSION];
         if (didRetile) segArgs.push("--fresh"); // words moved → regenerate the .dots
-        execFileSync(PY, segArgs, { stdio: opts.quiet ? "ignore" : "inherit" });
+        runPython(segArgs, opts.quiet);
         segmented.push(meta.name);
       }
     }
@@ -306,7 +335,7 @@ export async function ensureLabels(project: ResolvedProject, opts: EnsureLabelsO
         log(`\n=== voice-imprint pass "${meta.name}" ===`);
         const impArgs = [IMPRINT_FILL, out, wav];
         if (didRetile || opts.force) impArgs.push("--force");
-        execFileSync(PY, impArgs, { stdio: opts.quiet ? "ignore" : "inherit" });
+        runPython(impArgs, opts.quiet);
       }
     }
 

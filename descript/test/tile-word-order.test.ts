@@ -32,6 +32,7 @@ tiles = tile.tile_audio(sys.argv[2], d["words"])
 print("TILES" + json.dumps(tiles))
 `;
 
+// Only where the environment is already made: a unit run never downloads torch to get here.
 describe.skipIf(!fs.existsSync(PY))("tile.py word order", () => {
   const out = fs.existsSync(PY)
     ? execFileSync(PY, ["-c", SCRIPT, path.join(HERE, "..", "python"), WAV, WORDS], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })

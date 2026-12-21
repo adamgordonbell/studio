@@ -521,8 +521,8 @@ async function main(): Promise<void> {
     noLabel,
     // Pre-step: ensure the per-track LABELING files exist/fresh in .labels/ (the
     // files FST, the lints, and — as the arc lands — build itself read). Cheap on
-    // repeat builds (freshness guard) and non-fatal: a labeling failure must not
-    // sink a build. Skip with --no-label or on --dry-run (keep dry-run offline).
+    // repeat builds (freshness guard). A failure stops the build (below).
+    // Skip with --no-label or on --dry-run (keep dry-run offline).
     beforeEnergy:
       noLabel || dryRun
         ? undefined
@@ -537,7 +537,9 @@ async function main(): Promise<void> {
                   (lab.skipped.length ? `; skipped ${lab.skipped.join(", ")}` : ""),
               );
             } catch (e) {
-              console.log(`\n   [label] skipped — ${(e as Error).message}`);
+              // Cut placement reads the labels: a build without them lands its edges by level
+              // alone, and nothing afterwards says so. Stop; --no-label is the way to ask for that.
+              throw new Error(`could not label the tracks: ${(e as Error).message}\n   (--no-label builds without labels: cut edges are then placed by level alone)`);
             }
           },
   });

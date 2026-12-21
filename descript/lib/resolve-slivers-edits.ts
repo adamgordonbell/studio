@@ -65,6 +65,9 @@ export function computeResolveSliverEdits(
     tiles: Readonly<Record<string, readonly SilenceTile[]>>;
     /** A sliver the editor already dismissed (FST Ignore = "keep this one"): left alone. */
     isIgnored?: (srcStart: number, srcEnd: number) => boolean;
+    /** Test seam: pair every word with its timing after each scrap, as this pass used to.
+     *  The edit list must be the same either way (test/resolve-slivers-batch.test.ts). */
+    eagerWords?: boolean;
   },
 ): { edits: Edit[]; stats: ResolveSliversStats; keeps: SliverKeep[] } {
   const comps = project.compositions;
@@ -107,7 +110,7 @@ export function computeResolveSliverEdits(
         const edits = buildAbsorbSliverEdits(cur, {
           op: "absorb", comp: compositionName, sliverTauId: d.tauId, tauId: offer.tauId, edge: offer.edge, toSrcTime: offer.toSrcTime,
         });
-        cur = applyEdits(cur, edits, { share: true });
+        cur = applyEdits(cur, edits, { share: true, lazyWords: !opts.eagerWords });
         all.push(...edits);
       } catch {
         // A neighbour an earlier absorb in this same pass already consumed, or a bound the

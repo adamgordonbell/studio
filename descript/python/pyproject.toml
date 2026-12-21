@@ -1,0 +1,25 @@
+# The Python side of the Descript toolkit: the tiler (tile.py, label.py), the voice-imprint and
+# segment passes, and the word-boundary eval tools. One list for all of them.
+#
+# Nothing to set up: the toolkit runs these through `uv run --project python …`, and uv makes
+# or repairs `python/.venv` from uv.lock when it is missing or out of date.
+[project]
+name = "descript-python-tools"
+version = "0"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "scipy",
+  "soundfile",
+  "matplotlib",
+  "silero-vad",
+  # Intel Macs: the last torch built for them is 2.2.2, which is built against NumPy 1.x.
+  "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+  "torchaudio==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+  "numpy<2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+  "torch>=2.2; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+  "torchaudio>=2.2; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+  "numpy; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+]
+
+[tool.uv]
+package = false

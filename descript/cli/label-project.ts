@@ -1,5 +1,5 @@
 /**
- * label-project.ts — `descript label <project> [--source <files|dir>] [--force] [--no-imprint]`
+ * label-project.ts — `descript label <project> [--source <files|dir>] [--sequence <name> | --composition <name>] [--force] [--no-imprint]`
  *
  * Produce the per-track labeling files (corrected word anchors + silence/noise
  * ranges) for a live Descript project, into `descript/.labels/`. Generic over
@@ -18,9 +18,11 @@ import { seedSourceAudio } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import { ensureLabels } from "./ensure-labels.js";
+import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
+import { dataTomlForProject, loadEpisodePointers } from "../lib/episode/pointers.js";
 
 async function main() {
-  const { positional, options } = parseArgs(process.argv.slice(2), ["source", "source-audio"]);
+  const { positional, options } = parseArgs(process.argv.slice(2), ["source", "source-audio", "sequence", "composition"]);
   const input = positional[0] || null;
   const force = options.force === "true";
   const segments = options.segments === "true"; // also run the LLM logical-segment pass
@@ -29,7 +31,15 @@ async function main() {
   const { jwt, projectId } = await resolveProjectId(input);
   const store = new ProjectStore(jwt);
   console.log("\nFetching project…");
-  const { project, projectInfo } = await store.load(projectId, { force: true });
+  const { project: loaded, projectInfo } = await store.load(projectId, { force: true });
+  // Two sequences over the same recordings have tracks of the same name, and a track's labels
+  // are filed under its name: label one sequence's. --sequence / --composition, else the
+  // sequence the episode's data.toml names; with none of them it refuses and lists them.
+  const toml = dataTomlForProject(projectId);
+  const sequence = options.sequence ?? (options.composition || !toml ? undefined : loadEpisodePointers(toml).sequenceName);
+  const scope = resolveSequenceScope(loaded, { sequence, composition: options.composition });
+  const project = scopedProject(loaded, scope);
+  if (scope) console.log(`   Sequence: ${describeScope(loaded, scope)} (sequences over the same recordings left out)`);
   console.log(`   Project: "${projectInfo.name}" — ${project.tracks.length} track(s)`);
 
   // --source: the uploaded files are here, so link them where the downloads would go.

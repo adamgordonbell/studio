@@ -56,22 +56,21 @@ word subsumed by its neighbour, one clean phrase.
 ```bash
 export SNAP_EVAL_DIR=<dir>
 # serve the labeler (drag word start/end onto the waveform, mark silences, skip the undecidable)
-python/.venv/bin/python python/label_ui.py            # http://localhost:8799/
+uv run --project python python python/label_ui.py            # http://localhost:8799/
 #    /        -> labeler.html (label a clip, Save -> golden/<clip>.json)
 #    /review  -> review.html  (per-clip viewer: word/silence/noise tiles + cut points; 'g' toggles golden)
 #    /points  -> review-points.json (worst-first ranking, written by eval_bounds --points)
 ```
 
 To add clips, `python/find_tile_misses.py --disagree` ranks the stretches of a tiled project
-worth cutting into new ones. The venv is `python/.venv` (py3.12: numpy, scipy, soundfile, torch,
-silero-vad).
+worth cutting into new ones. The environment is `python/pyproject.toml`'s, made by uv on first use.
 
 ## Eval
 
 ```bash
-python/.venv/bin/python python/eval_bounds.py                     # score all tools, all clips
-python/.venv/bin/python python/eval_bounds.py --anchors           # just the 3 diagnostic clips
-python/.venv/bin/python python/eval_bounds.py --points python/.cache/review-points.json   # feed the review UI
+uv run --project python python python/eval_bounds.py                     # score all tools, all clips
+uv run --project python python python/eval_bounds.py --anchors           # just the 3 diagnostic clips
+uv run --project python python python/eval_bounds.py --points python/.cache/review-points.json   # feed the review UI
 ```
 
 **Metric** (run-aware, in `eval_bounds.py`): each golden unit is matched to the

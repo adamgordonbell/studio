@@ -22,24 +22,23 @@ and say so.
 
 ## Running
 
-From `descript/`, with the Python env the tiler uses (`python/.venv`: numpy, scipy, soundfile,
-torch, torchaudio):
+From `descript/`, through uv, which makes the environment from `python/pyproject.toml` on first use:
 
 ```bash
 export SNAP_EVAL_DIR=~/clips/word-bounds
 
 # 1. Label: drag each word's edges in the browser, save. Writes golden/<clip>.json.
-python/.venv/bin/python python/label_ui.py            # http://localhost:8799/
+uv run --project python python python/label_ui.py            # http://localhost:8799/
 #    Optional wider context around a clip, cut from the full source track with ffmpeg.
 #    A clip whose filename contains NAME uses that track:
-python/.venv/bin/python python/label_ui.py --source host=~/audio/host.wav --source guest=~/audio/guest.wav
+uv run --project python python python/label_ui.py --source host=~/audio/host.wav --source guest=~/audio/guest.wav
 
 # 2. Score every tool against the labels.
-python/.venv/bin/python python/eval_bounds.py
-python/.venv/bin/python python/eval_bounds.py --clip <clip> --json report.json
+uv run --project python python python/eval_bounds.py
+uv run --project python python python/eval_bounds.py --clip <clip> --json report.json
 
 # 3. Optional extra columns: ElevenLabs Scribe + forced alignment (needs ELEVENLABS_API_KEY).
-python/.venv/bin/python python/elevenlabs_fetch.py
+uv run --project python python python/elevenlabs_fetch.py
 ```
 
 `find_tile_misses.py` is the harvesting step. It reads a tiled project's `.labels/` (not the
@@ -47,7 +46,7 @@ eval set), ranks the words where the tiles and the transcript disagree, and so t
 which stretches are worth cutting into new clips:
 
 ```bash
-python/.venv/bin/python python/find_tile_misses.py --disagree
+uv run --project python python python/find_tile_misses.py --disagree
 ```
 
 `eval_bounds.py --anchors` scores only the clips named in its `ANCHORS` list; edit that list

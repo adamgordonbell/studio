@@ -43,7 +43,6 @@
  */
 
 import fs from "node:fs";
-import path from "node:path";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -62,7 +61,7 @@ import { followEpisode } from "../lib/episode/follow.js";
 import { getOperation, loadEditDefaults, type OperationName } from "./edit-project.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { episodeFiles, gateFlags, returnGateBeforeEdit } from "./return-gate.js";
-import { LABELS_PYTHON, labelsNeedPython, labelsPythonPresent } from "./ensure-labels.js";
+import { labelsNeedPython, labelsPythonPresent } from "./ensure-labels.js";
 
 /** The ops among `names` that would need the labels' Python environment when it is missing,
  *  each with the reason in plain words. Empty when the environment is there. */
@@ -74,7 +73,7 @@ export function labelsPreflight(project: ResolvedProject, names: string[], proje
     if (!labels) continue;
     const tracks = labelsNeedPython(project, { imprint: labels.imprint, projectId });
     if (tracks.length === 0) continue;
-    out[name] = `needs the labels' Python environment to label ${tracks.map((t) => `"${t}"`).join(", ")}${labels.imprint ? " (and score their fillers)" : ""}, and it is missing: no ${path.relative(process.cwd(), LABELS_PYTHON) || LABELS_PYTHON} (see descript/README.md)`;
+    out[name] = `needs the labels' Python environment to label ${tracks.map((t) => `"${t}"`).join(", ")}${labels.imprint ? " (and score their fillers)" : ""}, and they cannot run here: uv (https://docs.astral.sh/uv/) is not installed and there is no python/.venv (see descript/README.md)`;
   }
   return out;
 }

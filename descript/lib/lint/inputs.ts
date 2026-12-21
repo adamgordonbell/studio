@@ -37,7 +37,7 @@ import type { RuleName } from "./rule-names.js";
 import { resolveProject } from "../doc-helpers.js";
 import { sceneClocks } from "../audio/track-clock.js";
 import type { Seg } from "../coordinate-clock.js";
-import { readTrackLabels, labelsDirFor, type TileLabel } from "../labels.js";
+import { readTrackLabelsByName, labelsDirFor, type TileLabel } from "../labels.js";
 import { localProjectId } from "../project-local-id.js";
 import fs from "node:fs";
 import { draftPathFor, transcriptPathFor } from "../build/draft-registry.js";
@@ -50,7 +50,8 @@ const draftLines = (markdown: string): string[] =>
     .map((s) => s.text);
 
 /** A speaker's word labels, or null when that track has no labeling file. Read once per
- *  track per run. With no `labelsDir` given, the project's own folder (which needs a project
+ *  track per run, for the track of that name in the (scoped) project — over twins the lint runs
+ *  once per twin, so each reads its own track's file. With no `labelsDir` given, the project's own folder (which needs a project
  *  id — asking for labels on a document without one throws, as labelsDirFor does). */
 export interface TrackLabels {
   forTrack(name: TrackName): TileLabel[] | null;
@@ -150,7 +151,7 @@ export function lintInputs(src: LintSources): AllInputs {
     forTrack(name) {
       let l = labelCache.get(name);
       if (l === undefined) {
-        l = readTrackLabels(name, src.labelsDir ?? labelsDirFor(pid));
+        l = readTrackLabelsByName(inp.project, name, src.labelsDir ?? labelsDirFor(pid));
         labelCache.set(name, l);
       }
       return l;

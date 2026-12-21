@@ -19,7 +19,7 @@ detail lives in the `tile_full` docstring; this doc is about the *test rig* arou
 **Naming, as wired into FST.** Each per-track file is a **labeling** — its open-vocab
 spans are **labels**, each with a `kind` (`word | silence | noise`; the labeler may add
 or rename kinds and the viewer follows). The output key is `labels`; the cached
-per-track files live at `descript/.labels/<projectId>/<trackSlug>.labels.json` (from
+per-track files live at `descript/.labels/<projectId>/<slug>.<rec>-<words>.labels.json` (from
 `descript label`, see [labels-pipeline.md](labels-pipeline.md)). FST serves them at **`/labels?track=N`** (one track) and
 **`/labels?combined=1`** (the rolled-up combined labeling, below), with **`/vocab`**
 returning the distinct kinds the viewer builds its layer toggles from.

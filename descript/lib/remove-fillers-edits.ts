@@ -185,7 +185,7 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
   project.tracks.forEach((t, idx) => {
     const meta = trackMeta(project, t, idx);
     if (!meta) return;
-    const labels = readTrackLabels(meta.name, options.labelsDir ?? labelsDirFor(localProjectId(project.doc)));
+    const labels = readTrackLabels(project, t, meta, options.labelsDir ?? labelsDirFor(localProjectId(project.doc)));
     if (!labels) return;
     const cov = labelCoverage(labels, t.mediaRef.audio?.duration);
     if (cov?.short) {

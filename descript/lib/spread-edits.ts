@@ -130,7 +130,7 @@ function speakerCtx(project: ResolvedProject, clocks: Map<TrackName, Seg[]>, nam
   for (const [idx, t] of project.tracks.entries()) {
     const meta = trackMeta(project, t, idx);
     if (!meta || meta.name !== name.toLowerCase()) continue;
-    const labels: TileLabel[] | null = readTrackLabels(meta.name, labelsDir ?? labelsDirFor(localProjectId(project.doc)));
+    const labels: TileLabel[] | null = readTrackLabels(project, t, meta, labelsDir ?? labelsDirFor(localProjectId(project.doc)));
     // A TRUNCATED labeling is worse than none: the formattedWords fallback below still
     // knows where the words are, but a short label file reads as real data that happens
     // to be empty past its end — every anchor out there falls into phraseEdgeAnchor's

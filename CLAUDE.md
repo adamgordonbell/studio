@@ -153,7 +153,7 @@ API client for backup/restore/edit via CRDT commits, and a browser editor for re
 | Examples | `just test-examples` | The examples' footage from DVC (`just motion data-pull <example>`). Compiles every script under `examples/` and `fixtures/` and fails if a committed `lock/<script>.composition.json` moved. A script whose footage is not on the machine is skipped by name. `--update` keeps the new locks. |
 | Native renderer | `cd renderer && cargo test` (a pre-commit hook for commits that touch `renderer/`) | The pinned Rust toolchain ([renderer/README.md](renderer/README.md)). Skipped, with a line saying so, without it. |
 | Native range renders | `scripts/native-range-test.sh <project> --edit '<sed>' [--mixed]` | A real project with its footage, the native renderer built, minutes. Renders a copy of the project in full, edits it, splices with `--changed` and `--range`, and holds the splices to a fresh full render frame by frame. On demand. |
-| Descript unit | `cd descript && npx vitest run` | Nothing; the fixtures are in git. `RUN_EVALS=1` and `RUN_HEAVY=1` add the LLM and slow tiers (keys, DVC media). |
+| Descript unit | `cd descript && npx vitest run` | Nothing; the fixtures are in git. `RUN_EVALS=1` and `RUN_HEAVY=1` add the LLM and slow tiers (keys, DVC media); `npm run test:exact` runs the undo and share-path exactness proofs on whole episodes, left out of the default run for time (run it after touching the edit engine, undo or the silence builders). |
 | FST browser, offline | `just test-fst` | A browser. No Descript calls: each worker serves a saved fixture. |
 | FST browser, live | `just test-fst-live` | A Descript login and `DESCRIPT_FIXTURE_PROJECT`, a project of your own that the suite may edit. On demand only. |
 

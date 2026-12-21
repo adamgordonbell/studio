@@ -20,9 +20,42 @@ const HEAVY_TESTS = [
   "test/fst-resolve-reuse-equivalence.test.ts",
 ];
 
+// Exactness proofs on whole real episodes: apply an op, undo it (or take the share path against
+// the clone path), and compare the document to the bit. They are what lets fix-run call an op's
+// undo "proven exact", so they stay; but they were ~75% of the default run (1,560 of 2,048
+// file-seconds, measured 2026-12-21). They run in parallel like the default tier:
+// `npm run test:exact`. Run them after touching the edit engine, undo/revert, the redact or
+// silence builders, or the sequence rebuild — the same trigger as test:heavy.
+const EXACT_TESTS = [
+  "test/track-breaks-stay-off.test.ts",
+  "test/fst-optimistic-ops.test.ts",
+  "test/silence-off-grid-undo.test.ts",
+  "test/revert-roundtrip.test.ts",
+  "test/reset-sequence-words.test.ts",
+  "test/undo-continuers-exact.test.ts",
+  "test/undo-track-breaks-exact.test.ts",
+  "test/editor-undo-exact.test.ts",
+  "test/undo-self-check.test.ts",
+  "test/silence-preview.test.ts",
+  "test/redo-many-bands.test.ts",
+  "test/undo-silence-collateral.test.ts",
+  "test/undo-by-type.test.ts",
+  "test/undo-comp-silence-exact.test.ts",
+  "test/undo-comp-cut-exact.test.ts",
+  "test/fst-restore-roundtrip.test.ts",
+  "test/undo-strikes-exact.test.ts",
+  "test/undo-self-check-partial.test.ts",
+  "test/apply-edits-roundtrip.test.ts",
+  "test/revert-exact.test.ts",
+  "test/undo-comp-cut-overlap.test.ts",
+  "test/fst-redact-alignment-identity.test.ts",
+  "test/fst-commit-handlers-equivalence.test.ts",
+  "test/undo-keeps-stored-breaks.test.ts",
+];
+
 export default defineConfig({
   test: {
-    include: process.env.RUN_HEAVY ? HEAVY_TESTS : ["test/**/*.test.ts"],
+    include: process.env.RUN_HEAVY ? HEAVY_TESTS : process.env.RUN_EXACT ? EXACT_TESTS : ["test/**/*.test.ts"],
     // The default 5s was a coin flip for the whole-document tests (ep122 resolves, revert round
     // trips, share-path equivalence): alone they take 1-4s, but with every file running at once
     // they queue for CPU and a different few timed out each run (5 failures one run, 15 the next).
@@ -39,6 +72,7 @@ export default defineConfig({
       ...configDefaults.exclude,
       ...(process.env.RUN_EVALS ? [] : EVAL_TESTS),
       ...(process.env.RUN_HEAVY ? [] : HEAVY_TESTS),
+      ...(process.env.RUN_EXACT ? [] : EXACT_TESTS),
     ],
     ...(process.env.RUN_HEAVY ? { fileParallelism: false, testTimeout: 600_000 } : {}),
   },

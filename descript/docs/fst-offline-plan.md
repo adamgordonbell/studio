@@ -113,7 +113,7 @@ Outcome: the four browser tests that failed against the live project pass offlin
 - **Trim text-drift and RESTORES:** both pass on a fresh fixture every time, so the live failures came from drift, not from a trim bug.
 - **Audition slice 2:** passes now that tests don't depend on order.
 - **The three playback tests that broke offline:** they had relied on a resolved row the live fixture happened to hold. They now pick by `row()`.
-- **Vitest:** the default timeout is 30 s, and the four whole-document fuzz and benchmark files are a separate `heavy` group (`npm run test:heavy`, one file at a time, ~5 min; all four pass, 2026-12-04). Run it after touching the edit engine. `npm test` now takes ~1.5 min. Two failures were already there before this work: the tight-seam three-track cases in `crosstalk-tight-seam-sequences.test.ts`.
+- **Vitest:** the default timeout is 30 s, and the four whole-document fuzz and benchmark files are a separate `heavy` group (`npm run test:heavy`, one file at a time, ~5 min; all four pass, 2026-12-04). Run it after touching the edit engine. `npm test` now takes ~1.5 min. A second group, `exact` (`npm run test:exact`, in parallel), holds the undo and share-path exactness proofs on whole episodes: ~75% of the default run's time until they moved out of it on 2026-12-21. Run it with `heavy`. Two failures were already there before this work: the tight-seam three-track cases in `crosstalk-tight-seam-sequences.test.ts`.
 
 ## What we end up with
 

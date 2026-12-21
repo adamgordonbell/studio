@@ -1,5 +1,5 @@
 /**
- * Rule: tau-suspect-sliver (suspicion; pure geometry, no audio)
+ * Rule: tau-suspect-sliver (suspicion; geometry, plus the word labels when there are some)
  *
  * A composition clip trimmed down until nothing is left in it — a few frames of
  * audio carrying no words at all. Residue, not an edit.
@@ -37,6 +37,19 @@
  * `compTime` and `compTimeEnd`: the panel arms the span for audition and the
  * Remove button posts the same span straight to /edit/delete-range.
  *
+ * PAUSE PIECES ARE NOT CONCERNS. The silence trim cuts the middle of each long silence, and
+ * where the silence holds a sound it keeps (a breath, room noise over the threshold) the
+ * kept stretch is a clip with no words between two cuts: a piece of the pause, harmless. A
+ * wordless clip that passes all three tests in lib/pause-piece.ts (source runs forward from
+ * the clip before into the clip after; the labels call it silence on every track; no track
+ * word, cut or kept, in it) is filed with `pause: true` and sits in the panel's info tier
+ * (lib/fst/tier.ts); a short one is still reported so resolve-slivers can absorb it. One
+ * that fails a test is filed `pause: false` with the reason and is a "check" — and that now
+ * includes wordless clips of SLIVER_MAX and longer, which are otherwise not reported (a
+ * 60:11-type piece, the start of a cut word on one track, can be any length). Without labels
+ * to judge by (none, short of the track, no project id) the rule does what it always did:
+ * every short wordless clip, no verdict, nothing longer.
+ *
  * COMPOSITIONS ONLY. Track-scene taus can be trimmed to slivers too (the source
  * lane has its own edge drag), but removing one renames nothing while
  * `combinedRef…alignmentSource` cites scene tau ids by hand, and the comp-form
@@ -50,6 +63,7 @@ import { asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau } from "../../types.js";
+import { pauseJudge, type PauseJudge } from "../../pause-piece.js";
 
 /** Longest a wordless clip can be and still read as trim residue rather than a
  *  held beat. Matches `SLIVER_MAX` in client/widgets/fold.ts, which gates the
@@ -72,8 +86,9 @@ function renderedDuration(tau: Tau): number {
  * `refresh-composition.ts` writes a tau's text from the alignment words its span
  * covers, and emits `"\n"` when that set is empty — so an all-whitespace text IS
  * the document's own record of "no words in here". Reading the stored text rather
- * than re-deriving from alignment keeps the rule doc-only (no `needsAudio`, no
- * media refs to resolve) and agrees with what the fold displays.
+ * than re-deriving from alignment keeps this test on the document alone (no audio,
+ * no media refs to resolve) and agrees with what the fold displays. (Whether a
+ * wordless clip is a pause piece is the separate, label-backed question below.)
  */
 function isWordless(tau: Tau): boolean {
   return (tau.text?.string ?? "").trim() === "";
@@ -86,10 +101,28 @@ export type TauSuspectSliverPayload = {
   tauId: string;
   durationS: number;
   muted: boolean;
+  /** lib/pause-piece.ts's verdict: true = a piece of a pause (info), false = not (check, with
+   *  `pauseWhy`). Absent when there was nothing to judge by (no labels). */
+  pause?: boolean;
+  pauseWhy?: string;
 } & SeqSpan;
 
-export function computeSlivers(doc: DescriptDocument): Issue<"tau-suspect-sliver">[] {
+/**
+ * The rule's findings. `judge` (made on first need, so a composition with no wordless clip
+ * reads no labels) is the pause-piece verdict; without one, every short wordless clip is
+ * reported with no verdict, as before there was one.
+ */
+export function computeSlivers(doc: DescriptDocument, judge?: () => PauseJudge | undefined): Issue<"tau-suspect-sliver">[] {
   const issues: Issue<"tau-suspect-sliver">[] = [];
+  let made = false;
+  let j: PauseJudge | undefined;
+  const getJudge = () => {
+    if (!made) {
+      made = true;
+      j = judge?.();
+    }
+    return j;
+  };
   for (const comp of doc.compositions ?? []) {
     const name = comp.name ?? "?";
     const taus = comp.timeline?.superTau?.taus ?? [];
@@ -99,12 +132,23 @@ export function computeSlivers(doc: DescriptDocument): Issue<"tau-suspect-sliver
       const start = starts[ti];
       // Text-only taus (no audioSegment) are script clips, not trim residue.
       if (!tau.audioSegment?.mediaRefId) continue;
-      if (!(dur > 0) || dur >= SLIVER_MAX) continue;
+      if (!(dur > 0)) continue;
       if (!isWordless(tau)) continue;
+      const long = dur >= SLIVER_MAX;
+      if (long && !judge) continue;
+      const verdict = getJudge()?.judge(taus, ti);
+      // a long wordless clip is a held beat unless the labels say it is not a clean pause
+      if (long && (!verdict || verdict.pause)) continue;
+      const len = long ? `${dur.toFixed(2)}s` : `${(dur * 1000).toFixed(0)}ms`;
+      const message = !verdict
+        ? `${mss(start)}: ${len} clip with no words in composition "${name}" — trim residue; remove it (comp shortens) or keep it as a beat`
+        : verdict.pause
+          ? `${mss(start)}: ${len} piece of a pause in composition "${name}" — silence between cuts in source order; nothing to do`
+          : `${mss(start)}: ${len} clip with no words in composition "${name}" — not a clean pause (${verdict.why}); listen`;
       issues.push({
         rule: "tau-suspect-sliver",
         severity: "warn",
-        message: `${mss(start)}: ${(dur * 1000).toFixed(0)}ms clip with no words in composition "${name}" — trim residue; remove it (comp shortens) or keep it as a beat`,
+        message,
         location: `composition "${name}" @ ${mss(start)}`,
         // Never auto-fixable: suspicion class, and removal shortens the composition.
         fixable: false,
@@ -125,6 +169,7 @@ export function computeSlivers(doc: DescriptDocument): Issue<"tau-suspect-sliver
           tauId: tau.id,
           durationS: dur,
           muted: Boolean(tau.isBlocked),
+          ...(verdict ? { pause: verdict.pause, ...(verdict.pause ? {} : { pauseWhy: verdict.why }) } : {}),
         },
       });
     }
@@ -135,7 +180,23 @@ export function computeSlivers(doc: DescriptDocument): Issue<"tau-suspect-sliver
 export const tauSuspectSliverRule = defineRule({
   name: "tau-suspect-sliver",
   description:
-    "A composition clip under 0.5s carrying no words — what a fold trim leaves when you drag a handle all the way across and TRIM_MIN clamps instead of deleting. Suspicion, never auto-fixed: a tiny wordless clip can be a deliberate breath. Remove it one at a time from the panel (comp shortens by the sliver).",
+    "A composition clip under 0.5s carrying no words — what a fold trim leaves when you drag a handle all the way across and TRIM_MIN clamps instead of deleting. With word labels, a piece of a pause (source in order, silence on every track, no track word in it) is marked as such (info), and a wordless clip of any length that is not one is a check. Suspicion, never auto-fixed: a tiny wordless clip can be a deliberate breath. Remove it one at a time from the panel (comp shortens by the sliver).",
   class: "suspicion",
-  check: ({ doc }) => computeSlivers(doc),
+  needs: ["project", "clocks", "labels"],
+  // `inp`, not destructured: the project (and with it the clocks) is resolved only when a
+  // wordless clip asks for a verdict.
+  check: (inp) =>
+    computeSlivers(inp.doc, () => {
+      try {
+        return pauseJudge(inp.project, inp.clocks, (name) => {
+          try {
+            return inp.labels.forTrack(name);
+          } catch {
+            return null; // a document with no project id has no labels folder
+          }
+        });
+      } catch {
+        return undefined; // a project that does not resolve, or tracks with no clock: no verdict
+      }
+    }),
 });

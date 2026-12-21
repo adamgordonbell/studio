@@ -665,9 +665,12 @@ export const OPERATIONS: OperationMap = {
       }
       const tiles = silenceTilesByRef(project, tracks);
       const ignores = options.projectId ? readIgnores(options.projectId as string) : [];
+      const labelsByName = new Map<string, (typeof tracks)[number]["labels"]>(tracks.map((t) => [t.track.name, t.labels]));
       const { edits, stats, keeps } = computeResolveSliverEdits(project, {
         compositionName: options.compositionName as string | undefined,
         tiles,
+        // the rule's pause verdict: a piece of a pause is info already, so no dismissal for it
+        labelsFor: (name) => labelsByName.get(name) ?? null,
         // a sliver dismissed in FST is a keeper — never absorbed or deleted behind its back
         isIgnored: (s0, s1) => ignores.some((e) => sameFinding(e, { rule: "tau-suspect-sliver", s0, s1 })),
       });
@@ -681,7 +684,7 @@ export const OPERATIONS: OperationMap = {
       console.log(`\nComposition: "${stats.compositionName}" — ${stats.slivers} sliver(s)`);
       console.log(`   absorbed ${stats.absorbed} (${stats.bySide.prev} into the previous clip, ${stats.bySide.next} into the next) — ${stats.secondsPreserved.toFixed(2)}s kept in place`);
       console.log(`   deleted  ${stats.deleted} orphan trim stub(s) — comp ${stats.secondsDeleted.toFixed(2)}s shorter`);
-      console.log(`   kept     ${stats.kept} harmless silence(s) — dismissed in FST`);
+      console.log(`   kept     ${stats.kept} harmless silence(s) — ${stats.pauses} piece(s) of a pause (info, nothing written), ${stats.kept - stats.pauses} dismissed in FST`);
       console.log(`   listen   ${stats.listen} — stay in the lint for an ear`);
       for (const s of stats.sample) console.log(`   ${s.time}  ${s.action.padEnd(6)} ${s.why}`);
     },

@@ -24,6 +24,7 @@ import { computeResolveSliverEdits } from "../lib/resolve-slivers-edits";
 import { serializeDoc } from "../lib/hash-doc";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { ResolvedProject } from "../lib/types";
+import { trackLabel } from "../lib/labels";
 
 const COMP_NAME = "test-range-comp";
 
@@ -365,6 +366,22 @@ describe("computeResolveSliverEdits", () => {
     expect(compClips(after).total).toBeCloseTo(before.total, 6);
     expect(compClips(after).clips.length).toBe(before.clips.length - stats.absorbed);
     assertNoDrift(after);
+  }, 120_000);
+
+  it("writes no dismissal for a kept sliver the rule already files as a piece of a pause", () => {
+    // Silence only over the sliver itself: no neighbour can grow into silence, so the plan keeps it.
+    const staged = withSlivers(base, 1);
+    const sliver = compClips(staged).clips.find((c) => c.src1 - c.src0 < 0.3)!;
+    const tiles: Record<string, { kind: string; start: number; end: number; w: string }[]> = {};
+    for (const s of staged.sequences) tiles[s.mediaRef.id] = [{ kind: "silence", w: "", start: sliver.src0 - 0.001, end: sliver.src1 + 0.001 }];
+    const unjudged = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles });
+    expect(unjudged.stats.kept).toBe(1);
+    expect(unjudged.keeps).toHaveLength(1); // no labels for a verdict: dismissed, as before
+    // labels that call every track silent here: in source order, no word in it — a pause piece
+    const silent = [trackLabel({ kind: "silence", w: "", start: 0, end: 1e9 })];
+    const judged = computeResolveSliverEdits(staged, { compositionName: COMP_NAME, tiles, labelsFor: () => silent });
+    expect(judged.stats).toMatchObject({ kept: 1, pauses: 1 });
+    expect(judged.keeps).toEqual([]);
   }, 120_000);
 
   it("plans the same edits whether words are paired after every scrap or only where read", () => {

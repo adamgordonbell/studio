@@ -2642,8 +2642,8 @@ async function main(): Promise<void> {
               silenceKind: d.silenceKind,
               ...(() => {
                 if (i.rule !== "tau-suspect-sliver" || !d.tauId || d.compName !== compName) return {};
-                const plan = planSliver(comp.taus, d.tauId, absorbTiles);
-                return plan ? { absorb: plan.absorb, sliverAction: plan.action, sliverWhy: plan.why } : {};
+                const plan = planSliver(comp.taus, d.tauId, absorbTiles, i.data);
+                return { pause: i.data.pause, ...(plan ? { absorb: plan.absorb, sliverAction: plan.action, sliverWhy: plan.why } : {}) };
               })(),
               raw: d.raw,
             });
@@ -3666,6 +3666,9 @@ async function main(): Promise<void> {
                     tiles,
                     // same identity /lint marks rows ignored by
                     isIgnored: (s0, s1) => ignores.some((e) => sameFinding(e, { rule: "tau-suspect-sliver", s0, s1 })),
+                    // the rule's pause verdict, from the labels /lint reads: a piece of a pause is
+                    // info already, so it gets no dismissal
+                    labelsFor: (name) => loadTrackLabels(cur.projectId, name),
                   });
                   sliverStats = s;
                   // Harmless silences become dismissals — local review state, recorded the same

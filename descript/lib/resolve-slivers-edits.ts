@@ -22,7 +22,14 @@
  * closes the batch on the loop's own document, for a caller (or a test) that reads it.
  *
  * KEEPS ARE NOT EDITS. They come back as `keeps` (rule + source span) for the caller to record
- * as dismissals in the FST ignore store, so they leave the open list but stay reviewable.
+ * as dismissals in the FST ignore store, so they leave the open list but stay reviewable. A
+ * keep the rule already files as a piece of a pause (`pause: true`, lib/pause-piece.ts) needs
+ * no dismissal — the panel already shows it as info — so it is counted, not returned. Given
+ * `labelsFor`, the rule's verdict is taken here the same way the lint takes it; without it
+ * there is no verdict and every keep is dismissed, as before.
+ *
+ * SLIVERS ONLY. The rule also reports wordless clips of SLIVER_MAX and longer that fail the
+ * pause tests; those are for an ear, not this batch, and are left out of it.
  */
 
 import type { RefT } from "./clock-types.js";
@@ -32,7 +39,11 @@ import type { SilenceTile } from "./fst/absorb.js";
 import { planSliver, type SliverAction } from "./fst/sliver-plan.js";
 import { buildAbsorbSliverEdits, buildRemoveTausEdits } from "./fst/edits.js";
 import { applyEdits, beginAnchorBatch } from "./store/apply-edits.js";
-import { computeSlivers } from "./lint/rules/tau-suspect-sliver.js";
+import { computeSlivers, SLIVER_MAX } from "./lint/rules/tau-suspect-sliver.js";
+import { pauseJudge } from "./pause-piece.js";
+import { sceneClocks } from "./audio/track-clock.js";
+import type { TileLabel } from "./labels.js";
+import type { TrackName } from "./id-types.js";
 
 export interface ResolveSliversStats {
   compositionName: string;
@@ -46,8 +57,10 @@ export interface ResolveSliversStats {
   /** orphan trim stubs removed */
   deleted: number;
   secondsDeleted: number;
-  /** silence left in place and dismissed */
+  /** silence left in place: dismissed, or already info as a piece of a pause */
   kept: number;
+  /** of `kept`, pieces of a pause: no dismissal written */
+  pauses: number;
   /** left in the lint for an ear */
   listen: number;
   sample: { time: string; action: SliverAction; why: string }[];
@@ -71,6 +84,8 @@ export function computeResolveSliverEdits(
     tiles: Readonly<Record<string, readonly SilenceTile[]>>;
     /** A sliver the editor already dismissed (FST Ignore = "keep this one"): left alone. */
     isIgnored?: (srcStart: number, srcEnd: number) => boolean;
+    /** A track's word labels (null when it has none), for the rule's pause verdict. */
+    labelsFor?: (name: TrackName) => TileLabel[] | null;
     /** Test seam: pair every word with its timing after each scrap, as this pass used to.
      *  The edit list must be the same either way (test/resolve-slivers-batch.test.ts). */
     eagerWords?: boolean;
@@ -89,16 +104,27 @@ export function computeResolveSliverEdits(
   const compositionName = rc?.composition.name ?? opts.compositionName ?? "?";
   const stats: ResolveSliversStats = {
     compositionName, slivers: 0, absorbed: 0, bySide: { prev: 0, next: 0 }, secondsPreserved: 0,
-    deleted: 0, secondsDeleted: 0, kept: 0, listen: 0, sample: [],
+    deleted: 0, secondsDeleted: 0, kept: 0, pauses: 0, listen: 0, sample: [],
   };
   const keeps: SliverKeep[] = [];
   if (!rc) return { edits: [], stats, keeps, project };
 
   // The rule is the single definition of "sliver" — re-deriving the geometry here would be a
   // second one, free to drift. Filter its findings to this composition.
-  const findings = computeSlivers(project.doc).filter((i) => {
+  const labelsFor = opts.labelsFor;
+  const judge = labelsFor
+    ? () => {
+        try {
+          return pauseJudge(project, sceneClocks(project), labelsFor);
+        } catch {
+          return undefined;
+        }
+      }
+    : undefined;
+  const findings = computeSlivers(project.doc, judge).filter((i) => {
     const d = i.data;
     if (d.compName !== compositionName) return false;
+    if (d.durationS >= SLIVER_MAX) return false;
     return !(opts.isIgnored && d.srcStart != null && d.srcEnd != null && opts.isIgnored(d.srcStart, d.srcEnd));
   });
   stats.slivers = findings.length;
@@ -116,7 +142,7 @@ export function computeResolveSliverEdits(
     const d = f.data;
     const live = cur.compositions.find((c) => c.composition.name === compositionName);
     if (!live) break;
-    const plan = d.tauId ? planSliver(live.composition.timeline.superTau.taus, d.tauId, opts.tiles) : null;
+    const plan = d.tauId ? planSliver(live.composition.timeline.superTau.taus, d.tauId, opts.tiles, d) : null;
     if (!plan) { stats.listen++; continue; }
     if (plan.action === "absorb" && plan.absorb) {
       const offer = plan.absorb;
@@ -142,7 +168,8 @@ export function computeResolveSliverEdits(
       stats.secondsDeleted += d.durationS ?? 0;
       note(d.compTime, "delete", plan.why);
     } else if (plan.action === "keep") {
-      if (d.srcStart != null && d.srcEnd != null) keeps.push({ rule: "tau-suspect-sliver", s0: d.srcStart, s1: d.srcEnd, text: f.message });
+      if (d.pause === true) stats.pauses++;
+      else if (d.srcStart != null && d.srcEnd != null) keeps.push({ rule: "tau-suspect-sliver", s0: d.srcStart, s1: d.srcEnd, text: f.message });
       stats.kept++;
       note(d.compTime, "keep", plan.why);
     } else {

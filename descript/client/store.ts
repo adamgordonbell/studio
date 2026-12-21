@@ -17,7 +17,7 @@ import type { RefScenes } from "./reality-schedule.js";
 import type { RemovedSpan } from "../lib/fst/removed-spans.js";
 import type { GapKind } from "./derive.js";
 import type { RowRule } from "../lib/lint/rule-names.js";
-import type { FindingRow, LintRow } from "../lib/fst/routes.js";
+import type { FindingRow, LintRow, QuestionSetSummary } from "../lib/fst/routes.js";
 // Re-exported so widgets can name a gap kind without importing derive.js directly —
 // derive is not in the widgets' sanctioned leaf set (test/widget-boundaries.test.ts),
 // and the store, which already carries `gapKinds`, is the sanctioned way through.
@@ -306,6 +306,13 @@ export interface ProblemsSlice {
    *  undo/redo, cleared by loadLint; while set, resolved rows render provisional and say so
    *  instead of looking authoritative. */
   recheck: boolean;
+  /** Question view (lib/fst/marks.ts): show only rows carrying a question, whatever their
+   *  view/tier/type — `qSet` narrows to one set ("" = every set), `qOpen` to unanswered ones. */
+  qOnly: boolean;
+  qSet: string;
+  qOpen: boolean;
+  /** the question sets' tallies from the last /lint */
+  questionSets: QuestionSetSummary[];
 }
 
 /** A row's span as a time on ONE SPEAKER'S TRACK — what a redact of that track takes. Null
@@ -450,7 +457,8 @@ function initialState(): ClientState {
       audSource: null, audFinding: null },
     selection: { foldSel: null, laneSel: null },
     problems: { rows: [], markers: [], ignored: 0, sort: { key: "time", dir: 1 }, view: "todo", tier: "fix", typeSel: "",
-      probIdx: -1, curSel: null, probSrcRange: null, pendingCleared: new Set(), recheck: false },
+      probIdx: -1, curSel: null, probSrcRange: null, pendingCleared: new Set(), recheck: false,
+      qOnly: false, qSet: "", qOpen: false, questionSets: [] },
     prefs: { layerOn: {}, vocab: [], rms: false, foldH: 260, srcLaneH: 150 },
     interaction: { drawPending: false, drag: null, hoverEdge: null, selDrag: null, foldSelGuard: false,
       srcEdge: null, hoverSrcEdge: null, hoverBand: null, srcClickGuard: false, srcW0: 0, srcW1: 0 },

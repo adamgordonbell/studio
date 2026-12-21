@@ -10,9 +10,10 @@ import { defineConfig } from "@playwright/test";
 //   fst-reality-audio.spec.ts — the browser's audio matches /audio (read-only)
 //   fst-offline-hooks.spec.ts — failure injection: lost race, slow persist, foreign head
 //   fst-sequence-twins.spec.ts — two sequences over the same recordings: each comp's own (API only)
+//   fst-questions.spec.ts     — questions on Problems rows: record-only checkboxes, filter, clear
 export default defineConfig({
   testDir: "test",
-  testMatch: ["fst-edit-ui.spec.ts", "fst-server-api.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-sequence-twins.spec.ts", "fst-doc-cache.spec.ts"],
+  testMatch: ["fst-edit-ui.spec.ts", "fst-server-api.spec.ts", "fst-reality-audio.spec.ts", "fst-offline-hooks.spec.ts", "fst-sequence-twins.spec.ts", "fst-doc-cache.spec.ts", "fst-questions.spec.ts"],
   fullyParallel: true,
   // ~750 MB per server (the decoded fixture audio); 4 is comfortable on this machine.
   workers: process.env.FST_WORKERS ? Number(process.env.FST_WORKERS) : 4,

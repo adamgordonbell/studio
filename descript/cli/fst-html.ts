@@ -175,6 +175,14 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   #editbadge{font-size:10px;font-weight:700;letter-spacing:.4px;color:#1a1208;background:#ffd24e;border-radius:5px;padding:2px 7px}
   button.redactact{margin-top:4px;font-size:11px;padding:3px 9px;border:1px solid #5a3a6e;background:#2a1838;color:#e6c4ff;border-radius:6px;cursor:pointer}
   button.redactact:hover{background:#3a2150;color:#fff}
+  /* question chips (lib/fst/marks.ts): the action buttons' shape, but a DASHED outline — they
+     record an answer and edit nothing. Ticked = ☑/◉ glyph + solid fill + bold, never colour alone. */
+  button.qact{margin-top:4px;margin-right:4px;font-size:11px;padding:3px 9px;border:1px dashed #4a6f96;background:#0f151e;color:#a9c3dd;border-radius:6px;cursor:pointer}
+  button.qact:hover{background:#18222f;color:#fff}
+  button.qact.on{border-style:solid;border-color:#8fc7ff;background:#1d4f7a;color:#fff;font-weight:600}
+  input.qnote{margin-top:4px;width:14em;font:inherit;font-size:11px;background:#101216;color:#d6dae0;border:1px dashed #4a6f96;border-radius:6px;padding:2px 6px}
+  .tdtag.qbadge{margin-left:4px;border:1px solid #4a6f96;color:#8fc7ff;font-weight:700;cursor:help}
+  .tdtag.qbadge.done{border-style:dashed;color:#9aa3b2}
   button.ignoreact{margin-top:4px;margin-left:6px;font-size:11px;padding:3px 9px;border:1px solid #3a4150;background:#161a22;color:#8a93a6;border-radius:6px;cursor:pointer}
   button.ignoreact:hover{background:#222835;color:#c6cdda}
   tr.ignoredrow{opacity:.45} tr.ignoredrow:hover{opacity:.8}

@@ -1,16 +1,36 @@
 /**
- * marks.ts — review marks: arbitrary points and ranges someone (usually an agent) wants a
- * human to look at in FST, plus the human's verdict on each.
+ * marks.ts — review QUESTIONS: things someone (usually an agent) wants the owner to decide in
+ * FST, and the owner's answers. (Born as "review marks"; the file and folder keep that name.)
  *
- * A mark SET is one JSON file, `.fst-marks/<projectId>/<set>.json`, written by whoever wants
- * the review. Marks live on a track's RAW source clock (the label clock), so they survive
- * comp edits and spreads the same way labels do. FST shows them two ways:
- *   - on the label lanes, as an extra open-vocab label kind `mark:<set>` (the lanes already
- *     draw any kind the labels carry — see /vocab), so a mark is visible in place;
- *   - on the review page `/marks?set=<set>`: one row per mark with a jump link into the
- *     viewer, a play button, verdict buttons and a note.
- * Verdicts go to `<set>.feedback.json` beside the set. Local review state only: nothing here
- * touches the Descript project, so none of it is gated by --allow-write.
+ * A question SET is one JSON file, `.fst-marks/<projectId>/<set>.json`, written by whoever wants
+ * the answers (`descript questions add`, or by hand). One format:
+ *
+ *   {
+ *     "title": "Cut sounds — first 15",      // shown on the panel's question chip
+ *     "ask":   "what to do with each cut",   // the hover on that chip
+ *     "multi": true,                         // default for items: checkboxes (false = radio)
+ *     "verdicts": ["good","bad"],            // default choices for items without their own
+ *     "marks": [ item, … ]
+ *   }
+ *
+ * An item is anchored one of two ways (or both):
+ *   - `finding`: a lint finding's durable identity (finding-id.ts — rule + speaker + span on the
+ *     rule's clock, optional run/raw), matched like an ignore (`sameFinding`), so the question
+ *     rides ON that finding's Problems row — its play/audition/actions included — and follows
+ *     it through relints and edits. `tauId`/`cutEdge` are recorded for people, not matching.
+ *   - `track` + `start` (+ `end`): a point/range on a track's RAW clock (the label clock, which
+ *     no edit moves). The item gets a row of its own (rule `mark-<set>`), and is drawn on the
+ *     label lanes as kind `mark:<set>`. A finding item that also carries a track point falls
+ *     back to its own row when the finding no longer exists.
+ * Item fields: `id`, `text` (one line), `note?` (hover), `group?`, `choices?` (else the set's
+ * `verdicts`, else good/bad/unsure), `multi?` (else the set's, else true).
+ *
+ * Answers go to `<set>.feedback.json` beside the set: `{ <id>: { choices: string[], note?, at } }`
+ * (an older file's single `verdict` reads as `choices: [verdict]`). Local review state only —
+ * nothing here touches the Descript project, so none of it is gated by --allow-write. A set
+ * that is done is CLEARED (`archiveSet`): set + answers move to `archive/` beside it, and the
+ * rows look exactly as before it was asked. The `/marks` page still renders point items but
+ * nothing needs it: the Problems panel is where questions are answered. Docs: docs/questions.md.
  */
 
 import { asTrack, type TrackT } from "../clock-types.js";
@@ -19,13 +39,31 @@ import path from "node:path";
 import { fstStateDir } from "./state-dir.js";
 import type { TileLabel } from "../labels.js";
 import type { TrackName } from "../id-types.js";
+import type { RawSpans } from "./finding-id.js";
+
+/** A lint finding's identity, as an item anchors to it (finding-id.ts FindingProbe; the rule is
+ *  kept a plain string so a set file never fails to load over a renamed rule). */
+export interface MarkFinding {
+  rule: string;
+  speaker?: string;
+  s0: number;
+  s1: number;
+  run?: [number, number];
+  raw?: RawSpans;
+  /** for people reading the file — not part of the match */
+  tauId?: string;
+  cutEdge?: string;
+}
 
 export interface Mark {
   id: string;
-  /** label-track name (`host`, `guest`) — the sceneClocks / TrackEnergy name */
-  track: TrackName;
+  /** the lint finding this question is about (see the header) */
+  finding?: MarkFinding;
+  /** label-track name (`host`, `guest`) — the sceneClocks / TrackEnergy name. Required unless
+   *  `finding` is given. */
+  track?: TrackName;
   /** track time on that track; `end` omitted or equal to `start` = a point */
-  start: TrackT;
+  start?: TrackT;
   end?: TrackT;
   /** short text drawn on the lane and shown in the list */
   text: string;
@@ -36,7 +74,13 @@ export interface Mark {
   /** this mark's own answer buttons, in place of the set's `verdicts` (a mark whose options
    *  differ from its neighbours': "keep “Yeah”", "drop “and,”", "accept") */
   choices?: string[];
+  /** checkboxes (true, the default) or one answer (false) */
+  multi?: boolean;
 }
+
+/** An item with a place of its own on a track. */
+export type PointMark = Mark & { track: TrackName; start: TrackT };
+export const isPointMark = (m: Mark): m is PointMark => typeof m.track === "string" && typeof m.start === "number";
 
 export interface MarkSet {
   set: string;
@@ -45,14 +89,55 @@ export interface MarkSet {
   ask?: string;
   /** verdict button labels; keys 1..n on the page */
   verdicts?: string[];
+  /** default for items: checkboxes (true / absent) or radio (false) */
+  multi?: boolean;
   marks: Mark[];
 }
 
 export interface MarkFeedback {
+  choices?: string[];
+  /** the single answer of a file written before `choices` — read through `answerOf` */
   verdict?: string;
   note?: string;
   at: string;
 }
+
+/** The chosen answers of one feedback entry, old (`verdict`) or new (`choices`). */
+export const answerOf = (fb: MarkFeedback | undefined): string[] => fb?.choices ?? (fb?.verdict ? [fb.verdict] : []);
+
+/** One question as the Problems panel shows it (on a finding's row, or as a point row). */
+export interface RowQuestion {
+  set: string;
+  id: string;
+  /** the set's title and ask — the hover */
+  title: string;
+  ask?: string;
+  text: string;
+  note?: string;
+  choices: string[];
+  multi: boolean;
+  /** chosen answers so far ([] = unanswered unless there is a note) */
+  answer: string[];
+  answerNote?: string;
+}
+
+export function rowQuestion(ms: MarkSet, m: Mark, fb: MarkFeedback | undefined): RowQuestion {
+  return {
+    set: ms.set,
+    id: m.id,
+    title: ms.title,
+    ask: ms.ask,
+    text: m.text,
+    note: m.note,
+    choices: m.choices?.length ? m.choices : ms.verdicts?.length ? ms.verdicts : DEFAULT_VERDICTS,
+    multi: m.multi ?? ms.multi ?? true,
+    answer: answerOf(fb),
+    answerNote: fb?.note,
+  };
+}
+
+/** Answered = at least one choice, or a note. */
+export const isAnswered = (fb: MarkFeedback | undefined): boolean => answerOf(fb).length > 0 || !!fb?.note;
 
 export const DEFAULT_VERDICTS = ["good", "bad", "unsure"];
 const SET_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
@@ -78,7 +163,50 @@ export function readMarkSet(projectId: string, set: string): MarkSet | null {
   if (!fs.existsSync(p)) return null;
   const j = JSON.parse(fs.readFileSync(p, "utf8")) as Partial<MarkSet>;
   if (!Array.isArray(j.marks)) throw new Error(`marks: ${p} has no "marks" array`);
-  return { set, title: j.title ?? set, ask: j.ask, verdicts: j.verdicts, marks: j.marks };
+  for (const m of j.marks) {
+    if (typeof m?.id !== "string" || typeof m.text !== "string") throw new Error(`marks: ${p}: every item needs an "id" and a "text"`);
+    const f = m.finding;
+    const findingOk = !!f && typeof f.rule === "string" && typeof f.s0 === "number" && typeof f.s1 === "number";
+    if (!findingOk && !isPointMark(m)) throw new Error(`marks: ${p}: item "${m.id}" needs a "finding" {rule, s0, s1} or a "track" + "start"`);
+  }
+  return { set, title: j.title ?? set, ask: j.ask, verdicts: j.verdicts, multi: j.multi, marks: j.marks };
+}
+
+const setPath = (projectId: string, set: string) => path.join(marksDir(projectId), `${set}.json`);
+
+/** Write a whole set (creating the folder). The name must be a plain file stem. */
+export function writeMarkSet(projectId: string, ms: MarkSet): string {
+  if (!SET_RE.test(ms.set)) throw new Error(`marks: bad set name "${ms.set}" (letters, digits, . _ -)`);
+  const ids = new Set<string>();
+  for (const m of ms.marks) {
+    if (ids.has(m.id)) throw new Error(`marks: duplicate item id "${m.id}"`);
+    ids.add(m.id);
+  }
+  fs.mkdirSync(marksDir(projectId), { recursive: true });
+  const p = setPath(projectId, ms.set);
+  fs.writeFileSync(p, JSON.stringify({ ...ms, set: undefined }, null, 2) + "\n"); // the name is the file's
+
+  return p;
+}
+
+/** Clear a set: move it and its answers into `archive/` beside it, stamped, so nothing is lost
+ *  and the panel shows the rows as they were before the set was asked. Returns the new paths. */
+export function archiveSet(projectId: string, set: string, now = new Date()): string[] {
+  if (!SET_RE.test(set) || !fs.existsSync(setPath(projectId, set))) throw new Error(`marks: no set "${set}"`);
+  const dir = path.join(marksDir(projectId), "archive");
+  fs.mkdirSync(dir, { recursive: true });
+  const ts = now.toISOString().replace(/[:.]/g, "-");
+  const out: string[] = [];
+  for (const [from, to] of [
+    [setPath(projectId, set), `${set}.${ts}.json`],
+    [feedbackPath(projectId, set), `${set}.${ts}.feedback.json`],
+  ]) {
+    if (!fs.existsSync(from)) continue;
+    const dest = path.join(dir, to);
+    fs.renameSync(from, dest);
+    out.push(dest);
+  }
+  return out;
 }
 
 const feedbackPath = (projectId: string, set: string) => path.join(marksDir(projectId), `${set}.feedback.json`);
@@ -89,19 +217,29 @@ export function readFeedback(projectId: string, set: string): Record<string, Mar
   return fs.existsSync(p) ? (JSON.parse(fs.readFileSync(p, "utf8")) as Record<string, MarkFeedback>) : {};
 }
 
-/** Record (or with neither verdict nor note, clear) the reviewer's answer for one mark. */
+/** Record (or with no choice and no note, clear) the reviewer's answer for one item. `choices`
+ *  is the whole answer (the client sends the full set after a toggle); a lone `verdict` (the
+ *  /marks page) is the one-choice answer. Choices the item does not offer are refused, and a
+ *  one-answer item takes at most one. */
 export function setFeedback(
   projectId: string,
   set: string,
   id: string,
-  fb: { verdict?: string; note?: string },
+  fb: { choices?: string[]; verdict?: string; note?: string },
 ): Record<string, MarkFeedback> {
   const ms = readMarkSet(projectId, set);
   if (!ms) throw new Error(`marks: no set "${set}"`);
-  if (!ms.marks.some((m) => m.id === id)) throw new Error(`marks: set "${set}" has no mark "${id}"`);
+  const m = ms.marks.find((x) => x.id === id);
+  if (!m) throw new Error(`marks: set "${set}" has no mark "${id}"`);
+  const q = rowQuestion(ms, m, undefined);
+  const picked = [...new Set(fb.choices ?? (fb.verdict ? [fb.verdict] : []))];
+  const bad = picked.filter((c) => !q.choices.includes(c));
+  if (bad.length) throw new Error(`marks: "${id}" does not offer ${bad.map((c) => `"${c}"`).join(", ")}`);
+  if (!q.multi && picked.length > 1) throw new Error(`marks: "${id}" takes one answer`);
+  picked.sort((a, b) => q.choices.indexOf(a) - q.choices.indexOf(b));
   const all = readFeedback(projectId, set);
-  if (!fb.verdict && !fb.note) delete all[id];
-  else all[id] = { verdict: fb.verdict || undefined, note: fb.note || undefined, at: new Date().toISOString() };
+  if (!picked.length && !fb.note) delete all[id];
+  else all[id] = { choices: picked, note: fb.note || undefined, at: new Date().toISOString() };
   fs.writeFileSync(feedbackPath(projectId, set), JSON.stringify(all, null, 2) + "\n");
   return all;
 }
@@ -113,7 +251,7 @@ export function markLabels(projectId: string, track: TrackName): TileLabel[] {
   const out: TileLabel[] = [];
   for (const s of listMarkSets(projectId)) {
     for (const m of s.marks) {
-      if (m.track !== track) continue;
+      if (!isPointMark(m) || m.track !== track) continue;
       const end = m.end != null && m.end > m.start ? m.end : m.start + 0.02;
       // a mark is placed on one speaker's recording: track time
       out.push({ kind: markKind(s.set), w: m.text, start: m.start, end: asTrack(end) });
@@ -122,7 +260,7 @@ export function markLabels(projectId: string, track: TrackName): TileLabel[] {
   return out.sort((a, b) => a.start - b.start);
 }
 
-export interface MarkRow extends Mark {
+export interface MarkRow extends PointMark {
   /** comp seconds to jump to; null when nothing near it plays in this comp */
   compT: number | null;
   /** true when the mark itself is inside kept material (else compT is the nearest kept spot) */
@@ -159,8 +297,9 @@ export function renderMarksHtml(o: {
           ? `<span class="dim">not in ${esc(o.comp)}</span>`
           : `<a class="jump" target="fstmain" href="./#project=${encodeURIComponent(o.projectId)}&comp=${encodeURIComponent(o.comp)}&t=${r.compT.toFixed(3)}">${clock(r.compT)}</a>${r.inComp ? "" : ` <span class="dim" title="the mark is in cut material; this is the nearest kept spot">≈ cut</span>`}`;
       const fb = r.feedback;
+      const chosen = answerOf(fb);
       const btns = (r.choices?.length ? r.choices : verdicts)
-        .map((v, k) => `<button class="v${fb?.verdict === v ? " on" : ""}" data-v="${esc(v)}" title="key ${k + 1}">${k + 1} ${esc(v)}</button>`)
+        .map((v, k) => `<button class="v${chosen.includes(v) ? " on" : ""}" data-v="${esc(v)}" title="key ${k + 1}">${k + 1} ${esc(v)}</button>`)
         .join("");
       return `${head}<tr class="row" data-i="${i}" data-id="${esc(r.id)}" data-lane="${r.lane}" data-s="${r.start}" data-e="${r.end ?? r.start}">
 <td class="n">${i + 1}</td>

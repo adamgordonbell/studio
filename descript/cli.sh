@@ -348,6 +348,11 @@ case "$command" in
     if [[ $# -lt 1 ]]; then echo "Usage: descript chapters <project> --comp <name> [--format podcast|toc|ffmetadata] [--out file] [--offset s] [--mp3 file [--mp3-out file]] | --from chapters.json"; exit 1; fi
     cd "$DESCRIPT_DIR" && npx tsx cli/chapters.ts "$@"
     ;;
+  questions)
+    # Questions on lint rows / track points, answered in FST's Problems panel (local state only).
+    if [[ $# -lt 2 ]]; then echo "Usage: descript questions list|add|answers|clear <project> [<set>] [--rows f.json|-] [--at track@t0[-t1][=text]] [--choices 'a|b'] [--single] [--title T] [--ask A] [--rule r] [--first N] [--json]"; exit 1; fi
+    cd "$DESCRIPT_DIR" && npx tsx cli/questions.ts "$@"
+    ;;
   seams)
     # Read-only: seams (kept-piece joins) in a composition with their source jumps.
     if [[ $# -lt 1 ]]; then echo "Usage: descript seams <project> [--comp <name>] [--min 2s] [--max 10s] [--kind jump,source] [--from 1:00 --to 3:00] [--json] [--video export.mp4] [--force]"; exit 1; fi

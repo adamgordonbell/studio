@@ -35,6 +35,7 @@ import { A } from "../dom.js";
 import { u } from "../mount.js";
 import type { CompT } from "../time.js";
 import type { RuleName } from "../../lib/lint/rule-names.js";
+import type { RowQuestion } from "../../lib/fst/marks.js";
 
 /** one GET /history row (fst-serve's HRow) */
 interface HistoryRow {
@@ -130,6 +131,8 @@ export interface ProblemsWidget {
   /** The armed finding's primary action, named — null when it has none. The keys panel
    *  reads this so the `x` row says what x will actually do right now. */
   armedActionLabel: () => string | null;
+  /** the current row carries a question — the digit keys answer it */
+  hasQuestion: () => boolean;
 }
 
 export function createProblems(deps: ProblemsDeps): ProblemsWidget {
@@ -161,6 +164,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   // cut high + rescued; low only batches when the visible rows are all low.
   function rowConf(i: LintRowLike){ return i.conf==="low"?"low":i.conf==="rescued"?"rescued":"high"; }
 
+  const esc=(t: string)=>t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"} as Record<string,string>)[c]);
   function clearTombstone(){ if(tombstoneTr){ tombstoneTr.remove(); tombstoneTr=null; } }
   function setCurProb(k: number){
     if(!PROBNAV.length)return;
@@ -190,13 +194,63 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   function allHes(i: LintRowLike){ if(!i.text)return false;
     const ws=String(i.text).toLowerCase().split(/\s+/).map(function(w){return w.replace(/[^a-z']/g,"");}).filter(Boolean);
     return ws.length>0&&ws.every(function(w){return HES.has(w);}); }
-  /** Save a review mark's answer (lib/fst/marks.ts). Updates the row object in place so a
-   *  re-render keeps it without waiting for the next /lint. */
-  function saveMark(i: LintRowLike, verdict: string, note: string): Promise<void>{ const mk=i.mark; if(!mk) return Promise.resolve();
-    return fetch(u("/marks/feedback"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:mk.set,id:mk.id,verdict,note})})
-      .then(r=>r.json()).then(j=>{ if(j.ok){ mk.verdict=verdict||undefined; mk.note=note||undefined; } else throw new Error(j.error||"not saved"); }); }
-  // A mark answer that never reached the server: say so on the status line, in the edit-failure red.
-  function markFailed(err: unknown){ const h=A("#hint"); if(!h) return; h.style.color="#ff6b6b"; h.textContent="mark feedback failed: "+(err instanceof Error?err.message:String(err)); }
+  // ── questions (lib/fst/marks.ts, docs/questions.md) ───────────────────────────
+  // A question rides on a row (`questions`): on the lint finding it is about, or on a row of
+  // its own at a track point. Its answer buttons sit with the row's action buttons but only
+  // RECORD (dashed outline; nothing is edited) — saved at once to <set>.feedback.json.
+  /** the row's questions, narrowed to the set the question view is showing */
+  function rowQs(i: LintRowLike | null | undefined): RowQuestion[] { return (i?.questions??[]).filter(q=>!PR.qSet||q.set===PR.qSet); }
+  function qAnswered(q: RowQuestion){ return q.answer.length>0||!!q.answerNote; }
+  /** Save one question's whole answer. Updates the question in place so a re-render keeps it
+   *  without waiting for the next /lint, and the set's tally with it. */
+  function saveAnswer(q: RowQuestion, choices: string[], note: string): Promise<void>{
+    const was=qAnswered(q);
+    return fetch(u("/marks/feedback"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:q.set,id:q.id,choices,note})})
+      .then(r=>r.json()).then(j=>{ if(!j.ok) throw new Error(j.error||"not saved");
+        q.answer=choices.slice(); q.answerNote=note||undefined;
+        const sum=PR.questionSets.find(x=>x.set===q.set); if(sum) sum.answered+=(qAnswered(q)?1:0)-(was?1:0); }); }
+  /** the answer after pressing choice `c`: a checkbox toggles, a radio picks (or clears) */
+  function pressed(q: RowQuestion, c: string): string[] {
+    if(!q.multi) return q.answer.includes(c)?[]:[c];
+    const on=q.answer.includes(c);
+    return q.choices.filter(x=>x===c?!on:q.answer.includes(x));
+  }
+  // An answer that never reached the server: say so on the status line, in the edit-failure red.
+  function markFailed(err: unknown){ const h=A("#hint"); if(!h) return; h.style.color="#ff6b6b"; h.textContent="answer not saved: "+(err instanceof Error?err.message:String(err)); }
+  const qGlyph=(q: RowQuestion, on: boolean)=>q.multi?(on?"☑":"☐"):(on?"◉":"○");
+  /** Paint a question's chips + the row's badge from the question's current answer. */
+  function paintQ(tr: HTMLElement, q: RowQuestion, root: HTMLElement = tr){
+    for(const b of Array.from(root.querySelectorAll<HTMLButtonElement>('button.qact[data-qset="'+CSS.escape(q.set)+'"][data-qid="'+CSS.escape(q.id)+'"]'))){
+      const c=b.dataset.v as string, k=q.choices.indexOf(c), on=q.answer.includes(c);
+      b.classList.toggle("on",on); b.setAttribute("aria-pressed",String(on)); b.textContent=qGlyph(q,on)+" "+(k+1)+" "+c; }
+    const bg=tr.querySelector<HTMLElement>(".qbadge"); if(bg){ const qs=rowQs(PR.rows.find(r=>r.questions?.includes(q))??null);
+      const all=qs.length>0&&qs.every(qAnswered); bg.textContent=all?"?✓":"?"; bg.classList.toggle("done",all); tr.dataset.answered=all?"1":"0"; }
+  }
+  /** One question's controls on its row: a chip per choice (record-only), and a note. */
+  function renderQ(td: HTMLElement, tr: HTMLElement, q: RowQuestion){
+    const w=document.createElement("div"); w.className="qline";
+    q.choices.forEach((c,k)=>{ const b=document.createElement("button"); b.className="qact"; b.dataset.qset=q.set; b.dataset.qid=q.id; b.dataset.v=c;
+      b.title=(q.multi?"tick any that apply":"pick one")+" (key "+(k+1)+" on the current row) — records your answer only, nothing is edited; saved to "+q.set+".feedback.json";
+      b.onclick=ev=>{ ev.stopPropagation(); saveAnswer(q,pressed(q,c),q.answerNote||"").then(()=>{ paintQ(tr,q); buildChips(); }).catch(markFailed); };
+      w.appendChild(b); });
+    const nt=document.createElement("input"); nt.className="qnote"; nt.placeholder="note"; nt.value=q.answerNote||""; nt.dataset.qset=q.set; nt.dataset.qid=q.id;
+    nt.title="a note with your answer (saved when you leave the field)";
+    nt.onclick=ev=>ev.stopPropagation(); nt.onkeydown=ev=>{ ev.stopPropagation(); if(ev.key==="Enter"||ev.key==="Escape") nt.blur(); };
+    nt.onchange=()=>{ saveAnswer(q,q.answer,nt.value).then(()=>{ paintQ(tr,q); buildChips(); }).catch(markFailed); };
+    w.appendChild(nt); td.appendChild(w); paintQ(tr,q,w);
+  }
+  /** Clear (archive) a whole question set — two clicks, like Remove all. */
+  let qClearArm: { set: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  function clearSet(set: string){
+    if(qClearArm&&qClearArm.set===set){ clearTimeout(qClearArm.timer); qClearArm=null;
+      fetch(u("/marks/clear"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set})}).then(r=>r.json()).then(j=>{
+        if(!j.ok) throw new Error(j.error||"not cleared");
+        PR.qOnly=false; PR.qSet=""; PR.qOpen=false; loadLint(); }).catch(markFailed);
+      return; }
+    if(qClearArm) clearTimeout(qClearArm.timer);
+    qClearArm={set,timer:setTimeout(()=>{ qClearArm=null; buildChips(); },4000)};
+    buildChips();
+  }
   // A filler someone is talking over is in NO cut pool, whatever its own edges: a cut takes
   // that stretch from every speaker. It keeps its row (plain tau-filler chip) with Silence only.
   function isAutoFiller(i: LintRowLike){ return i.rule==="tau-filler"&&!i.otherTalking&&i.category==="free"&&allHes(i); }
@@ -221,6 +275,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   // (absorb/delete/keep vs listen) already decides the tier, and the row tag shows it.
   function typeKey(i: LintRowLike){ return isRedact(i)?"redact":isAutoFiller(i)?"auto-filler":isSeamSafe(i)?"seam-safe":isWordSafe(i)?"word-safe":i.rule==="tau-suspect-sliver"?"sliver":(loudKind(i)??i.rule); }
   function typeLabel(i: LintRowLike | string){ const rule=typeof i==="string"?i:(sliverTier(i)??i.rule); if(SLIVER_LABEL[rule]) return SLIVER_LABEL[rule]; if(typeof i!=="string"){ if(isRedact(i))return "redact"; if(isAutoFiller(i))return "auto-filler"; if(isSeamSafe(i))return "seam-safe"; if(isWordSafe(i))return "word-safe"; } if(rule==="closable") return "cut-sound";
+    if(rule.startsWith("mark-")) return "question";
     return rule==="tau-energy-cut"?"loud-cut":rule.replace(/^tau-suspect-|^tau-|^alignment-|^anchor-/,""); }
   // glyph + word per verdict, so the tiers read apart without colour
   const SLIVER_LABEL: Record<string, string>={"sliver-absorb":"⊂ absorb","sliver-delete":"✕ stub","sliver-keep":"○ keep","sliver-listen":"♪ listen"};
@@ -251,7 +306,8 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   function passesTypeFilter(i: LintRowLike){ return !PR.typeSel||typeKey(i)===PR.typeSel; }
   function loadLint(){
     fetch(u("/lint?marks=1&comp="+encodeURIComponent(V.comp))).then(r=>r.json()).then(d=>{
-      PR.rows=d.issues||[]; PR.ignored=d.ignored||0;
+      PR.rows=d.issues||[]; PR.ignored=d.ignored||0; PR.questionSets=d.questions||[];
+      if(PR.qSet&&!PR.questionSets.some(x=>x.set===PR.qSet)){ PR.qSet=""; PR.qOnly=false; }   // its set was cleared
       PR.pendingCleared.clear();   // fresh lint is authoritative — cleared rows come back resolved (or open, if the edit failed)
       PR.recheck=false;            // …and it is what an undo was waiting on: rows are truth again
       buildChips(); renderProbs();   // count shown in the panel title (#probtitle)
@@ -281,6 +337,35 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
         click:()=>{ PR.view="history"; } },
     ]));
     if(PR.view==="history") return;
+    // Questions: "? a/n" shows only rows with a question (any view, tier or type) — the chip
+    // counts answered / asked; ○ narrows to unanswered; one chip per set when there are
+    // several; ✕ clears (archives) the set shown, after a second click.
+    const sets=PR.questionSets;
+    if(sets.length){
+      const shown=sets.filter(x=>!PR.qSet||x.set===PR.qSet);
+      const nA=shown.reduce((a,x)=>a+x.answered,0), nI=shown.reduce((a,x)=>a+x.items,0);
+      const qc=document.createElement("span"); qc.id="qChip"; qc.className="chip qchip"+(PR.qOnly?" onchip":"");
+      qc.innerHTML="? "+(PR.qSet?esc(shown[0]?.title??PR.qSet):"questions")+'<span class="cct">'+nA+"/"+nI+"</span>";
+      qc.title=(PR.qOnly?"showing only rows with a question — click to go back to the findings":"show only rows that carry a question")
+        +" · "+nA+" of "+nI+" answered"+shown.map(x=>"\n"+x.title+(x.ask?" — "+x.ask:"")+(x.placed<x.items?" ("+(x.items-x.placed)+" not in this comp)":"")).join("");
+      qc.onclick=()=>{ PR.qOnly=!PR.qOnly; if(!PR.qOnly) PR.qOpen=false; buildChips(); renderProbs(); };
+      wrap.appendChild(qc);
+      if(PR.qOnly){
+        const oc=document.createElement("span"); oc.id="qOpenChip"; oc.className="chip"+(PR.qOpen?" onchip":"");
+        oc.textContent=PR.qOpen?"○ unanswered only":"○ unanswered"; oc.title="show only questions you have not answered yet";
+        oc.onclick=()=>{ PR.qOpen=!PR.qOpen; buildChips(); renderProbs(); }; wrap.appendChild(oc);
+        if(sets.length>1) for(const x of sets){ const on=PR.qSet===x.set; const sc=document.createElement("span"); sc.className="chip"+(on?" onchip":"");
+          sc.dataset.qset=x.set; sc.innerHTML=esc(x.title)+'<span class="cct">'+x.answered+"/"+x.items+"</span>"; sc.title=(x.ask||x.title)+(on?" — click for every set":" — only this set");
+          sc.onclick=()=>{ PR.qSet=on?"":x.set; buildChips(); renderProbs(); }; wrap.appendChild(sc); }
+        const target=PR.qSet||(sets.length===1?sets[0].set:"");
+        if(target){ const armed=qClearArm?.set===target; const t=sets.find(x=>x.set===target)!;
+          const cc=document.createElement("span"); cc.id="qClearChip"; cc.className="chip"+(armed?" onchip":"");
+          cc.textContent=armed?"✕ really clear “"+t.title+"”?":"✕ clear set";
+          cc.title="done with these questions: archive the set and its answers (archive/ beside it — nothing is lost, the agent can still read them) and show the rows as they were";
+          cc.onclick=()=>clearSet(target); wrap.appendChild(cc); }
+      }
+    }
+    if(PR.qOnly) return;   // the question view ignores tier and type — don't offer them
     // 2. Tier (To do only)
     if(PR.view==="todo"){
       const n=(t: string)=>t==="all"?open.length:open.filter(i=>rowTier(i)===t).length;
@@ -326,7 +411,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       PR.markers.length=0; exec("fold.repaint");
       renderHistory(); return;
     }
-    const rows=PR.rows.filter(i=>inView(i)&&passesTypeFilter(i)&&!(PR.pendingCleared.has(probKey(i))&&!i.resolved));
+    const rows=PR.rows.filter(i=>(PR.qOnly?rowQs(i).length>0&&(!PR.qOpen||!rowQs(i).every(qAnswered)):inView(i)&&passesTypeFilter(i))&&!(PR.pendingCleared.has(probKey(i))&&!i.resolved));
     const k=PR.sort.key, dir=PR.sort.dir;
     // "when" = the moment the action was recorded (resolve/ignore stamps, ISO strings —
     // lexicographic order IS time order). Open rows have no stamp and sink to the end.
@@ -374,6 +459,10 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
         lc.title=(i.confWhy||"word-label confidence low — tile anchors suspect")+" · moved down a tier for it"; td2.appendChild(lc); }
       else if(rowConf(i)==="rescued"){ const rc=document.createElement("span"); rc.className="tdtag rescconf"; rc.textContent="↺ resc";
         rc.title=i.confWhy||"imprint-vouched — alignment checks failed but the acoustic match passes; review first"; td2.appendChild(rc); }
+      const qs=rowQs(i);
+      if(qs.length){ const bg=document.createElement("span"); bg.className="tdtag qbadge";
+        bg.title=qs.map(q=>q.title+(q.ask?" — "+q.ask:"")+"\n"+q.text+(q.note?"\n"+q.note:"")).join("\n\n")+"\n\n(record-only: answering edits nothing)";
+        td2.appendChild(bg); tr.dataset.q=qs.map(q=>q.set+"/"+q.id).join(" "); }
       tr.appendChild(td2);
       const td3=document.createElement("td"); td3.className="c-msg";
       const msgspan=document.createElement("span"); msgspan.textContent=i.message as string; td3.appendChild(msgspan);
@@ -409,19 +498,6 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
             why.textContent="re-checking…"; td3.appendChild(why);
           }
         } }
-      // A review mark: the row IS a question. One button per offered answer (the given one
-      // lit, click again to clear) and a note; both save to /marks/feedback. Keys 1..9 answer
-      // the armed mark and advance (main.ts keymap). Not gated on EDIT — it never edits the doc.
-      if(i.mark){ const mk=i.mark; td3.appendChild(document.createElement("br"));
-        const paint=()=>{ for(const b of Array.from(td3.querySelectorAll("button.markv"))){ const on=(b as HTMLElement).dataset.v===mk.verdict;
-          (b as HTMLElement).style.background=on?"#1d4f7a":""; (b as HTMLElement).style.color=on?"#fff":""; (b as HTMLElement).style.fontWeight=on?"600":""; } };
-        mk.verdicts.forEach((v,k)=>{ const b=document.createElement("button"); b.className="redactact markv"; b.dataset.v=v; b.textContent=(k+1)+" "+v;
-          b.title="answer this mark (key "+(k+1)+"); click the lit answer again to clear it"; b.style.marginRight="4px";
-          b.onclick=ev=>{ ev.stopPropagation(); saveMark(i,mk.verdict===v?"":v,mk.note||"").then(paint).catch(markFailed); }; td3.appendChild(b); });
-        const nt=document.createElement("input"); nt.className="marknote"; nt.placeholder="note"; nt.value=mk.note||"";
-        nt.style.cssText="margin-left:6px;width:14em;font:inherit;font-size:11px;background:#101216;color:#d6dae0;border:1px solid #39414d;border-radius:4px;padding:2px 6px";
-        nt.onclick=ev=>ev.stopPropagation(); nt.onkeydown=ev=>{ ev.stopPropagation(); if(ev.key==="Enter"||ev.key==="Escape") nt.blur(); };
-        nt.onchange=()=>{ saveMark(i,mk.verdict||"",nt.value).catch(markFailed); }; td3.appendChild(nt); paint(); }
       // A cut through the other speaker's sound with no spread on offer gets a one-click
       // "Redact {track}" (op 2): silence their sound on their own track so the clip's clean cut
       // stands. Track-wide and length-preserving; re-lints, the row clears.
@@ -597,6 +673,10 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
         if(!td3.querySelector("button")) td3.appendChild(document.createElement("br"));
         td3.appendChild(ig);
       }
+      // Questions on this row: one line each, under the row's own actions, of record-only choice chips + a note. Keys 1..9
+      // toggle the CURRENT row's first question (main.ts keymap). Not gated on EDIT — it never
+      // edits the doc.
+      for(const q of qs) renderQ(td3,tr,q);
       tr.appendChild(td3);
       if(i.compTime!=null){ const k=PROBNAV.length; PROBNAV.push({i:i,tr:tr}); tr.onclick=()=>exec("problems.jump",k);
         // …and the same row as a fold-lane marker. Published, not queried: the fold owns no
@@ -959,9 +1039,14 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     commands: [
       { id:"problems.next", run(){ stepProblem(1); } },
       { id:"problems.prev", run(){ stepProblem(-1); } },
-      { id:"problems.answerMark", run(k){ const i=store.state.playback.audFinding; const mk=i&&i.mark; if(!i||!mk) return;
-          const v=mk.verdicts[Number(k)-1]; if(!v) return;
-          saveMark(i,v,mk.note||"").then(()=>{ renderProbs(); stepProblem(1); }).catch(markFailed); } },
+      // 1..9 on the current row's first question: a checkbox toggles (stay — tick another);
+      // a one-answer question picks and moves on to the next row.
+      { id:"problems.answerMark", run(k){ const i=questionRow(); const q=rowQs(i)[0]; if(!i||!q) return;
+          const c=q.choices[Number(k)-1]; if(c==null) return;
+          saveAnswer(q,pressed(q,c),q.answerNote||"").then(()=>{ const tr=trOf(i); if(tr) paintQ(tr,q); buildChips();
+            if(!q.multi&&q.answer.length) stepProblem(1); }).catch(markFailed); } },
+      // the `#…&q=<set>` deep link: open the panel on that set's questions
+      { id:"problems.showQuestions", run(set){ PR.qOnly=true; PR.qSet=set&&PR.questionSets.some(x=>x.set===set)?set:""; PR.qOpen=false; buildChips(); renderProbs(); } },
       { id:"problems.jump", run(arg){ setCurProb(Number(arg)); } },   // setCurProb by index (row click routes here)
       // The Ignore button and the pool-chip fire button exec edit.ignore / edit.removePool
       // (edits-controller) directly — no problems.* alias hop.
@@ -973,5 +1058,8 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       { id:"problems.silenceArmed", run(){ const i=PB.audFinding; if(!EDIT||!i||!fillerActionable(i)||!i.speaker) return; silenceFiller(i); } },
     ],
   };
-  return { widget, loadLint, renderProbs, buildChips, armedActionLabel: ()=>armedAction(PB.audFinding)?.label ?? null };
+  /** The row the digit keys answer: the armed finding, else the panel cursor. */
+  function questionRow(): LintRowLike | null { const a=PB.audFinding;
+    if(a){ const k=probKey(a); const fresh=PROBNAV.find(e=>probKey(e.i)===k)?.i??a; if(rowQs(fresh).length) return fresh; } const c=PR.probIdx>=0?PROBNAV[PR.probIdx]?.i:null; return c&&rowQs(c).length?c:null; }
+  return { widget, loadLint, renderProbs, buildChips, armedActionLabel: ()=>armedAction(PB.audFinding)?.label ?? null, hasQuestion: ()=>questionRow()!==null };
 }

@@ -124,7 +124,7 @@ import { pickCompByName, cname } from "../lib/pick-comp.js";
 import { asComp, asRef, asSeq, asTrack, later, type CompT, type RefT, type SeqT, type TrackT } from "../lib/clock-types.js";
 import { sceneClocks, trackToSeq, rawSpanToComp } from "../lib/audio/track-clock.js";
 import { seqMappers } from "../lib/fst/seq-mappers.js";
-import { listMarkSets, marksDir, readMarkSet, readFeedback, setFeedback, markLabels, markKind, renderMarksHtml, DEFAULT_VERDICTS, type MarkRow } from "../lib/fst/marks.js";
+import { listMarkSets, marksDir, readMarkSet, readFeedback, setFeedback, archiveSet, writeMarkSet, markLabels, markKind, renderMarksHtml, rowQuestion, isAnswered, isPointMark, type Mark, type MarkRow, type PointMark } from "../lib/fst/marks.js";
 import type { MergeWarning } from "../lib/transport/history.js";
 import { readMergeAcks, addMergeAcks } from "../lib/fst/merge-acks.js";
 import type { ResolvedComposition, ResolvedProject, SequenceScope } from "../lib/types.js";
@@ -147,6 +147,8 @@ import type {
   FindingRow,
   PanelMarkRow,
   MarkFeedbackBody,
+  MarkClearBody,
+  QuestionSetSummary,
   MergeBody,
   RedactBody,
   RemovePoolBody,
@@ -1421,9 +1423,12 @@ const readIgnore = (b: Raw<IgnoreBody>): { rule: RuleName; s0: number; s1: numbe
 const readMarkFeedback = (b: Raw<MarkFeedbackBody>): MarkFeedbackBody => ({
   set: text(b.set),
   id: text(b.id),
+  choices: Array.isArray(b.choices) ? b.choices.filter((c): c is string => typeof c === "string") : undefined,
   verdict: str(b.verdict),
   note: str(b.note),
 });
+
+const readMarkClear = (b: Raw<MarkClearBody>): MarkClearBody => ({ set: text(b.set) });
 
 const readInject = (b: Raw<InjectBody>): InjectBody => ({
   rejectPersists: num(b.rejectPersists),
@@ -2413,6 +2418,21 @@ async function main(): Promise<void> {
             source: cur.warnings.length > 0 ? "external" : "tab",
           });
           sseBroadcast("reload", {});
+        } else if (url.pathname === "/test/questions") {
+          // Offline test hook: write a question set (lib/fst/marks.ts) into this server's own
+          // state dir — what `descript questions add` does against the real one.
+          if (!(backend instanceof LocalBackend) || req.method !== "POST") {
+            sendError(404, { error: "test hooks exist only with --offline (POST)" });
+            return;
+          }
+          const b = (await readJsonBody(req)) as { set?: unknown; marks?: unknown };
+          try {
+            writeMarkSet(cur.projectId, { ...(b as object), set: String(b.set), title: String((b as { title?: unknown }).title ?? b.set), marks: (b.marks ?? []) as Mark[] });
+            readMarkSet(cur.projectId, String(b.set)); // validate as the panel will read it
+            sendJson("/test/questions", { ok: true });
+          } catch (e) {
+            sendError(400, { ok: false, error: (e as Error).message });
+          }
         } else if (url.pathname === "/test/reset" || url.pathname === "/test/inject") {
           // Offline test hooks (docs/fst-offline-plan.md). Refused on a live server: they
           // exist so each test starts from the saved fixture, and so a test can make the
@@ -2889,23 +2909,47 @@ async function main(): Promise<void> {
               });
             }
           }
-          // Review marks (lib/fst/marks.ts) ride the panel as rows of rule `mark-<set>`, so a
-          // reviewer walks them with the same click / n / p / audition as any finding. Only
-          // marks that play in this comp get a row (the rest are on /marks).
-          // Only on ?marks=1 (the viewer asks; scripts reading /lint for findings never see them).
+          // Questions (lib/fst/marks.ts). An item anchored to a finding rides ON that finding's
+          // row (`questions`), matched the way an ignore is (sameFinding, raw-clock aware), so
+          // the owner answers where the play / audition / fix buttons already are; an open row
+          // wins over a resolved one at the same place. An item with a track point and no row
+          // to sit on gets a row of its own, rule `mark-<set>`, wherever the point plays in
+          // this comp. Only on ?marks=1 (the viewer asks; scripts reading /lint for findings
+          // never see them).
+          const qSummary: QuestionSetSummary[] = [];
           if (wantMarks) {
             const mclocks = sceneClocks(cur.project);
+            const probe = (r: Row) =>
+              r.srcStart == null || r.srcEnd == null
+                ? null
+                : { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, run: r.runStart != null && r.runEnd != null ? ([r.runStart, r.runEnd] as [number, number]) : undefined, raw: r.raw };
+            const probes = rows.map((r) => ({ r, p: probe(r) }));
             for (const ms of listMarkSets(cur.projectId)) {
               const fb = readFeedback(cur.projectId, ms.set);
-              const verdicts = ms.verdicts?.length ? ms.verdicts : DEFAULT_VERDICTS;
+              const sum: QuestionSetSummary = { set: ms.set, title: ms.title, ask: ms.ask, items: ms.marks.length, answered: 0, placed: 0 };
+              qSummary.push(sum);
               for (const m of ms.marks) {
-                const segs = mclocks.get(m.track);
+                if (isAnswered(fb[m.id])) sum.answered++;
+                const q = rowQuestion(ms, m, fb[m.id]);
+                if (m.finding) {
+                  const f = { ...m.finding, rule: m.finding.rule as RuleName };
+                  const hits = probes.filter((x) => x.p && sameFinding(f, x.p));
+                  const host = hits.find((x) => !x.r.resolved) ?? hits[0];
+                  if (host) {
+                    (host.r.questions ??= []).push(q);
+                    sum.placed++;
+                    continue;
+                  }
+                }
+                if (!isPointMark(m)) continue; // its finding is gone and it has no place of its own
+                const pm: PointMark = m;
+                const segs = mclocks.get(pm.track);
                 if (!segs) continue; // a mark on a track this project no longer has: nowhere to put it
-                const toComp = sm.forTrack(m.track).toComp;
+                const toComp = sm.forTrack(pm.track).toComp;
                 // a mark is in the comp if ANY of its start / middle / end plays there (a range
                 // can straddle a cut); the row spans whatever part does
-                const mEnd = m.end ?? m.start;
-                const pts = [m.start, asTrack((m.start + mEnd) / 2), mEnd]
+                const mEnd = pm.end ?? pm.start;
+                const pts = [pm.start, asTrack((pm.start + mEnd) / 2), mEnd]
                   .map((t) => trackToSeq(segs, t))
                   .filter((q): q is SeqT => q != null && toComp(q) != null);
                 if (!pts.length) continue;
@@ -2913,20 +2957,22 @@ async function main(): Promise<void> {
                 const q1 = pts[pts.length - 1];
                 const c0 = toComp(q0)!;
                 const c1 = toComp(q1);
+                sum.placed++;
                 markRows.push({
                   rule: `mark-${ms.set}`,
                   severity: "warn",
-                  message: `${m.text} (${m.track})${m.note ? ` — ${m.note}` : ""}`,
+                  message: `${m.text} (${pm.track})${m.finding ? " — its finding is gone" : ""}`,
                   compTime: c0,
                   compTimeEnd: c1 != null && c1 > c0 ? c1 : null,
                   scope: "comp",
                   srcStart: q0,
                   srcEnd: later(q1, q0),
                   spanClock: "seq",
-                  speaker: m.track,
+                  speaker: pm.track,
                   text: m.text,
                   tier: "check",
-                  mark: { set: ms.set, id: m.id, title: ms.title, verdicts: m.choices?.length ? m.choices : verdicts, verdict: fb[m.id]?.verdict, note: fb[m.id]?.note },
+                  mark: q,
+                  questions: [q],
                 });
               }
             }
@@ -2941,6 +2987,7 @@ async function main(): Promise<void> {
             count: rows.filter((r) => !r.resolved).length - ignoredCount,
             ignored: ignoredCount,
             issues: all,
+            ...(wantMarks ? { questions: qSummary } : {}),
           });
           // Kept only if nothing it read moved while it was built (the awaits above yield).
           const settled = lintRefs[0] === cur.project && lintRefs[1] === cur.rawDoc && cur.lintIssues === issues && lintStamp() === stampAtStart;
@@ -3117,7 +3164,7 @@ async function main(): Promise<void> {
           const clocks = sceneClocks(cur.project);
           const lanes = await ensureTrackEnergy(cur);
           const fb = set ? readFeedback(cur.projectId, set.set) : {};
-          const rows: MarkRow[] = (set?.marks ?? []).map((m) => {
+          const rows: MarkRow[] = (set?.marks ?? []).filter(isPointMark).map((m) => {
             const toComp = sm.forTrack(m.track).toComp;
             const end = m.end ?? m.start;
             const mSegs = clocks.get(m.track);
@@ -3144,8 +3191,23 @@ async function main(): Promise<void> {
           }
           const fb = readMarkFeedback(await readJsonBody(req));
           try {
-            const all = setFeedback(cur.projectId, fb.set, fb.id, { verdict: fb.verdict, note: fb.note });
+            const all = setFeedback(cur.projectId, fb.set, fb.id, { choices: fb.choices, verdict: fb.verdict, note: fb.note });
             sendJson("/marks/feedback", { ok: true, answered: Object.keys(all).length });
+          } catch (e) {
+            sendError(400, { ok: false, error: (e as Error).message });
+          }
+        } else if (url.pathname === "/marks/clear") {
+          // Clear a question set (local review state, never a doc write — not gated by
+          // --allow-write): set + answers move to archive/ beside it, and the rows they rode
+          // on look exactly as before. `descript questions clear` is the same call.
+          if (req.method !== "POST") {
+            res.writeHead(405);
+            res.end("POST only");
+            return;
+          }
+          const body = readMarkClear(await readJsonBody(req));
+          try {
+            sendJson("/marks/clear", { ok: true, archived: archiveSet(cur.projectId, body.set) });
           } catch (e) {
             sendError(400, { ok: false, error: (e as Error).message });
           }

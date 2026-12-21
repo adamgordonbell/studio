@@ -143,8 +143,10 @@ export interface CommandArgs {
   "goto": void;
   "problems.next": void;
   "problems.prev": void;
-  /** answer the ARMED review mark with its k-th offered verdict (1-based), then advance */
+  /** toggle the k-th choice (1-based) of the current row's question (lib/fst/marks.ts) */
   "problems.answerMark": number;
+  /** open the panel's question view on one set ("" = every set) — the `&q=` deep link */
+  "problems.showQuestions": string;
   // x / m triage: act on the ARMED filler finding (playback.audFinding)
   "problems.removeArmed": void;
   "problems.silenceArmed": void;

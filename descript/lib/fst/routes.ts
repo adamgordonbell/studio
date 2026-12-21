@@ -22,7 +22,7 @@ import type { PeakBin, BlendBin } from "../audio/buffer-math.js";
 import type { AbsorbOffer } from "./absorb.js";
 import type { SliverAction } from "./sliver-plan.js";
 import type { Tier } from "./tier.js";
-import type { MarkRow } from "./marks.js";
+import type { MarkRow, RowQuestion } from "./marks.js";
 import type { Turn, TurnSub } from "../lint/rules/tau-crosstalk.js";
 import type { SilenceKind } from "../audio/silence-plan.js";
 
@@ -115,6 +115,8 @@ interface RowCommon {
   spanClock?: "track" | "seq" | null;
   /** fix | check | info — stamped by the server from lib/fst/tier.ts (absent on resolved rows) */
   tier?: Tier;
+  /** questions asked about this row (lib/fst/marks.ts; only on /lint?marks=1) */
+  questions?: RowQuestion[];
 }
 
 /** A lint finding's row. Only a finding can be ignored, resolved or reverted, and only it
@@ -202,12 +204,24 @@ export interface FindingRow extends RowCommon {
   silenceKind?: SilenceKind;
 }
 
-/** A review mark (lib/fst/marks.ts) riding the panel as a row: a question, its answers and
- *  the one given. It has a place and nothing else of a finding's. */
+/** A question item with no finding row to sit on (lib/fst/marks.ts), riding the panel as a row
+ *  of its own at its track point. `mark` is that question (also in `questions`, which is what
+ *  the panel renders). It has a place and nothing else of a finding's. */
 export type PanelMarkRow = RowCommon & {
   rule: `mark-${string}`;
-  mark: { set: string; id: string; title: string; verdicts: string[]; verdict?: string; note?: string };
+  mark: RowQuestion;
 } & { [K in Exclude<keyof FindingRow, keyof RowCommon | "rule" | "mark">]?: undefined };
+
+/** One question set's tally for the panel's question chip. `placed` = items that have a row in
+ *  this comp (the rest are not in it, or their finding is gone and they have no track point). */
+export interface QuestionSetSummary {
+  set: string;
+  title: string;
+  ask?: string;
+  items: number;
+  answered: number;
+  placed: number;
+}
 
 /** A row of the problems panel. `row.mark` tells the two apart. */
 export type LintRow = FindingRow | PanelMarkRow;
@@ -218,6 +232,8 @@ export interface LintResponse {
   count: number;
   ignored: number;
   issues: LintRow[];
+  /** question sets (only on ?marks=1) */
+  questions?: QuestionSetSummary[];
 }
 
 // ── /history ──────────────────────────────────────────────────
@@ -444,8 +460,14 @@ export interface IgnoreBody {
 export interface MarkFeedbackBody {
   set: string;
   id: string;
+  /** the whole answer (checkboxes); a lone `verdict` is the one-choice form */
+  choices?: string[];
   verdict?: string;
   note?: string;
+}
+
+export interface MarkClearBody {
+  set: string;
 }
 
 // ── offline test hooks ────────────────────────────────────────
@@ -498,6 +520,8 @@ export interface Routes {
     response: { project: string; comp: string; set: string | null; rows: MarkRow[] };
   };
   "/marks/feedback": { method: "POST"; body: MarkFeedbackBody; response: { ok: true; answered: number } };
+  /** clear a question set: it and its answers move to archive/ (local state, not a doc write) */
+  "/marks/clear": { method: "POST"; body: MarkClearBody; response: { ok: true; archived: string[] } };
   "/vocab": { method: "GET"; response: { kinds: { kind: string; hasText: boolean }[] } };
   "/labels": {
     method: "GET";
@@ -526,6 +550,8 @@ export interface Routes {
   "/redo": Write<EditCommon>;
   "/test/reset": { method: "POST"; response: { ok: true; seq: number; ms: number } };
   "/test/inject": { method: "POST"; body: InjectBody; response: { ok: true } };
+  /** write a question set into the offline server's state dir (test hook) */
+  "/test/questions": { method: "POST"; response: { ok: true } };
 }
 
 /** Routes whose reply is not JSON. Listed so their query names are part of the contract;

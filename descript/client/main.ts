@@ -792,6 +792,12 @@ const KEYMAP: KeyBinding[] = [
     run:e=>exec(e.shiftKey?"problems.prev":"problems.next") },
   { key:"n / p", hint:"next / prev finding (also F8 / ⇧F8)", match:e=>e.key==="n"||e.key==="p", guard:e=>!inTag(e,"INPUT","SELECT"),
     run:e=>exec(e.key==="n"?"problems.next":"problems.prev") },
+  // 1..9: toggle that choice of the current row's QUESTION (lib/fst/marks.ts) — the armed
+  // finding, else the panel cursor. Before the solo keys, so a row that carries a question
+  // answers it rather than soloing; inert on every row without one.
+  { key:"1-9", hint:"tick that answer on the current row's question", when:()=>problems.hasQuestion(),
+    match:e=>/^[1-9]$/.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&problems.hasQuestion(), guard:e=>!inTag(e,"INPUT","SELECT"),
+    run:e=>exec("problems.answerMark",Number(e.key)) },
   // L: toggle audition loop (only meaningful with an armed range — no match otherwise, so
   // other L uses stay possible later).
   // 1 / 2: the armed finding's stretch from ONE source track alone (what that mic heard), to
@@ -808,11 +814,6 @@ const KEYMAP: KeyBinding[] = [
   // finding (the next Space listens); UN-ignoring (the row was already ignored) stays put.
   { key:"i", hint:"ignore armed finding + next", when:()=>!!PB.audFinding&&!PB.audFinding.mark, match:e=>(e.key==="i"||e.key==="I")&&!!PB.audFinding&&!PB.audFinding.mark, guard:e=>!inTag(e,"INPUT","SELECT"),
     run:()=>{ const row=PB.audFinding; if(!row||row.mark) return; const on=!row.ignored; exec("edit.ignore",{i:row,on}); if(on) exec("problems.next"); } },
-  // 1..9: answer the armed REVIEW MARK with that numbered verdict and advance (lib/fst/marks.ts).
-  // Same audFinding gate as `i`; inert on every row that is not a mark.
-  { key:"1-9", hint:"answer the armed review mark + next", when:()=>!!(PB.audFinding&&PB.audFinding.mark),
-    match:e=>/^[1-9]$/.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!(PB.audFinding&&PB.audFinding.mark), guard:e=>!inTag(e,"INPUT","SELECT"),
-    run:e=>exec("problems.answerMark",Number(e.key)) },
   // x / m: act on the ARMED filler (same audFinding gate as `i`; the commands no-op on
   // non-filler rows). x = Remove (comp shortens by the word + tail); m = silence the word
   // in place on the speaker's track — the pause stays, comp length unchanged. `s` is
@@ -957,8 +958,10 @@ window.__srcFocusAt=function(t,px){ PB.srcFocus=true; A("#src").classList.add("f
 // running viewer. Comp validity reads the LIVE dropdown (pick.options, refilled by fillComps
 // on every project switch) — the boot COMPS constant goes stale after a /load.
 function applyHash(){ const h=new URLSearchParams(location.hash.replace(/^#/,""));
-  const hp=h.get("project"), hc=h.get("comp"), ht=parseFloat(h.get("t")||"");
-  const go=()=>{ if(isNaN(ht)) return;
+  const hp=h.get("project"), hc=h.get("comp"), ht=parseFloat(h.get("t")||""), hq=h.get("q");
+  // &q=<set>: open the problems panel on that question set (once its /lint has landed)
+  const showQ=()=>{ if(hq==null) return; let n=0; const tryQ=()=>{ if(store.state.problems.questionSets.length||++n>40){ exec("problems.showQuestions",hq); return; } setTimeout(tryQ,250); }; tryQ(); };
+  const go=()=>{ showQ(); if(isNaN(ht)) return;
     exec("aud.disarm");   // a deep-link retarget is a manual seek — a stale armed range must not survive it
     for(let i=0;i<V.segs.length;i++){ const s=V.segs[i];
       if(s.outStart!==undefined&&s.outEnd!==undefined&&ht>=s.outStart&&ht<s.outEnd){ V.sel=i; break; } }

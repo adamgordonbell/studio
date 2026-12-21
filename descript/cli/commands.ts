@@ -99,6 +99,7 @@ export const COMMANDS: Command[] = [
   { name: "tile", group: "Labeling & view", file: "python/tile.py", summary: "Anchor-correct a transcript + add silence/noise ranges (energy+VAD tiler)" },
   { name: "view", group: "Labeling & view", file: "cli/view-waveform.ts", summary: "Interactive waveform viewer with continuer regions" },
   { name: "fst", aliases: ["fst-ts"], group: "Labeling & view", file: "cli/fst-serve.ts", summary: "Folded Source Timeline cutting UI for a live composition (served from lib/fst)" },
+  { name: "questions", group: "Labeling & view", file: "cli/questions.ts", summary: "Ask the owner checkbox questions on Problems-panel rows / track points in FST, read the answers back, clear a set (local state only)" },
   { name: "reset-fixture", group: "Labeling & view", file: "cli/reset-fixture.ts", summary: "Restore the FST UI-edit Playwright fixture to its canonical snapshot" },
 
   // Motion

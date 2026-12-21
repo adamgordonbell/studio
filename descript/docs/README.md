@@ -53,6 +53,7 @@ Every `.md` in this directory is listed below (`ls docs/` is the check). Add a r
 | [logical-segments.md](logical-segments.md) | Coarse thought-group `logicalSegments` (the optional LLM `--segments` pass) |
 | [descript-errors.md](descript-errors.md) | Reading Descript's errors: get the real exception from dev tools |
 | [fst-triage-design.md](fst-triage-design.md) | Problems panel: To do / Done / History, the Fix · Check · Info tiers, and which rule goes in which tier |
+| [questions.md](questions.md) | Questions on Problems rows: an agent asks (checkbox chips on a finding's row or a track point), the owner answers in FST, the agent reads `<set>.feedback.json` back |
 | [crosstalk-turns.md](crosstalk-turns.md) | Crosstalk vs continuer rows by turn shape; the spread batch's direction rule, guards and limits |
 | [spread-crosstalk-test.md](spread-crosstalk-test.md) | Fresh-project test recipe for from-scratch features (`spread-crosstalk`) |
 | [fst-offline-plan.md](fst-offline-plan.md) | FST offline mode: `--offline`, `--state-dir`, the `/test/*` hooks, the browser suites (the plan as built) |

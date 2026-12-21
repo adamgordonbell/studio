@@ -30,6 +30,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { compositionScope, docSequences, twinGroups } from "../lib/sequence-twins.js";
 import { serializeDoc } from "../lib/hash-doc.js";
 import { codeStamp, lintCacheKey, readLintCache, writeLintCache } from "../lib/fst/lint-cache.js";
+import { ReplyCache, fileStamp, dirStamp, gzipOf, gzipOnly, type Body } from "../lib/fst/reply-cache.js";
 import { draftManifestFiles } from "../lib/build/draft-registry.js";
 import { isStaleBaseError } from "../lib/transport/projects.js";
 import { parseProjectId } from "../lib/transport/transport.js";
@@ -74,7 +75,7 @@ import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, t
 import { computeRemoveFillerEdits, type FillerPool, type RemoveFillersStats } from "../lib/remove-fillers-edits.js";
 import { computeSpreadEdits, findSpreadSpacers, spreadSeqPos, type SpreadStats, type SpreadRecord } from "../lib/spread-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import { readIgnores, addIgnore, removeIgnore } from "../lib/fst/ignores.js";
+import { readIgnores, addIgnore, removeIgnore, ignoresDir } from "../lib/fst/ignores.js";
 import { stampRaw, stampSeq, stamped, recordedSeqSpan, rawForFinding, sameFinding, durableSpans, rawEntries, type RawSpans, type FindingId } from "../lib/fst/finding-id.js";
 import { asTrackRefId, type TrackName, type TrackRefId } from "../lib/id-types.js";
 import { spanClockOfRule } from "../lib/lint/finding-span.js";
@@ -96,6 +97,7 @@ import {
   type ReversalKind,
   type ResolvedEntry,
   type ActionEntry,
+  resolvedDir,
 } from "../lib/fst/resolved.js";
 import {
   computeAppliedLanes,
@@ -122,7 +124,7 @@ import { pickCompByName, cname } from "../lib/pick-comp.js";
 import { asComp, asRef, asSeq, asTrack, later, type CompT, type RefT, type SeqT, type TrackT } from "../lib/clock-types.js";
 import { sceneClocks, trackToSeq, rawSpanToComp } from "../lib/audio/track-clock.js";
 import { seqMappers } from "../lib/fst/seq-mappers.js";
-import { listMarkSets, readMarkSet, readFeedback, setFeedback, markLabels, markKind, renderMarksHtml, DEFAULT_VERDICTS, type MarkRow } from "../lib/fst/marks.js";
+import { listMarkSets, marksDir, readMarkSet, readFeedback, setFeedback, markLabels, markKind, renderMarksHtml, DEFAULT_VERDICTS, type MarkRow } from "../lib/fst/marks.js";
 import type { MergeWarning } from "../lib/transport/history.js";
 import { readMergeAcks, addMergeAcks } from "../lib/fst/merge-acks.js";
 import type { ResolvedComposition, ResolvedProject, SequenceScope } from "../lib/types.js";
@@ -406,6 +408,9 @@ interface Loaded {
   // the project only changes when seq moves, so memoise per head. Display-only: the
   // /edit/revert apply still recomputes authoritatively against the settled head.
   revertCache: { seq: number; plans: Map<string, RevertPlan> };
+  /** The `/doc` and `/lint` bodies last built for this project, keyed by what they read
+   *  (lib/fst/reply-cache.ts). Holds the latest body per comp/variant only. */
+  replies: ReplyCache;
   // Decoded audio energy — depends only on the source files, NOT the edit. Cached here
   // so a /reload (re-fetch the edited doc) can re-run lint without re-decoding audio.
   energy: EnergyMap | null;
@@ -592,6 +597,7 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
     refName,
     lintIssues: null,
     revertCache: { seq: -1, plans: new Map() },
+    replies: new ReplyCache(),
     energy: null,
     trackEnergy: null,
     energyInflight: null,
@@ -1369,6 +1375,7 @@ function advanceHead(L: Loaded, target: DescriptDocument): void {
   L.seq++; // monotonic head identifier for the sync plane (see Loaded.seq)
   projectSeqHighWater.set(L.projectId, L.seq); // so a later reload/load seeds past it, never rewinds
   L.headHash = null; // invalidate the cached head hash — recomputed lazily by headHash()
+  L.replies.clear(); // bodies built from the old head (their keys would miss anyway): don't keep it alive
   L.rawDoc = target;
   L.project = resolveProject(target, L.scope ? { scope: L.scope } : undefined); // within the open twin (Loaded.twins)
 }
@@ -2170,6 +2177,15 @@ async function main(): Promise<void> {
         res.end(buf);
       }
     };
+    /** A memoised JSON reply (lib/fst/reply-cache.ts): the same bytes `send` would write for
+     *  `body.json`, its gzip made once and kept with it. */
+    const acceptsGzip = (): boolean => /\bgzip\b/.test(req.headers["accept-encoding"] ?? "");
+    const sendBody = (body: Body): void => {
+      if (acceptsGzip() && Buffer.byteLength(body.json) > 1024) {
+        res.writeHead(200, { "Content-Type": "application/json", "Content-Encoding": "gzip" });
+        res.end(gzipOf(body));
+      } else send("application/json", body.json);
+    };
     // A route's JSON reply, built against its contract (lib/fst/routes.ts).
     const sendJson = <P extends RoutePath>(_path: P, payload: RouteResponse<P>): void =>
       send("application/json", JSON.stringify(payload));
@@ -2451,7 +2467,17 @@ async function main(): Promise<void> {
           // the stringify + gzip of a 15 MB doc is most of what a new tab waits on.
           const hash = headHash(cur);
           const current = query("/doc", "have") === hash;
-          sendJson("/doc", { seq: cur.seq, hash, ...(current ? {} : { doc: cur.rawDoc }), projectId: cur.projectId, ...(cur.scope ? { scope: cur.scope } : {}), ...(cur.scopeProblem ? { scopeProblem: cur.scopeProblem } : {}), ...(cur.twins ? { notices: bannerNotices(cur), returnGate: cur.returnGate ?? null } : {}) });
+          const docReply = (withDoc: boolean): RouteResponse<"/doc"> => ({ seq: cur.seq, hash, ...(withDoc ? { doc: cur.rawDoc } : {}), projectId: cur.projectId, ...(cur.scope ? { scope: cur.scope } : {}), ...(cur.scopeProblem ? { scopeProblem: cur.scopeProblem } : {}), ...(cur.twins ? { notices: bannerNotices(cur), returnGate: cur.returnGate ?? null } : {}) });
+          if (current || !acceptsGzip()) sendJson("/doc", docReply(!current));
+          else {
+            // The whole head is the same bytes for every tab until the head moves: its gzip is
+            // memoised per head doc (identity) and the rest of the reply (its JSON without the
+            // doc), so a new tab or reload skips the ~0.8 s stringify + gzip.
+            const rest = JSON.stringify(docReply(false));
+            const body = cur.replies.get("doc", [cur.rawDoc], rest) ?? cur.replies.set("doc", [cur.rawDoc], rest, gzipOnly(JSON.stringify(docReply(true))));
+            res.writeHead(200, { "Content-Type": "application/json", "Content-Encoding": "gzip" });
+            res.end(body.gz);
+          }
         } else if (url.pathname === "/events") {
           // SSE sync channel. Must NOT go through send() (which ends the response) — this
           // socket stays open. EventSource auto-reconnects; hello re-baselines on connect.
@@ -2501,6 +2527,27 @@ async function main(): Promise<void> {
           const tauStart = new Map<string, number>();
           for (const s of segments) if (s.type === "kept") tauStart.set(s.tauId, s.outStart);
           const issues = await ensureLint(cur);
+          // The reply is a pure function of the head, its lint, this query and the files read
+          // below (ignores, the action log, labels for the sliver offers, mark sets): rebuilt
+          // only when one of them changed (lib/fst/reply-cache.ts).
+          const wantMarks = query("/lint", "marks") === "1";
+          const lintRefs = [cur.project, cur.rawDoc, issues];
+          const lintStamp = (): string =>
+            [
+              compName,
+              wantMarks ? "marks" : "",
+              fileStamp(path.join(ignoresDir(), `${cur.projectId}.json`)),
+              fileStamp(path.join(resolvedDir(), `${cur.projectId}.json`)),
+              dirStamp(labelsDirOf(cur.projectId)),
+              wantMarks ? dirStamp(marksDir(cur.projectId)) : "",
+            ].join("|");
+          const stampAtStart = lintStamp();
+          const lintSlot = `lint|${compName}|${wantMarks}`;
+          const cachedLint = cur.replies.get(lintSlot, lintRefs, stampAtStart);
+          if (cachedLint) {
+            sendBody(cachedLint);
+            return;
+          }
           // Sequence-clock → comp-time mappers, shared by the global-row jump targets
           // (track-sync, alignment-suspect-gap — spans in sequence time, not tied to a
           // comp tau) and the resolved-log rows below. `seqToComp` is exact (null when
@@ -2780,7 +2827,7 @@ async function main(): Promise<void> {
           // reviewer walks them with the same click / n / p / audition as any finding. Only
           // marks that play in this comp get a row (the rest are on /marks).
           // Only on ?marks=1 (the viewer asks; scripts reading /lint for findings never see them).
-          if (query("/lint", "marks") === "1") {
+          if (wantMarks) {
             const mclocks = sceneClocks(cur.project);
             for (const ms of listMarkSets(cur.projectId)) {
               const fb = readFeedback(cur.projectId, ms.set);
@@ -2823,15 +2870,15 @@ async function main(): Promise<void> {
           const all: LintRow[] = [...rows, ...markRows];
           const rank = (r: LintRow) => (r.scope === "global" ? 1 : 0);
           all.sort((a, b) => rank(a) - rank(b) || (a.compTime ?? 1e9) - (b.compTime ?? 1e9));
-          send(
-            "application/json",
-            JSON.stringify({
-              comp: compName,
-              count: rows.filter((r) => !r.resolved).length - ignoredCount,
-              ignored: ignoredCount,
-              issues: all,
-            }),
-          );
+          const lintJson = JSON.stringify({
+            comp: compName,
+            count: rows.filter((r) => !r.resolved).length - ignoredCount,
+            ignored: ignoredCount,
+            issues: all,
+          });
+          // Kept only if nothing it read moved while it was built (the awaits above yield).
+          const settled = lintRefs[0] === cur.project && lintRefs[1] === cur.rawDoc && cur.lintIssues === issues && lintStamp() === stampAtStart;
+          sendBody(settled ? cur.replies.set(lintSlot, lintRefs, stampAtStart, lintJson) : { json: lintJson });
         } else if (url.pathname === "/history") {
           // The History view (edit-history slice 2): ALL action-log entries (lint-driven
           // and manual) + ignore-store rows, newest first, provenance per row. A pure

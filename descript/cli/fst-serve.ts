@@ -2614,6 +2614,16 @@ async function main(): Promise<void> {
             });
           }
           for (const r of rows) r.tier = findingTier(r);
+          // tau-cut-sound is the general "this cut slices a sound" check; tau-energy-cut is the
+          // older one it grew out of. Where both report the same clip edge, the older row is
+          // dropped unless it carries an action the new one does not have yet (mute the bleed,
+          // close the seam, its own spread or move), or is already a resolved row in the log.
+          const cutSoundAt = rows.filter((r) => r.rule === "tau-cut-sound" && r.tauId);
+          for (let k = rows.length - 1; k >= 0; k--) {
+            const r = rows[k];
+            if (r.rule !== "tau-energy-cut" || r.resolved || r.redact || r.seamGap != null || r.bleedSpread || r.moveEdge) continue;
+            if (cutSoundAt.some((c) => c.tauId === r.tauId && Math.abs((c.compTime ?? -9) - (r.compTime ?? 9)) < 0.5)) rows.splice(k, 1);
+          }
           // Mark findings the editor dismissed (persisted per project in .fst-ignores/).
           // Marked, not dropped — the panel hides them behind an "ignored" chip so they
           // stay reviewable/un-ignorable in the UI.

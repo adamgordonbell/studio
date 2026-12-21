@@ -50,10 +50,9 @@ function baseTier(i: TierInput): Tier {
     case "comp-draft-missing": // words the draft keeps are not played
       return "fix";
     case "tau-cut-sound":
-      // Check, even with a ready edge move, spread or mute on the row: the owner listens to these
-      // before taking the fix (2026-12-21). Two words spoken with no gap have no better cut
-      // nearby (info).
-      return i.category === "own-touching" ? "info" : "check";
+      // Every cut through a sound is Fix (the owner's call, 2026-12-21): a sliced sound is
+      // audible, with or without a ready move, spread or mute on the row.
+      return "fix";
     case "tau-continuer":   // a backchannel under the talker
     case "tau-filler":
     case "tau-suspect-seam":

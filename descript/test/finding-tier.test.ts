@@ -11,13 +11,14 @@ describe("findingTier", () => {
     expect(findingTier({ rule: "tau-filler", category: "near", conf: "high" })).toBe("check");
     expect(findingTier({ rule: "tau-filler", category: "near", conf: "rescued" })).toBe("check");
     expect(findingTier({ rule: "tau-continuer" })).toBe("check");
-    expect(findingTier({ rule: "tau-cut-sound", category: "own-off-tile", cutDb: -10 })).toBe("check");
-    // listened to before the fix is taken, whatever the row offers
-    expect(findingTier({ rule: "tau-cut-sound", category: "other-word", redact: true })).toBe("check");
-    expect(findingTier({ rule: "tau-cut-sound", category: "other-noise", spreadOut: {} })).toBe("check");
-    expect(findingTier({ rule: "tau-cut-sound", category: "own-off-tile", moveEdge: {} })).toBe("check");
-    expect(findingTier({ rule: "tau-cut-sound", category: "own-touching" })).toBe("info");
     expect(findingTier({ rule: "tau-energy-cut" })).toBe("check"); // retired: only a stored row carries it
+  });
+  it("puts every cut through a sound in fix, whatever the row offers", () => {
+    expect(findingTier({ rule: "tau-cut-sound", category: "own-off-tile", cutDb: -10 })).toBe("fix");
+    expect(findingTier({ rule: "tau-cut-sound", category: "other-word", redact: true })).toBe("fix");
+    expect(findingTier({ rule: "tau-cut-sound", category: "other-noise", spreadOut: {} })).toBe("fix");
+    expect(findingTier({ rule: "tau-cut-sound", category: "own-off-tile", moveEdge: {} })).toBe("fix");
+    expect(findingTier({ rule: "tau-cut-sound", category: "own-touching" })).toBe("fix");
   });
   it("low confidence drops one tier", () => {
     expect(findingTier({ rule: "tau-filler", category: "near", conf: "low" })).toBe("info");

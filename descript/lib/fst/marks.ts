@@ -33,6 +33,9 @@ export interface Mark {
   note?: string;
   /** free grouping key for the list (e.g. "other speaker talking") */
   group?: string;
+  /** this mark's own answer buttons, in place of the set's `verdicts` (a mark whose options
+   *  differ from its neighbours': "keep “Yeah”", "drop “and,”", "accept") */
+  choices?: string[];
 }
 
 export interface MarkSet {
@@ -156,7 +159,7 @@ export function renderMarksHtml(o: {
           ? `<span class="dim">not in ${esc(o.comp)}</span>`
           : `<a class="jump" target="fstmain" href="./#project=${encodeURIComponent(o.projectId)}&comp=${encodeURIComponent(o.comp)}&t=${r.compT.toFixed(3)}">${clock(r.compT)}</a>${r.inComp ? "" : ` <span class="dim" title="the mark is in cut material; this is the nearest kept spot">≈ cut</span>`}`;
       const fb = r.feedback;
-      const btns = verdicts
+      const btns = (r.choices?.length ? r.choices : verdicts)
         .map((v, k) => `<button class="v${fb?.verdict === v ? " on" : ""}" data-v="${esc(v)}" title="key ${k + 1}">${k + 1} ${esc(v)}</button>`)
         .join("");
       return `${head}<tr class="row" data-i="${i}" data-id="${esc(r.id)}" data-lane="${r.lane}" data-s="${r.start}" data-e="${r.end ?? r.start}">

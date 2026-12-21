@@ -2926,7 +2926,7 @@ async function main(): Promise<void> {
                   speaker: m.track,
                   text: m.text,
                   tier: "check",
-                  mark: { set: ms.set, id: m.id, title: ms.title, verdicts, verdict: fb[m.id]?.verdict, note: fb[m.id]?.note },
+                  mark: { set: ms.set, id: m.id, title: ms.title, verdicts: m.choices?.length ? m.choices : verdicts, verdict: fb[m.id]?.verdict, note: fb[m.id]?.note },
                 });
               }
             }

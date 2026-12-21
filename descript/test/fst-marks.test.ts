@@ -81,4 +81,18 @@ describe("review marks", () => {
     expect(html).toContain("not in draft1");
     expect(html).toMatch(/class="v on" data-v="no"/);
   });
+  it("gives a mark its own answer buttons when it carries choices", () => {
+    const set = readMarkSet(P, "demo")!;
+    const own = { ...set.marks[0], choices: ["keep “Yeah”", "accept"] };
+    const html = renderMarksHtml({
+      projectId: P, projectName: "Ep", comp: "draft1", sets: [set], set,
+      rows: [
+        { ...own, compT: 1, inComp: true, lane: 1 },
+        { ...set.marks[1], compT: 2, inComp: true, lane: 0 },
+      ],
+    });
+    expect(html).toContain('data-v="keep “Yeah”"');
+    expect(html).toContain('data-v="accept"');
+    expect(html).toContain('data-v="yes"'); // the other mark keeps the set's verdicts
+  });
 });

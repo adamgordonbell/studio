@@ -202,9 +202,10 @@ describe("lint reuse", () => {
       expect(after.rules + after.comps).toBe(0);
       // other audio for a track: a new envelope
       const louder = tracks.map((t, i) => (i === 0 ? { ...t, rms: t.rms.map((x) => x * 2) } : t));
-      runLint(project.doc, liveRules, { ...supplied, tracks: louder }, { reuse });
-      const again = runLint(project.doc, liveRules, supplied, { reuse }).reuse!;
-      expect(again.rules + again.comps).toBe(0);
+      const other = runLint(project.doc, liveRules, { ...supplied, tracks: louder }, { reuse }).reuse!;
+      expect(other.rules + other.comps).toBe(0);
+      // back to the first audio: inputs a recent relint saw, so its findings are kept again
+      expect(runLint(project.doc, liveRules, supplied, { reuse }).reuse?.rerunComps).toBe(0);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

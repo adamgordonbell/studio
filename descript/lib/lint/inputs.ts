@@ -26,7 +26,7 @@
  * it has — take `inp`, not a destructured `{ project }`, in such a rule.
  */
 
-import type { DescriptDocument, ResolvedProject, SequenceScope } from "../types.js";
+import type { Composition, DescriptDocument, ResolvedProject, SequenceScope } from "../types.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
 import type { TrackEnergy } from "../audio/resolve-energy.js";
 import type { TrackName } from "../id-types.js";
@@ -104,11 +104,25 @@ export interface LintSources {
 }
 
 /** A rule's view: the document, the layers it `needs`, and the layers it `wants` (those may
- *  be absent, so they are optional). */
-export type LintInputs<L extends LayerName = never, O extends LayerName = never> = { readonly doc: DescriptDocument } & Readonly<
+ *  be absent, so they are optional). `stage`, when present, is how a rule keeps an expensive
+ *  part of its work that reads no composition across relints (see `staged`). */
+export type LintInputs<L extends LayerName = never, O extends LayerName = never> = { readonly doc: DescriptDocument; readonly stage?: Stage } & Readonly<
   Pick<LintLayers, L>
 > &
   Readonly<Partial<Pick<LintLayers, O>>>;
+
+/** Compute-or-reuse a value keyed by `key` and by the run's sequences and sources (lint/reuse.ts). */
+export type Stage = <T>(key: string, compute: () => T) => T;
+
+/**
+ * The part of a rule's work that reads NO composition — only the sequences, tracks, labels and
+ * other sources — computed once and reused by later relints while none of that changes (a
+ * relint that reuses, lint/reuse.ts; otherwise just `compute()`). The value is shared, never
+ * copied: the rule must not change it. `key` names the stage, unique across rules.
+ */
+export function staged<T>(inp: { readonly stage?: Stage }, key: string, compute: () => T): T {
+  return inp.stage ? inp.stage(key, compute) : compute();
+}
 
 /** Every layer. What the builder returns; a rule sees the part of it it declared. */
 export type AllInputs = LintInputs<LayerName>;
@@ -216,10 +230,15 @@ export const readsTracks = (rule: Rule): boolean => layersOf(rule).some((l) => l
  * each speaker's supplied energy carries that twin's track words. A finding two scopes both make
  * (a composition that plays no twin) is kept once.
  */
-export function lintPlan(src: LintSources): { inp: AllInputs; check<N extends RuleName>(rule: Rule<N>): { issues: Issue<N>[] } | { missing: LayerName[] } } {
+export function lintPlan(src: LintSources): {
+  inp: AllInputs;
+  /** true when the track-level rules are checked once per twin (not with `inp`) */
+  split: boolean;
+  check<N extends RuleName>(rule: Rule<N>): { issues: Issue<N>[] } | { missing: LayerName[] };
+} {
   const inp = lintInputs(src);
   const groups = src.scope ? [] : twinGroups(src.doc);
-  if (groups.length === 0) return { inp, check: (rule) => checkWith(rule, src, inp) };
+  if (groups.length === 0) return { inp, split: false, check: (rule) => checkWith(rule, src, inp) };
   const n = Math.max(...groups.map((g) => g.length));
   let per: { src: LintSources; inp: AllInputs }[] | undefined;
   const scoped = () =>
@@ -240,6 +259,7 @@ export function lintPlan(src: LintSources): { inp: AllInputs; check<N extends Ru
     }));
   return {
     inp,
+    split: true,
     check<N extends RuleName>(rule: Rule<N>) {
       if (!readsTracks(rule)) return checkWith(rule, src, inp);
       const issues: Issue<N>[] = [];
@@ -257,6 +277,44 @@ export function lintPlan(src: LintSources): { inp: AllInputs; check<N extends Ru
       return { issues };
     },
   };
+}
+
+/** The inputs as they would be for the document holding only `comp` (one of `inp.doc`'s
+ *  compositions): every other layer is shared with `inp`, the project is `inp.project` with just
+ *  that composition. What a `docReads: "per-composition"` rule is checked against (lint/reuse.ts). */
+export function compositionView(inp: AllInputs, comp: Composition): AllInputs {
+  const doc: DescriptDocument = { ...inp.doc, compositions: [comp] };
+  let project: ResolvedProject | undefined;
+  const view: AllInputs = {
+    doc,
+    get project() {
+      return (project ??= projectWithOnly(inp.project, comp, doc));
+    },
+    get clocks() {
+      return inp.clocks;
+    },
+    tracks: inp.tracks,
+    mix: inp.mix,
+    labels: inp.labels,
+    drafts: inp.drafts,
+    transcripts: inp.transcripts,
+    // the base is the same with one composition as with all of them: the same stages
+    ...(inp.stage ? { stage: inp.stage } : {}),
+  };
+  return view;
+}
+
+/** `p` with only `comp` among its compositions and `doc` as its document. Every other field reads
+ *  through to `p` (its lazily computed ones stay lazy). */
+function projectWithOnly(p: ResolvedProject, comp: Composition, doc: DescriptDocument): ResolvedProject {
+  const out = {} as ResolvedProject;
+  for (const k of Object.keys(p) as (keyof ResolvedProject)[]) {
+    if (k === "compositions" || k === "doc") continue;
+    Object.defineProperty(out, k, { enumerable: true, get: () => p[k] });
+  }
+  out.compositions = p.compositions.filter((rc) => rc.composition === comp);
+  out.doc = doc;
+  return out;
 }
 
 /** Run ONE rule on a document, building its inputs from what is supplied. A rule whose needs

@@ -45,6 +45,7 @@
  */
 
 import { defineRule, type Issue } from "../types.js";
+import { staged } from "../inputs.js";
 import type { AlignmentWord, MediaRef, ResolvedTrack, Tau, FormattedWord } from "../../types.js";
 import type { Edit } from "../../store/types.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
@@ -159,60 +160,66 @@ interface SceneShape {
   timeline?: { superTau?: { taus?: { id?: string; text?: { string?: string }; audioSegment?: { mediaRefId?: string; offset: number; duration: number }; isScriptClip?: boolean; isBlocked?: boolean }[] } };
 }
 
+/** Drift rows for the scenes of the given layers, in order. */
+function driftRows(refMap: Map<string, MediaRef>, scenesByLayer: { layer: string; scenes: SceneShape[] }[]): Issue<"tau-text-drift">[] {
+  const issues: Issue<"tau-text-drift">[] = [];
+  for (const { layer, scenes } of scenesByLayer) {
+    for (const scene of scenes) {
+      const taus = scene.timeline?.superTau?.taus ?? [];
+      const sceneLabel = scene.name || scene.id?.substring(0, 8) || "?";
+
+      for (const tau of taus) {
+        if (tau.isScriptClip || tau.isBlocked) continue;
+        const seg = tau.audioSegment;
+        if (!seg?.mediaRefId) continue;
+        const ref = refMap.get(seg.mediaRefId);
+        const alignment = ref?.voiceover?.metadata?.alignment;
+        if (!alignment || alignment.length === 0) continue;
+
+        const slice = sliceRawAlignment(alignment, seg.offset, seg.duration);
+        const alignWords = slice.map((aw) => driftNormalize(aw.word)).filter(Boolean);
+        const tauWords = tokenizeNormalized(tau.text?.string ?? "");
+
+        if (alignWords.length === 0 && tauWords.length === 0) continue;
+        if (tauWords.length === alignWords.length && tauWords.every((w, i) => w === alignWords[i])) continue;
+
+        const tauPreview = tauWords.slice(0, 5).join(" ") + (tauWords.length > 5 ? "…" : "");
+        const alignPreview = alignWords.slice(0, 5).join(" ") + (alignWords.length > 5 ? "…" : "");
+        const blank = layer === "sequenceScene" && tauWords.length === 0;
+        const missing = !blank && (layer === "sequenceScene" || layer === "transcript") && tauWords.length < alignWords.length && isSubsequence(tauWords, alignWords);
+        const data: TauTextDriftPayload = { layer, sceneId: scene.id, tauId: tau.id, mediaRefId: seg.mediaRefId, offset: seg.offset, duration: seg.duration, ...(blank ? { blank } : {}), ...(missing ? { missing } : {}) };
+        issues.push({
+          rule: "tau-text-drift",
+          severity: "error",
+          message: `${layer} "${sceneLabel}" tau ${tau.id?.substring(0, 8) ?? "?"} @ ${fmtTime(seg.offset)}: text[${tauWords.length}] "${tauPreview}" vs align[${alignWords.length}] "${alignPreview}"${blank ? " (blank clip over words — fixable)" : missing ? ` (${alignWords.length - tauWords.length} word(s) missing — fixable)` : ""}`,
+          location: `${layer}/${sceneLabel}`,
+          fixable: blank || missing,
+          data,
+        });
+      }
+    }
+  }
+  return issues;
+}
+
 export const tauTextDriftRule = defineRule({
   name: "tau-text-drift",
   description: "Tau text doesn't pair with the raw alignment slice (50% occupancy) — Descript would show drift squiggles. Deterministic mirror of lJ.",
   class: "assertion",
 
-  check({ doc }) {
-    const issues: Issue<"tau-text-drift">[] = [];
+  check(inp) {
+    const { doc } = inp;
     const refMap = new Map<string, MediaRef>();
     for (const r of doc.mediaLibrary?.mediaRefs ?? []) refMap.set(r.id, r);
-
-    const scenesByLayer: { layer: string; scenes: SceneShape[] }[] = [
-      { layer: "transcript", scenes: (doc.transcripts ?? []) as SceneShape[] },
-      { layer: "sequenceScene", scenes: (doc.sequenceScenes ?? []) as SceneShape[] },
-      { layer: "composition", scenes: (doc.compositions ?? []) as SceneShape[] },
-    ];
-
-    for (const { layer, scenes } of scenesByLayer) {
-      for (const scene of scenes) {
-        const taus = scene.timeline?.superTau?.taus ?? [];
-        const sceneLabel = scene.name || scene.id?.substring(0, 8) || "?";
-
-        for (const tau of taus) {
-          if (tau.isScriptClip || tau.isBlocked) continue;
-          const seg = tau.audioSegment;
-          if (!seg?.mediaRefId) continue;
-          const ref = refMap.get(seg.mediaRefId);
-          const alignment = ref?.voiceover?.metadata?.alignment;
-          if (!alignment || alignment.length === 0) continue;
-
-          const slice = sliceRawAlignment(alignment, seg.offset, seg.duration);
-          const alignWords = slice.map((aw) => driftNormalize(aw.word)).filter(Boolean);
-          const tauWords = tokenizeNormalized(tau.text?.string ?? "");
-
-          if (alignWords.length === 0 && tauWords.length === 0) continue;
-          if (tauWords.length === alignWords.length && tauWords.every((w, i) => w === alignWords[i])) continue;
-
-          const tauPreview = tauWords.slice(0, 5).join(" ") + (tauWords.length > 5 ? "…" : "");
-          const alignPreview = alignWords.slice(0, 5).join(" ") + (alignWords.length > 5 ? "…" : "");
-          const blank = layer === "sequenceScene" && tauWords.length === 0;
-          const missing = !blank && (layer === "sequenceScene" || layer === "transcript") && tauWords.length < alignWords.length && isSubsequence(tauWords, alignWords);
-          const data: TauTextDriftPayload = { layer, sceneId: scene.id, tauId: tau.id, mediaRefId: seg.mediaRefId, offset: seg.offset, duration: seg.duration, ...(blank ? { blank } : {}), ...(missing ? { missing } : {}) };
-          issues.push({
-            rule: "tau-text-drift",
-            severity: "error",
-            message: `${layer} "${sceneLabel}" tau ${tau.id?.substring(0, 8) ?? "?"} @ ${fmtTime(seg.offset)}: text[${tauWords.length}] "${tauPreview}" vs align[${alignWords.length}] "${alignPreview}"${blank ? " (blank clip over words — fixable)" : missing ? ` (${alignWords.length - tauWords.length} word(s) missing — fixable)` : ""}`,
-            location: `${layer}/${sceneLabel}`,
-            fixable: blank || missing,
-            data,
-          });
-        }
-      }
-    }
-
-    return issues;
+    // The transcripts and track scenes read no composition: a relint after a composition edit
+    // takes their rows from the last one (lint/inputs.ts staged; copied, since callers annotate rows).
+    const below = staged(inp, "tau-text-drift:below-compositions", () =>
+      driftRows(refMap, [
+        { layer: "transcript", scenes: (doc.transcripts ?? []) as SceneShape[] },
+        { layer: "sequenceScene", scenes: (doc.sequenceScenes ?? []) as SceneShape[] },
+      ]),
+    );
+    return [...structuredClone(below), ...driftRows(refMap, [{ layer: "composition", scenes: (doc.compositions ?? []) as SceneShape[] }])];
   },
 
   fix(project, issues) {

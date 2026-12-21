@@ -32,6 +32,7 @@ export const seqTextUnpairableRule = defineRule({
   description:
     "A sequence's combined transcript text must pair with its stored alignment — otherwise its words are a track roll-up masquerading as stored state.",
   class: "assertion",
+  docReads: "sequences", // reads no composition (lint/reuse.ts)
 
   needs: ["project"],
   check({ project }) {

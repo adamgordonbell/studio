@@ -8,6 +8,7 @@ import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { layersOf } from "./types.js";
 import { lintPlan, runRule, type LayerName, type LintSources } from "./inputs.js";
+import type { LintReuse, ReuseStats } from "./reuse.js";
 import { alignmentWordOverlongRule } from "./rules/alignment-word-overlong.js";
 import { tauOverhangRule } from "./rules/tau-overhang.js";
 import { alignmentSuspectGapRule } from "./rules/alignment-suspect-gap.js";
@@ -160,14 +161,35 @@ export interface LintResult {
   /** ms spent inside rule.check, summed — vs the caller's wall clock, the difference is
    *  time the yields handed to other requests (the client's post-edit refresh). */
   ruleMs?: number;
+  /** What the run took from the last one (only when given a LintReuse; lint/reuse.ts). */
+  reuse?: ReuseStats;
+  /** The run was ended early by `opts.stop`: the result is partial. */
+  stopped?: boolean;
+}
+
+/** Options for a run. `reuse`: keep what this run finds and take what the last run found for
+ *  the rules whose inputs did not change (lint/reuse.ts) — for a caller that relints the same
+ *  project again and again (the editor). */
+export interface LintRunOptions {
+  reuse?: LintReuse;
+  /** runLintYielding only: asked between rules; true ends the run there (`stopped` is set and
+   *  the result is partial). For a background run that a newer edit makes pointless. */
+  stop?: () => boolean;
+}
+
+/** The plan's check, through the caller's LintReuse when it has one and the plan allows it. */
+function planned(src: LintSources, opts: LintRunOptions) {
+  const plan = lintPlan(src);
+  if (!opts.reuse || plan.split) return { check: plan.check, stats: undefined };
+  return opts.reuse.session(src, plan.inp, plan.check);
 }
 
 /** Run all rules' check phase against the raw document. The inputs are built once and shared
  *  by every rule; supply `tracks` / `mix` only when a selected rule reads them (see
  *  `anyRuleReads`), since resolving them means decoding or downloading audio. */
-export function runLint(doc: DescriptDocument, rules: Rule[] = allRules, supplied: LintSupplied = {}): LintResult {
+export function runLint(doc: DescriptDocument, rules: Rule[] = allRules, supplied: LintSupplied = {}, opts: LintRunOptions = {}): LintResult {
   const src = { doc, ...supplied };
-  const plan = lintPlan(src);
+  const plan = planned(src, opts);
   const issuesByRule = new Map<RuleName, Issue[]>();
   const skipped = new Map<RuleName, LayerName[]>();
   let total = 0;
@@ -180,16 +202,21 @@ export function runLint(doc: DescriptDocument, rules: Rule[] = allRules, supplie
     total += issues.length;
     fixable += issues.filter((i) => i.fixable).length;
   }
-  return { issuesByRule, total, fixable, skipped };
+  return { issuesByRule, total, fixable, skipped, ...(plan.stats ? { reuse: plan.stats } : {}) };
 }
 
 /** runLint, yielding the event loop between rules. For servers (fst-serve runs a
  *  full pass after every edit on the write chain): the sync pass is a ~1s solid
  *  block during which every in-flight request — /segments, /audio playback —
  *  stalls; yielded, the worst stall is the single slowest rule (~250ms). */
-export async function runLintYielding(doc: DescriptDocument, rules: Rule[] = allRules, supplied: LintSupplied = {}): Promise<LintResult> {
+export async function runLintYielding(
+  doc: DescriptDocument,
+  rules: Rule[] = allRules,
+  supplied: LintSupplied = {},
+  opts: LintRunOptions = {},
+): Promise<LintResult> {
   const src = { doc, ...supplied };
-  const plan = lintPlan(src);
+  const plan = planned(src, opts);
   const issuesByRule = new Map<RuleName, Issue[]>();
   const skipped = new Map<RuleName, LayerName[]>();
   const msByRule = new Map<RuleName, number>();
@@ -198,6 +225,7 @@ export async function runLintYielding(doc: DescriptDocument, rules: Rule[] = all
   let ruleMs = 0;
   for (const rule of rules) {
     await new Promise((r) => setImmediate(r));
+    if (opts.stop?.()) return { issuesByRule, total, fixable, skipped, msByRule, ruleMs, stopped: true };
     const t0 = performance.now();
     const r = plan.check(rule);
     const ms = performance.now() - t0;
@@ -209,7 +237,7 @@ export async function runLintYielding(doc: DescriptDocument, rules: Rule[] = all
     total += issues.length;
     fixable += issues.filter((i) => i.fixable).length;
   }
-  return { issuesByRule, total, fixable, skipped, msByRule, ruleMs };
+  return { issuesByRule, total, fixable, skipped, msByRule, ruleMs, ...(plan.stats ? { reuse: plan.stats } : {}) };
 }
 
 /** Build the union of fix Edits from rules eligible for auto-fix. The class
@@ -266,4 +294,5 @@ export const isDocOnly = (rule: Rule): boolean => !layersOf(rule).some((l) => l 
 export type { Rule, Issue, IssueData, Severity } from "./types.js";
 export { issuesOf, defineRule, layersOf } from "./types.js";
 export { lintInputs, runRule } from "./inputs.js";
+export { LintReuse, type ReuseStats } from "./reuse.js";
 export type { LintInputs, LintSources, LayerName } from "./inputs.js";

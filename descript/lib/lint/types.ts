@@ -84,6 +84,16 @@ export interface Rule<N extends RuleName = RuleName, L extends LayerName = Layer
   /** Not run by the editor's live relint after every edit (fst-serve): too slow for that, and
    *  nothing there acts on it. `descript lint` still runs it. */
   cliOnly?: boolean;
+  /** Which part of the document `check` reads, so a relint can reuse what it found while that
+   *  part is unchanged (lint/reuse.ts). Omitted = all of it: the rule runs every time.
+   *   - "sequences": no composition. Its findings are what it finds on the document with the
+   *     compositions taken out (with the same layers and sources).
+   *   - "per-composition": one composition at a time. Its findings are, in composition order,
+   *     what it finds on the document holding only that composition, concatenated — so an
+   *     edit to one composition re-runs it on that one alone.
+   *  A wrong declaration shows stale rows, so declare only what the code plainly does;
+   *  test/lint-reuse.test.ts checks every declaration against a full run. */
+  docReads?: "sequences" | "per-composition";
   /** True if this rule's fix is applied implicitly by the load+save cycle
    *  (e.g. mutations during resolveProject). */
   fixViaSave?: boolean;

@@ -728,6 +728,7 @@ export const tauCrosstalkRule = defineRule({
   description:
     "Both speakers voiced at once inside kept audio where the floor changes hands: a floor switch (takeover / both-continue / finishing-speaker) or a yield (the holder pauses right after). Per-speaker redact + de-overlap spread; the spread-crosstalk batch takes the turn-consistent direction. Listen first.",
   class: "suspicion",
+  docReads: "per-composition", // each composition on its own (lint/reuse.ts)
   needs: ["tracks", "project", "clocks"],
   check: (inp) => detect(inp).crosstalk, // under two tracks: no overlap possible, none reported
 });
@@ -737,6 +738,7 @@ export const tauContinuerRule = defineRule({
   description:
     "An interjection: the non-floor-holder speaks under the other, stops, and the holder talks straight on — a reaction, laugh or aborted fragment, whatever its words. Never a floor switch. Redact-the-interloper, with the crosstalk toolkit (both mutes + spread) for the listen-through. Listen first; never auto-fix.",
   class: "suspicion",
+  docReads: "per-composition", // each composition on its own (lint/reuse.ts)
   needs: ["tracks", "project", "clocks"],
   check: (inp) => detect(inp).continuers,
 });

@@ -68,6 +68,7 @@ export const seqStoredVsRebuiltRule = defineRule({
   description:
     "A sequence's stored combined alignment must equal a fresh roll-up from its tracks — a gap is words build can never match.",
   class: "assertion",
+  docReads: "sequences", // reads no composition (lint/reuse.ts)
 
   needs: ["project"],
   check(inp) {

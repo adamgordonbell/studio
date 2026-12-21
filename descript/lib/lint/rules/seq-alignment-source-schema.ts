@@ -43,6 +43,7 @@ export const seqAlignmentSourceSchemaRule = defineRule({
   description:
     "Combined ref alignmentSource must be native {offset, duration, sceneId, tauId} intervals with resolvable ids — wrong schema crashes Shorten word gaps.",
   class: "assertion",
+  docReads: "sequences", // reads no composition (lint/reuse.ts)
 
   check({ doc }) {
     const issues: Issue<"seq-alignment-source-schema">[] = [];

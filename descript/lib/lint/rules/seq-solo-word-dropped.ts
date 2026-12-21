@@ -55,6 +55,7 @@ export const seqSoloWordDroppedRule = defineRule({
   description:
     "A word is on a track, missing from the sequence's combined text, and nobody was talking over it — the track merge dropped it. `build` matches against the combined text, so the word cannot be placed.",
   class: "assertion",
+  docReads: "sequences", // reads no composition (lint/reuse.ts)
   needs: ["project"],
 
   check({ project }) {

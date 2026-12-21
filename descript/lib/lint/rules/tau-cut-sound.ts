@@ -170,6 +170,7 @@ export const tauCutSoundRule = defineRule({
   description:
     "A cut whose edge lands on audible sound on some track (level at the edge, nothing about words), described from the word labels: the clip's own speaker off a tile boundary, a noise, two touching words, or the other speaker's sound. Carries a ready edge move when one lands in quiet with no word gained or lost. Needs per-track source audio and labels.",
   class: "suspicion",
+  docReads: "per-composition", // each composition on its own (lint/reuse.ts)
 
   needs: ["tracks", "project", "clocks", "labels"],
   check({ doc, tracks, project, clocks, labels }) {

@@ -24,6 +24,7 @@
 import { asTrack } from "../../clock-types.js";
 import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { defineRule, type Issue } from "../types.js";
+import { staged } from "../inputs.js";
 import type { Composition, Tau } from "../../types.js";
 import type { TrackName } from "../../id-types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
@@ -60,31 +61,41 @@ export const tauFillerRule = defineRule({
 
   needs: ["tracks", "labels", "project", "clocks"],
   check(inp) {
-    const { doc, tracks, labels: trackLabels } = inp;
+    const { doc } = inp;
     const issues: Issue<"tau-filler">[] = [];
-    // Read the per-track labeling file (the same file FST/build read) for each track's
-    // edge freedom; map the track's speaker identity onto it. No labeling ⇒ no candidates.
-    const labelings: TrackLabeling[] = [];
-    const stt = new Map<TrackName, SttWord[]>();
-    const truncated: string[] = [];
-    for (const tr of tracks) {
-      const labels = trackLabels.forTrack(tr.name);
-      if (!labels) continue;
-      // A truncated labeling yields findings for the covered head and silence for the
-      // rest, which reads as "this track is clean" — worse than reporting nothing,
-      // because it looks complete. Drop the track and say so.
-      const cov = labelCoverage(labels, tr.rms.length / tr.hz);
-      if (cov?.short) {
-        truncated.push(`${tr.name} (${cov.message})`);
-        continue;
+    // The detection reads the tracks, their labels and clocks, never a composition: a relint
+    // after a composition edit takes it from the last one (lint/inputs.ts staged).
+    const { truncated, labelings, hits } = staged(inp, "tau-filler:hits", () => {
+      const { tracks, labels: trackLabels } = inp;
+      // Read the per-track labeling file (the same file FST/build read) for each track's
+      // edge freedom; map the track's speaker identity onto it. No labeling ⇒ no candidates.
+      const labelings: TrackLabeling[] = [];
+      const stt = new Map<TrackName, SttWord[]>();
+      const truncated: string[] = [];
+      for (const tr of tracks) {
+        const labels = trackLabels.forTrack(tr.name);
+        if (!labels) continue;
+        // A truncated labeling yields findings for the covered head and silence for the
+        // rest, which reads as "this track is clean" — worse than reporting nothing,
+        // because it looks complete. Drop the track and say so.
+        const cov = labelCoverage(labels, tr.rms.length / tr.hz);
+        if (cov?.short) {
+          truncated.push(`${tr.name} (${cov.message})`);
+          continue;
+        }
+        labelings.push({ speakerId: tr.speakerId, name: tr.name, labels });
+        // the track's STT alignment words — the independent opinion behind conf
+        stt.set(
+          tr.name,
+          tr.words.map((w) => ({ text: w.w, start: w.t, end: w.e })),
+        );
       }
-      labelings.push({ speakerId: tr.speakerId, name: tr.name, labels });
-      // the track's STT alignment words — the independent opinion behind conf
-      stt.set(
-        tr.name,
-        tr.words.map((w) => ({ text: w.w, start: w.t, end: w.e })),
-      );
-    }
+      if (labelings.length === 0) return { truncated, labelings, hits: [] as FillerHit[] };
+      const { clocks } = inp; // resolved here, after the labeling reads, as before
+      // "Someone else is talking over it" is judged on what plays together now (through the
+      // scene clocks), not on the two recordings at the same instant.
+      return { truncated, labelings, hits: detectFillers(labelings, { stt, othersOn: othersAsPlayed(labelings, clocks) }) };
+    });
     // Surface the dropped tracks as a finding of their own. The Problems panel is where
     // an editor already looks, and "no filler candidates" is indistinguishable from a
     // clean episode unless the missing data says so out loud.
@@ -98,10 +109,7 @@ export const tauFillerRule = defineRule({
       });
     }
     if (labelings.length === 0) return issues;
-    const { project, clocks } = inp; // resolved here, after the labeling reads, as before
-    // "Someone else is talking over it" is judged on what plays together now (through the
-    // scene clocks), not on the two recordings at the same instant.
-    const hits: FillerHit[] = detectFillers(labelings, { stt, othersOn: othersAsPlayed(labelings, clocks) });
+    const { project, clocks } = inp;
     if (hits.length === 0) return issues;
 
     // Label hits live on each track's RAW source clock; comp clips carry

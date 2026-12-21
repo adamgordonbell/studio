@@ -51,6 +51,9 @@ const EXACT_TESTS = [
   "test/fst-redact-alignment-identity.test.ts",
   "test/fst-commit-handlers-equivalence.test.ts",
   "test/undo-keeps-stored-breaks.test.ts",
+  // a reusing relint against a full one after every step of an edit run (~60 s): run it after
+  // touching a lint rule's inputs or its docReads declaration, too
+  "test/lint-reuse.test.ts",
 ];
 
 export default defineConfig({

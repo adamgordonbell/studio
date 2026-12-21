@@ -161,6 +161,7 @@ export const trackSyncRule = defineRule({
   description:
     "Tracks of a combined sequence must stay co-timed. Flags each stretch where a pair's relative seq→source offset exceeds 0.25s for 60s or more in total (brief blips from spreads, even several within a minute of each other, stay silent) — a desync (e.g. a stale app branch server-merged over the sequence). Pure tau math, no audio; ERROR.",
   class: "assertion",
+  docReads: "sequences", // reads no composition (lint/reuse.ts)
   autoFix: false, // the fix is upstream (re-sync the tracks in Descript) — never auto-fix
 
   needs: ["project", "clocks"],

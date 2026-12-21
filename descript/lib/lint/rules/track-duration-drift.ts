@@ -42,6 +42,7 @@ export const trackDurationDriftRule = defineRule({
   description:
     "A track clip's duration sits a hair under a tenth of a second (float drift from an edit that split and re-joined it). The app's roll-up truncates clip durations to tenths, so when it re-rolls the text the track's energy runs 0.1 s ahead of its words from that clip on and the sequence text is merged from the wrong loudness.",
   class: "assertion",
+  docReads: "sequences", // reads no composition (lint/reuse.ts)
   autoFix: false,
 
   check({ doc }) {

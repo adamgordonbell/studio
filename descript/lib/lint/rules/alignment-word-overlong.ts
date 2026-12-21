@@ -25,6 +25,7 @@ export const alignmentWordOverlongRule = defineRule({
   name: "alignment-word-overlong",
   description: "STT alignment word with duration exceeding 2.0s — a word cannot span this much speech, so the inflated endTime is always bad data from a recognizer that failed to terminate cleanly across a pause or cross-talk.",
   class: "assertion",
+  docReads: "sequences", // reads no composition (lint/reuse.ts)
   fixViaSave: true,
 
   check({ doc }) {

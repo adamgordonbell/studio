@@ -16,23 +16,20 @@
  * when the local energy threshold re-settles after a neighbouring edit; s0/s1 = the removed
  * span. See silence-plan.ts.
  *
- * Cost: a full-episode render + windowed threshold per comp, so unchanged comps are memoised
- * on the composition object — the store's structural sharing keeps an untouched comp's
- * identity across edits, so only the edited comp re-plans on a relint.
+ * Cost: a render + windowed threshold per comp (~0.2 s for a two-hour draft). It works one
+ * composition at a time (`docReads`), so the editor's relint re-plans only the compositions an
+ * edit changed (lint/reuse.ts). It used to memoise on the composition object, which missed a
+ * change to the words it reads (the sequence's) under an unchanged composition.
  */
 import { asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
-import type { Composition } from "../../types.js";
-import type { EnergyMap } from "../../audio/audio-energy.js";
 import { planSilence, buildWordTimingMap, type SilenceItem, type SilenceKind } from "../../audio/silence-plan.js";
 
 /** A comp with fewer audio clips is a raw import / passthrough — silences there are the
  *  tape, not an edit's residue (the same guard tau-crosstalk uses). */
 const MIN_AUDIO_TAUS = 4;
-
-const memo = new WeakMap<Composition, { energy: EnergyMap; issues: Issue<"tau-silence">[] }>();
 
 const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
@@ -67,11 +64,6 @@ export function computeSilenceRows({ mix: audio, project }: LintInputs<"mix" | "
     // A clip whose ref has no energy renders as zeros — a false silence across the whole
     // clip. Plan only comps the energy map covers completely.
     if (audioRefs.some((id) => !audio.has(id))) continue;
-    const hit = memo.get(comp);
-    if (hit && hit.energy === audio) {
-      issues.push(...hit.issues);
-      continue;
-    }
     const plan = planSilence(taus, audio, words);
     const mine: Issue<"tau-silence">[] = plan.items.map((it) => ({
       rule: "tau-silence",
@@ -92,7 +84,6 @@ export function computeSilenceRows({ mix: audio, project }: LintInputs<"mix" | "
         silenceKind: it.kind,
       },
     }));
-    memo.set(comp, { energy: audio, issues: mine });
     issues.push(...mine);
   }
   return issues;
@@ -103,6 +94,7 @@ export const tauSilenceRule = defineRule({
   description:
     "A silent gap the silence trim would shorten — the op's own plan, one row per gap, so a deliberate beat can be auditioned and dismissed before the batch runs. Suspicion, never auto-fixed: apply from FST (Trim, or Trim silences) or `descript edit silence`; an Ignore here is honoured by both.",
   class: "suspicion",
+  docReads: "per-composition", // each composition on its own (lint/reuse.ts)
   needs: ["mix", "project"],
   check: (inp) => computeSilenceRows(inp),
 });

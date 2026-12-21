@@ -28,6 +28,7 @@ export const RULE_NAMES = [
   "tau-contiguous-split",
   "tau-continuer",
   "tau-crosstalk",
+  "tau-cut-sound",
   "tau-energy-cut",
   "tau-filler",
   "tau-id-unique",

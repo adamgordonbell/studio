@@ -33,6 +33,7 @@ import type { TrackDurationDriftPayload } from "./rules/track-duration-drift.js"
 import type { TrackSpeakerChangeBreakPayload } from "./rules/track-speaker-change-break.js";
 import type { TauOverhangPayload } from "./rules/tau-overhang.js";
 import type { TauPertrackSourcePayload } from "./rules/tau-pertrack-source.js";
+import type { TauCutSoundPayload } from "./rules/tau-cut-sound.js";
 import type { TauSilencePayload } from "./rules/tau-silence.js";
 import type { TauStrikePayload } from "./rules/tau-strike.js";
 import type { TauSuspectGapPayload } from "./rules/tau-suspect-gap.js";
@@ -70,6 +71,7 @@ export interface RulePayloads {
   "track-speaker-change-break": TrackSpeakerChangeBreakPayload;
   "tau-overhang": TauOverhangPayload;
   "tau-pertrack-source": TauPertrackSourcePayload;
+  "tau-cut-sound": TauCutSoundPayload;
   "tau-silence": TauSilencePayload;
   "tau-strike": TauStrikePayload;
   "tau-suspect-gap": TauSuspectGapPayload;

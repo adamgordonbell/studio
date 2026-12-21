@@ -82,7 +82,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return (text ? JSON.parse(text) : {}) as T;
 }
 
-const RULES: Record<string, string> = { crosstalk: "tau-crosstalk", filler: "tau-filler", continuer: "tau-continuer", silence: "tau-silence", "loud-cut": "tau-energy-cut", seam: "tau-suspect-seam", "tight-seam": "tau-tight-seam", gap: "tau-suspect-gap" };
+const RULES: Record<string, string> = { crosstalk: "tau-crosstalk", filler: "tau-filler", continuer: "tau-continuer", silence: "tau-silence", "loud-cut": "tau-energy-cut", "cut-sound": "tau-cut-sound", seam: "tau-suspect-seam", "tight-seam": "tau-tight-seam", gap: "tau-suspect-gap" };
 const ruleName = (r: string | undefined) => (r ? (RULES[r] ?? r) : undefined);
 const short = (rule: string) => Object.entries(RULES).find(([, v]) => v === rule)?.[0] ?? rule;
 
@@ -286,7 +286,7 @@ async function showCut(r: Row & { id: string }, comp: string, pad: number): Prom
   }
   const { me, prev, next } = around;
   const t = edge === "start" ? me.sourceStart : me.sourceEnd;
-  const kind = r.redact ? "bleed at a cut" : "loud cut";
+  const kind = r.rule === "tau-cut-sound" ? "cut through a sound" : r.redact ? "bleed at a cut" : "loud cut";
   console.log(`${kind} ${r.id} · "${comp}" at ${at(r)} · the ${edge} of clip ${around.n} of ${around.of} (sequence ${formatTime(t)})`);
   console.log(`  ${r.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
   console.log(`\nIn the composition`);
@@ -301,7 +301,7 @@ async function showCut(r: Row & { id: string }, comp: string, pad: number): Prom
 }
 
 async function show(r: Row & { id: string }, comp: string, pad: number, face?: Face): Promise<void> {
-  if (r.rule === "tau-energy-cut" && !face) return showCut(r, comp, pad);
+  if ((r.rule === "tau-energy-cut" || r.rule === "tau-cut-sound") && !face) return showCut(r, comp, pad);
   if (r.spanClock !== "seq" && r.spanSeq) r = { ...r, srcStart: r.spanSeq[0], srcEnd: r.spanSeq[1], spanClock: "seq" }; // a span on a track's own clock, with its sequence twin
   let inClip: Awaited<ReturnType<typeof clipAround>>;
   if (r.spanClock !== "seq" && r.tauId && r.compTime != null) {
@@ -407,7 +407,10 @@ async function show(r: Row & { id: string }, comp: string, pad: number, face?: F
     const across = tracks.map((t) => ({ name: t.name, w: t.labels.filter((l) => l.kind === "word" && l.w && l.start < face.t + 0.3 && l.end > face.t - 0.3).map((l) => `${l.w} ${fine(l.start)}–${fine(l.end)}`) }));
     for (const x of across) console.log(`  (within 0.3 s of the edge, ${x.name}: ${x.w.join(", ") || "no words"})`);
     if (r.redact) console.log(`  --mute ${r.speaker}           0 s      silences ${(r.srcEnd - r.srcStart).toFixed(2)} s of ${r.speaker} on their own track (the part past the edge), everywhere the sequence is used`);
-    if (r.moveEdge) console.log(`  --move-edge           +${r.moveEdge.by.toFixed(2)} s   moves this clip's ${r.moveEdge.edge} ${r.moveEdge.why}: the word plays whole, with that much more of the removed audio`);
+    if (r.moveEdge) {
+      const inward = /^in /.test(r.moveEdge.why);
+      console.log(`  --move-edge           ${inward ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s   moves this clip's ${r.moveEdge.edge} ${r.moveEdge.why}: ${inward ? "that sliver of the removed sound no longer plays" : r.rule === "tau-cut-sound" ? "the sound finishes, with that much more audio" : "the word plays whole, with that much more of the removed audio"}`);
+    }
     if (r.seamGap != null) console.log(`  --close-seam          +${r.seamGap.toFixed(2)} s   moves this clip's ${face.edge} out to meet its neighbour: the cut is gone, the removed ${r.seamGap.toFixed(2)} s plays again`);
     if (face.spread) console.log(`  --spread ${face.spread.first}-first   +${face.spread.d.toFixed(1)} s   ${face.spread.second}'s phrase moves after ${face.spread.first}'s word in the sequence, and this clip's start moves with it: both stay whole`);
     else if (across.every((x) => x.w.length > 0)) console.log(`  spread (by hand)               both speakers have words at this edge: \`descript problems spread --at ${formatTime(Math.max(0, face.t - 0.5))} --first <speaker> --span 1\` parts them in the sequence; the clip edge then needs re-placing`);
@@ -488,7 +491,7 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
     const st = await get<{ last?: { ok?: boolean; error?: string } }>("/edit-state?settled=1");
     if (st.last?.ok === false) throw new Error(`move refused: ${st.last.error ?? "unknown"}`);
     forgetClips();
-    console.log(`moved the clip's ${m.edge} ${m.why} (+${m.by.toFixed(2)} s) (${r.id})`);
+    console.log(`moved the clip's ${m.edge} ${m.why} (${/^in /.test(m.why) ? "−" : "+"}${m.by.toFixed(2)} s) (${r.id})`);
     return;
   }
   if (r.srcStart == null || r.srcEnd == null) throw new Error("this row has no span to act on");

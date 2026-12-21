@@ -17,6 +17,7 @@ import { tauPertrackSourceRule } from "./rules/tau-pertrack-source.js";
 import { tauSuspectGapRule } from "./rules/tau-suspect-gap.js";
 import { tauEnergyCutRule } from "./rules/tau-energy-cut.js";
 import { tauSuspectSeamRule } from "./rules/tau-suspect-seam.js";
+import { tauCutSoundRule } from "./rules/tau-cut-sound.js";
 import { tauCrosstalkRule, tauContinuerRule } from "./rules/tau-crosstalk.js";
 import { tauTightSeamRule } from "./rules/tau-tight-seam.js";
 import { tauFillerRule } from "./rules/tau-filler.js";
@@ -61,6 +62,7 @@ export const allRules: Rule[] = [
   tauSuspectGapRule,
   tauEnergyCutRule,
   tauSuspectSeamRule,
+  tauCutSoundRule,
   tauCrosstalkRule,
   tauContinuerRule,
   tauTightSeamRule,

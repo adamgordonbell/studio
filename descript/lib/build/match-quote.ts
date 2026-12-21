@@ -587,8 +587,8 @@ export function computeGapBreaks(
  * inside it (the other speaker's words — the cross-speaker stitching hazard) or when an
  * empty gap exceeds MAX_UNOCCUPIED_GAP_SECONDS (dead air / distinct takes).
  */
-function hasInternalGap(
-  alignment: AlignmentWord[],
+export function hasInternalGap(
+  alignment: readonly AlignmentWord[],
   startIdx: number,
   endIdx: number,
   gapOccupied?: GapOccupancy,

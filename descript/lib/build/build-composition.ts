@@ -32,8 +32,9 @@ import {
   flushLLMCacheStats,
   makeGapOccupancy,
   preferImmediateRetake,
+  type GapOccupancy,
 } from "./match-quote.js";
-import { preferContiguousPieces } from "./contiguous-take.js";
+import { chooseClosestTakes, type ClosestWarning } from "./closest-take.js";
 import {
   locateOne,
   locateOneWithTrace,
@@ -1762,28 +1763,50 @@ export async function locateSegments(
     }
   }
 
-  // ── Stage 2b⅞: Contiguous take for ellipsis pieces ──
-  // A short `... `-split piece can land on an earlier instance of its words while the speaker
-  // says it and the next piece in one run (contiguous-take.ts).
-  for (const mv of preferContiguousPieces(matchSegments, {
-    matchOf: (seg) => segmentMatches.get(seg)?.match,
-    corpusOf: (seg) => {
-      const info = isQuote(seg) ? speakerMapping.get(seg.speaker!.toLowerCase()) : undefined;
-      return info ? lookupSpeakerAlignment(info) : undefined;
-    },
-    gapOccupied,
-  })) {
-    const mi = segmentMatches.get(mv.seg)!;
-    console.log(
-      `   [CONTIG] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker}: "${mv.seg.text.substring(0, 60)}" ` +
-        `(said right before the next piece; was ${formatTime(mv.from.startTime)}-${formatTime(mv.from.endTime)})`,
-    );
-    mi.match = mv.to;
-    const rep = reportBySeg.get(mv.seg);
-    if (rep) {
-      rep.startTime = mv.to.startTime;
-      rep.endTime = mv.to.endTime;
+  // ── Stage 2b⅞: Closest takes for ellipsis pieces ──
+  // The pieces of a `... `-split line re-choose among their verbatim occurrences together: the
+  // ordered set of takes closest to each other, anchored on the line's long/unique/fixed pieces
+  // (closest-take.ts). A short piece no longer takes the first instance of its words after the
+  // previous line when the speaker says it in one run with the next piece.
+  let closestWarnings: ClosestWarning[] = [];
+  {
+    const allWords = [...new Set([...speakerMapping.values()].map((r) => r.alignment))].flat();
+    const otherOcc = new Map<string, GapOccupancy>();
+    const closest = chooseClosestTakes(matchSegments, {
+      matchOf: (seg) => segmentMatches.get(seg)?.match, // narration too: it bounds a line's window
+      corpusOf: (seg) => {
+        const info = isQuote(seg) ? speakerMapping.get(seg.speaker!.toLowerCase()) : undefined;
+        return info ? lookupSpeakerAlignment(info) : undefined;
+      },
+      gapOccupied,
+      otherSpeakerOccupied: (seg) => {
+        const sid = isQuote(seg) ? speakerMapping.get(seg.speaker!.toLowerCase())?.speakerId : undefined;
+        if (!sid) return undefined;
+        let occ = otherOcc.get(sid);
+        if (!occ) {
+          occ = makeGapOccupancy(allWords.filter((w) => w.speaker?.speakerId !== sid));
+          otherOcc.set(sid, occ);
+        }
+        return occ;
+      },
+    });
+    for (const mv of closest.moves) {
+      const mi = segmentMatches.get(mv.seg)!;
+      console.log(
+        `   [CLOSEST] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker}: "${mv.seg.text.substring(0, 60)}" ` +
+          `(closest take to the line's other pieces; was ${formatTime(mv.from.startTime)}-${formatTime(mv.from.endTime)})`,
+      );
+      mi.match = mv.to;
+      const rep = reportBySeg.get(mv.seg);
+      if (rep) {
+        rep.startTime = mv.to.startTime;
+        rep.endTime = mv.to.endTime;
+      }
     }
+    for (const w of closest.warnings) {
+      console.log(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker}: ${w.message}`);
+    }
+    closestWarnings = closest.warnings;
   }
 
   // ── Stage 2c: Reconcile overlapping matches (Step B) ──
@@ -1910,6 +1933,7 @@ export async function locateSegments(
     matchPaths,
     overlapReconcile: { droppedNested, trimmedPartial, flaggedSameSpeaker },
     ellipsisShortPieces: shortEllipsisWarnings.length,
+    closestTakeWarnings: closestWarnings,
     textOnlyTaus: 0, // set in assembleComposition from the built taus (ground truth)
     report: [...reportBySeg.values()],
   };

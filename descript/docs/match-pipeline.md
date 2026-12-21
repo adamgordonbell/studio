@@ -220,7 +220,8 @@ LLM cache: 253/253 hits
 | `Match paths:` rows | how many quotes resolved at each tier; lower-numbered tiers should dominate in healthy builds |
 | `LLM cache: N/M hits` | operational telemetry — fully cached steady-state builds make zero API calls |
 | `[ELLIPSIS-WARN] …` lines | ellipsis-split pieces too short to anchor uniquely (`<3` words). Each piece may match a wrong occurrence — verify or rework the split |
-| `[CONTIG] …` lines | an ellipsis piece moved to the take said in one run with the next piece (was: the first occurrence after the previous line) |
+| `[CLOSEST] …` lines | an ellipsis piece moved to the take closest to its line's other pieces (was: the first occurrence after the previous line) |
+| `[CLOSEST-AMBIGUOUS/TIE/FAR/NO-PATH] …` lines | an ellipsis line the closest-takes pass couldn't choose for (no anchor piece, too many occurrences: per-piece matches kept — lengthen a piece or `{@t}`-pin one), chose between equally close takes (earliest), placed a short piece > 20 s from its anchor, or couldn't order. Also in `stats.closestTakeWarnings` |
 | `[SCRIPT] …` lines | quotes routed to script-clip (text-only tau). Reason in parens — `embedding pre-filter` (Tier 2c rejection) or `matchQuoteV2 → NONE` (LLM judged not-in-audio). Usually intentional but verify each |
 | `[MISS] …` lines | cascade fell through with no usable match (rare — typically LLM returned passages that couldn't be placed, or below-threshold confidence). No segment created. |
 | `[RECONCILE] dropped/trimmed/flagged` | Step B's cleanup numbers; non-zero is normal |
@@ -243,7 +244,7 @@ LLM cache: 253/253 hits
 | Step B reconcile | `lib/build/build-composition.ts` (`reconcileOverlaps`) |
 | Orchestrator (`locateSegments`) | `lib/build/build-composition.ts` |
 | Ellipsis short-piece warn | `lib/build/build-composition.ts` (`findShortEllipsisPieces`) |
-| Ellipsis piece → contiguous take (`[CONTIG]`) | `lib/build/contiguous-take.ts`; tests `test/build-composition/contiguous-take.test.ts` |
+| Ellipsis line → closest takes (`[CLOSEST]`) | `lib/build/closest-take.ts`; tests `test/build-composition/closest-take.test.ts` |
 | Stats fields (`BuildCompositionStats`) | `lib/types.ts` |
 | Cascade unit tests (Strategy/Scope/`locateOne`/`buildAlignmentBySpeaker`) | `test/build-composition/match-cascade.test.ts` |
 | Pure-function tier tests | `test/build-composition/unit.test.ts` |
@@ -256,7 +257,7 @@ LLM cache: 253/253 hits
 - **`ANCHOR_WINDOW_SECONDS` (120s)** — Step 0's reach either side of a `{@t}` anchor. Width barely matters because Step 0 takes the nearest occurrence; it only has to cover the take plus some anchor slop.
 - **`NEXT_LINE_WINDOW_SECONDS` (60s)** — how far past `priorEnd` the Tier 0 scope looks. 60s on one long interview's draft captured 95% of theoretical max localized matches; further widening has diminishing returns.
 - **`NEXT_LINE_FUZZY_THRESHOLD` (0.95)** — Tier 0's `acceptIf` cutoff. `1.0` = verbatim only. Window-from-priorEnd makes the old "backward-wrap" wrong-occurrence mode impossible, so 0.95 is safe; lower thresholds risk fuzzy locking onto unrelated repeated phrasings inside the window.
-- **`MIN_ELLIPSIS_PIECE_WORDS` (3)** — at parse time, any piece in an ellipsis-split group with fewer words gets surfaced via `[ELLIPSIS-WARN]`. Short pieces (e.g. `"Yeah"` in `"Yeah ... so the burger thing"`) anchor independently in the priorEnd window and may pick the wrong occurrence. One case is fixed after matching (`[CONTIG]`, `lib/build/contiguous-take.ts`): when a piece's words are exactly what the speaker says right before the next piece's match — pauses ≤ `CONTIGUOUS_JUNCTION_SECONDS` (1 s), no other speaker between — the piece takes that instance (right to left; never a `{@t}`-anchored piece, never before the previous segment's match). Anything else stays flagged for human review.
+- **`MIN_ELLIPSIS_PIECE_WORDS` (3)** — at parse time, any piece in an ellipsis-split group with fewer words gets surfaced via `[ELLIPSIS-WARN]`. Short pieces (e.g. `"Yeah"` in `"Yeah ... so the burger thing"`) anchor independently in the priorEnd window and may pick the wrong occurrence. After matching, each line of two or more matched pieces re-chooses its takes together (`[CLOSEST]`, `lib/build/closest-take.ts`): candidates are every verbatim occurrence of each piece's words by its speaker inside the line's window (after the previous line's match, before the next one's, within 60 s of the line's own matches); a Viterbi pass picks one per piece in draft order minimising Σ√gap between consecutive pieces, plus 2 for a gap another speaker talks in — concave, so a piece goes to the take said in one run with its neighbour rather than splitting a jump; ties → earliest. The cascade still decides how a piece matches at all: a `{@t}`-pinned, fuzzy (< 1.0) or LLM-matched piece is a fixed point. A line needs an anchor (fixed, unique in the window, or ≥ 4 words); one without ("But ... the"), or with a piece of > 40 occurrences, keeps its per-piece matches and is reported.
 - **`HIGH_THRESHOLD` (0.55) / `LOW_THRESHOLD` (0.4)** — match confidence cutoffs in `locateSegments` (after `locateOne` returns). Below LOW = miss; between LOW and HIGH = matched-but-flagged.
 
 ## Validation

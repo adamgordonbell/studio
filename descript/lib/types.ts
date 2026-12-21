@@ -667,6 +667,11 @@ export interface BuildCompositionStats {
    */
   report?: import("./build/build-composition.js").BuildReportEntry[];
   /**
+   * Ellipsis-split lines the closest-takes pass flagged: ambiguous (kept per-piece), ties, a piece
+   * far from its anchor, pieces that can't be ordered. See `build/closest-take.ts`.
+   */
+  closestTakeWarnings?: import("./build/closest-take.js").ClosestWarning[];
+  /**
    * Post-assembly verify: final tau word-coverage vs matched spans, every
    * deviation labeled by the pass that made it (bridge = intentional; echo /
    * trim = defect). See `build/assembly-verify.ts`.

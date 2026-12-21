@@ -183,6 +183,10 @@ case "$command" in
     # LIVE with --apply: words the transcription missed, onto a track at their file times.
     cd "$DESCRIPT_DIR" && npx tsx cli/insert-words.ts "$@"
     ;;
+  cut-sound)
+    # READ-ONLY: a plan for every cut-through-a-sound row; mechanical trims → an edit-comp edits.json.
+    cd "$DESCRIPT_DIR" && npx tsx cli/cut-sound.ts "$@"
+    ;;
   problems)
     # A client of the running FST server: its Problems panel rows, one at a time.
     cd "$DESCRIPT_DIR" && npx tsx cli/problems.ts "$@"

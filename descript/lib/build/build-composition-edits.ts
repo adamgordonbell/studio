@@ -377,7 +377,16 @@ function carryTrailingSilence(
  *  proportionally more reach (`reach += reachScale·(edgeDb − loudDb)`), so a
  *  barely-loud cut barely moves and a very loud one searches farther. `reachScale:
  *  0` = fixed reach. reach/reachScale are the build's OWN search, not shared. */
-export type RefineLoudCuts = { reach: number; loudDb: number; gainDb: number; reachScale: number };
+export type RefineLoudCuts = {
+  reach: number;
+  loudDb: number;
+  gainDb: number;
+  reachScale: number;
+  /** The slide may not take in a word: an end stops at the next word's onset, a start at the
+   *  previous word's end. Without it a slide re-adds the same speaker's words it sweeps over
+   *  (reported as REFINE-CUT), which a composition held to its draft cannot have. */
+  keepText?: boolean;
+};
 
 /** Effective reach for an edge at `edgeDb`: base reach plus a loudness-coupled
  *  term (louder cut → slide farther). Only meaningful past the loud gate. */
@@ -521,6 +530,21 @@ function placeStartEdge(
   // (label word abutting the kept word's onset) or an RMS overshoot would play that
   // word ("games" edge-echo class).
   if (m.prevWordEnd != null && m.prevWordEnd <= m.startWordOnset && offset < m.prevWordEnd) offset = m.prevWordEnd;
+  // D2. RETREAT — see placeEndEdge's D2: the same step, mirrored. A start left loud by
+  // the guard steps FORWARD to the nearest quiet point before the kept word's own onset.
+  if (m.startSpeaker) {
+    const te = trackSnap?.bySpeaker.get(m.startSpeaker);
+    // not into the kept word: its tile's start when the tile starts from here on, else its alignment onset
+    const hi = la != null && la.s >= offset - 1e-6 ? Math.min(la.s, m.startWordOnset) : m.startWordOnset;
+    if (te && meanDb(te, offset, offset + NOTCH_EDGE_WIN) > LOUD_FLOOR) {
+      for (let t = offset + 0.01; t <= hi + 1e-6; t += 0.01) {
+        if (meanDb(te, t, t + NOTCH_EDGE_WIN) <= LOUD_FLOOR) {
+          offset = t;
+          break;
+        }
+      }
+    }
+  }
   // E. SLIDE — if the kept-track edge is loud, slide the start back to the nearest
   // breath dip within reach. Same-speaker words swept in are re-added on purpose;
   // skipped if the other speaker onsets in the re-added span.
@@ -528,7 +552,8 @@ function placeStartEdge(
     const te = trackSnap?.bySpeaker.get(m.startSpeaker);
     if (te) {
       const slid = slideStartToNotch(te, offset, refine);
-      if (slid != null && slid < offset && !otherOnsetWithin(labelAnchors, m.startSpeaker, slid, offset)) {
+      const takesWord = refine.keepText && slid != null && m.prevWordEnd != null && slid < m.prevWordEnd - 1e-6;
+      if (slid != null && slid < offset && !takesWord && !otherOnsetWithin(labelAnchors, m.startSpeaker, slid, offset)) {
         refineStartTo = offset;
         offset = slid;
       }
@@ -554,6 +579,8 @@ function placeStartEdge(
  *              edge so the slide leaves an already-quiet edge alone.
  *   D. GUARD — clamp so the edge never reaches the next source word's onset (either
  *              speaker); bounds the pre-slide edge.
+ *   D2. RETREAT — a guarded edge that is still loud steps back to the nearest quiet
+ *              point in the gap between the kept word and the next (alignment times).
  *   E. SLIDE — refine-loud-cuts: fires ONLY when A–D left the edge still LOUD (a seam
  *              / mid-word cut). Slides to the nearest breath (deliberately past the
  *              GUARD), then runs C's SAME walk again from the slid edge to fill the
@@ -631,6 +658,28 @@ function placeEndEdge(
   // nextWordStart >= endWordOffset against alignment slop shrinking the edge below the kept word.
   if (m.nextWordStart != null && m.nextWordStart >= m.endWordOffset && end > m.nextWordStart) end = m.nextWordStart;
   if (trace.length) trace.push(`D nextWordStart=${m.nextWordStart?.toFixed(2)} → ${end.toFixed(2)}`);
+  // D2. RETREAT — the guard's bound is the ALIGNMENT's next-word onset, and where words run
+  // together the alignment and the sound disagree by tens of milliseconds: an edge held at
+  // that bound can sit on the first frames of the next word. When the edge is loud on the
+  // kept speaker's track, step back to the nearest quiet point in the alignment's own gap
+  // between the two words: never before the kept word's end, so no word is lost. (On one
+  // real two-speaker episode 35 of 372 clip ends were clamped this way; the lint's "cut
+  // through a sound" row offered this same move for most of them.) An edge that finds no
+  // quiet point in the gap is left for the slide below, as before.
+  if (m.endSpeaker) {
+    const te = trackSnap?.bySpeaker.get(m.endSpeaker);
+    // not into the kept word: its tile's end when the tile ends by here, else its alignment end
+    const lo = la != null && la.e <= end + 1e-6 ? Math.max(la.e, m.endWordOffset) : m.endWordOffset;
+    if (te && meanDb(te, end - NOTCH_EDGE_WIN, end) > LOUD_FLOOR) {
+      for (let t = end - 0.01; t >= lo - 1e-6; t -= 0.01) {
+        if (meanDb(te, t - NOTCH_EDGE_WIN, t) <= LOUD_FLOOR) {
+          if (trace.length) trace.push(`D2 retreat ${end.toFixed(2)} → ${t.toFixed(2)}`);
+          end = t;
+          break;
+        }
+      }
+    }
+  }
   // E. SLIDE — runs on the FINAL edge (after A–D), because its job is to fix
   // the final audible cut point: if that edge is loud, slide it to the nearest breath
   // dip within reach. Same-speaker words swept in are re-added on purpose; skipped if
@@ -640,7 +689,8 @@ function placeEndEdge(
     const te = trackSnap?.bySpeaker.get(m.endSpeaker);
     if (te) {
       const slid = slideEndToNotch(te, end, refine);
-      if (slid != null && slid > end && !otherOnsetWithin(labelAnchors, m.endSpeaker, end, slid)) {
+      const takesWord = refine.keepText && slid != null && m.nextWordStart != null && slid > m.nextWordStart + 1e-6;
+      if (slid != null && slid > end && !takesWord && !otherOnsetWithin(labelAnchors, m.endSpeaker, end, slid)) {
         refineEndFrom = end;
         end = slid;
         slideEndTo = end;

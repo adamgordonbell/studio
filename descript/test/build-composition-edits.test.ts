@@ -512,7 +512,7 @@ describe("snapTaus notch-slide round-up (refine)", () => {
   const DON = "spk-don";
 
   type A = { s: number; e: number; tail?: number };
-  type UF = { reach: number; loudDb: number; gainDb: number; reachScale: number };
+  type UF = { reach: number; loudDb: number; gainDb: number; reachScale: number; keepText?: boolean };
   const UF: UF = { reach: 0.35, loudDb: -40, gainDb: 10, reachScale: 0 };
 
   function fillProject() {
@@ -590,6 +590,28 @@ describe("snapTaus notch-slide round-up (refine)", () => {
   it("library: no slide when refine is unset (CLI defaults it on separately)", () => {
     const spec = fillSpec({ quiet: [[1.85, 2.0]] }); // dip present, but refine off
     expect(spec.offset! + spec.duration!).toBeCloseTo(1.8, 5);
+  });
+
+  // D2 RETREAT: the kept word's tile runs into the next word, so the guard holds the end at the
+  // alignment's next-word onset (1.6), which is loud. The quiet spot in the gap behind it wins.
+  const runOn: A[] = [{ s: 1.0, e: 1.2 }, { s: 1.3, e: 1.7 }];
+  it("a guarded end that is loud retreats to the quiet in the gap before the next word", () => {
+    const spec = fillSpec({ quiet: [[1.52, 1.57]], matchEnd: 1.5, adam: runOn });
+    const end = spec.offset! + spec.duration!;
+    expect(end).toBeGreaterThanOrEqual(1.5); // never into the kept word
+    expect(end).toBeLessThan(1.6);
+  });
+
+  it("with no quiet in that gap the guarded end stays on the next word's onset", () => {
+    const spec = fillSpec({ quiet: [], matchEnd: 1.5, adam: runOn });
+    expect(spec.offset! + spec.duration!).toBeCloseTo(1.6, 5);
+  });
+
+  it("keepText: the slide does not pass the next word's onset to reach a dip", () => {
+    const swept = fillSpec({ quiet: [[1.85, 2.0]], matchEnd: 1.5, adam: runOn, refine: UF });
+    expect(swept.offset! + swept.duration!).toBeGreaterThan(1.8); // the default slide takes "three" in
+    const kept = fillSpec({ quiet: [[1.85, 2.0]], matchEnd: 1.5, adam: runOn, refine: { ...UF, keepText: true } });
+    expect(kept.offset! + kept.duration!).toBeCloseTo(1.6, 5);
   });
 
   it("slides a loud end cut forward to the nearest breath dip", () => {

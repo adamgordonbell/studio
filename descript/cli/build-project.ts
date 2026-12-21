@@ -74,7 +74,7 @@ import {
 } from "../lib/audio/audio-energy.js";
 import { printAssemblySummary } from "../lib/build/assembly-verify.js";
 import { NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH } from "../lib/notch-gate.js";
-import { resolveSourceAudio, trackMeta } from "../lib/audio/resolve-energy.js";
+import { resolveSourceAudio, resolveTrackEnergyAsync, trackMeta } from "../lib/audio/resolve-energy.js";
 import { resolveAll } from "../lib/coordinate-clock.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import { ensureLabels } from "./ensure-labels.js";
@@ -183,10 +183,11 @@ function sourceForTrack(sources: string[], name: string, idx: number): string | 
   return sources.find((w) => path.basename(w).toLowerCase().startsWith(key)) ?? sources[idx];
 }
 
+type SnapTrack = { speakerId: string; name: string; rms: Float64Array; threshold: number };
+
 function buildTrackSnap(project: ResolvedProject, sources: string[], clocks?: Map<TrackName, Seg[]>): TrackEnergy | undefined {
   if (sources.length === 0) return undefined;
-  type T = { speakerId: string; name: string; rms: Float64Array; threshold: number };
-  const tracks: T[] = [];
+  const tracks: SnapTrack[] = [];
   project.tracks.forEach((t, idx) => {
     const speakerId = t.formattedWords.find((w) => w.speaker)?.speaker?.speakerId;
     if (!speakerId) return;
@@ -199,6 +200,24 @@ function buildTrackSnap(project: ResolvedProject, sources: string[], clocks?: Ma
     tracks.push({ speakerId, name, rms, threshold: snapThreshold(raw) });
     console.log(`   [snap] per-track ${name} ← ${path.basename(wav)}`);
   });
+  return trackSnapOf(tracks);
+}
+
+/** Per-track energy with no local source files: each track's own audio pulled from Descript
+ *  (cached on disk, the same pull the lint makes). Without this a build from Descript's audio
+ *  had only the COMBINED signal, so every step that judges an edge on the kept speaker's own
+ *  track (the per-track placement, the trailing-silence walk, the retreat and the slide)
+ *  was skipped, and the cuts it left loud came back as lint rows. */
+async function fetchTrackSnap(project: ResolvedProject, fetcher: AudioFetcher, clocks?: Map<TrackName, Seg[]>): Promise<TrackEnergy | undefined> {
+  const tracks: SnapTrack[] = [];
+  for (const t of await resolveTrackEnergyAsync(project, { fetcher })) {
+    tracks.push({ speakerId: t.speakerId, name: t.name, rms: rmsToSequenceClock(t.rms, HIGH_RES_HZ, clocks?.get(t.name)), threshold: t.threshold });
+    console.log(`   [snap] per-track ${t.name} ← Descript audio`);
+  }
+  return trackSnapOf(tracks);
+}
+
+function trackSnapOf(tracks: SnapTrack[]): TrackEnergy | undefined {
   if (tracks.length === 0) return undefined;
 
   const bySpeaker: TrackEnergy["bySpeaker"] = new Map();
@@ -358,6 +377,10 @@ export async function planBuild(
     const taus = [...refIds].map((id) => ({ audioSegment: { mediaRefId: id } }) as Tau);
     const emap = await buildHighResEnergyMap(project, taus, fetchAudio);
     snap = thresholdMap(emap);
+    trackSnap = await fetchTrackSnap(project, fetchAudio, clocks);
+    // New ground for the slide (it never ran without per-track energy), so it starts out
+    // text-preserving here; with local source files it keeps its validated behaviour.
+    if (args.refine) args.refine = { ...args.refine, keepText: true };
   }
   if (!snap || snap.size === 0) {
     console.log("\n   [snap] no source energy available — boundaries fall back to alignment-only (contiguous) joins");

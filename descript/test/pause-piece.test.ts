@@ -86,12 +86,12 @@ describe("pauseJudge", () => {
     expect(v && !v.pause && v.why).toContain("clip before");
   });
 
-  it("fails test 2 on noise on a track whose speaker does not adjoin the pause (a laugh on the other mic)", () => {
+  it("passes noise on the other mic too (a laugh, an untranscribed reaction)", () => {
     // Adam on both sides; Don laughs in the piece
     const seq: [string, number, number, string][] = [["I", 10, 10.4, "sa"], ["know", 10.5, 11, "sa"], ["so", 20, 20.3, "sa"]];
     const j = judgeWith(project([...ADAM, ["so", 20, 20.3]], [], seq), { adam: labels(["word", 10, 11, "know"], ["word", 20, 20.3, "so"]), don: labels(["noise", 12.1, 12.17]) });
     const v = j.judge(comp(), 1);
-    expect(v).toEqual({ pause: false, why: "noise on don's track" });
+    expect(v).toEqual({ pause: true });
   });
 
   it("passes noise on the track of a speaker either side of the pause (their breath)", () => {

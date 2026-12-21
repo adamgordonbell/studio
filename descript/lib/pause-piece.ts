@@ -10,13 +10,12 @@
  *   1. ORDER. Its source runs forward from the clip before it and on into the clip after it
  *      (same recording, no step back), or it is the composition's first or last clip. A step
  *      back means the clip came from somewhere else: a retake, a stray drag.
- *   2. SILENCE. The tiler's labels call its whole span silence on every track of the sequence
- *      it plays (a track playing nothing there adds nothing) — except that on the track of a
- *      speaker who ADJOINS the pause (the last word of the clip before it, the first word of
- *      the clip after it) a `noise` tile counts as part of it: that is their breath in or out,
- *      and it is exactly the sound the silence trim keeps (an RMS cut stops at it), so every
- *      piece the trim leaves would fail otherwise. Noise on anyone else's track is their own
- *      event — at draft7 35:43 a laugh on the other mic — and fails.
+ *   2. SILENCE. The tiler's labels call its whole span silence or noise on every track of the
+ *      sequence it plays (a track playing nothing there adds nothing). Noise counts as part of
+ *      the pause on ANY track: a breath in or out is exactly the sound the silence trim keeps
+ *      (an RMS cut stops at it), and a sound on the other mic — a laugh at draft7 35:43, an
+ *      untranscribed "no" at 11:38 — is fine inside a kept pause (the owner's call, 2026-12-21).
+ *      What fails is a WORD tile: speech the tiler heard.
  *   3. NO WORD. No word on any track's transcript overlaps it, including words the composition
  *      cut: track words, not the sequence's. At draft7 60:11 a 0.15 s piece held the start of
  *      the cut word "And" on one track; it sounded wrong and the owner deleted it.
@@ -150,23 +149,6 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Seg[
       if (next && !(next.mediaRefId === ref && s1 <= next.offset + ORDER_TOL))
         return { pause: false, why: "its source does not run on into the clip after" };
 
-      // who adjoins the pause: the speaker of the last word before it and of the first after it
-      const words = project.sequenceWordsById.get(ref) ?? [];
-      const adjoining = new Set<string>();
-      if (prev) {
-        const pe = prev.offset + (prev.duration ?? 0);
-        const k = firstEndingAfter(words, pe + ORDER_TOL, (w) => w.endTime) - 1;
-        const w = words[k];
-        if (w && w.startTime >= prev.offset - ORDER_TOL && w.speaker?.speakerId) adjoining.add(w.speaker.speakerId);
-      }
-      if (next) {
-        const k = firstEndingAfter(words, next.offset + ORDER_TOL, (w) => w.endTime);
-        const w = words[k];
-        if (w && w.startTime < next.offset + (next.duration ?? 0) && w.speaker?.speakerId) adjoining.add(w.speaker.speakerId);
-      }
-      // a clip that cites one track directly is that speaker's own recording
-      if (!onSeq) for (const i of infos) adjoining.add(i.speakerId);
-
       for (const tr of infos) {
         // the span on this track's own clock; a clip citing the track directly is already there
         let t0 = s0;
@@ -180,7 +162,7 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Seg[
           t1 = span.t1;
         }
         // 2. silence on every track
-        const what = notSilence(tr.labels!, t0, t1, adjoining.has(tr.speakerId));
+        const what = notSilence(tr.labels!, t0, t1, true);
         if (what) return { pause: false, why: `${what} on ${tr.name}'s track` };
         // 3. no word on the track, cut or kept
         const ws = tr.words;

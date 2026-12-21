@@ -18,9 +18,9 @@ Explanations are hover titles on each control and badge.
 
 | Tier | Rules |
 | --- | --- |
-| ▲ Fix | crosstalk the spread left · suspect gap (missing word) · any `error` row |
-| ● Check | continuer · filler (high, rescued) · no-breath seam · sliver to listen · wordless clip that is not a clean pause (any length; `lib/pause-piece.ts`) · a cut through a sound, even with its fix on it (an edge move, a spread, a mute of the other speaker: "bleed", a Close seam): listened to before the fix is taken · any rule not named here |
-| ○ Info | cut between two words spoken with no gap · tight seam · silence · sequence (`seq-*`) warnings · piece of a pause (source in order, silence on every track bar an adjoining speaker's breath, no track word) · planned slivers (absorb, delete, keep) when there are no labels to judge by · contiguous split · trim candidate · alignment warnings |
+| ▲ Fix | crosstalk the spread left · suspect gap (missing word) · every cut through a sound (with or without its fix on the row: an edge move, a spread, a mute of the other speaker, a Close seam; also between two words spoken with no gap) · any `error` row |
+| ● Check | continuer · filler (high, rescued) · no-breath seam · sliver to listen · wordless clip that is not a clean pause (any length; `lib/pause-piece.ts`) · any rule not named here |
+| ○ Info | tight seam · silence · sequence (`seq-*`) warnings · piece of a pause (source in order, silence or noise on every track, no track word) · planned slivers (absorb, delete, keep) when there are no labels to judge by · contiguous split · trim candidate · alignment warnings |
 
 Low confidence moves Fix → Check and Check → Info. It never moves an `error`.
 

@@ -203,6 +203,72 @@ async function clipAround(comp: string, tauId: string): Promise<{ me: Clip; prev
   const i = clips.findIndex((x) => x.tauId === tauId);
   return i < 0 ? undefined : { me: clips[i], prev: clips[i - 1], next: clips[i + 1], n: i + 1, of: clips.length, project };
 }
+/** After a spread: put the composition's clip edges that sat in the parted turn back on the audio
+ *  they had. A spread moves the SECOND speaker's phrase `d` later from `pSecond`, and the first
+ *  speaker's track (and every composition clip, which is pinned to sequence time by value) from
+ *  `pFirst`; so an edge between the two that belonged to the second speaker is left `d` early, and a
+ *  clip that crossed `pFirst` is stretched over the new gap. Whose edge it is comes from the word at
+ *  it: the clip's first (or last) word, found on one track's labels as they were before the spread.
+ *  An edge no one track owns is left alone and said so. Prints every clip whose text changed. */
+type TrackWords = { name: string; words: { w: string; start: number; end: number }[] }[];
+const norm = (w: string) => w.toLowerCase().replace(/[^a-z0-9']/g, "");
+async function wordsAround(s0: number, s1: number): Promise<TrackWords> {
+  const out: TrackWords = [];
+  for (let k = 0; k < 8; k++) {
+    const l = await get<{ name: string | null; labels: Label[] }>(`/labels?track=${k}&s0=${Math.max(0, s0)}&s1=${s1}`);
+    if (!l.name) break;
+    out.push({ name: l.name, words: l.labels.filter((x) => x.kind === "word" && x.w).map((x) => ({ w: norm(x.w ?? ""), start: x.start, end: x.end })) });
+  }
+  return out;
+}
+async function followSpread(comp: string, before: Clip[], tracks: TrackWords, plan: { second: string; pFirst: number; pSecond: number; d: number }): Promise<void> {
+  const { pFirst, pSecond, d, second } = plan;
+  const old = new Map(before.map((c) => [c.tauId, c]));
+  /** the one speaker with this word at this edge, before the spread */
+  const owner = (c: Clip, edge: "start" | "end"): string | undefined => {
+    const toks = c.text.split(/\s+/).map(norm).filter(Boolean);
+    const tok = edge === "start" ? toks[0] : toks[toks.length - 1], x = edge === "start" ? c.sourceStart : c.sourceEnd;
+    const has = tracks.filter((t) => t.words.some((w) => w.w === tok && Math.abs((edge === "start" ? w.start : w.end) - x) < 0.35));
+    return has.length === 1 ? has[0].name : undefined;
+  };
+  const trim = async (tauId: string, edge: "start" | "end", to: number) => {
+    await post("/edit/trim", { tauId, edge, toSrcTime: to, comp });
+    const st = await get<{ last?: { ok?: boolean; error?: string } }>("/edit-state?settled=1");
+    if (st.last?.ok === false) throw new Error(`the spread is in, but moving a clip's ${edge} was refused: ${st.last.error ?? "unknown"}`);
+  };
+  const said: string[] = [];
+  for (const c of (await compClips(comp))?.clips ?? []) {
+    const b = old.get(c.tauId);
+    if (!b) continue;
+    const at = `  clip at ${formatTime(c.outStart)}`;
+    const stretched = Math.abs(c.sourceEnd - c.sourceStart - (b.sourceEnd - b.sourceStart) - d) < 0.01;
+    const startIn = b.sourceStart >= pSecond - d - 0.05 && b.sourceStart < pFirst, endIn = b.sourceEnd > pSecond && b.sourceEnd <= pFirst + 1e-6;
+    if (!stretched && !startIn && !endIn) continue;
+    if (endIn) {
+      // not stretched (it ends before the gap): if it ends on the second speaker's word, that word moved on without it
+      const o = owner(b, "end");
+      if (o === second) { await trim(c.tauId, "end", c.sourceEnd + d); said.push(`${at}: end moved +${d.toFixed(2)} s, after ${second}'s moved word`); }
+      else if (!o) said.push(`${at}: ends in the turn, and its last word is on both tracks or neither: left alone, listen`);
+    } else if (stretched && !startIn) {
+      if (b.sourceEnd - pFirst <= 0.3) { await trim(c.tauId, "end", c.sourceEnd - d); said.push(`${at}: end moved back −${d.toFixed(2)} s, to where it was`); }
+      else said.push(`${at}: holds both phrases, so it plays ${d.toFixed(2)} s longer`);
+    }
+    if (startIn) {
+      const o = owner(b, "start");
+      if (o === second) { await trim(c.tauId, "start", c.sourceStart + d); said.push(`${at}: start moved +${d.toFixed(2)} s, onto ${second}'s moved word`); }
+      else if (!o) said.push(`${at}: starts in the turn, and its first word is on both tracks or neither: left alone, listen`);
+      else if (stretched) said.push(`${at}: starts on ${o}'s word and runs over the gap, so it plays ${d.toFixed(2)} s longer`);
+    }
+  }
+  forgetClips();
+  for (const m of said) console.log(m);
+  if (!said.length) console.log("  no clip had an edge in the turn: nothing to move");
+  const flat = (t: string) => t.replace(/\s+/g, " ").trim();
+  for (const c of (await compClips(comp))?.clips ?? []) {
+    const b = old.get(c.tauId);
+    if (b && flat(b.text) !== flat(c.text)) console.log(`  text changed at ${formatTime(c.outStart)}:\n    was “${clip60(flat(b.text))}”\n    now “${clip60(flat(c.text))}”`);
+  }
+}
 type Clip = Extract<ReturnType<typeof loadCompSegments>[number], { kind: "audio" }>;
 /** m:ss.ss, for spans too short for whole seconds to tell apart. */
 const fine = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
@@ -469,8 +535,16 @@ async function resolve(r: Row & { id: string }, comp: string, options: Record<st
     const first = options.spread.replace(/-first$/, "");
     const o = (r.spreads ?? []).find((x) => x.first === first);
     if (!o) throw new Error(`no spread with ${first} first on this row (offers: ${(r.spreads ?? []).map((x) => `${x.first}-first`).join(", ") || "none"})`);
+    const before = (await compClips(comp))?.clips ?? [];
+    const tracks = await wordsAround(r.srcStart - 6, r.srcEnd + 6);
     await post("/edit/spread", { first: o.first, second: o.second, s0: r.srcStart, s1: r.srcEnd, overlap: r.overlap, gap: r.gap, comp });
+    const st = await get<{ last?: { ok?: boolean; error?: string; spread?: { pFirst: number; pSecond: number; d: number } } }>("/edit-state?settled=1");
+    if (!st.last?.ok) throw new Error(`spread refused: ${st.last?.error ?? "unknown"}`);
     console.log(`spread ${r.id}: ${o.first} first, ${o.second} +${o.d.toFixed(1)} s`);
+    forgetClips();
+    const plan = st.last.spread;
+    if (!plan) { console.log("  (the server did not say where the gap went: clips left as the spread put them)"); return; }
+    await followSpread(comp, before, tracks, { ...plan, second: o.second });
     return;
   }
   if ("close-seam" in options) {

@@ -608,6 +608,19 @@ describe("a reversal retires every row recording the same physical edit", () => 
     expect(reversedIds(log).has("bleed"), "the un-named sibling greys too").toBe(true);
   });
 
+  it("a spread that cleared several findings is one edit: undoing it retires every row it logged", () => {
+    // the rows carry the same plan and no lanes (or lanes that differ per finding)
+    const plan = { first: "don", second: "adam", pFirst: 464.6, pSecond: 464.1, d: 0.2, spacerIds: { first: "s1", second: "s2" } };
+    const row = (id: string, s0: number): ActionEntry => ({ id, op: "spread:don→adam", at: "2026-12-21T00:18:18.105Z", spread: plan, rule: "tau-tight-seam", s0, s1: s0 + 1, message: id }) as unknown as ActionEntry;
+    const log: ActionEntry[] = [
+      row("here", 464),
+      row("elsewhere", 808),
+      { id: "u1", op: "revert:spread:don→adam", at: "2026-12-21T00:21:25.673Z", reverts: "elsewhere", via: "undo", manual: true, spreadRedo: plan } as unknown as ActionEntry,
+    ];
+    expect(liveActions(log).map((e) => e.id)).toEqual(["u1"]);
+    expect(editAvailability(log), "nothing older is left for ⌘Z to refuse on").toEqual({ undo: false, redo: true });
+  });
+
   it("redo brings the whole batch back", () => {
     const log: ActionEntry[] = [
       sibling("bleed", "tau-energy-cut"),

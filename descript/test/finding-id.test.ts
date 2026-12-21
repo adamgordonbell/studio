@@ -61,6 +61,27 @@ describe("rawSpansOf", () => {
   });
 });
 
+describe("rawSpansOf — a span whose ends sit in a spread's inserted silence", () => {
+  // a tight turn at an earlier spread: each track has its spacer at one end of the span
+  const turn = (lead: number) =>
+    new Map([
+      [asTrackName("adam"), segsOf([...(lead ? [spacer(lead)] : []), audio(0, 50), spacer(2), audio(50, 50)])],
+      [asTrackName("don"), segsOf([...(lead ? [spacer(lead)] : []), audio(0, 49), spacer(2), audio(49, 51)])],
+    ]);
+  it("takes each track's played part of the span", () => {
+    const raw = rawSpansOf(turn(0), asSeq(49.5), asSeq(51.5))!;
+    expect(raw[asTrackName("adam")][0]).toBeCloseTo(49.5, 2);
+    expect(raw[asTrackName("adam")][1]).toBeCloseTo(50, 2);
+    expect(raw[asTrackName("don")][0]).toBeCloseTo(49, 2);
+    expect(raw[asTrackName("don")][1]).toBeCloseTo(49.5, 2);
+  });
+  it("so the finding is still the same one after a spread upstream moves it", () => {
+    const f = (s0: number, clocks: Map<TrackName, Seg[]>) => ({ rule: "tau-tight-seam" as const, speaker: "both", s0, s1: s0 + 2, raw: rawSpansOf(clocks, asSeq(s0), asSeq(s0 + 2)) });
+    expect(sameFinding(f(49.5, turn(0)), f(52.5, turn(3)))).toBe(true);
+    expect(sameFinding(f(49.5, turn(0)), f(49.5, turn(3)))).toBe(false); // the same numbers, other audio
+  });
+});
+
 describe("sameFinding", () => {
   const f = (s0: number, s1: number, clocks: Map<TrackName, Seg[]>) => ({
     rule: "tau-crosstalk" as const,

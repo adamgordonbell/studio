@@ -427,10 +427,16 @@ export function liveActions(entries: ActionEntry[]): ActionEntry[] {
   // and stay independently revertible. Finding-attributed: only the resolved diff can emit several
   // rows for one write — a manual write is one row by construction, so batching those would
   // collapse distinct edits that merely share a shape.
-  const sameEditKey = (e: ActionEntry): string => `${e.at} ${e.op} ${JSON.stringify(e.applied ?? [])}`;
+  //
+  // A SPREAD is one edit however many findings it cleared, and its inverse is its recorded plan,
+  // not its lanes (which differ per finding, or are absent): its rows are batched on the plan.
+  // Left unbatched, the second row survived its sibling's undo and every later ⌘Z refused on it
+  // ("the spread's inserted silence is gone"), with every older edit stuck behind it.
+  const sameEditKey = (e: ActionEntry): string =>
+    e.spread ? `${e.at} ${e.op} spread ${JSON.stringify(e.spread.spacerIds ?? [e.spread.pFirst, e.spread.d])}` : `${e.at} ${e.op} ${JSON.stringify(e.applied ?? [])}`;
   const siblings = new Map<string, string[]>();
   for (const e of entries) {
-    if (!e.id || e.reverts || !e.applied || e.applied.length === 0) continue; // reverters are never batched
+    if (!e.id || e.reverts || (!e.spread && (!e.applied || e.applied.length === 0))) continue; // reverters are never batched
     if (!isResolvedEntry(e)) continue; // a manual write is one row by construction
     const k = sameEditKey(e);
     siblings.set(k, [...(siblings.get(k) ?? []), e.id]);

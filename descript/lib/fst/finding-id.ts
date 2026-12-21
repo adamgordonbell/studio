@@ -18,9 +18,9 @@
  * minimum separation between distinct findings.
  */
 
-import { sceneClocks, seqToTrack, trackToSeq } from "../audio/track-clock.js";
-import { asSeq, asTrack, plus, earlier, later, type RefT, type SeqT, type TrackT } from "../clock-types.js";
-import type { Seg } from "../coordinate-clock.js";
+import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
+import { asSeq, asTrack, plus, later, type RefT, type SeqT, type TrackT } from "../clock-types.js";
+import { outEnd, type Seg } from "../coordinate-clock.js";
 import type { ResolvedProject } from "../types.js";
 import { asTrackName, type TrackName } from "../id-types.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
@@ -65,18 +65,28 @@ export const MATCH_EPS = 0.045;
  *  edge, where the half-open point map would miss. */
 const NUDGE = 0.002;
 
-/** The span [s0,s1] (sequence clock) on each track's raw clock — only tracks where
- *  both nudged endpoints land in played material. Undefined when no track maps
- *  (span entirely inside cut/silenced material — the plain span stays the identity). */
+/** The span [s0,s1] (sequence clock) on each track's raw clock: from the first played instant
+ *  in the span to the last, per track. An endpoint that sits in a spacer (the silence a spread
+ *  inserts) is pulled in to the played material next to it: a tight turn sits right where an
+ *  earlier spread put its spacers, and a finding there with no track span at all has only its
+ *  sequence time to go by, which every later spread upstream moves — it then reads as resolved
+ *  by that spread, and its ignore stops matching. A track with nothing played in the span is
+ *  left out; undefined when that is every track (the plain span stays the identity). */
 export function rawSpansOf(clocks: Map<TrackName, Seg[]>, s0: SeqT, s1: SeqT): RawSpans | undefined {
-  const mid = asSeq((s0 + s1) / 2);
+  const mid = (s0 + s1) / 2;
+  const lo = Math.min(s0 + NUDGE, mid), hi = Math.max(s1 - NUDGE, mid);
   const out: RawSpans = {};
   let any = false;
   for (const [name, segs] of clocks) {
-    const r0 = seqToTrack(segs, earlier(plus(s0, NUDGE), mid));
-    const r1 = seqToTrack(segs, later(plus(s1, -NUDGE), mid));
-    if (r0 == null || r1 == null || r1 <= r0) continue;
-    out[name] = [r0, r1];
+    let first: { out: number; t: number } | undefined, last: { out: number; t: number } | undefined;
+    for (const g of segs) {
+      const a = Math.max(lo, g.outStart), b = Math.min(hi, outEnd(g));
+      if (b < a) continue; // this stretch of the track does not play inside the span
+      if (!first || a < first.out) first = { out: a, t: g.srcStart + (a - g.outStart) * g.speed };
+      if (!last || b > last.out) last = { out: b, t: g.srcStart + (b - g.outStart) * g.speed };
+    }
+    if (!first || !last || last.t <= first.t) continue;
+    out[name] = [asTrack(first.t), asTrack(last.t)];
     any = true;
   }
   return any ? out : undefined;

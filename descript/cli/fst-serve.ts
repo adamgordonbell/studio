@@ -3686,7 +3686,7 @@ async function main(): Promise<void> {
                     op,
                     did,
                     ...(stats ? { removed: stats.covered, seconds: stats.timeSaved } : {}),
-                    ...(spreadStats ? { seconds: spreadStats.plan.d } : {}),
+                    ...(spreadStats ? { seconds: spreadStats.plan.d, spread: { pFirst: spreadStats.plan.pFirst as number, pSecond: spreadStats.plan.pSecond as number, d: spreadStats.plan.d } } : {}),
                     ...(sliverStats ? { slivers: { absorbed: sliverStats.absorbed, deleted: sliverStats.deleted, kept: sliverStats.kept, listen: sliverStats.listen } } : {}),
                     ...(silenceStats ? { silence: silenceStats } : {}),
                     ...stackDepths(cur.projectId),

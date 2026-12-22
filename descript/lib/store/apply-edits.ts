@@ -1327,7 +1327,8 @@ function insertPin(
  *     fadeOutDuration}}, ignoreAlignment:false, isBlocked:false}`. Fades are POSITIVE seconds with
  *     no shape fields; the text is the ref's alignment slice, "" when it has none (music).
  *   - volume automation: `{id, type:"volume", isDisabled:false, keyframes:[{offset, value}]}` —
- *     offset = seconds into the clip, value = linear multiplier.
+ *     offset = seconds of the RECORDING (the clip's offset plus the time into the clip; the edit's
+ *     own keyframes count from the clip's start), value = linear multiplier.
  *   - component: `sceneComponent` anchored at `{tauId, location}` (character index) with the
  *     signed `offsetFromBaseTime` nudge and `endAnchor: endOfComposition`; sortTiebreaker comes
  *     from the shared component-order pass (the app writes a wall-clock value; ours must be
@@ -1378,7 +1379,7 @@ function applyAddMusicLayer(
 
   const effects: unknown[] = [];
   if ((edit.keyframes ?? []).length > 0) {
-    const keyframes = [...edit.keyframes!].sort((a, b) => a.offset - b.offset).map((k) => ({ offset: k.offset, value: k.value }));
+    const keyframes = [...edit.keyframes!].sort((a, b) => a.offset - b.offset).map((k) => ({ offset: edit.offset + k.offset, value: k.value }));
     effects.push({ id: id("volume"), type: "volume", keyframes, isDisabled: false });
   }
   const tau = {

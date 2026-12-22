@@ -361,7 +361,8 @@ export type Edit =
       /** Seconds, POSITIVE (today's app form). 0/undefined = no fade on that edge. */
       fadeIn?: number;
       fadeOut?: number;
-      /** Volume automation: `offset` = seconds into the clip, `value` = linear gain multiplier. */
+      /** Volume automation: `offset` = seconds into the clip, `value` = linear gain multiplier.
+       *  Written on the recording's clock, as the app keeps them. */
       keyframes?: { offset: number; value: number }[];
       /** Disambiguates two otherwise identical layers in one plan (part of the id seed). */
       seed?: string;

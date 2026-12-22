@@ -121,6 +121,8 @@ The ref is registered in `rootMediaFileFolder.items` as `{id, type: "media_refer
 
 Fades are positive seconds with no shape fields; that is today's app form. `addAudioPin` (patch-word) still writes its single `fade` as negative durations with shape 0, an older observation from an app-made project. Volume keyframe values seen from the app run from 0.58 to 4.0.
 
+A volume keyframe's `offset` is a time in the WAV, not in the clip: the clip's own `offset` plus the time into the clip ([document-format.md, Splitting and trimming a clip](document-format.md#splitting-and-trimming-a-clip)). The plan's keyframes count from the start of the bed or clip, and the write adds the clip's `offset`. It matters for a clip that starts partway into its WAV, as the first loop of every scored bed does. (The captured layers all start at 0, where the two are the same.)
+
 **component**, on `composition.timeline.pins.components[]`:
 
 ```

@@ -255,6 +255,27 @@ describe("emitted shapes match the app-made layer (fixtures/music-layer)", () =>
     expect((t.timeline as unknown as { LEGACY_voiceoverMetadataTrack: { id: string } }).LEGACY_voiceoverMetadataTrack.id).not.toBe("temp:vo-meta-track");
   });
 
+  it("a clip that starts partway into its WAV has its keyframes on the WAV's clock, as the app keeps them", () => {
+    const { project, asset } = withMusic(base);
+    const a = compTimeToAnchor(project, findComp(project, COMP), asComp(30));
+    const out = applyEdits(project, [
+      {
+        type: "addMusicLayer",
+        compositionId: findComp(project, COMP).composition.id,
+        anchorTauId: a.tauId,
+        location: a.location,
+        offsetFromBaseTime: a.offsetFromBaseTime,
+        mediaRefId: asset.mediaRefId,
+        offset: 2.5,
+        duration: 10,
+        keyframes: [{ offset: 0, value: 1 }, { offset: 4, value: 1 }, { offset: 5, value: 0.3 }],
+      },
+    ]);
+    const seg = out.doc.pinScenes!.at(-1)!.timeline.superTau.taus[0].audioSegment!;
+    expect(seg.offset).toBe(2.5);
+    expect((seg.effects![0] as unknown as { keyframes: unknown }).keyframes).toEqual([{ offset: 2.5, value: 1 }, { offset: 6.5, value: 1 }, { offset: 7.5, value: 0.3 }]);
+  });
+
   it("pin scene, clip, positive fades, volume automation and component", () => {
     const { project, asset } = withMusic(base);
     const rc = findComp(project, COMP);

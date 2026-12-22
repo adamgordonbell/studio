@@ -27,7 +27,7 @@ import type { DescriptDocument, Tau } from "../../types.js";
 function timelines(doc: DescriptDocument): { label: string; taus: Tau[] }[] {
   const out: { label: string; taus: Tau[] }[] = [];
   for (const comp of doc.compositions ?? []) {
-    out.push({ label: `composition "${comp.name}"`, taus: comp.timeline?.superTau?.taus ?? [] });
+    out.push({ label: `composition "${comp.name ?? "?"}"`, taus: comp.timeline?.superTau?.taus ?? [] });
   }
   for (const scene of doc.sequenceScenes ?? []) {
     const ref = scene.timeline?.superTau?.taus?.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;

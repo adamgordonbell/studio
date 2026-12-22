@@ -127,7 +127,7 @@ export const tauSuspectGapRule = defineRule({
 
     for (const comp of doc.compositions ?? []) {
       if (looksLikeSeedComp(comp)) continue;
-      const compName = comp.name ?? "(unnamed)";
+      const compName = comp.name ?? "?";
 
       const hits: Hit[] = [];
       const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];

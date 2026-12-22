@@ -26,6 +26,8 @@ import { asTrackWords, type SeqWord, type TrackWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
 import { myersDiff, bareFromFormatted, type DiffOp } from "./text/transcript-diff.js";
 import { seqTimeToSourceTime } from "./resolve-formatted-words.js";
+import { outEnd, resolve } from "./coordinate-clock.js";
+import { wordSliceIndex } from "./word-slice.js";
 import { markdownToScript } from "./script.js";
 import type { TrackRefId } from "./id-types.js";
 
@@ -588,14 +590,41 @@ export interface TrackUpdate {
   words: TrackWord[]; // the full track′ STT (source time, dominated words re-inserted)
 }
 
+/** The words a track's clip edges cut through: the clip edge in sequence time, and the word's own
+ *  start or end on the track's clock. */
+interface CutWords {
+  starts: { at: number; own: number }[];
+  ends: { at: number; own: number }[];
+}
+
+/** A stored sequence time names a clip edge within this (seqTimeToSourceTime's own tolerance). */
+const EDGE_EPS = 1e-3;
+
+/** Which clip holds a word its edge cuts through is the slice rule's answer (lib/word-slice.ts). */
+function cutWordsOf(taus: Tau[], trackWords: TrackWord[]): CutWords {
+  const wordsIn = wordSliceIndex([...trackWords].sort((a, b) => a.startTime - b.startTime));
+  const cuts: CutWords = { starts: [], ends: [] };
+  for (const seg of resolve(taus)) {
+    const held = wordsIn(seg.srcStart, seg.srcEnd);
+    if (held.length === 0) continue;
+    const first = held[0], last = held[held.length - 1];
+    if (first.startTime < seg.srcStart) cuts.starts.push({ at: seg.outStart, own: first.startTime });
+    if (last.endTime > seg.srcEnd) cuts.ends.push({ at: outEnd(seg), own: last.endTime });
+  }
+  return cuts;
+}
+
+const ownEdge = (edges: { at: number; own: number }[], t: number): number | undefined => edges.find((e) => Math.abs(e.at - t) < EDGE_EPS)?.own;
+
 /**
  * The sequence → track crossing (lib/text-layer.ts): one cleaned sequence word as a word of the
  * track it came from.
  *
- * Time: back to the track's own clock. A word the roll-up cut off at its clip's end ends exactly
- * where the clip does, and that point is outside every clip's range, so it has no source time of
- * its own: it ends as far after its start as it did in sequence time; a word that starts before
- * its clip does starts as far before its end. (It used to keep the
+ * Time: back to the track's own clock. The roll-up cuts a word off at its clip's edges; a word
+ * starting or ending at an edge that cuts through one of the track's words gets that word's own
+ * start or end back (`cuts`). Otherwise a word ending where its clip does has no source time
+ * there (a clip's range excludes its end): it ends as far after its start as it did in sequence
+ * time; a word that starts before its clip does starts as far before its end. (It used to keep the
  * SEQUENCE time there — on a track shifted by a silence, ten seconds off the track's clock. A
  * word with neither end in a clip still does.)
  *
@@ -605,12 +634,12 @@ export interface TrackUpdate {
  * next cleaned word goes to another track), a "\n" is replaced by the spacing the track itself
  * has after that word (a break the track really has stays). `trackWords` are that track's words.
  */
-export function seqWordToTrack(word: SeqWord, taus: Tau[], endsTurn: boolean, trackWords: TrackWord[]): TrackWord {
+export function seqWordToTrack(word: SeqWord, taus: Tau[], endsTurn: boolean, trackWords: TrackWord[], cuts: CutWords = cutWordsOf(taus, trackWords)): TrackWord {
   const ss = seqTimeToSourceTime(word.startTime, taus);
   const se = seqTimeToSourceTime(word.endTime, taus);
   const length = word.endTime - word.startTime;
-  const start = ss ?? (se != null ? se - length : word.startTime);
-  const end = se ?? (ss != null ? ss + length : word.endTime);
+  const start = ownEdge(cuts.starts, word.startTime) ?? ss ?? (se != null ? se - length : word.startTime);
+  const end = ownEdge(cuts.ends, word.endTime) ?? se ?? (ss != null ? ss + length : word.endTime);
   const out = asTrackWords([{ ...word, startTime: start, endTime: end }])[0];
   if (endsTurn && out.trailing.includes("\n")) {
     // the same word on the track: nearest in time (a corrected or re-timed word still sits within a second)
@@ -641,6 +670,7 @@ export function distributeToTracks(lift: LiftResult<SeqWord>, seq: ResolvedSeque
     }
   }
   const trackById = new Map(seq.tracks.map((t) => [t.mediaRef.id, t]));
+  const cutsById = new Map(seq.tracks.map((t) => [t.mediaRef.id, cutWordsOf(t.scene.timeline.superTau.taus, t.formattedWords)]));
   const routeOf = (cw: FormattedWord): TrackRefId | null => {
     const s = cw.speaker?.speakerId;
     return s ? spk.get(s) ?? null : null;
@@ -659,7 +689,7 @@ export function distributeToTracks(lift: LiftResult<SeqWord>, seq: ResolvedSeque
     const taus = trackById.get(trackId)!.scene.timeline.superTau.taus;
     const next = lift.lifted[li + 1];
     const endsTurn = !!next && !next.sources.some((sw) => routeOf(sw) === trackId);
-    const word = seqWordToTrack(l.word, taus, endsTurn, trackById.get(trackId)!.formattedWords);
+    const word = seqWordToTrack(l.word, taus, endsTurn, trackById.get(trackId)!.formattedWords, cutsById.get(trackId));
     let arr = perTrack.get(trackId);
     if (!arr) {
       arr = [];
@@ -677,7 +707,7 @@ export function distributeToTracks(lift: LiftResult<SeqWord>, seq: ResolvedSeque
     const retained: number[] = [];
     for (const cw of seq.formattedWords) {
       if (routeOf(cw) !== track.mediaRef.id) continue;
-      const s = seqTimeToSourceTime(cw.startTime, taus);
+      const s = ownEdge(cutsById.get(track.mediaRef.id)!.starts, cw.startTime) ?? seqTimeToSourceTime(cw.startTime, taus);
       if (s !== null) retained.push(s);
     }
     const isRetained = (t: number) => retained.some((r) => Math.abs(r - t) < EPS);

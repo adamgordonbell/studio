@@ -33,7 +33,7 @@ import type { ScriptSegment } from "../script.js";
 import { stripContinuation } from "./draft-model.js";
 import type { SpecProvenance } from "./clip-words.js";
 import { audioTaus, findComp, FRAME } from "../comp-edits.js";
-import { buildSpecText } from "../store/apply-edits.js";
+import { buildSpecText } from "../store/clip-text.js";
 import { pullComp } from "../comp-roundtrip/pull.js";
 import { formatTimeHundredths } from "../utils.js";
 

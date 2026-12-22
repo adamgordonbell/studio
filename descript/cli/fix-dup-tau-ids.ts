@@ -14,7 +14,8 @@
  * fresh deterministic id (seeded off the old id + occurrence, salted until
  * unique). A scene whose only clip of an id is renamed keeps its markers, cards and
  * pins on that clip. Every kind of scene is looked at, pinned layers included, which
- * the lint rule does not do yet. Posted as ONE in-place CRDT commit. Timeline content is untouched:
+ * the lint rule does not do yet. Saved as ONE commit, through the save gate, after a
+ * backup. Timeline content is untouched:
  * only ids change.
  *
  * Usage:
@@ -25,16 +26,21 @@
  * won't know about this commit, and its next persist would fork a branch the
  * server then MERGES (the original track-desync incident class). This command
  * probes the usual ports (FST_PORT or 8772, the test server's, plus any --port N) and REFUSES if one answers; stop the server first
- * (or pass --force if the probe hit is genuinely another project).
+ * (or pass --force if the probe hit is genuinely another project). --force also saves
+ * past the save gate's findings, listing them: a renamed clip whose text had already
+ * drifted reads as a new finding.
  */
 
 import http from "node:http";
 import { fileURLToPath } from "node:url";
-import { getDescriptJWT, jwtTimeRemaining, createBackup, editProjectInPlace } from "../lib/descript-api.js";
+import { getDescriptJWT, jwtTimeRemaining } from "../lib/descript-api.js";
 import { deterministicId } from "../lib/store/apply-edits.js";
+import { resolveProject } from "../lib/doc-helpers.js";
 import { documentScenes } from "../lib/app-validate.js";
 import type { DescriptDocument, SceneBase, Tau, TauAnchor, Transcript } from "../lib/types.js";
+import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
+import { finishLiveEdit } from "./live-edit.js";
 
 // The live viewer's port (FST_PORT, default 8772) + the Playwright fixture server; --port N adds more.
 const PROBE_PORTS = [parseInt(process.env.FST_PORT ?? "", 10) || 8772, 8913];
@@ -145,11 +151,9 @@ async function main(): Promise<void> {
   const jwt = getDescriptJWT();
   console.log(`   JWT acquired (expires in ${jwtTimeRemaining(jwt)}s)`);
   console.log(`Fetching live head of ${project} ...`);
-  const live = await createBackup(jwt, project, { force: true });
-  const original = live.doc;
-  const edited = structuredClone(original);
-
-  const renames = remintDuplicateTauIds(edited);
+  const store = new ProjectStore(jwt);
+  const { project: loaded } = await store.load(project, { force: true });
+  const renames = remintDuplicateTauIds(loaded.doc);
 
   if (renames.length === 0) {
     console.log(`\nNo duplicate tau ids — nothing to repair.`);
@@ -163,17 +167,9 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  console.log(`\nPosting repair as one in-place commit...`);
-  const { newHeadRef, newServerIndex } = await editProjectInPlace(jwt, {
-    projectId: project,
-    originalDoc: original,
-    editedDoc: edited,
-    headRef: live.headRef,
-    serverIndex: live.serverIndex,
-  });
+  // the doubled ids it cannot help finding in the project are what it is here to repair
+  if (!(await finishLiveEdit({ store, projectId: project, project: resolveProject(loaded.doc), apply: true, forcePastGate: force, oldFindingsOk: true }))) return;
   console.log(`\n--- Repair complete ---`);
-  console.log(`headRef:     ${live.headRef.slice(0, 16)}… → ${newHeadRef.slice(0, 16)}…`);
-  console.log(`serverIndex: ${live.serverIndex} → ${newServerIndex}`);
   console.log(`Re-run lint (tau-id-unique should be clean) before further edits.`);
 }
 

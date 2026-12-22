@@ -46,6 +46,7 @@ import type {
   ProjectInfo,
   DescriptDocument,
 } from "../lib/types.js";
+import { saveFindings, writePreSaveBackup } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -253,6 +254,16 @@ function buildBlankDocument(projectName: string, projectId: string): DescriptDoc
   } as unknown as DescriptDocument;
 }
 
+/** The save gate on one step's change. Into a project someone already has, a new problem stops the
+ *  step before it is sent. In the project this run is making there is nothing to protect, and a
+ *  refusal would delete it with everything uploaded, so the findings are printed. */
+function gateStep(step: string, original: DescriptDocument, edited: DescriptDocument, existing: boolean): void {
+  const findings = saveFindings(original, edited, { oldFindingsOk: true });
+  if (findings.length === 0) return;
+  if (existing) throw new Error(`the save gate refused the ${step}, which was not sent:\n     ${findings.join("\n     ")}`);
+  for (const f of findings) console.warn(`   WARN: ${f}`);
+}
+
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 export async function main(): Promise<void> {
@@ -265,7 +276,8 @@ export async function main(): Promise<void> {
     console.error(
       "Usage: tsx cli/create-project.ts <name> [--speakers name1,name2] [--into <projectId>] <file1> [file2 ...]\n" +
         "  --into: add the files to an EXISTING project as their own sequence + composition\n" +
-        "          (<name> then names that composition; existing tracks/comps are untouched)",
+        "          (<name> then names that composition; existing tracks/comps are untouched).\n" +
+        "          Backs the project up first; a step the save gate refuses is not sent (exit 1)",
     );
     process.exit(1);
   }
@@ -339,6 +351,7 @@ export async function main(): Promise<void> {
       const live = await fetchDocument(jwt, projectId);
       if (!live.headRef) throw new Error("No headRef from live document");
       doc = live.doc as unknown as DescriptDocument;
+      console.log(`   Pre-save backup: ${await writePreSaveBackup(doc, live.project)}`);
       intoHead = { ref: live.headRef, index: live.serverIndex };
       console.log(`   ${doc.mediaLibrary.mediaRefs.length} media refs, ${doc.compositions.length} compositions`);
     } else {
@@ -427,6 +440,7 @@ export async function main(): Promise<void> {
       }
 
       jwt = ensureFreshJwt(jwt);
+      gateStep("media refs", originalDoc, editedDoc, !!intoProjectId);
       const editResult = await editProjectInPlace(jwt, {
         projectId,
         originalDoc,
@@ -513,6 +527,7 @@ export async function main(): Promise<void> {
 
       // Post the transcript receipt commit
       jwt = ensureFreshJwt(jwt);
+      gateStep("transcript receipts", phase2Original, phase2Edited, !!intoProjectId);
       await editProjectInPlace(jwt, {
         projectId,
         originalDoc: phase2Original,
@@ -677,6 +692,7 @@ export async function main(): Promise<void> {
 
       // Post the sequence edit
       jwt = ensureFreshJwt(jwt);
+      gateStep("sequence and composition", seqOriginal as DescriptDocument, seqDoc, !!intoProjectId);
       await editProjectInPlace(jwt, {
         projectId,
         originalDoc: seqOriginal as DescriptDocument,
@@ -699,7 +715,7 @@ export async function main(): Promise<void> {
   } catch (err) {
     console.error(`\n   Error: ${(err as Error).message}`);
     if (intoProjectId) {
-      console.log("   --into: existing project left as is (restore from a backup if a partial edit landed)");
+      console.log("   --into: steps already committed stay in the project; the backup above is the project before any of them");
       throw err;
     }
     console.log("   Cleaning up project...");

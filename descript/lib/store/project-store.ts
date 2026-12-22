@@ -194,7 +194,7 @@ export function saveFindings(original: DescriptDocument, edited: DescriptDocumen
 }
 
 /** backups/<ts>_<name>_pre-save.debackup — the loaded (pre-edit) document as a restorable backup. */
-async function writePreSaveBackup(doc: DescriptDocument, projectInfo: ProjectInfo): Promise<string> {
+export async function writePreSaveBackup(doc: DescriptDocument, projectInfo: ProjectInfo): Promise<string> {
   const buf = await packageBackup({ doc, project: projectInfo });
   const safeName = (projectInfo.name || "project").replace(/[^a-zA-Z0-9_.-]/g, "_").replace(/_+/g, "_");
   const now = new Date();

@@ -7,7 +7,7 @@
  *   descript add-media <project-id> <composition-name> [--speakers name1,name2] <file1> [file2 ...]
  *   descript add-media c9d50667-... "Narration" --speakers "Host narration" narration_enhanced.auph.wav
  *
- * Back up first (`descript backup <project>`): edits are live.
+ * Edits are live. The project is backed up first, and a step the save gate refuses is not sent.
  */
 
 import { commandFlags } from "./flags.js";

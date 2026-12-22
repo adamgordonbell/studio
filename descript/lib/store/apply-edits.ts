@@ -60,6 +60,7 @@ import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-
 import { carveAttributes, carveSource, carveText } from "./carve.js";
 import { buildSpecText, clipsCiting, mediaWords, refreshClips, renderTrackClips, spanText, warnOfOtherWords } from "./clip-text.js";
 import { partialRebuildBase, type PartialRebuildBase } from "./partial-rebuild.js";
+import { finishBatch } from "./finish.js";
 import { rebuildSequenceFromTracks } from "./sequence-alignment.js";
 import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec, StoredAround, StoredTrailing } from "./types.js";
 
@@ -296,7 +297,7 @@ function applyEditsInner(
       // Words are read off the draft's plain values (lib/plain.ts), edits so far included: over
       // the draft itself every read of the ~28k/54k-word alignments is a proxy trap.
       applyEditList(resolve(draft as DescriptDocument), edits, opts.rebuildLater, opts.rebuildBases, anchors);
-      ensureCompositionStartCards(draft as DescriptDocument); // Descript card invariant
+      finishBatch(draft as DescriptDocument);
     });
     return resolve(editedDoc);
   }
@@ -304,7 +305,7 @@ function applyEditsInner(
   const doc = structuredClone(project.doc);
   // Re-resolve after clone so pointers are into the clone
   const resolved = applyEditList(resolve(doc), edits, opts?.rebuildLater, opts?.rebuildBases, anchors);
-  ensureCompositionStartCards(resolved.doc); // Descript card invariant
+  finishBatch(resolved.doc);
   // Final re-resolve ensures a clean return value regardless of which
   // handlers skipped their own resolveProject call.
   return resolve(resolved.doc);
@@ -1565,56 +1566,4 @@ function findTau(project: ResolvedProject, tauId: string): TauLocation | null {
     );
   }
   return found;
-}
-
-/**
- * Heal Descript's "composition has tau but no card" invariant on every composition.
- *
- * Descript's client requires each composition's FIRST card boundary component to be anchored
- * to the composition's FIRST tau (location 0, time 0) — see the `oA` validator in the
- * decompiled source (reference/.../chunk-5007/14891.js:298-304). A composition with taus but
- * an empty (or mis-ordered) cards track loads + plays fine but throws `DocumentInvalidError:
- * Composition has tau but no card` the moment you edit text in the Descript UI. Our builders
- * normally add the start card (addComposition's `addCardBoundary`), but some compositions
- * (e.g. ones built without that flag) lack it; once we commit an edit to such a composition it
- * stays un-editable in Descript. This makes every committed composition satisfy the invariant.
- *
- * Scope: heals only the observed failure mode — a composition with taus but an EMPTY cards
- * track ("tau but no card"). A composition that already has card boundaries is left untouched
- * (reordering existing cards is out of scope and risks disturbing intentional structure); if
- * such a comp's first card isn't at the start, validateDocumentDeep flags it instead. Idempotent
- * — a pure no-op for any composition that already has a card.
- */
-function ensureCompositionStartCards(doc: DescriptDocument): void {
-  const ids = new DocIds(doc);
-  for (const comp of doc.compositions ?? []) {
-    const taus = comp.timeline?.superTau?.taus;
-    if (!taus || taus.length === 0) continue;
-    const cardsTrack = comp.timeline?.cards;
-    if (!cardsTrack) continue; // cards track structurally absent — a deeper issue, leave to the validator
-    const components = (cardsTrack.components ??= []);
-    if (components.length > 0) continue; // already has card(s) — don't reorder/disturb them
-    // Deterministic ids (seeded off the anchor tau) so a card-less comp heals to the SAME
-    // card on every apply and on both client + server — otherwise the fresh randomUUID makes
-    // the optimistic-apply hash-confirm mismatch on every edit (R4). Anchor tau is stable.
-    const seed = comp.id + "|" + taus[0].id;
-    const mint = (tag: string) => ids.mint(`${seed}|${tag}`);
-    const card = makeCard(taus[0].id, 0.001, mint);
-    // A VIDEO composition renders picture only through its cards' layers: a bare start card
-    // is a scene with no video that has to be re-picked in the UI (a real video project,
-    // 2026-09-26). Same deterministic-id contract for the layer and its effects.
-    if (comp.isVideo) {
-      const scene = defaultVideoScene(doc);
-      if (scene) {
-        card.layers = [
-          videoCardLayer(comp.id, scene.id, {
-            source: scene.videoMetadata,
-            canvas: comp.videoMetadata,
-            mintId: (tag) => mint("layer|" + tag),
-          }),
-        ];
-      }
-    }
-    components.push(card);
-  }
 }

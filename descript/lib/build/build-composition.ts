@@ -63,6 +63,7 @@ export {
 import { embedTexts, cosineSim } from "../embed-utils.js";
 import { remapToSequenceTime } from "../resolve-formatted-words.js";
 import { bridgeDominatedFragment } from "./gap-bridge.js";
+import { whyUnplaced, type Unplaced } from "./unplaced.js";
 import { asAudioTime, asSpeakerId, asSpeakerAlignment, matchEnd, passagesOf, withFirstPassage } from "../types.js";
 import { verifyRoundtrip, printRoundtripSummary, type VerifiableSegment } from "./roundtrip-verify.js";
 import type {
@@ -900,6 +901,8 @@ export interface BuildReportEntry {
   llmSegments?: { startTime: number; endTime: number }[];
   disposition: "kept" | "miss" | "script" | "dropped-nested" | "trimmed" | "flagged-nested";
   trimmedTo?: number;
+  /** Set exactly when no audio was found for the line (`miss`, `script`): why (unplaced.ts). */
+  unplaced?: Unplaced;
   /** Roundtrip verify: source words inside the placed span that the draft
    * omits — they WILL play (draft micro-drift or edge overshoot). */
   extraInSpan?: string[];
@@ -1307,7 +1310,7 @@ export async function locateSegments(
   // Check all speakers are mapped
   for (const speaker of draftSpeakers) {
     if (!speakerMapping.has(speaker)) {
-      console.log(`   WARN: No mapping for "${speaker}" — segments will be skipped`);
+      console.log(`   WARN: No mapping for "${speaker}" — its lines will be text with no audio`);
     }
   }
 
@@ -1416,6 +1419,22 @@ export async function locateSegments(
     alignment: AlignmentWord[];
   }[] = [];
 
+  /** No audio for this line: it goes into the composition as text, and into the report with why. */
+  const leaveUnplaced = (seg: ScriptSegment, info: SpeakerRoute | undefined, unplaced: Unplaced) => {
+    segmentMatches.set(seg, { match: null, mediaRefId: info?.mediaRefId, alignment: info?.alignment ?? [], scriptClip: true });
+    const said = unplaced.kind === "embedding-none" || unplaced.kind === "llm-none";
+    const speaker = seg.speaker || "narrator";
+    reportBySeg.set(seg, { speaker, text: seg.text, disposition: said ? "script" : "miss", unplaced });
+    const preview = seg.text.substring(0, 60) + (seg.text.length > 60 ? "..." : "");
+    if (said) {
+      console.log(`   [SCRIPT] ---       ${speaker}: "${preview}" (${whyUnplaced(unplaced)})`);
+      return;
+    }
+    if (isQuote(seg)) missed++;
+    else narrationMissed++;
+    console.log(`   [MISS] ---         ${speaker}: "${preview}" (${whyUnplaced(unplaced)})`);
+  };
+
   // ── Stage 2a: Parallel pre-warm for LLM calls ──
   // Fire all matchQuoteV2 calls concurrently so the LLM cache gets populated.
   // The main loop then hits cache for every quote. Concurrency-limited to
@@ -1482,10 +1501,8 @@ export async function locateSegments(
     const info = speakerMapping.get(speaker);
 
     if (!info) {
-      missed++;
       matchPaths["no-mapping"]++;
-      const preview = seg.text.substring(0, 60) + (seg.text.length > 60 ? "..." : "");
-      console.log(`   [SKIP] ---         ${speaker}: "${preview}" (no mapping)`);
+      leaveUnplaced(seg, undefined, { kind: "no-mapping" });
       continue;
     }
 
@@ -1579,34 +1596,13 @@ export async function locateSegments(
           `   [${level}] ${formatTime(matchResult.startTime)}-${formatTime(matchResult.endTime)} ${label}: "${preview}"  (${matchResult.confidence.toFixed(3)} · ${located.path})`,
         );
       } else {
-        // Confidence below LOW_THRESHOLD — treat as a miss.
-        if (isQuote(seg)) missed++;
-        else narrationMissed++;
-        reportBySeg.set(seg, { speaker: label || "narrator", text: seg.text, disposition: "miss" });
-        console.log(`   [MISS] ---         ${label}: "${preview}"`);
+        leaveUnplaced(seg, info, { kind: "low-confidence", confidence: matchResult.confidence });
       }
       continue;
     }
 
-    // Cascade fell through. The strategy-reported reason distinguishes
-    // [SCRIPT] (judged-not-in-audio) from [MISS] (no placeable passage).
-    if (located.reason === "embedding-none" || located.reason === "llm-none") {
-      segmentMatches.set(seg, {
-        match: null,
-        mediaRefId: info.mediaRefId,
-        alignment: info.alignment,
-        scriptClip: true,
-      });
-      const reasonLabel = located.reason === "embedding-none" ? "embedding pre-filter" : "matchQuoteV2 → NONE";
-      reportBySeg.set(seg, { speaker: label || "narrator", text: seg.text, disposition: "script" });
-      console.log(`   [SCRIPT] ---       ${label}: "${preview}" (${reasonLabel})`);
-    } else {
-      // "miss" reason or no reason at all → MISS.
-      if (isQuote(seg)) missed++;
-      else narrationMissed++;
-      reportBySeg.set(seg, { speaker: label || "narrator", text: seg.text, disposition: "miss" });
-      console.log(`   [MISS] ---         ${label}: "${preview}"`);
-    }
+    // Every step fell through. "miss" is the LLM tier's: it named words the alignment doesn't have.
+    leaveUnplaced(seg, info, { kind: located.reason === "miss" ? "unlocatable" : located.reason ?? "not-found" });
   }
 
   // ── Stage 2b½: Anchor-bounded rescue ──
@@ -1716,6 +1712,7 @@ export async function locateSegments(
       const frag = `${formatTime(b.fragment.startTime)}-${formatTime(b.fragment.endTime)}`;
       if (b.kind === "covered") {
         console.log(`   [COVERED] ${frag} ${rep.speaker}: "${seg.text.substring(0, 60)}" (dominated; plays inside its neighbours)`);
+        rep.unplaced = { kind: "covered" };
         continue;
       }
       const r = b.match;
@@ -1879,7 +1876,7 @@ export async function locateSegments(
       if (!mapping) continue;
       verifiable.push({ entry, alignment: lookupSpeakerAlignment(mapping), spans: passagesOf(info.match) });
     }
-    const unplaced = [...reportBySeg.values()].filter((r) => r.disposition === "miss").length;
+    const unplaced = [...reportBySeg.values()].filter((r) => r.unplaced).length;
     const rtSummary = verifyRoundtrip(verifiable, unplaced);
     printRoundtripSummary(rtSummary, [...reportBySeg.values()]);
   }

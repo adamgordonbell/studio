@@ -60,14 +60,22 @@ final segmentMatches map → composition assembly
 | `Scope` | `(ctx, query) => AlignmentWord[] \| null` | `null` means scope unavailable for this query. |
 | `Step` | `{ strategy, scope, acceptIf?, path }` | One cascade entry. `path` is the static `MatchPath` tag. |
 
-`locateOne` returns `{ kind: "matched", match, path }` on success or `{ kind: "no-match", reason? }` if every Step fell through. The orchestrator dispatches `[SCRIPT]` vs `[MISS]` log lines based on `reason`:
+`locateOne` returns `{ kind: "matched", match, path }` on success or `{ kind: "no-match", reason? }` if every Step fell through.
 
-| `reason` | Outcome |
-|---|---|
-| `"embedding-none"` | `[SCRIPT]` (embedding pre-filter rejected) — script clip, no audio |
-| `"llm-none"` | `[SCRIPT]` (LLM judged content not in audio) — script clip, no audio |
-| `"miss"` | `[MISS]` (LLM returned passages but couldn't place them) — no segment |
-| `undefined` | `[MISS]` (no Strategy reported a structured reason) |
+### A line no step places
+
+Every line without audio, whatever the reason, is in the composition as a **text-only clip** (`SegmentMatch.scriptClip`), and in the report with `unplaced`: why. The build ends with one list of them: speaker, text, reason (`lib/build/unplaced.ts`).
+
+| `unplaced.kind` | From | Log line |
+|---|---|---|
+| `not-found` | no step found the words | `[MISS]` |
+| `no-mapping` | the speaker has no recording | `[MISS]` |
+| `unlocatable` | the LLM's passages are not in the alignment (`reason: "miss"`) | `[MISS]` |
+| `low-confidence` | a match below `LOW_THRESHOLD` | `[MISS]` |
+| `covered` | cross-talk that already plays inside the lines around it (gap bridge) | `[COVERED]` |
+| `embedding-none`, `llm-none` | the LLM tier judged it not in the audio | `[SCRIPT]` |
+
+A line `--skip-narration` leaves as text is not in the list: it was asked for.
 
 ## Tier-by-tier
 
@@ -136,7 +144,7 @@ The cascade tags each match with a `MatchPath`:
 | `unique-substring` | Tier 2a hit |
 | `llm` | Tier 2c+d hit (cache-transparent — same tag for hit and miss) |
 | `skip-narration` | `--skip-narration` mode → script clip, no matching attempted |
-| `no-mapping` | speaker has no route → segment dropped |
+| `no-mapping` | speaker has no route → text-only clip |
 
 `embedding-none` and `llm-none` are *not* in `MatchPath` — they're non-match reasons surfaced via `[SCRIPT]` log lines and `StrategyResult.no-match.reason`, not counters.
 
@@ -209,10 +217,13 @@ LLM cache: 253/253 hits
   [Host] piece 1/2 (1 word): "Yeah"
   [Guest] piece 2/3 (2 words): "... two words"
 
-[SCRIPT] ---       Host: "Some scripted line not in the recording" (embedding pre-filter)
+[SCRIPT] ---       Host: "Some scripted line not in the recording" (nothing like it in the recording (embedding pre-filter))
 
 [RECONCILE] dropped 13 cross-talk-nested, trimmed 14 partial, flagged 2 same-speaker-nested
   [FLAG Host/Host] "Yeah, and that's like the tweet I sent you where i…" ⊃ "that's our secret sauce."…"
+
+1 line(s) not placed: each is in the composition as text with no audio
+  Host: "Some scripted line not in the recording" — nothing like it in the recording (embedding pre-filter)
 ```
 
 | Output | Read it as |
@@ -222,8 +233,8 @@ LLM cache: 253/253 hits
 | `[ELLIPSIS-WARN] …` lines | ellipsis-split pieces too short to anchor uniquely (`<3` words). Each piece may match a wrong occurrence — verify or rework the split |
 | `[CLOSEST] …` lines | an ellipsis piece moved to the take closest to its line's other pieces (was: the first occurrence after the previous line) |
 | `[CLOSEST-AMBIGUOUS/TIE/FAR/NO-PATH] …` lines | an ellipsis line the closest-takes pass couldn't choose for (no anchor piece, too many occurrences: per-piece matches kept — lengthen a piece or `{@t}`-pin one), chose between equally close takes (earliest), placed a short piece > 20 s from its anchor, or couldn't order. Also in `stats.closestTakeWarnings` |
-| `[SCRIPT] …` lines | quotes routed to script-clip (text-only tau). Reason in parens — `embedding pre-filter` (Tier 2c rejection) or `matchQuoteV2 → NONE` (LLM judged not-in-audio). Usually intentional but verify each |
-| `[MISS] …` lines | cascade fell through with no usable match (rare — typically LLM returned passages that couldn't be placed, or below-threshold confidence). No segment created. |
+| `[SCRIPT] …` / `[MISS] …` lines | a line with no audio, as the loop reaches it (a later pass may still place it). Reason in parens |
+| `N line(s) not placed` | the last thing a build prints: every line that ended with no audio, and why |
 | `[RECONCILE] dropped/trimmed/flagged` | Step B's cleanup numbers; non-zero is normal |
 | `[FLAG …]` lines | same-speaker nested overlaps Step B couldn't auto-fix; need a human decision |
 

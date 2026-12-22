@@ -78,7 +78,7 @@ export interface RoundtripSummary {
   extraWords: number;
   segmentsWithMissing: number;
   missingWords: number;
-  unplaced: number; // miss dispositions — the draft asked for audio that never landed
+  unplaced: number; // the draft asked for audio that never landed
 }
 
 export interface VerifiableSegment {

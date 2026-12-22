@@ -71,6 +71,7 @@ import {
   type AudioFetcher,
   type EnergyMap,
 } from "../lib/audio/audio-energy.js";
+import { printUnplaced } from "../lib/build/unplaced.js";
 import { printAssemblySummary } from "../lib/build/assembly-verify.js";
 import { NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH } from "../lib/notch-gate.js";
 import { seedSourceAudio, expandSourceFiles, resolveTrackEnergyAsync, trackMeta } from "../lib/audio/resolve-energy.js";
@@ -595,12 +596,14 @@ async function main(): Promise<void> {
       });
     }
     store.discard(projectId);
+    printUnplaced(located.stats.report);
     console.log("\n--dry-run: no changes applied");
     return;
   }
 
   if ((located.stats.matched ?? 0) === 0) {
     store.discard(projectId);
+    printUnplaced(located.stats.report);
     console.log("\nNo matches — nothing to save.");
     return;
   }
@@ -680,6 +683,7 @@ async function main(): Promise<void> {
     }
   }
 
+  printUnplaced(located.stats.report);
   const url = `https://web.descript.com/${projectId}`;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: ${url}`);
@@ -702,9 +706,8 @@ export function printStats(stats: BuildCompositionStats): void {
   // matches — so on its own it overcounts. Reconcile every quote into exactly
   // one bucket so the numbers sum to the total and nothing hides:
   //   withAudio = matched − dropped   (dropped were matched, then removed)
-  //   silent    = textOnlyTaus        (matcher returned NONE → text, no audio)
+  //   silent    = textOnlyTaus        (not placed, whatever the reason → text, no audio)
   //   dropped   = cross-talk-nested removed entirely
-  //   missed    = no placeable passage at all
   const r = stats.overlapReconcile;
   // --skip-narration leaves narration as text-only taus on purpose (voiced
   // afterwards by `descript add-narration`); they are not silent quotes.
@@ -712,14 +715,13 @@ export function printStats(stats: BuildCompositionStats): void {
   const silent = Math.max(0, (stats.textOnlyTaus ?? 0) - deferred);
   const dropped = r.droppedNested;
   const withAudio = Math.max(0, stats.matched - dropped);
-  const noAudio = silent + dropped + stats.missed;
+  const noAudio = silent + dropped;
 
   console.log(`\nQuotes: ${stats.totalQuotes} total`);
   console.log(`  ✓ ${withAudio} placed with audio`);
   if (silent > 0)
-    console.log(`  ⚠ ${silent} SILENT text — matcher returned NONE (audio may still exist; grep "[SCRIPT]")`);
+    console.log(`  ⚠ ${silent} SILENT text — not placed (listed with the reasons at the end)`);
   if (dropped > 0) console.log(`  ⚠ ${dropped} DROPPED — overlap reconcile removed them entirely`);
-  if (stats.missed > 0) console.log(`  ✗ ${stats.missed} missed — no placeable passage`);
   if (stats.lowConfidence > 0) console.log(`  ~ ${stats.lowConfidence} low confidence (placed, but uncertain)`);
   if (r.flaggedSameSpeaker > 0)
     console.log(`  ⚑ ${r.flaggedSameSpeaker} flagged same-speaker-nested (kept — needs review)`);
@@ -738,7 +740,7 @@ export function printStats(stats: BuildCompositionStats): void {
     console.log(
       `\n⚠️  ${noAudio}/${stats.totalQuotes} lines (${pct}%) got NO audio. "matched" above is pre-reconcile — don't read it as success.`,
     );
-    console.log(`    Inspect: descript info <project>  ·  grep "[SCRIPT]" / "[RECONCILE]" in the log above.`);
+    console.log(`    Inspect: descript info <project>  ·  grep "[MISS]" / "[SCRIPT]" / "[RECONCILE]" in the log above.`);
   } else {
     console.log(`\n✅ Every line placed with audio.`);
   }

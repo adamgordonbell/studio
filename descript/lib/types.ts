@@ -686,9 +686,9 @@ export interface BuildCompositionStats {
   ellipsisShortPieces: number;
   /**
    * Taus emitted with NO audioSegment — silent "script clip" text that renders
-   * in Descript but plays nothing. These come from segments the matcher judged
-   * not-in-recording ([SCRIPT]/NONE) plus narration/quotes left unmatched after
-   * reconcile. Counted from the assembled composition (ground truth), so it
+   * in Descript but plays nothing. These are every line left unplaced, whatever
+   * the reason (`report[].unplaced`), plus `--skip-narration` lines and narration
+   * the reconcile dropped. Counted from the assembled composition (ground truth), so it
    * catches every silent line regardless of which stage produced it. Non-zero
    * means the build did NOT fully place the draft — surface it loudly.
    */
@@ -855,8 +855,10 @@ export function withFirstPassage(m: MatchResult, change: Partial<Passage>): Matc
 /** A draft segment paired with its match result and source info. */
 export interface SegmentMatch {
   match: MatchResult | null;
-  mediaRefId: string;
+  /** The recording its speaker is routed to; none when the speaker has no route. */
+  mediaRefId?: string;
   alignment: AlignmentWord[];
+  /** No audio, and it goes into the composition as a text-only clip. */
   scriptClip?: boolean;
 }
 

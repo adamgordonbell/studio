@@ -24,8 +24,10 @@ vi.mock("../../lib/embed-utils.js", async (importActual) => ({
 }));
 
 import { buildSegments, locateSegments, routeAlignment } from "../../lib/build/build-composition.js";
+import { computeBuildCompositionEdits } from "../../lib/build/build-composition-edits.js";
+import { unplacedLines } from "../../lib/build/unplaced.js";
 import { findTakes } from "../../lib/build/draft-lines.js";
-import { passagesOf, type AlignmentWord, type ResolvedSequence, type ResolvedTrack, type ResolvedVoiceMap } from "../../lib/types.js";
+import { passagesOf, type AlignmentWord, type ResolvedProject, type ResolvedSequence, type ResolvedTrack, type ResolvedVoiceMap } from "../../lib/types.js";
 
 const WORD_S = 0.4;
 /** `text` said by `speaker` from `start`, one word every 0.4 s. */
@@ -64,7 +66,11 @@ async function locate(
       const match = located.segmentMatches.get(s)?.match;
       return match ? passagesOf(match).map((p) => [round(p.startTime), round(p.endTime)]) : null;
     });
-  return { lines, report: located.stats.report!, stats: located.stats };
+  // the clips the build would write, in order: a text-only one is its text, an audio one its start
+  const project = { voiceMap: VOICES, doc: { sequenceScenes: [] } } as unknown as ResolvedProject;
+  const edit = computeBuildCompositionEdits(segments, located, project, "comp")[0];
+  const clips = edit.type === "addComposition" ? edit.specs.map((c) => c.text?.trim() ?? round(c.offset!)) : [];
+  return { lines, clips, report: located.stats.report!, stats: located.stats };
 }
 const round = (t: number) => Math.round(t * 100) / 100;
 
@@ -91,6 +97,42 @@ describe("locateSegments", () => {
       ["unique-substring", "dropped-nested"],
       ["next-line", "kept"],
     ]);
+  });
+});
+
+describe("locateSegments: a line with no audio", () => {
+  it("is a text clip in its place and in the list of unplaced lines, whatever the reason", async () => {
+    llm.set("this one the model misquotes", ["words nobody ever said"]);
+    const { clips, report, stats } = await locate(
+      [
+        "> Sam: we started with one small server",
+        "> Sam: this one was never said",
+        "> Sam: this one the model misquotes",
+        "> Kim: nobody recorded me",
+        "> Sam: then we bought a second one",
+      ].join("\n\n"),
+      recording(say("sam", 10, "we started with one small server"), say("sam", 14, "then we bought a second one")),
+    );
+    expect(clips).toEqual([
+      9.88,
+      "[Sam] this one was never said",
+      "[Sam] this one the model misquotes",
+      "[Kim] nobody recorded me",
+      13.88,
+    ]);
+    expect(report.map((r) => r.unplaced?.kind)).toEqual([undefined, "llm-none", "unlocatable", "no-mapping", undefined]);
+    expect(unplacedLines(report)).toEqual([
+      "3 line(s) not placed: each is in the composition as text with no audio",
+      `  Sam: "this one was never said" — not said in the recording (LLM)`,
+      `  Sam: "this one the model misquotes" — the LLM's passage is not in the recording`,
+      `  Kim: "nobody recorded me" — no recording for this speaker (--speakers)`,
+    ]);
+    expect(stats.missed).toBe(2);
+  });
+
+  it("is not listed when every line is placed", async () => {
+    const { report } = await locate("> Sam: we started with one small server", say("sam", 10, "we started with one small server"));
+    expect(unplacedLines(report)).toEqual([]);
   });
 });
 

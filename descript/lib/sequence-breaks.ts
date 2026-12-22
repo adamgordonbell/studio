@@ -110,8 +110,8 @@ export const describeWordPicks = (w: WordPickDiff): string =>
 /** Composition clips that play this sequence's words, each with its words paired against its
  *  text — only clips whose text is exactly its words rendered, so a separator can be changed in
  *  place without touching anything else. */
-function compClips(project: ResolvedProject, seq: ResolvedSequence): { compId: string; taus: { text: { string: string } }[]; i: number; words: CompWord[] }[] {
-  const out: { compId: string; taus: { text: { string: string } }[]; i: number; words: CompWord[] }[] = [];
+function compClips(project: ResolvedProject, seq: ResolvedSequence): { compId: string; taus: { id: string; text: { string: string } }[]; i: number; words: CompWord[] }[] {
+  const out: { compId: string; taus: { id: string; text: { string: string } }[]; i: number; words: CompWord[] }[] = [];
   const refWords = seq.formattedWords;
   for (const rc of project.compositions) {
     const taus = rc.composition.timeline.superTau.taus;
@@ -132,6 +132,13 @@ const pairKey = (at: string, next: string) => `${at}→${next}`;
  *  " \n" where the sequence text holds "\n"), so a break change goes by break-ness. */
 const compTakes = (own: string, b: SequenceBreak): boolean =>
   breakKind(b.from, b.to) === "spacing" ? own === b.from : own.includes("\n") === b.from.includes("\n");
+
+/** The separator an edit gives one composition clip at a pair, where the clip has `own` now;
+ *  undefined = it stays. */
+const compSeparator = (b: SequenceBreak, compId: string, clipId: string, own: string): string | undefined => {
+  const to = b.comps ? (b.clips?.[clipId] ?? b.comps[compId]) : compTakes(own, b) ? b.to : undefined;
+  return to === own ? undefined : to;
+};
 
 /** Apply a setSequenceBreaks edit to the document (in place) and re-resolve. A separator whose
  *  stored value is not `from`, or a pair of words no longer side by side (the text changed
@@ -174,8 +181,8 @@ export function applySetSequenceBreaks(
     for (let i = 0; i + 1 < words.length; i++) {
       const b = want.get(pairKey(storedWordKey(words[i]), storedWordKey(words[i + 1])));
       if (!b) continue;
-      const to = b.comps ? b.comps[c.compId] : compTakes(words[i].trailing, b) ? b.to : undefined;
-      if (to === undefined || to === words[i].trailing) continue;
+      const to = compSeparator(b, c.compId, c.taus[c.i].id, words[i].trailing);
+      if (to === undefined) continue;
       words[i].trailing = to;
       changed = true;
     }
@@ -186,28 +193,39 @@ export function applySetSequenceBreaks(
 }
 
 /** The inverse of a setSequenceBreaks edit against the project before it: each separator back,
- *  stored and in every composition the edit changes, to the value it had there. */
+ *  stored and in every composition the edit changes, to the value it had there (each clip's own,
+ *  where the composition plays the words in several clips and they differ). */
 export function invertSetSequenceBreaks(project: ResolvedProject, edit: { sequenceMediaRefId: SeqRefId; breaks: SequenceBreak[] }): SequenceBreak[] {
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
   if (!seq) return [];
   const want = new Map(edit.breaks.map((b) => [pairKey(b.at, b.next), b]));
-  const was = new Map<string, Record<string, string>>();
+  // pair → composition → its clips there: the separator each has, and whether the edit changes it
+  const was = new Map<string, Map<string, { clip: string; own: string; changed: boolean }[]>>();
   for (const c of compClips(project, seq)) {
     for (let i = 0; i + 1 < c.words.length; i++) {
       const k = pairKey(storedWordKey(c.words[i]), storedWordKey(c.words[i + 1]));
       const b = want.get(k);
       if (!b) continue;
       const own = c.words[i].trailing;
-      const to = b.comps ? b.comps[c.compId] : compTakes(own, b) ? b.to : undefined;
-      if (to === undefined || to === own) continue;
-      (was.get(k) ?? was.set(k, {}).get(k)!)[c.compId] = own;
+      const comps = was.get(k) ?? was.set(k, new Map()).get(k)!;
+      const clip = c.taus[c.i].id;
+      (comps.get(c.compId) ?? comps.set(c.compId, []).get(c.compId)!).push({ clip, own, changed: compSeparator(b, c.compId, clip, own) !== undefined });
     }
   }
   const stored = new Map<string, string>();
   for (let i = 0; i + 1 < seq.formattedWords.length; i++) stored.set(pairKey(storedWordKey(seq.formattedWords[i]), storedWordKey(seq.formattedWords[i + 1])), seq.formattedWords[i].trailing);
   return edit.breaks
     .filter((b) => stored.get(pairKey(b.at, b.next)) === b.from)
-    .map((b) => ({ at: b.at, next: b.next, from: b.to, to: b.from, comps: was.get(pairKey(b.at, b.next)) ?? {} }));
+    .map((b) => {
+      const comps: Record<string, string> = {}, clips: Record<string, string> = {};
+      for (const [compId, at] of was.get(pairKey(b.at, b.next)) ?? []) {
+        const changed = at.find((x) => x.changed);
+        if (!changed) continue;
+        comps[compId] = changed.own;
+        if (at.some((x) => x.own !== changed.own)) for (const x of at) clips[x.clip] = x.own;
+      }
+      return { at: b.at, next: b.next, from: b.to, to: b.from, comps, ...(Object.keys(clips).length > 0 ? { clips } : {}) };
+    });
 }
 
 export interface ResetBreaksStats {

@@ -117,3 +117,40 @@ describe("reset-sequence-breaks", () => {
     expect(computeResetBreakEdits(m.p1).edits).toEqual([]);
   });
 });
+
+describe("a composition that plays the same words twice, with different separators", () => {
+  /** The fixture with a copy of the first clip the reset changes put at the end of its composition,
+   *  the copy's separator there set to `own`. */
+  function twice(own: string) {
+    const m = measure();
+    const comp = m.p0.compositions.findIndex((_, i) => compTexts(m.p0)[i] !== compTexts(m.p1)[i]);
+    const taus = (p: ResolvedProject) => p.compositions[comp].composition.timeline.superTau.taus;
+    const i = taus(m.p0).findIndex((t, k) => t.text.string !== taus(m.p1)[k].text.string);
+    const [was, now] = [taus(m.p0)[i].text.string, taus(m.p1)[i].text.string];
+    let at = 0;
+    while (was[at] === now[at]) at++;
+    while (/\s/.test(was[at - 1])) at--;
+    const gap = /^\s+/.exec(was.slice(at))![0];
+    const doc = structuredClone(m.p0.doc);
+    const list = doc.compositions.find((c) => c.id === m.p0.compositions[comp].composition.id)!.timeline.superTau.taus;
+    list.push({ ...structuredClone(list[i]), id: "c0c0c0c0-0000-4000-8000-000000000001", text: { ...list[i].text, string: was.slice(0, at) + own + was.slice(at + gap.length) } });
+    const p0 = applyEdits(resolveProject(doc), []);
+    const { edits } = computeResetBreakEdits(p0);
+    return { p0, before: JSON.stringify(p0.doc), rows: manualEntriesForEdits(p0, edits, { op: "reset-sequence-breaks" }), p1: applyEdits(p0, edits), texts: [taus(m.p0)[i].text.string, list.at(-1)!.text.string] };
+  }
+
+  it.each([{ own: " " }, { own: " \n" }])("undo and redo are exact with $own on the second", ({ own }) => {
+    const t = twice(own);
+    const after = JSON.stringify(t.p1.doc);
+    const cli = undoRows(t.p1, t.rows, { live: new Set(t.rows.map((r) => r.id)), log: t.rows });
+    expect(cli.refused.map((r) => r.why)).toEqual([]);
+    expect(JSON.stringify(cli.project.doc)).toBe(t.before);
+    const plan = computeEditorRevert(t.p1, t.rows[0], t.rows);
+    if (!plan.ok) throw new Error(plan.reason);
+    const back = applyEdits(t.p1, plan.edits);
+    expect(JSON.stringify(back.doc)).toBe(t.before);
+    // and the undo undone
+    const redo = manualEntriesForEdits(t.p1, plan.edits, { op: "reset-sequence-breaks" });
+    expect(JSON.stringify(applyEdits(back, redo[0].inverse!).doc)).toBe(after);
+  });
+});

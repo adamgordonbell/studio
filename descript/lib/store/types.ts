@@ -18,13 +18,17 @@ import type { TrackWord } from "../text-layer.js";
  *  stored word `at` (storedWordKey) whose next word is `next`, `from` → `to`. Composition text
  *  citing the pair changes with it (lib/sequence-breaks.ts): without `comps`, where its own
  *  separator there is the same kind as `from` (break or not, or exactly `from` for a spacing
- *  change); with `comps` (an undo), exactly those compositions (by id), each to its own value. */
+ *  change); with `comps` (an undo), exactly those compositions (by id), each to its own value.
+ *  A composition can play the same words in several clips with separators of their own: `clips`
+ *  holds each clip's (by clip id) where they differ, and a clip it does not name (cut since from
+ *  one it does) takes the composition's. */
 export interface SequenceBreak {
   at: string;
   next: string;
   from: string;
   to: string;
   comps?: Record<string, string>;
+  clips?: Record<string, string>;
 }
 
 /** One word of a sequence's stored text as `setSequenceWords` holds it: its alignment entry

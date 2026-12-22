@@ -9,7 +9,7 @@
  *   replace-sequence-transcript <project|uuid> <cleaned-combined.md>
  *       [--sequence <name>] [--dry-run] [--allow-discourse] [--max-deletions N] [--force]
  *
- * Flow (all built primitives): load live → pick sequence → lift the clean onto the current
+ * Flow (all built primitives): load live → pick sequence (--sequence; refused where there are several and none is named) → lift the clean onto the current
  * combined (T2) → PRE-FLIGHT GATE (refuse on inserts / deletion flood) → distribute to origin
  * tracks (T3) → setTrackWords ×track (T4) → rebuildSequenceAlignment (T5) → PutGet report
  * → new-drift check (T6) → save gate → save (live) unless --dry-run. A save that would add a problem the
@@ -21,16 +21,16 @@
  * Input is the cleaned combined transcript produced by `descript dump --sequence`.
  */
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { finishWordsEdit } from "./live-edit.js";
-import { resolveProjectId } from "./shared.js";
+import { resolveProjectId, sequenceOrExit } from "./shared.js";
 import { keepUnplayableEdits, liftCleanToSTT, distributeToTracks, preflightGate } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
-import { pickSequence } from "../lib/episode/sequence-markdown.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { FormattedWord } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
@@ -40,7 +40,7 @@ import { minutesAndSeconds } from "../lib/utils.js";
 
 const norm = (s: string) => s.trim().split(/\s+/).join(" ");
 
-async function main() {
+export async function main() {
   const { positional, options } = commandFlags({ values: ["sequence", "max-deletions", "min-anchor", "report"], booleans: ["dry-run", "allow-discourse", "force"] });
   const [input, cleanedPath] = positional;
   if (!input || !cleanedPath) {
@@ -71,10 +71,10 @@ async function main() {
   // against is byte-identical to what `dump --sequence` produced (and that you cleaned).
   // Descript's stored combined alignment differs from our rollup by ~1.4% (native-vs-rollup
   // divergence) — diffing against the stored one would mis-read every one of those as an edit.
-  const seq0 = pickSequence(project, options.sequence);
+  const seq0 = sequenceOrExit(project.sequences, options.sequence);
   rebuildSequenceFromTracks(project, seq0);
   const rolled = resolveProject(project.doc);
-  const seq = pickSequence(rolled, options.sequence);
+  const seq = rolled.sequences.find((s) => s.mediaRef.id === seq0.mediaRef.id)!;
   const combined = seq.formattedWords;
   const cleaned = fs.readFileSync(cleanedPath, "utf8");
 
@@ -204,7 +204,7 @@ async function main() {
   // labels + blockquote markers from the clean first, so a speaker-format clean compares on WORDS
   // (the flat re-render carries no labels); otherwise the labels alone would read as a difference.
   const stripLabels = (s: string) => s.replace(/^>\s*[A-Za-z][\w'’ .-]*?:\s?/gm, "").replace(/^>\s?/gm, "");
-  const after = renderFormattedWords(pickSequence(result, options.sequence).formattedWords);
+  const after = renderFormattedWords(result.sequences.find((q) => q.mediaRef.id === seq.mediaRef.id)!.formattedWords);
   const putGet = norm(after) === norm(stripLabels(cleaned));
   console.log(`PutGet (combined'' == clean): ${putGet ? "✅ exact" : "≈ differs (expected unless the clean is dump-aligned)"}`);
 
@@ -215,7 +215,9 @@ async function main() {
   if (marker) console.log(`Sync marker: ${marker} (episode_status Phase 5 "push" reads it)`);
 }
 
-main().catch((e: Error) => {
-  console.error(`Fatal: ${e.message}`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((e: Error) => {
+    console.error(`Fatal: ${e.message}`);
+    process.exit(1);
+  });
+}

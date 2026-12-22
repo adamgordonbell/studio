@@ -2,14 +2,15 @@
 /**
  * repair-timings.ts — heal DEGENERATE WORD TIMINGS already baked into a live project.
  *
- *   descript repair-timings <project|uuid> [--dry-run] [--force]
+ *   descript repair-timings <project|uuid> [--sequence <name>] [--dry-run] [--force]
  *
  * A past lift (or upstream STT) can leave packed runs — many words confined to a fraction of a
  * second (observed: "and then we went back to the start again No" = 10 words in 0.19s) — which
  * poison every downstream gap computation (matcher gap rules, seam bridges, verify). Re-running
  * `replace-sequence-transcript` can't fix them: the current text diffs as all-equal, so the bad
  * times are preserved. This command applies `repairDegenerateTimings` directly to each track's
- * words (source time, one speaker per track), then rolls up the affected sequences.
+ * words (source time, one speaker per track), then rolls up the affected sequences. The tracks are
+ * those of --sequence; a project with several sequences needs it (exit 2, listing them).
  *
  * LIVE by design — `descript clone <project>` first if you need safety. --dry-run previews.
  * The save gate refuses a save that would add a problem the project did not have (exit 1, on a dry
@@ -18,7 +19,7 @@
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
 import { finishWordsEdit } from "./live-edit.js";
-import { resolveProjectId } from "./shared.js";
+import { resolveProjectId, sequenceOrExit } from "./shared.js";
 import { repairDegenerateTimings, type OccupiedInterval, type TimingRepair } from "../lib/clean-into-descript.js";
 import { remapToSequenceTime, seqTimeToSourceTime } from "../lib/resolve-formatted-words.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -54,10 +55,10 @@ export function repairTrackTimings(seq: ResolvedSequence): { track: ResolvedTrac
 }
 
 async function main() {
-  const { positional, options } = commandFlags({ booleans: ["dry-run", "force"] });
+  const { positional, options } = commandFlags({ values: ["sequence"], booleans: ["dry-run", "force"] });
   const [input] = positional;
   if (!input) {
-    console.error("usage: repair-timings <project|uuid> [--dry-run] [--force]");
+    console.error("usage: repair-timings <project|uuid> [--sequence <name>] [--dry-run] [--force]");
     process.exit(1);
   }
   const dryRun = options["dry-run"] === "true";
@@ -68,7 +69,7 @@ async function main() {
   console.log(`Loaded "${projectInfo.name}"  ${projectId}`);
   const rolled = resolveProject(project.doc);
 
-  const seq = rolled.sequences.find((s) => s.tracks.length >= 2) ?? rolled.sequences[0];
+  const seq = sequenceOrExit(rolled.sequences, options.sequence);
   const edits: Edit[] = [];
   let totalRuns = 0;
   for (const { track, repairs, edit } of repairTrackTimings(seq)) {

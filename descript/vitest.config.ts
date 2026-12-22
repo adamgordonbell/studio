@@ -1,4 +1,7 @@
+import os from "node:os";
+import path from "node:path";
 import { defineConfig, configDefaults } from "vitest/config";
+import { patchesGlobals, testFilesUnder } from "./test/setup/patches-globals";
 
 // LLM / network-dependent suites: the real LLM tier (lib/build/llm-match.ts).
 // Non-deterministic and not hermetic, so excluded from the standard `npm test`.
@@ -75,9 +78,29 @@ const SLICED_TESTS = [
   "test/timing-check.test.ts",
 ];
 
+// The default tier's two projects (test/setup/patches-globals.ts says which file goes where, by
+// reading it). "shared": a worker keeps its loaded modules, and the documents of test/shared-docs.ts,
+// from file to file. "alone": a file that replaces a module or a global gets a thread of its own.
+// Two pools, because vitest isolates a whole pool or none of it; they run side by side, so together
+// they take one worker per physical core.
+const CORES = Math.max(2, os.availableParallelism() >> 1);
+const ALONE_WORKERS = Math.max(1, CORES >> 2);
+const TEST_DIR = path.join(__dirname, "test");
+const split = !process.env.RUN_HEAVY && !process.env.RUN_EXACT;
+const alone = split ? testFilesUnder(TEST_DIR).filter((f) => patchesGlobals(f)).map((f) => path.relative(__dirname, f)) : [];
+const SETUP = ["test/setup/yield-between-tests.ts", "test/setup/shared-docs-unchanged.ts"];
+const RUN = process.env.RUN_HEAVY ? HEAVY_TESTS : process.env.RUN_EXACT ? [...EXACT_TESTS, ...SLICED_TESTS] : ["test/**/*.test.ts"];
+const NOT_RUN = [
+  ...configDefaults.exclude,
+  ...(process.env.RUN_EVALS ? [] : EVAL_TESTS),
+  ...(process.env.RUN_HEAVY ? [] : HEAVY_TESTS),
+  ...(process.env.RUN_EXACT ? [] : EXACT_TESTS),
+];
+
 export default defineConfig({
   test: {
-    include: process.env.RUN_HEAVY ? HEAVY_TESTS : process.env.RUN_EXACT ? [...EXACT_TESTS, ...SLICED_TESTS] : ["test/**/*.test.ts"],
+    // a project adds its own lists to these, so with projects `include` is theirs alone
+    include: split ? [] : RUN,
     // The default 5s was a coin flip for the whole-document tests (ep122 resolves, revert round
     // trips, share-path equivalence): alone they take 1-4s, but with every file running at once
     // they queue for CPU and a different few timed out each run (5 failures one run, 15 the next).
@@ -87,17 +110,25 @@ export default defineConfig({
     // (test/setup/yield-between-tests.ts)
     // and in the exact tier, a check that the app would accept what every edit made
     // (test/setup/app-accepts-edits.ts)
-    setupFiles: ["test/setup/yield-between-tests.ts", ...(process.env.RUN_EXACT ? ["test/setup/app-accepts-edits.ts"] : [])],
+    setupFiles: [...SETUP, ...(process.env.RUN_EXACT ? ["test/setup/app-accepts-edits.ts"] : [])],
     // One worker per physical core, not per logical one: the whole-document tests are CPU-bound,
     // and with a worker on every logical core one synchronous step could stretch past the RPC's
     // 60 s (test/tick.ts). Half the workers finished the suite sooner, too (4:11 against 4:46).
     maxWorkers: "50%",
-    exclude: [
-      ...configDefaults.exclude,
-      ...(process.env.RUN_EVALS ? [] : EVAL_TESTS),
-      ...(process.env.RUN_HEAVY ? [] : HEAVY_TESTS),
-      ...(process.env.RUN_EXACT ? [] : EXACT_TESTS),
-    ],
+    exclude: NOT_RUN,
+    ...(split
+      ? {
+          // no minimum below the maximum: tinypool then ends an idle worker twice and the run dies
+          poolOptions: {
+            forks: { isolate: false, maxForks: CORES - ALONE_WORKERS },
+            threads: { isolate: true, maxThreads: ALONE_WORKERS },
+          },
+          projects: [
+            { extends: true, test: { name: "shared", pool: "forks", include: RUN, exclude: alone, setupFiles: ["test/setup/globals-as-found.ts"] } },
+            { extends: true, test: { name: "alone", pool: "threads", include: alone } },
+          ],
+        }
+      : {}),
     // the sliced files' beforeAll hooks build on the whole episode here: ~4 s alone, over the default 10 s under load
     ...(process.env.RUN_EXACT ? { hookTimeout: 60_000 } : {}),
     ...(process.env.RUN_HEAVY ? { fileParallelism: false, testTimeout: 600_000, hookTimeout: 120_000 } : {}),

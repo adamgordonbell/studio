@@ -112,7 +112,8 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 - `test:changed` follows imports, so it cannot see everything (a fixture, a JSON file: it says so). It never replaces the full run.
 - What each tier holds is in `vitest.config.ts`. The exactness and roundtrip tests (`test:exact`) and the save gate's guard the document: don't loosen them to save time.
 - Some default-tier files run on a slice of the ui-edit episode and on all of it under `RUN_EXACT` (`SLICED_TESTS`, `test/ui-edit-slice.ts`). A new test that needs no whole episode goes there (`tierEdit()`).
-- A fixture several tests use is loaded once per file (`test/exact-fixtures.ts`), never in each test.
+- A fixture several tests use is loaded once (`backup()` / `uiEdit()` in `test/exact-fixtures.ts`), never in each test, and never changed: `structuredClone` first.
+- In the default tier test files share a worker's modules, but a file that mocks a module or patches a global runs alone. `vitest.config.ts` tells them apart by reading them; a file that leaves a global changed fails and says so.
 - Don't edit `lib/` or `cli/` during a browser run: the servers restart themselves when their code changes.
 - Each browser-test worker takes a free port. `FST_TEST_BASE_PORT=<n>` pins them instead: worker i gets n + i.
 - `git log` here starts at the public cut. The history before it, which most "why is it like this" questions need, is in the private archive ([HISTORY.md](../HISTORY.md)).

@@ -307,15 +307,36 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     return PR.view==="done" ? isDone(i) : !isDone(i)&&(PR.tier==="all"||rowTier(i)===PR.tier);
   }
   function passesTypeFilter(i: LintRowLike){ return !PR.typeSel||typeKey(i)===PR.typeSel; }
+  /** the composition PR.rows are about (a failed load keeps them only while it is still open) */
+  let rowsOf="";
   function loadLint(){
-    fetch(u("/lint?marks=1&comp="+encodeURIComponent(V.comp))).then(r=>r.json()).then(d=>{
-      PR.rows=d.issues||[]; PR.ignored=d.ignored||0; PR.questionSets=d.questions||[];
+    const want=projectId()+"|"+V.comp;
+    fetch(u("/lint?marks=1&comp="+encodeURIComponent(V.comp))).then(async r=>{
+      const d=await r.json().catch(()=>null);
+      if(!r.ok||!Array.isArray(d?.issues)) throw new Error(d?.error||"HTTP "+r.status);
+      return d;
+    }).then(d=>{
+      PR.rows=d.issues; PR.ignored=d.ignored||0; PR.questionSets=d.questions||[]; PR.lintError=null; rowsOf=want;
       if(PR.qSet&&!PR.questionSets.some(x=>x.set===PR.qSet)){ PR.qSet=""; PR.qOnly=false; }   // its set was cleared
       PR.pendingCleared.clear();   // fresh lint is authoritative — cleared rows come back resolved (or open, if the edit failed)
       PR.recheck=false;            // …and it is what an undo was waiting on: rows are truth again
       buildChips(); renderProbs();   // count shown in the panel title (#probtitle)
       bootMark("lint");
-    }).catch(()=>{});
+    }).catch(err=>{
+      // No answer is not "no problems": the last rows stay, marked stale (paintLintError).
+      PR.lintError=err instanceof Error?err.message:String(err);
+      if(rowsOf!==want){ PR.rows=[]; PR.ignored=0; buildChips(); renderProbs(); }   // another composition's rows
+      else paintLintError();
+    });
+  }
+  /** The ⚠ badge beside the title and the dimmed table, while the last /lint load failed. */
+  function paintLintError(){
+    A("#linterr")?.remove();
+    A("#problems")?.classList.toggle("stale",!!PR.lintError&&PR.view!=="history");   // history is its own fetch
+    if(!PR.lintError) return;
+    const b=document.createElement("span"); b.id="linterr"; b.className="tdtag lowconf"; b.textContent="⚠ lint failed";
+    b.title="the findings could not be loaded: "+PR.lintError+"\n\n"+(PR.rows.length?"the rows shown are from the last load that worked":"this is not “no problems”")+" — tried again after the next edit or a page reload";
+    A("#probtitle")?.after(b);
   }
   function seg(cls: string, items: { on: boolean; html: string; tip: string; id?: string; click: ()=>void }[]){
     const g=document.createElement("span"); g.className="segctl "+cls;
@@ -403,6 +424,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     }
   }
   function renderProbs(){
+    paintLintError();
     if(PR.view==="history"){
       // the pool fire button belongs to the problems table — without this it lingers
       // from the last problems render, offering "Remove all" against the history feed

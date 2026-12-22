@@ -103,6 +103,8 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   #probtable tr.current td{background:#1d2436;box-shadow:inset 2px 0 0 var(--accent)}
   #probtable tr.tombstone td{opacity:.55} #probtable tr.tombstone .c-msg .tsmsg{text-decoration:line-through}
   .tdtag.tsdone{margin-left:4px;background:#1d3550;color:#8fc7ff;text-decoration:none}
+  /* the last /lint load failed: these rows are from before it */
+  #problems.stale #probbody{opacity:.45}
   tr.resolvedrow{opacity:.5} tr.resolvedrow:hover{opacity:.85}
   /* mid-undo: the row is the PREVIOUS lint's verdict, not the current one. Dashed-left +
      italic message so it reads as "being re-checked", never as a fact you can act on. */

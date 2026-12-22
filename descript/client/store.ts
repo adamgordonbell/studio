@@ -303,6 +303,8 @@ export interface ProblemsSlice {
    *  undo/redo, cleared by loadLint; while set, resolved rows render provisional and say so
    *  instead of looking authoritative. */
   recheck: boolean;
+  /** why the last /lint load failed (null = it worked); the rows are then the ones before it */
+  lintError: string | null;
   /** Question view (lib/fst/marks.ts): show only rows carrying a question, whatever their
    *  view/tier/type — `qSet` narrows to one set ("" = every set), `qOpen` to unanswered ones. */
   qOnly: boolean;
@@ -454,7 +456,7 @@ function initialState(): ClientState {
       audSource: null, audFinding: null },
     selection: { foldSel: null, laneSel: null },
     problems: { rows: [], markers: [], ignored: 0, sort: { key: "time", dir: 1 }, view: "todo", tier: "fix", typeSel: "",
-      probIdx: -1, curSel: null, probSrcRange: null, pendingCleared: new Set(), recheck: false,
+      probIdx: -1, curSel: null, probSrcRange: null, pendingCleared: new Set(), recheck: false, lintError: null,
       qOnly: false, qSet: "", qOpen: false, questionSets: [] },
     prefs: { layerOn: {}, vocab: [], rms: false, foldH: 260, srcLaneH: 150 },
     interaction: { drawPending: false, drag: null, hoverEdge: null, selDrag: null, foldSelGuard: false,

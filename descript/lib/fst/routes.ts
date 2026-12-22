@@ -26,6 +26,7 @@ import type { Tier } from "./tier.js";
 import type { MarkRow, RowQuestion } from "./marks.js";
 import type { Turn, TurnSub } from "../lint/rules/tau-crosstalk.js";
 import type { SilenceKind } from "../audio/silence-plan.js";
+import type { OpLabel } from "./write-request.js";
 
 // ── shared pieces ─────────────────────────────────────────────
 
@@ -76,7 +77,7 @@ export interface EditAvail {
 /** Outcome of the most recent background write (/edit-state `last`, SSE `applied`). */
 export interface LastWrite {
   ok: boolean;
-  op: string;
+  op: OpLabel;
   did?: boolean;
   undo?: number;
   redo?: number;
@@ -427,13 +428,13 @@ export interface TrimSilenceBody extends EditCommon {
 export interface EditQueued {
   ok: true;
   queued: true;
-  op: string;
+  op: OpLabel;
 }
 
 /** An optimistic write (body carries baseSeq) is answered after apply, with the new head. */
 export interface EditConfirmed extends StackDepths {
   ok: true;
-  op: string;
+  op: OpLabel;
   seq: number;
   hash: string;
 }
@@ -592,13 +593,13 @@ export interface SseEvents {
     stale: StaleInfo | null;
   };
   /** the in-memory head advanced (a write applied) */
-  applied: { seq: number; hash: string; op: string; stackDepths: StackDepths; lastWrite: LastWrite | null };
+  applied: { seq: number; hash: string; op: OpLabel; stackDepths: StackDepths; lastWrite: LastWrite | null };
   /** what ⌘Z/⌘⇧Z can reach, after the write's History row landed */
   avail: EditAvail;
   /** a persist landed; failures arrive as persist-failed instead */
   settled: { seq: number; ok: true };
   "persist-failed": { seq: number; revertedToSeq: number; hash: string; error: string | undefined; avail: EditAvail };
-  "record-failed": { op: string; seq: number; error: string };
+  "record-failed": { op: OpLabel; seq: number; error: string };
   "lint-ready": { seq: number; lintGen: number };
   "server-stale": StaleInfo;
   restarting: { by: string; inflight: number };

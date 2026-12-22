@@ -75,6 +75,7 @@ import { u } from "./mount.js";
 import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
 import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
 import type { BannerNote, RouteResponse } from "../lib/fst/routes.js";
+import { isWriteOf } from "../lib/fst/write-request.js";
 // GET /doc (whole doc + seq + hash, gzip auto-gunzipped), resolveProject, stash into the
 // store's doc plane. `?comp=` makes the server source that comp's standalone refs (A7/R1) so
 // /peaks//audio//audition work. Returns the payload (doc always filled) for callers that want
@@ -1021,7 +1022,7 @@ function startSSE(){
     const p=store.state.sync.pending;
     if(p&&d.seq===p.baseSeq+1&&d.op===p.op) return;
     const lw=d.lastWrite;
-    if(lw&&typeof lw.op==="string"&&lw.op.indexOf("remove-pool")===0&&lw.removed!=null){
+    if(lw&&isWriteOf(lw.op,"remove-pool")&&lw.removed!=null){
       editMsg("removed "+lw.removed+" fillers ("+(lw.seconds!=null?lw.seconds.toFixed(1):"?")+"s) — one undo reverts the batch"); }
     if(d.seq!==store.state.doc.seq){ if(opInvalidatesPeaks(d.op)) SY.pendingPeakInvalidate=true; void autoRefresh(); } });
   // avail: what ⌘Z/⌘⇧Z can reach now, re-derived from the action log AFTER the write's row was

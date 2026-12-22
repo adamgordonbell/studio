@@ -36,9 +36,21 @@ export type WriteRequest =
    *  un-dismissed gap in the comp as one commit */
   | { kind: "trim-silence"; comp: string; s0?: number; s1?: number; run?: [number, number] };
 
-/** The op name a write goes by: in the reply, the action log, History and `lastWrite`. The client
- *  compares these strings. A reversal is renamed `revert:<op>` once the row it reverses is found. */
-export function opLabel(r: WriteRequest): string {
+/** Which write it is, without the details its label carries: an inline edit goes by its own op. */
+export type WriteName = Exclude<WriteRequest["kind"], "edit"> | FstEdit["op"];
+
+/** The op name a write goes by: in the reply, the action log, History and `lastWrite`. Three of them
+ *  carry details after a colon, so ask `isWriteOf` which write a label is, never `===`. A reversal is
+ *  renamed `revert:<op>` once the row it reverses is found. */
+export type OpLabel =
+  | Exclude<WriteName, "remove-pool" | "spread">
+  | `remove-pool:${string}`
+  | `spread:${string}`
+  | `revert:${string}`
+  /** the server's own write, no request behind it: the return gate's reset on load */
+  | "return-gate";
+
+export function opLabel(r: WriteRequest): OpLabel {
   switch (r.kind) {
     case "edit":
       return r.edit.op;
@@ -55,6 +67,13 @@ export function opLabel(r: WriteRequest): string {
     case "trim-silence":
       return r.kind;
   }
+}
+
+/** Is `label` the label of a `name` write? ⌘Z and ⌘⇧Z are renamed like any other reversal, so a
+ *  `revert:<op>` label can be any of the three. */
+export function isWriteOf(label: OpLabel, name: WriteName): boolean {
+  if (label.startsWith("revert:")) return name === "undo" || name === "redo" || name === "revert";
+  return label.split(":", 1)[0] === name;
 }
 
 /** Which reversal the write is, null when it is a forward edit. */

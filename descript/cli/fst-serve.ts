@@ -72,7 +72,7 @@ import type { BundleName } from "../scripts/build-client.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
-import { opLabel, reversalOf, type WriteRequest } from "../lib/fst/write-request.js";
+import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../lib/fst/write-request.js";
 import { pinHead } from "../lib/fst/head-pin.js";
 import { computeRemoveFillerEdits, type RemoveFillersStats } from "../lib/remove-fillers-edits.js";
 import { computeSpreadEdits, findSpreadSpacers, spreadSeqPos, type SpreadStats, type SpreadRecord } from "../lib/spread-edits.js";
@@ -2181,7 +2181,7 @@ async function main(): Promise<void> {
   /** Queue one applied revision for background persistence. Ordered; a failure
    *  reverts the in-memory head to the last durable doc and abandons the queued
    *  lineage (running later persists would resurrect the reverted edits). */
-  const queuePersist = (L: Loaded, target: DescriptDocument, op: string): void => {
+  const queuePersist = (L: Loaded, target: DescriptDocument, op: OpLabel): void => {
     const gen = L.persistGen;
     const queuedSeq = L.seq; // the revision this persist makes durable (the head may move on before it lands)
     pendingPersists++; // the head poll must not read our own not-yet-landed commit as foreign
@@ -3564,7 +3564,7 @@ async function main(): Promise<void> {
             // reverts the head and surfaces via /edit-state?settled=1 (see queuePersist).
             // `let`: the revert branch re-labels it `revert:<op>` once the entry is
             // looked up (below), so History reads which op was reverted.
-            let op = opLabel(request);
+            let op: OpLabel = opLabel(request);
             // Compare-and-set for an optimistic write (B4): the client applied against
             // `baseSeq`; if the head has moved since (another tab, an external commit, or a
             // prior in-flight edit already applied), reject with 409 + the current {seq,hash}

@@ -4,7 +4,7 @@
  * The client and the History view compare these strings, so each is spelled out here.
  */
 import { describe, it, expect } from "vitest";
-import { opLabel, reversalOf, type WriteRequest } from "../lib/fst/write-request";
+import { isWriteOf, opLabel, reversalOf, type WriteName, type WriteRequest } from "../lib/fst/write-request";
 import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types";
 import { asTrackRefId } from "../lib/id-types";
 
@@ -48,5 +48,23 @@ describe("opLabel", () => {
 describe("reversalOf", () => {
   it("names undo, redo and revert, and nothing else", () => {
     expect(LABELS.map(([, r]) => reversalOf(r)).filter(Boolean)).toEqual(["undo", "redo", "revert"]);
+  });
+});
+
+describe("isWriteOf", () => {
+  // every name a write can go by; a new kind missing here is a compile error
+  const NAMES = Object.keys({
+    undo: 1, redo: 1, revert: 1, trim: 1, cut: 1, merge: 1, "remove-taus": 1, absorb: 1, redact: 1, restore: 1,
+    "remove-pool": 1, spread: 1, "delete-range": 1, "silence-range": 1, "resolve-slivers": 1, "trim-silence": 1,
+  } satisfies Record<WriteName, 1>) as WriteName[];
+
+  it.each(LABELS)("%s is its own write and no other", (_, request) => {
+    const own: WriteName = request.kind === "edit" ? request.edit.op : request.kind;
+    expect(NAMES.filter((n) => isWriteOf(opLabel(request), n))).toEqual([own]);
+  });
+
+  it("a reversal renamed after the row it reverses is still an undo, a redo or a revert, not that row's op", () => {
+    for (const label of ["revert:cut", "revert:spread:adam→don", "revert:revert:cut"] as const)
+      expect(NAMES.filter((n) => isWriteOf(label, n))).toEqual(["undo", "redo", "revert"]);
   });
 });

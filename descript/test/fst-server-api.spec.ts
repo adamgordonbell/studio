@@ -13,6 +13,8 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
 import * as INV from "./fst-edit-invariants.js";
+import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
+import type { LastWrite } from "../lib/fst/routes.js";
 import { COMP, SETTLE, getLintRows, editState, redactOthers, freeFillers, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";
 
 /** A raw /lint row with the fields the edit requests need. */
@@ -152,6 +154,21 @@ test.describe("FST write path — API only", () => {
     await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(3);
     expect((await request.post("/redo", { data: {} })).ok(), "/redo re-applies the undone edit").toBeTruthy();
     await expect.poll(() => fillers(request), { timeout: SETTLE }).toBe(2);
+  });
+
+  // A queued write is answered before it is worked out, so a refusal reaches the client only as
+  // /edit-state's `last`, which it matches to its own write (edits-controller awaitAppliedRefresh).
+  test("a refused spread and a refused revert come back in `last` as that write's refusal", async ({ request }) => {
+    const refusal = async (path: string, data: object, name: WriteName): Promise<void> => {
+      const res = await request.post(path, { data });
+      expect(await res.json(), "accepted at enqueue").toMatchObject({ ok: true, queued: true });
+      const last = (await (await request.get("/edit-state", { timeout: SETTLE })).json()).last as LastWrite;
+      expect(last.ok, `${path} refused`).toBe(false);
+      expect(last.error).toBeTruthy();
+      expect(isWriteOf(last.op, name), `"${last.op}" is a ${name}`).toBe(true);
+    };
+    await refusal("/edit/spread", { first: "adam", second: "nobody", s0: 1, s1: 2 }, "spread");
+    await refusal("/edit/revert", { id: "no-such-row" }, "revert");
   });
 
   // The browser doc cache's validation (client/doc-cache.ts): `have` = the hash of a copy the

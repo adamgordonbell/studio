@@ -50,6 +50,7 @@ import { store, rowClipSpan, type SegLike, type LintRowLike, type FindingRowLike
 import { canApplyOptimistically, optimisticSkipReason, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
 import { buildFstEdits, buildCompRangeDeleteEdits } from "../lib/fst/edits.js";
 import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
+import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
 import { invalidate as peaksInvalidate, type InvalidationLevel } from "./peaks.js";
 import { fmt } from "./util.js";
 import { asComp, type RefT, type SeqT } from "./time.js";
@@ -263,16 +264,17 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // resolving says only "accepted" — a write that then REFUSED (⌘Z on a row the document has moved
   // under: "can't re-cut this span…") left the caller on its success path, so a refused undo said
   // "undone" and changed nothing. /edit-state's `last` is where the server reports that outcome;
-  // read it here, once, for every round-trip op rather than in each do-function. Matched on `op`
+  // read it here, once, for every round-trip op rather than in each do-function. Matched on the
+  // write's name (isWriteOf: a spread's label carries its speakers, a revert's the op it reversed)
   // because `last` is the last write GLOBALLY — another tab's or the CLI's failure is not ours.
   // Resolves TRUE when the write refused, so a caller that reports success afterwards
   // (doUndo/doRedo) can stay quiet instead of overwriting the reason with "undone".
-  function awaitAppliedRefresh(op: string): Promise<boolean> {
+  function awaitAppliedRefresh(op: WriteName): Promise<boolean> {
     let refused = false;
     return apiGet("/edit-state").catch(function(){ return null; })
       .then(function(d){ if(d) setEditDepths(d);
         const last = d && d.last;
-        if(last && last.ok===false && last.op===op && last.error){ refused = true; editMsg(op+" refused: "+String(last.error),true); }
+        if(last && last.ok===false && isWriteOf(last.op,op) && last.error){ refused = true; editMsg(op+" refused: "+String(last.error),true); }
         if(opInvalidatesPeaks(op)) SY.pendingPeakInvalidate=true;
         // Drop a span this op didn't record, so loadSegs can't narrow on someone else's numbers.
         if(SY.pendingPeakSpan&&SY.pendingPeakSpan.op!==op) SY.pendingPeakSpan=null;
@@ -376,7 +378,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // a tight-seam row carries what its offer was priced with; crosstalk rows carry neither
     postJSON("/edit/spread",{first:s.first,second:s.second,s0:cs.s0,s1:cs.s1,overlap:i.overlap,gap:i.gap})
       .then(function(rs){ editMsg("spread "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s)"); setEditDepths(rs);
-        return awaitAppliedRefresh("spread").then(function(){ armResolveListen(c0,c1!=null?c1+s.d:null); }); })
+        return awaitAppliedRefresh("spread").then(function(refused){ if(!refused) armResolveListen(c0,c1!=null?c1+s.d:null); }); })
       .catch(function(err){ editMsg("spread failed: "+err.message,true); }); }
   // The other speaker's sound at a cut (tau-cut-sound row carrying `spreadOut`): a spread parts
   // the two speakers so their sound is no longer at the cut. At a clip's START their sound is the
@@ -529,7 +531,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // {baseSeq}, confirm the server's post-apply hash. Only reached when the caller has already
   // checked canApplyOptimistically(opType) && !SY.frozen. opType keys sync.optimistic + the
   // peak-invalidation decision; editRecord is logged on divergence; okMsg is the success status.
-  function optimisticEdit<P extends EditPath>(opType: string, buildEdits: EditBuilder, editRecord: unknown, path: P, params: RouteBody<P> & EditCommon, okMsg: string, failMsg: string){
+  function optimisticEdit<P extends EditPath>(opType: WriteName, buildEdits: EditBuilder, editRecord: unknown, path: P, params: RouteBody<P> & EditCommon, okMsg: string, failMsg: string){
     let edited: ResolvedProject, id: number;
     try{ ({edited,id}=applyLocalEdit(opType,buildEdits,editRecord)); }
     catch(err){ // the client builder rejected it — fall back to the round-trip (the server may differ)
@@ -814,8 +816,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
           editMsg("resolving slivers…");
           postJSON("/edit/resolve-slivers",{})   // postJSON stamps the working comp
             .then(function(rs){ setEditDepths(rs); return apiGet("/edit-state").catch(function(){ return null; }); })
-            .then(function(d){ const sv=d&&d.last&&d.last.op==="resolve-slivers"&&d.last.slivers;
-              if(d&&d.last&&d.last.op==="resolve-slivers"&&d.last.ok===false){ editMsg("resolve slivers failed: "+d.last.error,true); return; }
+            .then(function(d){ const sv=d&&d.last&&isWriteOf(d.last.op,"resolve-slivers")&&d.last.slivers;
+              if(d&&d.last&&isWriteOf(d.last.op,"resolve-slivers")&&d.last.ok===false){ editMsg("resolve slivers failed: "+d.last.error,true); return; }
               editMsg(sv?("slivers: "+sv.absorbed+" absorbed · "+sv.deleted+" deleted · "+sv.kept+" kept"+(sv.listen?" · "+sv.listen+" left to listen":"")+" — one undo"):"slivers resolved");
               return awaitAppliedRefresh("resolve-slivers"); })
             .catch(function(err){ editMsg("resolve slivers failed: "+err.message,true); }); } },
@@ -824,8 +826,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
           editMsg("trimming silences…");
           postJSON("/edit/trim-silence",{})   // postJSON stamps the working comp
             .then(function(rs){ setEditDepths(rs); return apiGet("/edit-state").catch(function(){ return null; }); })
-            .then(function(d){ const sv=d&&d.last&&d.last.op==="trim-silence"&&d.last.silence;
-              if(d&&d.last&&d.last.op==="trim-silence"&&d.last.ok===false){ editMsg("trim silences failed: "+d.last.error,true); return; }
+            .then(function(d){ const sv=d&&d.last&&isWriteOf(d.last.op,"trim-silence")&&d.last.silence;
+              if(d&&d.last&&isWriteOf(d.last.op,"trim-silence")&&d.last.ok===false){ editMsg("trim silences failed: "+d.last.error,true); return; }
               editMsg(sv?("silences: "+sv.applied+" cut · "+sv.saved.toFixed(1)+"s removed — one undo"):"silences trimmed");
               return awaitAppliedRefresh("trim-silence"); })
             .catch(function(err){ editMsg("trim silences failed: "+err.message,true); }); } },
@@ -837,7 +839,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
           editMsg("trimming silence…");
           postJSON("/edit/trim-silence",{s0:i.srcStart,s1:i.srcEnd,run:runOf(i)})
             .then(function(rs){ setEditDepths(rs); return apiGet("/edit-state").catch(function(){ return null; }); })
-            .then(function(d){ if(d&&d.last&&d.last.op==="trim-silence"&&d.last.ok===false){ editMsg("trim silence failed: "+d.last.error,true); return; }
+            .then(function(d){ if(d&&d.last&&isWriteOf(d.last.op,"trim-silence")&&d.last.ok===false){ editMsg("trim silence failed: "+d.last.error,true); return; }
               editMsg("silence trimmed"+(i.savedS!=null?" (−"+i.savedS.toFixed(2)+"s)":""));
               return awaitAppliedRefresh("trim-silence"); })
             .catch(function(err){ editMsg("trim silence failed: "+err.message,true); }); } },

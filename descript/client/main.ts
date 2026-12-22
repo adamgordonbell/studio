@@ -69,7 +69,7 @@ import { createEditsController } from "./edits-controller.js";
 // The composition-by-name matcher is shared with fst-serve (server) — one copy in lib/pick-comp.ts.
 import { pickCompByName } from "../lib/pick-comp.js";
 import { A } from "./dom.js";
-import { bootMark } from "./util.js";
+import { bootMark, escapeHtml } from "./util.js";
 import { labelColour, labelKey, LON } from "./layers.js";
 import { readCachedDoc, writeCachedDoc, touchCachedDoc, whenIdle, docCacheStats, UNREADABLE } from "./doc-cache.js";
 import { u } from "./mount.js";
@@ -202,8 +202,7 @@ function renderWarnings(list: Pick<BannerNote,"message">[] | null | undefined, n
   const warns=list||[], notices=notes!==undefined?(notes||[]):NOTICES;
   shownWarnings=warns;
   if(!warns.length && !notices.length){ el.classList.remove("on"); el.innerHTML=""; return; }
-  const esc=(s: unknown)=>String(s).replace(/[<>&]/g,c=>(({"<":"&lt;",">":"&gt;","&":"&amp;"} as Record<string,string>)[c]));
-  const row=(w: Pick<BannerNote,"message">)=>"<div><span class=\"wglyph\">\u26a0</span>"+esc(w.message??w)+"</div>";
+  const row=(w: Pick<BannerNote,"message">)=>"<div><span class=\"wglyph\">\u26a0</span>"+escapeHtml(w.message)+"</div>";
   el.innerHTML=warns.map(row).join("")+notices.map(row).join("")
     +(warns.length?"<div><button id=\"ackmerges\">\u2713 verified \u2014 dismiss</button></div>":"");
   el.classList.add("on");
@@ -218,7 +217,6 @@ renderWarnings(WARNINGS,NOTICES);
 function blockOnReturnGate(g: { action: "stop" | "alarm"; message: string } | null | undefined){
   const old=document.getElementById("returngate"); if(old) old.remove();
   if(!g) return;
-  const esc=(x: string)=>x.replace(/[<>&]/g,c=>(({"<":"&lt;",">":"&gt;","&":"&amp;"} as Record<string,string>)[c]));
   const [head,...lines]=g.message.split("\n");
   const o=document.createElement("div"); o.id="returngate";
   o.setAttribute("style","position:fixed;inset:0;z-index:9997;background:rgba(8,10,14,.86);"
@@ -226,8 +224,8 @@ function blockOnReturnGate(g: { action: "stop" | "alarm"; message: string } | nu
   o.innerHTML='<div style="max-width:760px;background:#12161e;border:1px solid #d08b2c;'
     +'border-radius:9px;padding:20px 22px;color:#e6e8ec;box-shadow:0 10px 40px rgba(0,0,0,.6)">'
     +'<div style="font-weight:600;margin-bottom:8px;color:#f0b357">\u26a0 '+(g.action==="alarm"?"The sequence text is not ours: a bug in our tools":"The sequence text is not ours, and the log cannot say why")+'</div>'
-    +'<p style="margin:0 0 10px">'+esc(head)+'</p>'
-    +(lines.length?'<pre style="margin:0 0 14px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;opacity:.9">'+esc(lines.join("\n"))+'</pre>':'')
+    +'<p style="margin:0 0 10px">'+escapeHtml(head)+'</p>'
+    +(lines.length?'<pre style="margin:0 0 14px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:12px/1.4 ui-monospace,monospace;opacity:.9">'+escapeHtml(lines.join("\n"))+'</pre>':'')
     +'<p style="margin:0 0 14px;opacity:.8">Edits are refused. <code>descript check</code> shows the same; the docs (fix-runs, document-format) say what to do.</p>'
     +'<button id="rgreload" style="background:#d08b2c;color:#12161e;border:0;border-radius:6px;'
     +'padding:8px 16px;font-weight:600;cursor:pointer">Reload</button></div>';
@@ -255,7 +253,7 @@ function renderStale(d: StaleBanner | null | undefined){ let el=A("#stalewarn");
     +(d.inflight?" once the edit in flight finishes…":"…")+" this page reloads itself when it comes back.</div>"; return; }
   const files=(d.files||[]).join(", ");
   el.innerHTML="<div><span style=\"font-weight:700;margin-right:7px\">⟳</span>server code changed"
-    +(files?" ("+String(files).replace(/[<>&]/g,"")+")":"")+" — this server is running <b>stale code</b>."
+    +(files?" ("+escapeHtml(files)+")":"")+" — this server is running <b>stale code</b>."
     +" Your edits are safe; it restarts itself after ~3 min of no activity here."
     +" <button id=\"stalego\" style=\"margin-left:8px\">restart now</button>"
     +" <span style=\"opacity:.7\">or <code>POST /restart</code></span></div>";

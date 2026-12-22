@@ -22,6 +22,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { applyEdits, musicLayerSceneId } from "../lib/store/apply-edits.js";
+import { asComp } from "../lib/clock-types.js";
 import { lintForSave } from "../lib/lint/index.js";
 import { validateDocumentDeep } from "../lib/validate-project-lib.js";
 import { findComp } from "../lib/comp-edits.js";
@@ -35,7 +36,7 @@ import type { Edit } from "../lib/store/types.js";
 function synthWords(texts: string[], step = 1): CompWord[] {
   return texts.map((t, i) => {
     const word: FormattedWord = { bare: t, formatted: t, startTime: i * step, endTime: i * step + 0.5, trailing: " " };
-    return { word, time: i * step, tauIndex: 0, point: { tauId: "tau", tauIndex: 0, location: i * 10, time: i * step, word } };
+    return { word, time: asComp(i * step), tauIndex: 0, point: { tauId: "tau", tauIndex: 0, location: i * 10, time: asComp(i * step), word } };
   });
 }
 
@@ -374,7 +375,7 @@ describe("compileScore", () => {
     const words = synthWords(texts);
     const late = words[10];
     // w10 starts 0.4 s into its clip: caret 0 is the clip's start (9.6 s), not the word's.
-    late.clipStartPoint = { ...late.point!, location: 0, time: 9.6, clipStart: true };
+    late.clipStartPoint = { ...late.point!, location: 0, time: asComp(9.6), clipStart: true };
     delete late.point;
     const md = scoreOf(texts, { 10: ["music starts", "space ~4 s"], 55: ["music stops", "space ~4 s"] });
     const { spec, notes } = compileScore(parseScore(md), words);

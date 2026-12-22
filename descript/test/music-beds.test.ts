@@ -37,6 +37,7 @@ import {
   type BedAsset,
 } from "../lib/music-beds.js";
 import type { ResolvedProject, PinComponent, PinScene } from "../lib/types.js";
+import { asComp } from "../lib/clock-types.js";
 import { backupWithComp } from "./fixture-docs.js";
 
 const COMP = "test-comp";
@@ -86,7 +87,7 @@ describe("anchor math on fixture 120 (composition clock)", () => {
     const points = compAnchorPoints(base, rc);
     const t0 = points[0].time;
     for (const t of [t0, t0 + 0.01, 12.34, 61.7, rc.duration / 2, rc.duration - 1]) {
-      const a = compTimeToAnchor(base, rc, t, points);
+      const a = compTimeToAnchor(base, rc, asComp(t), points);
       expect(a.offsetFromBaseTime).toBeGreaterThanOrEqual(0);
       expect(a.anchorTime + a.offsetFromBaseTime).toBeCloseTo(t, 5);
       expect(Number.isInteger(a.location)).toBe(true);
@@ -100,7 +101,7 @@ describe("anchor math on fixture 120 (composition clock)", () => {
     const rc = findComp(base, COMP);
     const first = compAnchorPoints(base, rc)[0];
     if (first.time > 0.01) {
-      const a = compTimeToAnchor(base, rc, 0);
+      const a = compTimeToAnchor(base, rc, asComp(0));
       expect(a.tauId).toBe(first.tauId);
       expect(a.offsetFromBaseTime).toBeCloseTo(-first.time, 6);
     }
@@ -257,7 +258,7 @@ describe("emitted shapes match the app-made layer (fixtures/music-layer)", () =>
   it("pin scene, clip, positive fades, volume automation and component", () => {
     const { project, asset } = withMusic(base);
     const rc = findComp(project, COMP);
-    const a = compTimeToAnchor(project, rc, 30);
+    const a = compTimeToAnchor(project, rc, asComp(30));
     const out = applyEdits(project, [
       {
         type: "addMusicLayer",

@@ -10,7 +10,7 @@
  * work is chasing. So the contract is pinned here.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   encodeRmsToAudioEnergies,
   DESCRIPT_ENERGY_HZ,
@@ -72,5 +72,16 @@ describe("audio energies: encode → decode", () => {
     expect(() => encodeRmsToAudioEnergies(ramp(1, () => 0.5), { srcHz: 5, hz: 10 })).toThrow(
       /no upsampling/,
     );
+  });
+
+  it("decodes the same in the browser, which has no Buffer", () => {
+    const stored = encodeRmsToAudioEnergies(ramp(3, (i) => (i % 7) / 10));
+    const here = decodeRms(stored);
+    vi.stubGlobal("Buffer", undefined);
+    try {
+      expect(decodeRms(stored)).toEqual(here);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

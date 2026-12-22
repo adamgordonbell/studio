@@ -336,7 +336,7 @@ export function dedupeFindings<T extends FindingId>(entries: T[]): T[] {
  *
  * The dedupe bought one thing: the /lint resolved chip drew one greyed marker per place instead
  * of one per re-resolution. That is a RENDERING concern and now lives where it belongs — the
- * resolved-chip loop in fst-serve collapses identity-equal rows newest-first as it builds the
+ * resolved rows of panel-rows.ts collapse identity-equal rows newest-first as it builds the
  * list. History shows both rows, correctly: both edits happened.
  *
  * `dedupeFindings` still runs INSIDE a batch (see below) — that collapses one lint pass's mirror

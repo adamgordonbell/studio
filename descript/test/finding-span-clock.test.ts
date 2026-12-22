@@ -6,7 +6,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { stampRaw, stampSeq, durableSpans, sameFinding } from "../lib/fst/finding-id";
-import { seqSpan, trackSpan, spanClockOfRule } from "../lib/lint/finding-span";
+import { runOf, seqSpan, trackSpan, spanClockOfRule } from "../lib/lint/finding-span";
 import { asSeq, asTrack, type TrackT } from "../lib/clock-types";
 import type { Seg } from "../lib/coordinate-clock";
 import type { RuleName } from "../lib/lint/rule-names.js";
@@ -18,6 +18,15 @@ const segs: Seg[] = [
   { outStart: 130, refId: "a", srcStart: 100, srcEnd: 400, speed: 1 },
 ];
 const clocks = new Map([[asTrackName("adam"), segs]]);
+
+describe("runOf", () => {
+  it("is the pair only when the row has both ends", () => {
+    expect(runOf({ runStart: 0, runEnd: 1.5 })).toEqual([0, 1.5]); // 0 is an end, not a missing one
+    expect(runOf({ runStart: 1, runEnd: null })).toBeUndefined();
+    expect(runOf({ runEnd: 1 })).toBeUndefined();
+    expect(runOf({})).toBeUndefined();
+  });
+});
 
 describe("stampRaw", () => {
   it("maps a sequence span onto each track", () => {

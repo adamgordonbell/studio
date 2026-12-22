@@ -62,6 +62,7 @@ import { A } from "./dom.js";
 import { apiGet, apiPost, ApiError } from "./api.js";
 import type { TrackRefId } from "../lib/id-types.js";
 import { CLOSE_SEAM_MAX_S, type SpreadOffer } from "../lib/offer.js";
+import { runOf } from "../lib/lint/finding-span.js";
 
 export interface EditsDeps {
   /** re-derive the current comp view (quiet = post-edit, place-preserving) — main.ts, stays there */
@@ -639,7 +640,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // stays in LINT with its ignored flag flipped — it moves between the live chips and the
   // "ignored" chip rather than vanishing, so it can always be un-ignored in the UI.
   function doIgnore(i: FindingRowLike, on: boolean){ if(i.srcStart==null||i.srcEnd==null){ editMsg("no span on this finding",true); return; }
-    postJSON(on?"/ignore":"/unignore",{rule:i.rule,speaker:i.speaker,s0:i.srcStart,s1:i.srcEnd,run:(i.runStart!=null&&i.runEnd!=null)?[i.runStart,i.runEnd]:undefined,text:i.text||i.message})
+    postJSON(on?"/ignore":"/unignore",{rule:i.rule,speaker:i.speaker,s0:i.srcStart,s1:i.srcEnd,run:runOf(i),text:i.text||i.message})
       .then(function(){ i.ignored=on; PR.ignored+=on?1:-1;
         editMsg(on?"ignored — under the “ignored” chip":"unignored — back in the list"); buildChips(); renderProbs(); })
       .catch(function(err){ editMsg("ignore failed: "+err.message,true); }); }
@@ -834,7 +835,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
           const i=arg.i;
           if(i.srcStart==null||i.srcEnd==null){ editMsg("this row has no span — reload to pick up a fresh lint",true); return; }
           editMsg("trimming silence…");
-          postJSON("/edit/trim-silence",{s0:i.srcStart,s1:i.srcEnd,run:(i.runStart!=null&&i.runEnd!=null)?[i.runStart,i.runEnd]:undefined})
+          postJSON("/edit/trim-silence",{s0:i.srcStart,s1:i.srcEnd,run:runOf(i)})
             .then(function(rs){ setEditDepths(rs); return apiGet("/edit-state").catch(function(){ return null; }); })
             .then(function(d){ if(d&&d.last&&d.last.op==="trim-silence"&&d.last.ok===false){ editMsg("trim silence failed: "+d.last.error,true); return; }
               editMsg("silence trimmed"+(i.savedS!=null?" (−"+i.savedS.toFixed(2)+"s)":""));

@@ -51,6 +51,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "./shared.js";
 import { formatTime } from "../lib/utils.js";
+import { runOf } from "../lib/lint/finding-span.js";
 import { get, post, setBatch, settled, forgetClips, compClips, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { moveEdge, muteSpan, fine } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, parseTime, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
@@ -534,7 +535,7 @@ async function resolve(r: IdRow, comp: string, options: Record<string, string>):
   if (r.srcStart == null || r.srcEnd == null) throw new Error("this row has no span to act on");
   if ("trim" in options) {
     if (r.rule !== "tau-silence") throw new Error("--trim is for a silence row");
-    await post("/edit/trim-silence", { s0: r.srcStart, s1: r.srcEnd, ...(r.runStart != null && r.runEnd != null ? { run: [r.runStart, r.runEnd] } : {}), comp });
+    await post("/edit/trim-silence", { s0: r.srcStart, s1: r.srcEnd, run: runOf(r), comp });
     const st = await get<{ last?: { ok?: boolean; error?: string } }>(settled());
     if (st.last?.ok === false) throw new Error(`trim refused: ${st.last.error ?? "unknown"}`);
     forgetClips();

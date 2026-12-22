@@ -79,7 +79,7 @@ import type { Edit } from "../lib/store/types.js";
 import { readIgnores, addIgnore, removeIgnore, ignoresDir } from "../lib/fst/ignores.js";
 import { stampRaw, stampSeq, stamped, recordedSeqSpan, rawForFinding, sameFinding, durableSpans, rawEntries, type RawSpans, type FindingId } from "../lib/fst/finding-id.js";
 import { asTrackRefId, type TrackName, type TrackRefId } from "../lib/id-types.js";
-import { spanClockOfRule } from "../lib/lint/finding-span.js";
+import { runOf, spanClockOfRule } from "../lib/lint/finding-span.js";
 import {
   readResolved,
   addResolved,
@@ -2891,7 +2891,7 @@ async function main(): Promise<void> {
                       speaker: r.speaker,
                       s0: r.srcStart!,
                       s1: r.srcEnd!,
-                      run: r.runStart != null && r.runEnd != null ? [r.runStart, r.runEnd] : undefined,
+                      run: runOf(r),
                       raw: r.raw,
                     }),
                   )
@@ -2921,7 +2921,7 @@ async function main(): Promise<void> {
               if (!isResolvedEntry(e)) continue; // manual action rows are History's (slice 2), not the resolved chip's
               if (!e.id) continue; // pre-slice-0 entries: going-forward only (owner call, 2026-07-18)
               if (e.comp && e.comp !== compName) continue; // comp-tagged rows stay in their comp
-              if (rows.some((r) => r.srcStart != null && !r.resolved && sameFinding(e, { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd!, run: r.runStart != null && r.runEnd != null ? [r.runStart, r.runEnd] : undefined, raw: r.raw }))) continue;
+              if (rows.some((r) => r.srcStart != null && !r.resolved && sameFinding(e, { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd!, run: runOf(r), raw: r.raw }))) continue;
               if (shown.some((k) => sameFinding(k, e))) continue; // an older resolve of the same finding — the newest one is already drawn
               shown.push(e);
               // Where the marker goes now. The entry's place on a track's own clock (which no
@@ -2993,7 +2993,7 @@ async function main(): Promise<void> {
             const probe = (r: Row) =>
               r.srcStart == null || r.srcEnd == null
                 ? null
-                : { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, run: r.runStart != null && r.runEnd != null ? ([r.runStart, r.runEnd] as [number, number]) : undefined, raw: r.raw };
+                : { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, run: runOf(r), raw: r.raw };
             const probes = rows.map((r) => ({ r, p: probe(r) }));
             for (const ms of listMarkSets(cur.projectId)) {
               const fb = readFeedback(cur.projectId, ms.set);

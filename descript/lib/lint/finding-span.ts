@@ -55,6 +55,11 @@ export const seqSpan = (s0: SeqT, s1: SeqT): SeqSpan => ({ srcStart: s0, srcEnd:
 export const trackSpanOpt = (t0: TrackT | undefined, t1: TrackT | undefined): TrackSpan | NoSpan =>
   t0 != null && t1 != null ? trackSpan(t0, t1) : {};
 
+/** A row's word run (`runStart`/`runEnd`: the words of a filler, the word gap around a silence)
+ *  as the pair an identity carries (lib/fst/finding-id.ts `run`); undefined unless it has both ends. */
+export const runOf = <T extends number>(r: { runStart?: T | null; runEnd?: T | null }): [T, T] | undefined =>
+  r.runStart != null && r.runEnd != null ? [r.runStart, r.runEnd] : undefined;
+
 /** Read a finding's span off its Issue.data as a TRACK-time span — null if it has no span
  *  or files it on the other clock. The readers that act on a span (a redact, a spread)
  *  go through these two, so a row on the wrong clock is refused rather than re-labelled. */

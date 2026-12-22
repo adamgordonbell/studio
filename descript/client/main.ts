@@ -70,6 +70,7 @@ import { createEditsController } from "./edits-controller.js";
 import { pickCompByName } from "../lib/pick-comp.js";
 import { A } from "./dom.js";
 import { bootMark } from "./util.js";
+import { labelColour, labelKey, LON } from "./layers.js";
 import { readCachedDoc, writeCachedDoc, touchCachedDoc, whenIdle, docCacheStats, UNREADABLE } from "./doc-cache.js";
 import { u } from "./mount.js";
 import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
@@ -300,12 +301,6 @@ for(const ev of ["pointermove","pointerdown","keydown","wheel"] as const)
 // so no DOM event reaches here — poll the store's playing flags instead. Two boolean
 // reads per 30s, only ever one timer; pings only while something is actually playing.
 setInterval(()=>{ if(PB.playing||PB.srcPlaying){ lastActivityPing=0; pingActivity(); } },ACTIVITY_PING_MS);
-const DPR=2;// FOLDH/RB/MARK_* moved into widgets/fold.ts; DPR is shared with source-lane.
-const COL={keep:"#3b7fe0",cut:"#33363e",silence:"#d99a4e"};
-const TRACKCOLS=["#7c5cff","#e0913b","#3bd07f","#d04ec0"];   // one bright colour per source track
-const TRACKDIM =["#6450c8","#b0742f","#34a868","#aa3f9c"];   // context variant per track (brightened)
-// TRACKRGB + blendCol (the fold blend-wave palette) moved into widgets/fold.ts — only the
-// tile pipeline's drawWaveBlendSlice used them; TRACKCOLS rides in to fold as a dep to rebuild them.
 // comp/thr/pxps/scrollX/totalPx/total/collapse/projName retired into store.state.view (V.*),
 // seeded at boot above (total = initialState's asComp(0); its render-truth write is in loadSegs).
 // overlay layers — independent per-lane toggles (fold = top comp lane, src = source lane),
@@ -331,23 +326,12 @@ const LAYERS=[
 try{ const sv=JSON.parse(localStorage.getItem("fstLayers")||"{}"); LAYERS.forEach(l=>PF.layerOn[l.id]=(l.id in sv)?!!sv[l.id]:!!l.def); }
 catch(e){ LAYERS.forEach(l=>PF.layerOn[l.id]=!!l.def); }
 function saveLayers(){ try{ localStorage.setItem("fstLayers",JSON.stringify(PF.layerOn)); }catch(e){} }
-function LON(id: string){ return !!PF.layerOn[id]; }   // layer on?
 
 // ── Dynamic label layers — derived from the labeling file's open vocabulary ────────
 // /vocab returns the distinct label kinds (today word|silence|noise) with a hasText
 // flag. We render one toggle + colour per (lane, kind) so adding/renaming a label in
 // the labeler flows straight through — the UI never hardcodes a label name.
 // VOCAB retired into PF.vocab (store.state.prefs; initialState seeds []); [{kind,hasText}] from /vocab
-function labelKey(lane: string,kind: string){ return lane+"::"+kind; }   // stable persistence + LON key
-const LABEL_PAL=["#4ea3e0","#c77dff","#ff7b9c","#67d0c0","#d9b24e","#8a93a3","#e0a44e"];
-const LABEL_FIXED={ word:"#6fce6f", silence:"#8a93a3", noise:"#e0a44e" };   // pinned defaults
-function labelColour(kind: string){
-  let line=(LABEL_FIXED as Record<string,string>)[kind];
-  if(!line){ let h=0; for(let i=0;i<kind.length;i++) h=(h*31+kind.charCodeAt(i))|0;
-    line=LABEL_PAL[Math.abs(h)%LABEL_PAL.length]; }   // new kinds get a stable palette slot
-  const m=line.replace("#","").match(/(..)(..)(..)/)!;   // always 6-hex, so the match is non-null
-  return { line, fill:"rgba("+parseInt(m[1],16)+","+parseInt(m[2],16)+","+parseInt(m[3],16)+",0.16)" };
-}
 // Fetch the vocab once: seed layerOn for any new (lane,kind) key (default OFF, like the
 // old bound layers), preserving persisted values, then rebuild the sidebar + redraw.
 apiGet("/vocab").then(d=>{ PF.vocab=d.kinds||[];
@@ -357,8 +341,6 @@ apiGet("/vocab").then(d=>{ PF.vocab=d.kinds||[];
   buildSidebar(); draw(); drawSrc();
 }).catch(()=>{});
 // rms retired into PF.rms (store.state.prefs; initialState seeds false); waveform shape: false=min/max peaks, true=RMS energy contour
-// modeCh (the peak/rms tile-key discriminator) moved into widgets/fold.ts with the tile pipeline.
-const RAWCOL="#ff5cf0";                // raw edit-boundary marker (magenta — distinct from blue clips / white word ticks)
 // segs/layout/sel retired into V.* (store.state.view; initialState seeds []/[]/-1).
 // Optimistic edit state: findings the user just applied (hidden from renderProbs until
 // the next authoritative /lint). Whether the next reconcile must dump peak tiles
@@ -371,7 +353,6 @@ const RAWCOL="#ff5cf0";                // raw edit-boundary marker (magenta — 
 //   refTracks — refId -> per-track display names (source-panel lanes per ref)
 //   refClips  — refId -> per-lane [[lo,hi],…] audio-tau source spans (legal redact regions)
 //   srcRef    — refId the srcWords overlay belongs to (main combined sequence)
-const WORD_MIN_PXPS=14;                // below this, word marks are too dense — hidden with a hint
 // wordRange → widgets/fold.ts; rangeIn → client/util.ts; the whole playback family (PB slice + the
 // `media` holder + play/window/follow/status + the rAF tick loop) → widgets/transport.ts, created as
 // `transport` in boot below.
@@ -401,7 +382,7 @@ const WORD_MIN_PXPS=14;                // below this, word marks are too dense �
 // ── fold widget forwarders ─────────────────────────────────────────
 // The fold geometry/paint/nav lives in widgets/fold.ts; these hoisted forwarders are the late-
 // binding seam for the callers CONSTRUCTED BEFORE fold (transport/edits take compToX/clampScroll/
-// ensureVisible/jumpTo/segAtBiasAfter/refParam/draw/clearSel via deps) plus the main.ts-resident
+// ensureVisible/jumpTo/segAtBiasAfter/draw/clearSel via deps) plus the main.ts-resident
 // callers (loadSegs/collapse/hash use compToX/clampScroll/relayout/draw). They only run after boot
 // (first paint is loadDoc().then(loadSegs) at the very end), so `fold` is live. Forwarders whose sole
 // caller was a POST-fold construction (the sourceLane deps) were dropped — those deps reference
@@ -412,7 +393,6 @@ function ensureVisible(t: number){ fold.ensureVisible(t); }
 function jumpTo(t: number){ fold.jumpTo(t); }
 function relayout(){ fold.relayout(); }
 function clampScroll(){ fold.clampScroll(); }
-function refParam(ref: string|null|undefined){ return fold.refParam(ref); }
 function draw(){ fold.draw(); }
 function clearSel(){ fold.clearSel(); }
 
@@ -648,9 +628,9 @@ const REG_CTX: Ctx = { drawSrc };
 // audition/focusSrc/unfocusSrc/srcStartAt/followTopFromSrc/updateStatus), and calls transport.
 // resetSrcPanel/pauseComp for the two inline media sequences in loadSegs / the project picker. Its
 // main-resident needs ride in on this deps object: the DIRECT draw (not scheduleDraw — see the
-// widget header), refParam, and the fold geometry/nav compToX/clampScroll/ensureVisible/jumpTo
+// widget header) and the fold geometry/nav compToX/clampScroll/ensureVisible/jumpTo
 //. fmt is imported from client/util.ts by the widget itself. drawSrc arrives via REG_CTX at mount.
-const transport = createTransport({ draw, refParam, compToX, clampScroll, ensureVisible, jumpTo });
+const transport = createTransport({ draw, compToX, clampScroll, ensureVisible, jumpTo });
 const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc } = transport;
 // The edits controller (NOT a widget) owns the whole edit surface. Created here — after
 // transport (it uses startAt/dropAudioWindows directly) but before the other widgets, since problems
@@ -671,36 +651,15 @@ const { editMsg, setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, q
 // __optimisticStats stays exposed FROM main.ts (frozen hook shape) off the controller's stats object.
 try{ window.__optimisticStats=edits.optimisticStats; }catch(_){}
 try{ window.__docCache=docCacheStats; }catch(_){}
-// The fold lane is a real widget now (the last canvas): it owns the fold geometry/layout/
-// camera, the tile pipeline, the painter + label family, zoom, nav, the trim edge-drag, the marquee,
-// and the #fold event handlers. main.ts keeps hoisted FORWARDERS (below, near drawSrc) so every
-// existing caller + REG_CTX + the transport/source-lane deps still target the same names — the same
-// late-binding trick the drawSrc forwarder uses. It gets transport fns (startAt/audition/unfocusSrc)
-// + the source-lane laneInfo getter (updateSelBar reads it; late-binding closure — sourceLane is
-// created just below, and laneInfo is only read during gestures, well after boot) + the layer
-// helpers/constants that stay in main.ts with the sidebar/layers plumbing (LON/labelKey/labelColour +
-// DPR/WORD_MIN_PXPS/COL/RAWCOL/TRACKCOLS + EDIT). The pure formatters fmtR/fmtDur/niceStep + rangeIn
-// are imported from client/util.ts by the widget itself. Its trim-commit dispatches exec("edit.trim",
-// …) (registered below); it registers fold.showRange + sel.clear itself.
-const fold = createFold({ startAt, audition, unfocusSrc, laneInfo: () => sourceLane.laneInfo(),
-  LON, labelKey, labelColour, EDIT, DPR, WORD_MIN_PXPS, COL, RAWCOL, TRACKCOLS });
-// The source lane is a real widget now: it owns the `ux` holder + srcWindow + drawSrc +
-// the #src canvas handlers + the per-track edge-drag family. The forwarding drawSrc() above delegates
-// here; the __src hook / updateSelBar / doSilenceSel read ux.laneInfo via sourceLane.laneInfo(). Its
-// mount wires the #src listeners and dispatches edits through exec("edit.redactTrack"/"edit.restoreTrack").
-// Its main-resident needs ride in on this deps object: the transport fns (updateStatus/audition/focusSrc/
-// srcStartAt/followTopFromSrc), the fold geometry + shared canvas helpers (compToX + tilesPeak/drawTiled/
-// getLabels/drawLabels/drawFreedom/updateZoomLabel/updateSelBar — used by BOTH drawSrc and the
-// main-resident draw(), so passed not moved), the marquee handlers (fold.selMove/fold.selUp — the
-// widget's OWN references, not the forwarders, so the window listeners it adds are the exact ones
-// fold's selUp removes; a forwarder here would leak as a guarded no-op listener), the layer helpers
-// (LON/labelKey) + the EDIT flag + the paint constants (DPR/WORD_MIN_PXPS/COL/TRACKCOLS/TRACKDIM/RAWCOL).
-// The pure formatters fmt/fmtR + rangeIn are imported from client/util.ts by the widget itself.
-const sourceLane = createSourceLane({ updateStatus, audition, toggleSolo, focusSrc, srcStartAt, followTopFromSrc,
-  compToX, tilesPeak: fold.tilesPeak, drawTiled: fold.drawTiled, getLabels: fold.getLabels,
-  drawLabels: fold.drawLabels, drawFreedom: fold.drawFreedom, updateZoomLabel: fold.updateZoomLabel,
-  updateSelBar: fold.updateSelBar, LON, labelKey, selMove: fold.selMove, selUp: fold.selUp,
-  EDIT, DPR, WORD_MIN_PXPS, COL, TRACKCOLS, TRACKDIM, RAWCOL });
+// The fold lane (widgets/fold.ts). laneInfo is late-binding: sourceLane is created just below and
+// is only read during gestures. REG_CTX, transport and edits reach fold through the hoisted
+// forwarders above, because they are created first.
+const fold = createFold({ startAt, audition, unfocusSrc, laneInfo: () => sourceLane.laneInfo(), EDIT });
+// The source panel (widgets/source-lane.ts). selMove/selUp are the fold's own references, not
+// forwarders: the listeners this widget adds must be the ones fold's selUp removes.
+const sourceLane = createSourceLane({ updateStatus, toggleSolo, focusSrc, srcStartAt, followTopFromSrc,
+  compToX, updateZoomLabel: fold.updateZoomLabel, updateSelBar: fold.updateSelBar,
+  selMove: fold.selMove, selUp: fold.selUp, EDIT });
 // The Problems panel is a real widget now: it owns the PR slice + PROBNAV + the
 // tombstone row, and calls back into the still-here edit/fold code via the command stubs
 // registered below (edit.* / fold.showRange). Its non-command, non-slice needs ride in on this

@@ -1,58 +1,26 @@
-// client/widgets/source-lane.ts — the source-lane widget.
+// client/widgets/source-lane.ts — the source panel (#src): one lane per microphone.
 //
-// Owns the source panel's GEOMETRY + GESTURES + PAINTING only: srcWindow (the on-screen
-// source window matched to the fold px/s), drawSrc (the ~230-line per-track waveform painter),
-// the source-canvas event handlers (click / mousemove / mousedown / dblclick / wheel, wired at
-// mount), and the per-track redact EDGE-DRAG family (srcLaneFromY / srcEdgeInfo /
-// srcEdgeHit / srcEdgeMove / srcEdgeUp). It also owns the `ux` holder — the per-frame lane
-// geometry cache (rich/non-JSON, so it stays OUT of the store) that drawSrc stashes each frame
-// and the drag handlers read to map y→lane / snap to a cut / clamp a redact span. SRC_HANDLE_PX /
-// SRC_MIN (the source-edge hit radius + smallest redact span) move in with the family.
+// Owns the panel's painting and its pointer gestures: scrub, the per-track silence and restore
+// (dragging a cut line), the lane marquee's mousedown, solo buttons and the sequence overview.
+// Waveforms and labels are painted by client/tile-painter.ts and client/label-painter.ts.
 //
-// It reads the store slices directly (PB/V/IX/SEL/PR/PF/SY) and the source-lane on-screen window
-// IX.srcW0/srcW1 (which drawSrc writes each frame). zoomBucket is the one peaks import (the tile
-// bucket for the source lane's px/s); the tile FETCH+PAINT path (enqueueTile/tilesPeak/drawTiled/
-// refParam) lives in the fold widget — it is shared with the fold draw(), so tilesPeak/drawTiled
-// ride in via deps rather than being duplicated here.
-//
-// Outbound (widget -> main-resident or other-widget code), via the typed `deps` object:
-//   - transport (widgets/transport.ts, a widget never imports another widget): updateStatus (drawSrc
-//     opens with it), audition (dblclick), focusSrc / srcStartAt / followTopFromSrc (click + wheel).
-//   - fold geometry / shared canvas helpers owned by widgets/fold.ts: compToX, tilesPeak,
-//     drawTiled, getLabels, drawLabels, drawFreedom, updateZoomLabel, updateSelBar. Used by BOTH
-//     drawSrc and the fold's own draw(), and a widget never imports another widget, so main.ts
-//     forwards them in via deps. (drawFreedom is used only by drawSrc today, but it is a
-//     sibling of getLabels/drawLabels in the fold label-draw family, so it rides the same seam.)
-//   - marquee drag handlers selMove/selUp (the fold's marquee family; shared by the fold AND lane
-//     marquees) — the lane-marquee mousedown attaches them as window listeners.
-//   The pure formatters fmt/fmtR + rangeIn are imported straight from the leaf ../util.js.
-//   The layer helpers LON/labelKey (over PF) + the paint constants DPR/COL/TRACKCOLS/TRACKDIM/RAWCOL/
-//   WORD_MIN_PXPS + the EDIT write flag stay shared with the fold draw / sidebar that live in
-//   main.ts, so they are passed in via deps rather than duplicated.
-//
-// Edits (redactTrack/restoreTrack invocations) stay OUT of this widget — the edits controller is
-// edits-controller.ts. The edge-drag commit dispatches through the command table: exec("edit.redactTrack", …)
-// for a silence and exec("edit.restoreTrack", …) for a restore; edits-controller.ts registers both.
-// edit.redactTrack carries a `coord:"sequence"` arg for the source-panel drag (absent = comp coords).
-//
-// Test hooks __src / __srcFocusAt stay in main.ts (Ground rules — hook shapes are frozen). __src
-// reads ux.laneInfo, now widget-private, via the exported laneInfo() getter; __srcFocusAt calls the
-// main-resident drawSrc forwarder (which forwards here) and reads IX.srcW0/srcW1 (store) directly.
-//
-// This module joins the STRICT tsconfig program (client/tsconfig.check.json). The bodies below are
-// the verbatim main.ts functions; only minimal honest annotations were added to satisfy strict
-// (number-typed params, `!` non-null narrowings on the optional SegLike time fields + ux.laneInfo
-// the sole callers already guarantee, a `ref as string` cast on the refClips index, and an `any`
-// cast on the laneSel dynamic-key read). No logic was restructured; the dense style is preserved.
+// In: the store's slices, and SourceLaneDeps. Out: pixels, the window on screen (IX.srcW0/srcW1),
+// the lane geometry of the last frame (laneInfo), and edits, which it only ever dispatches (exec
+// "edit.redactTrack", "edit.restoreTrack"). It never imports another widget; main.ts wires what
+// crosses. The marquee's move and up handlers are the fold lane's, passed as they are: a wrapper
+// here would never be removed from the window.
 
 import { store, type SegLike } from "../store.js";
 import { asSeq } from "../time.js";
 import { exec, type Widget } from "../registry.js";
-import { zoomBucket, type EditorTileKind, type WaveTileKind, type LabelsReply } from "../peaks.js";
+import { zoomBucket } from "../peaks.js";
+import { createTilePainter } from "../tile-painter.js";
+import { createLabels, drawFreedom, drawLabels } from "../label-painter.js";
+import { labelKey, LON } from "../layers.js";
+import { COL, DPR, RAWCOL, TRACKCOLS, TRACKDIM, WORD_MIN_PXPS } from "../paint.js";
 import { rangeIn, fmt, fmtR } from "../util.js";
 import { coverageSlack } from "../../lib/label-coverage.js";
 import { A } from "../dom.js";
-import type { SeqLabel } from "../../lib/labels.js";
 import type { TrackRefId } from "../../lib/id-types.js";
 import { previewTrackSilence } from "../../lib/fst/silence-preview.js";
 import { roomAround, spedInSource, SPED_WHY } from "../../lib/fst/sped-clips.js";
@@ -67,8 +35,6 @@ type LaneInfo = { NT: number; names: string[]; trackIds: TrackRefId[]; ref: stri
 export interface SourceLaneDeps {
   /** source-panel status readout (transport.updateStatus) — drawSrc opens with it */
   updateStatus: () => void;
-  /** fire-and-forget /audition of [s0,s1] on ref (transport.audition) — the dblclick handler */
-  audition: (s0: number, s1: number, ref?: string | null, track?: number) => void;
   /** solo / unsolo one source lane in the source panel (transport.toggleSolo) — the lane's button */
   toggleSolo: (lane: number) => void;
   /** take source-panel focus at source-time t (transport.focusSrc) — click / wheel */
@@ -79,42 +45,16 @@ export interface SourceLaneDeps {
   followTopFromSrc: (t: number) => void;
   /** comp-time -> content px (widgets/fold.ts geometry, via a main.ts forwarder) */
   compToX: (t: number) => number;
-  /** peak amplitude across a source span for autoscale (widgets/fold.ts tile path, forwarded) */
-  tilesPeak: (kind: WaveTileKind, ref: string, track: string, srcT0: number, srcT1: number, bucket: number) => number;
-  /** paint a waveform from grid tiles (widgets/fold.ts tile path, forwarded) */
-  drawTiled: (ctx: CanvasRenderingContext2D, kind: EditorTileKind, ref: string, track: string, srcT0: number, srcT1: number, x: number, w: number, bucket: number, y0: number, h: number, col: string | null, gain: number, bands?: number) => void;
-  /** per-track labeled spans for a lane (widgets/fold.ts label family, forwarded) */
-  getLabels: (key: string | number, ref?: string | null) => LabelsReply | null;
-  /** paint the labeled-kind spans (widgets/fold.ts label family, forwarded) */
-  drawLabels: (ctx: CanvasRenderingContext2D, lane: string, labels: SeqLabel[], xOf: (t: number) => number, vis: (a: number, b: number) => boolean, y0: number, y1: number, showText: boolean) => void;
-  /** paint the edge-freedom overlay (widgets/fold.ts label family, forwarded) */
-  drawFreedom: (ctx: CanvasRenderingContext2D, labels: SeqLabel[], xOf: (t: number) => number, vis: (a: number, b: number) => boolean, y0: number, y1: number, showDb: boolean) => void;
   /** refresh the #zoomval readout (widgets/fold.ts, forwarded) */
   updateZoomLabel: () => void;
   /** reposition the floating selection action bar (widgets/fold.ts, forwarded) */
   updateSelBar: () => void;
-  /** layer on? — reads PF.layerOn (main.ts LON, shared with fold/sidebar) */
-  LON: (id: string) => boolean;
-  /** (lane,kind) -> stable persistence/LON key (main.ts labelKey, shared with fold) */
-  labelKey: (lane: string, kind: string) => string;
   /** the marquee move handler — the lane-marquee mousedown attaches it (widgets/fold.ts, forwarded) */
   selMove: (e: MouseEvent) => void;
   /** the marquee up handler — the lane-marquee mousedown attaches it (widgets/fold.ts, forwarded) */
   selUp: () => void;
   /** --allow-write flag: gates the edge-drag/marquee gestures + the redact overlays (main.ts EDIT) */
   EDIT: boolean;
-  /** device pixel ratio for the canvas (main.ts DPR) */
-  DPR: number;
-  /** below this px/s, word marks are hidden (main.ts WORD_MIN_PXPS) */
-  WORD_MIN_PXPS: number;
-  /** clip-kind colours {keep,cut,silence} (main.ts COL) */
-  COL: { keep: string; cut: string; silence: string };
-  /** one bright colour per source track (main.ts TRACKCOLS) */
-  TRACKCOLS: string[];
-  /** context (dim) colour per source track (main.ts TRACKDIM) */
-  TRACKDIM: string[];
-  /** raw edit-boundary marker colour (main.ts RAWCOL) */
-  RAWCOL: string;
 }
 
 export interface SourceLaneWidget {
@@ -126,9 +66,8 @@ export interface SourceLaneWidget {
 }
 
 export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
-  const { updateStatus, focusSrc, srcStartAt, followTopFromSrc, compToX, tilesPeak, drawTiled,
-    getLabels, drawLabels, drawFreedom, updateZoomLabel, updateSelBar, LON, labelKey,
-    selMove, selUp, toggleSolo, EDIT, DPR, WORD_MIN_PXPS, COL, TRACKCOLS, TRACKDIM, RAWCOL } = deps;
+  const { updateStatus, focusSrc, srcStartAt, followTopFromSrc, compToX, updateZoomLabel, updateSelBar,
+    selMove, selUp, toggleSolo, EDIT } = deps;
   const PB = store.state.playback;
   const V = store.state.view;
   const IX = store.state.interaction;
@@ -258,6 +197,8 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     return false;
   }
 
+  const tiles=createTilePainter(()=>drawSrc()), getLabels=createLabels(()=>drawSrc());
+
   function drawSrc(){
     updateStatus();
     ux.delBtn=null;   // re-stashed below only for the hovered removed band
@@ -325,8 +266,9 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       for(const sp of (laneTaus[i]||[])){ add(sp[0]); add(sp[1]); }
       cs.sort((a,b)=>a-b); laneCuts.push(cs); }
     // autoscale amplitude across all tracks in the window (matches the fold lane) — from tiles
+    const mic=(i: number)=>({ref:ref||"",track:String(i),bucket:srcBucket});
     let pk=0;
-    for(let i=0;i<NT;i++){ const p=tilesPeak("s",ref||"",String(i),w0,w1,srcBucket); if(p>pk)pk=p; }
+    for(let i=0;i<NT;i++){ const p=tiles.peak("s",mic(i),w0,w1); if(p>pk)pk=p; }
     const srcGain=pk>0?Math.min(1/pk,8):1;
     // count kept clips of the selected source in view (for the label)
     // …and how far this source runs in all (srcExtent) — the yardstick the labeling coverage
@@ -347,9 +289,9 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
         // rows never get upscaled into mush; it rides in `mode` so a resize mints
         // new tile keys instead of mixing row counts inside one cached tile.
         const bands=Math.max(32,Math.min(256,Math.round((bandH-8)/2)));
-        drawTiled(ctx,"S",ref||"",String(i),w0,w1,0,c.width,srcBucket,y0+4,bandH-8,null,1,bands);
+        tiles.spectro(ctx,mic(i),w0,w1,{x:0,w:c.width,y:y0+4,h:bandH-8},bands);
       } else
-      drawTiled(ctx,"s",ref||"",String(i),w0,w1,0,c.width,srcBucket,y0+4,bandH-8,TRACKDIM[i%TRACKDIM.length],srcGain);   // dim context wave over the whole window
+      tiles.wave(ctx,"s",mic(i),w0,w1,{x:0,w:c.width,y:y0+4,h:bandH-8},TRACKDIM[i%TRACKDIM.length],srcGain);   // dim context wave over the whole window
       ctx.fillStyle=TRACKCOLS[i%TRACKCOLS.length]; ctx.font="15px -apple-system,sans-serif"; ctx.textAlign="left";
       const label=names[i]||("track "+i);
       ctx.fillText(label, 8, y0+18);
@@ -479,7 +421,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
         if(reveal){ const wgl=Math.max(w0,gl), wgr=Math.min(w1,gr);
           const rg=rawGapSpan(ref,i,gl,gr);
           if(rg&&wgr>wgl&&gr>gl){ const span=(raw: number)=>rg.fL+(raw-gl)/(gr-gl)*(rg.fR-rg.fL);
-            drawTiled(ctx,"sr",ref||"",String(i),span(wgl),span(wgr),sx(wgl),Math.max(1,sx(wgr)-sx(wgl)),srcBucket,y0+4,bandH-8,"rgba(165,176,196,0.9)",srcGain); } }
+            tiles.wave(ctx,"sr",mic(i),span(wgl),span(wgr),{x:sx(wgl),w:Math.max(1,sx(wgr)-sx(wgl)),y:y0+4,h:bandH-8},"rgba(165,176,196,0.9)",srcGain); } }
         if(st.hatch){ ctx.save(); ctx.beginPath(); ctx.rect(a,y0+4,wd,bh); ctx.clip();
           ctx.strokeStyle=reveal?"rgba(150,160,176,0.12)":st.hatch; ctx.lineWidth=1;
           for(let hx=a-bandH;hx<b+bandH;hx+=8){ ctx.beginPath(); ctx.moveTo(hx,y0+bandH-26); ctx.lineTo(hx+bh,y0+4); ctx.stroke(); }
@@ -515,7 +457,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
         // waveform and would just paint over it.
         if(spectroOn&&PB.spectroLane===i) continue;
         const y0=SRB+i*bandH;
-        drawTiled(ctx,"s",ref||"",String(i),a0,a1,sx(a0),sx(a1)-sx(a0),srcBucket,y0+4,bandH-8,TRACKCOLS[i%TRACKCOLS.length],srcGain);
+        tiles.wave(ctx,"s",mic(i),a0,a1,{x:sx(a0),w:sx(a1)-sx(a0),y:y0+4,h:bandH-8},TRACKCOLS[i%TRACKCOLS.length],srcGain);
       }
     }
     // words in SOURCE time (covers cut material too): faint boundary tick + the word text
@@ -561,7 +503,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
             : "no label data for "+(names[i]||("track "+i))+" — run: just descript label",
             8, y0+38);
           continue; }
-        drawLabels(ctx,"src",td.labels,sx,(a,b)=>b>=w0&&a<=w1,y0,y1,false);
+        drawLabels(ctx,"src",td.labels,{xOf:sx,from:w0,to:w1,y0,y1});
       }
     }
     // ── COVERAGE check — the real guard against a stale labeling ────────────────────────
@@ -590,7 +532,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       else for(let i=0;i<NT;i++){
         const td=getLabels(i,ref); if(!td||!td.labels) continue;
         const y0=SRB+i*bandH+4, y1=SRB+(i+1)*bandH-26;
-        drawFreedom(ctx,td.labels,sx,(a,b)=>b>=w0&&a<=w1,y0,y1,spx>90);
+        drawFreedom(ctx,td.labels,{xOf:sx,from:w0,to:w1,y0,y1},spx>90);
       }
     }
     // playhead — independent source scrub/play when focused (yellow), else comp-locked (red)

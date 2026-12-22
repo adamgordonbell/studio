@@ -1,62 +1,27 @@
-// client/widgets/fold.ts — the fold-lane widget.
+// client/widgets/fold.ts — the fold lane: the composition with its cuts folded in (#fold).
 //
-// The last canvas to extract. Owns the top (composition) fold lane end-to-end: the
-// CAMERA over the segment layout of lib/fst/layout.ts (relayout/clampScroll/visWin/
-// lastFoldBucket, the fixed-grid queue-flush guard), the rAF-coalesced repaint SCHEDULER
-// (scheduleDraw — fold-internal, driving the tile pipeline's deferred repaints), the TILE PIPELINE (refParam/
-// enqueueTile/drawWaveSlice/drawWaveBlendSlice/drawTiled/tilesPeak + modeCh/blendCol/TRACKRGB),
-// the PAINTER (draw) with its label family (labelsCache/getLabels/drawLabels/drawFreedom +
-// FREE_KINDS/edgeFree/freeTick), the ZOOM (setZoom/updateZoomLabel), the NAV (ensureVisible/jumpTo/
-// jumpToProblem), the clip-edge TRIM DRAG's pointer events
-// (its arithmetic is client/trim-drag.ts), the MARQUEE (SEL_MIN/clearSel/selMove/selUp/updateSelBar/
-// selbar/selBtn), and drawEditOverlay — plus the #fold canvas event handlers (click/dblclick/wheel/
-// mousemove/mousedown), wired at mount.
+// Owns the lane's camera (zoom, scroll, jumps), its painting, and its pointer gestures: seek, the
+// clip-edge trim, the marquee (and the source lane's, which shares its handlers), the audition
+// gutter, the marker strip and the whole-episode overview.
 //
-// It reads the store slices directly (PB/V/IX/SEL/PR/PF/SY). The peaks imports it needs are the
-// tile FETCH+PAINT+bucket set (enqueueFetch/clearFetchQueue/tileSec/zoomBucket/tileBins/tileKey/
-// getTile/putTile/nearestTile); main.ts keeps only what loadSegs/SSE still use (invalidate/resetInflight/
-// clearFetchQueue). clearFetchQueue is imported in BOTH (relayout here, loadSegs there).
+// The arithmetic is elsewhere, in modules that run in node: lib/fst/layout.ts (where segments
+// sit), client/trim-drag.ts (a dragged edge). Waveforms and labels are painted by
+// client/tile-painter.ts and client/label-painter.ts.
 //
-// SEAM (main wires widgets; widgets never import each other):
-//   Outbound (widget -> transport, via deps): startAt (#fold click, mid-play seek), audition
-//     (#fold dblclick), unfocusSrc (jumpTo/jumpToProblem/#fold click relock).
-//   Outbound (widget -> source-lane, via deps): laneInfo() — updateSelBar reads the lane geometry
-//     the source-lane widget stashes each frame (a getter; a widget never imports another widget).
-//   Outbound (widget -> edits-controller, via COMMANDS): the trim-drag commit dispatches
-//     exec("edit.trim", {tauId,edge,toSrcTime,orig}) — the actual optimistic/round-trip write
-//     lives in edits-controller.ts (doTrim). The selection action-bar buttons dispatch
-//     exec("sel.deleteOrSilence"), also registered there (doDeleteSel/doSilenceSel).
-//   Inbound to the tile helpers (widget -> source-lane): main.ts passes THIS widget's tilesPeak/
-//     drawTiled/refParam/getLabels/drawLabels/drawFreedom/updateZoomLabel/updateSelBar/compToX/
-//     clampScroll/ensureVisible/jumpTo/draw through to the source-lane + transport deps (forwarders),
-//     since the source lane's drawSrc and transport's tick share them. main wires; widgets don't import.
-//   Commands registered HERE: fold.showRange (jumpToProblem — problems.ts execs it, replacing main's
-//     old stub) and sel.clear (clearSel — the Escape keydown execs it).
-//
-// The pure formatters (fmtR/fmtDur/niceStep) + rangeIn are imported straight from the leaf
-// ../util.js (a widget may import a leaf module). The layer helpers (LON/labelKey) stay in
-// main.ts with the sidebar/layers plumbing and ride in via deps;
-// so do the shared paint constants (DPR/WORD_MIN_PXPS/COL/RAWCOL/TRACKCOLS) and the EDIT write flag.
-// Fold-only constants (RB/FOLDH/SEL_MIN) move in with the code.
-//
-// __fst stays in main.ts (Ground rules — hook shapes frozen), assembled from V.*/SEL.* store reads.
-//
-// This module joins the STRICT tsconfig program (client/tsconfig.check.json). The bodies below are
-// the verbatim main.ts functions; only minimal honest annotations were added to satisfy strict
-// (number-typed params, `!` non-null narrowings on the optional SegLike time fields the sole callers
-// already guarantee, the tile-bin and /labels wire types, and a literal-key cast on the foldSel[mode] write).
-// No logic was restructured; the dense style is preserved.
+// In: the store's slices, and FoldDeps. Out: pixels, camera and selection writes to the store, and
+// edits, which it only ever dispatches (exec "edit.trim", "edit.removeClip", "sel.deleteOrSilence").
+// It never imports another widget; main.ts wires what crosses.
 
 import { store, type SegLike, type LintRowLike } from "../store.js";
 import { asComp, asSeq } from "../time.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
-import { enqueueFetch, clearFetchQueue, tileSec, tileSpan, zoomBucket, tileBins, tileKey, getTile, putTile, nearestTile,
-  type EditorTileKind, type WaveTileKind, type TileMode, type WaveMode, type LabelsReply } from "../peaks.js";
+import { clearFetchQueue, zoomBucket } from "../peaks.js";
+import { createTilePainter } from "../tile-painter.js";
+import { createLabels, drawLabels } from "../label-painter.js";
+import { LON } from "../layers.js";
+import { COL, DPR, RAWCOL, WORD_MIN_PXPS } from "../paint.js";
 import { fmt, fmtR, fmtDur, niceStep, rangeIn } from "../util.js";
 import { A } from "../dom.js";
-import { u } from "../mount.js";
-import type { SeqLabel } from "../../lib/labels.js";
-import type { PeakBin, BlendBin } from "../../lib/audio/buffer-math.js";
 import type { TrackRefId } from "../../lib/id-types.js";
 import * as layout from "../../lib/fst/layout.js";
 import { atTrimFloor, dragPreview, dragSource, edgeCands, handleHalf, HANDLE_PX, outwardGapIdx, pickEdge } from "../trim-drag.js";
@@ -74,24 +39,8 @@ export interface FoldDeps {
   unfocusSrc: () => void;
   /** the source-lane's per-frame lane geometry (source-lane.laneInfo) — updateSelBar reads it */
   laneInfo: () => LaneInfoLike;
-  /** layer on? — reads PF.layerOn (main.ts LON, shared with source-lane/sidebar) */
-  LON: (id: string) => boolean;
-  /** (lane,kind) -> stable persistence/LON key (main.ts labelKey, shared with source-lane) */
-  labelKey: (lane: string, kind: string) => string;
-  /** (kind) -> {line,fill} label colour (main.ts labelColour, part of the sidebar/layers plumbing) */
-  labelColour: (kind: string) => { line: string; fill: string };
   /** --allow-write flag: gates the trim-drag/marquee gestures + the edit overlays (main.ts EDIT) */
   EDIT: boolean;
-  /** device pixel ratio for the canvas (main.ts DPR) */
-  DPR: number;
-  /** below this px/s, word marks are hidden (main.ts WORD_MIN_PXPS) */
-  WORD_MIN_PXPS: number;
-  /** clip-kind colours {keep,cut,silence} (main.ts COL) */
-  COL: { keep: string; cut: string; silence: string };
-  /** raw edit-boundary marker colour (main.ts RAWCOL) */
-  RAWCOL: string;
-  /** one bright colour per source track (main.ts TRACKCOLS) — the blend-wave palette */
-  TRACKCOLS: string[];
 }
 
 export interface FoldWidget {
@@ -110,18 +59,6 @@ export interface FoldWidget {
   jumpTo: (t: number) => void;
   /** pick the playable segment containing t, biased after a cut (reseatAtSeam via a forwarder) */
   segAtBiasAfter: (t: number) => number;
-  /** "&ref=<id>" query builder (transport dep via a forwarder) */
-  refParam: (ref: string | null | undefined) => string;
-  /** peak amplitude across a source span for autoscale (source-lane dep via a forwarder) */
-  tilesPeak: (kind: WaveTileKind, ref: string, track: string, srcT0: number, srcT1: number, bucket: number) => number;
-  /** paint a waveform from grid tiles (source-lane dep via a forwarder) */
-  drawTiled: (ctx: CanvasRenderingContext2D, kind: EditorTileKind, ref: string, track: string, srcT0: number, srcT1: number, x: number, w: number, bucket: number, y0: number, h: number, col: string | null, gain: number, bands?: number) => void;
-  /** per-lane labeled spans (source-lane dep via a forwarder) */
-  getLabels: (key: string | number, ref?: string | null) => LabelsReply | null;
-  /** paint the labeled-kind spans (source-lane dep via a forwarder) */
-  drawLabels: (ctx: CanvasRenderingContext2D, lane: string, labels: SeqLabel[], xOf: (t: number) => number, vis: (a: number, b: number) => boolean, y0: number, y1: number, showText: boolean) => void;
-  /** paint the edge-freedom overlay (source-lane dep via a forwarder) */
-  drawFreedom: (ctx: CanvasRenderingContext2D, labels: SeqLabel[], xOf: (t: number) => number, vis: (a: number, b: number) => boolean, y0: number, y1: number, showDb: boolean) => void;
   /** refresh the #zoomval readout (source-lane dep via a forwarder) */
   updateZoomLabel: () => void;
   /** reposition the floating selection action bar (source-lane dep via a forwarder) */
@@ -135,8 +72,7 @@ export interface FoldWidget {
 }
 
 export function createFold(deps: FoldDeps): FoldWidget {
-  const { startAt, audition, unfocusSrc, laneInfo, LON, labelKey,
-    labelColour, EDIT, DPR, WORD_MIN_PXPS, COL, RAWCOL, TRACKCOLS } = deps;
+  const { startAt, audition, unfocusSrc, laneInfo, EDIT } = deps;
   const PB = store.state.playback;
   const V = store.state.view;
   const IX = store.state.interaction;
@@ -165,10 +101,6 @@ export function createFold(deps: FoldDeps): FoldWidget {
   const FOLD_MIN = 160;
   /** top of the scrolled marker lane (the overview owns [0, OVERB)) */
   const MARKTOP = OVERB;
-  const TRACKRGB = TRACKCOLS.map(h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
-  function blendCol(fracs: number[]){ let r=0,g=0,b=0,t=0; for(let i=0;i<fracs.length;i++){const w=fracs[i],c=TRACKRGB[i%TRACKRGB.length];r+=c[0]*w;g+=c[1]*w;b+=c[2]*w;t+=w;}
-    if(t<=0)return TRACKCOLS[0]; return "rgb("+Math.round(r/t)+","+Math.round(g/t)+","+Math.round(b/t)+")"; }
-
   // [lo,hi) indices of V.words with start-time in [a,b) — the fold word overlay range (rangeIn dep).
   function wordRange(a: number,b: number){ return rangeIn(V.words,a,b); }
 
@@ -278,184 +210,15 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function clampScroll(){ const W=A("#fold").clientWidth; V.scrollX=Math.max(0,Math.min(V.scrollX,Math.max(0,V.totalPx-W))); }
 
   // drawPending retired into IX.drawPending (store.state.interaction; initialState seeds false) — the rAF coalescing flag.
+  const tiles=createTilePainter(scheduleDraw), getLabels=createLabels(()=>draw());
   function scheduleDraw(){ if(IX.drawPending)return; IX.drawPending=true; requestAnimationFrame(()=>{IX.drawPending=false;draw();}); }
 
-  // ref = the segment's sourceId; threaded so each ref reads its OWN source audio
-  // (combined sequence vs narration/overdub) and caches don't collide across refs.
-  function refParam(ref: string | null | undefined){ return ref?("&ref="+ref):""; }
-  // Visible slice of a clip in DEVICE px + the source sub-range it maps to. This is the
-  // pixel-mapping half only (DPR lives HERE, never in a tile key): the tiled drawer takes
-  // [ss0,ss1] (source time) + [vx0,vx0+w] (device px) and composes them from fixed-grid tiles.
+  // Visible slice of a clip in DEVICE px + the source sub-range it maps to. The tile painter fills the one from the other.
   function visWin(s: SegLike,L: {x:number;w:number},W: number){ const X=(L.x-V.scrollX)*DPR, Wd=L.w*DPR;
     const vx0=Math.max(X,0), vx1=Math.min(X+Wd,W); if(vx1<=vx0||Wd<=0)return null;
     const span=s.sourceEnd!-s.sourceStart!;
     const ss0=s.sourceStart!+((vx0-X)/Wd)*span, ss1=s.sourceStart!+((vx1-X)/Wd)*span;
     return {vx0, w:vx1-vx0, ss0, ss1}; }
-
-  // tile-key + query mode discriminator (peak vs rms envelope)
-  function modeCh(): WaveMode{ return PF.rms?"r":"p"; }
-
-  // ── Tiled stale-while-revalidate drawer (waveform-flash root fix) ────────────
-  // Enqueue exactly one grid tile at the target bucket (deduped vs cache+in-flight in peaks.ts).
-  function enqueueTile<K extends EditorTileKind>(kind: K,ref: string,track: string,bucket: number,ti: number,mode: TileMode<K>){
-    const key=tileKey(kind,ref,track,bucket,ti,mode);
-    const [ts,te]=tileSpan(ti,bucket), n=tileBins(bucket), mp=(mode==="r")?"&mode=rms":"";
-    if(kind==="b"){
-      enqueueFetch("/blendpeaks?s0="+ts+"&s1="+te+"&n="+n+refParam(ref)+mp, key, (p: unknown)=>{putTile("b",key,p);scheduleDraw();});
-    } else if(kind==="S"){
-      // Spectrogram tile for the expanded source lane. `mode` carries the band
-      // count (see peaks.ts nearestTile) and `n` is the time-bin count, which is
-      // capped server-side well below the waveform's — a column is smeared over
-      // its analysis window, so finer bins buy compute and nothing else.
-      const bands=+mode||128, nt=Math.min(n,1024);
-      enqueueFetch("/spectro?s0="+ts+"&s1="+te+"&n="+nt+"&bands="+bands+"&track="+track+refParam(ref), key,
-        (p: unknown)=>{putTile("S",key,p);drawSrc();}, true);
-    } else if(kind==="s"||kind==="sr"){
-      // "sr" = source RAW: same per-track peaks but &raw=1 (FILE PCM, taus skipped) so a
-      // silenced/redacted span still returns audio. Keyed distinctly (prefix in tileKey),
-      // and its s0/s1 are FILE-clock (the caller maps seq→raw first).
-      const rawp=kind==="sr"?"&raw=1":"";
-      enqueueFetch("/peaks?s0="+ts+"&s1="+te+"&n="+n+"&track="+track+refParam(ref)+mp+rawp, key, (p: unknown)=>{putTile(kind,key,p);drawSrc();});
-    } else {
-      enqueueFetch("/peaks?s0="+ts+"&s1="+te+"&n="+n+refParam(ref)+mp, key, (p: unknown)=>{putTile("p",key,p);scheduleDraw();});
-    }
-  }
-  // ── Spectrogram painter ─────────────────────────────────────────────────────
-  // Cells are dB bytes, so the palette lives HERE, not in the tile. Changing the
-  // colour map or the contrast is a repaint from cache with zero refetch — the
-  // whole reason the wire format is cells and not an image.
-  //
-  // The palette is applied to the byte RE-WINDOWED between a black point and a white
-  // point, not to the byte itself. Cells span the full capture range (-78..-8 dBFS) and
-  // speech only ever occupies the middle of it, so mapping that range straight onto a
-  // map is why the first version read washed out: the loud parts never reached the top
-  // and the bottom third was spent colouring air. Black at -65 dB and white at -19 dB
-  // is where speech actually lives — same defaults as the chain page's dials, which is
-  // where these were tuned by eye against a real gated take.
-  //
-  // inferno (black -> purple -> red -> orange -> yellow -> white) rather than cividis:
-  // it spends real colour on that range instead of two hues. Still safe for red-green
-  // colour blindness — it is strictly monotonic in LIGHTNESS, so the ordering is
-  // carried by brightness and hue is only ever a bonus cue.
-  const SPECTRO_LUT: Uint8Array = (()=>{
-    const lut=new Uint8Array(256*3);
-    const stops=[[0,0,4],[11,7,45],[40,11,84],[76,17,108],[111,26,110],[147,38,103],
-      [181,54,85],[212,80,58],[236,113,26],[250,159,12],[251,192,40],[252,255,164]];
-    const lo=48, hi=215; // bytes; byte 0 is -78 dBFS and byte 255 is -8, 0.27 dB apart
-    for(let i=0;i<256;i++){
-      const u=Math.max(0,Math.min(1,(i-lo)/(hi-lo)));
-      const t=u*(stops.length-1), j=Math.min(stops.length-2,Math.floor(t)), f=t-j;
-      for(let c=0;c<3;c++) lut[i*3+c]=stops[j][c]+(stops[j+1][c]-stops[j][c])*f;
-    }
-    return lut;
-  })();
-  // One reusable scratch canvas: the cells are painted into ImageData at native
-  // cell resolution and then stretched by drawImage, so the browser does the
-  // scaling and we never allocate per tile.
-  let spectroScratch: HTMLCanvasElement | null = null;
-  function drawSpectroSlice(ctx: CanvasRenderingContext2D,cells: Uint8Array,bands: number,b0: number,b1: number,x: number,w: number,y0: number,h: number){
-    const t0=Math.max(0,Math.floor(b0)), t1=Math.max(t0+1,Math.ceil(b1));
-    const cols=t1-t0; if(cols<=0||w<=0||h<=0||bands<=0)return;
-    if(!spectroScratch) spectroScratch=document.createElement("canvas");
-    const sc=spectroScratch;
-    if(sc.width<cols||sc.height<bands){ sc.width=Math.max(sc.width,cols); sc.height=Math.max(sc.height,bands); }
-    const sctx=sc.getContext("2d"); if(!sctx)return;
-    const img=sctx.createImageData(cols,bands);
-    const d=img.data;
-    for(let t=0;t<cols;t++){
-      const src=(t0+t)*bands;
-      for(let b=0;b<bands;b++){
-        const v=cells[src+b]|0;
-        // b=0 is the LOWEST band; canvas y grows downward, so flip — spectrograms
-        // read low-frequency-at-the-bottom.
-        const o=(((bands-1-b)*cols)+t)*4;
-        d[o]=SPECTRO_LUT[v*3]; d[o+1]=SPECTRO_LUT[v*3+1]; d[o+2]=SPECTRO_LUT[v*3+2]; d[o+3]=255;
-      }
-    }
-    sctx.putImageData(img,0,0);
-    // Sub-slice of the scratch: the tile may only be partly visible at a viewport edge.
-    ctx.imageSmoothingEnabled=false;
-    ctx.drawImage(sc,0,0,cols,bands,x,y0,w,h);
-  }
-  // Draw bins[b0..b1] (bucket-space bin indices, may be fractional) across device px [x,x+w].
-  // b0/b1 are computed against the tile's OWN bin count, so a nearest-bucket fallback (coarser
-  // or finer bins) auto-scales — each bin gets w/(b1-b0) px, no viewport-shaped rebin needed.
-  function drawWaveSlice(ctx: CanvasRenderingContext2D,peaks: PeakBin[],b0: number,b1: number,x: number,w: number,y0: number,h: number,col: string,g?: number){
-    g=g||1; const mid=y0+h/2, denom=b1-b0; if(denom<=0)return; const ppb=w/denom;
-    const i0=Math.max(0,Math.floor(b0)), i1=Math.min(peaks.length,Math.ceil(b1)); ctx.fillStyle=col;
-    for(let i=i0;i<i1;i++){ const lo=Math.max(-1,peaks[i][0]*g),hi=Math.min(1,peaks[i][1]*g);
-      const yhi=mid-hi*h*0.46, ylo=mid-lo*h*0.46;
-      ctx.fillRect(x+(i-b0)*ppb, yhi, Math.max(1,ppb), Math.max(1,ylo-yhi)); }
-  }
-  function drawWaveBlendSlice(ctx: CanvasRenderingContext2D,data: BlendBin[],b0: number,b1: number,x: number,w: number,y0: number,h: number,g?: number){
-    g=g||1; const mid=y0+h/2, denom=b1-b0; if(denom<=0)return; const ppb=w/denom;
-    const i0=Math.max(0,Math.floor(b0)), i1=Math.min(data.length,Math.ceil(b1));
-    for(let i=i0;i<i1;i++){ const lo=Math.max(-1,data[i][0]*g),hi=Math.min(1,data[i][1]*g);
-      const yhi=mid-hi*h*0.46, ylo=mid-lo*h*0.46;
-      ctx.fillStyle=blendCol(data[i][2]||[1]);
-      ctx.fillRect(x+(i-b0)*ppb, yhi, Math.max(1,ppb), Math.max(1,ylo-yhi)); }
-  }
-  // Compose source range [srcT0,srcT1] into device px [x,x+w] from fixed-grid tiles at `bucket`.
-  // Per tile: target-bucket cached → blit its slice; else draw the nearest cached bucket's slice
-  // (SWR — never blank) AND enqueue the target-bucket fetch; truly-never-seen tiles fall through
-  // to the already-painted background. Partial coverage draws tile-by-tile.
-  // Spectro tiles carry their BAND COUNT in the key's mode field, so a lane resize mints new
-  // keys rather than mixing row counts inside one cached tile (peaks.ts nearestTile relies on
-  // this too); every other kind carries the peak/rms mode.
-  // srcT0/srcT1 are on the kind's clock (peaks.ts TileShapes): the clip's own for p/b, the
-  // ref's for s/S, the mic file's for sr.
-  function drawTiled(ctx: CanvasRenderingContext2D,kind: EditorTileKind,ref: string,track: string,srcT0: number,srcT1: number,x: number,w: number,bucket: number,y0: number,h: number,col: string | null,gain: number,bands?: number){
-    const span=srcT1-srcT0; if(span<=0||w<=0)return; const nbands=bands??128;
-    const tsec=tileSec(bucket);
-    const ti0=Math.floor(srcT0/tsec), ti1=Math.floor((srcT1-1e-9)/tsec);
-    for(let ti=ti0;ti<=ti1;ti++){
-      const [ts,te]=tileSpan(ti,bucket);
-      const a0=Math.max(srcT0,ts), a1=Math.min(srcT1,te); if(a1<=a0)continue;
-      const px0=x+(a0-srcT0)/span*w, px1=x+(a1-srcT0)/span*w;
-      // The span the BINS cover, which is the target tile's only when the target tile is the
-      // one we got. A fallback tile is coarser (peaks.ts nearestTile), so it is wider and
-      // starts earlier — slicing it against the target's span would draw the right waveform at
-      // the wrong offset, which looks plausible and is wrong.
-      // A spectro tile is a flat timeBins*bands array, so its time-bin count is length/bands —
-      // using the raw length would slice it as if every cell were a column.
-      if(kind==="S"){ const t=tileOrNearest("S",ref,track,bucket,ti,nbands); if(!t)continue;
-        const nb=Math.floor(t.bins.length/nbands); if(!nb)continue;
-        drawSpectroSlice(ctx,t.bins,nbands,(a0-t.bs)/t.bsec*nb,(a1-t.bs)/t.bsec*nb,px0,px1-px0,y0,h); }
-      else if(kind==="b"){ const t=tileOrNearest("b",ref,track,bucket,ti,modeCh()); if(!t)continue;
-        const nb=t.bins.length; if(!nb)continue;
-        drawWaveBlendSlice(ctx,t.bins,(a0-t.bs)/t.bsec*nb,(a1-t.bs)/t.bsec*nb,px0,px1-px0,y0,h,gain); }
-      else { const t=tileOrNearest(kind,ref,track,bucket,ti,modeCh()); if(!t)continue;
-        const nb=t.bins.length; if(!nb)continue;
-        drawWaveSlice(ctx,t.bins,(a0-t.bs)/t.bsec*nb,(a1-t.bs)/t.bsec*nb,px0,px1-px0,y0,h,col!,gain); }   // col is null only on the blend and spectro paths
-    }
-  }
-  // One grid tile's bins and the [bs,bs+bsec] span they cover: the target-bucket tile if cached,
-  // else (after enqueueing the target) the nearest coarser cached one, else null.
-  function tileOrNearest<K extends EditorTileKind>(kind: K,ref: string,track: string,bucket: number,ti: number,mode: TileMode<K>){
-    const bins=getTile(kind,tileKey(kind,ref,track,bucket,ti,mode));
-    if(bins!==undefined){ const bsec=tileSec(bucket); return {bins,bs:ti*bsec,bsec}; }
-    enqueueTile(kind,ref,track,bucket,ti,mode);   // fetch the RIGHT bucket
-    const near=nearestTile(kind,ref,track,mode,ti,bucket); if(!near)return null;
-    const bsec=tileSec(near.bucket); return {bins:near.bins,bs:near.tileIndex*bsec,bsec};
-  }
-  // Peak amplitude over the tiles covering [srcT0,srcT1] (nearest cached bucket if the target
-  // misses) — feeds the per-window autoscale gain without a viewport-shaped cache read.
-  function tilesPeak(kind: WaveTileKind,ref: string,track: string,srcT0: number,srcT1: number,bucket: number){
-    if(srcT1<=srcT0)return 0; const mode=modeCh(); let pk=0;
-    const tsec=tileSec(bucket);
-    const ti0=Math.floor(srcT0/tsec), ti1=Math.floor((srcT1-1e-9)/tsec);
-    for(let ti=ti0;ti<=ti1;ti++){ const near=nearestTile(kind,ref,track,mode,ti,bucket); if(!near)continue;
-      // Scan only the bins OVERLAPPING the query. A fallback tile can be many buckets coarser
-      // and so cover far more than [srcT0,srcT1]; scanning it whole would let a loud passage
-      // outside the window set the autoscale gain and squash the waveform you asked about.
-      // (Harmless while every tile was 2.0s and a fallback covered the same 2.0s.)
-      const arr=near.bins; const nb=arr.length; if(!nb)continue;
-      const bsec=tileSec(near.bucket), bs=near.tileIndex*bsec;
-      const j0=Math.max(0,Math.floor((Math.max(srcT0,bs)-bs)/bsec*nb));
-      const j1=Math.min(nb,Math.ceil((Math.min(srcT1,bs+bsec)-bs)/bsec*nb));
-      for(let j=j0;j<j1;j++){ const a=Math.max(Math.abs(arr[j][0]),Math.abs(arr[j][1])); if(a>pk)pk=a; } }
-    return pk;
-  }
 
   // ── live trim-drag preview ────────────────────────────────────────────────
   // Only drawing sees the previewed view: every pointer map stays on the settled one.
@@ -475,7 +238,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     let pk=0; const foldBucket=zoomBucket(V.pxps);
     for(let i=0;i<V.segs.length;i++){ const s=V.segs[i],L=V.layout[i];
       if(s.type!=="kept"&&s.type!=="visible-cut")continue; const v=visWin(s,L,W); if(!v)continue;
-      const p=tilesPeak(s.type==="kept"?"b":"p",s.sourceId||"","",v.ss0,v.ss1,foldBucket); if(p>pk)pk=p; }
+      const p=tiles.peak(s.type==="kept"?"b":"p",{ref:s.sourceId||"",track:"",bucket:foldBucket},v.ss0,v.ss1); if(p>pk)pk=p; }
     const gain=pk>0?Math.min(1/pk,8):1;
     for(let i=0;i<V.segs.length;i++){
       const s=V.segs[i],L=V.layout[i]; const X=(L.x-V.scrollX)*DPR,Wd=L.w*DPR; if(X+Wd<0||X>W)continue;
@@ -484,12 +247,12 @@ export function createFold(deps: FoldDeps): FoldWidget {
         ctx.fillStyle=COL.silence; ctx.fillRect(X,(H+RB)/2-1,Math.max(3,Wd),3);
         if(Wd>44){ctx.fillStyle=COL.silence;ctx.font="15px sans-serif";ctx.textAlign="center";ctx.fillText("silence",X+Wd/2,RB+20);ctx.textAlign="left";}
       } else if(s.type==="kept"||s.type==="visible-cut"){
-        const v=visWin(s,L,W);   // maps the visible source slice → device px; tiles fill it
+        const v=visWin(s,L,W), src={ref:s.sourceId||"",track:"",bucket:foldBucket};
         if(s.type==="kept"){
-          if(v) drawTiled(ctx,"b",s.sourceId||"","",v.ss0,v.ss1,v.vx0,v.w,foldBucket,RB+6,H-RB-16,null,gain);
+          if(v) tiles.blend(ctx,src,v.ss0,v.ss1,{x:v.vx0,w:v.w,y:RB+6,h:H-RB-16},gain);
         } else {
           ctx.fillStyle="#15171d"; ctx.fillRect(X,RB,Wd,H-RB-4);
-          if(v) drawTiled(ctx,"p",s.sourceId||"","",v.ss0,v.ss1,v.vx0,v.w,foldBucket,RB+6,H-RB-16,COL.cut,gain);
+          if(v) tiles.wave(ctx,"p",src,v.ss0,v.ss1,{x:v.vx0,w:v.w,y:RB+6,h:H-RB-16},COL.cut,gain);
         }
         // words on the wave (comp.formattedWords are in SOURCE time; kept clips play 1:1,
         // and the wave is drawn across sourceStart..sourceEnd, so map by source coords)
@@ -518,10 +281,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
         if(s.type==="kept" && V.pxps>=WORD_MIN_PXPS){
           const td=getLabels("combined",s.sourceId);   // THIS clip's sequence only (server scopes ?ref= when there are several)
           if(td&&td.labels){ const sp=Math.max(1e-6,s.sourceEnd!-s.sourceStart!);
-            drawLabels(ctx,"fold",td.labels,
-              (t: number)=>X+(t-s.sourceStart!)/sp*Wd,
-              (a: number,b: number)=>b>=s.sourceStart!&&a<=s.sourceEnd!,
-              RB+6,H-30,false);
+            drawLabels(ctx,"fold",td.labels,{xOf:(t)=>X+(t-s.sourceStart!)/sp*Wd,from:s.sourceStart!,to:s.sourceEnd!,y0:RB+6,y1:H-30});
           }
         }
         // NOT gated on s.text. A clip's stored tau text is SUBTRACTIVE-ONLY (carveText in
@@ -685,63 +445,6 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // word-marks hidden notice (the "how do we show that" at low zoom)
     if(V.pxps<WORD_MIN_PXPS && V.words.length){ ctx.fillStyle="#6b7384"; ctx.font="15px sans-serif"; ctx.textAlign="right"; ctx.fillText("words hidden — zoom in", W-8, RB-9); ctx.textAlign="left"; }
     drawEditOverlay(ctx,W,H);
-  }
-
-  // per-track source peaks (one mic) draw through the same fixed-grid tiles (prefix "s", track=i).
-  // labeling (the labeled file) — fetched ONCE per key, cached, redraw on arrival.
-  // /labels lifts the source-time labeling up to the sequence/peaks frame so it aligns
-  // with the lane. key = a track index (per-track, for the source lane) or "combined"
-  // (both tracks rolled up — word union, silence INTERSECTION — for the fold lane).
-  // Open-vocab labels: {kind,w,start,end}.
-  const labelsCache: Record<string, LabelsReply>={}, labelsInflight=new Set<string>();
-  function getLabels(key: string | number,ref?: string | null): LabelsReply | null{ const ck=key+"_"+(ref||"");
-    const hit=labelsCache[ck]; if(hit) return hit;
-    if(labelsInflight.has(ck)) return null; labelsInflight.add(ck);
-    const q=key==="combined" ? "/labels?combined=1" : "/labels?track="+key;
-    fetch(u(q+"&s0=0&s1=1e9"+refParam(ref))).then(r=>r.json())
-      .then((d: LabelsReply)=>{ labelsCache[ck]=d; labelsInflight.delete(ck); draw(); drawSrc(); })
-      .catch(()=>{ labelsInflight.delete(ck); });
-    return null;
-  }
-  // Draw the open-vocab labeling for one lane/band. xOf maps sequence-time->px; vis gates
-  // the window; each label is a single span [start,end] (not fence posts), so we gate on
-  // the per-(lane,kind) toggle, fill the span, tick both edges (the cut points), and draw
-  // word text only when the caller asks AND the label carries it.
-  function drawLabels(ctx: CanvasRenderingContext2D,lane: string,labels: SeqLabel[],xOf: (t:number)=>number,vis: (a:number,b:number)=>boolean,y0: number,y1: number,showText: boolean){
-    ctx.textAlign="center"; ctx.textBaseline="alphabetic";
-    for(const t of labels){ if(!vis(t.start,t.end)) continue;
-      if(!LON(labelKey(lane,t.kind))) continue;
-      const c=labelColour(t.kind), xa=xOf(t.start), xb=xOf(t.end);
-      ctx.fillStyle=c.fill; ctx.fillRect(Math.min(xa,xb),y0,Math.max(1,Math.abs(xb-xa)),y1-y0);
-      ctx.strokeStyle=c.line; ctx.lineWidth=2;
-      ctx.beginPath(); ctx.moveTo(xa,y0); ctx.lineTo(xa,y1); ctx.moveTo(xb,y0); ctx.lineTo(xb,y1); ctx.stroke();
-      if(showText && t.w){ ctx.fillStyle=c.line; ctx.font="bold 13px -apple-system,sans-serif";
-        ctx.fillText(t.w,(xa+xb)/2,y1-3); } }
-    ctx.textAlign="left";
-  }
-  // EDGE FREEDOM overlay (s_free): per WORD label, colour each boundary by whether it dips
-  // to the noise floor. free (startKind silence/noise/clip, ~0 dB) = solid BLUE; embedded
-  // (startKind word, high dB) = dashed ORANGE — blue/orange + solid/dashed so it reads
-  // without colour. A word free on BOTH sides gets a faint blue underlay (a clean removal
-  // candidate). When zoomed in far enough, the per-edge dB-above-floor is printed.
-  const FREE_KINDS: Record<string, number>={silence:1,noise:1,clip:1};
-  function edgeFree(kind?: string,db?: number){ if(kind!==undefined) return !!FREE_KINDS[kind]; return db!==undefined&&db<=6; }
-  function freeTick(ctx: CanvasRenderingContext2D,x: number,y0: number,y1: number,free: boolean){
-    ctx.strokeStyle = free ? "#3b7fe0" : "#e0913b"; ctx.lineWidth = free ? 3 : 2;
-    ctx.setLineDash(free ? [] : [3,3]);
-    ctx.beginPath(); ctx.moveTo(x,y0); ctx.lineTo(x,y1); ctx.stroke(); ctx.setLineDash([]);
-  }
-  function drawFreedom(ctx: CanvasRenderingContext2D,labels: SeqLabel[],xOf: (t:number)=>number,vis: (a:number,b:number)=>boolean,y0: number,y1: number,showDb: boolean){
-    ctx.textAlign="center"; ctx.textBaseline="alphabetic";
-    for(const t of labels){ if(t.kind!=="word"||!vis(t.start,t.end)) continue;
-      const xa=xOf(t.start), xb=xOf(t.end);
-      const fs=edgeFree(t.startKind,t.startDb), fe=edgeFree(t.endKind,t.endDb);
-      if(fs&&fe){ ctx.fillStyle="rgba(59,127,224,0.16)"; ctx.fillRect(Math.min(xa,xb),y0,Math.max(1,Math.abs(xb-xa)),y1-y0); }
-      freeTick(ctx,xa,y0,y1,fs); freeTick(ctx,xb,y0,y1,fe);
-      if(showDb){ ctx.font="bold 14px -apple-system,sans-serif";
-        if(t.startDb!==undefined){ ctx.fillStyle=fs?"#7fb0ff":"#e0a44e"; ctx.fillText(t.startDb.toFixed(0), xa+13, y0+15); }
-        if(t.endDb!==undefined){ ctx.fillStyle=fe?"#7fb0ff":"#e0a44e"; ctx.fillText(t.endDb.toFixed(0), xb-13, y0+15); } } }
-    ctx.textAlign="left";
   }
 
   // ── inline editing — drag a kept clip's edge to TRIM (op 1). Only active with --allow-write.
@@ -1053,6 +756,6 @@ export function createFold(deps: FoldDeps): FoldWidget {
     ],
   };
   return { widget, draw, relayout, clampScroll, compToX, ensureVisible, jumpTo,
-    segAtBiasAfter, refParam, tilesPeak, drawTiled, getLabels, drawLabels, drawFreedom,
+    segAtBiasAfter,
     updateZoomLabel, updateSelBar, selMove, selUp, clearSel };
 }

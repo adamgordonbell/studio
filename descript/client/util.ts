@@ -51,3 +51,5 @@ export function rangeIn(arr: readonly {t: number}[],a: number,b: number): number
 export function bootMark(name: string): void {
   try{ const n="fst:"+name; if(performance.getEntriesByName(n,"mark").length===0) performance.mark(n); }catch(_){ /* no performance API */ }
 }
+/** The `&ref=<id>` of a request for one recording's audio; nothing for the main sequence. */
+export function refParam(ref: string | null | undefined): string { return ref ? "&ref=" + ref : ""; }

@@ -17,8 +17,7 @@
 // wrap the exact inline media-touching statements loadSegs' apply() (via resetSrcPanel) and the
 // project picker's pauseComp call site used to run against the `media` holder, now that it lives here.
 //
-// Outbound (widget -> the rest of the client), via the typed `deps` object — refParam (the "&ref="
-// query builder, shared with peaks), the fold geometry compToX/clampScroll, the fold nav
+// Outbound (widget -> the rest of the client), via the typed `deps` object — the fold geometry compToX/clampScroll, the fold nav
 // ensureVisible/jumpTo, and `draw` (the DIRECT fold repaint). All are fold-owned and forwarded by
 // main.ts, since a widget never imports another widget. (fmt, the m:ss.dd formatter, is imported
 // straight from the leaf ../util.js.) draw is a DEP, not a Ctx handle: tick() and followTopFromSrc call draw() DIRECTLY
@@ -44,7 +43,7 @@
 import { store } from "../store.js";
 import { asComp, asSeq } from "../time.js";
 import { type Widget, type Ctx, type AudArmArg } from "../registry.js";
-import { fmt, srcToCompAt } from "../util.js";
+import { fmt, refParam, srcToCompAt } from "../util.js";
 import { widenPoint, widenSpan, atBound, playFrom } from "../aud-policy.js";
 import { realityWindow, mapWindowToRaw, type RealitySeg, type RealityWindow } from "../reality-schedule.js";
 import { pageWindowSlices, ensurePages } from "../reality-buffers.js";
@@ -58,8 +57,6 @@ export interface TransportDeps {
   /** DIRECT fold repaint (main.ts draw). NOT scheduleDraw — tick/followTopFromSrc paint every
    *  frame and the rAF-coalesced scheduler would change the cadence; the direct fn keeps it identical. */
   draw: () => void;
-  /** "&ref=<id>" query-param builder, shared with peaks (widgets/fold.ts, via a main.ts forwarder) */
-  refParam: (ref: string | null | undefined) => string;
   /** comp-time -> content px (widgets/fold.ts geometry, via a main.ts forwarder) */
   compToX: (t: number) => number;
   /** clamp V.scrollX + sync the scrollbar (widgets/fold.ts geometry, via a main.ts forwarder) */
@@ -100,7 +97,7 @@ export interface TransportWidget {
 }
 
 export function createTransport(deps: TransportDeps): TransportWidget {
-  const { draw, refParam, compToX, clampScroll, ensureVisible, jumpTo } = deps;
+  const { draw, compToX, clampScroll, ensureVisible, jumpTo } = deps;
   const PB = store.state.playback;
   const V = store.state.view;
   const SY = store.state.sync;

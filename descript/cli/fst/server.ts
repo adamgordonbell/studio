@@ -54,6 +54,8 @@ import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
 import { peaksFromPcmRemapped, readMixWindowRemapped, readSeqWindow, renderCompWindow } from "./audio-windows.js";
 import { activity } from "./activity.js";
 import { healthWatch, noCheckText } from "./health.js";
+import { watchCode } from "./code-watch.js";
+import { lifecycle } from "./lifecycle.js";
 import { projectList } from "./project-list.js";
 import { readJsonBody, replyFor } from "./reply.js";
 import { tabs } from "./tabs.js";
@@ -123,7 +125,6 @@ import type {
   EditReply,
   LastWrite,
   RouteResponse,
-  StaleInfo,
   ReturnGateBlock,
 } from "../../lib/fst/routes.js";
 import { returnLogState } from "../../lib/episode/rollup-version.js";
@@ -1011,69 +1012,7 @@ const serverSession = randomUUID();
 const engineVersion = createHash("sha1").update("fst-engine-chunk1-server").digest("hex").slice(0, 12);
 const pages = tabs();
 
-// ── live-reload, client half. client/ sources are esbuild-bundled PER REQUEST, so a client
-// edit only needs the BROWSER to refresh: watch the dir and poke every /events page — the
-// client reloads itself once no edit is pending. (The server half — cli/ + lib/, which can
-// only redeploy by restarting the process — is the staleness watcher below plus an explicit
-// `POST /restart`, deliberately NOT automatic on save; see that block for why.)
-function watchClient(): void {
-  try {
-  const clientDir = path.join(ROOT, "client");
-  let reloadT: NodeJS.Timeout | null = null;
-  fs.watch(clientDir, { recursive: true }, (_ev, f) => {
-    if (!f || !/\.ts$/.test(String(f)) || String(f).startsWith("dist")) return;
-    if (reloadT) clearTimeout(reloadT); // debounce a burst of saves into one poke
-    reloadT = setTimeout(() => pages.broadcast("client-changed", { file: String(f) }), 400);
-  });
-  } catch {
-    // fs.watch recursive unavailable → live-reload off; everything else works
-  }
-}
-
-// ── server-code staleness (what replaced `tsx watch`'s restart-on-save) ──────
-// cli/ and lib/ are the SERVER half — a change there can only take effect by restarting
-// this process. That restart used to be automatic (`tsx watch` under the supervisor), and
-// it yanked the rug out from whoever was EDITING: a restart landing mid-write killed the
-// in-flight POST (502 / ERR_INCOMPLETE_CHUNKED_ENCODING) and bounced the tab, on every
-// save by anyone touching the code. So the watcher no longer restarts anything. It flips
-// a STALE flag, says so in the log and in every open page, and waits for an explicit
-// `POST /restart` (curl, or the banner's button) — which drains
-// first and never exits with a write in flight. Never silent: as long as the flag is set,
-// the page carries a banner saying this server is running old code.
 const bootedAt = Date.now();
-let stale: StaleInfo | null = null;
-const STALE_MAX_FILES = 8;
-/** Assigned by main() once the idle-restart scheduler exists (it needs main-scope
- *  state: requestRestart, inflightWrites, lastActivity). Until then, a no-op. */
-let idleRestartPoke: () => void = () => {};
-function markStale(file: string): void {
-  const first = stale === null;
-  const files = stale?.files ?? [];
-  if (!files.includes(file) && files.length < STALE_MAX_FILES) files.push(file);
-  stale = { since: stale?.since ?? Date.now(), files };
-  if (first) {
-    console.warn(`\n   ⚠ SERVER CODE CHANGED (${file}) — this process is running STALE code.`);
-    console.warn(`     Auto-applies after ~3 min of no FST activity (~30s if no tabs are connected),`);
-    console.warn(`     or apply now with:  curl -X POST http://127.0.0.1:<port>/restart     (either way, never under an in-flight write)`);
-  }
-  pages.broadcast("server-stale", { since: stale.since, files: stale.files });
-  idleRestartPoke();
-}
-function watchServerCode(): void {
-  try {
-  for (const dir of ["cli", "lib"]) {
-    let t: NodeJS.Timeout | null = null;
-    fs.watch(path.join(ROOT, dir), { recursive: true }, (_ev, f) => {
-      const name = String(f ?? "");
-      if (!/\.ts$/.test(name) || name.startsWith(".")) return;
-      if (t) clearTimeout(t); // debounce a burst of saves (and editors' write-rename churn)
-      t = setTimeout(() => markStale(`${dir}/${name}`), 400);
-    });
-  }
-  } catch {
-    // fs.watch unavailable → no staleness signal; `POST /restart` still works
-  }
-}
 
 /** Advance the IN-MEMORY head to `target`. This is the moment the UI's view of the
  *  project changes — /doc, /peaks, /lint all read L.rawDoc/L.project. Durability
@@ -1433,8 +1372,18 @@ async function bootLoad(o: {
 
 export async function startServer(opts: ServeOptions): Promise<void> {
   const { port, input: argInput, comp: compArg, allowWrite = false, labelsDir, offline, stateDir } = opts;
-  watchClient();
-  watchServerCode();
+  const life = lifecycle({
+    inflight: () => inflightWrites,
+    quiet: waitQuiescent,
+    idleMs: () => used.idleMs(),
+    tabs: pages.count,
+    tell: pages.broadcast,
+    exit: (code) => {
+      server.close();
+      process.exit(code);
+    },
+  });
+  watchCode(ROOT, { client: (file) => pages.broadcast("client-changed", { file }), server: life.codeChanged });
   // State folders (ignores, resolve log, acks, session) under one dir. Offline always gets
   // one — a temp dir if none is given — so an offline run never touches the real state.
   FULL_GATE = opts.fullGate === true;
@@ -2034,8 +1983,8 @@ export async function startServer(opts: ServeOptions): Promise<void> {
               projectId: cur.projectId,
               allowWrite,
               inflightWrites,
-              restarting: restartPending !== null,
-              stale: stale ? { since: stale.since, files: stale.files } : null,
+              restarting: life.restarting(),
+              stale: life.stale(),
               // Idle-restart inputs: when the last human-shaped request or
               // interaction ping landed, and how many tabs hold an SSE connection.
               lastActivityAt: used.lastAt(),
@@ -2053,15 +2002,15 @@ export async function startServer(opts: ServeOptions): Promise<void> {
           res.writeHead(204);
           res.end();
         } else if (url.pathname === "/restart") {
-          // Apply changed server code. NOT immediate: beginShutdown drains first, so an
+          // Apply changed server code. NOT immediate: it drains first, so an
           // edit that is mid-flight finishes and answers before this process exits. The
           // supervisor (launchd KeepAlive) starts the replacement; the page's EventSource
           // reconnects, sees a new serverSession in `hello`, and reloads itself.
           const by = query("/restart", "by") ?? "http";
           const inflight = inflightWrites;
-          // Kick off only once the reply is on the wire — beginShutdown can reach
+          // Kick off only once the reply is on the wire — the restart can reach
           // process.exit as soon as the drain clears, and that would destroy this socket.
-          res.on("finish", () => void requestRestart(by));
+          res.on("finish", () => life.restart(by));
           sendJson("/restart", {
             ok: true,
             restarting: true,
@@ -2069,7 +2018,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
             inflight,
             pid: process.pid,
             serverSession,
-            stale: stale !== null,
+            stale: life.stale() !== null,
           });
         } else if (url.pathname === "/doc") {
           // Whole-doc data plane: the client renders from this via the shared lib/
@@ -2125,7 +2074,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
             health: health.now(),
             // A page that connects (or reconnects) to an already-stale server has to learn
             // it here — the one-shot `server-stale` poke fired before it was listening.
-            stale: stale ? { since: stale.since, files: stale.files } : null,
+            stale: life.stale(),
           });
           req.on("close", () => pages.drop(res));
           // A connecting tab is a NEW viewer, and the divergence latch is per-process: a tab
@@ -2502,7 +2451,7 @@ export async function startServer(opts: ServeOptions): Promise<void> {
           // Draining for a restart: refuse cleanly (retryable) rather than start a write
           // this process won't be alive to finish. The already-in-flight ones DO finish —
           // beginShutdown waits for them.
-          if (quitting) {
+          if (life.stopping()) {
             sendError(503, { error: "server is restarting — retry in a moment" });
             return;
           }
@@ -3012,28 +2961,8 @@ export async function startServer(opts: ServeOptions): Promise<void> {
   server.keepAliveTimeout = 120_000;
   server.headersTimeout = 125_000; // must exceed keepAliveTimeout (node guards with it)
 
-  // Edits apply in memory and persist in the background — a Ctrl-C right after an
-  // edit would drop the pending Descript POST. Drain both chains, then exit; a second
-  // signal force-quits. Nothing is handed to the next run: the undo stack is in-session
-  // by design (the cross-run handoff it used to write is what made undo LOOK durable —
-  // see the comment above undoStacks), and the durable record is the action log on disk. NOTE: this drain only runs if the
-  // stop is a SIGNAL — Playwright's webServer teardown defaulted to SIGKILL, which
-  // bypasses it entirely and killed in-flight persists; playwright.config.ts now sends
-  // SIGTERM (gracefulShutdown) so test shutdowns reach this barrier too.
-  //
-  // Two things the old one-shot `Promise.allSettled([writeChain, persistChain])` missed,
-  // both of which showed up as a killed edit under `tsx watch`:
-  //   1. it SAMPLED the chains once. A write that arrived (or was still parsing its body)
-  //      after that sample was never awaited — `inflightWrites` + the re-check loop below
-  //      close that window.
-  //   2. it exited as soon as the chains settled, without letting the deferred optimistic
-  //      RESPONSE flush — process.exit destroys the socket, which is exactly the
-  //      "502 + ERR_INCOMPLETE_CHUNKED_ENCODING" a mid-edit restart produced. The write
-  //      counter is only released after the response has been written.
-  // The listener stays open through the drain (reads keep working); new writes are refused
-  // with a retryable 503 rather than started and abandoned.
-  let quitting = false;
-  let restartPending: string | null = null;
+  // The drain of cli/fst/lifecycle.ts. `inflightWrites` counts a write from its route's door until its
+  // answer is on the wire, so one still reading its body, or waiting to answer, is not cut off.
   /** Resolves only when nothing is applying, persisting, or waiting to respond. Re-checks
    *  after each settle: the chains are reassigned synchronously per write, so a chain that
    *  CHANGED while we awaited means more work arrived and the sample is stale. */
@@ -3046,72 +2975,9 @@ export async function startServer(opts: ServeOptions): Promise<void> {
       if (inflightWrites > 0) await new Promise((r) => setTimeout(r, 50)); // a write is mid-parse; don't spin
     }
   }
-  function beginShutdown(reason: string): void {
-    if (quitting) process.exit(1); // second signal — the operator asked twice
-    quitting = true;
-    console.log(`\n   ${reason} — finishing background saves… (again to force quit)`);
-    const t0 = Date.now();
-    // No deadline, on purpose: the hard requirement is that a restart never kills an
-    // in-flight write, so a slow drain WAITS and says so instead of force-quitting.
-    const nag = setInterval(() => {
-      console.warn(`   still draining after ${Math.round((Date.now() - t0) / 1000)}s (${inflightWrites} write(s) in flight) — not exiting until they finish`);
-    }, 10_000);
-    nag.unref();
-    void waitQuiescent().then(() => {
-      clearInterval(nag);
-      server.close();
-      process.exit(0);
-    });
-  }
-  /** POST /restart: exit once quiescent so the supervisor (launchd KeepAlive) respawns us
-   *  on the new code. Deferred, never immediate, when a write is still in flight. */
-  function requestRestart(by: string): { deferred: boolean; inflight: number } {
-    const inflight = inflightWrites;
-    if (restartPending) return { deferred: true, inflight };
-    restartPending = by;
-    pages.broadcast("restarting", { by, inflight });
-    beginShutdown(`restart requested by ${by}`);
-    return { deferred: inflight > 0, inflight };
-  }
-  // ── idle auto-restart ────────────────────────────────────────────────────────
-  // A pending stale-code restart applies itself once nobody has used FST for a
-  // while, instead of waiting for a human to pick the moment. Event-driven, not a
-  // poll: markStale arms one timer, and each firing either restarts (through the
-  // same requestRestart drain path — never under an in-flight write) or re-arms
-  // for when the idle window could next be satisfied. Activity does not touch the
-  // timer at all (the firing re-reads lastActivity), so the request hot path pays
-  // nothing and an idle process holds one unref'd timer, no wakeups.
-  //
-  // "Idle" = no requests except /edit-state + /status (see the lastActivity bump)
-  // AND no client interaction pings (POST /activity — a tab where someone is
-  // reading or listening makes no other requests). No connected tabs at all needs
-  // only a short grace: nobody can be interrupted.
-  const IDLE_RESTART_MS = 3 * 60_000;
-  const IDLE_RESTART_NO_TABS_MS = 30_000;
-  let idleRestartTimer: NodeJS.Timeout | null = null;
-  const idleRestartCheck = (): void => {
-    idleRestartTimer = null;
-    if (stale === null || quitting || restartPending !== null) return;
-    const idle = used.idleMs();
-    const target = pages.count() === 0 ? IDLE_RESTART_NO_TABS_MS : IDLE_RESTART_MS;
-    if (idle >= target && inflightWrites === 0) {
-      console.log(`   stale code + idle ${Math.round(idle / 1000)}s (${pages.count()} tab(s)) — applying pending restart`);
-      requestRestart("idle-auto");
-      return;
-    }
-    // Not idle enough (or a write mid-flight) — sleep until the window could close.
-    idleRestartTimer = setTimeout(idleRestartCheck, Math.max(target - idle, 5_000));
-    idleRestartTimer.unref();
-  };
-  idleRestartPoke = () => {
-    if (idleRestartTimer !== null) return; // already armed; firings self-correct
-    idleRestartTimer = setTimeout(idleRestartCheck, 1_000);
-    idleRestartTimer.unref();
-  };
-  if (stale !== null) idleRestartPoke(); // code changed during boot/load — don't miss it
-  const gracefulExit = (): void => beginShutdown("stopping");
-  process.on("SIGINT", gracefulExit);
-  process.on("SIGTERM", gracefulExit);
+  life.serving();
+  process.on("SIGINT", () => life.stop("stopping"));
+  process.on("SIGTERM", () => life.stop("stopping"));
 
   server.listen(port, LISTEN_HOST, () => {
     const u = `http://127.0.0.1:${port}/`;

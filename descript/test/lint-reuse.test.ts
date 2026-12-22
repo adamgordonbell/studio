@@ -25,13 +25,12 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildFstEdits, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { computeSpreadEdits } from "../lib/spread-edits.js";
 import { planSilence, buildWordTimingMap } from "../lib/audio/silence-plan.js";
-import { trackMeta, trackSnapThreshold, type TrackEnergy } from "../lib/audio/resolve-energy.js";
-import { sceneSegsForTrack, combineOnSequenceClock, HIGH_RES_HZ, type EnergyMap } from "../lib/audio/audio-energy.js";
 import { liveRules, runLint, LintReuse, type LintResult } from "../lib/lint/index.js";
 import { compositionView, lintInputs, checkWith } from "../lib/lint/inputs.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { uiEdit } from "./exact-fixtures.js";
+import { energy, envelopes } from "./lint-energy.js";
 import { mulberry32, randomFstEdit, installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
 
 const LABELS = path.join(__dirname, "fixtures/ui-edit/labels");
@@ -40,45 +39,6 @@ const STEPS = Number(process.env.FUZZ_N ?? 18);
 const SEED = Number(process.env.FUZZ_SEED ?? 0x5eed);
 
 beforeAll(() => installUuidMock());
-
-/** A fixed envelope per track (the "audio"): loud over the words the track was recorded with. */
-function envelopes(project: ResolvedProject, rng: () => number): Map<string, Float64Array> {
-  const out = new Map<string, Float64Array>();
-  for (const t of project.tracks) {
-    const n = Math.ceil((t.mediaRef.audio?.duration ?? 0) * HIGH_RES_HZ);
-    const rms = new Float64Array(n);
-    for (let i = 0; i < n; i++) rms[i] = 0.001 + rng() * 0.002;
-    for (const w of t.alignment as { startTime: number; endTime: number }[]) {
-      const lvl = 0.03 + rng() * 0.25;
-      for (let i = Math.floor(w.startTime * HIGH_RES_HZ); i < Math.min(n, Math.ceil(w.endTime * HIGH_RES_HZ)); i++) rms[i] = lvl * (0.7 + rng() * 0.3);
-    }
-    out.set(t.mediaRef.id, rms);
-  }
-  return out;
-}
-
-/** What fst-serve's ensureEnergy gives for this document state: per-track energy (the track's
- *  words from the document) and the mix laid out through the current scenes. */
-function energy(project: ResolvedProject, env: Map<string, Float64Array>): { tracks: TrackEnergy[]; mix: EnergyMap } {
-  const tracks: TrackEnergy[] = [];
-  project.tracks.forEach((t, idx) => {
-    const meta = trackMeta(project, t, idx);
-    const rms = env.get(t.mediaRef.id);
-    if (meta && rms) tracks.push({ ...meta, words: meta.words, rms, hz: HIGH_RES_HZ, threshold: trackSnapThreshold(rms) });
-  });
-  const mix: EnergyMap = new Map();
-  for (const seq of project.sequences) {
-    let len = 0;
-    const laid = seq.tracks.map((t) => {
-      const rms = env.get(t.mediaRef.id)!;
-      const { segs, end } = sceneSegsForTrack(t, rms.length);
-      if (end > len) len = end;
-      return { rms, segs };
-    });
-    mix.set(seq.mediaRef.id, { rms: combineOnSequenceClock(laid, len), hz: HIGH_RES_HZ });
-  }
-  return { tracks, mix };
-}
 
 const rowsOf = (r: LintResult) => JSON.stringify([...r.issuesByRule]);
 const differing = (a: LintResult, b: LintResult) =>

@@ -1,0 +1,59 @@
+/**
+ * lint-reuse-small.test.ts — a relint that reuses (lib/lint/reuse.ts) shows the rows of a full relint
+ * after each of a few edits to a twenty-second document. The same claim on a whole episode, over a
+ * long run of random edits, is test/lint-reuse.test.ts (the exactness tier).
+ */
+import { describe, expect, it } from "vitest";
+import { CUT, FIXTURES, HOST, GUEST, SEQ, type FixtureName } from "./edit-table-fixtures.js";
+import { energy, envelopes } from "./lint-energy.js";
+import { mulberry32 } from "./fst-commit-fuzz-util.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { buildFstEdits, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
+import { LintReuse, liveRules, runLint, type LintResult } from "../lib/lint/index.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
+import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
+
+const LABELS = "/no/labels/here";
+const combined = (doc: DescriptDocument) => doc.mediaLibrary.mediaRefs.find((r) => r.id === SEQ)!.voiceover!.metadata!;
+const changed = (p: ResolvedProject, change: (doc: DescriptDocument) => void): ResolvedProject => {
+  const doc = structuredClone(p.doc);
+  change(doc);
+  return resolveProject(doc, p.scope ? { scope: p.scope } : undefined);
+};
+const redact = (ref: string, s0: number, s1: number) => (p: ResolvedProject) =>
+  applyEdits(p, buildTrackRedactBatchEdits(p, [{ trackMediaRefId: ref, s0, s1 }] as never).edits, { share: true });
+
+/** What is done to the document, in order; each step starts from the one before. */
+const STEPS: [string, (p: ResolvedProject) => ResolvedProject][] = [
+  ["load", (p) => p],
+  ["trim a composition clip", (p) => applyEdits(p, buildFstEdits(p, { op: "trim", comp: CUT, tauId: "cut-1", edge: "end", toSrcTime: 4 } as never), { share: true })],
+  ["silence a word of the host's", redact(HOST, 1.2, 1.8)],
+  ["silence a word of the guest's", redact(GUEST, 16.2, 16.8)],
+  ["the sequence loses words", (p) => changed(p, (doc) => void (combined(doc).alignment = combined(doc).alignment!.filter((w) => w.startTime < 10 || w.startTime > 13)))],
+  ["trim another clip", (p) => applyEdits(p, buildFstEdits(p, { op: "trim", comp: CUT, tauId: "cut-2", edge: "start", toSrcTime: 6 } as never), { share: true })],
+  ["the sequence gains a word no track plays", (p) => changed(p, (doc) => void (combined(doc).alignment![0].word = "zulu"))],
+  ["one clip's id is used twice", (p) => changed(p, (doc) => void (doc.compositions[0].timeline.superTau.taus[1].id = "cut-1"))],
+];
+
+const rows = (r: LintResult) => Object.fromEntries([...r.issuesByRule].filter(([, xs]) => xs.length > 0));
+
+describe("a reusing relint on a small document", () => {
+  it.each(["plain", "pinned", "trackRef", "cards", "twins"] as FixtureName[])("%s: the full relint's rows after every edit", (fixture) => {
+    let project = resolveProject(FIXTURES[fixture](), fixture === "twins" ? { scope: { sequenceRefIds: [SEQ] } } : undefined);
+    const env = envelopes(project, mulberry32(7));
+    const reuse = new LintReuse();
+    const seen = new Set<string>();
+    let kept = 0;
+    for (const [name, step] of STEPS) {
+      project = step(project);
+      const supplied = { ...energy(project, env), labelsDir: LABELS, ...(project.scope ? { scope: project.scope } : {}) };
+      const full = runLint(project.doc, liveRules, supplied);
+      const again = runLint(project.doc, liveRules, supplied, { reuse });
+      expect(rows(again), name).toEqual(rows(full));
+      kept += again.reuse!.rules;
+      for (const r of Object.keys(rows(full))) seen.add(r);
+    }
+    expect(kept).toBeGreaterThan(0);
+    expect([...seen]).toEqual(expect.arrayContaining(["seq-stored-vs-rebuilt"]));
+  });
+});

@@ -1,66 +1,31 @@
-// client/widgets/problems.ts — the Problems panel widget.
+// client/widgets/problems.ts — the Problems panel: draws the list and sends what is pressed.
 //
-// Owns the PR store slice (the lint rows + filter/sort/cursor state) plus the two DOM render
-// artifacts that stay OUT of the store as module state: PROBNAV (the visible-row -> <tr> map
-// F8 walks) and the tombstone <tr>. The last module `let` in main.ts (tombstoneTr) disappears
-// here — it lives in this widget's factory closure.
+// What it shows and decides is in lib/fst, tested without a page: which rows, their kinds and the
+// batch (row-list.ts), what a row offers (row-offer.ts) and sends (row-command.ts), what it looks like
+// (row-model.ts), where the cursor goes (row-cursor.ts), what to do with an answer (lint-reply.ts).
+// Here: the fetches, the DOM, and the clicks.
 //
-// Inbound (main.ts -> widget): plain imports. main.ts calls the returned loadLint/renderProbs/
-// buildChips methods directly (the relint-completion + loadSegs seams), and imports the two pure
-// classifiers (isRedact/probKey) the preview family still needs.
-//
-// Outbound (widget -> the rest of the client): every edit/preview/fold action goes through a
-// command id via exec() from ../registry.js — this widget owns no edit and no canvas:
-//   edit.row (a row's action, planned by lib/fst/row-command.ts) / edit.ignore / edit.undo /
-//   edit.removePool  (registered in edits-controller.ts), preview.addABButton (widgets/preview-ab.ts),
-//   fold.showRange   (widgets/fold.ts — the geometry+draw half of the old jumpToProblem, which
-//                     reads compToX/relayout/segAtBiasAfter/draw/drawSrc, all fold-owned).
-//
-// Non-command, non-slice needs arrive via the typed `deps` object at creation: queueRow, EDIT,
-// projectId, hesitations (the pure fmt formatter is imported straight from the leaf ../util.js).
-// This widget carries no draw handles of its own — the only draw path it drove
-// (jumpToProblem) is delegated to fold.showRange.
-//
-// This module joins the STRICT tsconfig program (client/tsconfig.check.json). The bodies below
-// are the verbatim main.ts functions; only minimal honest annotations were added to satisfy
-// strict (LintRowLike-typed params, Record<> for the string-keyed count/pool maps, explicit
-// `any` for the dynamic getElementById-style lookups + the polymorphic sort keys, and non-null
-// narrowings the sole callers already guarantee). No logic was restructured.
+// Owns the PR store slice, plus two DOM handles kept out of the store: PROBNAV (each row you can walk
+// to, with its <tr>) and the tombstone <tr>. main.ts calls loadLint / renderProbs / buildChips.
+// Everything outside the panel goes through exec() (../registry.js): edits, the fold, the A/B preview.
 
 import { store } from "../store.js";
 import { rowClipSpan, type LintRowLike, type FindingRowLike } from "../store.js";
 import { exec, type Widget, type Ctx } from "../registry.js";
-import { fmt, fmtWhen, bootMark } from "../util.js";
+import { fmtWhen, bootMark } from "../util.js";
 import { A } from "../dom.js";
 import { showHint } from "../hint.js";
 import { u } from "../mount.js";
-import type { CompT } from "../time.js";
-import type { RuleName } from "../../lib/lint/rule-names.js";
+import type { HistoryRow, LintResponse } from "../../lib/fst/routes.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
 import { rowOffer, type RowActionSpec, type RowOffer } from "../../lib/fst/row-offer.js";
 import { clearedWith, onSpedClip, rowCommand } from "../../lib/fst/row-command.js";
 import { PANEL } from "../../lib/fst/row-policy.js";
-import { batchOffer, chipModel, isContinuer, isRedact, panelRows, probKey, questionsOf, rowConf, rowTier, typeLabel, type BatchOffer, type BatchWrite } from "../../lib/fst/row-list.js";
+import { batchOffer, chipModel, panelRows, placeOf, probKey, questionsOf, rowTier, typeLabel, type BatchOffer, type BatchWrite } from "../../lib/fst/row-list.js";
 import { twoPress } from "../../lib/fst/two-press.js";
-import { SPED_WHY } from "../../lib/fst/sped-clips.js";
-
-/** one GET /history row (fst-serve's HRow) */
-interface HistoryRow {
-  at: string;
-  op: string;
-  kind: "resolve" | "manual" | "ignore";
-  message: string;
-  rule?: RuleName;
-  speaker?: string;
-  compTime: CompT | null;
-  entryId?: string;
-  revert?: { ok: boolean; reason?: string };
-  /** the finding's span; its clock follows the rule (track or sequence) */
-  s0?: number;
-  s1?: number;
-  run?: [number, number];
-  seconds?: number;
-}
+import { reanchor, sameFinding, stepTarget } from "../../lib/fst/row-cursor.js";
+import { historyFailed, lintFailed, lintReply, type Asked, type Shown } from "../../lib/fst/lint-reply.js";
+import { historyRowModel, rowModel, tombstoneModel, type RowModel } from "../../lib/fst/row-model.js";
 
 /**
  * Where a finding is on the timeline RIGHT NOW, resolved from its source anchor.
@@ -170,17 +135,9 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     if(e.tr.scrollIntoView)e.tr.scrollIntoView({block:"nearest"});
     jumpToProblem(e.i.compTime,e.i.compTimeEnd,e.i);
   }
-  function stepProblem(dir: number){ if(!PROBNAV.length)return;
-    // Cursor lost its index (tombstone, or a re-render where identity re-anchor missed)
-    // but we still know WHERE the user was: recover nearest OPEN finding by episode
-    // time. Never restart the walk at the top of the list mid-triage.
-    if((tombstoneTr||PR.probIdx<0)&&PR.curSel){
-      const t=PR.curSel.compTime!=null?PR.curSel.compTime:(dir>0?-Infinity:Infinity);
-      let k=-1;
-      if(dir>0){ for(let j=0;j<PROBNAV.length;j++){ const c=PROBNAV[j].i.compTime; if(c!=null&&c>=t){ k=j; break; } } if(k<0)k=0; }
-      else { for(let j=PROBNAV.length-1;j>=0;j--){ const c=PROBNAV[j].i.compTime; if(c!=null&&c<=t){ k=j; break; } } if(k<0)k=PROBNAV.length-1; }
-      setCurProb(k); return; }
-    setCurProb(PR.probIdx<0?(dir>0?0:PROBNAV.length-1):PR.probIdx+dir); }
+  const listed=(): LintRowLike[] => PROBNAV.map(e=>e.i);
+  function stepProblem(dir: 1 | -1){ if(!PROBNAV.length)return;
+    setCurProb(stepTarget(listed(),PR.probIdx,PR.curSel,dir,PR.sort,HES)); }
   const HES: ReadonlySet<string>=new Set(deps.hesitations);
   // ── questions (lib/fst/marks.ts, docs/questions.md) ───────────────────────────
   // A question rides on a row (`questions`): on the lint finding it is about, or on a row of
@@ -243,25 +200,31 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     { id:"info",  glyph:"○", label:"Info",  tip:"probably fine, or not something you hear — sequence prep, planned slivers, long silences, and low-confidence Check rows." },
     { id:"all",   glyph:"",  label:"All",   tip:"every open finding in time order — one pass through the whole episode" },
   ];
-  /** the composition PR.rows are about (a failed load keeps them only while it is still open) */
-  let rowsOf="";
+  /** which rows PR.rows are: whose, and from which request */
+  let shown: Shown={view:"",n:0}, asks=0;
   function loadLint(){
-    const want=projectId()+"|"+V.comp;
+    const open=()=>projectId()+"|"+V.comp;
+    const asked: Asked={view:open(),n:++asks,writing:!!SY.pending,hidden:new Set(PR.pendingCleared)};
     fetch(u("/lint?marks=1&comp="+encodeURIComponent(V.comp))).then(async r=>{
-      const d=await r.json().catch(()=>null);
-      if(!r.ok||!Array.isArray(d?.issues)) throw new Error(d?.error||"HTTP "+r.status);
-      return d;
+      const d=await r.json().catch(()=>null) as (Partial<LintResponse> & {error?: string}) | null;
+      if(!r.ok||!d||!Array.isArray(d.issues)) throw new Error(d?.error||"HTTP "+r.status);
+      return {...d,issues:d.issues};
     }).then(d=>{
-      PR.rows=d.issues; PR.ignored=d.ignored||0; PR.questionSets=d.questions||[]; PR.lintError=null; rowsOf=want;
+      const go=lintReply(asked,open(),shown,PR.pendingCleared);
+      if(!go.apply) return;
+      shown={view:asked.view,n:asked.n};
+      PR.rows=d.issues; PR.ignored=d.ignored||0; PR.questionSets=d.questions||[]; PR.lintError=null;
       if(PR.qSet&&!PR.questionSets.some(x=>x.set===PR.qSet)){ PR.qSet=""; PR.qOnly=false; }   // its set was cleared
-      PR.pendingCleared.clear();   // fresh lint is authoritative — cleared rows come back resolved (or open, if the edit failed)
-      PR.recheck=false;            // …and it is what an undo was waiting on: rows are truth again
-      buildChips(); renderProbs();   // count shown in the panel title (#probtitle)
+      PR.pendingCleared.clear(); for(const k of go.keep) PR.pendingCleared.add(k);
+      if(!asked.writing) PR.recheck=false;   // what an undo was waiting on
+      buildChips(); renderProbs();
       bootMark("lint");
     }).catch(err=>{
+      const what=lintFailed(asked,open(),shown);
+      if(what==="drop") return;
       // No answer is not "no problems": the last rows stay, marked stale (paintLintError).
       PR.lintError=err instanceof Error?err.message:String(err);
-      if(rowsOf!==want){ PR.rows=[]; PR.ignored=0; buildChips(); renderProbs(); }   // another composition's rows
+      if(what==="clear"){ PR.rows=[]; PR.ignored=0; buildChips(); renderProbs(); }
       else paintLintError();
     });
   }
@@ -377,127 +340,34 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     PR.markers.length=0;   // rebuilt below alongside PROBNAV — the fold lane draws this
     PROBNAV.length=0; PR.probIdx=-1; tombstoneTr=null;   // rebuilt below from the filtered+sorted jumpable rows (F8 walks this)
     for(const i of rows){
-      const tr=document.createElement("tr");
-      tr.className=(i.compTime!=null?"jump ":"")+(isRedact(i)?"redact":isContinuer(i)?"continuer":i.rule==="tau-cut-sound"?"seam":"")+(i.ignored?" ignoredrow":"")+(i.resolved?" resolvedrow":"")+(i.resolved&&PR.recheck?" provisional":"");
-      // severity as glyph + colour, never colour alone (red/amber is a colorblind trap):
-      // ▲ error, ● warning, ✓ resolved — the shape carries the meaning by itself.
-      // ▲ fix · ● check · ○ info (the tier), ✓ resolved, ✗ ignored. ▲ goes red on a hard error.
-      const tierOf=rowTier(i);
-      // Test handles (docs/fst-offline-plan.md step 4): find a row by what it IS, never by
-      // its position — the e2e helper row(page,{rule,t}) reads these.
-      tr.dataset.rule=i.rule; tr.dataset.key=probKey(i); tr.dataset.tier=tierOf;
-      tr.dataset.state=i.resolved?"done":i.ignored?"ignored":"open";
-      if(i.compTime!=null) tr.dataset.t=(+i.compTime).toFixed(2);
-      if(i.category) tr.dataset.cat=String(i.category);
-      if(i.srcStart!=null&&i.srcEnd!=null) tr.dataset.dur=(+i.srcEnd-+i.srcStart).toFixed(2);
-      const sev=i.resolved?["✓","#8fc7ff","resolved"]:i.ignored?["✗","#9aa3b2","ignored"]
-        :i.severity==="error"?["▲","#ff5252","error — a document defect"]
-        :tierOf==="fix"?["▲","#d9a94e","fix — you will hear it"]:tierOf==="check"?["●","#8fc7ff","check — listen and decide"]:["○","#9aa3b2","info — probably fine"];
-      const td0=document.createElement("td"); td0.className="c-sev";
-      td0.innerHTML='<span class="sevg" style="color:'+sev[1]+'" title="'+sev[2]+'">'+sev[0]+'</span>'; tr.appendChild(td0);
-      // live position, so the column agrees with where clicking the row actually goes
-      const shown=liveCompTime(i)??i.compTime;
-      const td1=document.createElement("td"); td1.className="c-time"; td1.textContent=shown!=null?fmt(shown).replace(/\.\d+$/,""):"–"; tr.appendChild(td1);
-      const td2=document.createElement("td"); td2.className="c-type"; const tg=document.createElement("span"); tg.className="tdtag"; tg.textContent=typeLabel(i,HES); if(i.sliverWhy) tg.title=i.sliverWhy; td2.appendChild(tg);
-      if(rowConf(i)==="low"){ const lc=document.createElement("span"); lc.className="tdtag lowconf"; lc.textContent="⚠ low";
-        lc.title=(i.confWhy||"word-label confidence low — tile anchors suspect")+" · moved down a tier for it"; td2.appendChild(lc); }
-      else if(rowConf(i)==="rescued"){ const rc=document.createElement("span"); rc.className="tdtag rescconf"; rc.textContent="↺ resc";
-        rc.title=i.confWhy||"imprint-vouched — alignment checks failed but the acoustic match passes; review first"; td2.appendChild(rc); }
-      const qs=rowQs(i);
-      if(qs.length){ const bg=document.createElement("span"); bg.className="tdtag qbadge";
-        bg.title=qs.map(q=>q.title+(q.ask?" — "+q.ask:"")+"\n"+q.text+(q.note?"\n"+q.note:"")).join("\n\n")+"\n\n(record-only: answering edits nothing)";
-        td2.appendChild(bg); tr.dataset.q=qs.map(q=>q.set+"/"+q.id).join(" "); }
-      tr.appendChild(td2);
-      const td3=document.createElement("td"); td3.className="c-msg";
-      const msgspan=document.createElement("span"); msgspan.textContent=i.message as string; td3.appendChild(msgspan);
-      // resolved rows are the read-only record of a past fix: what op cleared it, when —
-      // click still jumps, so the fix can be re-listened to. No action buttons.
-      if(i.resolved){ const rt=document.createElement("span"); rt.className="tdtag tsdone";
-        rt.textContent="✓ "+(i.resolvedOp||"resolved")+(i.resolvedAt?" · "+i.resolvedAt.slice(0,10):"");
-        rt.title="an edit resolved this finding — click the row to jump and listen to the result";
-        td3.appendChild(rt);
-        // ↩ unresolve (slice 3): compensating edit that re-opens exactly this finding,
-        // out of order — #13–#40 stay put. Greyed with the guard's reason when it can't.
-        if(EDIT&&i.entryId&&i.revert){
-          const rb=document.createElement("button"); rb.className="ignoreact"; rb.textContent="↩ revert";
-          if(i.revert.ok){
-            rb.title="undo just this fix (a new forward edit — itself undoable with ⌘Z); the finding re-opens on relint";
-            rb.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i));
-              if(i.compTime!=null) exec("fold.showRange",{t:i.compTime,arm:false}); // navigate only — the revert edit fires next, and its ripple would invalidate an armed pre-revert range
-              exec("edit.revert",{id:i.entryId,op:i.resolvedOp}); };
-          }
-          td3.appendChild(document.createElement("br")); td3.appendChild(rb);
-          if(!i.revert.ok){
-            rb.disabled=true;
-            rb.title=i.revert.reason||"can't revert this entry — use undo";
-            const why=document.createElement("span"); why.className="whynot";
-            why.textContent=i.revert.reason||"use undo"; td3.appendChild(why);
-          } else if(PR.recheck){
-            // Mid-undo: this row's "resolved" is the pre-undo lint, and the entry it would
-            // revert may be the very edit that just came back off the stack. Don't offer to
-            // act on a state we're in the middle of re-reading.
-            rb.disabled=true;
-            rb.title="re-checking after undo — this row is from the previous lint";
-            const why=document.createElement("span"); why.className="whynot";
-            why.textContent="re-checking…"; td3.appendChild(why);
-          }
-        } }
-      // The row's buttons, in the order its offer gives them (lib/fst/row-offer.ts); the keys act
-      // on the same offer. A finding on a sped clip has none (lib/fst/sped-clips.ts) and says so.
-      const offer=offerOf(i);
-      if(EDIT&&!i.resolved&&onSpedClip(i,V.segs)){ const st=document.createElement("span"); st.className="tdtag spedtag"; st.textContent="⏩ sped clip"; st.title=SPED_WHY; td3.appendChild(st); }
-      for(const a of offer.actions){
-        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent=a.label; btn.title=a.title+(a===offer.main?" · key f":"");
-        btn.onclick=ev=>{ ev.stopPropagation(); act(i,a,tr); };
-        td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-      }
-      // Pre-commit A/B audition (PREVIEW_MIX): hear the mix with/without this redact before
-      // committing. Preview-only (writes nothing), so it renders regardless of edit mode.
-      exec("preview.addABButton",{td:td3,tr,i});
-      // Ignore = persisted dismissal (.fst-ignores/): the finding stops resurfacing across
-      // re-lints, and the remove-fillers batch op skips it. Local review state, not a
-      // project write — available even without --allow-write.
-      // Any row with a source span can be ignored — the span is the finding's
-      // stable identity (comp times shift with every upstream edit; source spans
-      // don't). Crosstalk, suspect-seam, filler, cut-sound all carry one.
-      // A review mark is answered, not ignored — it is not a finding and has no rule to ignore.
-      if(offer.dismiss && !i.mark){
-        const ig=document.createElement("button"); ig.className="ignoreact"; ig.textContent=offer.dismiss==="unignore"?"Unignore":"Ignore";
-        ig.title=i.ignored?"bring this finding back into the problems list"
-          :"dismiss this finding permanently (persisted — survives re-lints; review under the “ignored” chip) · key x";
-        ig.onclick=ev=>{ ev.stopPropagation(); exec("edit.ignore",{i,on:!i.ignored}); };
-        if(!td3.querySelector("button")) td3.appendChild(document.createElement("br"));
-        td3.appendChild(ig);
-      }
-      // Questions on this row: one line each, under the row's own actions, of record-only choice chips + a note. Keys 1..9
-      // toggle the CURRENT row's first question (main.ts keymap). Not gated on EDIT — it never
-      // edits the doc.
-      for(const q of qs) renderQ(td3,tr,q);
-      tr.appendChild(td3);
-      if(i.compTime!=null){ const k=PROBNAV.length; PROBNAV.push({i:i,tr:tr}); tr.onclick=()=>exec("problems.jump",k);
-        // …and the same row as a fold-lane marker. Published, not queried: the fold owns no
-        // lint knowledge, so the lane shows exactly this filtered+sorted set for free.
-        if(shown!=null) PR.markers.push({t:shown,nav:k,err:i.severity==="error"||rowTier(i)==="fix",rule:i.rule,label:typeLabel(i,HES)}); }
-      // right-click → copy a compact fixture locator (only rows with a source range,
-      // i.e. filler candidates) so a wrong one can be carved into a test fixture.
-      if(i.srcStart!=null && i.srcEnd!=null){ tr.style.cursor="context-menu";
+      const at=liveCompTime(i)??i.compTime??null;   // where a click goes, so the column agrees with it
+      const m=rowModel(i,offerOf(i),{edit:EDIT,sped:onSpedClip(i,V.segs),recheck:PR.recheck,at,qSet:PR.qSet,words:HES});
+      const tr=renderRow(m,{
+        act:a=>act(i,a,tr),
+        revert:()=>revert(tr,i,i.resolvedOp),
+        ignore:on=>{ if(!i.mark) exec("edit.ignore",{i,on}); },
+        // hear the mix with and without a mute before committing: writes nothing, so not gated on EDIT
+        beforeDismiss:td=>exec("preview.addABButton",{td,tr,i}),
+      });
+      const msg=tr.lastElementChild as HTMLElement;
+      for(const q of rowQs(i)) renderQ(msg,tr,q);
+      if(i.compTime!=null){ const k=PROBNAV.length; PROBNAV.push({i,tr}); tr.onclick=()=>exec("problems.jump",k);
+        // …and the same row as a mark in the fold's lane, which so shows exactly this list
+        if(at!=null) PR.markers.push({t:at,nav:k,err:i.severity==="error"||rowTier(i)==="fix",rule:i.rule,label:typeLabel(i,HES)}); }
+      // right-click: copy a locator, so a wrong row can be carved into a test fixture
+      if(i.srcStart!=null&&i.srcEnd!=null){ tr.style.cursor="context-menu";
         tr.oncontextmenu=e=>{ e.preventDefault(); copyLocator(i); }; }
       body.appendChild(tr);
     }
-    // Re-anchor the cursor by identity in the fresh list. Three cases: the finding
-    // is still visible → highlight follows it (no audio jump — the head stays where
-    // the user is working); it's gone from LINT, newly ignored, or pendingCleared
-    // (just acted on, awaiting relint — the row is filtered out above but stale
-    // LINT still lists it as open) → tombstone in its time-slot until the user
-    // moves; it's merely chip-filtered out → deselect quietly (it re-anchors when
-    // the chip comes back).
+    // The cursor follows its finding (no jump, the head stays where the user is working). One just
+    // handled leaves a greyed row in its place until the user moves on.
     if(PR.curSel){
-      const key=probKey(PR.curSel);
-      const hit=PROBNAV.findIndex(e=>probKey(e.i)===key);
-      if(hit>=0){ PR.probIdx=hit; PR.curSel=PROBNAV[hit].i; PROBNAV[hit].tr.classList.add("current"); }
-      else {
-        const inLint=PR.rows.find(x=>probKey(x)===key);
-        if(!inLint||inLint.ignored||PR.pendingCleared.has(key)) insertTombstone(body,inLint);
+      const to=reanchor(PR.curSel,listed(),PR.rows,PR.pendingCleared);
+      if("at" in to){ PR.probIdx=to.at; PR.curSel=PROBNAV[to.at].i; PROBNAV[to.at].tr.classList.add("current"); }
+      else if("gone" in to){
+        const m=tombstoneModel(PR.curSel,HES,{ignored:to.gone==="ignored",undo:EDIT&&SY.editAvail.undo});
+        tombstoneTr=renderRow(m,{revert:()=>exec("edit.undo")},"↩ undo");
+        body.insertBefore(tombstoneTr,PROBNAV[placeOf(PR.curSel,listed(),PR.sort,HES)]?.tr??null);
       }
     }
     document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ const key=th.dataset.sort; if(!key)return;
@@ -507,110 +377,59 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     exec("fold.repaint");
   }
 
-  // ── History view (edit-history slice 2) ────────────────────────────────────
-  // A pure render of GET /history: the action log + ignore rows, newest first,
-  // provenance per row. Fetched fresh on every render (the log changes with every
-  // edit; the feed is small). Rows reuse the table chrome; no PROBNAV membership —
-  // F8 walking stays a problems-list concept.
+  /** One row as its model says (lib/fst/row-model.ts). */
+  function renderRow(m: RowModel, on: { act?: (a: RowModel["buttons"][number]["action"]) => void; revert: () => void; ignore?: (on: boolean) => void; beforeDismiss?: (td: HTMLElement) => void }, revertLabel="↩ revert"): HTMLTableRowElement {
+    const el=<K extends "td" | "span" | "button">(tag: K, cls: string, text="", title="")=>{ const x=document.createElement(tag); x.className=cls; x.textContent=text; if(title) x.title=title; return x; };
+    const tr=document.createElement("tr"); tr.className=m.cls; if(m.title) tr.title=m.title;
+    Object.assign(tr.dataset,m.data);
+    const sev=el("td","c-sev"), time=el("td","c-time",m.time.text,m.time.title), type=el("td","c-type"), msg=el("td","c-msg");
+    if(m.sev){ const g=el("span","sevg",m.sev.glyph,m.sev.title); g.style.color=m.sev.color; sev.appendChild(g); }
+    for(const t of m.tags) type.appendChild(el("span",("tdtag "+t.cls).trim(),t.text,t.title));
+    msg.appendChild(el("span",m.cls.startsWith("tombstone")?"tsmsg":"",m.message));
+    for(const t of m.notes) msg.appendChild(el("span","tdtag "+t.cls,t.text,t.title));
+    const button=(cls: string, label: string, title: string, press: () => void)=>{ const b=el("button",cls,label,title);
+      b.onclick=ev=>{ ev.stopPropagation(); press(); }; msg.appendChild(b); return b; };
+    const line=()=>msg.appendChild(document.createElement("br"));
+    if(m.revert){ line(); const b=button("ignoreact",revertLabel,m.revert.title,on.revert);
+      if(m.revert.why){ b.disabled=true; msg.appendChild(el("span","whynot",m.revert.why)); } }
+    for(const a of m.buttons){ line(); button("redactact",a.label,a.title,()=>on.act?.(a.action)); }
+    on.beforeDismiss?.(msg);
+    if(m.dismiss){ const d=m.dismiss; if(!msg.querySelector("button")) line(); button("ignoreact",d.label,d.title,()=>on.ignore?.(d.on)); }
+    tr.append(sev,time,type,msg);
+    return tr;
+  }
+  /** ↩ on a resolved row or a History entry. The view goes to the spot first, so the change is seen
+   *  where it lands; nothing is armed, since the revert would move an armed range. */
+  function revert(tr: HTMLTableRowElement, i: { entryId?: string; compTime?: number | null }, op?: string){
+    if(SY.frozen){ showHint("editing is frozen — nothing was sent",true); return; }
+    queueRow(tr);
+    if(i.compTime!=null) exec("fold.showRange",{t:i.compTime,arm:false});
+    exec("edit.revert",{id:i.entryId,op,failed:renderProbs});
+  }
+
+  // ── History: the action log and the ignores, newest first ──
+  // Fetched on every render (every edit changes it, and it is small). Not in PROBNAV: F8 walks problems.
   function renderHistory(){
-    fetch(u("/history?comp="+encodeURIComponent(V.comp))).then(r=>{
-      if(!r.ok) throw new Error("HTTP "+r.status);
-      return r.json();
-    }).then(d=>{
-      if(PR.view!=="history") return;   // toggled off while the fetch was in flight
-      const entries: HistoryRow[]=d.entries||[];
-      const tt=A("#probtitle"); if(tt) tt.textContent=entries.length+" action"+(entries.length!==1?"s":"")+" · newest first";
+    const comp=V.comp, stale=()=>PR.view!=="history"||V.comp!==comp;
+    const say=(t: string)=>{ const tt=A("#probtitle"); if(tt) tt.textContent=t; };
+    fetch(u("/history?comp="+encodeURIComponent(comp))).then(async r=>{
+      const d=await r.json().catch(()=>null) as {entries?: HistoryRow[]; error?: string} | null;
+      if(stale()) return;
       const body=A("#probbody"); if(!body) return; body.innerHTML="";
-      PROBNAV.length=0; PR.probIdx=-1; tombstoneTr=null; clearTombstone();
+      PROBNAV.length=0; PR.probIdx=-1; tombstoneTr=null;
+      if(!r.ok||!d){ say(historyFailed(r.status,d?.error||"HTTP "+r.status)); return; }
+      const entries=d.entries??[];
+      say(entries.length+" action"+(entries.length!==1?"s":"")+" · newest first");
       for(const e of entries){
-        const tr=document.createElement("tr");
-        tr.dataset.kind=e.kind; if(e.compTime!=null) tr.dataset.t=(+e.compTime).toFixed(2);
-        if(e.compTime!=null) tr.className="jump";
-        else tr.title="no timeline position — this span no longer plays in the comp (cut or silenced), so there's nowhere to jump";
-        // provenance as glyph + colour, never colour alone: ✓ resolve · ✎ manual · ✗ ignore
-        const g=e.kind==="resolve"?["✓","#8fc7ff","edit resolved a finding"]:e.kind==="ignore"?["✗","#d9a94e","dismissed (ignore store)"]:["✎","#9ad98f","manual edit (action log)"];
-        const td0=document.createElement("td"); td0.className="c-sev";
-        td0.innerHTML='<span class="sevg" style="color:'+g[1]+'" title="'+g[2]+'">'+g[0]+'</span>'; tr.appendChild(td0);
-        const td1=document.createElement("td"); td1.className="c-time";
-        // Composition time (episode position) — what you review a history row BY, and the
-        // click-jump target below. Matches the Problems table's c-time. The wall-clock (the
-        // server's newest-first sort axis) moves to the tooltip. "–" when this span no longer
-        // plays in the comp (cut/silenced) — nothing to jump to.
-        td1.textContent=e.compTime!=null?fmt(e.compTime).replace(/\.\d+$/,""):"–";
-        td1.title=(e.at?"recorded "+fmtWhen(e.at):"")+(e.at?" · "+e.at:""); tr.appendChild(td1);
-        const td2=document.createElement("td"); td2.className="c-type";
-        const tg=document.createElement("span"); tg.className="tdtag"; tg.textContent=e.op; td2.appendChild(tg); tr.appendChild(td2);
-        const td3=document.createElement("td"); td3.className="c-msg";
-        const ms=document.createElement("span"); ms.textContent=e.message; td3.appendChild(ms);
-        if(EDIT&&e.entryId&&e.revert){
-          const rb=document.createElement("button"); rb.className="ignoreact"; rb.textContent="↩ revert";
-          td3.appendChild(document.createElement("br")); td3.appendChild(rb);
-          if(e.revert.ok){ rb.title="undo just this action (a new forward edit — itself undoable with ⌘Z)";
-            rb.onclick=ev=>{ ev.stopPropagation(); queueRow(tr);
-              // jump the view to the spot first, so the change is visible where it lands
-              // (navigate only — the revert edit fires next; see the lint-row revert above)
-              if(e.compTime!=null) exec("fold.showRange",{t:e.compTime,arm:false});
-              exec("edit.revert",{id:e.entryId,op:e.op}); }; }
-          else {
-            // A disabled button that LOOKS identical to an enabled one reads as broken —
-            // grey it (CSS) and put the guard's reason inline, not just in the tooltip.
-            rb.disabled=true; rb.title=e.revert.reason||"can't revert this entry — use undo";
-            const why=document.createElement("span"); why.className="whynot";
-            why.textContent=e.revert.reason||"use undo"; td3.appendChild(why);
-          }
-        }
-        if(e.kind==="ignore"&&e.rule&&e.s0!=null&&e.s1!=null){
-          const ub=document.createElement("button"); ub.className="ignoreact"; ub.textContent="Unignore";
-          ub.title="bring this finding back into the problems list";
-          ub.onclick=ev=>{ ev.stopPropagation(); queueRow(tr);
-            exec("edit.ignore",{i:{rule:e.rule,speaker:e.speaker,srcStart:e.s0,srcEnd:e.s1,runStart:e.run?e.run[0]:undefined,runEnd:e.run?e.run[1]:undefined,text:e.message} as FindingRowLike,on:false}); };
-          td3.appendChild(document.createElement("br")); td3.appendChild(ub);
-        }
-        tr.appendChild(td3);
+        const tr=renderRow(historyRowModel(e,{edit:EDIT,recorded:fmtWhen(e.at)}),{
+          revert:()=>revert(tr,e,e.op),
+          // the list behind this view still has it ignored: ask again once it isn't
+          ignore:on=>{ queueRow(tr); exec("edit.ignore",{i:{rule:e.rule,speaker:e.speaker,srcStart:e.s0,srcEnd:e.s1,runStart:e.run?.[0],runEnd:e.run?.[1],text:e.message} as FindingRowLike,on,done:loadLint}); },
+        });
         if(e.compTime!=null) tr.onclick=()=>exec("fold.showRange",{t:e.compTime!});
         body.appendChild(tr);
       }
-    }).catch(()=>{
-      // A 404 here is the version-skew signature: the bundle rebuilds per request but
-      // /history is a server route — an old server process serves a new client. Say so
-      // instead of a silent empty table.
-      if(PR.view!=="history") return;
-      const tt=A("#probtitle"); if(tt) tt.textContent="history unavailable — the server predates this view (restart fst-serve)";
-      const body=A("#probbody"); if(body) body.innerHTML="";
-    });
-  }
-
-  // The tombstone row: the just-acted-on finding, held in its time-slot, greyed and
-  // struck through with a "✓ resolved" / "✗ ignored" tag. No buttons, not clickable,
-  // not in PROBNAV — it exists so the list can't reflow under the cursor mid-triage,
-  // and it vanishes the moment the user navigates (setCurProb → clearTombstone).
-  function insertTombstone(body: HTMLElement, inLint: LintRowLike | null | undefined){
-    if(!PR.curSel) return;   // narrowing guard — the sole caller only reaches here inside `if(PR.curSel)` (provably non-null); behaviour-neutral
-    const tr=document.createElement("tr"); tr.className="tombstone current";
-    const td0=document.createElement("td"); td0.className="c-sev"; tr.appendChild(td0);
-    const td1=document.createElement("td"); td1.className="c-time";
-    td1.textContent=PR.curSel.compTime!=null?fmt(PR.curSel.compTime).replace(/\.\d+$/,""):"–"; tr.appendChild(td1);
-    const td2=document.createElement("td"); td2.className="c-type";
-    const tg=document.createElement("span"); tg.className="tdtag"; tg.textContent=typeLabel(PR.curSel,HES); td2.appendChild(tg); tr.appendChild(td2);
-    const td3=document.createElement("td"); td3.className="c-msg";
-    const ms=document.createElement("span"); ms.className="tsmsg"; ms.textContent=PR.curSel.message as string; td3.appendChild(ms);
-    const st=document.createElement("span"); st.className="tdtag tsdone";
-    const wasIgnored=!!(inLint&&inLint.ignored);
-    st.textContent=wasIgnored?"✗ ignored":"✓ resolved"; td3.appendChild(st);
-    // an edit resolved it (not an ignore) and undo is available → offer it right here,
-    // before the user moves on. It's the GLOBAL undo (last edit) — which, standing on
-    // a fresh tombstone, is the edit that resolved this finding.
-    if(!wasIgnored&&EDIT&&SY.editAvail.undo){
-      const ub=document.createElement("button"); ub.className="ignoreact"; ub.textContent="↩ undo";
-      ub.title="undo the last edit — brings this finding back";
-      ub.onclick=ev=>{ ev.stopPropagation(); exec("edit.undo"); };
-      td3.appendChild(document.createElement("br")); td3.appendChild(ub);
-    }
-    tr.appendChild(td3);
-    // hold the episode-time slot: before the first open row later than this finding
-    const nxt=PROBNAV.find(e=>e.i.compTime!=null&&PR.curSel!.compTime!=null&&e.i.compTime>PR.curSel!.compTime);
-    body.insertBefore(tr,nxt?nxt.tr:null);
-    tombstoneTr=tr;
+    }).catch((err: unknown)=>{ if(!stale()) say(historyFailed(null,err instanceof Error?err.message:String(err))); });
   }
   // copy a one-line JSON fixture locator for a problem row → feeds scripts/snap-gen-fixtures.ts
   function copyLocator(i: LintRowLike){
@@ -665,6 +484,9 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     }
   }
 
+  /** The armed finding as the list has it NOW (null = nothing armed, or it has gone). The band keeps
+   *  the row it was armed with, and an edit since then may have resolved or moved it. */
+  function armedRow(): LintRowLike | null { return PB.audFinding&&sameFinding(PR.rows,PB.audFinding); }
   function trOf(i: LintRowLike): HTMLTableRowElement | null {
     const k=probKey(i); const hit=PROBNAV.find(e=>probKey(e.i)===k); return hit?hit.tr:null;
   }
@@ -687,15 +509,15 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       // The Ignore button and the pool-chip fire button exec edit.ignore / edit.removePool
       // (edits-controller) directly — no problems.* alias hop.
       // f / m / x on the ARMED finding (playback.audFinding, never the panel cursor).
-      { id:"problems.actArmed", run(){ const i=PB.audFinding, a=i&&offerOf(i).main; if(a) act(i,a); } },
-      { id:"problems.silenceArmed", run(){ const i=PB.audFinding, a=i&&offerOf(i).actions.find(a=>a.kind==="silence-filler"); if(a) act(i,a); } },
+      { id:"problems.actArmed", run(){ const i=armedRow(), a=i&&offerOf(i).main; if(a) act(i,a); } },
+      { id:"problems.silenceArmed", run(){ const i=armedRow(), a=i&&offerOf(i).actions.find(a=>a.kind==="silence-filler"); if(a) act(i,a); } },
       // ignoring moves on to the next finding (the next Space listens); un-ignoring stays put
-      { id:"problems.dismissArmed", run(){ const i=PB.audFinding, d=i&&offerOf(i).dismiss; if(!d||i.mark) return;
+      { id:"problems.dismissArmed", run(){ const i=armedRow(), d=i&&offerOf(i).dismiss; if(!d||i.mark) return;
           exec("edit.ignore",{i,on:d==="ignore"}); if(d==="ignore") exec("problems.next"); } },
     ],
   };
   /** The row the digit keys answer: the armed finding, else the panel cursor. */
-  function questionRow(): LintRowLike | null { const a=PB.audFinding;
-    if(a){ const k=probKey(a); const fresh=PROBNAV.find(e=>probKey(e.i)===k)?.i??a; if(rowQs(fresh).length) return fresh; } const c=PR.probIdx>=0?PROBNAV[PR.probIdx]?.i:null; return c&&rowQs(c).length?c:null; }
-  return { widget, loadLint, renderProbs, buildChips, armedOffer: ()=>PB.audFinding&&offerOf(PB.audFinding), hasQuestion: ()=>questionRow()!==null };
+  function questionRow(): LintRowLike | null { const i=armedRow(); if(i&&rowQs(i).length) return i;
+    const c=PROBNAV[PR.probIdx]?.i; return c&&rowQs(c).length?c:null; }
+  return { widget, loadLint, renderProbs, buildChips, armedOffer: ()=>{ const i=armedRow(); return i&&offerOf(i); }, hasQuestion: ()=>questionRow()!==null };
 }

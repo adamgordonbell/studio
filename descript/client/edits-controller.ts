@@ -35,7 +35,7 @@
 // through client/api.ts, so request bodies and replies are typed by the route contract
 // (lib/fst/routes.ts); command args are typed by registry.ts CommandArgs.
 
-import { store, type SegLike, type FindingRowLike } from "./store.js";
+import { store, type SegLike } from "./store.js";
 import { canApplyOptimistically, optimisticSkipReason, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, type CompRangeDeleteSpec, type FstEdit, type TrackRedactRangeSpec } from "../lib/fst/edits.js";
 import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
@@ -49,7 +49,7 @@ import { deleteCommand, ignoreBody, trimCommand, type After, type RowCommand } f
 import { ownEdgeAfterSpread } from "../lib/fst/spread-follow.js";
 import { PANEL } from "../lib/fst/row-policy.js";
 import { WRITES, type WriteBody } from "../lib/fst/write-path.js";
-import { exec, type RevertArg, type Widget } from "./registry.js";
+import { exec, type IgnoreArg, type RevertArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { EditAvail, EditCommon, EditConfirmed, EditPath, EditQueued, EditReply, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
 import { A } from "./dom.js";
@@ -531,16 +531,17 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // relint re-opens the finding, and ⌘Z undoes the revert itself.
   function doRevert(a: RevertArg){ if(!a||!a.id){ showHint("no revert handle on this row",true); return; }
     showHint("reverting "+(a.op||"edit")+"…");
-    roundTrip("revert",{id:a.id},"reverted — the finding re-opens (⌘Z undoes the revert)").catch(writeFailed("revert")); }
+    roundTrip("revert",{id:a.id},"reverted — the finding re-opens (⌘Z undoes the revert)").then(function(r){ if(r.refused) a.failed?.(); })
+      .catch(function(err){ writeFailed("revert")(err); a.failed?.(); }); }
   function doRemovePool(pool: string, n: number, conf?: string | null){ showHint("removing "+n+" fillers…");
     roundTrip("remove-pool",conf?{comp:V.comp,pool:pool,conf:conf}:{comp:V.comp,pool:pool}).catch(writeFailed("remove-pool")); }
   // persist / retract a dismissal for this finding (rule + speaker + source span). The row
   // stays in LINT with its ignored flag flipped — it moves between the live chips and the
   // "ignored" chip rather than vanishing, so it can always be un-ignored in the UI.
-  function doIgnore(i: FindingRowLike, on: boolean){ const body=ignoreBody(i,PANEL); if("refused" in body){ showHint(body.why,true); return; }
+  function doIgnore({i,on,done}: IgnoreArg){ const body=ignoreBody(i,PANEL); if("refused" in body){ showHint(body.why,true); return; }
     postJSON(on?"/ignore":"/unignore",body)
       .then(function(){ i.ignored=on; PR.ignored+=on?1:-1;
-        showHint(on?"ignored — under the “ignored” chip":"unignored — back in the list"); buildChips(); renderProbs(); })
+        showHint(on?"ignored — it is under Done":"unignored — back in the list"); buildChips(); renderProbs(); done?.(); })
       .catch(function(err){ showHint("ignore failed: "+err.message,true); }); }
   // ── ⌘Z audition symmetry (docs/audition-design.md producer 3) ─────────────────────
   // After an undo/redo's refresh lands, re-arm the audition range around the region that
@@ -636,7 +637,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
           roundTrip("trim-silence",{},function(did){ const v=did?.silence;
             return v?("silences: "+v.applied+" cut · "+v.saved.toFixed(1)+"s removed — one undo"):"silences trimmed"; })
             .catch(writeFailed("trim-silence")); } },
-      { id:"edit.ignore", run(arg){ doIgnore(arg.i,arg.on); } },
+      { id:"edit.ignore", run(arg){ doIgnore(arg); } },
       { id:"edit.undo", run(){ doUndo(); } },
       // edit.redo/edit.deleteSel/edit.silenceSel — no surface exec's them today (redo rides #redoBtn, delete/silence ride sel.deleteOrSilence), but
       // registering them makes every edit reachable by id from the widget-neutral table.

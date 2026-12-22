@@ -144,6 +144,12 @@ export function panelRows(rows: readonly LintRow[], f: ListFilter, hidden: Reado
   return rows.filter((i) => listed(i) && !isHidden(i, hidden)).sort(compare(f.sort, words));
 }
 
+/** Where a row that is not on the list would be: the index of the first listed row after it. */
+export function placeOf(row: LintRow, listed: readonly LintRow[], sort: ListFilter["sort"], words: Lexicon): number {
+  const order = compare(sort, words), k = listed.findIndex((i) => order(i, row) >= 0);
+  return k < 0 ? listed.length : k;
+}
+
 export interface ChipModel {
   open: number;
   done: number;

@@ -52,12 +52,12 @@ export interface RemoveClipArg { tauId?: string; }
  *  would be stale by construction. Ids the server can no longer find are skipped. */
 export interface RemoveSliverAllArg { tauIds: string[]; }
 /** edit.ignore — persist/retract a dismissal for one finding row. */
-export interface IgnoreArg { i: FindingRowLike; on: boolean; }
+export interface IgnoreArg { i: FindingRowLike; on: boolean; /** once the server has it */ done?: () => void; }
 /** edit.removePool — batch-apply a pool chip's visible rows as one commit. conf rides the active
  *  confidence filter: a tier string, or null when the filter is "all" (falsy → no conf on the POST). */
 export interface RemovePoolArg { pool: string; n: number; conf?: string | null; }
 /** edit.revert — ↩ unresolve one action-log entry (id = the server's revert handle; op for the msg). */
-export interface RevertArg { id?: string; op?: string; }
+export interface RevertArg { id?: string; op?: string; /** it was refused, or never got there */ failed?: () => void; }
 /** fold.showRange — zoom+center the fold lane on a comp-time [t,tEnd] range (the old jumpToProblem).
  *  arm:false = NAVIGATE ONLY (e.g. the revert pre-jump, where an edit fires immediately after):
  *  the jump disarms instead of arming the audition range. Default (absent/true) arms, with

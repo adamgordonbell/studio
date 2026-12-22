@@ -97,7 +97,7 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 | When | Run |
 |---|---|
 | Each change, while working | `npm run test:changed` — the default-tier tests the branch's changes reach (`-- HEAD`: uncommitted only; `-- <ref> --list`: name them). Add `RUN_EXACT=1` after touching the edit engine, undo, the silence builders or the rebuild. |
-| Once per batch, before it goes to main | all three: `npm test`, `npm run test:exact`, `just test-fst` (browser) |
+| Once per batch, before it goes to main | all three: `npm test`, `npm run test:exact`, `just test-fst` (browser); and `npm run lint:strict`: the commit hook lints only the staged files, and a type-aware rule can break in a file the commit left alone |
 | After touching the edit engine, the share path or resolve reuse | also `npm run test:heavy` |
 
 - `test:changed` follows imports, so it cannot see everything (a fixture, a JSON file: it says so). It never replaces the full run.

@@ -1,24 +1,49 @@
+# Each job runs only when the commit holds a file it covers, or a config it reads. The type checks keep
+# their last result in .cache/ (git-ignored) and re-check what changed since; an error stays an error on the next
+# run. Lint reads the staged files; the whole tree is `npm run lint` here and `npm run lint:strict` in descript/.
+glob_matcher: doublestar
 pre-commit:
   parallel: true
   jobs:
     - name: typecheck
-      run: npx tsc --noEmit
+      glob: ["src/**/*.{ts,tsx,js,json}", "tsconfig.json", "package.json", "package-lock.json", "lefthook.yml"]
+      run: npx tsc --noEmit --incremental --tsBuildInfoFile .cache/tsc/root.tsbuildinfo
+    # reads the examples' scripts, and the themes in deck/
     - name: compile-check
+      glob: ["src/**", "examples/**", "fixtures/**", "deck/themes/**", "sfx/**", "package.json", "package-lock.json", "tsconfig.json", "lefthook.yml"]
       run: npx tsx src/compile-check.ts
     - name: lint
+      glob: ["src/**/*.{ts,tsx,js}", "tests/**/*.{ts,tsx,js}", "vitest.config.ts"]
+      run: npx eslint --no-warn-ignored {staged_files}
+    # a rule or a compiler option changed: every file is in question
+    - name: lint-all
+      glob: ["eslint.config.ts", "tsconfig.json", "tsconfig.eslint.json", "package.json", "package-lock.json", "lefthook.yml"]
       run: npx eslint .
     - name: format
+      glob: ["src/**/*.{ts,tsx}", "tests/**/*.ts"]
+      run: npx prettier --check {staged_files}
+    - name: format-all
+      glob: [".prettierrc", ".prettierignore", "package.json", "package-lock.json", "lefthook.yml"]
       run: npx prettier --check "src/**/*.{ts,tsx}" "tests/**/*.ts"
     # Descript
+    # src/ too: cli/sync-motion.ts imports the video project
     - name: descript-typecheck
-      run: cd descript && npx tsc --noEmit
+      glob: ["descript/{lib,cli,test}/**/*.ts", "descript/client/**/*.ts", "descript/*.json", "src/**/*.{ts,tsx,js,json}", "lefthook.yml"]
+      run: cd descript && npx tsc --noEmit --incremental --tsBuildInfoFile .cache/tsc/descript.tsbuildinfo
     # the FST browser client has its own tsconfig; the check above does not cover it
     - name: descript-client-typecheck
-      run: cd descript && npx tsc -p client/tsconfig.check.json
-    # clocks compared or subtracted across each other, and markers that contradict a type
+      glob: ["descript/{lib,client}/**/*.ts", "descript/*.json", "descript/client/tsconfig.check.json", "lefthook.yml"]
+      run: cd descript && npx tsc -p client/tsconfig.check.json --incremental --tsBuildInfoFile .cache/tsc/client.tsbuildinfo
+    # clocks compared or subtracted across each other, and markers that contradict a type (tests are not scanned)
     - name: descript-clock-audit
+      glob: ["descript/{lib,cli,client}/**/*.ts", "descript/tsconfig.json", "descript/client/tsconfig.check.json", "descript/package.json", "descript/package-lock.json", "lefthook.yml"]
       run: cd descript && npx tsx cli/clock-audit.ts
     - name: descript-lint
+      root: "descript/"
+      glob: "descript/{lib,cli,test,client}/**/*.ts"
+      run: npx eslint --max-warnings 0 --no-warn-ignored {staged_files}
+    - name: descript-lint-all
+      glob: ["descript/eslint.config.ts", "descript/tsconfig.json", "descript/client/tsconfig.check.json", "descript/package.json", "descript/package-lock.json", "lefthook.yml"]
       run: cd descript && npx eslint --max-warnings 0 lib/ cli/ test/ client/
     # The native renderer (renderer/README.md): only for a commit that touches renderer/, and skipped, with a line
     # saying so, on a machine without cargo

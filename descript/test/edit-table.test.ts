@@ -553,6 +553,19 @@ describe("what an edit loses without a word", () => {
     const at = (d: Doc) => compOf(d).timeline.cards!.components.map((c) => (c as CardBoundaryComponent).id + " on " + (c as CardBoundaryComponent).tauAnchor.tauId);
     expect(at(doc)).toEqual(at(load("cards").doc).map((s) => s.replace("cut-1", "cut-2")));
   });
+  it.each([
+    ["removes", [], "cut-3", 0],
+    ["cuts in two after its place", [[5, 4], [9, 1]], "cut-2", 8],
+    ["cuts in two before its place", [[5, 1], [6, 4]], undefined, 0],
+  ] as const)("a marker moved to a clip that the same batch %s", (_, pieces, tauId, location) => {
+    const p = load("plain");
+    const { doc } = applyEdits(p, [
+      { type: "setMarkerAnchors", compositionId: CUT, anchors: [{ markerId: "cut-intro", tauId: "cut-2", location: 8 }] }, // on "golf"
+      { type: "replaceTau", tauId: "cut-2", newTaus: pieces.map(([from, length]) => specOf(clip(p, 2), from, length)) },
+    ]);
+    const { tauAnchor } = compOf(doc).timeline.noAudioTrack!.components.find((c) => c.id === "cut-intro") as ReturnType<typeof marker>;
+    expect(tauAnchor).toEqual({ tauId: tauId ?? clipsOf(doc)[2].id, location });
+  });
   holds("a marker put on a clip that the same batch removes", undefined, () => {
     const { doc } = applyEdits(load("plain"), [{ type: "setMarkers", compositionId: CUT, markers: [{ tauId: "cut-2", text: "Here" }] }, { type: "replaceTau", tauId: "cut-2", newTaus: [] }]);
     return compOf(doc).timeline.noAudioTrack!.components.length === 1 ? [] : ["no marker"];

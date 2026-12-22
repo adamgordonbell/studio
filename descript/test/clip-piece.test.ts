@@ -21,12 +21,14 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { findDuplicateEffectIds } from "../lib/effects.js";
 import { tauCompStarts } from "../lib/coordinate-clock.js";
-import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit, buildTrackInsertSilenceEdit, buildTrackRestoreEdit } from "../lib/fst/edits.js";
+import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit, buildTrackRestoreEdit } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { planCompEdits, applyCompEditPlan } from "../lib/comp-edits.js";
 import { trimEditsToStoreEdits } from "../lib/audio/trim-silence-edits.js";
+import { trackMeta } from "../lib/audio/resolve-energy.js";
+import { spreadEditsFromPlan } from "../lib/spread-edits.js";
 import { speedEditsToStoreEdits } from "../lib/audio/speed-silence-edits.js";
 import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import type { Edit } from "../lib/store/types.js";
@@ -296,12 +298,15 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     expect(grown.effects).toEqual([FX]);
   });
 
-  // where the silence goes in the clip, and what the clip becomes ("" = the silence)
+  // A spread is what inserts silence on a track: the same time on both, the compositions' clips
+  // moved with them and the sequence rebuilt. The insert on one track alone is no whole edit: it
+  // leaves the compositions' text on the old times, which the app rejects.
+  // Where the silence goes in the clip, and what the clip becomes ("" = the silence)
   it.each([
     { name: "inside it", at: (d: number) => d / 2, becomes: ["fx", "", "fx"] },
     { name: "at its start", at: () => 0, becomes: ["", "fx"] },
     { name: "a hair before its end", at: (d: number) => d - 0.01, becomes: ["fx", ""] },
-  ])("a silence inserted on a track, $name", ({ at, becomes }) => {
+  ])("a silence a spread inserts on a track, $name", ({ at, becomes }) => {
     const doc = structuredClone(tierStoredBreaks().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const i = taus.findIndex((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 2);
@@ -309,7 +314,10 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     const p0 = resolveProject(doc);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
     const atSeq = asSeq(tauCompStarts(track.scene.timeline.superTau.taus)[i] + at(taus[i].audioSegment!.duration));
-    const p1 = applyEdits(p0, [buildTrackInsertSilenceEdit(p0, { trackMediaRefId: track.mediaRef.id, atSeq, duration: 0.5 })]);
+    const [second, first] = [track, p0.tracks.find((t) => t !== track)!].map((t) => trackMeta(p0, t, p0.tracks.indexOf(t))!.name);
+    const spread = spreadEditsFromPlan(p0, { first, second, pFirst: atSeq, pSecond: atSeq, d: 0.5 });
+    if ("reason" in spread) throw new Error(spread.reason);
+    const p1 = applyEdits(p0, spread.edits);
     const after = p1.tracks.find((t) => t.scene.id === track.scene.id)!.scene.timeline.superTau.taus.slice(i, i + becomes.length);
     expect(after.map((t) => (t.audioSegment!.mediaRefId ? (t.audioSegment!.effects?.length ? "fx" : "none") : ""))).toEqual(becomes);
     expect(findDuplicateEffectIds(p1.doc)).toEqual([]);

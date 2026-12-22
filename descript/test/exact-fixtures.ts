@@ -10,7 +10,7 @@
  * in parallel.
  *
  * Every test treats a shared fixture as read-only: `applyEdits` returns a new document on both
- * paths and leaves its input alone (fst-optimistic-ops and fst-commit-handlers-equivalence prove
+ * paths and leaves its input alone (fst-optimistic-cases and fst-commit-handlers-equivalence prove
  * the share path does), and a test that changes a document `structuredClone`s it first. That
  * is checked, not assumed: each shared document is hashed when it is made, and an `afterAll`
  * here fails the file if any of them changed.

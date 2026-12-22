@@ -104,7 +104,7 @@ Undo was excluded on the reasoning that the server owns the undo stack. It doesn
 `computeRevert(project, newestUndoable(log))`, an ordinary forward compensating edit through the
 same `applyEdits` engine as everything else, with the same deterministic piece ids. So it meets
 the optimistic precondition (share path === clone path, both sides hash-identical), which
-`test/fst-optimistic-ops.test.ts` now proves for the revert of trim/cut/redact.
+`test/fst-optimistic-cases.ts` now proves for the revert of trim/cut/redact.
 
 **The client cannot build the batch**, though, and that is a hard constraint rather than a
 preference: `computeRevert` reaches `resolved.ts` (node:fs), `labels.ts` (node:fs/zlib) and

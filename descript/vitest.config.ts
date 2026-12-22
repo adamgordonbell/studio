@@ -26,7 +26,11 @@ const EXACT_TESTS = [
   "test/track-breaks-ui-edit.test.ts",
   "test/track-breaks-120.test.ts",
   "test/track-breaks-116.test.ts",
-  "test/fst-optimistic-ops.test.ts",
+  // one file per op (test/fst-optimistic-cases.ts)
+  "test/fst-optimistic-remove-taus.test.ts",
+  "test/fst-optimistic-undo-trim.test.ts",
+  "test/fst-optimistic-undo-cut.test.ts",
+  "test/fst-optimistic-undo-redact.test.ts",
   "test/silence-off-grid-undo.test.ts",
   "test/revert-roundtrip.test.ts",
   "test/reset-sequence-words.test.ts",

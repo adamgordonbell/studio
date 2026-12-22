@@ -1,6 +1,8 @@
 /**
- * fst-optimistic-ops.test.ts — the eligibility harness for moving an op from the round-trip
- * path onto the OPTIMISTIC one (0 ms local apply).
+ * fst-optimistic-cases.ts — the eligibility harness for moving an op from the round-trip
+ * path onto the OPTIMISTIC one (0 ms local apply). Each op is its own test file
+ * (fst-optimistic-remove-taus / -undo-trim / -undo-cut / -undo-redact.test.ts), so they run in
+ * parallel: as one file they were the longest in the exact tier and set its wall time.
  *
  * WHY IT MATTERS. A round-trip edit costs, measured on ep123 (52 min, 24k-word alignment):
  * GET /doc 157 ms + JSON.parse 25 ms + resolveProject ~180 ms + deriveView ~26-60 ms +
@@ -53,10 +55,10 @@ beforeAll(() => installUuidMock());
 //            evidence the op is unsafe — but "not disproven" is not "proven", and a false
 //            tripwire latches the op to round-trip for the whole session, which is worse than
 //            being slow. Promote it when it has a real offer generator.
-const OPS = ["remove-taus"] as const;
+type OptimisticOp = "remove-taus";
 
-describe("optimistic-eligible ops — share path === clone path", () => {
-  for (const op of OPS) {
+export function optimisticOpSuite(op: OptimisticOp): void {
+  describe("optimistic-eligible ops — share path === clone path", () => {
     // The base each iteration edits is the fixture loaded once for the file (`uiEdit`): the base
     // is never changed (that is one of the claims). A document that must be independent of it
     // (the server's copy) is loaded fresh. 60s: several whole-document applies per iteration.
@@ -110,8 +112,8 @@ describe("optimistic-eligible ops — share path === clone path", () => {
       }
       expect(ran).toBeGreaterThan(0);
     });
-  }
-});
+  });
+}
 
 /**
  * UNDO / REDO. ⌘Z is a forward compensating edit (`computeRevert`), not a snapshot pop, so it
@@ -127,9 +129,8 @@ describe("optimistic-eligible ops — share path === clone path", () => {
  * clone-path apply of the same batch? That is what the tripwire compares, and a mismatch would
  * latch ⌘Z to the round-trip for the session.
  */
-describe("undo — the shipped revert plan applies identically on both paths", () => {
-  const FORWARD = ["trim", "cut", "redact"] as const;
-  for (const op of FORWARD) {
+export function optimisticUndoSuite(op: "trim" | "cut" | "redact"): void {
+  describe("undo — the shipped revert plan applies identically on both paths", () => {
     // 150s: the redact's plan applies the revert once more in memory to find the clips to join
     it(`revert of ${op}: share doc is byte-identical to clone doc, base untouched`, { timeout: 150_000 }, async () => {
       const rng = mulberry32(0x5EED + op.length);
@@ -177,5 +178,5 @@ describe("undo — the shipped revert plan applies identically on both paths", (
       // a redact's undo carries the re-join, so the batch with it is the one proven here
       if (op === "redact") expect(joined, "revert of redact: at least one plan re-joins").toBeGreaterThan(0);
     });
-  }
-});
+  });
+}

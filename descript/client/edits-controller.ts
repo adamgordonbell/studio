@@ -781,7 +781,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
           doTrim({tauId:id,edge,toSrcTime:target,orig}); } },
       // Batch remove. Ids only — one History row, one undo. It used to be excluded from the
       // optimistic path on the reasoning that "a many-clip transform belongs to the
-      // authoritative apply"; the eligibility harness (test/fst-optimistic-ops.test.ts) puts
+      // authoritative apply"; the eligibility harness (test/fst-optimistic-cases.ts) puts
       // that to the test instead of taking it on faith, and remove-taus passes: the share
       // path is byte-identical to the clone path and two independent applies agree on the
       // document hash. Comp-level, so the peak tiles survive (opInvalidatesPeaks).

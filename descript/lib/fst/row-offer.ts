@@ -9,21 +9,19 @@
  *   x or i  dismiss: ignore the finding, on every rule
  *
  * A row where you choose which speaker gives way (crosstalk, a continuer, a tight seam) has no main
- * action: that choice is heard, not defaulted.
+ * action in the panel: that choice is heard, not defaulted. What the command line does instead, and
+ * every other difference between the two, is row-policy.ts, passed in by the caller.
  *
  * Pure, and imported by the browser client.
  */
 
-import type { MuteSpan, SpreadOffer } from "../offer.js";
+import { movesIn, type MuteSpan, type SpreadOffer } from "../offer.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { FindingRow, LintRow } from "./routes.js";
+import type { CutFix, RowPolicy } from "./row-policy.js";
 
-export type RowAction = {
-  /** the button */
-  label: string;
-  /** its hover */
-  title: string;
-} & (
+/** An action by itself: what row-command.ts turns into a write. */
+export type RowActionSpec =
   | { kind: "mute"; mute: MuteSpan }
   | { kind: "spread"; spread: SpreadOffer }
   | {
@@ -37,8 +35,14 @@ export type RowAction = {
         | "trim-silence"
         | "remove-filler"
         | "silence-filler";
-    }
-);
+    };
+
+export type RowAction = {
+  /** the button */
+  label: string;
+  /** its hover */
+  title: string;
+} & RowActionSpec;
 
 export interface RowOffer {
   /** the row's edits, best first */
@@ -137,7 +141,7 @@ function silence(i: FindingRow): RowAction[] {
   ];
 }
 
-function filler(i: FindingRow): RowAction[] {
+function filler(i: FindingRow, policy: RowPolicy): RowAction[] {
   // An embedded filler clicks when cut, so it has no action; a silence needs the track-clock span.
   const near = i.category === "near";
   if (
@@ -151,7 +155,7 @@ function filler(i: FindingRow): RowAction[] {
   const word = `“${i.text || "filler"}”`;
   const out: RowAction[] = [];
   // Someone talking over it: a cut would take their words too.
-  if (!i.otherTalking)
+  if (!i.otherTalking || policy.fillerUnderSpeech === "cut")
     out.push({
       kind: "remove-filler",
       label: `Remove ${word}${near ? " (near)" : ""}`,
@@ -188,7 +192,7 @@ const split = (i: FindingRow): RowAction[] =>
     : [];
 
 /** The edits each rule's rows offer; a rule not here offers none of its own. */
-const EDITS: Partial<Record<RuleName, (i: FindingRow) => RowAction[]>> = {
+const EDITS: Partial<Record<RuleName, (i: FindingRow, policy: RowPolicy) => RowAction[]>> = {
   "tau-cut-sound": cutSound,
   "tau-crosstalk": overlap,
   "tau-tight-seam": spreads,
@@ -202,25 +206,48 @@ const EDITS: Partial<Record<RuleName, (i: FindingRow) => RowAction[]>> = {
 const CHOICE: ReadonlySet<RuleName> = new Set<RuleName>(["tau-crosstalk", "tau-tight-seam"]);
 
 /** Any rule may have worked out where a clip's edge should be. */
-const moveEdge = (i: FindingRow): RowAction[] =>
-  i.moveEdge
-    ? [
-        {
-          kind: "move-edge",
-          label: `⇥ Move ${i.moveEdge.edge} (+${secs(i.moveEdge.by)})`,
-          title: `move the clip's ${i.moveEdge.edge} ${i.moveEdge.why} — ${secs(i.moveEdge.by)} more of the removed audio plays; undoable from History`,
-        },
-      ]
-    : [];
+function moveEdge(i: FindingRow): RowAction[] {
+  const m = i.moveEdge;
+  if (!m) return [];
+  const inward = movesIn(m);
+  return [
+    {
+      kind: "move-edge",
+      label: `⇥ Move ${m.edge} (${inward ? "−" : "+"}${secs(m.by)})`,
+      title: `move the clip's ${m.edge} ${m.why} — ${secs(m.by)} ${inward ? "of sound no longer plays" : "more of the removed audio plays"}; undoable from History`,
+    },
+  ];
+}
+
+/** The spread a surface that picks for you applies, or null when the row's shape doesn't settle it:
+ *  the smaller move at a tight seam; the way the turn went on crosstalk that covers a word of both. */
+export function defaultSpread(r: { rule: string; category?: string; message?: string; mutes?: readonly unknown[]; spreads?: readonly SpreadOffer[]; turnFirst?: string }): SpreadOffer | null {
+  const offers = r.spreads ?? [];
+  if (r.rule === "tau-tight-seam") return [...offers].sort((a, b) => a.d - b.d)[0] ?? null;
+  if (r.rule !== "tau-crosstalk" || r.category === "continuer" || r.mutes?.length !== 2 || /\b0w under/.test(r.message ?? "")) return null;
+  return offers.find((o) => r.turnFirst && o.first === r.turnFirst) ?? null;
+}
+
+/** Best first, for a cut with several fixes (row-policy.ts); every other rule keeps its own order. */
+const ordered = (rule: string, actions: RowAction[], policy: RowPolicy): RowAction[] =>
+  rule === "tau-cut-sound" ? policy.cutFixOrder.flatMap((k) => actions.filter((a): a is RowAction & { kind: CutFix } => a.kind === k)) : actions;
 
 /** `editable`: the document may be written and the row's clip is one this editor edits. */
-export function rowOffer(i: LintRow, editable: boolean): RowOffer {
+export function rowOffer(i: LintRow, editable: boolean, policy: RowPolicy): RowOffer {
   if (i.mark) return { actions: [], main: null, dismiss: null };
-  const actions = editable && !i.ignored && !i.resolved ? [...(EDITS[i.rule]?.(i) ?? []), ...moveEdge(i)] : [];
+  const own = editable && !i.ignored && !i.resolved ? [...(EDITS[i.rule]?.(i, policy) ?? []), ...moveEdge(i)] : [];
+  const actions = ordered(i.rule, own, policy);
   const choice = CHOICE.has(i.rule) || actions.filter((a) => a.kind === "mute").length > 1;
   return {
     actions,
-    main: choice ? null : (actions[0] ?? null),
+    main: !choice ? (actions[0] ?? null) : policy.speakerChoice === "ask" ? null : picked(i, actions),
     dismiss: i.srcStart == null || i.srcEnd == null || i.resolved ? null : i.ignored ? "unignore" : "ignore",
   };
+}
+
+/** The action a surface that picks for you takes on a choice between speakers. */
+function picked(i: FindingRow, actions: RowAction[]): RowAction | null {
+  if (!CHOICE.has(i.rule)) return actions[0] ?? null;
+  const s = defaultSpread(i);
+  return actions.find((a) => a.kind === "spread" && a.spread === s) ?? null;
 }

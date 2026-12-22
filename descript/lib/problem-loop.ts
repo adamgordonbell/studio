@@ -12,9 +12,13 @@
 import type { CompT, SeqT, TrackT } from "./clock-types.js";
 import type { TrackName } from "./id-types.js";
 import type { RawSpans } from "./fst/finding-id.js";
+import { defaultSpread } from "./fst/row-offer.js";
+import type { CutFix, RowPolicy } from "./fst/row-policy.js";
+import { onSpedClip } from "./fst/row-command.js";
+import { SPED_WHY, type ClipLike } from "./fst/sped-clips.js";
 import { rowKey, type FindingTime } from "./lint/finding-time.js";
 import { currentRule } from "./lint/rule-names.js";
-import type { MoveEdgeOffer, SpreadOffer, SpreadOutOffer } from "./offer.js";
+import { movesIn, type MoveEdgeOffer, type SpreadOffer, type SpreadOutOffer } from "./offer.js";
 
 /** A span on a speaker's own track (`seq` its sequence twin). */
 export interface Span {
@@ -43,6 +47,8 @@ export interface Row {
   spanClock?: string;
   speaker?: string;
   text?: string;
+  /** tau-filler: someone else is talking over it */
+  otherTalking?: boolean;
   mutes?: Span[];
   spreads?: SpreadOffer[];
   turn?: string;
@@ -80,41 +86,67 @@ export interface Row {
 }
 export type IdRow = Row & { id: string };
 
+type Suggestion = { flag: string; why: string };
+/** Each fix of a cut as the option `resolve` takes, when the row carries it. Any rule may offer an
+ *  edge move. */
+const CUT_FIX: Record<CutFix, (r: Row) => Suggestion | undefined> = {
+  "spread-out": (r) => r.spreadOut && { flag: spreadFlag(r.spreadOut.first), why: `the other speaker's sound leaves the cut (+${r.spreadOut.d.toFixed(1)} s)` },
+  "move-edge": (r) => r.moveEdge && { flag: "--move-edge", why: `${r.moveEdge.why} (${movesIn(r.moveEdge) ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s)` },
+  mute: (r) => (r.rule === "tau-cut-sound" && r.redact && r.mutes?.[0] ? { flag: muteFlag(r.mutes[0].speaker), why: `their sound at the cut is silenced on their own track (${(r.mutes[0].s1 - r.mutes[0].s0).toFixed(2)} s); no spread fits` } : undefined),
+  "close-seam": (r) => (r.rule === "tau-cut-sound" && r.seamGap != null ? { flag: "--close-seam", why: `the ${r.seamGap.toFixed(2)} s between the clips plays again and the cut is gone` } : undefined),
+};
+
 /** The option the row itself points at, as the flag `resolve` takes; undefined = listen and judge. */
-export function suggest(r: Row): { flag: string; why: string } | undefined {
-  if (r.spreadOut) return { flag: `--spread ${r.spreadOut.first}-first`, why: `the other speaker's sound leaves the cut (+${r.spreadOut.d.toFixed(1)} s)` };
-  if (r.moveEdge) return { flag: "--move-edge", why: `${r.moveEdge.why} (${/^in /.test(r.moveEdge.why) ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s)` };
-  if (r.rule === "tau-cut-sound" && r.redact && r.mutes?.[0]) return { flag: `--mute ${r.mutes[0].speaker}`, why: `their sound at the cut is silenced on their own track (${(r.mutes[0].s1 - r.mutes[0].s0).toFixed(2)} s); no spread fits` };
-  if (r.rule === "tau-cut-sound" && r.seamGap != null) return { flag: "--close-seam", why: `the ${r.seamGap.toFixed(2)} s between the clips plays again and the cut is gone` };
-  const offers = r.spreads ?? [];
-  if (r.rule === "tau-tight-seam" && offers.length) {
-    const o = [...offers].sort((a, b) => a.d - b.d)[0];
-    return { flag: `--spread ${o.first}-first`, why: `the smaller move (+${o.d.toFixed(1)} s)` };
+export function suggest(r: Row, policy: RowPolicy): Suggestion | undefined {
+  if (policy.speakerChoice === "ask" && r.rule === "tau-cut-sound" && (r.mutes?.length ?? 0) > 1) return undefined;
+  for (const fix of policy.cutFixOrder) {
+    const s = CUT_FIX[fix](r);
+    if (s) return s;
   }
-  const turn = offers.find((o) => r.turnFirst && o.first === r.turnFirst);
-  if (r.rule === "tau-crosstalk" && r.category !== "continuer" && turn && (r.mutes ?? []).length === 2 && !/\b0w under/.test(r.message)) return { flag: `--spread ${turn.first}-first`, why: `turn order (+${turn.d.toFixed(1)} s)` };
-  return undefined;
+  const spread = policy.speakerChoice === "apply" ? defaultSpread(r) : null;
+  if (!spread) return undefined;
+  return { flag: spreadFlag(spread.first), why: `${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"} (+${spread.d.toFixed(1)} s)` };
 }
 
-/** A suggestion's flag as the options `resolve` reads. */
-export function flagOptions(flag: string): Record<string, string> {
-  const [k, v] = flag.replace(/^--/, "").split(/\s+/);
-  return { [k]: v ?? "" };
+/** Why a row has no suggestion: what to pick, where the row itself can't. */
+export function whyNone(r: Row, policy: RowPolicy): string {
+  const ask = policy.speakerChoice === "ask";
+  const way = ask ? defaultSpread(r) : null;
+  if (way) return `no automatic fix (it used to spread this one): which speaker gives way is yours to hear; use ${spreadFlag(way.first)} (${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"}, +${way.d.toFixed(1)} s) or the other way`;
+  if (ask && r.rule === "tau-cut-sound" && (r.mutes?.length ?? 0) > 1) return `no automatic fix: use ${r.mutes!.map((m) => muteFlag(m.speaker)).join(" or ")}`;
+  return "no one-step option: read it (`problems show`) and choose";
+}
+
+/** A flag and its value as typed at a shell: a speaker's name can have a space in it. */
+const flag = (name: string, value: string): string => `--${name} ${/^[\w.-]+$/.test(value) ? value : `"${value}"`}`;
+export const spreadFlag = (first: string): string => flag("spread", `${first}-first`);
+export const muteFlag = (speaker: string): string => flag("mute", speaker);
+/** A suggestion's flag as the options `resolve` takes. */
+export function flagOptions(typed: string): Record<string, string> {
+  const [, name, value = ""] = /^--(\S+)(?:\s+(.*))?$/.exec(typed) ?? [];
+  if (!name) throw new Error(`not a flag: ${typed}`);
+  return { [name]: value.replace(/^"(.*)"$/, "$1") };
 }
 
 export interface FixPlan {
   apply: { id: string; flag: string; why: string }[];
   skip: { id: string; why: string }[];
+  /** how many of `skip` have a spread to pick that `fix` used to apply by itself */
+  picks: number;
 }
 /** `problems fix`: every open row whose own suggestion is one mechanical step (an edge move, a mute,
- *  a seam close, a spread). The rest need reading and listening. */
-export function planFix(rows: readonly IdRow[]): FixPlan {
-  const plan: FixPlan = { apply: [], skip: [] };
+ *  a seam close, a spread out of a cut). The rest need reading and listening. */
+export function planFix(rows: readonly IdRow[], policy: RowPolicy, clips: readonly ClipLike[]): FixPlan {
+  const plan: FixPlan = { apply: [], skip: [], picks: 0 };
   for (const r of rows) {
     if (r.resolved || r.ignored) continue;
-    const s = suggest(r);
-    if (s) plan.apply.push({ id: r.id, flag: s.flag, why: s.why });
-    else plan.skip.push({ id: r.id, why: "no one-step option: read it (`problems show`) and choose" });
+    const s = suggest(r, policy);
+    if (s && policy.spedClip === "refuse" && onSpedClip(r, clips)) plan.skip.push({ id: r.id, why: SPED_WHY });
+    else if (s) plan.apply.push({ id: r.id, flag: s.flag, why: s.why });
+    else {
+      plan.skip.push({ id: r.id, why: whyNone(r, policy) });
+      if (policy.speakerChoice === "ask" && defaultSpread(r)) plan.picks++;
+    }
   }
   return plan;
 }

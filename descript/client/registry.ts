@@ -8,7 +8,7 @@
 //
 // Registration is an explicit ordered array in main.ts — no auto-discovery; boot order stays
 // deliberate and greppable. This module joins the strict tsconfig program
-// (client/tsconfig.check.json). Its ONLY import is type-only (LintRowLike, erased at compile),
+// (client/tsconfig.check.json). Its imports are type-only (LintRowLike, erased at compile),
 // so it still carries no runtime dependency and stands alone in the bundle graph.
 //
 // TYPED COMMAND CONTRACT: CommandArgs is the id→arg-shape map — the load-bearing contract of the
@@ -25,7 +25,7 @@
 import type { SeqT, TrackT } from "./time.js";
 import type { LintRowLike, FindingRowLike } from "./store.js";
 import type { TrackRefId } from "../lib/id-types.js";
-import type { SpreadOffer } from "../lib/offer.js";
+import type { RowCommand } from "../lib/fst/row-command.js";
 
 // ── command arg shapes ────────────────────────────────────────────────
 // Small interfaces near the contract (kept here, not scattered) — each is exactly what its
@@ -39,43 +39,25 @@ export type RedactTrackArg = { speaker: string; ref?: TrackRefId; okMsg?: string
 );
 /** edit.restoreTrack — the inverse: bring a silenced span back (no coord — always sequence time). */
 export interface RestoreTrackArg { speaker: string; ref?: TrackRefId; s0: SeqT; s1: SeqT; okMsg?: string; }
-/** edit.spread — de-overlap crosstalk: the finding row + the chosen {first,second,+Ns} direction. */
-export interface SpreadArg { i: LintRowLike; s: SpreadOffer; }
-/** edit.merge — collapse a tau-contiguous-split run to one tau. The row carries the run
- *  head; the server re-derives the extent, so no span rides along. */
-export interface MergeArg { i: LintRowLike; }
-/** edit.closeSeam — extend a loud cut's flagged face out to its neighbour. The row carries
- *  the clip id + which edge; the controller re-resolves both edges from the live segments. */
-export interface CloseSeamArg { i: LintRowLike; }
+/** edit.row — make the write one Problems row's action planned (lib/fst/row-command.ts). The panel
+ *  plans it, because a refusal must leave the row where it is; `failed` runs when the edit did not
+ *  happen after all (refused, rolled back, never answered), so the row can come back. */
+export interface RowEditArg { cmd: RowCommand; failed: () => void; }
 /** edit.removeClip — delete the selected fold clip outright. `tauId` names the clip the button
  *  was drawn for; V.sel is an index into a list that is rebuilt on every refresh, so the id is
  *  what keeps the action pinned to the highlighted clip. Omitted → fall back to the selection. */
 export interface RemoveClipArg { tauId?: string; }
-/** edit.removeSliver — the panel-side twin of edit.removeClip: delete a tau-suspect-sliver
- *  finding's clip. Carries the ROW, and the action re-resolves the clip by its tauId against
- *  the live segments: a finding's compTime is lint-time geometry and goes stale the moment
- *  anything shortens the composition ahead of it, so no span may ride along. */
-export interface RemoveSliverArg { i: LintRowLike; }
-/** edit.trimSilenceOne — cut ONE planned silence (a tau-silence row). Carries the row: the
- *  server re-plans against the settled head and matches by the row's identity (s0/s1/run). */
-export interface TrimSilenceOneArg { i: LintRowLike; }
 /** edit.removeSliverAll — batch-delete every visible sliver as one commit. Carries clip IDS,
  *  never spans: the list is assembled after removing rows one at a time, so any comp time
  *  would be stale by construction. Ids the server can no longer find are skipped. */
 export interface RemoveSliverAllArg { tauIds: string[]; }
-/** edit.absorbSliver — the length-PRESERVING sliver resolve. Carries the ROW, for the same
- *  reason removeSliver does; the row's `absorb` field holds the server-computed offer (which
- *  neighbour grows, which edge, where it lands). The offer is posted as given because the
- *  client cannot re-derive it — the two silence gates read the labeling, which lives
- *  server-side. Rows without an `absorb` never reach here. */
-export interface AbsorbSliverArg { i: LintRowLike; }
 /** edit.ignore — persist/retract a dismissal for one finding row. */
-export interface IgnoreArg { i: FindingRowLike; on: boolean; }
+export interface IgnoreArg { i: FindingRowLike; on: boolean; /** once the server has it */ done?: () => void; }
 /** edit.removePool — batch-apply a pool chip's visible rows as one commit. conf rides the active
  *  confidence filter: a tier string, or null when the filter is "all" (falsy → no conf on the POST). */
 export interface RemovePoolArg { pool: string; n: number; conf?: string | null; }
 /** edit.revert — ↩ unresolve one action-log entry (id = the server's revert handle; op for the msg). */
-export interface RevertArg { id?: string; op?: string; }
+export interface RevertArg { id?: string; op?: string; /** it was refused, or never got there */ failed?: () => void; }
 /** fold.showRange — zoom+center the fold lane on a comp-time [t,tEnd] range (the old jumpToProblem).
  *  arm:false = NAVIGATE ONLY (e.g. the revert pre-jump, where an edit fires immediately after):
  *  the jump disarms instead of arming the audition range. Default (absent/true) arms, with
@@ -105,19 +87,13 @@ export interface PreviewABArg { td: HTMLElement; tr: HTMLElement; i: LintRowLike
 // id and every exec() call site is checked against this map.
 export interface CommandArgs {
   "edit.trim": TrimArg;
+  "edit.row": RowEditArg;
   "edit.redactTrack": RedactTrackArg;
   "edit.restoreTrack": RestoreTrackArg;
-  "edit.spread": SpreadArg;
-  "edit.spreadOut": LintRowLike;
-  "edit.merge": MergeArg;
   "edit.removeClip": RemoveClipArg | undefined;
-  "edit.removeSliver": RemoveSliverArg;
   "edit.removeSliverAll": RemoveSliverAllArg;
-  "edit.absorbSliver": AbsorbSliverArg;
   "edit.resolveSlivers": void;
   "edit.trimSilence": void;
-  "edit.trimSilenceOne": TrimSilenceOneArg;
-  "edit.fillerCut": LintRowLike;
   "edit.ignore": IgnoreArg;
   "edit.undo": void;
   "edit.redo": void;
@@ -127,7 +103,6 @@ export interface CommandArgs {
   "edit.revert": RevertArg;
   "sel.deleteOrSilence": void;
   "problems.actArmed": void;
-  "edit.closeSeam": CloseSeamArg;
   "sel.clear": void;
   "fold.showRange": ShowRangeArg;
   /** repaint the fold lane — problems.ts fires it after republishing PR.markers */

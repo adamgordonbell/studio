@@ -4,6 +4,8 @@ import { createEditsController, type EditsDeps } from "../client/edits-controlle
 import { register, exec } from "../client/registry.js";
 import { store } from "../client/store.js";
 import { asComp } from "../client/time.js";
+import { rowCommand, type CommandRow } from "../lib/fst/row-command.js";
+import { PANEL } from "../lib/fst/row-policy.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 
 const hint = { textContent: "", style: { color: "" }, classList: { toggle: () => false } };
@@ -26,23 +28,31 @@ register(createEditsController(deps).widget);
 register({ id: "fake", mount: nothing, commands: [{ id: "aud.arm", run: armed }] });
 
 beforeEach(() => {
-  moved.mockClear(); armed.mockClear(); asked.length = 0;
+  moved.mockClear(); armed.mockClear(); failed.mockClear(); asked.length = 0;
   store.state.sync.optimistic = {};
   store.state.sync.editAvail = { undo: true, redo: false };
   store.state.view.total = asComp(100);
 });
 const settled = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
-const row = { headTauId: "t1", compTime: 40 } as never;
+/** A merge row's action as the panel sends it; `failed` puts the row back on the list. */
+const failed = vi.fn();
+function merge(): void {
+  const cmd = rowCommand({ rule: "tau-contiguous-split", message: "m", headTauId: "t1", compTime: 40 } as unknown as CommandRow, { kind: "merge" }, [], "c", PANEL);
+  if ("refused" in cmd) throw new Error(cmd.why);
+  exec("edit.row", { cmd, failed });
+}
 
 it("a merge that lands shows its seam; a refused one says why and stays put", async () => {
   last = { op: "merge", ok: true };
-  exec("edit.merge", { i: row }); await settled();
+  merge(); await settled();
   expect(moved).toHaveBeenCalledWith(40);
+  expect(failed).not.toHaveBeenCalled();
   moved.mockClear();
   last = { op: "merge", ok: false, error: "that seam is gone" };
-  exec("edit.merge", { i: row }); await settled();
+  merge(); await settled();
   expect(moved).not.toHaveBeenCalled();
   expect(hint.textContent).toBe("merge refused: that seam is gone");
+  expect(failed, "the row goes back on the list").toHaveBeenCalledOnce();
 });
 
 it("a refused delete arms nothing", async () => {

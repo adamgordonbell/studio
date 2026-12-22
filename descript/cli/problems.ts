@@ -54,7 +54,7 @@ import { formatTime } from "../lib/utils.js";
 import { get, post, setBatch, settled, forgetClips, compClips, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { moveEdge, muteSpan, fine } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, parseTime, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
-import { suggest, planFix, flagOptions, rowEdge, recheck, seenOf, knownBefore, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
+import { suggest, planFix, flagOptions, rowEdge, recheck, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
 
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
 interface Face { t: number; edge: "start" | "end"; me: Clip; prev?: Clip; next?: Clip }
@@ -709,7 +709,7 @@ async function main(): Promise<void> {
       process.exit(1);
     }
     if (was) console.log(`${want} was: ${short(was.rule)} at comp ${was.compTime != null ? fine(was.compTime) : "?"} · ${was.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
-    for (const l of recheck(want, near, open.every, knownBefore(known?.[open.comp] ?? {}, want))) console.log(l);
+    for (const l of recheck(want, near, open.every, knownBefore(known?.[open.comp] ?? {}, want), was?.rule ?? r?.rule)) console.log(l);
     return;
   }
   if (!r) {
@@ -726,7 +726,7 @@ async function main(): Promise<void> {
   await show(r, open.comp, options.pad ? parseFloat(options.pad) : 1.5);
   // the other open rows around it: a NEW one is what an earlier change here made
   if (r.compTime != null) {
-    const near = recheck(r.id, r.compTime, open.every, new Set(Object.keys(known?.[open.comp] ?? {})));
+    const near = recheck(r.id, r.compTime, open.every, knownOf(Object.entries(known?.[open.comp] ?? {})));
     console.log(`\nNear it (±3 s)`);
     for (const l of near) console.log(l.startsWith("  ") ? l : `  ${l}`);
   }
@@ -755,6 +755,7 @@ async function fix(comp: string | undefined, filter: { rule?: string; tier?: str
   else for (const k of plan.skip) console.log(`  read   ${k.id}  ${at(byId.get(k.id)!).padStart(9)}  ${short(byId.get(k.id)!.rule).padEnd(20)} ${k.why}`);
   if (list || !plan.apply.length) return;
   let done = 0;
+  const stuck: string[] = [];
   for (const a of plan.apply) {
     const now = await rows(comp, filter);
     const r = now.rows.find((x) => x.id === a.id);
@@ -765,14 +766,20 @@ async function fix(comp: string | undefined, filter: { rule?: string; tier?: str
       console.log(`${a.id}: ${a.flag}`);
       await resolve(r, now.comp, flagOptions(a.flag));
       done++;
+      // a move too small to clear the sound leaves the same problem at the same edge under a new id
+      const same = stillThere(r.rule, r.compTime ?? null, (await rows(comp, filter)).rows, r.id);
+      if (same) {
+        stuck.push(same.id);
+        console.log(`${a.id}: NOT cleared: ${same.id} is the same problem at this spot now: ${same.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+      }
     } catch (e) {
       console.log(`${a.id}: NOT done: ${(e as Error).message}`);
     }
     forgetClips();
   }
   const after = await rows(comp, filter);
-  const still = plan.apply.filter((a) => after.rows.some((x) => x.id === a.id)).map((a) => a.id);
-  console.log(`fix: ${done} applied, one save each; ${after.rows.length} row(s) open now${still.length ? `; still listed: ${still.join(" ")} (show them)` : ""}`);
+  const still = [...plan.apply.filter((a) => after.rows.some((x) => x.id === a.id)).map((a) => a.id), ...stuck.filter((id) => after.rows.some((x) => x.id === id))];
+  console.log(`fix: ${done} applied, one save each, ${done - stuck.length} cleared; ${after.rows.length} row(s) open now${still.length ? `; still to read: ${still.join(" ")} (show them)` : ""}`);
 }
 
 main().catch((e) => {

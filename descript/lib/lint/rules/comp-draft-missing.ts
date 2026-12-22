@@ -26,7 +26,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { Tau } from "../../types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
 import { diffWords } from "../../text/word-diff.js";
-import { DEFAULT_FILLERS } from "../../filler-detect.js";
+import { HESITATIONS } from "../../filler-detect.js";
 
 export interface CompDraftMissingPayload {
   compName: string;
@@ -59,7 +59,7 @@ const squash = (ws: string[]) => ws.join("").replace(/'/g, "");
 export const compDraftMissingRule = defineRule({
   name: "comp-draft-missing",
   description:
-    "Words the composition's draft has that the composition no longer plays — a step removed speech it should have kept. Compared on the composition's own transcript text; spelling-only and filler-only differences are not reported. Needs the draft the composition was built from (recorded by `descript build`, or `descript lint --draft`).",
+    "Words the composition's draft has that the composition no longer plays — a step removed speech it should have kept. Compared on the composition's own transcript text; spelling-only differences and hesitations (um, uh) are not reported. Needs the draft the composition was built from (recorded by `descript build`, or `descript lint --draft`).",
   class: "assertion",
   needs: ["drafts"],
 
@@ -104,7 +104,7 @@ export const compDraftMissingRule = defineRule({
         const missing = want.slice(h.a0, h.a1);
         const has = words.slice(h.b0, h.b1);
         if (has.length && squash(missing) === squash(has)) continue; // spelling only
-        if (missing.every((w) => DEFAULT_FILLERS.has(w))) continue; // fillers: removed on purpose
+        if (missing.every((w) => HESITATIONS.has(w))) continue; // hesitations: removed on purpose; a dropped "like"/"right" changes what is said
         // Where they would play. At a clip's first word that is the seam itself; inside a
         // clip, as far through it as the word is through its text.
         const p = at[h.b0];

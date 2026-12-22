@@ -141,7 +141,23 @@ export const seenOf = (r: Row, prev: Seen | undefined, now: number): Seen => ({
  *  first seen after that is one the change made. */
 export function knownBefore(seen: Record<string, Seen>, id: string): Set<string> {
   const t = seen[id]?.last;
-  return new Set(Object.entries(seen).filter(([, v]) => t == null || (v.first ?? 0) <= t).map(([k]) => k));
+  return knownOf(Object.entries(seen).filter(([, v]) => t == null || (v.first ?? 0) <= t));
+}
+/** A row's identity apart from its id: rule + message. An info row's id can move with a nearby edit
+ *  (its nearest composition point moves) while it says the same thing; it is not new. */
+export const rowKey = (r: { rule: string; message: string }): string => `${r.rule}|${r.message}`;
+/** The ids and the rule+message keys of rows seen, for `recheck`'s `known`. */
+export function knownOf(seen: [string, Seen][]): Set<string> {
+  return new Set(seen.flatMap(([k, v]) => [k, rowKey(v)]));
+}
+
+/** s — an open row of the same rule this close to a changed row's spot is the same problem still
+ *  there (a move too small to clear it gives the row a new id), not a fix. */
+export const SAME_SPOT_S = 0.3;
+/** The open row, if any, that is `r`'s problem still at its spot after a change. */
+export function stillThere(rule: string, at: number | null, all: readonly IdRow[], exceptId?: string): IdRow | undefined {
+  if (at == null) return undefined;
+  return all.find((x) => x.id !== exceptId && x.rule === rule && !x.resolved && !x.ignored && x.compTime != null && Math.abs(x.compTime - at) <= SAME_SPOT_S);
 }
 
 /** s — rows this close (composition time) to a rechecked spot are listed with it. */
@@ -149,17 +165,20 @@ export const NEAR_S = 3;
 
 /** After a change: the row's state and the open rows around its spot (`known` = ids seen before,
  *  so a row the change made is marked new). `at` is where the spot plays now. */
-export function recheck(id: string, at: number | null, all: readonly IdRow[], known: ReadonlySet<string>): string[] {
+export function recheck(id: string, at: number | null, all: readonly IdRow[], known: ReadonlySet<string>, rule?: string): string[] {
   const me = all.find((r) => r.id === id);
   const out: string[] = [];
-  if (!me) out.push(`fixed: no row at this edge now (${id} is gone from the lint)`);
+  const same = (!me || me.resolved) && (me?.rule ?? rule) ? stillThere((me?.rule ?? rule)!, at, all, id) : undefined;
+  if (same) out.push(`NOT fixed: ${same.id} is the same problem at this spot now (the change moved it ${(same.compTime! - at! >= 0 ? "+" : "−") + Math.abs(same.compTime! - at!).toFixed(2)} s): ${same.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+  else if (!me) out.push(`fixed: no row at this edge now (${id} is gone from the lint)`);
   else if (me.resolved) out.push(`fixed: ${id} is in the resolved log`);
   else if (me.ignored) out.push(`${id} is ignored`);
   if (at == null) return out;
-  const near = all.filter((r) => r.id !== id && !r.resolved && !r.ignored && r.compTime != null && Math.abs(r.compTime - at) <= NEAR_S);
+  const near = all.filter((r) => r.id !== id && r !== same && !r.resolved && !r.ignored && r.compTime != null && Math.abs(r.compTime - at) <= NEAR_S);
   if (!near.length) out.push(`no other open row within ${NEAR_S} s of it`);
-  const isNew = (x: string) => known.size > 0 && !known.has(x); // nothing remembered yet: nothing can be called new
-  for (const r of near) out.push(`  ${isNew(r.id) ? "NEW " : "near"}  ${r.id}  ${(r.compTime! - at >= 0 ? "+" : "−") + Math.abs(r.compTime! - at).toFixed(1)} s  ${r.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
-  if (near.some((r) => isNew(r.id))) out.push(`a NEW row is one the change made (the problem moved): \`problems show <id>\` it`);
+  // nothing remembered yet: nothing can be called new; a row saying what a seen row said is not new
+  const isNew = (r: IdRow) => known.size > 0 && !known.has(r.id) && !known.has(rowKey(r));
+  for (const r of near) out.push(`  ${isNew(r) ? "NEW " : "near"}  ${r.id}  ${(r.compTime! - at >= 0 ? "+" : "−") + Math.abs(r.compTime! - at).toFixed(1)} s  ${r.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+  if (near.some(isNew)) out.push(`a NEW row is one the change made (the problem moved): \`problems show <id>\` it`);
   return out;
 }

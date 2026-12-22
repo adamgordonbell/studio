@@ -8,7 +8,7 @@
  */
 
 import { resolveProject } from "../doc-helpers.js";
-import { DEFAULT_FILLERS } from "../filler-detect.js";
+import { HESITATIONS } from "../filler-detect.js";
 import type { DescriptDocument } from "../types.js";
 import { pickSequence } from "./sequence-markdown.js";
 import fs from "node:fs";
@@ -39,7 +39,7 @@ export function pullComposition(doc: DescriptDocument, sequenceName: string | un
     return a?.mediaRefId === seq.mediaRef.id && !t.isScriptClip && !t.isBlocked && a.offset != null && a.duration != null ? [{ s0: a.offset, s1: a.offset + a.duration }] : [];
   });
   const words = seq.formattedWords.map((w) => ({ text: w.bare ?? w.formatted ?? "", t0: w.startTime, t1: w.endTime }));
-  return compToDraft(transcript, draft, words, clips, DEFAULT_FILLERS);
+  return compToDraft(transcript, draft, words, clips, HESITATIONS);
 }
 
 /**

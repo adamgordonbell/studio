@@ -2,7 +2,7 @@
  * problem-loop.test.ts — `problems fix`'s plan and `problems show`'s recheck (lib/problem-loop.ts).
  */
 import { describe, it, expect } from "vitest";
-import { planFix, flagOptions, rowEdge, recheck, seenOf, knownBefore, type IdRow } from "../lib/problem-loop.js";
+import { planFix, flagOptions, rowEdge, recheck, seenOf, knownBefore, knownOf, stillThere, type IdRow } from "../lib/problem-loop.js";
 
 const row = (id: string, compTime: number, extra: Partial<IdRow> = {}): IdRow => ({ id, rule: "tau-cut-sound", message: `${id} message`, compTime, ...extra });
 const move = { tauId: "t1", edge: "end" as const, toSrcTime: 12.3, by: 0.02, why: "in to the trough" };
@@ -54,6 +54,25 @@ describe("recheck", () => {
   it("a resolved row says so; nothing near says so", () => {
     expect(recheck("a", 100, [row("a", 100, { resolved: true })], known)).toEqual(["fixed: a is in the resolved log", "no other open row within 3 s of it"]);
   });
+  it("a same-rule row left at the spot is the problem still there, not a fix", () => {
+    const out = recheck("a", 100, [row("a", 100, { resolved: true }), row("a2", 100.02)], known);
+    expect(out[0]).toMatch(/^NOT fixed: a2 is the same problem at this spot now/);
+    expect(out.some((l) => /NEW\s+a2|near\s+a2/.test(l))).toBe(false);
+    // gone from the lint: the rule comes from what was remembered
+    expect(recheck("a", 100, [row("a2", 99.9)], known, "tau-cut-sound")[0]).toMatch(/^NOT fixed/);
+    // another rule there is a neighbour, not the same problem
+    expect(recheck("a", 100, [row("b", 100.1, { rule: "filler" })], known, "tau-cut-sound")[0]).toMatch(/^fixed/);
+  });
+  it("a row whose id moved but says what a seen row said is not NEW", () => {
+    const seen = { info1: seenOf(row("info1", 101, { rule: "seq-solo-word-dropped", message: "129:39 adam: Yeah" }), undefined, 1) };
+    const out = recheck("a", 100, [row("info2", 101.2, { rule: "seq-solo-word-dropped", message: "129:39 adam: Yeah" })], knownOf(Object.entries(seen)), "tau-cut-sound");
+    expect(out.join("\n")).not.toMatch(/NEW/);
+  });
+  it("stillThere finds only an open row of the same rule within the spot", () => {
+    const all = [row("x", 100.5), row("y", 100.1, { ignored: true }), row("z", 100.2)];
+    expect(stillThere("tau-cut-sound", 100, all)?.id).toBe("z");
+    expect(stillThere("tau-cut-sound", null, all)).toBeUndefined();
+  });
   it("with nothing remembered, nothing is called new", () => {
     expect(recheck("a", 100, [row("x9", 101)], new Set()).join("\n")).not.toMatch(/NEW/);
   });
@@ -66,7 +85,7 @@ describe("what a change made", () => {
       b: seenOf(row("b", 101), undefined, 500),
       c: seenOf(row("c", 102), undefined, 2000), // first seen after the change to a
     };
-    expect([...knownBefore(seen, "a")].sort()).toEqual(["a", "b"]);
+    expect([...knownBefore(seen, "a")].filter((k) => !k.includes("|")).sort()).toEqual(["a", "b"]);
     // seen again resolved: first and last-open carry forward
     expect(seenOf(row("a", 100, { resolved: true }), seen.a, 3000)).toMatchObject({ first: 1000, last: 1000 });
   });

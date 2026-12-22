@@ -44,6 +44,10 @@ import contract from "../labels-contract.json";
 // like/right; content words are never here). Values live in labels-contract.json
 // — the ONE source the label-time Python producers read too.
 export const DEFAULT_FILLERS = new Set<string>([...contract.lexicon.hesitations, ...contract.lexicon.discourse]);
+/** The hesitations alone (um, uh, …): no meaning, so a draft may keep one the composition cut. A
+ *  discourse marker ("like", "right") carries meaning; a draft that still has one the composition
+ *  dropped is out of step (`descript pull` carries it). */
+export const HESITATIONS = new Set<string>(contract.lexicon.hesitations);
 
 // Multi-word markers, matched as whole phrases (NOT as their bare words). None
 // currently — the lexicon is held to hesitations + "like"/"right".

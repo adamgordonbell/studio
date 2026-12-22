@@ -404,6 +404,8 @@ interface Loaded {
   defaultComp: ResolvedComposition;
   refName: (id: string) => string;
   lintIssues: Issue[] | null; // computed lazily on first /lint
+  /** the draft files' stamps when lintIssues was computed: a draft rewritten since (`descript pull`, a hand edit) means a relint */
+  lintDraftStamp?: string;
   // Revert-verdict memo (slice 3 display perf): /lint and /history run computeRevert —
   // a tau scan — for EVERY resolved entry on every call, in the post-edit refresh path
   // whose latency is budgeted (⏱ lines). The verdict is pure in (project, entry) and
@@ -743,7 +745,11 @@ function verifyReusedLint(L: Loaded, doc: DescriptDocument, proj: ResolvedProjec
 }
 
 async function ensureLint(L: Loaded): Promise<Issue[]> {
+  // the draft-reading rules (comp-draft-missing) read files the head does not cover
+  const draftStamp = draftManifestFiles(L.projectId).map(fileStamp).join("|");
+  if (L.lintIssues && L.lintDraftStamp !== undefined && L.lintDraftStamp !== draftStamp && !L.lintInflight) L.lintIssues = null;
   if (L.lintIssues) return L.lintIssues;
+  if (!L.lintInflight) L.lintDraftStamp = draftStamp;
   if (L.lintInflight) return L.lintInflight;
   const run = (async (): Promise<Issue[]> => {
     // The doc this run lints. If an apply advances the head mid-run, the result is

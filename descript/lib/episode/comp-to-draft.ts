@@ -23,10 +23,11 @@
  * trims, comments and anchor stay as written, and a `~~struck~~` word stays cut unless the
  * composition now plays it.
  *
- * Fillers. A draft keeps its "um"s and `remove-fillers` cuts them from the composition; the
- * comp-vs-draft check allows exactly that. So a difference that is only fillers missing from
- * the composition is left alone here too (`fillersLeft` counts them), or every filler pass
- * would shred the draft into two-word pieces.
+ * Hesitations. A draft keeps its "um"s and `remove-fillers` cuts them from the composition; the
+ * comp-vs-draft check allows exactly that. So a difference that is only hesitations missing
+ * from the composition is left alone here too (`fillersLeft` counts them), or every filler pass
+ * would shred the draft into two-word pieces. The caller passes the set (`HESITATIONS`): a
+ * dropped "like" or "right" changes what is said, so the draft follows it.
  *
  * Pure: text and plain data in, text out. The caller reads the project.
  */

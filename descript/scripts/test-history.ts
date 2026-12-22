@@ -13,14 +13,15 @@ export const LOADED = 20;
 const worktrees = (): string[] => execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: ROOT, encoding: "utf8" })
   .split("\n").filter((l) => l.startsWith("worktree ")).map((l) => path.join(l.slice("worktree ".length), "descript"));
 
-export function history(tier: Tier): Run[] {
-  const runs: Run[] = [];
+/** `here`: of this worktree, whose files are the ones being asked about. */
+export function history(tier: Tier): (Run & { here?: boolean })[] {
+  const runs: (Run & { here?: boolean })[] = [];
   for (const dir of new Set([ROOT, ...worktrees()])) {
     const file = path.join(dir, ".test-times", `${tier}.jsonl`);
     if (!fs.existsSync(file)) continue;
     for (const line of fs.readFileSync(file, "utf8").split("\n")) {
       try {
-        if (line) runs.push(JSON.parse(line) as Run);
+        if (line) runs.push({ ...(JSON.parse(line) as Run), here: dir === ROOT });
       } catch {
         // a line cut short by a stopped run
       }

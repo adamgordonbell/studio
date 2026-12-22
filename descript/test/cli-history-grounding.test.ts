@@ -12,7 +12,7 @@
 
 import { asRef } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { uiEdit } from "./exact-fixtures.js";
+import { tierEdit } from "./ui-edit-slice.js";
 import { buildFillerCutEdit } from "../lib/fst/edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -29,7 +29,7 @@ const compRenderedLen = (p: ResolvedProject, name: string): number => {
 
 describe("CLI history rows stay grounded through later edits", () => {
   it("reverts one specific cut after another edit lands elsewhere", () => {
-    const p0 = uiEdit();
+    const p0 = tierEdit();
     const compName = p0.compositions[0].composition.name!;
     // A comp clip long enough to hold two disjoint interior cuts.
     const c0 = p0.compositions[0].composition.timeline.superTau.taus.find(
@@ -64,7 +64,7 @@ describe("CLI history rows stay grounded through later edits", () => {
   });
 
   it("greys (never mis-reverts) when a later edit consumes the same gap", () => {
-    const p0 = uiEdit();
+    const p0 = tierEdit();
     const compName = p0.compositions[0].composition.name!;
     const c0 = p0.compositions[0].composition.timeline.superTau.taus.find(
       (t: Tau) => t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 4,

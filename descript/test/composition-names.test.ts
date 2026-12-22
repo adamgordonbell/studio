@@ -21,11 +21,12 @@ import type { ResolvedProject } from "../lib/types.js";
 import { dumpComposition } from "../lib/dump.js";
 import { episodeComposition } from "../cli/open-episode.js";
 import { compositionOrExit } from "../cli/shared.js";
-import { COMP, loadDoc } from "./fst-commit-fuzz-util.js";
+import { COMP } from "./fst-commit-fuzz-util.js";
+import { tierDoc } from "./ui-edit-slice.js";
 
 /** The fixture's composition twice, as "Draft6 long" and "Draft7 long". */
 function project(): ResolvedProject {
-  const doc = loadDoc();
+  const doc = tierDoc();
   const one = doc.compositions.find((c) => c.name === COMP)!;
   one.name = "Draft6 long";
   doc.compositions = [one];

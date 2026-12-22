@@ -186,6 +186,11 @@ function clipWords(alignment: AlignmentWord[], start: number, duration: number):
   return first <= last ? alignment.slice(first, last + 1) : [];
 }
 
+/** Why the app would refuse `text` on a clip playing this span of a media, by the app's own slice
+ *  and pairing; undefined when it pairs. What a text we write is held to (test/clip-text.test.ts). */
+export const textProblem = (text: string, alignment: AlignmentWord[], offset: number, duration: number): string | undefined =>
+  pairProblem(clipWords(alignment, offset, duration), textWords(text));
+
 // ─── Clips ──────────────────────────────────────────────────────────────────
 
 /** 474589 `vb`: media holding generated speech. */

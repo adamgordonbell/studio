@@ -2,9 +2,9 @@
 import { describe, it, expect } from "vitest";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { sourceModel } from "../lib/fst/source-model.js";
-import { loadDoc } from "./fst-commit-fuzz-util.js";
+import { tierDoc } from "./ui-edit-slice.js";
 
-const doc = loadDoc();
+const doc = tierDoc();
 const project = resolveProject(doc);
 const pcm = new Map(project.tracks.map((t) => [t.mediaRef.id, `/pcm/${t.scene.name}.f32`]));
 const mainRef = project.sequences[0].mediaRef.id;

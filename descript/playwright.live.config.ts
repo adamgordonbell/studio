@@ -49,7 +49,7 @@ export default defineConfig({
         stderr: "pipe",
         // Stop the server with SIGTERM (not the default SIGKILL) and give it room to finish an
         // in-flight persist: fst-serve traps SIGTERM and drains its write+persist chains before
-        // exiting (see cli/fst-serve.ts gracefulExit). Without this, a killed persist strands an
+        // exiting (see cli/fst/lifecycle.ts). Without this, a killed persist strands an
         // edit on the live fixture.
         gracefulShutdown: { signal: "SIGTERM", timeout: 30_000 },
       }

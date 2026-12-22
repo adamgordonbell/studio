@@ -6,9 +6,9 @@
  *   npm run test:budget                     # the whole tier; exit 1 when a file is over
  *   npm run test:budget -- test/a.test.ts   # only these files (the commit hook: the staged ones)
  *
- * A file's time is the median of its last three runs on a quiet machine, or its newest run when that
- * is shorter: a loaded machine only makes a test slower, so a short time there counts, and a file
- * just made cheap need not wait for a quiet run. A file with no quiet run is never over.
+ * A file's time is the median of its last three runs on a quiet machine, or the shortest of
+ * its last three runs in this worktree, when that is less: a loaded machine only makes a test slower,
+ * so a short time there counts, and a file just made cheap need not wait for a quiet run. A file with no quiet run is never over.
  *
  * It also holds the files whose passes cannot be kept (scripts/test-cached.ts) to the ones listed.
  */
@@ -27,10 +27,10 @@ export const TARGET_S = 400;
 const s = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
 /** The time the budget holds something to; undefined with no quiet run to go by. */
-export function budgetMs(runs: Run[], ms: (r: Run) => number | undefined): number | undefined {
-  const times = runs.flatMap((r) => { const t = ms(r); return t === undefined ? [] : [{ t, quiet: trust(r) === " " }]; });
+export function budgetMs(runs: (Run & { here?: boolean })[], ms: (r: Run) => number | undefined): number | undefined {
+  const times = runs.flatMap((r) => { const t = ms(r); return t === undefined ? [] : [{ t, quiet: trust(r) === " ", here: r.here }]; });
   const quiet = times.filter((x) => x.quiet).slice(-3).map((x) => x.t);
-  return quiet.length ? Math.min(median(quiet), times.at(-1)!.t) : undefined;
+  return quiet.length ? Math.min(median(quiet), ...times.filter((x) => x.here).slice(-3).map((x) => x.t)) : undefined;
 }
 
 /** What is over in one file, in words; null when it is within the budget, or not timed. */

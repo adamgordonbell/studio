@@ -67,7 +67,12 @@ const SLICED_TESTS = [
   "test/return-gate.test.ts", // whole: episode 116
   "test/clean-keeps-track-breaks.test.ts",
   "test/restore-alignment-words.test.ts",
-  "test/track-speaker-change-break.test.ts",
+  "test/track-speaker-change-break.test.ts", // whole: ui-edit, and episodes 116 and 120
+  "test/reset-sequence-breaks.test.ts",
+  "test/fst-edit-roundtrip.test.ts",
+  "test/cli-history-grounding.test.ts",
+  "test/clip-split-effects.test.ts",
+  "test/build-composition/golden-build.test.ts", // whole: the builds of 112 and 116
   "test/add-sequence.test.ts",
   "test/clip-piece-fields.test.ts",
   "test/clip-piece.test.ts",
@@ -115,6 +120,8 @@ export default defineConfig({
     // they queue for CPU and a different few timed out each run (5 failures one run, 15 the next).
     // 30s ends the noise; a test that is genuinely slow still fails. docs/fst-offline-plan.md.
     testTimeout: 30_000,
+    // a command under test never finds the editor someone has open: its default is a port nothing listens on
+    env: { FST_URL: "http://127.0.0.1:9", FST_PORT: "9" },
     // a turn of the event loop between tests, so vitest's progress RPC is answered
     // (test/setup/yield-between-tests.ts)
     // and in the exact tier, a check that the app would accept what every edit made

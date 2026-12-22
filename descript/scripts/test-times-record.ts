@@ -109,7 +109,7 @@ export function recordTimes(tier: Tier): Plugin {
           }
           const { related, testNamePattern, project } = vitest.config;
           const { filenamePattern } = vitest as unknown as { filenamePattern?: string[] }; // not in its types
-          run.save(tier, !filenamePattern?.length && !related?.length && !testNamePattern && !project?.length);
+          run.save(tier, process.env.TEST_TIMES_WHOLE === "1" || !filenamePattern?.length && !related?.length && !testNamePattern && !project?.length);
         },
       };
       reporters.push(reporter);

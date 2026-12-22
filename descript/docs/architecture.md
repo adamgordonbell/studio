@@ -152,7 +152,9 @@ descript/
     # Foundation — shared types and helpers
     types.ts              # all type definitions
     utils.ts              # formatting, misc
-    doc-helpers.ts        # makeTau, makeTrack, resolveProject, anchor re-anchoring
+    doc-helpers.ts        # small readers; passes on the makers and resolveProject
+    resolve-project.ts    # raw document → tracks, sequences, compositions, words
+    load-heals.ts         # what reading a document repairs in it
 
     # Bridge modules — convert between text and document model
     script.ts             # markdown ↔ ScriptSegment parsing
@@ -211,6 +213,14 @@ descript/
 
     # Store, lint and the cutting UI's server side
     store/                   # Edit types, applyEdits(), ProjectStore (store-layer-design.md)
+      apply-edits.ts         # the table of handlers, and what a batch does around them
+      apply-context.ts       # what each handler is given: the document, resolved on demand, ids
+      handlers/              # one file per family of edits
+      make.ts                # the document objects we write, whole
+      clip-text.ts, carve.ts # a clip's text from its words; the texts of a cut clip's pieces
+      anchors.ts, finish.ts  # markers, cards and layers kept on their words; what a batch ends with
+      sequence-alignment.ts  # the one write of a sequence's four structures, over:
+                             #   partial-rebuild.ts, alignment-source.ts, stored-around.ts, track-reads.ts
     lint/                    # project lint rules (`descript lint`, the FST problems panel)
     fst/                     # FST edit primitives, revert, action log (folded-source-timeline.md)
     comp-roundtrip/          # comp-pull / comp-push (comp-roundtrip.md)

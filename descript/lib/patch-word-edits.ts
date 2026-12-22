@@ -20,7 +20,7 @@
  *   words from the source alignment for its own span (the rule that keeps the save gate's
  *   tau-text-drift check clean; comp-edits.ts has the history).
  *
- *   DONOR — an `addAudioPin` edit (lib/store/apply-edits.ts): a `PinScene` holding one audio-only
+ *   DONOR — an `addAudioPin` edit (lib/store/handlers/pins.ts): a `PinScene` holding one audio-only
  *   clip (`channels: "audio"`) of the donor span, and a `sceneComponent` on the composition's `pins`
  *   track anchored to the muted tau at location 0. The scene/component shapes are the app-made ones
  *   from two app-made projects (see lib/types.ts PinComponent, PinScene).

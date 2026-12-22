@@ -15,7 +15,7 @@
  *   1. restores the backup's alignment array onto the same-id live mediaRef,
  *   2. re-renders the text of every clip of the recording (scene + standalone transcript, struck clips too)
  *      via the read path's 50%-occupancy slice (NOT setTrackWords — that drops
- *      words on split/spacered tracks; see apply-edits.ts renderTausFromWords),
+ *      words on split/spacered tracks; see lib/store/clip-text.ts renderTrackClips),
  *   3. rebuilds each combined sequence's alignment from the tracks.
  *
  * Then it GATES: validateDocumentDeep must be clean and no NEW drift may appear

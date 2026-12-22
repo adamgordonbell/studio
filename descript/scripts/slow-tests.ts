@@ -9,25 +9,17 @@ export const SLOW: Record<string, string> = {
   // whole commands
   "test/live-edit-commands.test.ts": "38 runs of whole commands, one per dry run and composition rule. Cheap: check the gate and the composition choice once per distinct wiring, the rest on the functions they call",
   "test/transcript-commands-gate.test.ts": "four commands through the real store and save gate, four cases each. Cheap: one refused save per command here, --force and the dry run on the shared save function",
-  "test/problems-command.test.ts": "starts the command as a program for every case. Cheap: call its main with a stand-in server, and start one program for the exit code",
-  "test/problems-ignore.test.ts": "starts a program for each case. Cheap: the same as problems-command",
   "test/pinned-layers-owned.test.ts": "loads whole commands again for each case (vi.resetModules). Cheap: load only the command's own file, as live-edit-commands does",
   "test/media-into-project.test.ts": "one whole create-project run into a project. Cheap: a small built document in place of the fixture",
   // whole episodes: these belong in the exactness tier, or on the slice
-  "test/build-composition/golden-build.test.ts": "three whole-episode builds against a stored result. Cheap: move to the exactness tier",
-  "test/build-composition/cascade-no-llm.test.ts": "places a whole episode's quotes three times. Cheap: share one cascade run between the tests, and keep the second (determinism) for the exactness tier",
+  "test/build-composition/golden-build.test.ts": "one whole-episode build against a stored result, the shortest of three (the others are in the exactness tier). Cheap: a made draft of a few lines",
+  "test/build-composition/cascade-no-llm.test.ts": "places a whole episode\'s quotes, then tries each near-verbatim rule alone on a third of them. Cheap: the first 30 minutes of the draft, the episode in the exactness tier",
   "test/build-composition/verbatim.test.ts": "places a whole episode's draft. Cheap: a few lines of it here, the episode in the exactness tier",
-  "test/reset-sequence-breaks.test.ts": "exact counts measured on the whole ui-edit episode. Cheap: the slice, with its own counts, and the whole episode in the exactness tier",
-  "test/track-speaker-change-break.test.ts": "two of its three projects are whole episodes, 116 and 120. Cheap: those two in the exactness tier only",
-  "test/fst-edit-roundtrip.test.ts": "every trim, extend and redact on the whole ui-edit episode, resolved again for each. Cheap: the slice",
+  "test/track-speaker-change-break.test.ts": "sliced; the fix taken off a whole roll-up, compared word by word. Cheap: a small built document",
   "test/clean-into-descript/real-episodes.test.ts": "real transcripts of several episodes. Cheap: one episode here, the rest in the exactness tier",
-  "test/fst-save-check.test.ts": "sends the whole ui-edit document to a worker for each case. Cheap: a small built document; one case in a real thread",
-  "test/fix-run-labels-preflight.test.ts": "fix runs over the whole ui-edit episode. Cheap: the slice",
-  "test/composition-names.test.ts": "one row per place that takes a name, on the whole ui-edit episode. Cheap: a small built document",
   "test/restore-keeps-text.test.ts": "a silence and its restore on the whole 120 episode. Cheap: the slice",
   "test/rollup-version.test.ts": "one roll-up of the whole ui-edit episode, app-written text. Cheap: move that test to the exactness tier",
   "test/reset-words-ignored.test.ts": "one word reset on a whole episode. Cheap: a small built document with one changed stretch",
-  "test/cli-history-grounding.test.ts": "later edits applied to the whole ui-edit episode. Cheap: the slice",
   "test/app-breaks.test.ts": "roll-ups of whole app-written episodes. Cheap: one here, the rest in the exactness tier",
   "test/chapters.test.ts": "writes real MP3 files with ffmpeg. Cheap: a shorter file",
   // the editor's server in process
@@ -48,9 +40,7 @@ export const SLOW: Record<string, string> = {
   "test/struck-clip-text.test.ts": "sliced; a rebuild, reset and undo per operation. Cheap: a small built document",
   "test/clean-keeps-silenced-words.test.ts": "sliced; six transcript write-backs. Cheap: a small built document",
   "test/return-gate.test.ts": "sliced; a full comparison with the roll-up per case. Cheap: a small built document",
-  "test/clip-split-effects.test.ts": "a volume curve through spreads on the whole ui-edit episode. Cheap: a small built document",
   "test/timing-check.test.ts": "sliced; a silence and a check per case. Cheap: a small built document",
-  "test/lint-tau-contiguous-split.test.ts": "one merge and its undo on the whole ui-edit episode. Cheap: a small built document",
 };
 
 /** Run every time, because their inputs cannot be known (scripts/test-inputs.ts). A test that reads

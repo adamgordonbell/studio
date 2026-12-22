@@ -16,7 +16,7 @@
  *     retakes in draft order, was a paragraph of the NEXT section (src 464 s vs the removed
  *     265 s take; the true neighbour played from src 2009 s). The heading landed after the
  *     next section's own heading. The fallback now stays inside the anchor's composition-order
- *     neighbourhood and the pass sorts every track it touches (doc-helpers.ts).
+ *     neighbourhood and the pass sorts every track it touches (store/anchors.ts).
  *
  * FIX (sortCompositionComponents, one edit per offending track): a stable sort by the same
  * resolved time this check uses, then strictly increasing tiebreakers where a tie or a

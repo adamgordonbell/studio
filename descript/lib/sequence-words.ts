@@ -27,7 +27,9 @@ import type { SeqT } from "./clock-types.js";
 import { lateEnds } from "./load-heals.js";
 import { invalidateAlignment, sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf } from "./resolve-formatted-words.js";
-import { buildAlignmentSource, spliceAlignmentSource, storedWordKey, type AlignmentSourceEntry } from "./store/sequence-alignment.js";
+import { alignmentSourceFor, type AlignmentSourceEntry } from "./store/alignment-source.js";
+import { storedWordKey } from "./store/partial-rebuild.js";
+import { trackReads } from "./store/track-reads.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "./text/resolve-formatted-words.js";
 
@@ -183,7 +185,7 @@ export function computeResetWordEdits(
   // the alignmentSource runs around the changed words, as a rebuild would write them
   const meta = seq.mediaRef.voiceover?.metadata;
   const prevSource = (meta?.alignmentSource ?? []) as AlignmentSourceEntry[];
-  const nextSource = spliceAlignmentSource(seq, prevSource, stored.alignment, next.alignment, buildAlignmentSource(seq, next.alignment));
+  const nextSource = alignmentSourceFor(trackReads(seq), { entries: prevSource, words: stored.alignment }, next.alignment, seq.mediaRef.audio?.duration);
   // composition clips over a stretch (both, when a clip edge is inside one): re-rendered from the new words
   const spans = stretches.map((st) => {
     const ts = [...st.from, ...st.to].map((e) => e.align);
@@ -246,14 +248,13 @@ export function invertSetSequenceWords(edit: SetSequenceWords): SetSequenceWords
   };
 }
 
-/** Apply a setSequenceWords edit to the document (in place) and re-resolve. Every stretch,
+/** Apply a setSequenceWords edit to the document in place: the project is then out of date. Every stretch,
  *  composition clip and the alignmentSource block must hold its `from`; otherwise nothing is
  *  written and the edit throws, naming what changed since. */
 export function applySetSequenceWords(
   project: ResolvedProject,
   edit: SetSequenceWords,
-  resolve: (doc: ResolvedProject["doc"]) => ResolvedProject,
-): ResolvedProject {
+): void {
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
   if (!seq) throw new Error(`setSequenceWords: sequence ${edit.sequenceMediaRefId} not found`);
   const stored = storedWords(seq);
@@ -296,5 +297,4 @@ export function applySetSequenceWords(
   }
   for (const c of comps) c.taus[c.i] = { ...c.taus[c.i], text: { ...c.taus[c.i].text, string: c.to } };
   invalidateAlignment(project.doc);
-  return resolve(project.doc);
 }

@@ -20,7 +20,7 @@
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
-import { partialRebuildBase } from "../store/sequence-alignment.js";
+import { partialRebuildBase } from "../store/partial-rebuild.js";
 import { computeRevert, rejoinRestoredEdits } from "./revert.js";
 import { reversingRow } from "./recorded-row.js";
 import type { ActionEntry } from "./resolved.js";

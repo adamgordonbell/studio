@@ -8,7 +8,7 @@
  * and, like duplicate effect ids (lib/effects.ts), that bricks editing across the whole project
  * behind the generic "There was an error changing the text" toast. See docs/descript-errors.md.
  *
- * Copying a composition is where they come from: until 2026-09-26 `applyCopyComposition`
+ * Copying a composition is where they come from: until 2026-09-26 `copyComposition`
  * reminted card component ids and the effects inside the layers, but not the layer ids.
  */
 

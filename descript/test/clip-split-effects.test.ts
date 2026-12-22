@@ -8,7 +8,8 @@
  */
 import { describe, it, expect } from "vitest";
 import { COMP } from "./fst-commit-fuzz-util.js";
-import { shared, uiEdit } from "./exact-fixtures.js";
+import { shared } from "./exact-fixtures.js";
+import { tierEdit } from "./ui-edit-slice.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { findDuplicateEffectIds } from "../lib/effects.js";
@@ -25,7 +26,7 @@ const effectId = (tauId: string) => `fx-${tauId}`;
 /** The fixture with an effect of its own on every audio clip of the composition. */
 const withEffects = (): ResolvedProject => shared("effects", makeWithEffects, (p) => [p.doc]);
 function makeWithEffects(): ResolvedProject {
-  const doc = structuredClone(uiEdit().doc);
+  const doc = structuredClone(tierEdit().doc);
   for (const t of doc.compositions!.find((c) => c.name === COMP)!.timeline.superTau.taus) {
     if (t.audioSegment?.mediaRefId) t.audioSegment.effects = [{ id: effectId(t.id), type: "volume", keyframes: [], isDisabled: false }];
   }

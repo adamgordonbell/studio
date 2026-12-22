@@ -30,6 +30,7 @@ import { tauFillerRule } from "../lib/lint/rules/tau-filler.js";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift.js";
 import { resolveTrackEnergy } from "../lib/audio/resolve-energy.js";
 import type { ResolvedProject, DescriptDocument } from "../lib/types.js";
+import { tierEdit } from "./ui-edit-slice.js";
 import * as INV from "./fst-edit-invariants.js";
 
 const COMP = "ui-edit-fixture";
@@ -41,7 +42,8 @@ const FIXTURE_LABELS = join(__dirname, "fixtures/ui-edit/labels");
 function loadDoc(): DescriptDocument {
   return JSON.parse(gunzipSync(readFileSync(FIXTURE_GZ)).toString("utf-8")) as DescriptDocument;
 }
-const fresh = (): ResolvedProject => resolveProject(structuredClone(loadDoc()));
+/** The suites with no audio: an edit's reach is its composition, all of it in the slice. */
+const fresh = tierEdit;
 
 function segs(project: ResolvedProject, compName = COMP): ViewSegment[] {
   const rc = project.compositions.find((c) => c.composition.name === compName);
@@ -254,7 +256,7 @@ describe.skipIf(!hasAudio)("UC1 — silence the other speaker's word at a cut: i
 describe.skipIf(!hasAudio)(
   "UC2 — removing a free filler clears its row, shrinking the comp by exactly the filler",
   () => {
-    const base = fresh();
+    const base = resolveProject(loadDoc());
     const baseRows = lintRows(base);
     const free = baseRows.filter((r) => r.rule === "tau-filler" && r.category === "free");
 

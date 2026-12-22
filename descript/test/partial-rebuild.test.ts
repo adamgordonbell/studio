@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { spliceRebuild } from "../lib/store/sequence-alignment.js";
+import { spliceRebuild } from "../lib/store/partial-rebuild.js";
 import type { FormattedWord } from "../lib/types.js";
 import type { SeqT } from "../lib/clock-types.js";
 import { asSeqWords, asTrackWords } from "../lib/text-layer.js";

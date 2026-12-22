@@ -23,7 +23,7 @@ import type { SeqT } from "./clock-types.js";
 import type { SeqRefId } from "./id-types.js";
 import { sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf, ROLLUP_VERSION } from "./resolve-formatted-words.js";
-import { storedWordKey } from "./store/sequence-alignment.js";
+import { storedWordKey } from "./store/partial-rebuild.js";
 import { compClipWords } from "./comp-words.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import type { CompWord } from "./text-layer.js";
@@ -140,14 +140,13 @@ const compSeparator = (b: SequenceBreak, compId: string, clipId: string, own: st
   return to === own ? undefined : to;
 };
 
-/** Apply a setSequenceBreaks edit to the document (in place) and re-resolve. A separator whose
+/** Apply a setSequenceBreaks edit to the document in place: the project is then out of date. A separator whose
  *  stored value is not `from`, or a pair of words no longer side by side (the text changed
  *  since), refuses the edit, naming the pair; nothing is written. */
 export function applySetSequenceBreaks(
   project: ResolvedProject,
   edit: { sequenceMediaRefId: SeqRefId; breaks: SequenceBreak[] },
-  resolve: (doc: ResolvedProject["doc"]) => ResolvedProject,
-): ResolvedProject {
+): void {
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
   if (!seq) throw new Error(`setSequenceBreaks: sequence ${edit.sequenceMediaRefId} not found`);
   const want = new Map(edit.breaks.map((b) => [pairKey(b.at, b.next), b]));
@@ -189,7 +188,6 @@ export function applySetSequenceBreaks(
     if (changed) c.taus[c.i] = { ...c.taus[c.i], text: { ...c.taus[c.i].text, string: renderFormattedWords(words) } };
   }
   tau.text = { ...tau.text, string: renderFormattedWords(stored) };
-  return resolve(project.doc);
 }
 
 /** The inverse of a setSequenceBreaks edit against the project before it: each separator back,

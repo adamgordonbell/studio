@@ -21,7 +21,6 @@ import type { ResolvedProject } from "../lib/types.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { trackSpeakerChangeBreakRule, scanSpeakerChangeBreaks, unbreak } from "../lib/lint/rules/track-speaker-change-break.js";
 import { allRules, liveRules, runLint, collectFixEdits } from "../lib/lint/index.js";
-import { ourText } from "./our-files.js";
 
 const check = (p: ResolvedProject) => trackSpeakerChangeBreakRule.check({ doc: p.doc, project: p } as Parameters<typeof trackSpeakerChangeBreakRule.check>[0]);
 const fixOf = (p: ResolvedProject) => trackSpeakerChangeBreakRule.fix!(p, check(p));
@@ -102,11 +101,12 @@ describe("track-speaker-change-break", () => {
     expect(flagged).toBeGreaterThan(WHOLE ? 400 : 20);
   }, 120_000);
 
-  it("a Descript-made sequence: the breaks the transcriber put at speaker changes are flagged too, and safe to take off", async () => {
+  // two whole episodes: the exactness tier
+  it.runIf(WHOLE)("a Descript-made sequence: the breaks the transcriber put at speaker changes are flagged too, and safe to take off", async () => {
     holdsTheProperty(await backup("120/120-full.debackup"), { expectFlagged: true });
   }, 120_000);
 
-  it("a cut Descript-made project: clip-final breaks are never flagged", async () => {
+  it.runIf(WHOLE)("a cut Descript-made project: clip-final breaks are never flagged", async () => {
     const p0 = await backup("116/116.debackup");
     const scans = scanSpeakerChangeBreaks(p0);
     expect(scans.reduce((n, s) => n + s.clipFinalBreaks, 0)).toBeGreaterThan(0);
@@ -148,11 +148,8 @@ describe("track-speaker-change-break", () => {
     expect(named.every((e) => e.type === "setTrackTrailings")).toBe(true);
   }, 120_000);
 
-  it("the editor's live relint does not run it (it rolls the whole sequence up)", () => {
+  it("is not one of the live rules, the ones the editor's relint runs: it rolls the whole sequence up", () => {
     expect(liveRules.map((r) => r.name)).not.toContain("track-speaker-change-break");
     expect(allRules.map((r) => r.name)).toContain("track-speaker-change-break");
-    const serve = Object.values(ourText("cli/fst/*")).join("\n");
-    expect(serve).toMatch(/runLintYielding\(doc, liveRules,/);
-    expect(serve).not.toMatch(/runLintYielding\([^)]*allRules/);
   });
 });

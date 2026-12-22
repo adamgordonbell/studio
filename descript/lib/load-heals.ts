@@ -10,6 +10,7 @@
  * Running it again changes nothing.
  */
 import type { DescriptDocument } from "./types.js";
+import { ANCHOR_TRACK_NAMES } from "./component-order.js";
 import { PLAYING_SCENES, documentScenes, type SceneKind } from "./doc-scenes.js";
 import { plainOf } from "./plain.js";
 import { wordSliceIndex } from "./word-slice.js";
@@ -92,4 +93,45 @@ function clipSpans(doc: DescriptDocument): Map<string, { start: number; end: num
     }
   }
   return spans;
+}
+
+/** Convert any non-integer `tauAnchor.location` values to integer character
+ *  offsets. Descript asserts integer locations (chunk-5007/76768 →
+ *  ../143948 `j` comparator → `getTimeOffsetForTextOffset`). Pre-fix,
+ *  `reanchorPositions` wrote time fractions in 0..1 — this clamp recovers
+ *  those by treating the fractional value as a fraction of textLen.
+ *  Returns the number of components fixed. */
+function clampComponentLocations(doc: DescriptDocument): number {
+  let fixed = 0;
+  const comps = doc.compositions || [];
+  for (const comp of comps) {
+    const tl = comp.timeline;
+    if (!tl) continue;
+    const taus = tl.superTau?.taus || [];
+    const tauTextLen = new Map<string, number>();
+    for (const t of taus) tauTextLen.set(t.id, t.text?.string?.length ?? 0);
+
+    for (const trackName of ANCHOR_TRACK_NAMES) {
+      const track = (tl as unknown as Record<string, unknown>)[trackName];
+      if (!track || typeof track !== "object" || Array.isArray(track)) continue;
+      const components = (track as { components?: unknown[] }).components;
+      if (!Array.isArray(components)) continue;
+      for (const c of components) {
+        const anchor = (c as { tauAnchor?: { tauId: string; location: number } }).tauAnchor;
+        if (!anchor || typeof anchor.location !== "number") continue;
+        if (Number.isInteger(anchor.location)) continue;
+        const textLen = tauTextLen.get(anchor.tauId) ?? 0;
+        // Treat the legacy fractional value as a fraction of textLen.
+        anchor.location = Math.max(0, Math.min(textLen, Math.round(anchor.location * textLen)));
+        fixed++;
+      }
+    }
+  }
+  return fixed;
+}
+
+/** Every repair, in place. */
+export function healDocument(doc: DescriptDocument): void {
+  clampWordEnds(doc);
+  clampComponentLocations(doc);
 }

@@ -1,0 +1,208 @@
+/**
+ * alignment-source.ts — a sequence's `alignmentSource`: which clip of which track each stretch of
+ * its time comes from.
+ *
+ *   in      the tracks' clips and words, the sequence's words before and after, the stored entries
+ *   out     the entries to store: `{offset, duration, sceneId, tauId}`, in order, no gap between
+ *   owns    who owns a word, where one owner's stretch ends and the next begins
+ *   not     the document; compositions, transcripts or any text; when a rebuild is due
+ *
+ * The app reads the entries raw: one with an unknown or an empty id crashes the editor.
+ */
+import { outEnd, resolveAll, type Slot } from "../coordinate-clock.js";
+import type { AlignmentWord } from "../types.js";
+import type { TrackReads } from "./track-reads.js";
+
+export interface AlignmentSourceEntry {
+  offset: number;    // combined-media seconds, contiguous partition from 0
+  duration: number;
+  sceneId: string;   // owning SequenceScene id
+  tauId: string;     // owning audio tau id within that scene
+}
+
+/** The entries for `words`: the stored ones, rebuilt only around the words that changed. */
+export function alignmentSourceFor(
+  tracks: readonly TrackReads[],
+  stored: { entries: unknown[] | undefined; words: readonly AlignmentWord[] },
+  words: readonly AlignmentWord[],
+  mediaDuration: number = words.length ? words[words.length - 1].endTime : 0,
+): AlignmentSourceEntry[] {
+  return spliceEntries(tracks, stored.entries, stored.words, words, buildEntries(tracks, words, mediaDuration));
+}
+
+/** The span of a run of alignmentSource entries. */
+export const entriesSpan = (es: readonly AlignmentSourceEntry[]): [number, number] => [es[0].offset, es[es.length - 1].offset + es[es.length - 1].duration];
+
+/** `now` with the stretch `recorded` covers given back to the entries recorded there. */
+export function putBackEntries(now: readonly AlignmentSourceEntry[], recorded: readonly AlignmentSourceEntry[]): AlignmentSourceEntry[] {
+  const [r0, r1] = entriesSpan(recorded);
+  const out: AlignmentSourceEntry[] = [];
+  for (const e of now) {
+    const e1 = e.offset + e.duration;
+    if (e1 <= r0 || e.offset >= r1) { out.push(e); continue; }
+    if (e.offset < r0) out.push({ ...e, duration: r0 - e.offset });
+    if (e1 > r1) out.push({ ...e, offset: r1, duration: e1 - r1 });
+  }
+  out.push(...recorded.map((e) => ({ ...e })));
+  return out.sort((a, b) => a.offset - b.offset);
+}
+
+/**
+ * The alignmentSource to write: the stored entries, with only the runs around changed words
+ * taken from `fresh` (our builder over the new words). A word changed when it is new, gone, or
+ * now owned by another clip (a silence splits its clip, and the clip's later words move to the
+ * new piece). Each changed word's region runs from the start of the stored entry holding its
+ * start to the end of the one holding its end, so stored entries are kept or replaced whole and
+ * the partition stays contiguous. `fresh` is returned whole when the stored entries are not a
+ * valid partition naming this sequence's clips (the schema lint's case, or none stored).
+ */
+function spliceEntries(
+  tracks: readonly TrackReads[],
+  prev: unknown[] | undefined,
+  prevWords: readonly AlignmentWord[],
+  nextWords: readonly AlignmentWord[],
+  fresh: AlignmentSourceEntry[],
+): AlignmentSourceEntry[] {
+  if (!prev?.length || fresh.length === 0) return fresh;
+  // where each clip of the sequence plays now, in sequence time
+  const spans = new Map<string, [number, number]>();
+  for (const { sceneId, taus } of tracks) {
+    for (const slot of resolveAll(taus)) {
+      if (slot.kind === "audio") spans.set(`${sceneId}|${slot.tau.id}`, [slot.seg.outStart, outEnd(slot.seg)]);
+    }
+  }
+  const old = prev as AlignmentSourceEntry[];
+  let at = 0;
+  for (const e of old) {
+    if (typeof e?.offset !== "number" || typeof e.duration !== "number" || !e.sceneId || !e.tauId || Math.abs(e.offset - at) > 1e-6) return fresh;
+    at = e.offset + e.duration;
+  }
+  const entryAt = (t: number): number => {
+    let lo = 0, hi = old.length - 1;
+    while (lo < hi) {
+      const m = (lo + hi + 1) >> 1;
+      if (old[m].offset <= t) lo = m; else hi = m - 1;
+    }
+    return lo;
+  };
+  const wk = (w: AlignmentWord) => `${w.word}|${w.startTime}|${w.endTime}|${w.speaker?.speakerId ?? ""}`;
+  const prevKeys = new Set(prevWords.map(wk));
+  const nextKeys = new Set(nextWords.map(wk));
+  const replace = new Array<boolean>(old.length).fill(false);
+  const touch = (a: number, b: number) => { for (let i = entryAt(a); i <= entryAt(b); i++) replace[i] = true; };
+  // a word that came or went
+  for (const w of nextWords) if (!prevKeys.has(wk(w))) touch(w.startTime, w.endTime);
+  for (const w of prevWords) if (!nextKeys.has(wk(w))) touch(w.startTime, w.endTime);
+  // a word whose stored entry names a clip that no longer plays it (the silence split it off)
+  for (const w of nextWords) {
+    const m = (w.startTime + w.endTime) / 2;
+    const e = old[entryAt(m)];
+    const sp = spans.get(`${e.sceneId}|${e.tauId}`);
+    if (!sp || m < sp[0] - 1e-6 || m > sp[1] + 1e-6) touch(w.startTime, w.endTime);
+  }
+  // an entry naming a clip that is gone
+  old.forEach((e, i) => { if (!spans.has(`${e.sceneId}|${e.tauId}`)) replace[i] = true; });
+  if (!replace.some(Boolean)) return old;
+  const out: AlignmentSourceEntry[] = [];
+  for (let i = 0; i < old.length; ) {
+    if (!replace[i]) { out.push(old[i]); i++; continue; }
+    let j = i;
+    while (j + 1 < old.length && replace[j + 1]) j++;
+    // the last entry's region runs on to the end of the fresh partition
+    const lo = old[i].offset, hi = j === old.length - 1 ? Infinity : old[j].offset + old[j].duration;
+    for (const e of fresh) {
+      const a = Math.max(lo, e.offset), b = Math.min(hi, e.offset + e.duration);
+      if (b > a) out.push({ ...e, offset: a, duration: b - a });
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
+/**
+ * Build Descript-schema alignmentSource intervals from the persisted combined
+ * alignment words + per-track data. Mirrors Descript's own builder semantics
+ * (chunk 854634): group consecutive words into runs by owning (sceneId, tauId),
+ * place run boundaries at the midpoint between adjacent runs' words, first
+ * entry starts at 0 and the last extends to the media duration. Every emitted
+ * entry has defined ids — a word whose owner can't be resolved inherits the
+ * previous run (never emit empty sceneId/tauId; that is the crash shape).
+ */
+function buildEntries(
+  tracks: readonly TrackReads[],
+  words: readonly AlignmentWord[],
+  mediaDuration: number,
+): AlignmentSourceEntry[] {
+  // Per-track word lookup: "startTime:word" → track. Track-source time equals
+  // combined time in our layouts (scene taus tile combined time identically);
+  // where that assumption fails, the speakerId fallback below still routes.
+  const wordOwner = new Map<string, number>();
+  const trackBySpeaker = new Map<string, number>();
+  tracks.forEach(({ alignment }, ti) => {
+    for (const w of alignment) {
+      wordOwner.set(`${w.startTime}:${w.word}`, ti);
+      const sp = w.speaker?.speakerId;
+      if (sp && !trackBySpeaker.has(sp)) trackBySpeaker.set(sp, ti);
+    }
+  });
+
+  // Per-scene audio-tau tiling in combined time: [start, end, tauId].
+  // resolveAll owns the cumulative math (spacers advance time, speed divides,
+  // blocked/script taus are gaps).
+  const sceneTilings = tracks.map(({ taus }) =>
+    resolveAll(taus)
+      .filter((s): s is Extract<Slot, { kind: "audio" }> => s.kind === "audio")
+      .map((s) => ({ start: s.seg.outStart, end: outEnd(s.seg), tauId: s.tau.id })),
+  );
+  const tauAt = (ti: number, time: number): string | undefined => {
+    const spans = sceneTilings[ti];
+    let best: { d: number; tauId: string } | undefined;
+    for (const s of spans) {
+      if (s.start <= time && time < s.end) return s.tauId;
+      const d = time < s.start ? s.start - time : time - s.end;
+      if (!best || d < best.d) best = { d, tauId: s.tauId };
+    }
+    return best?.tauId; // nearest audio tau as fallback
+  };
+
+  // Runs of consecutive words with the same owner (sceneId, tauId).
+  interface Run { sceneId: string; tauId: string; firstStart: number; lastEnd: number }
+  const runs: Run[] = [];
+  for (const w of words) {
+    const ti =
+      wordOwner.get(`${w.startTime}:${w.word}`) ??
+      (w.speaker?.speakerId ? trackBySpeaker.get(w.speaker.speakerId) : undefined);
+    let sceneId: string | undefined;
+    let tauId: string | undefined;
+    if (ti !== undefined) {
+      sceneId = tracks[ti].sceneId;
+      tauId = tauAt(ti, (w.startTime + w.endTime) / 2);
+    }
+    if (!sceneId || !tauId) {
+      // Unresolvable word — inherit the previous run rather than emit empties.
+      if (runs.length === 0) continue;
+      runs[runs.length - 1].lastEnd = Math.max(runs[runs.length - 1].lastEnd, w.endTime);
+      continue;
+    }
+    const prev = runs[runs.length - 1];
+    if (prev && prev.sceneId === sceneId && prev.tauId === tauId) {
+      prev.lastEnd = Math.max(prev.lastEnd, w.endTime);
+    } else {
+      runs.push({ sceneId, tauId, firstStart: w.startTime, lastEnd: w.endTime });
+    }
+  }
+  if (runs.length === 0) return [];
+
+  // Boundaries at midpoints between adjacent runs, clamped monotonic.
+  const entries: AlignmentSourceEntry[] = [];
+  let boundary = 0;
+  for (let i = 0; i < runs.length; i++) {
+    const start = boundary;
+    const next = runs[i + 1];
+    let end = next ? (runs[i].lastEnd + next.firstStart) / 2 : mediaDuration;
+    if (end < start) end = start;
+    boundary = end;
+    if (end > start) entries.push({ offset: start, duration: end - start, sceneId: runs[i].sceneId, tauId: runs[i].tauId });
+  }
+  return entries;
+}

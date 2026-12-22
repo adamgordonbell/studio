@@ -11,7 +11,7 @@ import type { Edit } from "../lib/store/types.js";
 import type { FormattedWord, ResolvedProject } from "../lib/types.js";
 
 /** Where the partial rebuild's span around a silenced word starts at the latest: the word's
- *  start less the splice pad (`SPLICE_PAD`, lib/store/sequence-alignment.ts); it only grows. */
+ *  start less the splice pad (`SPLICE_PAD`, lib/store/partial-rebuild.ts); it only grows. */
 export const rebuildSpanStart = (x: { startTime: number }) => x.startTime - 0.5;
 
 export const fullRebuild = (p: ResolvedProject): ResolvedProject =>

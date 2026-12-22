@@ -57,7 +57,7 @@ import { issuesOf, runLint } from "./lint/index.js";
 import { tauCrosstalkRule, turnDirection, type Turn, type TurnSub } from "./lint/rules/tau-crosstalk.js";
 import { computeSpreadEdits, findSpreadSpacers } from "./spread-edits.js";
 import { applyEdits } from "./store/apply-edits.js";
-import { partialRebuildBase } from "./store/sequence-alignment.js";
+import { partialRebuildBase } from "./store/partial-rebuild.js";
 import type { Edit } from "./store/types.js";
 import { newActionId, type ResolvedEntry } from "./fst/resolved.js";
 import { formatTimeTenths } from "./utils.js";

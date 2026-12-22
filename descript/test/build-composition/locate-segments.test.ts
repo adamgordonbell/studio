@@ -21,7 +21,7 @@ vi.mock("../../lib/embed-utils.js", async (importActual) => ({
 }));
 
 import { locateSegments } from "../../lib/build/build-composition.js";
-import { routeAlignment } from "../../lib/build/route-words.js";
+import { routeWords } from "../../lib/build/route-words.js";
 import { type BuildReportEntry } from "../../lib/build/line-outcome.js";
 import { buildSegments } from "../../lib/build/draft-model.js";
 import type { FindPassages } from "../../lib/build/match-cascade.js";
@@ -418,7 +418,8 @@ describe("locateSegments: two draft speakers on one voice, in two recordings", (
 
     const placed = located.outcomes.get(segments[2]);
     expect([routeOf(placed)?.mediaRefId, matchOf(placed)?.startTime]).toEqual(["seq-2", 50]); // was seq-1's time, 20, on seq-2
-    expect(findTakes(LINE, routeAlignment(route)).map((t) => t.start)).toEqual([50]);
+    const words = routeWords(located.speakerMapping.values());
+    expect(findTakes(LINE, words.of(route), words.occupied(route)).map((t) => t.start)).toEqual([50]);
   });
 });
 

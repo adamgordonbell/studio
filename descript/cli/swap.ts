@@ -32,7 +32,7 @@ import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { routeAlignment } from "../lib/build/route-words.js";
+import { routeWords } from "../lib/build/route-words.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
 import { draftLines, findDraftLine, lineSegments, findTakes, formatAnchor } from "../lib/build/draft-lines.js";
@@ -115,7 +115,8 @@ async function main(): Promise<void> {
   const route = located.speakerMapping.get(speakerKey(lineSegs[0]));
   const chosen = matchOf(located.outcomes.get(lineSegs[0]));
   if (route) {
-    const takes = findTakes(matchText(lineSegs[0]), routeAlignment(route, oneSpeaker));
+    const words = routeWords(located.speakerMapping.values(), oneSpeaker);
+    const takes = findTakes(matchText(lineSegs[0]), words.of(route), words.occupied(route));
     console.log(`   takes of the first piece (pin one with \`descript pin <draft> ${line.first} take<N>\`):`);
     takes.forEach((t, i) => {
       const here = chosen && chosen.startTime < t.end && chosen.endTime > t.start;

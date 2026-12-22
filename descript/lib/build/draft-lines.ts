@@ -12,11 +12,11 @@
  * Pure except `lineTakes`, which reads the project's speaker routing (no network with --speakers).
  */
 
-import { routeAlignment } from "./route-words.js";
+import { routeWords } from "./route-words.js";
 import { getActiveWindows, filterAlignmentByWindows } from "./active-windows.js";
 import { discoverSpeakerMapping } from "./speaker-route.js";
 import { ANCHOR_RE, parseAnchorTime } from "./draft-model.js";
-import { passageToTimestamps, NEXT_LINE_FUZZY_THRESHOLD } from "./match-quote.js";
+import { passageToTimestamps, NEXT_LINE_FUZZY_THRESHOLD, type GapOccupancy } from "./match-quote.js";
 import { speakerKey, type ScriptSegment } from "../script.js";
 import { draftModel, matchText } from "./draft-model.js";
 import { asSpeakerAlignment, type AlignmentWord, type ResolvedProject } from "../types.js";
@@ -108,15 +108,16 @@ export interface Take {
  * Every take of `text` in `alignment` (one speaker's words, source clock), in time order: the
  * matcher's own passage search (`passageToTimestamps`: exact substring, else Smith-Waterman), kept
  * at the Tier 0 / time-anchor threshold (0.95), then searched again either side of each hit until
- * no more clear it. Takes never overlap. A broken-off retake that doesn't reach 0.95 isn't a take.
+ * no more clear it. A long pause inside a take is judged as the build judges it, by `gapOccupied`
+ * (`RouteWords.occupied`: does anyone talk in it?). Takes never overlap. A broken-off retake that doesn't reach 0.95 isn't a take.
  */
-export function findTakes(text: string, alignment: AlignmentWord[], threshold = NEXT_LINE_FUZZY_THRESHOLD): Take[] {
+export function findTakes(text: string, alignment: AlignmentWord[], gapOccupied: GapOccupancy): Take[] {
   const out: Take[] = [];
   const nWords = text.split(/\s+/).filter(Boolean).length;
   const search = (words: AlignmentWord[], depth: number): void => {
     if (words.length === 0 || depth > 64) return;
-    const r = passageToTimestamps(text, asSpeakerAlignment(words));
-    if (!r || r.confidence < threshold) return;
+    const r = passageToTimestamps(text, asSpeakerAlignment(words), undefined, gapOccupied);
+    if (!r || r.confidence < NEXT_LINE_FUZZY_THRESHOLD) return;
     out.push({ start: r.startTime, end: r.endTime, confidence: r.confidence });
     const before = words.filter((w) => w.endTime <= r.startTime + 1e-3);
     const after = words.filter((w) => w.startTime >= r.endTime - 1e-3);
@@ -150,5 +151,6 @@ export async function lineTakes(
   if (!route) throw new Error(`no recording mapped for speaker "${speaker}" — pass --speakers like the build`);
   const windows = getActiveWindows(route.mediaRefId, project.compositions);
   const routed = windows ? { ...route, alignment: filterAlignmentByWindows(route.alignment, windows) } : route;
-  return { speaker, takes: findTakes(matchText(segs[0]), routeAlignment(routed, oneSpeaker)) };
+  const words = routeWords([routed], oneSpeaker);
+  return { speaker, takes: findTakes(matchText(segs[0]), words.of(routed), words.occupied(routed)) };
 }

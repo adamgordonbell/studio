@@ -183,6 +183,24 @@ test.describe("FST write path — API only", () => {
     expect(await head()).toBe(before);
   });
 
+  // The reload waits for the first edit's save; the second edit comes in during that wait
+  // (lib/fst/write-chain.ts, test/write-chain.test.ts).
+  test("an edit made while a reload waits is still in the document afterwards", async ({ request }) => {
+    const hash = async () => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;
+    const mute = (s0: number) => request.post("/edit/redact", { data: { comp: COMP, speaker: "adam", s0, s1: s0 + 0.5, coord: "sequence" } });
+    await request.post("/test/inject", { data: { persistDelayMs: 1500 } });
+    await mute(5665);
+    await request.get("/edit-state", { timeout: SETTLE });
+    const reload = request.post("/reload", { timeout: SETTLE });
+    await new Promise((r) => setTimeout(r, 300));
+    await mute(5668);
+    expect((await reload).ok()).toBeTruthy();
+    expect((await (await request.get("/edit-state?settled=1", { timeout: SETTLE })).json()).last).toMatchObject({ ok: true, did: true });
+    const shown = await hash();
+    await request.post("/reload", { timeout: SETTLE });
+    expect(await hash(), "what the page shows is what was saved").toBe(shown);
+  });
+
   // A row about the sequence (seq-solo-word-dropped, track-sync, alignment-suspect-gap) is placed at
   // its composition time, and its message has to say that time, not the rule's sequence time
   // ("95:17" beside 0:37). A row outside the composition has only the sequence's, and says so.

@@ -72,6 +72,7 @@ import type { BundleName } from "../scripts/build-client.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
+import { swapDocument, WriteChain } from "../lib/fst/write-chain.js";
 import { recordOfWrite, reversingRow, spreadRecordOf } from "../lib/fst/recorded-row.js";
 import { sourceModel, type TrackSource } from "../lib/fst/source-model.js";
 import { BadBody, failureReply, methodRefusal } from "../lib/fst/refusal.js";
@@ -1667,7 +1668,8 @@ async function main(): Promise<void> {
   //   appliedFront — the latest write is visible in memory (UI refreshes here)
   //   writeChain   — its relint + resolved-diff finished (next write waits here)
   //   persistChain — it is durable in Descript (/edit-state?settled=1 waits here)
-  let writeChain: Promise<unknown> = Promise.resolve();
+  // Replacing the document (/load, /reload, /test/reset) takes a place on writeChain too.
+  const writeChain = new WriteChain();
   let appliedFront: Promise<unknown> = Promise.resolve();
   let persistChain: Promise<unknown> = Promise.resolve();
   // Writes accepted but not yet fully answered — held from the moment the route is entered
@@ -2075,10 +2077,10 @@ async function main(): Promise<void> {
             sendError(400, { error: "load needs ?project=<id>" });
             return;
           }
-          await writeChain.catch(() => {});
-          await persistChain.catch(() => {}); // drain pending saves before switching heads
-          cur = await loadProject(id, readLast().comps?.[id]); // resume this project's last-viewed comp
-          await gateOnLoad(cur);
+          await swapDocument(writeChain, () => persistChain, async () => {
+            cur = await loadProject(id, readLast().comps?.[id]); // resume this project's last-viewed comp
+            await gateOnLoad(cur);
+          });
           headDivergenceReported = false; // fresh head — a LATER divergence must alarm again
           rememberLast({ projectId: cur.projectId, comps: { [cur.projectId]: cname(cur.defaultComp) } });
           const found = projectList.find((p) => p.id === id);
@@ -2117,11 +2119,10 @@ async function main(): Promise<void> {
         } else if (url.pathname === "/reload") {
           // Re-fetch the (edited) doc for the current project and re-run lint, but carry
           // the decoded audio energy over — the edit changed, the source audio didn't.
-          await writeChain.catch(() => {}); // don't race an in-flight edit's reload
-          await persistChain.catch(() => {}); // ...or refetch a backend the persists haven't reached yet
-          const prev = cur;
-          cur = await loadProject(prev.projectId, prev.twins ? prev.scopeComp : undefined); // over twins, stay in the open one
-          await gateOnLoad(cur);
+          await swapDocument(writeChain, () => persistChain, async () => {
+            cur = await loadProject(cur.projectId, cur.twins ? cur.scopeComp : undefined); // over twins, stay in the open one
+            await gateOnLoad(cur);
+          });
           headDivergenceReported = false; // re-fetched the live head — re-arm the poll
           // Energy is NOT carried over: a sequence ref's energy is laid on the sequence clock,
           // which an external writer's spread moves. The per-file RMS is disk-cached, so the
@@ -2174,18 +2175,17 @@ async function main(): Promise<void> {
           // Reset: drain, then back to the fixture as saved with empty state — a fresh server
           // without the restart. Audio energy carries over (the source audio never changes).
           const t0 = Date.now();
-          await writeChain.catch(() => {});
-          await persistChain.catch(() => {});
-          local.reset();
-          const dir = process.env.FST_STATE_DIR;
-          if (dir) for (const e of fs.readdirSync(dir)) fs.rmSync(path.join(dir, e), { recursive: true, force: true });
-          undoStacks.clear();
-          pendingActionIds.clear();
-          lastWrite = null;
-          headDivergenceReported = false;
-          const prev = cur;
-          cur = await loadProject(prev.projectId, compArgs[0]);
-          await ensureLint(cur); // energy rebuilt for the reloaded doc (sequence clock may have moved)
+          await swapDocument(writeChain, () => persistChain, async () => {
+            local.reset();
+            const dir = process.env.FST_STATE_DIR;
+            if (dir) for (const e of fs.readdirSync(dir)) fs.rmSync(path.join(dir, e), { recursive: true, force: true });
+            undoStacks.clear();
+            pendingActionIds.clear();
+            lastWrite = null;
+            headDivergenceReported = false;
+            cur = await loadProject(cur.projectId, compArgs[0]);
+            await ensureLint(cur); // energy rebuilt for the reloaded doc (sequence clock may have moved)
+          });
           sendJson("/test/reset", { ok: true, seq: cur.seq, ms: Date.now() - t0 });
           sseBroadcast("head-moved", { seq: cur.seq, hash: headHash(cur), source: "tab" });
           sseBroadcast("reload", {});
@@ -2632,7 +2632,7 @@ async function main(): Promise<void> {
           // awaits the relint tail AND the persist chain — the durable barrier (the
           // client's late save-failure watcher, test drains, /reload).
           if (query("/edit-state", "settled")) {
-            await writeChain.catch(() => {});
+            await writeChain.tail;
             await persistChain.catch(() => {});
           } else {
             await appliedFront.catch(() => {});
@@ -2756,9 +2756,8 @@ async function main(): Promise<void> {
               sendError(409, { error: "head moved", seq: cur.seq, hash: headHash(cur), baseSeq });
               return;
             }
-            const prior = writeChain;
-            let release!: () => void;
-            writeChain = new Promise<void>((r) => (release = r));
+            const turn = writeChain.enter();
+            const openedOn = cur; // the document this write was made on: a swap ahead of it in the line replaces it
             let releaseApplied!: () => void;
             appliedFront = new Promise<void>((r) => (releaseApplied = r));
             // Non-optimistic (Chunk 1) writes respond NOW (fire-and-forget); optimistic writes
@@ -2795,7 +2794,7 @@ async function main(): Promise<void> {
               let tStart = 0;
               let tApplied = 0;
               try {
-                await prior.catch(() => {});
+                await turn.ready;
                 tStart = Date.now();
                 did = true;
                 // A read for another comp may have re-scoped while this write queued: back to its own.
@@ -2813,6 +2812,8 @@ async function main(): Promise<void> {
                 if (optimistic && baseSeq !== cur.seq) {
                   casRejected = true;
                   did = false;
+                } else if (cur !== openedOn && (cur.projectId !== openedOn.projectId || headHash(cur) !== headHash(openedOn))) {
+                  throw new Error("the project was loaded again before this edit's turn, and it is not the document the edit was made on: check it and make the edit again");
                 } else preProject = cur.project; // pre-edit state the applied batch was built against
                 if (!casRejected) switch (request.kind) {
                   case "undo":
@@ -3141,7 +3142,7 @@ async function main(): Promise<void> {
                 console.log(
                   `   ⏱ ${op}: wait ${tStart - tQueued}ms · apply ${tApplied - tStart}ms · tail ${Date.now() - tApplied}ms (record+relint; see the lint line above)`,
                 );
-                release();
+                turn.leave();
               }
             })();
           } catch (err) {
@@ -3194,10 +3195,10 @@ async function main(): Promise<void> {
    *  CHANGED while we awaited means more work arrived and the sample is stale. */
   async function waitQuiescent(): Promise<void> {
     for (;;) {
-      const w = writeChain;
+      const w = writeChain.tail;
       const p = persistChain;
       await Promise.allSettled([w, p]);
-      if (writeChain === w && persistChain === p && inflightWrites === 0) return;
+      if (writeChain.tail === w && persistChain === p && inflightWrites === 0) return;
       if (inflightWrites > 0) await new Promise((r) => setTimeout(r, 50)); // a write is mid-parse; don't spin
     }
   }

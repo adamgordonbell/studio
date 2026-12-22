@@ -13,7 +13,9 @@
  * Options:
  *   --dry-run                 Show what would change without applying
  *   --no-sync                 After a live edit, do not run `descript sync` on the episode that names this project
- *   --composition <name>      Target composition (required for silence)
+ *   --composition <name>      Target composition. The ops that work in one composition (silence, remove-fillers,
+ *                             silence-fillers, resolve-slivers, merge-contiguous, redact-bleeds, apply-strikes)
+ *                             need it where the project has several; its only one is used, and named, without it
  *   --sequence <name>         Target sequence (for source operations). Where the project has two
  *                             sequences over the same recordings (descript add-sequence), every op
  *                             acts on one: this one, else the one --composition plays; neither
@@ -213,8 +215,8 @@ export interface Operation<S extends OperationStats> {
   hasChanges: (stats: S) => boolean;
   printStats: (stats: S) => void;
   nameSuffix: string;
-  /** The op works in one composition (the others work on the sequence, or on every composition):
-   *  with several in the project it has to be named. */
+  /** The op works in one composition (the others work on the sequence and its tracks, which every
+   *  composition shares): with several in the project it has to be named (`compositionForOps`). */
   oneComposition?: true;
   /** The op labels the project first (`ensureLabels`, cli/ensure-labels.ts), with the imprint
    *  pass or without: it needs the labels' Python environment whenever a track's labeling is not
@@ -256,6 +258,17 @@ interface OperationMap {
 /** Look up an operation by name, returning a type-erased handle safe for dynamic dispatch. */
 export function getOperation(name: OperationName): Operation<OperationStats> {
   return OPERATIONS[name] as Operation<OperationStats>;
+}
+
+/** The composition a run of ops works in, by its own name: the one typed, else, when an op works in
+ *  one composition, the project's only one. None where there are several lists them and exits 2.
+ *  Undefined when none is typed and no op needs one. */
+export function compositionForOps(comps: ResolvedProject["compositions"], ops: OperationName[], typed: string | undefined, projectName: string): string | undefined {
+  const needed = ops.some((o) => getOperation(o).oneComposition);
+  if (!typed && !needed) return undefined;
+  const name = cname(compositionOrExit(comps, typed, projectName));
+  if (needed) console.log(`   Composition: "${name}"`);
+  return name;
 }
 
 // ─── --only <source> scoping (lib/edit-scope.ts) ───────────────────────────────
@@ -470,6 +483,7 @@ export const OPERATIONS: OperationMap = {
     },
   },
   "redact-bleeds": {
+    oneComposition: true,
     description: "Silence the other speaker's word or noise sliced at a clean cut, where no spread fits (tau-cut-sound mute rows)",
     run: async (project, options) => {
       const { project: updated, stats, edits } = await computeRedactBleedEdits(project, {
@@ -701,6 +715,7 @@ export const OPERATIONS: OperationMap = {
     },
   },
   "merge-contiguous": {
+    oneComposition: true,
     description: "Collapse clips that were dragged flush — one clip stored as two (lossless)",
     run: async (project, options) => {
       const { edits, stats } = computeMergeContiguousEdits(project, {
@@ -889,8 +904,8 @@ async function main(): Promise<void> {
   // the composition typed, by its own name from here on: the ops, the action log and the notes all go by it
   // (after create-composition, the one it makes: below)
   const creates = sortedOps.includes("create-composition");
-  const mustName = !creates && loadedProject.compositions.length > 1 && sortedOps.some((o) => getOperation(o).oneComposition);
-  if (namedOptions.compositionName || mustName) namedOptions.compositionName = cname(compositionOrExit(loadedProject.compositions, namedOptions.compositionName, projectInfo.name));
+  const compName = compositionForOps(loadedProject.compositions, creates ? [] : sortedOps, namedOptions.compositionName, projectInfo.name);
+  if (compName) namedOptions.compositionName = compName;
   const scope = resolveSequenceScope(loadedProject, { sequence: namedOptions.sequence, composition: namedOptions.compositionName });
   let project = scopedProject(loadedProject, scope);
   if (scope) console.log(`   Sequence: ${describeScope(loadedProject, scope)} (sequences over the same recordings left out)`);

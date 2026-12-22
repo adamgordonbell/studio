@@ -7,7 +7,7 @@
  *   descript fix-run <project | episode> --ops a,b --apply            # save each kept op as its own commit
  *     [--allow-unproven a,b]   run ops whose undo is not proven exact (it says so)
  *     [--composition <name>]   passed to the ops that take one; needed when one of them works in a single
- *                              composition (silence-fillers) and the project has several
+ *                              composition (silence, merge-contiguous, redact-bleeds, …) and the project has several
  *     [--sequence <name>]      where two sequences play the same recordings: the one every op acts on
  *                              (else the one --composition plays; neither refuses — lib/sequence-scope.ts)
  *     [--no-sync]              with --apply: leave the episode's files for `descript sync`
@@ -44,10 +44,9 @@
  */
 
 import { commandFlags, GATE_FLAGS } from "./flags.js";
-import { compositionOrExit, resolveProjectId } from "./shared.js";
+import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { cname } from "../lib/pick-comp.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import { allRules, isDocOnly, runLint } from "../lib/lint/index.js";
@@ -60,7 +59,7 @@ import { REGRESSION_RULES } from "../lib/fst/fix-ops.js";
 import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
-import { getOperation, loadEditDefaults, type OperationName } from "./edit-project.js";
+import { compositionForOps, getOperation, loadEditDefaults, type OperationName } from "./edit-project.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { episodeFiles, gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { labelsNeedPython, labelsPythonPresent } from "./ensure-labels.js";
@@ -130,8 +129,7 @@ async function main() {
   const { project: whole, projectInfo } = await store.load(projectId, { share: true });
   console.log(`Project: "${projectInfo.name}"${dataToml ? `\nEpisode: ${dataToml}` : "\n(no episode names this project: lint counts only)"}`);
   // by its own name from here on: the ops and the action log go by it
-  const mustName = whole.compositions.length > 1 && order.some((o) => getOperation(o.name as OperationName).oneComposition);
-  if (options.composition || mustName) options.composition = cname(compositionOrExit(whole.compositions, options.composition, projectInfo.name));
+  options.composition = compositionForOps(whole.compositions, order.map((o) => o.name as OperationName), options.composition, projectInfo.name);
   // Sequence twins (lib/sequence-twins.ts): every op acts within one sequence, as `descript edit` does.
   let scope;
   try {

@@ -11,6 +11,8 @@ just descript fix-run <project|episode> --ops remove-fillers,silence            
 just descript fix-run <project|episode> --ops remove-fillers,silence --apply    # one commit per kept op
 ```
 
+An op that works in one composition (`oneComposition` in `cli/edit-project.ts`: both of these, `merge-contiguous`, `redact-bleeds` and others) needs `--composition <name>` where the project has several. Without it `fix-run` and `edit` list them and exit 2.
+
 For each op, in the table's order whatever order they are given in (`lib/fst/fix-run.ts`):
 
 1. Apply it in memory and record its rows as one run.

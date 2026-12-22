@@ -50,7 +50,7 @@ afterEach(() => {
 
 const COMMANDS: [string, string, string[]][] = [
   ["edit", "edit-project.ts", ["create-composition", "p", "--name", "whole", "--dry-run"]],
-  ["lint --fix", "lint-project.ts", ["p", "--fix", "--dry-run"]],
+  ["lint --fix", "lint-project.ts", ["p", "--comp", COMP, "--fix", "--dry-run"]],
   ["markers --from", "markers.ts", ["p", "--comp", COMP.toUpperCase(), "--from", fileURLToPath(new URL("./fixtures/one-heading.md", import.meta.url)), "--dry-run"]],
   ["set-video", "set-video.ts", ["p", "--dry-run"]],
 ];
@@ -109,13 +109,40 @@ async function twoCompositions() {
   store.load.mockClear();
   const project = applyEdits(resolveProject({ ...doc, compositions: doc.compositions.filter((c) => c.name === COMP) }), [{ type: "copyComposition", sourceCompositionName: COMP, newName: "Other cut" }]);
   store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
+  fetched.mockResolvedValue({ doc: structuredClone(project.doc), project: { name: "fixture" } });
+}
+
+type Project = ReturnType<typeof freshProject>;
+const clips = (p: Project, name: string) => p.compositions.find((c) => c.composition.name === name)!.taus;
+
+/** The loaded project, only the compositions `names` in it, each with its longest clip stored as two. */
+async function splitClips(...names: string[]): Promise<Project> {
+  await twoCompositions();
+  let { project } = (await store.load()) as { project: Project };
+  store.load.mockClear();
+  project = resolveProject({ ...project.doc, compositions: project.doc.compositions.filter((c) => names.includes(c.name ?? "")) });
+  for (const name of names) {
+    const tau = [...clips(project, name)].filter((t) => t.audioSegment?.mediaRefId).sort((a, b) => b.audioSegment!.duration - a.audioSegment!.duration)[0];
+    const { mediaRefId, offset, duration, gain, speed } = tau.audioSegment!;
+    const words = project.sequenceWordsById.get(mediaRefId!)!.filter((w) => w.startTime > offset && w.startTime < offset + duration);
+    const at = words[words.length >> 1].startTime;
+    const piece = (from: number, to: number) => ({ mediaRefId: mediaRefId!, offset: from, duration: to - from, gain, speed, suppressAutoMerge: true });
+    project = applyEdits(project, [{ type: "replaceTau", tauId: tau.id, newTaus: [piece(offset, at), piece(at, offset + duration)] }]);
+  }
+  store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
+  fetched.mockResolvedValue({ doc: structuredClone(project.doc), project: { name: "fixture" } });
+  store.gate.mockReturnValue([]);
+  return project;
 }
 const heading = fileURLToPath(new URL("./fixtures/one-heading.md", import.meta.url));
 
 it.each<[string, string, string[]]>([
   ["markers --from", "markers.ts", ["p", "--from", heading]],
   ["markers --set-from", "markers.ts", ["p", "--set-from", heading]],
-  ...["silence", "remove-fillers", "silence-fillers", "resolve-slivers"].map((op): [string, string, string[]] => [`edit ${op}`, "edit-project.ts", [op, "p"]]),
+  ...["silence", "remove-fillers", "silence-fillers", "resolve-slivers", "merge-contiguous", "redact-bleeds"].map((op): [string, string, string[]] => [`edit ${op}`, "edit-project.ts", [op, "p"]]),
+  ["fix-run merge-contiguous", "fix-run.ts", ["p", "--ops", "merge-contiguous", "--allow-unproven", "merge-contiguous"]],
+  ["lint --fix", "lint-project.ts", ["p", "--fix"]],
+  ["lint --fix of a composition's rule beside a document's", "lint-project.ts", ["p", "--fix", "--rule", "tau-contiguous-split,doc-duplicate-effect-id"]],
   ["patch-word", "patch-word.ts", ["p", "--at", "1", "--donor", "1-2", "--apply"]],
 ])("%s with no composition named and two to choose from: lists them, exit 2", async (_, file, args) => {
   await twoCompositions();
@@ -139,4 +166,47 @@ it.each(["--comp", "--composition"])("lint %s X --fix leaves the other compositi
   store.gate.mockReturnValue([]);
   await run("lint-project.ts", ["p", flag, "other cut", "--fix", "--dry-run"]);
   expect(out()).toContain(`Composition: "Other cut" (${doc.compositions.length - 1} other(s) not linted)`);
+}, 90_000);
+
+const MERGES: [string, string, string[]][] = [
+  ["edit merge-contiguous", "edit-project.ts", ["merge-contiguous", "p", "--dry-run"]],
+  ["lint --fix", "lint-project.ts", ["p", "--fix", "--rule", "tau-contiguous-split", "--dry-run"]],
+];
+
+it.each(MERGES)("%s --comp X changes X and no other composition", async (_, file, args) => {
+  const before = await splitClips(COMP, "Other cut");
+  await run(file, [...args, "--comp", "other cut"]);
+  const after = store.gate.mock.calls[0][1] as Project; // what a save would write
+  expect(clips(after, "Other cut")).toHaveLength(clips(before, "Other cut").length - 1);
+  expect(after.doc.compositions.find((c) => c.name === COMP)).toEqual(before.doc.compositions.find((c) => c.name === COMP));
+}, 90_000);
+
+it.each(MERGES)("%s with one composition uses it and says which", async (_, file, args) => {
+  const before = await splitClips(COMP);
+  await run(file, args);
+  expect(out()).toContain(`Composition: "${COMP}"`);
+  expect(clips(store.gate.mock.calls[0][1] as Project, COMP)).toHaveLength(clips(before, COMP).length - 1);
+}, 90_000);
+
+it("plain lint still reports on every composition", async () => {
+  await splitClips(COMP, "Other cut");
+  process.argv = ["node", "lint-project.ts", "p", "--rule", "tau-contiguous-split"];
+  await import("../cli/lint-project.js");
+  await vi.waitFor(() => expect(out()).toContain("Run with --fix"), { timeout: 60_000 });
+  expect(out()).toContain("[tau-contiguous-split] 2 issue(s)");
+  expect(exits).toEqual([]);
+}, 90_000);
+
+it("lint --fix --rule of a document's own repair takes the whole project: the twins sit in two compositions", async () => {
+  await twoCompositions();
+  const { project } = (await store.load()) as { project: Project };
+  const effect = { id: "twin", type: "com.superpowered.limiter", keyframes: [], isDisabled: false };
+  const doc = structuredClone(project.doc);
+  for (const c of doc.compositions) c.timeline.superTau.taus.find((t) => t.audioSegment)!.audioSegment!.effects = [structuredClone(effect)] as never;
+  store.load.mockResolvedValue({ project: resolveProject(structuredClone(doc)), projectInfo: { name: "fixture" } });
+  fetched.mockResolvedValue({ doc, project: { name: "fixture" } });
+  store.gate.mockReturnValue([]);
+  await run("lint-project.ts", ["p", "--fix", "--rule", "doc-duplicate-effect-id", "--dry-run"]);
+  expect(out()).toContain("Re-check of the repaired document (doc-only rules): 0 issue(s)");
+  expect(exits).toEqual([]);
 }, 90_000);

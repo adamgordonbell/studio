@@ -62,7 +62,7 @@ export const COMMANDS: Command[] = [
   { name: "pull-sources", group: "Backup & restore", file: "cli/pull-sources.ts", summary: "Download a backup's audio sources for a test fixture" },
   { name: "pull-asset", group: "Backup & restore", file: "scripts/pull-asset.ts", summary: "Download a single media asset by GUID" },
   { name: "validate", group: "Backup & restore", file: "cli/validate-project.ts", summary: "Validate a project (live id or .debackup)" },
-  { name: "lint", group: "Backup & restore", file: "cli/lint-project.ts", summary: "Check a project for known issues; --fix to repair" },
+  { name: "lint", group: "Backup & restore", file: "cli/lint-project.ts", summary: "Check a project for known issues; --fix to repair (in one composition: --comp)" },
   { name: "check", group: "Backup & restore", file: "cli/check-episode.ts", summary: "Do an episode's transcript and drafts still match its project? Reads the [descript] table of the episode's data.toml; read-only on Descript" },
   { name: "sync", group: "Transcript round-trip", file: "cli/sync-episode.ts", summary: "After a sequence edit (a spread): patch the episode's transcript and drafts where the sequence's text changed. Reads the [descript] table of data.toml; read-only on Descript" },
   { name: "pull", group: "Transcript round-trip", file: "cli/pull-draft.ts", summary: "The reverse of build: patch a draft to say what its composition now plays, after the composition was edited. Read-only on Descript" },

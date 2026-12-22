@@ -14,7 +14,8 @@ just descript info <project>                                # orient: media, tra
 just descript build <project> --draft <path> [--scene <camera>]   # composition from a draft (live edit)
 just descript pin <draft.md> <line-no|fragment> <time|take<N>|--clear> [--project <p> --speakers …]   # set one line's {@t} take anchor (--takes lists them); edits only the draft
 just descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers … [--apply]   # re-match one line, replace just its clips in an existing comp; DRY RUN + gate
-just descript edit <op> <project> [...]                     # live ops: silence, remove-continuers, remove-fillers, redact-bleeds, apply-strikes (apply-effects = legacy)
+just descript edit <op> <project> [...]                     # live ops: silence, remove-continuers, remove-fillers, redact-bleeds, apply-strikes (apply-effects = legacy); an op on a composition needs --comp <name> where there are several
+just descript lint <project> [--comp <name>] [--fix]        # report on the whole project, or one composition; --fix needs --comp where there are several (but for a --rule that repairs the document or the sequence)
 just descript edit-comp <project> --comp <name> <edits.json> [--apply]       # clip edits by index (trim/remove/merge/cut/set); DRY RUN + save gate by default; --list shows the indexes
 just descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word w] [--apply]   # mute one word (picture keeps playing) + donor take on its own audio layer; DRY RUN + gate
 just descript add-narration <project> --comp <name> [--voice <name|id>] [--limit N] [--dry-run]   # voice text-only narration with Descript's AI speaker (server-side overdub jobs → native, regenerable clips); reuses earlier generations of the same text

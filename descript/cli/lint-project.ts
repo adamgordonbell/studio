@@ -4,9 +4,9 @@
  *
  * Usage:
  *   descript lint <project-id-or-url>            # check + report
- *   descript lint <project-id-or-url> --fix      # apply auto-fixable rules (an opt-in rule's fix
+ *   descript lint <project-id-or-url> --comp <name> --fix   # apply auto-fixable rules (an opt-in rule's fix
  *                                                #   only with --rule <it>: track-speaker-change-break)
- *   descript lint <project-id-or-url> --fix --dry-run   # plan the fix: print the edits and
+ *   descript lint <project-id-or-url> --comp <name> --fix --dry-run   # plan the fix: print the edits and
  *                                                       # the re-check of the repaired doc, save nothing
  *   descript lint <project-id-or-url> --rule <name>[,<name>…]  # run only these rules (the save gate
  *                                                   checks the whole doc, so co-occurring errors are fixed together)
@@ -21,6 +21,13 @@
  * findings are noise you can neither act on nor clear. Sequence and track rules still
  * run: the filter drops other compositions, not the rest of the document. `--fix` is
  * scoped for free, since the fix phase only ever acts on issues the check produced.
+ *
+ * `--fix` works in one composition: with several in the project and none named it lists them and
+ * exits 2; the only one is used without being named. The exception is a run whose every --rule
+ * repairs what no one composition owns (PROJECT_FIXES below: ids doubled across the document, the
+ * sequence's stored text, the tracks), which takes the whole project. The save gate checks the
+ * whole document: while another composition holds an error of a save-gate rule, the fix of this
+ * one is refused, and --force saves past it.
  *
  * An unknown name is an ERROR listing the real ones. It used to be accepted and then
  * silently ignored, which reports a full-project lint under a flag that says otherwise.
@@ -45,10 +52,15 @@ import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type Tr
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
 import { allRules, runLint, planFixRuns, anyRuleReads, isDocOnly } from "../lib/lint/index.js";
+import type { RuleName } from "../lib/lint/rule-names.js";
 import type { Edit } from "../lib/store/types.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { stampRun } from "../lib/fst/run-check.js";
 import { fixOp, rewritesStoredText, type FixOp } from "../lib/fst/fix-ops.js";
+
+/** Rules whose fix is not a composition's: an id doubled across the document (the twins usually sit
+ *  in two compositions, so one alone shows nothing), or the sequence's stored text and the tracks. */
+const PROJECT_FIXES = new Set<RuleName>(["doc-duplicate-effect-id", "doc-duplicate-card-layer-id", "seq-alignment-source-schema", "seq-stored-vs-rebuilt", "tau-text-drift", "track-speaker-change-break"]);
 
 const NO_REWRITE = { rebuild: "none" } as FixOp;
 import { dataTomlOfProject } from "./open-episode.js";
@@ -67,6 +79,7 @@ async function main(): Promise<void> {
 
   if (positional.length === 0) {
     console.error("Usage: descript lint <project-id-or-url> [--fix [--dry-run]] [--rule <name>[,<name>…]] [--composition <name>] [--sources <files|dirs>]");
+    console.error("--fix works in one composition: name it with --composition where the project has several.");
     console.error("\nAvailable rules:");
     for (const r of allRules) console.error(`  ${r.name} — ${r.description}`);
     process.exit(1);
@@ -99,8 +112,8 @@ async function main(): Promise<void> {
   // write it, and `createBackup`'s doc is ours alone, but rebuilding the reference keeps
   // the unfiltered original available and makes the narrowing obvious at the call sites.
   let doc = rawDoc;
-  if (options.composition) {
-    const kept = compositionOrExit(rawDoc.compositions ?? [], options.composition);
+  if (options.composition || (fix && !(ruleNames && rules.every((r) => PROJECT_FIXES.has(r.name))))) {
+    const kept = compositionOrExit(rawDoc.compositions ?? [], options.composition, projectInfo.name);
     options.composition = kept.name ?? options.composition; // by its own name from here on
     doc = { ...rawDoc, compositions: [kept] };
     const dropped = rawDoc.compositions.length - 1;

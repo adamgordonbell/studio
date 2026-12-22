@@ -8,7 +8,7 @@
  * refresh-composition.
  */
 
-import type { SeqT } from "./clock-types.js";
+import { asTrack, type SeqT, type TrackT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau } from "./types.js";
 import { resolvedAlignmentForTrack } from "./refresh-composition.js";
@@ -146,7 +146,7 @@ function pairClipTexts(
  * Inverse of the forward remap: `sourceTime = offset + (seqTime - position) * speed`.
  * Returns null if seqTime falls in a spacer (no audio tau covers it).
  */
-export function seqTimeToSourceTime(seqTime: number, taus: Tau[]): number | null {
+export function seqTimeToSourceTime(seqTime: SeqT, taus: Tau[]): TrackT | null {
   const EPS = 0.001;
   const segs = resolve(taus);
   // Half-open [outStart, outEnd) — mirror the forward remap's `< end - EPS` so a
@@ -156,7 +156,7 @@ export function seqTimeToSourceTime(seqTime: number, taus: Tau[]): number | null
   const s = segs.find(s => seqTime >= s.outStart - EPS && seqTime < outEnd(s))
     ?? segs.find(s => Math.abs(seqTime - s.outStart) < EPS);
   if (!s) return null;
-  return s.srcStart + (seqTime - s.outStart) * s.speed;
+  return asTrack(s.srcStart + (seqTime - s.outStart) * s.speed);
 }
 
 /** A source slice to read for a sequence-time window, placed `outStart` seconds

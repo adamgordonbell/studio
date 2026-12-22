@@ -37,6 +37,7 @@ const WIDGET_ALLOWED = new Set([
   "../source-frame.js",
   "../source-paint.js",
   "../marquee-drag.js",
+  "../transport-tick.js",
   "../marker-lane.js",
   "../lane-geometry.js",
   "../tile-painter.js",

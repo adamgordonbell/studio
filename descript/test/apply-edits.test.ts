@@ -1581,7 +1581,7 @@ describe("applyEdits", () => {
         applyEdits(project, [
           { type: "copyComposition", sourceCompositionName: "Nonexistent" },
         ]),
-      ).toThrow(/no composition matching "Nonexistent"/);
+      ).toThrow(/composition "Nonexistent" not found/);
     });
 
     it("registers copy in rootCompositionFolder", () => {

@@ -35,6 +35,7 @@ import { readIgnores, isIgnored } from "./fst/ignores.js";
 import { formatTime } from "./utils.js";
 import type { ResolvedProject } from "./types.js";
 import type { Edit } from "./store/types.js";
+import { cname, requireComposition } from "./pick-comp.js";
 
 /** One mute lifted off a tau-cut-sound row. */
 export interface BleedSpec {
@@ -117,6 +118,7 @@ export async function computeRedactBleedEdits(
   project: ResolvedProject,
   options: RedactBleedsOptions = {},
 ): Promise<{ project: ResolvedProject; stats: RedactBleedsStats; edits: Edit[] }> {
+  const compositionName = options.compositionName ? cname(requireComposition(project.compositions, options.compositionName)) : undefined;
   const tracks = await resolveTrackEnergyAsync(project, { fetcher: options.fetchAudio });
   if (tracks.length === 0) {
     throw new Error("No per-track audio resolvable (no local WAVs and no download path) — cannot judge cuts");
@@ -130,7 +132,7 @@ export async function computeRedactBleedEdits(
     ...(project.scope ? { scope: project.scope } : {}),
   });
   const ignores = options.projectId ? readIgnores(options.projectId, options.ignoresDir) : [];
-  const { targets, mute, listenFirst, ignored } = selectBleedTargets(issues, ignores, options.compositionName);
+  const { targets, mute, listenFirst, ignored } = selectBleedTargets(issues, ignores, compositionName);
 
   const { edits, skipped: skippedRaw } = buildTrackRedactBatchEdits(
     project,
@@ -153,7 +155,7 @@ export async function computeRedactBleedEdits(
   const cur = applied > 0 ? applyEdits(project, edits, { share: true }) : project;
 
   const stats: RedactBleedsStats = {
-    compositionName: options.compositionName ?? "(all compositions)",
+    compositionName: compositionName ?? "(all compositions)",
     findings: { mute, listenFirst },
     ignored,
     targets: targets.length,

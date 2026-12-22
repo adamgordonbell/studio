@@ -46,20 +46,26 @@
 
 import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { soleComposition } from "../lib/pick-comp.js";
-import { findComp } from "../lib/comp-edits.js";
+import { cname, soleComposition } from "../lib/pick-comp.js";
 import { pullComp, compWordStream, type PullMap } from "../lib/comp-roundtrip/pull.js";
 import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
 import { DEFAULT_FILLERS } from "../lib/filler-detect.js";
-import { openEpisode } from "./open-episode.js";
+import { episodeComposition, openEpisode } from "./open-episode.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { planPush, applyPush, firstDiff } from "../lib/comp-roundtrip/push.js";
 import { timesAcross, seamView, checkSourceOrder } from "../lib/comp-roundtrip/across.js";
 import { formatTimeTenths as fmt } from "../lib/utils.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+
+/** A file (a map, a data.toml) says which composition an edit goes to: that very name, ignoring
+ *  case at most. A name nobody typed is not matched by part: after a rename it could mean another. */
+function recordedComp(project: ResolvedProject, name: string, by: string): void {
+  const rc = compositionOrExit(project.compositions, name);
+  if (cname(rc).toLowerCase() !== name.toLowerCase()) throw new Error(`${by} names composition "${name}", which the project does not have (nearest: "${cname(rc)}")`);
+}
 
 const readMap = (path: string): PullMap => JSON.parse(readFileSync(path, "utf8")) as PullMap;
 
@@ -81,7 +87,7 @@ async function pull(): Promise<void> {
   const { jwt, projectId } = await resolveProjectId(input);
   const store = new ProjectStore(jwt);
   const { project, projectInfo } = await store.load(projectId);
-  const rc = options.comp ? findComp(project, options.comp) : soleComposition(project.compositions, projectInfo.name);
+  const rc = options.comp ? compositionOrExit(project.compositions, options.comp) : soleComposition(project.compositions, projectInfo.name);
   const comp = rc.composition.name ?? options.comp;
   const r = pullComp(project, comp);
   store.discard(projectId);
@@ -116,7 +122,6 @@ async function push(): Promise<void> {
   }
   const map = readMap(findMap(edited, options.map));
   const md = readFileSync(edited, "utf8");
-  if (options.comp && options.comp !== map.comp) throw new Error(`--comp "${options.comp}" but the map was pulled from "${map.comp}"`);
 
   const { jwt, projectId } = await resolveProjectId(input);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
@@ -124,6 +129,9 @@ async function push(): Promise<void> {
   const store = new ProjectStore(jwt);
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   const { project, projectInfo } = await store.load(projectId, { share: true });
+  const named = options.comp ? cname(compositionOrExit(project.compositions, options.comp)) : map.comp;
+  if (named !== map.comp) throw new Error(`--comp "${named}" but the map was pulled from "${map.comp}"`);
+  recordedComp(project, map.comp, "the map");
   console.log(`   Project: "${projectInfo.name}" · composition "${map.comp}"`);
   await planVerifySave({ jwt, projectId, store, project, map, md, apply, allowRefused, seams: options.seams, seamsBase: options["seams-base"], op: "comp-push" });
 }
@@ -227,12 +235,7 @@ async function applyDraft(): Promise<void> {
   const { positional, options } = parseArgs(process.argv.slice(3), ["composition", "seams"]);
   const apply = "apply" in options;
   const ptr = openEpisode(positional[0]);
-  const pairs = ptr.compositions.filter((c) => !options.composition || c.name === options.composition);
-  if (pairs.length !== 1) {
-    console.error(pairs.length ? `${ptr.dataToml} names ${pairs.length} compositions (${pairs.map((c) => c.name).join(", ")}): pass --composition <name>` : `${ptr.dataToml} names no composition${options.composition ? ` "${options.composition}"` : ""}`);
-    process.exit(2);
-  }
-  const pair = pairs[0];
+  const pair = episodeComposition(ptr, options.composition);
   const rel = (p: string) => relative(ptr.episodeDir, p) || p;
   console.log(`Episode: ${ptr.dataToml}\n         ${rel(pair.draft)} → composition "${pair.name}"`);
 
@@ -243,6 +246,8 @@ async function applyDraft(): Promise<void> {
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   const { project, projectInfo } = await store.load(projectId, { share: true });
   console.log(`   Project: "${projectInfo.name}" · composition "${pair.name}"`);
+
+  recordedComp(project, pair.name, ptr.dataToml);
 
   // A composition nothing has touched since its build is better served by a rebuild: the
   // build places every edge with the whole draft in view, where a push cuts at gap midpoints.

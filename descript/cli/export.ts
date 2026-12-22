@@ -15,7 +15,7 @@
  * What it does, in order:
  *   1. Resolves <project> like every other command (full id/URL, or a 6+ char id prefix or
  *      name fragment via `resolveProjectId`) and reads the document READ-ONLY to find the
- *      composition: --comp by exact name, else a unique case-insensitive substring; without
+ *      composition: --comp by name (exact, else ignoring case, else the only one containing it); without
  *      --comp the project must have exactly one composition. Ambiguity lists the names and stops.
  *   2. Builds the request: POST https://descriptapi.com/v1/jobs/publish
  *        { project_id, composition_id, media_type: "Video" | "Audio", resolution, access_level: "private" }
@@ -48,7 +48,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { cname, soleComposition } from "../lib/pick-comp.js";
@@ -99,22 +99,9 @@ export interface ExportTarget {
   durationS: number;
 }
 
-/**
- * The composition to export. Exact name, else a UNIQUE case-insensitive substring (two
- * substring hits refuse — this publishes, so never guess); no name → the sole composition.
- */
+/** The composition to export: the one `name` means, or with no name the sole composition. */
 export function pickExportComp(comps: ResolvedComposition[], name: string | undefined, projectName: string): ResolvedComposition {
-  if (!name) return soleComposition(comps, projectName);
-  const exact = comps.find((c) => cname(c) === name) ?? comps.find((c) => cname(c).toLowerCase() === name.toLowerCase());
-  if (exact) return exact;
-  const hits = comps.filter((c) => cname(c).toLowerCase().includes(name.toLowerCase()));
-  if (hits.length === 1) return hits[0];
-  const names = comps.map((c) => `  ${cname(c)}`).join("\n");
-  throw new Error(
-    hits.length === 0
-      ? `Composition "${name}" not found in "${projectName}". Compositions:\n${names}`
-      : `--comp "${name}" is ambiguous — ${hits.length} compositions match:\n${hits.map((c) => `  ${cname(c)}`).join("\n")}`,
-  );
+  return name ? compositionOrExit(comps, name) : soleComposition(comps, projectName);
 }
 
 export function targetOf(projectId: string, projectName: string, comp: ResolvedComposition): ExportTarget {

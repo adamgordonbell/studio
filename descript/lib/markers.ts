@@ -31,6 +31,7 @@ import { isMarkerComponent } from "./types.js";
 import type { Edit } from "./store/types.js";
 import { toMappedSegments } from "./script-convert.js";
 import { markdownToScript } from "./script.js";
+import { requireComposition } from "./pick-comp.js";
 
 export interface MarkerAt {
   /** the marker's own id — stable across edits, the handle for a rewrite */
@@ -68,7 +69,7 @@ function markersOf(comp: Composition): MarkerComponent[] {
  */
 export function listMarkers(project: ResolvedProject, compositionName?: string): MarkerAt[] {
   const rc = compositionName
-    ? project.compositions.find((c) => c.composition.name === compositionName)
+    ? requireComposition(project.compositions, compositionName)
     : project.compositions[0];
   if (!rc) return [];
   const comp = rc.composition;
@@ -113,8 +114,7 @@ export function setMarkerTextEdits(
   compositionName: string,
   texts: { id: string; text: string }[],
 ): Edit[] {
-  const rc = project.compositions.find((c) => c.composition.name === compositionName);
-  if (!rc) throw new Error(`setMarkerTextEdits: composition "${compositionName}" not found`);
+  const rc = requireComposition(project.compositions, compositionName);
   const present = new Set(markersOf(rc.composition).map((m) => m.id));
   const missing = texts.filter((t) => !present.has(t.id)).map((t) => t.id);
   if (missing.length > 0) {
@@ -195,8 +195,7 @@ export function computeSetMarkersEdits(
   compositionName: string,
   markdown: string,
 ): { edits: Edit[]; stats: SetMarkersStats } {
-  const rc = project.compositions.find((c) => c.composition.name === compositionName);
-  if (!rc) throw new Error(`computeSetMarkersEdits: composition "${compositionName}" not found`);
+  const rc = requireComposition(project.compositions, compositionName);
 
   // MATCH ON THE WORD STREAM, not on paragraph indices. `dump` runs its script through
   // `coalesceScript` (adjacent same-speaker taus merge into one paragraph) and then

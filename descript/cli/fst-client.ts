@@ -7,6 +7,7 @@
  */
 import { resolveProject } from "../lib/doc-helpers.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
+import { cname, requireComposition } from "../lib/pick-comp.js";
 import type { DescriptDocument, SequenceScope } from "../lib/types.js";
 import type { Lbl, Level } from "../lib/edit-points.js";
 import type { LastWrite } from "../lib/fst/routes.js";
@@ -59,25 +60,23 @@ export async function write(path: string, body: unknown, what: string): Promise<
 export type Clip = Extract<ReturnType<typeof loadCompSegments>[number], { kind: "audio" }>;
 type Project = ReturnType<typeof resolveProject>;
 
-/** The composition's clips, from the server's document; kept for the run until an edit is made
+/** The composition's clips, from the server's document (a name that means none or several throws,
+ *  lib/pick-comp.ts); kept for the run until an edit is made
  *  (`forgetClips`), so a sheet of many rows reads the document once. */
-let clipsMemo: { comp: string; clips: Clip[]; project: Project } | undefined;
+let clipsMemo: { typed: string; comp: string; clips: Clip[]; project: Project } | undefined;
 export const forgetClips = (): void => {
   clipsMemo = undefined;
 };
-export async function compClips(comp: string): Promise<{ clips: Clip[]; project: Project } | undefined> {
-  if (clipsMemo?.comp === comp) return clipsMemo;
+export async function compClips(comp: string): Promise<{ comp: string; clips: Clip[]; project: Project }> {
+  if (clipsMemo?.typed === comp) return clipsMemo;
   const d = await get<{ doc: DescriptDocument; scope?: SequenceScope }>(`/doc?comp=${encodeURIComponent(comp)}`);
   const project = resolveProject(d.doc, d.scope ? { scope: d.scope } : undefined);
-  const c = project.compositions.find((x) => x.composition.name === comp);
-  if (!c) return undefined;
-  clipsMemo = { comp, clips: loadCompSegments(c).filter((x): x is Clip => x.kind === "audio"), project };
+  const c = requireComposition(project.compositions, comp);
+  clipsMemo = { typed: comp, comp: cname(c), clips: loadCompSegments(c).filter((x): x is Clip => x.kind === "audio"), project };
   return clipsMemo;
 }
 export async function clipAround(comp: string, tauId: string): Promise<{ me: Clip; prev?: Clip; next?: Clip; n: number; of: number; project: Project } | undefined> {
-  const cc = await compClips(comp);
-  if (!cc) return undefined;
-  const { clips, project } = cc;
+  const { clips, project } = await compClips(comp);
   const i = clips.findIndex((x) => x.tauId === tauId);
   return i < 0 ? undefined : { me: clips[i], prev: clips[i - 1], next: clips[i + 1], n: i + 1, of: clips.length, project };
 }

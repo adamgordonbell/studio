@@ -60,7 +60,6 @@ export interface EdgeMove {
 /** Move one clip edge; prints what moved and whether the clip's words changed. */
 export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
   const cc = await compClips(m.comp);
-  if (!cc) throw new Error(`no composition "${m.comp}" on the server's project`);
   let clip: Clip, edge: Edge, i: number;
   if (m.tauId) {
     i = cc.clips.findIndex((c) => c.tauId === m.tauId);
@@ -99,7 +98,7 @@ export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
   const before = flat(clip.text);
   await write("/edit/trim", { tauId: clip.tauId, edge, toSrcTime: to, comp: m.comp }, "edge move");
   console.log(`moved the ${edge} of clip ${i + 1} (comp ${formatTimeHundredths(edge === "start" ? clip.outStart : clip.outEnd)}) from seq ${formatTimeHundredths(x)} to ${formatTimeHundredths(to)} (${to > x ? "+" : "−"}${Math.abs(to - x).toFixed(2)} s)${how}`);
-  const after = (await compClips(m.comp))?.clips.find((c) => c.tauId === clip.tauId);
+  const after = (await compClips(m.comp)).clips.find((c) => c.tauId === clip.tauId);
   const now = after ? flat(after.text) : "";
   if (after && now !== before) {
     console.log(`  the clip's words changed:\n    was “${clip60(before)}”\n    now “${clip60(now)}”`);
@@ -173,6 +172,8 @@ async function main(): Promise<void> {
   const verb = argv.shift() ?? "";
   const { options } = parseArgs(argv, ["comp", "at", "edge", "to", "to-word", "speaker", "span", "from", "first"]);
   const { args } = opFromArgs(verb, options);
+  // by its own name from here on; one the project does not have stops here, exit 2
+  if (typeof args.comp === "string") args.comp = (await compClips(args.comp)).comp;
   if (verb === "edge") await moveEdge(args as unknown as EdgeMove);
   else if (verb === "mute") await muteSpan(args as Parameters<typeof muteSpan>[0]);
   else if (verb === "cut") await cutRange(args as Parameters<typeof cutRange>[0]);

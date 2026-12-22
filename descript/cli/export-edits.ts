@@ -17,21 +17,8 @@ import { fileURLToPath } from "node:url";
 import { getDescriptJWT, fetchDocument, parseProjectId, jwtTimeRemaining } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
-import type { ResolvedComposition } from "../lib/types.js";
+import { compositionOrExit } from "./shared.js";
 import { assetGuidOf, compositionSource } from "../lib/composition-source.js";
-
-/**
- * Find a composition by name (case-insensitive match).
- * Throws with available names if not found.
- */
-function findComposition(compositions: ResolvedComposition[], name: string): ResolvedComposition {
-  const match = compositions.find((c) => c.composition.name?.toLowerCase() === name.toLowerCase());
-  if (!match) {
-    const available = compositions.map((c) => c.composition.name || "(unnamed)").join(", ");
-    throw new Error(`Composition "${name}" not found. Available: ${available}`);
-  }
-  return match;
-}
 
 /**
  * Format a project.yaml as a plain string (no yaml dependency needed).
@@ -110,7 +97,7 @@ async function main(): Promise<void> {
 
   // 4. Find composition
   console.log(`\n4. Finding composition "${compositionName}"...`);
-  const composition = findComposition(resolved.compositions, compositionName);
+  const composition = compositionOrExit(resolved.compositions, compositionName);
   const tauCount = composition.taus.length;
   const durationSec = composition.duration.toFixed(1);
   console.log(`   Found: "${composition.composition.name}" (${tauCount} taus, ${durationSec}s)`);
@@ -197,4 +184,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   });
 }
 
-export { findComposition, formatProjectYaml };
+export { formatProjectYaml };

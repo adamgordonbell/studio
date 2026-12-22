@@ -46,6 +46,7 @@ import { sceneClocks } from "./audio/track-clock.js";
 import type { TileLabel } from "./labels.js";
 import type { TrackName } from "./id-types.js";
 import { formatTime } from "./utils.js";
+import { requireComposition } from "./pick-comp.js";
 
 export interface ResolveSliversStats {
   compositionName: string;
@@ -99,7 +100,7 @@ export function computeResolveSliverEdits(
 ): { edits: Edit[]; stats: ResolveSliversStats; keeps: SliverKeep[]; project: ResolvedProject } {
   const comps = project.compositions;
   const rc = opts.compositionName
-    ? comps.find((c) => c.composition.name === opts.compositionName)
+    ? requireComposition(comps, opts.compositionName)
     : comps[0];
   const compositionName = rc?.composition.name ?? opts.compositionName ?? "?";
   const stats: ResolveSliversStats = {

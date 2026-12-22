@@ -472,9 +472,11 @@ async function main(): Promise<void> {
   // Sequence twins (lib/sequence-twins.ts): over two sequences that play the same recordings the
   // build matches, snaps and labels within ONE — --sequence, else the sequence the composition it
   // replaces plays; neither refuses. No twins: no scope, as before.
+  // `name` is the new composition's: only one already called exactly that is replaced
+  const replaces = replace && loaded.compositions.some((c) => c.composition.name === name);
   let scope;
   try {
-    scope = resolveSequenceScope(loaded, { sequence: options.sequence, composition: replace ? name : undefined });
+    scope = resolveSequenceScope(loaded, { sequence: options.sequence, composition: replaces ? name : undefined });
   } catch (e) {
     store.discard(projectId);
     throw e;

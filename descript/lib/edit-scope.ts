@@ -20,6 +20,7 @@
 import type { ResolvedProject } from "./types.js";
 import type { Edit } from "./store/types.js";
 import { sequenceLabel } from "./doc-helpers.js";
+import { requireComposition } from "./pick-comp.js";
 
 export interface EditScope {
   /** What the user typed, for messages. */
@@ -83,9 +84,9 @@ export function scopeEdits(
   // Same pick as findComposition (lib/audio/), inlined: lib/ root doesn't import a concern dir.
   const comps = project.compositions;
   const comp = compositionName
-    ? comps.find((c) => c.composition.name === compositionName)?.composition
+    ? requireComposition(comps, compositionName).composition
     : [...comps].reverse().find((c) => c.composition.name !== "raw")?.composition;
-  if (!comp) throw new Error(`--only: no composition${compositionName ? ` named "${compositionName}"` : ""}`);
+  if (!comp) throw new Error("--only: no composition");
   const refOf = new Map<string, string | undefined>();
   for (const t of comp.timeline.superTau.taus) refOf.set(t.id, t.audioSegment?.mediaRefId);
   const kept: Edit[] = [];

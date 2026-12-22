@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { buildSegments } from "../lib/build-composition.js";
 import { getDescriptJWT, createBackup, parseProjectId } from "../lib/descript-api.js";
 import { dumpComposition } from "./dump.js";
+import { compositionOrExit } from "./shared.js";
 import type { ScriptSegment } from "../lib/script.js";
 
 // ─── Parse round-trip markdown ──────────────────────────────────────────────
@@ -315,7 +316,7 @@ async function main(): Promise<void> {
       process.exit(1);
     }
 
-    const { markdown } = dumpComposition(backup.doc, compName);
+    const { markdown } = dumpComposition(backup.doc, compositionOrExit(backup.doc.compositions ?? [], compName).name ?? compName);
     rtMd = markdown;
   } else {
     console.error("Need either a round-trip file or --project + --comp");

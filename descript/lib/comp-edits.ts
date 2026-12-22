@@ -46,6 +46,7 @@ import { applyEdits } from "./store/apply-edits.js";
 import { buildFstEdits, MIN_TRIM_DUR, otherSequence, type FstEdit } from "./fst/edits.js";
 import { sequenceLabel } from "./doc-helpers.js";
 import { formatTimeHundredths } from "./utils.js";
+import { requireComposition } from "./pick-comp.js";
 
 // ─── Spec ─────────────────────────────────────────────────────────────────────
 
@@ -410,14 +411,5 @@ function refsFor(project: ResolvedProject, ref: string): Set<string> {
   throw new Error(`cut: ref "${ref}" names no sequence (${names}) and ${hits.length > 1 ? "is an ambiguous id prefix" : "no mediaRef id"}`);
 }
 
-/** Exact name, else case-insensitive; an edit verb never substring-matches. Lists the names on a miss. */
-export function findComp(project: ResolvedProject, name: string): ResolvedComposition {
-  const rc =
-    project.compositions.find((c) => c.composition.name === name) ??
-    project.compositions.find((c) => (c.composition.name ?? "").toLowerCase() === name.toLowerCase());
-  if (!rc) {
-    const names = project.compositions.map((c) => `  ${c.composition.name ?? "?"}`).join("\n");
-    throw new Error(`composition "${name}" not found. Compositions:\n${names}`);
-  }
-  return rc;
-}
+/** The project's composition `name` means (lib/pick-comp.ts); a miss throws, listing the names. */
+export const findComp = (project: ResolvedProject, name: string): ResolvedComposition => requireComposition(project.compositions, name);

@@ -38,11 +38,12 @@
 
 import { readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { listMarkers } from "../lib/markers.js";
 import { chaptersFromJson, chaptersFromMarkers, toFfmetadata, toPodcastChapters, toToc } from "../lib/chapters.js";
 import type { ChapterSet } from "../lib/chapters.js";
 import { mediaDurationS, writeMp3Chapters } from "../lib/chapters-mp3.js";
+import { cname } from "../lib/pick-comp.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { formatTime } from "../lib/utils.js";
 
@@ -69,7 +70,7 @@ function seconds(raw: string | undefined, flag: string): number | undefined {
 
 async function main(): Promise<void> {
   const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "composition", "format", "out", "offset", "mp3", "mp3-out", "duration", "from"]);
-  const compName = options.comp ?? options.composition;
+  const typed = options.comp ?? options.composition;
   const format = (options.format ?? "podcast") as Format;
   if (!FORMATS.includes(format)) fail(`--format must be one of ${FORMATS.join(", ")}`);
   const offsetS = seconds(options.offset, "offset") ?? 0;
@@ -94,6 +95,8 @@ async function main(): Promise<void> {
     const { jwt, projectId } = await resolveProjectId(positional[0]);
     const { project, projectInfo } = await new ProjectStore(jwt).load(projectId, { force });
     console.log = log;
+    // the composition typed, by its own name from here on; none given means the first
+    const compName = typed === undefined ? undefined : cname(compositionOrExit(project.compositions, typed));
     const markers = listMarkers(project, compName);
     const resolved = compName ?? project.compositions[0]?.composition.name;
     if (markers.length === 0) {

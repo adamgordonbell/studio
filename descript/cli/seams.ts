@@ -71,10 +71,9 @@
  */
 
 import { fileURLToPath } from "node:url";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { findComposition } from "./export-edits.js";
 import { soleComposition } from "../lib/pick-comp.js";
 import {
   extractSeams,
@@ -185,7 +184,7 @@ async function main(): Promise<void> {
     const project = resolveProject(backup.doc);
     // No --comp: a one-composition project needs no name; otherwise list them and stop.
     const comp = compName
-      ? findComposition(project.compositions, compName)
+      ? compositionOrExit(project.compositions, compName)
       : soleComposition(project.compositions, backup.project.name);
     return { project, projectName: backup.project.name, comp };
   });

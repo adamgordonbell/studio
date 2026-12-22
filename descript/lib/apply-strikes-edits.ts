@@ -29,6 +29,7 @@ import { extractWords } from "./text/formatted-word.js";
 import { renderedDuration } from "./coordinate-clock.js";
 import type { Edit } from "./store/types.js";
 import type { ResolvedProject, ResolvedComposition } from "./types.js";
+import { requireComposition } from "./pick-comp.js";
 
 export interface StrikeDumpStats {
   compositionName: string;
@@ -55,20 +56,8 @@ export interface ApplyStrikesStats {
 }
 
 function findComp(project: ResolvedProject, compositionName?: string): ResolvedComposition {
-  const query = compositionName?.toLowerCase();
-  const comp = query
-    ? project.compositions.find((c) => c.composition.name?.toLowerCase() === query) ??
-      project.compositions.find((c) => c.composition.name?.toLowerCase().includes(query))
-    : undefined;
-  if (!comp) {
-    const names = project.compositions.map((c) => c.composition.name || "unnamed").join(", ");
-    throw new Error(
-      compositionName
-        ? `No composition matching "${compositionName}". Available: ${names}`
-        : `No composition specified (--composition <name>). Available: ${names}`,
-    );
-  }
-  return comp;
+  if (compositionName) return requireComposition(project.compositions, compositionName);
+  throw new Error(`No composition specified (--composition <name>). Available: ${project.compositions.map((c) => c.composition.name || "unnamed").join(", ")}`);
 }
 
 /**

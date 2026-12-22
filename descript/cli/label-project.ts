@@ -12,7 +12,7 @@
  * `edit remove-fillers`'s auto-run behavior; pass --no-imprint to skip it.
  */
 
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { seedSourceAudio } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
@@ -37,6 +37,7 @@ async function main() {
   // sequence the episode's data.toml names; with none of them it refuses and lists them.
   const toml = dataTomlForProject(projectId);
   const sequence = options.sequence ?? (options.composition || !toml ? undefined : loadEpisodePointers(toml).sequenceName);
+  if (options.composition) compositionOrExit(loaded.compositions, options.composition);
   const scope = resolveSequenceScope(loaded, { sequence, composition: options.composition });
   const project = scopedProject(loaded, scope);
   if (scope) console.log(`   Sequence: ${describeScope(loaded, scope)} (sequences over the same recordings left out)`);

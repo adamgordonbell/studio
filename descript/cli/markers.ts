@@ -24,8 +24,9 @@
  */
 
 import { readFileSync } from "fs";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMarkdown } from "../lib/markers.js";
+import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
@@ -36,7 +37,7 @@ const MAX_HEADING_LEN = 51;
 
 async function main(): Promise<void> {
   const { positional, options } = parseArgs(process.argv.slice(2), ["comp", "composition", "from", "set-from"]);
-  const compName = options.comp ?? options.composition;
+  const typed = options.comp ?? options.composition;
   const fromPath = options.from;
   const setFromPath = options["set-from"];
   const dryRun = options["dry-run"] === "true";
@@ -53,9 +54,12 @@ async function main(): Promise<void> {
   const store = new ProjectStore(jwt);
   const { project, projectInfo } = await store.load(projectId, { force, share: true });
 
+  // the composition typed, by its own name from here on; none given means the first
+  const compName = typed === undefined ? undefined : cname(compositionOrExit(project.compositions, typed));
+
   // ── replace the whole heading set from an edited transcript ───────────────
   if (setFromPath) {
-    const resolvedComp = compName ?? project.compositions[0].composition.name;
+    const resolvedComp = compName ?? cname(project.compositions[0]);
     const md = readFileSync(setFromPath, "utf-8");
     const long = headingsFromMarkdown(md).filter((h) => h.length > MAX_HEADING_LEN);
     if (long.length > 0) {
@@ -94,7 +98,7 @@ async function main(): Promise<void> {
   }
 
   if (!fromPath) {
-    console.log(`\n"${projectInfo.name}" — ${markers.length} marker(s) in "${compName ?? project.compositions[0].composition.name}"\n`);
+    console.log(`\n"${projectInfo.name}" — ${markers.length} marker(s) in "${compName ?? cname(project.compositions[0])}"\n`);
     for (const m of markers) {
       const span = m.spanS < 90 ? `${m.spanS.toFixed(0)}s ⚠ tight` : m.spanS > 360 ? `${(m.spanS / 60).toFixed(1)}m ⚠ gap` : `${(m.spanS / 60).toFixed(1)}m`;
       console.log(`  ${formatTime(m.compTime).padStart(6)}  ${span.padEnd(12)} ${m.text}`);
@@ -126,7 +130,7 @@ async function main(): Promise<void> {
   // Stored bare — see the note in computeSetMarkersEdits. Hashes would render literally
   // in Descript's marker UI and would be the only markers in the project carrying them.
   const texts = markers.map((m, i) => ({ id: m.id, text: headings[i] }));
-  const edits = setMarkerTextEdits(project, compName ?? project.compositions[0].composition.name, texts);
+  const edits = setMarkerTextEdits(project, compName ?? cname(project.compositions[0]), texts);
 
   console.log(`\n"${projectInfo.name}" — relabelling ${edits.length === 0 ? 0 : texts.length} marker(s)\n`);
   for (let i = 0; i < markers.length; i++) {

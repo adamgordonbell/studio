@@ -34,6 +34,21 @@ const podcast = comp("aaaaaaaa-0000-4000-8000-000000000003", "Episode cut", { is
 const target: ExportTarget = targetOf("aaaaaaaa-0000-4000-8000-0000000000ff", "Pocket guide 01", full3);
 const baseArgs: ExportArgs = { audio: false, resolution: "1080p", dryRun: false, timeoutMs: 60_000 };
 
+/** The exit code and what was printed, for a call that ends the process. */
+function exitOf(call: () => unknown): string {
+  const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+  const exit = vi.spyOn(process, "exit").mockImplementation((code) => { throw new Error(`exit ${code}: ${printed.mock.calls.join("\n")}`); });
+  try {
+    call();
+    return "no exit";
+  } catch (e) {
+    return (e as Error).message;
+  } finally {
+    printed.mockRestore();
+    exit.mockRestore();
+  }
+}
+
 describe("pickExportComp", () => {
   it("exact name wins even when it is a prefix of another", () => {
     expect(pickExportComp([full3, full3Alt], "full3", "p")).toBe(full3);
@@ -41,10 +56,10 @@ describe("pickExportComp", () => {
   });
   it("a unique substring resolves; an ambiguous one refuses and lists", () => {
     expect(pickExportComp([full3, full3Alt, podcast], "episode", "p")).toBe(podcast);
-    expect(() => pickExportComp([full3, full3Alt], "full", "p")).toThrow(/ambiguous — 2 compositions/);
+    expect(exitOf(() => pickExportComp([full3, full3Alt], "full", "p"))).toMatch(/^exit 2: composition "full" is ambiguous: 2 match:[\s\S]*full3[\s\S]*full3 alt take/);
   });
   it("a missing name lists the compositions", () => {
-    expect(() => pickExportComp([full3, podcast], "nope", "Pocket")).toThrow(/not found in "Pocket"[\s\S]*full3[\s\S]*Episode cut/);
+    expect(exitOf(() => pickExportComp([full3, podcast], "nope", "Pocket"))).toMatch(/^exit 2: composition "nope" not found[\s\S]*full3[\s\S]*Episode cut/);
   });
   it("no --comp: the sole composition, else refuse", () => {
     expect(pickExportComp([podcast], undefined, "p")).toBe(podcast);

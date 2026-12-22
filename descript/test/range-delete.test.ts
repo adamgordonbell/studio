@@ -473,9 +473,7 @@ describe("computeResolveSliverEdits", () => {
     assertNoDrift(after);
   }, 120_000);
 
-  it("reports an unknown composition as zero slivers rather than throwing", () => {
-    const { edits, stats } = computeResolveSliverEdits(base, { compositionName: "no-such-comp", tiles: allSilent(base) });
-    expect(edits).toEqual([]);
-    expect(stats.slivers).toBe(0);
+  it("refuses an unknown composition rather than reporting zero slivers", () => {
+    expect(() => computeResolveSliverEdits(base, { compositionName: "no-such-comp", tiles: allSilent(base) })).toThrow(/"no-such-comp" not found/);
   }, 60_000);
 });

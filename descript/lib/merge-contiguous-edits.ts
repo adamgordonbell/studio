@@ -24,6 +24,7 @@ import {
   contiguousRuns,
   buildMergeContiguousEdits,
 } from "./lint/rules/tau-contiguous-split.js";
+import { requireComposition } from "./pick-comp.js";
 
 export interface MergeContiguousStats {
   /** maximal runs collapsed */
@@ -48,7 +49,7 @@ export function computeMergeContiguousEdits(
   const edits: Edit[] = [];
 
   const comps = options.compositionName
-    ? project.compositions.filter((c) => c.composition.name === options.compositionName)
+    ? [requireComposition(project.compositions, options.compositionName)]
     : project.compositions;
 
   for (const c of comps) {

@@ -33,7 +33,7 @@ import path from "node:path";
 
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
-import { openEpisode } from "./open-episode.js";
+import { episodeComposition, openEpisode } from "./open-episode.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText } from "../lib/episode/sync-text.js";
 import { legalCutFiles, pullDecision } from "../lib/episode/legal-cut.js";
@@ -47,13 +47,7 @@ async function main() {
 
   const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
-  const wanted = options.composition;
-  const pairs = ptr.compositions.filter((c) => !wanted || c.name === wanted);
-  if (pairs.length !== 1) {
-    console.error(pairs.length ? `${ptr.dataToml} names ${pairs.length} compositions (${pairs.map((c) => c.name).join(", ")}): pass --composition <name>` : `${ptr.dataToml} names no composition${wanted ? ` "${wanted}"` : ""}`);
-    process.exit(2);
-  }
-  const pair = pairs[0];
+  const pair = episodeComposition(ptr, options.composition);
   const transcriptPath = pair.transcript ?? ptr.sequenceTranscript;
   if (!transcriptPath || !fs.existsSync(transcriptPath) || !fs.existsSync(pair.draft)) {
     console.error(`Missing the draft or its transcript (named in ${ptr.dataToml})`);

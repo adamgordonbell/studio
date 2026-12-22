@@ -8,7 +8,8 @@
  */
 
 import { parseProjectId } from "../lib/descript-api.js";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
+import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
@@ -43,23 +44,19 @@ async function main(): Promise<void> {
   // share: true — deleteComposition is immer-safe. Fast commit.
   const { project, projectInfo } = await store.load(projectId, { force, share: true });
 
-  const target = project.compositions.find(c => c.composition.name === compositionName);
-  if (!target) {
-    store.discard(projectId);
-    const names = project.compositions.map(c => `"${c.composition.name}"`).join(", ") || "(none)";
-    throw new Error(`Composition "${compositionName}" not found. Available: ${names}`);
-  }
+  const target = compositionOrExit(project.compositions, compositionName);
+  const deleted = cname(target);
 
-  console.log(`\n3. Deleting composition "${compositionName}" (${target.taus.length} taus)...`);
+  console.log(`\n3. Deleting composition "${deleted}" (${target.taus.length} taus)...`);
   const updated = applyEdits(project, [
-    { type: "deleteComposition", compositionName },
+    { type: "deleteComposition", compositionId: target.composition.id },
   ], { share: true });
 
   console.log(`\n4. Saving...`);
   await store.save(projectId, updated, { force, note: { ops: ["delete-composition"] } });
 
   console.log(`Project: ${projectInfo.name}`);
-  console.log(`Deleted "${compositionName}".`);
+  console.log(`Deleted "${deleted}".`);
 }
 
 main().catch((err: Error) => {

@@ -35,7 +35,7 @@ import { findingText } from "../lib/lint/finding-time.js";
 import path from "node:path";
 import fs from "node:fs";
 import { registerDraft, registerTranscript } from "../lib/build/draft-registry.js";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -97,15 +97,10 @@ async function main(): Promise<void> {
   // the unfiltered original available and makes the narrowing obvious at the call sites.
   let doc = rawDoc;
   if (options.composition) {
-    const names = (rawDoc.compositions ?? []).map((c) => c.name ?? "?");
-    const kept = (rawDoc.compositions ?? []).filter((c) => c.name === options.composition);
-    if (kept.length === 0) {
-      console.error(`\nUnknown composition: "${options.composition}"`);
-      console.error(`Compositions in this project: ${names.map((n) => JSON.stringify(n)).join(", ")}`);
-      process.exit(1);
-    }
-    doc = { ...rawDoc, compositions: kept };
-    const dropped = names.length - kept.length;
+    const kept = compositionOrExit(rawDoc.compositions ?? [], options.composition);
+    options.composition = kept.name ?? options.composition; // by its own name from here on
+    doc = { ...rawDoc, compositions: [kept] };
+    const dropped = rawDoc.compositions.length - 1;
     console.log(`   Composition: "${options.composition}"${dropped > 0 ? ` (${dropped} other(s) not linted)` : ""}`);
   }
 

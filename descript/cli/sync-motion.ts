@@ -17,8 +17,7 @@ import { fileURLToPath } from "node:url";
 import { getDescriptJWT, fetchDocument, jwtTimeRemaining } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
-import { findComposition } from "./export-edits.js";
-import { compositionSource } from "../lib/composition-source.js";
+import { compositionSource, findCompositionByIdOrName } from "../lib/composition-source.js";
 
 interface TrackConfig {
   name: string;
@@ -167,7 +166,7 @@ async function main(): Promise<void> {
 
   // 3. Resolve and extract keeps
   const resolved = resolveProject(doc);
-  const composition = findComposition(resolved.compositions, compositionName);
+  const composition = findCompositionByIdOrName(resolved.compositions, { name: compositionName });
   compositionSource(composition, resolved.sequences); // validate it has a usable source
   const keeps = extractKeepsFromComposition(composition);
   const totalKeepMs = keeps.reduce((sum, k) => sum + (k.sourceEndMs - k.sourceStartMs), 0);

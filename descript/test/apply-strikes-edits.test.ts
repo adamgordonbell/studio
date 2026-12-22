@@ -93,6 +93,6 @@ describe("apply-strikes round trip", () => {
   });
 
   it("unknown composition throws with available names", () => {
-    expect(() => buildStrikeMarkdown(project, { compositionName: "nope-not-here" })).toThrow(/Available/);
+    expect(() => buildStrikeMarkdown(project, { compositionName: "nope-not-here" })).toThrow(/not found. Compositions:/);
   });
 });

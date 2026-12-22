@@ -70,7 +70,7 @@
 
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
-import { resolveProjectId } from "./shared.js";
+import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { ensureLabels } from "./ensure-labels.js";
 import { localProjectId } from "../lib/project-local-id.js";
@@ -81,6 +81,7 @@ import { computeResolveSliverEdits, type ResolveSliversStats, type SliverKeep } 
 import { addIgnore, ignoredIn, readIgnores } from "../lib/fst/ignores.js";
 import { rawForFinding } from "../lib/fst/finding-id.js";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { cname } from "../lib/pick-comp.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits, workCounters, resetWorkCounters } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
@@ -904,6 +905,8 @@ async function main(): Promise<void> {
   // Sequence twins (lib/sequence-twins.ts): a project with two sequences over the same
   // recordings is edited within ONE — the one --sequence names, else the one --composition plays;
   // with neither, refuse rather than act on the first. No twins: no scope, as before.
+  // the composition typed, by its own name from here on: the ops, the action log and the notes all go by it
+  if (namedOptions.compositionName) namedOptions.compositionName = cname(compositionOrExit(loadedProject.compositions, namedOptions.compositionName));
   const scope = resolveSequenceScope(loadedProject, { sequence: namedOptions.sequence, composition: namedOptions.compositionName });
   let project = scopedProject(loadedProject, scope);
   if (scope) console.log(`   Sequence: ${describeScope(loadedProject, scope)} (sequences over the same recordings left out)`);

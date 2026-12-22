@@ -8,8 +8,9 @@
  */
 
 import { parseProjectId } from "../lib/descript-api.js";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { computeCopyCompositionEdits } from "../lib/copy-composition-edits.js";
+import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
@@ -57,7 +58,7 @@ async function main(): Promise<void> {
   const { project, projectInfo } = await store.load(projectId, { force, share: true });
 
   // 4. Compute edits and apply
-  const { edits, stats } = computeCopyCompositionEdits(project, compositionName, newName);
+  const { edits, stats } = computeCopyCompositionEdits(project, cname(compositionOrExit(project.compositions, compositionName)), newName);
   // Everything that tells compositions apart goes by name (the episode's data.toml, the
   // stage, build --replace): two with one name cannot be told apart, so one is never made.
   if (project.compositions.some((c) => c.composition.name === stats.newComposition)) {

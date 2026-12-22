@@ -416,7 +416,7 @@ describe("copyComposition (store path)", () => {
 
       expect(() =>
         applyEdits(project, [{ type: "copyComposition", sourceCompositionName: "nonexistent" }]),
-      ).toThrow(/no composition matching/i);
+      ).toThrow(/"nonexistent" not found/i);
     });
   });
 });

@@ -167,7 +167,7 @@ function planFillerPass(project: ResolvedProject, options: RemoveFillersOptions,
 
   const comp = findComposition(project.compositions, options.compositionName);
   if (!comp) {
-    throw new Error(`No composition found${options.compositionName ? ` named "${options.compositionName}"` : ""}`);
+    throw new Error("No composition found");
   }
   const taus: Tau[] = comp.timeline.superTau.taus;
 

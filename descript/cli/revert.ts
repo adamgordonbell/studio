@@ -72,6 +72,7 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { addResolved, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
+import { cname, selectComposition } from "../lib/pick-comp.js";
 import { compsOf, revertGuards } from "../lib/fst/revert-since.js";
 import { describeSelfCheck, selfCheckRun, type SelfCheck } from "../lib/fst/run-check.js";
 import { dataTomlForProject } from "../lib/episode/pointers.js";
@@ -212,9 +213,11 @@ async function main() {
   // Sequence twins (lib/sequence-twins.ts): the undo is computed within the one sequence the rows
   // were made on — --sequence, else the composition every chosen row names; neither refuses.
   const rowComps = [...new Set(units.flatMap((u) => u.rows.flatMap(compsOf)))];
+  // (a composition the rows name that is no longer there says nothing about the sequence)
+  const rowComp = rowComps.length === 1 ? selectComposition(loaded.compositions, rowComps[0]) : undefined;
   let scope;
   try {
-    scope = resolveSequenceScope(loaded, { sequence: options.sequence, composition: rowComps.length === 1 ? rowComps[0] : undefined });
+    scope = resolveSequenceScope(loaded, { sequence: options.sequence, composition: rowComp?.status === "found" ? cname(rowComp.comp) : undefined });
   } catch (e) {
     store.discard(projectId);
     throw e;

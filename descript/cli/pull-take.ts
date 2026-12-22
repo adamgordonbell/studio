@@ -30,7 +30,8 @@ import { getDescriptJWT, fetchDocument, parseProjectId } from "../lib/descript-a
 import { isActiveAudioTau } from "../lib/coordinate-clock.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
-import { findComposition, formatProjectYaml } from "./export-edits.js";
+import { formatProjectYaml } from "./export-edits.js";
+import { compositionOrExit } from "./shared.js";
 import { compositionSource } from "../lib/composition-source.js";
 import { downloadTracks, type TrackFilter } from "../lib/download-tracks.js";
 import { DESCRIPT_CACHE_DIR } from "../lib/audio-cache-dir.js";
@@ -75,7 +76,7 @@ async function main(): Promise<void> {
   const jwt = getDescriptJWT();
   const { doc, project } = await fetchDocument(jwt, projectId, { readOnly: true });
   const resolved = resolveProject(doc);
-  const composition = findComposition(resolved.compositions, compositionName);
+  const composition = compositionOrExit(resolved.compositions, compositionName);
   const source = compositionSource(composition, resolved.sequences);
   console.log(
     `  "${composition.composition.name}" (${composition.duration.toFixed(1)} s), cut from ` +

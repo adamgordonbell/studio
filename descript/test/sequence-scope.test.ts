@@ -187,6 +187,10 @@ describe("which sequence, from the flags", () => {
   it("refused: a composition of the other twin, a name that matches nothing", () => {
     expect(() => resolveSequenceScope(twin, { sequence: NAME, composition: "ui-edit-fixture" })).toThrow(/same recordings/);
     expect(() => resolveSequenceScope(twin, { sequence: "no such sequence" })).toThrow(/names no sequence/);
+    expect(() => resolveSequenceScope(twin, { composition: "no such composition" })).toThrow(/not found/);
+    // with --sequence saying which twin, and in a project without twins, the name used to be passed over
+    expect(() => resolveSequenceScope(twin, { sequence: NAME, composition: "no such composition" })).toThrow(/not found/);
+    expect(() => resolveSequenceScope(before, { composition: "no such composition" })).toThrow(/not found/);
   });
 
   it("the default sequence of dump/sync/pull refuses over twins; a name picks", () => {

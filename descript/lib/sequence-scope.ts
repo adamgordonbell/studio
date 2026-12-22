@@ -15,12 +15,13 @@
 import type { ResolvedProject, ResolvedSequence, SequenceScope } from "./types.js";
 import { resolveProject, sequenceLabel } from "./doc-helpers.js";
 import { twinGroups } from "./sequence-twins.js";
+import { requireComposition } from "./pick-comp.js";
 import type { SeqRefId } from "./id-types.js";
 
 export interface ScopeTarget {
   /** `--sequence <name>`: a sequence label (an exact match, case ignored, else the only one containing it) */
   sequence?: string;
-  /** `--composition <name>`: the composition the command edits (an exact name, else case ignored, else the only one containing it) */
+  /** `--composition <name>`: the composition the command edits (by the rule in lib/pick-comp.ts) */
   composition?: string;
 }
 
@@ -37,24 +38,15 @@ function findSequence(project: ResolvedProject, query: string): ResolvedSequence
   throw new Error(`--sequence "${query}" names no sequence. Sequences: ${quote(project.sequences) || "(none)"}`);
 }
 
-function findComposition(project: ResolvedProject, query: string) {
-  const comps = project.compositions;
-  const name = (c: (typeof comps)[number]) => c.composition.name ?? "";
-  const exact = comps.filter((c) => name(c) === query);
-  if (exact.length >= 1) return exact[0];
-  const q = query.toLowerCase();
-  const ci = comps.filter((c) => name(c).toLowerCase() === q);
-  if (ci.length >= 1) return ci[0];
-  const part = comps.filter((c) => name(c).toLowerCase().includes(q));
-  return part.length === 1 ? part[0] : undefined;
-}
-
 /**
  * The scope a command acts in, from its `--sequence` / `--composition`, on the WHOLE project.
- * Undefined when the project has no twins (nothing to choose; behaviour as before). Throws, with
- * the sequence names, when a twin group can't be told apart, or when the two flags disagree.
+ * Undefined when the project has no twins (nothing to choose; behaviour as before). Throws when
+ * the composition's name means none or several, and, with the sequence names, when a twin group
+ * can't be told apart or the two flags disagree.
  */
 export function resolveSequenceScope(project: ResolvedProject, target: ScopeTarget): SequenceScope | undefined {
+  // before the twins question: a name that means no composition is an error in any project
+  const comp = target.composition ? requireComposition(project.compositions, target.composition) : undefined;
   const groups = twinGroups(project.doc);
   if (groups.length === 0) return undefined;
   const seqById = new Map(project.sequences.map((s) => [s.mediaRef.id as string, s]));
@@ -65,24 +57,21 @@ export function resolveSequenceScope(project: ResolvedProject, target: ScopeTarg
   if (target.sequence) chosen.add(findSequence(project, target.sequence).mediaRef.id);
 
   let compNote = "";
-  if (target.composition) {
-    const comp = findComposition(project, target.composition);
-    if (comp) {
-      const cited = new Set(comp.taus.map((t) => t.audioSegment?.mediaRefId).filter((x): x is string => !!x));
-      for (const g of groups) {
-        const plays = g.filter((id) => cited.has(id));
-        if (plays.length > 1) {
-          throw new Error(`composition "${comp.composition.name}" plays ${plays.length} sequences over the same recordings (${members(plays)}); a track-level edit can't act on both`);
-        }
-        if (plays.length === 0) continue;
-        const other = g.find((id) => id !== plays[0] && chosen.has(id));
-        if (other) {
-          throw new Error(`--sequence "${label(other)}" but composition "${comp.composition.name}" plays "${label(plays[0])}", a sequence over the same recordings`);
-        }
-        chosen.add(plays[0]);
+  if (comp) {
+    const cited = new Set(comp.taus.map((t) => t.audioSegment?.mediaRefId).filter((x): x is string => !!x));
+    for (const g of groups) {
+      const plays = g.filter((id) => cited.has(id));
+      if (plays.length > 1) {
+        throw new Error(`composition "${comp.composition.name}" plays ${plays.length} sequences over the same recordings (${members(plays)}); a track-level edit can't act on both`);
       }
-      if (!groups.some((g) => g.some((id) => cited.has(id)))) compNote = ` (composition "${comp.composition.name}" plays none of them)`;
+      if (plays.length === 0) continue;
+      const other = g.find((id) => id !== plays[0] && chosen.has(id));
+      if (other) {
+        throw new Error(`--sequence "${label(other)}" but composition "${comp.composition.name}" plays "${label(plays[0])}", a sequence over the same recordings`);
+      }
+      chosen.add(plays[0]);
     }
+    if (!groups.some((g) => g.some((id) => cited.has(id)))) compNote = ` (composition "${comp.composition.name}" plays none of them)`;
   }
 
   const open = groups.filter((g) => !g.some((id) => chosen.has(id)));

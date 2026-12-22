@@ -14,6 +14,7 @@ import { tauCompStarts } from "../lib/coordinate-clock.js";
 import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
 import type { Tau, MediaRef, AlignmentWord } from "../lib/types.js";
 import { formatTimeMillis } from "../lib/utils.js";
+import { compositionOrExit } from "./shared.js";
 
 const MAX_WORD_DURATION = 2.0;
 const SLACK = 0.5;
@@ -50,7 +51,7 @@ async function main() {
   const refById = new Map<string, MediaRef>();
   for (const r of refs) refById.set(r.id, r);
 
-  const comps = doc.compositions ?? [];
+  const comps = compFilter ? [compositionOrExit(doc.compositions ?? [], compFilter)] : (doc.compositions ?? []);
 
   // Collect issues, grouped by (comp, ref)
   type Hit = {
@@ -70,7 +71,6 @@ async function main() {
 
   for (const comp of comps) {
     const compName = comp.name ?? "(unnamed)";
-    if (compFilter && compName !== compFilter) continue;
 
     const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
     const starts = tauCompStarts(taus); // was a bare duration sum: wrong after any sped-up clip

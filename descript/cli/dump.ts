@@ -51,6 +51,8 @@ import { buildStrikeMarkdown } from "../lib/apply-strikes-edits.js";
 import { coalesceScript, flattenInternalParagraphs, scriptToMarkdown, scriptToPublishMarkdown } from "../lib/script.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { requireComposition } from "../lib/pick-comp.js";
+import { compositionOrExit } from "./shared.js";
 import { formatTimeTenths } from "../lib/utils.js";
 
 /** Dump a single TRACK's source transcript. */
@@ -152,11 +154,7 @@ function dumpComposition(
 ): { markdown: string; stats: { tauCount: number; markerCount: number; narrationTaus: number; quoteTaus: number } } {
   const resolved = resolveProject(doc);
 
-  const comp = resolved.compositions.find((c) => c.composition.name === compositionName);
-  if (!comp) {
-    const names = resolved.compositions.map((c) => c.composition.name).join(", ");
-    throw new Error(`Composition "${compositionName}" not found. Available: ${names}`);
-  }
+  const comp = requireComposition(resolved.compositions, compositionName);
 
   const tauCount = comp.taus.length;
   if (tauCount === 0) {
@@ -303,6 +301,9 @@ async function main(): Promise<void> {
   const backup = await createBackup(jwt, projectId, { force });
   const doc = backup.doc;
   console.error(`Project: "${backup.project.name}"`);
+
+  // the composition typed, by its own name from here on (a --sequence / --track dump reads none)
+  if (compName && !seqMode && !trackName) compName = compositionOrExit(doc.compositions ?? [], compName).name ?? compName;
 
   // --highlights: report marked text instead of dumping a transcript. No
   // composition picker — with no --comp it scans every composition, which is

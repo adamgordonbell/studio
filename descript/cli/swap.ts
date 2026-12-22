@@ -29,7 +29,7 @@
 
 import { resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import fs from "node:fs";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildSegments, routeAlignment } from "../lib/build/build-composition.js";
@@ -88,7 +88,7 @@ async function main(): Promise<void> {
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   const { project, projectInfo } = await store.load(projectId, { force, share: true });
   console.log(`   Project: "${projectInfo.name}"`);
-  const rc = findComp(project, compName);
+  const rc = compositionOrExit(project.compositions, compName);
   const comp = rc.composition.name ?? compName;
 
   // The build's plan for the whole draft (same matcher, same edges), nothing saved.

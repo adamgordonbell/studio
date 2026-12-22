@@ -35,6 +35,7 @@ import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { buildMergeContiguousEdits, anchoredTauIds } from "../lint/rules/tau-contiguous-split.js";
+import { requireComposition } from "../pick-comp.js";
 
 /** A clip can't be trimmed to less than this (no inverting / zeroing). */
 export const MIN_TRIM_DUR = 0.02; // s — ~ one frame
@@ -146,8 +147,7 @@ export type FstEdit = TrimSpec | RedactSpec | CutSpec | RestoreSpec | MergeSpec 
  *  order — restoring may consume the whole removed gap (edges meet) but never
  *  overlap material another clip already plays. */
 export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edit[] {
-  const rc = findComposition(project, spec.comp);
-  if (!rc) throw new Error(`trim: composition "${spec.comp}" not found`);
+  const rc = requireComposition(project.compositions, spec.comp);
   const taus = rc.composition.timeline.superTau.taus;
   const idx = taus.findIndex((t) => t.id === spec.tauId);
   const tau = idx >= 0 ? taus[idx] : undefined;
@@ -259,8 +259,7 @@ export function keptPiecesAfterCuts(
  *  splitting it into its before/after halves and shortening the comp by exactly that span.
  *  This is the "remove this free-standing filler" edit; an edge span degenerates to a trim. */
 export function buildFillerCutEdit(project: ResolvedProject, spec: CutSpec): Edit[] {
-  const rc = findComposition(project, spec.comp);
-  if (!rc) throw new Error(`cut: composition "${spec.comp}" not found`);
+  const rc = requireComposition(project.compositions, spec.comp);
   const taus = rc.composition.timeline.superTau.taus;
   const hinted = spec.tauId ? taus.find((t) => t.id === spec.tauId) : undefined;
   const refId = spec.refId ?? hinted?.audioSegment?.mediaRefId;
@@ -319,8 +318,7 @@ export function buildCompCutBatchEdits(
    *  ANY clip covering its seconds — wrong once a comp plays from two sequences. */
   refId?: string,
 ): { edits: Edit[]; skipped: { spec: { s0: number; s1: number }; reason: string }[] } {
-  const rc = findComposition(project, comp);
-  if (!rc) throw new Error(`cut: composition "${comp}" not found`);
+  const rc = requireComposition(project.compositions, comp);
   const taus = rc.composition.timeline.superTau.taus;
   const EPS = 1e-6;
   const skipped: { spec: { s0: number; s1: number }; reason: string }[] = [];
@@ -496,8 +494,7 @@ export interface CompRangeDeleteSpec {
  *  marquee gesture. One Edit per overlapped tau, all against the same pre-edit
  *  state (each targets a distinct tau, so they compose in one batch/one undo). */
 export function buildCompRangeDeleteEdits(project: ResolvedProject, spec: CompRangeDeleteSpec): Edit[] {
-  const rc = findComposition(project, spec.comp);
-  if (!rc) throw new Error(`delete-range: composition "${spec.comp}" not found`);
+  const rc = requireComposition(project.compositions, spec.comp);
   if (!(spec.t1 > spec.t0)) throw new Error(`delete-range: empty span [${spec.t0.toFixed(3)}, ${spec.t1.toFixed(3)}]`);
   const edits: Edit[] = [];
   let pos = 0;
@@ -916,8 +913,7 @@ export function buildFstEdits(project: ResolvedProject, e: FstEdit): Edit[] {
  * stale offer fails loudly instead of trimming the wrong clip.
  */
 export function buildAbsorbSliverEdits(project: ResolvedProject, spec: AbsorbSpec): Edit[] {
-  const rc = findComposition(project, spec.comp);
-  if (!rc) throw new Error(`absorb: composition "${spec.comp}" not found`);
+  const rc = requireComposition(project.compositions, spec.comp);
   const taus = rc.composition.timeline.superTau.taus;
   const sliver = taus.find((t) => t.id === spec.sliverTauId);
   if (!sliver) throw new Error(`absorb: sliver ${spec.sliverTauId} is no longer in "${spec.comp}" — re-run lint`);
@@ -952,8 +948,7 @@ export function buildAbsorbSliverEdits(project: ResolvedProject, spec: AbsorbSpe
  * resolves at all, which means the request was stale wholesale and the caller should relint.
  */
 export function buildRemoveTausEdits(project: ResolvedProject, spec: RemoveTausSpec): Edit[] {
-  const rc = findComposition(project, spec.comp);
-  if (!rc) throw new Error(`remove-taus: composition "${spec.comp}" not found`);
+  const rc = requireComposition(project.compositions, spec.comp);
   const live = new Set(rc.composition.timeline.superTau.taus.map((t) => t.id));
   const edits: Edit[] = [];
   for (const id of new Set(spec.tauIds)) {
@@ -972,8 +967,7 @@ export function buildRemoveTausEdits(project: ResolvedProject, spec: RemoveTausS
  *  rule's builder so the button and `lint --fix` are literally the same code — the run
  *  is re-derived here from the live comp, not trusted from the request. */
 export function buildMergeEdit(project: ResolvedProject, spec: MergeSpec): Edit[] {
-  const rc = findComposition(project, spec.comp);
-  if (!rc) throw new Error(`merge: composition "${spec.comp}" not found`);
+  const rc = requireComposition(project.compositions, spec.comp);
   const edits = buildMergeContiguousEdits(
     rc.composition.timeline.superTau.taus,
     anchoredTauIds(rc.composition.timeline),
@@ -1017,14 +1011,6 @@ export function otherSequence(project: ResolvedProject): (a: string, b: string) 
     for (const s of sa) if (sb.has(s)) return false;
     return true;
   };
-}
-
-function findComposition(project: ResolvedProject, name: string) {
-  return (
-    project.compositions.find((c) => c.composition.name === name) ??
-    project.compositions.find((c) => (c.composition.name ?? "").toLowerCase() === name.toLowerCase()) ??
-    null
-  );
 }
 
 /** The speaker NAME for a track (lowercased), via its first speaker-bearing word. */

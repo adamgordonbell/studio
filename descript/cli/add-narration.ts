@@ -28,9 +28,8 @@
 
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { findComp } from "../lib/comp-edits.js";
 import { soleComposition } from "../lib/pick-comp.js";
 import { api, ensureFreshJwt, ApiError, downloadMediaArtifact } from "../lib/descript-api.js";
 import { narrationTaus, ensureAiVoice, findExistingOverdub, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
@@ -142,7 +141,7 @@ async function main(): Promise<void> {
   console.log(dryRun ? "\n2. Fetching project (dry run — read-only)..." : "\n2. Fetching project...");
   const { project, projectInfo } = await store.load(projectId);
   console.log(`   Project: "${projectInfo.name}"`);
-  const rc = options.comp ? findComp(project, options.comp) : soleComposition(project.compositions, projectInfo.name);
+  const rc = options.comp ? compositionOrExit(project.compositions, options.comp) : soleComposition(project.compositions, projectInfo.name);
   const compName = rc.composition.name ?? options.comp;
   const doc = project.doc;
 

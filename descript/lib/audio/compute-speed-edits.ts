@@ -54,9 +54,7 @@ export async function computeSpeedSilenceEdits(
 
   const comp = findComposition(project.compositions, compositionName);
   if (!comp) {
-    throw new Error(
-      `No composition found${compositionName ? ` named "${compositionName}"` : ""}`,
-    );
+    throw new Error("No composition found");
   }
 
   const taus: Tau[] = comp.timeline.superTau.taus;

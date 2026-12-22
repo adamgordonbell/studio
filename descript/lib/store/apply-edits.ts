@@ -47,7 +47,8 @@ import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../compon
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment } from "../refresh-composition.js";
 import { wordsInSpan, wordSliceIndex } from "../word-slice.js";
 import { isActiveAudioTau } from "../coordinate-clock.js";
-import { compositionToCopy, copyName } from "../copy-composition-edits.js";
+import { copyName } from "../copy-composition-edits.js";
+import { requireComposition } from "../pick-comp.js";
 import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, trackClipWords } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
@@ -773,11 +774,7 @@ function applyCopyComposition(
   const { doc } = project;
   const compositions = doc.compositions || [];
 
-  const source = compositionToCopy(compositions, edit.sourceCompositionName);
-  if (!source) {
-    const names = compositions.map((c, i) => `  ${i}. ${c.name || "unnamed"}`).join("\n");
-    throw new Error(`copyComposition: no composition matching "${edit.sourceCompositionName}". Available:\n${names}`);
-  }
+  const source = requireComposition(compositions, edit.sourceCompositionName);
 
   const newName = edit.newName || copyName(source);
 

@@ -13,6 +13,7 @@ import { AUDIO_CACHE_DIR, noteCacheUse } from "../audio-cache-dir.js";
 import { resolveAll, outEnd, type Seg } from "../coordinate-clock.js";
 import { kthSmallest, positives } from "./order-stat.js";
 import type { Tau, ResolvedProject, ResolvedComposition, Composition, AudioEnergies } from "../types.js";
+import { requireComposition } from "../pick-comp.js";
 
 /** Downloads audio for an asset and returns the local file path. */
 export type AudioFetcher = (assetGuid: string) => Promise<string>;
@@ -455,10 +456,10 @@ export function computeLocalThreshold(
 
 // --- Composition finder ---
 
+/** The composition an op works on: the one named (lib/pick-comp.ts; a miss throws), else the last
+ *  that is not "raw". */
 export function findComposition(comps: ResolvedComposition[], compositionName?: string): Composition | null {
-  if (compositionName) {
-    return comps.find((c) => c.composition.name === compositionName)?.composition || null;
-  }
+  if (compositionName) return requireComposition(comps, compositionName).composition;
   for (let i = comps.length - 1; i >= 0; i--) {
     if (comps[i].composition.name !== "raw") return comps[i].composition;
   }

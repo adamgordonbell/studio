@@ -42,9 +42,10 @@
  * 2 usage.
  */
 
-import { parseArgs, resolveProjectId } from "./shared.js";
+import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { cname } from "../lib/pick-comp.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import { allRules, isDocOnly, runLint } from "../lib/lint/index.js";
@@ -127,6 +128,8 @@ async function main() {
   const store = new ProjectStore(jwt);
   const { project: whole, projectInfo } = await store.load(projectId, { share: true });
   console.log(`Project: "${projectInfo.name}"${dataToml ? `\nEpisode: ${dataToml}` : "\n(no episode names this project: lint counts only)"}`);
+  // by its own name from here on: the ops and the action log go by it
+  if (options.composition) options.composition = cname(compositionOrExit(whole.compositions, options.composition));
   // Sequence twins (lib/sequence-twins.ts): every op acts within one sequence, as `descript edit` does.
   let scope;
   try {

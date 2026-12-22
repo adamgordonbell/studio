@@ -20,6 +20,7 @@ import { wordsInSpan } from "../word-slice.js";
 import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { recordClip, type AppliedLane, type Band, type RecordedClip } from "./action-log.js";
+import { laneComp } from "./lane-home.js";
 
 /** A clip as it stood before a silence split it: `AppliedLane.host`. */
 export interface HostClip {
@@ -213,9 +214,7 @@ export function rejoinCompEdits(project: ResolvedProject, restored: RestoredComp
   const claimed = new Set<string>();
   for (const r of restored) {
     if (!r.host || !r.clip) continue;
-    const rc =
-      (r.comp && project.compositions.find((c) => c.composition.name === r.comp)) ||
-      project.compositions.find((c) => c.composition.timeline?.superTau?.taus?.some((t) => t.audioSegment?.mediaRefId === r.refId));
+    const rc = laneComp(project, r);
     if (!rc) continue;
     const taus: Tau[] = rc.composition.timeline.superTau.taus;
     const w0 = r.host.offset;

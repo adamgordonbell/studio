@@ -23,9 +23,10 @@ import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types
 import { wordsInSpan } from "../word-slice.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
-import { MIN_TRIM_DUR, trackSpeakerName, buildTrackRedactBatchEdits, buildCompCutBatchEdits } from "./edits.js";
+import { MIN_TRIM_DUR, buildTrackRedactBatchEdits, buildCompCutBatchEdits } from "./edits.js";
 import type { ActionEntry } from "./resolved.js";
 import { type AppliedLane, type Band } from "./action-log.js";
+import { laneComp, laneTrack } from "./lane-home.js";
 import { rejoinEdits, type RestoredBands } from "./rejoin.js";
 import { attributableLanes } from "./resolved.js";
 import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
@@ -183,21 +184,15 @@ interface FlagFlip {
   text: string;
 }
 
-/** The comp or track tau list a lane's bands live in, resolved the same way the other lane
- *  reverts resolve theirs — by recorded name first, else by any clip on the lane's ref. */
+/** The comp or track tau list a lane's bands live in (`laneComp`, `laneTrack`). A lane that names
+ *  only a composition is never looked for among the tracks. */
 function laneTaus(project: ResolvedProject, lane: AppliedLane): { taus: Tau[] } | { reason: string } {
   if (lane.track || !lane.comp) {
-    const track =
-      (lane.track && project.tracks.find((t) => trackSpeakerName(project, t) === lane.track)) ||
-      project.tracks.find((t) => t.scene.timeline.superTau.taus.some((x) => x.audioSegment?.mediaRefId === lane.refId));
+    const track = laneTrack(project, lane);
     if (track) return { taus: track.scene.timeline.superTau.taus };
     if (lane.track) return { reason: `track "${lane.track}" no longer in the project` };
   }
-  const rc =
-    (lane.comp && project.compositions.find((c) => c.composition.name === lane.comp)) ||
-    project.compositions.find((c) =>
-      c.composition.timeline?.superTau?.taus?.some((t) => t.audioSegment?.mediaRefId === lane.refId),
-    );
+  const rc = laneComp(project, lane);
   if (!rc) return { reason: `composition "${lane.comp ?? "?"}" no longer in the project` };
   return { taus: rc.composition.timeline.superTau.taus };
 }
@@ -382,11 +377,7 @@ function revertCutLane(
   lane: AppliedLane,
   flagPlan: FlagFlip[],
 ): { edits: Edit[] } | { reason: string } {
-  const rc =
-    (lane.comp && project.compositions.find((c) => c.composition.name === lane.comp)) ||
-    project.compositions.find((c) =>
-      c.composition.timeline?.superTau?.taus?.some((t) => t.audioSegment?.mediaRefId === lane.refId),
-    );
+  const rc = laneComp(project, lane);
   if (!rc) return { reason: `composition "${lane.comp ?? "?"}" no longer in the project` };
   const taus: Tau[] = rc.composition.timeline.superTau.taus;
   // Same-ref kept clips in comp order, with their source coverage.
@@ -670,10 +661,8 @@ function revertRestoreLane(
     return { edits: batch.edits };
   }
 
-  // Track-level: re-silence. Locate the track the same way revertSilenceLane does.
-  const track =
-    (lane.track && project.tracks.find((t) => trackSpeakerName(project, t) === lane.track)) ||
-    project.tracks.find((t) => t.scene.timeline.superTau.taus.some((x) => x.audioSegment?.mediaRefId === lane.refId));
+  // Track-level: re-silence.
+  const track = laneTrack(project, lane);
   if (!track) return { reason: `track "${lane.track ?? lane.refId}" no longer in the project` };
 
   // Guard: EVERY band must still be audible. Already silenced (or gone) means a later edit
@@ -700,12 +689,7 @@ function revertSilenceLane(
   project: ResolvedProject,
   lane: AppliedLane,
 ): { edits: Edit[]; trackMediaRefId: string } | { reason: string } {
-  // Find the track: by recorded speaker name, else by any scene clip on the lane's ref.
-  const track =
-    (lane.track && project.tracks.find((t) => trackSpeakerName(project, t) === lane.track)) ||
-    project.tracks.find((t) =>
-      t.scene.timeline.superTau.taus.some((x) => x.audioSegment?.mediaRefId === lane.refId),
-    );
+  const track = laneTrack(project, lane);
   if (!track) return { reason: `track "${lane.track ?? lane.refId}" no longer in the project` };
   const taus: Tau[] = track.scene.timeline.superTau.taus;
 

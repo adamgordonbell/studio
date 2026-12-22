@@ -12,6 +12,7 @@ import { buildHighResEnergyMap, sceneSegsForTrack, type AudioFetcher } from "./a
 import { rmsAsPlayedOn } from "./audio/track-clock.js";
 import type { Seg } from "./coordinate-clock.js";
 import { settledEdge } from "./clip-edge.js";
+import { spacerSpec } from "./spacer.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import type { ResolvedProject, Continuer, RemoveContinuersStats, ContinuerSpeakerStats } from "./types.js";
 
@@ -271,13 +272,7 @@ export async function computeContinuerEdits(
 
       const newTaus: TauSpec[] = segments.map((seg) => {
         if (seg.type === "spacer") {
-          return {
-            mediaRefId: undefined,
-            offset: 0,
-            duration: seg.endTime - seg.startTime,
-            gain: 0,
-            suppressAutoMerge: true,
-          };
+          return spacerSpec(seg.endTime - seg.startTime);
         }
         return {
           mediaRefId,

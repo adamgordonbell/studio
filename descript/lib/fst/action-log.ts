@@ -26,6 +26,7 @@ import { invertSetSequenceBreaks } from "../sequence-breaks.js";
 import { invertSetSequenceWords } from "../sequence-words.js";
 import { sceneClocks, seqToTrack, trackNamesByRef } from "../audio/track-clock.js";
 import { renderedDuration, type Seg } from "../coordinate-clock.js";
+import { isSpacer } from "../spacer.js";
 import type { RuleName } from "../lint/rule-names.js";
 import { asTrackName, type TrackName } from "../id-types.js";
 
@@ -238,7 +239,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
 
       // Length-preserving + a gain:0 no-media spacer present → the removed material was
       // silenced in place, not cut (the track-redact shape).
-      const hasSpacer = newTaus.some((n) => !n.mediaRefId && (n.gain ?? 1) === 0);
+      const hasSpacer = newTaus.some((n) => isSpacer(n));
       const oldLen = renderedDuration(a);
       const newLen = newTaus.reduce((s, n) => s + renderedDuration(n), 0);
       const lengthPreserved = Math.abs(newLen - oldLen) < MIN_BAND;

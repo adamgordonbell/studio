@@ -57,6 +57,7 @@ import type { ResolvedProject } from "./types.js";
 import type { Edit } from "./store/types.js";
 import type { SeqRefId, TrackName, TrackRefId } from "./id-types.js";
 import { tauCompStarts, type Seg } from "./coordinate-clock.js";
+import { isSpacer, spacerSpec } from "./spacer.js";
 import { candidates, maxEndTo, startsBefore } from "./span-index.js";
 
 /** Inter-word silence at/above this is a phrase edge — a legal insert point. */
@@ -561,7 +562,7 @@ function spacerIdAtSeq(project: ResolvedProject, trackName: string, atSeq: SeqT)
     for (const [i, tau] of taus.entries()) {
       const a = tau.audioSegment;
       const pos = starts[i];
-      if (Math.abs(atSeq - pos) <= 1e-3) return !a?.mediaRefId && (a?.gain ?? 1) === 0 ? tau.id : null;
+      if (Math.abs(atSeq - pos) <= 1e-3) return isSpacer(a) ? tau.id : null;
       if (atSeq < pos - 1e-6) return null;
     }
     return null;
@@ -586,7 +587,7 @@ function locateTrackSpacer(project: ResolvedProject, tauId: string): { trackRefI
     const i = taus.findIndex((tau) => tau.id === tauId);
     if (i < 0) continue;
     const a = taus[i].audioSegment;
-    if (a?.mediaRefId || (a?.gain ?? 1) !== 0) return null;
+    if (!isSpacer(a)) return null;
     return { trackRefId: t.mediaRef.id, sceneId: t.scene.id, seqPos: asSeq(tauCompStarts(taus)[i]), duration: a?.duration ?? 0 };
   }
   return null;
@@ -660,7 +661,7 @@ function revertBySpacerIds(project: ResolvedProject, rec: SpreadRecord, ids: { f
     return {
       type: "replaceTau",
       tauId,
-      newTaus: left < MIN_TRIM_DUR ? [] : [{ mediaRefId: undefined, offset: 0, duration: left, gain: 0, suppressAutoMerge: true }],
+      newTaus: left < MIN_TRIM_DUR ? [] : [spacerSpec(left)],
     };
   };
   const edits: Edit[] = [pull(ids.second, s.duration), pull(ids.first, f.duration)];

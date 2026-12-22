@@ -22,6 +22,7 @@
 
 import type { Tau } from "../types.js";
 import { renderedDuration } from "../coordinate-clock.js";
+import { isSpacer } from "../spacer.js";
 import type { TrackRefId } from "../id-types.js";
 
 export interface RemovedSpan {
@@ -48,7 +49,6 @@ export interface RemovedSpan {
 }
 
 const seg = (t: Tau) => t.audioSegment;
-const isSpacer = (t: Tau): boolean => { const a = seg(t); return !!a && !a.mediaRefId && (a.gain ?? 1) === 0; };
 const isAudio = (t: Tau): boolean => { const a = seg(t); return !!a && !!a.mediaRefId; };
 
 /**
@@ -62,7 +62,7 @@ export function extractRemovedSpans(taus: Tau[], trackMediaRefId: TrackRefId | n
   for (let k = 0; k < taus.length; k++) {
     const t = taus[k];
     const od = renderedDuration(seg(t));
-    if (isSpacer(t)) {
+    if (isSpacer(seg(t))) {
       const dur = seg(t)!.duration ?? 0; // the silenced SOURCE length (builder sets duration = s1−s0)
       // nearest AUDIO tau on each side (skip any intervening spacers)
       let L: Tau | null = null, R: Tau | null = null;

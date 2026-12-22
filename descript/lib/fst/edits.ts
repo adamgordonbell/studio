@@ -28,6 +28,7 @@ import { onGrid } from "../track-grid.js";
 import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
 import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
+import { isSpacer, spacerSpec } from "../spacer.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
@@ -449,7 +450,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
     speed,
     suppressAutoMerge: true,
   });
-  const spacer: TauSpec = { mediaRefId: undefined, offset: 0, duration: s1 - s0, gain: 0, suppressAutoMerge: true };
+  const spacer = spacerSpec(s1 - s0);
 
   // A kept sliver under MIN_TRIM_DUR is too short to be its own clip, so it folds INTO the
   // silenced span and the spacer grows to cover it — the same policy the batch builder uses.
@@ -640,7 +641,7 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
     const a = tau.audioSegment;
     const rendered = renderedDuration(a);
     if (spec.atSeq >= pos - EPS && spec.atSeq < pos + rendered - EPS) {
-      const spacer: TauSpec = { mediaRefId: undefined, offset: 0, duration: spec.duration, gain: 0, suppressAutoMerge: true };
+      const spacer = spacerSpec(spec.duration);
       if (!a?.mediaRefId) {
         // already silence here — stretch the existing spacer
         return { type: "replaceTau", tauId: tau.id, newTaus: [{ ...spacer, duration: (a?.duration ?? 0) + spec.duration }] };
@@ -704,7 +705,7 @@ export function buildTrackRemoveSilenceEdit(
     const rendered = renderedDuration(a);
     // The spacer starts AT atSeq — match the tau whose start coincides with it.
     if (Math.abs(spec.atSeq - pos) <= 1e-3) {
-      if (a?.mediaRefId || (a?.gain ?? 1) !== 0) {
+      if (!isSpacer(a)) {
         return { reason: "the inserted silence is gone (audio here now — a later edit changed it) — use undo" };
       }
       const have = a?.duration ?? 0;
@@ -715,7 +716,7 @@ export function buildTrackRemoveSilenceEdit(
       const newTaus: TauSpec[] =
         left < MIN_TRIM_DUR
           ? [] // drop the spacer entirely; source-contiguous neighbours rejoin
-          : [{ mediaRefId: undefined, offset: 0, duration: left, gain: 0, suppressAutoMerge: true }];
+          : [spacerSpec(left)];
       return { edit: { type: "replaceTau", tauId: tau.id, newTaus } };
     }
     if (spec.atSeq < pos - EPS) break; // walked past it without landing on a tau start
@@ -786,7 +787,6 @@ export function buildTrackRedactBatchEdits(
     const gain = a.gain ?? 1;
     const speed = a.speed ?? 1;
     const audio = (off: number, dur: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: off, duration: dur, gain, speed, suppressAutoMerge: true });
-    const spacer = (dur: number): TauSpec => ({ mediaRefId: undefined, offset: 0, duration: dur, gain: 0, suppressAutoMerge: true });
     const newTaus: TauSpec[] = [];
     let cursor: number = lo;
     for (const c of merged) {
@@ -794,7 +794,7 @@ export function buildTrackRedactBatchEdits(
       // preserved by the spacer, so the track stays aligned — same as the single builder)
       const spacerStart = c.s0 - cursor >= MIN_TRIM_DUR ? settledEdge(cursor, c.s0) : cursor; // clip-edge.ts
       if (spacerStart > cursor) newTaus.push(audio(cursor, spacerStart - cursor));
-      newTaus.push(spacer(c.s1 - spacerStart));
+      newTaus.push(spacerSpec(c.s1 - spacerStart));
       cursor = c.s1;
     }
     // one piece and nothing cut: the clip keeps its own duration, bit for bit
@@ -805,7 +805,7 @@ export function buildTrackRedactBatchEdits(
       // trailing sliver → extend the final spacer so the sequence length is unchanged
       const last = newTaus[newTaus.length - 1];
       if (!last.mediaRefId) last.duration = (last.duration ?? 0) + (hi - cursor);
-      else newTaus.push(spacer(hi - cursor));
+      else newTaus.push(spacerSpec(hi - cursor));
     }
     edits.push({ type: "replaceTau", tauId: tau.id, newTaus });
   }
@@ -919,7 +919,7 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
   edits.push({
     type: "replaceTau",
     tauId: taus[hit.from].id,
-    newTaus: dropSpacer ? [] : [{ mediaRefId: undefined, offset: 0, duration: remain, gain: 0, suppressAutoMerge: true }],
+    newTaus: dropSpacer ? [] : [spacerSpec(remain)],
   });
   for (let k = hit.from + 1; k <= hit.to; k++) {
     edits.push({ type: "replaceTau", tauId: taus[k].id, newTaus: [] });

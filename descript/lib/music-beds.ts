@@ -53,6 +53,7 @@ import { compClipWordsOrStandIn } from "./comp-words.js";
 import type { CompWord as CompClipWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
 import { isActiveAudioTau, renderedDuration, tauCompStarts } from "./coordinate-clock.js";
+import { spacerSpec } from "./spacer.js";
 import { findComp, FRAME } from "./comp-edits.js";
 import { parseTime } from "./patch-word-edits.js";
 
@@ -216,8 +217,7 @@ const round6 = (x: number): number => Math.round(x * 1e6) / 1e6;
 /**
  * Open `duration` seconds of silence in the composition right before `word` (an anchor point):
  * one `replaceTau` splitting the clip into [before] [spacer] [after] — patch-word's three-piece
- * split, with the middle piece the FST redact spacer (`{mediaRefId: undefined, offset: 0, duration,
- * gain: 0, suppressAutoMerge: true}`). Every piece omits `text`: applyEdits carves each media
+ * split, with the middle piece a `spacerSpec`. Every piece omits `text`: applyEdits carves each media
  * piece's words for its own span and gives the spacer "\n" (no media, no words). A word at (within a frame of) the clip's start gives [spacer] [clip].
  * Composition only; the sequence is untouched.
  */
@@ -232,7 +232,7 @@ export function insertSpacerAtWord(rc: ResolvedComposition, word: AnchorPoint, d
   if (s - a.offset < FRAME || word.clipStart) s = a.offset;
   if (end - s < FRAME) throw new Error(`"${word.word.bare}" starts within a frame of its clip's end — nothing to put after the gap`);
   const piece = (o: number, d: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: o, duration: d, speed, gain: a.gain ?? 1, suppressAutoMerge: true });
-  const spacer: TauSpec = { mediaRefId: undefined, offset: 0, duration, gain: 0, suppressAutoMerge: true };
+  const spacer = spacerSpec(duration);
   const newTaus: TauSpec[] = s > a.offset ? [piece(a.offset, s - a.offset), spacer, piece(s, end - s)] : [spacer, piece(s, end - s)];
   return { edits: [{ type: "replaceTau", tauId: tau.id, newTaus }], splitAt: s };
 }

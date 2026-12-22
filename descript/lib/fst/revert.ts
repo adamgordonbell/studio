@@ -31,6 +31,7 @@ import { attributableLanes } from "./resolved.js";
 import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.js";
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
 import type { Seg } from "../coordinate-clock.js";
+import { spacerSpec } from "../spacer.js";
 import type { TrackName } from "../id-types.js";
 
 export type RevertPlan = { ok: true; edits: Edit[] } | { ok: false; reason: string };
@@ -807,7 +808,6 @@ function revertSilenceLane(
       suppressAutoMerge: true,
       text: textFor(off, off + dur, off + dur >= sR - EPS && !flushAfter),
     });
-    const spacer = (dur: number): TauSpec => ({ mediaRefId: undefined, offset: 0, duration: dur, gain: 0, suppressAutoMerge: true });
     // Walk the spacer's source range emitting kept-silent/restored pieces. A sliver of
     // spacer under MIN_TRIM_DUR snaps into the restored band (its length folds in), so
     // the group's total length is EXACTLY preserved either way.
@@ -822,11 +822,11 @@ function revertSilenceLane(
       const restAfter = k === sorted.length - 1 ? sR - b1 : Infinity;
       if (restAfter < MIN_TRIM_DUR) b1 = sR;
       if (b1 - b0 < MIN_TRIM_DUR) return { reason: "recorded span too small to restore" };
-      if (b0 - cursor >= MIN_TRIM_DUR) newTaus.push(spacer(b0 - cursor));
+      if (b0 - cursor >= MIN_TRIM_DUR) newTaus.push(spacerSpec(b0 - cursor));
       newTaus.push(audio(b0, b1 - b0));
       cursor = b1;
     }
-    if (sR - cursor >= MIN_TRIM_DUR) newTaus.push(spacer(sR - cursor));
+    if (sR - cursor >= MIN_TRIM_DUR) newTaus.push(spacerSpec(sR - cursor));
     edits.push({ type: "replaceTau", tauId: sp.tau.id, newTaus });
   }
   return { edits, trackMediaRefId: track.mediaRef.id };

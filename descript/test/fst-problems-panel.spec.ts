@@ -74,3 +74,38 @@ test("a silence already trimmed offers no Trim", async ({ page }) => {
   await expect(page.locator('#probbody tr[data-state="done"]')).toHaveCount(1);
   await expect(page.locator(ROWS).getByRole("button", { name: /^Trim/ })).toHaveCount(0);
 });
+
+test("a queued write the server refuses says why, and never ends on its success message", async ({ page, request }) => {
+  await serveRows(page, [
+    finding("tau-crosstalk", { mutes: [], spreads: [{ first: "adam", second: "don", d: 0.3 }] }),
+    finding("tau-filler", { category: "free", text: "um", spanClock: "track", srcStart: 5667, srcEnd: 5667.3, seqStart: 5667, seqEnd: 5667.3 }),
+    finding("tau-silence", { srcStart: 5668, srcEnd: 5668.5, resolved: true, resolvedOp: "trim-silence", entryId: "row", revert: { ok: true } }),
+  ]);
+  // The panel's own request, asking for something the server can't do.
+  const spoil = (path: string, by: Record<string, string>) =>
+    page.route("**" + path, (r) => r.continue({ postData: JSON.stringify({ ...(r.request().postDataJSON() as object), ...by }) }));
+  await spoil("/edit/spread", { second: "nobody" });
+  await spoil("/edit/remove-pool", { comp: "no-such-comp" });
+  await spoil("/edit/revert", { id: "no-such-row" });
+  await openPanel(page);
+  const hint = page.locator("#hint");
+  const refused = async (name: string): Promise<void> => {
+    await expect(hint).toContainText(`${name} refused: `, { timeout: SETTLE });
+    const last = ((await (await request.get("/edit-state")).json()) as { last: { ok: boolean; error: string } }).last;
+    expect(last.ok).toBe(false);
+    await page.waitForTimeout(1000);   // the refresh behind it has landed too
+    await expect(hint, "the reason stays up").toHaveText(`${name} refused: ${last.error}`);
+  };
+
+  await page.getByRole("button", { name: "adam ⇄ don" }).click();
+  await refused("spread");
+
+  await page.locator("#typefilter .chip", { hasText: "filler·auto" }).click();
+  await page.locator("#removeAllBtn").click();
+  await page.locator("#removeAllBtn").click();
+  await refused("remove-pool");
+
+  await page.locator("#doneView").click();
+  await page.getByRole("button", { name: "↩ revert" }).click();
+  await refused("revert");
+});

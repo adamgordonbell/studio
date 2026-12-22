@@ -27,6 +27,7 @@ import {
   MAX_INTRA_MATCH_GAP_SECONDS,
 } from "../../lib/build/match-quote";
 import { asAudioTime as t, asSpeakerAlignment } from "../../lib/types";
+import { asSpeakerKey } from "../../lib/id-types";
 import type { AlignmentWord, ResolvedComposition, Tau, MediaRef, Composition } from "../../lib/types";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -1092,7 +1093,7 @@ describe("tryNextLineMatch", () => {
 describe("reconcileOverlaps", () => {
   // Helper to make intervals concise.
   const I = (id: string, start: number, end: number, speaker: string) => ({
-    id, startTime: start, endTime: end, speaker,
+    id, startTime: start, endTime: end, speaker: asSpeakerKey(speaker),
   });
 
   it("no overlaps → no actions", () => {

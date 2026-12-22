@@ -149,3 +149,15 @@ describe("locateSegments: overlaps of a match of several passages", () => {
     expect(lines).toEqual([[[5, 5.8]], [[20, 24.4]]]); // now: 21–23 plays in both lines
   });
 });
+
+describe("locateSegments: the overlap reconcile", () => {
+  it("reads two spellings of a speaker's name as one speaker", async () => {
+    // the same speaker's words asked for twice are flagged; only another speaker's are dropped
+    const said = say("sam", 10, "we started with one small server");
+    for (const again of ["Sam", "sam", "SAM"]) {
+      const { lines, stats } = await locate(`> Sam: we started with one small server\n\n> ${again}: one small server`, said);
+      expect(lines, again).toEqual([[[10, 12.4]], [[11.2, 12.4]]]);
+      expect(stats.overlapReconcile, again).toEqual({ droppedNested: 0, trimmedPartial: 0, flaggedSameSpeaker: 1 });
+    }
+  });
+});

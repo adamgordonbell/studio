@@ -9,6 +9,11 @@
  *   SeqRefId    a sequence's combined media ref id (`ResolvedSequence.mediaRef.id`): the
  *               target of rebuildSequenceAlignment and the other sequence-level edits.
  *
+ * And, on the draft's side:
+ *
+ *   SpeakerKey  the speaker a draft line is read as (`speakerKey` in script.ts): the name on its
+ *               label lowercased, or "narrator". Two lines are one speaker's when their keys match.
+ *
  * A clip's `audioSegment.mediaRefId` can be either ref kind, so it stays a plain string.
  *
  * Plain strings at runtime. An `as*` marker is the only way a bare string becomes one, so
@@ -30,3 +35,8 @@ export type SeqRefId = string & { readonly [idBrand]: "sequence-ref" };
 export const asTrackRefId = (s: string): TrackRefId => s as TrackRefId;
 /** Claim a string is a sequence's media ref id (a ref found to carry trackSceneIds). */
 export const asSeqRefId = (s: string): SeqRefId => s as SeqRefId;
+
+export type SpeakerKey = string & { readonly [idBrand]: "speaker-key" };
+
+/** Claim a string is a draft speaker's key: lowercased already, or "narrator". */
+export const asSpeakerKey = (s: string): SpeakerKey => s as SpeakerKey;

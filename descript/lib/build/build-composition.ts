@@ -88,6 +88,7 @@ import type {
   MatchDebugInfo,
 } from "../types.js";
 import { NARRATOR, isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
+import type { SpeakerKey } from "../id-types.js";
 import { buildSegments, matchText, stripContinuation } from "./draft-model.js";
 
 // The draft reader lives in draft-model.ts; these are its long-standing import path.
@@ -910,7 +911,8 @@ export interface OverlapInterval {
   id: string;
   startTime: number;
   endTime: number;
-  speaker: string;
+  /** Whose line it is; the same key is the same speaker, however the draft spells the name. */
+  speaker: SpeakerKey;
   /** Position in composition (segment) order. When set on both intervals of a
    * pair, overlaps more than REPLAY_DISTANCE apart are treated as intentional
    * replays (a draft callback re-using earlier audio) and left alone. */
@@ -1802,7 +1804,7 @@ export async function locateSegments(
       id: e.id,
       startTime: e.info.match!.startTime,
       endTime: e.info.match!.endTime,
-      speaker: isQuote(e.seg) ? e.seg.speaker || "narrator" : "narrator",
+      speaker: speakerKey(e.seg),
       order,
     }));
     const byId = new Map(entries.map((e) => [e.id, e]));

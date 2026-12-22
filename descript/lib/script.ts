@@ -22,6 +22,7 @@
  */
 
 import { concat, EMPTY, offsetAt, replace, slice, split, synth, track, trim, trimEnd, type Tracked } from "./tracked-text.js";
+import { asSpeakerKey, type SpeakerKey } from "./id-types.js";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -52,7 +53,7 @@ export interface ScriptSegment {
 }
 
 /** The routing key of narration, which has no speaker of its own. */
-export const NARRATOR = "narrator";
+export const NARRATOR = asSpeakerKey("narrator");
 
 /** A line somebody named says: speech with a speaker. */
 export const isQuote = (s: ScriptSegment): boolean => s.type === "speech" && !!s.speaker;
@@ -61,7 +62,7 @@ export const isQuote = (s: ScriptSegment): boolean => s.type === "speech" && !!s
 export const isNarration = (s: ScriptSegment): boolean => s.type === "speech" && !s.speaker;
 
 /** The key a segment's recording is looked up by: the speaker's name in lower case, or `NARRATOR`. */
-export const speakerKey = (s: ScriptSegment): string => (isQuote(s) ? s.speaker!.toLowerCase() : NARRATOR);
+export const speakerKey = (s: ScriptSegment): SpeakerKey => (isQuote(s) ? asSpeakerKey(s.speaker!.toLowerCase()) : NARRATOR);
 
 export interface Script {
   segments: ScriptSegment[];

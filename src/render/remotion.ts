@@ -12,6 +12,7 @@ import { execFileSync, execSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { totalmem } from "node:os";
 import path from "node:path";
+import { compositionFrames } from "../compositor/frames";
 import { span } from "../lib/trace";
 import { rendererBundle } from "./bundle";
 
@@ -31,9 +32,6 @@ export interface RemotionRenderOptions {
   /** a built bundle serving publicDir to render from (src/render/bundle.ts), in place of the source */
   bundle?: string;
 }
-
-/** Must match src/renderer/Root.tsx */
-const FPS = 30;
 
 /** Below this many frames per shard, process start-up (bundle, browser, tabs) outweighs the split. */
 export const MIN_SHARD_FRAMES = 300;
@@ -69,7 +67,7 @@ export function propsRenderScale(propsPath: string): number {
 /** How many frames the props file's composition runs (Root.tsx's calculateMetadata). */
 export function propsFrameCount(propsPath: string): number {
   const { durationMs } = JSON.parse(readFileSync(propsPath, "utf-8")) as { durationMs: number };
-  return Math.ceil((durationMs / 1000) * FPS);
+  return compositionFrames(durationMs);
 }
 
 /** STUDIO_RENDER_SHARDS (processes, default 1) and STUDIO_RENDER_CONCURRENCY (tabs per process,

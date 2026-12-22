@@ -5,6 +5,7 @@ import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parse } from "../compiler/parse";
+import { FPS } from "../compositor/frames";
 import { deckCues, deckIndex, isDeckSrc, stateLabel } from "../deck/materialize";
 import { getOutDir, publicDirFor } from "../paths";
 import { faceBoundsFilename, loadEditMaps, loadFaceSamples } from "../pipeline";
@@ -53,7 +54,7 @@ async function renderStills(
   onProgress?: (done: number, total: number) => void,
 ): Promise<void> {
   const composition = JSON.parse(readFileSync(timelinePath, "utf-8")) as Composition;
-  const windows = stills.map(({ frame }) => ({ fromMs: (frame * 1000) / 30, toMs: ((frame + 1) * 1000) / 30 }));
+  const windows = stills.map(({ frame }) => ({ fromMs: (frame * 1000) / FPS, toMs: ((frame + 1) * 1000) / FPS }));
   if (chooseEngine(asked, composition, { root: ROOT, windows }) === "native") {
     nativeStills({ propsPath: timelinePath, publicDir: publicDirFor(projectDir), frames: stills, cwd: ROOT });
     return;
@@ -86,7 +87,7 @@ export async function cmdStill(
   const outDir = path.join(getOutDir(projectDir), "screenshots");
   mkdirSync(outDir, { recursive: true });
   const script = isNewLayout(projectDir) ? currentScript(projectDir) : path.basename(projectDir);
-  const stills = times.map((t) => ({ t, frame: Math.round(t * 30), output: path.join(outDir, stillName(script, t)) }));
+  const stills = times.map((t) => ({ t, frame: Math.round(t * FPS), output: path.join(outDir, stillName(script, t)) }));
   const timelinePath = propsFor(projectDir, "proxy");
   await renderStills(
     projectDir,
@@ -176,7 +177,7 @@ export async function cmdFilmstrip(
   const frameRequests: { t: number; ts: string; frameNum: number; pngPath: string }[] = [];
   for (let t = effStart; t <= effEnd; t += step) {
     const ts = t.toFixed(1).replace(".", "_");
-    const frameNum = Math.floor(t * 30);
+    const frameNum = Math.floor(t * FPS);
     const pngPath = path.join(tmpDir, `r-${ts}.png`);
     frameRequests.push({ t, ts, frameNum, pngPath });
   }
@@ -279,7 +280,7 @@ export async function cmdCompare(
     process.exit(1);
   }
 
-  const frameNum = Math.round(seconds * 30);
+  const frameNum = Math.round(seconds * FPS);
   const renderedPng = path.join(outDir, "compare-rendered.png");
   await renderStills(
     projectDir,

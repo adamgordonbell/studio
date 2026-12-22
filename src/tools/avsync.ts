@@ -14,6 +14,7 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
+import { FPS } from "../compositor/frames";
 import { scriptFor } from "../project";
 
 export class AvsyncError extends Error {
@@ -565,10 +566,10 @@ export function parseAvsyncArgs(args: string[]): AvsyncArgs {
   return out;
 }
 
-/** A render named `clip-<a>-<b>.mp4` starts at frame a of a 30 fps timeline. */
+/** A render named `clip-<a>-<b>.mp4` starts at frame a of the composition's timeline. */
 export function inferSourceStart(render: string): number {
   const m = /^clip-(\d+)-\d+\.mp4$/.exec(path.basename(render));
-  return m ? parseInt(m[1], 10) / 30 : 0;
+  return m ? parseInt(m[1], 10) / FPS : 0;
 }
 
 /** The script's primary video: the first VIDEO that is a real recording (not a Slidev deck), symlinks resolved. */

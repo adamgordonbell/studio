@@ -6,6 +6,7 @@ import type { CameraDirective, DepthMove, FaceBounds, ZoomSegment } from "../typ
 import { faceObjectPosition } from "../renderer/face-frame";
 import { regionShownAt, type RegionKey } from "../regions/regions";
 import { seamPunchAt, zoomPartsAt } from "../zoom";
+import { FPS } from "./frames";
 
 export interface FullFrameCamera {
   /** the script's zoom (breathing, pushes, jumps) × the camera directive's zoom × the seam punch */
@@ -130,8 +131,8 @@ export function headroom(originY: number, f: FaceBounds, scale: number): number 
   return Math.max(0, Math.min(originY, most));
 }
 
-/** One frame at 30 fps: motion blur is how far each plane travels in it. */
-const FRAME_MS = 1000 / 30;
+/** One frame: motion blur is how far each plane travels in it. */
+const FRAME_MS = 1000 / FPS;
 
 /** The longest zoom blur a frame gets: a scale growth of 15% across the shutter (on a 1080p frame, a streak of
  *  about 190 px in the corner furthest from the eyes). */

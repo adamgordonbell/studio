@@ -12,7 +12,7 @@
 import { createWriteStream, existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Composition } from "../types/composition";
 import { drawListHeader, evaluateFrame, FPS, sourcesIn } from "./evaluate";
-import { msToFrame } from "./frames";
+import { compositionFrames, msToFrame } from "./frames";
 import { probeSources } from "./probe";
 import { loadMouthTracks } from "../tools/mouth";
 import { loadMattes } from "../tools/matte";
@@ -32,7 +32,7 @@ function main(): void {
     process.exit(2);
   }
   const composition = JSON.parse(readFileSync(file, "utf-8")) as Composition;
-  const total = Math.ceil((composition.durationMs / 1000) * FPS);
+  const total = compositionFrames(composition.durationMs);
   let from = 0;
   let to = total;
   const frames = arg("frames");

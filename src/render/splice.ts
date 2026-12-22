@@ -7,8 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-
-export const FPS = 30;
+import { FPS } from "../compositor/frames";
 
 /**
  * The AAC bitrate a splice re-encodes the sound at: what both engines encode a render's at (render/remotion.ts,

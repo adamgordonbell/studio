@@ -2,9 +2,8 @@ import React from "react";
 import { Composition } from "remotion";
 import type { CalculateMetadataFunction } from "remotion";
 import { z } from "zod";
+import { compositionFrames, FPS } from "../compositor/frames";
 import { CompositionVideo } from "./CompositionRenderer";
-
-const FPS = 30;
 
 const compositionSchema = z.object({
   name: z.string().optional(),
@@ -44,7 +43,7 @@ const compositionSchema = z.object({
 const calculateMetadata: CalculateMetadataFunction<z.infer<typeof compositionSchema>> = ({ props }) => {
   return {
     fps: FPS,
-    durationInFrames: Math.ceil((props.durationMs / 1000) * FPS),
+    durationInFrames: compositionFrames(props.durationMs),
     width: props.width,
     height: props.height,
   };

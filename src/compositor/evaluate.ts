@@ -47,7 +47,7 @@ import {
   tokenState,
 } from "./caption";
 import { ramp } from "./ease";
-import { exactSrcFrame, frameToMs, leadIn, msToFrame } from "./frames";
+import { compositionFrames, exactSrcFrame, FPS, frameToMs, leadIn, msToFrame } from "./frames";
 import {
   movingCrop,
   PIP_BORDER,
@@ -100,8 +100,8 @@ import type {
 } from "./types";
 import { isPicture } from "./types";
 
-/** Must match src/renderer/Root.tsx */
-export const FPS = 30;
+/** The frame rate a context without `fps` is evaluated at */
+export { FPS };
 
 export interface EvalContext {
   /** every source file the composition plays (./probe.ts reads them with ffprobe) */
@@ -932,7 +932,7 @@ function shotOps(at: EntryAt): DrawOp[] {
     // composition's last frame, so a freeze frame that would land past it (a shot late in the video held on a
     // frame far into its clip) shows the frame that reaches the end instead.
     const startFrame = msToFrame(at.entry.startMs, fps);
-    const lastFrame = Math.max(0, Math.ceil((composition.durationMs / 1000) * fps) - 1);
+    const lastFrame = Math.max(0, compositionFrames(composition.durationMs, fps) - 1);
     const frozen = Math.max(0, Math.min(clock.freezeFrame!, lastFrame - startFrame));
     srcTimeMs = (frozen / fps) * 1000;
   } else srcTimeMs = msIn;

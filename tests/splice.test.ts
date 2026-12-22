@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, it, expect } from "vitest";
+import { FPS } from "../src/compositor/frames";
 import {
   cadenceProblem,
   checkCadence,
   describeWindows,
-  FPS,
   frameCount,
   keyframes,
   keyframesFromPackets,

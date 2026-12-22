@@ -4,7 +4,7 @@
 import type { Composition, Layer, OverlayEntry } from "../types/composition";
 import type { FlatAction, FaceBoundsSample } from "../types/timeline";
 import { nextPictureChange } from "./next-change";
-import { msToFrame } from "../compositor/frames";
+import { FPS, msToFrame } from "../compositor/frames";
 import type { CoverSample } from "../compositor/face-cover";
 
 export interface LintWarning {
@@ -439,8 +439,6 @@ function checkFaceJumps(faceSamplesMap: Record<string, FaceBoundsSample[]>, comp
 }
 
 // --- Formatting ---
-
-const FPS = 30;
 
 function fmtMs(ms: number): string {
   const totalSeconds = ms / 1000;

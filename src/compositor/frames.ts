@@ -1,6 +1,14 @@
 // Frame arithmetic shared by the Remotion renderer (src/renderer/utils.ts re-exports these) and the draw-list
 // evaluator. Pure: no React, no Remotion.
 
+/** The composition's frame rate: every engine renders at it, and frame numbers count at it. */
+export const FPS = 30;
+
+/** How many frames a composition `durationMs` long runs: a last part of a frame gets a whole one. */
+export function compositionFrames(durationMs: number, fps = FPS): number {
+  return Math.ceil((durationMs / 1000) * fps);
+}
+
 /** Convert milliseconds to frame number. */
 export function msToFrame(ms: number, fps: number): number {
   return Math.round((ms / 1000) * fps);

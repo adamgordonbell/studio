@@ -5,6 +5,7 @@ import { execSync } from "node:child_process";
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { changedWindows, type Built } from "../changed";
+import { compositionFrames, FPS } from "../compositor/frames";
 import { getOutDir, publicDirFor } from "../paths";
 import { collect } from "./cache";
 import { collectBuilt } from "../render/built";
@@ -14,7 +15,6 @@ import { chooseEngine, NATIVE_PICTURE, renderWith, type Engine } from "../render
 import {
   checkCadence,
   describeWindows,
-  FPS,
   frameCount,
   keyframes,
   msWindowsToFrames,
@@ -220,7 +220,7 @@ export function reRender(
   }
   const engine = engineFor(output, opts.engine, propsFor(projectDir, reads));
   const composition = JSON.parse(readFileSync(timelinePath, "utf-8")) as Composition;
-  const totalFrames = Math.ceil((composition.durationMs / 1000) * FPS);
+  const totalFrames = compositionFrames(composition.durationMs);
   const current = { ...collectBuilt(projectDir, outDir, timelinePath), reads, engine, picture: pictureOf(engine) };
 
   // windows as [first frame, frame after the last)

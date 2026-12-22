@@ -15,6 +15,7 @@
 //   deck          a slide change: a whoosh; a click or step: none (it mostly reveals text), a click with `sfx=auto`
 // A cue's `sfx=` overrides: `off` silences the block, a library name plays that sound instead, `auto` turns the
 // defaults on for that block when the project has them off (and, on a `type` block, at all).
+import { FPS } from "../compositor/frames";
 import type { Composition, LayerEntry } from "../types/composition";
 
 /** Sounds no closer than this (between the instants they hit): the brief's 150 ms, so two never smear into one. */
@@ -321,7 +322,7 @@ export function graphicCues(
   opts: { defaultOn: boolean; deck?: DeckCue[]; fps?: number },
 ): Cue[] {
   const ctx: Ctx = { defaultOn: opts.defaultOn, out: [], tick: 0 };
-  const fps = opts.fps ?? 30;
+  const fps = opts.fps ?? FPS;
   for (const layer of composition.layers) {
     const entries = [...layer.entries].sort((a, b) => a.startMs - b.startMs);
     if (entries.some((e) => e.component === "video")) videoCues(ctx, entries);
@@ -374,7 +375,7 @@ export function placeCues(
   sounds: Map<string, SoundInfo>,
   opts: { fps?: number; durationMs: number; reservedMs?: number[] },
 ): { placed: PlacedCue[]; dropped: PlacedCue[] } {
-  const lead = (LEAD_FRAMES * 1000) / (opts.fps ?? 30);
+  const lead = (LEAD_FRAMES * 1000) / (opts.fps ?? FPS);
   const all: PlacedCue[] = [];
   for (const c of cues) {
     const s = sounds.get(c.sound);

@@ -12,7 +12,7 @@
 // Nothing happens for a composition without marks.
 import path from "node:path";
 import { picturesAtFrame, sourcesIn } from "../compositor/evaluate";
-import { msToFrame } from "../compositor/frames";
+import { FPS, msToFrame } from "../compositor/frames";
 import { probeSource, probeSources } from "../compositor/probe";
 import type { DrawOp, Sources } from "../compositor/types";
 import { sharedOutDir } from "../paths";
@@ -29,7 +29,6 @@ import {
 import type { Composition, LayerEntry } from "../types/composition";
 
 type Props = Record<string, unknown>;
-const FPS = 30;
 
 export interface CalloutOptions {
   projectDir: string;

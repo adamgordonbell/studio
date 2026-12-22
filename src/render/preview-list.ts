@@ -14,7 +14,7 @@ import { drawListHeader, evaluateFrame, FPS, sourcesIn } from "../compositor/eva
 import { probeSource } from "../compositor/probe";
 import type { SourceInfo, Sources } from "../compositor/types";
 import { captionPageWindow } from "../compositor/caption";
-import { msToFrame } from "../compositor/frames";
+import { compositionFrames, msToFrame } from "../compositor/frames";
 import { incomingTrim, planSwitches } from "../renderer/switch-runs";
 import type { MouthTrack } from "../compositor/mouth";
 import { loadMouthTracks } from "../tools/mouth";
@@ -114,7 +114,7 @@ export function changedFrames(prev: Built, cur: Built, fps = FPS): FrameChanges 
   const full = fullChange(prev, cur);
   if (full !== undefined) return { full };
 
-  const total = Math.ceil((c.durationMs / 1000) * fps);
+  const total = compositionFrames(c.durationMs, fps);
   const ids = new Map<string, number>();
   const id = (s: string) => ids.get(s) ?? (ids.set(s, ids.size), ids.size - 1);
   const spans: [number, number][] = [];
@@ -308,7 +308,7 @@ export class PreviewList {
     const header = JSON.stringify(drawListHeader(composition, sources, FPS));
     const inputs = JSON.stringify([sources, mouths.key]);
     const t1 = performance.now();
-    const total = Math.ceil((composition.durationMs / 1000) * FPS);
+    const total = compositionFrames(composition.durationMs);
 
     let changes: FrameChanges;
     if (opts.full || !this.built) changes = { full: this.built ? "asked" : "first" };

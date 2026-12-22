@@ -39,7 +39,7 @@ vi.mock("node:child_process", async (orig) => {
   return { ...real, execFileSync };
 });
 
-const { loadDoc } = await import("./fst-commit-fuzz-util.js");
+const { tierDoc } = await import("./ui-edit-slice.js");
 const { withTwin, TWIN } = await import("./ui-edit-twins.js");
 const { resolveProject, sequenceLabel } = await import("../lib/doc-helpers.js");
 const { trackMeta } = await import("../lib/audio/resolve-energy.js");
@@ -66,7 +66,7 @@ const fetcher = async (guid: string) => {
 };
 
 beforeAll(() => {
-  plain = loadDoc();
+  plain = tierDoc();
   twins = withTwin(plain);
   const p = resolveProject(structuredClone(twins));
   twinRef = p.sequences.find((s) => sequenceLabel(s) === TWIN)!.mediaRef.id;

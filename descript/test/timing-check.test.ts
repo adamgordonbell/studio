@@ -19,7 +19,8 @@
 import { describe, it, expect } from "vitest";
 import { backupProject } from "./fixture-docs.js";
 import { join } from "node:path";
-import { start, specs, silence, tick } from "./fix-run-helpers.js";
+import { specs, silence, tick } from "./fix-run-helpers.js";
+import { tierRolledUp as start } from "./ui-edit-slice.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";

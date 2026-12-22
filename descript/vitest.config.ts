@@ -56,9 +56,28 @@ const EXACT_TESTS = [
   "test/lint-reuse.test.ts",
 ];
 
+// Default-tier files whose claims do not depend on an episode's length: by default they run on a
+// slice of ui-edit (test/ui-edit-slice.ts), and here, in the exact tier, on the whole of it.
+const SLICED_TESTS = [
+  "test/add-sequence.test.ts",
+  "test/clip-piece-fields.test.ts",
+  "test/clip-piece.test.ts",
+  "test/delete-sequence.test.ts",
+  "test/fix-run-report.test.ts",
+  "test/fix-run.test.ts",
+  "test/fst-removed-spans.test.ts",
+  "test/insert-words-gate.test.ts",
+  "test/label-files.test.ts",
+  "test/live-edit-commands.test.ts",
+  "test/sequence-scope.test.ts",
+  "test/sequence-twins-check.test.ts",
+  "test/struck-clip-text.test.ts",
+  "test/timing-check.test.ts",
+];
+
 export default defineConfig({
   test: {
-    include: process.env.RUN_HEAVY ? HEAVY_TESTS : process.env.RUN_EXACT ? EXACT_TESTS : ["test/**/*.test.ts"],
+    include: process.env.RUN_HEAVY ? HEAVY_TESTS : process.env.RUN_EXACT ? [...EXACT_TESTS, ...SLICED_TESTS] : ["test/**/*.test.ts"],
     // The default 5s was a coin flip for the whole-document tests (ep122 resolves, revert round
     // trips, share-path equivalence): alone they take 1-4s, but with every file running at once
     // they queue for CPU and a different few timed out each run (5 failures one run, 15 the next).

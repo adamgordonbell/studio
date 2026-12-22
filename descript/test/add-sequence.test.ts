@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
-import { loadDoc } from "./fst-commit-fuzz-util.js";
+import { tierEdit } from "./ui-edit-slice.js";
 import { backupDoc } from "./fixture-docs.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -41,7 +41,7 @@ let plan: AddSequencePlan;
 let result: AddSequenceResult;
 
 beforeAll(() => {
-  before = applyEdits(resolveProject(loadDoc()), []);
+  before = applyEdits(tierEdit(), []);
   expect(before.sequences).toHaveLength(1);
   old = before.sequences[0];
   plan = planAddSequenceFrom(before, { name: NAME, from: sequenceLabel(old) });

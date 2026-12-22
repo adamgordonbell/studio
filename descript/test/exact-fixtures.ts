@@ -61,11 +61,11 @@ afterAll(() => {
 export const uiEdit = (): ResolvedProject => shared("ui-edit", freshProject, (p) => [p.doc]);
 
 /** The roll-up's own reading of ui-edit (a full rebuild), so a claim is about the undo, not
- *  about the fixture's stored text differing from ours. fix-run-helpers' `start()`. */
+ *  about the fixture's stored text differing from ours. */
 export const rolledUp = (): ResolvedProject => shared("ui-edit:rolled-up", () => fullRebuild(uiEdit()), (p) => [p.doc]);
 
 /** The project whose stored sequence text lacks a track's break (stored-breaks-fixture.ts). */
-export const storedBreaks = (): ReturnType<typeof scenario> => shared("stored-breaks", scenario, (s) => [s.p0.doc]);
+export const storedBreaks = (): ReturnType<typeof scenario> => shared("stored-breaks", () => scenario(), (s) => [s.p0.doc]);
 
 /** A backup under test/fixtures, resolved (`"116/116.debackup"`). */
 export const backup = (rel: string): Promise<ResolvedProject> => sharedAsync(rel, () => backupProject(rel), (p) => [p.doc]);

@@ -5,7 +5,8 @@
  * and the in-memory chain check with the episode files carried along.
  */
 import { describe, it, expect } from "vitest";
-import { clips, seqText, silence, specs, start, tick, type Spec } from "./fix-run-helpers.js";
+import { clips, seqText, silence, specs, tick, type Spec } from "./fix-run-helpers.js";
+import { tierRolledUp as start } from "./ui-edit-slice.js";
 import { textPrints } from "../lib/fst/run-check.js";
 import { checkWorse, planFixRun, runFixes, type Checker, type CheckState } from "../lib/fst/fix-run.js";
 import { chainLinks, chainWorse, followFiles, type ChainFiles } from "../lib/episode/chain-check.js";

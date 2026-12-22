@@ -9,7 +9,7 @@
  * word reset. The rebuild and the breaks reset used to skip it, and un-striking gave drift.
  */
 import { describe, it, expect } from "vitest";
-import { loadDoc } from "./fst-commit-fuzz-util.js";
+import { tierEdit } from "./ui-edit-slice.js";
 import { shared, comps, cliUndo, editorUndo } from "./exact-fixtures.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -29,7 +29,7 @@ const compTaus = (p: ResolvedProject): Tau[] => p.compositions.flatMap((c) => c.
 const textOf = (p: ResolvedProject, id: string) => compTaus(p).find((t) => t.id === id)!.text.string;
 const bare = (s: string) => s.split(/\s+/).filter(Boolean);
 
-const start = () => shared("struck:start", () => applyEdits(resolveProject(loadDoc()), []), (p) => [p.doc]);
+const start = () => shared("struck:start", () => applyEdits(tierEdit(), []), (p) => [p.doc]);
 
 /** The project with one composition clip's flag and text set. */
 function withClip(p: ResolvedProject, id: string, isBlocked: boolean, text?: string): ResolvedProject {

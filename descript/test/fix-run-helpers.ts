@@ -3,7 +3,6 @@
  * self-check tests (undo-self-check holds the undo-by-type case too).
  */
 import { expect } from "vitest";
-import { rolledUp } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -14,10 +13,6 @@ import type { ResolvedProject } from "../lib/types.js";
 export const clips = (p: ResolvedProject, ids = true) =>
   p.tracks.map((t) => t.scene.timeline.superTau.taus.map((x) => [...(ids ? [x.id] : []), x.audioSegment?.offset, x.audioSegment?.duration, x.audioSegment?.gain, x.text?.string]));
 export const seqText = (p: ResolvedProject) => p.sequences[0].formattedWords.map((w) => w.formatted + w.trailing).join("");
-
-/** The roll-up's own reading of the fixture, so the claims are about the fixes and undos: made
- *  once per test file and read-only (exact-fixtures.ts fails the file if a test changes it). */
-export const start = rolledUp;
 
 export type Spec = Parameters<typeof buildTrackRedactBatchEdits>[1][number];
 /** Track silences on track `ti`: every `every`-th word from word `from`. */

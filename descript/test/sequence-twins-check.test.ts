@@ -11,7 +11,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadDoc } from "./fst-commit-fuzz-util.js";
+import { tierDoc } from "./ui-edit-slice.js";
 import { withTwin, TWIN } from "./ui-edit-twins.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { compositionScope } from "../lib/sequence-twins.js";
@@ -31,7 +31,7 @@ let dir: string;
 let transcript: string; // the twin's text, as sync dumps it
 
 beforeAll(() => {
-  plain = loadDoc();
+  plain = tierDoc();
   doc = withTwin(plain);
   const p = resolveProject(structuredClone(doc));
   const fresh = p.sequences.find((s) => sequenceLabel(s) === TWIN)!;

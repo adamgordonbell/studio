@@ -19,7 +19,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { loadDoc } from "./fst-commit-fuzz-util.js";
+import { tierEdit } from "./ui-edit-slice.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { addSequence, planAddSequenceFrom } from "../lib/add-sequence.js";
@@ -103,7 +103,7 @@ let inNew: ResolvedProject; // the twin project scoped to the fresh sequence
 let inOld: ResolvedProject; // … scoped to the old one
 
 beforeAll(() => {
-  before = applyEdits(resolveProject(loadDoc()), []);
+  before = applyEdits(tierEdit(), []);
   oldSeq = before.sequences[0];
   const plan = planAddSequenceFrom(before, { name: NAME, from: sequenceLabel(oldSeq) });
   twin = addSequence(before, { ...plan.spec, mintId: counter() }, { stripSpeakerChangeBreaks: true }).project;

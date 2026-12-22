@@ -11,7 +11,8 @@ import { followFilesChecked, chainLinks, type ChainFiles } from "../lib/episode/
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 import { runNumber, runsOf, runsToUndo } from "../cli/revert.js";
-import { silence, start, tick, type Spec } from "./fix-run-helpers.js";
+import { silence, tick, type Spec } from "./fix-run-helpers.js";
+import { tierRolledUp as start } from "./ui-edit-slice.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 
 const state = (o: Partial<CheckState["lint"]> = {}, follow?: string[]): CheckState => ({

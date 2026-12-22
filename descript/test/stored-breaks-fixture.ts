@@ -24,8 +24,7 @@ export /**
  * from that break, close enough that the partial rebuild's span covers the break
  * (`rebuildSpanStart`), laid exactly over the word.
  */
-function scenario() {
-  const raw = freshProject();
+function scenario(raw: ResolvedProject = freshProject()) {
   const p = fullRebuild(raw);
   const seqWords = p.sequences[0].formattedWords;
   for (const [ti, track] of p.tracks.entries()) {

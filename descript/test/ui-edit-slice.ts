@@ -1,0 +1,91 @@
+/**
+ * ui-edit-slice.ts — the ui-edit episode with most of its words taken out, for the default-tier
+ * tests whose claims do not depend on an episode's length.
+ *
+ * Nearly all of those tests' time goes by the word: resolving, rolling up, cloning and comparing
+ * 27,800 of them. The slice keeps about a tenth. The clips stay as they are, every one, with their
+ * times, and so do the two compositions: only words go, from the recordings' alignments and from
+ * the text of the clips that play them. So offsets, spans and the fixture's audio all still hold.
+ *
+ * What stays: the stretch around what the compositions play (they are all inside it), a minute of
+ * roughly every quarter of an hour, and the last minute of talk. So the long clips still have
+ * words, with their speaker changes, overlaps, silenced words, and stored text that differs from
+ * our roll-up.
+ *
+ * `ui-edit-slice.test.ts` holds it to that. Which tests use it: `SLICED_TESTS` in vitest.config.ts;
+ * under RUN_EXACT the same files run on the whole episode (`tierDoc`).
+ */
+import { formattedWordsForTrack, sequenceWordsFromStored } from "../lib/resolve-formatted-words.js";
+import { renderFormattedWords, type FormattedWord } from "../lib/text/formatted-word.js";
+import type { RawWord } from "../lib/text-layer.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { loadDoc } from "./fst-commit-fuzz-util.js";
+import { rolledUp, shared, storedBreaks, uiEdit } from "./exact-fixtures.js";
+import { fullRebuild, scenario } from "./stored-breaks-fixture.js";
+import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
+
+/** Kept stretches, in seconds on the recordings' clock (the tracks hold their time, so it is the
+ *  sequence's too). */
+const WANTED: [number, number][] = [
+  [0, 60],
+  [980, 1040], // a silence laid over words of don's
+  ...[1800, 2700, 3600, 4500].map((t): [number, number] => [t, t + 60]),
+  [5600, 5900], // everything the compositions play, and silences laid over words of adam's
+  ...[6300, 7200, 8100].map((t): [number, number] => [t, t + 60]),
+  [9300, Infinity], // to the end, so the texts end as they did
+];
+/** No kept stretch starts or ends within this of a word, on either track or the sequence. */
+const EDGE_ROOM = 0.05;
+
+/** `WANTED`, each edge moved on to the next pause of every speaker, so no word is cut by one. */
+export function keptStretches(doc: DescriptDocument): [number, number][] {
+  const words = doc.mediaLibrary.mediaRefs
+    .flatMap((r) => r.voiceover?.metadata?.alignment ?? [])
+    .map((w): [number, number] => [w.startTime - EDGE_ROOM, w.endTime + EDGE_ROOM])
+    .sort((a, b) => a[0] - b[0]);
+  const settle = (t: number): number => {
+    for (const [s, e] of words) if (s <= t && t < e) t = e;
+    return t;
+  };
+  return WANTED.map(([a, b]): [number, number] => [a === 0 ? 0 : settle(a), settle(b)]);
+}
+
+/** `input` with only the words of the kept stretches. Pure: the input is not changed. */
+export function sliceOf(input: DescriptDocument): DescriptDocument {
+  const kept = keptStretches(input);
+  const keep = (w: { startTime: number }): boolean => kept.some(([a, b]) => w.startTime >= a && w.startTime < b);
+  const doc = structuredClone(input);
+  const alignments = new Map(doc.mediaLibrary.mediaRefs.map((r) => [r.id as string, r.voiceover?.metadata?.alignment ?? []]));
+  const sequences = new Set(doc.mediaLibrary.mediaRefs.filter((r) => r.audio?.trackSceneIds).map((r) => r.id as string));
+  for (const holder of [...(doc.sequenceScenes ?? []), ...doc.transcripts]) {
+    for (const tau of holder.timeline.superTau.taus) {
+      const ref = tau.audioSegment?.mediaRefId;
+      if (!ref) continue;
+      const alignment = alignments.get(ref)! as RawWord[];
+      const words: FormattedWord[] = sequences.has(ref) ? sequenceWordsFromStored([tau], alignment) : formattedWordsForTrack([tau], alignment);
+      const last = words[words.length - 1];
+      const text = renderFormattedWords(words.filter(keep));
+      // the clip's own ending, which the resolved words do not carry; a clip left with no words holds a space
+      const end = last && keep(last) ? tau.text.string.slice(tau.text.string.lastIndexOf(last.formatted) + last.formatted.length) : "";
+      tau.text.string = (end ? text.slice(0, text.length - last.trailing.length) + end : text) || " ";
+    }
+  }
+  for (const r of doc.mediaLibrary.mediaRefs) {
+    const m = r.voiceover?.metadata;
+    if (m?.alignment) m.alignment = m.alignment.filter(keep);
+  }
+  return doc;
+}
+
+const WHOLE = !!process.env.RUN_EXACT;
+
+/** The ui-edit document: a slice by default, the whole episode under RUN_EXACT. A new copy each
+ *  time, as `loadDoc`. */
+export const tierDoc = (): DescriptDocument => (WHOLE ? loadDoc() : sliceOf(loadDoc()));
+
+/** `tierDoc` resolved, once per file (read-only, like everything from exact-fixtures.ts). */
+export const tierEdit = (): ResolvedProject => (WHOLE ? uiEdit() : shared("slice", () => resolveProject(tierDoc()), (p) => [p.doc]));
+/** … as the roll-up reads it (exact-fixtures' `rolledUp`). */
+export const tierRolledUp = (): ResolvedProject => (WHOLE ? rolledUp() : shared("slice:rolled-up", () => fullRebuild(tierEdit()), (p) => [p.doc]));
+/** … with a stored text that lacks a track's break (exact-fixtures' `storedBreaks`). */
+export const tierStoredBreaks = (): ReturnType<typeof scenario> => (WHOLE ? storedBreaks() : shared("slice:stored-breaks", () => scenario(tierEdit()), (s) => [s.p0.doc]));

@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
-import { loadDoc } from "./fst-commit-fuzz-util.js";
+import { tierEdit } from "./ui-edit-slice.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { addSequence, planAddSequenceFrom } from "../lib/add-sequence.js";
@@ -50,7 +50,7 @@ let oldRef: string;
 let newRef: string;
 
 beforeAll(() => {
-  before = applyEdits(resolveProject(loadDoc()), []);
+  before = applyEdits(tierEdit(), []);
   oldRef = before.sequences[0].mediaRef.id;
   const plan = planAddSequenceFrom(before, { name: NAME, from: sequenceLabel(before.sequences[0]) });
   twin = addSequence(before, { ...plan.spec, mintId: counter() }, { stripSpeakerChangeBreaks: true }).project;

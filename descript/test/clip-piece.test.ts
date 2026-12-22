@@ -14,7 +14,8 @@
  * (test/clip-piece-fields.test.ts), whichever op cut it, and come back exactly on undo.
  */
 import { describe, it, expect } from "vitest";
-import { storedBreaks, shared, comps, cliUndo, editorUndo } from "./exact-fixtures.js";
+import { shared, comps, cliUndo, editorUndo } from "./exact-fixtures.js";
+import { tierStoredBreaks } from "./ui-edit-slice.js";
 import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -31,7 +32,7 @@ import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import type { Edit } from "../lib/store/types.js";
 import type { Effect, ResolvedProject, Tau } from "../lib/types.js";
 
-const COMP = storedBreaks().p0.compositions[0].composition.name!;
+const COMP = tierStoredBreaks().p0.compositions[0].composition.name!;
 const compTaus = (p: ResolvedProject): Tau[] => p.compositions[0].taus;
 
 /** The fixture with one clip of the composition changed by `change`: the longest one that has
@@ -40,7 +41,7 @@ const withClip = (key: string, change: (t: Tau) => void) =>
   shared(
     key,
     () => {
-      const doc = structuredClone(storedBreaks().p0.doc);
+      const doc = structuredClone(tierStoredBreaks().p0.doc);
       const taus = doc.compositions!.find((c) => c.name === COMP)!.timeline.superTau.taus;
       const roomy = taus.filter((t, i) => {
         const a = t.audioSegment;
@@ -280,7 +281,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
   });
 
   it("a silenced span given back on a track", () => {
-    const doc = structuredClone(storedBreaks().p0.doc);
+    const doc = structuredClone(tierStoredBreaks().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const i = taus.findIndex((t, k) => t.audioSegment?.mediaRefId && taus[k + 1]?.audioSegment && !taus[k + 1].audioSegment!.mediaRefId && taus[k + 1].audioSegment!.duration > 0.3);
     expect(i).toBeGreaterThanOrEqual(0);
@@ -301,7 +302,7 @@ describe("a clip's effects go to every piece, the volume curve cropped to its sp
     { name: "at its start", at: () => 0, becomes: ["", "fx"] },
     { name: "a hair before its end", at: (d: number) => d - 0.01, becomes: ["fx", ""] },
   ])("a silence inserted on a track, $name", ({ at, becomes }) => {
-    const doc = structuredClone(storedBreaks().p0.doc);
+    const doc = structuredClone(tierStoredBreaks().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const i = taus.findIndex((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 2);
     taus[i].audioSegment!.effects = [fx(taus[i].audioSegment!)];

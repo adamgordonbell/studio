@@ -12,8 +12,9 @@
  * test/clip-piece.test.ts.
  */
 import { describe, it, expect } from "vitest";
-import { cliUndo, editorUndo, shared, storedBreaks } from "./exact-fixtures.js";
-import { COMP, freshProject } from "./fst-commit-fuzz-util.js";
+import { cliUndo, editorUndo, shared } from "./exact-fixtures.js";
+import { tierEdit, tierStoredBreaks } from "./ui-edit-slice.js";
+import { COMP } from "./fst-commit-fuzz-util.js";
 import { asRef, asTrack } from "../lib/clock-types.js";
 import { keptByPieces } from "../lib/clip-piece.js";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
@@ -35,7 +36,7 @@ const clip = () =>
   shared(
     "clip-fields",
     () => {
-      const doc = structuredClone(freshProject().doc);
+      const doc = structuredClone(tierEdit().doc);
       const taus = doc.compositions!.find((c) => c.name === COMP)!.timeline.superTau.taus;
       const tau = taus.filter((t) => t.audioSegment?.mediaRefId).sort((x, y) => y.audioSegment!.duration - x.audioSegment!.duration)[0];
       tau.ignoreAlignment = true;
@@ -121,7 +122,7 @@ describe("which piece has which fade", () => {
 describe("a track clip with all of it, silenced inside", () => {
   /** A track clip carrying the fields, a second of it silenced. */
   const scene = () => {
-    const doc = structuredClone(storedBreaks().p0.doc);
+    const doc = structuredClone(tierStoredBreaks().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const tau = taus.find((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 6)!;
     tau.ignoreAlignment = true;
@@ -150,7 +151,7 @@ describe("a track clip with all of it, silenced inside", () => {
 
 describe("a track clip with a volume curve, silenced in two places", () => {
   const scene = () => {
-    const doc = structuredClone(storedBreaks().p0.doc);
+    const doc = structuredClone(tierStoredBreaks().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const tau = taus.find((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 10)!;
     const lo = tau.audioSegment!.offset;

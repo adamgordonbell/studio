@@ -455,7 +455,8 @@ def describe(cells: list) -> str:
 
 
 def clock(s: float) -> str:
-    return f"{int(s // 60)}:{s % 60:04.1f}"
+    minutes, seconds = divmod(round(s, 1), 60)  # rounded first: 59.96 is 1:00.0, not 0:60.0
+    return f"{int(minutes)}:{seconds:04.1f}"
 
 
 # How empty a cell must be over a span to matter: 20% empty says little, 80% a lot. The sheets shade these bands

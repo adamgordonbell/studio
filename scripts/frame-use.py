@@ -46,7 +46,8 @@ CUT = 0.25       # share of cells, against a stretch's first frame, that makes a
 
 
 def clock(s: float) -> str:
-    return f"{int(s // 60)}:{s % 60:04.1f}"
+    minutes, seconds = divmod(round(s, 1), 60)  # rounded first: 59.96 is 1:00.0, not 0:60.0
+    return f"{int(minutes)}:{seconds:04.1f}"
 
 
 def read_frames(video: str, every: float, width: int):

@@ -37,7 +37,8 @@ SETTLED_MS = 900  # a state shorter than this is still moving (a slide change's 
 
 
 def clock(s: float) -> str:
-    return f"{int(s // 60)}:{s % 60:04.1f}"
+    minutes, seconds = divmod(round(s, 1), 60)  # rounded first: 59.96 is 1:00.0, not 0:60.0
+    return f"{int(minutes)}:{seconds:04.1f}"
 
 
 def frame_at(video: str, t: float, w: int, h: int) -> np.ndarray:

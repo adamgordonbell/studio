@@ -4,9 +4,9 @@ import {
   makeTau,
   makeTrack,
   assertMediaRefsExist,
-  cleanDanglingAnchors,
   invalidateAlignment,
 } from "../lib/doc-helpers";
+import { cleanDanglingAnchors } from "../lib/store/anchors";
 import type { AlignmentWord, DescriptDocument, Timeline } from "../lib/types";
 
 /** Minimal valid document — passes all checks. */

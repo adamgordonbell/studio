@@ -21,6 +21,9 @@
 import { clipsOf, componentTime, near, type AppClip, type RawComponent, type RawScene, type RefOf } from "./app-clips.js";
 import type { Timeline, TrackComponentEntry } from "./types.js";
 
+/** The tracks of a timeline whose components sit on clips. */
+export const ANCHOR_TRACK_NAMES = ["noAudioTrack", "cards", "pins", "cues", "LEGACY_voiceoverMetadataTrack"] as const;
+
 /** The tracks whose components must be in order. Cues are not among them. */
 export const ORDERED_TRACKS = ["LEGACY_voiceoverMetadataTrack", "noAudioTrack", "pins", "cards"] as const;
 export type OrderedTrack = (typeof ORDERED_TRACKS)[number];

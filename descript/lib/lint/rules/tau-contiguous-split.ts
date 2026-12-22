@@ -62,7 +62,7 @@ import { asComp, asSeq, type CompT, type SeqT } from "../../clock-types.js";
  *  See the header: this is a lossless-merge threshold, NOT a bridging one. */
 const EPS = 0.001;
 
-/** ANCHOR_TRACK_NAMES in doc-helpers.ts (not exported there) minus `noAudioTrack`, the
+/** ANCHOR_TRACK_NAMES in lib/component-order.ts minus `noAudioTrack`, the
  *  markers: a tau anchored from one of these is pinned and its seam is not merged. A
  *  marker is free to end up mid-clip — see the header. */
 const PINNING_TRACKS = ["cards", "pins", "cues", "LEGACY_voiceoverMetadataTrack"] as const;

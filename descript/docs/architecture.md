@@ -220,7 +220,7 @@ Thin re-export files at `lib/*.ts` (e.g., `lib/audio-energy.ts` → `export * fr
 
 ## Tau surgery and marker preservation
 
-When edits split, shrink, or remove taus, markers (headings, card boundaries) anchored to those taus can get orphaned. `applyEdits()` handles this automatically using the mechanism in `doc-helpers.ts`, once per batch of edits:
+When edits split, shrink, or remove taus, markers (headings, card boundaries) anchored to those taus can get orphaned. `applyEdits()` handles this automatically using the mechanism in `lib/store/anchors.ts`, once per batch of edits:
 
 1. `saveSourceAnchors` — record each anchor as a place in its source recording
 2. Apply every edit

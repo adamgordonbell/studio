@@ -15,7 +15,8 @@ import { compClipWords } from "../comp-words.js";
 import { applySetSequenceBreaks } from "../sequence-breaks.js";
 import { applySetSequenceWords } from "../sequence-words.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
-import { makeTau, makeTrack, saveSourceAnchors, reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, resolveProject, invalidateAlignment, type SavedSourceAnchor } from "../doc-helpers.js";
+import { makeTau, makeTrack, resolveProject, invalidateAlignment } from "../doc-helpers.js";
+import { reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, saveSourceAnchors, type AnchorBatch } from "./anchors.js";
 import { inheritOpenedAs } from "../project-local-id.js";
 import { sequenceCiters } from "../sequence-twins.js";
 
@@ -221,27 +222,6 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], rebuildLater = 
   }
 
   return resolved;
-}
-
-/**
- * An anchor batch — the composition-side twin of `rebuildLater`. A caller that applies one
- * logical batch of clip edits as several applyEdits calls (each planned on the previous one's
- * output, like the sliver pass) would otherwise save and re-place every marker/card anchor per
- * call: a walk pairing every clip's words, most of each call's cost on a long episode, and a
- * per-slice re-place the single-call form of the same batch never does.
- *
- *   const anchors = beginAnchorBatch(project);              // save once, before slice one
- *   cur = applyEdits(cur, slice, { anchorsLater: true });   // per slice: tau surgery only
- *   cur = applyEdits(cur, last, { anchorBatch: anchors });  // re-place once (`last` may be [])
- *
- * Between those calls anchors are left where they were — some on clips a slice removed — so
- * the intermediate documents are for planning, not for saving. Slices must not add, remove or
- * reorder anchor components (markers, cards: setMarkers, sortCompositionComponents, …); the
- * close finds each saved component again by position and throws if it moved.
- */
-export interface AnchorBatch { readonly saved: readonly SavedSourceAnchor[] }
-export function beginAnchorBatch(project: ResolvedProject): AnchorBatch {
-  return { saved: saveSourceAnchors(project) };
 }
 
 type ApplyOpts = {

@@ -1,12 +1,13 @@
 /**
  * reanchor-material.test.ts — the fallback position of an anchor whose word has no time on its
  * recording (a blocked clip here): how much clip material lies before it, with speed left out
- * (lib/doc-helpers.ts SavedSourceAnchor.materialBefore). Counting played seconds instead would
+ * (lib/store/anchors.ts SavedSourceAnchor.materialBefore). Counting played seconds instead would
  * move the anchor whenever a batch re-speeds a clip before it.
  */
 
 import { describe, it, expect } from "vitest";
-import { makeTau, reanchorSourceAnchors, resolveProject, saveSourceAnchors } from "../lib/doc-helpers.js";
+import { makeTau, resolveProject } from "../lib/doc-helpers.js";
+import { reanchorSourceAnchors, saveSourceAnchors } from "../lib/store/anchors.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
 
 const clip = (id: string, offset: number, duration: number, speed: number, blocked = false): Tau =>

@@ -323,6 +323,9 @@ export interface StatusResponse {
 export interface EditStateResponse extends StackDepths {
   avail: EditAvail;
   last: LastWrite | null;
+  /** saves lost since the server started, each with the edits it undid: `last` shows only the
+   *  latest write */
+  saveFailures: number;
   health: Health;
 }
 

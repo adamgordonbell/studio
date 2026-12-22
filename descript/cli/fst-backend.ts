@@ -145,7 +145,7 @@ export interface Injection {
   rejectPersists?: number;
   /** Fail the next N persists with a plain error (network down, server 500). */
   failPersists?: number;
-  /** Hold every persist this long before it lands. 0 clears it. */
+  /** Hold every persist this long before it lands. 0 clears it, and lets go the one held. */
   persistDelayMs?: number;
   /** Move the head as if the Descript app had saved. */
   moveHead?: boolean;
@@ -268,7 +268,8 @@ export class LocalBackend implements FstBackend {
   }
 
   async persist(a: PersistArgs): Promise<{ newHeadRef: string; newServerIndex: number }> {
-    if (this.persistDelayMs > 0) await new Promise((r) => setTimeout(r, this.persistDelayMs));
+    const asked = Date.now();
+    while (Date.now() - asked < this.persistDelayMs) await new Promise((r) => setTimeout(r, 20)); // read each time: 0 lets it go
     if (this.failPersists > 0) {
       this.failPersists--;
       throw new Error("offline: injected save failure");

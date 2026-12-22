@@ -331,6 +331,10 @@ interface Loaded {
   // and bumps the generation, abandoning queued persists from the failed lineage
   // (running them would resurrect the reverted edits).
   persistGen: number;
+  // The last seq whose save landed (the loaded document counts), and the action-log rows
+  // written for each later one: a failed save removes them.
+  savedSeq: number;
+  unsavedRows: Map<number, string[]>;
   // Monotonic head identifier for the sync plane (frontend-migration Chunk 1). Bumped
   // once per applied head move in advanceHead (edit/undo/redo/batch/revert); a freshly
   // loaded project seeds it past that project's high-water (projectSeqHighWater) rather
@@ -535,6 +539,8 @@ async function loadProject(projectId: string, on: OpenOn = {}, explicitSources: 
     headRef,
     serverIndex,
     persistGen: 0,
+    savedSeq: seq,
+    unsavedRows: new Map(),
     seq,
     lintGen: 0,
     headHash: null,
@@ -1840,7 +1846,7 @@ async function main(): Promise<void> {
     const rows = returnGateRows(reset.steps);
     try {
       addResolved(L.projectId, rows);
-      trackPendingActions(L.seq, rows.map((r) => r.id!));
+      trackPendingActions(L, L.seq, rows.map((r) => r.id!));
     } catch (err) {
       console.error(`[record-failed] return-gate: the reset is applied but NO History row was written —`, err);
     }
@@ -1877,12 +1883,14 @@ async function main(): Promise<void> {
   // in-memory lineage is reverted, so the entries recorded for it must not survive —
   // "persist-failed writes appear nowhere". Track ids per applied seq until the seq's
   // persist acks; on failure remove every still-pending id from the log.
-  const pendingActionIds = new Map<number, string[]>();
-  let persistedSeqHighWater = 0;
-  const trackPendingActions = (seq: number, ids: string[]): void => {
-    if (ids.length === 0 || seq <= persistedSeqHighWater) return; // already durable
-    pendingActionIds.set(seq, [...(pendingActionIds.get(seq) ?? []), ...ids]);
+  // Kept on the Loaded: seq counts per project, so another project's saves say nothing here.
+  const trackPendingActions = (L: Loaded, seq: number, ids: string[]): void => {
+    if (ids.length === 0 || seq <= L.savedSeq) return; // already durable
+    L.unsavedRows.set(seq, [...(L.unsavedRows.get(seq) ?? []), ...ids]);
   };
+  /** Saves that failed or were refused since the server started. `last` is one slot, which the next
+   *  write takes over; a batch compares this before and after. */
+  let saveFailures = 0;
 
   interface PendingSave { L: Loaded; target: DescriptDocument; op: OpLabel; gen: number; seq: number }
   /** Applied revisions waiting for their save. The next save takes them all (saveBatch). */
@@ -1924,8 +1932,8 @@ async function main(): Promise<void> {
         console.log(`   ⏱ ${ops.join(" + ")}: check ${t1 - t0}ms · persist ${Date.now() - t1}ms (background)`);
         // This revision (and everything before it) is durable — its action-log
         // entries are permanent now; stop tracking them.
-        persistedSeqHighWater = Math.max(persistedSeqHighWater, seq);
-        for (const k of [...pendingActionIds.keys()]) if (k <= seq) pendingActionIds.delete(k);
+        L.savedSeq = seq;
+        for (const k of [...L.unsavedRows.keys()]) if (k <= seq) L.unsavedRows.delete(k);
         // Durable ack for the queued revision (09 §2 settled). Replaces the client's
         // /edit-state?settled=1 poll for the success case.
         sseBroadcast("settled", { seq, ok: true });
@@ -1969,10 +1977,11 @@ async function main(): Promise<void> {
     undoStacks.set(L.projectId, []);
     // The abandoned lineage's action-log entries record writes that no longer
     // exist — remove them ("persist-failed writes appear nowhere", slice 0).
-    const failedIds = [...pendingActionIds.values()].flat();
-    pendingActionIds.clear();
+    const failedIds = [...L.unsavedRows.values()].flat();
+    L.unsavedRows.clear();
     if (failedIds.length > 0) removeActions(L.projectId, failedIds);
     lastWrite = { ok: false, op, ...said };
+    saveFailures++;
     // Replaces today's /edit-state?settled=1 → last.ok=false side channel. The revert
     // above already bumped L.seq (advanceHead) to the reverted head → revertedToSeq.
     sseBroadcast("persist-failed", {
@@ -2258,7 +2267,6 @@ async function main(): Promise<void> {
             const dir = process.env.FST_STATE_DIR;
             if (dir) for (const e of fs.readdirSync(dir)) fs.rmSync(path.join(dir, e), { recursive: true, force: true });
             undoStacks.clear();
-            pendingActionIds.clear();
             lastWrite = null;
             headDivergenceReported = false;
             cur = await loadProject(cur.projectId, { typed: compArgs[0] });
@@ -2727,7 +2735,7 @@ async function main(): Promise<void> {
           // on. Note this route awaits the APPLY barrier, not the recording tail, so on a
           // just-landed write `avail` can be one row behind; the `avail` SSE poke fired after
           // the row is written is the authoritative one.
-          sendJson("/edit-state", { ...stackDepths(cur.projectId), avail: editAvail(cur), last: lastWrite, health });
+          sendJson("/edit-state", { ...stackDepths(cur.projectId), avail: editAvail(cur), last: lastWrite, saveFailures, health });
         } else if (isEditPath(url.pathname)) {
           // ── Write endpoints — only with --allow-write, and only on the edited fixture.
           if (!allowWrite) {
@@ -2846,6 +2854,7 @@ async function main(): Promise<void> {
               return;
             }
             const turn = writeChain.enter();
+            const genAtDoor = cur.persistGen; // moves when a save fails and the head goes back
             const openedOn = cur; // the document this write was made on: a swap ahead of it in the line replaces it
             let releaseApplied!: () => void;
             appliedFront = new Promise<void>((r) => (releaseApplied = r));
@@ -2903,6 +2912,8 @@ async function main(): Promise<void> {
                   did = false;
                 } else if (cur !== openedOn && (cur.projectId !== openedOn.projectId || headHash(cur) !== headHash(openedOn))) {
                   throw new Error("the project was loaded again before this edit's turn, and it is not the document the edit was made on: check it and make the edit again");
+                } else if (cur === openedOn && cur.persistGen !== genAtDoor) {
+                  throw new Error("not made: an edit before this one was undone, because it could not be saved, and this one was made on the timeline with it. Look at the timeline and make it again");
                 } else preProject = cur.project; // pre-edit state the applied batch was built against
                 if (!casRejected) switch (request.kind) {
                   case "undo":
@@ -3197,7 +3208,7 @@ async function main(): Promise<void> {
                       else if (check.status === "ok") console.log(`[self-check] ${op}: ${describeSelfCheck(check)}`);
                     }
                   }
-                  trackPendingActions(seqAtApply, ids);
+                  trackPendingActions(cur, seqAtApply, ids);
                 }
               } catch (err) {
                 // RECORDING failed: the document changed and the log does not know it. This is

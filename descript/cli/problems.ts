@@ -673,6 +673,7 @@ async function main(): Promise<void> {
       if (options.spread) todo.sort((a, b) => b.spreadOut!.s0 - a.spreadOut!.s0);
       const held: string[] = [];
       let floor = Infinity, done = 0;
+      const lostBefore = (await get<{ saveFailures: number }>("/edit-state?settled=1")).saveFailures;
       setBatch(true);
       try {
         for (const r of todo) {
@@ -689,11 +690,13 @@ async function main(): Promise<void> {
       } finally {
         setBatch(false);
       }
-      const st = await get<{ last?: { ok?: boolean; error?: string } }>("/edit-state?settled=1");
+      const st = await get<{ last?: { ok?: boolean; error?: string }; saveFailures: number }>("/edit-state?settled=1");
+      const lost = st.saveFailures - lostBefore;
+      if (lost > 0) console.log(`${lost} save(s) did not reach Descript, and the edits in them were undone (the server's log says why): the rows still listed are not done`);
       if (st.last?.ok === false) console.log(`the last write did not save: ${st.last.error ?? "unknown"}`);
       const after = await rows(comp, filter);
       const still = todo.filter((r) => !held.includes(r.id) && after.rows.some((x) => x.id === r.id)).map((r) => r.id);
-      console.log(`batch: ${done} applied, saved, relinted once; ${after.rows.length} row(s) now open under this filter`);
+      console.log(`batch: ${done} applied, ${lost > 0 ? "not all saved" : "saved"}, relinted once; ${after.rows.length} row(s) now open under this filter`);
       if (still.length) console.log(`  still listed after the edit: ${still.join(" ")}`);
       if (held.length) console.log(`  held back (within 3 s of another spread in this batch, so its span moved): ${held.join(" ")}: list again and resolve`);
       return;

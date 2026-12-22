@@ -73,6 +73,7 @@ import { bootMark, escapeHtml } from "./util.js";
 import { labelColour, labelKey, LON } from "./layers.js";
 import { readCachedDoc, writeCachedDoc, touchCachedDoc, whenIdle, docCacheStats, UNREADABLE } from "./doc-cache.js";
 import { u } from "./mount.js";
+import { changesAudio } from "./edit-effects.js";
 import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
 import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
 import type { DescriptDocument, ResolvedComposition } from "../lib/types.js";
@@ -636,10 +637,9 @@ const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc,
 // takes its queueRow and preview takes its editMsg. Its widget-sourced deps that don't exist yet
 // (source-lane laneInfo, problems renderProbs/buildChips, preview pvRecheckHint) ride in as late-
 // binding closures — the same trick fold uses for laneInfo (only invoked during gestures/edits, well
-// after boot). Its main-resident deps are hoisted functions (loadSegs/loadDoc/renderWarnings/
-// opInvalidatesPeaks) + the fold forwarders + the EDIT flag (fmt is imported from util.ts by the controller).
+// after boot). Its main-resident deps are hoisted functions (loadSegs/loadDoc/renderWarnings) + the fold forwarders + the EDIT flag (fmt is imported from util.ts by the controller).
 const edits = createEditsController({
-  loadSegs, loadDoc, renderWarnings, opInvalidatesPeaks, EDIT,
+  loadSegs, loadDoc, renderWarnings, EDIT,
   clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
   startAt, dropAudioWindows,
   renderProbs: () => problems.renderProbs(),
@@ -667,8 +667,8 @@ const problems = createProblems({ queueRow, EDIT, projectId: () => curProjectId,
 // The A/B redact-audition mixer is a real widget now: it owns the pv holder + the a/s/d
 // keyboard and registers preview.addABButton itself. main.ts drives it through the returned methods
 // (pvRecheckHint from onOptimisticConfirm; the __previewAB hook below). Its main-resident needs ride
-// in on this deps object (editMsg/audition/opInvalidatesPeaks + the isRedact/probKey classifiers).
-const preview = createPreviewAB({ editMsg, audition, opInvalidatesPeaks, isRedact, probKey });
+// in on this deps object (editMsg/audition + the isRedact/probKey classifiers).
+const preview = createPreviewAB({ editMsg, audition, isRedact, probKey });
 const WIDGETS: Widget[] = [
   // transport: owns play.toggle/focus.source/focus.comp/goto + the tick loop;
   // its mount wires #play/#speed/#goto/#gotoBtn and captures drawSrc from Ctx.
@@ -905,12 +905,6 @@ window.addEventListener("hashchange",()=>{ applyHash().catch(e=>{ A("#hdr").text
 // two-phase reconcile, and the live-reload tmp-file handshake all at once. Server events
 // are all NAMED, so each gets its own addEventListener (onmessage only catches unnamed
 // frames). EventSource auto-reconnects; `hello` re-baselines depths/health on every connect.
-// Comp-level edits (cut/trim/delete-range/remove-pool) keep source-clock waveform tiles;
-// track-level edits + undo/redo change the sequence audio, so they drop them (A5/R5). The
-// applied poke carries the op, so the decision is made at apply time, not guessed.
-function opInvalidatesPeaks(op: unknown){ if(typeof op!=="string") return true;
-  if(op==="trim"||op==="cut"||op==="delete-range"||op==="remove-taus"||op==="resolve-slivers"||op==="trim-silence"||op.indexOf("remove-pool")===0) return false;
-  return true; }   // redact, restore, silence-range, spread, undo, redo, ...
 function startSSE(){
   let es;
   try{ es=new EventSource(u("/events")); }catch(_){ return; }   // no SSE (old browser) -> stay on manual refresh
@@ -947,7 +941,7 @@ function startSSE(){
     const lw=d.lastWrite;
     if(lw&&isWriteOf(lw.op,"remove-pool")&&lw.removed!=null){
       editMsg("removed "+lw.removed+" fillers ("+(lw.seconds!=null?lw.seconds.toFixed(1):"?")+"s) — one undo reverts the batch"); }
-    if(d.seq!==store.state.doc.seq){ if(opInvalidatesPeaks(d.op)) SY.pendingPeakInvalidate=true; void autoRefresh(); } });
+    if(d.seq!==store.state.doc.seq){ if(changesAudio(d.op??"")) SY.pendingPeakInvalidate=true; void autoRefresh(); } });
   // avail: what ⌘Z/⌘⇧Z can reach now, re-derived from the action log AFTER the write's row was
   // appended. Its own frame because the `applied` poke fires in the apply finally, one step before
   // the row exists — riding along there would report the pre-write answer and leave ⌘⇧Z dark

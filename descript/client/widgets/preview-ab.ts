@@ -53,8 +53,6 @@ export interface PreviewDeps {
   editMsg: (msg: string, bad?: boolean) => void;
   /** server-window audition fallback when the mixer's decode/fetch fails (main.ts audition) */
   audition: (s0: number, s1: number, ref?: string) => void;
-  /** does this op invalidate the peak tiles (main.ts opInvalidatesPeaks) — for the recheck hint */
-  opInvalidatesPeaks: (op: unknown) => boolean;
   /** cut-sound-with-a-mute classifier (widgets/problems.ts isRedact) */
   isRedact: (i: LintRowLike) => boolean;
   /** stable per-finding identity key, used as the buffer-cache site id (widgets/problems.ts probKey) */
@@ -72,7 +70,7 @@ export interface PreviewWidget {
 }
 
 export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
-  const { editMsg, audition, opInvalidatesPeaks, isRedact, probKey } = deps;
+  const { editMsg, audition, isRedact, probKey } = deps;
   const V = store.state.view;
 
   // The honest caveat (plan 262–263; 10-audio §fidelity): a redact PREVIEWS as a gain
@@ -81,7 +79,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
   // recheck hint on each redact-family commit. Fires only for redact/silence-range, only
   // while PREVIEW_MIX is on (flip the flag once the equivalence is proven → hint disappears).
   function pvRecheckHint(opType: string){
-    return (PREVIEW_MIX && opInvalidatesPeaks(opType) && (opType==="redact"||opType==="silence-range"))
+    return (PREVIEW_MIX && (opType==="redact"||opType==="silence-range"))
       ? "  ·  previewed as a level dip; committed as a spacer — recheck the seam" : "";
   }
 

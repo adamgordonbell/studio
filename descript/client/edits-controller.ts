@@ -36,8 +36,7 @@
 // applyFreeze, logConfirm, tripwireBanner, reseatAtSeam and the do-family are controller-internal.
 //
 // Outbound (via the typed `deps`): loadSegs/loadDoc (autoRefresh + the optimistic rollbacks re-derive
-// through them), renderWarnings (the merge banner), opInvalidatesPeaks (the comp-vs-track peak-drop
-// decision — stays in main.ts's SSE section), the EDIT flag, the fold forwarders clearSel/draw/
+// through them), renderWarnings (the merge banner), the EDIT flag, the fold forwarders clearSel/draw/
 // drawSrc/segAtBiasAfter/ensureVisible, the transport methods startAt/dropAudioWindows, the source-
 // lane laneInfo getter, the problems methods renderProbs/buildChips, and the preview pvRecheckHint.
 // peaksInvalidate is imported directly (shared with main.ts's loadSegs).
@@ -60,6 +59,7 @@ import { exec, type RevertArg, type TrimArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { EditAvail, EditCommon, EditConfirmed, EditPath, EditQueued, EditReply, RouteBody, RouteResponse } from "../lib/fst/routes.js";
 import { A } from "./dom.js";
+import { changesAudio } from "./edit-effects.js";
 import { apiGet, apiPost, ApiError } from "./api.js";
 import type { TrackRefId } from "../lib/id-types.js";
 import { CLOSE_SEAM_MAX_S, type SpreadOffer } from "../lib/offer.js";
@@ -72,8 +72,6 @@ export interface EditsDeps {
   loadDoc: () => Promise<unknown>;
   /** render the amber merge-desync banner list (main.ts renderWarnings) */
   renderWarnings: (list: { message: string }[]) => void;
-  /** true = this op drops source-clock peak tiles (main.ts SSE section) */
-  opInvalidatesPeaks: (op: unknown) => boolean;
   /** --allow-write is on (main.ts EDIT = ALLOWWRITE); fixed at boot */
   EDIT: boolean;
   /** clear both lanes' marquee (fold forwarder) */
@@ -164,7 +162,7 @@ function buildLocal(w: ResolvedProject, e: LocalEdit): ReturnType<EditBuilder> {
 }
 
 export function createEditsController(deps: EditsDeps): EditsController {
-  const { loadSegs, loadDoc, renderWarnings, opInvalidatesPeaks, EDIT,
+  const { loadSegs, loadDoc, renderWarnings, EDIT,
     clearSel, draw, drawSrc, segAtBiasAfter, ensureVisible,
     startAt, dropAudioWindows, renderProbs, buildChips, pvRecheckHint } = deps;
   const SY = store.state.sync;
@@ -309,7 +307,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       .then(function(d){ if(d) setEditDepths(d);
         const last = d && d.last;
         if(last && last.ok===false && isWriteOf(last.op,op) && last.error){ refused = true; editMsg(op+" refused: "+String(last.error),true); }
-        if(opInvalidatesPeaks(op)) SY.pendingPeakInvalidate=true;
+        if(changesAudio(op)) SY.pendingPeakInvalidate=true;
         // Drop a span this op didn't record, so loadSegs can't narrow on someone else's numbers.
         if(SY.pendingPeakSpan&&SY.pendingPeakSpan.op!==op) SY.pendingPeakSpan=null;
         return autoRefresh(); })
@@ -575,7 +573,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     if(v==="match"){ editMsg(okMsg+pvRecheckHint(opType)); setEditDepths(res);
       // track-level edit changed the sequence audio: pull the true post-edit waveform now (the
       // fold + source lanes both draw from sequence-clock peaks). Comp-level ops keep their tiles.
-      if(opInvalidatesPeaks(opType)){ peaksInvalidate(peakLevelFor(opType)); draw(); drawSrc(); }
+      if(changesAudio(opType)){ peaksInvalidate(peakLevelFor(opType)); draw(); drawSrc(); }
       // the served audio window predates the edit — same staleness rule as autoRefresh, which
       // this zero-repaint path deliberately skips (census F4: old client staled audio on EVERY edit)
       if(PB.playing||PB.srcPlaying) SY.audioStale=true; else dropAudioWindows();
@@ -584,7 +582,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       tripwireBanner(opType);
       editMsg(okMsg+" — client render diverged, refreshed from server",false);
       setEditDepths(res);
-      SY.pendingPeakInvalidate=opInvalidatesPeaks(opType); void autoRefresh(); }
+      SY.pendingPeakInvalidate=changesAudio(opType); void autoRefresh(); }
   }
   // A dropped optimistic write (B4/B5): 409 (the head moved under us — CAS lost) routes through
   // the merge-freeze resync; 422 (apply-diverged) / network error just reverts + refetches. No
@@ -607,7 +605,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     rollbackPending();
     void loadSegs(true); // immediate visual rollback; autoRefresh then overwrites with server truth
     editMsg("edit didn’t apply ("+errText(err)+") — reverted",true);
-    SY.pendingPeakInvalidate=opInvalidatesPeaks(opType); void autoRefresh(); }
+    SY.pendingPeakInvalidate=changesAudio(opType); void autoRefresh(); }
   // Drop all pending optimism + resync to server truth (B5), shared by head-moved (external/tab)
   // and a 409 (our POST lost the compare-and-set). Both mean the head moved under us, so we never
   // rebase: freeze writes (before any further click), roll the doc plane back to the last confirmed
@@ -784,7 +782,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // authoritative apply"; the eligibility harness (test/fst-optimistic-cases.ts) puts
       // that to the test instead of taking it on faith, and remove-taus passes: the share
       // path is byte-identical to the clone path and two independent applies agree on the
-      // document hash. Comp-level, so the peak tiles survive (opInvalidatesPeaks).
+      // document hash. Comp-level, so the peak tiles survive (edit-effects.ts).
       { id:"edit.removeSliverAll", run(arg){
           const ids=arg.tauIds; if(!ids||!ids.length) return;
           editMsg("removing "+ids.length+" clips…");

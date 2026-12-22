@@ -33,6 +33,7 @@ import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { plus, asSeq, type SeqT } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
+import type { SpreadOffer } from "../../offer.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import { meanAmp } from "../../energy-db.js";
 import { sceneClocks, trackToSeq, seqToTrack, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
@@ -87,7 +88,7 @@ export type TauTightSeamPayload = {
   interloper: string;
   text: string;
   runWords: number;
-  spreads: { first: string; second: string; d: number }[];
+  spreads: SpreadOffer[];
   /** Why no direction is offered, when none is. */
   blocked?: string;
 } & SeqSpan;
@@ -201,7 +202,7 @@ function seamsAmong(
     // never a flat target on top. gap_after = seam + d and minimalShift floors d at
     // overlap + gap, so gap = target − max(0,seam) lands every turn at exactly `target`.
     const gap = target - Math.max(0, seam);
-    const spreads: { first: string; second: string; d: number }[] = [];
+    const spreads: SpreadOffer[] = [];
     let splitBlocked = false; // a viable direction whose cut would split real audio (bleed)
     let plannerError: string | undefined; // the planner FAILED (not declined) — never silently drop the seam
     for (const [first, second] of [[A.tr.name, B.tr.name], [B.tr.name, A.tr.name]]) {

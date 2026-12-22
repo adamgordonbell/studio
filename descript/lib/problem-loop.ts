@@ -9,17 +9,14 @@
  *   recheck      after a change: is the row still there, and what rows sit near the spot now
  */
 
+import type { MoveEdgeOffer, SpreadOffer, SpreadOutOffer } from "./offer.js";
+
 /** A span on a speaker's own track (`seq` its sequence twin). */
 export interface Span {
   speaker: string;
   s0: number;
   s1: number;
   seq?: [number, number];
-}
-export interface Offer {
-  first: string;
-  second: string;
-  d: number;
 }
 /** One Problems row as `/lint` serves it (the fields the command line reads). */
 export interface Row {
@@ -37,7 +34,7 @@ export interface Row {
   speaker?: string;
   text?: string;
   mutes?: Span[];
-  spreads?: Offer[];
+  spreads?: SpreadOffer[];
   turn?: string;
   turnSub?: string;
   turnFirst?: string;
@@ -65,9 +62,9 @@ export interface Row {
   refId?: string;
   category?: string;
   /** a ready-made trim that fixes the row (out to the breath / the dip) */
-  moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
+  moveEdge?: MoveEdgeOffer;
   /** tau-cut-sound: the spread that takes the other speaker's sound out of the cut */
-  spreadOut?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
+  spreadOut?: SpreadOutOffer;
 }
 export type IdRow = Row & { id: string };
 

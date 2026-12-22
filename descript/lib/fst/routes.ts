@@ -12,13 +12,14 @@
  * Times on lint rows carry the clock brands (lib/clock-types.ts). Request bodies carry
  * plain numbers; each body field's comment names the clock the server reads it on.
  */
-import type { CompT, RefT, SeqT, TrackT } from "../clock-types.js";
+import type { CompT, RefT, SeqT } from "../clock-types.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { Edit } from "../store/types.js";
 import type { DescriptDocument, SequenceScope } from "../types.js";
 import type { SeqLabel } from "../labels.js";
 import type { TrackRefId } from "../id-types.js";
 import type { PeakBin, BlendBin } from "../audio/buffer-math.js";
+import type { MoveEdgeOffer, MuteSpan, SpreadOffer, SpreadOutOffer } from "../offer.js";
 import type { AbsorbOffer } from "./absorb.js";
 import type { SliverAction } from "./sliver-plan.js";
 import type { Tier } from "./tier.js";
@@ -149,15 +150,15 @@ export interface FindingRow extends RowCommon {
   redact?: boolean;
   /** per-speaker redact offers: s0/s1 are track time on `speaker`'s track (what /edit/redact
    *  takes); `seq` is the same span on the sequence clock (server stampSeq), absent if none */
-  mutes?: { speaker: string; s0: TrackT; s1: TrackT; seq?: [SeqT, SeqT] | null }[];
-  spreads?: { first: string; second: string; d: number }[];
+  mutes?: (MuteSpan & { seq?: [SeqT, SeqT] | null })[];
+  spreads?: SpreadOffer[];
   /** A ready-made trim that fixes the row: the clip, which edge, and where it goes on the clip's
    *  ref clock (/edit/trim's body); `by` seconds and `why` are for the label. */
-  moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
+  moveEdge?: MoveEdgeOffer;
   /** tau-cut-sound: the spread that takes the other speaker's sound out of the cut. s0/s1/overlap
    *  go to /edit/spread as they are; a clip START that sat in the turn then moves on by what the
    *  clip grew, onto the moved speaker (the panel's button does both). */
-  spreadOut?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
+  spreadOut?: SpreadOutOffer;
   /** tau-tight-seam: the collision size and the gap its spread offers were priced with. The
    *  spread button sends both back, so the applied move is the priced one. */
   overlap?: number;

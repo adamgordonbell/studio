@@ -32,6 +32,7 @@ import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { asTrack, asSeq } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
+import type { MoveEdgeOffer } from "../../offer.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
 import { meanDb } from "../../energy-db.js";
@@ -59,7 +60,7 @@ export type TauSuspectSeamPayload = {
   usableNotch: boolean;
   /** A usable breath sits just past the outgoing clip's end: moving that end out to it (a plain
    *  trim, `by` seconds more of the removed audio) puts the beat back. What /edit/trim takes. */
-  moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
+  moveEdge?: MoveEdgeOffer;
 } & SeqSpan;
 
 export const tauSuspectSeamRule = defineRule({

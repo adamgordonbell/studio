@@ -67,6 +67,7 @@ import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
+import { CLOSE_SEAM_MAX_S, type MoveEdgeOffer, type MuteSpan, type SpreadOutOffer } from "../../offer.js";
 import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
 import { dbFromAmp, sampleAt } from "../../energy-db.js";
@@ -89,10 +90,6 @@ const ON_TILE = 0.03; // s — a cut this close to a tile boundary is on it
 const OWNER_REACH = 0.35; // s — the clip's edge word is looked for this close to the edge
 const STEP = 0.01; // s — quiet-spot search step
 const DIP_REACH = 0.3; // s — how far out the move to a dip under the track's floor may go
-// A cut on a seam this narrow is CLOSABLE: dragging the edge out to meet its neighbour makes the
-// two clips contiguous, and the cut stops existing rather than merely sounding better. Beyond it
-// you are replaying real removed speech, an editorial decision rather than a repair.
-const CLOSE_MAX = 0.5;
 const BOUNDARY_EPS = 1e-4; // s — a time this close to a word's start or end is ON the boundary, not in the word
 const CARRIED_S = 0.05; // s — the same word: start times this close on the sequence clock
 const TWIN_S = 0.3; // s — a duplicate on another microphone: the same word this close
@@ -158,15 +155,15 @@ export type TauCutSoundPayload = {
   tauId: string;
   /** A plain trim of this clip's edge that lands it in quiet on every track with no word gained
    *  or lost. What /edit/trim takes, plus its size and reason. */
-  moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
+  moveEdge?: MoveEdgeOffer;
   /** The other speaker's word or noise at this cut, and a spread that takes it out of the cut:
    *  at a clip's START their sound goes first and the clip's speaker (and the clip's start) moves
    *  `d` later; at a clip's END the clip's speaker goes first and their sound moves `d` later,
    *  past the cut. s0/s1/overlap are what /edit/spread takes (sequence time). */
-  spreadOut?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
+  spreadOut?: SpreadOutOffer;
   /** Where no spread can be placed: silence the other speaker's sound at the cut on their own
    *  track (track time on `speaker`'s track, what /edit/redact takes). One entry, with `redact`. */
-  mutes?: { speaker: string; s0: TrackT; s1: TrackT }[];
+  mutes?: MuteSpan[];
   /** A mute is on offer (the Problems panel's "bleed"; what `redact-bleeds` applies). */
   redact?: true;
   /** Present only when the seam is closable: move edge `seamEdge` of `tauId` from `seamFrom`
@@ -582,7 +579,7 @@ export const tauCutSoundRule = defineRule({
 
           // No spread: silence their sound on their own track, so the clip's clean cut stands.
           // Only where the clip's speaker IS clean at the cut, and never over speech the edit keeps.
-          let mute: { speaker: string; s0: TrackT; s1: TrackT } | undefined;
+          let mute: MuteSpan | undefined;
           let muteRefused: string | undefined;
           if (!spreadOut && what.startsWith("other")) muteRefused = !owner ? "no-owner" : owner.db >= CUT_SOUND_DB ? `own-loud: ${owner.tr.name} is ${owner.db.toFixed(0)} dB at the cut too` : !tile || (tile.kind !== "word" && tile.kind !== "noise") ? "no-tile" : undefined;
           if (!spreadOut && what.startsWith("other") && owner && owner.db < CUT_SOUND_DB && tile && (tile.kind === "word" || tile.kind === "noise")) {
@@ -605,9 +602,9 @@ export const tauCutSoundRule = defineRule({
           }
 
           // The seam, when it is closable: the neighbour plays the same ref, forward-ordered, with
-          // at most CLOSE_MAX of removed material between (a backward jump is a reorder, not a gap).
+          // at most CLOSE_SEAM_MAX_S of removed material between (a backward jump is a reorder, not a gap).
           const gap = nbEdge == null ? null : edge === "start" ? x - nbEdge : nbEdge - x;
-          const closable = gap != null && gap >= 0 && gap <= CLOSE_MAX;
+          const closable = gap != null && gap >= 0 && gap <= CLOSE_SEAM_MAX_S;
 
           const compTime = edge === "start" ? starts[i] : starts[i] + renderedDuration(a);
           const whose = what.startsWith("other") ? `${loud.tr.name} (the other speaker)` : loud.tr.name;

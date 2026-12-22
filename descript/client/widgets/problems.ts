@@ -623,7 +623,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       // extend the flagged face out to its neighbour and the two clips are contiguous, so
       // there is no cut left to sound bad. It is an ordinary trim — the same edit the fold
       // edge-drag commits, with the same server-side overlap guard — just aimed for you.
-      // The rule only offers this across a forward-ordered same-ref seam under CLOSE_MAX,
+      // The rule only offers this across a forward-ordered same-ref seam under CLOSE_SEAM_MAX_S,
       // so the button never proposes replaying a stretch of real removed speech.
       if(EDIT && !i.ignored && i.rule==="tau-cut-sound" && i.seamGap!=null
          && i.tauId && (i.seamEdge==="start"||i.seamEdge==="end") && i.seamFrom!=null && i.seamTo!=null){

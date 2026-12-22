@@ -52,6 +52,7 @@ import { requireSeqSpan } from "./lint/finding-span.js";
 import { asSeq, earlier, type SeqT } from "./clock-types.js";
 import type { DescriptDocument, ResolvedProject, SequenceScope } from "./types.js";
 import type { TrackEnergy } from "./audio/resolve-energy.js";
+import type { SpreadOffer } from "./offer.js";
 import { issuesOf, runLint } from "./lint/index.js";
 import { tauCrosstalkRule, turnDirection, type Turn, type TurnSub } from "./lint/rules/tau-crosstalk.js";
 import { computeSpreadEdits, findSpreadSpacers } from "./spread-edits.js";
@@ -66,13 +67,6 @@ import type { SeqRefId } from "./id-types.js";
  *  crosstalk offer never prices this low (the planner throws instead when there's nothing
  *  to move). Kept so a degenerate offer from any payload is never applied as a no-op. */
 const DEGENERATE_D = 0.01;
-
-/** One direction offer the crosstalk rule priced for a row (a "button"). */
-interface SpreadOffer {
-  first: string;
-  second: string;
-  d: number;
-}
 
 /** The crosstalk rule's per-row payload (`Issue.data`). */
 export interface CrosstalkData {

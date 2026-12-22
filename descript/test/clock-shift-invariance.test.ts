@@ -16,6 +16,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { asSeq } from "../lib/clock-types";
 import type { ResolvedProject, Tau, DescriptDocument } from "../lib/types.js";
+import type { SpreadOffer } from "../lib/offer.js";
 import type { TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { trackWords } from "../lib/audio/resolve-energy.js";
 import { asTrackName } from "../lib/id-types";
@@ -92,7 +93,7 @@ const { tauCrosstalkRule, tauContinuerRule } = await import("../lib/lint/rules/t
 const { computeTightSeams } = await import("../lib/lint/rules/tau-tight-seam.js");
 const { spreadPlanner } = await import("../lib/spread-edits.js");
 
-type Finding = { rule: string; seq0: number; seq1: number; comp: number; spreads: { first: string; second: string; d: number }[]; rest: string };
+type Finding = { rule: string; seq0: number; seq1: number; comp: number; spreads: SpreadOffer[]; rest: string };
 /** Everything a finding carries that is NOT a sequence or composition position — turn class,
  *  who interrupted whom, loudness, and the mutes, which are TRACK-time spans. None of it may
  *  move when silence is inserted. Numbers rounded to the millisecond. */
@@ -105,7 +106,7 @@ function findings(shift: number): Finding[] {
   const issues = [...runRule(tauCrosstalkRule, doc, { tracks: TRACKS }), ...runRule(tauContinuerRule, doc, { tracks: TRACKS }), ...computeTightSeams(lintInputs({ doc, tracks: TRACKS }))];
   return issues
     .map((i) => {
-      const d = i.data as { srcStart: number; srcEnd: number; compTime?: number; seqTime?: number; spreads?: { first: string; second: string; d: number }[] };
+      const d = i.data as { srcStart: number; srcEnd: number; compTime?: number; seqTime?: number; spreads?: SpreadOffer[] };
       return { rule: i.rule, seq0: d.srcStart, seq1: d.srcEnd, comp: (d.compTime ?? d.seqTime)!, spreads: (d.spreads ?? []).map((s) => ({ first: s.first, second: s.second, d: s.d })), rest: clockFree(i.data as Record<string, unknown>) };
     })
     .sort((a, b) => a.seq0 - b.seq0 || a.rule.localeCompare(b.rule));

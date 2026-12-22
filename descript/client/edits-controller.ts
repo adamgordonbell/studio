@@ -61,11 +61,7 @@ import type { EditAvail, EditCommon, EditConfirmed, EditPath, EditQueued, EditRe
 import { A } from "./dom.js";
 import { apiGet, apiPost, ApiError } from "./api.js";
 import type { TrackRefId } from "../lib/id-types.js";
-
-/** Widest seam "Close seam" will close, mirroring the rule's own CLOSE_MAX
- *  (lib/lint/rules/tau-cut-sound.ts). The rule decides which rows get the offer; this is
- *  the re-check against LIVE geometry, so a seam that grew since the lint is refused. */
-const SEAM_CLOSE_MAX = 0.5;
+import { CLOSE_SEAM_MAX_S, type SpreadOffer } from "../lib/offer.js";
 
 export interface EditsDeps {
   /** re-derive the current comp view (quiet = post-edit, place-preserving) — main.ts, stays there */
@@ -368,7 +364,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // de-overlap crosstalk: first keeps timing, second's phrase moves after it.
   // srcStart/srcEnd on a crosstalk row are the overlap span on the SEQUENCE clock
   // (exactly what /edit/spread takes). Slow commit — everything downstream shifts.
-  function doSpread(i: LintRowLike, s: { first: string; second: string; d: number }){ const cs=rowClipSpan(i); if(!cs){ editMsg("no overlap span on this row",true); return; }
+  function doSpread(i: LintRowLike, s: SpreadOffer){ const cs=rowClipSpan(i); if(!cs){ editMsg("no overlap span on this row",true); return; }
     editMsg("spreading "+s.first+" ⇄ "+s.second+" (+"+s.d.toFixed(2)+"s, big commit)…");
     // comp span of the de-overlapped region, captured PRE-edit, for the post-apply listen:
     // the first speaker keeps their timing so the overlap's comp START is stable, and the
@@ -787,7 +783,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
           const orig=edge==="start"?me.sourceStart:me.sourceEnd;
           const gap=edge==="start"?orig-target:target-orig;
           if(gap<=0.001){ editMsg("that seam is already closed",false); return; }
-          if(gap>SEAM_CLOSE_MAX){ editMsg("that seam is "+gap.toFixed(2)+"s now — wider than a close; drag it by hand",true); return; }
+          // the rule decides which rows get the offer; this is the re-check against LIVE geometry,
+          // so a seam that grew since the lint is refused
+          if(gap>CLOSE_SEAM_MAX_S){ editMsg("that seam is "+gap.toFixed(2)+"s now — wider than a close; drag it by hand",true); return; }
           doTrim({tauId:id,edge,toSrcTime:target,orig}); } },
       // Batch remove. Ids only — one History row, one undo. It used to be excluded from the
       // optimistic path on the reasoning that "a many-clip transform belongs to the

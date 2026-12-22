@@ -25,6 +25,7 @@
 import type { SeqT, TrackT } from "./time.js";
 import type { LintRowLike, FindingRowLike } from "./store.js";
 import type { TrackRefId } from "../lib/id-types.js";
+import type { SpreadOffer } from "../lib/offer.js";
 
 // ── command arg shapes ────────────────────────────────────────────────
 // Small interfaces near the contract (kept here, not scattered) — each is exactly what its
@@ -39,7 +40,7 @@ export type RedactTrackArg = { speaker: string; ref?: TrackRefId; okMsg?: string
 /** edit.restoreTrack — the inverse: bring a silenced span back (no coord — always sequence time). */
 export interface RestoreTrackArg { speaker: string; ref?: TrackRefId; s0: SeqT; s1: SeqT; okMsg?: string; }
 /** edit.spread — de-overlap crosstalk: the finding row + the chosen {first,second,+Ns} direction. */
-export interface SpreadArg { i: LintRowLike; s: { first: string; second: string; d: number }; }
+export interface SpreadArg { i: LintRowLike; s: SpreadOffer; }
 /** edit.merge — collapse a tau-contiguous-split run to one tau. The row carries the run
  *  head; the server re-derives the extent, so no span rides along. */
 export interface MergeArg { i: LintRowLike; }

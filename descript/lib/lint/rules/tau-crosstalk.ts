@@ -44,6 +44,7 @@ import { asTrack, earlier, later, plus, type TrackT, asSeq } from "../../clock-t
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
 import type { Composition, Tau } from "../../types.js";
+import type { MuteSpan, SpreadOffer } from "../../offer.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
@@ -347,8 +348,8 @@ type CrosstalkRowPayload = {
   turnSub?: TurnSub;
   doubled?: boolean;
   turnFeatures: { lead: number; iExt: number; holderPause: number | null; holderVoicedDuringExt: number };
-  mutes: { speaker: string; s0: TrackT; s1: TrackT }[];
-  spreads: { first: string; second: string; d: number }[];
+  mutes: MuteSpan[];
+  spreads: SpreadOffer[];
 } & SeqSpan;
 export type TauCrosstalkPayload = CrosstalkRowPayload & { speaker: "both" };
 /** A continuer names the interloper as its speaker. */
@@ -434,7 +435,7 @@ function computeDetection(inp: DetectInputs): Detection {
   };
 
   const spreadOffers = (spanTracks: TrackEnergy[], seqClock: boolean, s0: number, s1: number) => {
-    const spreads: { first: string; second: string; d: number }[] = [];
+    const spreads: SpreadOffer[] = [];
     if (seqClock && spanTracks.length === 2) {
       const names = spanTracks.map((tr) => tr.name);
       for (const [first, second] of [names, [...names].reverse()]) {

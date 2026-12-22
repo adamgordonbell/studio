@@ -822,7 +822,8 @@ export interface Passage {
 
 /**
  * Result of matching a draft segment to the recording. `startTime..endTime` is the FIRST passage
- * only; read the whole match with `passagesOf`, and move its first passage with `withFirstPassage`.
+ * only; read the whole match with `passagesOf`, where it ends with `matchEnd`, and move its first
+ * passage with `withFirstPassage`.
  */
 export interface MatchResult {
   startTime: AudioTime;
@@ -839,6 +840,11 @@ export interface MatchResult {
 /** Every stretch of the recording a match covers, in time order. Never empty. */
 export function passagesOf(m: MatchResult): readonly Passage[] {
   return m.llmSegments?.length ? m.llmSegments : [{ startTime: m.startTime, endTime: m.endTime }];
+}
+
+/** Where a match ends: the end of its last passage, where the line after it is looked for. */
+export function matchEnd(m: MatchResult): AudioTime {
+  return passagesOf(m).reduce((end, p) => (p.endTime > end ? p.endTime : end), m.endTime);
 }
 
 /** A copy of the match with its first passage's start and/or end changed; later passages stay put. */

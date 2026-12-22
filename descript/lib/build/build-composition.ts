@@ -63,7 +63,7 @@ export {
 import { embedTexts, cosineSim } from "../embed-utils.js";
 import { remapToSequenceTime } from "../resolve-formatted-words.js";
 import { bridgeDominatedFragment } from "./gap-bridge.js";
-import { asAudioTime, asSpeakerId, asSpeakerAlignment, passagesOf, withFirstPassage } from "../types.js";
+import { asAudioTime, asSpeakerId, asSpeakerAlignment, matchEnd, passagesOf, withFirstPassage } from "../types.js";
 import { verifyRoundtrip, printRoundtripSummary, type VerifiableSegment } from "./roundtrip-verify.js";
 import type {
   DescriptDocument,
@@ -1553,7 +1553,7 @@ export async function locateSegments(
       }
       if (matchResult.confidence >= LOW_THRESHOLD) {
         segmentMatches.set(seg, { match: matchResult, mediaRefId: info.mediaRefId, alignment: info.alignment });
-        minTimes.set(speaker, matchResult.endTime);
+        minTimes.set(speaker, matchEnd(matchResult));
         reportBySeg.set(seg, {
           speaker: label || "narrator",
           text: seg.text,
@@ -1633,7 +1633,7 @@ export async function locateSegments(
       let prevEnd: number | undefined, nextStart: number | undefined;
       for (let j = si - 1; j >= 0; j--) {
         const m = segmentMatches.get(matchSegments[j])?.match;
-        if (m) { prevEnd = m.endTime; break; }
+        if (m) { prevEnd = matchEnd(m); break; }
       }
       for (let j = si + 1; j < matchSegments.length; j++) {
         const m = segmentMatches.get(matchSegments[j])?.match;
@@ -1707,7 +1707,9 @@ export async function locateSegments(
       if (!prev || !next) continue;
       const raw = rawBySpeaker.get(info.speakerId);
       if (!raw) continue;
-      const b = bridgeDominatedFragment(matchText(seg), raw, prev, next);
+      // The passages either side of the fragment: the previous line's last, the next line's first.
+      const before = { startTime: passagesOf(prev).at(-1)!.startTime, endTime: matchEnd(prev) };
+      const b = bridgeDominatedFragment(matchText(seg), raw, before, next);
       if (!b) continue;
       const frag = `${formatTime(b.fragment.startTime)}-${formatTime(b.fragment.endTime)}`;
       if (b.kind === "covered") {

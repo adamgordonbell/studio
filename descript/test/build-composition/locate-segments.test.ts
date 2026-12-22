@@ -14,7 +14,7 @@ vi.mock("../../lib/build/match-quote.js", async (importActual) => ({
 }));
 
 import { buildSegments, locateSegments } from "../../lib/build/build-composition.js";
-import { passagesOf, type AlignmentWord, type ResolvedSequence, type ResolvedVoiceMap } from "../../lib/types.js";
+import { passagesOf, type AlignmentWord, type ResolvedSequence, type ResolvedTrack, type ResolvedVoiceMap } from "../../lib/types.js";
 
 const WORD_S = 0.4;
 /** `text` said by `speaker` from `start`, one word every 0.4 s. */
@@ -33,14 +33,18 @@ const VOICES = { voices: ["sam", "pat"].map((n) => ({ id: `id-${n}`, name: n }))
 const sequence = (alignment: AlignmentWord[], id = "seq-1") =>
   ({ mediaRef: { id }, transcript: { name: id }, alignment, tracks: [], formattedWords: [] }) as unknown as ResolvedSequence;
 
+/** A track that plays its whole recording from 0. */
+const track = (alignment: AlignmentWord[]) =>
+  ({ alignment, scene: { timeline: { superTau: { taus: [{ audioSegment: { mediaRefId: "t", offset: 0, duration: 1000 } }] } } } }) as unknown as ResolvedTrack;
+
 async function locate(
   draft: string,
   alignment: AlignmentWord[],
-  opts: { cascadeDebug?: boolean } = {},
+  opts: { tracks?: ResolvedTrack[]; cascadeDebug?: boolean } = {},
 ) {
   const segments = buildSegments(draft);
   const located = await locateSegments(
-    segments, [sequence(alignment)], [], [], VOICES,
+    segments, [sequence(alignment)], opts.tracks ?? [], [], VOICES,
     new Map([["sam", "sam"], ["pat", "pat"]]), { cascadeDebug: opts.cascadeDebug },
   );
   const lines = segments
@@ -76,5 +80,72 @@ describe("locateSegments", () => {
       ["unique-substring", "dropped-nested"],
       ["next-line", "kept"],
     ]);
+  });
+});
+
+describe("locateSegments: after a match of several passages", () => {
+  // the LLM tier places the first line on two stretches, 10–12 and 30–32
+  const FIRST = "Our first server fell over, so we rewrote it";
+  const twoPassages = () => {
+    llm.set(FIRST, ["the first server fell over", "so we rewrote everything again"]);
+    return recording(say("sam", 10, "the first server fell over"), say("sam", 30, "so we rewrote everything again"));
+  };
+
+  it("the next line is looked for after the last passage", async () => {
+    const { lines } = await locate(
+      `> Sam: ${FIRST}\n\n> Sam: that is the whole point`,
+      recording(twoPassages(), say("sam", 14, "that is the whole point"), say("sam", 34, "that is the whole point")),
+    );
+    expect(lines).toEqual([[[10, 12], [30, 32]], [[34, 36]]]);
+  });
+
+  it("the rescue pass looks after the last passage", async () => {
+    // the heading resets the next-line window and "yeah" is said twice, so only the rescue places it
+    const { lines, report } = await locate(
+      `> Sam: ${FIRST}\n\n## Next\n\n> Sam: yeah`,
+      recording(twoPassages(), say("sam", 14, "yeah"), say("sam", 34, "yeah")),
+    );
+    expect(report[1].path).toBe("anchor-rescue");
+    expect(lines[1]).toEqual([[34, 34.4]]);
+  });
+
+  it("the gap bridge measures the gap from the last passage", async () => {
+    // Pat's "mm exactly" is on his track but was dropped from the sequence, in the gap 32–33
+    const words = recording(twoPassages(), say("sam", 33, "that is the whole point"), say("pat", 80, "something else"));
+    const { lines, report } = await locate(
+      `> Sam: ${FIRST}\n\n> Pat: mm exactly\n\n> Sam: that is the whole point`,
+      words,
+      { tracks: [track(say("pat", 32.1, "mm exactly"))] },
+    );
+    expect(report[1].path).toBe("gap-bridge");
+    expect(lines).toEqual([[[10, 12], [30, 32]], [[32, 33]], [[33, 35]]]);
+  });
+});
+
+/**
+ * The overlap reconcile sees a match's first passage only. Not fixed: what a line with several
+ * passages should become is a choice. Either each passage is reconciled on its own (a nested one
+ * goes, the others stay, and the report needs a disposition for a line dropped in part), or the
+ * line stays whole and is flagged for a person. These state the first.
+ */
+describe("locateSegments: overlaps of a match of several passages", () => {
+  const PAT = "Right, and we paid for it later";
+
+  it.fails("a line whose first passage is inside another speaker's turn keeps its later passage", async () => {
+    llm.set(PAT, ["right yes", "we paid for that later"]);
+    const { lines } = await locate(
+      `> Sam: we started with one small server\n\n> Pat: ${PAT}`,
+      recording(say("sam", 10, "we started with one small server"), say("pat", 11, "right yes"), say("pat", 20, "we paid for that later")),
+    );
+    expect(lines).toEqual([[[10, 12.4]], [[20, 22]]]); // now: the whole line is dropped
+  });
+
+  it.fails("a later passage does not replay another line's audio", async () => {
+    llm.set(PAT, ["right yes", "we paid for that later"]);
+    const { lines } = await locate(
+      `> Pat: ${PAT}\n\n> Sam: we started with one small server and a very long invoice`,
+      recording(say("pat", 5, "right yes"), say("sam", 20, "we started with one small server and a very long invoice"), say("pat", 21, "we paid for that later")),
+    );
+    expect(lines).toEqual([[[5, 5.8]], [[20, 24.4]]]); // now: 21–23 plays in both lines
   });
 });

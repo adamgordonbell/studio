@@ -1,6 +1,6 @@
 /** The passages of a match: reading all of them, and moving the first. */
 import { describe, expect, it } from "vitest";
-import { asAudioTime as t, asConfidence, passagesOf, withFirstPassage, type MatchResult, type Passage } from "../lib/types.js";
+import { asAudioTime as t, asConfidence, matchEnd, passagesOf, withFirstPassage, type MatchResult, type Passage } from "../lib/types.js";
 
 const p = (startTime: number, endTime: number): Passage => ({ startTime: t(startTime), endTime: t(endTime) });
 const match = (first: Passage, llmSegments?: Passage[]): MatchResult => ({
@@ -18,6 +18,16 @@ describe("passagesOf", () => {
   });
   it("is every passage, in order, when there are several", () => {
     expect(passagesOf(match(p(1, 2), [p(1, 2), p(5, 6)]))).toEqual([p(1, 2), p(5, 6)]);
+  });
+});
+
+describe("matchEnd", () => {
+  it("is the match's own end when it covers one passage", () => {
+    expect(matchEnd(match(p(1, 2)))).toBe(2);
+  });
+  it("is the last passage's end, and the longest-running one's when they overlap", () => {
+    expect(matchEnd(match(p(1, 2), [p(1, 2), p(5, 6)]))).toBe(6);
+    expect(matchEnd(match(p(1, 9), [p(1, 9), p(5, 6)]))).toBe(9);
   });
 });
 

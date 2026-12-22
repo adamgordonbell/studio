@@ -44,6 +44,21 @@ export type LabelAnchors = Map<string, LabelAnchor[]>;
  *  before the other speaker's noise, a start is not slid back into the kept speaker's. */
 export type LabelNoise = Map<string, { s: number; e: number }[]>;
 
+/** What there is of one voice in a recording: its own level, its word tiles, its noise tiles. */
+export interface VoiceSound {
+  level?: TrackE;
+  words?: readonly LabelAnchor[];
+  noise?: readonly { s: number; e: number }[];
+}
+
+/** One recording as its edges are placed by: every voice in it, on its one clock. */
+export interface RecordingSound {
+  /** The level of all its tracks together. */
+  mix?: TrackE;
+  /** By speaker id. */
+  voices: ReadonlyMap<string, VoiceSound>;
+}
+
 /** Slide options for the loud-edge cut round-up — the tunable superset of the
  *  shared `NotchParams` (see lib/notch-gate.ts).
  *  `loudDb` = activation, only slide a cut whose edge is louder than this (dB);
@@ -75,7 +90,7 @@ export interface EdgeInputs {
   /** Per speaker: their own track's level, and everyone else's. */
   trackSnap?: TrackEnergy;
   labelAnchors?: LabelAnchors;
-  /** The labeling's noise tiles per speaker (stage F reads them as sound). */
+  /** The labeling's noise tiles per speaker (the last stage of an edge reads them as sound). */
   labelNoise?: LabelNoise;
   /** The loud-edge slide; left out, no edge slides. */
   refine?: RefineLoudCuts;

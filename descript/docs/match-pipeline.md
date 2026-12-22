@@ -290,6 +290,7 @@ LLM cache: 253/253 hits          (--llm-match only)
 | One clip and all that is its own: span, lines, headings, edge words (`BuildClip`, `joinClips`) | `lib/build/build-clip.ts` |
 | Outcomes → the edit: raw clips, merge, edges | `lib/build/build-composition-edits.ts`; `raw-clips.ts`, `merge-clips.ts`, `place-edges.ts` |
 | Matcher to clips, ten lines | `test/build-composition/locate-to-edits.test.ts` |
+| An edge's stages, in order and why | `lib/build/end-edge.ts`, `start-edge.ts`; what they ask of the sound: `edge-sound.ts` |
 | Whole builds held to stored output (`UPDATE_GOLDEN=1` rewrites it) | `test/build-composition/golden-build.test.ts` |
 | Ellipsis short-piece warn | `lib/build/short-pieces.ts` |
 | Line that joins separate stretches | `lib/build/joined-line.ts` |

@@ -198,6 +198,7 @@ descript/
       build-composition-edits.ts  # the outcomes → Edit[]
       build-clip.ts          # one clip: its span, lines, headings and edge words; joining two
       raw-clips.ts, merge-clips.ts, place-edges.ts  # a line's clips, the joins, where cuts land
+      start-edge.ts, end-edge.ts, edge-sound.ts      # the stages of an edge, in order, and what they ask of the sound
 
     # Concern: Transport (lint-enforced boundary)
     transport/

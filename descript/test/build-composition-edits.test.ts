@@ -564,7 +564,7 @@ describe("placeEdges notch-slide round-up (refine)", () => {
     expect(spec.offset! + spec.duration!).toBeCloseTo(1.8, 5);
   });
 
-  // D2 RETREAT: the kept word's tile runs into the next word, so the guard holds the end at the
+  // retreat: the kept word's tile runs into the next word, so the guard holds the end at the
   // alignment's next-word onset (1.6), which is loud. The quiet spot in the gap behind it wins.
   const runOn: A[] = [{ s: 1.0, e: 1.2 }, { s: 1.3, e: 1.7 }];
   it("a guarded end that is loud retreats to the quiet in the gap before the next word", () => {
@@ -666,11 +666,11 @@ describe("placeEdges notch-slide round-up (refine)", () => {
   });
 });
 
-// Stage F — a word's label tile can hold more than the word: the alignment stretches a word over
+// The last stage of each edge — a word's label tile can hold more than the word: the alignment stretches a word over
 // the pause after it or the noise before it, and the tile follows. Real case: episode 122 draft7
 // 0:24 ("…I go to bed at 8:00." ran 0.85 s past the sound into Don's noise) and 4:55 (the clip
 // started on 0.3 s of breath before "And").
-describe("placeEdges stage F: clean edges", () => {
+describe("placeEdges: clean edges", () => {
   const ADAM = "spk-adam";
   const DON = "spk-don";
   type A = { s: number; e: number; tail?: number };

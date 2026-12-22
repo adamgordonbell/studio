@@ -1,8 +1,9 @@
 # Snap cut-points — design + test cases
 
 Design notes and concrete test cases for improving energy-snap boundary
-placement in the build (`lib/build/place-edges.ts` →
-`snapStartTime` / `snapEndTime`). Reviewed visually in the Folded Source
+placement in the build (`lib/build/place-edges.ts`). The stages an edge goes through today, in
+order and with the reason for the order, are the two lists `START_STAGES` (`lib/build/start-edge.ts`)
+and `END_STAGES` (`lib/build/end-edge.ts`); `BUILD_EDGE_DEBUG=1` prints which of them moved each edge. Reviewed visually in the Folded Source
 Timeline viewer (`descript fst`). See [folded-source-timeline.md](folded-source-timeline.md).
 
 ## Scope
@@ -268,14 +269,13 @@ previous word's end. A slide that crossed one would play a word the draft cut, a
 is held to its draft's words. A cut with no quiet inside those bounds stays where it is and the
 cut-sound lint reports it.
 
-## Stage F: the word's tile can hold more than the word
+## The last stage: the word's tile can hold more than the word
 
 Placement starts from the labeling's word tile, and the tile follows the alignment, which here and
 there stretches a word over the pause after it or the noise before it. On episode 122 (draft7) the
 tile of "…go to bed at 8:00." ran 0.85 s past the sound, up to the next word, and the cut sat in
-the other speaker's noise; the tile of "And" started on 0.3 s of breath. After A–E, stage F
-(`stopBeforeNextSound` / `startAtTheWord` in `place-edges.ts`) reads the kept
-speaker's own level inside that stretch:
+the other speaker's noise; the tile of "And" started on 0.3 s of breath. The last stage of each edge
+(`next-sound` of an end, `at-word` of a start) reads the kept speaker's own level inside that stretch:
 
 - **End.** From the kept word's start, find where the kept track goes quiet for 0.15 s (the word
   is over). If another track sounds before the edge (level over −40 dB, or, with labels, one of

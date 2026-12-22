@@ -444,6 +444,15 @@ describe("text against the recording", () => {
       expect(taus.map((t) => t.text.string).join("").trimEnd()).toBe(FIXTURES.plain().transcripts.find((t) => t.transcriptVoiceoverRefId === SEQ)!.timeline.superTau.taus[0].text.string);
     });
 
+  // a silence, and a clip of a recording, each given a clip of the sequence to play in its place
+  it.each([["a silence", gap(2)], ["a clip of a recording", { mediaRefId: GUEST, offset: 6, duration: 2 }]] as const)("%s replaced by a clip that plays something else has the words of that", (_, was) => {
+    const p = applyEdits(load("trackRef"), [{ type: "replaceTau", tauId: "cut-2", newTaus: [was] }]);
+    expect(appProblems(p.doc)).toEqual([]);
+    const { doc } = applyEdits(p, [{ type: "replaceTau", tauId: "cut-2", newTaus: [{ mediaRefId: SEQ, offset: 10, duration: 3 }] }]);
+    expect(appProblems(doc)).toEqual([]);
+    expect(clipsOf(doc)[1].text.string).toBe("Kilo lima mike, ");
+  });
+
   holds("opening a project with a word longer than 2 s leaves clips and words agreeing", undefined, () => {
     const doc = FIXTURES.plain();
     // "kilo" lasts from 10 to 14, and the third clip starts at 11.5 with most of it

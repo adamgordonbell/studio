@@ -73,7 +73,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../lib/fst/write-request.js";
-import { cacheIfCurrent, pinHead } from "../lib/fst/head-pin.js";
+import { cacheIfCurrent, lintPinned, pinHead } from "../lib/fst/head-pin.js";
 import { computeRemoveFillerEdits, type RemoveFillersStats } from "../lib/remove-fillers-edits.js";
 import { computeSpreadEdits, findSpreadSpacers, spreadSeqPos, type SpreadStats, type SpreadRecord } from "../lib/spread-edits.js";
 import type { Edit } from "../lib/store/types.js";
@@ -792,45 +792,50 @@ async function ensureLint(L: Loaded): Promise<Issue[]> {
     const tEnergy0 = Date.now();
     const mix = await ensureEnergy(L, projAtStart, docAtStart);
     if (!mix) throw new Error("energy decode failed");
-    // trackEnergy can be missing here (the shared decode was for a superseded doc) —
-    // re-derive for THIS doc; the PCM/.rms caches are warm, so it's ~0.3s.
-    let tracks = L.trackEnergy;
     const tLint0 = Date.now();
-    if (!tracks) {
-      tracks = await resolveTrackEnergyAsync(projAtStart, { fetcher });
-      if (head.current()) L.trackEnergy = tracks;
-    }
-    const tRules0 = Date.now();
-    const supplied = { mix, tracks, labelsDir: labelsDirOf(L.projectId), projectId: L.projectId, scope: projAtStart.scope };
-    const result = await runLintYielding(docAtStart, liveRules, supplied, { reuse: L.lintReuse });
-    // anything kept from an earlier relint → a full one checks it when the server is quiet
-    const reused = result.reuse && result.reuse.rules + result.reuse.comps > 0 ? JSON.stringify([...result.issuesByRule]) : null;
-    if (result.skipped.size) console.log(`   lint: not run — ${[...result.skipped].map(([n, l]) => `${n} (no ${l.join(", ")})`).join(", ")}`);
-    // Where a relint's time goes (docs/edit-latency.md). `rules` is the wall clock across
-    // the yielding pass; `in-rules` is the sum inside rule.check — the gap is what the
-    // yields handed to other requests (the client's post-edit /doc + /peaks refresh).
-    {
-      const wall = Date.now() - tRules0;
-      const slow = [...(result.msByRule ?? [])].filter(([, ms]) => ms >= 100).sort((a, b) => b[1] - a[1]).map(([n, ms]) => `${n} ${Math.round(ms)}`);
-      const r = result.reuse;
-      const kept = r ? ` · kept ${r.rules} rule(s) whole, ${r.comps} composition slice(s), re-ran ${r.rerunComps} (keys ${Math.round(r.keyMs)}ms)` : "";
-      console.log(`   ⏱ lint: energy ${tLint0 - tEnergy0}ms · trackEnergy ${tRules0 - tLint0}ms · rules ${wall}ms (in-rules ${Math.round(result.ruleMs ?? 0)}ms)${kept}${slow.length ? " · slow: " + slow.join(", ") : ""}`);
-    }
-    const all: Issue[] = [];
-    for (const arr of result.issuesByRule.values()) all.push(...arr);
-    // Stamp each spanned finding with its raw-clock identity NOW, against the doc it
-    // was detected on — ignores and the resolved diff match on this, and it can't be
-    // recomputed later (a subsequent edit changes the clocks). See lib/fst/finding-id.ts.
-    const clocks = sceneClocks(projAtStart);
-    for (const i of all) {
-      stampRaw(i.data, clocks);
-      stampSeq(i.data, clocks);
-    }
-    if (cacheKey) writeLintCache(L.projectId, cacheKey, all);
-    if (head.current()) {
-      publishLint(L, all);
-      if (reused) verifyReusedLint(L, docAtStart, projAtStart, reused, supplied, cacheKey);
-    }
+    const { all } = await lintPinned(head, {
+      // trackEnergy can be missing here (the shared decode was for a superseded doc), or be a newer
+      // head's — then re-derive for THIS doc; the PCM/.rms caches are warm, so it's ~0.3s.
+      words: {
+        shared: () => L.trackEnergy,
+        ofDocument: () => resolveTrackEnergyAsync(projAtStart, { fetcher }),
+        keep: (tracks) => { L.trackEnergy = tracks; },
+      },
+      lint: async (tracks) => {
+        const tRules0 = Date.now();
+        const supplied = { mix, tracks, labelsDir: labelsDirOf(L.projectId), projectId: L.projectId, scope: projAtStart.scope };
+        const result = await runLintYielding(docAtStart, liveRules, supplied, { reuse: L.lintReuse });
+        // anything kept from an earlier relint → a full one checks it when the server is quiet
+        const reused = result.reuse && result.reuse.rules + result.reuse.comps > 0 ? JSON.stringify([...result.issuesByRule]) : null;
+        if (result.skipped.size) console.log(`   lint: not run — ${[...result.skipped].map(([n, l]) => `${n} (no ${l.join(", ")})`).join(", ")}`);
+        // Where a relint's time goes (docs/edit-latency.md). `rules` is the wall clock across
+        // the yielding pass; `in-rules` is the sum inside rule.check — the gap is what the
+        // yields handed to other requests (the client's post-edit /doc + /peaks refresh).
+        {
+          const wall = Date.now() - tRules0;
+          const slow = [...(result.msByRule ?? [])].filter(([, ms]) => ms >= 100).sort((a, b) => b[1] - a[1]).map(([n, ms]) => `${n} ${Math.round(ms)}`);
+          const r = result.reuse;
+          const kept = r ? ` · kept ${r.rules} rule(s) whole, ${r.comps} composition slice(s), re-ran ${r.rerunComps} (keys ${Math.round(r.keyMs)}ms)` : "";
+          console.log(`   ⏱ lint: energy ${tLint0 - tEnergy0}ms · trackEnergy ${tRules0 - tLint0}ms · rules ${wall}ms (in-rules ${Math.round(result.ruleMs ?? 0)}ms)${kept}${slow.length ? " · slow: " + slow.join(", ") : ""}`);
+        }
+        const all: Issue[] = [];
+        for (const arr of result.issuesByRule.values()) all.push(...arr);
+        // Stamp each spanned finding with its raw-clock identity NOW, against the doc it
+        // was detected on — ignores and the resolved diff match on this, and it can't be
+        // recomputed later (a subsequent edit changes the clocks). See lib/fst/finding-id.ts.
+        const clocks = sceneClocks(projAtStart);
+        for (const i of all) {
+          stampRaw(i.data, clocks);
+          stampSeq(i.data, clocks);
+        }
+        return { all, reused, supplied };
+      },
+      store: ({ all, reused, supplied }) => {
+        if (cacheKey) writeLintCache(L.projectId, cacheKey, all);
+        publishLint(L, all);
+        if (reused) verifyReusedLint(L, docAtStart, projAtStart, reused, supplied, cacheKey);
+      },
+    });
     return all;
   })().finally(() => { if (L.lintInflight === run) L.lintInflight = null; }); // a re-scope may have started another
   L.lintInflight = run;

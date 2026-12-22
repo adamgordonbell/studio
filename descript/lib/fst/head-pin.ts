@@ -31,3 +31,25 @@ export async function cacheIfCurrent<T>(L: { rawDoc: DescriptDocument; scopeGen:
   if (head.current()) cache(made);
   return made;
 }
+
+/** Lint the document a job pinned. Decoding the audio came before this and took a while, so the
+ *  head may have moved on: its words (`shared`) are this document's only while the head is still the
+ *  pinned one, else they are worked out again for this document. `store` (the disk cache, the panel)
+ *  takes the result on the same condition, and the caller gets it either way. */
+export async function lintPinned<W, R>(
+  head: HeadPin,
+  job: {
+    words: { shared: () => W | null; ofDocument: () => Promise<W>; keep: (words: W) => void };
+    lint: (words: W) => Promise<R>;
+    store: (result: R) => void;
+  },
+): Promise<R> {
+  let words = head.current() ? job.words.shared() : null;
+  if (!words) {
+    words = await job.words.ofDocument();
+    if (head.current()) job.words.keep(words);
+  }
+  const result = await job.lint(words);
+  if (head.current()) job.store(result);
+  return result;
+}

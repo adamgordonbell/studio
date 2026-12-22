@@ -2031,6 +2031,9 @@ async function main(): Promise<void> {
   };
   await refreshProjectList(true);
 
+  /** Has anything been asked to change since the start or the last /test/reset? Every write is a
+   *  POST (methodRefusal), so a reset with none before it has nothing to put back. */
+  let posted = false;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", `http://localhost:${port}`);
     // /edit-state is the tab's background poll and /status is monitoring
@@ -2097,6 +2100,7 @@ async function main(): Promise<void> {
           sendError(wrongMethod.status, wrongMethod.body);
           return;
         }
+        if (req.method === "POST" && url.pathname !== "/test/reset") posted = true;
         if (url.pathname.startsWith("/chain/")) res.setHeader("Cache-Control", "no-store");
         // Path prefix we're proxied under, per-request. A reverse proxy that serves the app
         // under a prefix sets it (X-Forwarded-Prefix: /audio-editor); direct hits on
@@ -2261,7 +2265,14 @@ async function main(): Promise<void> {
           }
           // Reset: drain, then back to the fixture as saved with empty state — a fresh server
           // without the restart. Audio energy carries over (the source audio never changes).
+          // Skipped when nothing was posted since the last one: the reload and its relint are
+          // seconds, and most browser tests only look.
           const t0 = Date.now();
+          if (!posted) {
+            sendJson("/test/reset", { ok: true, seq: cur.seq, ms: 0 });
+            return;
+          }
+          posted = false; // first, so a write that arrives meanwhile counts for the next reset
           await swapDocument(writeChain, () => persistChain, async () => {
             local.reset();
             const dir = process.env.FST_STATE_DIR;
@@ -2272,6 +2283,9 @@ async function main(): Promise<void> {
             cur = await loadProject(cur.projectId, { typed: compArgs[0] });
             await openCheck(cur);
             await ensureLint(cur); // energy rebuilt for the reloaded doc (sequence clock may have moved)
+          }).catch((e: unknown) => {
+            posted = true;
+            throw e;
           });
           sendJson("/test/reset", { ok: true, seq: cur.seq, ms: Date.now() - t0 });
           sseBroadcast("head-moved", { seq: cur.seq, hash: headHash(cur), source: "tab" });

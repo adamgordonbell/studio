@@ -1,0 +1,590 @@
+# 116: 186 segments
+sha log 5bfe32b07e6d58d1
+sha stats 2d5fa64174066d58
+
+## lines
+kept | glued-words | 9.600 | 12.450 | - | narrator | Hello, this is CoRecursive, and I'm Adam
+miss | not-found | - | - | - | narrator | Today, I want to dig into what happens w
+miss | not-found | - | - | - | narrator | I was reading this book called Database 
+miss | not-found | - | - | - | narrator | But, here's what really surprised me: on
+miss | not-found | - | - | - | narrator | It’s like realizing the car you’ve been 
+miss | not-found | - | - | - | narrator | We're not debugging the real thing--we'r
+miss | not-found | - | - | - | Matt | It is, it's a, it's like a SCSI hard dis
+kept | whole-recording | 4200.240 | 4206.762 | - | Adam | Yeah. Because that is often like the bot
+kept | unique-substring | 4396.170 | 4402.140 | - | Adam | isn't it insane that everybody's using t
+miss | not-found | - | - | - | Matt | I mean, it's, it's, they're pretty good.
+miss | not-found | - | - | - | Matt | But everything else is virtualized throu
+miss | not-found | - | - | - | Matt | It's actually using behind the scenes ra
+kept | unique-substring | 4263.135 | 4277.625 | - | Matt | If it's SSD backed, then the SSD has a m
+kept | next-line | 4277.895 | 4299.975 | - | Matt | I need to keep moving where I'm writing 
+miss | not-found | - | - | - | Matt | No, because it's, it's not yet been flus
+kept | next-line | 4323.375 | 4325.210 | - | Matt | Just tell me. I almost need to know.
+miss | not-found | - | - | - | narrator | That's Matt Godbolt. To me, he's the kin
+miss | not-found | - | - | - | narrator | That same curiosity led him to build Com
+miss | not-found | - | - | - | narrator | Matt is pure curiosity in motion. When y
+kept | unique-substring | 1623.345 | 1635.555 | - | Matt | I've never stopped to think about why I 
+kept | next-line | 1642.965 | 1658.895 | - | Matt | Um, I mean, I guess there is something a
+kept | next-line | 1659.885 | 1667.715 | - | Matt | Uh, really, you know, the, I, I dunno, s
+kept | next-line | 1677.930 | 1699.440 | - | Matt | And that's cool. But also just like the 
+kept | next-line | 1699.440 | 1717.290 | - | Matt | And I think there's just an intellectual
+kept | next-line | 1717.290 | 1725.240 | - | Matt | You get that endorphin rush and it contr
+kept | next-line | 1733.700 | 1741.110 | - | Matt | ... I'm now work in finance and it's def
+kept | next-line | 1741.110 | 1746.630 | - | Matt | But I still get the same excitement abou
+kept | next-line | 1757.850 | 1758.180 | - | Matt | and I love.
+miss | not-found | - | - | - | narrator | So that’s today’s show. Matt’s back—if y
+miss | not-found | - | - | - | narrator | This time we’re taking that curiosity al
+kept | unique-substring | 380.670 | 403.770 | - | Matt | Um, so I was at university in 1994 throu
+kept | next-line | 403.770 | 422.760 | - | Matt | It's a, it's a cool game development pla
+kept | next-line | 422.760 | 436.290 | - | Matt | So that was, that was what I did. And so
+miss | not-found | - | - | - | narrator | Argonaut Games was a small studio tucked
+kept | next-line | 452.820 | 466.800 | - | Matt | So the, the environment I was working in
+kept | next-line | 494.070 | 518.520 | - | Matt | Um, and, um. Uh, yeah, it was, it was es
+kept | next-line | 518.700 | 542.730 | - | Matt | And so it was, I mean, and, or, you know
+kept | unique-substring | 610.470 | 613.680 | - | Matt | And so that was a huge, uh, uh, eye-open
+kept | next-line | 633.300 | 641.340 | - | Matt | ... there was a lot of things going on w
+kept | next-line | 641.340 | 665.700 | - | Matt | And a lot of, you know, art things had h
+kept | next-line | 665.700 | 683.760 | - | Matt | I have no idea how, you know, the manage
+miss | not-found | - | - | - | narrator | At the time, the big project at Argonaut
+kept | unique-substring | 542.790 | 564.180 | - | Matt | So to, to give you some idea, um, yeah, 
+kept | next-line | 564.390 | 590.190 | - | Matt | Everyone else had, you know, some form o
+kept | next-line | 590.190 | 610.320 | - | Matt | And, and it was a real eye-opener for me
+miss | not-found | - | - | - | narrator | Croc actually started as a Yoshi game fo
+kept | unique-substring | 686.100 | 700.140 | - | Matt | That was my first introduction to Argon 
+kept | next-line | 701.025 | 712.515 | - | Matt | What did you do? And you're like, oh, I 
+kept | next-line | 712.515 | 713.715 | - | Matt | And then it just froze.
+miss | not-found | - | - | - | narrator | That summer, Matt got thrown into the de
+miss | not-found | - | - | - | narrator | When Matt came back after college, he wa
+kept | unique-substring | 792.855 | 818.865 | - | Matt | One of the things that we had was a tie 
+kept | next-line | 819.225 | 839.835 | - | Matt | How different the world is these days. U
+kept | next-line | 839.835 | 858.555 | - | Matt | And we had, you know, uh, if you put a b
+kept | next-line | 858.555 | 895.995 | - | Matt | And so I, I have no skill. I was, it was
+kept | next-line | 896.505 | 910.620 | - | Matt | So I, I learned. Far too much about how 
+miss | not-found | - | - | - | narrator | By then, Matt and Argonaut had grown up.
+miss | not-found | - | - | - | narrator | At the same time, the industry was chang
+miss | not-found | - | - | - | narrator | For Argonaut, this meant trying somethin
+kept | unique-substring | 1230.540 | 1252.410 | - | Matt | And so I was like 22, didn't really know
+kept | next-line | 1252.410 | 1279.950 | - | Matt | And so he was sat in the same room as th
+kept | next-line | 1279.950 | 1300.650 | - | Matt | Right. I was, I was, uh. I'd done a ton 
+kept | next-line | 1300.650 | 1312.050 | - | Matt | And then he threw me in with a couple of
+kept | extra-words | 672.570 | 680.940 | - | narrator | That project became the game Red Dog--th
+miss | not-found | - | - | - | narrator | Here’s what made the Dreamcast stand out
+kept | unique-substring | 1395.945 | 1412.595 | - | Matt | which you know, is, has for every pixel.
+kept | next-line | 1412.595 | 1427.985 | - | Matt | I'm just gonna fill in those pixels now.
+kept | next-line | 1427.985 | 1445.510 | - | Matt | And then you may switch it around to sor
+kept | next-line | 1445.515 | 1447.305 | - | Matt | It goes, Nope, but I remember to draw it
+kept | next-line | 1478.295 | 1485.255 | - | Matt | and then at the end, provided you didn't
+kept | next-line | 1493.895 | 1505.205 | - | Matt | ... and it would look through the list o
+kept | next-line | 1505.205 | 1522.620 | - | Matt | Rather than being on the main video memo
+kept | next-line | 1522.770 | 1538.400 | - | Matt | And now, and only now do I dither it dow
+miss | not-found | - | - | - | narrator | Red Dog looked cleaner because the Dream
+miss | not-found | - | - | - | narrator | Once that part was working, the weird ha
+miss | not-found | - | - | - | narrator | Matt needed a way to print debug info be
+kept | unique-substring | 1891.965 | 1914.015 | - | Matt | So we, when we develop video games for a
+kept | next-line | 1914.465 | 1925.475 | - | Matt | And so the Dreamcast was like a mini tow
+kept | extra-words | 800.625 | 811.665 | - | narrator | As they got closer to shipping the game,
+kept | unique-substring | 2048.400 | 2070.480 | - | Matt | So you put it in the machine, you burn t
+kept | next-line | 2070.690 | 2089.920 | - | Matt | And you're like, mm. But, but I, I have 
+kept | next-line | 2090.400 | 2120.100 | - | Matt | Why does it not work on a real Dreamcast
+kept | next-line | 2120.130 | 2138.910 | - | Matt | You know, in C star, volatile Charles st
+kept | next-line | 2142.090 | 2158.350 | - | Matt | But if you look at old, uh, video game h
+kept | next-line | 2159.970 | 2180.400 | - | Matt | Taking an aside to this, even the story 
+kept | next-line | 2180.640 | 2201.610 | - | Matt | Then you would do the transformation cod
+kept | next-line | 2201.610 | 2217.720 | - | Matt | How many scan lines of a 60 hertz TV scr
+kept | next-line | 2218.050 | 2232.600 | - | Matt | So it's a very visceral, visible thing. 
+miss | not-found | - | - | - | Adam | It's awesome, 'cause it's, it's so visua
+miss | not-found | - | - | - | Matt | It's super low overhead because you're j
+miss | not-found | - | - | - | Matt | So you're sat on tenterhooks waiting for
+kept | whole-recording | 2300.115 | 2315.775 | - | Matt | So this was sort of behind my desk, and 
+miss | not-found | - | - | - | Matt | That's afterwards. Okay, so now we do a 
+miss | not-found | - | - | - | Matt | And that is an uninitialized variable. S
+miss | not-found | - | - | - | Matt | But from a cold boot, like literally tur
+miss | not-found | - | - | - | Matt | But it was a relatively simple single-li
+kept | unique-substring | 2392.105 | 2393.565 | - | Adam | Do you, do you remember what color it wa
+kept | unique-substring | 2393.805 | 2403.135 | - | Matt | I don't remember what color it was. No, 
+kept | next-line | 2403.135 | 2411.355 | - | Matt | But it was definitely one of those, you 
+kept | unique-substring | 2420.145 | 2442.075 | - | Matt | So, and the irony was, um, that a very s
+kept | next-line | 2442.315 | 2459.955 | - | Matt | If you booted it through the normal scre
+kept | next-line | 2459.955 | 2490.225 | - | Matt | And then it was only on cold boots with 
+kept | next-line | 2490.855 | 2504.055 | - | Matt | They, they put it, they actually, for th
+miss | not-found | - | - | - | Adam | Oh, that's awesome.
+kept | next-line | 2506.125 | 2507.385 | - | Matt | So the same thing twice.
+miss | not-found | - | - | - | narrator | Back then, making a console game felt li
+miss | joined | - | - | - | narrator | Consoles couldn’t upgrade. You got one s
+kept | whole-recording | 2587.395 | 2611.035 | - | Matt | PC games, the edge that they had over so
+kept | next-line | 2611.245 | 2616.495 | - | Matt | And I didn't get any sleep that weekend,
+kept | next-line | 2629.935 | 2640.495 | - | Matt | I think we were kind of relenting on it 
+kept | next-line | 2640.495 | 2665.425 | - | Matt | But, uh, that was a fun Yeah. Time of be
+kept | next-line | 2665.875 | 2683.995 | - | Matt | But that wasn't my game. It was a game I
+kept | next-line | 2684.265 | 2700.945 | - | Matt | You know, there was a load of stuff arou
+kept | next-line | 2702.145 | 2705.085 | - | Adam | And you did it too, right? That, like, t
+kept | next-line | 2705.535 | 2706.165 | - | Matt | It worked out.
+kept | anchor-rescue | 878.430 | 880.620 | - | narrator | The next project, after red dog, was som
+kept | unique-substring | 2890.710 | 2908.860 | - | Matt | We pro prototyped to sort of, um, real t
+kept | next-line | 2909.010 | 2930.160 | - | Matt | So, it was really sweet and it was lovel
+kept | unique-substring | 2868.120 | 2880.510 | - | Matt | Uh, so we were lucky. We got one of the 
+kept | next-line | 2930.160 | 2940.450 | - | Matt | Can we kind of like put them together? A
+kept | whole-recording | 887.430 | 892.770 | - | narrator | Instead of reusing the Red Dog codebase,
+kept | unique-substring | 2995.050 | 3007.170 | - | Matt | We want really beautiful, sharp shadows 
+miss | not-found | - | - | - | narrator | Stealth wasn't about textures--it was ab
+kept | unique-substring | 2947.740 | 2967.930 | - | Matt | Well, we learned from our mistakes this 
+miss | not-found | - | - | - | narrator | At the time, most engines baked light in
+kept | unique-substring | 3007.170 | 3035.310 | - | Matt | So ideas we had for the engine would act
+kept | next-line | 3035.310 | 3054.360 | - | Matt | What would be the geometry that it could
+kept | next-line | 3054.660 | 3070.080 | - | Matt | You're taking scene geometry that's got 
+miss | not-found | - | - | - | narrator | Turning light into geometry sounds wild,
+kept | unique-substring | 3125.010 | 3148.020 | - | Matt | Anyway, this was fab. We were having a w
+kept | next-line | 3148.020 | 3168.600 | - | Matt | It's looking like a Dreamcast all over a
+miss | not-found | - | - | - | narrator | The PlayStation 2 was powerful but low-l
+kept | unique-substring | 3337.500 | 3359.250 | - | Matt | We were able to come up with a way of re
+kept | next-line | 3359.700 | 3378.630 | - | Matt | You think it's the screen, right? We've 
+miss | not-found | - | - | - | narrator | Put simply: they hacked the framebuffer 
+kept | unique-substring | 3473.850 | 3478.680 | - | Matt | but like in principle, it was a massive 
+miss | not-found | - | - | - | narrator | And that’s why Matt is proud of it: a bu
+miss | not-found | - | - | - | narrator | The payoff wasn’t just getting the ports
+miss | not-found | - | - | - | narrator | After games, Matt carried that same inst
+miss | not-found | - | - | - | narrator | Here’s a real example: a weird issue tha
+miss | not-found | - | - | - | narrator | It grabbed his attention and he started 
+kept | whole-recording | 6545.700 | 6569.190 | - | Matt | And it had a flag that let us, uh, pre-f
+kept | next-line | 6569.190 | 6588.060 | - | Matt | So that means that if when you allocate,
+kept | next-line | 6588.780 | 6604.230 | - | Matt | Those pages takes time. And it's also ma
+kept | next-line | 6604.230 | 6618.600 | - | Matt | I'm gonna come in right now. You know, n
+miss | not-found | - | - | - | narrator | The vendor saw this problem coming--that
+kept | next-line | 6639.480 | 6656.190 | - | Matt | Why the hell, you know, this network thr
+kept | next-line | 6656.190 | 6673.110 | - | Matt | What's going on? And we discovered that 
+miss | not-found | - | - | - | narrator | Skipping over some steps, here's what Ma
+kept | unique-substring | 6734.940 | 6756.165 | - | Matt | Okay? Seems reasonable. That definitely 
+kept | next-line | 6756.615 | 6773.325 | - | Matt | Um, luckily there was this website that 
+kept | next-line | 6773.325 | 6790.545 | - | Matt | And I learnt what system tap was, and th
+kept | next-line | 6790.545 | 6793.635 | - | Matt | So, you know, everyone was a winner in t
+kept | next-line | 6798.615 | 6806.475 | - | Matt | ... But you know, there's an XKCD that t
+kept | next-line | 6807.915 | 6827.475 | - | Matt | And I fundamentally disagree unfortunate
+kept | next-line | 6827.475 | 6845.415 | - | Matt | Like, why is that? And I'd left there. O
+kept | next-line | 6847.725 | 6853.875 | - | Matt | the journey is worth it. Even if the, th
+kept | unique-substring | 3653.265 | 3661.005 | - | Matt | So maybe you don't know how the operatin
+kept | next-line | 3661.155 | 3684.105 | - | Matt | You don't, again, it's gonna be like som
+kept | next-line | 3684.285 | 3697.965 | - | Matt | Right? There's a lot of subtleties in th
+kept | next-line | 3697.965 | 3712.215 | - | Matt | How hard can this be? And it would be li
+kept | next-line | 3712.515 | 3717.675 | - | Matt | And all you need to do is be able to loo
+kept | unique-substring | 3571.005 | 3579.045 | - | Matt | So like, we all work on a convenient lev
+kept | next-line | 3579.045 | 3591.135 | - | Matt | I don't have to understand exactly why, 
+kept | next-line | 3591.135 | 3606.225 | - | Matt | And I don't have to look at it anymore. 
+kept | next-line | 3606.735 | 3625.425 | - | Matt | But what I would like to, this is my the
+kept | next-line | 3626.025 | 3640.125 | - | Matt | And you should be understand how the ope
+kept | next-line | 3640.305 | 3652.725 | - | Matt | So I think you should know one level wel
+miss | not-found | - | - | - | narrator | That's the show.
+miss | not-found | - | - | - | narrator | Matt Godbolt's story is a good reminder:
+miss | not-found | - | - | - | narrator | So lets call this Matt Godbolt's rule: k
+miss | not-found | - | - | - | narrator | Thank you to Godbolt for sharing the jou
+
+## clips: labels
+sha edits 63a5e0d9cc504be9
+sha assembly cd08fedce5ff0b33
+markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
+1 | 1 9.606 12.494
+2 | text Today, I want to dig into what
+3 | text I was reading this book called
+4 | text But, here's what really surpri
+5 | text It’s like realizing the car yo
+6 | text We're not debugging the real t
+8 | text [Matt] It is, it's a, it's lik
+9 | 0 4200.181 4206.776
+10 | 0 4396.170 4402.620
+11 | text [Matt] I mean, it's, it's, the
+12 | text [Matt] But everything else is
+13 | text [Matt] It's actually using beh
+14+15 | 0 4263.135 4299.975
+16 | text [Matt] No, because it's, it's
+17 | 0 4323.375 4326.455
+19 | text That's Matt Godbolt. To me, he
+20 | text That same curiosity led him to
+21 | text Matt is pure curiosity in moti
+22 | 0 1623.345 1635.555
+23 | 0 1642.934 1659.855
+24 | 0 1659.825 1668.455
+25+26+27 | 0 1677.930 1726.350
+28+29 | 0 1733.676 1746.630
+30 | 0 1757.850 1758.180
+31 | text So that’s today’s show. Matt’s
+32 | text This time we’re taking that cu
+34+35+36 | 0 380.631 436.420
+37 | text Argonaut Games was a small stu
+38 | 0 452.820 466.800
+39+40 | 0 494.030 542.790
+41 | 0 610.466 613.680
+42+43+44 | 0 633.300 683.996
+45 | text At the time, the big project a
+46+47+48 | 0 542.764 610.452
+49 | text Croc actually started as a Yos
+50 | 0 686.100 700.483
+51+52 | 0 700.997 714.082
+54 | text That summer, Matt got thrown i
+55 | text When Matt came back after coll
+56+57+58+59 | 0 792.796 896.495
+60 | 0 896.466 910.620
+62 | text By then, Matt and Argonaut had
+63 | text At the same time, the industry
+64 | text For Argonaut, this meant tryin
+65+66+67+68 | 0 1230.503 1312.290
+69 | 1 672.505 681.153
+70 | text Here’s what made the Dreamcast
+71+72+73+74 | 0 1395.945 1447.305
+75 | 0 1478.232 1485.255
+76+77+78 | 0 1493.879 1538.430
+79 | text Red Dog looked cleaner because
+80 | text Once that part was working, th
+82 | text Matt needed a way to print deb
+83+84 | 0 1891.965 1925.475
+85 | 1 800.583 811.767
+86+87+88+89 | 0 2048.367 2138.964
+90 | 0 2142.090 2159.960
+91+92+93+94 | 0 2159.932 2232.600
+95 | text [Adam] It's awesome, 'cause it
+97 | text [Matt] It's super low overhead
+98 | text [Matt] So you're sat on tenter
+99 | 0 2300.076 2315.775
+100 | text [Matt] That's afterwards. Okay
+101 | text [Matt] And that is an uninitia
+102 | text [Matt] But from a cold boot, l
+103 | text [Matt] But it was a relatively
+104+105+106 | 0 2392.062 2411.355
+108+109+110 | 0 2420.145 2490.844
+111 | 0 2490.814 2505.045
+112 | text [Adam] Oh, that's awesome.
+113 | 0 2506.057 2508.344
+115 | text Back then, making a console ga
+116 | text Consoles couldn’t upgrade. You
+117+118 | 0 2587.395 2617.805
+119+120+121+122+123+124 | 0 2629.935 2707.285
+126 | 1 878.412 880.814
+127+128 | 0 2890.710 2930.160
+129 | 0 2868.070 2880.510
+130 | 0 2930.160 2940.480
+131 | 1 887.412 892.767
+132 | 0 2995.050 3007.170
+133 | text Stealth wasn't about textures-
+134 | 0 2947.740 2967.930
+135 | text At the time, most engines bake
+136+137+138 | 0 3007.170 3070.080
+139 | text Turning light into geometry so
+140+141 | 0 3124.968 3169.190
+142 | text The PlayStation 2 was powerful
+143+144 | 0 3337.475 3378.630
+145 | text Put simply: they hacked the fr
+146 | 0 3473.850 3478.920
+147 | text And that’s why Matt is proud o
+148 | text The payoff wasn’t just getting
+150 | text After games, Matt carried that
+151 | text Here’s a real example: a weird
+152 | text It grabbed his attention and h
+153+154 | 0 6545.700 6588.740
+155+156 | 0 6588.712 6618.870
+157 | text The vendor saw this problem co
+158+159 | 0 6639.480 6673.165
+160 | text Skipping over some steps, here
+161+162+163+164 | 0 6734.884 6793.985
+165 | 0 6798.615 6806.475
+166+167 | 0 6807.875 6845.415
+168 | 0 6847.725 6855.430
+170+171+172+173+174 | 0 3653.246 3717.675
+175+176+177 | 0 3570.994 3606.724
+178 | 0 3606.694 3626.025
+179+180 | 0 3626.011 3653.265
+182 | text That's the show.
+183 | text Matt Godbolt's story is a good
+184 | text So lets call this Matt Godbolt
+185 | text Thank you to Godbolt for shari
+
+## clips: level
+sha edits de82d5c4a014966d
+sha assembly b1d509f9595b865b
+markers 0 6 15 26 37 41 52 59 67 71 75 93 105 109
+1 | 1 9.600 12.460
+2 | text Today, I want to dig into what
+3 | text I was reading this book called
+4 | text But, here's what really surpri
+5 | text It’s like realizing the car yo
+6 | text We're not debugging the real t
+8 | text [Matt] It is, it's a, it's lik
+9 | 0 4200.210 4206.770
+10 | 0 4396.180 4402.140
+11 | text [Matt] I mean, it's, it's, the
+12 | text [Matt] But everything else is
+13 | text [Matt] It's actually using beh
+14+15 | 0 4263.135 4299.975
+16 | text [Matt] No, because it's, it's
+17 | 0 4323.375 4325.210
+19 | text That's Matt Godbolt. To me, he
+20 | text That same curiosity led him to
+21 | text Matt is pure curiosity in moti
+22 | 0 1623.345 1635.555
+23 | 0 1642.960 1658.920
+24 | 0 1659.860 1667.720
+25+26+27 | 0 1677.930 1725.240
+28+29 | 0 1733.700 1746.630
+30 | 0 1757.850 1758.180
+31 | text So that’s today’s show. Matt’s
+32 | text This time we’re taking that cu
+34+35+36 | 0 380.660 436.290
+37 | text Argonaut Games was a small stu
+38 | 0 452.820 466.800
+39+40 | 0 494.060 542.740
+41 | 0 610.460 613.680
+42+43+44 | 0 633.300 683.760
+45 | text At the time, the big project a
+46+47+48 | 0 542.790 610.330
+49 | text Croc actually started as a Yos
+50 | 0 686.100 700.190
+51+52 | 0 701.030 713.720
+54 | text That summer, Matt got thrown i
+55 | text When Matt came back after coll
+56+57+58+59 | 0 792.830 895.990
+60 | 0 896.500 910.620
+62 | text By then, Matt and Argonaut had
+63 | text At the same time, the industry
+64 | text For Argonaut, this meant tryin
+65+66+67+68 | 0 1230.530 1312.050
+69 | 1 672.540 680.960
+70 | text Here’s what made the Dreamcast
+71+72+73+74 | 0 1395.945 1447.305
+75 | 0 1478.260 1485.250
+76+77+78 | 0 1493.900 1538.410
+79 | text Red Dog looked cleaner because
+80 | text Once that part was working, th
+82 | text Matt needed a way to print deb
+83+84 | 0 1891.965 1925.475
+85 | 1 800.610 811.670
+86+87+88+89 | 0 2048.400 2138.920
+90 | 0 2142.090 2158.350
+91+92+93+94 | 0 2159.960 2232.600
+95 | text [Adam] It's awesome, 'cause it
+97 | text [Matt] It's super low overhead
+98 | text [Matt] So you're sat on tenter
+99 | 0 2300.110 2315.775
+100 | text [Matt] That's afterwards. Okay
+101 | text [Matt] And that is an uninitia
+102 | text [Matt] But from a cold boot, l
+103 | text [Matt] But it was a relatively
+104+105+106 | 0 2392.090 2411.355
+108+109+110 | 0 2420.145 2490.250
+111 | 0 2490.840 2504.090
+112 | text [Adam] Oh, that's awesome.
+113 | 0 2506.090 2507.390
+115 | text Back then, making a console ga
+116 | text Consoles couldn’t upgrade. You
+117+118 | 0 2587.400 2616.500
+119+120+121+122+123+124 | 0 2629.935 2706.170
+126 | 1 878.430 880.620
+127+128 | 0 2890.710 2930.160
+129 | 0 2868.100 2880.510
+130 | 0 2930.190 2940.480
+131 | 1 887.430 892.770
+132 | 0 2995.050 3007.170
+133 | text Stealth wasn't about textures-
+134 | 0 2947.740 2967.930
+135 | text At the time, most engines bake
+136+137+138 | 0 3007.170 3070.040
+139 | text Turning light into geometry so
+140+141 | 0 3125.000 3168.600
+142 | text The PlayStation 2 was powerful
+143+144 | 0 3337.500 3378.630
+145 | text Put simply: they hacked the fr
+146 | 0 3473.850 3478.720
+147 | text And that’s why Matt is proud o
+148 | text The payoff wasn’t just getting
+150 | text After games, Matt carried that
+151 | text Here’s a real example: a weird
+152 | text It grabbed his attention and h
+153+154 | 0 6545.700 6588.060
+155+156 | 0 6588.740 6618.600
+157 | text The vendor saw this problem co
+158+159 | 0 6639.520 6673.150
+160 | text Skipping over some steps, here
+161+162+163+164 | 0 6734.910 6793.640
+165 | 0 6798.615 6806.475
+166+167 | 0 6807.910 6845.415
+168 | 0 6847.725 6853.880
+170+171+172+173+174 | 0 3653.270 3717.675
+175+176+177 | 0 3571.010 3606.230
+178 | 0 3606.720 3625.430
+179+180 | 0 3626.030 3652.760
+182 | text That's the show.
+183 | text Matt Godbolt's story is a good
+184 | text So lets call this Matt Godbolt
+185 | text Thank you to Godbolt for shari
+
+## clips: words
+sha edits bb0c98078b2eb7fa
+sha assembly 7b4ec438ade94b95
+markers 0 6 16 30 49 56 75 89 99 105 115 138 157 168
+1 | 1 9.480 14.160
+2 | text Today, I want to dig into what
+3 | text I was reading this book called
+4 | text But, here's what really surpri
+5 | text It’s like realizing the car yo
+6 | text We're not debugging the real t
+8 | text [Matt] It is, it's a, it's lik
+9 | 0 4200.120 4207.065
+10 | 0 4396.170 4402.680
+11 | text [Matt] I mean, it's, it's, the
+12 | text [Matt] But everything else is
+13 | text [Matt] It's actually using beh
+14 | 0 4263.135 4277.775
+15 | 0 4277.775 4299.975
+16 | text [Matt] No, because it's, it's
+17 | 0 4323.375 4326.345
+19 | text That's Matt Godbolt. To me, he
+20 | text That same curiosity led him to
+21 | text Matt is pure curiosity in moti
+22 | 0 1623.345 1635.555
+23 | 0 1642.845 1659.765
+24 | 0 1659.765 1668.345
+25 | 0 1677.930 1699.440
+26 | 0 1699.440 1717.290
+27 | 0 1717.290 1726.230
+28 | 0 1733.640 1741.110
+29 | 0 1741.110 1746.630
+30 | 0 1757.850 1758.180
+31 | text So that’s today’s show. Matt’s
+32 | text This time we’re taking that cu
+34 | 0 380.580 403.770
+35 | 0 403.770 422.760
+36 | 0 422.760 436.320
+37 | text Argonaut Games was a small stu
+38 | 0 452.820 466.800
+39 | 0 493.950 518.580
+40 | 0 518.580 542.730
+41 | 0 610.350 613.680
+42 | 0 633.300 641.340
+43 | 0 641.340 665.700
+44 | 0 665.700 684.510
+45 | text At the time, the big project a
+46 | 0 542.730 564.270
+47 | 0 564.270 590.190
+48 | 0 590.190 610.350
+49 | text Croc actually started as a Yos
+50 | 0 686.100 700.905
+51 | 0 700.905 712.515
+52 | 0 712.515 713.985
+54 | text That summer, Matt got thrown i
+55 | text When Matt came back after coll
+56 | 0 792.735 819.105
+57 | 0 819.105 839.835
+58 | 0 839.835 858.555
+59 | 0 858.555 896.385
+60 | 0 896.385 910.620
+62 | text By then, Matt and Argonaut had
+63 | text At the same time, the industry
+64 | text For Argonaut, this meant tryin
+65 | 0 1230.420 1252.410
+66 | 0 1252.410 1279.950
+67 | 0 1279.950 1300.650
+68 | 0 1300.650 1312.170
+69 | 1 672.450 681.915
+70 | text Here’s what made the Dreamcast
+71 | 0 1395.945 1412.595
+72 | 0 1412.595 1427.985
+73 | 0 1427.985 1445.510
+74 | 0 1445.510 1447.305
+75 | 0 1478.175 1485.255
+76 | 0 1493.775 1505.205
+77 | 0 1505.205 1522.650
+78 | 0 1522.650 1538.400
+79 | text Red Dog looked cleaner because
+80 | text Once that part was working, th
+82 | text Matt needed a way to print deb
+83 | 0 1891.965 1914.345
+84 | 0 1914.345 1925.475
+85 | 1 800.505 812.355
+86 | 0 2048.280 2070.570
+87 | 0 2070.570 2090.280
+88 | 0 2090.280 2120.100
+89 | 0 2120.100 2138.910
+90 | 0 2142.090 2159.850
+91 | 0 2159.850 2180.520
+92 | 0 2180.520 2201.610
+93 | 0 2201.610 2217.930
+94 | 0 2217.930 2232.600
+95 | text [Adam] It's awesome, 'cause it
+97 | text [Matt] It's super low overhead
+98 | text [Matt] So you're sat on tenter
+99 | 0 2299.995 2315.775
+100 | text [Matt] That's afterwards. Okay
+101 | text [Matt] And that is an uninitia
+102 | text [Matt] But from a cold boot, l
+103 | text [Matt] But it was a relatively
+104 | 0 2391.985 2393.685
+105 | 0 2393.685 2403.135
+106 | 0 2403.135 2411.355
+108 | 0 2420.145 2442.195
+109 | 0 2442.195 2459.955
+110 | 0 2459.955 2490.735
+111 | 0 2490.735 2506.005
+112 | text [Adam] Oh, that's awesome.
+113 | 0 2506.005 2508.240
+115 | text Back then, making a console ga
+116 | text Consoles couldn’t upgrade. You
+117 | 0 2587.395 2611.125
+118 | 0 2611.125 2618.265
+119 | 0 2629.935 2640.495
+120 | 0 2640.495 2665.755
+121 | 0 2665.755 2684.145
+122 | 0 2684.145 2702.025
+123 | 0 2702.025 2705.085
+124 | 0 2705.475 2708.775
+126 | 1 878.310 881.160
+127 | 0 2890.710 2908.890
+128 | 0 2908.890 2930.160
+129 | 0 2868.000 2880.510
+130 | 0 2930.160 2940.450
+131 | 1 887.310 897.915
+132 | 0 2995.050 3007.170
+133 | text Stealth wasn't about textures-
+134 | 0 2947.740 2967.930
+135 | text At the time, most engines bake
+136 | 0 3007.170 3035.310
+137 | 0 3035.310 3054.540
+138 | 0 3054.540 3070.080
+139 | text Turning light into geometry so
+140 | 0 3124.890 3148.020
+141 | 0 3148.020 3169.080
+142 | text The PlayStation 2 was powerful
+143 | 0 3337.380 3359.580
+144 | 0 3359.580 3378.630
+145 | text Put simply: they hacked the fr
+146 | 0 3473.850 3478.800
+147 | text And that’s why Matt is proud o
+148 | text The payoff wasn’t just getting
+150 | text After games, Matt carried that
+151 | text Here’s a real example: a weird
+152 | text It grabbed his attention and h
+153 | 0 6545.700 6569.190
+154 | 0 6569.190 6588.660
+155 | 0 6588.660 6604.230
+156 | 0 6604.230 6618.750
+157 | text The vendor saw this problem co
+158 | 0 6639.480 6656.190
+159 | 0 6656.190 6673.110
+160 | text Skipping over some steps, here
+161 | 0 6734.820 6756.495
+162 | 0 6756.495 6773.325
+163 | 0 6773.325 6790.545
+164 | 0 6790.545 6793.875
+165 | 0 6798.615 6806.475
+166 | 0 6807.825 6827.475
+167 | 0 6827.475 6845.415
+168 | 0 6847.725 6855.310
+170 | 0 3653.145 3661.035
+171 | 0 3661.035 3684.165
+172 | 0 3684.165 3697.965
+173 | 0 3697.965 3712.395
+174 | 0 3712.395 3717.675
+175 | 0 3570.885 3579.045
+176 | 0 3579.045 3591.135
+177 | 0 3591.135 3606.615
+178 | 0 3606.615 3625.905
+179 | 0 3625.905 3640.185
+180 | 0 3640.185 3653.145
+182 | text That's the show.
+183 | text Matt Godbolt's story is a good
+184 | text So lets call this Matt Godbolt
+185 | text Thank you to Godbolt for shari

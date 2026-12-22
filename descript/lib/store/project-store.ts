@@ -124,7 +124,9 @@ export class ProjectStore {
     // the structural lint assertions (`saveGateRules`): the document-level rejections Descript
     // raises at load / on every edit, and the silent misroutes. Same blocker/--force semantics.
     // Composition text drift is among them (validateDocumentDeep skips compositions) as a
-    // no-new check against the loaded doc: a save may not ADD drift (lib/lint/index.ts).
+    // no-new check against the loaded doc: a save may not ADD drift (lib/lint/index.ts). Last, the
+    // app's own validator, ported (lib/app-validate.ts), also no-new: it covers what the rules do
+    // not, such as struck clips, pinned layers and dangling references.
     const errors = this.gate(projectId, project);
     const consistencyWarnings = validateDrift(project);
     if (consistencyWarnings.length > 0 && !opts?.force) {

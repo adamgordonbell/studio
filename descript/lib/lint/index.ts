@@ -7,6 +7,7 @@ import type { Rule, Issue } from "./types.js";
 import type { RuleName } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
+import { appProblems } from "../app-validate.js";
 import { layersOf } from "./types.js";
 import { lintPlan, runRule, type LayerName, type LintSources } from "./inputs.js";
 import type { LintReuse, ReuseStats } from "./reuse.js";
@@ -129,7 +130,17 @@ const issueKey = (rule: Rule<"tau-text-drift">, issue: Issue<"tau-text-drift">) 
   return d.tauId ? `${rule.name}:${d.sceneId ?? ""}:${d.tauId}` : `${rule.name}:${findingText(issue)}`;
 };
 
-/** Run the save gate against a raw document. Returns one line per finding ("rule: message"),
+/** What the app would reject the document for (lib/app-validate.ts), but for what a line of `said`
+ *  already names. No-new, like the rules above: a project the app rejects today can still be
+ *  repaired one save at a time. */
+function newAppProblems(doc: DescriptDocument, baseline: DescriptDocument | undefined, said: string[]): string[] {
+  const problems = appProblems(doc).filter((p) => !said.some((line) => line.includes(p.id.slice(0, 8))));
+  if (problems.length === 0) return [];
+  const before = new Set(baseline ? appProblems(baseline).map((p) => p.key) : []);
+  return problems.filter((p) => !before.has(p.key)).map((p) => `app would reject: ${p.message}`);
+}
+
+/** Run the save gate against a raw document: the rules, then the app's own check. Returns one line per finding ("rule: message"),
  *  empty when the document is clean. With `baseline` (the document as loaded), the no-new rules
  *  report only findings absent from it; without one (`descript validate`) they report everything. */
 export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument): string[] {
@@ -143,7 +154,7 @@ export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument):
       if (!before.has(issueKey(rule, issue))) out.push(`${rule.name}: ${findingText(issue)}`);
     }
   }
-  return out;
+  return [...out, ...newAppProblems(doc, baseline, out)];
 }
 
 /** What a run may be given besides the document (lint/inputs.ts). */

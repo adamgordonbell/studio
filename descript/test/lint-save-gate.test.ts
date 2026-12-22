@@ -37,6 +37,8 @@ function comp(id: string, layerIds: string[]): Composition {
     timeline: {
       id: `tl-${id}`,
       superTau: { id: `st-${id}`, taus: [tau] },
+      noAudioTrack: { type: "trackComponentList", id: `marks-${id}`, components: [] },
+      pins: { type: "trackComponentList", id: `pins-${id}`, components: [] },
       cards: {
         id: `cards-${id}`,
         type: "cardTrack",
@@ -69,7 +71,7 @@ function doc(compositions: Composition[]): DescriptDocument {
     projectId: "test-project-id",
     mediaLibrary: { mediaRefs: [{ id: "ref-1", assetGuid: "asset-1" } as never] }, // the taus' media, so validateDocumentDeep is quiet
     compositions,
-    sequenceScenes: [],
+    sequenceScenes: [{ id: "cam", name: "cam", timeline: { id: "tl-camera", superTau: { id: "st-camera", taus: [] } } } as never], // the cards' picture
     transcripts: [],
   } as DescriptDocument;
 }
@@ -80,6 +82,7 @@ function driftDoc(texts: string[]): DescriptDocument {
     const c = comp(`c${i}`, [`layer-c${i}`]);
     const tau = c.timeline!.superTau!.taus[0];
     tau.id = `tau-c${i}`;
+    (c.timeline.cards!.components[0] as CardBoundaryComponent).tauAnchor.tauId = tau.id;
     tau.text = { ...tau.text, string: t };
     return c;
   }));
@@ -104,6 +107,47 @@ describe("save gate — no-new text drift", () => {
     const added = lintForSave(driftDoc(["hello\n", "hello\n"]), loaded); // c0 newly drifts
     expect(added).toHaveLength(1);
     expect(added[0]).toContain("tau-c0");
+  });
+});
+
+describe("save gate — no new problem the app would reject", () => {
+  const good = () => driftDoc(["hello world\n", "hello world\n"]);
+  const tau = (d: DescriptDocument, i: number) => d.compositions[i].timeline.superTau.taus[0];
+  /** A pinned layer playing the same recording. */
+  const pin = (text: string) => {
+    const c = comp("pin-1", []);
+    c.timeline.superTau.taus[0].text.string = text;
+    c.timeline.cards!.components = [];
+    return { ...c, type: "pin" } as never;
+  };
+
+  it("a struck clip whose text goes stale", () => {
+    const loaded = good();
+    tau(loaded, 1).isBlocked = true;
+    const edited = structuredClone(loaded);
+    tau(edited, 1).text.string = "hello\n";
+    const lines = lintForSave(edited, loaded);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^app would reject: Document has corrupt text\/audio alignment data: .*tau-c1/);
+    expect(lintForSave(structuredClone(edited), edited)).toEqual([]); // the project's own, not this save's
+  });
+
+  it("a pinned layer whose text is not its alignment's", () => {
+    const edited = good();
+    edited.pinScenes = [pin("hello there world\n")];
+    expect(lintForSave(edited, good())).toEqual([expect.stringMatching(/^app would reject: Document has corrupt/)]);
+    edited.pinScenes = [pin("Hello, world!\n")];
+    expect(lintForSave(edited, good())).toEqual([]);
+  });
+
+  it("a reference to something that is not there", () => {
+    const edited = good();
+    tau(edited, 0).defaultSpeaker = { speakerId: "nobody" };
+    expect(lintForSave(edited, good())).toEqual(["app would reject: Missing speaker object with id: nobody, referenced from: compositions>0>timeline>superTau>taus>0>defaultSpeaker>speakerId"]);
+  });
+
+  it("says once what a rule already said", () => {
+    expect(lintForSave(driftDoc(["hello\n", "hello world\n"]), good())).toEqual([expect.stringMatching(/^tau-text-drift: /)]);
   });
 });
 
@@ -140,6 +184,7 @@ describe("lintForSave", () => {
     const b = comp("b", ["layer-b"]);
     (b.timeline.cards!.components[0] as CardBoundaryComponent).videoFades!.headTransitionEffect = effect("fx-a");
     b.timeline.superTau.taus[0].id = a.timeline.superTau.taus[0].id;
+    (b.timeline.cards!.components[0] as CardBoundaryComponent).tauAnchor.tauId = a.timeline.superTau.taus[0].id;
     const rules = lintForSave(doc([a, b])).map((l) => l.split(":")[0]);
     expect(rules).toEqual(["doc-duplicate-effect-id", "tau-id-unique"]);
   });

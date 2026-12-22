@@ -2,9 +2,9 @@
  * What a struck composition clip's text is after the sequence under it changes.
  *
  * Ignore in the Descript app strikes a clip through (`isBlocked`): it stays in the composition,
- * plays nothing, keeps its text and can be un-struck. Our own checks skip it while it is struck
- * and report it from the moment it is not (the app's check does not look at the strike at all:
- * docs/document-format.md, "Tau Text"). So every operation that writes clip text writes a struck
+ * plays nothing, keeps its text and can be un-struck. Our drift checks skip it while it is struck
+ * and report it from the moment it is not. The app's check does not look at the strike at all
+ * (docs/document-format.md, "What the app checks"), and the save gate asks what the app would. So every operation that writes clip text writes a struck
  * clip exactly as it would write the same clip live: full rebuild, track redact, breaks reset,
  * word reset. The rebuild and the breaks reset used to skip it, and un-striking gave drift.
  */
@@ -174,13 +174,13 @@ describe("word reset over a struck clip", () => {
   });
 });
 
-describe("the drift checks and the save gate on a struck clip whose text disagrees", () => {
-  it("all skip it while struck, and all report it un-struck", () => {
+describe("a struck clip whose text disagrees", () => {
+  it("is refused by the save gate, as the app would; the drift checks report it once un-struck", () => {
     const p0 = start();
     const id = compTaus(p0).find((t) => t.audioSegment?.mediaRefId && bare(t.text.string).length > 3)!.id;
     const struck = withClip(p0, id, true, "not these words\n");
     expect(drift(struck, id)).toEqual({ lint: 0, validateDrift: 0 });
-    expect(gate(p0, struck, id)).toEqual([]);
+    expect(gate(p0, struck, id)).toEqual([expect.stringContaining("app would reject: Document has corrupt text/audio alignment data")]);
     const unstruck = withClip(struck, id, false);
     expect(drift(unstruck, id)).toEqual({ lint: 1, validateDrift: 1 });
     expect(gate(struck, unstruck, id)).toHaveLength(1);

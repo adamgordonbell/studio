@@ -128,6 +128,8 @@ test.describe("keys on the armed row", () => {
 
   test("x dismisses the finding on every kind of row and edits nothing", async ({ page }) => {
     await serveRows(page, Object.values(ROW));
+    // the rows are made up, and the server refuses to ignore one its lint does not have (lib/fst/ignore-row.ts)
+    await page.route("**/ignore", (r) => r.fulfill({ json: { ok: true, ignored: 1 } }));
     const edits: string[] = [];
     page.on("request", (r) => { if (r.url().includes("/edit/")) edits.push(r.url()); });
     await openPanel(page);

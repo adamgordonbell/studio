@@ -49,6 +49,7 @@ import {
 import { asTrack } from "../lib/clock-types.js";
 import { asTrackName } from "../lib/id-types.js";
 import type { RawSpans } from "../lib/fst/finding-id.js";
+import { parseTime } from "../lib/utils.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
@@ -110,11 +111,11 @@ export function itemFrom(e: Loose, defaults: { choices?: string[]; multi?: boole
   return null;
 }
 
-/** `host@12.5`, `host@12.5-13`, `host@12.5=text` */
-function parseAt(spec: string): Loose {
-  const m = spec.match(/^([^@]+)@([\d.]+)(?:-([\d.]+))?(?:=(.*))?$/);
+/** `host@12.5`, `host@1:02:12.5-1:02:13`, `host@12.5=text` */
+export function parseAt(spec: string): Loose {
+  const m = spec.match(/^([^@]+)@([\d:.]+)(?:-([\d:.]+))?(?:=(.*))?$/);
   if (!m) throw new Error(`--at "${spec}": want <track>@<t0>[-<t1>][=<text>]`);
-  return { track: m[1], start: Number(m[2]), ...(m[3] ? { end: Number(m[3]) } : {}), ...(m[4] ? { text: m[4] } : {}) };
+  return { track: m[1], start: parseTime(m[2]), ...(m[3] ? { end: parseTime(m[3]) } : {}), ...(m[4] ? { text: m[4] } : {}) };
 }
 
 /** Merge new items into a set (same id replaces), numbering the ones without an id. */

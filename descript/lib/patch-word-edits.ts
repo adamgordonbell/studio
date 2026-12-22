@@ -75,22 +75,6 @@ const EDGE_SNAP = FRAME;
 /** `at` may fall this far outside the nearest word and still pick it. */
 const NEAR_WORD = 0.35;
 
-/** "1:17.2" | "77.2" → seconds. */
-export function parseTime(s: string): number {
-  const m = /^(?:(\d+):)?(\d+(?:\.\d+)?)$/.exec(s.trim());
-  if (!m) throw new Error(`time wants m:ss.s or seconds, got "${s}"`);
-  return (m[1] ? Number(m[1]) * 60 : 0) + Number(m[2]);
-}
-
-/** "373.79-374.58" | "6:13.79-6:14.58" → [s0, s1] (s1 > s0). */
-export function parseSpan(s: string): [number, number] {
-  const parts = s.trim().split("-");
-  if (parts.length !== 2) throw new Error(`span wants s0-s1 (source seconds or m:ss.s), got "${s}"`);
-  const a = parseTime(parts[0]), b = parseTime(parts[1]);
-  if (!(b > a)) throw new Error(`span needs s1 > s0, got ${a}–${b}`);
-  return [a, b];
-}
-
 // ─── Plan ─────────────────────────────────────────────────────────────────────
 
 export interface PatchWordTarget {

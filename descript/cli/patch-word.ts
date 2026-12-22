@@ -42,10 +42,10 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { audioTaus } from "../lib/comp-edits.js";
-import { planPatchWord, applyPatchWordPlan, describePatchWord, parseTime, parseSpan, type PatchWordSpec } from "../lib/patch-word-edits.js";
+import { planPatchWord, applyPatchWordPlan, describePatchWord, type PatchWordSpec } from "../lib/patch-word-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
-import { formatTimeHundredths } from "../lib/utils.js";
+import { formatTimeHundredths, parseSpan, parseTime } from "../lib/utils.js";
 
 const USAGE =
   "Usage: descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word <w>]\n" +

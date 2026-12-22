@@ -117,14 +117,13 @@ import { computeAdoptRollupEdits, computeResetBreakEdits, describeWordPicks, typ
 import { rollupNoteOp } from "../lib/episode/rollup-version.js";
 import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
 import { computeResetWordEdits, type ResetWordsStats } from "../lib/sequence-words.js";
-import { parseSpan } from "../lib/patch-word-edits.js";
 import type { TrimStats } from "../lib/trim-silence.js";
 import type { SpeedSilenceStats } from "../lib/speed-silence.js";
 import type { CreateCompositionStats } from "../lib/create-composition-edits.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { asSeq, type SeqT } from "../lib/clock-types.js";
-import { formatTime, formatTimeTenths } from "../lib/utils.js";
+import { formatTime, formatTimeTenths, parseSpan } from "../lib/utils.js";
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
@@ -143,11 +142,9 @@ interface SpreadCrosstalkStats {
   fallbacks?: { time: string; reason: string; text: string }[];
 }
 
-/** `--range m:ss-m:ss`: a stretch of the sequence. */
+/** `--range <time>-<time>`: a stretch of the sequence. */
 function sequenceRange(option: unknown): [SeqT, SeqT] | undefined {
-  if (typeof option !== "string") return undefined;
-  const [s0, s1] = parseSpan(option);
-  return [asSeq(s0), asSeq(s1)];
+  return typeof option === "string" ? parseSpan(option, asSeq) : undefined;
 }
 
 /** A spread batch's result → printable stats (spread-crosstalk + spread-tight-seam).

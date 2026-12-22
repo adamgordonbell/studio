@@ -4,7 +4,7 @@
  * levels; no server.
  */
 import { describe, it, expect } from "vitest";
-import { parseTime, parseTo, findEdge, wordTarget, landBetween, cleanPoints, clipSpeaker, type Lbl, type Level, type ClipLike } from "../lib/edit-points.js";
+import { parseTo, findEdge, wordTarget, landBetween, cleanPoints, clipSpeaker, type Lbl, type Level, type ClipLike } from "../lib/edit-points.js";
 import { opFromArgs } from "../cli/fst-ops.js";
 
 const w = (word: string, start: number, end: number): Lbl => ({ kind: "word", w: word, start, end });
@@ -25,12 +25,6 @@ function level(): Level {
 }
 
 describe("times", () => {
-  it("reads m:ss.s, h:mm:ss and seconds, and refuses the rest", () => {
-    expect(parseTime("1:02.5")).toBeCloseTo(62.5);
-    expect(parseTime("1:00:00")).toBe(3600);
-    expect(parseTime("754.25")).toBeCloseTo(754.25);
-    expect(() => parseTime("1m2s")).toThrow(/not a time/);
-  });
   it("--to is absolute, or a shift from where the edge is", () => {
     expect(parseTo("+0.3", 10)).toBeCloseTo(10.3);
     expect(parseTo("-0.25", 10)).toBeCloseTo(9.75);

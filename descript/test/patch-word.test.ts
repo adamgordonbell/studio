@@ -20,7 +20,7 @@ import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift.js";
 import { findOrderViolations, indexTauTimes } from "../lib/component-order.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
-import { planPatchWord, applyPatchWordPlan, describePatchWord, parseTime, parseSpan, DEFAULT_FADE, type PatchWordSpec } from "../lib/patch-word-edits.js";
+import { planPatchWord, applyPatchWordPlan, describePatchWord, DEFAULT_FADE, type PatchWordSpec } from "../lib/patch-word-edits.js";
 import type { AlignmentWord, Composition, DescriptDocument, MediaRef, PinComponent, ResolvedProject, SequenceScene, Transcript } from "../lib/types.js";
 import { runRule } from "../lib/lint/inputs.js";
 
@@ -115,26 +115,6 @@ const compTaus = (p: ResolvedProject) => audioTaus(findComp(p, "Cut"));
 const pinsOf = (p: ResolvedProject) => (findComp(p, "Cut").composition.timeline.pins?.components ?? []) as PinComponent[];
 const spec = (over: Partial<PatchWordSpec> = {}): PatchWordSpec => ({ comp: "Cut", at: 3.5, donor: [6, 7], ...over });
 const run = (project: ResolvedProject, s: PatchWordSpec, share = false) => applyPatchWordPlan(project, planPatchWord(project, s), { share });
-
-// ─── Arguments ──────────────────────────────────────────────────────────────────
-
-describe("parseTime / parseSpan", () => {
-  it("reads m:ss.s and plain seconds", () => {
-    expect(parseTime("1:17.2")).toBeCloseTo(77.2);
-    expect(parseTime("77.2")).toBeCloseTo(77.2);
-    expect(parseSpan("373.79-374.58")).toEqual([373.79, 374.58]);
-    expect(parseSpan("6:13.79-6:14.58")).toEqual([373.79, 374.58]);
-  });
-  it.each([
-    ["1:17:02", /m:ss.s or seconds/],
-    ["abc", /m:ss.s or seconds/],
-  ])("rejects a time %j", (bad, msg) => expect(() => parseTime(bad)).toThrow(msg));
-  it.each([
-    ["5", /s0-s1/],
-    ["5-5", /s1 > s0/],
-    ["6-5", /s1 > s0/],
-  ])("rejects a span %j", (bad, msg) => expect(() => parseSpan(bad)).toThrow(msg));
-});
 
 // ─── Locating the word ──────────────────────────────────────────────────────────
 

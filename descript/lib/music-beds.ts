@@ -56,8 +56,7 @@ import { isActiveAudioTau, renderedDuration, tauCompStarts } from "./coordinate-
 import { asComp, plus, type CompT } from "./clock-types.js";
 import { spacerSpec } from "./spacer.js";
 import { findComp, FRAME } from "./comp-edits.js";
-import { parseTime } from "./patch-word-edits.js";
-import { formatTimeHundredths } from "./utils.js";
+import { formatTimeHundredths, parseTime } from "./utils.js";
 
 // ─── Anchor math ──────────────────────────────────────────────────────────────
 
@@ -458,7 +457,7 @@ export function planBeds(project: ResolvedProject, compName: string, spec: BedsP
       atTime = p.time;
       word = `${p.word.bare}`;
     } else {
-      atTime = asComp(typeof b.at === "number" ? b.at : parseTime(b.at));
+      atTime = typeof b.at === "number" ? asComp(b.at) : parseTime(b.at, asComp);
       if (atTime > rc.duration) throw new Error(`beds[${index}].at ${formatTimeHundredths(atTime)} is past the end of "${comp}" (${formatTimeHundredths(rc.duration)})`);
       if (gap > 0) {
         const p = nearestWordStart(points, atTime);

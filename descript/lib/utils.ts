@@ -2,6 +2,8 @@
  * Shared utilities for Descript project tools.
  */
 
+import type { Clocked } from "./clock-types.js";
+
 /**
  * Whole minutes and the rest in seconds, printed to `digits` decimals. Seconds that round up to
  * 60 carry into the minute, so 59.996 at two decimals is 1 and "0.00", never 0 and "60.00".
@@ -14,6 +16,31 @@ export function minutesAndSeconds(seconds: number, digits: number): [minutes: nu
 }
 
 const sign = (seconds: number): string => (seconds < 0 ? "-" : "");
+
+/**
+ * Read a typed time: seconds, m:ss(.s) or h:mm:ss(.s); what follows a colon is under 60. Seconds,
+ * on the clock `as` claims for it (`parseTime(at, asSeq)`). Throws on anything else.
+ */
+export function parseTime(s: string): number;
+export function parseTime<T extends Clocked>(s: string, as: (t: number) => T): T;
+export function parseTime(s: string, as?: (t: number) => number): number {
+  const m = /^(?:(?:(\d+):)?(\d+):)?(\d+(?:\.\d+)?)$/.exec(s.trim());
+  const [h, min, sec] = m ? m.slice(1).map((x) => Number(x ?? 0)) : [];
+  if (!m || (m[1] && min >= 60) || (m[2] && sec >= 60)) throw new Error(`not a time: "${s}" (h:mm:ss.s, m:ss.s or seconds; under 60 after a colon)`);
+  const t = (h * 60 + min) * 60 + sec;
+  return as ? as(t) : t;
+}
+
+/** Read a typed stretch, two times with a dash between: "6:13.79-6:14.58" → [373.79, 374.58]. Throws unless it runs forward. */
+export function parseSpan(s: string): [number, number];
+export function parseSpan<T extends Clocked>(s: string, as: (t: number) => T): [T, T];
+export function parseSpan(s: string, as: (t: number) => number = (t) => t): [number, number] {
+  const parts = s.trim().split("-");
+  if (parts.length !== 2) throw new Error(`span wants s0-s1 (h:mm:ss.s, m:ss.s or seconds), got "${s}"`);
+  const a = as(parseTime(parts[0])), b = as(parseTime(parts[1]));
+  if (!(b > a)) throw new Error(`span needs s1 > s0, got ${a}–${b}`);
+  return [a, b];
+}
 
 /**
  * Format seconds as "M:SS" (the second it is in, not the nearest one); "-M:SS" below zero.

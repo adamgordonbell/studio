@@ -51,12 +51,12 @@ import os from "node:os";
 import path from "node:path";
 import { commandFlags, type Options } from "./flags.js";
 import { asComp, type CompT } from "../lib/clock-types.js";
-import { formatTime, formatTimeHundredths } from "../lib/utils.js";
+import { formatTime, formatTimeHundredths, parseTime } from "../lib/utils.js";
 import { startLabel } from "../lib/lint/finding-time.js";
 import { runOf } from "../lib/lint/finding-span.js";
 import { get, post, setBatch, settled, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { moveEdge, muteSpan } from "./fst-ops.js";
-import { cleanPoints, clipSpeaker, parseTime, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
+import { cleanPoints, clipSpeaker, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
 import { CLOSE_SEAM_MAX_S } from "../lib/offer.js";
 import { suggest, planFix, flagOptions, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
 
@@ -631,7 +631,7 @@ async function main(): Promise<void> {
     return;
   }
   if (verb === "show" && options.at) {
-    // any spot, row or not: the same two-track view around a sequence time (m:ss or seconds)
+    // any spot, row or not: the same two-track view around a sequence time (as every typed time: seconds, m:ss or h:mm:ss)
     const t = parseTime(options.at);
     const span = options.span ? parseFloat(options.span) : 2;
     const here: IdRow = { id: "at", rule: "spot", message: `sequence ${options.at}, ${span} s`, srcStart: t, srcEnd: t + span, spanClock: "seq", compTime: null };
@@ -714,7 +714,7 @@ async function main(): Promise<void> {
   if (verb === "show" && want && want !== "next" && (!r || r.resolved || r.ignored)) {
     // a row a change has fixed (or moved): say so, and what is near its spot now
     const was = known?.[open.comp]?.[want];
-    const near = options.near ? asComp(parseTime(options.near)) : was ? await spotNow(open.comp, was) : null;
+    const near = options.near ? parseTime(options.near, asComp) : was ? await spotNow(open.comp, was) : null;
     if (!r && near == null) {
       console.error(`no row ${want} in "${open.comp}" (project ${status.projectId ?? "?"}), and no record of where it was: \`--near <comp time>\` names the spot, \`descript problems\` lists the rows`);
       process.exit(1);

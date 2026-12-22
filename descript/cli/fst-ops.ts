@@ -16,7 +16,7 @@
  *
  * `--comp` may be left out of `mute` and `spread` only when the project has one composition.
  *
- * Times: m:ss.s or seconds. A composition time (`--at` of edge, `cut`) is where it plays in the
+ * Times: seconds, m:ss.s or h:mm:ss.s. A composition time (`--at` of edge, `cut`) is where it plays in the
  * composition, as `problems list` shows it; a sequence time is where it is in the recording, as
  * `problems show`'s timeline shows it.
  *
@@ -42,9 +42,9 @@ import { fileURLToPath } from "node:url";
 import { commandFlags, type FlagSpec } from "./flags.js";
 import { seamToClose } from "../lib/close-seam.js";
 import { requireComposition } from "../lib/pick-comp.js";
-import { clipSpeaker, findEdge, parseTime, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
+import { clipSpeaker, findEdge, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
 import { compClips, compToEdit, trackLabels, trackLevel, trackNames, write, post, get, type Clip } from "./fst-client.js";
-import { formatTimeHundredths } from "../lib/utils.js";
+import { formatTimeHundredths, parseTime } from "../lib/utils.js";
 
 const flat = (t: string) => t.replace(/\s+/g, " ").trim();
 const clip60 = (t: string) => (t.length > 60 ? `${t.slice(0, 28)} … ${t.slice(-28)}` : t);

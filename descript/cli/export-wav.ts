@@ -28,7 +28,7 @@
  * explicit fades, blocked/muted taus, comp gain ≠ 1. The message names what it found.
  *
  * Flags: --comp <name> (exact or unique substring; default the only comp) · --out <file>
- *        (default "<comp>.wav"; never overwritten) · --range <a>-<b> comp time (s, m:ss) to render
+ *        (default "<comp>.wav"; never overwritten) · --range <a>-<b> comp time (s, m:ss, h:mm:ss) to render
  *        a piece — the WAV then starts at a · --source original (default) | app-proxy ·
  *        --force (read a doc failing validation)
  */
@@ -53,7 +53,7 @@ type Source = (typeof SOURCES)[number];
 
 export function parseRange(s: string): [number, number] {
   const m = /^\s*([^-\s]+)\s*-\s*([^-\s]+)\s*$/.exec(s);
-  if (!m) throw new Error(`--range wants <a>-<b> (seconds or m:ss), got "${s}"`);
+  if (!m) throw new Error(`--range wants <a>-<b> (seconds, m:ss or h:mm:ss), got "${s}"`);
   const a = parseDurationMs(m[1]) / 1000;
   const b = parseDurationMs(m[2]) / 1000;
   if (!(b > a)) throw new Error(`--range end must be after start (${s})`);

@@ -23,7 +23,7 @@
 
 import type { ResolvedComposition, ResolvedProject, Tau } from "./types.js";
 import { renderedDuration } from "./coordinate-clock.js";
-import { formatTime, formatTimeTenths } from "./utils.js";
+import { formatTime, formatTimeTenths, parseTime } from "./utils.js";
 
 export type SeamKind = "spacer" | "skip" | "jump" | "source" | "insert";
 export const SEAM_KINDS: readonly SeamKind[] = ["spacer", "skip", "jump", "source", "insert"];
@@ -249,20 +249,17 @@ export function summaryLine(seams: Seam[]): string {
 // ─── duration parsing + formatting ──────────────────────────────────────────
 
 /**
- * `2s` → 2000, `2` → 2000, `0.5` → 500, `500ms` → 500, `1:30` → 90000, `1:02.5` → 62500.
- * Bare numbers are seconds. Throws on anything else.
+ * `2s` → 2000, `2` → 2000, `0.5` → 500, `500ms` → 500, `1:30` → 90000, `1:02:03.5` → 3723500.
+ * A time as `parseTime` reads it, or a number with its unit. Throws on anything else.
  */
 export function parseDurationMs(input: string): number {
-  const s = input.trim().toLowerCase();
-  let m: RegExpExecArray | null;
-  if ((m = /^(\d+):(\d{1,2}(?:\.\d+)?)$/.exec(s))) {
-    const sec = Number(m[2]);
-    if (sec >= 60) throw new Error(`Bad duration "${input}": seconds must be under 60`);
-    return Math.round((Number(m[1]) * 60 + sec) * 1000);
+  const [, n, unit] = /^(\d+(?:\.\d+)?)\s*(ms|s)$/.exec(input.trim().toLowerCase()) ?? [];
+  if (unit) return Math.round(Number(n) * (unit === "s" ? 1000 : 1));
+  try {
+    return Math.round(parseTime(input) * 1000);
+  } catch (e) {
+    throw new Error(`Bad duration "${input}": use 2s, 2, 500ms, 1:30 or 1:02:03 (${(e as Error).message})`);
   }
-  if ((m = /^(\d+(?:\.\d+)?)\s*ms$/.exec(s))) return Math.round(Number(m[1]));
-  if ((m = /^(\d+(?:\.\d+)?)\s*s?$/.exec(s))) return Math.round(Number(m[1]) * 1000);
-  throw new Error(`Bad duration "${input}": use 2s, 2, 500ms or 1:30`);
 }
 
 /** Composition clock as m:ss.s — `65300` → `1:05.3`. */

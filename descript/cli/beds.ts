@@ -21,7 +21,7 @@
  *           "keyframes": [{"offset":0,"value":1},{"offset":5,"value":0.6}] },
  *         { "asset": "tail", "gain": 0.6 } ] } ] }
  *
- *   at          composition time (seconds or m:ss.s), or word:<w>#<n> (n-th kept occurrence, 1-based)
+ *   at          composition time (seconds, m:ss.s or h:mm:ss.s), or word:<w>#<n> (n-th kept occurrence, 1-based)
  *   gapBefore   seconds of silence opened in the speech right before that word; the bed starts in it
  *   repeat      N back-to-back layers, each starting duration − crossfade after the last; inner
  *               edges fade over the crossfade, outer edges use fadeIn/fadeOut

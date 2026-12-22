@@ -6,7 +6,6 @@
  * fetches the labels (the server's `/labels`, already in sequence time), the level (`/peaks`
  * rms) and the composition's clips, and gets back times.
  *
- *   parseTime        "1:02:03.5", "12:34.5" or "754.5" → seconds
  *   findEdge         the clip edge at a composition time (refuses two without `edge`)
  *   wordTarget       `--to-word "<words>" [--before|--after]`: the occurrence nearest the edge,
  *                    and where the edge lands at that word boundary (in the pause there, else
@@ -23,6 +22,7 @@
  */
 
 import { DIP_DB, QUIET_DB } from "./lint/rules/tau-cut-sound.js";
+import { parseTime } from "./utils.js";
 
 /** s — a silence this long between two words is a pause a cut can sit in. */
 export const MIN_PAUSE = 0.1;
@@ -52,13 +52,6 @@ export type Edge = "start" | "end";
 
 export const plain = (w: string): string => w.toLowerCase().replace(/[^a-z0-9']+/g, "").replace(/^'+|'+$/g, "");
 const db = (v: number): number => (v > 0 ? 20 * Math.log10(v) : -120);
-
-/** "h:mm:ss.s", "m:ss.s" or seconds → seconds. Throws on anything else. */
-export function parseTime(s: string): number {
-  const t = s.trim();
-  if (!/^\d+(\.\d+)?$|^\d+:\d{1,2}(\.\d+)?$|^\d+:\d{2}:\d{2}(\.\d+)?$/.test(t)) throw new Error(`not a time: "${s}" (m:ss.s or seconds)`);
-  return t.split(":").map(Number).reduce((acc, x) => acc * 60 + x, 0);
-}
 
 /** `--to`: an absolute sequence time, or `+0.3` / `-0.3` seconds from where the edge is now. */
 export function parseTo(s: string, now: number): number {

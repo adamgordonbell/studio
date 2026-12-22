@@ -14,8 +14,9 @@ import { storedBreaks, shared, comps, cliUndo, editorUndo } from "./exact-fixtur
 import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
+import { findDuplicateEffectIds } from "../lib/effects.js";
 import { tauCompStarts } from "../lib/coordinate-clock.js";
-import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit, buildTrackRestoreEdit } from "../lib/fst/edits.js";
+import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit, buildTrackInsertSilenceEdit, buildTrackRestoreEdit } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { planCompEdits, applyCompEditPlan } from "../lib/comp-edits.js";
 import { trimEditsToStoreEdits } from "../lib/audio/trim-silence-edits.js";
@@ -177,5 +178,24 @@ describe("a clip's effects stay on the piece that keeps its id", () => {
     const grown = p1.tracks.find((t) => t.scene.id === track.scene.id)!.scene.timeline.superTau.taus[i].audioSegment!;
     expect(grown.duration).toBeGreaterThan(taus[i].audioSegment!.duration);
     expect(grown.effects).toEqual([FX]);
+  });
+
+  // where the silence goes in the clip, and what the clip becomes ("" = the silence)
+  it.each([
+    { name: "inside it", at: (d: number) => d / 2, becomes: ["fx", "", "none"] },
+    { name: "at its start", at: () => 0, becomes: ["", "fx"] },
+    { name: "a hair before its end", at: (d: number) => d - 0.01, becomes: ["fx", ""] },
+  ])("a silence inserted on a track, $name", ({ at, becomes }) => {
+    const doc = structuredClone(storedBreaks().p0.doc);
+    const taus = doc.sequenceScenes![0].timeline.superTau.taus;
+    const i = taus.findIndex((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 2);
+    taus[i].audioSegment!.effects = [FX];
+    const p0 = resolveProject(doc);
+    const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
+    const atSeq = asSeq(tauCompStarts(track.scene.timeline.superTau.taus)[i] + at(taus[i].audioSegment!.duration));
+    const p1 = applyEdits(p0, [buildTrackInsertSilenceEdit(p0, { trackMediaRefId: track.mediaRef.id, atSeq, duration: 0.5 })]);
+    const after = p1.tracks.find((t) => t.scene.id === track.scene.id)!.scene.timeline.superTau.taus.slice(i, i + becomes.length);
+    expect(after.map((t) => (t.audioSegment!.mediaRefId ? (t.audioSegment!.effects?.length ? "fx" : "none") : ""))).toEqual(becomes);
+    expect(findDuplicateEffectIds(p1.doc)).toEqual([]);
   });
 });

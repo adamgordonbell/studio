@@ -639,11 +639,13 @@ export function buildTrackInsertSilenceEdit(project: ResolvedProject, spec: Inse
       // track and off every composition. 245 tight-seam nudges on a real episode added up to 0.2 s.)
       const headShort = src - lo < MIN_TRIM_DUR;
       const tailShort = hi - src < MIN_TRIM_DUR;
+      // The clip's effects go to its first audio piece, whichever side of the silence that is.
+      const whole = withClipEffects(a, [audio(lo, a.duration)]); // the duration it has: `hi - lo` is not always that, to the bit
       const newTaus: TauSpec[] = headShort
-        ? [spacer, audio(lo, a.duration)] // the whole clip, with the duration it has: `hi - lo` is not always that, to the bit
+        ? [spacer, ...whole]
         : tailShort
-          ? [audio(lo, a.duration), spacer]
-          : [audio(lo, onGrid(src - lo)), spacer, audio(src, onGrid(hi - src))];
+          ? [...whole, spacer]
+          : withClipEffects(a, [audio(lo, onGrid(src - lo)), spacer, audio(src, onGrid(hi - src))]);
       return { type: "replaceTau", tauId: tau.id, newTaus };
     }
     pos += rendered;

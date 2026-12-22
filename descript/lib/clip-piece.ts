@@ -34,7 +34,8 @@ export const pieceOf = (a: { mediaRefId?: string; speed?: number; gain?: number 
 
 /** The pieces a clip is replaced by, with its effects on the first, which keeps the clip's id
  *  (applyEdits), and on no other: two effects with one id make Descript refuse every edit in the
- *  project (lib/effects.ts). Not for a track clip being split by a silence: its undo joins the
- *  pieces again, and clips carrying effects are never joined (tau-contiguous-split). */
+ *  project (lib/effects.ts). Not for a track clip with a span of it silenced (a redact): its undo
+ *  joins the pieces again, and clips carrying effects are never joined (tau-contiguous-split).
+ *  A silence inserted between two pieces is taken out without joining them, so there it is used. */
 export const withClipEffects = (a: { effects?: Effect[] }, pieces: TauSpec[]): TauSpec[] =>
   a.effects?.length ? pieces.map((p, i) => (i === 0 ? { ...p, effects: a.effects } : p)) : pieces;

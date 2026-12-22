@@ -58,7 +58,7 @@ lib/store/
 
 ## Edit types
 
-All mutations are expressed as `Edit` values (defined in `lib/store/types.ts`). No direct mutation of the project.
+All mutations are expressed as `Edit` values. No direct mutation of the project. `lib/store/types.ts` is the full list, each type with what it does; the ones below are the first few, and show the shape.
 
 ### `replaceTau`
 
@@ -151,7 +151,7 @@ For each `replaceTau` edit:
 
 If the replaced tau was on a **track** (not a composition):
 
-6. **Cascade**: recompute resolved alignment for the sequence (active words only). Refresh text on all compositions referencing that sequence via `refreshTauText` (preferred: set-intersection on formattedWords; fallback: text-walk against alignment).
+6. **Cascade**: recompute resolved alignment for the sequence (active words only). Refresh text on all compositions referencing that sequence via `cascadeTrackEdit` (preferred: set-intersection on formattedWords; fallback: text-walk against alignment).
 
 ### `addComposition`
 

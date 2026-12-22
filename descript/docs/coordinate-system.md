@@ -247,9 +247,9 @@ When a `replaceTau` edit splits a tau into pieces, `applyEdits()` calls `carveTe
 
 The words are pre-paired with timing, so slicing by time automatically produces correct text with formatting intact.
 
-### Cascade (refreshTauText)
+### Cascade
 
-When a `replaceTau` edit targets a track tau, `applyEdits()` cascades — updating every composition tau that references the affected sequence. Currently only `remove-continuers` triggers the cascade, and it only deletes words (replaces regions with spacers).
+When a `replaceTau` edit targets a track tau, `applyEdits()` cascades (`cascadeTrackEdit`) — updating every composition tau that references the affected sequence. It only ever takes words out. An edit that can add words, or change which speaker wins an overlap, queues a full `rebuildSequenceAlignment` instead, and then the cascade is skipped.
 
 **Primary path (set-intersection):** Take the composition's pre-computed `formattedWords`, slice to the tau's range, filter to words whose time-ranges appear in the resolved alignment's active set. Render the survivors. Formatting is preserved for surviving words. No text walking, no cursor risk.
 
@@ -291,7 +291,7 @@ Converts composition taus into speaker-labeled segments for export:
 
 ### Remove continuers
 
-The only operation that edits at the track level and triggers the cascade. Detection uses `TrackWord {startTime, endTime, text}` mapped from `track.formattedWords` at the bridge (`remove-continuers-edits.ts`). The detection logic (`groupIntoUtterances`, `getFloorHolder`, energy burst detection) operates on the narrow structural type, decoupled from both `AlignmentWord` and `FormattedWord`.
+Edits at the track level, like the spreads, `silence-fillers` and `redact-bleeds`. Detection uses `TrackWord {startTime, endTime, text}` mapped from `track.formattedWords` at the bridge (`remove-continuers-edits.ts`). The detection logic (`groupIntoUtterances`, `getFloorHolderByEnergy`, energy burst detection) operates on the narrow structural type, decoupled from both `AlignmentWord` and `FormattedWord`.
 
 ### Clean transcript (diffStrikethrough)
 
@@ -337,7 +337,7 @@ Walk composition taus to find which tau contains T. Compute the offset within th
 The word's `startTime` in `comp.formattedWords` is in sequence time. To get track time, find the sequence track tau containing that time and reverse the remap: `sourceTime = O + (seqTime - P) * speed`.
 
 **"If I delete words 5-10 from a track, what happens to the composition?"**
-The track edit creates a spacer replacing those words. The cascade fires `refreshTauText` on every composition tau referencing that sequence. The preferred path filters composition words to the surviving active set. The composition tau's text shrinks. `resolveProject` recomputes all `formattedWords`.
+The track edit creates a spacer replacing those words. The cascade (`cascadeTrackEdit`) runs over every composition tau referencing that sequence. The preferred path filters composition words to the surviving active set. The composition tau's text shrinks. `resolveProject` recomputes all `formattedWords`.
 
 **"Which speaker is talking at time T in the composition?"**
 Slice `comp.formattedWords` to time T. The word's `speaker.speakerId` resolves to a voice name via `voiceMap`.

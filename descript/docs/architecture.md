@@ -1,6 +1,6 @@
 # Architecture
 
-This codebase edits live Descript projects through an undocumented CRDT API. There's no undo, no staging environment, and no way to preview a commit before it lands. A bug in an operation can corrupt a real project. Separation of concerns is what keeps this manageable: each piece is small enough to understand, testable without network access, and isolated so that changes in one area can't silently break another. The boundaries described here aren't organizational preferences — they're load-bearing.
+This codebase edits live Descript projects through an undocumented CRDT API. There's no staging environment: a save is live at once. A bug in an operation can corrupt a real project. What guards it is a dry run that shows the save gate's verdict, the gate itself, a backup before each command-line save, and `descript revert` to take a recorded edit back. Separation of concerns is what keeps this manageable: each piece is small enough to understand, testable without network access, and isolated so that changes in one area can't silently break another. The boundaries described here aren't organizational preferences — they're load-bearing.
 
 Companion docs: [coordinate-system.md](coordinate-system.md) for time math, [document-format.md](document-format.md) for the on-disk shape, [ui-data-mapping.md](ui-data-mapping.md) for what surfaces in the Descript UI, and **[validity-and-drift.md](validity-and-drift.md) for the alignment-text invariant — read this before any operation that mutates `mediaRef.voiceover.metadata.alignment` or rewrites a transcript tau's text, because parallel structures must stay byte-aligned or the whole document is flagged invalid.**
 
@@ -187,7 +187,8 @@ descript/
     build/
       build-composition.ts   # draft → composition pipeline (about 2,100 lines, deliberately not split)
       match-cascade.ts       # the match tiers, in order (see match-pipeline.md)
-      match-quote.ts         # text → text matching via LLM
+      match-quote.ts         # text → text word matching, no network
+      llm-match.ts           # the optional LLM tier (`--llm-match`)
       build-composition-edits.ts  # the matched plan → Edit[]
 
     # Concern: Transport (lint-enforced boundary)
@@ -219,14 +220,14 @@ Thin re-export files at `lib/*.ts` (e.g., `lib/audio-energy.ts` → `export * fr
 
 ## Tau surgery and marker preservation
 
-When edits split, shrink, or remove taus, markers (headings, card boundaries) anchored to those taus can get orphaned. `applyEdits()` handles this automatically using the mechanism in `doc-helpers.ts`:
+When edits split, shrink, or remove taus, markers (headings, card boundaries) anchored to those taus can get orphaned. `applyEdits()` handles this automatically using the mechanism in `doc-helpers.ts`, once per batch of edits:
 
-1. `saveAnchorPositions(timeline)` — convert tauAnchor references to absolute times
-2. Apply tau mutations
-3. `reanchorPositions(timeline, saved)` — map saved times back to new taus
-4. `cleanDanglingAnchors(timeline)` — remove any anchors that couldn't be re-anchored
+1. `saveSourceAnchors` — record each anchor as a place in its source recording
+2. Apply every edit
+3. `reanchorSourceAnchors` — find that place in the final taus, so an anchor maps through whatever was removed
+4. `cleanDanglingAnchors` — remove any anchors that couldn't be re-placed
 
-Operations don't call these directly — `applyEdits()` does it for every `replaceTau` edit.
+Operations don't call these directly — `applyEdits()` does.
 
 ## Adding a new operation
 

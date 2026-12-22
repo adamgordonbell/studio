@@ -19,6 +19,7 @@
  */
 import type { ResolvedProject, ResolvedSequence } from "./types.js";
 import type { Edit, SequenceBreak } from "./store/types.js";
+import type { SeqT } from "./clock-types.js";
 import type { SeqRefId } from "./id-types.js";
 import { sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf, ROLLUP_VERSION } from "./resolve-formatted-words.js";
@@ -38,7 +39,7 @@ export interface BreakChange extends SequenceBreak {
   kind: BreakKind;
   cause: BreakCause;
   /** Sequence time of the word the separator follows. */
-  seqStart: number;
+  seqStart: SeqT;
 }
 
 export const breakKind = (from: string, to: string): BreakKind =>
@@ -56,7 +57,7 @@ export interface WordPickDiff {
 /** Where the stored separators differ from ours, on the words both texts have side by side.
  *  `span` (sequence seconds): only separators after a word starting inside it (and word picks
  *  inside it). */
-export function sequenceBreakChanges(seq: ResolvedSequence, span?: [number, number]): { changes: BreakChange[]; compared: number; words: WordPickDiff } {
+export function sequenceBreakChanges(seq: ResolvedSequence, span?: [SeqT, SeqT]): { changes: BreakChange[]; compared: number; words: WordPickDiff } {
   const stored = seq.formattedWords;
   const none = { changes: [], compared: 0, words: { onlyStored: 0, onlyOurs: 0, places: 0 } };
   if (stored.length < 2 || seq.tracks.length === 0) return none;
@@ -137,7 +138,7 @@ const compTakes = (own: string, b: SequenceBreak): boolean =>
  *  since), refuses the edit, naming the pair; nothing is written. */
 export function applySetSequenceBreaks(
   project: ResolvedProject,
-  edit: { sequenceMediaRefId: string; breaks: SequenceBreak[] },
+  edit: { sequenceMediaRefId: SeqRefId; breaks: SequenceBreak[] },
   resolve: (doc: ResolvedProject["doc"]) => ResolvedProject,
 ): ResolvedProject {
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
@@ -186,7 +187,7 @@ export function applySetSequenceBreaks(
 
 /** The inverse of a setSequenceBreaks edit against the project before it: each separator back,
  *  stored and in every composition the edit changes, to the value it had there. */
-export function invertSetSequenceBreaks(project: ResolvedProject, edit: { sequenceMediaRefId: string; breaks: SequenceBreak[] }): SequenceBreak[] {
+export function invertSetSequenceBreaks(project: ResolvedProject, edit: { sequenceMediaRefId: SeqRefId; breaks: SequenceBreak[] }): SequenceBreak[] {
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
   if (!seq) return [];
   const want = new Map(edit.breaks.map((b) => [pairKey(b.at, b.next), b]));
@@ -219,14 +220,14 @@ export interface ResetBreaksStats {
   causes: string;
   /** Word picks that differ from ours: reported, never touched by the reset. */
   words: WordPickDiff;
-  range?: [number, number];
+  range?: [SeqT, SeqT];
 }
 
 /** The `reset-sequence-breaks` batch: the stored separators that differ from ours, set to ours.
  *  One sequence (by name, else the first with tracks), whole or `range` (sequence seconds). */
 export function computeResetBreakEdits(
   project: ResolvedProject,
-  opts: { sequenceName?: string; range?: [number, number] } = {},
+  opts: { sequenceName?: string; range?: [SeqT, SeqT] } = {},
 ): { edits: Extract<Edit, { type: "setSequenceBreaks" }>[]; stats: ResetBreaksStats } {
   const seq = sequenceWithTracks(project, opts.sequenceName);
   const { changes, compared, words } = sequenceBreakChanges(seq, opts.range);
@@ -235,7 +236,7 @@ export function computeResetBreakEdits(
   const stats: ResetBreaksStats = { sequence: sequenceLabel(seq), compared, byKind, changed: changes.length, causes: describeBreakCauses(changes).text, words, range: opts.range };
   if (changes.length === 0) return { edits: [], stats };
   const breaks = changes.map(({ at, next, from, to }) => ({ at, next, from, to }));
-  return { edits: [{ type: "setSequenceBreaks", sequenceMediaRefId: seq.mediaRef.id as SeqRefId, breaks }], stats };
+  return { edits: [{ type: "setSequenceBreaks", sequenceMediaRefId: seq.mediaRef.id, breaks }], stats };
 }
 
 export interface AdoptRollupStats {
@@ -258,7 +259,7 @@ export function computeAdoptRollupEdits(
   const seq = sequenceWithTracks(project, opts.sequenceName);
   const { changes, words } = sequenceBreakChanges(seq);
   return {
-    edits: [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id as SeqRefId, full: true }],
+    edits: [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id, full: true }],
     stats: { sequence: sequenceLabel(seq), version: ROLLUP_VERSION, words, separators: changes.length },
   };
 }

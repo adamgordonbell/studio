@@ -18,6 +18,7 @@ import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { checkTiming, describeTiming } from "../lib/fst/timing-check.js";
+import { asSeq } from "../lib/clock-types.js";
 import type { ResolvedProject } from "../lib/types.js";
 
 const text = (ws: { formatted: string; trailing: string }[]) => ws.map((w) => w.formatted + w.trailing).join("");
@@ -94,7 +95,7 @@ describe("reset-sequence-breaks", () => {
   });
 
   it("a time range resets only the separators after words starting inside it", () => {
-    const { edits, stats } = computeResetBreakEdits(m.p0, { range: [0, 300] });
+    const { edits, stats } = computeResetBreakEdits(m.p0, { range: [asSeq(0), asSeq(300)] });
     expect(stats.changed).toBe(3);
     const p = applyEdits(m.p0, edits);
     const left = sequenceBreakChanges(p.sequences[0]).changes;

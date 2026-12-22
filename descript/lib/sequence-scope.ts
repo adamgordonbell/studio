@@ -15,6 +15,7 @@
 import type { ResolvedProject, ResolvedSequence, SequenceScope } from "./types.js";
 import { resolveProject, sequenceLabel } from "./doc-helpers.js";
 import { twinGroups } from "./sequence-twins.js";
+import type { SeqRefId } from "./id-types.js";
 
 export interface ScopeTarget {
   /** `--sequence <name>`: a sequence label (an exact match, case ignored, else the only one containing it) */
@@ -113,7 +114,7 @@ export function describeScope(project: ResolvedProject, scope: SequenceScope | u
 /** The project as a command acting on the one sequence `seqRefId` sees it: resolved without
  *  that sequence's twins when it has any, else the same object. For per-sequence loops (the
  *  return gate) over a project that may hold twins. */
-export function withinSequence(project: ResolvedProject, seqRefId: string): ResolvedProject {
+export function withinSequence(project: ResolvedProject, seqRefId: SeqRefId): ResolvedProject {
   const twinned = twinGroups(project.doc).some((g) => g.includes(seqRefId));
   if (!twinned) return project;
   return resolveProject(project.doc, { scope: { sequenceRefIds: [seqRefId] } });

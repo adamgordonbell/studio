@@ -120,6 +120,7 @@ import type { TrimStats } from "../lib/trim-silence.js";
 import type { SpeedSilenceStats } from "../lib/speed-silence.js";
 import type { CreateCompositionStats } from "../lib/create-composition-edits.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { asSeq, type SeqT } from "../lib/clock-types.js";
 import { formatTime, formatTimeTenths } from "../lib/utils.js";
 
 // ─── Operation registry ──────────────────────────────────────────────────────
@@ -137,6 +138,13 @@ interface SpreadCrosstalkStats {
   sample: { time: string; dir: string; d: number; alt?: number; text: string }[];
   /** Applied rows whose direction is NOT the turn-consistent one (it had no viable plan). */
   fallbacks?: { time: string; reason: string; text: string }[];
+}
+
+/** `--range m:ss-m:ss`: a stretch of the sequence. */
+function sequenceRange(option: unknown): [SeqT, SeqT] | undefined {
+  if (typeof option !== "string") return undefined;
+  const [s0, s1] = parseSpan(option);
+  return [asSeq(s0), asSeq(s1)];
 }
 
 /** A spread batch's result → printable stats (spread-crosstalk + spread-tight-seam).
@@ -576,7 +584,7 @@ export const OPERATIONS: OperationMap = {
   "reset-sequence-words": {
     description: "Set the stored sequence text's words to our roll-up's picks where they differ (after the app re-rolled it), with the composition clips over them; separators are reset-sequence-breaks'",
     run: async (project, options) => {
-      const range = typeof options.range === "string" ? parseSpan(options.range) : undefined;
+      const range = sequenceRange(options.range);
       const { edits, stats } = computeResetWordEdits(project, { sequenceName: options.sequence as string | undefined, range });
       if (edits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, edits, { share: true });
@@ -592,7 +600,7 @@ export const OPERATIONS: OperationMap = {
   "reset-sequence-breaks": {
     description: "Reset the stored sequence text's paragraph breaks and spacing to our roll-up's rule, words kept (after the app re-rolled it; see lint seq-breaks-not-ours)",
     run: async (project, options) => {
-      const range = typeof options.range === "string" ? parseSpan(options.range) : undefined;
+      const range = sequenceRange(options.range);
       const { edits, stats } = computeResetBreakEdits(project, { sequenceName: options.sequence as string | undefined, range });
       if (edits.length === 0) return { doc: project.doc, stats };
       const updated = applyEdits(project, edits, { share: true });

@@ -23,7 +23,7 @@
  */
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence } from "./types.js";
 import type { Edit, SequenceWordStretch, StoredSequenceWord } from "./store/types.js";
-import type { SeqRefId } from "./id-types.js";
+import type { SeqT } from "./clock-types.js";
 import { invalidateAlignment, sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf } from "./resolve-formatted-words.js";
 import { buildAlignmentSource, spliceAlignmentSource, storedWordKey, type AlignmentSourceEntry } from "./store/sequence-alignment.js";
@@ -60,7 +60,7 @@ const canon = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x &
  *  (same word, times, formatting, speaker and flags). A word both have by bare word and times
  *  but not alike (its flags, case or speaker) is a stretch of its own. Throws when the two
  *  orders disagree on a common word (not one sequence of picks). */
-export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA: readonly AlignmentWord[], ours: readonly FormattedWord[], oursA: readonly AlignmentWord[], span?: [number, number], force?: ReadonlySet<string>): SequenceWordStretch[] {
+export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA: readonly AlignmentWord[], ours: readonly FormattedWord[], oursA: readonly AlignmentWord[], span?: [SeqT, SeqT], force?: ReadonlySet<string>): SequenceWordStretch[] {
   // Times to the microsecond: the roll-up's word clock is rounded to it (ROLLUP_VERSION 2), while
   // a stored word can carry the track's own float time (221.62099999999998 for 221.621). A word
   // equal but for that residue is kept as stored, not rewritten.
@@ -117,7 +117,7 @@ function clamped(alignment: readonly AlignmentWord[]): AlignmentWord[] {
  * Such a kept word joins the stretch beside it (written as ours, which ends where ours start); a
  * word of ours the clamp would trim is written already trimmed. Repeated until nothing moves.
  */
-function settledStretches(storedW: readonly FormattedWord[], storedA: readonly AlignmentWord[], ours: readonly FormattedWord[], oursA: readonly AlignmentWord[], span?: [number, number]): SequenceWordStretch[] {
+function settledStretches(storedW: readonly FormattedWord[], storedA: readonly AlignmentWord[], ours: readonly FormattedWord[], oursA: readonly AlignmentWord[], span?: [SeqT, SeqT]): SequenceWordStretch[] {
   const force = new Set<string>();
   const storedJson = new Map(storedW.map((w, i) => [storedWordKey(w), JSON.stringify(storedA[i])]));
   for (;;) {
@@ -172,7 +172,7 @@ function applyStretches(words: FormattedWord[], alignment: AlignmentWord[], stre
  *  stretches starting inside it). */
 export function computeResetWordEdits(
   project: ResolvedProject,
-  opts: { sequenceName?: string; range?: [number, number] } = {},
+  opts: { sequenceName?: string; range?: [SeqT, SeqT] } = {},
 ): { edits: SetSequenceWords[]; stats: ResetWordsStats } {
   const seq = sequenceWithTracks(project, opts.sequenceName);
   const stored = storedWords(seq);
@@ -212,7 +212,7 @@ export function computeResetWordEdits(
     }
   }
   stats.comps = comps.length;
-  const edit: SetSequenceWords = { type: "setSequenceWords", sequenceMediaRefId: seq.mediaRef.id as SeqRefId, stretches };
+  const edit: SetSequenceWords = { type: "setSequenceWords", sequenceMediaRefId: seq.mediaRef.id, stretches };
   const block = changedBlock(prevSource, nextSource);
   if (block) edit.source = block;
   if (comps.length) edit.comps = comps;
@@ -238,7 +238,7 @@ export interface ResetWordsStats {
   onlyOurs: number;
   /** Composition clips re-rendered. */
   comps: number;
-  range?: [number, number];
+  range?: [SeqT, SeqT];
 }
 
 /** The inverse of a setSequenceWords edit: every change swapped. */

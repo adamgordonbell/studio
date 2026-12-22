@@ -25,6 +25,7 @@ import { storedWordKey } from "../lib/store/sequence-alignment.js";
 import { compClipWords } from "../lib/comp-words.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
+import { asSeq } from "../lib/clock-types.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import type { DescriptDocument, ResolvedProject, ResolvedSequence } from "../lib/types.js";
 
@@ -137,7 +138,7 @@ describe.each(["ui-edit", "112", "116"])("reset-sequence-words on %s", { timeout
     const t = (st: (typeof all)[number]) => Math.min(...[...st.from, ...st.to].map((e) => e.align.startTime));
     const mid = t(all[Math.floor(all.length / 2)]);
     await tick();
-    const part = computeResetWordEdits(p0, { range: [0, mid] }).edits[0]?.stretches ?? [];
+    const part = computeResetWordEdits(p0, { range: [asSeq(0), asSeq(mid)] }).edits[0]?.stretches ?? [];
     expect(part.length).toBe(all.filter((st) => t(st) < mid).length);
   });
 

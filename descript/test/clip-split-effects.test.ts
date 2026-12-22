@@ -1,9 +1,10 @@
 /**
  * clip-split-effects.test.ts — a clip that carries an effect, split into several by each op that
- * splits: the effect stays on one piece only, the first, which keeps the clip's id.
+ * splits: every piece has it, the first under its own id and the others under new ones, as the
+ * Descript app does it (docs/document-format.md, "Splitting and trimming a clip").
  *
  * Two effect objects with one id make Descript refuse every edit in the project
- * (lib/effects.ts). Copying the clip's effects onto every piece did exactly that.
+ * (lib/effects.ts).
  */
 import { describe, it, expect } from "vitest";
 import { COMP, freshProject } from "./fst-commit-fuzz-util.js";
@@ -29,16 +30,19 @@ function withEffects(): ResolvedProject {
   return resolveProject(doc);
 }
 
-/** Apply `edits` and check every split clip's effect is on its first piece and nowhere else. */
-function expectEffectsOnce(p0: ResolvedProject, edits: Edit[]) {
+/** Apply `edits` and check every piece of a split clip has the effect, under an id of its own. */
+function expectEffectsOnEach(p0: ResolvedProject, edits: Edit[]) {
   const split = edits.filter((e): e is Extract<Edit, { type: "replaceTau" }> => e.type === "replaceTau" && e.newTaus.length > 1);
   expect(split.length).toBeGreaterThan(0);
   const p1 = applyEdits(p0, edits);
+  expect(JSON.stringify(compTaus(applyEdits(p0, edits)))).toBe(JSON.stringify(compTaus(p1))); // the ids are the same on every apply
   expect(findDuplicateEffectIds(p1.doc)).toEqual([]);
   const after = compTaus(p1);
   for (const e of split) {
     const i = after.findIndex((t) => t.id === e.tauId);
-    expect(after.slice(i, i + e.newTaus.length).map(effectsOf)).toEqual(e.newTaus.map((_, k) => (k === 0 ? [effectId(e.tauId)] : [])));
+    const pieces = after.slice(i, i + e.newTaus.length);
+    expect(pieces.map((t) => t.audioSegment!.effects!.map((x) => x.type))).toEqual(e.newTaus.map(() => ["volume"]));
+    expect(pieces.map((t) => effectsOf(t)[0] === effectId(e.tauId))).toEqual(e.newTaus.map((_, k) => k === 0));
   }
 }
 
@@ -51,23 +55,23 @@ function thirds(p: ResolvedProject) {
   return { taus, tauIndex, pieces: [0, 1, 2].map((k) => ({ offset: a.offset + k * d, duration: d })) };
 }
 
-describe("a split clip's effects stay on the piece that keeps its id", () => {
+describe("a split clip's effects go to every piece", () => {
   it("trim-silence", () => {
     const p0 = withEffects();
     const { taus, tauIndex, pieces } = thirds(p0);
-    expectEffectsOnce(p0, trimEditsToStoreEdits([{ type: "split", tauIndex, keeps: [pieces[0], pieces[2]] }], taus));
+    expectEffectsOnEach(p0, trimEditsToStoreEdits([{ type: "split", tauIndex, keeps: [pieces[0], pieces[2]] }], taus));
   });
 
   it("speed-silence", () => {
     const p0 = withEffects();
     const { taus, tauIndex, pieces } = thirds(p0);
-    expectEffectsOnce(p0, speedEditsToStoreEdits([{ tauIndex, segments: pieces.map((s, k) => ({ ...s, speed: k === 1 ? 2 : 1 })) }], taus));
+    expectEffectsOnEach(p0, speedEditsToStoreEdits([{ tauIndex, segments: pieces.map((s, k) => ({ ...s, speed: k === 1 ? 2 : 1 })) }], taus));
   });
 
   it("apply-strikes", () => {
     const p0 = withEffects();
     const { markdown } = buildStrikeMarkdown(p0, { compositionName: COMP });
     const struckMarkdown = markdown.replace(/\b(like|so|well)\b/gi, "~~$1~~");
-    expectEffectsOnce(p0, computeApplyStrikesEdits(p0, { compositionName: COMP, struckMarkdown }).edits);
+    expectEffectsOnEach(p0, computeApplyStrikesEdits(p0, { compositionName: COMP, struckMarkdown }).edits);
   });
 });

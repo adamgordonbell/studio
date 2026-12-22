@@ -39,7 +39,7 @@
 
 import { asRef } from "./clock-types.js";
 import { holdsSpan, renderedDuration } from "./coordinate-clock.js";
-import { pieceOf, withClipEffects } from "./clip-piece.js";
+import { pieceOf } from "./clip-piece.js";
 import type { ResolvedProject, ResolvedComposition, Tau } from "./types.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import { applyEdits } from "./store/apply-edits.js";
@@ -200,7 +200,7 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
       case "set": {
         const t = clipAt(spec.idx, "set");
         const a = t.audioSegment;
-        const newTaus: TauSpec[] = withClipEffects(a, spec.pieces.map(([p0, p1]) => pieceOf(a, p0, p1 - p0, t)));
+        const newTaus: TauSpec[] = spec.pieces.map(([p0, p1]) => pieceOf(a, p0, p1 - p0, t));
         return {
           spec,
           describe: `set     #${spec.idx} ${span(a)} → ${spec.pieces.map(([p0, p1]) => `${formatTimeHundredths(p0)}–${formatTimeHundredths(p1)}`).join(" + ")}`,

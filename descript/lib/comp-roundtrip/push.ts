@@ -26,7 +26,7 @@ import type { FormattedWord, ResolvedProject, Tau } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
 import { renderedDuration } from "../coordinate-clock.js";
-import { pieceOf, withClipEffects } from "../clip-piece.js";
+import { pieceOf } from "../clip-piece.js";
 import { tokenKey } from "../word-key.js";
 import { MIN_TRIM_DUR } from "../fst/edits.js";
 import { findComp } from "../comp-edits.js";
@@ -650,7 +650,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     const tau = taus[ti];
     const ps = piecesByTi[ti];
     if (ps.length === 0) removed.push(tau.id);
-    edits.push({ type: "replaceTau", tauId: tau.id, newTaus: withClipEffects(tau.audioSegment ?? {}, ps.map((p) => pieceOf(tau.audioSegment!, p.s0, p.s1 - p.s0, tau))) });
+    edits.push({ type: "replaceTau", tauId: tau.id, newTaus: ps.map((p) => pieceOf(tau.audioSegment!, p.s0, p.s1 - p.s0, tau)) });
   }
   let p1 = edits.length ? applyEdits(project, edits, opts) : project;
 
@@ -752,7 +752,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
         const a = prev.audioSegment!;
         const aEnd = a.offset + a.duration;
         if (a.offset < s0 && aEnd > s0 + 1e-4 && s0 - a.offset >= MIN_TRIM_DUR && inside(prev).every((w) => w.endTime <= s0 + 1e-3)) {
-          trims.push({ type: "replaceTau", tauId: prev.id, newTaus: withClipEffects(a, [pieceOf(a, a.offset, s0 - a.offset)]) });
+          trims.push({ type: "replaceTau", tauId: prev.id, newTaus: [pieceOf(a, a.offset, s0 - a.offset)] });
           rejoined.push(prev.id);
         }
       }
@@ -760,7 +760,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
         const b = next.audioSegment!;
         const bEnd = b.offset + b.duration;
         if (b.offset > s0 && b.offset < s1 - 1e-4 && bEnd - s1 >= MIN_TRIM_DUR && inside(next).every((w) => w.startTime >= s1 - 1e-3)) {
-          trims.push({ type: "replaceTau", tauId: next.id, newTaus: withClipEffects(b, [pieceOf(b, s1, bEnd - s1)]) });
+          trims.push({ type: "replaceTau", tauId: next.id, newTaus: [pieceOf(b, s1, bEnd - s1)] });
           rejoined.push(next.id);
         }
       }

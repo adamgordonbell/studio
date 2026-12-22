@@ -24,15 +24,13 @@ export function speedEditsToStoreEdits(speedEdits: SpeedEdit[], taus: Tau[]): Ed
       type: "replaceTau",
       tauId: tau.id,
       newTaus: edit.segments.map(
-        (seg, i): TauSpec => ({
+        (seg): TauSpec => ({
           mediaRefId: as.mediaRefId,
           offset: seg.offset,
           duration: seg.duration,
           speed: seg.speed,
           gain: as.gain,
           suppressAutoMerge: true,
-          // only on the piece that keeps the clip's id: a second copy would repeat effect ids
-          effects: i === 0 ? as.effects : undefined,
           ...(tau.isBlocked ? { isBlocked: true } : {}), // a muted clip's pieces stay muted
         }),
       ),

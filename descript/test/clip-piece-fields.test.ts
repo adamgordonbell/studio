@@ -5,8 +5,8 @@
  *   - `channels` and `ignoreAlignment` on every piece;
  *   - the fade-in on the piece that starts the clip, the fade-out on the one that ends it, no fade
  *     on a cut side; a clip only trimmed keeps both;
- *   - volume keyframes as they are: their offsets count on the recording's clock, not from the
- *     clip's start.
+ *   - the effects on every piece (test/clip-piece.test.ts). Volume keyframes count on the
+ *     recording's clock, not from the clip's start, so a trim moves none of them.
  *
  * And undoing any of it gives the clip back exactly. The ops on a composition clip, one by one:
  * test/clip-piece.test.ts.
@@ -20,11 +20,14 @@ import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { buildCompTrimEdit, buildFillerCutEdit, buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
+import { undoRows } from "../lib/fst/undo-rows.js";
+import { computeEditorRevert } from "../lib/fst/editor-revert.js";
+import { findDuplicateEffectIds } from "../lib/effects.js";
 import { buildMergeContiguousEdits } from "../lib/lint/rules/tau-contiguous-split.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import type { AudioSegment, Effect, ResolvedProject, Tau } from "../lib/types.js";
 
-const VOLUME: Effect = { id: "0f0f0f0f-0000-4000-8000-000000000004", type: "volume", keyframes: [{ offset: 1, value: [1] }, { offset: 3, value: [0.5] }], isDisabled: false };
+const volume = (lo: number) => ({ id: "0f0f0f0f-0000-4000-8000-000000000004", type: "volume", keyframes: [{ offset: lo + 2, value: 1 }, { offset: lo + 3, value: 0.5 }], isDisabled: false }) as unknown as Effect;
 const compTaus = (p: ResolvedProject): Tau[] => p.compositions.find((c) => c.composition.name === COMP)!.composition.timeline.superTau.taus;
 
 /** The fixture with its composition's longest clip carrying all of it. */
@@ -36,7 +39,7 @@ const clip = () =>
       const taus = doc.compositions!.find((c) => c.name === COMP)!.timeline.superTau.taus;
       const tau = taus.filter((t) => t.audioSegment?.mediaRefId).sort((x, y) => y.audioSegment!.duration - x.audioSegment!.duration)[0];
       tau.ignoreAlignment = true;
-      Object.assign(tau.audioSegment!, { channels: "audio", audioFades: { fadeInDuration: 0.5, fadeOutDuration: 0.5 }, effects: [VOLUME] });
+      Object.assign(tau.audioSegment!, { channels: "audio", audioFades: { fadeInDuration: 0.5, fadeOutDuration: 0.5 }, effects: [volume(tau.audioSegment!.offset)] });
       return { p0: resolveProject(doc), id: tau.id, lo: tau.audioSegment!.offset };
     },
     (x) => [x.p0.doc],
@@ -71,11 +74,11 @@ describe("a clip trimmed at its start", () => {
     expect(pieces(trimStart(), 1).map((t) => t.audioSegment!.audioFades)).toEqual([FADES]);
   });
 
-  it("keeps its volume keyframes' offsets: they are on the recording's clock", () => {
+  it("keeps the volume keyframes inside it where they were: they are on the recording's clock", () => {
     const { lo } = clip();
     const [t] = pieces(trimStart(), 1);
     expect(t.audioSegment!.offset).toBeCloseTo(lo + 1, 6);
-    expect(t.audioSegment!.effects).toEqual([VOLUME]);
+    expect(t.audioSegment!.effects).toEqual([volume(lo)]);
   });
 });
 
@@ -135,6 +138,67 @@ describe("a track clip with all of it, silenced inside", () => {
     ]);
     expect(tausOf(cliUndo(p1, rows).project, sceneId)).toEqual(tausOf(p0, sceneId));
     expect(tausOf(await editorUndo(p1, rows), sceneId)).toEqual(tausOf(p0, sceneId));
+  });
+});
+
+describe("a track clip with a volume curve, silenced in two places", () => {
+  const scene = () => {
+    const doc = structuredClone(storedBreaks().p0.doc);
+    const taus = doc.sequenceScenes![0].timeline.superTau.taus;
+    const tau = taus.find((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 10)!;
+    const lo = tau.audioSegment!.offset;
+    const FX = { ...volume(lo), keyframes: [{ offset: lo + 1, value: 1 }, { offset: lo + 9, value: 0.3 }] } as unknown as Effect;
+    tau.audioSegment!.effects = [FX];
+    const p0 = applyEdits(resolveProject(doc), []);
+    const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
+    const silence = (p: ResolvedProject, s0: number, s1: number) => {
+      const { edits } = buildTrackRedactBatchEdits(p, [{ trackMediaRefId: track.mediaRef.id, s0: asTrack(lo + s0), s1: asTrack(lo + s1) }]);
+      return { p: applyEdits(p, edits), rows: manualEntriesForEdits(p, edits, { op: "redact" }) };
+    };
+    const a = silence(p0, 2, 3);
+    const b = silence(a.p, 6, 7);
+    const tausOf = (p: ResolvedProject) => p.tracks.find((t) => t.scene.id === track.scene.id)!.scene.timeline.superTau.taus;
+    return { p0, p2: b.p, a: a.rows, b: b.rows, tausOf, id: tau.id };
+  };
+
+  it("keeps it on every piece, each with ids of its own", () => {
+    const { p2, tausOf, id } = scene();
+    const i = tausOf(p2).findIndex((t) => t.id === id);
+    expect(tausOf(p2).slice(i, i + 5).map((t) => t.audioSegment!.effects?.length ?? 0)).toEqual([1, 0, 1, 0, 1]);
+    expect(findDuplicateEffectIds(p2.doc)).toEqual([]);
+  });
+
+  it.each(["newest first", "oldest first", "both at once"])("undone %s, both ways: the clip as it was", async (order) => {
+    const { p0, p2, a, b, tausOf } = scene();
+    const log = [...a, ...b];
+    const batches = order === "newest first" ? [b, a] : order === "oldest first" ? [a, b] : [log];
+    let cli = p2, editor = p2;
+    for (const rows of batches) {
+      const r = undoRows(cli, rows, { live: new Set(rows.map((x) => x.id)), log });
+      expect(r.refused.map((x) => x.why)).toEqual([]);
+      cli = r.project;
+      expect(findDuplicateEffectIds(cli.doc)).toEqual([]);
+      for (const row of [...rows].reverse()) {
+        const plan = computeEditorRevert(editor, row, log);
+        if (!plan.ok) throw new Error(plan.reason);
+        editor = applyEdits(editor, plan.edits);
+        expect(findDuplicateEffectIds(editor.doc)).toEqual([]);
+      }
+    }
+    expect(tausOf(cli)).toStrictEqual(tausOf(p0));
+    expect(tausOf(editor)).toStrictEqual(tausOf(p0));
+  });
+
+  it("is not joined over a curve changed since", () => {
+    const { p0, p2, a, b, tausOf, id } = scene();
+    const doc = structuredClone(p2.doc);
+    const taus = doc.sequenceScenes!.flatMap((s) => s.timeline.superTau.taus);
+    const last = taus[taus.findIndex((t) => t.id === id) + 4];
+    (last.audioSegment!.effects![0] as unknown as { keyframes: unknown[] }).keyframes = [{ offset: last.audioSegment!.offset, value: 2 }];
+    const log = [...a, ...b];
+    const r = undoRows(resolveProject(doc), log, { live: new Set(log.map((x) => x.id)), log });
+    expect(tausOf(r.project).length).toBe(tausOf(p0).length + 1); // that piece stands alone, the rest are one again
+    expect(tausOf(r.project).find((t) => t.id === last.id)!.audioSegment!.effects).toEqual(last.audioSegment!.effects);
   });
 });
 

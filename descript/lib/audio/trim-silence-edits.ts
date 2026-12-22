@@ -41,7 +41,6 @@ export function trimEditsToStoreEdits(tauEdits: TauEdit[], taus: Tau[]): Edit[] 
               gain: as.gain,
               speed: as.speed,
               suppressAutoMerge: true,
-              effects: as.effects,
               ...mute,
             },
           ],
@@ -52,15 +51,13 @@ export function trimEditsToStoreEdits(tauEdits: TauEdit[], taus: Tau[]): Edit[] 
           type: "replaceTau",
           tauId: tau.id,
           newTaus: edit.keeps.map(
-            (k, i): TauSpec => ({
+            (k): TauSpec => ({
               mediaRefId: as.mediaRefId,
               offset: k.offset,
               duration: k.duration,
               gain: as.gain,
               speed: as.speed,
               suppressAutoMerge: true,
-              // only on the piece that keeps the clip's id: a second copy would repeat effect ids
-              effects: i === 0 ? as.effects : undefined,
               ...mute,
             }),
           ),

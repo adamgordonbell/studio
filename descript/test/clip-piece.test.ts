@@ -6,8 +6,9 @@
  * play again. And undoing any of those edits gives the muted clip back exactly, on both undo
  * paths.
  *
- * A clip's effects stay on the piece that keeps the clip's id, the first, and on no other: two
- * effects with one id make Descript refuse every edit in the project (lib/effects.ts).
+ * A clip's effects go to every piece, the volume curve cropped to the piece's span, each piece's
+ * under ids of its own: two effects with one id make Descript refuse every edit in the project
+ * (lib/effects.ts). Undoing gives the clip its own effects back, one id and the whole curve.
  *
  * Its `channels`, `ignoreAlignment` and fades go to the pieces as the app gives them
  * (test/clip-piece-fields.test.ts), whichever op cut it, and come back exactly on undo.
@@ -21,12 +22,14 @@ import { findDuplicateEffectIds } from "../lib/effects.js";
 import { tauCompStarts } from "../lib/coordinate-clock.js";
 import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit, buildTrackInsertSilenceEdit, buildTrackRestoreEdit } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
+import { undoRows } from "../lib/fst/undo-rows.js";
+import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import { planCompEdits, applyCompEditPlan } from "../lib/comp-edits.js";
 import { trimEditsToStoreEdits } from "../lib/audio/trim-silence-edits.js";
 import { speedEditsToStoreEdits } from "../lib/audio/speed-silence-edits.js";
 import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import type { Edit } from "../lib/store/types.js";
-import type { ResolvedProject, Tau } from "../lib/types.js";
+import type { Effect, ResolvedProject, Tau } from "../lib/types.js";
 
 const COMP = storedBreaks().p0.compositions[0].composition.name!;
 const compTaus = (p: ResolvedProject): Tau[] => p.compositions[0].taus;
@@ -162,25 +165,88 @@ describe("a piece keeps the clip's `channels`, `ignoreAlignment` and fades", () 
   });
 });
 
-describe("a clip's effects stay on the piece that keeps its id", () => {
-  const FX = { id: "0f0f0f0f-0000-4000-8000-000000000003", type: "volume", keyframes: [], isDisabled: false };
-  const withEffect = () => clipOf(withClip("clip-with-effect", (t) => (t.audioSegment!.effects = [FX])));
-  const effects = (ts: Tau[]) => ts.map((t) => t.audioSegment!.effects);
+describe("a clip's effects go to every piece, the volume curve cropped to its span", () => {
+  const ID = "0f0f0f0f-0000-4000-8000-000000000003";
+  type Curve = { offset: number; value: number }[];
+  /** A volume curve on the recording's clock: 1 until 0.5 s into the clip, down to 0 at 2.5 s, up
+   *  to 0.8 a second before its end. */
+  const fx = (a: { offset: number; duration: number }) =>
+    ({ id: ID, type: "volume", keyframes: [{ offset: a.offset + 0.5, value: 1 }, { offset: a.offset + 2.5, value: 0 }, { offset: a.offset + a.duration - 1, value: 0.8 }], isDisabled: false }) as unknown as Effect;
+  const withEffect = () => clipOf(withClip("clip-with-effect", (t) => (t.audioSegment!.effects = [fx(t.audioSegment!)])));
+  const curve = (t: Tau) => (t.audioSegment!.effects![0] as unknown as { keyframes: Curve }).keyframes;
+  /** What a volume curve plays at `t`. */
+  const at = (ks: Curve, t: number) => {
+    const i = ks.findIndex((k) => k.offset >= t);
+    if (i < 0) return ks[ks.length - 1].value;
+    if (i === 0 || ks[i].offset === t) return ks[i].value;
+    const [a, b] = [ks[i - 1], ks[i]];
+    return a.value + ((t - a.offset) / (b.offset - a.offset)) * (b.value - a.value);
+  };
+  /** Every piece has the clip's one effect, ids all different, the first the clip's own, no
+   *  keyframe outside the piece, and plays the volume the clip played there. */
+  const expectCropped = (c: Clip, pieces: Tau[]) => {
+    const ids = pieces.map((t) => t.audioSegment!.effects!.map((e) => e.id));
+    expect(ids.map((x) => x.length)).toEqual(pieces.map(() => 1));
+    expect(ids[0]).toEqual([ID]);
+    expect(new Set(ids.flat()).size).toBe(pieces.length);
+    for (const t of pieces) {
+      const { offset, duration } = t.audioSegment!;
+      for (const k of curve(t)) {
+        expect(k.offset).toBeGreaterThan(offset - 1e-6);
+        expect(k.offset).toBeLessThan(offset + duration + 1e-6);
+      }
+      for (let i = 0; i <= 20; i++) expect(at(curve(t), offset + (i / 20) * duration)).toBeCloseTo(at(curve(c.tau), offset + (i / 20) * duration), 6);
+    }
+  };
 
   it.each(OPS)("$name", ({ pieces, edits }) => {
     const c = withEffect();
-    expect(effects(piecesAfter(c, edits(c)))).toEqual(Array.from({ length: pieces }, (_, i) => (i === 0 ? [FX] : [])));
+    const after = piecesAfter(c, edits(c));
+    expect(after.length).toBe(pieces);
+    expectCropped(c, after);
+    expect(findDuplicateEffectIds(applyEdits(c.p0, edits(c)).doc)).toEqual([]);
   });
 
   it("edit-comp set", () => {
     const c = withEffect();
     const plan = planCompEdits(c.p0, COMP, [{ op: "set", idx: c.index, pieces: [[c.lo, c.lo + 1], [c.lo + 2, c.lo + 3]] }]);
-    expect(effects(compTaus(applyCompEditPlan(c.p0, plan).project).slice(c.index, c.index + 2))).toEqual([[FX], []]);
+    expectCropped(c, compTaus(applyCompEditPlan(c.p0, plan).project).slice(c.index, c.index + 2));
   });
 
   it.each(OPS)("$name, then undo: the composition exactly as it was", async ({ edits }) => {
     const c = withEffect();
     await expectUndoExact(c, edits(c));
+  });
+
+  it.each(["newest first", "oldest first"])("two cuts in it, undone one at a time, %s: the volume right at each step", async (order) => {
+    const c = withEffect();
+    const cutAt = (p: ResolvedProject, s: number) => {
+      const edits = buildFillerCutEdit(p, { op: "cut", comp: COMP, s0: asRef(c.lo + s), s1: asRef(c.lo + s + 0.4), refId: c.tau.audioSegment!.mediaRefId });
+      return { p: applyEdits(p, edits, { share: true }), rows: manualEntriesForEdits(p, edits, { op: "cut", comp: COMP }) };
+    };
+    const a = cutAt(c.p0, 1);
+    const b = cutAt(a.p, 2);
+    const [first, second] = order === "newest first" ? [b, a] : [a, b];
+    const log = [...a.rows, ...b.rows];
+    const steps = {
+      cli: (p: ResolvedProject, r: typeof log) => undoRows(p, r, { live: new Set(r.map((x) => x.id)), log }).project,
+      editor: (p: ResolvedProject, r: typeof log) => {
+        const plan = computeEditorRevert(p, r[0], log);
+        if (!plan.ok) throw new Error(plan.reason);
+        return applyEdits(p, plan.edits, { share: true });
+      },
+    };
+    for (const step of Object.values(steps)) {
+      const half = step(b.p, first.rows);
+      expect(findDuplicateEffectIds(half.doc)).toEqual([]);
+      const n = compTaus(half).length - compTaus(c.p0).length + 1;
+      expectCropped(c, compTaus(half).slice(c.index, c.index + n));
+      const whole = step(half, second.rows);
+      if (order === "newest first") expect(comps(whole)).toStrictEqual(comps(c.p0));
+      // out of order, the second row's clip is a piece of the first's: the audio is whole, in two
+      // clips that play through (any clip's, effects or not)
+      else expectCropped(c, compTaus(whole).slice(c.index, c.index + 2));
+    }
   });
 
   it("struck whole, undone and struck again", () => {
@@ -198,6 +264,7 @@ describe("a clip's effects stay on the piece that keeps its id", () => {
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const i = taus.findIndex((t, k) => t.audioSegment?.mediaRefId && taus[k + 1]?.audioSegment && !taus[k + 1].audioSegment!.mediaRefId && taus[k + 1].audioSegment!.duration > 0.3);
     expect(i).toBeGreaterThanOrEqual(0);
+    const FX = fx(taus[i].audioSegment!);
     taus[i].audioSegment!.effects = [FX];
     const p0 = resolveProject(doc);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
@@ -210,14 +277,14 @@ describe("a clip's effects stay on the piece that keeps its id", () => {
 
   // where the silence goes in the clip, and what the clip becomes ("" = the silence)
   it.each([
-    { name: "inside it", at: (d: number) => d / 2, becomes: ["fx", "", "none"] },
+    { name: "inside it", at: (d: number) => d / 2, becomes: ["fx", "", "fx"] },
     { name: "at its start", at: () => 0, becomes: ["", "fx"] },
     { name: "a hair before its end", at: (d: number) => d - 0.01, becomes: ["fx", ""] },
   ])("a silence inserted on a track, $name", ({ at, becomes }) => {
     const doc = structuredClone(storedBreaks().p0.doc);
     const taus = doc.sequenceScenes![0].timeline.superTau.taus;
     const i = taus.findIndex((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 2);
-    taus[i].audioSegment!.effects = [FX];
+    taus[i].audioSegment!.effects = [fx(taus[i].audioSegment!)];
     const p0 = resolveProject(doc);
     const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
     const atSeq = asSeq(tauCompStarts(track.scene.timeline.superTau.taus)[i] + at(taus[i].audioSegment!.duration));

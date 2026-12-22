@@ -9,7 +9,7 @@
 // no node:* import (the FST client imports it through the edit builders). See A0.
 import { asRef, plus } from "../clock-types.js";
 import { produce, setAutoFreeze, current, isDraft } from "immer";
-import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, TauAnchor, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord } from "../types.js";
+import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, TauAnchor, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord, Effect } from "../types.js";
 import { isMarkerComponent } from "../types.js";
 import { rawStandIns, trackWordsToRaw, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
 import { compClipWords } from "../comp-words.js";
@@ -416,7 +416,7 @@ function applyReplaceTau(
       speed: spec.speed,
       gain: spec.gain,
       suppressAutoMerge: spec.suppressAutoMerge,
-      effects: spec.effects,
+      effects: spec.effects ?? kept[i].effects,
     });
 
     if (spec.isBlocked) tau.isBlocked = true;
@@ -473,6 +473,8 @@ function applyReplaceTau(
     return tau;
   });
 
+  giveRepeatedEffectsNewIds(doc, originalTau, newTaus);
+
   // Splice new taus into position. Marker/card re-anchoring is handled once for
   // the whole batch in applyEditList (save before, reanchor after) — doing it
   // here per-splice re-saved from shrinking timelines and ratcheted late anchors
@@ -509,6 +511,39 @@ function applyReplaceTau(
     return resolve(doc);
   }
   return project;
+}
+
+/**
+ * No two effects may share an id (lib/effects.ts). The pieces of a clip come with the clip's
+ * effects, ids and all: the first to have an id keeps it, and an effect whose id an earlier piece
+ * or any other clip of the document has gets a new one, seeded so that every apply of the same
+ * edit mints the same.
+ */
+function giveRepeatedEffectsNewIds(doc: DescriptDocument, original: Tau, newTaus: Tau[]): void {
+  if (!newTaus.some((t) => t.audioSegment?.effects?.length)) return;
+  const own = new Set<unknown>();
+  eachEffect(original, "", (e) => own.add(e));
+  const taken = new Set<string>();
+  const { compositions, transcripts, sequenceScenes, pinScenes } = doc;
+  eachEffect({ compositions, transcripts, sequenceScenes, pinScenes }, "", (e) => {
+    if (e.id && !own.has(e)) taken.add(e.id);
+  });
+  for (const tau of newTaus) {
+    const a = tau.audioSegment;
+    if (!a?.effects?.length) continue;
+    // copies: a piece's effects may be the very objects the clip (or the edit) holds, and through
+    // JSON, as the fades are: a shared apply hands out proxies, which structuredClone refuses
+    a.effects = (JSON.parse(JSON.stringify(a.effects)) as Effect[]).map((e) => {
+      if (e.id && taken.has(e.id)) {
+        const seed = `${tau.id}|effect|${e.id}`;
+        let id = deterministicId(seed);
+        for (let salt = 1; taken.has(id); salt++) id = deterministicId(`${seed}|salt${salt}`);
+        e.id = id;
+      }
+      if (e.id) taken.add(e.id);
+      return e;
+    });
+  }
 }
 
 // ─── moveTaus ───────────────────────────────────────────────────────────────

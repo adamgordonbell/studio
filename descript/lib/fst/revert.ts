@@ -18,7 +18,7 @@
 
 import { wordKeys } from "../word-key.js";
 import { asRef, later } from "../clock-types.js";
-import type { AlignmentWord, ResolvedProject, Tau, Effect } from "../types.js";
+import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
 import { wordsInSpan } from "../word-slice.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
@@ -33,7 +33,8 @@ import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.j
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
 import { holdsSpan, type Seg } from "../coordinate-clock.js";
 import { spacerSpec } from "../spacer.js";
-import { pieceOf, withClipEffects } from "../clip-piece.js";
+import { pieceOf } from "../clip-piece.js";
+import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
 import { sequencesWithTrack } from "../track-sequences.js";
 import type { TrackName } from "../id-types.js";
 
@@ -180,7 +181,7 @@ interface FlagFlip {
   /** what `isBlocked` must become */
   blocked: boolean;
   /** the tau's own audio params, for the bare-flip edit pass 3 may have to mint */
-  seg: { mediaRefId: string; offset: number; duration: number; speed?: number; gain?: number; effects?: Effect[] };
+  seg: { mediaRefId: string; offset: number; duration: number; speed?: number; gain?: number };
   text: string;
 }
 
@@ -246,7 +247,7 @@ function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip
           span: [asRef(Math.max(c.lo, b0)), asRef(Math.min(c.hi, b1))],
           tauSpan: [c.lo, asRef(c.hi)],
           blocked: wantBlocked,
-          seg: { mediaRefId: lane.refId, offset: c.lo, duration: c.a.duration, speed: c.a.speed, gain: c.a.gain, effects: c.a.effects },
+          seg: { mediaRefId: lane.refId, offset: c.lo, duration: c.a.duration, speed: c.a.speed, gain: c.a.gain },
           text: c.tau.text?.string ?? "",
         });
       }
@@ -261,7 +262,7 @@ function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip
  * A request whose tau another lane is already replacing is FOLDED into that edit — the flag
  * rides on whichever new specs land inside its span — so the tau still gets exactly one
  * `replaceTau`. A request nobody else touched mints its own: same ref, offset, duration,
- * speed, gain and effects, same text, one bit different. Geometry-preserving and id-preserving
+ * speed and gain, same text, one bit different. Geometry-preserving and id-preserving
  * (replaceTau's first piece reuses the original id), which is what lets it sit in the same
  * batch as anything else.
  *
@@ -321,7 +322,6 @@ function stampFlagFlips(edits: Edit[], plan: FlagFlip[]): { edits: Edit[] } | { 
             ...(f.seg.gain != null ? { gain: f.seg.gain } : {}),
             text: f.text,
             suppressAutoMerge: true,
-            ...(f.seg.effects?.length ? { effects: f.seg.effects } : {}),
             ...(f.blocked ? { isBlocked: true } : {}),
           },
         ],
@@ -498,14 +498,22 @@ function revertCutLane(
     // the words it gained from the sequence. Rendering the whole piece from the sequence gave the
     // host's last word the SEQUENCE's separator ("I know. " where the clip said "I know.\n"),
     // and the join after the undo kept it. A piece wholly new (an island) is rendered.
+    //
+    // Material coming back has the volume curve the clip had there, not what the cut left of it on
+    // the piece beside it, unless that piece's was changed since.
+    const was = lane.clip?.audioSegment;
+    const curve = was?.effects?.length && hasEffectsOf(was, host.a) ? was : undefined;
     const newTaus = merged.map(([p0, p1]) => {
       const isHostSpan = Math.abs(p0 - host.lo) < EPS && Math.abs(p1 - host.hi) < EPS;
       const holdsHost = p0 < host.hi - EPS && p1 > host.lo + EPS;
       // Kept apart, a piece is the host or a band, each with its own flag; merged, the two
       // flags are the same one.
-      return spec(host.a, p0, p1 - p0, isHostSpan ? blockedHost : blockedBands, !holdsHost);
+      return {
+        ...spec(host.a, p0, p1 - p0, isHostSpan ? blockedHost : blockedBands, !holdsHost),
+        ...(curve && !isHostSpan ? { effects: withIdsOf(effectsOfPiece(curve, p0, p1 - p0), host.a.effects) } : {}),
+      };
     });
-    edits.push({ type: "replaceTau", tauId: host.tau.id, newTaus: withClipEffects(host.a, newTaus) });
+    edits.push({ type: "replaceTau", tauId: host.tau.id, newTaus });
   }
   return { edits };
 }
@@ -767,6 +775,7 @@ function revertSilenceLane(
     return { gain: 1, speed: 1 };
   };
 
+  const was = lane.clip?.audioSegment;
   const edits: Edit[] = [];
   for (const { sp, bands } of bySpacer.values()) {
     const [sL, sR] = sp.src!;
@@ -787,6 +796,7 @@ function revertSilenceLane(
       duration: dur,
       ...like,
       suppressAutoMerge: true,
+      ...(was?.effects?.length ? { effects: effectsOfPiece(was, off, dur) } : {}), // the volume it had there
       text: textFor(off, off + dur, off + dur >= sR - EPS && !flushAfter),
     });
     // Walk the spacer's source range emitting kept-silent/restored pieces. A sliver of

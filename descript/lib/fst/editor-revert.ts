@@ -31,6 +31,7 @@ import { applyEdits } from "../store/apply-edits.js";
 import { computeRevert } from "./revert.js";
 import { attributableLanes, liveActions, type ActionEntry } from "./resolved.js";
 import { rejoinCompEdits, rejoinEdits, restoredCompBands, type HostClip, type RestoredBands } from "./rejoin.js";
+import type { RecordedClip } from "./action-log.js";
 
 export type EditorRevertPlan =
   | {
@@ -61,8 +62,8 @@ export function pinnedTauIds(log: ActionEntry[], except?: ActionEntry): Set<stri
 }
 
 /** Every track clip the log has recorded a silence being cut out of, by ref. */
-export function recordedHosts(log: ActionEntry[]): { refId: string; host: HostClip }[] {
-  return log.flatMap((e) => (e.applied ?? []).flatMap((l) => (l.kind === "silence" && l.track && l.host ? [{ refId: l.refId, host: l.host }] : [])));
+export function recordedHosts(log: ActionEntry[]): { refId: string; host: HostClip; clip?: RecordedClip }[] {
+  return log.flatMap((e) => (e.applied ?? []).flatMap((l) => (l.kind === "silence" && l.track && l.host ? [{ refId: l.refId, host: l.host, clip: l.clip }] : [])));
 }
 
 /**

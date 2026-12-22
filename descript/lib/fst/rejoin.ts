@@ -17,10 +17,11 @@
 
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
 import { wordsInSpan } from "../word-slice.js";
-import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
-import type { Edit } from "../store/types.js";
+import type { AlignmentWord, Effect, ResolvedProject, Tau } from "../types.js";
+import type { Edit, TauSpec } from "../store/types.js";
 import { recordClip, type AppliedLane, type Band, type RecordedClip } from "./action-log.js";
 import { laneComp } from "./lane-home.js";
+import { effectsOfPiece, hasEffectsOf, withIdsOf } from "../clip-effects.js";
 
 /** A clip as it stood before a silence split it: `AppliedLane.host`. */
 export interface HostClip {
@@ -42,8 +43,8 @@ export interface RestoredBands {
 export interface RejoinOptions {
   /** More clips this ref is known to have been, from other rows of the log. Only used to
    *  pick how far a join reaches and to give a join that recreates one of them its exact
-   *  duration back; they never join anything on their own. */
-  hosts?: { refId: string; host: HostClip }[];
+   *  duration (and, from its record, its fields) back; they never join anything on their own. */
+  hosts?: { refId: string; host: HostClip; clip?: RecordedClip }[];
   /** Tau ids another live row of the log addresses by id. A join removes every piece but the
    *  first, so a run holding one of these is left split: the undo is still right, the row
    *  that names the piece stays revertible. */
@@ -60,6 +61,31 @@ const spanOf = (t: Tau): [number, number] | null => {
   return a?.offset != null && a.duration != null ? [a.offset, a.offset + a.duration] : null;
 };
 
+type Audio = Tau["audioSegment"] & object;
+
+/** Do pieces carry what a cut leaves of the recorded clip's effects? None at all will do: cuts
+ *  made before pieces kept them left none. */
+const fromClip = (was: Audio, pieces: Tau[]): boolean =>
+  pieces.every((p) => {
+    const a = p.audioSegment!;
+    return !a.effects?.length || (a.offset >= was.offset - EDGE && a.offset + a.duration <= was.offset + was.duration + EDGE && hasEffectsOf(was, a));
+  });
+
+/** Is a joined clip the one another row recorded, but for the fields a join cannot tell (their
+ *  order, flags no pair of pieces has to agree on)? Unlike the undone row's own record, such a
+ *  record may be older than an edit to the clip. */
+function isRecorded(rec: RecordedClip, joined: TauSpec, head: Tau, effects: Effect[]): boolean {
+  const a = rec.audioSegment!;
+  const alike = (x: unknown, y: unknown) => JSON.stringify(x ?? {}) === JSON.stringify(y ?? {});
+  return (
+    (a.gain ?? 1) === (joined.gain ?? 1) && (a.speed ?? 1) === (joined.speed ?? 1) &&
+    Boolean(rec.isBlocked) === Boolean(head.isBlocked) && Boolean(rec.ignoreAlignment) === Boolean(head.ignoreAlignment) &&
+    a.channels === head.audioSegment!.channels && rec.defaultSpeaker?.speakerId === head.defaultSpeaker?.speakerId &&
+    alike(a.audioFades, joined.audioFades) && alike(a.videoFades, joined.videoFades) &&
+    (a.effects ?? []).length === effects.length
+  );
+}
+
 /**
  * The edits that join, on each track, the flush pieces holding a restored band.
  *
@@ -67,6 +93,10 @@ const spanOf = (t: Tau): [number, number] | null => {
  * edges no piece of the run straddles; the pieces inside it are joined, the rest of the run is
  * left as it was (a flush split the silence did not make is not the undo's to remove). With
  * no recorded clip that fits (rows recorded before `host`), the whole flush run, as before.
+ *
+ * Clips carrying effects are joined only when a recorded clip accounts for them: each piece has
+ * what a cut leaves of that clip's, and the joined clip gets the recorded ones back, cropped to
+ * its span. Effects no record explains were changed since, and their clip is left as it is.
  *
  * Track clips are what the sequence's alignment points at: the caller owes a
  * `rebuildSequenceAlignment` after these edits.
@@ -86,7 +116,13 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
       ...mine.flatMap((r) => (r.host ? [r.host] : [])),
       ...(opts.hosts ?? []).filter((h) => h.refId === ref).map((h) => h.host),
     ];
-    for (const run of contiguousRuns(taus, anchored).runs) {
+    const records = [...mine, ...(opts.hosts ?? []).filter((h) => h.refId === ref)].flatMap((r) => (r.clip?.audioSegment?.mediaRefId === ref ? [r.clip] : []));
+    const plain = taus.map((t) =>
+      t.audioSegment?.mediaRefId === ref && t.audioSegment.effects?.length && records.some((c) => fromClip(c.audioSegment!, [t]))
+        ? { ...t, audioSegment: { ...t.audioSegment, effects: [] } }
+        : t,
+    );
+    for (const run of contiguousRuns(plain, anchored).runs) {
       const pieces = run.tauIds.map((id) => byId.get(id)!);
       const hit = bands.filter(([b0, b1]) =>
         pieces.some((p) => {
@@ -121,8 +157,17 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
       }
       if (chosen.length < 2) continue;
       if (opts.pinned && chosen.some((p) => opts.pinned!.has(p.id))) continue;
+      // the one recorded clip whose effects all the pieces have
+      const [first, last] = [spanOf(chosen[0])!, spanOf(chosen[chosen.length - 1])!];
+      const carrying = chosen.find((p) => p.audioSegment!.effects?.length);
+      const source = carrying && records.find((c) => {
+        const a = c.audioSegment!;
+        return a.effects?.length && a.offset <= first[0] + EDGE && a.offset + a.duration >= last[1] - EDGE && fromClip(a, chosen);
+      });
+      if (carrying && !source) continue;
       const text = joinedText(chosen, project.mediaRefById.get(ref)?.voiceover?.metadata?.alignment ?? []);
-      for (const e of buildMergeContiguousEdits(chosen, anchored)) {
+      const bare = chosen.map((p) => plain[taus.indexOf(p)]);
+      for (const e of buildMergeContiguousEdits(bare, anchored)) {
         if (e.type === "replaceTau" && e.newTaus?.length === 1) {
           const n = e.newTaus[0];
           n.text = text;
@@ -134,7 +179,13 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
           if (was) n.duration = was.duration;
           // …and, when it is the clip the row recorded whole, every field it had
           const rec = was && mine.find((r) => r.host === was && r.clip && r.clip.audioSegment?.mediaRefId === ref)?.clip;
+          if (source) n.effects = withIdsOf(effectsOfPiece(source.audioSegment!, n.offset!, n.duration!), (chosen[0].audioSegment!.effects?.length ? chosen[0] : carrying).audioSegment!.effects);
           if (rec) n.clip = rec;
+          else if (was) {
+            // the last of several silences in one clip, undone out of order: another row recorded it whole
+            const whole = (opts.hosts ?? []).filter((h) => h.refId === ref && h.host.offset === was.offset && h.host.duration === was.duration && h.clip?.audioSegment?.mediaRefId === ref).at(-1)?.clip;
+            if (whole && isRecorded(whole, n, chosen[0], n.effects ?? []) && (!source || fromClip(whole.audioSegment!, chosen))) n.clip = whole;
+          }
         }
         edits.push(e);
       }
@@ -240,17 +291,16 @@ export function rejoinCompEdits(project: ResolvedProject, restored: RestoredComp
     if (pieces.some((p) => claimed.has(p.id))) continue;
     if (opts.pinned && pieces.slice(1).some((p) => opts.pinned!.has(p.id))) continue;
     // Each piece must still be what the cut (and the undo) left of the clip: its mute flag,
-    // gain and speed (the pieces carry those), and its effects the clip's or none (only the
-    // first piece keeps them). Anything else was changed by a later edit, which the join must not undo.
+    // gain and speed (the pieces carry those), and its effects what a cut leaves of the clip's.
+    // Anything else was changed by a later edit, which the join must not undo.
     const c = r.clip;
-    const fx = JSON.stringify(c.audioSegment?.effects ?? []);
     if (
+      !fromClip(c.audioSegment!, pieces) ||
       pieces.some(
         (p) =>
           Boolean(p.isBlocked) !== Boolean(c.isBlocked) ||
           (p.audioSegment?.gain ?? 1) !== (c.audioSegment?.gain ?? 1) ||
-          (p.audioSegment?.speed ?? 1) !== (c.audioSegment?.speed ?? 1) ||
-          ((p.audioSegment?.effects?.length ?? 0) > 0 && JSON.stringify(p.audioSegment?.effects) !== fx),
+          (p.audioSegment?.speed ?? 1) !== (c.audioSegment?.speed ?? 1),
       )
     )
       continue;

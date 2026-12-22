@@ -208,7 +208,7 @@ export const tauTextDriftRule = defineRule({
       edits.push({
         type: "replaceTau",
         tauId: tau.id,
-        newTaus: [{ mediaRefId: seg.mediaRefId, offset: seg.offset, duration: seg.duration, gain: seg.gain, speed: seg.speed, suppressAutoMerge: seg.suppressAutoMerge, effects: seg.effects, text }],
+        newTaus: [{ mediaRefId: seg.mediaRefId, offset: seg.offset, duration: seg.duration, gain: seg.gain, speed: seg.speed, suppressAutoMerge: seg.suppressAutoMerge, text }],
       });
       touched.add(track);
     }

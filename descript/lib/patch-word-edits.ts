@@ -245,7 +245,6 @@ export function planPatchWord(project: ResolvedProject, spec: PatchWordSpec): Pa
   if (clipEnd - s1 < EDGE_SNAP) s1 = clipEnd;
   if (!(s1 - s0 >= EDGE_SNAP)) throw new Error(`"${word.bare}" spans only ${(s1 - s0).toFixed(3)} s inside clip #${index} — too short to mute`);
 
-  if ((a.effects ?? []).length > 0) warnings.push(`clip #${index} carries ${a.effects!.length} effect(s); the split pieces do not (effect ids can't be shared)`);
   const piece = (o: number, d: number, muted = false): TauSpec => ({
     mediaRefId: a.mediaRefId,
     offset: o,

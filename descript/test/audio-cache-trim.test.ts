@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { trimAudioCache, noteCacheUse, resetCacheUseThrottle } from "../lib/audio-cache-dir";
+import { audioCacheStats, trimAudioCache, noteCacheUse, resetCacheUseThrottle } from "../lib/audio-cache-dir";
 
 // The GC is the only thing standing between a cache of multi-hundred-MB decodes
 // and a full disk, and every rule in it is destructive — so each rule gets a test, plus the
@@ -89,7 +89,7 @@ describe("trimAudioCache", () => {
     expect(fs.existsSync(kept)).toBe(true);
   });
 
-  it("leaves subdirectories alone (only the top level is scanned)", () => {
+  it("leaves a file in a subdirectory alone while it is in use", () => {
     fs.mkdirSync(path.join(dir, "manifests"));
     fs.writeFileSync(path.join(dir, "manifests", "p1.json"), "{}");
     const res = trimAudioCache({ dir, ttlDays: 1, capBytes: 1 });
@@ -160,5 +160,25 @@ describe("last-used stamping", () => {
 
   it("ignores paths that no longer exist", () => {
     expect(() => noteCacheUse(path.join(dir, "evicted-mid-session.f32"))).not.toThrow();
+  });
+});
+
+describe("audioCacheStats (the table `prune-audio` prints)", () => {
+  it("counts what the trim counts: the mts/ fragments, and a crashed fragment as a crashed write", () => {
+    fs.mkdirSync(path.join(dir, "mts", "asset-a", "src-aac"), { recursive: true });
+    write("mts/asset-a/src-aac/0.mp4", 300, 3);
+    write("mts/asset-a/src-aac/1.mp4.partial", 50, 1);
+    write("a.audio", 100, 2);
+    const stats = audioCacheStats(dir)!;
+    expect(stats.bytes).toBe(trimAudioCache({ dir, dryRun: true }).bytesBefore);
+    expect(stats.classes.map(({ name, files, bytes }) => ({ name, files, bytes }))).toEqual([
+      { name: "proxy fragments (mts/)", files: 1, bytes: 300 },
+      { name: "audio downloads", files: 1, bytes: 100 },
+      { name: "tmp (crashed writes)", files: 1, bytes: 50 },
+    ]);
+  });
+
+  it("is null for a cache that does not exist", () => {
+    expect(audioCacheStats(path.join(dir, "nope"))).toBeNull();
   });
 });

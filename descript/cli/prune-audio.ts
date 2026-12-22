@@ -2,10 +2,11 @@
 /**
  * prune-audio.ts — Inspect and garbage-collect the audio cache.
  *
- * One cache, `~/.cache/studio/descript/audio` (STUDIO_AUDIO_CACHE), holding three classes:
+ * One cache, `~/.cache/studio/descript/audio` (STUDIO_AUDIO_CACHE), holding:
  *   - `<guid>.audio` / `.original.audio`  downloaded source audio (the big ones; re-download)
  *   - `peaks-*.16000.f32`                 decoded 16 kHz mono PCM (one ffmpeg run to rebuild)
  *   - `*.rms`                             RMS energy caches (recompute)
+ *   - `mts/<asset>/<source>/<i>.mp4`      proxy fragments (re-download)
  *
  * Every entry is re-derivable, so eviction is cheap. The policy itself lives in
  * lib/audio-cache-dir.ts and runs automatically (after big writes, and at fst-serve boot):
@@ -23,57 +24,26 @@
  * Untouched-ness is atime (verified live on APFS), with mtime as a floor for noatime mounts.
  */
 
-import fs from "node:fs";
 import path from "node:path";
-import { AUDIO_CACHE_DIR, trimAudioCache, type TrimVictim } from "../lib/audio-cache-dir.js";
+import { AUDIO_CACHE_DIR, audioCacheStats, trimAudioCache, type TrimVictim } from "../lib/audio-cache-dir.js";
 
 const gb = (bytes: number) => (bytes / 1e9).toFixed(2) + " GB";
 const mb = (bytes: number) => (bytes / 1e6).toFixed(1) + " MB";
 
-/** Which of the three classes a file belongs to, for the stats table. */
-function classOf(name: string): string {
-  if (name.startsWith("tmp-") || name.includes(".tmp-") || name.endsWith(".tmp")) return "tmp (crashed writes)";
-  if (name.endsWith(".f32")) return "decoded PCM (.f32)";
-  if (name.endsWith(".rms")) return "energy (.rms)";
-  if (name.endsWith(".video")) return "video downloads";
-  if (name.endsWith(".audio")) return "audio downloads";
-  return "other";
-}
-
 function stats(): void {
-  let names: string[];
-  try {
-    names = fs.readdirSync(AUDIO_CACHE_DIR);
-  } catch {
+  const st = audioCacheStats();
+  if (st === null) {
     console.log(`Audio cache ${AUDIO_CACHE_DIR} does not exist yet — nothing to prune.`);
     return;
   }
-  const now = Date.now();
-  const byClass = new Map<string, { n: number; bytes: number; maxIdleDays: number }>();
-  let total = 0;
-  for (const name of names) {
-    try {
-      const st = fs.statSync(path.join(AUDIO_CACHE_DIR, name));
-      if (!st.isFile()) continue;
-      const k = classOf(name);
-      const cur = byClass.get(k) ?? { n: 0, bytes: 0, maxIdleDays: 0 };
-      cur.n++;
-      cur.bytes += st.size;
-      cur.maxIdleDays = Math.max(cur.maxIdleDays, (now - Math.max(st.atimeMs, st.mtimeMs)) / 86_400_000);
-      byClass.set(k, cur);
-      total += st.size;
-    } catch {
-      /* skip */
-    }
-  }
   console.log(`Audio cache: ${AUDIO_CACHE_DIR}\n`);
-  for (const [k, v] of [...byClass].sort((a, b) => b[1].bytes - a[1].bytes)) {
+  for (const v of st.classes) {
     console.log(
-      `  ${k.padEnd(22)} ${gb(v.bytes).padStart(9)}  ${String(v.n).padStart(4)} files  ` +
+      `  ${v.name.padEnd(22)} ${gb(v.bytes).padStart(9)}  ${String(v.files).padStart(4)} files  ` +
         `coldest ${v.maxIdleDays.toFixed(0)}d`,
     );
   }
-  console.log(`  ${"TOTAL".padEnd(22)} ${gb(total).padStart(9)}\n`);
+  console.log(`  ${"TOTAL".padEnd(22)} ${gb(st.bytes).padStart(9)}\n`);
 }
 
 function showVictims(victims: TrimVictim[]): void {

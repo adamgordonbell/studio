@@ -150,7 +150,7 @@ export interface TrimVictim {
 }
 
 export interface TrimResult {
-  /** Files considered (top-level, non-tmp entries included). */
+  /** Files considered: the whole tree, tmp files included. */
   scanned: number;
   bytesBefore: number;
   bytesAfter: number;
@@ -182,6 +182,75 @@ function isTmpName(name: string): boolean {
   return name.startsWith("tmp-") || name.includes(".tmp-") || name.endsWith(".tmp") || name.endsWith(".partial");
 }
 
+interface CacheEntry { file: string; size: number; lastUsedMs: number; mtimeMs: number; tmp: boolean }
+
+/** Every file of the cache, and the links whose file is gone; null when `dir` does not exist.
+ *  The whole tree: `mts/<asset>/<source>/<i>.mp4` (export-wav's AAC proxy fragments) lives in
+ *  subdirectories and is cache like everything else. Each file is its own entry. */
+function cacheEntries(dir: string): { entries: CacheEntry[]; dangling: string[] } | null {
+  const entries: CacheEntry[] = [];
+  const dangling: string[] = [];
+  const walk = (d: string): boolean => {
+    let names: string[];
+    try {
+      names = fs.readdirSync(d);
+    } catch {
+      return false;
+    }
+    for (const name of names) {
+      const file = path.join(d, name);
+      try {
+        const st = fs.lstatSync(file);
+        if (st.isDirectory()) walk(file);
+        // atime is the signal, but a noatime mount would freeze it at creation and make the TTL
+        // evict live files; mtime as a floor degrades that case to "age since written".
+        else if (st.isFile()) entries.push({ file, size: st.size, lastUsedMs: Math.max(st.atimeMs, st.mtimeMs), mtimeMs: st.mtimeMs, tmp: isTmpName(name) });
+        // A seeded slot (seedAudioSlot) is a link to a file outside the cache: it has no size
+        // to evict, so it is never an entry.
+        else if (st.isSymbolicLink() && !fs.existsSync(file)) dangling.push(file);
+      } catch {
+        /* vanished mid-scan — someone else's GC or a rename; fine */
+      }
+    }
+    return true;
+  };
+  return walk(dir) ? { entries, dangling } : null;
+}
+
+/** Which class an entry belongs to, for the stats table. */
+function classOf(e: CacheEntry, dir: string): string {
+  if (e.tmp) return "tmp (crashed writes)";
+  if (path.relative(dir, e.file).startsWith(`mts${path.sep}`)) return "proxy fragments (mts/)";
+  if (e.file.endsWith(".f32")) return "decoded PCM (.f32)";
+  if (e.file.endsWith(".rms")) return "energy (.rms)";
+  if (e.file.endsWith(".video")) return "video downloads";
+  if (e.file.endsWith(".audio")) return "audio downloads";
+  return "other";
+}
+
+export interface AudioCacheStats {
+  /** per class of file, the biggest first */
+  classes: { name: string; files: number; bytes: number; maxIdleDays: number }[];
+  bytes: number;
+}
+
+/** What the cache holds, by class: the same files `trimAudioCache` weighs. Null when it does not exist. */
+export function audioCacheStats(dir: string = AUDIO_CACHE_DIR): AudioCacheStats | null {
+  const found = cacheEntries(dir);
+  if (found === null) return null;
+  const now = Date.now();
+  const byClass = new Map<string, AudioCacheStats["classes"][number]>();
+  for (const e of found.entries) {
+    const name = classOf(e, dir);
+    const cur = byClass.get(name) ?? { name, files: 0, bytes: 0, maxIdleDays: 0 };
+    cur.files++;
+    cur.bytes += e.size;
+    cur.maxIdleDays = Math.max(cur.maxIdleDays, (now - e.lastUsedMs) / 86_400_000);
+    byClass.set(name, cur);
+  }
+  return { classes: [...byClass.values()].sort((a, b) => b.bytes - a.bytes), bytes: found.entries.reduce((s, e) => s + e.size, 0) };
+}
+
 /**
  * Evict from the audio cache: crashed tmp files, then idle entries, then LRU down to the cap.
  *
@@ -197,59 +266,27 @@ export function trimAudioCache(opts: TrimOptions = {}): TrimResult {
   const keep = new Set((opts.keep ?? []).map((p) => path.resolve(p)));
   const now = Date.now();
 
-  interface Entry { file: string; size: number; lastUsedMs: number; mtimeMs: number; tmp: boolean }
-  const entries: Entry[] = [];
-  // Walk the whole tree: `mts/<asset>/<source>/<i>.mp4` (export-wav's AAC proxy fragments) lives
-  // in subdirectories and is cache like everything else. Each file is its own entry.
-  const walk = (d: string): string[] | null => {
-    let names: string[];
-    try {
-      names = fs.readdirSync(d);
-    } catch {
-      return null;
-    }
-    const out: string[] = [];
-    for (const name of names) {
-      const file = path.join(d, name);
-      try {
-        const st = fs.lstatSync(file);
-        if (st.isDirectory()) out.push(...(walk(file) ?? []));
-        else if (st.isFile()) out.push(file);
-        // A seeded slot (seedAudioSlot) is a link to a file outside the cache: it has no size
-        // to evict, so it is never an entry. One whose file is gone is removed.
-        else if (st.isSymbolicLink() && !fs.existsSync(file) && !opts.dryRun) fs.unlinkSync(file);
-      } catch {
-        /* vanished mid-scan */
-      }
-    }
-    return out;
-  };
-  const files = walk(dir);
-  if (files === null) {
+  const found = cacheEntries(dir);
+  if (found === null) {
     return { scanned: 0, bytesBefore: 0, bytesAfter: 0, bytesFreed: 0, victims: [], capHeldByLiveSet: false };
   }
-  for (const file of files) {
-    try {
-      const st = fs.statSync(file);
-      // atime is the signal, but a noatime mount would freeze it at creation and make the TTL
-      // evict live files; mtime as a floor degrades that case to "age since written".
-      entries.push({
-        file,
-        size: st.size,
-        lastUsedMs: Math.max(st.atimeMs, st.mtimeMs),
-        mtimeMs: st.mtimeMs,
-        tmp: isTmpName(path.basename(file)),
-      });
-    } catch {
-      /* vanished mid-scan — someone else's GC or a rename; fine */
+  const { entries, dangling } = found;
+  // a seeded slot whose file is gone
+  if (!opts.dryRun) {
+    for (const link of dangling) {
+      try {
+        fs.unlinkSync(link);
+      } catch {
+        /* already gone */
+      }
     }
   }
 
   const bytesBefore = entries.reduce((s, e) => s + e.size, 0);
-  const idleDays = (e: Entry): number => (now - e.lastUsedMs) / 86_400_000;
+  const idleDays = (e: CacheEntry): number => (now - e.lastUsedMs) / 86_400_000;
   const victims: TrimVictim[] = [];
   const doomed = new Set<string>();
-  const condemn = (e: Entry, reason: TrimVictim["reason"]): void => {
+  const condemn = (e: CacheEntry, reason: TrimVictim["reason"]): void => {
     doomed.add(e.file);
     victims.push({ file: e.file, size: e.size, reason, idleDays: idleDays(e) });
   };

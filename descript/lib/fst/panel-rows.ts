@@ -59,6 +59,21 @@ export interface LintRowsInput extends PanelInput {
   questions: { set: MarkSet; answers: ReturnType<typeof readFeedback> }[] | null;
 }
 
+/** Whether a logged row's ↩ is offered, and why not: one answer for the Problems panel and History.
+ *  Two independent reasons, asked of two different things: the LOG (has this already been undone?)
+ *  and the DOCUMENT (is the material still in a state an inverse can address?). Without the log's,
+ *  a row an undo had already reversed still offered ↩ whenever computeRevert could see a way to
+ *  invert it — which for a restored cut it usually can, so the click applied a second, redundant
+ *  edit. Log first: it is cheaper, and its reason is the more useful one (redo, don't re-revert). */
+function revertVerdicts(log: ActionEntry[], revertPlan: PanelInput["revertPlan"]): (e: ActionEntry) => { ok: boolean; reason?: string } {
+  const reversed = reversedIds(log);
+  return (e) => {
+    if (e.id && reversed.has(e.id)) return { ok: false, reason: REVERSED_IN_LOG };
+    const plan = revertPlan(e);
+    return plan.ok ? { ok: true } : { ok: false, reason: plan.reason };
+  };
+}
+
 /** The Problems panel: every finding of this composition (or of the whole document), each at the
  *  composition time it plays at where it has one; the log's resolved findings; the questions. */
 export function lintRows({ project, comp, compName, issues, absorbTiles, ignores, log, revertPlan, questions }: LintRowsInput): LintResponse {
@@ -262,6 +277,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     // the append-only note in lib/fst/resolved.ts). The loop runs newest-first, so the
     // newest row wins — the same row "latest op/date wins" used to keep.
     const shown: FindingId[] = [];
+    const verdict = revertVerdicts(log, revertPlan);
     for (const e of [...log].reverse()) {
       if (!isResolvedEntry(e)) continue; // manual action rows are History's (slice 2), not the resolved chip's
       if (!e.id) continue; // pre-slice-0 entries: going-forward only (owner call, 2026-07-18)
@@ -305,10 +321,6 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
         ct0 = toComp(recorded[0]);
         ct1 = toComp(recorded[1]);
       }
-      // Revert guard verdict (slice 3): the SAME function the /edit/revert apply
-      // runs — the button greys on the returned reason, one code path (memoised
-      // per head; the apply recomputes).
-      const plan = revertPlan(e);
       rows.push({
         rule: e.rule,
         severity: "warn",
@@ -326,7 +338,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
         resolvedOp: e.op,
         resolvedAt: e.at,
         entryId: e.id,
-        revert: plan.ok ? { ok: true } : { ok: false, reason: plan.reason },
+        revert: verdict(e),
       });
     }
   }
@@ -441,14 +453,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
     return p == null ? null : (sm.forTrack(e.spread.first).toComp(p) ?? null);
   };
   const rows: HistoryRow[] = [];
-  // Two independent reasons a row cannot be reverted, asked of two different things:
-  // the LOG (has this already been undone?) and the DOCUMENT (is the material still in
-  // a state an inverse can address?). The log's answer used to be missing here, so a
-  // row a live undo had already reversed still offered ↩ whenever computeRevert could
-  // see a way to invert it — which for a restored cut it usually can, so the click
-  // applied a second, redundant compensating edit. Log first: it is cheaper, and its
-  // reason is the more useful one (redo, don't re-revert).
-  const reversed = reversedIds(log);
+  const verdict = revertVerdicts(log, revertPlan);
   for (const e of log) {
     // Going-forward only: entries recorded before slice 0 (no id) have no
     // applied data — every affordance on them is dead weight, so they don't
@@ -456,12 +461,7 @@ export function historyRows({ project, comp, compName, log, ignores, revertPlan 
     // their own comp; comp-less rows (track-level ops) belong to every comp.
     if (!e.id) continue;
     if (!listedInComp(e, compName)) continue;
-    let revert: { ok: boolean; reason?: string };
-    if (reversed.has(e.id)) revert = { ok: false, reason: REVERSED_IN_LOG };
-    else {
-      const plan = revertPlan(e);
-      revert = plan.ok ? { ok: true } : { ok: false, reason: plan.reason };
-    }
+    const revert = verdict(e);
     if (isResolvedEntry(e)) {
       let compTime = spreadJump(e); // a spread-resolved row jumps by its live spacer
       if (compTime == null) compTime = findingJump(e);

@@ -99,6 +99,8 @@ import {
   type ResolvedEntry,
   type ActionEntry,
   resolvedDir,
+  reversedIds,
+  REVERSED_IN_LOG,
 } from "../lib/fst/resolved.js";
 import {
   lanesForFinding,
@@ -2959,6 +2961,8 @@ async function main(): Promise<void> {
                     }
                     op = `revert:${entry.op}`; // before persist/lastWrite/record — they all read op
                     reversed = entry; // which row this reverses (ActionCommon.reverts)
+                    // a row the log says is undone: the document may still allow it, a second time
+                    if (entry.id && reversedIds(log).has(entry.id)) throw new Error(reversalRefusal("revert", entry, REVERSED_IN_LOG));
                     const plan = editorRevert(cur.project, entry, log);
                     if (!plan.ok) throw new Error(reversalRefusal("revert", entry, plan.reason));
                     applyBatchEdits(cur, plan.edits);

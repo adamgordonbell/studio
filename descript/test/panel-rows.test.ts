@@ -102,6 +102,15 @@ describe("the Problems panel's rows", () => {
     const r = lintRows(input({ issues: [crosstalk(1), silence] }));
     expect(r.issues.map((x) => [x.rule, "raw" in x])).toEqual([["tau-crosstalk", false], ["tau-silence", true]]);
   });
+
+  it("a cleared finding whose edit was undone is not offered for revert again, as in History", () => {
+    const row = cleared(crosstalk(1), "2026-01-01");
+    const undo = buildActionRow({ op: "revert:redact", at: "2026-01-02", comp: COMP }, null, { reverts: row.id, via: "undo" });
+    const log = [row, undo];
+    const inHistory = historyRows(input({ log })).find((r) => r.entryId === row.id)?.revert;
+    expect(inHistory?.ok).toBe(false);
+    expect(lintRows(input({ log })).issues.map((r) => r.revert)).toEqual([inHistory]);
+  });
 });
 
 describe("History's rows", () => {

@@ -93,6 +93,7 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   .ignoreact:disabled{opacity:.35;cursor:not-allowed}
   .whynot{color:var(--mut);font-size:10px;margin-left:6px}
   .tdtag.lowconf{margin-left:4px;border-color:#6e5a2a;background:#241d0e;color:#ffd24e}
+  .tdtag.spedtag{margin-left:6px;border-color:#2a4a6e;background:#0e1824;color:#7db8ff}
   .tdtag.rescconf{margin-left:4px;border-color:#2a4a6e;background:#0e1824;color:#7db8ff}
   #probscroll{flex:1 1 auto;overflow:auto;min-height:0}
   #probtable{width:100%;border-collapse:collapse;font-size:12px}

@@ -58,6 +58,7 @@ import { u } from "../mount.js";
 import type { SeqLabel } from "../../lib/labels.js";
 import type { PeakBin, BlendBin } from "../../lib/audio/buffer-math.js";
 import type { TrackRefId } from "../../lib/id-types.js";
+import { isSped, roomAround, spedInComp, spedInSource, SPED_WHY } from "../../lib/fst/sped-clips.js";
 
 /** the per-frame source-lane geometry updateSelBar reads (source-lane owns it; a getter is passed) */
 type LaneInfoLike = { NT: number; names: string[]; trackIds: TrackRefId[]; ref: string | null; cssH: number; rulerCss: number; silencePv?: { s0: number; s1: number }[] | null } | null;
@@ -638,6 +639,10 @@ export function createFold(deps: FoldDeps): FoldWidget {
         const lab = s.type==="collapsed-skip"?("⋯ "+fmtDur(s.duration!)+" ⋯"):s.type==="source-change"?(s.toName||"source change"):"↩ jump";
         ctx.fillText(lab, X+Wd/2, H/2); ctx.textAlign="left";
       }
+      if(EDIT&&isSped(s)){   // badge at the clip's visible left; the hover says why (SPED_WHY)
+        const x0=Math.max(X,0)+8, room=Math.min(X+Wd,W)-x0-8; ctx.font="600 15px sans-serif"; ctx.textAlign="left";
+        const t=["⏩ "+s.speed!.toFixed(2).replace(/\.?0+$/,"")+"× · not editable here","⏩"].find(t=>ctx.measureText(t).width+14<=room);
+        if(t){ ctx.fillStyle="#132030"; ctx.fillRect(x0,RB+6,ctx.measureText(t).width+14,24); ctx.fillStyle="#8fc7ff"; ctx.fillText(t,x0+7,RB+23); } }
       if(i===V.sel){ ctx.strokeStyle="#7c5cff"; ctx.lineWidth=3; ctx.strokeRect(X+1,RB,Math.max(4,Wd-2),H-RB-6); }
       // the PICKED clip (clicked, not just under the playhead): an orange bar across its top +
       // a corner ✕, the same circle-✕ the source lane's removed bands use. ⌫ does the same.
@@ -848,7 +853,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // locks onto one of the coincident edges by its first movement direction (winDragMove).
   function edgeCands(cx: number){ if(!EDIT||V.pxps<WORD_MIN_PXPS) return [];
     const out=[];
-    for(let i=0;i<V.segs.length;i++){ const s=V.segs[i]; if(s.type!=="kept")continue; const L=V.layout[i];
+    for(let i=0;i<V.segs.length;i++){ const s=V.segs[i]; if(s.type!=="kept"||isSped(s))continue; const L=V.layout[i];
       if(Math.abs(cx-L.x)<=HANDLE_PX) out.push({segIdx:i,edge:"start",d:Math.abs(cx-L.x)});
       if(Math.abs(cx-(L.x+L.w))<=HANDLE_PX) out.push({segIdx:i,edge:"end",d:Math.abs(cx-(L.x+L.w))}); }
     out.sort(function(a,b){ return a.d-b.d; }); return out; }
@@ -879,7 +884,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function seamHalf(i: number, edge: string){
     const x=segEdgeX(i,edge); const other=edge==="end"?"start":"end";
     for(let j=Math.max(0,i-2);j<=Math.min(V.segs.length-1,i+2);j++){
-      if(j===i) continue; const t=V.segs[j]; if(t.type!=="kept") continue;
+      if(j===i) continue; const t=V.segs[j]; if(t.type!=="kept"||isSped(t)) continue;
       if(Math.abs(segEdgeX(j,other)-x)<=HANDLE_PX) return edge==="end"?"top":"bottom";
     }
     return null;
@@ -1008,17 +1013,20 @@ export function createFold(deps: FoldDeps): FoldWidget {
       last=s.outEnd!; }
     return last!=null?last:0; }
   function clearSel(){ if(!SEL.foldSel&&!SEL.laneSel)return; SEL.foldSel=null; SEL.laneSel=null; updateSelBar(); draw(); drawSrc(); }
+  /** `t`, held on the near side of a sped clip a selection from `from` would run into. */
+  function heldAt(spans: [number, number][],from: number,t: number){ const r=roomAround(spans,from); return r?Math.max(r[0],Math.min(r[1],t)):from; }
   function selMove(e: MouseEvent){ if(!IX.selDrag)return;
     if(IX.selDrag.kind==="fold"){ const cx=clientContentX(e);
       if(!IX.selDrag.armed){ if(Math.abs(cx-IX.selDrag.startX)<4)return; IX.selDrag.armed=true; }
-      const t=xToCompC(cx);
+      const m=IX.selDrag.mode, t=heldAt(spedInComp(V.segs),m==="new"?IX.selDrag.anchor!:SEL.foldSel![m==="t0"?"t1":"t0"],xToCompC(cx));
       if(IX.selDrag.mode==="new") SEL.foldSel={t0:asComp(Math.min(IX.selDrag.anchor!,t)),t1:asComp(Math.max(IX.selDrag.anchor!,t))};
       else{ SEL.foldSel![IX.selDrag.mode as "t0" | "t1"]=asComp(t);
         if(SEL.foldSel!.t0>SEL.foldSel!.t1){ const v=SEL.foldSel!.t0; SEL.foldSel!.t0=SEL.foldSel!.t1; SEL.foldSel!.t1=v; IX.selDrag.mode=IX.selDrag.mode==="t0"?"t1":"t0"; } }
       SEL.laneSel=null; draw(); updateSelBar();
     }else{ const rect=A("#src").getBoundingClientRect();
       if(!IX.selDrag.armed){ if(Math.abs(e.clientX-IX.selDrag.startX)<4)return; IX.selDrag.armed=true; }
-      const t=Math.max(IX.srcW0,Math.min(IX.srcW1,IX.srcW0+(e.clientX-rect.left)/rect.width*(IX.srcW1-IX.srcW0)));
+      const m=IX.selDrag.mode, x=Math.max(IX.srcW0,Math.min(IX.srcW1,IX.srcW0+(e.clientX-rect.left)/rect.width*(IX.srcW1-IX.srcW0)));
+      const t=heldAt(spedInSource(V.segs,laneInfo()?.ref),m==="new"?IX.selDrag.anchor!:SEL.laneSel![m==="t0"?"s1":"s0"],x);
       if(IX.selDrag.mode==="new"){ const li=laneInfo(); const lane=IX.selDrag.lane!;   // freeze the speaker NOW — laneInfo() is current here, but drifts under a #fold reseat before Delete commits (see SelectionSlice.laneSel)
         SEL.laneSel={lane:lane,name:(li&&li.names&&li.names[lane])||("track "+lane),ref:(li&&li.ref)||null,trackRef:(li&&li.trackIds&&li.trackIds[lane])||null,s0:asSeq(Math.min(IX.selDrag.anchor!,t)),s1:asSeq(Math.max(IX.selDrag.anchor!,t))}; }
       else{ SEL.laneSel![IX.selDrag.mode==="t0"?"s0":"s1"]=asSeq(t);
@@ -1132,7 +1140,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // edge-drag overlay: handles on every kept clip edge + the live trim preview
   function drawEditOverlay(ctx: CanvasRenderingContext2D,W: number,H: number){ if(!EDIT||V.pxps<WORD_MIN_PXPS) return;
     const midY=(RB+H)/2;
-    for(let i=0;i<V.segs.length;i++){ const s=V.segs[i]; if(s.type!=="kept")continue;
+    for(let i=0;i<V.segs.length;i++){ const s=V.segs[i]; if(s.type!=="kept"||isSped(s))continue;
       for(const edge of ["start","end"]){ const X=(segEdgeX(i,edge)-V.scrollX)*DPR; if(X<-4||X>W+4)continue;
         const hot=IX.hoverEdge&&IX.hoverEdge.segIdx===i&&IX.hoverEdge.edge===edge;
         // coincident seam → the end handle owns the TOP half, the start handle the BOTTOM
@@ -1209,7 +1217,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
         unfocusSrc(); exec("aud.disarm"); PR.probSrcRange=null;
         if(pickDelGuard){ pickDelGuard=false; return; }   // the ✕ was clicked — not a seek
         V.pick=null;   // a click picks the clip under it, or (off every clip) nothing
-        for(let i=0;i<V.layout.length;i++){ const L=V.layout[i]; if(px>=L.x&&px<L.x+L.w){ V.sel=i; const s=V.segs[i]; if(EDIT&&s.type==="kept"&&s.tauId) V.pick=s.tauId; const c=xToComp(px); PB.headC=asComp(c); if(PB.playing) startAt(c); draw(); drawSrc(); updateSelBar(); break; } }
+        for(let i=0;i<V.layout.length;i++){ const L=V.layout[i]; if(px>=L.x&&px<L.x+L.w){ V.sel=i; const s=V.segs[i]; if(EDIT&&s.type==="kept"&&s.tauId&&!isSped(s)) V.pick=s.tauId; const c=xToComp(px); PB.headC=asComp(c); if(PB.playing) startAt(c); draw(); drawSrc(); updateSelBar(); break; } }
         if(V.pick===null) draw(); });
       A("#fold").addEventListener("dblclick",(e: MouseEvent)=>{ const rect=A("#fold").getBoundingClientRect(); const px=(e.clientX-rect.left)+V.scrollX;
         for(let i=0;i<V.layout.length;i++){ const L=V.layout[i]; if(px>=L.x&&px<L.x+L.w){ const s=V.segs[i]; if(s.sourceStart!==undefined&&s.sourceEnd!==undefined) audition(s.sourceStart,s.sourceEnd,s.sourceId); break; } } });
@@ -1246,6 +1254,10 @@ export function createFold(deps: FoldDeps): FoldWidget {
                        : {mode:"new",anchor:xToCompC(cx),startX:cx,armed:false};
         window.addEventListener("mousemove",gutterMove); window.addEventListener("mouseup",gutterUp); });
       if(EDIT){
+        // Over a sped clip (its badge is drawn in drawBody): why nothing on it can be grabbed.
+        A("#fold").addEventListener("mousemove",(e: MouseEvent)=>{ const cx=clientContentX(e);
+          const s=inGutterY(e)||inOverviewY(e)||inMarkerY(e)?undefined:V.segs.find((s,i)=>isSped(s)&&cx>=V.layout[i].x&&cx<V.layout[i].x+V.layout[i].w);
+          A("#fold").title=s?SPED_WHY:""; });
         // The overview and marker strips are navigation, not clips: their own handlers above own
         // them. Without this skip a click-drag in the overview armed a marquee (→ "remove N
         // clips") and this hover cleared the overview's pointer cursor.
@@ -1272,6 +1284,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
           // clip body: arm a marquee — becomes a selection after 4px of movement, else a plain
           // click (seek). Same zoom gate as the trim handles (the overlay that draws it is off below).
           if(V.pxps<WORD_MIN_PXPS) return;
+          if(!roomAround(spedInComp(V.segs),xToCompC(cx))){ clearSel(); return; }   // a sped clip — the click still seeks
           IX.selDrag={kind:"fold",mode:"new",anchor:xToCompC(cx),armed:false,startX:cx};
           window.addEventListener("mousemove",selMove); window.addEventListener("mouseup",selUp); });
       }

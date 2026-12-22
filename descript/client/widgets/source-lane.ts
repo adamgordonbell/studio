@@ -55,6 +55,7 @@ import { A } from "../dom.js";
 import type { SeqLabel } from "../../lib/labels.js";
 import type { TrackRefId } from "../../lib/id-types.js";
 import { previewTrackSilence } from "../../lib/fst/silence-preview.js";
+import { roomAround, spedInSource, SPED_WHY } from "../../lib/fst/sped-clips.js";
 import { laneGaps, dragIntoGap, LANE_GAP_MIN_S, type GapKind } from "../../lib/fst/lane-gaps.js";
 
 /** The per-frame source-lane geometry cache drawSrc stashes for the drag handlers. */
@@ -316,9 +317,10 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     // UNION this lane's OWN audio-tau span edges. The latter is what makes a per-track
     // redaction's NEW silenced edges immediately grabbable — they live in laneTaus, not in
     // the combined srcCuts (which a per-track silence doesn't change).
-    const laneCuts: number[][]=[];
+    // None inside a sped clip: nothing is edited there (lib/fst/sped-clips.ts).
+    const laneCuts: number[][]=[], sped=spedInSource(V.segs,ref);
     for(let i=0;i<NT;i++){ const seen: Record<string, number>={}, cs: number[]=[];
-      const add=(t: number|null|undefined)=>{ if(t==null||t<w0||t>w1)return; const k=t.toFixed(3); if(!seen[k]){seen[k]=1;cs.push(t);} };
+      const add=(t: number|null|undefined)=>{ if(t==null||t<w0||t>w1||!roomAround(sped,t))return; const k=t.toFixed(3); if(!seen[k]){seen[k]=1;cs.push(t);} };
       for(const t of srcCuts){ if(tauAt(i,t)) add(t); }
       for(const sp of (laneTaus[i]||[])){ add(sp[0]); add(sp[1]); }
       cs.sort((a,b)=>a-b); laneCuts.push(cs); }
@@ -688,14 +690,16 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     const t=IX.srcW0+xCss/width*(IX.srcW1-IX.srcW0), hsec=SRC_HANDLE_PX/width*(IX.srcW1-IX.srcW0);
     let best: ReturnType<typeof srcEdgeInfo>=null,bd=hsec;
     for(const cut of cuts){ const d=Math.abs(t-cut); if(d<=bd){ const info=srcEdgeInfo(lane,cut); if(info){ bd=d; best=info; } } }
+    if(best){ const r=roomAround(spedInSource(V.segs,ux.laneInfo.ref),best.cut); if(!r) return null;   // up to a sped clip, never into it
+      best.lo=Math.max(best.lo,r[0]); best.hi=Math.min(best.hi,r[1]); if(best.hi-best.lo<SRC_MIN) return null; }
     return best; }
   // the REMOVED band under (xCss,yCss) — the reveal + ✕-delete target. Null if the point
   // isn't inside one of this lane's silenced gaps.
   function srcBandHit(xCss: number,yCss: number,width: number){ if(!EDIT||!ux.laneInfo||IX.srcW1<=IX.srcW0) return null;
     const lane=srcLaneFromY(yCss); if(lane<0) return null;
-    const t=IX.srcW0+xCss/width*(IX.srcW1-IX.srcW0);
+    const t=IX.srcW0+xCss/width*(IX.srcW1-IX.srcW0), sped=spedInSource(V.segs,ux.laneInfo.ref);
     for(const {start:gl,end:gr} of gapsOn(ux.laneInfo.ref,lane,(ux.laneInfo.taus&&ux.laneInfo.taus[lane])||[])){
-      if(gr-gl<LANE_GAP_MIN_S) continue;
+      if(gr-gl<LANE_GAP_MIN_S||sped.some(([a,b])=>a<gr&&b>gl)) continue;   // its ✕ would bring audio back under a sped clip
       if(t>gl&&t<gr) return {lane:lane,gl:gl,gr:gr}; }
     return null; }
   // For a removed band [gl,gr] (seq clock) on `lane`, the underlying RAW file span [fL,fR] —
@@ -775,6 +779,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
           // pointer when over the ✕ (its rect was stashed on the last frame's hovered band)
           let overDel=false; if(band&&ux.delBtn&&ux.delBtn.lane===band.lane){ const dx=xCss-ux.delBtn.xCss, dy=yCss-ux.delBtn.yCss; overDel=dx*dx+dy*dy<=ux.delBtn.rCss*ux.delBtn.rCss; }
           A("#src").style.cursor=overDel?"pointer":h?"ew-resize":"";
+          A("#src").title=srcLaneFromY(yCss)>=0&&!roomAround(spedInSource(V.segs,ux.laneInfo?.ref),IX.srcW0+xCss/rect.width*(IX.srcW1-IX.srcW0))?SPED_WHY:"";
           const edgeCh=(!!h)!==(!!IX.hoverSrcEdge)||(h&&IX.hoverSrcEdge&&(h.lane!==IX.hoverSrcEdge.lane||Math.abs(h.cut-IX.hoverSrcEdge.cut)>1e-3));
           const bandCh=(!!band)!==(!!IX.hoverBand)||(band&&IX.hoverBand&&(band.lane!==IX.hoverBand.lane||Math.abs(band.gl-IX.hoverBand.gl)>1e-3||Math.abs(band.gr-IX.hoverBand.gr)>1e-3));
           if(edgeCh||bandCh){ IX.hoverSrcEdge=h; IX.hoverBand=band; drawSrc(); } });
@@ -803,7 +808,9 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
             window.addEventListener("mousemove",srcEdgeMove); window.addEventListener("mouseup",srcEdgeUp); e.preventDefault(); return; }
           // lane body: arm a marquee (selection after 4px; else the trailing click focuses/seeks)
           const lane=srcLaneFromY(yCss); if(lane<0||IX.srcW1<=IX.srcW0)return;
-          IX.selDrag={kind:"lane",mode:"new",lane:lane,anchor:IX.srcW0+xCss/rect.width*(IX.srcW1-IX.srcW0),armed:false,startX:e.clientX};
+          const at=IX.srcW0+xCss/rect.width*(IX.srcW1-IX.srcW0);
+          if(!roomAround(spedInSource(V.segs,ux.laneInfo?.ref),at)){ exec("sel.clear"); return; }   // a sped clip's stretch
+          IX.selDrag={kind:"lane",mode:"new",lane:lane,anchor:at,armed:false,startX:e.clientX};
           window.addEventListener("mousemove",selMove); window.addEventListener("mouseup",selUp); });
       }
       A("#src").addEventListener("dblclick",(e: MouseEvent)=>{ if(IX.srcW1<=IX.srcW0)return; const rect=A("#src").getBoundingClientRect();

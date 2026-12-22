@@ -24,9 +24,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { pictureHash } from "../lib/cache";
-import { writeJsonAtomic } from "../lib/atomic";
+import { createJsonAtomic, writeJsonAtomic } from "../lib/atomic";
 import { mergeRanges, missingRanges, padRanges, type Range } from "../lib/ranges";
 import { swiftHelper } from "../lib/swift-helper";
+import { releaseAnalysisLock, tryAnalysisLock, withAnalysisLock } from "./analysis-worker";
 import { matteChunk } from "./onepass";
 import { gpuGaveNoise, isNoise, MATTE_CHECK, matteFileRegions, visionCompute } from "./matte-check";
 import type { MatteIndex } from "../compositor/matte";
@@ -224,19 +225,39 @@ function openIndex(file: string, video: string, hash: string, q: MatteQuality): 
  * The index a composition names for the recording's person matte, without making any of it: an empty index is
  * written when there is none, so a preview can draw at once (the plain picture where nothing is made yet) and pick
  * the matte up as the background worker fills it in. The index's file.
+ *
+ * An index is changed only under the analysis lock, as ensureMatte's callers hold it: a worker adds its stretches to
+ * the index it read, and a write from outside would lose them. The worker holds the lock for about a minute and a
+ * compile never waits for it, so while it is busy an index that exists is left as it is (the paths are for a final
+ * render's finalMattes, whose compile has the lock), and a missing one is only created.
  */
 export function matteIndexFor(
   video: string,
   o: { store: string; hash: string; quality: MatteQuality; publicSrc?: string; publicReadFrom?: string },
 ): string {
   const file = matteIndexFile(o.store, o.quality);
-  const index = openIndex(file, video, o.hash, o.quality);
-  const before = JSON.stringify(index);
-  if (o.publicSrc) index.src = o.publicSrc;
-  if (o.publicReadFrom) index.readFrom = o.publicReadFrom;
-  if (!existsSync(file) || JSON.stringify(index) !== before) {
-    mkdirSync(o.store, { recursive: true });
-    writeJsonAtomic(file, index);
+  /** the index as it should be, or undefined when the file already is */
+  const wanted = (): MatteIndex | undefined => {
+    const index = openIndex(file, video, o.hash, o.quality);
+    const before = JSON.stringify(index);
+    if (o.publicSrc) index.src = o.publicSrc;
+    if (o.publicReadFrom) index.readFrom = o.publicReadFrom;
+    return !existsSync(file) || JSON.stringify(index) !== before ? index : undefined;
+  };
+  const first = wanted();
+  if (!first) return file;
+  mkdirSync(o.store, { recursive: true });
+  const lock = tryAnalysisLock();
+  if (!lock) {
+    createJsonAtomic(file, first);
+    return file;
+  }
+  try {
+    // read again: the worker may have written between the first look and the lock
+    const index = wanted();
+    if (index) writeJsonAtomic(file, index);
+  } finally {
+    if (lock === "taken") releaseAnalysisLock();
   }
   return file;
 }
@@ -245,7 +266,8 @@ export function matteIndexFor(
 export const matteRangesIn = (file: string): Range[] => readMatteIndex(file)?.ranges ?? [];
 
 /**
- * The recording's person matte, covering `rangesMs` (ms of the recording, padded), made or extended as needed.
+ * The recording's person matte, covering `rangesMs` (ms of the recording, padded), made or extended as needed. The
+ * caller holds the analysis lock: the chunk's name and the index are this process's alone while it works.
  * `readFrom` is the file the matte is measured on (the recording's proxy, when there is one: same timestamps).
  * Returns the index's file, or undefined when there was nothing to analyse.
  */
@@ -379,16 +401,18 @@ export function finalMattes(composition: Composition, publicDir: string, log?: (
     if (!existsSync(video)) continue;
     const readFrom = named.readFrom ? path.resolve(publicDir, named.readFrom) : undefined;
     try {
-      ensureMatte(video, {
-        store: path.dirname(abs),
-        rangesMs: named.ranges,
-        padMs: 0,
-        quality: q,
-        readFrom: readFrom && existsSync(readFrom) ? readFrom : undefined,
-        publicSrc: named.src,
-        publicReadFrom: named.readFrom,
-        log,
-      });
+      withAnalysisLock(() => {
+        ensureMatte(video, {
+          store: path.dirname(abs),
+          rangesMs: named.ranges,
+          padMs: 0,
+          quality: q,
+          readFrom: readFrom && existsSync(readFrom) ? readFrom : undefined,
+          publicSrc: named.src,
+          publicReadFrom: named.readFrom,
+          log,
+        });
+      }, log);
     } catch (err) {
       if (!(err instanceof MatteUnavailableError)) throw err;
       log?.(`Behind: ${named.video} keeps its .${named.quality ?? "?"} matte: ${err.message}`);

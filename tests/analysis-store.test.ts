@@ -3,11 +3,12 @@
 // Ranges made are reused; a re-cut makes only what no cut kept before; the person matte of the layout before the
 // store moves in rather than being made again; face positions are shared by every script that cuts the recording.
 // No media: the matte indexes are written by hand and the face detector is a stand-in.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { MatteIndex } from "../src/compositor/matte";
+import type { Composition } from "../src/types/composition";
 import { mergeRanges, missingRanges, padRanges, pieces, type Range } from "../src/lib/ranges";
 import { matteProgress, matteWants, migrateMattes, openStore, readManifest, withRanges } from "../src/store";
 import { parseKeeps } from "../src/compiler/keeps";
@@ -20,7 +21,15 @@ import {
   pendingOf,
   releaseAnalysisLock,
 } from "../src/tools/analysis-worker";
-import { JOIN_MS, matteAnalyser, matteIndexFile, PAD_MS } from "../src/tools/matte";
+import {
+  finalMattes,
+  JOIN_MS,
+  matteAnalyser,
+  matteIndexFile,
+  matteIndexFor,
+  PAD_MS,
+  readMatteIndex,
+} from "../src/tools/matte";
 import { keepFacesSidecar } from "../src/sidecars";
 
 // The fixtures are .balanced mattes: the level every platform makes when asked (the default is per platform).
@@ -404,6 +413,95 @@ describe("the analysis lock and the worker switch", () => {
     acquireAnalysisLock({ pollMs: 10 });
     expect(readFileSync(path.join(home, "analysis.lock", "pid"), "utf-8")).toBe(String(process.pid));
     releaseAnalysisLock();
+  });
+
+  /** Another process holds the lock (its parent stands in for the worker) while `fn` runs. */
+  const whileWorkerHolds = (fn: () => void) => {
+    const lock = path.join(home, "analysis.lock");
+    mkdirSync(lock);
+    writeFileSync(path.join(lock, "pid"), String(process.ppid));
+    try {
+      fn();
+    } finally {
+      rmSync(lock, { recursive: true });
+    }
+  };
+
+  it("a compile naming the matte keeps the stretch a worker adds meanwhile, and does not wait for it", () => {
+    const store = tmp("store");
+    writeIndex(store, [[0, 1000]]);
+    const o = { store, hash: "abc", quality: "balanced" as const };
+    const file = matteIndexFile(store, "balanced");
+    whileWorkerHolds(() => {
+      matteIndexFor("head.mp4", {
+        ...o,
+        // read once the index has been: the worker's piece lands between the compile's read and its write
+        get publicSrc() {
+          writeIndex(store, [
+            [0, 1000],
+            [5000, 6000],
+          ]);
+          return "media/head.mp4";
+        },
+      });
+    });
+    expect(readMatteIndex(file)?.ranges).toEqual([
+      [0, 1000],
+      [5000, 6000],
+    ]);
+    // the lock free, the paths go in beside the stretches
+    matteIndexFor("head.mp4", { ...o, publicSrc: "media/head.mp4" });
+    expect(readMatteIndex(file)).toMatchObject({
+      src: "media/head.mp4",
+      ranges: [
+        [0, 1000],
+        [5000, 6000],
+      ],
+    });
+    expect(existsSync(path.join(home, "analysis.lock"))).toBe(false);
+  });
+
+  it("a compile makes a missing matte index while a worker is busy, never over the worker's", () => {
+    const store = tmp("store");
+    const file = matteIndexFile(store, "balanced");
+    const o = { store, hash: "abc", quality: "balanced" as const };
+    whileWorkerHolds(() => {
+      matteIndexFor("head.mp4", { ...o, publicSrc: "media/head.mp4" });
+      expect(readMatteIndex(file)).toMatchObject({ src: "media/head.mp4", ranges: [] });
+      rmSync(file);
+      matteIndexFor("head.mp4", {
+        ...o,
+        get publicSrc() {
+          writeIndex(store, [[0, 1000]]);
+          return "media/head.mp4";
+        },
+      });
+    });
+    expect(readMatteIndex(file)?.ranges).toEqual([[0, 1000]]);
+    expect(readdirSync(store)).toEqual([path.basename(file)]);
+  });
+
+  it("a final render's matte is made under the lock", () => {
+    const dir = tmp("final");
+    const file = matteIndexFile(dir, "balanced");
+    writeIndex(dir, [[0, 1000]]);
+    writeFileSync(file, JSON.stringify({ ...readMatteIndex(file), src: "head.mp4" }));
+    writeFileSync(path.join(dir, "head.mp4"), "no video"); // so making it fails, after the lock is taken
+    const props = { mattes: { person: path.basename(file) } };
+    const layers = [{ name: "video", zIndex: 0, entries: [{ startMs: 0, endMs: 1000, component: "video", props }] }];
+    // a lock left by a dead process: whoever takes the lock clears it
+    mkdirSync(path.join(home, "analysis.lock"));
+    writeFileSync(path.join(home, "analysis.lock", "pid"), String(4_194_311));
+    vi.stubEnv("STUDIO_MATTE_FINAL", "accurate");
+    try {
+      expect(() => {
+        finalMattes({ layers } as unknown as Composition, dir);
+      }).toThrow();
+      expect(existsSync(path.join(home, "analysis.lock"))).toBe(false);
+    } finally {
+      vi.stubEnv("STUDIO_MATTE_FINAL", undefined);
+      rmSync(path.join(home, "analysis.lock"), { recursive: true, force: true });
+    }
   });
 
   it("starts no background worker under a test runner or STUDIO_ANALYSIS=off", () => {

@@ -127,10 +127,12 @@ describe("a picture made while another process makes it", () => {
 
 describe("a matte index written while another process writes it", () => {
   it("leaves the other process's temporary file alone", () => {
+    vi.stubEnv("STUDIO_ANALYSIS_HOME", folder()); // the analysis lock's
     const store = folder();
     const file = matteIndexFile(store, "balanced");
     writeFileSync(`${file}.tmp`, "half of the oth"); // the one name every process used
     matteIndexFor("head.mp4", { store, hash: "abc", quality: "balanced" });
+    vi.unstubAllEnvs();
     expect(readFileSync(`${file}.tmp`, "utf-8")).toBe("half of the oth");
     expect(readFileSync(file, "utf-8")).toMatch(/^\{.*\}\n$/);
     expect(readdirSync(store).sort()).toEqual([path.basename(file), `${path.basename(file)}.tmp`]);

@@ -1,7 +1,7 @@
 // Files written whole: to a temporary name beside the file, then renamed over it, so a reader sees the old file or
 // the new one and never half of one. The temporary name carries the process id, because a command and the background
 // analysis worker can write the same file at once.
-import { renameSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /** The name this process writes `file` under before it is whole. */
@@ -19,10 +19,25 @@ export function writeFileAtomic(file: string, content: string): void {
   }
 }
 
+const jsonLine = (v: unknown) => JSON.stringify(v) + "\n";
+
 /** Write a JSON file whole: one line, with its newline. */
 export const writeJsonAtomic = (file: string, v: unknown): void => {
-  writeFileAtomic(file, JSON.stringify(v) + "\n");
+  writeFileAtomic(file, jsonLine(v));
 };
+
+/** Write a JSON file whole only if there is none: one another process writes meanwhile is kept. */
+export function createJsonAtomic(file: string, v: unknown): void {
+  const tmp = tempName(file);
+  try {
+    writeFileSync(tmp, jsonLine(v));
+    linkSync(tmp, file); // unlike a rename, refuses when the file exists
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
 
 /**
  * A file another program writes (ffmpeg, a Vision helper, a script), whole: `make` has it write to the path it is

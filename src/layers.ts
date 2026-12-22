@@ -176,9 +176,11 @@ export function applyMattes(
       background = true;
       continue;
     }
+    const indexFile = () => matteIndexFor(abs, { store, hash, quality, publicSrc: src, publicReadFrom: readFrom });
+    let file: string;
     if (mode === "needed")
-      try {
-        withAnalysisLock(() => {
+      file = withAnalysisLock(() => {
+        try {
           ensureMatte(abs, {
             store,
             hash,
@@ -189,15 +191,18 @@ export function applyMattes(
             publicReadFrom: readFrom,
             log: o.log,
           });
-        }, o.log);
-      } catch (err) {
-        if (!(err instanceof MatteUnavailableError)) throw err;
-        o.log?.(
-          `Behind: ${path.basename(src)} has no person matte, so what is behind it is drawn in front: ${err.message}`,
-        );
-      }
-    else background = true;
-    const file = matteIndexFor(abs, { store, hash, quality, publicSrc: src, publicReadFrom: readFrom });
+        } catch (err) {
+          if (!(err instanceof MatteUnavailableError)) throw err;
+          o.log?.(
+            `Behind: ${path.basename(src)} has no person matte, so what is behind it is drawn in front: ${err.message}`,
+          );
+        }
+        return indexFile();
+      }, o.log);
+    else {
+      background = true;
+      file = indexFile();
+    }
     (bySrc[src] ??= {}).person = toPublicPath(o.projectDir, file);
   }
   if (background) startWorker(analysisDir, o.log);

@@ -7,9 +7,9 @@
  *   not     the words of a sequence, which a rebuild after the edit writes; anchors, which the
  *           batch re-places at its end (apply-edits.ts)
  */
-import type { ResolvedProject, Tau, DescriptDocument, Effect, Timeline } from "../../types.js";
+import type { ResolvedProject, Tau, DescriptDocument, Effect, TextAttribute, Timeline } from "../../types.js";
 import { invalidateAlignment, sequenceLabel } from "../../doc-helpers.js";
-import { keptByPieces } from "../../clip-piece.js";
+import { keptByPieces, type KeptFields } from "../../clip-piece.js";
 import { ALL_SCENES, documentScenes } from "../../doc-scenes.js";
 import { uniqueId } from "../../doc-ids.js";
 import { eachEffect } from "../../effects.js";
@@ -17,6 +17,7 @@ import { carveAttributes, carveSource, carveText } from "../carve.js";
 import { warnOfOtherWords } from "../clip-text.js";
 import { makeTau } from "../make.js";
 import type { Handler } from "../apply-context.js";
+import type { TauSpec } from "../types.js";
 
 export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
   const { doc, ids } = ctx;
@@ -48,7 +49,7 @@ export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
 
   // Build new taus from specs
   const newTaus: Tau[] = edit.newTaus.map((spec, i) => {
-    if (spec.offset === undefined || spec.duration === undefined) {
+    if (!hasSpan(spec)) {
       throw new Error("replaceTau: offset and duration are required");
     }
     const text = spec.text ?? carvedTexts[i];
@@ -56,44 +57,7 @@ export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
       warnOfOtherWords(spec.text, from.refWords, spec.offset, spec.duration);
     }
 
-    const tau = makeTau({
-      text,
-      mediaRefId: spec.mediaRefId,
-      offset: spec.offset,
-      duration: spec.duration,
-      speed: spec.speed,
-      gain: spec.gain,
-      suppressAutoMerge: spec.suppressAutoMerge,
-      effects: spec.effects ?? kept[i].effects,
-    });
-
-    tau.text.attributes = attributes[i];
-    if (spec.isBlocked) tau.isBlocked = true;
-    const keep = {
-      channels: spec.channels ?? kept[i].channels,
-      audioFades: spec.audioFades ?? kept[i].audioFades,
-      videoFades: spec.videoFades ?? kept[i].videoFades,
-    };
-    if (spec.ignoreAlignment ?? kept[i].ignoreAlignment) tau.ignoreAlignment = true;
-    if (keep.channels) tau.audioSegment!.channels = keep.channels;
-    if (Object.keys(keep.audioFades ?? {}).length > 0) tau.audioSegment!.audioFades = keep.audioFades;
-    if (Object.keys(keep.videoFades ?? {}).length > 0) tau.audioSegment!.videoFades = keep.videoFades;
-    if (spec.defaultSpeakerId) tau.defaultSpeaker = { speakerId: spec.defaultSpeakerId };
-    if (spec.clip) {
-      // the clip as it was: every field but id, text and span (an undo's re-join), in the order
-      // it had them (id and text first, as every clip has them)
-      const { attributes = [], audioSegment, ...rest } = structuredClone(spec.clip);
-      const text = { ...tau.text, attributes };
-      const seg = audioSegment ? { ...audioSegment, offset: tau.audioSegment!.offset, duration: spec.duration } : tau.audioSegment;
-      const ordered: Record<string, unknown> = { id: tau.id, text };
-      for (const k of Object.keys(spec.clip)) {
-        if (k === "id" || k === "attributes") continue;
-        ordered[k] = k === "audioSegment" ? seg : (rest as Record<string, unknown>)[k];
-      }
-      for (const k of Object.keys(tau)) if (!(k in ordered)) ordered[k] = (tau as unknown as Record<string, unknown>)[k];
-      for (const k of Object.keys(tau)) delete (tau as unknown as Record<string, unknown>)[k];
-      Object.assign(tau, ordered);
-    }
+    const tau = clipOf(spec, text, attributes[i], kept[i]);
 
     // First new tau reuses original ID for marker stability. Later pieces (a mid-clip cut /
     // range-delete splits one tau into 2+) get a DETERMINISTIC id seeded off the original id
@@ -149,6 +113,52 @@ function giveRepeatedEffectsNewIds(doc: DescriptDocument, original: Tau | undefi
   }
 }
 
+type SpanSpec = TauSpec & { offset: number; duration: number };
+const hasSpan = (spec: TauSpec): spec is SpanSpec => spec.offset !== undefined && spec.duration !== undefined;
+
+/** The clip a spec asks for. `kept`: what it keeps of the clip it is a piece of, where the spec does not say. */
+function clipOf(spec: SpanSpec, text: string, attributes: TextAttribute[] = [], kept: KeptFields = {}): Tau {
+  const tau = makeTau({
+    text,
+    mediaRefId: spec.mediaRefId,
+    offset: spec.offset,
+    duration: spec.duration,
+    speed: spec.speed,
+    gain: spec.gain,
+    suppressAutoMerge: spec.suppressAutoMerge,
+    effects: spec.effects ?? kept.effects,
+  });
+
+  tau.text.attributes = attributes;
+  if (spec.isBlocked) tau.isBlocked = true;
+  const keep = {
+    channels: spec.channels ?? kept.channels,
+    audioFades: spec.audioFades ?? kept.audioFades,
+    videoFades: spec.videoFades ?? kept.videoFades,
+  };
+  if (spec.ignoreAlignment ?? kept.ignoreAlignment) tau.ignoreAlignment = true;
+  if (keep.channels) tau.audioSegment!.channels = keep.channels;
+  if (Object.keys(keep.audioFades ?? {}).length > 0) tau.audioSegment!.audioFades = keep.audioFades;
+  if (Object.keys(keep.videoFades ?? {}).length > 0) tau.audioSegment!.videoFades = keep.videoFades;
+  if (spec.defaultSpeakerId) tau.defaultSpeaker = { speakerId: spec.defaultSpeakerId };
+  if (spec.clip) {
+    // the clip as it was: every field but id, text and span (an undo's re-join), in the order
+    // it had them (id and text first, as every clip has them)
+    const { attributes = [], audioSegment, ...rest } = structuredClone(spec.clip);
+    const text = { ...tau.text, attributes };
+    const seg = audioSegment ? { ...audioSegment, offset: tau.audioSegment!.offset, duration: spec.duration } : tau.audioSegment;
+    const ordered: Record<string, unknown> = { id: tau.id, text };
+    for (const k of Object.keys(spec.clip)) {
+      if (k === "id" || k === "attributes") continue;
+      ordered[k] = k === "audioSegment" ? seg : (rest as Record<string, unknown>)[k];
+    }
+    for (const k of Object.keys(tau)) if (!(k in ordered)) ordered[k] = (tau as unknown as Record<string, unknown>)[k];
+    for (const k of Object.keys(tau)) delete (tau as unknown as Record<string, unknown>)[k];
+    Object.assign(tau, ordered);
+  }
+  return tau;
+}
+
 /** Reorder composition clips in place. The moved taus keep their ids, so the commit diff
  *  sees the same objects at new positions; anchors are re-placed by the batch reanchor
  *  (source coordinates), which also restores component order. */
@@ -192,9 +202,9 @@ export const insertTaus: Handler<"insertTaus"> = (ctx, edit) => {
   const anchor = taus[index];
   const carved = carveText(carveSource(project, "comp", anchor), anchor, edit.newTaus);
   const inserted = edit.newTaus.map((spec, i) => {
-    if (spec.offset === undefined || spec.duration === undefined) throw new Error("insertTaus: offset and duration are required");
+    if (!hasSpan(spec)) throw new Error("insertTaus: offset and duration are required");
     if (spec.mediaRefId && spec.mediaRefId !== anchor.audioSegment?.mediaRefId) throw new Error("insertTaus: a new clip must play from the anchor's media");
-    const tau = makeTau({ text: spec.text ?? carved[i], mediaRefId: spec.mediaRefId, offset: spec.offset, duration: spec.duration, speed: spec.speed, gain: spec.gain, suppressAutoMerge: spec.suppressAutoMerge, effects: spec.effects });
+    const tau = clipOf(spec, spec.text ?? carved[i]);
     tau.id = ids.mint(anchor.id + "|insert" + i);
     return tau;
   });

@@ -205,6 +205,7 @@ const TABLE: { [T in EditType]: Row } = {
     "silences a track word, rebuilt": { edits: (p) => [silence(p, HOST, 2, 3), rebuild(p)] },
   } },
   insertTaus: { ids: "fixed", batches: {
+    "puts a struck clip with a fade after the first": { edits: (p) => [{ type: "insertTaus", afterTauId: clip(p, 1).id, newTaus: [{ ...specOf(clip(p, 1), 13, 2), isBlocked: true, channels: "audio", audioFades: { fadeInDuration: 0.1 } }] }] },
     "puts two clips after the first": { edits: (p) => [{ type: "insertTaus", afterTauId: clip(p, 1).id, newTaus: [specOf(clip(p, 1), 1, 2), specOf(clip(p, 1), 13, 2)] }] },
   } },
   moveTaus: { ids: "fixed", batches: {
@@ -510,6 +511,13 @@ describe("ids", () => {
 });
 
 describe("what an edit loses without a word", () => {
+  holds("what the spec of an inserted clip says besides its span", undefined, () => {
+    const p = load("plain");
+    const more: Partial<TauSpec> = { isBlocked: true, ignoreAlignment: true, channels: "audio", audioFades: { fadeInDuration: 0.1 } };
+    const { isBlocked, ignoreAlignment, audioSegment } = clipsOf(applyEdits(p, [{ type: "insertTaus", afterTauId: "cut-1", newTaus: [{ ...specOf(clip(p, 1), 13, 2), ...more }] }]).doc)[1];
+    const got: Record<string, unknown> = { isBlocked, ignoreAlignment, ...audioSegment };
+    return Object.entries(more).filter(([k, v]) => JSON.stringify(got[k]) !== JSON.stringify(v)).map(([k]) => `no ${k}`);
+  });
   // the clip that moves and its marker; then a clip that keeps its neighbour before it, and its marker
   for (const [what, tauId] of [["a clip that is moved", "cut-4"], ["a clip whose next clip is moved", "cut-3"]]) {
     holds(`the place of a marker on ${what}`, undefined, () => {

@@ -400,8 +400,8 @@ function revertCutLane(
   const refWords = project.sequenceWordsById.get(lane.refId) ?? [];
   const textFor = (off: number, dur: number): string | undefined =>
     refWords.length > 0 ? renderFormattedWords(sliceFormattedWords(refWords, off, dur)) : undefined;
-  const spec = (a: (typeof clips)[number]["a"], off: number, dur: number, withText: boolean): TauSpec => ({
-    ...pieceOf(a, off, dur),
+  const spec = (a: (typeof clips)[number]["a"], off: number, dur: number, isBlocked: boolean, withText: boolean): TauSpec => ({
+    ...pieceOf(a, off, dur, { isBlocked }),
     ...(withText ? { text: textFor(off, dur) } : {}), // omitted → carve keeps the old text
   });
 
@@ -466,10 +466,11 @@ function revertCutLane(
   // which is why this used to refuse with "multiple removed bands share one clip edge" and
   // greyed 18 of 281 `silence` rows that were perfectly restorable.
   for (const { host, bands } of targeted.values()) {
-    // A host that STAYS blocked does not absorb its restored bands. The gap after a struck run
-    // is hosted by the struck clip itself, and merging the two would mute the material coming
-    // back — one flag for two spans that need different ones. Kept apart, the host keeps its
-    // own flag and each band comes back audible.
+    // The material coming back has the mute flag it had when it was cut: the recorded clip's
+    // (rows without one restore it audible). A host whose flag differs does not absorb its
+    // restored bands: the gap after a struck run is hosted by the struck clip itself, and
+    // merging the two would mute the material coming back — one flag for two spans that need
+    // different ones. Kept apart, the host keeps its own flag and each band gets its own.
     //
     // When the row also carries the `mute` lane for that host (the ordinary strike revert, both
     // kinds on one row), the flag is about to be CLEARED, so the two spans want the same flag
@@ -478,14 +479,16 @@ function revertCutLane(
     // delete, which `buildCompCutBatchEdits` refuses by design.
     const clearing = flagPlan.some((f) => f.tauId === host.tau.id && !f.blocked);
     const blockedHost = host.tau.isBlocked === true && !clearing;
+    const blockedBands = lane.clip?.isBlocked === true;
+    const apart = blockedHost !== blockedBands;
     const merged: Band[] = [];
-    const pieces: Band[] = blockedHost ? [] : [[host.lo, asRef(host.hi)]];
+    const pieces: Band[] = apart ? [] : [[host.lo, asRef(host.hi)]];
     for (const [x0, x1] of [...bands, ...pieces].sort((p, q) => p[0] - q[0])) {
       const last = merged[merged.length - 1];
       if (last && x0 <= last[1] + EPS) last[1] = later(last[1], x1);
       else merged.push([x0, x1]);
     }
-    if (blockedHost) {
+    if (apart) {
       merged.push([host.lo, asRef(host.hi)]);
       merged.sort((p, q) => p[0] - q[0]);
     }
@@ -497,11 +500,9 @@ function revertCutLane(
     const newTaus = merged.map(([p0, p1]) => {
       const isHostSpan = Math.abs(p0 - host.lo) < EPS && Math.abs(p1 - host.hi) < EPS;
       const holdsHost = p0 < host.hi - EPS && p1 > host.lo + EPS;
-      const s = spec(host.a, p0, p1 - p0, !holdsHost);
-      // Never silently drop the host's mute: a piece that IS the host keeps its flag, and a
-      // piece that grew past it can't be blocked (the material outside was audible before).
-      if (isHostSpan && blockedHost) s.isBlocked = true;
-      return s;
+      // Kept apart, a piece is the host or a band, each with its own flag; merged, the two
+      // flags are the same one.
+      return spec(host.a, p0, p1 - p0, isHostSpan ? blockedHost : blockedBands, !holdsHost);
     });
     edits.push({ type: "replaceTau", tauId: host.tau.id, newTaus });
   }

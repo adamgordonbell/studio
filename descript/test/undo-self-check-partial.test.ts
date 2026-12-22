@@ -35,7 +35,7 @@ function compCut(p: ResolvedProject, ci: number): { project: ResolvedProject; ro
     const ws = seq.filter((w) => w.startTime >= a.offset && w.endTime <= a.offset + a.duration);
     const k = ws.findIndex((w, i) => i > 0 && w.startTime - ws[i - 1].endTime > 0.4);
     if (k < 0) continue;
-    const edits: Edit[] = [{ type: "replaceTau", tauId: t.id, newTaus: keptPiecesAfterCuts(a, [{ s0: ws[k - 1].endTime + 0.1, s1: ws[k].startTime - 0.1 }]) }];
+    const edits: Edit[] = [{ type: "replaceTau", tauId: t.id, newTaus: keptPiecesAfterCuts(t, [{ s0: ws[k - 1].endTime + 0.1, s1: ws[k].startTime - 0.1 }]) }];
     return { project: applyEdits(p, edits, { share: true }), rows: manualEntriesForEdits(p, edits, { op: "silence", comp: comp.composition.name! }) };
   }
   throw new Error("no pause in the composition");

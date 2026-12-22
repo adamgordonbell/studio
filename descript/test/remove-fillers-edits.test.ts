@@ -53,7 +53,7 @@ function hit(c0: number, c1: number, text = "um", name = "adam"): FillerHit<RefT
 // --- keptPiecesAfterCuts ---
 
 describe("keptPiecesAfterCuts", () => {
-  const clip = { mediaRefId: "A", offset: 10.0, duration: 5.0 };
+  const clip = { audioSegment: { mediaRefId: "A", offset: asRef(10.0), duration: 5.0 } };
 
   it("single interior span → before/after pieces", () => {
     const pieces = keptPiecesAfterCuts(clip, [{ s0: 11.0, s1: 11.5 }]);

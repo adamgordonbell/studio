@@ -260,6 +260,7 @@ export const tauOverhangRule = defineRule({
             speed: seg.speed,
             suppressAutoMerge: seg.suppressAutoMerge,
             effects: seg.effects,
+            ...(tau.isBlocked ? { isBlocked: true } : {}),
           },
         ],
       });

@@ -55,7 +55,7 @@ function makePlayedTwice() {
 /** Cut `band` out of clip `id` as the silence trim does (keptPiecesAfterCuts), recorded as its rows. */
 function cut(p: ResolvedProject, id: string, band: { s0: number; s1: number }): { project: ResolvedProject; rows: ActionEntry[] } {
   const tau = compTaus(p).find((t) => t.id === id)!;
-  const edits: Edit[] = [{ type: "replaceTau", tauId: id, newTaus: keptPiecesAfterCuts(tau.audioSegment!, [band]) }];
+  const edits: Edit[] = [{ type: "replaceTau", tauId: id, newTaus: keptPiecesAfterCuts(tau, [band]) }];
   const name = p.compositions[0].composition.name!;
   return { project: applyEdits(p, edits, { share: true }), rows: manualEntriesForEdits(p, edits, { op: "silence", comp: name }) };
 }

@@ -210,7 +210,7 @@ export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edi
     throw new Error(`trim: resulting duration ${newDuration.toFixed(3)}s < ${MIN_TRIM_DUR}s minimum`);
   }
 
-  return [{ type: "replaceTau", tauId: spec.tauId, newTaus: [pieceOf(a, newOffset, newDuration)] }];
+  return [{ type: "replaceTau", tauId: spec.tauId, newTaus: [pieceOf(a, newOffset, newDuration, tau)] }];
 }
 
 // ─── filler-cut (interior comp-trim) ──────────────────────────────────────────
@@ -238,18 +238,20 @@ function mergedCuts(spans: { s0: number; s1: number }[], lo: number, hi: number)
  *  under MIN_TRIM_DUR is dropped into its neighbouring cut. Returns [] when the
  *  cuts consume the whole clip (replaceTau with [] removes the tau). */
 export function keptPiecesAfterCuts(
-  a: { mediaRefId?: string; offset?: number; duration?: number; speed?: number; gain?: number },
+  tau: Pick<Tau, "audioSegment" | "isBlocked">,
   spans: { s0: number; s1: number }[],
 ): TauSpec[] {
-  const lo = a.offset ?? 0;
-  const hi = lo + (a.duration ?? 0);
+  const a = tau.audioSegment;
+  if (!a) return [];
+  const lo = a.offset;
+  const hi = lo + a.duration;
   const newTaus: TauSpec[] = [];
-  let cursor = lo;
+  let cursor: number = lo;
   for (const c of mergedCuts(spans, lo, hi)) {
-    if (c.s0 - cursor >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, cursor, c.s0 - cursor));
+    if (c.s0 - cursor >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, cursor, c.s0 - cursor, tau));
     cursor = c.s1;
   }
-  if (hi - cursor >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, cursor, hi - cursor));
+  if (hi - cursor >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, cursor, hi - cursor, tau));
   return newTaus;
 }
 
@@ -293,7 +295,7 @@ export function buildFillerCutEdit(project: ResolvedProject, spec: CutSpec): Edi
   if (!(s1 > s0)) throw new Error(`cut: empty span [${s0.toFixed(3)}, ${s1.toFixed(3)}]`);
   if (s1 - s0 < MIN_TRIM_DUR) throw new Error(`cut: span ${(s1 - s0).toFixed(3)}s < ${MIN_TRIM_DUR}s`);
 
-  const newTaus = keptPiecesAfterCuts(a, [{ s0, s1 }]);
+  const newTaus = keptPiecesAfterCuts(tau, [{ s0, s1 }]);
   if (newTaus.length === 0) {
     throw new Error(`cut: nothing left after excising [${s0.toFixed(3)}, ${s1.toFixed(3)}] from the clip`);
   }
@@ -351,7 +353,7 @@ export function buildCompCutBatchEdits(
   const edits: Edit[] = [];
   for (const { tau, spans: group } of byTau.values()) {
     // keptPiecesAfterCuts already clamps, merges and drops sub-MIN slivers for a span LIST.
-    const newTaus = keptPiecesAfterCuts(tau.audioSegment!, group);
+    const newTaus = keptPiecesAfterCuts(tau, group);
     if (newTaus.length === 0) {
       // replaceTau with [] would delete the clip outright; a cut that consumes a whole clip
       // is a range delete, not this op. Refuse the group rather than silently restructuring.
@@ -511,7 +513,7 @@ export function buildCompRangeDeleteEdits(project: ResolvedProject, spec: CompRa
         const s0 = a.offset + (ov0 - pos) * speed;
         const s1 = a.offset + (ov1 - pos) * speed;
         // [] = clip fully covered → replaceTau removes it
-        edits.push({ type: "replaceTau", tauId: tau.id, newTaus: keptPiecesAfterCuts(a, [{ s0, s1 }]) });
+        edits.push({ type: "replaceTau", tauId: tau.id, newTaus: keptPiecesAfterCuts(tau, [{ s0, s1 }]) });
       } else if (a) {
         // comp spacer — keep the uncovered head/tail, drop the covered middle
         const spacer = (dur: number): TauSpec => ({ mediaRefId: undefined, offset: 0, duration: dur, gain: a.gain ?? 0, suppressAutoMerge: true });

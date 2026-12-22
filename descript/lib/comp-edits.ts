@@ -199,7 +199,7 @@ export function planCompEdits(project: ResolvedProject, compName: string, specs:
       case "set": {
         const t = clipAt(spec.idx, "set");
         const a = t.audioSegment;
-        const newTaus: TauSpec[] = spec.pieces.map(([p0, p1]) => pieceOf(a, p0, p1 - p0));
+        const newTaus: TauSpec[] = spec.pieces.map(([p0, p1]) => pieceOf(a, p0, p1 - p0, t));
         return {
           spec,
           describe: `set     #${spec.idx} ${span(a)} → ${spec.pieces.map(([p0, p1]) => `${formatTimeHundredths(p0)}–${formatTimeHundredths(p1)}`).join(" + ")}`,

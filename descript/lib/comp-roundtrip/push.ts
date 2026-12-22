@@ -650,7 +650,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
     const tau = taus[ti];
     const ps = piecesByTi[ti];
     if (ps.length === 0) removed.push(tau.id);
-    edits.push({ type: "replaceTau", tauId: tau.id, newTaus: ps.map((p) => pieceOf(tau.audioSegment!, p.s0, p.s1 - p.s0)) });
+    edits.push({ type: "replaceTau", tauId: tau.id, newTaus: ps.map((p) => pieceOf(tau.audioSegment!, p.s0, p.s1 - p.s0, tau)) });
   }
   let p1 = edits.length ? applyEdits(project, edits, opts) : project;
 

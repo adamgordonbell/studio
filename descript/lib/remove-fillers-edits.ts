@@ -279,7 +279,7 @@ export function computeRemoveFillerEdits(
   for (const [tauId, spans] of byTau) {
     const tau = taus.find((t) => t.id === tauId)!;
     const a = tau.audioSegment!;
-    const newTaus = keptPiecesAfterCuts(a, spans);
+    const newTaus = keptPiecesAfterCuts(tau, spans);
     const keptDur = newTaus.reduce((s, p) => s + (p.duration ?? 0), 0);
     timeSaved += ((a.duration ?? 0) - keptDur) / (a.speed || 1);
     edits.push({ type: "replaceTau", tauId, newTaus });

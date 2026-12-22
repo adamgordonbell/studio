@@ -19,6 +19,7 @@ export function trimEditsToStoreEdits(tauEdits: TauEdit[], taus: Tau[]): Edit[] 
   return tauEdits.map((edit): Edit => {
     const tau = taus[edit.tauIndex];
     const as = tau.audioSegment!;
+    const mute = tau.isBlocked ? { isBlocked: true } : {}; // a muted clip's pieces stay muted
 
     switch (edit.type) {
       case "remove":
@@ -41,6 +42,7 @@ export function trimEditsToStoreEdits(tauEdits: TauEdit[], taus: Tau[]): Edit[] 
               speed: as.speed,
               suppressAutoMerge: true,
               effects: as.effects,
+              ...mute,
             },
           ],
         };
@@ -59,6 +61,7 @@ export function trimEditsToStoreEdits(tauEdits: TauEdit[], taus: Tau[]): Edit[] 
               suppressAutoMerge: true,
               // only on the piece that keeps the clip's id: a second copy would repeat effect ids
               effects: i === 0 ? as.effects : undefined,
+              ...mute,
             }),
           ),
         };

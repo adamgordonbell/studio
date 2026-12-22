@@ -1,12 +1,23 @@
 /**
- * clip-piece.test.ts — what a piece of a clip keeps of the clip (lib/clip-piece.ts).
+ * clip-piece.test.ts — what a piece of a clip keeps of the clip, op by op (lib/clip-piece.ts).
+ *
+ * A muted (struck, `isBlocked`) composition clip that is trimmed, cut or split stays muted: the
+ * pieces used to come back audible, so a pause taken out of a struck clip made the struck words
+ * play again. And undoing any of those edits gives the muted clip back exactly, on both undo
+ * paths.
  */
 import { describe, it, expect } from "vitest";
-import { storedBreaks, shared } from "./exact-fixtures.js";
-import { asRef } from "../lib/clock-types.js";
+import { storedBreaks, shared, comps, cliUndo, editorUndo } from "./exact-fixtures.js";
+import { asComp, asRef } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { buildFillerCutEdit } from "../lib/fst/edits.js";
+import { tauCompStarts } from "../lib/coordinate-clock.js";
+import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit } from "../lib/fst/edits.js";
+import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
+import { planCompEdits, applyCompEditPlan } from "../lib/comp-edits.js";
+import { trimEditsToStoreEdits } from "../lib/audio/trim-silence-edits.js";
+import { speedEditsToStoreEdits } from "../lib/audio/speed-silence-edits.js";
+import { tauOverhangRule } from "../lib/lint/rules/tau-overhang.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
 
@@ -41,11 +52,38 @@ function clipOf({ p0, id }: { p0: ResolvedProject; id: string }): Clip {
   return { p0, id, tau: taus[index], index, lo: a.offset, hi: a.offset + a.duration };
 }
 
+/** Every op that rewrites one composition clip as pieces of it, and how many pieces it leaves. */
+const OPS: { name: string; pieces: number; edits: (c: Clip) => Edit[] }[] = [
+  { name: "trim in", pieces: 1, edits: ({ p0, id, hi }) => buildCompTrimEdit(p0, { op: "trim", comp: COMP, tauId: id, edge: "end", toSrcTime: asRef(hi - 1) }) },
+  { name: "trim out", pieces: 1, edits: ({ p0, id, lo }) => buildCompTrimEdit(p0, { op: "trim", comp: COMP, tauId: id, edge: "start", toSrcTime: asRef(lo - 0.4) }) },
+  { name: "cut", pieces: 2, edits: ({ p0, id, lo }) => buildFillerCutEdit(p0, { op: "cut", comp: COMP, tauId: id, s0: asRef(lo + 1), s1: asRef(lo + 1.5) }) },
+  { name: "batch cut", pieces: 3, edits: ({ p0, tau, lo }) => buildCompCutBatchEdits(p0, COMP, [{ s0: lo + 1, s1: lo + 1.5 }, { s0: lo + 2, s1: lo + 2.5 }], tau.audioSegment!.mediaRefId).edits },
+  {
+    name: "range delete",
+    pieces: 2,
+    edits: ({ p0, index }) => {
+      const at = tauCompStarts(compTaus(p0))[index];
+      return buildCompRangeDeleteEdits(p0, { comp: COMP, t0: asComp(at + 1), t1: asComp(at + 1.5) });
+    },
+  },
+  { name: "silence trim", pieces: 2, edits: ({ p0, index, lo, hi }) => trimEditsToStoreEdits([{ type: "split", tauIndex: index, keeps: [{ offset: asRef(lo), duration: 1 }, { offset: asRef(lo + 1.5), duration: hi - lo - 1.5 }] }], compTaus(p0)) },
+  { name: "silence shrink", pieces: 1, edits: ({ p0, index, lo, hi }) => trimEditsToStoreEdits([{ type: "shrink", tauIndex: index, newOffset: asRef(lo), newDuration: hi - lo - 1 }], compTaus(p0)) },
+];
+
 /** The clip's pieces after `edits`. */
 function piecesAfter(c: Clip, edits: Edit[]): Tau[] {
   const after = compTaus(applyEdits(c.p0, edits));
   const n = after.length - compTaus(c.p0).length + 1;
   return after.slice(c.index, c.index + n);
+}
+
+/** `edits` applied, recorded as history rows, and undone both ways. */
+async function expectUndoExact(c: Clip, edits: Edit[]) {
+  const rows = manualEntriesForEdits(c.p0, edits, { op: "manual", comp: COMP });
+  const p1 = applyEdits(c.p0, edits, { share: true });
+  expect(comps(p1)).not.toEqual(comps(c.p0));
+  expect(comps(cliUndo(p1, rows).project)).toStrictEqual(comps(c.p0));
+  expect(comps(await editorUndo(p1, rows))).toStrictEqual(comps(c.p0));
 }
 
 describe("a piece of a muted clip keeps the clip's own text", () => {
@@ -56,5 +94,38 @@ describe("a piece of a muted clip keeps the clip's own text", () => {
     }));
     const edits = buildFillerCutEdit(c.p0, { op: "cut", comp: COMP, tauId: c.id, s0: asRef(c.lo + 1), s1: asRef(c.lo + 1.5) });
     for (const p of piecesAfter(c, edits)) expect(p.text.string.trim().split(" ").slice(0, -1).filter((w) => !/,$/.test(w))).toEqual([]);
+  });
+});
+
+describe("a piece of a muted clip is muted", () => {
+  const muted = () => clipOf(withClip("muted-clip", (t) => (t.isBlocked = true)));
+
+  it.each(OPS)("$name", ({ pieces, edits }) => {
+    const c = muted();
+    expect(piecesAfter(c, edits(c)).map((t) => t.isBlocked)).toEqual(Array(pieces).fill(true));
+  });
+
+  it("silence speed-up", () => {
+    const c = muted();
+    const segments = [{ offset: c.lo, duration: 1, speed: 1 }, { offset: c.lo + 1, duration: 1, speed: 3 }];
+    expect(piecesAfter(c, speedEditsToStoreEdits([{ tauIndex: c.index, segments }], compTaus(c.p0))).map((t) => t.isBlocked)).toEqual([true, true]);
+  });
+
+  it("edit-comp set", () => {
+    const c = muted();
+    const plan = planCompEdits(c.p0, COMP, [{ op: "set", idx: c.index, pieces: [[c.lo, c.lo + 1], [c.lo + 2, c.lo + 3]] }]);
+    expect(compTaus(applyCompEditPlan(c.p0, plan).project).slice(c.index, c.index + 2).map((t) => t.isBlocked)).toEqual([true, true]);
+  });
+
+  it("the tau-overhang fix", () => {
+    const c = muted();
+    const data = { tauId: c.id, compName: COMP, offset: c.lo, oldDuration: c.hi - c.lo, newDuration: c.hi - c.lo - 0.01, textSnippet: "" };
+    const edits = tauOverhangRule.fix!(c.p0, [{ rule: "tau-overhang", severity: "warn", message: "", location: "", fixable: false, data }]);
+    expect(edits.flatMap((e) => (e.type === "replaceTau" ? e.newTaus : [])).map((t) => t.isBlocked)).toEqual([true]);
+  });
+
+  it.each(OPS)("$name, then undo: the composition exactly as it was", async ({ edits }) => {
+    const c = muted();
+    await expectUndoExact(c, edits(c));
   });
 });

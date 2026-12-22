@@ -89,7 +89,7 @@ function lintCounts(doc: DescriptDocument): CheckState["lint"] {
   return { total: r.total, errors, watch };
 }
 
-async function main() {
+export async function main() {
   const { positional, options } = commandFlags({ values: ["ops", "allow-unproven", "composition", "sequence"], booleans: ["apply", "no-sync", "verbose", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const verbose = "verbose" in options;

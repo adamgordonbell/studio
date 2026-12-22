@@ -520,7 +520,7 @@ export function loadEditDefaults(): Record<string, Record<string, string>> {
   return out;
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const { positional, options } = commandFlags({
     values: ["draft", "name", "composition", "speed", "sequence", "from", "pool", "only", "max-spread", "range"],
     booleans: ["dry-run", "force", "no-sync", ...GATE_FLAGS],

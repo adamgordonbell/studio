@@ -36,6 +36,7 @@
  * found under --at; the pin's ids are deterministic).
  */
 
+import { fileURLToPath } from "node:url";
 import { commandFlags, GATE_FLAGS, flagAs, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
@@ -51,7 +52,7 @@ const USAGE =
   "Usage: descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word <w>]\n" +
   "                           [--donor-ref <track|refId>] [--mute <s0>-<s1>] [--gain 1.0] [--fade 12] [--name <layer>] [--apply] [--force]";
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["comp", "at", "word", "donor", "donor-ref", "mute", "gain", "fade", "name"], booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
@@ -111,7 +112,9 @@ async function main(): Promise<void> {
   console.log(`URL: https://web.descript.com/${projectId}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err: Error) => {
+    console.error(`Fatal: ${err.message}`);
+    process.exit(1);
+  });
+}

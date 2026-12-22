@@ -84,6 +84,11 @@ export function selectRules(all: Rule[], ruleFlag: string | undefined): { rules:
   return unknown.length ? { unknown } : { rules: all.filter((r) => named.has(r.name)), named, typed };
 }
 
+/** Does a --fix of these work on the whole project? Only when each rule was asked for by name and
+ *  its fix is not a composition's. Any other fix works in one composition. */
+export const fixesWholeProject = ({ rules, typed }: { rules: Rule[]; typed?: string[] }): boolean =>
+  typed !== undefined && rules.every((r) => PROJECT_FIXES.has(r.name));
+
 /** The document with only the composition of that id; whole where none is given. Sequences and tracks stay. */
 export const narrowTo = (doc: DescriptDocument, compositionId: string | undefined): DescriptDocument =>
   compositionId === undefined ? doc : { ...doc, compositions: doc.compositions.filter((c) => c.id === compositionId) };
@@ -110,7 +115,7 @@ export function lintReportLines(result: Pick<LintResult, "issuesByRule" | "total
 export const lintExit = (issuesByRule: LintResult["issuesByRule"]): 0 | 1 =>
   [...issuesByRule.values()].some((issues) => issues.some((i) => i.severity === "error")) ? 1 : 0;
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["rule", "sources", "composition", "draft", "transcript", "sequence"], booleans: ["fix", "dry-run", "force", "no-sync", ...GATE_FLAGS] });
   const dryRun = "dry-run" in options;
   const fix = "fix" in options || dryRun;
@@ -148,7 +153,7 @@ async function main(): Promise<void> {
 
   // Narrow to one composition, if asked. The unfiltered original stays available as rawDoc.
   let compId: string | undefined;
-  if (options.composition || (fix && !(typed && rules.every((r) => PROJECT_FIXES.has(r.name))))) {
+  if (options.composition || (fix && !fixesWholeProject(selected))) {
     const kept = compositionOrExit(rawDoc.compositions ?? [], options.composition, projectInfo.name);
     options.composition = kept.name ?? options.composition; // by its own name from here on
     compId = kept.id;

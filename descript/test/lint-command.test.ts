@@ -1,6 +1,6 @@
 /** What `descript lint` picks, prints and exits with (cli/lint-project.ts), without running it. */
 import { describe, expect, it } from "vitest";
-import { describeEdit, lintExit, lintReportLines, narrowTo, selectRules } from "../cli/lint-project.js";
+import { describeEdit, fixesWholeProject, lintExit, lintReportLines, narrowTo, selectRules } from "../cli/lint-project.js";
 import { allRules, type LintResult, type Rule } from "../lib/lint/index.js";
 import { tierEdit } from "./ui-edit-slice.js";
 
@@ -27,6 +27,14 @@ describe("selectRules", () => {
   it.each(["nope", "tau-silence,nope", ""])("refuses %j", (flag) => {
     expect(selectRules(allRules, flag)).toEqual({ unknown: [flag.split(",").pop()] });
   });
+});
+
+it.each<[string | undefined, boolean]>([
+  [undefined, false], ["tau-contiguous-split", false], ["doc-duplicate-effect-id", true], ["tau-contiguous-split,doc-duplicate-effect-id", false],
+])("--fix --rule %s works on the whole project: %s", (flag, whole) => {
+  const r = selectRules(allRules, flag);
+  if ("unknown" in r) throw new Error("refused");
+  expect(fixesWholeProject(r)).toBe(whole);
 });
 
 it("narrowTo keeps the one composition, and shares the rest of the document", () => {

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { planEditRun, PIPELINE_ORDER, type EditFlags, type OperationName } from "../cli/edit-plan.js";
 import { formatOpStats, spreadBatchStats, type OpStats } from "../cli/edit-report.js";
+import { OPERATIONS } from "../cli/edit-project.js";
 import { FlagError } from "../cli/flags.js";
 import { asSeq } from "../lib/clock-types.js";
 
@@ -49,6 +50,12 @@ describe("planEditRun", () => {
   it.each<EditFlags>([{ speed: "fast" }, { "max-spread": "0" }, { range: "5" }, { pool: "all" }])("refuses %j", (flags) => {
     expect(() => planEditRun(["silence", "p"], flags)).toThrow(FlagError);
   });
+});
+
+it("the ops that change one composition's clips, and so refuse to guess which", () => {
+  expect(PIPELINE_ORDER.filter((op) => OPERATIONS[op].oneComposition)).toEqual([
+    "apply-strikes", "resolve-slivers", "merge-contiguous", "remove-fillers", "silence-fillers", "redact-bleeds", "silence",
+  ]);
 });
 
 const words = { places: 0, onlyStored: 0, onlyOurs: 0 } as OpStats["adopt-rollup"]["words"];

@@ -3,6 +3,7 @@
  *
  *   - a word the edit does not move keeps what the app stored on it besides text and times
  *     (`attrs`, `tag`, `extra`); a word it changes does not inherit another word's;
+ *   - a clip struck through (`isBlocked`) gets its new words too;
  *   - a clip no word falls in keeps its blank text (" ", as the app writes it) rather than "".
  */
 import { describe, it, expect } from "vitest";
@@ -12,7 +13,8 @@ import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { setTrackWordsEdit } from "../lib/store/types.js";
 import type { DescriptDocument, AlignmentWord, MediaRef } from "../lib/types.js";
 import { asTrackRefId } from "../lib/id-types";
-import { asTrackWords } from "../lib/text-layer.js";
+import { validateDrift } from "../lib/validate-drift.js";
+import { asTrackWords, rawStandIns } from "../lib/text-layer.js";
 
 const uid = () => crypto.randomUUID();
 const REF = "trk";
@@ -50,5 +52,17 @@ describe("setTrackWords keeps what it does not change", () => {
     const taus = r.tracks[0].scene.timeline.superTau.taus;
     expect(taus.find((t) => t.id === "blank")!.text.string).toBe(" ");
     expect(taus.find((t) => t.id === "b")!.text.string).toBe("Three\n");
+  });
+
+  it("a struck clip gets the new words like any other, so un-striking it is no drift", () => {
+    const d = doc();
+    d.sequenceScenes![0].timeline.superTau.taus.find((t) => t.id === "b")!.isBlocked = true;
+    const p = resolveProject(d);
+    const words = asTrackWords(rawStandIns(p.tracks[0].alignment).map((w) => (w.bare === "three" ? { ...w, bare: "tree", formatted: "Tree" } : w)));
+    const r = applyEdits(p, [setTrackWordsEdit(asTrackRefId(REF), words)]);
+    const b = r.tracks[0].scene.timeline.superTau.taus.find((t) => t.id === "b")!;
+    expect(b.text.string.trim()).toBe("Tree");
+    b.isBlocked = false;
+    expect(validateDrift(resolveProject(r.doc))).toEqual([]);
   });
 });

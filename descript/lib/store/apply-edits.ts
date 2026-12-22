@@ -46,7 +46,7 @@ export function resetWorkCounters(): void {
 import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment } from "../refresh-composition.js";
 import { wordsInSpan, wordSliceIndex } from "../word-slice.js";
-import { isActiveAudioTau } from "../coordinate-clock.js";
+import { holdsRecordedText, isActiveAudioTau } from "../coordinate-clock.js";
 import { copyName } from "../copy-composition-edits.js";
 import { requireComposition } from "../pick-comp.js";
 import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, trackClipWords } from "../resolve-formatted-words.js";
@@ -1677,9 +1677,9 @@ function applySetTrackTrailings(project: ResolvedProject, edit: Extract<Edit, { 
 /** Rewrite each audio tau's text from the words whose startTime lies in its source span. */
 function renderTausFromWords(taus: Tau[], words: FormattedWord[]): void {
   for (const tau of taus) {
-    // Only active audio taus carry alignment words. A silence spacer (usually offset 0) left
-    // in would scoop up every word in [0, duration].
-    if (!isActiveAudioTau(tau)) continue;
+    // Only a clip of the recording carries alignment words (a struck one too: its text is kept
+    // true). A silence spacer (usually offset 0) left in would scoop up every word in [0, duration].
+    if (!holdsRecordedText(tau)) continue;
     const seg = tau.audioSegment;
     // Assign words by the SAME 50%-occupancy rule the read path uses
     // (formattedWordsForTrack → sliceFormattedWords), so write and read agree and no

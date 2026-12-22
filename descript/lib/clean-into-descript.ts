@@ -21,11 +21,11 @@
  * (speaker→track) and re-inserts DOMINATED words (on a track but never in combined) untouched,
  * preserving the one-way dedup.
  */
-import type { FormattedWord, ResolvedSequence, Tau } from "./types.js";
-import { asTrackWords, type SeqWord, type TrackWord } from "./text-layer.js";
+import type { FormattedWord, ResolvedSequence, ResolvedTrack, Tau } from "./types.js";
+import { asTrackWords, rawStandIns, type SeqWord, type TrackWord } from "./text-layer.js";
 import { normalizeWord } from "./text/formatted-word.js";
 import { myersDiff, bareFromFormatted, type DiffOp } from "./text/transcript-diff.js";
-import { seqTimeToSourceTime } from "./resolve-formatted-words.js";
+import { formattedWordsForTrack, seqTimeToSourceTime } from "./resolve-formatted-words.js";
 import { outEnd, resolve } from "./coordinate-clock.js";
 import { wordSliceIndex } from "./word-slice.js";
 import { markdownToScript } from "./script.js";
@@ -587,7 +587,7 @@ export function preflightGate(lift: LiftResult, opts: GateOptions = {}): GateVer
 
 export interface TrackUpdate {
   trackMediaRefId: TrackRefId;
-  words: TrackWord[]; // the full track′ STT (source time, dominated words re-inserted)
+  words: TrackWord[]; // the full track′ STT (source time, dominated and unplayed words re-inserted)
 }
 
 /** The words a track's clip edges cut through: the clip edge in sequence time, and the word's own
@@ -655,9 +655,24 @@ export function seqWordToTrack(word: SeqWord, taus: Tau[], endsTurn: boolean, tr
 }
 
 /**
+ * The recording's words that no clip of this track plays (under a silence, or past the clips'
+ * ends), exactly as stored. The alignment holds every word the recording says, and a
+ * restore reads them back from it, so a write that replaces the whole list must include them.
+ * Their text is the recording's own transcript's, which the write renders again.
+ */
+function unplayedWords(track: ResolvedTrack): TrackWord[] {
+  const key = (bare: string, w: { startTime: number; endTime: number }) => `${bare}|${w.startTime}|${w.endTime}`;
+  const played = new Set(track.formattedWords.map((w) => key(w.bare, w)));
+  const left = track.alignment.filter((w) => !played.has(key(w.word, w)));
+  if (left.length === 0) return [];
+  const own = new Map(formattedWordsForTrack(track.transcript?.timeline?.superTau?.taus ?? [], track.alignment).map((w) => [key(w.bare, w), w]));
+  return asTrackWords(rawStandIns(left).map((w) => own.get(key(w.bare, w)) ?? w));
+}
+
+/**
  * T3 — DISTRIBUTE. Route each lifted word to its origin track by provenance, convert its
  * time to source time, and re-insert that track's DOMINATED words (present on the track but
- * never in the combined view) untouched. Throws on a cross-speaker merge/split (a cell whose
+ * never in the combined view) and the words no clip plays (unplayedWords) untouched. Throws on a cross-speaker merge/split (a cell whose
  * sources span >1 track) — those aren't real cleans.
  */
 export function distributeToTracks(lift: LiftResult<SeqWord>, seq: ResolvedSequence): TrackUpdate[] {
@@ -698,7 +713,8 @@ export function distributeToTracks(lift: LiftResult<SeqWord>, seq: ResolvedSeque
     arr.push(word);
   }
 
-  // Per affected track: dominated words (in track, not in combined) + the routed cleaned words.
+  // Per affected track: dominated words (in track, not in combined) + the routed cleaned words +
+  // the words no clip plays.
   const out: TrackUpdate[] = [];
   for (const track of seq.tracks) {
     const replaced = perTrack.get(track.mediaRef.id);
@@ -712,7 +728,7 @@ export function distributeToTracks(lift: LiftResult<SeqWord>, seq: ResolvedSeque
     }
     const isRetained = (t: number) => retained.some((r) => Math.abs(r - t) < EPS);
     const dominated = track.formattedWords.filter((w) => !isRetained(w.startTime));
-    const words = [...dominated, ...replaced].sort((x, y) => x.startTime - y.startTime);
+    const words = [...dominated, ...replaced, ...unplayedWords(track)].sort((x, y) => x.startTime - y.startTime);
     out.push({ trackMediaRefId: track.mediaRef.id, words });
   }
   return out;

@@ -234,6 +234,8 @@ Both functions live in `lib/clean-into-descript.ts`. Read `test/clean-into-descr
    **dominated iff its `startTime` is not in the retained set** (within `EPS`). Then
    `track′ = dominated ∪ routed-cleaned`, sorted by `startTime`. Dominated words pass through
    byte-for-byte, so the one-way collapse survives the rebuild.
+   **The words no clip plays** (under a silence) go back too, exactly as stored:
+   the alignment holds every word of the recording, and a restore reads them from it.
 
    > **The canonical definition of "dominated" lives in the dedup, not in this rule.**
    > The roll-up (`lib/text/app-rollup.ts`; written up in `app-rollup.md`) is what *decides* which overlapping word loses and is dropped from combined.

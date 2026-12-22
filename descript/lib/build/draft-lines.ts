@@ -12,7 +12,8 @@
  * Pure except `lineTakes`, which reads the project's speaker routing (no network with --speakers).
  */
 
-import { discoverSpeakerMapping, getActiveWindows, filterAlignmentByWindows, routeAlignment } from "./build-composition.js";
+import { getActiveWindows, filterAlignmentByWindows, routeAlignment } from "./build-composition.js";
+import { discoverSpeakerMapping } from "./speaker-route.js";
 import { ANCHOR_RE, parseAnchorTime } from "./draft-model.js";
 import { passageToTimestamps, NEXT_LINE_FUZZY_THRESHOLD } from "./match-quote.js";
 import { speakerKey, type ScriptSegment } from "../script.js";

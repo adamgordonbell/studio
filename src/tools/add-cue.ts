@@ -15,6 +15,7 @@ import { parse } from "../compiler/parse";
 import type { AudioSegment, ScriptAST, ScriptRow } from "../compiler/ast";
 import type { Token } from "../types/timeline";
 import { isHeaderLine } from "../compiler/header-line";
+import { clockHundredths } from "../lib/clock";
 
 export class AddCueError extends Error {
   constructor(message: string) {
@@ -67,9 +68,6 @@ export function parseTimeArg(s: string): number {
   return Math.round(seconds * 1000);
 }
 
-export const clock = (ms: number): string =>
-  `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, "0")}`;
-
 /** Window either side of the given time in which the word is looked for */
 export const FIND_WINDOW_MS = 1000;
 /** Two candidates whose distances from the time differ by less than this are ambiguous */
@@ -89,16 +87,18 @@ export function findToken(tokens: Token[], timeMs: number, word: string): number
   if (candidates.length === 0) {
     const near = tokens
       .filter((t) => Math.abs(t.startMs - timeMs) <= 3000)
-      .map((t) => `${clock(t.startMs)} ${t.text}`)
+      .map((t) => `${clockHundredths(t.startMs)} ${t.text}`)
       .join("\n    ");
     throw new AddCueError(
-      `No '${word}' within ${FIND_WINDOW_MS / 1000}s of ${clock(timeMs)}.` +
+      `No '${word}' within ${FIND_WINDOW_MS / 1000}s of ${clockHundredths(timeMs)}.` +
         (near ? ` Spoken around then:\n    ${near}` : ""),
     );
   }
   if (candidates.length > 1 && candidates[1].dist - candidates[0].dist < AMBIGUOUS_MS) {
-    const list = candidates.map((c) => clock(tokens[c.i].startMs)).join(", ");
-    throw new AddCueError(`'${word}' is spoken more than once near ${clock(timeMs)} (${list}): give a closer time`);
+    const list = candidates.map((c) => clockHundredths(tokens[c.i].startMs)).join(", ");
+    throw new AddCueError(
+      `'${word}' is spoken more than once near ${clockHundredths(timeMs)} (${list}): give a closer time`,
+    );
   }
   return candidates[0].i;
 }

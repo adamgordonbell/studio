@@ -5,13 +5,12 @@
 // one state on purpose (deckClicks), and so is a click right after its own slide arrives (it builds during the slide's
 // transition in).
 import type { LintWarning } from "../planner/lint";
+import { clockHundredths } from "../lib/clock";
 import type { FlatAction, Token } from "../types/timeline";
 import { deckCues, stateLabel, type DeckIndex } from "./materialize";
 
 /** Two cues closer than this collapse: at 30 fps the first state shows for four frames or fewer. */
 export const COLLAPSE_MS = 150;
-
-const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, "0")}`;
 
 /** The spoken word a cue's anchor starts on, if the timeline has it. */
 function wordAt(tokens: Token[] | undefined, ms: number): string | undefined {
@@ -47,13 +46,13 @@ export function collapsedDeckCues(
       const frames = Math.max(1, Math.round((gap / 1000) * fps));
       const on = (c: typeof a) => {
         const w = wordAt(o.tokens, c.action.startMs);
-        return w ? `"${w}"` : clock(c.action.startMs);
+        return w ? `"${w}"` : clockHundredths(c.action.startMs);
       };
       out.push({
         rule: "deck-cue-collapsed",
         message:
           `deck ${deck}: ${stateLabel(ix, a.slide, a.click)} on ${on(a)} and ${stateLabel(ix, b.slide, b.click)} on ` +
-          `${on(b)} fire ${(gap / 1000).toFixed(2)} s apart (${clock(a.atMs)}): the first shows for ${frames} ` +
+          `${on(b)} fire ${(gap / 1000).toFixed(2)} s apart (${clockHundredths(a.atMs)}): the first shows for ${frames} ` +
           `frame${frames === 1 ? "" : "s"}. Put them on one anchor, or move the second to the word it is for.`,
         startMs: a.atMs,
         endMs: b.atMs,
@@ -91,7 +90,7 @@ export function deckStepsPastClicks(
           `deck ${deck}: slide ${name} has ${steps.length} steps (${steps[0]} … ${steps[steps.length - 1]}) but ` +
           `clicks: ${clicks}, so its steps past ${steps[clicks]} never show` +
           (past
-            ? `; the script reaches ${steps[past.click] ?? past.click} (click ${past.click}) at ${clock(past.atMs)}`
+            ? `; the script reaches ${steps[past.click] ?? past.click} (click ${past.click}) at ${clockHundredths(past.atMs)}`
             : "") +
           `. A slide's steps are clicks 0 to ${steps.length - 1}: give it clicks: ${steps.length - 1}.`,
         startMs: past?.atMs ?? shown?.atMs ?? 0,

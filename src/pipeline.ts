@@ -2,6 +2,7 @@
 // Connects compiler stages (parse → resolve → flatten) with planner
 
 import { ffprobe } from "./lib/ffprobe-memo";
+import { clockHundredths } from "./lib/clock";
 import { snapToSeams } from "./compiler/seam-snap";
 import { foldShotSyncs, stampLiveShots, stampShotLengths, stampShotZooms, videoLengthMs } from "./compiler/shot-sync";
 import { stampChartData } from "./compiler/chart-data";
@@ -344,8 +345,8 @@ function compilePipeline(
       seams,
       (a) => a.verb === "shot" && deckSrcNames.has((a as { src?: string }).src ?? ""),
     );
-    const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, "0")}`;
-    for (const s of snapped) console.log(`Seam snap: ${s.verb} ${clock(s.fromMs)} → ${clock(s.toMs)} (hides the cut)`);
+    for (const s of snapped)
+      console.log(`Seam snap: ${s.verb} ${clockHundredths(s.fromMs)} → ${clockHundredths(s.toMs)} (hides the cut)`);
   }
 
   // Word-timed kit graphics: render each `graphic` with its beats and turn it into a plain

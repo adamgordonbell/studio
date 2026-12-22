@@ -11,11 +11,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { clockTenths } from "../lib/clock";
 import type { Composition } from "../types/composition";
 import type { Timeline } from "../types/timeline";
 import { ensurePipeline } from "./pipeline";
-
-const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, "0")}`;
 
 /** Every moment the picture changes by design, in composition ms, sorted and deduplicated. */
 export function compositionEvents(composition: Composition): number[] {
@@ -123,7 +122,7 @@ export function cmdPacing(example: string, opts: { gapSec: number; noRender: boo
       motion = { fps: 4, values: motionTrack(renders[0]), threshold: 1.0 };
       renderNote = `events + motion from ${path.relative(projectDir, renders[0])}`;
     } else {
-      renderNote = `events only (${path.relative(projectDir, renders[0])} is ${clock(lenMs)}, the composition ${clock(composition.durationMs)}: re-render for motion)`;
+      renderNote = `events only (${path.relative(projectDir, renders[0])} is ${clockTenths(lenMs)}, the composition ${clockTenths(composition.durationMs)}: re-render for motion)`;
     }
   }
 
@@ -131,7 +130,7 @@ export function cmdPacing(example: string, opts: { gapSec: number; noRender: boo
   const intervals = events.slice(1).map((t, i) => t - events[i]);
   const median = intervals.length ? [...intervals].sort((a, b) => a - b)[Math.floor(intervals.length / 2)] : 0;
   console.log(
-    `\n  Pacing: ${events.length} visual events in ${clock(composition.durationMs)} ` +
+    `\n  Pacing: ${events.length} visual events in ${clockTenths(composition.durationMs)} ` +
       `(one every ${(composition.durationMs / Math.max(1, events.length) / 1000).toFixed(1)}s on average, median gap ${(median / 1000).toFixed(1)}s)`,
   );
   console.log(`  ${renderNote}; quiet = nothing for ${opts.gapSec}s+\n`);
@@ -154,7 +153,7 @@ export function cmdPacing(example: string, opts: { gapSec: number; noRender: boo
         return typeof src === "string" ? `${l}:${path.basename(src)}` : `${l}:${e.component}`;
       });
     console.log(
-      `  ${clock(q.startMs)}–${clock(q.endMs)}  ${((q.endMs - q.startMs) / 1000).toFixed(1)}s  [${onScreen.join(", ")}]`,
+      `  ${clockTenths(q.startMs)}–${clockTenths(q.endMs)}  ${((q.endMs - q.startMs) / 1000).toFixed(1)}s  [${onScreen.join(", ")}]`,
     );
     if (words) console.log(`      "${words.length > 160 ? words.slice(0, 157) + "…" : words}"`);
   }

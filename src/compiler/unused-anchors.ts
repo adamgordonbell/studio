@@ -3,6 +3,7 @@
 // style). So a bold phrase does nothing only when no cue uses it and captions are off where it is said. Compile and
 // `motion lint` both report it: one warning per phrase, or one line for the script when there are many.
 import type { ScriptAST } from "./ast";
+import { clockTenths } from "../lib/clock";
 import type { LintWarning } from "../planner/lint";
 import { astRows, rowLayout } from "../tools/add-cue";
 
@@ -45,7 +46,7 @@ export function unusedBoldAnchors(ast: ScriptAST, tokens: { startMs: number }[] 
       first += layout.words.length;
     }
 
-  const at = (f: (typeof found)[number]) => `**${f.text}**${timed ? ` at ${clock(f.startMs)}` : ""}`;
+  const at = (f: (typeof found)[number]) => `**${f.text}**${timed ? ` at ${clockTenths(f.startMs)}` : ""}`;
   if (found.length > UNUSED_ANCHOR_LIST_MAX)
     return [
       {
@@ -62,5 +63,3 @@ export function unusedBoldAnchors(ast: ScriptAST, tokens: { startMs: number }[] 
     startMs: f.startMs,
   }));
 }
-
-const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, "0")}`;

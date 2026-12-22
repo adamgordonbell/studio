@@ -6,8 +6,9 @@ import type { TranscriptCaption } from "../compiler/resolve";
 import { normalizeScript } from "../normalize";
 import { getOutDir } from "../paths";
 import { compile } from "../pipeline";
+import { clockHundredths } from "../lib/clock";
 import { readRenderLock } from "../render/lock";
-import { addCues, AddCueError, clock as cueClock, parseAddCueArgs } from "../tools/add-cue";
+import { addCues, AddCueError, parseAddCueArgs } from "../tools/add-cue";
 import { avsync, AvsyncError, formatReport, inferSourceStart, parseAvsyncArgs, primarySource } from "../tools/avsync";
 import {
   bakeShift,
@@ -93,7 +94,7 @@ export function cmdAddCue(example: string, args: string[]): void {
     for (const p of placements) {
       const how = p.marker === "existing" ? "existing anchor" : `${p.marker} added`;
       console.log(
-        `→ ${cueClock(p.atMs)} ${tokens[p.tokenIdx].text}  line ${p.line}  > [${p.anchor}]: ${p.request.body}  (${how})`,
+        `→ ${clockHundredths(p.atMs)} ${tokens[p.tokenIdx].text}  line ${p.line}  > [${p.anchor}]: ${p.request.body}  (${how})`,
       );
     }
   } catch (err) {

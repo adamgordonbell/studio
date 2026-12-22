@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { resolveExample } from "../commands/common";
+import { clockTenths } from "../lib/clock";
 import { getOutDir } from "../paths";
 import { loadScript } from "../project";
 import type { Timeline } from "../types/timeline";
@@ -32,7 +33,6 @@ const entry = path.resolve(projectDir, deck.src);
 linkRuntime(path.dirname(entry));
 const index = deckIndex(entry);
 
-const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, "0")}`;
 const link = (slide: number, click: number) => `${url}/${slide}${click ? `?clicks=${click}` : ""}`;
 
 const timelinePath = path.join(getOutDir(projectDir), "timeline.json");
@@ -42,7 +42,7 @@ if (existsSync(timelinePath)) {
   const names = decks.map((v) => v.name ?? "default");
   for (const { atMs, slide, click } of deckCues(timeline.actions, name, names, index)) {
     const label = stateLabel(index, slide, click);
-    console.log(`  ${clock(atMs).padStart(7)}  ${label.padEnd(24)} ${link(slide, click)}`);
+    console.log(`  ${clockTenths(atMs).padStart(7)}  ${label.padEnd(24)} ${link(slide, click)}`);
   }
   console.log(`\n  (cue times from the last compile: ${path.relative(projectDir, timelinePath) || timelinePath})\n`);
 } else {

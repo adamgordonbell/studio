@@ -28,6 +28,7 @@ import {
   scriptFor,
 } from "../project";
 import { venvPythonOrExit } from "../lib/python";
+import { clockTenths } from "../lib/clock";
 
 /** A still's file name: the script and the time, so a batch of them sorts in time order (my-short-0031.0.png). */
 export function stillName(script: string, seconds: number): string {
@@ -327,7 +328,6 @@ export function cmdCues(example: string): void {
   const composition = JSON.parse(readFileSync(timelinePath, "utf-8")) as Composition;
   const built = collectBuilt(projectDir, outDir, timelinePath);
   const tokens = timeline.tokens;
-  const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, "0")}`;
   // the script's decks, in declaration order (out/ may hold deck dirs from names since dropped)
   const ast = loadScript(projectDir).ast;
   const names = ast.videos.filter((v) => isDeckSrc(v.src)).map((v) => v.name ?? "default");
@@ -355,7 +355,7 @@ export function cmdCues(example: string): void {
       const cue = a.verb === "slide" ? `slide ${state.slide}${state.click ? `:${state.click}` : ""}` : a.verb;
       const at2 = stateLabel(index, slide, click);
       console.log(
-        `  ${clock(at).padStart(7)}  ${at2.padEnd(Math.max(5, at2.length))} ${shows(at) ? " " : "·"} ${(cue + pad).padEnd(16)} ${words}`,
+        `  ${clockTenths(at).padStart(7)}  ${at2.padEnd(Math.max(5, at2.length))} ${shows(at) ? " " : "·"} ${(cue + pad).padEnd(16)} ${words}`,
       );
     }
     console.log("\n  · = the deck is off screen at that moment\n");

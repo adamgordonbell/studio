@@ -23,7 +23,8 @@ import path from "node:path";
 import { parse } from "../compiler/parse";
 import { loadCompositionTranscript, normalizeWord } from "../compiler/sync";
 import { isDeckSrc } from "../deck/materialize";
-import { astRows, clock, layoutRow, scanRows, type RowAnchor, type RowLayout } from "./add-cue";
+import { clockHundredths } from "../lib/clock";
+import { astRows, layoutRow, scanRows, type RowAnchor, type RowLayout } from "./add-cue";
 import { getOutDir } from "../paths";
 import { isNewLayout, loadScript, scriptFor } from "../project";
 import { syncWordsSidecar } from "../sidecars";
@@ -320,7 +321,7 @@ export function reconcileScript(scriptText: string, newWords: TimedWord[], oldWo
   const notes: Note[] = [];
   const stats = { oldWords: scriptWords.length, newWords: newWords.length, cut: 0, added: 0, heard: 0 };
   const lineOf = (r: number) => rowLines[r].textStart + 1;
-  const wasAt = (i: number) => (oldWords ? `, was ${clock(oldWords[i].startMs)}` : "");
+  const wasAt = (i: number) => (oldWords ? `, was ${clockHundredths(oldWords[i].startMs)}` : "");
 
   // Per paragraph: which words go, and what is said where
   const plans: RowPlan[] = layouts.map((l) => ({ kept: l.words.map(() => true), inserts: new Map() }));
@@ -360,7 +361,7 @@ export function reconcileScript(scriptText: string, newWords: TimedWord[], oldWo
       notes.push({
         kind: "new-words",
         line: lineOf(r),
-        text: `＋ new words at ${clock(newWords[blk.c].startMs)} (line ${lineOf(r)}): "${words.join(" ")}"`,
+        text: `＋ new words at ${clockHundredths(newWords[blk.c].startMs)} (line ${lineOf(r)}): "${words.join(" ")}"`,
       });
     }
   }
@@ -468,7 +469,7 @@ export function reconcileScript(scriptText: string, newWords: TimedWord[], oldWo
               ? ""
               : "\n    (no cues on it)") +
           (saidAgain?.startMs !== undefined
-            ? `\n    "${layout.words[a.firstWord].text}" is said at ${clock(saidAgain.startMs)} now — re-add with add-cue if wanted`
+            ? `\n    "${layout.words[a.firstWord].text}" is said at ${clockHundredths(saidAgain.startMs)} now — re-add with add-cue if wanted`
             : ""),
       });
     }

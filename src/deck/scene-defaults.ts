@@ -20,6 +20,7 @@
 // materialized like written ones.
 import type { Phrase } from "../types/timeline";
 import { DECK_PAD_MS } from "../verb-registry";
+import { clockTenths } from "../lib/clock";
 import type { DeckIndex } from "./materialize";
 import type { LintWarning } from "../planner/lint";
 
@@ -166,7 +167,7 @@ export function deckSceneDefaults(phrases: Phrase[], decks: SceneDeck[]): LintWa
             warnings.push({
               rule: "italic-no-click",
               message:
-                `_${anchor.word}_ at ${clock(anchor.startMs)} clicks nothing: ` +
+                `_${anchor.word}_ at ${clockTenths(anchor.startMs)} clicks nothing: ` +
                 (scene
                   ? `its slide has no click left (give the slide more \`clicks:\`, or unmark the word)`
                   : `it is in no deck scene (a \`> slide\` above it, or a \`slide\` cue earlier in its paragraph, opens one)`),
@@ -201,5 +202,3 @@ export function deckSceneDefaults(phrases: Phrase[], decks: SceneDeck[]): LintWa
   }
   return warnings;
 }
-
-const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, "0")}`;

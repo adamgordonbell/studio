@@ -22,7 +22,7 @@
  *         `--edge end` is the clip ending, `--edge start` the clip starting. `--to` is the new edge
  *         in sequence time, or a shift (`+0.3` later, `-0.3` earlier).
  *         `--to seam` moves it out onto the neighbouring clip of the same recording, so the two
- *         play contiguously and the cut is gone (a close seam). `--to-word` names words on
+ *         play contiguously and the cut is gone (a close seam; 0.5 s at most). `--to-word` names words on
  *         the clip's own track (or `--speaker`'s) near the edge: `--after` (the default for an end)
  *         keeps through them, `--before` (the default for a start) stops at or starts on them; the
  *         edge lands in the pause there, else the dip between the words. Moving out N words keeps a
@@ -38,6 +38,8 @@
  */
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "./shared.js";
+import { seamToClose } from "../lib/close-seam.js";
+import { requireComposition } from "../lib/pick-comp.js";
 import { clipSpeaker, findEdge, parseTime, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
 import { compClips, trackLabels, trackLevel, trackNames, write, post, get, type Clip } from "./fst-client.js";
 import { formatTimeHundredths } from "../lib/utils.js";
@@ -83,10 +85,9 @@ export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
     how = ` (${m.side ?? (edge === "end" ? "after" : "before")} “${m.toWord}” on ${name}'s track, ${w.at === "pause" ? `in the ${w.pause.toFixed(2)} s pause` : w.at === "dip" ? `in the dip (${(w.levelDb ?? 0).toFixed(0)} dB, ${(w.dipDb ?? 0).toFixed(0)} dB under the words)` : `at the quietest point by the word boundary (${(w.levelDb ?? 0).toFixed(0)} dB): no pause or clean dip there, listen`}${w.of > 1 ? `; the nearest of ${w.of}` : ""})`;
   } else if (m.to === "seam") {
     // out to where the neighbour of the same recording begins playing: the two become contiguous, the cut is gone
-    const nb = cc.clips[edge === "start" ? i - 1 : i + 1];
-    if (!nb || nb.sourceId !== clip.sourceId) throw new Error("--to seam: the neighbouring clip plays another recording");
-    to = edge === "start" ? nb.sourceEnd : nb.sourceStart;
-    if (edge === "start" ? to > x + 1e-3 : to < x - 1e-3) throw new Error("--to seam: the neighbour plays later material; that is no seam to close");
+    // (by the composition's whole list: a silence between two clips is not in cc.clips)
+    const taus = requireComposition(cc.project.compositions, cc.comp).taus;
+    to = seamToClose(taus, taus.findIndex((t) => t.id === clip.tauId), edge).to;
     how = ` (onto the neighbouring clip: the seam is closed, ${Math.abs(x - to).toFixed(2)} s plays again)`;
   } else if (m.to != null) to = typeof m.to === "number" ? m.to : parseTo(m.to, x);
   else throw new Error("edge: give --to <seq time|+s|-s> or --to-word \"<words>\"");

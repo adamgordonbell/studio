@@ -68,7 +68,8 @@ import { asComp, asSeq, asTrack, plus, type TrackT } from "../../clock-types.js"
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
-import { CLOSE_SEAM_MAX_S, type MoveEdgeOffer, type MuteSpan, type SpreadOutOffer } from "../../offer.js";
+import { isClosable, seamBeside } from "../../close-seam.js";
+import type { MoveEdgeOffer, MuteSpan, SpreadOutOffer } from "../../offer.js";
 import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
 import { dbFromAmp, sampleAt } from "../../energy-db.js";
@@ -343,8 +344,8 @@ export const tauCutSoundRule = defineRule({
 
         for (const edge of ["start", "end"] as const) {
           const x = edge === "start" ? a.offset : plus(a.offset, a.duration); // the edge, on the clip's own clock (sequence time: the clip cites one)
-          const nb = (edge === "start" ? taus[i - 1] : taus[i + 1])?.audioSegment;
-          const nbEdge = nb && nb.mediaRefId === a.mediaRefId && nb.offset != null ? (edge === "start" ? nb.offset + (nb.duration ?? 0) : nb.offset) : null;
+          const seam = seamBeside(taus, i, edge);
+          const nbEdge = seam?.to ?? null;
           if (nbEdge != null && Math.abs(nbEdge - x) <= CONTIG) continue; // plays straight through
           const out = edge === "start" ? -1 : 1; // the direction that plays MORE
           const inside = edge === "start" ? 0.001 : -0.001; // a point just inside the clip
@@ -602,10 +603,7 @@ export const tauCutSoundRule = defineRule({
             else muteRefused = `speech: ${loud.tr.name}'s “${loud.tr.words.find((w) => (w.t + w.e) / 2 > s0 && (w.t + w.e) / 2 < s1)?.w ?? "?"}” there is kept speech (played whole by a clip, or the sequence's text)`;
           }
 
-          // The seam, when it is closable: the neighbour plays the same ref, forward-ordered, with
-          // at most CLOSE_SEAM_MAX_S of removed material between (a backward jump is a reorder, not a gap).
-          const gap = nbEdge == null ? null : edge === "start" ? x - nbEdge : nbEdge - x;
-          const closable = gap != null && gap >= 0 && gap <= CLOSE_SEAM_MAX_S;
+          const closable = seam && isClosable(seam) ? seam : null; // (lib/close-seam.ts)
 
           const compTime = edge === "start" ? starts[i] : starts[i] + renderedDuration(a);
           const whose = what.startsWith("other") ? `${loud.tr.name} (the other speaker)` : loud.tr.name;
@@ -620,7 +618,7 @@ export const tauCutSoundRule = defineRule({
             rule: "tau-cut-sound",
             severity: "warn",
             at: atComp(asComp(compTime)),
-            message: `${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${gap.toFixed(2)} s)` : ""}`,
+            message: `${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${closable.gap.toFixed(2)} s)` : ""}`,
             location: `composition "${compName}"`,
             fixable: false, // suspicion: a person approves the move
             data: {
@@ -634,7 +632,7 @@ export const tauCutSoundRule = defineRule({
               ...(best && toSeq != null ? { moveEdge: { tauId: tau.id, edge, toSrcTime: plus(x, best.dx), by: Math.abs(best.dx), why: best.why } } : {}),
               ...(spreadOut ? { spreadOut } : {}),
               ...(mute ? { mutes: [mute], redact: true as const } : {}),
-              ...(closable ? { seamGap: gap, seamEdge: edge, seamFrom: x, seamTo: nbEdge! } : {}),
+              ...(closable ? { seamGap: closable.gap, seamEdge: edge, seamFrom: x, seamTo: closable.to } : {}),
               ...(refused(!best && !what.startsWith("other") ? moveRefused : undefined, spreadOut ? undefined : spreadRefused, mute || spreadOut ? undefined : muteRefused)),
               ...trackSpan(asTrack(loud.t - 0.02), asTrack(loud.t + 0.02)), // the sliced instant on that speaker's own track: it never moves
             },

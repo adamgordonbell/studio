@@ -43,6 +43,7 @@ import {
 import { fmt } from "../util.js";
 import { u } from "../mount.js";
 import { readTime } from "../../lib/utils.js";
+import { clampView, paletteLut, scaleAmp, viewToShow, zoomView, type WaveView } from "./view.js";
 
 // ── server payloads ─────────────────────────────────────────────────────────
 
@@ -137,9 +138,6 @@ const laneHFor = (key: string | undefined): number =>
 /** Strip at the top of each lane reserved for words. */
 const WORD_STRIP = 14;
 
-/** Where the playhead sits while following playback (fraction across the view). */
-const FOLLOW_POS = 0.35;
-
 const EP = (window as unknown as { __CHAIN_EP: string }).__CHAIN_EP;
 
 // ── state ───────────────────────────────────────────────────────────────────
@@ -204,23 +202,8 @@ const TILE_PREFIX = "c";
  * is a pure client-side transform of peak bins, so it must NOT be in the key —
  * toggling it repaints from cache with zero fetches.
  */
-type WaveView = "peak" | "rms" | "db";
 let waveView: WaveView = "peak";
 const tileMode = (): "peak" | "rms" => (waveView === "rms" ? "rms" : "peak");
-
-/** Amplitudes below this read as silence on the dB scale. */
-const DB_FLOOR = -72;
-
-/** Map a signed amplitude to a signed 0..1 height on the current scale. */
-function scaleAmp(v: number): number {
-  if (waveView !== "db") return v;
-  const a = Math.abs(v);
-  if (a <= 0) return 0;
-  const db = 20 * Math.log10(a);
-  if (db <= DB_FLOOR) return 0;
-  const h = (db - DB_FLOOR) / -DB_FLOOR; // DB_FLOOR..0 dB → 0..1
-  return v < 0 ? -h : h;
-}
 
 /** Lanes whose tiles arrived since the last paint — repainted on a short timer. */
 let repaintTimer: number | undefined;
@@ -428,40 +411,22 @@ function audibleLane(): { stage: string; speaker: string } | null {
 // ── viewport ────────────────────────────────────────────────────────────────
 
 function setView(a: number, b: number): void {
-  const span = Math.max(0.4, Math.min(duration || 1, b - a));
-  view0 = Math.max(0, Math.min((duration || span) - span, a));
-  view1 = view0 + span;
+  [view0, view1] = clampView(a, b, duration);
+  const span = view1 - view0;
   const s = el("span");
   if (s) s.textContent = span < 1 ? `${span.toFixed(2)}s` : `${span.toFixed(1)}s`;
 }
 
 function zoom(factor: number): void {
-  const span = (view1 - view0) * factor;
-  const anchor = Math.max(view0, Math.min(view1, playhead)); // hold the playhead put
-  const frac = (anchor - view0) / (view1 - view0 || 1);
-  setView(anchor - span * frac, anchor - span * frac + span);
+  setView(...zoomView([view0, view1], factor, playhead));
   redraw();
 }
 
-/**
- * Keep the playhead in view. In follow mode the window slides continuously so
- * the playhead stays put at FOLLOW_POS; otherwise it only intervenes when the
- * playhead would leave the window. The earlier version always jumped by 40–60%
- * of a span, which during continuous playback turned into a page-flip every few
- * seconds — exactly the motion that makes it hard to watch one spot across lanes.
- */
+/** Keep the playhead in view; true when that moved it. */
 function ensureVisible(): boolean {
-  const span = view1 - view0;
-  if (following && playing) {
-    const want = Math.max(0, playhead - span * FOLLOW_POS);
-    if (Math.abs(want - view0) < span * 1e-3) return false;
-    setView(want, want + span);
-    return true;
-  }
-  if (playhead < view0 + span * 0.05) setView(playhead - span * 0.4, playhead - span * 0.4 + span);
-  else if (playhead > view1 - span * 0.05) setView(playhead - span * 0.6, playhead - span * 0.6 + span);
-  else return false;
-  return true;
+  const to = viewToShow([view0, view1], playhead, following && playing);
+  if (to) setView(...to);
+  return to !== null;
 }
 
 function seek(t: number, opts: { resume?: boolean } = {}): void {
@@ -647,13 +612,7 @@ let blackPt = 48, whitePt = 215;
 
 const SPECTRO_LUT = new Uint8Array(256 * 3);
 function rebuildLut(): void {
-  const stops = PALETTES[palette].stops;
-  const lo = Math.min(blackPt, whitePt - 1), hi = Math.max(whitePt, lo + 1);
-  for (let i = 0; i < 256; i++) {
-    const u = Math.max(0, Math.min(1, (i - lo) / (hi - lo)));
-    const t = u * (stops.length - 1), j = Math.min(stops.length - 2, Math.floor(t)), f = t - j;
-    for (let c = 0; c < 3; c++) SPECTRO_LUT[i * 3 + c] = stops[j][c] + (stops[j + 1][c] - stops[j][c]) * f;
-  }
+  SPECTRO_LUT.set(paletteLut(PALETTES[palette].stops, blackPt, whitePt));
 }
 rebuildLut();
 
@@ -803,8 +762,8 @@ function paint(cv: LaneCanvas): void {
     for (let b = Math.floor(b0); b < Math.ceil(b1) && b < bins.length; b++) {
       const [lo, hi] = bins[b];
       const x = px(a0) + (b - b0) * perBin;
-      const y0 = mid - scaleAmp(hi) * (waveH / 2);
-      const y1 = mid - scaleAmp(lo) * (waveH / 2);
+      const y0 = mid - scaleAmp(hi, waveView) * (waveH / 2);
+      const y1 = mid - scaleAmp(lo, waveView) * (waveH / 2);
       g.fillRect(x, y0, Math.max(1, perBin), Math.max(1, y1 - y0));
     }
   }

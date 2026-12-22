@@ -46,7 +46,6 @@ import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
 import { allRules, runLint, planFixRuns, anyRuleReads, isDocOnly } from "../lib/lint/index.js";
 import type { Edit } from "../lib/store/types.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
-import { addResolved } from "../lib/fst/resolved.js";
 import { stampRun } from "../lib/fst/run-check.js";
 import { fixOp, rewritesStoredText, type FixOp } from "../lib/fst/fix-ops.js";
 
@@ -55,6 +54,7 @@ import { dataTomlForProject } from "../lib/episode/pointers.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 async function main(): Promise<void> {
@@ -232,32 +232,24 @@ async function main(): Promise<void> {
       const issues = after.issuesByRule.get(rule.name) ?? [];
       for (const issue of issues) console.log(`   [${rule.name}] ${issue.location ?? ""} ${findingText(issue)}`);
     }
-    console.log(`\n--dry-run: no changes applied. Run with --fix to save.`);
-    return;
   }
 
-  console.log(`\n5. Saving...`);
   // asked before the save, of the document as loaded (lib/episode/follow.ts)
-  const episodeToml = dataTomlForProject(projectId);
+  const episodeToml = dryRun ? null : dataTomlForProject(projectId);
   const inStepBefore = episodeToml ? compositionsInStep(episodeToml, project.doc) : [];
   // A fix that rewrites stored sequence text where no row records it says so in the note: an
   // earlier run's undo is not exact past it (lib/fst/fix-ops.ts, cli/revert.ts).
   // (the rules collectFixEdits took edits from, by its own conditions)
   const contributed = rules.filter((r) => r.fix && r.class === "assertion" && r.autoFix !== false && (!r.fixOptIn || ruleNames?.includes(r.name)) && (result.issuesByRule.get(r.name) ?? []).length > 0);
   const rewrote = edits.length > 0 && contributed.some((r) => rewritesStoredText(fixOp(`lint:${r.name}`) ?? NO_REWRITE));
-  await store.save(projectId, updated, { force, note: { ops: rewrote ? ["lint-fix", "seq-rewrite"] : ["lint-fix"] } });
+  const saved = await finishLiveEdit({
+    store, projectId, project: updated, apply: !dryRun, forcePastGate: force, toSave: "run with --fix to save",
+    note: { ops: rewrote ? ["lint-fix", "seq-rewrite"] : ["lint-fix"] },
+    // what makes a fix undoable later (FST's History, `descript revert`)
+    history: applied.map((r) => ({ what: r.op, rows: () => stampRun(manualEntriesForEdits(r.pre, r.edits, { op: r.op }), r.pre) })),
+  });
+  if (!saved) return;
 
-  // What the fixes changed, into the action log: this is what makes a fix undoable later
-  // (FST's History, `descript revert`). Best-effort: the save has landed either way.
-  try {
-    const rows = applied.flatMap((r) => stampRun(manualEntriesForEdits(r.pre, r.edits, { op: r.op }), r.pre));
-    if (rows.length) {
-      addResolved(projectId, rows);
-      console.log(`   Recorded ${rows.length} History ${rows.length === 1 ? "row" : "rows"} (\`descript revert\` undoes them).`);
-    }
-  } catch (err) {
-    console.warn(`   (history: the fixes are saved, but could not be recorded: ${(err as Error).message})`);
-  }
   // A fix can change the sequence's words or what a composition plays: the episode's files follow.
   if (episodeToml && !("no-sync" in options)) followEpisode(episodeToml, inStepBefore);
 

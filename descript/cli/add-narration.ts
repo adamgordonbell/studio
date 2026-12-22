@@ -34,6 +34,7 @@ import { soleComposition } from "../lib/pick-comp.js";
 import { api, ensureFreshJwt, ApiError, downloadMediaArtifact } from "../lib/descript-api.js";
 import { narrationTaus, ensureAiVoice, findExistingOverdub, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
 import type { Tau } from "../lib/types.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE = "Usage: descript add-narration <project> --comp <name> [--voice <name|id>] [--model <tts model>] [--limit N] [--dry-run]";
@@ -158,20 +159,10 @@ async function main(): Promise<void> {
   console.log(`   ${voice.name} (${voice.backendVoiceId})${options.model ? `, model ${options.model}` : ""}`);
 
   const todo = targets.slice(0, limit);
-  if (dryRun) {
-    for (const t of todo) {
-      const reuse = findExistingOverdub(doc, t.text.string, "?");
-      console.log(`   ${reuse ? "reuse " : "gen   "} ${JSON.stringify(t.text.string.trim().slice(0, 90))}`);
-    }
-    store.discard(projectId);
-    console.log(`\n(dry run — ${todo.length} line(s) would be generated)`);
-    return;
-  }
-
   const speakerId = ensureAiVoice(doc, { id: crypto.randomUUID(), name: voice.name, backendVoiceId: voice.backendVoiceId });
 
-  console.log(`\n4. Generating ${todo.length} line(s)...`);
-  let generated = 0, reused = 0, failed = 0;
+  console.log(dryRun ? `\n4. ${todo.length} line(s) to voice...` : `\n4. Generating ${todo.length} line(s)...`);
+  let generated = 0, reused = 0, failed = 0, unvoiced = 0;
   const CONCURRENCY = 4;
   let next = 0;
   const worker = async () => {
@@ -194,6 +185,11 @@ async function main(): Promise<void> {
           console.log(`   ${label} — reused existing generation`);
           continue;
         }
+        if (dryRun) {
+          unvoiced++;
+          console.log(`   ${label} — would be generated`);
+          continue;
+        }
         const { taskId, result } = await generate(fresh, projectId, tau, voice.backendVoiceId, options.model);
         const asset = await fetchAsset(fresh, projectId, result);
         attachOverdub(doc, tau, {
@@ -211,25 +207,14 @@ async function main(): Promise<void> {
     }
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, todo.length) }, worker));
-  console.log(`   generated ${generated}, reused ${reused}, failed ${failed}`);
-  if (generated + reused === 0) {
+  console.log(dryRun ? `   ${unvoiced} would be generated (the save gate below does not see them), ${reused} reused` : `   generated ${generated}, reused ${reused}, failed ${failed}`);
+  if (!dryRun && generated + reused === 0) {
     store.discard(projectId);
     console.error("Nothing to save.");
     process.exit(1);
   }
 
-  console.log("\n5. Save gate...");
-  const gate = store.gate(projectId, project);
-  if (gate.length > 0) {
-    store.discard(projectId);
-    console.error(`   ✗ ${gate.length} finding(s) — not saved:`);
-    for (const g of gate) console.error(`     ${g}`);
-    process.exit(1);
-  }
-  console.log("   clean");
-
-  console.log("\n6. Saving live edit...");
-  await store.save(projectId, project);
+  if (!(await finishLiveEdit({ store, projectId, project, apply: !dryRun, step: 5, toSave: "run without --dry-run to generate and save" }))) return;
   const silent = narrationTaus(rc.taus).length;
   console.log(`\n--- add-narration complete --- ${generated} generated, ${reused} reused, ${failed} failed, ${silent} still silent`);
   if (failed > 0) process.exit(2);

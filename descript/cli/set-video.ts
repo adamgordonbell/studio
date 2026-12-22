@@ -37,6 +37,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { fillVideoCardLayers, pickVideoScene } from "../lib/script-convert.js";
 import { resolveProjectId } from "./shared.js";
 import type { DescriptDocument } from "../lib/types.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 interface VideoDims { width: number; height: number; framerateNumerator: number; framerateDenominator: number }
@@ -132,13 +133,7 @@ async function main(): Promise<void> {
   console.log(`\n2. ${dims ? `Stamping video ${dims.width}x${dims.height} @ ${dims.framerateNumerator}/${dims.framerateDenominator}` : "Stripping video"}...`);
   for (const l of applyVideoFlags(project.doc, dims, opts.scene)) console.log(`   ${l}`);
 
-  if (opts.dryRun) {
-    store.discard(projectId);
-    console.log("\n--dry-run: no changes applied");
-    return;
-  }
-  console.log("\n3. Saving...");
-  await store.save(projectId, resolveProject(project.doc));
+  if (!(await finishLiveEdit({ store, projectId, project: resolveProject(project.doc), apply: !opts.dryRun, step: 3, toSave: "run without --dry-run to save" }))) return;
   console.log(`\n--- Done ---\nURL: https://web.descript.com/${projectId}`);
 }
 

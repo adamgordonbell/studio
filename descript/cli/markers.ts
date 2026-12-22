@@ -29,6 +29,7 @@ import { listMarkers, setMarkerTextEdits, computeSetMarkersEdits, headingsFromMa
 import { cname } from "../lib/pick-comp.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { formatTime } from "../lib/utils.js";
 
@@ -57,6 +58,8 @@ async function main(): Promise<void> {
   // the composition typed, by its own name from here on; none given means the first
   const compName = typed === undefined ? undefined : cname(compositionOrExit(project.compositions, typed));
 
+  const ending = { apply: !dryRun, forcePastGate: force, toSave: "run without --dry-run to save" };
+
   // ── replace the whole heading set from an edited transcript ───────────────
   if (setFromPath) {
     const resolvedComp = compName ?? cname(project.compositions[0]);
@@ -82,12 +85,7 @@ async function main(): Promise<void> {
       console.log(`\nNothing to change — the composition already carries exactly these headings.`);
       return;
     }
-    if (dryRun) {
-      console.log(`\n--dry-run: no changes applied`);
-      return;
-    }
-    await store.save(projectId, updated, { force });
-    console.log(`\nSaved.`);
+    if (await finishLiveEdit({ store, projectId, project: updated, ...ending })) console.log(`\nSaved.`);
     return;
   }
 
@@ -143,13 +141,7 @@ async function main(): Promise<void> {
     console.log(`\nNothing to change — every label already matches.`);
     return;
   }
-  if (dryRun) {
-    console.log(`\n--dry-run: no changes applied`);
-    return;
-  }
-
-  const updated = applyEdits(project, edits);
-  await store.save(projectId, updated, { force });
+  if (!(await finishLiveEdit({ store, projectId, project: applyEdits(project, edits), ...ending }))) return;
   console.log(`\nSaved. Anchors untouched — only labels changed.`);
 }
 

@@ -88,7 +88,7 @@ import type { Edit } from "../lib/store/types.js";
 import { computeMergeContiguousEdits, type MergeContiguousStats } from "../lib/merge-contiguous-edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import type { ManualEntry } from "../lib/fst/resolved.js";
-import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
+import { type ActionEntry } from "../lib/fst/resolved.js";
 import { stampRun } from "../lib/fst/run-check.js";
 import { computeContinuerEdits } from "../lib/remove-continuers-edits.js";
 import { computeRemoveFillerEdits, computeSilenceFillerEdits, type FillerPool, type RemoveFillersStats, type SilenceFillersStats } from "../lib/remove-fillers-edits.js";
@@ -120,6 +120,7 @@ import { parseSpan } from "../lib/patch-word-edits.js";
 import type { TrimStats } from "../lib/trim-silence.js";
 import type { SpeedSilenceStats } from "../lib/speed-silence.js";
 import type { CreateCompositionStats } from "../lib/create-composition-edits.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { asSeq, type SeqT } from "../lib/clock-types.js";
 import { formatTime, formatTimeTenths } from "../lib/utils.js";
@@ -990,35 +991,20 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (dryRun) {
-    console.log("\n--dry-run: no changes applied");
-    store.discard(projectId);
-    return;
-  }
-
-  // Save via ProjectStore (validates internally before committing)
-  console.log(`\n4. Saving live edit...`);
-  console.log(`Project: ${projectInfo.name}`);
   // Before the save, while the loaded document is still in hand: which of the episode's
   // drafts say what their compositions play (lib/episode/follow.ts runs `pull` for those after).
-  const episodeToml = dataTomlForProject(projectId);
+  const episodeToml = dryRun ? null : dataTomlForProject(projectId);
   const inStepBefore = episodeToml ? compositionsInStep(episodeToml, loadedProject.doc) : [];
   // The commit says which passes made it and which composition they were aimed at: that note
   // in the project's own log is what later tells a rebuild whether it is safe (lib/episode/stage.ts).
   // adopt-rollup's word in the note is the rule's version, which is what lib/episode/rollup-version.ts reads
   const noteOps = sortedOps.map((o) => (o === "adopt-rollup" ? rollupNoteOp(ROLLUP_VERSION) : o));
-  await store.save(projectId, project, { force, note: { ops: noteOps } });
-
-  // The save committed — now durably log the removals so they appear in FST History
-  // (revertible/jumpable like an interactive redact). Best-effort: never fail here.
-  if (historyEntries.length > 0) {
-    try {
-      addResolved(projectId, historyEntries);
-      console.log(`   Recorded ${historyEntries.length} History ${historyEntries.length === 1 ? "row" : "rows"}.`);
-    } catch (err) {
-      console.warn(`   (history: couldn't persist ${historyEntries.length} rows: ${(err as Error).message})`);
-    }
-  }
+  const saved = await finishLiveEdit({
+    store, projectId, project, apply: !dryRun, step: 4, forcePastGate: force, toSave: "run without --dry-run to save",
+    note: { ops: noteOps },
+    history: [{ what: "the removals", rows: () => historyEntries }],
+  });
+  if (!saved) return;
 
   const url = `https://web.descript.com/${projectId}`;
   console.log(`\n--- Done (live edit) ---`);

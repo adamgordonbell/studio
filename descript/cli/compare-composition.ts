@@ -6,8 +6,8 @@
  * word counts to find where the composition grabbed too much or too little audio.
  *
  * Usage:
- *   node compare-composition.js <draft.md> <roundtrip.md>
- *   node compare-composition.js <draft.md> --project <id> --comp <name>
+ *   descript compare <draft.md> <roundtrip.md>
+ *   descript compare <draft.md> --project <id> --comp <name>
  *
  * The second form fetches the project live, dumps the composition, and compares.
  */
@@ -279,8 +279,8 @@ async function main(): Promise<void> {
   const { project: projectInput, comp: compName } = options;
 
   if (!draftPath) {
-    console.error("Usage: node compare-composition.js <draft.md> <roundtrip.md>");
-    console.error("       node compare-composition.js <draft.md> --project <id> --comp <name>");
+    console.error("Usage: descript compare <draft.md> <roundtrip.md>");
+    console.error("       descript compare <draft.md> --project <id> --comp <name>");
     process.exit(1);
   }
 

@@ -7,9 +7,9 @@
  *   2. A live project on the server (fetches commits via API)
  *
  * Usage:
- *   node validate-project.js <path.debackup>        # validate backup file
- *   node validate-project.js <project-id>            # validate live project
- *   node validate-project.js <project-id> --diff     # also diff against server document
+ *   descript validate <path.debackup>        # validate backup file
+ *   descript validate <project-id>            # validate live project
+ *   descript validate <project-id> --diff     # also diff against server document
  */
 
 import fs from "node:fs";
@@ -30,8 +30,8 @@ async function main(): Promise<void> {
 
   if (!input) {
     console.error("Usage:");
-    console.error("  node validate-project.js <path.debackup>");
-    console.error("  node validate-project.js <project-id> [--diff]");
+    console.error("  descript validate <path.debackup>");
+    console.error("  descript validate <project-id> [--diff]");
     process.exit(1);
   }
 

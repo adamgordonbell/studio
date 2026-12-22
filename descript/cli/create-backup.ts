@@ -6,7 +6,7 @@
  * the full document, then packages everything as a .debackup ZIP.
  *
  * Usage:
- *   node create-backup.js <project> [--output <path>]
+ *   descript backup <project> [--output <path>]
  *
  * Prerequisites:
  *   - Descript desktop app must be running (or recently used) so cookies exist

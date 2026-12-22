@@ -10,6 +10,7 @@
  *
  * Usage:
  *   descript fst-ts <project> [--comp <name>] [--port <n>] [--source <wav>] [--labels-dir <dir>]
+ *     [--allow-write] [--no-open] [--no-resume] [--no-client-build] [--offline <fixture>] [--state-dir <dir>]
  *
  * The port is --port, else $FST_PORT, else 8772.
  *

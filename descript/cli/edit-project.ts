@@ -6,9 +6,9 @@
  * All edits are live. If you want safety, clone first.
  *
  * Usage:
- *   node edit-project.js <operation[,operation,...]> [project-id-or-url] [options]
- *   node edit-project.js <operation>                       # interactive picker
- *   node edit-project.js <operation> --dry-run             # dry-run with picker
+ *   descript edit <operation[,operation,...]> [project] [composition] [options]
+ *   descript edit <operation>                       # interactive picker
+ *   descript edit <operation> --dry-run             # dry-run with picker
  *
  * Options:
  *   --dry-run                 Show what would change without applying
@@ -25,10 +25,10 @@
  *   --draft <path>            Draft markdown path (for build — use `descript build` instead)
  *   --from <path>             Struck markdown path (for apply-strikes; from dump --strikes)
  *   --pool <name>             For remove-fillers: default | auto | seam-safe | word-safe | near-word.
- *   --max-spread <s>          For spread-crosstalk: leave rows whose spread would inject more than <s> for manual (default: no cap).
- *                             "default" = the union of all three tiers, high-conf only
+ *                             "default" = the union of all three tiers, all but conf=low
  *                             (set via edit-defaults.yaml). The per-tier pools mirror the
  *                             FST chips: review the chip, Ignore the keepers, apply the rest.
+ *   --max-spread <s>          For spread-crosstalk: leave rows whose spread would inject more than <s> for manual (default: no cap).
  *   --only <source>           Keep only edits on clips that play from one source: a sequence
  *                             by name ("Narration") or a single-track sequence's track/voice
  *                             ("Host narration"). Needs --composition; silence, remove-fillers,
@@ -40,6 +40,9 @@
  *
  * Operations:
  *   silence <composition>       Trim silence (default) or speed up (--speed 2)
+ *   spread-crosstalk            De-overlap every crosstalk row (floor switches and yields)
+ *   spread-tight-seam           Open every tight seam, so the turn has a clean cut
+ *   merge-contiguous            Join one clip stored as two flush pieces (lossless)
  *   remove-continuers           Remove listener continuers (floor model + audio energy)
  *   remove-fillers              Excise filler words + their tails (um/uh/…, from .labels/)
  *   silence-fillers             Mute, on the speaker's own track, pool fillers the other speaker talks over (a cut would take both)
@@ -790,7 +793,7 @@ async function main(): Promise<void> {
       console.error(`  ${name.padEnd(25)} ${op.description}`);
     }
     console.error("");
-    console.error("Legacy aliases: trim-silence, speed-silence");
+    console.error("Legacy aliases: trim-silence, speed-silence, absorb-slivers");
     console.error("");
     console.error("All edits are live. If you need safety, run `descript clone` first.");
     console.error("If no project ID is given, shows a picker of recent projects.");

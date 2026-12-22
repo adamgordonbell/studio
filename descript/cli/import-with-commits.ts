@@ -6,7 +6,7 @@
  * this tool replays the trimerge CRDT commits via POST /projects/{id}/collab/commits,
  * which is what the native import does. This produces projects that actually open.
  *
- * Usage: node import-with-commits.js <input.debackup> [--flatten]
+ * Usage: descript import <input.debackup> [--flatten]
  *
  * Flags:
  *   --flatten   Skip commit replay; fall back to S3 document upload (like import-backup.js)
@@ -159,7 +159,7 @@ async function main(): Promise<void> {
   const flatten = "flatten" in options;
 
   if (!inputPath) {
-    console.error("Usage: node import-with-commits.js <input.debackup> [--flatten]");
+    console.error("Usage: descript import <input.debackup> [--flatten]");
     process.exit(1);
   }
 

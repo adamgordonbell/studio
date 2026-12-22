@@ -46,7 +46,9 @@
 
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
-import { rebuildSequenceFromTracks, trackWordsInSeqTime } from "../../store/sequence-alignment.js";
+import { trackWordsInSeqTime } from "../../store/partial-rebuild.js";
+import { rebuildSequenceFromTracks } from "../../store/sequence-alignment.js";
+import { trackReads } from "../../store/track-reads.js";
 import { resolveProject } from "../../doc-helpers.js";
 import { formatTimeTenths } from "../../utils.js";
 import type { DescriptDocument, FormattedWord } from "../../types.js";
@@ -94,7 +96,7 @@ export const seqStoredVsRebuiltRule = defineRule({
       let rebuilt: FormattedWord[];
       let tracks: FormattedWord[][];
       try {
-        tracks = trackWordsInSeqTime(twin);
+        tracks = trackWordsInSeqTime(trackReads(twin));
         rebuilt = rebuildSequenceFromTracks(rebuiltProject, twin);
       } catch (e) {
         issues.push({

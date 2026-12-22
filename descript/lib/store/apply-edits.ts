@@ -61,7 +61,8 @@ import { eachEffect } from "../effects.js";
 import { layersOnlyOn, pinnedSceneIds } from "../pinned-scenes.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
 import { clipsCiting, mediaWords, refreshClips } from "./clip-text.js";
-import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
+import { partialRebuildBase, type PartialRebuildBase } from "./partial-rebuild.js";
+import { rebuildSequenceFromTracks } from "./sequence-alignment.js";
 import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec, StoredAround, StoredTrailing } from "./types.js";
 
 // immer's produced docs don't need freezing — we re-resolve + diff them, never re-mutate

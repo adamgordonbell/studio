@@ -18,7 +18,8 @@ import { spanClockOfRule } from "../lint/finding-span.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
 import { invertTrailings } from "../store/types.js";
-import { storedAroundFor, storedTrailingFor } from "../store/sequence-alignment.js";
+import { storedTrailingFor } from "../store/partial-rebuild.js";
+import { storedAroundFor } from "../store/stored-around.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { trackClipWordsOrSlice } from "../resolve-formatted-words.js";
 import { trackSpeakerName, MIN_TRIM_DUR } from "./edits.js";
@@ -301,7 +302,7 @@ export function computeAppliedLanes(project: ResolvedProject, edits: Edit[]): Ap
           const pins = seq ? storedTrailingFor(seq, track.scene.timeline.superTau.taus, sliced.flat()) : [];
           if (pins.length > 0) removedLane.storedTrailing = pins;
           removedLane.clip = recordClip(loc.tau);
-          const around = seq ? storedAroundFor(project, seq, track.scene.timeline.superTau.taus, loc.tau.id, sliced.flat()) : undefined;
+          const around = seq ? storedAroundFor(project.doc, seq, track.scene.timeline.superTau.taus, loc.tau.id, sliced.flat()) : undefined;
           if (around) removedLane.storedAround = around;
         }
         if (removedKind === "cut" && loc.comp) {

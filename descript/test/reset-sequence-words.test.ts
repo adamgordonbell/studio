@@ -21,7 +21,7 @@ import { computeResetBreakEdits } from "../lib/sequence-breaks.js";
 import { sequenceRollup, rollupTracksOf } from "../lib/resolve-formatted-words.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "../lib/text/resolve-formatted-words.js";
-import { storedWordKey } from "../lib/store/sequence-alignment.js";
+import { storedWordKey } from "../lib/store/partial-rebuild.js";
 import { compClipWords } from "../lib/comp-words.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { undoRows } from "../lib/fst/undo-rows.js";

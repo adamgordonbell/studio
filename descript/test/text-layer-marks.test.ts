@@ -3,7 +3,7 @@
  * clock markers, the mints are claims nobody checks, so they stay where a claim is true:
  *
  *   - the mints are called only where words first get a layer — the recording's alignment as
- *     the document is read (doc-helpers.ts, sequence-alignment.ts), track and sequence words
+ *     the document is read (doc-helpers.ts, store/clip-text.ts), track and sequence words
  *     (resolve-formatted-words.ts), composition words (comp-words.ts) — and by the converter
  *     back from sequence to track (clean-into-descript.ts), and the recording's words no clip
  *     plays (recording-words.ts); tests may use them;
@@ -57,7 +57,6 @@ const MINTERS = [
   "lib/text-layer.ts",
   "lib/doc-helpers.ts",
   "lib/store/clip-text.ts",
-  "lib/store/sequence-alignment.ts",
   "lib/resolve-formatted-words.ts",
   "lib/comp-words.ts",
   "lib/clean-into-descript.ts",

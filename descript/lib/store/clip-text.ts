@@ -13,7 +13,7 @@ import { PLAYING_SCENES, documentScenes } from "../doc-scenes.js";
 import { plainOf } from "../plain.js";
 import { recordingWords } from "../recording-words.js";
 import { asRawWords, type RefWords } from "../text-layer.js";
-import { renderFormattedWords } from "../text/formatted-word.js";
+import { pairTextWithAlignment, renderFormattedWords } from "../text/formatted-word.js";
 import { wordSliceIndex } from "../word-slice.js";
 
 type MediaClip = Tau & { audioSegment: NonNullable<Tau["audioSegment"]> & { mediaRefId: string } };
@@ -31,6 +31,16 @@ export function* clipsCiting(doc: DescriptDocument, cites: (mediaRefId: string) 
 /** Write a clip's text, the clip object a new one. */
 export function setClipText(taus: Tau[], index: number, string: string): void {
   taus[index] = { ...taus[index], text: { ...taus[index].text, string } };
+}
+
+/** Does a clip's text pair word for word with these words? */
+export function pairsWith(text: string, words: readonly FormattedWord[]): boolean {
+  try {
+    pairTextWithAlignment(text, words.map((w) => ({ word: w.bare, startTime: w.startTime, endTime: w.endTime })));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

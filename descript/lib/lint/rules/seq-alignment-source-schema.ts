@@ -15,7 +15,7 @@
  * "122 roundtrip-lab"; see docs/validity-and-drift.md ("Parallel structures").
  *
  * Fix: rebuildSequenceAlignment — writeSequenceAlignment regenerates the
- * structure with buildAlignmentSource (correct schema). preserveCompText
+ * structure with alignment-source.ts (correct schema). preserveCompText
  * keeps comp-level paragraph formatting intact; the alignmentSource rewrite
  * doesn't need comp text touched.
  */

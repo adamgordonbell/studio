@@ -296,6 +296,7 @@ Where each transition lives, for poking around:
 | `lib/store/apply-edits.ts` | **T4** `setTrackWords` Edit + `applySetTrackWords` — sets `mediaRef…alignment` wholesale, re-renders scene taus via `renderTausFromWords`. |
 | `lib/text/transcript-diff.ts` | `myersDiff` + `bareFromFormatted`, used by T2. |
 | `lib/store/sequence-alignment.ts` | **T5** rollup — `rebuildSequenceFromTracks` (the `rebuildSequenceAlignment` Edit type dispatches to it in `apply-edits.ts`). |
+| `lib/store/partial-rebuild.ts`, `alignment-source.ts` | The parts of T5: which stored words a rebuild keeps, and which clip owns each stretch of the sequence. |
 | `lib/resolve-formatted-words.ts` | `seqTimeToSourceTime` (sequence↔track time), `formattedWordsForSequence`. |
 | `lib/text/app-rollup.ts` | the roll-up: which track's word the combined text keeps — **defines "dominated"**. `lib/text/formatted-word.ts` has `renderFormattedWords`, `normalizeWord`. |
 | `lib/validate-drift.ts` | **T6** `validateDrift` — combined″ vs combined′. |

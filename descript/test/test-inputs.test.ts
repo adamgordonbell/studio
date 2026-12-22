@@ -163,6 +163,14 @@ describe("this repository's tests", () => {
     }
   });
 
+  it("a browser test depends on the editor, not on the other commands", () => {
+    const was = inputs.specHash("test/fst-problems-panel.spec.ts");
+    const editor = (inputs as unknown as { editor(): string[] }).editor().map((f) => path.relative(root, f));
+    expect(was).toMatch(/^[0-9a-f]{40}$/);
+    for (const f of ["cli/fst-serve.ts", "client/widgets/problems.ts", "cli/fst-save-check-worker.ts", "lib/store/apply-edits.ts", "lib/lint/index.ts"]) expect(editor).toContain(f);
+    for (const f of ["cli/edit-project.ts", "cli/help.ts", "lib/build/build-composition.ts", "lib/comp-roundtrip/push.ts"]) expect(editor).not.toContain(f);
+  });
+
   it("an undo test reaches the edit engine, through its helpers", () => {
     expect(inputs.hash("test/timing-check.test.ts")).not.toBeNull();
     expect(inputs.closure("test/timing-check.test.ts")).toContain(path.join(root, "lib/store/apply-edits.ts"));

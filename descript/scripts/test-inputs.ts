@@ -33,6 +33,8 @@ const FOR_ALL = ["package-lock.json", "tsconfig.json"];
 /** What a checkout keeps about the project in the ui-edit fixture, if the editor was ever opened on
  *  it there: labels and drafts by project id, which a test on that fixture then reads too. */
 const UI_EDIT_STATE = [".labels", ".draft-manifests"].flatMap((d) => ["", ".json"].map((e) => `${d}/a0245330-83cf-49ab-9b35-47662c6cb0a2${e}`));
+/** Where the editor starts (scripts/build-client.ts builds the pages from client/). */
+const EDITOR = ["cli/fst-serve.ts", "client/main.ts", "client/chain/main.ts"];
 const TOOLS = ["ffmpeg", "ffprobe", "uv"];
 const NOT_DATA = /(^|\/)(node_modules|\.venv|__pycache__|\.DS_Store|\.pytest_cache|\.ruff_cache)(\/|$)/;
 const CODE = /\.[cm]?tsx?$/;
@@ -253,10 +255,33 @@ export class TestInputs {
     return changed.some((c) => !CODE.test(c) && data.some((d) => c === d || c.startsWith(`${d}/`)));
   }
 
-  /** A browser spec drives the whole server and page, so all of their source counts. */
+  private app?: string[];
+  /** The editor: its server, what the server builds or starts by name (the page, the save-check
+   *  worker), and all they import. The other commands are not in it. */
+  private editor(): string[] {
+    if (this.app) return this.app;
+    const files = new Set<string>();
+    const todo = EDITOR.map((f) => path.join(this.root, f));
+    for (let entry = todo.pop(); entry; entry = todo.pop()) {
+      for (const f of this.closure(entry)) {
+        if (files.has(f)) continue;
+        files.add(f);
+        if (!/\besbuild\b/.test(strip(this.file(f).text))) continue;
+        for (const [, name] of strip(this.file(f).text).matchAll(/["']([\w./-]+\.ts)["']/g)) {
+          todo.push(...[path.join(path.dirname(f), name), path.join(this.root, name)].filter((x) => fs.existsSync(x)));
+        }
+      }
+    }
+    return (this.app = [...files]);
+  }
+
+  /** A browser spec drives the whole editor, so all of that counts, and the data either names. */
   specHash(spec: string): string {
-    const files = this.closure(spec);
-    const data = [...this.fixtures.map((f) => `test/fixtures/${f}`), ...DATA];
-    return sha([this.shared, ...data.map((d) => this.group(d)), ...this.tools(), ...this.contents(files), this.sourceHash()].join("\n"));
+    const files = [...new Set([...this.closure(spec), ...this.editor()])].sort();
+    const data = [
+      ...this.fixtures.filter((n) => files.some((f) => this.isTest(f) && this.file(f).words.has(n))).map((n) => `test/fixtures/${n}`),
+      ...DATA.filter((d) => files.some((f) => this.file(f).words.has(path.basename(d)))),
+    ];
+    return sha([this.shared, ...data.map((d) => this.group(d)), ...this.tools(), ...this.envFiles(files), ...this.contents(files)].join("\n"));
   }
 }

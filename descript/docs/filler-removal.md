@@ -75,7 +75,7 @@ guards against an acoustically easy negative pool — one speaker's "right" ran 
 0.111 without it); `thrStrict` is kept alongside for flipping back without a
 rescore, and a `⚠ LOOSE` warning prints when thr drifts >3× the seed median.
 
-- Runs by default inside `label`/`edit remove-fillers` (opt out `--no-imprint`);
+- Runs by default inside `label`/`edit remove-fillers` (`label` opts out with `--no-imprint`);
   own freshness key `imprintVersion`.
 - Feasibility: in the prototype, 0/17 human-confirmed mislabels passed the strict threshold.
 - Graduation evidence (2026-07-15): 29/29 rescues played clean by ear.

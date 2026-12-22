@@ -31,7 +31,7 @@ import { execFileSync } from "node:child_process";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { cname, soleComposition } from "../lib/pick-comp.js";
+import { cname } from "../lib/pick-comp.js";
 import { api, ensureFreshJwt, ApiError, downloadMediaArtifact } from "../lib/descript-api.js";
 import { narrationTaus, ensureAiVoice, findExistingOverdub, attachOverdub, type OverdubAsset, type GeneratedWord } from "../lib/overdub.js";
 import type { Tau } from "../lib/types.js";
@@ -143,7 +143,7 @@ async function main(): Promise<void> {
   console.log(dryRun ? "\n2. Fetching project (dry run — read-only)..." : "\n2. Fetching project...");
   const { project, projectInfo } = await store.load(projectId);
   console.log(`   Project: "${projectInfo.name}"`);
-  const rc = options.comp ? compositionOrExit(project.compositions, options.comp) : soleComposition(project.compositions, projectInfo.name);
+  const rc = compositionOrExit(project.compositions, options.comp, projectInfo.name);
   const compName = cname(rc);
   const doc = project.doc;
 

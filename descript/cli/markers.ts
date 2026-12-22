@@ -38,7 +38,7 @@ import { formatTime } from "../lib/utils.js";
 const MAX_HEADING_LEN = 51;
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "from", "set-from"], booleans: ["dry-run", "force", ...GATE_FLAGS], aliases: { composition: "comp" } });
+  const { positional, options } = commandFlags({ values: ["comp", "from", "set-from"], booleans: ["dry-run", "force", ...GATE_FLAGS] });
   const typed = options.comp;
   const fromPath = options.from;
   const setFromPath = options["set-from"];
@@ -56,14 +56,15 @@ async function main(): Promise<void> {
   const store = new ProjectStore(jwt);
   const { project, projectInfo } = await store.load(projectId, { force, share: true });
 
-  // the composition typed, by its own name from here on; none given means the first
-  const compName = typed === undefined ? undefined : cname(compositionOrExit(project.compositions, typed));
+  // the composition typed, by its own name from here on. None typed: listing takes the first (and
+  // says so), a rewrite only the project's only one
+  const writes = fromPath !== undefined || setFromPath !== undefined;
+  const compName = cname(typed || writes || project.compositions.length === 0 ? compositionOrExit(project.compositions, typed, projectInfo.name) : project.compositions[0]);
 
   const ending = { apply: !dryRun, forcePastGate: force, toSave: "run without --dry-run to save" };
 
   // ── replace the whole heading set from an edited transcript ───────────────
   if (setFromPath) {
-    const resolvedComp = compName ?? cname(project.compositions[0]);
     const md = readFileSync(setFromPath, "utf-8");
     const long = headingsFromMarkdown(md).filter((h) => h.length > MAX_HEADING_LEN);
     if (long.length > 0) {
@@ -71,14 +72,14 @@ async function main(): Promise<void> {
       for (const h of long) console.error(`  ${h.length}  ${h}`);
       process.exit(1);
     }
-    const { edits, stats } = computeSetMarkersEdits(project, resolvedComp, md);
-    console.log(`\n"${projectInfo.name}" — "${resolvedComp}": ${stats.before} marker(s) → ${stats.headings}`);
+    const { edits, stats } = computeSetMarkersEdits(project, compName, md);
+    console.log(`\n"${projectInfo.name}" — "${compName}": ${stats.before} marker(s) → ${stats.headings}`);
     console.log(`  ${stats.added} added · ${stats.dropped} dropped · ${stats.unchanged} unchanged`);
     for (const t of stats.droppedTitles) console.log(`    dropped: ${t}`);
     console.log("");
 
     const updated = edits.length > 0 ? applyEdits(project, edits) : project;
-    for (const m of listMarkers(updated, resolvedComp)) {
+    for (const m of listMarkers(updated, compName)) {
       const span = m.spanS < 90 ? `${m.spanS.toFixed(0)}s ⚠ tight` : m.spanS > 360 ? `${(m.spanS / 60).toFixed(1)}m ⚠ gap` : `${(m.spanS / 60).toFixed(1)}m`;
       console.log(`  ${formatTime(m.compTime).padStart(6)}  ${span.padEnd(12)} ${m.text.replace(/^#+\s*/, "")}`);
     }
@@ -92,12 +93,12 @@ async function main(): Promise<void> {
 
   const markers = listMarkers(project, compName);
   if (markers.length === 0) {
-    console.error(`No markers in composition ${compName ? `"${compName}"` : "(first)"} of "${projectInfo.name}"`);
+    console.error(`No markers in composition "${compName}" of "${projectInfo.name}"`);
     process.exit(2);
   }
 
   if (!fromPath) {
-    console.log(`\n"${projectInfo.name}" — ${markers.length} marker(s) in "${compName ?? cname(project.compositions[0])}"\n`);
+    console.log(`\n"${projectInfo.name}" — ${markers.length} marker(s) in "${compName}"${typed || project.compositions.length === 1 ? "" : ` (the first of ${project.compositions.length} compositions: --comp names another)`}\n`);
     for (const m of markers) {
       const span = m.spanS < 90 ? `${m.spanS.toFixed(0)}s ⚠ tight` : m.spanS > 360 ? `${(m.spanS / 60).toFixed(1)}m ⚠ gap` : `${(m.spanS / 60).toFixed(1)}m`;
       console.log(`  ${formatTime(m.compTime).padStart(6)}  ${span.padEnd(12)} ${m.text}`);
@@ -129,7 +130,7 @@ async function main(): Promise<void> {
   // Stored bare — see the note in computeSetMarkersEdits. Hashes would render literally
   // in Descript's marker UI and would be the only markers in the project carrying them.
   const texts = markers.map((m, i) => ({ id: m.id, text: headings[i] }));
-  const edits = setMarkerTextEdits(project, compName ?? cname(project.compositions[0]), texts);
+  const edits = setMarkerTextEdits(project, compName, texts);
 
   console.log(`\n"${projectInfo.name}" — relabelling ${edits.length === 0 ? 0 : texts.length} marker(s)\n`);
   for (let i = 0; i < markers.length; i++) {

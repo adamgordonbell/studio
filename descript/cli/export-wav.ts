@@ -85,7 +85,7 @@ export function neededFragments(tl: MixTimeline, providers: Map<string, SegmentF
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "out", "range", "source"], booleans: ["force"], aliases: { composition: "comp" } });
+  const { positional, options } = commandFlags({ values: ["comp", "out", "range", "source"], booleans: ["force"] });
   if (positional.length === 0) throw new Error(USAGE);
 
   const source = (options.source ?? "original") as Source;

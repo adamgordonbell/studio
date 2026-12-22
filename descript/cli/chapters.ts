@@ -70,7 +70,7 @@ function seconds(raw: string | undefined, flag: string): number | undefined {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "format", "out", "offset", "mp3", "mp3-out", "duration", "from"], booleans: ["force"], aliases: { composition: "comp" } });
+  const { positional, options } = commandFlags({ values: ["comp", "format", "out", "offset", "mp3", "mp3-out", "duration", "from"], booleans: ["force"] });
   const typed = options.comp;
   const format = (options.format ?? "podcast") as Format;
   if (!FORMATS.includes(format)) fail(`--format must be one of ${FORMATS.join(", ")}`);
@@ -96,18 +96,17 @@ async function main(): Promise<void> {
     const { jwt, projectId } = await resolveProjectId(positional[0]);
     const { project, projectInfo } = await new ProjectStore(jwt).load(projectId, { force });
     console.log = log;
-    // the composition typed, by its own name from here on; none given means the first
-    const compName = typed === undefined ? undefined : cname(compositionOrExit(project.compositions, typed));
+    // the composition typed, by its own name from here on; none typed means the first, and says so
+    const compName = cname(typed || project.compositions.length === 0 ? compositionOrExit(project.compositions, typed, projectInfo.name) : project.compositions[0]);
     const markers = listMarkers(project, compName);
-    const resolved = compName ?? project.compositions[0]?.composition.name;
     if (markers.length === 0) {
-      console.error(`No markers in composition ${compName ? `"${compName}"` : "(first)"} of "${projectInfo.name}"`);
+      console.error(`No markers in composition "${compName}" of "${projectInfo.name}"`);
       process.exit(2);
     }
     const last = markers[markers.length - 1];
     compDurationS = last.compTime + last.spanS;
     set = chaptersFromMarkers(markers, { offsetS });
-    note(`\n"${projectInfo.name}" — "${resolved}": ${markers.length} marker(s), ${formatTime(compDurationS)} long`);
+    note(`\n"${projectInfo.name}" — "${compName}"${typed || project.compositions.length === 1 ? "" : ` (the first of ${project.compositions.length} compositions: --comp names another)`}: ${markers.length} marker(s), ${formatTime(compDurationS)} long`);
   }
 
   const { chapters, dropped, estimated } = set;

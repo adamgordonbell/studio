@@ -216,6 +216,9 @@ export interface Operation<S extends OperationStats> {
   hasChanges: (stats: S) => boolean;
   printStats: (stats: S) => void;
   nameSuffix: string;
+  /** The op works in one composition (the others work on the sequence, or on every composition):
+   *  with several in the project it has to be named. */
+  oneComposition?: true;
   /** The op labels the project first (`ensureLabels`, cli/ensure-labels.ts), with the imprint
    *  pass or without: it needs the labels' Python environment whenever a track's labeling is not
    *  current. `fix-run` checks this before any op runs (`labelsNeedPython`). */
@@ -274,6 +277,7 @@ function scoped(project: ResolvedProject, options: Record<string, unknown>, edit
 
 export const OPERATIONS: OperationMap = {
   "silence": {
+    oneComposition: true,
     description: "Trim silence (default) or speed up silent parts (--speed 2)",
     run: async (project, options) => {
       const speed = options.speed as string | undefined;
@@ -375,6 +379,7 @@ export const OPERATIONS: OperationMap = {
     },
   },
   "remove-fillers": {
+    oneComposition: true,
     labels: { imprint: true },
     description: "Excise filler words with their tails (um/uh/… from .labels/; --pool seam-safe|word-safe for the reviewed tiers)",
     run: async (project, options) => {
@@ -426,6 +431,7 @@ export const OPERATIONS: OperationMap = {
     },
   },
   "silence-fillers": {
+    oneComposition: true,
     labels: { imprint: true },
     description: "Mute pool fillers the other speaker is talking over, on the filler speaker's own track (length kept; --pool as remove-fillers, default auto)",
     run: async (project, options) => {
@@ -537,6 +543,7 @@ export const OPERATIONS: OperationMap = {
     printStats: (stats) => printSpreadBatchStats(stats, { rows: "tight-seam", move: "nudge" }, false),
   },
   "apply-strikes": {
+    oneComposition: true,
     description: "Apply externally-struck markdown (from dump --strikes) back as blocked taus",
     run: async (project, options) => {
       const from = options.from as string | undefined;
@@ -643,6 +650,7 @@ export const OPERATIONS: OperationMap = {
     },
   },
   "resolve-slivers": {
+    oneComposition: true,
     labels: { imprint: false },
     description: "Resolve trim-residue slivers: absorb build gaps (length kept), delete orphan stubs, dismiss harmless silence",
     run: async (project, options) => {
@@ -882,7 +890,10 @@ async function main(): Promise<void> {
   // recordings is edited within ONE — the one --sequence names, else the one --composition plays;
   // with neither, refuse rather than act on the first. No twins: no scope, as before.
   // the composition typed, by its own name from here on: the ops, the action log and the notes all go by it
-  if (namedOptions.compositionName) namedOptions.compositionName = cname(compositionOrExit(loadedProject.compositions, namedOptions.compositionName));
+  // (after create-composition, the one it makes: below)
+  const creates = sortedOps.includes("create-composition");
+  const mustName = !creates && loadedProject.compositions.length > 1 && sortedOps.some((o) => getOperation(o).oneComposition);
+  if (namedOptions.compositionName || mustName) namedOptions.compositionName = cname(compositionOrExit(loadedProject.compositions, namedOptions.compositionName, projectInfo.name));
   const scope = resolveSequenceScope(loadedProject, { sequence: namedOptions.sequence, composition: namedOptions.compositionName });
   let project = scopedProject(loadedProject, scope);
   if (scope) console.log(`   Sequence: ${describeScope(loadedProject, scope)} (sequences over the same recordings left out)`);
@@ -920,6 +931,7 @@ async function main(): Promise<void> {
     const opSecs = (Date.now() - opStart) / 1000;
     project = resolveProject(result.doc, scope ? { scope } : undefined);
     allStats[opName] = result.stats;
+    if (opName === "create-composition") namedOptions.compositionName ??= (result.stats as CreateCompositionStats).compositionName;
     // Under --only the stats describe the unscoped plan; what counts is what survived the filter.
     if (SCOPE ? scopeKept > 0 : op.hasChanges(result.stats)) anyChanges = true;
     op.printStats(result.stats);

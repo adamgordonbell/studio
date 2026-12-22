@@ -15,6 +15,7 @@ vi.mock("../cli/shared.js", async (orig) => ({
   resolveProjectId: async () => ({ jwt: "", projectId: "p" }),
 }));
 
+import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { COMP, freshProject, loadDoc } from "./fst-commit-fuzz-util.js";
 
@@ -98,4 +99,42 @@ it.each(["--sequence", "--seq"])("replace-sequence-transcript writes to the sequ
   expect(out()).toContain('no sequence named "no such sequence"');
   expect(exits[0]).toBe(1);
   expect(store.save).not.toHaveBeenCalled();
+}, 90_000);
+
+/** The fixture with a second composition, so an unnamed one is a guess. */
+async function twoCompositions() {
+  const { doc } = (await store.load()).project as ReturnType<typeof freshProject>;
+  store.load.mockClear();
+  const project = applyEdits(resolveProject({ ...doc, compositions: doc.compositions.filter((c) => c.name === COMP) }), [{ type: "copyComposition", sourceCompositionName: COMP, newName: "Other cut" }]);
+  store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
+}
+const heading = fileURLToPath(new URL("./fixtures/one-heading.md", import.meta.url));
+
+it.each<[string, string, string[]]>([
+  ["markers --from", "markers.ts", ["p", "--from", heading]],
+  ["markers --set-from", "markers.ts", ["p", "--set-from", heading]],
+  ...["silence", "remove-fillers", "silence-fillers", "resolve-slivers"].map((op): [string, string, string[]] => [`edit ${op}`, "edit-project.ts", [op, "p"]]),
+  ["patch-word", "patch-word.ts", ["p", "--at", "1", "--donor", "1-2", "--apply"]],
+])("%s with no composition named and two to choose from: lists them, exit 2", async (_, file, args) => {
+  await twoCompositions();
+  await run(file, args);
+  expect(exits[0]).toBe(2);
+  expect(out()).toMatch(new RegExp(`--comp is required: "fixture" has 2 compositions:\\n  ${COMP}\\n  Other cut`));
+  expect(store.save).not.toHaveBeenCalled();
+}, 90_000);
+
+it("markers lists the first of several, and says so", async () => {
+  await twoCompositions();
+  process.argv = ["node", "markers.ts", "p"];
+  await import("../cli/markers.js");
+  await vi.waitFor(() => expect(out()).toContain(`1 marker(s) in "${COMP}" (the first of 2 compositions: --comp names another)`), { timeout: 60_000 });
+}, 90_000);
+
+it.each(["--comp", "--composition"])("lint %s X --fix leaves the other compositions alone", async (flag) => {
+  const doc = loadDoc();
+  doc.compositions.push({ ...structuredClone(doc.compositions.find((c) => c.name === COMP)!), id: "other", name: "Other cut" });
+  fetched.mockResolvedValue({ doc, project: { name: "fixture" } });
+  store.gate.mockReturnValue([]);
+  await run("lint-project.ts", ["p", flag, "other cut", "--fix", "--dry-run"]);
+  expect(out()).toContain(`Composition: "Other cut" (${doc.compositions.length - 1} other(s) not linted)`);
 }, 90_000);

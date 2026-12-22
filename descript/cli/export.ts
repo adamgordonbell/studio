@@ -52,7 +52,7 @@ import { FLAG_EXIT, FlagError, parseFlags } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { cname, soleComposition } from "../lib/pick-comp.js";
+import { cname } from "../lib/pick-comp.js";
 import { fmtCompTime, parseDurationMs } from "../lib/seams.js";
 import { checkDuration, probeVideo, type VideoProbe } from "../lib/seam-visual.js";
 import {
@@ -102,7 +102,7 @@ export interface ExportTarget {
 
 /** The composition to export: the one `name` means, or with no name the sole composition. */
 export function pickExportComp(comps: ResolvedComposition[], name: string | undefined, projectName: string): ResolvedComposition {
-  return name ? compositionOrExit(comps, name) : soleComposition(comps, projectName);
+  return compositionOrExit(comps, name, projectName);
 }
 
 export function targetOf(projectId: string, projectName: string, comp: ResolvedComposition): ExportTarget {
@@ -307,7 +307,7 @@ export function parseExportArgs(argv: string[]): { project: string; args: Export
   const { positional, options } = parseFlags(argv, {
     values: ["comp", "res", "out", "timeout"],
     booleans: ["audio", "dry-run", "force"],
-    aliases: { composition: "comp", resolution: "res" },
+    aliases: { resolution: "res" },
   });
   if (positional.length === 0) throw new Error(USAGE);
   const res = (options.res ?? "1080p") as Resolution;

@@ -3,6 +3,9 @@
  * (cli/problems.ts), as the panel's Ignore button does. The run is what keeps a filler's ignore
  * matching once a rescore moves where its cut starts (lib/fst/finding-id.ts).
  *
+ * And which composition a write goes to when none is named: the project's only one, never the one
+ * the server happens to have open.
+ *
  * The command runs for real against a stand-in for the FST server.
  */
 import { describe, it, expect, afterEach } from "vitest";
@@ -25,6 +28,41 @@ let server: http.Server | undefined;
 afterEach(() => {
   server?.close();
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+/** Run a command against a stand-in server; the POSTs it sent. */
+async function against(cli: string, args: string[], comps: string[]): Promise<{ sent: string[]; code: number; stderr: string }> {
+  const sent: string[] = [];
+  server = http.createServer((req, res) => {
+    const route = (req.url ?? "").split("?")[0];
+    if (req.method === "POST") sent.push(route);
+    const reply = { "/lint": { comp: comps[0], issues: [filler] }, "/doc": { doc: { compositions: comps.map((name) => ({ name })) } }, "/ignore": { ok: true, ignored: 1 } }[route] ?? { projectId: "p1" };
+    req.resume();
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(reply));
+  });
+  await new Promise<void>((ok) => server!.listen(0, "127.0.0.1", ok));
+  const env = { ...process.env, HOME: home, FST_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return run(path.join(ROOT, "node_modules/.bin/tsx"), [path.join(ROOT, "cli", cli), ...args], { env, cwd: ROOT }).then(
+    ({ stderr }) => ({ sent, code: 0, stderr }),
+    (e: { code: number; stderr: string }) => ({ sent, code: e.code, stderr: e.stderr }),
+  );
+}
+
+describe("a write with no composition named", () => {
+  it.each([
+    ["problems.ts", ["resolve", "next", "--ignore"]],
+    ["problems.ts", ["fix"]],
+    ["fst-ops.ts", ["mute", "--at", "12", "--span", "1", "--speaker", "adam"]],
+    ["fst-ops.ts", ["spread", "--at", "12", "--first", "adam"]],
+  ])("%s %j: with several, sends nothing and lists them", async (cli, args) => {
+    const r = await against(cli, args, ["draft6", "draft7"]);
+    expect(r).toMatchObject({ code: 2, sent: [] });
+    expect(r.stderr).toMatch(/--comp is required: .*has 2 compositions:\n {2}draft6\n {2}draft7/);
+  }, 60_000);
+  it("with one, takes it", async () => {
+    expect(await against("problems.ts", ["resolve", "next", "--ignore"], ["draft6"])).toMatchObject({ code: 0, sent: ["/ignore"] });
+  }, 60_000);
 });
 
 describe("problems resolve --ignore", () => {

@@ -39,35 +39,31 @@ export function selectComposition<T extends NamedComposition>(comps: readonly T[
   return { status: "none", names };
 }
 
-/** A typed name that means no composition, or several. The message lists the names. */
+const list = (names: string[]) => names.map((n) => `\n  ${n}`).join("") || " (none)";
+
+/** A typed name that means no composition, or several; or none typed where there are several. The
+ *  message lists the names. */
 export class CompositionNameError extends Error {
-  constructor(typed: string, miss: Exclude<CompositionMatch<unknown>, { status: "found" }>) {
-    const list = (names: string[]) => names.map((n) => `\n  ${n}`).join("") || " (none)";
-    super(
-      miss.status === "ambiguous"
-        ? `composition "${typed}" is ambiguous: ${miss.candidates.length} match:${list(miss.candidates)}\nCompositions:${list(miss.names)}`
-        : `composition "${typed}" not found. Compositions:${list(miss.names)}`,
-    );
-    this.name = "CompositionNameError";
-  }
+  override name = "CompositionNameError";
 }
 
 /** The composition `name` means; throws CompositionNameError when that is none or several. */
 export function requireComposition<T extends NamedComposition>(comps: readonly T[], name: string): T {
   const m = selectComposition(comps, name);
   if (m.status === "found") return m.comp;
-  throw new CompositionNameError(name, m);
+  throw new CompositionNameError(
+    m.status === "ambiguous"
+      ? `composition "${name}" is ambiguous: ${m.candidates.length} match:${list(m.candidates)}\nCompositions:${list(m.names)}`
+      : `composition "${name}" not found. Compositions:${list(m.names)}`,
+  );
 }
 
-/** The `--comp` default for read-only commands: a project with exactly one composition needs
- *  no name. Anything else throws, listing the compositions so the caller can name one. */
-export function soleComposition(comps: ResolvedComposition[], projectName = "project"): ResolvedComposition {
+/** The composition meant when none is named: the project's only one. Several, or none at all,
+ *  throws CompositionNameError. */
+export function soleComposition<T extends NamedComposition>(comps: readonly T[], projectName = "project"): T {
   if (comps.length === 1) return comps[0];
-  const names = comps.map((c) => `  ${cname(c).padEnd(24)} ${c.taus.length} taus`).join("\n");
-  throw new Error(
-    comps.length === 0
-      ? `"${projectName}" has no compositions.`
-      : `--comp is required — "${projectName}" has ${comps.length} compositions:\n${names}`,
+  throw new CompositionNameError(
+    comps.length === 0 ? `"${projectName}" has no compositions.` : `--comp is required: "${projectName}" has ${comps.length} compositions:${list(comps.map(nameOf))}`,
   );
 }
 

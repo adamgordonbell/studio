@@ -7,7 +7,7 @@
  */
 import { resolveProject } from "../lib/doc-helpers.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
-import { cname, requireComposition } from "../lib/pick-comp.js";
+import { cname, requireComposition, soleComposition } from "../lib/pick-comp.js";
 import type { DescriptDocument, SequenceScope } from "../lib/types.js";
 import type { Lbl, Level } from "../lib/edit-points.js";
 import type { LastWrite } from "../lib/fst/routes.js";
@@ -74,6 +74,13 @@ export async function compClips(comp: string): Promise<{ comp: string; clips: Cl
   const c = requireComposition(project.compositions, comp);
   clipsMemo = { typed: comp, comp: cname(c), clips: loadCompSegments(c).filter((x): x is Clip => x.kind === "audio"), project };
   return clipsMemo;
+}
+/** The composition a write works in, by its own name: the one typed, else the project's only one
+ *  (never the one the server has open). */
+export async function compToEdit(typed: string | undefined): Promise<string> {
+  if (typed) return (await compClips(typed)).comp;
+  const { doc } = await get<{ doc: DescriptDocument }>("/doc");
+  return soleComposition(doc.compositions).name ?? "?";
 }
 export async function clipAround(comp: string, tauId: string): Promise<{ me: Clip; prev?: Clip; next?: Clip; n: number; of: number; project: Project } | undefined> {
   const { clips, project } = await compClips(comp);

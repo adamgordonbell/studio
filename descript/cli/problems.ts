@@ -54,7 +54,7 @@ import { asComp, type CompT } from "../lib/clock-types.js";
 import { formatTime, formatTimeHundredths } from "../lib/utils.js";
 import { startLabel } from "../lib/lint/finding-time.js";
 import { runOf } from "../lib/lint/finding-span.js";
-import { get, post, setBatch, settled, forgetClips, compClips, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
+import { get, post, setBatch, settled, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { moveEdge, muteSpan } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, parseTime, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
 import { CLOSE_SEAM_MAX_S } from "../lib/offer.js";
@@ -619,10 +619,12 @@ const FLAGS = {
 async function main(): Promise<void> {
   const { positional, options } = commandFlags(FLAGS);
   const verb = ["list", "next", "show", "resolve", "review", "fix"].includes(positional[0]) ? positional.shift()! : "list";
-  const { comp } = options;
   const filter = { rule: options.rule, tier: options.tier };
   const status = await get<{ projectId?: string }>("/status");
   PROJECT = status.projectId ?? "";
+  // reading takes the composition the server has open when none is named, and says which; a write needs it named
+  const writes = verb === "resolve" || (verb === "fix" && !("list" in options));
+  const comp = options.comp ?? (writes ? await compToEdit(undefined) : undefined);
   if (verb === "list") {
     const l = await rows(comp, { ...filter, all: "all" in options });
     printList(l.comp, l.rows);

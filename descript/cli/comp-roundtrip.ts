@@ -49,7 +49,7 @@ import { dirname, join, relative } from "node:path";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { cname, soleComposition } from "../lib/pick-comp.js";
+import { cname } from "../lib/pick-comp.js";
 import { pullComp, compWordStream, type PullMap } from "../lib/comp-roundtrip/pull.js";
 import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
 import { DEFAULT_FILLERS } from "../lib/filler-detect.js";
@@ -92,7 +92,7 @@ async function pull(): Promise<void> {
   const { jwt, projectId } = await resolveProjectId(input);
   const store = new ProjectStore(jwt);
   const { project, projectInfo } = await store.load(projectId);
-  const rc = options.comp ? compositionOrExit(project.compositions, options.comp) : soleComposition(project.compositions, projectInfo.name);
+  const rc = compositionOrExit(project.compositions, options.comp, projectInfo.name);
   const comp = cname(rc);
   const r = pullComp(project, comp);
   store.discard(projectId);

@@ -97,7 +97,7 @@ describe("soleComposition", () => {
 
   it("refuses to guess among several — lists them so the caller names one", () => {
     const two = [{ ...comp("draft2"), taus: [] }, { ...comp("raw"), taus: [1, 2] }] as unknown as ResolvedComposition[];
-    expect(() => soleComposition(two, "Demo")).toThrow(/--comp is required — "Demo" has 2 compositions:[\s\S]*draft2[\s\S]*raw/);
+    expect(() => soleComposition(two, "Demo")).toThrow(/--comp is required: "Demo" has 2 compositions:[\s\S]*draft2[\s\S]*raw/);
   });
 
   it("names the project when it has no compositions at all", () => {

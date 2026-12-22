@@ -25,7 +25,7 @@ type NamesIn<L> = L extends readonly (infer N extends string)[] ? N : never;
 export type Options<S extends FlagSpec> = { [K in NamesIn<S["values"]> | NamesIn<S["booleans"]> | NamesIn<S["optional"]>]?: string };
 
 /** Two spellings of one flag: a command that takes either takes both. */
-const SPELLINGS: readonly (readonly [string, string])[] = [["seq", "sequence"]];
+const SPELLINGS: readonly (readonly [string, string])[] = [["seq", "sequence"], ["comp", "composition"]];
 
 /** The return gate's own flags (`gateFlags`, cli/return-gate.ts): every command that runs the gate takes them. */
 export const GATE_FLAGS = ["no-return-gate", "full"] as const;

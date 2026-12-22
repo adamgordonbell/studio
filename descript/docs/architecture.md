@@ -131,7 +131,7 @@ All edits are live (CRDT commit to same project). Clone first if you need safety
 
 `create` (step 9) and `add-sequence` make a sequence the same way, through `lib/add-sequence.ts`: one track per recording, each a single clip over the whole file; an empty combined ref and transcript, filled by `rebuildSequenceAlignment` (the roll-up every later edit runs, current rule); and a passthrough composition named after the sequence. `add-sequence` takes the recordings an existing sequence's tracks play (`--from`, same order, same speakers) and none of what was done to those tracks; nothing already in the project changes. It is a dry run with the save gate unless `--apply`, and refuses a name a sequence or composition already has.
 
-The CLI layer follows a consistent pattern: load project via `ProjectStore`, call the operation to get `Edit[]`, apply with `applyEdits()`, save via `ProjectStore`. Shared CLI helpers in `cli/shared.ts`: `resolveProjectId`, `pickProject`. Each command declares the flags it takes (`commandFlags`, `cli/flags.ts`); any other flag exits 2 before anything is read.
+The CLI layer follows a consistent pattern: load project via `ProjectStore`, call the operation to get `Edit[]`, apply with `applyEdits()`, save via `ProjectStore`. Shared CLI helpers in `cli/shared.ts`: `resolveProjectId`, `pickProject`. Each command declares the flags it takes (`commandFlags`, `cli/flags.ts`); any other flag exits 2 before anything is read. `--comp`/`--composition` and `--seq`/`--sequence` are one flag each. A command that writes in one composition refuses (exit 2, names listed) when none is named and the project has several (`compositionOrExit`).
 
 ## Directory structure
 

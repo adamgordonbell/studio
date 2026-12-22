@@ -75,7 +75,6 @@ import { commandFlags } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { soleComposition } from "../lib/pick-comp.js";
 import {
   extractSeams,
   filterSeams,
@@ -151,7 +150,7 @@ function srcCell(r: Seam): string {
 }
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["comp", "min", "max", "kind", "from", "to", "video"], booleans: ["json", "force"], aliases: { composition: "comp" } });
+  const { positional, options } = commandFlags({ values: ["comp", "min", "max", "kind", "from", "to", "video"], booleans: ["json", "force"] });
   const compName = options.comp;
   const json = options.json === "true";
   const force = options.force === "true";
@@ -175,9 +174,7 @@ async function main(): Promise<void> {
     const backup = await createBackup(jwt, projectId, { force });
     const project = resolveProject(backup.doc);
     // No --comp: a one-composition project needs no name; otherwise list them and stop.
-    const comp = compName
-      ? compositionOrExit(project.compositions, compName)
-      : soleComposition(project.compositions, backup.project.name);
+    const comp = compositionOrExit(project.compositions, compName, backup.project.name);
     return { project, projectName: backup.project.name, comp };
   });
 

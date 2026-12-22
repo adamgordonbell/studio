@@ -51,7 +51,7 @@ import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { cname, soleComposition } from "../lib/pick-comp.js";
+import { cname } from "../lib/pick-comp.js";
 import { uploadAsset } from "../lib/descript-api.js";
 import { energiesForFile } from "../lib/audio/audio-energy.js";
 import { musicMediaRefEdit } from "../lib/media-ref.js";
@@ -152,7 +152,7 @@ async function main(): Promise<void> {
   console.log(apply ? "\n2. Fetching project..." : "\n2. Fetching project (dry run — read-only)...");
   const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });
   console.log(`   Project: "${projectInfo.name}"`);
-  const rc = options.comp ? compositionOrExit(loaded.compositions, options.comp) : soleComposition(loaded.compositions, projectInfo.name);
+  const rc = compositionOrExit(loaded.compositions, options.comp, projectInfo.name);
   const comp = cname(rc);
   console.log(`   Composition: "${comp}" (${rc.taus.length} taus, ${rc.duration.toFixed(2)} s, ${rc.composition.timeline.pins?.components.length ?? 0} pins)`);
 

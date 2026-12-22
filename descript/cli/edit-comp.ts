@@ -48,7 +48,7 @@ import { readFileSync } from "node:fs";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { cname, soleComposition } from "../lib/pick-comp.js";
+import { cname } from "../lib/pick-comp.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import {
   parseCompEditSpecs,
@@ -100,7 +100,7 @@ async function main(): Promise<void> {
   const { project: loaded, projectInfo } = await store.load(projectId, { force, share: true });
   console.log(`   Project: "${projectInfo.name}"`);
 
-  const rc = options.comp ? compositionOrExit(loaded.compositions, options.comp) : soleComposition(loaded.compositions, projectInfo.name);
+  const rc = compositionOrExit(loaded.compositions, options.comp, projectInfo.name);
   const comp = cname(rc);
   console.log(`   Composition: "${comp}" (${audioTaus(rc).length} audio taus)`);
 

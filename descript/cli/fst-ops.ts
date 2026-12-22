@@ -14,6 +14,8 @@
  * tab follows. They act on the project the server has loaded ($FST_URL, default port 8772). None is
  * tied to a Problems row; `descript problems show <id>` prints them filled in for a row.
  *
+ * `--comp` may be left out of `mute` and `spread` only when the project has one composition.
+ *
  * Times: m:ss.s or seconds. A composition time (`--at` of edge, `cut`) is where it plays in the
  * composition, as `problems list` shows it; a sequence time is where it is in the recording, as
  * `problems show`'s timeline shows it.
@@ -41,7 +43,7 @@ import { commandFlags, type FlagSpec } from "./flags.js";
 import { seamToClose } from "../lib/close-seam.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipSpeaker, findEdge, parseTime, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
-import { compClips, trackLabels, trackLevel, trackNames, write, post, get, type Clip } from "./fst-client.js";
+import { compClips, compToEdit, trackLabels, trackLevel, trackNames, write, post, get, type Clip } from "./fst-client.js";
 import { formatTimeHundredths } from "../lib/utils.js";
 
 const flat = (t: string) => t.replace(/\s+/g, " ").trim();
@@ -184,8 +186,8 @@ async function main(): Promise<void> {
   if (!isVerb(verb)) throw new Error(`unknown verb ${verb} (${VERBS.join(", ")})`);
   const { options } = commandFlags(FLAGS[verb], argv);
   const { args } = opFromArgs(verb, options);
-  // by its own name from here on; one the project does not have stops here, exit 2
-  if (typeof args.comp === "string") args.comp = (await compClips(args.comp)).comp;
+  // by its own name from here on; one the project does not have, or none with several to choose from, stops here, exit 2
+  args.comp = await compToEdit(options.comp);
   if (verb === "edge") await moveEdge(args as unknown as EdgeMove);
   else if (verb === "mute") await muteSpan(args as Parameters<typeof muteSpan>[0]);
   else if (verb === "cut") await cutRange(args as Parameters<typeof cutRange>[0]);

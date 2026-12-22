@@ -63,7 +63,7 @@ describe("pickExportComp", () => {
   });
   it("no --comp: the sole composition, else refuse", () => {
     expect(pickExportComp([podcast], undefined, "p")).toBe(podcast);
-    expect(() => pickExportComp([full3, podcast], undefined, "p")).toThrow(/--comp is required/);
+    expect(exitOf(() => pickExportComp([full3, podcast], undefined, "p"))).toMatch(/^exit 2: --comp is required[\s\S]*full3[\s\S]*Episode cut/);
   });
 });
 

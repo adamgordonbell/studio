@@ -1965,7 +1965,9 @@ function carveMediaText(
   // layer the caller named (carveClipWords). The pairing slices the ref's words to the tau's
   // range and re-pairs against the tau's text — so duplicate words from overlapping taus
   // elsewhere in the composition can't pollute the result.
-  const tauWords = carveClipWords(from, originalTau);
+  // A muted clip still holds its words, so it is paired as if audible: read as "no words", its
+  // pieces took the ref's text and lost the clip's own punctuation and corrections.
+  const tauWords = carveClipWords(from, { ...originalTau, isBlocked: false });
   if (!tauWords || tauWords.length === 0) {
     // Fallback: re-pairing failed (text/alignment drift on the original tau).
     // Slice containerWords directly by source-time as a last resort.

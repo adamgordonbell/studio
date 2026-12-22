@@ -38,6 +38,7 @@ import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
+import { shared } from "./shared-docs.js";
 import { tierRolledUp } from "./ui-edit-slice.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "transcript-gate-"));
@@ -50,7 +51,6 @@ beforeEach(() => {
   printed = [];
   exits = [];
   gate.finds = [];
-  vi.resetModules();
   for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation((...a) => void printed.push(a.join(" ")));
   vi.spyOn(process, "exit").mockImplementation(((code: unknown) => {
     exits.push(code);
@@ -144,12 +144,14 @@ const COMMANDS: Record<string, { apply: string[]; dry: string[]; scene: (layer: 
 };
 
 const NAMES = Object.keys(COMMANDS);
+const scene = (name: string, layer: boolean): Scene => shared(`${name}:${layer}`, () => COMMANDS[name].scene(layer), (s) => [s.doc]);
 
+let runs = 0;
 async function run(name: string, doc: DescriptDocument, args: string[]) {
   transport.load.mockResolvedValue({ doc: structuredClone(doc), project: { id: "p", name: "fixture" }, headRef: "h1", serverIndex: 1 });
   const p = fileURLToPath(new URL(`../cli/${name}.ts`, import.meta.url));
   process.argv = ["node", p, ...args];
-  await import(p);
+  await import(`${p}?run=${++runs}`); // a fresh copy of the command's own file; what it imports stays loaded
   await vi.waitFor(() => expect(exits.length > 0 || /dry run: nothing saved|Committed to|Saved to/.test(out())).toBe(true), { timeout: 60_000 });
 }
 
@@ -157,7 +159,7 @@ describe.each(NAMES)("%s", (name) => {
   const c = COMMANDS[name];
 
   it("new drift is refused, --force or not: exit 1, the clip named, nothing committed", async () => {
-    const { doc, args } = c.scene(true);
+    const { doc, args } = scene(name, true);
     await run(name, doc, [...args, ...c.apply, "--force"]);
     expect(out()).toMatch(/✗ Scene "[^"]+" tau \w+: text\/alignment drift/);
     expect(out()).toContain("Not saved: 1 new text/alignment drift issue(s)");
@@ -167,7 +169,7 @@ describe.each(NAMES)("%s", (name) => {
 
   it("a dry run asks the save gate: exit 1 on what it finds, nothing committed", async () => {
     gate.finds = ["a rule: two clips have one id"];
-    const { doc, args } = c.scene(false);
+    const { doc, args } = scene(name, false);
     await run(name, doc, [...args, ...c.dry]);
     expect(out()).toMatch(/two clips have one id[\s\S]*the save would be refused/);
     expect(exits[0]).toBe(1);
@@ -176,7 +178,7 @@ describe.each(NAMES)("%s", (name) => {
 
   it("--force saves past what the gate finds, and lists it", async () => {
     gate.finds = ["a rule: two clips have one id"];
-    const { doc, args } = c.scene(false);
+    const { doc, args } = scene(name, false);
     await run(name, doc, [...args, ...c.apply, "--force"]);
     expect(out()).toMatch(/Validation warnings \(--force\): 1 errors skipped\n\s+a rule: two clips have one id/);
     expect(transport.commit).toHaveBeenCalledOnce();
@@ -186,7 +188,7 @@ describe.each(NAMES)("%s", (name) => {
 // the ending the four share (finishWordsEdit), through one of them
 it("a problem the project already had does not stop a save", async () => {
   const c = COMMANDS["insert-words"];
-  const { doc: clean, args } = c.scene(false);
+  const { doc: clean, args } = scene("insert-words", false);
   const doc = structuredClone(clean);
   // two effects with one id, and a speaker that is not there
   const effect = { id: "twin", type: "com.superpowered.limiter", keyframes: [], isDisabled: false };
@@ -198,7 +200,7 @@ it("a problem the project already had does not stop a save", async () => {
 }, 90_000);
 
 it("insert-words with one word it cannot place says what is wrong, and does not list the others as placed", async () => {
-  const { doc, args } = COMMANDS["insert-words"].scene(false);
+  const { doc, args } = scene("insert-words", false);
   const plan = JSON.parse(fs.readFileSync(args[1], "utf8")) as Record<string, { word: string; start: number; end: number }[]>;
   const [track, [word]] = Object.entries(plan)[0];
   await run("insert-words", doc, ["p", file("half.json", JSON.stringify({ [track]: [word, { ...word, word: "?!" }] })), "--apply"]);

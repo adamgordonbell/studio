@@ -5,6 +5,7 @@ import studio from "./eslint-rules";
 const WIDGET_LEAVES = [
   "store", "time", "registry", "dom", "util", "hint", "api", "mount", "keymap", "click-guard", "trim-drag",
   "peaks", "paint", "layers", "lane-geometry", "marker-lane", "tile-painter", "label-painter",
+  "fold-frame", "fold-paint", "source-frame", "source-paint", "marquee-drag", "transport-tick",
   "aud-policy", "preview-player", "preview-schedule", "reality-schedule", "reality-buffers", "reality-render",
 ];
 const SOURCE = ["lib/**/*.ts", "cli/**/*.ts", "client/**/*.ts"];

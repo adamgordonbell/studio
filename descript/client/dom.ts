@@ -1,4 +1,5 @@
-// client/dom.ts — the one DOM lookup helper, shared by every module that touches the page.
+// client/dom.ts — the DOM lookup helper, and where the pointer is on a canvas; shared by every
+// module that touches the page.
 //
 // `A("#fold")` was declared five times over (main, fold, problems, transport, source-lane,
 // edits-controller), identical body and identical comment, because the widget split copied it
@@ -16,3 +17,9 @@
 /** `document.querySelector`, for the client's by-id lookups. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped on purpose, see above
 export const A = (q: string): any => document.querySelector(q);
+
+/** The pointer in canvas px. */
+export function pointIn(c: HTMLCanvasElement, e: MouseEvent): { x: number; y: number } {
+  const r = c.getBoundingClientRect();
+  return { x: ((e.clientX - r.left) / r.width) * c.width, y: ((e.clientY - r.top) / r.height) * c.height };
+}

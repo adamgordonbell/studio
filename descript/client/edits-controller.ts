@@ -27,8 +27,8 @@
 //
 // Outbound (via the typed `deps`): loadSegs/loadDoc (autoRefresh + the optimistic rollbacks re-derive
 // through them), renderWarnings (the merge banner), the EDIT flag, the fold forwarders clearSel/draw/
-// drawSrc/segAtBiasAfter/ensureVisible, the transport methods startAt/dropAudioWindows, the source-
-// lane laneInfo getter, the problems methods renderProbs/buildChips, and the preview pvRecheckHint.
+// drawSrc/segAtBiasAfter/ensureVisible, the transport methods startAt/dropAudioWindows, the
+// problems methods renderProbs/buildChips, and the preview pvRecheckHint.
 // peaksInvalidate is imported directly (shared with main.ts's loadSegs).
 //
 // This module joins the STRICT tsconfig program (client/tsconfig.check.json). Server calls go
@@ -330,15 +330,12 @@ export function createEditsController(deps: EditsDeps): EditsController {
       case "show": ensureVisible(a.t); draw(); drawSrc(); return;
       case "follow-spread": return followSpread(a,own); } }
   // ── marquee selection (both lanes) ──
-  // The marquee family (SEL_MIN/xToCompC/clearSel/selMove/selUp/updateSelBar + the floating selbar
-  // action bar + selBtn) moved into widgets/fold.ts. foldSel/laneSel live in SEL.* and
-  // selDrag/foldSelGuard in IX.* (store slices) — unchanged. The selbar's delete/silence buttons
-  // dispatch exec("sel.deleteOrSilence") (registered below → doDeleteSel/doSilenceSel). doDeleteSel/
-  // doSilenceSel themselves:
+  // The marquee and its floating bar are widgets/marquee.ts; both its button and ⌫ dispatch
+  // exec("sel.deleteOrSilence") (registered below → doDeleteSel/doSilenceSel).
   function doDeleteSel(){ if(!SEL.foldSel)return; const {t0,t1}=SEL.foldSel; deleteRange(t0,t1); }
   function deleteRange(t0: number, t1: number){ clearSel(); run(deleteCommand(t0,t1,V.comp)); }
   function doSilenceSel(){ if(!SEL.laneSel)return; const d=SEL.laneSel; clearSel();
-    // Use the speaker FROZEN at marquee creation (SEL.laneSel.name), NOT laneInfo().names[d.lane]
+    // Use the speaker FROZEN at marquee creation (SEL.laneSel.name), NOT the source frame's names[d.lane]
     // re-resolved here — a #fold reseat repaints the source panel with a different lane set, so
     // commit-time resolution can silence the wrong track (see store.ts SelectionSlice.laneSel).
     const sp=d.name;

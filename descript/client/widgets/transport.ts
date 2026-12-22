@@ -6,7 +6,8 @@
 // follow/status family VERBATIM out of main.ts: setRate, loadAudioWindow/setPlayBtn/startAt/
 // togglePlay (comp transport), loadSrcWindow/srcStartAt/srcTogglePlay/focusSrc/unfocusSrc
 // (source transport + panel focus), curRef/audition, dropAudioWindows, srcToComp/followTopFromSrc,
-// updateStatus, doGoto, and the rAF `tick()` loop that drives both playheads.
+// updateStatus, doGoto, and the rAF `tick()` loop that drives both playheads (what a frame of it
+// changes is client/transport-tick.ts).
 //
 // Inbound (main.ts -> widget): plain imports of the returned methods. The source-lane click/drag
 // handlers (widgets/source-lane.ts) call focusSrc/srcStartAt/unfocusSrc/followTopFromSrc; the
@@ -37,7 +38,8 @@ import { store } from "../store.js";
 import { asComp, asSeq } from "../time.js";
 import { type Widget, type Ctx, type AudArmArg } from "../registry.js";
 import { fmt, srcToCompAt } from "../util.js";
-import { widenPoint, widenSpan, atBound, playFrom } from "../aud-policy.js";
+import { widenPoint, widenSpan, playFrom } from "../aud-policy.js";
+import { nextComp, nextSrc, scheduleClock, type Clock, type CompEffect } from "../transport-tick.js";
 import { realityWindow, mapWindowToRaw, type RealitySeg, type RealityWindow } from "../reality-schedule.js";
 import { pageWindowSlices, ensurePages } from "../reality-buffers.js";
 import { renderScheduleWav } from "../reality-render.js";
@@ -477,78 +479,48 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   function doGoto(){ const g=A("#goto"); const t=readTime(g.value); if(t===null){ g.style.borderColor="#ff6b6b"; g.select(); return; }
     g.style.borderColor=""; jumpTo(Math.min(V.total,t)); }
 
-  // rAF loop driving BOTH transports' playheads: pages the comp window, follows the playing
-  // segment into the source panel, pages the source window, and writes the #time readout.
+  /** The next comp window, client-first (as startAt): the page cache, then the element. A failed
+   *  load stops playback and reaches the page's unhandledrejection line. */
+  function pageComp(from: number){ const gen=++winGen;
+    void tryClientWindow(from, gen).then((started)=>{
+      if(started) return;   // tryClientWindow reset loadingNext on success; stale = superseded
+      if(gen!==winGen){ alog("page.stale"); PB.loadingNext=false; return; }
+      void loadAudioWindow(from,gen).then((ok)=>{ PB.loadingNext=false; if(!ok){ alog("page.stale"); return; }
+        rpStop(); rp.lastPath="element";
+        media.audio!.currentTime=0; applyRate(media.audio); media.audio!.play().catch(()=>{}); },
+        (e)=>{ PB.loadingNext=false; if(gen===winGen) pauseComp(); throw e; }); }); }
+  function pageSrc(from: number){ const gen=++srcGen;
+    void loadSrcWindow(from,gen).then((ok)=>{ PB.srcLoadingNext=false; if(ok){ media.srcAudio!.currentTime=0; applyRate(media.srcAudio); media.srcAudio!.play().catch(()=>{}); } },
+      (e)=>{ PB.srcLoadingNext=false; if(gen===srcGen) stopSrc(); throw e; }); }
+
+  const elementClock=(el: HTMLAudioElement,win0: number): Clock=>({head:win0+el.currentTime,pos:el.currentTime,ended:el.ended});
+  function doComp(e: CompEffect){
+    switch(e.kind){
+      case "stop": stopComp(); setPlayBtn(); return;
+      case "bounded": alog("boundStop",{headC:Math.round(e.at*100)/100,loop:e.loop}); return;
+      case "replay": playBand(e.from); return;
+      case "page": pageComp(e.from); return;
+      case "centre": V.scrollX=e.x-A("#fold").clientWidth/2; clampScroll(); return;
+      case "paint": draw(); drawSrc(); } }   // the source panel too: its playhead tracks across both mics
+
+  // rAF loop driving BOTH transports' playheads. What a frame changes is client/transport-tick.ts;
+  // this reads the clocks, keeps the state and does what it asks. The state goes in first, so a
+  // replay starts from it.
   function tick(){
     requestAnimationFrame(tick);
     if(PB.playing&&(rp.active||media.audio)){
-      // ONE head clock. Client schedule live → the head derives from the Web Audio clock
-      // (scheduleStartHeadC + elapsed·rate, clamped to the schedule's end); element path →
-      // winC0 + currentTime exactly as before. `pos` is the same window-relative position
-      // both paths feed to the paging threshold; `endedNow` is the element's `ended` /
-      // the schedule's clamped end.
-      let pos: number; let endedNow: boolean;
-      if(rp.active){
-        const el=Math.max(0,Math.min(rp.active.dur,(rp.ctx!.currentTime-rp.active.startCtx)*PB.rate));
-        PB.headC=asComp(rp.active.startHeadC+el);
-        pos=rp.active.startHeadC-PB.winC0!+el;
-        endedNow=el>=rp.active.dur-0.005;
-      } else {
-        PB.headC=asComp(PB.winC0!+media.audio!.currentTime);
-        pos=media.audio!.currentTime;
-        endedNow=!!media.audio!.ended;
-      }
-      // bounded playback: crossing the band-end bound pauses and leaves the head AT the
-      // band end (no rewind — still inside the band); Space here replays (stoppedAtEnd).
-      // With audLoop on, wrap to the band start and keep rolling instead (aud-policy.atBound).
-      // Pause FIRST (PB.playing=false) so a window reload inside playBand can't re-trigger
-      // this branch off the stale currentTime.
-      if(PB.stopAtC!=null&&PB.headC>=PB.stopAtC){
-        stopComp(); setPlayBtn();
-        PB.headC=PB.stopAtC; PB.stopAtC=null;
-        alog("boundStop",{headC:Math.round(PB.headC*100)/100,loop:PB.audLoop});
-        if(atBound(PB.audLoop,!!PB.audRange)==="loop") playBand(PB.audRange![0]);
-        else PB.stoppedAtEnd=true;
-        draw(); drawSrc();
-      }
-      else{
-      if(!PB.loadingNext&&pos>=(PB.winC1!-PB.winC0!)-0.25){
-        if(PB.winC1!<V.total-0.05){ PB.loadingNext=true; const gen=++winGen;
-          // client-first paging (same shape as startAt): the next window rides the page
-          // cache; ineligible/failed windows fall to the element load exactly as before.
-          // a failed page load reaches the page's unhandledrejection line
-          void tryClientWindow(PB.winC1!, gen).then((started)=>{
-            if(started) return;   // tryClientWindow reset loadingNext on success; stale = superseded
-            if(gen!==winGen){ alog("page.stale"); PB.loadingNext=false; return; }
-            void loadAudioWindow(PB.winC1!,gen).then((ok)=>{ PB.loadingNext=false; if(!ok){ alog("page.stale"); return; }
-              rpStop(); rp.lastPath="element";
-              media.audio!.currentTime=0; applyRate(media.audio); media.audio!.play().catch(()=>{}); },
-              (e)=>{ PB.loadingNext=false; if(gen===winGen) pauseComp(); throw e; }); }); }
-        else if(endedNow){ stopComp(); setPlayBtn();
-          // a bound clamped to comp total can lose the race to `ended` by a float hair —
-          // ending with a live bound still counts as a bounded stop (Space replays; loop wraps)
-          if(PB.stopAtC!=null){ PB.stopAtC=null;
-            if(atBound(PB.audLoop,!!PB.audRange)==="loop") playBand(PB.audRange![0]);
-            else PB.stoppedAtEnd=true; } }
-      }
-      // follow current playable segment in the source panel
-      let cur=-1; for(let i=0;i<V.segs.length;i++){ const s=V.segs[i]; if(s.playable&&PB.headC>=s.outStart!-1e-6&&PB.headC<s.outEnd!){cur=i;break;} }
-      if(cur>=0&&cur!==V.sel) V.sel=cur;
-      if(PB.follow){ const W=A("#fold").clientWidth, px=compToX(PB.headC); if(px>=0&&(px<V.scrollX+80||px>V.scrollX+W-80)){ V.scrollX=px-W/2; clampScroll(); } }
-      draw(); drawSrc();   // redraw source panel every frame so its playhead tracks across both mics
-      }
-    }
+      const now=rp.active?scheduleClock(rp.active,rp.ctx!.currentTime,PB.rate,PB.winC0!):elementClock(media.audio!,PB.winC0!);
+      const { headC, stopAtC, stoppedAtEnd, loadingNext, audRange, audLoop }=PB;
+      const { state: { sel, ...play }, effects }=nextComp({ headC, stopAtC, stoppedAtEnd, loadingNext, audRange, audLoop, sel:V.sel, segs:V.segs, total:V.total, winC0:PB.winC0!, winC1:PB.winC1!,
+        follow:PB.follow?{ width:A("#fold").clientWidth, scrollX:V.scrollX, x:compToX }:null }, now);
+      Object.assign(PB,play);
+      if(sel!==V.sel) V.sel=sel;
+      for(const e of effects) doComp(e); }
     if(PB.srcPlaying&&media.srcAudio){
-      PB.srcHead=asSeq(PB.srcWinS0!+media.srcAudio.currentTime);
-      if(!PB.srcLoadingNext&&media.srcAudio.currentTime>=(PB.srcWinS1!-PB.srcWinS0!)-0.25){
-        // a failed page load stops here and reaches the page's unhandledrejection line
-        PB.srcLoadingNext=true; const gen=++srcGen;
-        void loadSrcWindow(PB.srcWinS1!,gen).then((ok)=>{ PB.srcLoadingNext=false; if(ok){ media.srcAudio!.currentTime=0; applyRate(media.srcAudio); media.srcAudio!.play().catch(()=>{}); } },
-          (e)=>{ PB.srcLoadingNext=false; if(gen===srcGen) stopSrc(); throw e; }); }
-      // keep the view fixed; only re-page when the playhead reaches the edge (like the top track)
-      const span=IX.srcW1-IX.srcW0; if(span>0 && (PB.srcHead<IX.srcW0+span*0.06||PB.srcHead>IX.srcW1-span*0.06)) PB.srcCenter=asSeq(PB.srcHead+span*0.42);
-      drawSrc();
-    }
+      const { state, effects }=nextSrc(PB,elementClock(media.srcAudio,PB.srcWinS0!),{s0:PB.srcWinS0!,s1:PB.srcWinS1!},{w0:IX.srcW0,w1:IX.srcW1});
+      Object.assign(PB,state);
+      for(const e of effects) pageSrc(e.from);
+      drawSrc(); }
     A("#time").innerHTML=fmt(PB.headC)+' <span class="tot">/ '+fmt(V.total)+'</span>';
   }
 

@@ -31,7 +31,8 @@ import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
 import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type TrackLabeling } from "../../filler-detect.js";
 import { labelCoverage, RELABEL_HINT } from "../../labels.js";
-import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK, trackNamesByRef } from "../../audio/track-clock.js";
+import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK } from "../../audio/track-clock.js";
+import { citedRefs } from "../../audio/cited-ref.js";
 import { formatTime } from "../../utils.js";
 
 export type TauFillerPayload = {
@@ -117,20 +118,14 @@ export const tauFillerRule = defineRule({
     // contiguous sequence image (removed/split at the track level) can't be in
     // any kept clip. Raw spans are KEPT alongside: the ignore keys and fixture
     // locators are label-space identities and must survive scene edits.
-    const seqIds = new Set<string>(project.sequences.map((s) => s.mediaRef.id));
-    // A hit belongs only to clips playing from its OWN track's sequence (or the track's own
-    // ref). Each sequence has its own clock: on a comp that plays from two (e.g. an
-    // interview plus a solo narration) an interview filler's seconds also fall inside some narration
-    // clip, and without this the row named — and the Remove button cut — the narration clip.
-    // Unknown ref → every hit (the old behaviour); single-sequence projects are unchanged.
-    const namesByRef = trackNamesByRef(project);
+    const cited = citedRefs(project, clocks, "tau-filler");
     // Only a sequence-clock comp needs the mapped spans (the per-track-ref branch
     // below reads raw label spans directly). Map through the clock only when one
     // exists, and REQUIRE the clock there — a missing one would silently identity-map
     // a hit and place it in the wrong kept clip (see lib/audio/track-clock.ts).
     const seqComp = (doc.compositions ?? []).some((c) =>
       (c.timeline?.superTau?.taus ?? []).some(
-        (t) => t.audioSegment?.mediaRefId && seqIds.has(t.audioSegment.mediaRefId),
+        (t) => t.audioSegment?.mediaRefId && cited(t.audioSegment.mediaRefId).kind === "sequence",
       ),
     );
     type Mapped = { h: FillerHit; run: { s0: number; s1: number }; cut0: number; cut1: number };
@@ -180,19 +175,19 @@ export const tauFillerRule = defineRule({
         // Sequence-referenced clips carry sequence-clock offsets (the normal
         // case) — compare against the hits' mapped spans. A per-track-referenced
         // clip (duplicate-audio exception) is already on the raw label clock.
-        const seqClock = seqIds.has(a.mediaRefId);
+        const ref = cited(a.mediaRefId);
         const srcStart = a.offset,
           srcEnd = a.offset + a.duration,
           compStart = starts[i],
           speed = a.speed || 1,
           renderedEnd = compStart + renderedDuration(a);
-        const ownNames = namesByRef.get(a.mediaRefId);
         for (const m of mapped) {
           const h = m.h;
-          if (ownNames && !ownNames.has(h.name)) continue; // another sequence's clock
-          const run = seqClock ? m.run : { s0: h.start, s1: h.end };
-          const cut0 = seqClock ? m.cut0 : h.cutStart;
-          const cut1 = seqClock ? m.cut1 : h.cutEnd;
+          // A hit belongs only to clips playing from its OWN track's sequence (or the track's
+          // own ref). Without this an interview filler's seconds also fell inside some narration
+          // clip, and the row named — and the Remove button cut — the narration clip.
+          if (!ref.mayRead(h.name)) continue;
+          const { run, cut0, cut1 } = ref.kind === "sequence" ? m : { run: { s0: h.start, s1: h.end }, cut0: h.cutStart, cut1: h.cutEnd };
           // EPS: the clock mapping is float arithmetic; a run flush against a clip
           // boundary must still count as inside.
           if (run.s0 < srcStart - 1e-6 || run.s1 > srcEnd + 1e-6) continue; // filler not inside this kept tau

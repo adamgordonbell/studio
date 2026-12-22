@@ -29,7 +29,7 @@
  */
 
 import { seqSpan, type SeqSpan } from "../finding-span.js";
-import { asTrack, asSeq } from "../../clock-types.js";
+import { asSeq } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import type { MoveEdgeOffer } from "../../offer.js";
@@ -37,7 +37,7 @@ import { tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
 import { meanDb } from "../../energy-db.js";
 import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH, clearsNotch, type NotchParams } from "../../notch-gate.js";
-import { seqWindowToSrc, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
+import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import { formatTime } from "../../utils.js";
 
@@ -75,35 +75,25 @@ export const tauSuspectSeamRule = defineRule({
     const issues: Issue<"tau-suspect-seam">[] = [];
     const comps: Composition[] = doc.compositions ?? [];
 
-    // Comp clip offsets are SEQUENCE times; RMS lives on each track's raw source
-    // clock (see lib/audio/track-clock.ts). Every read maps sequence → source
-    // per track; a point where the track's scene is silent reads as silence.
-    const seqIds = new Set<string>(project.sequences.map((s) => s.mediaRef.id));
-    // The kept speaker at a join is picked from the tracks of the sequence the clips play
-    // from — another sequence's track at the same seconds is unrelated audio on its own
-    // clock (e.g. narration vs interview). Unknown ref → all tracks (the old behaviour).
-    const namesByRef = trackNamesByRef(project);
-    const tracksFor = (refId: string): TrackEnergy[] => {
-      const names = namesByRef.get(refId);
-      return names ? tracks.filter((tr) => names.has(tr.name)) : tracks;
-    };
-    /** Mean dB on `tr` over the sequence-time window [t0,t1], mapped through the
-     *  track's scene and CLAMPED to the played portion — a window straddling a
-     *  scene boundary must not read the raw (possibly loud) audio of a span the
-     *  scene silences (the redact-gap edge-sample leak tau-crosstalk hit).
+    // Comp clip offsets are SEQUENCE times; RMS lives on each track's raw source clock. What a
+    // clip cites says which tracks can be the kept speaker at its join and maps every read.
+    const cited = citedRefs(project, clocks, "tau-suspect-seam");
+    /** Mean dB on `tr` over the clip-time window [t0,t1], CLAMPED to the played portion: a
+     *  window straddling a scene boundary must not read the raw (possibly loud) audio of a
+     *  span the scene silences (the redact-gap edge-sample leak tau-crosstalk hit).
      *  Silence when the scene plays nothing at the window centre. */
-    const dbAtSeq = (tr: TrackEnergy, t0: number, t1: number, seqClock: boolean): number => {
-      const w = seqClock ? seqWindowToSrc(requireClock(clocks, tr.name, "tau-suspect-seam"), asSeq(t0), asSeq(t1)) : { s0: asTrack(t0), s1: asTrack(t1) }; // track ref cited directly: offsets are track time
+    const dbAt = (tr: TrackEnergy, t0: number, t1: number, ref: CitedRef): number => {
+      const w = ref.windowOn(tr.name)(asSeq(t0), asSeq(t1));
       if (w == null) return -81; // scene silence — the RMS floor, not -Infinity (keeps dB display finite)
       return meanDb(tr, w.s0, w.s1);
     };
 
-    /** Does any track of this ref have a word in [t0,t1]? An edge move that would play one is
+    /** Does any of these tracks have a word in [t0,t1]? An edge move that would play one is
      *  not a breath being put back: it is removed speech coming back (observed: the "breath"
      *  0.28 s past a cut was the far side of the "um" the cut took out). */
-    const speechIn = (refId: string, t0: number, t1: number, seqClock: boolean): boolean =>
-      tracksFor(refId).some((tr) => {
-        const w = seqClock ? seqWindowToSrc(requireClock(clocks, tr.name, "tau-suspect-seam"), asSeq(t0), asSeq(t1)) : { s0: asTrack(t0), s1: asTrack(t1) }; // track ref cited directly: offsets are track time
+    const speechIn = (trs: TrackEnergy[], t0: number, t1: number, ref: CitedRef): boolean =>
+      trs.some((tr) => {
+        const w = ref.windowOn(tr.name)(asSeq(t0), asSeq(t1));
         return w != null && tr.words.some((x) => x.t < w.s1 - 0.01 && x.e > w.s0 + 0.01);
       });
 
@@ -122,7 +112,8 @@ export const tauSuspectSeamRule = defineRule({
         if (!a?.mediaRefId || a.offset == null || a.duration == null) continue;
         if (!b?.mediaRefId || b.offset == null) continue;
         if (a.mediaRefId !== b.mediaRefId) continue; // join must be within one source
-        const seqClock = seqIds.has(a.mediaRefId);
+        const ref = cited(a.mediaRefId);
+        const clipTracks = tracks.filter((tr) => ref.mayRead(tr.name));
 
         const aEnd = a.offset + a.duration;
         const gap = b.offset - aEnd;
@@ -134,9 +125,9 @@ export const tauSuspectSeamRule = defineRule({
         // same-speaker choppy butt.
         let kept: TrackEnergy | null = null;
         let keptBoth = -Infinity, keptAEnd = -Infinity, keptBStart = -Infinity;
-        for (const tr of tracksFor(a.mediaRefId)) {
-          const ae = dbAtSeq(tr, aEnd - NOTCH_EDGE_WIN, aEnd, seqClock);
-          const bs = dbAtSeq(tr, b.offset, b.offset + NOTCH_EDGE_WIN, seqClock);
+        for (const tr of clipTracks) {
+          const ae = dbAt(tr, aEnd - NOTCH_EDGE_WIN, aEnd, ref);
+          const bs = dbAt(tr, b.offset, b.offset + NOTCH_EDGE_WIN, ref);
           const both = Math.min(ae, bs);
           if (both > keptBoth) { keptBoth = both; kept = tr; keptAEnd = ae; keptBStart = bs; }
         }
@@ -150,7 +141,7 @@ export const tauSuspectSeamRule = defineRule({
         let dipDb = Infinity, dipOff = 0;
         const hi = Math.min(aEnd + NOTCH_REACH, b.offset);
         for (let t = aEnd; t <= hi; t += 0.01) {
-          const d = dbAtSeq(kept, t - 0.005, t + 0.005, seqClock);
+          const d = dbAt(kept, t - 0.005, t + 0.005, ref);
           if (d < dipDb) { dipDb = d; dipOff = t - aEnd; }
         }
         const usable = clearsNotch(keptAEnd, dipDb, NOTCH);
@@ -160,13 +151,13 @@ export const tauSuspectSeamRule = defineRule({
         let preDb = Infinity, preOff = 0;
         const lo = Math.max(b.offset - NOTCH_REACH, aEnd);
         for (let t: number = b.offset; t >= lo; t -= 0.01) {
-          const d = dbAtSeq(kept, t - 0.005, t + 0.005, seqClock);
+          const d = dbAt(kept, t - 0.005, t + 0.005, ref);
           if (d < preDb) { preDb = d; preOff = b.offset - t; }
         }
         const preUsable = clearsNotch(keptBStart, preDb, NOTCH);
         // an edge may move only through audio with no words in it
-        const postClean = usable && !speechIn(a.mediaRefId, aEnd, aEnd + dipOff, seqClock);
-        const preClean = preUsable && !speechIn(a.mediaRefId, b.offset - preOff, b.offset, seqClock);
+        const postClean = usable && !speechIn(clipTracks, aEnd, aEnd + dipOff, ref);
+        const preClean = preUsable && !speechIn(clipTracks, b.offset - preOff, b.offset, ref);
 
         found.push({
           compTime: starts[i + 1],

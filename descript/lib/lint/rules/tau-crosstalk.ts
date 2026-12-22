@@ -40,7 +40,7 @@
  */
 
 import { seqSpan, type SeqSpan } from "../finding-span.js";
-import { asTrack, earlier, later, plus, type TrackT, asSeq } from "../../clock-types.js";
+import { earlier, later, plus, type TrackT, asSeq } from "../../clock-types.js";
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
 import type { Composition, Tau } from "../../types.js";
@@ -50,7 +50,8 @@ import { tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
 import { meanDb, meanAmp } from "../../energy-db.js";
 import { NOTCH_LOUD_DB } from "../../notch-gate.js";
-import { trackToSeq, seqWindowToSrcIndex, requireClock, DIRECT_CLOCK, trackNamesByRef, requireSeqSpanToTrack } from "../../audio/track-clock.js";
+import { trackToSeq, requireSeqSpanToTrack } from "../../audio/track-clock.js";
+import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import { spreadPlanner } from "../../spread-edits.js";
 import { formatTime } from "../../utils.js";
 
@@ -389,58 +390,39 @@ function computeDetection(inp: DetectInputs): Detection {
   // diverge (see lib/audio/track-clock.ts). Translate every read through the
   // track's scene; per-track reads happen at the mapped source time.
   const { project, clocks } = inp;
-  const seqIds = new Set<string>(project.sequences.map((s) => s.mediaRef.id));
   const planner = spreadPlanner(project);
-  // A clip is scanned only against the tracks of the sequence it plays from: each sequence
-  // has its own clock, so another sequence's track read at the same seconds is unrelated
-  // audio. On a real episode (interview host+guest + solo narration) "every track voiced" over
-  // all three suppressed every real interview crosstalk, and every row it did produce paired
-  // an interview speaker with the narrator. Unknown ref → all tracks (the old behaviour);
-  // single-sequence projects map every ref to the same tracks: no change.
-  const namesByRef = trackNamesByRef(project);
-  const tracksByRef = new Map<string, TrackEnergy[]>();
-  const tracksFor = (refId: string): TrackEnergy[] => {
-    let ts = tracksByRef.get(refId);
-    if (!ts) {
-      const names = namesByRef.get(refId);
-      ts = names ? tracks.filter((tr) => names.has(tr.name)) : tracks;
-      tracksByRef.set(refId, ts);
-    }
-    return ts;
-  };
+  // What each clip cites says which tracks it is scanned against and on what clock. On a real
+  // episode (interview host+guest + solo narration) "every track voiced" over all three
+  // suppressed every real interview crosstalk, and every row it did produce paired an interview
+  // speaker with the narrator.
+  const cited = citedRefs(project, clocks, "tau-crosstalk");
 
   // Window-mapped, not point-mapped: the whole ±WIN read must come from PLAYED
   // material (a point map leaks into a redact gap's silenced-but-raw-loud span).
-  // One window index per track clock: the scan below asks for millions of windows.
-  const windowIndex = new Map<TrackEnergy["name"], ReturnType<typeof seqWindowToSrcIndex>>();
-  const windowOf = (name: TrackEnergy["name"]) => {
-    let f = windowIndex.get(name);
-    if (!f) windowIndex.set(name, (f = seqWindowToSrcIndex(requireClock(clocks, name, "tau-crosstalk"))));
-    return f;
-  };
-  const voicedAt = (tr: TrackEnergy, t: number, seqClock: boolean) => {
-    const w = seqClock
-      ? windowOf(tr.name)(asSeq(t - WIN), asSeq(t + WIN))
-      : { s0: asTrack(t - WIN), s1: asTrack(t + WIN) }; // the clip cites a track ref directly: its offsets are track time
-    return w != null && meanDb(tr, w.s0, w.s1) > NOTCH_LOUD_DB;
+  // Made once per track and clip: the scan below asks at millions of points.
+  const voicedOn = (tr: TrackEnergy, ref: CitedRef) => {
+    const windowOn = ref.windowOn(tr.name);
+    return (t: number): boolean => {
+      const w = windowOn(asSeq(t - WIN), asSeq(t + WIN));
+      return w != null && meanDb(tr, w.s0, w.s1) > NOTCH_LOUD_DB;
+    };
   };
 
   // Per-speaker redact span on the track's OWN source clock; widening semantics
   // (whole words, interloper's full run, energy tails) live in muteSpan. Whole-word
   // redaction drops the words from formattedWords, so re-lint clears the finding.
-  const buildMute = (tr: TrackEnergy, seqClock: boolean, s: number, e: number, fullRun: boolean) => {
-    const segs = seqClock ? requireClock(clocks, tr.name, "tau-crosstalk mutes") : DIRECT_CLOCK;
-    const { t0: st0, t1: st1 } = requireSeqSpanToTrack(segs, asSeq(s), asSeq(e), `tau-crosstalk mutes (${tr.name})`);
+  const buildMute = (tr: TrackEnergy, ref: CitedRef, s: number, e: number, fullRun: boolean) => {
+    const { t0: st0, t1: st1 } = requireSeqSpanToTrack(ref.clockOn(tr.name), asSeq(s), asSeq(e), `tau-crosstalk mutes (${tr.name})`);
     return { speaker: tr.name, ...muteSpan(tr, st0, st1, fullRun) };
   };
 
-  const spreadOffers = (spanTracks: TrackEnergy[], seqClock: boolean, s0: number, s1: number) => {
+  const spreadOffers = (spanTracks: TrackEnergy[], ref: CitedRef, s0: number, s1: number) => {
     const spreads: SpreadOffer[] = [];
-    if (seqClock && spanTracks.length === 2) {
+    if (ref.kind === "sequence" && spanTracks.length === 2) {
       const names = spanTracks.map((tr) => tr.name);
       for (const [first, second] of [names, [...names].reverse()]) {
         try {
-          const plan = planner.plan({ first, second, s0: asSeq(s0), s1: asSeq(s1) }); // seqClock (checked above): the span is a sequence time
+          const plan = planner.plan({ first, second, s0: asSeq(s0), s1: asSeq(s1) }); // on a sequence (checked above): the span is a sequence time
           spreads.push({ first, second, d: plan.d });
         } catch {
           // no viable plan in this direction — offer only the other
@@ -452,18 +434,19 @@ function computeDetection(inp: DetectInputs): Detection {
 
   // The four turn features for one span, all on the SEQUENCE clock (what the listener
   // hears): interloper words map trackToSeq one by one (a cut word maps to null and is
-  // skipped); holder voicing reads through voicedAt (window-mapped, so a redact gap in
+  // skipped); holder voicing reads through voicedOn (window-mapped, so a redact gap in
   // the holder's following speech reads as the pause it now is).
-  const turnFeatures = (inter: TrackEnergy, holder: TrackEnergy, seqClock: boolean, s0: number, s1: number): TurnFeatures => {
-    const iSegs = seqClock ? requireClock(clocks, inter.name, "tau-crosstalk turn") : DIRECT_CLOCK;
+  const turnFeatures = (inter: TrackEnergy, holder: TrackEnergy, ref: CitedRef, s0: number, s1: number): TurnFeatures => {
+    const iSegs = ref.clockOn(inter.name);
     const toSeq = (t: TrackT) => trackToSeq(iSegs, t);
     const { t0: st0, t1: st1 } = requireSeqSpanToTrack(iSegs, asSeq(s0), asSeq(s1), `tau-crosstalk turn (${inter.name})`);
     const { start: rs, end: ext } = turnReach(guardedWords(inter), st0, st1, toSeq, { s0: asSeq(s0), s1: asSeq(s1) });
     // holder: first unvoiced stretch ≥ HOLDER_PAUSE at/after s1; voiced time during the extension
+    const holderVoiced = voicedOn(holder, ref);
     let holderPause: number | null = null;
     let quietFrom: number | null = null;
     for (let t = s1; t < s1 + PAUSE_SEARCH; t += STEP) {
-      if (!voicedAt(holder, t, seqClock)) {
+      if (!holderVoiced(t)) {
         if (quietFrom == null) quietFrom = t;
         if (t - quietFrom + STEP >= HOLDER_PAUSE) {
           holderPause = quietFrom - s1;
@@ -472,7 +455,7 @@ function computeDetection(inp: DetectInputs): Detection {
       } else quietFrom = null;
     }
     let holderVoicedDuringExt = 0;
-    for (let t = s1 + EXT_SETTLE; t < ext; t += STEP) if (voicedAt(holder, t, seqClock)) holderVoicedDuringExt += STEP;
+    for (let t = s1 + EXT_SETTLE; t < ext; t += STEP) if (holderVoiced(t)) holderVoicedDuringExt += STEP;
     return { lead: s0 - rs, iExt: ext - s1, holderPause, holderVoicedDuringExt };
   };
 
@@ -482,9 +465,9 @@ function computeDetection(inp: DetectInputs): Detection {
   // arbitrary there and a spread would play the same words twice; flagged so the batch
   // leaves it for an ear. Doubled = ≥2 run words echoed AND at least half the run.
   const norm = (w: string) => w.toLowerCase().replace(/[^a-z']/g, "");
-  const echoWords = (inter: TrackEnergy, holder: TrackEnergy, seqClock: boolean, s0: number, s1: number) => {
-    const iSegs = seqClock ? requireClock(clocks, inter.name, "tau-crosstalk echo") : DIRECT_CLOCK;
-    const hSegs = seqClock ? requireClock(clocks, holder.name, "tau-crosstalk echo") : DIRECT_CLOCK;
+  const echoWords = (inter: TrackEnergy, holder: TrackEnergy, ref: CitedRef, s0: number, s1: number) => {
+    const iSegs = ref.clockOn(inter.name);
+    const hSegs = ref.clockOn(holder.name);
     const iSpan = requireSeqSpanToTrack(iSegs, asSeq(s0), asSeq(s1), `tau-crosstalk echo (${inter.name})`);
     const run = guardedRun(inter, iSpan.t0, iSpan.t1).words;
     if (run.length < 2) return { doubled: false, n: 0 };
@@ -504,13 +487,13 @@ function computeDetection(inp: DetectInputs): Detection {
     return { doubled: n >= 2 && n * 2 >= run.length, n };
   };
 
-  type Span = { s: number; e: number; tau: number; seqClock: boolean; tracks: TrackEnergy[] };
+  type Span = { s: number; e: number; tau: number; ref: CitedRef; tracks: TrackEnergy[] };
 
   for (const comp of comps) {
     const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
     // A sequence's own full-length composition is one clip over the whole sequence: not a seed
     // comp, and where crosstalk is looked for before any draft exists. Scan it.
-    const wholeSequence = taus.some((t) => !!t.audioSegment?.mediaRefId && seqIds.has(t.audioSegment.mediaRefId) && (t.audioSegment.duration ?? 0) >= WHOLE_SEQUENCE_MIN);
+    const wholeSequence = taus.some((t) => !!t.audioSegment?.mediaRefId && cited(t.audioSegment.mediaRefId).kind === "sequence" && (t.audioSegment.duration ?? 0) >= WHOLE_SEQUENCE_MIN);
     if (!wholeSequence && !isCutComp(taus)) continue;
     const compName = comp.name ?? "?";
     const starts = tauCompStarts(taus);
@@ -520,17 +503,18 @@ function computeDetection(inp: DetectInputs): Detection {
     taus.forEach((tau, i) => {
       const a = tau.audioSegment;
       if (!a?.mediaRefId || a.offset == null || a.duration == null) return;
-      const seqClock = seqIds.has(a.mediaRefId);
-      const clipTracks = tracksFor(a.mediaRefId);
+      const ref = cited(a.mediaRefId);
+      const clipTracks = tracks.filter((tr) => ref.mayRead(tr.name));
       if (clipTracks.length < 2) return; // a solo sequence (narration) can't talk over itself
+      const voiced = clipTracks.map((tr) => voicedOn(tr, ref));
       let cur: Span | null = null;
       const end = a.offset + a.duration;
       const k1 = Math.floor(end / STEP + 1e-6);
       for (let k = Math.ceil(a.offset / STEP - 1e-6); k <= k1; k++) {
         const t = k * STEP;
-        if (clipTracks.every((tr) => voicedAt(tr, t, seqClock))) {
+        if (voiced.every((on) => on(t))) {
           if (cur) cur.e = t;
-          else cur = { s: t, e: t, tau: i, seqClock, tracks: clipTracks };
+          else cur = { s: t, e: t, tau: i, ref, tracks: clipTracks };
         } else if (cur && t - cur.e > HOLE + 1e-6) {
           spans.push(cur);
           cur = null;
@@ -545,7 +529,7 @@ function computeDetection(inp: DetectInputs): Detection {
     for (let i = spans.length - 1; i > 0; i--) {
       const p = spans[i - 1];
       const q = spans[i];
-      if (q.tau !== p.tau + 1 || q.seqClock !== p.seqClock) continue;
+      if (q.tau !== p.tau + 1) continue;
       const pa = taus[p.tau].audioSegment!;
       const qa = taus[q.tau].audioSegment!;
       if (pa.mediaRefId !== qa.mediaRefId || Math.abs((pa.offset ?? 0) + (pa.duration ?? 0) - (qa.offset ?? 0)) > 1e-3) continue;
@@ -561,8 +545,8 @@ function computeDetection(inp: DetectInputs): Detection {
       ct1: number;
       s0: number;
       s1: number;
-      seqClock: boolean;
-      tracks: TrackEnergy[]; // the span's own sequence's tracks
+      ref: CitedRef;
+      tracks: TrackEnergy[]; // the ones read under the span's ref
       interTr: TrackEnergy;
       holderName: string;
       text: string; // interloper's utterance-run text
@@ -588,8 +572,7 @@ function computeDetection(inp: DetectInputs): Detection {
       // Per-track source range for this span; floor-holder = most guarded word-mass
       // in a WIDE window; the interloper is the other speaker.
       const src = sp.tracks.map((tr) => {
-        const segs = sp.seqClock ? requireClock(clocks, tr.name, "tau-crosstalk span") : DIRECT_CLOCK;
-        const { t0: st0, t1: st1 } = requireSeqSpanToTrack(segs, asSeq(sp.s), asSeq(sp.e), `tau-crosstalk span (${tr.name})`);
+        const { t0: st0, t1: st1 } = requireSeqSpanToTrack(sp.ref.clockOn(tr.name), asSeq(sp.s), asSeq(sp.e), `tau-crosstalk span (${tr.name})`);
         return { tr, st0, st1 };
       });
       let holderIdx = 0;
@@ -620,16 +603,16 @@ function computeDetection(inp: DetectInputs): Detection {
       // The class itself is turn-based (classifyTurn): a floor switch or a yield is
       // crosstalk, an interjection the holder talks straight over is a continuer.
       const holder = src[holderIdx];
-      const feats = turnFeatures(inter.tr, holder.tr, sp.seqClock, sp.s, sp.e);
+      const feats = turnFeatures(inter.tr, holder.tr, sp.ref, sp.s, sp.e);
       const { turn, sub } = classifyTurn(feats);
-      const echo = echoWords(inter.tr, holder.tr, sp.seqClock, sp.s, sp.e);
+      const echo = echoWords(inter.tr, holder.tr, sp.ref, sp.s, sp.e);
       const found: Found = {
         dur,
         ct0,
         ct1,
         s0: sp.s,
         s1: sp.e,
-        seqClock: sp.seqClock,
+        ref: sp.ref,
         tracks: sp.tracks,
         interTr: inter.tr,
         holderName: src[holderIdx].tr.name,
@@ -649,8 +632,8 @@ function computeDetection(inp: DetectInputs): Detection {
     // out crosstalk-ish still has the spread button; the class only drives the chip
     // and ordering. Each row also carries its run-word evidence (interloper + count).
     const actions = (f: Found) => ({
-      mutes: f.tracks.map((tr) => buildMute(tr, f.seqClock, f.s0, f.s1, tr === f.interTr)),
-      spreads: spreadOffers(f.tracks, f.seqClock, f.s0, f.s1),
+      mutes: f.tracks.map((tr) => buildMute(tr, f.ref, f.s0, f.s1, tr === f.interTr)),
+      spreads: spreadOffers(f.tracks, f.ref, f.s0, f.s1),
     });
 
     const turnLabel = (f: Found) => (f.turnSub ? `${f.turn}: ${f.turnSub}` : f.turn) + (f.doubled ? " · same words both tracks" : "");

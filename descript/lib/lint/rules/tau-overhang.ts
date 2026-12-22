@@ -49,10 +49,10 @@
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
 import type { Tau, MediaRef, AlignmentWord } from "../../types.js";
-import { seqToTrack, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
+import { seqToTrack } from "../../audio/track-clock.js";
+import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import type { Seg } from "../../coordinate-clock.js";
-import type { TrackName } from "../../id-types.js";
-import { asSeq, asTrack } from "../../clock-types.js";
+import { asSeq } from "../../clock-types.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 
 const MAX_WORD_DURATION = 2.0;
@@ -111,27 +111,17 @@ export const tauOverhangRule = defineRule({
     // resolveProject is LAZY here on purpose: it clamps degenerate alignment
     // endTimes in place — the very overlong-word signal this rule detects — so
     // it must not run before the raw-duration reads below.
-    let lazy: { seqIds: Set<string>; clocks: Map<TrackName, Seg[]>; namesByRef: Map<string, Set<TrackName>> } | null = null;
-    const sceneInfo = () => {
-      if (!lazy) {
-        const project = inp.project;
-        lazy = {
-          seqIds: new Set<string>(project.sequences.map((s) => s.mediaRef.id)),
-          clocks: inp.clocks,
-          namesByRef: trackNamesByRef(project),
-        };
-      }
-      return lazy;
-    };
-    const rmsAt = (tr: TrackEnergy, t: number, segs: Seg[] | undefined): number => {
-      const st = segs ? seqToTrack(segs, asSeq(t)) : asTrack(t); // no scene clock: the clip cites the track itself
+    let lazy: ReturnType<typeof citedRefs> | undefined;
+    const cited = (refId: string): CitedRef => (lazy ??= citedRefs(inp.project, inp.clocks, "tau-overhang"))(refId);
+    const rmsAt = (tr: TrackEnergy, t: number, segs: Seg[]): number => {
+      const st = seqToTrack(segs, asSeq(t));
       if (st == null) return 0;
       const i = Math.round(st * tr.hz);
       return i >= 0 && i < tr.rms.length ? tr.rms[i] : 0;
     };
     // peak = "is anything loud here"; mean = "how voiced is this stretch"
     // (picks the kept speaker).
-    const trackPeakDb = (tr: TrackEnergy, t0: number, t1: number, segs: Seg[] | undefined): number => {
+    const trackPeakDb = (tr: TrackEnergy, t0: number, t1: number, segs: Seg[]): number => {
       let mx = 0;
       for (let t = t0; t <= t1; t += 1 / tr.hz) {
         const v = rmsAt(tr, t, segs);
@@ -139,7 +129,7 @@ export const tauOverhangRule = defineRule({
       }
       return 20 * Math.log10(mx + 1e-12);
     };
-    const trackMeanDb = (tr: TrackEnergy, t0: number, t1: number, segs: Seg[] | undefined): number => {
+    const trackMeanDb = (tr: TrackEnergy, t0: number, t1: number, segs: Seg[]): number => {
       let s = 0, n = 0;
       for (let t = t0; t <= t1; t += 1 / tr.hz) {
         const v = rmsAt(tr, t, segs);
@@ -164,7 +154,7 @@ export const tauOverhangRule = defineRule({
     };
 
     // TWO PASSES: gather all corruption candidates from the RAW alignment
-    // first, then gate — the gate's sceneInfo() clamps the alignment in place,
+    // first, then gate — the gate's cited() clamps the alignment in place,
     // which would destroy later candidates' raw-duration signal.
     type Candidate = { comp: (typeof comps)[number]; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
     const comps = doc.compositions ?? [];
@@ -207,21 +197,14 @@ export const tauOverhangRule = defineRule({
         // own. Falls back to the combined-RMS annotation when no per-track WAVs.
         let keptNote = "";
         if (tracks && tracks.length > 0) {
-          // per-track-referenced taus (duplicate-audio exception) are already on
-          // the raw clock — no scene translation for those
-          const { seqIds, clocks, namesByRef } = sceneInfo();
-          const seqClock = seqIds.has(refId);
-          const segsFor = (tr: TrackEnergy) => (seqClock ? requireClock(clocks, tr.name, "tau-overhang") : undefined);
+          const ref = cited(refId);
           const bodyLo = Math.max(seg.offset, sane - BODY_WIN);
-          // The kept speaker comes from the tracks of the clip's OWN sequence — another
-          // sequence's track at these seconds is unrelated audio on its own clock (e.g.
-          // narration vs interview). Unknown ref → all tracks (the old behaviour).
-          const own = namesByRef.get(refId);
-          const kept = (own ? tracks.filter((tr) => own.has(tr.name)) : tracks)
-            .map((tr) => ({ tr, body: trackMeanDb(tr, bodyLo, sane, segsFor(tr)) }))
+          const kept = tracks
+            .filter((tr) => ref.mayRead(tr.name))
+            .map((tr) => ({ tr, body: trackMeanDb(tr, bodyLo, sane, ref.clockOn(tr.name)) }))
             .sort((a, b) => b.body - a.body)[0];
           if (!kept) continue; // no energy for this sequence's tracks — can't tell genuine from mute-fixable
-          const keptOvershootDb = trackPeakDb(kept.tr, sane, end, segsFor(kept.tr));
+          const keptOvershootDb = trackPeakDb(kept.tr, sane, end, ref.clockOn(kept.tr.name));
           if (keptOvershootDb < OVERSHOOT_LOUD) continue; // mute-fixable or benign — not an overhang
           keptNote = ` [kept ${kept.tr.name} ${keptOvershootDb.toFixed(0)}dB in overshoot — genuine, mute won't fix]`;
         }

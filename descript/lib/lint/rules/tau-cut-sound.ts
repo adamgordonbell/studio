@@ -71,7 +71,8 @@ import { CLOSE_SEAM_MAX_S, type MoveEdgeOffer, type MuteSpan, type SpreadOutOffe
 import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
 import { dbFromAmp, sampleAt } from "../../energy-db.js";
-import { seqToTrack, trackToSeq, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
+import { seqToTrack, trackToSeq, requireClock } from "../../audio/track-clock.js";
+import { citedRefs } from "../../audio/cited-ref.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import type { TileLabel } from "../../labels.js";
 import { candidates, valueRange } from "../../span-index.js";
@@ -262,8 +263,7 @@ export const tauCutSoundRule = defineRule({
   check({ doc, tracks, project, clocks, labels }) {
     const issues: Issue<"tau-cut-sound">[] = [];
     const comps: Composition[] = doc.compositions ?? [];
-    const seqIds = new Set<string>(project.sequences.map((s) => s.mediaRef.id));
-    const namesByRef = trackNamesByRef(project);
+    const cited = citedRefs(project, clocks, "tau-cut-sound");
     const tilesOf = new Map<string, TileLabel[]>();
     const tiles = (tr: TrackEnergy): TileLabel[] => {
       let l = tilesOf.get(tr.name);
@@ -283,7 +283,7 @@ export const tauCutSoundRule = defineRule({
     const playedBy = (c: Composition): Played[] =>
       (c.timeline?.superTau?.taus ?? []).flatMap((tau) => {
         const a = tau.audioSegment;
-        if (!a?.mediaRefId || !seqIds.has(a.mediaRefId) || tau.isBlocked || a.offset == null || a.duration == null) return [];
+        if (!a?.mediaRefId || cited(a.mediaRefId).kind !== "sequence" || tau.isBlocked || a.offset == null || a.duration == null) return [];
         return [{ ref: a.mediaRefId, s0: a.offset, s1: a.offset + a.duration, words: new Set((tau.text?.string ?? "").split(/\s+/).map(plain).filter(Boolean)) }];
       });
     const keptElsewhere = (tr: TrackEnergy, w: { t: TrackT; e: TrackT; w: string }, refId: string): boolean => {
@@ -333,11 +333,12 @@ export const tauCutSoundRule = defineRule({
       taus.forEach((tau, i) => {
         const a = tau.audioSegment;
         // a clip on the sequence only: a clip that cites one track directly has no "other track"
-        if (!a?.mediaRefId || a.offset == null || a.duration == null || !seqIds.has(a.mediaRefId)) return;
-        const names = namesByRef.get(a.mediaRefId);
-        const trs = (names ? tracks.filter((tr) => names.has(tr.name)) : tracks).filter((tr) => tiles(tr).length > 0);
+        if (!a?.mediaRefId || a.offset == null || a.duration == null) return;
+        const ref = cited(a.mediaRefId);
+        if (ref.kind !== "sequence") return;
+        const trs = tracks.filter((tr) => ref.mayRead(tr.name) && tiles(tr).length > 0);
         if (trs.length === 0) return;
-        const clockOf = (tr: TrackEnergy) => requireClock(clocks, tr.name, "tau-cut-sound");
+        const clockOf = (tr: TrackEnergy) => ref.clockOn(tr.name);
         const words = (tau.text?.string ?? "").split(/\s+/).map(plain).filter(Boolean);
 
         for (const edge of ["start", "end"] as const) {

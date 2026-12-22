@@ -322,7 +322,7 @@ A recording track is identified two ways, and both are strings at runtime. `lib/
 - **`TrackRefId`** — a track's own media ref id, `ResolvedTrack.mediaRef.id`. It is what `trackMediaRefId` holds in the redact / restore / silence-range specs, the `setTrackWords` edit, the FST route bodies and the client's `refTrackIds`.
 - **`SeqRefId`** — a sequence's combined media ref id, `ResolvedSequence.mediaRef.id`. It is what `rebuildSequenceAlignment`, `adjustSequenceDuration` and `stretchCompReferences` take.
 
-Both ref kinds are given their type in `resolveProject` (`lib/doc-helpers.ts`): a sequence scene's media is a track ref, a ref with `audio.trackSceneIds` is a sequence ref. A composition clip's `audioSegment.mediaRefId` can be either (see the per-track exception above), so it stays a plain `string`, as do `MediaRef.id` and `mediaRefById`. The `as*` markers are for strings read from a request, a fixture or the raw document.
+Both ref kinds are given their type in `resolveProject` (`lib/doc-helpers.ts`): a sequence scene's media is a track ref, a ref with `audio.trackSceneIds` is a sequence ref. A composition clip's `audioSegment.mediaRefId` can be either (see the per-track exception above), so it stays a plain `string`, as do `MediaRef.id` and `mediaRefById`. The `as*` markers are for strings read from a request, a fixture or the raw document. Code that reads the tracks' audio or words under a clip asks `citedRefs` (`lib/audio/cited-ref.ts`), which says which kind the ref is, which tracks may be read, and how clip time maps to each of them.
 
 A finding's `speaker` and an edit spec's `speaker` stay `string`: a crosstalk finding's speaker is `"both"`, and an edit spec also accepts a lane name.
 

@@ -22,3 +22,12 @@ export function pinHead(L: { rawDoc: DescriptDocument; scopeGen: number }, doc: 
   const sameScope = () => L.scopeGen === gen;
   return { sameScope, current: () => L.rawDoc === doc && sameScope() };
 }
+
+/** Run `job` on the head as it is now and hand back what it made; `cache` keeps the result only when
+ *  the head is still that one, so an edit that landed meanwhile is not overwritten with stale data. */
+export async function cacheIfCurrent<T>(L: { rawDoc: DescriptDocument; scopeGen: number }, job: () => Promise<T>, cache: (made: T) => void): Promise<T> {
+  const head = pinHead(L);
+  const made = await job();
+  if (head.current()) cache(made);
+  return made;
+}

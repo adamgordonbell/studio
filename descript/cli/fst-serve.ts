@@ -73,7 +73,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
 import { opLabel, reversalOf, type OpLabel, type WriteRequest } from "../lib/fst/write-request.js";
-import { pinHead } from "../lib/fst/head-pin.js";
+import { cacheIfCurrent, pinHead } from "../lib/fst/head-pin.js";
 import { computeRemoveFillerEdits, type RemoveFillersStats } from "../lib/remove-fillers-edits.js";
 import { computeSpreadEdits, findSpreadSpacers, spreadSeqPos, type SpreadStats, type SpreadRecord } from "../lib/spread-edits.js";
 import type { Edit } from "../lib/store/types.js";
@@ -946,11 +946,9 @@ function cachedRevert(L: Loaded, e: ActionEntry): RevertPlan {
 /** Resolve per-track source energy only (no full lint), cached on the Loaded.
  *  Lighter than ensureLint — the tiling viewer doesn't need the rule pass. */
 async function ensureTrackEnergy(L: Loaded): Promise<TrackEnergy[]> {
-  if (!L.trackEnergy) {
-    const fetcher: AudioFetcher = (g) => backend.audio(L.projectId, g);
-    L.trackEnergy = await resolveTrackEnergyAsync(L.project, { fetcher });
-  }
-  return L.trackEnergy;
+  if (L.trackEnergy) return L.trackEnergy;
+  const fetcher: AudioFetcher = (g) => backend.audio(L.projectId, g);
+  return cacheIfCurrent(L, () => resolveTrackEnergyAsync(L.project, { fetcher }), (tracks) => { L.trackEnergy = tracks; });
 }
 
 // ── Labeling (the new labeled file) ────────────────────────────────────────────

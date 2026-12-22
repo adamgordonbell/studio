@@ -16,7 +16,10 @@
  *   - Skip taus longer than `maxTauSec` (default 60s) — those are seed/import
  *     placements, not edits, and their natural pauses are not actionable.
  *   - Skip individual gaps larger than `maxGapSec` (default 15s) — those are
- *     natural conversation silences, not edit artifacts.
+ *     natural conversation silences, not edit artifacts. Not the stretch after a clip's LAST
+ *     word: a pause ends in a word, and a clip that plays on this long after its last one is
+ *     one whose end was read off a bad word (tau-overhang). That word is repaired by the next
+ *     save, and from then on this row is the only one that shows it.
  *   - Skip comps that look like raw imports (≤3 audio-bearing taus, or a
  *     single tau covering ≥80% of the comp's duration).
  *   - Limit per-comp output to `topN` (default 10) by largest gap.
@@ -73,6 +76,8 @@ interface Gap {
   size: number;
   srcStart: number;
   srcEnd: number;
+  /** it runs from the clip's last word to its end */
+  tail?: boolean;
 }
 function gapSpans(words: AlignmentWord[], tauStart: number, tauEnd: number): Gap[] {
   const gaps: Gap[] = [];
@@ -88,7 +93,7 @@ function gapSpans(words: AlignmentWord[], tauStart: number, tauEnd: number): Gap
     if (b > a) gaps.push({ size: b - a, srcStart: a, srcEnd: b });
   }
   const lastEnd = Math.min(clampedEnd(words[words.length - 1]), tauEnd);
-  if (tauEnd - lastEnd > 0) gaps.push({ size: tauEnd - lastEnd, srcStart: lastEnd, srcEnd: tauEnd });
+  if (tauEnd - lastEnd > 0) gaps.push({ size: tauEnd - lastEnd, srcStart: lastEnd, srcEnd: tauEnd, tail: true });
   return gaps;
 }
 
@@ -135,7 +140,7 @@ export const tauSuspectGapRule = defineRule({
         const start = seg.offset;
         const end = seg.offset + dur;
         const words = wordsInRange(alignment, start, end);
-        const gaps = gapSpans(words, start, end).filter((g) => g.size >= MIN_GAP_SEC && g.size <= MAX_GAP_SEC);
+        const gaps = gapSpans(words, start, end).filter((g) => g.size >= MIN_GAP_SEC && (g.size <= MAX_GAP_SEC || g.tail));
         if (gaps.length === 0) continue;
 
         const big = gaps.reduce((m, g) => (g.size > m.size ? g : m));

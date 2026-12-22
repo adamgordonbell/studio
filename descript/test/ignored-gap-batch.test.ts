@@ -98,4 +98,11 @@ describe("edit silence and the ignore store", () => {
     addIgnore(PID, { ...storedFor(p, here, 0), run: undefined, raw: rawForFinding(p, "tau-silence", ignored.srcStart, ignored.srcEnd) });
     expect(await playsAfterSilence(p, here)).toBe(false);
   });
+
+  it("still trims it when the word gap has the same old numbers too", async () => {
+    const { p, items } = plan();
+    const [here, ignored] = items;
+    addIgnore(PID, { ...storedFor(p, here, 0), raw: rawForFinding(p, "tau-silence", ignored.srcStart, ignored.srcEnd) });
+    expect(await playsAfterSilence(p, here)).toBe(false);
+  });
 });

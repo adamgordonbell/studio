@@ -213,14 +213,30 @@ function retiredCutMatch(old: FindingProbe, cur: FindingProbe): boolean {
   return t >= old.s0 - MATCH_EPS && t <= old.s1 + MATCH_EPS;
 }
 
+/** The tracks two sequence-clock findings both know their place on. */
+const sharedTracks = (a: FindingProbe, b: FindingProbe): TrackName[] =>
+  a.raw && b.raw ? rawEntries(a.raw).map(([name]) => name).filter((name) => b.raw![name]) : [];
+
+/** Two sequence-clock findings whose word runs cannot be the same words, whatever their
+ *  sequence times say: a finding lies inside its run, so two in one run start no further apart
+ *  on any recording than the run is long. */
+function runElsewhere(a: FindingProbe, b: FindingProbe): boolean {
+  const run = a.run ?? b.run;
+  if (!run || spanClockOfRule(a.rule) === "track") return false;
+  const shared = sharedTracks(a, b);
+  return shared.length > 0 && shared.every((name) => Math.abs(a.raw![name][0] - b.raw![name][0]) > run[1] - run[0] + MATCH_EPS);
+}
+
 /** Same finding? rule + speaker must match; then the word-run span (cut-span-drift
- *  proof), the plain span (shift-fragile but exact for raw-clock rules), or any
+ *  proof, unless their places on the tracks rule it out), the plain span (shift-fragile but exact for raw-clock rules), or any
  *  shared track's raw span (shift-stable). A row of the retired tau-energy-cut is the
  *  tau-cut-sound row at its cut (`retiredCutMatch`). */
 export function sameFinding(a: FindingProbe, b: FindingProbe): boolean {
   if (retiredCutMatch(a, b) || retiredCutMatch(b, a)) return true;
   if (a.rule !== b.rule || (a.speaker ?? "") !== (b.speaker ?? "")) return false;
-  if (a.run && b.run) {
+  if (runElsewhere(a, b)) {
+    // the runs' numbers were read before and after a spread: they say nothing
+  } else if (a.run && b.run) {
     if (near(a.run[0], b.run[0]) && near(a.run[1], b.run[1])) return true;
   } else if (a.run || b.run) {
     // One side predates `run` (a legacy ignore entry). Those stored s0 = the run
@@ -238,9 +254,7 @@ export function sameFinding(a: FindingProbe, b: FindingProbe): boolean {
   // A sequence-clock rule: where both sides know their place on a shared track, that
   // decides. Their sequence times were read at two different moments, and a spacer inserted
   // in between slides one finding onto the numbers another used to have.
-  if (a.raw && b.raw) {
-    const shared = rawEntries(a.raw).map(([name]) => name).filter((name) => b.raw![name]);
-    if (shared.length > 0) return shared.some((name) => near(a.raw![name][0], b.raw![name][0]) && near(a.raw![name][1], b.raw![name][1]));
-  }
+  const shared = sharedTracks(a, b);
+  if (shared.length > 0) return shared.some((name) => near(a.raw![name][0], b.raw![name][0]) && near(a.raw![name][1], b.raw![name][1]));
   return plain;
 }

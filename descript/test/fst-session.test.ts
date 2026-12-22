@@ -7,11 +7,10 @@ import { buildFstEdits } from "../lib/fst/edits.js";
 import { compositionScope } from "../lib/sequence-twins.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument } from "../lib/types.js";
-import { COMP } from "./fst-commit-fuzz-util.js";
-import { tierDoc } from "./ui-edit-slice.js";
+import { CUT as COMP, FIXTURES } from "./edit-table-fixtures.js";
 import { TWIN, withTwin } from "./ui-edit-twins.js";
 
-const doc = tierDoc();
+const doc = FIXTURES.plain();
 const twins = withTwin(doc);
 
 function open(d: DescriptDocument, numbers = headNumbers()("p")): Session {
@@ -22,7 +21,7 @@ function open(d: DescriptDocument, numbers = headNumbers()("p")): Session {
 }
 const muted = (s: Session, comp?: string) => {
   const { view } = s.at(comp);
-  s.move(applyEdits(view.project, buildFstEdits(view.project, { op: "redact", speaker: "adam", s0: asSeq(5665), s1: asSeq(5666), seqCoord: true }), { share: true }).doc, view);
+  s.move(applyEdits(view.project, buildFstEdits(view.project, { op: "redact", speaker: "Host", s0: asSeq(1), s1: asSeq(2), seqCoord: true }), { share: true }).doc, view);
 };
 
 describe("the head", () => {
@@ -57,7 +56,7 @@ describe("narration", () => {
   it("keeps its own file after an edit", async () => {
     const s = open(doc);
     const { view } = s.shown;
-    const guid = view.project.tracks[0].mediaRef.assetGuid!;
+    const guid = "its-own-file";
     const ref = "narration-ref";
     const withRef = { ...view.project, mediaRefById: new Map([...view.project.mediaRefById, [ref as never, { assetGuid: guid } as never]]) };
     const asked = { project: withRef, sources: view.sources } as unknown as typeof view;

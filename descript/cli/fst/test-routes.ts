@@ -26,20 +26,28 @@ export function testRoutes(o: {
   tell: Broadcast;
   /** `before`: with every write saved, and before the project is read again */
   open: (projectId: string, on: OpenOn, before: () => void) => Promise<Session>;
+  /** something was asked to change since the last reset */
+  posted: { any: boolean };
   /** the composition the server was started on */
   comp?: string;
 }): Pick<RouteTable, "/test/reset" | "/test/inject" | "/test/questions"> {
   const offline = (act: (x: Exchange, local: LocalBackend) => Promise<void>) => async (x: Exchange): Promise<void> =>
     o.local ? act(x, o.local) : x.sendError(404, { error: "test hooks exist only with --offline" });
   return {
-    // The fixture as saved, with no state: a fresh server without the wait for one.
+    // The fixture as saved, with no state: a fresh server without the wait for one. Nothing posted since the
+    // last one is nothing to put back: most browser tests only look, and a load and its lint take seconds.
     "/test/reset": offline(async (x, local) => {
       const t0 = Date.now();
+      if (!o.posted.any) return x.sendJson("/test/reset", { ok: true, seq: o.pipeline.session.seq, ms: 0 });
+      o.posted.any = false; // first, so that a write meanwhile counts for the next one
       const s = await o.open(local.projectId, { typed: o.comp }, () => {
         local.reset();
         const dir = process.env.FST_STATE_DIR;
         if (dir) for (const e of fs.readdirSync(dir)) fs.rmSync(path.join(dir, e), { recursive: true, force: true });
         o.pipeline.forget();
+      }).catch((e: unknown) => {
+        o.posted.any = true;
+        throw e;
       });
       await o.check.probe(); // the worker has read it
       await o.lint.issues(s.shown.view);

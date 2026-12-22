@@ -79,6 +79,23 @@ export function validateDrift(project: ResolvedProject): string[] {
 }
 
 
+export interface NewDrift {
+  /** drift on a clip that had none */
+  fresh: string[];
+  /** drift on a clip that had some already, whatever its words are now */
+  carried: string[];
+}
+
+/** Sort `after` (validateDrift of an edited project) by whether the clip had drifted in `before`
+ *  too. The clip is the key, not the message: a clip that did not match its words and still does
+ *  not is the project's old problem, though an edit beside it changes the words the message quotes.
+ *  The save gate holds `tau-text-drift` to the same (issueKey, lib/lint/index.ts). */
+export function newDrift(before: string[], after: string[]): NewDrift {
+  const clip = (d: string) => d.split(DRIFT_MARK)[0];
+  const old = new Set(before.map(clip));
+  return { fresh: after.filter((d) => !old.has(clip(d))), carried: after.filter((d) => old.has(clip(d))) };
+}
+
 /** Extract normalized words from text for drift comparison. */
 function extractNormalized(text: string): string[] {
   const result: string[] = [];
@@ -91,6 +108,9 @@ function extractNormalized(text: string): string[] {
   return result;
 }
 
+/** Ends the part of a message that names the clip. */
+const DRIFT_MARK = ": text/alignment drift — ";
+
 /** Format a drift error message (matches validateDocumentDeep format). */
 function formatDriftError(
   sceneName: string,
@@ -101,7 +121,7 @@ function formatDriftError(
   const tauPreview = tauWords.slice(0, 5).join(" ");
   const alignPreview = alignWords.slice(0, 5).join(" ");
   return (
-    `Scene "${sceneName}" tau ${tauLabel}: text/alignment drift — ` +
+    `Scene "${sceneName}" tau ${tauLabel}${DRIFT_MARK}` +
     `text[${tauWords.length}]: "${tauPreview}${tauWords.length > 5 ? "…" : ""}" vs ` +
     `align[${alignWords.length}]: "${alignPreview}${alignWords.length > 5 ? "…" : ""}"`
   );

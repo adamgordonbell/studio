@@ -39,7 +39,7 @@ If `lJ` returns undefined for any tau:
 
 ## What gets compared
 
-The "sub-alignment" for a tau is computed by `computeSubAlignment` (`chunk-5007/69140.js:111` → `WA` → `VA` → `d3` at `chunk-5007/80399.js:333`) — a **50%-occupancy time-window slice** of the raw alignment array. A word is kept when at least half its duration falls inside `[offset, offset+duration]`, and asymmetric `<` vs `<=` thresholds at the boundaries ensure a word straddling adjacent slices appears in exactly one. Our `sliceFormattedWords`, `resolvedAlignmentForTrack`, and `activeWordsInRange` (`lib/text/resolve-formatted-words.ts`, `lib/refresh-composition.ts`) mirror this rule. **Strict containment is wrong** — boundary words straddling tau cuts get dropped from text on both sides while `lJ` keeps them via occupancy, which produced layer-1/3 drift on continuer/silence splits.
+The "sub-alignment" for a tau is computed by `computeSubAlignment` (`chunk-5007/69140.js:111` → `WA` → `VA` → `d3` at `chunk-5007/80399.js:333`) — a **50%-occupancy time-window slice** of the raw alignment array. A word is kept when at least half its duration falls inside `[offset, offset+duration]`, and asymmetric `<` vs `<=` thresholds at the boundaries ensure a word straddling adjacent slices appears in exactly one. Our `sliceFormattedWords`, `resolvedAlignmentForTrack`, and `activeWordsInRange` (`lib/text/resolve-formatted-words.ts`, `lib/active-words.ts`) mirror this rule. **Strict containment is wrong** — boundary words straddling tau cuts get dropped from text on both sides while `lJ` keeps them via occupancy, which produced layer-1/3 drift on continuer/silence splits.
 
 That means our cross-talk dedup must already have been applied to the array stored in `mediaRef.voiceover.metadata.alignment` for the combined ref. If the array claims words that aren't in the tau text (or vice versa), drift fires.
 
@@ -84,9 +84,9 @@ Rule: any operation that splits track audio must iterate over each audio-bearing
 
 These never violate the invariant on their own:
 
-- **Clamping word `endTime`** (e.g. our load-time `clampAlignmentEndTimes`). Word count and content are unchanged, so all paired text still matches. Validated by running `pairTextWithAlignment` on per-track transcripts after clamp — passes 100%.
-- **Adding/removing a track tau** that splits an existing tau into two with concatenated text. This goes through `cascadeTrackEdit` which keeps comp text in sync.
-- **Setting `audioSegment.duration` smaller** (subtractive). Range shrinks; if old text still pairs against the smaller slice (because the original text was a prefix of the words), the existing `refreshTauText` walker handles it.
+- **Clamping word `endTime`** (our load-time `clampWordEnds`, `lib/load-heals.ts`). Word count and content are unchanged, and a word whose clip would change by it is left as long as it was, so all paired text still matches. Validated by running `pairTextWithAlignment` on per-track transcripts after clamp — passes 100%.
+- **Adding/removing a track tau** that splits an existing tau into two with concatenated text. The `rebuildSequenceAlignment` that must follow it in the batch keeps the sequence and the comp text in sync.
+- **Setting `audioSegment.duration` smaller** (subtractive). Range shrinks; if old text still pairs against the smaller slice (because the original text was a prefix of the words), the clip's text is carved to the words it still holds.
 
 ## Unsafe mutations (require parallel-structure update)
 

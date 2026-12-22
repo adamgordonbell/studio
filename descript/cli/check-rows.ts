@@ -1,0 +1,97 @@
+/**
+ * check-rows.ts — what `descript check` says of each link, from what cli/check-episode.ts read.
+ * Facts in, rows out; nothing here reads a file, the registry or the project.
+ */
+import type { GateAction } from "../lib/episode/return-gate.js";
+
+export type Verdict = "ok" | "fail" | "warn" | "skip";
+export interface CheckRow { verdict: Verdict; link: string; detail: string; lines: string[] }
+
+const MARK: Record<Verdict, string> = { ok: "ok  ", fail: "FAIL", warn: "warn", skip: "skip" };
+const clip = (s: string, n = 140) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
+export const row = (verdict: Verdict, link: string, detail: string, lines: string[] = []): CheckRow => ({ verdict, link, detail, lines });
+
+export const SEQUENCE_LINK = "sequence = transcript";
+export const compositionLink = (name: string) => `composition = draft (${name})`;
+
+const GATE_VERDICT: Record<GateAction, Verdict> = { proceed: "ok", notice: "warn", reset: "warn", stop: "fail", alarm: "fail" };
+
+/** The return gate's verdict (its message: a headline, then detail lines) and whether it compared the text. */
+export function gateRow(verdict: { action: GateAction; message: string }, compared: boolean): CheckRow {
+  const [head, ...lines] = verdict.message.split("\n");
+  const detail =
+    verdict.action === "proceed" ? (compared ? "the stored sequence text is our roll-up" : "no app or server change to the tracks or sequence since our last commit (not compared; --full compares)")
+    : verdict.action === "reset" ? `${head} The next command that applies changes does this first.`
+    : head;
+  return row(GATE_VERDICT[verdict.action], "return gate", detail, lines);
+}
+
+/** The tracks whose labels are missing or older than their words, of `tracks` in all. */
+export const labelsRow = (stale: string[], tracks: number, projectId: string): CheckRow =>
+  stale.length
+    ? row("fail", "labels current", `${stale.map((n) => `"${n}"`).join(", ")}: no labels, or labels made from older words. \`descript label ${projectId.slice(0, 8)}\` makes them`)
+    : row("ok", "labels current", `${tracks} track(s)`);
+
+/** `name`: the pair as shown. `needs`: what the comparison lacked, when it could not run. */
+export const sequenceRow = (name: string, differences: string[], needs?: string[]): CheckRow =>
+  needs ? row("skip", SEQUENCE_LINK, `${name}: rule could not run (needs ${needs.join(", ")})`)
+  : differences.length ? row("fail", SEQUENCE_LINK, `${name}: ${differences.length} difference(s)`, differences.map((d) => `  ${d}`))
+  : row("ok", SEQUENCE_LINK, name);
+
+export interface CompositionFacts {
+  comp: string;
+  /** the draft's path as shown */
+  draft: string;
+  /** every composition the project has */
+  inProject: string[];
+  /** what the missing-words rule lacked, when it could not run */
+  needs?: string[];
+  /** words the draft has that the composition does not play, one line each */
+  missing: string[];
+  /** the command that puts a difference right */
+  fix: string;
+  /** the comparison the other way, words only the composition has: the lines a pull would change;
+   *  the draft is cut from another file (its path) than the sequence's transcript (its path);
+   *  the transcript is not the sequence's text, so it cannot be judged; or not asked. */
+  pull?: { changes: { line: number; before: string; after: string[] }[] } | { cutFrom: string; notFrom: string } | "transcript differs";
+}
+
+export function compositionRow(f: CompositionFacts): CheckRow {
+  const link = compositionLink(f.comp);
+  const name = `"${f.comp}" ↔ ${f.draft}`;
+  if (!f.inProject.includes(f.comp)) return row("fail", link, `no composition "${f.comp}" in the project (it has: ${f.inProject.map((n) => JSON.stringify(n)).join(", ")})`);
+  if (f.needs) return row("skip", link, `${name}: rule could not run (needs ${f.needs.join(", ")})`);
+  if (typeof f.pull === "object" && "cutFrom" in f.pull) {
+    return row("skip", link, `${name}: the draft is cut from ${f.pull.cutFrom}, not the sequence's transcript (${f.pull.notFrom}), so extra words the composition plays cannot be checked. Point its \`transcript\` at the sequence's.`);
+  }
+  if (typeof f.pull === "object" && f.pull.changes.length) {
+    // every differing line, both ways round: words only the draft has, and words only the composition plays
+    const lines = f.pull.changes.flatMap((ch) => [`  line ${ch.line}`, `    draft: ${clip(ch.before)}`, ...ch.after.map((l) => `    plays: ${clip(l)}`)]);
+    return row("fail", link, `${name}: ${f.pull.changes.length} line(s) where the draft and the composition differ (\`descript pull --dry-run\` shows them). ${f.fix}`, lines);
+  }
+  if (f.missing.length) return row("fail", link, `${name}: ${f.missing.length} place(s) where the draft has words the composition does not play. ${f.fix}`, f.missing.map((m) => `  ${m}`));
+  if (f.pull === "transcript differs") return row("skip", link, `${name}: draft words are all played; extra words not checked until sequence = transcript holds`);
+  return row("ok", link, name);
+}
+
+const SHOW = 12;
+
+/** The report as printed: each link with its first lines, the count, then each composition's stage. */
+export function formatCheck(rows: CheckRow[], stages: string[]): string[] {
+  const out = [""];
+  for (const r of rows) {
+    out.push(`${MARK[r.verdict]}  ${r.link.padEnd(30)}  ${r.detail}`, ...r.lines.slice(0, SHOW).map((l) => `        ${l.trim()}`));
+    if (r.lines.length > SHOW) out.push(`        … and ${r.lines.length - SHOW} more`);
+  }
+  const count = (v: Verdict) => rows.filter((r) => r.verdict === v).length;
+  const [fails, skips] = [count("fail"), count("skip")];
+  out.push(`\n${fails ? `${fails} link(s) broken` : "Every link checked holds"}${skips ? `; ${skips} not checked` : ""}.`, ...stages.map((s) => `state  ${s}`));
+  return out;
+}
+
+/** 1 when a link does not hold; 3 when none failed but one was not checked, which is not a link
+ *  that holds: only --offline, which asks for the skips, may pass with them; else 0. */
+export function checkExit(rows: CheckRow[], offline: boolean): 0 | 1 | 3 {
+  if (rows.some((r) => r.verdict === "fail")) return 1;
+  return rows.some((r) => r.verdict === "skip") && !offline ? 3 : 0;
+}

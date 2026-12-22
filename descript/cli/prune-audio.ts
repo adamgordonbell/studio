@@ -26,7 +26,7 @@
 
 import path from "node:path";
 import { AUDIO_CACHE_DIR, audioCacheStats, trimAudioCache, type TrimVictim } from "../lib/audio-cache-dir.js";
-import { commandFlags } from "./flags.js";
+import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 
 const gb = (bytes: number) => (bytes / 1e9).toFixed(2) + " GB";
 const mb = (bytes: number) => (bytes / 1e6).toFixed(1) + " MB";
@@ -69,10 +69,11 @@ function showVictims(victims: TrimVictim[]): void {
 function main(): void {
   const { options } = commandFlags({ values: ["days", "max-gb"], booleans: ["prune"] });
   const prune = "prune" in options;
+  const { days, gb: maxGb } = orFlagExit(() => ({ days: numFlag(options, "days", { min: 0 }), gb: numFlag(options, "max-gb", { min: 0 }) }));
   const opts = {
     dryRun: !prune,
-    ...(options.days ? { ttlDays: parseFloat(options.days) } : {}),
-    ...(options["max-gb"] ? { capBytes: parseFloat(options["max-gb"]) * 1e9 } : {}),
+    ...(days === undefined ? {} : { ttlDays: days }),
+    ...(maxGb === undefined ? {} : { capBytes: maxGb * 1e9 }),
   };
 
   stats();

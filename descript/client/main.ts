@@ -16,7 +16,8 @@ import { asComp, asSeq } from "./time.js";
 import { clearFetchQueue, resetInflight, invalidate as peaksInvalidate } from "./peaks.js";
 import { register, exec, type Widget, type Ctx } from "./registry.js";
 // isRedact/probKey are passed into the preview's deps: a widget never imports another widget.
-import { createProblems, isRedact, probKey } from "./widgets/problems.js";
+import { createProblems } from "./widgets/problems.js";
+import { isRedact, probKey } from "../lib/fst/row-list.js";
 import { createPreviewAB } from "./widgets/preview-ab.js";
 import { createTransport } from "./widgets/transport.js";
 import { createSourceLane } from "./widgets/source-lane.js";
@@ -31,6 +32,7 @@ import { labelColour, labelKey, LON } from "./layers.js";
 import { readCachedDoc, writeCachedDoc, touchCachedDoc, whenIdle, docCacheStats, UNREADABLE } from "./doc-cache.js";
 import { u } from "./mount.js";
 import { showHint } from "./hint.js";
+import { FINDING_KEYS, findingCommand, type FindingKey, type FindingState } from "./finding-keys.js";
 import { changesAudio } from "./edit-effects.js";
 import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
 import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
@@ -648,6 +650,11 @@ for(const w of WIDGETS){ register(w); w.mount(REG_CTX); }
 function soloSpan(): [number, number] | null { const f=PB.audFinding;
   if(!f||f.spanClock!=="seq"||f.srcStart==null||f.srcEnd==null) return null;
   return [Math.max(0,f.srcStart-1.5), f.srcEnd+1.5]; }
+const findingState=(): FindingState=>({ armed:problems.armedOffer(), question:problems.hasQuestion(), solo:soloSpan()?V.srcNames.slice(0,2):[], frozen:SY.frozen });
+function findingKey(k: FindingKey): KeyBinding { return { key:k.key, hint:()=>k.hint(findingState()), when:()=>k.lit(findingState()), not:takesLetters,
+  match:e=>findingCommand(k,e,findingState())!==null, run:e=>{ const c=findingCommand(k,e,findingState()); if(!c) return;
+    if("solo" in c){ const sp=soloSpan(); if(!sp) return; if(PB.soloTrack!==c.solo) toggleSolo(c.solo); focusSrc(sp[0]); srcStartAt(sp[0]); }
+    else if(c.id==="problems.answerMark") exec(c.id,c.choice); else exec(c.id); } }; }
 const KEYMAP: KeyBinding[] = [
   // ⌘Z/⌃Z undo · ⇧⌘Z/⇧⌃Z or ⌃Y redo — the standard pair. preventDefault keeps the browser's
   // own text-field undo from firing; doUndo/doRedo self-guard on SY.editAvail (and the server
@@ -675,36 +682,15 @@ const KEYMAP: KeyBinding[] = [
     run:e=>exec(e.shiftKey?"problems.prev":"problems.next") },
   { key:"n / p", hint:"next / prev finding (also F8 / ⇧F8)", match:e=>e.key==="n"||e.key==="p", not:takesLetters,
     run:e=>exec(e.key==="n"?"problems.next":"problems.prev") },
-  // 1..9: toggle that choice of the current row's QUESTION (lib/fst/marks.ts) — the armed
-  // finding, else the panel cursor. Before the solo keys, so a row that carries a question
-  // answers it rather than soloing; inert on every row without one.
-  { key:"1-9", hint:"tick that answer on the current row's question", when:()=>problems.hasQuestion(),
-    match:e=>/^[1-9]$/.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&problems.hasQuestion(), not:takesLetters,
-    run:e=>exec("problems.answerMark",Number(e.key)) },
+  // what is armed, and its question (client/finding-keys.ts); a digit answers before it solos
+  findingKey(FINDING_KEYS.answer), findingKey(FINDING_KEYS.solo1), findingKey(FINDING_KEYS.solo2),
   // L: toggle audition loop (only meaningful with an armed range — no match otherwise, so
   // other L uses stay possible later).
-  // 1 / 2: the armed finding's stretch from ONE source track alone (what that mic heard), to
-  // tell a second voice from bleed or a laugh. Sequence-clock rows only (crosstalk, tight seam).
-  ...[0,1].map((k): KeyBinding=>({ key:String(k+1), hint:()=>"solo "+(V.srcNames[k]||"track "+(k+1))+" and play the armed stretch (Space stops)",
-    when:()=>soloSpan()!==null&&k<V.srcNames.length, match:e=>e.key===String(k+1)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&soloSpan()!==null&&k<V.srcNames.length, not:typesText,
-    run:()=>{ const sp=soloSpan(); if(!sp) return; if(PB.soloTrack!==k) toggleSolo(k); focusSrc(sp[0]); srcStartAt(sp[0]); } })),
   { key:"l", hint:"loop the armed range", when:()=>!!PB.audRange, match:e=>(e.key==="l"||e.key==="L")&&!!PB.audRange, not:takesLetters,
     run:()=>exec("aud.loopToggle") },
-  // The triage keys, on the ARMED finding (playback.audFinding), never the panel cursor: after an
-  // Esc, a gutter drag, or a history-row jump the cursor can be stale, and a key must never act on
-  // a finding that isn't the one armed on screen. All three read the row's offer
-  // (lib/fst/row-offer.ts), as its buttons do, so key and button can't disagree.
-  //   x or i  dismiss (ignore) it and arm the next one, whatever the rule; on an ignored row, bring it back
-  //   f       its first button, named here live; dark where you choose between speakers
-  //   m       silence a filler in place — the pause stays, comp length unchanged
-  // `s` is avoided (preview-ab's a/s/d hover listener owns it).
-  { key:"x / i", hint:"ignore armed finding + next", when:()=>!!problems.armedOffer()?.dismiss, match:e=>/^[xi]$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, not:takesLetters,
-    run:()=>exec("problems.dismissArmed") },
-  { key:"f", hint:()=>problems.armedOffer()?.main?.label??"fix the armed finding (its first button)", when:()=>!!problems.armedOffer()?.main,
-    match:e=>/^f$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, not:takesLetters,
-    run:()=>exec("problems.actArmed") },
-  { key:"m", hint:"silence armed filler in place (pause stays)", when:()=>!!problems.armedOffer()?.actions.some(a=>a.kind==="silence-filler"), match:e=>(e.key==="m"||e.key==="M")&&!!PB.audFinding, not:takesLetters,
-    run:()=>exec("problems.silenceArmed") },
+  // x / i, f and m: always the finding armed on screen, never the panel cursor, and from the same
+  // offer as its row's buttons. `s` is avoided (preview-ab's a/s/d hover listener owns it).
+  findingKey(FINDING_KEYS.dismiss), findingKey(FINDING_KEYS.act), findingKey(FINDING_KEYS.silence),
   { key:"⌫", hint:"delete / silence the marquee selection", when:()=>!!(SEL.foldSel||SEL.laneSel), match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!(SEL.foldSel||SEL.laneSel), not:typesText, prevent:true,
     run:()=>exec("sel.deleteOrSilence") },
   // ⌫ with no marquee removes the CLICKED clip (V.pick) — never the one playback is on.
@@ -781,7 +767,7 @@ A("#relintBtn").onclick=async ()=>{ const b=A("#relintBtn"); b.disabled=true; b.
   exec("aud.disarm"); loadDoc().then(()=>loadSegs()).catch(e=>{ A("#hdr").textContent="doc load failed: "+e; });
   b.disabled=false; b.textContent="↻ refresh"; };
 document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ if(!th.dataset.sort)return;
-  th.onclick=()=>{ const key=th.dataset.sort!; if(PR.sort.key===key)PR.sort.dir*=-1; else {PR.sort.key=key;PR.sort.dir=1;} problems.renderProbs(); }; });
+  th.onclick=()=>{ const key=th.dataset.sort!; if(PR.sort.key===key)PR.sort.dir*=-1; else {PR.sort.key=key;PR.sort.dir=1;} problems.buildChips(); problems.renderProbs(); }; });   // the chips too: Done says how it is sorted
 // #undoBtn/#redoBtn wiring + the boot edit-badge/depths moved into the edits controller's mount.
 
 window.addEventListener("resize",()=>{relayout();drawSrc();placeLaneResizers();});

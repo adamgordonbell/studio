@@ -10,6 +10,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { episode, shared } from "./exact-fixtures.js";
+import { tierRolledUp, WHOLE } from "./ui-edit-slice.js";
 import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
@@ -35,9 +36,9 @@ const transcriptText = (t: ResolvedTrack) => t.transcript.timeline!.superTau.tau
 
 /** The command rolls the sequence up from its tracks before it reads it. */
 const rollUp = (p: ResolvedProject) => applyEdits(p, [{ type: "rebuildSequenceAlignment", sequenceMediaRefId: p.sequences[0].mediaRef.id, full: true } as Edit]);
-const start = async (name: string) => {
-  const p = await episode(name);
-  return shared(`silenced:${name}`, () => rollUp(p), (r) => [r.doc]);
+const episode112 = async () => {
+  const p = await episode("112");
+  return shared("silenced:112", () => rollUp(p), (r) => [r.doc]);
 };
 
 /** The sequence's text, changed by `clean`, written back. */
@@ -51,9 +52,10 @@ function putBack(p: ResolvedProject, clean = (md: string) => md): ResolvedProjec
   ]);
 }
 
-describe("putting a transcript back on episode 112", () => {
+// episode 112 in the exact tier, the ui-edit slice by default (SLICED_TESTS, vitest.config.ts)
+describe("putting a transcript back", () => {
   it("keeps every word of the recordings that no clip plays, exactly as stored", async () => {
-    const p0 = await start("112");
+    const p0 = WHOLE ? await episode112() : tierRolledUp();
     const p1 = putBack(p0);
     let n = 0;
     for (const t of p0.sequences[0].tracks) {
@@ -67,7 +69,7 @@ describe("putting a transcript back on episode 112", () => {
       expect(after.formattedWords.length).toBe(t.formattedWords.length);
       expect(transcriptText(after).split(/\s+/).filter(Boolean).length).toBe(transcriptText(t).split(/\s+/).filter(Boolean).length);
     }
-    expect(n).toBeGreaterThan(50);
+    expect(n).toBeGreaterThan(WHOLE ? 50 : 20);
     const before = new Set(validateDrift(p0));
     expect(validateDrift(p1).filter((d) => !before.has(d))).toEqual([]);
     expect(renderFormattedWords(p1.sequences[0].formattedWords)).toBe(renderFormattedWords(p0.sequences[0].formattedWords));
@@ -150,8 +152,8 @@ describe("a stretch silenced, the recording's words rewritten, the silence resto
       },
     },
   ];
-  it.each(commands)("$name gives the words back", async ({ prepare, run }) => {
-    const start0 = await start("ui-edit");
+  it.each(commands)("$name gives the words back", ({ prepare, run }) => {
+    const start0 = tierRolledUp();
     const p0 = prepare ? prepare(start0) : start0;
     const s = silenceThree(p0);
     const p2 = run(s.redacted, s);
@@ -163,8 +165,8 @@ describe("a stretch silenced, the recording's words rewritten, the silence resto
     expect(validateDrift(p3).filter((d) => !before.has(d))).toEqual([]);
   }, 120_000);
 
-  it("insert-words puts no word on top of a silenced one", async () => {
-    const s = silenceThree(await start("ui-edit"));
+  it("insert-words puts no word on top of a silenced one", () => {
+    const s = silenceThree(tierRolledUp());
     const [w] = s.run;
     const r = withInsertedWords(recordingWords(trackOf(s.redacted, s.id)), [{ word: "zebra", start: w.startTime, end: w.endTime }]);
     expect(r.placed).toEqual([]);

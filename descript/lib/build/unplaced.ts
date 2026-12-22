@@ -6,7 +6,7 @@
  */
 
 import { formatTimeHundredths } from "../utils.js";
-import type { BuildReportEntry } from "./build-composition.js";
+import type { BuildReportEntry } from "./line-outcome.js";
 import type { Stretch } from "./joined-line.js";
 
 export type Unplaced =
@@ -24,6 +24,8 @@ export type Unplaced =
   | { kind: "unlocatable" }
   /** A match below the confidence the build accepts. */
   | { kind: "low-confidence"; confidence: number }
+  /** It is on the tape at `at`, in a part the retake windows kept from the search (active-windows.ts); `by`: the compositions that turned them on. */
+  | { kind: "filtered-out"; at: number; by: string[] }
   /** Words the sequence gave to the other speaker, that already play inside the lines around it. */
   | { kind: "covered" };
 
@@ -49,6 +51,8 @@ export function whyUnplaced(u: Unplaced): string {
       return "the LLM's passage is not in the recording";
     case "low-confidence":
       return `best match too weak (${u.confidence.toFixed(2)})`;
+    case "filtered-out":
+      return `it is on the tape at ${formatTimeHundredths(u.at)}, which was not searched: ${u.by.map((n) => `"${n}"`).join(", ")} ${u.by.length > 1 ? "have" : "has"} a struck clip of this recording, so only what the project's compositions play is`;
     case "covered":
       return "said under the other speaker; it already plays inside the lines around it";
   }

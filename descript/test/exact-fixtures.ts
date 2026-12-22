@@ -1,22 +1,15 @@
 /**
  * exact-fixtures.ts — what the exact tier (vitest.config.ts EXACT_TESTS) shares: the
- * whole-episode fixtures, loaded once per test file, and the undo and comparison steps the
+ * whole-episode fixtures, loaded once, and the undo and comparison steps the
  * undo exactness tests all take.
  *
  * Loading is most of what these files used to repeat: `freshProject()` is ~0.5 s, the roll-up's
  * own reading of it (`rolledUp`, a full rebuild) ~2 s more, the stored-breaks project ~2.5 s,
- * an app-written backup 1-6 s; and a file asked for one in every test. Vitest gives each test
- * file its own module registry, so a memo here is one load per file, and the files still run
- * in parallel.
- *
- * Every test treats a shared fixture as read-only: `applyEdits` returns a new document on both
- * paths and leaves its input alone (fst-optimistic-cases and fst-commit-handlers-equivalence prove
- * the share path does), and a test that changes a document `structuredClone`s it first. That
- * is checked, not assumed: each shared document is hashed when it is made, and an `afterAll`
- * here fails the file if any of them changed.
+ * an app-written backup 1-6 s; and a file asked for one in every test. They are built once per
+ * worker and read-only, which is checked (test/shared-docs.ts).
  */
-import { afterAll, expect } from "vitest";
-import { createHash } from "node:crypto";
+import { expect } from "vitest";
+import { kept, keptAsync, project } from "./shared-docs.js";
 import { freshProject } from "./fst-commit-fuzz-util.js";
 import { backupProject } from "./fixture-docs.js";
 import { fullRebuild, scenario } from "./stored-breaks-fixture.js";
@@ -24,51 +17,22 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { computeEditorRevert } from "../lib/fst/editor-revert.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
-import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
+import type { ResolvedProject } from "../lib/types.js";
 
-const hashDoc = (d: DescriptDocument) => createHash("sha1").update(JSON.stringify(d)).digest("hex");
-
-const memo = new Map<string, unknown>();
-const guarded: { key: string; doc: DescriptDocument; hash: string }[] = [];
-
-/** Watch `docs` for the rest of the file: the afterAll below fails if any of them changes. */
-function guard(key: string, docs: DescriptDocument[]) {
-  docs.forEach((doc, i) => guarded.push({ key: docs.length > 1 ? `${key}[${i}]` : key, doc, hash: hashDoc(doc) }));
-}
-
-/** `build()` once per test file under `key`; `docs` names the documents in it to guard. */
-export function shared<T>(key: string, build: () => T, docs: (v: T) => DescriptDocument[]): T {
-  if (memo.has(key)) return memo.get(key) as T;
-  const v = build();
-  memo.set(key, v);
-  guard(key, docs(v));
-  return v;
-}
-
-/** The same for an async build (a backup is unzipped): the promise is shared. */
-export function sharedAsync<T>(key: string, build: () => Promise<T>, docs: (v: T) => DescriptDocument[]): Promise<T> {
-  if (memo.has(key)) return memo.get(key) as Promise<T>;
-  const v = build().then((x) => (guard(key, docs(x)), x));
-  memo.set(key, v);
-  return v;
-}
-
-afterAll(() => {
-  for (const g of guarded) expect(hashDoc(g.doc), `the shared fixture "${g.key}" was changed by a test`).toBe(g.hash);
-});
+export { shared, sharedAsync } from "./shared-docs.js";
 
 /** The ui-edit fixture (ep122), as `freshProject()` resolves it. */
-export const uiEdit = (): ResolvedProject => shared("ui-edit", freshProject, (p) => [p.doc]);
+export const uiEdit = (): ResolvedProject => kept("ui-edit", freshProject, project);
 
 /** The roll-up's own reading of ui-edit (a full rebuild), so a claim is about the undo, not
  *  about the fixture's stored text differing from ours. */
-export const rolledUp = (): ResolvedProject => shared("ui-edit:rolled-up", () => fullRebuild(uiEdit()), (p) => [p.doc]);
+export const rolledUp = (): ResolvedProject => kept("ui-edit:rolled-up", () => fullRebuild(uiEdit()), project);
 
 /** The project whose stored sequence text lacks a track's break (stored-breaks-fixture.ts). */
-export const storedBreaks = (): ReturnType<typeof scenario> => shared("stored-breaks", () => scenario(), (s) => [s.p0.doc]);
+export const storedBreaks = (): ReturnType<typeof scenario> => kept("stored-breaks", () => scenario(), (s) => project(s.p0));
 
 /** A backup under test/fixtures, resolved (`"116/116.debackup"`). */
-export const backup = (rel: string): Promise<ResolvedProject> => sharedAsync(rel, () => backupProject(rel), (p) => [p.doc]);
+export const backup = (rel: string): Promise<ResolvedProject> => keptAsync(rel, () => backupProject(rel), project);
 
 /** ui-edit or a backup by its episode name ("112" → 112/112.debackup, "120-full" → 120/120-full.debackup). */
 export const episode = (name: string): Promise<ResolvedProject> =>

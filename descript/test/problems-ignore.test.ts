@@ -9,17 +9,15 @@
  * The command runs for real against a stand-in for the FST server.
  */
 import { describe, it, expect, afterEach } from "vitest";
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import { sameFinding, type FindingProbe } from "../lib/fst/finding-id.js";
+import { ourCommands } from "./our-files.js";
 
-const ROOT = path.join(__dirname, "..");
-const run = promisify(execFile);
+const COMMANDS = ourCommands("cli/problems.ts", "cli/fst-ops.ts");
 /** A filler whose cut starts 0.12 s into its word run (a rescore moved it there). */
 const filler = { rule: "tau-filler", message: "0:12 adam: um", speaker: "adam", text: "um", compTime: 12, srcStart: 12.42, srcEnd: 12.9, spanClock: "track", runStart: 12.3, runEnd: 12.6 };
 
@@ -43,25 +41,22 @@ async function against(cli: string, args: string[], comps: string[]): Promise<{ 
   });
   await new Promise<void>((ok) => server!.listen(0, "127.0.0.1", ok));
   const env = { ...process.env, HOME: home, FST_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
-  return run(path.join(ROOT, "node_modules/.bin/tsx"), [path.join(ROOT, "cli", cli), ...args], { env, cwd: ROOT }).then(
-    ({ stderr }) => ({ sent, code: 0, stderr }),
-    (e: { code: number; stderr: string }) => ({ sent, code: e.code, stderr: e.stderr }),
-  );
+  return { sent, ...(await COMMANDS.start(cli, args, env)) };
 }
 
 describe("a write with no composition named", () => {
   it.each([
-    ["problems.ts", ["resolve", "next", "--ignore"]],
-    ["problems.ts", ["fix"]],
-    ["fst-ops.ts", ["mute", "--at", "12", "--span", "1", "--speaker", "adam"]],
-    ["fst-ops.ts", ["spread", "--at", "12", "--first", "adam"]],
+    ["problems", ["resolve", "next", "--ignore"]],
+    ["problems", ["fix"]],
+    ["fst-ops", ["mute", "--at", "12", "--span", "1", "--speaker", "adam"]],
+    ["fst-ops", ["spread", "--at", "12", "--first", "adam"]],
   ])("%s %j: with several, sends nothing and lists them", async (cli, args) => {
     const r = await against(cli, args, ["draft6", "draft7"]);
     expect(r).toMatchObject({ code: 2, sent: [] });
     expect(r.stderr).toMatch(/--comp is required: .*has 2 compositions:\n {2}draft6\n {2}draft7/);
   }, 60_000);
   it("with one, takes it", async () => {
-    expect(await against("problems.ts", ["resolve", "next", "--ignore"], ["draft6"])).toMatchObject({ code: 0, sent: ["/ignore"] });
+    expect(await against("problems", ["resolve", "next", "--ignore"], ["draft6"])).toMatchObject({ code: 0, sent: ["/ignore"] });
   }, 60_000);
 });
 
@@ -83,7 +78,7 @@ describe("problems resolve --ignore", () => {
     const { port } = server.address() as AddressInfo;
     // HOME: the command remembers the rows it saw under ~/.cache
     const env = { ...process.env, HOME: home, FST_URL: `http://127.0.0.1:${port}` };
-    await run(path.join(ROOT, "node_modules/.bin/tsx"), [path.join(ROOT, "cli/problems.ts"), "resolve", "next", "--ignore", "--comp", "c"], { env, cwd: ROOT });
+    expect((await COMMANDS.start("problems", ["resolve", "next", "--ignore", "--comp", "c"], env)).code).toBe(0);
 
     expect(sent).toBeDefined();
     // the same filler once another rescore has moved the cut back

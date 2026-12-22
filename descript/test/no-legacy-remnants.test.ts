@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync, statSync } from "fs";
-import { join } from "path";
+import { ourText } from "./our-files.js";
 
 // Tombstone for the deleted legacy FST string client (frontend-migration cleanup).
 // Fails if any deleted-machinery pattern reappears, so the cleanup can't silently
@@ -8,42 +7,16 @@ import { join } from "path";
 //
 // The scanned surfaces are the descript root's cli/, client/, and test/ dirs.
 
-const ROOT = join(__dirname, "..");
+const source = ourText("cli/**", "client/**", "test/**");
 
 // Build patterns at runtime so the literals aren't present in this file's own text.
 const DERIVE_LOCAL = "DERIVE" + "_LOCAL";
 const SEGMENTS_FETCH = '"/' + "segments";
 const UI_LEGACY = "ui=" + "legacy";
 
-/** Collect every source file under `dir`, skipping build output + deps. */
-function sourceFiles(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (d: string): void => {
-    for (const name of readdirSync(d)) {
-      if (name === "dist" || name === "node_modules") continue;
-      const full = join(d, name);
-      if (statSync(full).isDirectory()) {
-        walk(full);
-        continue;
-      }
-      if (/\.(ts|tsx|js|mjs|cjs|html)$/.test(name)) out.push(full);
-    }
-  };
-  walk(dir);
-  return out;
-}
-
-/** Files in `dirs` (relative to ROOT) that contain `needle`, excluding this test. */
+/** Files in `dirs` that contain `needle`, excluding this test. */
 function offenders(dirs: string[], needle: string): string[] {
-  const self = join(__dirname, "no-legacy-remnants.test.ts");
-  const hits: string[] = [];
-  for (const rel of dirs) {
-    for (const file of sourceFiles(join(ROOT, rel))) {
-      if (file === self) continue;
-      if (readFileSync(file, "utf-8").includes(needle)) hits.push(file);
-    }
-  }
-  return hits;
+  return Object.keys(source).filter((f) => f !== "test/no-legacy-remnants.test.ts" && dirs.some((d) => f.startsWith(`${d}/`)) && source[f].includes(needle));
 }
 
 describe("no legacy string-client remnants", () => {
@@ -59,8 +32,8 @@ describe("no legacy string-client remnants", () => {
     expect(offenders(["cli", "client", "test"], UI_LEGACY)).toEqual([]);
   });
 
-  it("cli/fst-html.ts is trimmed to the chrome shell (< 400 lines)", () => {
-    const lines = readFileSync(join(ROOT, "cli/fst-html.ts"), "utf-8").split("\n").length;
+  it("the page's HTML is trimmed to the chrome shell (< 400 lines)", () => {
+    const lines = source["cli/fst-html.ts"].split("\n").length;
     expect(lines).toBeLessThan(400);
   });
 });

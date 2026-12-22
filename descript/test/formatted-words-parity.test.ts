@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   resolvedAlignmentForTrack,
-} from "../lib/refresh-composition";
+} from "../lib/active-words";
 import type { ResolvedProject } from "../lib/types";
-import { backupProject } from "./fixture-docs";
+import { backup } from "./exact-fixtures";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -13,7 +13,7 @@ describe("formattedWords parity: ep120", () => {
   let project: ResolvedProject;
 
   it("loads fixture without errors", async () => {
-    project = await backupProject("120/120-full.debackup");
+    project = await backup("120/120-full.debackup");
     expect(project.sequences.length).toBeGreaterThan(0);
     expect(project.tracks.length).toBeGreaterThan(0);
   });

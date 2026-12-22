@@ -81,7 +81,7 @@ describe("refusals", () => {
   it("a sequence compositions still play: the plan lists them and the edit refuses", () => {
     const plan = planDeleteSequence(twin, "adam and don");
     expect(plan.citers.map((c) => [c.kind, c.name]).sort()).toEqual(OLD_COMPS.map((n) => ["composition", n]).sort());
-    expect(() => deleteSequence(twin, plan)).toThrow(/still played by composition/);
+    expect(() => deleteSequence(twin, plan)).toThrow(/still used by composition/);
     expect(planDeleteSequence(twin, NAME).citers.map((c) => c.name)).toEqual([NAME]);
   });
 

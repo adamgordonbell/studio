@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveRefineOpts } from "../cli/build-project.js";
+import { resolveRefineOpts } from "../cli/plan-build.js";
 
 // Locks the default-ON behavior of refine-loud-cuts (shipped in 888297e). The CLI
 // enables the loud-edge round-up unless --no-refine-loud-cuts is passed; flipping

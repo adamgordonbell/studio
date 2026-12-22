@@ -43,9 +43,8 @@ describe("appWouldReject", () => {
   });
 
   // A composition can play a track's own recording directly, not through the sequence. A silence on
-  // the track does not change that clip's sound or its alignment, but the refresh takes the word out
-  // of its text. The save gate refuses the save; the edit engine is what should change.
-  it.fails("accepts a silence on a track whose recording a composition also plays directly", async () => {
+  // the track does not change that clip's sound or its alignment, so its text keeps the word.
+  it("accepts a silence on a track whose recording a composition also plays directly", async () => {
     const p = resolveProject(await base);
     const played = new Set(p.compositions.flatMap((c) => c.taus.map((t) => t.audioSegment?.mediaRefId)));
     const track = p.tracks.find((t) => played.has(t.mediaRef.id))!;

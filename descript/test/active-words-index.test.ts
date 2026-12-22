@@ -5,7 +5,7 @@
  * The scans are restated here as the oracle.
  */
 import { describe, it, expect } from "vitest";
-import { resolvedAlignmentForTrack } from "../lib/refresh-composition.js";
+import { resolvedAlignmentForTrack } from "../lib/active-words.js";
 import { sliceFormattedWords } from "../lib/text/resolve-formatted-words.js";
 import { wordsInSpan, wordSliceIndex } from "../lib/word-slice.js";
 import { growSplicedSpans, growSplicedSpansScan } from "../lib/store/sequence-alignment.js";

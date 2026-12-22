@@ -49,6 +49,23 @@ export async function readReturnLog(store: ProjectStore, projectId: string): Pro
   }
 }
 
+/** What the command does about the gate's answer: go on, stop, or save the reset first; and what it
+ *  prints (`warn` to stderr, `say` to stdout). A dry run writes nothing, so it always goes on. Knows
+ *  nothing of the store, and does not say that a reset was saved: that is known only afterwards. */
+export function gateStep(r: Pick<ReturnType<typeof returnGateOn>, "verdict" | "reset">, dryRun: boolean): { act: "go on" | "stop" | "reset"; warn: string[]; say: string[] } {
+  const { verdict } = r;
+  if (!verdict.proceed) {
+    const why = `\n${verdict.message}\n`;
+    return dryRun
+      ? { act: "go on", warn: [why, "   (a run that applies changes would stop here; this one writes nothing, so it goes on)"], say: [] }
+      : { act: "stop", warn: [why], say: [] };
+  }
+  const say = verdict.message ? [verdict.message] : [];
+  if (verdict.action !== "reset" || !r.reset?.steps.length) return { act: "go on", warn: [], say };
+  if (dryRun) return { act: "go on", warn: [], say: [...say, "   --dry-run: the reset is not written; what follows is computed against the app's text."] };
+  return { act: "reset", warn: [], say };
+}
+
 /**
  * Run the gate for `projectId` before a command applies changes to it. Returns the verdict
  * when the command may go on; exits the process when it may not. `dryRun` reports a reset
@@ -70,23 +87,12 @@ export async function returnGateBeforeEdit(
 
   const { project: loaded } = await store.load(projectId, { share: true, force: opts.force });
   const r = returnGateOn(loaded, log, opts);
-  if (!r.verdict.proceed) {
+  const step = gateStep(r, !!opts.dryRun);
+  for (const line of step.warn) console.error(line);
+  for (const line of step.say) console.log(line);
+  if (step.act !== "reset" || !r.reset) {
     store.discard(projectId);
-    console.error(`\n${r.verdict.message}\n`);
-    if (opts.dryRun) {
-      console.error("   (a run that applies changes would stop here; this one writes nothing, so it goes on)");
-      return r.verdict;
-    }
-    process.exit(RETURN_GATE_EXIT);
-  }
-  if (r.verdict.message) console.log(r.verdict.message);
-  if (r.verdict.action !== "reset" || !r.reset || r.reset.steps.length === 0) {
-    store.discard(projectId);
-    return r.verdict;
-  }
-  if (opts.dryRun) {
-    console.log("   --dry-run: the reset is not written; what follows is computed against the app's text.");
-    store.discard(projectId);
+    if (step.act === "stop") process.exit(RETURN_GATE_EXIT);
     return r.verdict;
   }
   await store.save(projectId, r.reset.project, { force: opts.force, note: { ops: returnGateNoteOps(r.reset.steps) } });

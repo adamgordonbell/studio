@@ -309,7 +309,7 @@ export async function locateOneWithTrace(
 // ─── alignmentBySpeaker precompute ──────────────────────────────────────────
 
 /**
- * Each speaker's words out of a set of routes: what `routeAlignment` (build-composition.ts) asks
+ * Each speaker's words out of a set of routes: what `routeAlignment` (route-words.ts) asks
  * for one route, and the map `MatchContext.alignmentBySpeaker` carries.
  *
  * For each route with a `speakerId`, filter its alignment to that speaker's

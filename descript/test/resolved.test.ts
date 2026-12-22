@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { addResolved, buildActionRow, readResolved, removeActions, dedupeFindings, listedInComp, reversedIds, liveActions, newestUndoable, newestRedoable, editAvailability, staleHeadRefusal, reversalRefusal, REVERSED_IN_LOG, attributableLanes, type ResolvedEntry, type ActionEntry } from "../lib/fst/resolved.js";
 import type { Band } from "../lib/fst/action-log.js";
+import { ourText } from "./our-files.js";
 
 const entry = (over: Partial<ResolvedEntry> = {}): ResolvedEntry => ({
   rule: "tau-crosstalk",
@@ -579,8 +580,7 @@ describe("rows the log itself says are already reversed", () => {
 // reset the fixture instead of draining, so they need no copy.)
 describe("REVERSED_IN_LOG is copied into the Playwright drains", () => {
   it("matches the literal in fst-global-teardown.ts", () => {
-    for (const f of ["test/fst-global-teardown.ts"]) {
-      const src = fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+    for (const [f, src] of Object.entries(ourText("test/fst-global-teardown.ts"))) {
       expect(src, `${f} must carry the current REVERSED_IN_LOG literal`).toContain(
         `const REVERSED_IN_LOG = ${JSON.stringify(REVERSED_IN_LOG)};`,
       );

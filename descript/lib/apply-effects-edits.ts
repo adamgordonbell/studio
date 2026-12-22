@@ -5,7 +5,7 @@
  * Does NOT mutate the project — returns Edit[] for applyEdits to apply.
  */
 
-import { uuid } from "./doc-helpers.js";
+import { uuid } from "./doc-ids.js";
 import type { ResolvedProject } from "./types.js";
 import type { Edit } from "./store/types.js";
 

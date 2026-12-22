@@ -63,7 +63,7 @@ async function waitUp(url: string, proc: ChildProcess, log: () => string, ms = 2
     } catch {
       /* not listening yet */
     }
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`offline fst-serve did not come up in ${ms}ms:\n${log()}`);
 }
@@ -143,7 +143,8 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
   ],
 });
 
-/** Back to the saved fixture, empty state, no injected failures. */
+/** Back to the saved fixture, empty state, no injected failures. Costs nothing after a test that
+ *  posted nothing: the server knows it has nothing to put back. */
 export async function resetFixture(request: APIRequestContext): Promise<void> {
   const r = await request.post("/test/reset", { timeout: 60_000 });
   expect(r.ok(), `POST /test/reset: ${r.status()} ${await r.text()}`).toBeTruthy();

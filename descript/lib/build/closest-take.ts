@@ -35,15 +35,18 @@
  *   `FAR_FROM_ANCHOR_SECONDS` from every anchor, and a line whose fixed pieces can't be put in
  *   order are reported too.
  *
- * Pure: returns the moves and the warnings; the caller applies and prints them.
+ * `chooseClosestTakes` is pure: it returns the moves and the warnings. `moveToClosestTakes` applies
+ * them to the build's outcomes and prints them.
  */
 
-import type { AlignmentWord, MatchResult } from "../types.js";
+import type { AlignmentWord, MatchResult, SpeakerRoute } from "../types.js";
 import { asAudioTime, asConfidence, matchEnd } from "../types.js";
-import type { ScriptSegment } from "../script.js";
+import { isQuote, type ScriptSegment } from "../script.js";
+import { matchOf as placedMatch, placedAt, routeOf, type LineOutcome } from "./line-outcome.js";
+import type { RouteWords } from "./route-words.js";
 import { matchText } from "./draft-model.js";
 import { hasInternalGap, keysOf, normalizeWord, type GapOccupancy } from "./match-quote.js";
-import { formatTimeHundredths } from "../utils.js";
+import { formatTime, formatTimeHundredths } from "../utils.js";
 
 /** How far (s) from the line's own per-piece matches a candidate may be — Tier 0's reach. */
 export const CLOSEST_REACH_SECONDS = 60;
@@ -289,4 +292,37 @@ export function chooseClosestTakes(
     });
   }
   return { moves, warnings };
+}
+
+/**
+ * Re-choose the takes of every split line among the build's outcomes. A narration line is not
+ * re-chosen, but its match still bounds the window of the lines around it.
+ */
+export function moveToClosestTakes(
+  lines: readonly ScriptSegment[],
+  outcomes: Map<ScriptSegment, LineOutcome>,
+  words: RouteWords,
+): ClosestWarning[] {
+  /** `ask` of the line's own route, when it is a quote with one. */
+  const ofRoute = <T>(ask: (route: SpeakerRoute) => T) => (seg: ScriptSegment): T | undefined => {
+    const route = isQuote(seg) ? routeOf(outcomes.get(seg)) : undefined;
+    return route && ask(route);
+  };
+  const { moves, warnings } = chooseClosestTakes(lines, {
+    matchOf: (seg) => placedMatch(outcomes.get(seg)),
+    recordingOf: (seg) => routeOf(outcomes.get(seg))?.mediaRefId,
+    corpusOf: ofRoute(words.of),
+    gapOccupied: ofRoute(words.occupied),
+    otherSpeakerOccupied: ofRoute(words.occupiedByOthers),
+  });
+  for (const mv of moves) {
+    console.log(
+      `   [CLOSEST] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker}: "${mv.seg.text.substring(0, 60)}" ` +
+        `(closest take to the line's other pieces; was ${formatTime(mv.from.startTime)}-${formatTime(mv.from.endTime)})`,
+    );
+    const at = outcomes.get(mv.seg);
+    if (at?.kind === "placed") outcomes.set(mv.seg, placedAt(mv.to, at.path, at.route));
+  }
+  for (const w of warnings) console.log(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker}: ${w.message}`);
+  return warnings;
 }

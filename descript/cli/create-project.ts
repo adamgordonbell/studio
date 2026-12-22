@@ -16,7 +16,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { makeTrack, resolveProject } from "../lib/doc-helpers.js";
@@ -47,7 +47,7 @@ import type {
   DescriptDocument,
 } from "../lib/types.js";
 import { saveFindings, writePreSaveBackup } from "../lib/store/project-store.js";
-import { commandFlags } from "./flags.js";
+import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -66,15 +66,12 @@ interface VideoInfo {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function probeVideo(filePath: string): VideoInfo {
+export function probeVideo(filePath: string): VideoInfo {
   const filename = path.basename(filePath);
   const ext = path.extname(filePath).replace(".", "");
   const fileSize = fs.statSync(filePath).size;
 
-  const raw = execSync(
-    `ffprobe -v quiet -print_format json -show_streams -show_format "${filePath}"`,
-    { encoding: "utf-8" },
-  );
+  const raw = execFileSync("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_streams", "-show_format", path.resolve(filePath)], { encoding: "utf-8" });
   const probe = JSON.parse(raw);
   const videoStream = probe.streams?.find(
     (s: Record<string, unknown>) => s.codec_type === "video",
@@ -264,20 +261,53 @@ function gateStep(step: string, original: DescriptDocument, edited: DescriptDocu
   for (const f of findings) console.warn(`   WARN: ${f}`);
 }
 
+interface PipelineResult {
+  state: string;
+  error?: unknown;
+  alignment?: unknown[][];
+  speaker_labels?: [string, number][];
+  chunk_boundaries?: [number, number][];
+  formatted_text?: string;
+}
+
+/** How long to wait for Descript to transcribe, all files together, unless --timeout says. */
+const TRANSCRIBE_TIMEOUT_MIN = 120;
+
+/** Ask `read` every five seconds until the transcription is completed. Throws when it failed, or at
+ *  `deadline` (epoch ms), saying what is already in the project. */
+export async function waitForPipeline(
+  read: () => Promise<PipelineResult>,
+  { name, deadline, onWait = () => {}, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }:
+  { name: string; deadline: number; onWait?: (state: string) => void; now?: () => number; sleep?: (ms: number) => Promise<unknown> },
+): Promise<PipelineResult> {
+  for (;;) {
+    const result = await read();
+    if (result.state === "completed") return result;
+    if (result.state === "failed" || result.error) throw new Error(`${name} failed: ${JSON.stringify(result.error)}`);
+    if (now() >= deadline) {
+      throw new Error(`${name} is still "${result.state}" at the --timeout. The files are uploaded and Descript may yet finish; no sequence was made. Do not run create again for the same files: it would upload them twice.`);
+    }
+    onWait(result.state);
+    await sleep(5000);
+  }
+}
+
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["into", "speakers"] });
+  const { positional, options } = commandFlags({ values: ["into", "speakers", "timeout"] });
+  const timeoutMin = orFlagExit(() => numFlag(options, "timeout", { above: 0 })) ?? TRANSCRIBE_TIMEOUT_MIN;
   const [projectName, ...videoPaths] = positional;
   const intoProjectId = options.into;
   const speakerNames = options.speakers?.split(",").map((s) => s.trim()) ?? [];
 
   if (!projectName) {
     console.error(
-      "Usage: tsx cli/create-project.ts <name> [--speakers name1,name2] [--into <projectId>] <file1> [file2 ...]\n" +
+      "Usage: tsx cli/create-project.ts <name> [--speakers name1,name2] [--into <projectId>] [--timeout <minutes>] <file1> [file2 ...]\n" +
         "  --into: add the files to an EXISTING project as their own sequence + composition\n" +
         "          (<name> then names that composition; existing tracks/comps are untouched).\n" +
-        "          Backs the project up first; a step the save gate refuses is not sent (exit 1)",
+        "          Backs the project up first; a step the save gate refuses is not sent (exit 1)\n" +
+        `  --timeout: how long to wait for the transcription, in minutes (default ${TRANSCRIBE_TIMEOUT_MIN})`,
     );
     process.exit(1);
   }
@@ -542,35 +572,18 @@ export async function main(): Promise<void> {
     if (receiptIds.length > 0) {
       console.log("\n8. Waiting for transcription...");
 
-      interface PipelineResult {
-        state: string;
-        error?: unknown;
-        alignment?: unknown[][];
-        speaker_labels?: [string, number][];
-        chunk_boundaries?: [number, number][];
-        formatted_text?: string;
-      }
-
+      const deadline = Date.now() + timeoutMin * 60_000;
       const pipelineResults: PipelineResult[] = [];
       for (const receiptId of receiptIds) {
-        let result: PipelineResult = { state: "unknown" };
-        while (result.state !== "completed") {
-          jwt = ensureFreshJwt(jwt);
-          result = await api<PipelineResult>(
-            "GET",
-            `/speech_pipelines/${receiptId}`,
-            null,
-            jwt,
-          );
-          if (result.state === "completed") {
-            console.log(`   Pipeline ${receiptId.substring(0, 8)}: completed (alignment: ${result.alignment?.length || 0} rows)`);
-          } else if (result.state === "failed" || result.error) {
-            throw new Error(`Pipeline ${receiptId.substring(0, 8)} failed: ${JSON.stringify(result.error)}`);
-          } else {
-            process.stdout.write(`\r   Pipeline ${receiptId.substring(0, 8)}: ${result.state}...`);
-            await new Promise((resolve) => setTimeout(resolve, 5000));
-          }
-        }
+        const short = receiptId.substring(0, 8);
+        const result = await waitForPipeline(
+          async () => {
+            jwt = ensureFreshJwt(jwt);
+            return api<PipelineResult>("GET", `/speech_pipelines/${receiptId}`, null, jwt);
+          },
+          { name: `Pipeline ${short}`, deadline, onWait: (state) => process.stdout.write(`\r   Pipeline ${short}: ${state}...`) },
+        );
+        console.log(`   Pipeline ${short}: completed (alignment: ${result.alignment?.length || 0} rows)`);
         pipelineResults.push(result);
       }
 

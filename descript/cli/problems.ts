@@ -37,9 +37,10 @@
  * edge`, cli/fst-ops.ts); `--close-seam` is `descript edge --to seam`; a mute and a spread are the
  * generic `descript mute` / `descript spread` with the row's span.
  *
- * `fix` applies every open row whose own suggestion is one mechanical step (an edge move, a mute,
- * a seam close, a spread), one save each, through the same routes as `resolve`, and prints each;
- * rows with no such step are listed for reading. `--list` prints what it would do and writes
+ * `fix` applies every open row whose own suggestion is one mechanical step (at a cut through a sound:
+ * close the seam, else mute, spread, move the edge), one save each, through the same routes as `resolve`, and prints each;
+ * rows with no such step are listed for reading; an overlap or a tight seam is one of those, since
+ * who gives way is a choice (`--spread <speaker>-first`). `--list` prints what it would do and writes
  * nothing.
  *
  * An id is five hex characters from the rule and where the row sits on its own track, so it
@@ -53,14 +54,21 @@ import { commandFlags, type Options } from "./flags.js";
 import { asComp, type CompT } from "../lib/clock-types.js";
 import { formatTime, formatTimeHundredths, parseTime } from "../lib/utils.js";
 import { startLabel } from "../lib/lint/finding-time.js";
-import { runOf } from "../lib/lint/finding-span.js";
 import { rawEntries } from "../lib/fst/finding-id.js";
-import { identitySpeaker, ruleAsked, storedCategory } from "../lib/lint/rule-names.js";
-import { get, post, setBatch, settled, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
-import { moveEdge, muteSpan } from "./fst-ops.js";
+import { identitySpeaker, isRuleName, ruleAsked, RULE_NAMES, storedCategory, type RuleName } from "../lib/lint/rule-names.js";
+import type { WriteName } from "../lib/fst/write-request.js";
+import { ignoreBody, onSpedClip, rowCommand } from "../lib/fst/row-command.js";
+import type { RowActionSpec } from "../lib/fst/row-offer.js";
+import { CLI } from "../lib/fst/row-policy.js";
+import { edgesAfterSpread, ownEdgeAfterSpread, plainWord, type EdgeTrim, type TrackWords } from "../lib/fst/spread-follow.js";
+import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
+import { loadCompSegments } from "../lib/fst/derive-segments.js";
+import { requireComposition } from "../lib/pick-comp.js";
+import { get, post, setBatch, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
+import { make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
-import { CLOSE_SEAM_MAX_S } from "../lib/offer.js";
-import { suggest, planFix, flagOptions, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
+import { movesIn } from "../lib/offer.js";
+import { suggest, planFix, whyNone, flagOptions, muteFlag, spreadFlag, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
 
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
 interface Face { t: number; edge: "start" | "end"; me: Clip; prev?: Clip; next?: Clip }
@@ -68,7 +76,13 @@ type Label = Lbl;
 
 const RULES: Record<string, string> = { filler: "tau-filler", silence: "tau-silence", "cut-sound": "tau-cut-sound", seam: "tau-suspect-seam", "tight-seam": "tau-tight-seam", gap: "tau-suspect-gap" };
 /** `--rule`: a short name above, a rule's own name, or one kind of overlap (`tau-crosstalk` is both). */
-const ruleOf = (name: string): { rule: string; category?: string } => (name === "crosstalk" || name === "continuer" ? { rule: "tau-crosstalk", category: name } : ruleAsked(RULES[name] ?? name));
+function ruleOf(name: string): { rule: string; category?: string } {
+  if (name === "crosstalk" || name === "continuer") return { rule: "tau-crosstalk", category: name };
+  const rule = Object.hasOwn(RULES, name) ? RULES[name] : name;
+  if (!isRuleName(rule)) throw new Error(`--rule: no rule "${name}". Short names: ${[...Object.keys(RULES), "crosstalk", "continuer"].join(", ")}; or a rule's own: ${RULE_NAMES.join(", ")}`);
+  return ruleAsked(rule);
+}
+const TIERS: readonly string[] = ["fix", "check", "info"];
 const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rule === "tau-crosstalk" ? storedCategory(r)! : (Object.entries(RULES).find(([, v]) => v === r.rule)?.[0] ?? r.rule));
 
 /** Where the row sits on its own track when it says so (that does not move when an earlier
@@ -208,69 +222,35 @@ const clipLine = (c: Clip | undefined, tag: string) => {
   const t = c.text.replace(/\s+/g, " ").trim();
   console.log(`  ${tag.padEnd(9)} comp ${formatTimeHundredths(c.outStart)}–${formatTimeHundredths(c.outEnd)}  seq ${formatTimeHundredths(c.sourceStart)}–${formatTimeHundredths(c.sourceEnd)}  “${t.length > 150 ? `${t.slice(0, 70)} … ${t.slice(-70)}` : t}”`);
 };
-/** After a spread: put the composition's clip edges that sat in the parted turn back on the audio
- *  they had. A spread moves the SECOND speaker's phrase `d` later from `pSecond`, and the first
- *  speaker's track (and every composition clip, which is pinned to sequence time by value) from
- *  `pFirst`; so an edge between the two that belonged to the second speaker is left `d` early, and a
- *  clip that crossed `pFirst` is stretched over the new gap. Whose edge it is comes from the word at
- *  it: the clip's first (or last) word, found on one track's labels as they were before the spread.
- *  An edge no one track owns is left alone and said so. Prints every clip whose text changed. */
-type TrackWords = { name: string; words: { w: string; start: number; end: number }[] }[];
-const norm = (w: string) => w.toLowerCase().replace(/[^a-z0-9']/g, "");
 async function wordsAround(s0: number, s1: number): Promise<TrackWords> {
-  const out: TrackWords = [];
-  for (let k = 0; k < 8; k++) {
-    const l = await get<{ name: string | null; labels: Label[] }>(`/labels?track=${k}&s0=${Math.max(0, s0)}&s1=${s1}`);
-    if (!l.name) break;
-    out.push({ name: l.name, words: l.labels.filter((x) => x.kind === "word" && x.w).map((x) => ({ w: norm(x.w ?? ""), start: x.start, end: x.end })) });
-  }
-  return out;
+  return (await trackLabels(s0, s1)).map((t) => ({ name: t.name, words: t.labels.filter((x) => x.kind === "word" && x.w).map((x) => ({ w: plainWord(x.w ?? ""), start: x.start, end: x.end })) }));
 }
-async function followSpread(comp: string, before: Clip[], tracks: TrackWords, plan: { second: string; pFirst: number; pSecond: number; d: number }): Promise<void> {
-  const { pFirst, pSecond, d, second } = plan;
-  const old = new Map(before.map((c) => [c.tauId, c]));
-  /** the one speaker with this word at this edge, before the spread */
-  const owner = (c: Clip, edge: "start" | "end"): string | undefined => {
-    const toks = c.text.split(/\s+/).map(norm).filter(Boolean);
-    const tok = edge === "start" ? toks[0] : toks[toks.length - 1], x = edge === "start" ? c.sourceStart : c.sourceEnd;
-    const has = tracks.filter((t) => t.words.some((w) => w.w === tok && Math.abs((edge === "start" ? w.start : w.end) - x) < 0.35));
-    return has.length === 1 ? has[0].name : undefined;
-  };
-  const trim = async (tauId: string, edge: "start" | "end", to: number) => {
-    await post("/edit/trim", { tauId, edge, toSrcTime: to, comp });
-    const st = await get<{ last?: { ok?: boolean; error?: string } }>(settled());
-    if (st.last?.ok === false) throw new Error(`the spread is in, but moving a clip's ${edge} was refused: ${st.last.error ?? "unknown"}`);
-  };
+/** After a spread: put back the clip edges it left on the wrong audio (lib/fst/spread-follow.ts), by
+ *  CLI.afterSpread the cut's own clip or every clip in the turn. An edge left where the spread put it
+ *  is printed with the command that moves it. Then every clip whose text changed. */
+async function followSpread(comp: string, before: Clip[], tracks: TrackWords, plan: { second: string; pFirst: number; pSecond: number; d: number }, own: { tauId: string; edge: "start" | "end" } | null): Promise<void> {
+  const trim = (t: EdgeTrim) => make("trim", { tauId: t.tauId, edge: t.edge, toSrcTime: t.toSrcTime, comp }, `the spread is in, but moving a clip's ${t.edge} was`);
   console.log("  the sequence's words moved: `descript sync <episode>` carries it into the transcript and drafts");
-  const said: string[] = [];
-  for (const c of (await compClips(comp))?.clips ?? []) {
-    const b = old.get(c.tauId);
-    if (!b) continue;
-    const at = `  clip at ${formatTime(c.outStart)}`;
-    const stretched = Math.abs(c.sourceEnd - c.sourceStart - (b.sourceEnd - b.sourceStart) - d) < 0.01;
-    const startIn = b.sourceStart >= pSecond - d - 0.05 && b.sourceStart < pFirst, endIn = b.sourceEnd > pSecond && b.sourceEnd <= pFirst + 1e-6;
-    if (!stretched && !startIn && !endIn) continue;
-    if (endIn) {
-      // not stretched (it ends before the gap): if it ends on the second speaker's word, that word moved on without it
-      const o = owner(b, "end");
-      if (o === second) { await trim(c.tauId, "end", c.sourceEnd + d); said.push(`${at}: end moved +${d.toFixed(2)} s, after ${second}'s moved word`); }
-      else if (!o) said.push(`${at}: ends in the turn, and its last word is on both tracks or neither: left alone, listen`);
-    } else if (stretched && !startIn) {
-      if (b.sourceEnd - pFirst <= 0.3) { await trim(c.tauId, "end", c.sourceEnd - d); said.push(`${at}: end moved back −${d.toFixed(2)} s, to where it was`); }
-      else said.push(`${at}: holds both phrases, so it plays ${d.toFixed(2)} s longer`);
-    }
-    if (startIn) {
-      const o = owner(b, "start");
-      if (o === second) { await trim(c.tauId, "start", c.sourceStart + d); said.push(`${at}: start moved +${d.toFixed(2)} s, onto ${second}'s moved word`); }
-      else if (!o) said.push(`${at}: starts in the turn, and its first word is on both tracks or neither: left alone, listen`);
-      else if (stretched) said.push(`${at}: starts on ${o}'s word and runs over the gap, so it plays ${d.toFixed(2)} s longer`);
+  const mine = own && before.find((c) => c.tauId === own.tauId);
+  if (CLI.afterSpread === "own-clip" && own && mine) {
+    const next = ownEdgeAfterSpread(own, mine, (await compClips(comp)).clips.find((c) => c.tauId === own.tauId) ?? null, plan.d);
+    if ("trim" in next) { await trim(next.trim); console.log(`  this cut's clip: ${own.edge} moved ${next.trim.edge === "start" ? `onto ${plan.second}'s moved word` : "back to where it was"}`); }
+    else if ("left" in next) console.log(`  ${next.left}`);
+  }
+  const edges = edgesAfterSpread(before, (await compClips(comp)).clips, tracks, plan).filter((e) => CLI.afterSpread === "every-clip" || e.clip.tauId !== own?.tauId);
+  for (const e of edges) {
+    if (!e.trim) console.log(`  ${e.said}`);
+    else if (CLI.afterSpread === "every-clip") { await trim(e.trim); console.log(`  ${e.said}`); }
+    else {
+      const { edge, by } = e.trim;
+      console.log(`  NOT moved (only the row's own clip follows a spread now): ${e.said}\n      descript edge --comp "${comp}" --at ${formatTimeHundredths(edge === "start" ? e.clip.outStart : e.clip.outEnd)} --edge ${edge} --to ${by > 0 ? "+" : "-"}${Math.abs(by).toFixed(2)}`);
     }
   }
+  if (!edges.length) console.log(own ? "  no other clip had an edge in the turn" : "  no clip had an edge in the turn");
   forgetClips();
-  for (const m of said) console.log(m);
-  if (!said.length) console.log("  no clip had an edge in the turn: nothing to move");
+  const old = new Map(before.map((c) => [c.tauId, c]));
   const flat = (t: string) => t.replace(/\s+/g, " ").trim();
-  for (const c of (await compClips(comp))?.clips ?? []) {
+  for (const c of (await compClips(comp)).clips) {
     const b = old.get(c.tauId);
     if (b && flat(b.text) !== flat(c.text)) console.log(`  text changed at ${formatTime(c.outStart)}:\n    was “${clip60(flat(b.text))}”\n    now “${clip60(flat(c.text))}”`);
   }
@@ -432,16 +412,16 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     for (const t of wideTracks) console.log(`  ${t.name.padEnd(6)} ${tileLine(t.labels, face.t, 2)}`);
 
     console.log(`\nOptions (each with the command that does it)`);
-    for (const m of r.mutes ?? []) opt(`mute ${m.speaker}: silences ${(m.s1 - m.s0).toFixed(2)} s of ${m.speaker} on their own track (their sound at the cut), everywhere the sequence is used`, resolveCmd(`--mute ${m.speaker}`));
+    for (const m of r.mutes ?? []) opt(`mute ${m.speaker}: silences ${(m.s1 - m.s0).toFixed(2)} s of ${m.speaker} on their own track (their sound at the cut), everywhere the sequence is used`, resolveCmd(muteFlag(m.speaker)));
     if (r.moveEdge) {
-      const inward = /^in /.test(r.moveEdge.why);
+      const inward = movesIn(r.moveEdge);
       opt(`move the ${r.moveEdge.edge} ${r.moveEdge.why} (${inward ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s): ${inward ? "that sliver of the removed sound no longer plays" : "the sound finishes, with that much more audio"}; no word gained or lost`, resolveCmd("--move-edge"));
     }
     if (r.seamGap != null) opt(`close the seam (+${r.seamGap.toFixed(2)} s): the ${edge} moves out onto its neighbour, the cut is gone and the removed stretch plays again`, `descript edge ${edgeAt} --to seam`);
-    if (r.spreadOut) opt(`spread ${r.spreadOut.first} first (+${r.spreadOut.d.toFixed(1)} s): ${r.spreadOut.second}'s sound moves after ${r.spreadOut.first}'s in the sequence, out of this cut; a clip edge in the turn follows its speaker`, resolveCmd(`--spread ${r.spreadOut.first}-first`));
+    if (r.spreadOut) opt(`spread ${r.spreadOut.first} first (+${r.spreadOut.d.toFixed(1)} s): ${r.spreadOut.second}'s sound moves after ${r.spreadOut.first}'s in the sequence, out of this cut; a clip edge in the turn follows its speaker`, resolveCmd(spreadFlag(r.spreadOut.first)));
     const across = wideTracks.map((t) => ({ name: t.name, n: t.labels.filter((l) => l.kind === "word" && l.start < face.t + 0.3 && l.end > face.t - 0.3).length }));
     if (!r.spreadOut && across.length === 2 && across.every((x) => x.n > 0))
-      for (const x of across) opt(`spread by hand, ${x.name} first: both speakers have words within 0.3 s of the edge; the clip edge may need re-placing after`, `descript spread --at ${formatTimeHundredths(Math.max(0, face.t - 0.5))} --first ${x.name} --span 1 ${cq}`);
+      for (const x of across) opt(`spread by hand, ${x.name} first: both speakers have words within 0.3 s of the edge; the clip edge may need re-placing after`, `descript spread --at ${formatTimeHundredths(Math.max(0, face.t - 0.5))} --first "${x.name}" --span 1 ${cq}`);
 
     // clean points a few words each way: the edge moved N words keeps or drops a phrase
     const cc = await compClips(comp);
@@ -474,15 +454,16 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     return;
   }
   console.log(`\nOptions (each with the command that does it)`);
-  if (r.moveEdge) opt(`move the clip's ${r.moveEdge.edge} ${r.moveEdge.why} (+${r.moveEdge.by.toFixed(2)} s): that much more of the removed audio plays`, resolveCmd("--move-edge"));
+  if (r.moveEdge) opt(`move the clip's ${r.moveEdge.edge} ${r.moveEdge.why} (${movesIn(r.moveEdge) ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s): that much ${movesIn(r.moveEdge) ? "less audio" : "more of the removed audio"} plays`, resolveCmd("--move-edge"));
   const offers = r.spreads ?? [];
   for (const o of offers) {
     const logical = r.turnFirst && o.first === r.turnFirst;
-    opt(`spread ${o.first} first (+${o.d.toFixed(1)} s): ${o.second}'s phrase moves after ${o.first}'s${logical ? "   ← turn order" : ""}`, resolveCmd(`--spread ${o.first}-first`));
+    opt(`spread ${o.first} first (+${o.d.toFixed(1)} s): ${o.second}'s phrase moves after ${o.first}'s${logical ? "   ← turn order" : ""}`, resolveCmd(spreadFlag(o.first)));
   }
   if (!offers.length && (r.rule === "tau-crosstalk" || r.rule === "tau-tight-seam")) console.log(`  (no spread on offer: no phrase edge to move from; by hand: \`descript spread --at ${formatTimeHundredths(r.srcStart)} --first <speaker> --span ${(r.srcEnd - r.srcStart).toFixed(1)} ${cq}\`)`);
   if (r.rule === "tau-silence") opt(`trim (−${(r.savedS ?? 0).toFixed(2)} s): shortens this ${(r.durationS ?? 0).toFixed(2)} s pause (the marked span is what goes)`, resolveCmd("--trim"));
-  if (r.rule === "tau-filler") opt(`cut (−${(r.srcEnd - r.srcStart).toFixed(2)} s): removes “${r.text ?? "the filler"}” from this composition (${r.category ?? "?"}); the sequence keeps it`, resolveCmd("--cut"));
+  if (r.rule === "tau-filler" && r.otherTalking && CLI.fillerUnderSpeech === "silence-only") console.log(`  (no cut: someone else is talking over it; ${silenceHint(r)})`);
+  else if (r.rule === "tau-filler") opt(`cut (−${(r.srcEnd - r.srcStart).toFixed(2)} s): removes “${r.text ?? "the filler"}” from this composition (${r.category ?? "?"}); the sequence keeps it`, resolveCmd("--cut"));
   if (r.rule === "tau-suspect-gap") {
     // a long pause inside a kept clip usually has a silence row of its own: that row is the fix
     const sil = (await rows(comp, { rule: "silence" })).rows.filter((x) => x.compTime != null && r.compTime != null && x.compTime < (r.compTimeEnd ?? r.compTime) && (x.compTimeEnd ?? x.compTime) > r.compTime);
@@ -495,7 +476,7 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     if (e.sourceId === s.sourceId && s.sourceStart > e.sourceEnd && s.sourceStart - e.sourceEnd <= 1) opt(`close the seam: the removed ${(s.sourceStart - e.sourceEnd).toFixed(2)} s plays again`, `descript edge ${cq} --at ${formatTimeHundredths(e.outEnd)} --edge end --to seam`);
   }
   if (r.rule === "tau-suspect-gap") console.log(`  (no one-step fix: audio with no words is either speech the transcript missed or a pause; \`descript problems show --at ${formatTime(r.srcStart)} --span ${(r.srcEnd - r.srcStart).toFixed(1)}\` is the same view; \`descript cut ${cq} --from <comp time> --to <comp time>\` removes a stretch)`);
-  for (const m of r.mutes ?? []) opt(`mute ${m.speaker}: silences ${m.speaker} for ${(m.s1 - m.s0).toFixed(2)} s on their own track`, resolveCmd(`--mute ${m.speaker}`));
+  for (const m of r.mutes ?? []) opt(`mute ${m.speaker}: silences ${m.speaker} for ${(m.s1 - m.s0).toFixed(2)} s on their own track`, resolveCmd(muteFlag(m.speaker)));
   opt(`leave it as recorded and drop it from the list`, resolveCmd("--ignore"));
 }
 
@@ -516,11 +497,11 @@ async function review(comp: string, list: IdRow[], filterText: string, pad: numb
     } finally {
       console.log = log;
     }
-    let sg = suggest(r);
+    let sg = suggest(r, CLI);
     // a gap whose pause has its own silence row: that row's trim is the suggestion
     const sil = r.rule === "tau-suspect-gap" ? buf.map((l) => /silence row (\S+): .* takes ([\d.]+) s/.exec(l)).filter((m): m is RegExpExecArray => !!m) : [];
     if (!sg && sil.length) sg = { flag: `resolve ${sil.map((m) => m[1]).join(" ")} --trim --rule silence`, why: `tighten the pause inside it (−${sil.reduce((x, m) => x + parseFloat(m[2]), 0).toFixed(2)} s); a row of another kind, so it is its own command` };
-    out.push(`## ${++n}. ${r.id} · ${at(r)} · ${short(r)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : "listen and judge (nothing one-step on offer)"}`, "", "Verdict:", "");
+    out.push(`## ${++n}. ${r.id} · ${at(r)} · ${short(r)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : whyNone(r, CLI)}`, "", "Verdict:", "");
   }
   return out.join("\n");
 }
@@ -529,6 +510,7 @@ async function review(comp: string, list: IdRow[], filterText: string, pad: numb
 
 async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): Promise<void> {
   if (options["edge-to"] || options["edge-to-word"]) {
+    if (CLI.spedClip === "refuse" && onSpedClip(r, await timeline(comp))) throw new Error(SPED_WHY);
     // the row's clip edge, anywhere: the generic edge move with the row's clip
     const e = rowEdge(r);
     if (!e) throw new Error("this row names no clip edge: use `descript edge --comp <name> --at <comp time> --edge start|end --to …`");
@@ -536,85 +518,90 @@ async function resolve(r: IdRow, comp: string, options: Options<typeof FLAGS>): 
     await moveEdge({ comp, ...e, ...(options["edge-to-word"] ? { toWord: options["edge-to-word"], side: "before" in options ? "before" : "after" in options ? "after" : undefined, speaker: options.speaker } : { to: options["edge-to"] }) });
     return;
   }
-  if ("move-edge" in options) {
-    const m = r.moveEdge;
-    if (!m) throw new Error("this row has no edge move on offer");
-    console.log(`${r.id}: the ${m.edge} ${m.why}`);
-    await moveEdge({ comp, tauId: m.tauId, edge: m.edge, to: m.toSrcTime });
-    return;
-  }
-  if (r.srcStart == null || r.srcEnd == null) throw new Error("this row has no span to act on");
-  if ("trim" in options) {
-    if (r.rule !== "tau-silence") throw new Error("--trim is for a silence row");
-    await post("/edit/trim-silence", { s0: r.srcStart, s1: r.srcEnd, run: runOf(r), raw: r.raw, comp });
-    const st = await get<{ last?: { ok?: boolean; error?: string } }>(settled());
-    if (st.last?.ok === false) throw new Error(`trim refused: ${st.last.error ?? "unknown"}`);
-    forgetClips();
-    console.log(`trimmed the pause (−${(r.savedS ?? 0).toFixed(2)} s) (${r.id})`);
-    return;
-  }
-  if ("cut" in options) {
-    if (r.rule !== "tau-filler" || r.seqStart == null || r.seqEnd == null) throw new Error("--cut is for a filler row");
-    await post("/edit/cut", { tauId: r.tauId, refId: r.refId, s0: r.seqStart, s1: r.seqEnd, comp });
-    const st = await get<{ last?: { ok?: boolean; error?: string } }>(settled());
-    if (st.last?.ok === false) throw new Error(`cut refused: ${st.last.error ?? "unknown"}`);
-    forgetClips();
-    console.log(`cut “${r.text ?? "filler"}” (−${(r.seqEnd - r.seqStart).toFixed(2)} s) (${r.id})`);
-    return;
-  }
   if ("ignore" in options) {
-    const rep = await post<{ ignored: number }>("/ignore", { rule: r.rule, s0: r.srcStart, s1: r.srcEnd, speaker: r.speaker, run: runOf(r), text: r.text, comp });
+    const body = ignoreBody(r as IdRow & { rule: RuleName }, CLI); // a rule it doesn't know, the server refuses
+    if ("refused" in body) throw new Error(body.why);
+    const rep = await post<{ ignored: number }>("/ignore", { ...body, comp });
     console.log(`ignored ${r.id} (${rep.ignored} ignored in all)`);
     return;
   }
-  if (options.spread && r.spreadOut) {
-    const sp = r.spreadOut;
-    if (options.spread.replace(/-first$/, "") !== sp.first) throw new Error(`the spread here is ${sp.first}-first`);
-    const before = (await compClips(comp))?.clips ?? [];
-    const tracks = await wordsAround(sp.s0 - 6, sp.s1 + 6);
-    await post("/edit/spread", { first: sp.first, second: sp.second, s0: sp.s0, s1: sp.s1, overlap: sp.overlap, comp });
-    const st = await get<{ last?: { ok?: boolean; error?: string; spread?: { pFirst: number; pSecond: number; d: number } } }>(settled());
-    if (!st.last?.ok) throw new Error(`spread refused: ${st.last?.error ?? "unknown"}`);
-    console.log(`spread ${r.id}: ${sp.first} first, ${sp.second} +${(st.last.spread?.d ?? sp.d).toFixed(1)} s`);
-    forgetClips();
-    if (!st.last.spread) { console.log("  (the server did not say where the gap went: clips left as the spread put them)"); return; }
-    await followSpread(comp, before, tracks, { ...st.last.spread, second: sp.second });
+  const action = askedAction(r, options);
+  const { clips } = await compClips(comp);
+  const cmd = rowCommand(r, action, await timeline(comp), comp, CLI);
+  if ("refused" in cmd) {
+    if (cmd.refused === "under-speech") throw new Error(`${cmd.why}; ${silenceHint(r)}`);
+    if (!cmd.done) throw new Error(cmd.why);
+    console.log(cmd.why);
     return;
+  }
+  switch (cmd.write) {
+    case "trim": {
+      const { tauId, edge, toSrcTime } = cmd.body;
+      if (r.moveEdge && action.kind === "move-edge") console.log(`${r.id}: the ${edge} ${r.moveEdge.why}`);
+      await moveEdge({ comp, tauId, edge, to: action.kind === "close-seam" ? "seam" : toSrcTime });
+      return;
+    }
+    case "redact":
+      await muteSpan({ speaker: cmd.body.speaker, s0: cmd.body.s0, s1: cmd.body.s1, comp, clock: "track" });
+      return;
+    case "spread": {
+      const { first, second, s0, s1 } = cmd.body;
+      const tracks = await wordsAround(s0 - 6, s1 + 6);
+      const last = await make("spread", cmd.body, "spread");
+      const plan = last.spread;
+      console.log(`spread ${r.id}: ${first} first, ${second} +${(plan?.d ?? (cmd.after.kind === "follow-spread" ? cmd.after.d : 0)).toFixed(1)} s`);
+      if (!plan) { console.log("  (the server did not say where the gap went: clips left as the spread put them)"); return; }
+      await followSpread(comp, clips, tracks, { ...plan, second }, cmd.after.kind === "follow-spread" ? cmd.after.own : null);
+      return;
+    }
+    case "cut":
+    case "merge":
+    case "absorb":
+    case "delete-range":
+    case "trim-silence":
+      await make<WriteName>(cmd.write, cmd.body, cmd.write);
+      console.log(`${cmd.ok} (${r.id})`);
+  }
+}
+
+/** The composition as the planner reads it: its clips with the silences between them. */
+async function timeline(comp: string): Promise<ClipLike[]> {
+  const cc = await compClips(comp);
+  return loadCompSegments(requireComposition(cc.project.compositions, cc.comp)).map((s) => (s.kind === "audio" ? { ...s, type: "kept" } : { type: "silence", outStart: s.outStart, outEnd: s.outEnd }));
+}
+/** The filler silenced on its speaker's own track, everyone else playing on. */
+const silenceHint = (r: Row): string =>
+  r.speaker && r.seqStart != null && r.seqEnd != null ? `silence it instead: \`descript mute --at ${r.seqStart.toFixed(2)} --span ${(r.seqEnd - r.seqStart).toFixed(2)} --speaker "${r.speaker}"\`` : "silence it in the editor instead (key m)";
+
+/** The row's action the flags name, or an error that says why this row hasn't got it. */
+function askedAction(r: Row, options: Options<typeof FLAGS>): RowActionSpec {
+  if ("move-edge" in options) return { kind: "move-edge" };
+  if ("trim" in options) {
+    if (r.rule !== "tau-silence") throw new Error("--trim is for a silence row");
+    return { kind: "trim-silence" };
+  }
+  if ("cut" in options) {
+    if (r.rule !== "tau-filler") throw new Error("--cut is for a filler row");
+    return { kind: "remove-filler" };
   }
   if (options.spread) {
     const first = options.spread.replace(/-first$/, "");
-    const o = (r.spreads ?? []).find((x) => x.first === first);
-    if (!o) throw new Error(`no spread with ${first} first on this row (offers: ${(r.spreads ?? []).map((x) => `${x.first}-first`).join(", ") || "none"})`);
-    const before = (await compClips(comp))?.clips ?? [];
-    const tracks = await wordsAround(r.srcStart - 6, r.srcEnd + 6);
-    await post("/edit/spread", { first: o.first, second: o.second, s0: r.srcStart, s1: r.srcEnd, overlap: r.overlap, gap: r.gap, comp });
-    const st = await get<{ last?: { ok?: boolean; error?: string; spread?: { pFirst: number; pSecond: number; d: number } } }>(settled());
-    if (!st.last?.ok) throw new Error(`spread refused: ${st.last?.error ?? "unknown"}`);
-    console.log(`spread ${r.id}: ${o.first} first, ${o.second} +${o.d.toFixed(1)} s`);
-    forgetClips();
-    const plan = st.last.spread;
-    if (!plan) { console.log("  (the server did not say where the gap went: clips left as the spread put them)"); return; }
-    await followSpread(comp, before, tracks, { ...plan, second: o.second });
-    return;
+    if (r.spreadOut) {
+      if (first !== r.spreadOut.first) throw new Error(`the spread here is ${r.spreadOut.first}-first`);
+      return { kind: "spread-out" };
+    }
+    const spread = (r.spreads ?? []).find((x) => x.first === first);
+    if (!spread) throw new Error(`no spread with ${first} first on this row (offers: ${(r.spreads ?? []).map((x) => `${x.first}-first`).join(", ") || "none"})`);
+    return { kind: "spread", spread };
   }
   if ("close-seam" in options) {
-    if (r.rule !== "tau-cut-sound" || r.seamGap == null || !r.tauId) throw new Error("this row has no seam to close");
-    const edge = r.seamEdge === "end" ? "end" : "start";
-    const a = await clipAround(comp, r.tauId);
-    const nb = a && (edge === "start" ? a.prev : a.next);
-    if (!a || !nb) throw new Error("the clip or its neighbour is not in the composition any more: list again");
-    const target = edge === "start" ? nb.sourceEnd : nb.sourceStart;
-    const gap = edge === "start" ? a.me.sourceStart - target : target - a.me.sourceEnd;
-    if (gap <= 0.001) { console.log("that seam is already closed"); return; }
-    if (gap > CLOSE_SEAM_MAX_S) throw new Error(`that seam is ${gap.toFixed(2)} s now: wider than a close`);
-    await moveEdge({ comp, tauId: r.tauId, edge, to: "seam" });
-    return;
+    if (r.rule !== "tau-cut-sound" || r.seamGap == null) throw new Error("this row has no seam to close");
+    return { kind: "close-seam" };
   }
   if (options.mute) {
-    const m = (r.mutes ?? []).find((x) => x.speaker === options.mute);
-    if (!m) throw new Error(`no mute for ${options.mute} on this row (speakers: ${(r.mutes ?? []).map((x) => x.speaker).join(", ") || "none"})`);
-    await muteSpan({ speaker: m.speaker, s0: m.s0, s1: m.s1, comp, clock: "track" });
-    return;
+    const mute = (r.mutes ?? []).find((x) => x.speaker === options.mute);
+    if (!mute) throw new Error(`no mute for ${options.mute} on this row (speakers: ${(r.mutes ?? []).map((x) => x.speaker).join(", ") || "none"})`);
+    return { kind: "mute", mute };
   }
   throw new Error("give one of --spread <speaker>-first, --mute <speaker>, --move-edge, --close-seam, --edge-to <seq time|+s|-s|seam>, --edge-to-word \"<words>\" [--before|--after], --trim, --cut, --ignore");
 }
@@ -627,6 +614,8 @@ const FLAGS = {
 async function main(): Promise<void> {
   const { positional, options } = commandFlags(FLAGS);
   const verb = ["list", "next", "show", "resolve", "review", "fix"].includes(positional[0]) ? positional.shift()! : "list";
+  if (options.rule != null) ruleOf(options.rule); // an unknown one is a typo, not an empty list
+  if (options.tier != null && !TIERS.includes(options.tier)) throw new Error(`--tier is one of ${TIERS.join(", ")}, not "${options.tier}"`);
   const filter = { rule: options.rule, tier: options.tier };
   const status = await get<{ projectId?: string }>("/status");
   PROJECT = status.projectId ?? "";
@@ -641,15 +630,15 @@ async function main(): Promise<void> {
   if (verb === "show" && options.at) {
     // any spot, row or not: the same two-track view around a sequence time (as every typed time: seconds, m:ss or h:mm:ss)
     const t = parseTime(options.at);
-    const span = options.span ? parseFloat(options.span) : 2;
+    const span = options.span != null ? secondsOf("span", options.span) : 2;
     const here: IdRow = { id: "at", rule: "spot", message: `sequence ${options.at}, ${span} s`, srcStart: t, srcEnd: t + span, spanClock: "seq", compTime: null };
-    await show(here, comp ?? "(sequence)", options.pad ? parseFloat(options.pad) : 1.5);
+    await show(here, comp ?? "(sequence)", options.pad != null ? secondsOf("pad", options.pad) : 1.5);
     return;
   }
   if (verb === "fix") return fix(comp, filter, "list" in options);
   const open = await rows(comp, filter);
   if (verb === "review") {
-    const text = await review(open.comp, open.rows, [filter.rule ?? "every rule", filter.tier ? `tier ${filter.tier}` : ""].filter(Boolean).join(", "), options.pad ? parseFloat(options.pad) : 1.5);
+    const text = await review(open.comp, open.rows, [filter.rule ?? "every rule", filter.tier ? `tier ${filter.tier}` : ""].filter(Boolean).join(", "), options.pad != null ? secondsOf("pad", options.pad) : 1.5);
     if (options.out) {
       fs.writeFileSync(options.out, text);
       console.log(`${open.rows.length} row(s) → ${options.out}`);
@@ -699,20 +688,24 @@ async function main(): Promise<void> {
       console.log(`batch: ${done} applied, ${lost > 0 ? "not all saved" : "saved"}, relinted once; ${after.rows.length} row(s) now open under this filter`);
       if (still.length) console.log(`  still listed after the edit: ${still.join(" ")}`);
       if (held.length) console.log(`  held back (within 3 s of another spread in this batch, so its span moved): ${held.join(" ")}: list again and resolve`);
+      if (done - lost <= 0) process.exitCode = 1;
       return;
     }
     // several rows, one option: each is found again by id after the one before it (ids outlive an edit)
+    let done = 0;
     for (const id of positional) {
       const now = await rows(comp, filter);
       const r = now.rows.find((x) => x.id === id);
       if (!r) { console.log(`${id}: not an open row any more, skipped`); continue; }
       try {
         await resolve(r, now.comp, options);
+        done++;
       } catch (e) {
         console.log(`${id}: NOT done: ${(e as Error).message}`);
       }
       forgetClips();
     }
+    if (!done) process.exitCode = 1;
     return;
   }
   const pick = (id: string | undefined) => {
@@ -745,7 +738,7 @@ async function main(): Promise<void> {
     console.log(!same ? `after: ${r.id} is no longer a row; \`descript problems show ${r.id} --comp "${open.comp}"\` rechecks the spot` : same.resolved ? `after: ${r.id} is in the resolved log` : same.ignored ? `after: ${r.id} is ignored` : `after: ${r.id} is STILL an open row: ${same.message}`);
     return;
   }
-  await show(r, open.comp, options.pad ? parseFloat(options.pad) : 1.5);
+  await show(r, open.comp, options.pad != null ? secondsOf("pad", options.pad) : 1.5);
   // the other open rows around it: a NEW one is what an earlier change here made
   if (r.compTime != null) {
     const near = recheck(r.id, r.compTime, open.every, knownOf(Object.entries(known?.[open.comp] ?? {})));
@@ -769,19 +762,20 @@ async function spotNow(comp: string, was: Seen): Promise<CompT | null> {
  *  by id after each write: an earlier spread moves the spans after it, ids outlive it). */
 async function fix(comp: string | undefined, filter: { rule?: string; tier?: string }, list: boolean): Promise<void> {
   const open = await rows(comp, filter);
-  const plan = planFix(open.rows);
+  const plan = planFix(open.rows, CLI, await timeline(open.comp));
   console.log(`${open.rows.length} open row(s) in "${open.comp}"${filter.rule ? ` (${filter.rule})` : ""}: ${plan.apply.length} with a one-step fix, ${plan.skip.length} to read`);
   const byId = new Map(open.rows.map((r) => [r.id, r]));
   for (const a of plan.apply) console.log(`  ${list ? "would" : "will "}  ${a.id}  ${at(byId.get(a.id)!).padStart(9)}  ${a.flag.padEnd(20)} ${a.why}`);
   if (plan.skip.length > 20) console.log(`  ${plan.skip.length} rows to read: \`descript problems list\` (narrow with --rule / --tier)`);
   else for (const k of plan.skip) console.log(`  read   ${k.id}  ${at(byId.get(k.id)!).padStart(9)}  ${short(byId.get(k.id)!).padEnd(20)} ${k.why}`);
+  if (plan.picks) console.log(`  ${plan.picks} of them \`fix\` used to spread by itself; it no longer picks who gives way: \`descript problems resolve <id> --spread <speaker>-first\``);
   if (list || !plan.apply.length) return;
   let done = 0;
   const stuck: string[] = [];
   for (const a of plan.apply) {
     const now = await rows(comp, filter);
     const r = now.rows.find((x) => x.id === a.id);
-    const s = r && suggest(r);
+    const s = r && suggest(r, CLI);
     if (!r) { console.log(`${a.id}: no longer open (an earlier fix took it), skipped`); continue; }
     if (!s || s.flag !== a.flag) { console.log(`${a.id}: its option changed after an earlier fix (${s?.flag ?? "none now"}), skipped: show it`); continue; }
     try {
@@ -802,6 +796,7 @@ async function fix(comp: string | undefined, filter: { rule?: string; tier?: str
   const after = await rows(comp, filter);
   const still = [...plan.apply.filter((a) => after.rows.some((x) => x.id === a.id)).map((a) => a.id), ...stuck.filter((id) => after.rows.some((x) => x.id === id))];
   console.log(`fix: ${done} applied, one save each, ${done - stuck.length} cleared; ${after.rows.length} row(s) open now${still.length ? `; still to read: ${still.join(" ")} (show them)` : ""}`);
+  if (!done) process.exitCode = 1;
 }
 
 main().catch((e) => {

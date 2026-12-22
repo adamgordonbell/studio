@@ -71,7 +71,7 @@ Five isolated concern areas, enforced by ESLint `no-restricted-imports` rules. F
 
 **Concerns at the same depth can't cross-import** — audio analysis and text processing evolve independently. If `trim-silence` imported text-layer internals, a change to text handling could break silence detection. These things have nothing to do with each other and the import graph should reflect that.
 
-**Build can't import transport or concern directories directly** — build is already the most complex subsystem (`build-composition.ts` alone is about 2,100 lines). It reaches text-layer functions through lib-root re-exports, not by importing `../text/*` directly. This keeps the lint rules enforceable: if build could reach into text internals, the boundary between "build uses text" and "build is tangled with text" would erode file by file.
+**Build can't import transport or concern directories directly** — build is already the most complex subsystem. It reaches text-layer functions through lib-root re-exports, not by importing `../text/*` directly. This keeps the lint rules enforceable: if build could reach into text internals, the boundary between "build uses text" and "build is tangled with text" would erode file by file.
 
 **Narrow function signatures are the design, lint rules are the enforcement** — a function that takes `Tau[]` literally cannot call the API. A function that takes `string` literally cannot corrupt a composition. The lint rules catch the import-level mistakes; the signatures make the deeper coupling structurally impossible.
 
@@ -143,6 +143,7 @@ descript/
     shared.ts             # shared helpers (auth, picker, live edit flow)
     edit-project.ts       # descript edit <operation>
     build-project.ts      # descript build
+    plan-build.ts, edge-sources.ts  # the build up to its edits (also what swap runs), and the sound and labels it reads
     clone-project.ts      # descript clone
     copy-composition.ts   # descript copy-composition
     ...                   # backup, import, info, dump, pull-take, sync-motion
@@ -158,14 +159,14 @@ descript/
     script-convert.ts     # ScriptSegment ↔ Tau/Composition conversion
 
     # Operation bridges — return Edit[], orchestrate across concerns
-    remove-continuers-edits.ts  # continuer detection → track edits (cascade handled by applyEdits)
+    remove-continuers-edits.ts  # continuer detection → track edits, and the rebuilds they owe
     remove-continuers.ts        # detection logic (stateless, narrow TrackWord type)
     strikethrough-edits.ts      # ~~struck~~ markdown → blocked/kept tau edits (no LLM)
     apply-effects-edits.ts      # add compressor/limiter to sequences
     create-composition-edits.ts # new composition from sequence
     copy-composition-edits.ts   # deep-clone composition with ID remapping
     extract-edits.ts            # export keep-ranges for Motion Script
-    refresh-composition.ts      # resolved alignment + cascade (called by applyEdits)
+    active-words.ts             # the words of a recording that a track still plays
 
     # Concern: Audio (lint-enforced boundary)
     audio/
@@ -185,11 +186,17 @@ descript/
 
     # Concern: Build (lint-enforced boundary)
     build/
-      build-composition.ts   # draft → composition pipeline (about 2,100 lines, deliberately not split)
+      draft-model.ts         # the draft → its lines and pieces
+      build-composition.ts   # locateSegments: the order of the matcher's passes
+      speaker-route.ts, active-windows.ts, route-words.ts  # what a speaker's lines are searched in
+      place-lines.ts         # each line through the cascade, in draft order
+      rescue-fragment.ts, gap-bridge.ts, closest-take.ts, joined-line.ts, overlap.ts  # the passes after it
+      line-outcome.ts        # what became of each line; the report and counts read off it
       match-cascade.ts       # the match tiers, in order (see match-pipeline.md)
       match-quote.ts         # text → text word matching, no network
       llm-match.ts           # the optional LLM tier (`--llm-match`)
-      build-composition-edits.ts  # the matched plan → Edit[]
+      build-composition-edits.ts  # the outcomes → Edit[]
+      raw-clips.ts, merge-clips.ts, place-edges.ts  # a line's clips, the joins, where cuts land
 
     # Concern: Transport (lint-enforced boundary)
     transport/
@@ -220,7 +227,7 @@ Thin re-export files at `lib/*.ts` (e.g., `lib/audio-energy.ts` → `export * fr
 
 ## Tau surgery and marker preservation
 
-When edits split, shrink, or remove taus, markers (headings, card boundaries) anchored to those taus can get orphaned. `applyEdits()` handles this automatically using the mechanism in `doc-helpers.ts`, once per batch of edits:
+When edits split, shrink, or remove taus, markers (headings, card boundaries) anchored to those taus can get orphaned. `applyEdits()` handles this automatically using the mechanism in `lib/store/anchors.ts`, once per batch of edits:
 
 1. `saveSourceAnchors` — record each anchor as a place in its source recording
 2. Apply every edit
@@ -233,7 +240,7 @@ Operations don't call these directly — `applyEdits()` does.
 
 1. **Decide the category** — source op, composition creator, or composition editor?
 2. **Write a `*-edits.ts` bridge** at `lib/` root. It takes `ResolvedProject` and returns `Edit[]`.
-3. **Register in `cli/edit-project.ts`** — add to `OPERATIONS` map with `run`, `hasChanges`, `printStats`
+3. **Register in `cli/edit-project.ts`** — add to the `OPERATIONS` map with `run` and `hasChanges`; its name and place in the order go in `PIPELINE_ORDER` (`cli/edit-plan.ts`), what it reports in `cli/edit-report.ts`
 4. **Respect boundaries** — if your operation needs audio download, take `AudioFetcher` not jwt/projectId. If it needs LLM, import from `lib/text/`. Never import transport from a concern directory. The test for whether you got this right: can you test the operation with in-memory data and no network? If not, the boundary is wrong.
 5. **Don't handle markers or cascade** — `applyEdits()` handles marker re-anchoring and composition cascade for track edits. Your operation just returns `Edit[]`.
 

@@ -24,6 +24,7 @@
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence } from "./types.js";
 import type { Edit, SequenceWordStretch, StoredSequenceWord } from "./store/types.js";
 import type { SeqT } from "./clock-types.js";
+import { lateEnds } from "./load-heals.js";
 import { invalidateAlignment, sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf } from "./resolve-formatted-words.js";
 import { buildAlignmentSource, spliceAlignmentSource, storedWordKey, type AlignmentSourceEntry } from "./store/sequence-alignment.js";
@@ -64,8 +65,10 @@ export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA
   // Times to the microsecond: the roll-up's word clock is rounded to it (ROLLUP_VERSION 2), while
   // a stored word can carry the track's own float time (221.62099999999998 for 221.621). A word
   // equal but for that residue is kept as stored, not rewritten.
-  const alike = (i: number, j: number) => !force?.has(storedWordKey(storedW[i])) && storedW[i].formatted === ours[j].formatted && canon(atMicros(storedA[i])) === canon(atMicros(oursA[j]));
-  const sk = new Set(storedW.map(storedWordKey)), ok = new Set(ours.map(storedWordKey));
+  const storedKeys = storedW.map(storedWordKey), oursKeys = ours.map(storedWordKey);
+  const sameAlignment = (a: AlignmentWord, b: AlignmentWord) => JSON.stringify(a) === JSON.stringify(b) || canon(a) === canon(b);
+  const alike = (i: number, j: number) => !force?.has(storedKeys[i]) && storedW[i].formatted === ours[j].formatted && sameAlignment(atMicros(storedA[i]), atMicros(oursA[j]));
+  const sk = new Set(storedKeys), ok = new Set(oursKeys);
   const out: (SequenceWordStretch & { t0: number })[] = [];
   let cur: (SequenceWordStretch & { t0: number }) | undefined;
   let last: string | undefined;
@@ -79,16 +82,16 @@ export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA
   let i = 0, j = 0;
   while (i < storedW.length || j < ours.length) {
     const s = storedW[i], o = ours[j];
-    if (s && !ok.has(storedWordKey(s))) { open(s.startTime).from.push(entry(s, storedA[i])); i++; continue; }
-    if (o && !sk.has(storedWordKey(o))) { open(o.startTime).to.push(entry(o, oursA[j])); j++; continue; }
-    if (!s || !o || storedWordKey(s) !== storedWordKey(o)) throw new Error(`the stored words and ours are not in the same order near ${s ? `"${s.formatted}" at ${s.startTime.toFixed(2)}s` : "the end"}`);
+    if (s && !ok.has(storedKeys[i])) { open(s.startTime).from.push(entry(s, storedA[i])); i++; continue; }
+    if (o && !sk.has(oursKeys[j])) { open(o.startTime).to.push(entry(o, oursA[j])); j++; continue; }
+    if (!s || !o || storedKeys[i] !== oursKeys[j]) throw new Error(`the stored words and ours are not in the same order near ${s ? `"${s.formatted}" at ${s.startTime.toFixed(2)}s` : "the end"}`);
     if (!alike(i, j)) {
       const c = open(s.startTime);
       c.from.push(entry(s, storedA[i]));
       c.to.push(entry(o, oursA[j]));
     } else {
-      close(storedWordKey(s));
-      last = storedWordKey(s);
+      close(storedKeys[i]);
+      last = storedKeys[i];
     }
     i++; j++;
   }
@@ -96,17 +99,6 @@ export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA
   // the trailing of a stretch's last word is the separator to the next kept word: a word reset
   // takes ours for the words it writes, and setSequenceBreaks owns the separators of kept words
   return out.filter((st) => !span || (st.t0 >= span[0] && st.t0 < span[1])).map(({ t0: _t0, ...st }) => st);
-}
-
-/** The alignment as resolveProject leaves it (doc-helpers clampAlignmentEndTimes): no word longer
- *  than 2 s, none ending after the next one starts. */
-function clamped(alignment: readonly AlignmentWord[]): AlignmentWord[] {
-  const out = alignment.map((a) => ({ ...a }));
-  for (let i = 0; i < out.length; i++) {
-    if (out[i].endTime - out[i].startTime > 2) out[i].endTime = out[i].startTime + 2;
-    if (i + 1 < out.length && out[i].endTime > out[i + 1].startTime) out[i].endTime = out[i + 1].startTime;
-  }
-  return out;
 }
 
 /**
@@ -123,16 +115,15 @@ function settledStretches(storedW: readonly FormattedWord[], storedA: readonly A
   for (;;) {
     const stretches = sequenceWordStretches(storedW, storedA, ours, oursA, span, force);
     const next = applyStretches([...storedW], [...storedA], stretches);
-    const after = clamped(next.alignment);
+    const ends = lateEnds(next.alignment);
     const toByKey = new Map(stretches.flatMap((st) => st.to.map((e) => [storedWordKey({ bare: e.align.word, startTime: e.align.startTime, endTime: e.align.endTime }), e] as const)));
     let grew = false;
-    after.forEach((a, i) => {
-      if (a.endTime === next.alignment[i].endTime) return;
+    for (const [i, endTime] of ends) {
       const key = storedWordKey(next.words[i]);
       const mine = toByKey.get(key);
-      if (mine && JSON.stringify(next.alignment[i]) !== storedJson.get(key)) mine.align = { ...mine.align, endTime: a.endTime };
+      if (mine && JSON.stringify(next.alignment[i]) !== storedJson.get(key)) mine.align = { ...mine.align, endTime };
       else if (!force.has(key)) { force.add(key); grew = true; }
-    });
+    }
     if (!grew) return stretches;
   }
 }

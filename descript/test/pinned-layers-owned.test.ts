@@ -3,7 +3,6 @@
  * takes the layers nothing else plays, and a doubled clip id is found in a layer too.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fileURLToPath } from "node:url";
 
 const store = vi.hoisted(() => ({ load: vi.fn(), gate: vi.fn(), preexisting: vi.fn(), save: vi.fn(), discard: vi.fn() }));
 const returnGate = vi.hoisted(() => vi.fn());
@@ -16,13 +15,15 @@ vi.mock("../cli/shared.js", async (orig) => ({
 vi.stubGlobal("fetch", async () => { throw new Error("no network in this test"); });
 
 import { remintDuplicateTauIds } from "../cli/fix-dup-tau-ids.js";
-import { appWouldReject, documentScenes } from "../lib/app-validate.js";
+import { appWouldReject } from "../lib/app-validate.js";
+import { ALL_SCENES, documentScenes } from "../lib/doc-scenes.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { saveFindings } from "../lib/store/project-store.js";
 import type { DescriptDocument, PinComponent, ResolvedProject } from "../lib/types.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
 import { tierEdit } from "./ui-edit-slice.js";
+import { ourCommands } from "./our-files.js";
 
 const compNamed = (doc: DescriptDocument, name: string) => doc.compositions.find((c) => c.name === name)!;
 const pinsOf = (doc: DescriptDocument, name: string) => (compNamed(doc, name).timeline.pins?.components ?? []) as PinComponent[];
@@ -84,9 +85,9 @@ describe.each([["cloned", false], ["shared", true]])("copyComposition (%s docume
 
   it("the layer order names the copy's pins", () => {
     const p = pinned();
-    (compNamed(p.doc, COMP) as { layerOrder?: string[] }).layerOrder = ["script", pinsOf(p.doc, COMP)[0].id];
+    (compNamed(p.doc, COMP).timeline as { layerOrder?: string[] }).layerOrder = ["script", pinsOf(p.doc, COMP)[0].id];
     const { doc } = copy(p, share);
-    expect((compNamed(doc, "copy") as { layerOrder?: string[] }).layerOrder).toEqual(["script", pinsOf(doc, "copy")[0].id]);
+    expect((compNamed(doc, "copy").timeline as { layerOrder?: string[] }).layerOrder).toEqual(["script", pinsOf(doc, "copy")[0].id]);
     expect(appWouldReject(doc)).toEqual([]);
   });
 });
@@ -127,7 +128,7 @@ describe("a clip id used twice, once in a pinned layer", () => {
     const { doc } = pinned();
     const edited = structuredClone(doc);
     edited.pinScenes![1].timeline.superTau.taus[0].id = compNamed(edited, COMP).timeline.superTau.taus[0].id;
-    expect(saveFindings(doc, edited)).toContainEqual(expect.stringMatching(/app would reject: .*same id/));
+    expect(saveFindings(doc, edited)).toContainEqual(expect.stringMatching(/^tau-id-unique: .*pinned layer "inner layer"/));
   });
 
   it("fix-dup-tau-ids gives the layer's clip an id of its own, and its anchors follow", () => {
@@ -141,7 +142,7 @@ describe("a clip id used twice, once in a pinned layer", () => {
     expect(compNamed(doc, COMP).timeline.superTau.taus[0].id).toBe(first);
     expect((outer.timeline.pins!.components[0] as PinComponent).tauAnchor.tauId).toBe(outer.timeline.superTau.taus[0].id);
     expect(appWouldReject(doc)).toEqual([]);
-    const ids = documentScenes(doc).flatMap(({ scene }) => scene.timeline.superTau.taus.map((t) => t.id));
+    const ids = documentScenes(doc, ALL_SCENES).flatMap(({ scene }) => scene.timeline.superTau.taus.map((t) => t.id));
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -166,7 +167,6 @@ describe("delete-composition", () => {
   beforeEach(() => {
     printed = [];
     exits = [];
-    vi.resetModules();
     for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation((...a) => void printed.push(a.join(" ")));
     vi.spyOn(process, "exit").mockImplementation(((code: unknown) => {
       exits.push(code);
@@ -183,10 +183,10 @@ describe("delete-composition", () => {
     vi.restoreAllMocks();
   });
 
+  const file = ourCommands("cli/delete-composition.ts");
   async function run(...args: string[]) {
-    const p = fileURLToPath(new URL("../cli/delete-composition.ts", import.meta.url));
-    process.argv = ["node", p, id, ...args];
-    await import(p);
+    process.argv = ["node", file.path("delete-composition"), id, ...args];
+    await file.load("delete-composition");
     await vi.waitFor(() => expect(exits.length > 0 || /dry run:|Deleted "/.test(out())).toBe(true), { timeout: 30_000 });
   }
 

@@ -42,7 +42,7 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { replayCommits, validateDocumentDeep } from "../lib/validate-project-lib.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { validateDrift } from "../lib/validate-drift.js";
+import { newDrift, validateDrift } from "../lib/validate-drift.js";
 import { holdsRecordedText, isActiveAudioTau } from "../lib/coordinate-clock.js";
 import { recordingWords } from "../lib/recording-words.js";
 import { sliceFormattedWords } from "../lib/text/resolve-formatted-words.js";
@@ -192,19 +192,17 @@ async function main(): Promise<void> {
   const outDoc = result.doc;
 
   // ── Gate ──
-  const driftKey = (d: string) => { const m = /Scene "(.*?)" tau (\w+)/.exec(d); return m ? `${m[1]}::${m[2]}` : d; };
-  const baseKeys = new Set(drift0.map(driftKey));
   const driftA = validateDrift(result);
-  const newDrift = driftA.filter((d) => !baseKeys.has(driftKey(d)));
+  const { fresh } = newDrift(drift0, driftA);
   const deep = validateDocumentDeep(outDoc);
   const deliverables = outDoc.compositions.filter((c) => !/^pre-edit-/.test(c.name ?? "")).map((c) => c.name ?? "");
-  const driftOnDeliverable = newDrift.some((d) => deliverables.some((n) => n && d.includes(`"${n}"`)));
+  const driftOnDeliverable = fresh.some((d) => deliverables.some((n) => n && d.includes(`"${n}"`)));
 
   console.log(`\nAfter restore:`);
   for (const p of plan) console.log(`  ${p.scene.padEnd(16)} ${p.id.slice(0, 8)}  now ${alignLen(outDoc, p.id)} words`);
   console.log(`validateDocumentDeep: ${deep.errors.length} errors / ${deep.warnings.length} warnings`);
-  console.log(`validateDrift: ${driftA.length} total, ${newDrift.length} new (${driftOnDeliverable ? "SOME ON A DELIVERABLE COMP" : "none on deliverables"})`);
-  if (newDrift.length) console.log("  " + newDrift.slice(0, 4).join("\n  "));
+  console.log(`validateDrift: ${driftA.length} total, ${fresh.length} new (${driftOnDeliverable ? "SOME ON A DELIVERABLE COMP" : "none on deliverables"})`);
+  if (fresh.length) console.log("  " + fresh.slice(0, 4).join("\n  "));
 
   // blank-tau check per deliverable comp
   for (const c of outDoc.compositions.filter((x: Composition) => deliverables.includes(x.name ?? ""))) {

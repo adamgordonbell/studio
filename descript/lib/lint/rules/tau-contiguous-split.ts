@@ -3,7 +3,7 @@
  *
  * INVARIANT (established at build, then quietly violated by editing): two
  * consecutive taus that play the SAME source FORWARD with no gap are one clip,
- * and should be one tau. `mergeTaus` (lib/build/build-composition-edits.ts)
+ * and should be one tau. `mergeTaus` (lib/build/merge-clips.ts)
  * enforces this when a composition is built — its `gap <= 0.001` branch joins
  * such a pair unconditionally. Nothing re-enforces it afterwards.
  *
@@ -62,7 +62,7 @@ import { asComp, asSeq, type CompT, type SeqT } from "../../clock-types.js";
  *  See the header: this is a lossless-merge threshold, NOT a bridging one. */
 const EPS = 0.001;
 
-/** ANCHOR_TRACK_NAMES in doc-helpers.ts (not exported there) minus `noAudioTrack`, the
+/** ANCHOR_TRACK_NAMES in lib/component-order.ts minus `noAudioTrack`, the
  *  markers: a tau anchored from one of these is pinned and its seam is not merged. A
  *  marker is free to end up mid-clip — see the header. */
 const PINNING_TRACKS = ["cards", "pins", "cues", "LEGACY_voiceoverMetadataTrack"] as const;
@@ -94,7 +94,7 @@ function mergeBlocker(a: Tau, b: Tau, anchored: Set<string>): string | null {
   // removed, which would move a card off its boundary. `b` is always the non-head side.
   if (anchored.has(b.id)) return "pinned by a card boundary / layer";
   // NOT a blocker: `suppressAutoMerge`. It reads like "leave this seam alone", but our
-  // own builder stamps it on EVERY spec it emits (build-composition-edits.ts) and
+  // own builder stamps it on EVERY spec it emits (build/raw-clips.ts) and
   // `mergeTaus` merges straight through it. It means "don't let DESCRIPT recombine
   // these behind our back", not "this split is editorially meaningful" — treating it
   // as a blocker blanket-suppressed every finding on a real episode.

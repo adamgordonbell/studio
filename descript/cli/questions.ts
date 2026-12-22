@@ -51,6 +51,7 @@ import { asTrackName } from "../lib/id-types.js";
 import type { RawSpans } from "../lib/fst/finding-id.js";
 import { parseTime } from "../lib/utils.js";
 import { currentRule, ruleAsked } from "../lib/lint/rule-names.js";
+import { numFlag, orFlagExit } from "./flags.js";
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
@@ -211,8 +212,9 @@ function main(argv: string[]): void {
   const title = flag(args, "--title");
   const ask = flag(args, "--ask");
   const rule = flag(args, "--rule");
-  const first = flag(args, "--first");
+  const firstText = flag(args, "--first");
   noMore();
+  const first = orFlagExit(() => numFlag({ first: firstText }, "first", { min: 1, int: true }));
   let input: Loose[] = [];
   if (rowsFile) {
     const j = JSON.parse(fs.readFileSync(rowsFile === "-" ? 0 : rowsFile, "utf8")) as unknown;
@@ -221,7 +223,7 @@ function main(argv: string[]): void {
     input = input.filter((e) => !e.mark && !e.resolved);
     const asked = rule ? ruleAsked(rule) : undefined;
     if (asked) input = input.filter((e) => typeof e.rule === "string" && currentRule(e.rule) === asked.rule && (!asked.category || e.category === asked.category));
-    if (first) input = input.slice(0, Number(first));
+    if (first) input = input.slice(0, first);
   }
   input.push(...at.map(parseAt));
   const defaults = { choices, multi: single ? false : undefined };

@@ -1,13 +1,10 @@
 /**
  * track-ref-comp-tau-refresh.test.ts — comp taus that reference a RAW TRACK ref.
  *
- * A composition tau normally references the combined sequence ref, and both
- * rollup sites (writeSequenceAlignment step 4, cascadeTrackEdit step 3) refresh
- * its text. A clip hand-spliced from a raw track in the Descript UI references
- * the TRACK's media ref instead — before this fix, neither site refreshed it, so
- * a transcript correction (setTrackWords + rebuildSequenceAlignment) left its
- * cached text stale and validateDrift refused the save (hit live: ep122
- * draft2-edited spliced tau, "spiral" vs corrected "Skinner").
+ * A composition tau normally references the combined sequence ref. A clip hand-spliced from a raw
+ * track in the Descript UI references the TRACK's media ref instead: a transcript correction must
+ * reach its text too (hit live: ep122 draft2-edited spliced tau, "spiral" vs corrected
+ * "Skinner"), and a cut on the track must not, since the clip plays the recording.
  */
 import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
@@ -102,12 +99,10 @@ describe("transcript correction reaches track-ref comp taus (lift path)", () => 
     expect(validateDrift(result)).toEqual([]);
   });
 
-  it("follows the timeline-filtered contract where the span overlaps a track cut", () => {
-    // The spliced tau [2,4) overlaps a track-timeline cut at 3. The system-wide
-    // contract for track-ref taus (sequenceWordsById / validateDrift / dump) is
-    // the track's TIMELINE-FILTERED words, so "guy" — cut from the timeline,
-    // though still in the raw media — drops out of the refreshed text, and the
-    // drift gate stays clean by construction.
+  it("keeps the words the clip plays where the track no longer plays them", () => {
+    // The spliced tau [2,4) overlaps a track-timeline cut at 3. The clip plays the recording, not
+    // the track, so "guy", cut from the track, is still heard in it, and the app holds its text
+    // to the recording's alignment (lib/app-validate.ts).
     const project = buildProject({ cutTrack: true });
     const newWords: FormattedWord[] = [
       fw("hello", 0, 1), fw("world", 1, 2), fw("skinner", 2, 3, "Skinner"), fw("guy", 3, 4),
@@ -116,30 +111,27 @@ describe("transcript correction reaches track-ref comp taus (lift path)", () => 
       setTrackWordsEdit(project.tracks[0], asTrackWords(newWords)),
       { type: "rebuildSequenceAlignment", sequenceMediaRefId: "seq" } as Edit,
     ]);
-    const text = compTauText(result, "spliced-tau");
-    expect(text).toContain("Skinner");
-    expect(text).not.toContain("guy");
+    expect(compTauText(result, "spliced-tau")).toBe("Skinner guy\n");
     expect(validateDrift(result)).toEqual([]);
   });
 
-  it("preserveCompText still skips the refresh", () => {
+  it("preserveCompText still skips the clips of the sequence", () => {
     const project = buildProject();
     const newWords: FormattedWord[] = [
-      fw("hello", 0, 1), fw("world", 1, 2), fw("skinner", 2, 3, "Skinner"), fw("guy", 3, 4),
+      fw("hello", 0, 1), fw("word", 1, 2), fw("skinner", 2, 3, "Skinner"), fw("guy", 3, 4),
     ];
     const result = applyEdits(project, [
       setTrackWordsEdit(project.tracks[0], asTrackWords(newWords)),
       { type: "rebuildSequenceAlignment", sequenceMediaRefId: "seq", preserveCompText: true } as Edit,
     ]);
-    expect(compTauText(result, "spliced-tau")).toContain("spiral");
+    expect(compTauText(result, "seq-tau")).toContain("world");
+    // the clip of the recording follows the recording, whose words the edit changed
+    expect(compTauText(result, "spliced-tau")).toContain("Skinner");
   });
 });
 
-describe("track-tau edit cascade reaches track-ref comp taus", () => {
-  it("cutting track material refreshes a spliced tau overlapping the cut, drift-clean", () => {
-    // Same contract as above: the timeline cut removes "guy" from the track's
-    // filtered words, so the spliced tau's text must follow to keep the drift
-    // gate clean.
+describe("a track clip cut short under a track-ref comp tau", () => {
+  it("leaves the spliced tau's words, which it still plays", () => {
     const project = buildProject();
     const trackTau = project.tracks.find((t) => t.mediaRef.id === "src")!.scene.timeline.superTau.taus[0];
     // Cut the track down to [0,3): "spiral" stays active, "guy" is removed.
@@ -147,9 +139,9 @@ describe("track-tau edit cascade reaches track-ref comp taus", () => {
       { type: "replaceTau", tauId: trackTau.id, newTaus: [
         { text: "hello world spiral ", mediaRefId: "src", offset: 0, duration: 3 },
       ] } as Edit,
+      { type: "rebuildSequenceAlignment", sequenceMediaRefId: "seq" } as Edit,
     ]);
-    expect(compTauText(result, "spliced-tau")).toContain("spiral");
-    expect(compTauText(result, "spliced-tau")).not.toContain("guy");
+    expect(compTauText(result, "spliced-tau")).toBe("spiral guy\n");
     expect(validateDrift(result)).toEqual([]);
   });
 });

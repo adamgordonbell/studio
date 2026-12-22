@@ -61,13 +61,13 @@ describe("lint cache", () => {
   });
 
   it("the code stamp moves when any source file under the folders is edited", () => {
-    touch(path.join(dir, "lib", "a.ts"), "1", 100);
-    touch(path.join(dir, "lib", "deep", "b.ts"), "1", 100);
-    touch(path.join(dir, "lib", "notes.md"), "1", 100);
-    const base = codeStamp([path.join(dir, "lib")]);
-    touch(path.join(dir, "lib", "notes.md"), "2", 50);
-    expect(codeStamp([path.join(dir, "lib")])).toBe(base);
-    touch(path.join(dir, "lib", "deep", "b.ts"), "22", 50);
-    expect(codeStamp([path.join(dir, "lib")])).not.toBe(base);
+    touch(path.join(dir, "src", "a.ts"), "1", 100);
+    touch(path.join(dir, "src", "deep", "b.ts"), "1", 100);
+    touch(path.join(dir, "src", "notes.md"), "1", 100);
+    const base = codeStamp([path.join(dir, "src")]);
+    touch(path.join(dir, "src", "notes.md"), "2", 50);
+    expect(codeStamp([path.join(dir, "src")])).toBe(base);
+    touch(path.join(dir, "src", "deep", "b.ts"), "22", 50);
+    expect(codeStamp([path.join(dir, "src")])).not.toBe(base);
   });
 });

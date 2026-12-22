@@ -17,7 +17,8 @@ import crypto from "node:crypto";
 import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
 import { lintForSave } from "../lib/lint/index.js";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift.js";
-import { findOrderViolations, indexTauTimes } from "../lib/component-order.js";
+import { refLookup } from "../lib/app-clips.js";
+import { clipIndex, findOrderViolations } from "../lib/component-order.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
 import { planPatchWord, applyPatchWordPlan, describePatchWord, DEFAULT_FADE, type PatchWordSpec } from "../lib/patch-word-edits.js";
@@ -375,7 +376,7 @@ describe("patch-word — the save gate", () => {
     const c = findComp(res.project, "Cut").composition;
     const pins = c.timeline.pins!.components as PinComponent[];
     expect(pins.map((p) => p.tauAnchor.tauId)).toEqual([res.muted.id, "tau-3"]); // new pin (comp 3.0) before the old one (comp 4.0)
-    expect(findOrderViolations(pins, indexTauTimes(c.timeline.superTau.taus))).toEqual([]);
+    expect(findOrderViolations(pins, clipIndex(c, refLookup(res.project.doc)))).toEqual([]);
     expect(lintForSave(res.project.doc, project.doc)).toEqual([]);
   });
 

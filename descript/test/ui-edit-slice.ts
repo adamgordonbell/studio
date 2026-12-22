@@ -20,7 +20,8 @@ import { renderFormattedWords, type FormattedWord } from "../lib/text/formatted-
 import type { RawWord } from "../lib/text-layer.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { loadDoc } from "./fst-commit-fuzz-util.js";
-import { rolledUp, shared, storedBreaks, uiEdit } from "./exact-fixtures.js";
+import { rolledUp, storedBreaks, uiEdit } from "./exact-fixtures.js";
+import { kept, project } from "./shared-docs.js";
 import { fullRebuild, scenario } from "./stored-breaks-fixture.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 
@@ -77,15 +78,16 @@ export function sliceOf(input: DescriptDocument): DescriptDocument {
   return doc;
 }
 
-const WHOLE = !!process.env.RUN_EXACT;
+/** Do the sliced files run on whole episodes (the exact tier)? */
+export const WHOLE = !!process.env.RUN_EXACT;
 
 /** The ui-edit document: a slice by default, the whole episode under RUN_EXACT. A new copy each
  *  time, as `loadDoc`. */
 export const tierDoc = (): DescriptDocument => (WHOLE ? loadDoc() : sliceOf(loadDoc()));
 
-/** `tierDoc` resolved, once per file (read-only, like everything from exact-fixtures.ts). */
-export const tierEdit = (): ResolvedProject => (WHOLE ? uiEdit() : shared("slice", () => resolveProject(tierDoc()), (p) => [p.doc]));
+/** `tierDoc` resolved, once per worker (read-only, like everything from exact-fixtures.ts). */
+export const tierEdit = (): ResolvedProject => (WHOLE ? uiEdit() : kept("slice", () => resolveProject(tierDoc()), project));
 /** … as the roll-up reads it (exact-fixtures' `rolledUp`). */
-export const tierRolledUp = (): ResolvedProject => (WHOLE ? rolledUp() : shared("slice:rolled-up", () => fullRebuild(tierEdit()), (p) => [p.doc]));
+export const tierRolledUp = (): ResolvedProject => (WHOLE ? rolledUp() : kept("slice:rolled-up", () => fullRebuild(tierEdit()), project));
 /** … with a stored text that lacks a track's break (exact-fixtures' `storedBreaks`). */
-export const tierStoredBreaks = (): ReturnType<typeof scenario> => (WHOLE ? storedBreaks() : shared("slice:stored-breaks", () => scenario(tierEdit()), (s) => [s.p0.doc]));
+export const tierStoredBreaks = (): ReturnType<typeof scenario> => (WHOLE ? storedBreaks() : kept("slice:stored-breaks", () => scenario(tierEdit()), (s) => project(s.p0)));

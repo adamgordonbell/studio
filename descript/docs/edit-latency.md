@@ -52,12 +52,11 @@ re-derive.
    roll-up — on a not-yet-rolled-up doc (e.g. the test fixture) that changes ~99% of words
    doc-wide, so a patch reusing the persisted alignment can't be oracle-equal.
 
-   Actual fix (byte-identical to the full rebuild — that's the whole win): the source
-   alignment/energy arrays are **never mutated by an FST edit**, so the share path reads
-   them off the plain base doc (`project.doc`) instead of the draft — for the entry
-   `resolveProject` (`formattedWordsFrom`) and inside `rebuildSequenceFromTracks`
-   (alignment/energies by ref id; the small spliced tau arrays snapshotted with immer
-   `current()`; the reconcile base from plain too). Plus the redundant terminal re-resolve
+   Actual fix (byte-identical to the full rebuild — that's the whole win): the share path
+   reads the alignment/energy/tau arrays as plain values instead of through the draft's
+   proxies (`plainOf`, `lib/plain.ts`: a part no edit touched comes back as the base's own
+   object, O(1)) — in `resolveProject` and inside `rebuildSequenceFromTracks` (the reconcile
+   base from plain too). Plus the redundant terminal re-resolve
    is skipped. Values are identical, only the read location moves — so `alignmentSource`,
    combined alignment, and comp/transcript text all match the clone-path rebuild
    (test/fst-fast-rebuild-oracle.test.ts + the 120-edit fst-commit-equivalence gate).

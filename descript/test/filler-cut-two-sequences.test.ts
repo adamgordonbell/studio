@@ -17,7 +17,7 @@ import { asRef } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import type { ResolvedProject, Tau } from "../lib/types.js";
 import { buildFillerCutEdit, buildCompCutBatchEdits } from "../lib/fst/edits.js";
-import { fillerCutTarget, type SeamSeg } from "../client/seam.js";
+import { fillerCutTarget, type SeamSeg } from "../lib/fst/cut-seam.js";
 
 const clip = (id: string, ref: string, offset: number, duration: number): Tau =>
   ({ id, audioSegment: { mediaRefId: ref, offset, duration } }) as unknown as Tau;

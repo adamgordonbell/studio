@@ -9,7 +9,7 @@
  * one place.
  */
 import { describe, it, expect } from "vitest";
-import { loadDoc } from "./fst-commit-fuzz-util.js";
+import { shared, uiEdit } from "./exact-fixtures.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { computeResetBreakEdits, sequenceBreakChanges } from "../lib/sequence-breaks.js";
@@ -27,9 +27,10 @@ const seqWords = (p: ResolvedProject) => p.sequences[0].formattedWords.map((w) =
 const compTexts = (p: ResolvedProject) => p.compositions.map((c) => text(c.formattedWords));
 const lint = (p: ResolvedProject) => seqBreaksNotOursRule.check({ project: p } as never);
 
-function measure() {
+const measure = () => shared("measured", makeMeasure, (m) => [m.p0.doc, m.p1.doc]);
+function makeMeasure() {
   // through one empty apply first: any apply adds the composition's card boundary, undo or not
-  const p0 = applyEdits(resolveProject(loadDoc()), []);
+  const p0 = applyEdits(uiEdit(), []);
   const docBefore = JSON.stringify(p0.doc);
   const { edits, stats } = computeResetBreakEdits(p0);
   const rows = manualEntriesForEdits(p0, edits, { op: "reset-sequence-breaks" });

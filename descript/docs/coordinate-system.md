@@ -224,7 +224,7 @@ This is also why a redact can't be patched word by word: silencing a track remov
 
 This is **not** dedup and **not** overlap. The composition is a **1-D timeline**: its taus are laid end-to-end, and **exactly one piece of audio plays at any instant**. Two taus can never sound at the same composition-time moment — the data model has no layering dimension for audio (this is structural, not a UI restriction).
 
-What *can* happen: two **consecutive** taus cite **overlapping ranges of the same sequence** (e.g. tau1 = combined `[10s,15s]`, tau2 = combined `[14s,20s]`). Played back-to-back, the `[14s,15s]` audio is heard **twice, in sequence** — *duplicated playback / replay*, never simultaneity. Only our draft→sequence matcher creates this; `reconcileOverlaps` (build Step B, `lib/build/build-composition.ts`) drops/trims/flags it. A hand-edited Descript project never has it.
+What *can* happen: two **consecutive** taus cite **overlapping ranges of the same sequence** (e.g. tau1 = combined `[10s,15s]`, tau2 = combined `[14s,20s]`). Played back-to-back, the `[14s,15s]` audio is heard **twice, in sequence** — *duplicated playback / replay*, never simultaneity. Only our draft→sequence matcher creates this; `reconcileOverlaps` (build Step B, `lib/build/overlap.ts`) drops/trims/flags it. A hand-edited Descript project never has it.
 
 ### Why the distinction matters
 
@@ -247,15 +247,9 @@ When a `replaceTau` edit splits a tau into pieces, `applyEdits()` calls `carveTe
 
 The words are pre-paired with timing, so slicing by time automatically produces correct text with formatting intact.
 
-### Cascade
+### Track edits and the rebuild
 
-When a `replaceTau` edit targets a track tau, `applyEdits()` cascades (`cascadeTrackEdit`) — updating every composition tau that references the affected sequence. It only ever takes words out. An edit that can add words, or change which speaker wins an overlap, queues a full `rebuildSequenceAlignment` instead, and then the cascade is skipped.
-
-**Primary path (set-intersection):** Take the composition's pre-computed `formattedWords`, slice to the tau's range, filter to words whose time-ranges appear in the resolved alignment's active set. Render the survivors. Formatting is preserved for surviving words. No text walking, no cursor risk.
-
-**Fallback path (text-walk):** Walk the tau's text tokens, matching each against alignment words in order. Drop unmatched tokens. This path activates when `compositionFormattedWords` is empty or missing -- e.g., if a future operation adds new words at the sequence level that the composition never had text for. This loses composition-level formatting because it walks raw alignment. Currently no operations trigger this path.
-
-After the cascade updates tau text, `resolveProject()` recomputes `formattedWords` at all three levels.
+A `replaceTau` on a track clip changes what the sequence says, so the batch must have a `rebuildSequenceAlignment` after it for every sequence that contains the track (`rebuildsForTracks`, `lib/track-sequences.ts`). Without one, `applyEdits()` refuses the batch. The rebuild writes the sequence's words, its transcript and the text of every composition and layer that plays it, from the words the tracks now play.
 
 ### Trim silence (word snapping)
 
@@ -337,7 +331,7 @@ Walk composition taus to find which tau contains T. Compute the offset within th
 The word's `startTime` in `comp.formattedWords` is in sequence time. To get track time, find the sequence track tau containing that time and reverse the remap: `sourceTime = O + (seqTime - P) * speed`.
 
 **"If I delete words 5-10 from a track, what happens to the composition?"**
-The track edit creates a spacer replacing those words. The cascade (`cascadeTrackEdit`) runs over every composition tau referencing that sequence. The preferred path filters composition words to the surviving active set. The composition tau's text shrinks. `resolveProject` recomputes all `formattedWords`.
+The track edit creates a spacer replacing those words, and the rebuild after it takes them out of the sequence and out of the text of every clip that plays it. `resolveProject` recomputes all `formattedWords`.
 
 **"Which speaker is talking at time T in the composition?"**
 Slice `comp.formattedWords` to time T. The word's `speaker.speakerId` resolves to a voice name via `voiceMap`.
@@ -346,7 +340,7 @@ Slice `comp.formattedWords` to time T. The word's `speaker.speakerId` resolves t
 
 ### Resolved: drift after `remove-continuers` (continuer/silence boundary cuts)
 
-Previously: `sliceFormattedWords` and `resolvedAlignmentForTrack` used strict containment, while Descript's `lJ` slice (`d3` at `chunk-5007/80399.js:333`) uses 50% occupancy. Edits that split tracks at silence boundaries cut through words; strict containment dropped the cut word from text on both sides while `lJ` kept it via occupancy → drift squiggles. Compounded by `cascadeTrackEdit` only refreshing comp text from *resolved* alignment while the combined sequence's raw alignment array still held silenced continuer words.
+Previously: `sliceFormattedWords` and `resolvedAlignmentForTrack` used strict containment, while Descript's `lJ` slice (`d3` at `chunk-5007/80399.js:333`) uses 50% occupancy. Edits that split tracks at silence boundaries cut through words; strict containment dropped the cut word from text on both sides while `lJ` kept it via occupancy → drift squiggles. Compounded by the text refresh of the time only writing comp text from *resolved* alignment while the combined sequence's raw alignment array still held silenced continuer words.
 
 Fixed in commits `9e4318f` (slice rule → 50% occupancy across all consumers and `validateDocumentDeep`) and `ba8b855` (`remove-continuers` now appends a `rebuildSequenceAlignment` edit to keep combined alignment, alignmentSource, and combined transcript text consistent with active per-track words). The `tau-text-drift` lint rule (`6acd5e5`) catches regressions without a Descript UI round-trip.
 

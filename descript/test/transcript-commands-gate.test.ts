@@ -1,20 +1,29 @@
 /**
  * The commands that write transcript words, each run whole through the real store and its save
  * gate, with only the transport and the login replaced: `replace-sequence-transcript`,
- * `carry-transcript`, `insert-words`, `repair-timings`. They used to save with `force` always on,
- * and the only check they made themselves (validateDrift) looks at tracks and compositions. The
- * edit here is one that check passes and the app rejects: the words change under a pinned layer,
- * whose text stays as it was.
+ * `carry-transcript`, `insert-words`, `repair-timings`. The drift here is a pinned layer's: the
+ * words change under it and its text stays as it was, which the app rejects the document for. The
+ * store keeps a layer's text true, so its refresh is made to miss layers here, as a bug in it would.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const transport = vi.hoisted(() => ({ load: vi.fn(), commit: vi.fn() }));
 vi.mock("../lib/transport/fetch.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/fetch.js")>()), createBackup: transport.load }));
 vi.mock("../lib/transport/projects.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/projects.js")>()), editProjectInPlace: transport.commit }));
+/** What the save gate finds beside what is really there. */
+const gate = vi.hoisted(() => ({ finds: [] as string[] }));
+vi.mock("../lib/lint/index.js", async (orig) => {
+  const real = await orig<typeof import("../lib/lint/index.js")>();
+  return { ...real, lintForSave: (...a: Parameters<typeof real.lintForSave>) => [...real.lintForSave(...a), ...gate.finds] };
+});
+vi.mock("../lib/store/clip-text.js", async (orig) => {
+  const real = await orig<typeof import("../lib/store/clip-text.js")>();
+  const refreshClips: typeof real.refreshClips = (doc, ...rest) => real.refreshClips({ ...doc, pinScenes: [] }, ...rest);
+  return { ...real, refreshClips };
+});
 vi.mock("../cli/shared.js", async (orig) => ({
   ...(await orig<typeof import("../cli/shared.js")>()),
   resolveProjectId: async () => ({ jwt: "", projectId: "p" }),
@@ -24,10 +33,13 @@ vi.stubGlobal("fetch", async () => { throw new Error("no network in this test");
 
 import { appWouldReject } from "../lib/app-validate.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
+import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
+import { shared } from "./shared-docs.js";
 import { tierRolledUp } from "./ui-edit-slice.js";
+import { ourCommands } from "./our-files.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "transcript-gate-"));
 const argv = process.argv;
@@ -38,7 +50,7 @@ const out = () => printed.join("\n");
 beforeEach(() => {
   printed = [];
   exits = [];
-  vi.resetModules();
+  gate.finds = [];
   for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation((...a) => void printed.push(a.join(" ")));
   vi.spyOn(process, "exit").mockImplementation(((code: unknown) => {
     exits.push(code);
@@ -98,7 +110,7 @@ const COMMANDS: Record<string, { apply: string[]; dry: string[]; scene: (layer: 
     scene: (layer) => {
       const p = tierRolledUp();
       const { track, words } = stretch(p);
-      const source = applyEdits(p, [{ type: "setTrackWords", trackMediaRefId: track.mediaRef.id, newWords: track.formattedWords.map((w) => (w.startTime === words[1].startTime ? { ...w, bare: "zebra", formatted: "zebra" } : w)) }]);
+      const source = applyEdits(p, [setTrackWordsEdit(track, track.formattedWords.map((w) => (w.startTime === words[1].startTime ? { ...w, bare: "zebra", formatted: "zebra" } : w)))]);
       return { doc: layer ? withLayer(p, track.mediaRef.id, words[0].startTime - 0.01, words[3].endTime + 0.01) : p.doc, args: ["p", "--from", file("source.json", JSON.stringify(source.doc))] };
     },
   },
@@ -123,7 +135,7 @@ const COMMANDS: Record<string, { apply: string[]; dry: string[]; scene: (layer: 
         return k < 0 ? w : { ...w, startTime: at + k * 0.0125, endTime: at + (k + 1) * 0.0125 } as Word;
       });
       const p = applyEdits(p0, [
-        { type: "setTrackWords", trackMediaRefId: track.mediaRef.id, newWords: packed },
+        setTrackWordsEdit(track, packed),
         { type: "rebuildSequenceAlignment", sequenceMediaRefId: p0.sequences[0].mediaRef.id },
       ]);
       return { doc: layer ? withLayer(p, track.mediaRef.id, at - 0.01, at + 0.06) : p.doc, args: ["p"] };
@@ -132,50 +144,68 @@ const COMMANDS: Record<string, { apply: string[]; dry: string[]; scene: (layer: 
 };
 
 const NAMES = Object.keys(COMMANDS);
+const scene = (name: string, layer: boolean): Scene => shared(`${name}:${layer}`, () => COMMANDS[name].scene(layer), (s) => [s.doc]);
 
+const FILES = ourCommands("cli/replace-sequence-transcript.ts", "cli/carry-transcript.ts", "cli/insert-words.ts", "cli/repair-timings.ts");
 async function run(name: string, doc: DescriptDocument, args: string[]) {
   transport.load.mockResolvedValue({ doc: structuredClone(doc), project: { id: "p", name: "fixture" }, headRef: "h1", serverIndex: 1 });
-  const p = fileURLToPath(new URL(`../cli/${name}.ts`, import.meta.url));
-  process.argv = ["node", p, ...args];
-  await import(p);
+  process.argv = ["node", FILES.path(name), ...args];
+  await FILES.load(name);
   await vi.waitFor(() => expect(exits.length > 0 || /dry run: nothing saved|Committed to|Saved to/.test(out())).toBe(true), { timeout: 60_000 });
 }
 
 describe.each(NAMES)("%s", (name) => {
   const c = COMMANDS[name];
 
-  it("refuses a save the app would reject: exit 1, the reason named, nothing committed", async () => {
-    const { doc, args } = c.scene(true);
-    await run(name, doc, [...args, ...c.apply]);
-    expect(out()).toMatch(/app would reject: Document has corrupt text\/audio alignment data: pin/);
-    expect(out()).toContain("Not saved: the save gate failed");
+  it("new drift is refused, --force or not: exit 1, the clip named, nothing committed", async () => {
+    const { doc, args } = scene(name, true);
+    await run(name, doc, [...args, ...c.apply, "--force"]);
+    expect(out()).toMatch(/✗ Scene "[^"]+" tau \w+: text\/alignment drift/);
+    expect(out()).toContain("Not saved: 1 new text/alignment drift issue(s)");
     expect(exits[0]).toBe(1);
     expect(transport.commit).not.toHaveBeenCalled();
   }, 90_000);
 
-  it("a dry run says the same, with exit 1", async () => {
-    const { doc, args } = c.scene(true);
+  it("a dry run asks the save gate: exit 1 on what it finds, nothing committed", async () => {
+    gate.finds = ["a rule: two clips have one id"];
+    const { doc, args } = scene(name, false);
     await run(name, doc, [...args, ...c.dry]);
-    expect(out()).toMatch(/app would reject: [\s\S]*the save would be refused/);
+    expect(out()).toMatch(/two clips have one id[\s\S]*the save would be refused/);
     expect(exits[0]).toBe(1);
+    expect(transport.commit).not.toHaveBeenCalled();
   }, 90_000);
 
-  it("--force saves it, and lists what it went past", async () => {
-    const { doc, args } = c.scene(true);
+  it("--force saves past what the gate finds, and lists it", async () => {
+    gate.finds = ["a rule: two clips have one id"];
+    const { doc, args } = scene(name, false);
     await run(name, doc, [...args, ...c.apply, "--force"]);
-    expect(out()).toMatch(/Validation warnings \(--force\): 1 errors skipped\n\s+app would reject: /);
-    expect(transport.commit).toHaveBeenCalledOnce();
-  }, 90_000);
-
-  it("a problem the project already had does not stop it", async () => {
-    const { doc: clean, args } = c.scene(false);
-    const doc = structuredClone(clean);
-    // two effects with one id, and a speaker that is not there
-    const effect = { id: "twin", type: "com.superpowered.limiter", keyframes: [], isDisabled: false };
-    doc.sequenceScenes![0].effects = [effect, structuredClone(effect)] as never;
-    doc.compositions[0].timeline.superTau.taus[0].defaultSpeaker = { speakerId: "nobody" };
-    await run(name, doc, [...args, ...c.apply]);
-    expect(out()).toContain("clean: no new structural errors");
+    expect(out()).toMatch(/Validation warnings \(--force\): 1 errors skipped\n\s+a rule: two clips have one id/);
     expect(transport.commit).toHaveBeenCalledOnce();
   }, 90_000);
 });
+
+// the ending the four share (finishWordsEdit), through one of them
+it("a problem the project already had does not stop a save", async () => {
+  const c = COMMANDS["insert-words"];
+  const { doc: clean, args } = scene("insert-words", false);
+  const doc = structuredClone(clean);
+  // two effects with one id, and a speaker that is not there
+  const effect = { id: "twin", type: "com.superpowered.limiter", keyframes: [], isDisabled: false };
+  doc.sequenceScenes![0].effects = [effect, structuredClone(effect)] as never;
+  doc.compositions[0].timeline.superTau.taus[0].defaultSpeaker = { speakerId: "nobody" };
+  await run("insert-words", doc, [...args, ...c.apply]);
+  expect(out()).toContain("clean: no new structural errors");
+  expect(transport.commit).toHaveBeenCalledOnce();
+}, 90_000);
+
+it("insert-words with one word it cannot place says what is wrong, and does not list the others as placed", async () => {
+  const { doc, args } = scene("insert-words", false);
+  const plan = JSON.parse(fs.readFileSync(args[1], "utf8")) as Record<string, { word: string; start: number; end: number }[]>;
+  const [track, [word]] = Object.entries(plan)[0];
+  await run("insert-words", doc, ["p", file("half.json", JSON.stringify({ [track]: [word, { ...word, word: "?!" }] })), "--apply"]);
+  expect(out()).toContain('"?!" at');
+  expect(out()).toContain("Nothing placed");
+  expect(out()).not.toContain('+ "hello"');
+  expect(exits[0]).toBe(1);
+  expect(transport.commit).not.toHaveBeenCalled();
+}, 90_000);

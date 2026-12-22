@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const addResolved = vi.hoisted(() => vi.fn());
 vi.mock("../lib/fst/resolved.js", async (orig) => ({ ...(await orig<typeof import("../lib/fst/resolved.js")>()), addResolved }));
 
-import { finishLiveEdit, type LiveEdit } from "../cli/live-edit.js";
+import { driftVerdict, finishLiveEdit, liveEditVerdict, type LiveEdit } from "../cli/live-edit.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject } from "../lib/types.js";
 
@@ -114,5 +114,42 @@ describe("--apply", () => {
     store.save.mockRejectedValue(new Error("stale base"));
     await expect(end({ apply: true, history: [{ what: "a", rows: () => [row] }] })).rejects.toThrow("stale base");
     expect(addResolved).not.toHaveBeenCalled();
+  });
+});
+
+describe("liveEditVerdict", () => {
+  const two = ["two clips have one id", "text drift"];
+  // [what, the edit, the gate's findings, refused, its last line]
+  it.each<[string, Parameters<typeof liveEditVerdict>[0], string[] | null, boolean, RegExp | undefined]>([
+    ["dry run, clean", { apply: false }, [], false, /nothing saved; pass --apply to save/],
+    ["dry run, clean, its own way to save", { apply: false, toSave: "run without --dry-run to save" }, [], false, /; run without --dry-run to save\)/],
+    ["dry run, findings", { apply: false }, two, true, /the save would be refused/],
+    ["dry run, findings, --force passes the gate", { apply: false, forcePastGate: true }, two, false, /pass --apply to save/],
+    ["dry run, --force passes the gate, not a refusal", { apply: false, forcePastGate: true, refusals: ["no"] }, two, true, /the save would be refused/],
+    ["apply, clean", { apply: true }, [], false, undefined],
+    ["apply, findings", { apply: true }, two, true, /^\nNot saved: the save gate failed\.$/],
+    ["apply, --force not given though the command has one", { apply: true, forcePastGate: false }, two, true, /the save gate failed/],
+    ["apply, a refusal beside findings", { apply: true, refusals: ["a", "b"], refusedNote: "The upload stays." }, two, true, /Not saved: the save gate failed; a; b\. The upload stays\.$/],
+    ["apply, forced, the gate not asked", { apply: true, forcePastGate: true }, null, false, undefined],
+    ["apply, forced, a refusal", { apply: true, forcePastGate: true, refusals: ["ids left dangling"] }, null, true, /^\nNot saved: ids left dangling\.$/],
+  ])("%s", (_, e, findings, refused, ending) => {
+    const v = liveEditVerdict(e, findings, 0);
+    expect([v.refused, v.exit]).toEqual([refused, refused ? 1 : 0]);
+    if (ending) expect(v.ending).toMatch(ending);
+    else expect(v.ending).toBeUndefined();
+    expect(v.lines.some((l) => l.includes("clean:"))).toBe(findings?.length === 0);
+    for (const said of [...(findings ?? []), ...(e.refusals ?? [])]) expect(v.lines.join("\n")).toContain(said);
+  });
+});
+
+describe("driftVerdict", () => {
+  it("new drift is a refusal, listed up to six", () => {
+    const fresh = Array.from({ length: 8 }, (_, i) => `clip ${i}`);
+    const v = driftVerdict({ fresh, carried: [] });
+    expect(v.refusals).toEqual(["8 new text/alignment drift issue(s) after the roll-up (--force does not save past these)"]);
+    expect(v.lines).toHaveLength(6);
+  });
+  it("old drift is said, and refuses nothing", () => {
+    expect(driftVerdict({ fresh: [], carried: ["clip 1"] })).toEqual({ lines: [expect.stringContaining("in the project already"), expect.stringContaining("No new")], refusals: [] });
   });
 });

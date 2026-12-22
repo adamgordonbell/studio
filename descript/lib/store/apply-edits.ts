@@ -4,19 +4,19 @@
  * Phase 1: replaceTau and addComposition edit types.
  */
 
-// crypto: ids come from doc-helpers' uuid() (secure-context-safe — crypto.randomUUID is
-// absent on plain-HTTP hosts like http://tools.example/audio-editor/), so this module bundles browser-clean with
-// no node:* import (the FST client imports it through the edit builders). See A0.
+// No node:* import: the FST client bundles this module through the edit builders. See A0.
 import { asRef, plus } from "../clock-types.js";
-import { produce, setAutoFreeze, current, isDraft } from "immer";
-import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, FormattedWord, DescriptDocument, PinScene, PinComponent, SceneBase, TrackComponent, AlignmentWord, Effect } from "../types.js";
+import { produce, setAutoFreeze } from "immer";
+import { plainOf } from "../plain.js";
+import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord, Effect, TextAttribute } from "../types.js";
 import { isMarkerComponent } from "../types.js";
 import { rawStandIns, trackWordsToRaw, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
 import { compClipWords } from "../comp-words.js";
 import { applySetSequenceBreaks } from "../sequence-breaks.js";
 import { applySetSequenceWords } from "../sequence-words.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
-import { makeTau, makeTrack, uuid, saveSourceAnchors, reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, resolveProject, invalidateAlignment, type SavedSourceAnchor } from "../doc-helpers.js";
+import { makeTau, makeTrack, resolveProject, invalidateAlignment, sequenceLabel } from "../doc-helpers.js";
+import { reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, saveNewAnchors, saveSourceAnchors, type AnchorBatch } from "./anchors.js";
 import { inheritOpenedAs } from "../project-local-id.js";
 import { sequenceCiters } from "../sequence-twins.js";
 
@@ -26,13 +26,12 @@ import { sequenceCiters } from "../sequence-twins.js";
 let LAZY_WORDS = false;
 /** Set for the duration of an `applyEdits` call on a project resolved with a sequence scope
  *  (lib/sequence-twins.ts): every resolve in it, the handlers' and the result, keeps that scope,
- *  so a cascade or a lookup by raw ref never reaches a twin of the chosen sequence. */
+ *  so a lookup by raw ref never reaches a twin of the chosen sequence. */
 let SCOPE: SequenceScope | undefined;
-function resolve(doc: DescriptDocument, opts?: { formattedWordsFrom?: DescriptDocument }): ResolvedProject {
+function resolve(doc: DescriptDocument): ResolvedProject {
   if (LAZY_WORDS) workCounters.lightResolves++;
   else workCounters.fullResolves++;
-  const o = LAZY_WORDS ? { ...opts, lazyWords: true } : opts;
-  return resolveProject(doc, SCOPE ? { ...o, scope: SCOPE } : o);
+  return resolveProject(doc, { lazyWords: LAZY_WORDS, scope: SCOPE });
 }
 
 /** Whole-project work done by applyEdits since the last `resetWorkCounters()` — what a batch
@@ -43,25 +42,33 @@ export function resetWorkCounters(): void {
   workCounters.applyCalls = workCounters.fullResolves = workCounters.lightResolves = workCounters.transcriptRebuilds = 0;
 }
 
-import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
-import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment } from "../refresh-composition.js";
+import { refLookup } from "../app-clips.js";
+import { clipIndex, findOrderViolations, type OrderedTrack } from "../component-order.js";
+import { resolvedAlignmentForTrack } from "../active-words.js";
 import { wordsInSpan, wordSliceIndex } from "../word-slice.js";
 import { keptByPieces } from "../clip-piece.js";
+import { attributesOfPiece } from "../text-attributes.js";
 import { holdsRecordedText, isActiveAudioTau } from "../coordinate-clock.js";
 import { copyName } from "../copy-composition-edits.js";
 import { requireComposition } from "../pick-comp.js";
-import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, trackClipWords } from "../resolve-formatted-words.js";
+import { trackClipWords } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
-import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
-import { documentScenes } from "../app-validate.js";
+import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
+import { ALL_SCENES, documentScenes } from "../doc-scenes.js";
+import { DocIds, deterministicId, uniqueId } from "../doc-ids.js";
 import { eachEffect } from "../effects.js";
+import { layersOnlyOn, pinnedSceneIds } from "../pinned-scenes.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
+import { clipsCiting, mediaWords, refreshClips } from "./clip-text.js";
 import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
 import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec, StoredAround, StoredTrailing } from "./types.js";
 
 // immer's produced docs don't need freezing — we re-resolve + diff them, never re-mutate
 // the produced object, and freezing the 878 KB doc would cost what we're trying to save.
 setAutoFreeze(false);
+
+const ADDS_COMPONENTS: ReadonlySet<Edit["type"]> = new Set<Edit["type"]>(["addComposition", "copyComposition", "setMarkers", "addAudioPin", "addMusicLayer"]);
+const MOVES_CLIPS: ReadonlySet<Edit["type"]> = new Set<Edit["type"]>(["replaceTau", "moveTaus"]);
 
 /** Run the edit list against an already-owned resolved project (mutating its doc).
  *
@@ -70,12 +77,8 @@ setAutoFreeze(false);
  *  both paths (share: from the finalized produce output; clone: line ~128). So the
  *  terminal edit skips its own re-resolve (`isLast`), returning the project whose
  *  `.doc` is already mutated. On a full-episode redact the trailing rebuild's
- *  re-resolve is a whole-sequence pass over an immer draft (~0.4s) that nothing reads.
- *
- *  `plainDoc` — the un-drafted base (share path only). The rebuild reads its ~28k-word
- *  source alignment/energies off this plain twin instead of the immer draft (identical
- *  values, no proxy trap). Omitted on the clone path (the doc is already plain). */
-function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: DescriptDocument, rebuildLater = false, givenBases?: Map<string, PartialRebuildBase | undefined>, anchors?: AnchorBatch | "later"): ResolvedProject {
+ *  re-resolve is a whole-sequence pass that nothing reads. */
+function applyEditList(resolved: ResolvedProject, edits: Edit[], rebuildLater = false, givenBases?: Map<string, PartialRebuildBase | undefined>, anchors?: AnchorBatch | "later"): ResolvedProject {
   // Marker/card re-anchoring is a BATCH operation: save every anchor's source
   // position once, before any tau surgery, and re-place them once after the
   // whole list settles. Doing it per-replaceTau (the old behaviour) re-saved
@@ -99,23 +102,25 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
   for (const e of edits) {
     if (e.type !== "rebuildSequenceAlignment" || e.full || rebuildBases.has(e.sequenceMediaRefId)) continue;
     const seq = resolved.sequences.find((s) => s.mediaRef.id === e.sequenceMediaRefId);
-    rebuildBases.set(e.sequenceMediaRefId, seq ? partialRebuildBase(seq, plainDoc) : undefined);
+    rebuildBases.set(e.sequenceMediaRefId, seq ? partialRebuildBase(seq) : undefined);
   }
 
+  const ids = new DocIds(resolved.doc);
+  let components: "saved" | "added" = "saved";
   for (let ei = 0; ei < edits.length; ei++) {
     const edit = edits[ei];
     const isLast = ei === edits.length - 1;
+    // A component that this batch put on a clip is kept through the edits after it, like the rest.
+    if (anchors !== "later" && components === "added" && MOVES_CLIPS.has(edit.type)) {
+      savedAnchors.push(...saveNewAnchors(resolved, savedAnchors));
+      components = "saved";
+    }
+    if (ADDS_COMPONENTS.has(edit.type)) components = "added";
     switch (edit.type) {
       case "replaceTau": {
-        // Lookahead: a FULL rebuildSequenceAlignment later in this batch re-derives
-        // everything a track-tau cascade would (combined alignment + comp text), so
-        // the cascade — the expensive part of a track replaceTau — is pure waste for
-        // the redact/restore pairs and the redact-bleeds batch. Collect the sequences
-        // with a pending full rebuild; applyReplaceTau skips its cascade when every
-        // sequence containing the edited track is covered. preserveCompText rebuilds
-        // do NOT count (they leave comp text alone; the cascade wouldn't be redundant).
-        // rebuildLater: the CALLER owes a full rebuild of every sequence after its own batch
-        // of applyEdits calls (the spread batch), so every sequence counts as pending.
+        // A track clip's edit is half an edit: the rebuild after it writes the sequence's words and
+        // every text that comes from them. One with preserveCompText leaves texts alone, so it does
+        // not count. rebuildLater: the caller rebuilds every sequence after its own batch.
         const pendingRebuilds = new Set<string>(rebuildLater ? resolved.sequences.map((sq) => sq.mediaRef.id) : []);
         for (let j = ei + 1; j < edits.length; j++) {
           const later = edits[j];
@@ -123,26 +128,26 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
             pendingRebuilds.add(later.sequenceMediaRefId);
           }
         }
-        resolved = applyReplaceTau(resolved, edit, pendingRebuilds);
+        resolved = applyReplaceTau(resolved, edit, ids, pendingRebuilds);
         break;
       }
       case "addComposition":
-        resolved = applyAddComposition(resolved, edit);
+        resolved = applyAddComposition(resolved, edit, ids);
         break;
       case "remintDuplicateEffectIds":
-        resolved = applyRemintDuplicateEffectIds(resolved, edit);
+        resolved = applyRemintDuplicateEffectIds(resolved, edit, ids);
         break;
       case "remintDuplicateCardLayerIds":
-        resolved = applyRemintDuplicateCardLayerIds(resolved, edit);
+        resolved = applyRemintDuplicateCardLayerIds(resolved, edit, ids);
         break;
       case "setVideoCardSource":
-        resolved = applySetVideoCardSource(resolved, edit);
+        resolved = applySetVideoCardSource(resolved, edit, ids);
         break;
       case "sortCompositionComponents":
         resolved = applySortCompositionComponents(resolved, edit);
         break;
       case "setMarkers":
-        resolved = applySetMarkers(resolved, edit);
+        resolved = applySetMarkers(resolved, edit, ids);
         break;
       case "setMarkerTexts":
         resolved = applySetMarkerTexts(resolved, edit);
@@ -160,13 +165,13 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
         resolved = applySetSequenceWords(resolved, edit, resolve);
         break;
       case "copyComposition":
-        resolved = applyCopyComposition(resolved, edit);
+        resolved = applyCopyComposition(resolved, edit, ids);
         break;
       case "deleteComposition":
-        resolved = applyDeleteComposition(resolved, edit);
+        resolved = applyDeleteComposition(resolved, edit, ids);
         break;
       case "rebuildSequenceAlignment":
-        resolved = applyRebuildSequenceAlignment(resolved, edit, isLast, plainDoc, edit.full ? undefined : rebuildBases.get(edit.sequenceMediaRefId));
+        resolved = applyRebuildSequenceAlignment(resolved, edit, isLast, edit.full ? undefined : rebuildBases.get(edit.sequenceMediaRefId));
         break;
       case "setTrackWords":
         resolved = applySetTrackWords(resolved, edit);
@@ -184,25 +189,25 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
         resolved = applyAdjustSequenceDuration(resolved, edit);
         break;
       case "addAudioPin":
-        resolved = applyAddAudioPin(resolved, edit);
+        resolved = applyAddAudioPin(resolved, edit, ids);
         break;
       case "addMusicLayer":
-        resolved = applyAddMusicLayer(resolved, edit);
+        resolved = applyAddMusicLayer(resolved, edit, ids);
         break;
       case "addMediaRef":
-        resolved = applyAddMediaRef(resolved, edit);
+        resolved = applyAddMediaRef(resolved, edit, ids);
         break;
       case "addSequence":
-        resolved = applyAddSequence(resolved, edit);
+        resolved = applyAddSequence(resolved, edit, ids);
         break;
       case "deleteSequence":
-        resolved = applyDeleteSequence(resolved, edit);
+        resolved = applyDeleteSequence(resolved, edit, ids);
         break;
       case "moveTaus":
         resolved = applyMoveTaus(resolved, edit);
         break;
       case "insertTaus":
-        resolved = applyInsertTaus(resolved, edit);
+        resolved = applyInsertTaus(resolved, edit, ids);
         break;
       case "setMarkerAnchors":
         resolved = applySetMarkerAnchors(resolved, edit);
@@ -210,7 +215,7 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
     }
   }
 
-  // Re-place all anchors once, against the final taus (post-cascade/rebuild),
+  // Re-place all anchors once, against the final taus (after any rebuild),
   // in source coordinates so they map through any removed intervals.
   if (savedAnchors.length > 0) {
     reanchorSourceAnchors(resolved, savedAnchors);
@@ -222,27 +227,6 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
   }
 
   return resolved;
-}
-
-/**
- * An anchor batch — the composition-side twin of `rebuildLater`. A caller that applies one
- * logical batch of clip edits as several applyEdits calls (each planned on the previous one's
- * output, like the sliver pass) would otherwise save and re-place every marker/card anchor per
- * call: a walk pairing every clip's words, most of each call's cost on a long episode, and a
- * per-slice re-place the single-call form of the same batch never does.
- *
- *   const anchors = beginAnchorBatch(project);              // save once, before slice one
- *   cur = applyEdits(cur, slice, { anchorsLater: true });   // per slice: tau surgery only
- *   cur = applyEdits(cur, last, { anchorBatch: anchors });  // re-place once (`last` may be [])
- *
- * Between those calls anchors are left where they were — some on clips a slice removed — so
- * the intermediate documents are for planning, not for saving. Slices must not add, remove or
- * reorder anchor components (markers, cards: setMarkers, sortCompositionComponents, …); the
- * close finds each saved component again by position and throws if it moved.
- */
-export interface AnchorBatch { readonly saved: readonly SavedSourceAnchor[] }
-export function beginAnchorBatch(project: ResolvedProject): AnchorBatch {
-  return { saved: saveSourceAnchors(project) };
 }
 
 type ApplyOpts = {
@@ -309,11 +293,9 @@ function applyEditsInner(
       // Mutate through the draft; handlers re-resolve against it as needed. No return
       // value (immer records the draft mutations and finalizes a shared result).
       //
-      // The entry resolve pairs formattedWords off the PLAIN base (`project.doc`): the
-      // draft is byte-identical to it here (no splice has run yet), so the ~28k/54k-word
-      // pairing skips the immer proxy trap on every alignment read (~0.4s → ~0.1s) while
-      // returning an identical resolved project. Safe ONLY because it precedes mutation.
-      applyEditList(resolve(draft as DescriptDocument, { formattedWordsFrom: project.doc }), edits, project.doc, opts.rebuildLater, opts.rebuildBases, anchors);
+      // Words are read off the draft's plain values (lib/plain.ts), edits so far included: over
+      // the draft itself every read of the ~28k/54k-word alignments is a proxy trap.
+      applyEditList(resolve(draft as DescriptDocument), edits, opts.rebuildLater, opts.rebuildBases, anchors);
       ensureCompositionStartCards(draft as DescriptDocument); // Descript card invariant
     });
     return resolve(editedDoc);
@@ -321,7 +303,7 @@ function applyEditsInner(
 
   const doc = structuredClone(project.doc);
   // Re-resolve after clone so pointers are into the clone
-  const resolved = applyEditList(resolve(doc), edits, undefined, opts?.rebuildLater, opts?.rebuildBases, anchors);
+  const resolved = applyEditList(resolve(doc), edits, opts?.rebuildLater, opts?.rebuildBases, anchors);
   ensureCompositionStartCards(resolved.doc); // Descript card invariant
   // Final re-resolve ensures a clean return value regardless of which
   // handlers skipped their own resolveProject call.
@@ -340,7 +322,7 @@ export function buildSpecText(project: ResolvedProject, spec: TauSpec): string {
   // Derive text from formatted words when not provided by the caller.
   // sliceFormattedWords + renderFormattedWords produces properly formatted text
   // that matches the underlying alignment (no drift).
-  const words = spec.mediaRefId ? findFormattedWordsForMediaRef(project, spec.mediaRefId) : [];
+  const words = spec.mediaRefId ? mediaWords(project, spec.mediaRefId) : [];
   let text: string;
   if (spec.text) {
     text = spec.text;
@@ -368,10 +350,40 @@ export function buildSpecText(project: ResolvedProject, spec: TauSpec): string {
   return text;
 }
 
+/**
+ * The highlights each piece keeps, as the app's own steps leave them: a trim moves the clip's
+ * edges in one step, and each split cuts one end off what is left (lib/text-attributes.ts).
+ * `textOf` is the clip's text over another span.
+ */
+function attributesOfPieces(clip: Tau, specs: TauSpec[], texts: string[], trim: boolean | undefined, textOf: (span: TauSpec) => string): TextAttribute[][] {
+  const a = clip.audioSegment;
+  const isPiece = (s: TauSpec) => !!a?.mediaRefId && s.mediaRefId === a.mediaRefId && s.offset !== undefined && s.duration !== undefined;
+  const pieces = specs.filter(isPiece);
+  if (!a || !clip.text?.attributes?.length || pieces.length === 0) return specs.map(() => []);
+  const near = (x: number, y: number) => Math.abs(x - y) < 1e-6;
+  const span = (from: number, to: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: from, duration: to - from });
+  let whole: Tau["text"] = clip.text;
+  let end = a.offset + a.duration;
+  if (trim) {
+    const from = Math.min(...pieces.map((s) => s.offset!)), to = Math.max(...pieces.map((s) => s.offset! + s.duration!));
+    const string = textOf(span(from, to));
+    whole = { string, attributes: attributesOfPiece(whole, string, near(to, end) ? "end" : "start") };
+    end = to;
+  }
+  return specs.map((spec, i) => {
+    if (!isPiece(spec)) return [];
+    const rest = near(spec.offset! + spec.duration!, end) ? texts[i] : textOf(span(spec.offset!, Math.max(end, spec.offset! + spec.duration!)));
+    const left = { string: rest, attributes: attributesOfPiece(whole, rest, "end") };
+    return attributesOfPiece(left, spec.text ?? texts[i], "start");
+  });
+}
+
 function applyReplaceTau(
   project: ResolvedProject,
   edit: Extract<Edit, { type: "replaceTau" }>,
-  pendingRebuilds?: Set<string>,
+  ids: DocIds,
+  /** the sequences a later edit of the batch rebuilds, texts included */
+  rebuilt: ReadonlySet<string>,
 ): ResolvedProject {
   const { doc } = project;
 
@@ -383,6 +395,12 @@ function applyReplaceTau(
 
   const { taus, index, location } = found;
   const originalTau = taus[index];
+  if (location.type === "sequenceScene") {
+    const stale = project.sequences.filter((s) => s.tracks.some((t) => t.mediaRef.id === location.mediaRefId) && !rebuilt.has(s.mediaRef.id));
+    if (stale.length > 0) {
+      throw new Error(`replaceTau: ${edit.tauId} is a track clip, and the batch has no rebuildSequenceAlignment after it for ${stale.map((s) => `"${sequenceLabel(s) || s.mediaRef.id}"`).join(", ")}: the words of the sequence and its compositions would no longer match (lib/track-sequences.ts makes the rebuilds)`);
+    }
+  }
 
   // Look up pre-computed formattedWords for validation and text carving
   const from = carveSourceForTau(project, found, originalTau);
@@ -391,13 +409,9 @@ function applyReplaceTau(
   // Carve original text across new specs when text is omitted
   const carvedTexts = carveText(from, originalTau, edit.newTaus, rawAlignmentFor(project, originalTau));
 
-  // All ids already present in the doc — the collision set for piece-id minting
-  // below. Rebuilt per replaceTau (the splice changes it); cheap relative to the
-  // text carve above.
-  const existingIds = collectTauIds(project);
-
   // What each piece keeps of the clip, where its spec does not say (lib/clip-piece.ts)
   const kept = keptByPieces(originalTau, edit.newTaus, edit.trim);
+  const attributes = attributesOfPieces(originalTau, edit.newTaus, carvedTexts, edit.trim, (span) => carveText(from, originalTau, [span], rawAlignmentFor(project, originalTau))[0]);
 
   // Build new taus from specs
   const newTaus: Tau[] = edit.newTaus.map((spec, i) => {
@@ -420,6 +434,7 @@ function applyReplaceTau(
       effects: spec.effects ?? kept[i].effects,
     });
 
+    tau.text.attributes = attributes[i];
     if (spec.isBlocked) tau.isBlocked = true;
     const keep = {
       channels: spec.channels ?? kept[i].channels,
@@ -434,9 +449,8 @@ function applyReplaceTau(
     if (spec.clip) {
       // the clip as it was: every field but id, text and span (an undo's re-join), in the order
       // it had them (id and text first, as every clip has them)
-      const { attributes, audioSegment, ...rest } = structuredClone(spec.clip);
-      const text = tau.text;
-      if (attributes) text.attributes = attributes;
+      const { attributes = [], audioSegment, ...rest } = structuredClone(spec.clip);
+      const text = { ...tau.text, attributes };
       const seg = audioSegment ? { ...audioSegment, offset: tau.audioSegment!.offset, duration: spec.duration } : tau.audioSegment;
       const ordered: Record<string, unknown> = { id: tau.id, text };
       for (const k of Object.keys(spec.clip)) {
@@ -454,22 +468,8 @@ function applyReplaceTau(
     // edit (the client's optimistic apply vs the server's authoritative apply) mints identical
     // ids and the two docs hash-equal (the tripwire confirm, R4).
     //
-    // The seed alone is NOT collision-proof: piece 0 keeps the original id, so splitting the
-    // same clip region a second time would re-mint the same "|piece i" ids while the first
-    // split's pieces still exist (a real "final cut" corruption, 2026-07-17 — duplicate
-    // ids then made a later replaceTau land on the wrong copy and shift a lane by 232s).
-    // Deterministically re-salt until the id is unique in the doc: both independent applies
-    // walk the same pre-edit doc, so they still mint identical ids.
-    if (i === 0) {
-      tau.id = originalTau.id;
-    } else {
-      let id = deterministicId(originalTau.id + "|piece" + i);
-      for (let salt = 1; existingIds.has(id); salt++) {
-        id = deterministicId(originalTau.id + "|piece" + i + "|salt" + salt);
-      }
-      tau.id = id;
-      existingIds.add(id); // pieces of this same splice must not collide with each other
-    }
+    // Salted where a piece of an earlier split still has the id (lib/doc-ids.ts).
+    tau.id = i === 0 ? originalTau.id : ids.mint(originalTau.id + "|piece" + i);
 
     return tau;
   });
@@ -481,49 +481,23 @@ function applyReplaceTau(
   // here per-splice re-saved from shrinking timelines and ratcheted late anchors
   // onto the last tau on silence passes.
   taus.splice(index, 1, ...newTaus);
+  if (newTaus.length === 0) ids.release(originalTau.id);
 
-  // Track cascade: if tau was on a sequenceScene, refresh compositions.
-  // Skipped when every sequence containing this track has a FULL
-  // rebuildSequenceAlignment pending later in the batch — that rebuild
-  // re-derives the combined alignment and every comp tau's text from the
-  // spliced track timeline, so cascading here would do the same work twice
-  // (~2s per redact on a full episode). The rebuild reads the track taus
-  // through the same array object this splice just mutated, so it sees the
-  // new timeline without a re-resolve.
-  let cascaded = false;
-  if (location.type === "sequenceScene") {
-    const covered =
-      pendingRebuilds &&
-      project.sequences
-        .filter((s) => s.tracks.some((t) => t.mediaRef.id === location.mediaRefId))
-        .every((s) => pendingRebuilds.has(s.mediaRef.id));
-    if (!covered) {
-      cascadeTrackEdit(project, location.mediaRefId);
-      cascaded = true;
-    }
-  }
-
+  // The edit reads the clip list through the same array this spliced: no re-resolve.
   invalidateAlignment(doc);
-  // Track-tau cascade changes alignment/compositions — must re-resolve.
-  // Composition-tau edits (and cascade-skipped track edits, whose pending
-  // rebuild reads the mutated tau array directly) only splice taus visible
-  // through existing pointers — skip re-resolve.
-  if (cascaded) {
-    return resolve(doc);
-  }
   return project;
 }
 
 /**
  * No two effects may share an id (lib/effects.ts). The pieces of a clip come with the clip's
- * effects, ids and all: the first to have an id keeps it, and an effect whose id an earlier piece
+ * effects, ids and all (a clip inserted beside another may bring that one's): the first to have an id keeps it, and an effect whose id an earlier piece
  * or any other clip of the document has gets a new one, seeded so that every apply of the same
  * edit mints the same.
  */
-function giveRepeatedEffectsNewIds(doc: DescriptDocument, original: Tau, newTaus: Tau[]): void {
+function giveRepeatedEffectsNewIds(doc: DescriptDocument, original: Tau | undefined, newTaus: Tau[]): void {
   if (!newTaus.some((t) => t.audioSegment?.effects?.length)) return;
   const own = new Set<unknown>();
-  eachEffect(original, "", (e) => own.add(e));
+  if (original) eachEffect(original, "", (e) => own.add(e));
   const taken = new Set<string>();
   const { compositions, transcripts, sequenceScenes, pinScenes } = doc;
   eachEffect({ compositions, transcripts, sequenceScenes, pinScenes }, "", (e) => {
@@ -536,12 +510,8 @@ function giveRepeatedEffectsNewIds(doc: DescriptDocument, original: Tau, newTaus
     // JSON, as the fades are: a shared apply hands out proxies, which structuredClone refuses
     a.effects = (JSON.parse(JSON.stringify(a.effects)) as Effect[]).map((e) => {
       if (e.id && taken.has(e.id)) {
-        const seed = `${tau.id}|effect|${e.id}`;
-        let id = deterministicId(seed);
-        for (let salt = 1; taken.has(id); salt++) id = deterministicId(`${seed}|salt${salt}`);
-        e.id = id;
-      }
-      if (e.id) taken.add(e.id);
+        e.id = uniqueId(`${tau.id}|effect|${e.id}`, taken);
+      } else if (e.id) taken.add(e.id);
       return e;
     });
   }
@@ -588,6 +558,7 @@ function applyMoveTaus(
 function applyInsertTaus(
   project: ResolvedProject,
   edit: { type: "insertTaus"; afterTauId: string; newTaus: TauSpec[] },
+  ids: DocIds,
 ): ResolvedProject {
   const found = findTau(project, edit.afterTauId);
   if (!found) throw new Error(`insertTaus: tau ${edit.afterTauId} not found`);
@@ -595,17 +566,14 @@ function applyInsertTaus(
   const { taus, index } = found;
   const anchor = taus[index];
   const carved = carveText(carveSourceForTau(project, found, anchor), anchor, edit.newTaus, rawAlignmentFor(project, anchor));
-  const existingIds = collectTauIds(project);
   const inserted = edit.newTaus.map((spec, i) => {
     if (spec.offset === undefined || spec.duration === undefined) throw new Error("insertTaus: offset and duration are required");
     if (spec.mediaRefId && spec.mediaRefId !== anchor.audioSegment?.mediaRefId) throw new Error("insertTaus: a new clip must play from the anchor's media");
     const tau = makeTau({ text: spec.text ?? carved[i], mediaRefId: spec.mediaRefId, offset: spec.offset, duration: spec.duration, speed: spec.speed, gain: spec.gain, suppressAutoMerge: spec.suppressAutoMerge, effects: spec.effects });
-    let id = deterministicId(anchor.id + "|insert" + i);
-    for (let salt = 1; existingIds.has(id); salt++) id = deterministicId(anchor.id + "|insert" + i + "|salt" + salt);
-    existingIds.add(id);
-    tau.id = id;
+    tau.id = ids.mint(anchor.id + "|insert" + i);
     return tau;
   });
+  giveRepeatedEffectsNewIds(project.doc, undefined, inserted);
   taus.splice(index + 1, 0, ...inserted);
   invalidateAlignment(project.doc);
   return resolve(project.doc);
@@ -627,7 +595,7 @@ function applySetMarkerAnchors(
     if (!live.has(a.tauId)) throw new Error(`setMarkerAnchors: tau ${a.tauId} not in composition "${comp.name}"`);
     m.tauAnchor = { tauId: a.tauId, location: a.location };
   }
-  restoreComponentOrder(comp.timeline);
+  restoreComponentOrder(comp, refLookup(project.doc));
   return project;
 }
 
@@ -636,6 +604,7 @@ function applySetMarkerAnchors(
 function applyAddComposition(
   project: ResolvedProject,
   edit: { type: "addComposition"; name: string; specs: TauSpec[]; registerInFolder?: boolean; addCardBoundary?: boolean; markers?: MarkerSpec[]; cardBoundaries?: CardBoundarySpec[]; videoMetadata?: { width: number; height: number; framerateNumerator: number; framerateDenominator: number }; sequenceSceneId?: string },
+  ids: DocIds,
 ): ResolvedProject {
   const { doc } = project;
 
@@ -649,7 +618,7 @@ function applyAddComposition(
     if (spec.duration === undefined || spec.offset === undefined) {
       const text = spec.text ?? "\n";
       const tau: Tau = {
-        id: uuid(),
+        id: ids.fresh(),
         text: { string: text, attributes: [] },
         ignoreAlignment: false,
         isBlocked: spec.isBlocked ?? false,
@@ -690,7 +659,7 @@ function applyAddComposition(
       const idx = Math.min(cb.tauIndex, taus.length - 1);
       if (idx >= 0 && !cardTauIds.has(taus[idx].id)) {
         cardTauIds.add(taus[idx].id);
-        cardComponents.push(makeCardBoundaryComponent(taus[idx].id, cardTiebreaker));
+        cardComponents.push(makeCardBoundaryComponent(taus[idx].id, cardTiebreaker, ids.fresh));
         cardTiebreaker += 0.001;
       }
     }
@@ -698,7 +667,7 @@ function applyAddComposition(
 
   // Ensure card at start (Descript requires >= 1 per composition)
   if (edit.addCardBoundary && taus.length > 0 && !cardTauIds.has(taus[0].id)) {
-    cardComponents.unshift(makeCardBoundaryComponent(taus[0].id, 0.001));
+    cardComponents.unshift(makeCardBoundaryComponent(taus[0].id, 0.001, ids.fresh));
   }
 
   // Build marker components with strictly increasing sortTiebreaker.
@@ -712,7 +681,7 @@ function applyAddComposition(
       if (idx >= 0) {
         markerComponents.push({
           type: "markerComponent",
-          id: uuid(),
+          id: ids.fresh(),
           offsetFromBaseTime: 0,
           offsetFromAnchor: 0,
           tauAnchor: { tauId: taus[idx].id, location: 0 },
@@ -730,7 +699,7 @@ function applyAddComposition(
   const videoMetadata = edit.videoMetadata;
 
   const composition: Composition = {
-    id: uuid(),
+    id: ids.fresh(),
     name: edit.name,
     gain: 1,
     pan: 0,
@@ -743,9 +712,9 @@ function applyAddComposition(
     isVideo: !!videoMetadata,
     ...(videoMetadata ? { videoMetadata } : {}),
     timeline: {
-      id: uuid(),
+      id: ids.fresh(),
       superTau: {
-        id: uuid(),
+        id: ids.fresh(),
         type: "superTau",
         taus,
         effects: [],
@@ -765,7 +734,7 @@ function applyAddComposition(
   if (videoMetadata) {
     const scene = (edit.sequenceSceneId ? (doc.sequenceScenes ?? []).find((s) => s.id === edit.sequenceSceneId) : undefined) ?? defaultVideoScene(doc);
     const sceneId = edit.sequenceSceneId ?? scene?.id;
-    if (sceneId) fillVideoCardLayers(composition, sceneId, { source: scene?.videoMetadata });
+    if (sceneId) fillVideoCardLayers(composition, sceneId, { source: scene?.videoMetadata, mintId: ids.fresh });
   }
 
   doc.compositions = doc.compositions || [];
@@ -814,80 +783,10 @@ function applySetTranscriptTauText(
 
 // ─── copyComposition ─────────────────────────────────────────────────────────
 
-const ANCHOR_TRACKS = ["noAudioTrack", "cards", "pins", "cues", "LEGACY_voiceoverMetadataTrack"] as const;
-
-/** The pin scenes a scene plays, by its `pins` track, and the ones those play in turn. */
-function pinnedSceneIds(doc: DescriptDocument, scene: SceneBase): Set<string> {
-  const ids = new Set<string>();
-  const queue: SceneBase[] = [scene];
-  for (let s = queue.pop(); s; s = queue.pop()) {
-    for (const c of s.timeline.pins?.components ?? []) {
-      const id = (c as PinComponent).sceneId as string | undefined;
-      if (!id || ids.has(id)) continue;
-      ids.add(id);
-      const pinned = (doc.pinScenes ?? []).find((p) => p.id === id);
-      if (pinned) queue.push(pinned);
-    }
-  }
-  return ids;
-}
-
-/** Give a cloned scene ids of its own: the scene, its timeline, clips, components, card layers,
- *  effects and preset animations. `newIds` gets old → new for whatever can be named elsewhere.
- *
- *  Card layers and effects hang off places no track walk reaches (lib/effects.ts and
- *  lib/card-layers.ts list them). Descript refuses a document with two card layers of one id at
- *  load, and older builds refused every edit over two effects of one id: "Multiple effect objects
- *  with the same id", behind a generic "There was an error changing the text" toast. Each was
- *  missed here once and locked a real project (2026-08-03, 2026-09-26; docs/descript-errors.md). */
-function remintSceneIds(scene: SceneBase, newIds: Map<string, string>): void {
-  const remint = (o: { id?: string }) => {
-    const id = uuid();
-    if (o.id) newIds.set(o.id, id);
-    o.id = id;
-  };
-  remint(scene);
-  remint(scene.timeline);
-  remint(scene.timeline.superTau);
-  for (const tau of scene.timeline.superTau.taus) remint(tau);
-  for (const trackName of ANCHOR_TRACKS) {
-    const track = scene.timeline[trackName];
-    if (!track) continue;
-    track.id = uuid();
-    for (const component of track.components) remint(component as { id?: string });
-  }
-  eachCardLayer(scene, "copy", (layer) => { if (layer.id) remint(layer); });
-  eachEffect(scene, "copy", (effect) => { if (effect.id) effect.id = uuid(); });
-  eachPresetAnimation(scene, (animation) => { if (animation.id) animation.id = uuid(); });
-}
-
-function eachPresetAnimation(node: unknown, visit: (animation: { id?: string }) => void): void {
-  if (!node || typeof node !== "object") return;
-  for (const [k, v] of Object.entries(node)) {
-    if (k === "presetAnimations" && Array.isArray(v)) v.forEach(visit);
-    else eachPresetAnimation(v, visit);
-  }
-}
-
-/** Point every reference in `node` at the copy of what it named, where that was copied too: an
- *  anchor's clip, a pin's scene, the card a layer ends at, the layer order, a card's
- *  `sourceSceneId` (the composition itself: left on the source, every card of the copy shows no
- *  video). A reference to anything not copied (a recording, a track, a speaker) stays. */
-function followNewIds(node: unknown, newIds: ReadonlyMap<string, string>, isRef = false): void {
-  if (!node || typeof node !== "object") return;
-  const o = node as Record<string, unknown>;
-  for (const [k, v] of Object.entries(o)) {
-    const ref = Array.isArray(node) ? isRef : k === "layerOrder" || /Ids?$/.test(k);
-    if (typeof v === "string") {
-      const to = ref ? newIds.get(v) : undefined;
-      if (to) o[k] = to;
-    } else followNewIds(v, newIds, ref);
-  }
-}
-
 function applyCopyComposition(
   project: ResolvedProject,
   edit: { type: "copyComposition"; sourceCompositionName: string; newName?: string },
+  ids: DocIds,
 ): ResolvedProject {
   const { doc } = project;
   const compositions = doc.compositions || [];
@@ -897,22 +796,20 @@ function applyCopyComposition(
   const newName = edit.newName || copyName(source);
 
   // Deep clone. On the share path `source` is an immer draft Proxy — structuredClone can't
-  // clone a Proxy, so snapshot it to a plain object via current() first. On the clone path
-  // `source` is already plain (isDraft === false) and this is a no-op.
-  const plain = <T extends object>(v: T): T => structuredClone(isDraft(v) ? (current(v as object) as T) : v);
+  // clone a Proxy, so `plainOf` first. On the clone path
+  // `source` is already plain and this is a no-op.
+  const plain = <T extends object>(v: T): T => structuredClone(plainOf(v));
   const copy: Composition = plain(source);
   copy.name = newName;
 
   // The layers pinned to it come too, each its own scene: a copy that played the original's
   // scenes would change with them, and lose them when the original goes.
-  const newIds = new Map<string, string>();
   const layers: PinScene[] = [];
   for (const id of pinnedSceneIds(doc, source)) {
     const layer = (doc.pinScenes ?? []).find((s) => s.id === id);
     if (layer) layers.push(plain(layer));
   }
-  for (const scene of [copy, ...layers]) remintSceneIds(scene, newIds);
-  for (const scene of [copy, ...layers]) followNewIds(scene, newIds);
+  ids.renewCopy([copy], layers);
   if (layers.length > 0) (doc.pinScenes ??= []).push(...layers);
 
   // Add to document
@@ -931,28 +828,6 @@ function applyCopyComposition(
 
 // ─── deleteComposition ──────────────────────────────────────────────────────
 
-/** The pin scenes that nothing plays once composition `compositionId` is gone. One another
- *  composition plays stays: copies made before 2026-12-22 play their original's layers. */
-export function layersOnlyOn(doc: DescriptDocument, compositionId: string): Set<string> {
-  const target = (doc.compositions ?? []).find((c) => c.id === compositionId);
-  if (!target) return new Set();
-  const gone = pinnedSceneIds(doc, target);
-  if (gone.size === 0) return gone;
-  const keep = (id: string | undefined) => {
-    const pin = id && gone.has(id) ? doc.pinScenes?.find((p) => p.id === id) : undefined;
-    if (!pin) return;
-    for (const played of [pin.id, ...pinnedSceneIds(doc, pin)]) gone.delete(played);
-  };
-  for (const { scene } of documentScenes(doc)) {
-    if (scene.id === compositionId || gone.has(scene.id)) continue;
-    for (const id of pinnedSceneIds(doc, scene)) keep(id);
-    eachCardLayer(scene, "", (layer) => keep(layer.sourceSceneId)); // a card can show a layer's scene
-  }
-  // an id no pin scene has is nothing to remove
-  const there = new Set((doc.pinScenes ?? []).map((p) => p.id));
-  return new Set([...gone].filter((id) => there.has(id)));
-}
-
 function dropFolderEntry(folder: unknown, id: string): void {
   const f = folder as { items?: { id?: string; type?: string }[] } | undefined;
   if (!Array.isArray(f?.items)) return;
@@ -963,6 +838,7 @@ function dropFolderEntry(folder: unknown, id: string): void {
 function applyDeleteComposition(
   project: ResolvedProject,
   edit: { type: "deleteComposition"; compositionId?: string; compositionName?: string },
+  ids: DocIds,
 ): ResolvedProject {
   const { doc } = project;
   if (!doc.compositions || doc.compositions.length === 0) {
@@ -981,10 +857,16 @@ function applyDeleteComposition(
   const gone = layersOnlyOn(doc, target.id);
   doc.compositions = doc.compositions.filter(c => c.id !== target.id);
   if (gone.size > 0) doc.pinScenes = doc.pinScenes!.filter((s) => !gone.has(s.id));
+  // Copies made before 2026-09-26 have card layers that name the composition they were copied from.
+  // Such a layer is its own composition's; the track scene it shows stays as it was.
+  for (const { scene } of documentScenes(doc, ["composition", "pin"])) {
+    eachCardLayer(scene, "", (layer) => { if (layer.sourceSceneId === target.id) layer.sourceSceneId = scene.id; });
+  }
 
   // Drop the folder entry, in whichever folder it is: an entry naming no composition is a
   // reference to nothing, which the app rejects.
   for (const root of [doc.rootFolder, doc.rootCompositionFolder]) dropFolderEntry(root, target.id);
+  ids.reread();
 
   invalidateAlignment(doc);
   return resolve(doc);
@@ -1003,12 +885,13 @@ function applyDeleteComposition(
 function applyRemintDuplicateEffectIds(
   project: ResolvedProject,
   edit: { type: "remintDuplicateEffectIds"; effectId: string },
+  ids: DocIds,
 ): ResolvedProject {
   let seen = 0;
   eachEffect(project.doc, "doc", (effect) => {
     if (effect.id !== edit.effectId) return;
     seen++;
-    if (seen > 1) effect.id = uuid();
+    if (seen > 1) effect.id = ids.fresh();
   });
   if (seen < 2) {
     throw new Error(
@@ -1024,12 +907,13 @@ function applyRemintDuplicateEffectIds(
 function applyRemintDuplicateCardLayerIds(
   project: ResolvedProject,
   edit: { type: "remintDuplicateCardLayerIds"; layerId: string },
+  ids: DocIds,
 ): ResolvedProject {
   let seen = 0;
   eachCardLayer(project.doc, "doc", (layer) => {
     if (layer.id !== edit.layerId) return;
     seen++;
-    if (seen > 1) layer.id = uuid();
+    if (seen > 1) layer.id = ids.fresh();
   });
   if (seen < 2) {
     throw new Error(
@@ -1050,6 +934,7 @@ function applyRemintDuplicateCardLayerIds(
 function applySetVideoCardSource(
   project: ResolvedProject,
   edit: { type: "setVideoCardSource"; compositionId: string; cardId: string; sequenceSceneId: string },
+  ids: DocIds,
 ): ResolvedProject {
   const { doc } = project;
   const comp = (doc.compositions ?? []).find((c) => c.id === edit.compositionId);
@@ -1071,7 +956,7 @@ function applySetVideoCardSource(
   } else if (misaimed) {
     misaimed.sequenceSceneId = scene.id;
   } else {
-    layers.push(videoCardLayer(comp.id, scene.id, { source: scene.videoMetadata, canvas: comp.videoMetadata }));
+    layers.push(videoCardLayer(comp.id, scene.id, { source: scene.videoMetadata, canvas: comp.videoMetadata, mintId: ids.fresh }));
   }
   const still = cardVideoSourceProblem(comp, card, videoScenes);
   if (still) throw new Error(`setVideoCardSource: card ${edit.cardId} still has ${still}`);
@@ -1094,8 +979,8 @@ function applySortCompositionComponents(
   if (!comp) throw new Error(`sortCompositionComponents: composition ${edit.compositionId} not found`);
   const track = comp.timeline?.[edit.track];
   if (!track) throw new Error(`sortCompositionComponents: composition "${comp.name}" has no ${edit.track} track`);
-  restoreComponentOrder(comp.timeline, [edit.track]);
-  const still = findOrderViolations(track.components, indexTauTimes(comp.timeline.superTau?.taus ?? []));
+  restoreComponentOrder(comp, refLookup(project.doc), [edit.track]);
+  const still = findOrderViolations(track.components, clipIndex(comp, refLookup(project.doc)));
   if (still.length > 0) {
     const v = still[0];
     throw new Error(
@@ -1121,6 +1006,7 @@ function applySortCompositionComponents(
 function applySetMarkers(
   project: ResolvedProject,
   edit: { type: "setMarkers"; compositionId: string; markers: { tauId: string; text: string }[] },
+  ids: DocIds,
 ): ResolvedProject {
   const comp = (project.doc.compositions ?? []).find((c) => c.id === edit.compositionId);
   if (!comp) throw new Error(`setMarkers: composition ${edit.compositionId} not found`);
@@ -1138,7 +1024,7 @@ function applySetMarkers(
   const fresh: MarkerComponent[] = edit.markers.map((m) => {
     const component: MarkerComponent = {
       type: "markerComponent",
-      id: uuid(),
+      id: ids.fresh(),
       offsetFromBaseTime: 0,
       offsetFromAnchor: 0,
       tauAnchor: { tauId: m.tauId, location: 0 },
@@ -1217,7 +1103,6 @@ function applyRebuildSequenceAlignment(
   project: ResolvedProject,
   edit: { type: "rebuildSequenceAlignment"; sequenceMediaRefId: string; preserveCompText?: boolean; spans?: [number, number][]; storedTrailing?: StoredTrailing[]; storedAround?: StoredAround[] },
   isLast = false,
-  plainDoc?: DescriptDocument,
   base?: PartialRebuildBase,
 ): ResolvedProject {
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
@@ -1229,7 +1114,7 @@ function applyRebuildSequenceAlignment(
   }
 
   workCounters.transcriptRebuilds++;
-  rebuildSequenceFromTracks(project, seq, { preserveCompText: edit.preserveCompText, formattedWordsFrom: plainDoc, base, spans: edit.spans, storedTrailing: edit.storedTrailing, storedAround: edit.storedAround });
+  rebuildSequenceFromTracks(project, seq, { preserveCompText: edit.preserveCompText, base, spans: edit.spans, storedTrailing: edit.storedTrailing, storedAround: edit.storedAround });
 
   invalidateAlignment(project.doc);
   // Terminal rebuild: skip the re-resolve — applyEdits re-resolves the settled doc.
@@ -1283,12 +1168,13 @@ function applyAdjustSequenceDuration(
  *   - the scene goes in `doc.pinScenes` only — no folder registration (98313.js `je` returns early
  *     for a Pin).
  *
- * Every id is `deterministicId` off (anchor tau, ref, span): the same edit re-applied mints the
+ * Every id is seeded off (anchor tau, ref, span): the same edit re-applied mints the
  * same scene id, which is refused — the guard against laying the donor twice.
  */
 function applyAddAudioPin(
   project: ResolvedProject,
   edit: Extract<Edit, { type: "addAudioPin" }>,
+  ids: DocIds,
 ): ResolvedProject {
   const { doc } = project;
   const comp = (doc.compositions ?? []).find((c) => c.id === edit.compositionId);
@@ -1306,20 +1192,21 @@ function applyAddAudioPin(
   }
 
   const seed = `${edit.anchorTauId}|audio-pin|${edit.mediaRefId}|${edit.offset.toFixed(4)}|${edit.duration.toFixed(4)}`;
-  const sceneId = deterministicId(seed + "|scene");
-  if ((doc.pinScenes ?? []).some((s) => s.id === sceneId)) {
+  const id = (tag: string) => ids.mint(seed + "|" + tag);
+  if (ids.has(deterministicId(seed + "|scene"))) {
     throw new Error(`addAudioPin: this pin already exists (same anchor, media and span) — applied once already?`);
   }
+  const sceneId = id("scene");
 
   // Text = the alignment slice for the span, rendered like any tau text; a span with no words
   // gets the app's single-space default (3566/39203 SPACE), which pairs with an empty slice.
-  const words = findFormattedWordsForMediaRef(project, edit.mediaRefId);
+  const words = mediaWords(project, edit.mediaRefId);
   const sliced = sliceFormattedWords(words, edit.offset, edit.duration);
   const text = sliced.length > 0 ? renderFormattedWords(sliced) : " ";
 
   const fade = edit.fade ?? 0;
   const tau: Tau = {
-    id: deterministicId(seed + "|tau"),
+    id: id("tau"),
     text: { string: text, attributes: [] },
     audioSegment: {
       mediaRefId: edit.mediaRefId,
@@ -1337,7 +1224,7 @@ function applyAddAudioPin(
     isScriptClip: false,
   };
 
-  const track = (type: string, tag: string): TrackComponent => ({ type, id: deterministicId(seed + "|" + tag), components: [] });
+  const track = (type: string, tag: string): TrackComponent => ({ type, id: id(tag), components: [] });
   const scene: PinScene = {
     name: edit.name ?? ref.displayName ?? ref.name ?? "New Pin",
     ...(comp.videoMetadata ? { videoMetadata: { ...comp.videoMetadata } } : {}),
@@ -1346,8 +1233,8 @@ function applyAddAudioPin(
     isMuted: false,
     isSoloed: false,
     timeline: {
-      id: deterministicId(seed + "|timeline"),
-      superTau: { id: deterministicId(seed + "|supertau"), type: "superTau", taus: [tau], effects: [], gain: 1, pan: 0 },
+      id: id("timeline"),
+      superTau: { id: id("supertau"), type: "superTau", taus: [tau], effects: [], gain: 1, pan: 0 },
       noAudioTrack: track("noAudioTrack", "noAudioTrack"),
       LEGACY_voiceoverMetadataTrack: { type: "voiceoverMetadataTrack", id: "temp:vo-meta-track", components: [] },
       pins: track("pinsTrack", "pins"),
@@ -1362,7 +1249,7 @@ function applyAddAudioPin(
 
   const component: PinComponent = {
     type: "sceneComponent",
-    id: deterministicId(seed + "|component"),
+    id: id("component"),
     offsetFromBaseTime: 0,
     offsetFromAnchor: 0,
     tauAnchor: { tauId: anchor.id, location: 0 },
@@ -1390,8 +1277,8 @@ function insertPin(
 ): void {
   const pins = (comp.timeline.pins ??= makePinsTrack());
   (pins.components ??= []).push(component);
-  restoreComponentOrder(comp.timeline, ["pins"]);
-  const still = findOrderViolations(pins.components, indexTauTimes(comp.timeline.superTau.taus));
+  restoreComponentOrder(comp, refLookup(doc), ["pins"]);
+  const still = findOrderViolations(pins.components, clipIndex(comp, refLookup(doc)));
   if (still.length > 0) throw new Error(`${label}: pins track of "${comp.name}" is unordered after insert (index ${still[0].index})`);
   (doc.pinScenes ??= []).push(scene);
   invalidateAlignment(doc);
@@ -1423,6 +1310,7 @@ function insertPin(
 function applyAddMusicLayer(
   project: ResolvedProject,
   edit: Extract<Edit, { type: "addMusicLayer" }>,
+  ids: DocIds,
 ): ResolvedProject {
   const { doc } = project;
   const L = "addMusicLayer";
@@ -1453,13 +1341,13 @@ function applyAddMusicLayer(
   }
 
   const seed = musicLayerSeed(edit);
-  const id = (tag: string) => deterministicId(seed + "|" + tag);
-  const sceneId = id("scene");
-  if ((doc.pinScenes ?? []).some((s) => s.id === sceneId)) {
+  const id = (tag: string) => ids.mint(seed + "|" + tag);
+  if (ids.has(musicLayerSceneId(edit))) {
     throw new Error(`${L}: this layer already exists (same anchor, nudge, media and span) — applied once already?`);
   }
+  const sceneId = id("scene");
 
-  const words = findFormattedWordsForMediaRef(project, edit.mediaRefId);
+  const words = mediaWords(project, edit.mediaRefId);
   const sliced = sliceFormattedWords(words, edit.offset, edit.duration);
   const text = sliced.length > 0 ? renderFormattedWords(sliced) : "";
 
@@ -1536,25 +1424,28 @@ export function musicLayerSceneId(edit: Extract<Edit, { type: "addMusicLayer" }>
 
 // ─── addMediaRef ────────────────────────────────────────────────────────────
 
-/** Register a media file (+ its per-file transcript scene) exactly as given — see the Edit's doc.
+/** Register a media file (+ its per-file transcript scene) as given — see the Edit's doc — but for
+ *  an id some other object has (a clip's, say), which is replaced.
  *  The payload is copied, never aliased, so the edit object stays reusable. Re-resolves: the new
  *  ref must be visible to the edits that follow it in the batch (`mediaRefById`). */
 function applyAddMediaRef(
   project: ResolvedProject,
   edit: Extract<Edit, { type: "addMediaRef" }>,
+  ids: DocIds,
 ): ResolvedProject {
   const { doc } = project;
   const id = edit.mediaRef.id;
-  if (doc.mediaLibrary.mediaRefs.some((r) => r.id === id)) throw new Error(`addMediaRef: mediaRef ${id} already exists`);
-  const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
-  doc.mediaLibrary.mediaRefs.push(copy(edit.mediaRef));
+  if (ids.has(id)) throw new Error(`addMediaRef: mediaRef ${id} already exists`);
+  if (edit.transcript && ids.has(edit.transcript.id)) throw new Error(`addMediaRef: transcript ${edit.transcript.id} already exists`);
+  const { mediaRef, transcript } = JSON.parse(JSON.stringify({ mediaRef: edit.mediaRef, transcript: edit.transcript })) as Pick<typeof edit, "mediaRef" | "transcript">;
+  ids.adopt({ mediaLibrary: { mediaRefs: [mediaRef] }, transcripts: transcript ? [transcript] : [] });
+  doc.mediaLibrary.mediaRefs.push(mediaRef);
   const fileFolder = doc.rootMediaFileFolder as { items?: unknown[] } | undefined;
   if (fileFolder) (fileFolder.items ??= []).push({ id, type: "media_reference" });
-  if (edit.transcript) {
-    const t = edit.transcript;
-    if ((doc.transcripts ?? []).some((x) => x.id === t.id)) throw new Error(`addMediaRef: transcript ${t.id} already exists`);
+  if (transcript) {
+    const t = transcript;
     if (t.transcriptVoiceoverRefId !== id) throw new Error(`addMediaRef: transcript ${t.id} points at ${t.transcriptVoiceoverRefId}, not ${id}`);
-    (doc.transcripts ??= []).push(copy(t));
+    (doc.transcripts ??= []).push(t);
     const mediaFolder = doc.rootMediaFolder as { items?: unknown[] } | undefined;
     if (mediaFolder) (mediaFolder.items ??= []).push(t.id);
   }
@@ -1563,22 +1454,17 @@ function applyAddMediaRef(
 
 // ─── addSequence ────────────────────────────────────────────────────────────
 
-/** Register a new sequence (track scenes, combined ref, combined transcript) exactly as given —
- *  see the Edit's doc. The payload is copied, never aliased. Re-resolves: the following
+/** Register a new sequence (track scenes, combined ref, combined transcript) as given — see the
+ *  Edit's doc — but for an id some other object has (a clip's, say), which is replaced. The payload is copied, never aliased. Re-resolves: the following
  *  `rebuildSequenceAlignment` must find the new sequence. */
 function applyAddSequence(
   project: ResolvedProject,
   edit: Extract<Edit, { type: "addSequence" }>,
+  ids: DocIds,
 ): ResolvedProject {
   const { doc } = project;
-  const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
-  const taken = new Set<string>([
-    ...(doc.sequenceScenes ?? []).map((s) => s.id),
-    ...doc.mediaLibrary.mediaRefs.map((r) => r.id),
-    ...(doc.transcripts ?? []).map((t) => t.id),
-  ]);
   for (const id of [...edit.scenes.map((s) => s.id), edit.mediaRef.id, edit.transcript.id]) {
-    if (taken.has(id)) throw new Error(`addSequence: id ${id} already exists`);
+    if (ids.has(id)) throw new Error(`addSequence: id ${id} already exists`);
   }
   const refIds = new Set(doc.mediaLibrary.mediaRefs.map((r) => r.id));
   for (const s of edit.scenes) {
@@ -1590,9 +1476,11 @@ function applyAddSequence(
   if (edit.transcript.transcriptVoiceoverRefId !== edit.mediaRef.id) {
     throw new Error(`addSequence: transcript ${edit.transcript.id} points at ${edit.transcript.transcriptVoiceoverRefId}, not ${edit.mediaRef.id}`);
   }
-  (doc.sequenceScenes ??= []).push(...edit.scenes.map(copy));
-  doc.mediaLibrary.mediaRefs.push(copy(edit.mediaRef));
-  (doc.transcripts ??= []).push(copy(edit.transcript));
+  const { scenes, mediaRef, transcript } = JSON.parse(JSON.stringify({ scenes: edit.scenes, mediaRef: edit.mediaRef, transcript: edit.transcript })) as Pick<typeof edit, "scenes" | "mediaRef" | "transcript">;
+  ids.adopt({ sequenceScenes: scenes, mediaLibrary: { mediaRefs: [mediaRef] }, transcripts: [transcript] });
+  (doc.sequenceScenes ??= []).push(...scenes);
+  doc.mediaLibrary.mediaRefs.push(mediaRef);
+  (doc.transcripts ??= []).push(transcript);
   // The combined ref goes in the "Sequences" folder of the media-file folder (made first in the
   // list when the project has none), the combined transcript in the root media folder.
   const fileFolder = doc.rootMediaFileFolder as { items?: Array<{ id?: string; items?: unknown[] }> } | undefined;
@@ -1617,6 +1505,7 @@ function applyAddSequence(
 function applyDeleteSequence(
   project: ResolvedProject,
   edit: Extract<Edit, { type: "deleteSequence" }>,
+  ids: DocIds,
 ): ResolvedProject {
   const { doc } = project;
   const refId = edit.sequenceMediaRefId as string;
@@ -1631,7 +1520,7 @@ function applyDeleteSequence(
   }
   const citers = sequenceCiters(doc, refId);
   if (citers.length > 0) {
-    throw new Error(`deleteSequence: still played by ${citers.map((c) => `${c.kind} "${c.name || c.id}"`).join(", ")}`);
+    throw new Error(`deleteSequence: still used by ${citers.map((c) => `${c.kind} "${c.name || c.id}"`).join(", ")}`);
   }
   const transcriptIds = new Set((doc.transcripts ?? []).filter((t) => t.transcriptVoiceoverRefId === refId).map((t) => t.id));
   const gone = new Set<string>([refId, ...own, ...transcriptIds]);
@@ -1648,6 +1537,7 @@ function applyDeleteSequence(
     for (const it of f.items) if (it && typeof it === "object") prune(it);
   };
   for (const root of [doc.rootFolder, doc.rootCompositionFolder, doc.rootMediaFileFolder, doc.rootSceneFolder, doc.rootMediaFolder]) prune(root);
+  ids.reread();
   invalidateAlignment(doc);
   return resolve(doc);
 }
@@ -1711,6 +1601,9 @@ function applySetTrackWords(
       renderTausFromWords(transcript.timeline?.superTau?.taus ?? [], words);
     }
   }
+
+  // 4) The clips that play the recording itself.
+  refreshClips(doc, new Map([[edit.trackMediaRefId, () => words]]));
 
   invalidateAlignment(doc);
   return resolve(doc);
@@ -1798,7 +1691,7 @@ function renderTausFromWords(taus: Tau[], words: FormattedWord[]): void {
 /** Shared with spread-edits' per-clip counter: which clips a stretch at `at` touches. */
 export const STRETCH_EPS = 1e-6;
 
-/** Renumber every comp clip pinning one of the sequences by value, in place. The clip
+/** Renumber every clip of a composition or a layer pinning one of the sequences by value, in place. The clip
  *  objects themselves survive (same id, text, attributes, effects) — only `offset` or
  *  `duration` changes — so no re-resolve is needed: every resolved pointer still reads
  *  the mutated segment. */
@@ -1807,13 +1700,11 @@ function applyStretchCompReferences(
   edit: { type: "stretchCompReferences"; sequenceMediaRefIds: string[]; at: number; delta: number },
 ): ResolvedProject {
   const seqIds = new Set(edit.sequenceMediaRefIds);
-  for (const comp of project.compositions) {
-    for (const tau of comp.composition.timeline.superTau.taus) {
-      const a = tau.audioSegment;
-      if (!a?.mediaRefId || !seqIds.has(a.mediaRefId) || a.offset == null || a.duration == null) continue;
-      if (a.offset >= edit.at - STRETCH_EPS) a.offset = plus(a.offset, edit.delta);
-      else if (a.offset + a.duration > edit.at + STRETCH_EPS) a.duration += edit.delta;
-    }
+  for (const { tau } of clipsCiting(project.doc, (id) => seqIds.has(id))) {
+    const a = tau.audioSegment;
+    if (a.offset == null || a.duration == null) continue;
+    if (a.offset >= edit.at - STRETCH_EPS) a.offset = plus(a.offset, edit.delta);
+    else if (a.offset + a.duration > edit.at + STRETCH_EPS) a.duration += edit.delta;
   }
   invalidateAlignment(project.doc);
   return project;
@@ -1831,10 +1722,9 @@ interface TauLocation {
 }
 
 /**
- * Find a tau by ID anywhere in the project.
- * Checks compositions first, then sequence scenes.
+ * Find the clip an edit names: one of a composition the project's scope takes in, or of a track.
  *
- * THROWS if the id matches more than one tau. Ids are supposed to be unique, but
+ * THROWS if the id matches more than one tau, in scenes of any kind. Ids are supposed to be unique, but
  * a historic minting bug could duplicate them (a real corruption: an edit
  * targeting a duplicated id landed on the wrong copy and shifted a lane by 232s).
  * Editing an ambiguous id silently corrupts the timeline, so refuse loudly — the
@@ -1843,35 +1733,14 @@ interface TauLocation {
 function findTau(project: ResolvedProject, tauId: string): TauLocation | null {
   let found: TauLocation | null = null;
   let matches = 0;
-
-  // Check compositions first
-  for (const rc of project.compositions) {
-    const taus = rc.composition.timeline.superTau.taus;
-    for (let idx = 0; idx < taus.length; idx++) {
-      if (taus[idx].id !== tauId) continue;
+  const inScope = new Set(project.compositions.map((c) => c.composition.id));
+  for (const { kind, scene, taus } of documentScenes(project.doc, ALL_SCENES)) {
+    for (let index = 0; index < taus.length; index++) {
+      if (taus[index].id !== tauId) continue;
       matches++;
-      found ??= {
-        taus,
-        index: idx,
-        timeline: rc.composition.timeline,
-        location: { type: "composition" },
-      };
-    }
-  }
-
-  // Check sequence scenes (tracks)
-  const seqScenes = project.doc.sequenceScenes || [];
-  for (const scene of seqScenes) {
-    const taus = scene.timeline.superTau.taus;
-    for (let idx = 0; idx < taus.length; idx++) {
-      if (taus[idx].id !== tauId) continue;
-      matches++;
-      found ??= {
-        taus,
-        index: idx,
-        timeline: scene.timeline,
-        location: { type: "sequenceScene", mediaRefId: taus[idx]?.audioSegment?.mediaRefId ?? "" },
-      };
+      const { timeline } = scene;
+      if (kind === "track") found ??= { taus, index, timeline, location: { type: "sequenceScene", mediaRefId: taus[index].audioSegment?.mediaRefId ?? "" } };
+      else if (kind === "composition" && inScope.has(scene.id)) found ??= { taus, index, timeline, location: { type: "composition" } };
     }
   }
 
@@ -1883,40 +1752,6 @@ function findTau(project: ResolvedProject, tauId: string): TauLocation | null {
   }
   return found;
 }
-
-/** Every tau id in the project — compositions, sequence scenes, and transcripts.
- *  The collision set for replaceTau's deterministic piece-id minting. */
-function collectTauIds(project: ResolvedProject): Set<string> {
-  const ids = new Set<string>();
-  for (const rc of project.compositions) {
-    for (const t of rc.composition.timeline.superTau.taus) ids.add(t.id);
-  }
-  for (const scene of project.doc.sequenceScenes ?? []) {
-    for (const t of scene.timeline.superTau.taus) ids.add(t.id);
-  }
-  for (const transcript of project.doc.transcripts ?? []) {
-    for (const t of transcript.timeline?.superTau?.taus ?? []) ids.add(t.id);
-  }
-  for (const pin of project.doc.pinScenes ?? []) {
-    for (const t of pin.timeline?.superTau?.taus ?? []) ids.add(t.id);
-  }
-  return ids;
-}
-
-/**
- * Find pre-computed formattedWords for a mediaRefId.
- * Checks sequences first (combined refs), then individual tracks.
- */
-function findFormattedWordsForMediaRef(project: ResolvedProject, mediaRefId: string): RefWords {
-  for (const seq of project.sequences) {
-    if (seq.mediaRef.id === mediaRefId) return seq.formattedWords;
-  }
-  for (const track of project.tracks) {
-    if (track.mediaRef.id === mediaRefId) return track.formattedWords;
-  }
-  return [];
-}
-
 
 /**
  * Look up source words (sequence or track) for the tau's mediaRefId.
@@ -1949,7 +1784,7 @@ function carveSourceForTau(
 ): CarveSource {
   const seg = tau.audioSegment;
   if (tauLocation.location.type === "composition") {
-    return { layer: "comp", refWords: seg?.mediaRefId ? findFormattedWordsForMediaRef(project, seg.mediaRefId) : [] };
+    return { layer: "comp", refWords: seg?.mediaRefId ? mediaWords(project, seg.mediaRefId) : [] };
   }
   const track = seg?.mediaRefId ? project.tracks.find(t => t.mediaRef.id === seg.mediaRefId) : undefined;
   return { layer: "track", refWords: track?.formattedWords ?? [] };
@@ -2005,7 +1840,7 @@ function rawAlignmentFor(project: ResolvedProject, tau: Tau): AlignmentWord[] {
   // when the draft is unmodified (O(1), the usual case), else a one-off plain copy. The
   // carve only reads it. (240 silenced words on a ~28k-word episode spent ~9 s of a 15 s
   // share-path batch in those traps; the clone path, plain all along, took 4 s.)
-  return isDraft(alignment) ? current(alignment) : alignment;
+  return plainOf(alignment);
 }
 
 /** Plain text for a media span straight from the raw alignment: the words Descript's own
@@ -2137,45 +1972,14 @@ function validateText(text: string, words: FormattedWord[], offset: number, dura
 }
 
 /**
- * A stable, well-formed UUID derived from `seed` — same seed always yields the same id,
- * on any engine (browser or Node), with no randomness. NOT cryptographic; it exists so two
- * INDEPENDENT applies of the same edit (the client's optimistic apply and the server's
- * authoritative apply — migration-research/12 B3/R4) mint IDENTICAL ids for any node the
- * apply pipeline creates from a stable anchor, so their post-apply docs are byte-identical
- * and the hash-confirm tripwire matches. A distinct `seed` (a tauId, unique in the doc)
- * yields a distinct id, so uniqueness holds. Formatted as an RFC-4122 v5-shaped UUID
- * (version nibble 5, RFC variant) so it validates like any other component id.
+ * Create a card boundary component anchored to a tau. `mint` gives the ids of the card and of its
+ * transition effect: seeded where the client applies the edit too (R4 hash determinism), random in
+ * a one-shot build.
  */
-export function deterministicId(seed: string): string {
-  // Four salted FNV-1a passes → 128 bits. imul keeps the multiply 32-bit and identical
-  // across V8/JSC, so the digest is engine-stable.
-  const words: string[] = [];
-  for (let k = 0; k < 4; k++) {
-    let h = (0x811c9dc5 ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0;
-    for (let i = 0; i < seed.length; i++) {
-      h ^= seed.charCodeAt(i);
-      h = Math.imul(h, 0x01000193) >>> 0;
-    }
-    words.push((h >>> 0).toString(16).padStart(8, "0"));
-  }
-  const hex = words.join("").split("");
-  hex[12] = "5"; // version 5 (name-based)
-  hex[16] = "8"; // RFC 4122 variant
-  const s = hex.join("");
-  return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20, 32)}`;
-}
-
-/**
- * Create a card boundary component anchored to a tau. `idSeed` makes the component id and its
- * transition-effect id DETERMINISTIC (derived from the seed) instead of random — the healing
- * caller ({@link ensureCompositionStartCards}) passes it so the same card heals to the same
- * ids on every apply and on both the client and the server (R4 hash determinism). The
- * composition-build caller omits it (a one-shot server-side build; random ids are fine there).
- */
-function makeCardBoundaryComponent(tauId: string, sortTiebreaker: number, idSeed?: string): CardBoundaryComponent {
+function makeCardBoundaryComponent(tauId: string, sortTiebreaker: number, mint: (tag: string) => string): CardBoundaryComponent {
   return {
     type: "cardBoundaryComponent",
-    id: idSeed != null ? deterministicId(idSeed + "|card") : uuid(),
+    id: mint("card"),
     offsetFromBaseTime: 0,
     offsetFromAnchor: 0,
     tauAnchor: { tauId, location: 0 },
@@ -2190,7 +1994,7 @@ function makeCardBoundaryComponent(tauId: string, sortTiebreaker: number, idSeed
       headCurve: "ease-in-and-out",
       headTransitionEffect: {
         type: "com.descript.smartTransition",
-        id: idSeed != null ? deterministicId(idSeed + "|trans") : uuid(),
+        id: mint("trans"),
         keyframes: [{ offset: 0, value: [1] }],
         isDisabled: false,
       },
@@ -2217,6 +2021,7 @@ function makeCardBoundaryComponent(tauId: string, sortTiebreaker: number, idSeed
  * — a pure no-op for any composition that already has a card.
  */
 function ensureCompositionStartCards(doc: DescriptDocument): void {
+  const ids = new DocIds(doc);
   for (const comp of doc.compositions ?? []) {
     const taus = comp.timeline?.superTau?.taus;
     if (!taus || taus.length === 0) continue;
@@ -2228,7 +2033,8 @@ function ensureCompositionStartCards(doc: DescriptDocument): void {
     // card on every apply and on both client + server — otherwise the fresh randomUUID makes
     // the optimistic-apply hash-confirm mismatch on every edit (R4). Anchor tau is stable.
     const seed = comp.id + "|" + taus[0].id;
-    const card = makeCardBoundaryComponent(taus[0].id, 0.001, seed);
+    const mint = (tag: string) => ids.mint(`${seed}|${tag}`);
+    const card = makeCardBoundaryComponent(taus[0].id, 0.001, mint);
     // A VIDEO composition renders picture only through its cards' layers: a bare start card
     // is a scene with no video that has to be re-picked in the UI (a real video project,
     // 2026-09-26). Same deterministic-id contract for the layer and its effects.
@@ -2239,104 +2045,11 @@ function ensureCompositionStartCards(doc: DescriptDocument): void {
           videoCardLayer(comp.id, scene.id, {
             source: scene.videoMetadata,
             canvas: comp.videoMetadata,
-            mintId: (tag) => deterministicId(seed + "|layer|" + tag),
+            mintId: (tag) => mint("layer|" + tag),
           }),
         ];
       }
     }
     components.push(card);
-  }
-}
-
-/**
- * After editing a track tau, recompute resolved alignment for the sequence
- * and refresh all compositions that reference the same sequence mediaRefId.
- *
- * SCOPE — what this does:
- *   - recomputes `freshSeqWords` from per-track formatted words (with cross-
- *     talk dedup via formattedWordsForSequence), in memory
- *   - refreshes each comp tau's text via `subtractTauTextByAlignment` (see
- *     refresh-composition.ts notes — subtractive only)
- *
- * SCOPE — what this does NOT do:
- *   - does NOT write back to `combinedRef.voiceover.metadata.alignment`. The
- *     persisted combined alignment field is left unchanged. This is fine for
- *     mute/silence/retake-removal flows because Descript's UI re-derives the
- *     visible combined-sequence words from per-track + dedup.
- *   - does NOT update the combined `Transcript`'s tau text.
- *   - assumes refreshes are subtractive — only safe when the new alignment
- *     is a subset of the old.
- *
- * For additive sequence rebuilds (recovering suppressed cross-talk words),
- * see `applyRebuildSequenceAlignment` instead — it writes all four parallel
- * structures directly. validity-and-drift.md has the full invariant.
- */
-function cascadeTrackEdit(project: ResolvedProject, trackMediaRefId: string): void {
-  for (const seq of project.sequences) {
-    const hasTrack = seq.tracks.some((t) => t.mediaRef.id === trackMediaRefId);
-    if (!hasTrack) continue;
-
-    // 1. Recompute resolved alignment (which words are still active)
-    const trackData = seq.tracks.map((t) => ({
-      taus: t.scene.timeline.superTau.taus,
-      alignment: t.alignment,
-    }));
-    const resolvedAlignment = resolvedAlignmentForSequence(trackData, seq.alignment);
-
-    // 2. Recompute sequence formattedWords from the UPDATED track taus.
-    // The track taus have already been spliced (spacers added) but
-    // seq.formattedWords is stale — computed before the splice.
-    // Without this, formattedWordsForTau slices at wrong times.
-    const freshSeqWords = rollUpTracks(rollupTracksOf(seq));
-
-    // 3. Refresh composition text — only taus referencing this sequence.
-    // Build per-tau formattedWords from sequence words + composition tau text,
-    // so each tau gets correctly scoped words with composition-level formatting.
-    // When re-pairing fails (tau text is stale after track edits), the token
-    // walker fallback needs deduped sequence words — not the raw resolved
-    // alignment, which has extra words from overlap dedup that desync the cursor.
-    const seqMediaRefId = seq.mediaRef.id;
-    // Track-ref taus (a clip hand-spliced from the edited RAW track, not the
-    // combined sequence) refresh from the edited track's own resolved alignment,
-    // in the track's source time. Computed lazily — most comps have none.
-    const editedTrack = seq.tracks.find((t) => t.mediaRef.id === trackMediaRefId);
-    let freshTrackWords: TrackWord[] | undefined;
-    let trackResolved: ReturnType<typeof resolvedAlignmentForTrack> | undefined;
-    const trackRefData = () => {
-      if (!freshTrackWords) {
-        freshTrackWords = formattedWordsForTrack(editedTrack!.scene.timeline.superTau.taus, editedTrack!.alignment);
-        trackResolved = resolvedAlignmentForTrack(editedTrack!.scene.timeline.superTau.taus, editedTrack!.alignment);
-      }
-      return { freshTrackWords, trackResolved: trackResolved! };
-    };
-    for (const rc of project.compositions) {
-      const compTaus = rc.composition.timeline.superTau.taus;
-      let changed = false;
-      for (let i = 0; i < compTaus.length; i++) {
-        const refId = compTaus[i].audioSegment?.mediaRefId;
-        if (refId === seqMediaRefId) {
-          const tauWords = compClipWords(compTaus[i], freshSeqWords) ?? [];
-          // When re-pairing succeeded, use real resolved alignment (set intersection).
-          // When it failed (tauWords empty), use deduped sequence words so the
-          // token walker matches against the same word set as the composition text.
-          const alignment = tauWords.length > 0
-            ? resolvedAlignment
-            : wordsToAlignment(freshSeqWords);
-          compTaus[i] = subtractTauTextByAlignment(compTaus[i], alignment, tauWords);
-          changed = true;
-        } else if (editedTrack && refId === trackMediaRefId) {
-          const { freshTrackWords: tw, trackResolved: tr } = trackRefData();
-          const tauWords = compClipWords(compTaus[i], tw) ?? [];
-          const alignment = tauWords.length > 0
-            ? tr
-            : wordsToAlignment(tw);
-          compTaus[i] = subtractTauTextByAlignment(compTaus[i], alignment, tauWords);
-          changed = true;
-        }
-      }
-      if (changed) {
-        rc.composition.timeline.superTau.taus = compTaus;
-      }
-    }
   }
 }

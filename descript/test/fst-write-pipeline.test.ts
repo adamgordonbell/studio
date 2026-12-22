@@ -13,17 +13,18 @@ import { WritePipeline, type Findings, type Outcome, type WriteOrder } from "../
 import { readResolved } from "../lib/fst/resolved.js";
 import type { WriteRequest } from "../lib/fst/write-request.js";
 import type { Issue } from "../lib/lint/types.js";
-import { tierEdit } from "./ui-edit-slice.js";
-import { COMP } from "./fst-commit-fuzz-util.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { CUT as COMP, FIXTURES } from "./edit-table-fixtures.js";
 
+const start = FIXTURES.plain();
 const numbers = headNumbers();
-const newSession = (projectId = "p", doc = tierEdit().doc) =>
+const newSession = (projectId = "p", doc = start) =>
   new Session(doc, numbers(projectId), {
     projectId, name: projectId, compNames: [COMP], srcNames: [], pcmByTrack: new Map(), warnings: [],
-    opening: { name: COMP, project: tierEdit() },
+    opening: { name: COMP, project: resolveProject(doc) },
   });
 const opened = (session: Session) => ({ session, headRef: `${session.projectId}-0`, serverIndex: 0 });
-const mute = (s0: number): WriteRequest => ({ kind: "edit", edit: { op: "redact", speaker: "adam", s0, s1: s0 + 0.4, seqCoord: true } as never });
+const mute = (s0: number): WriteRequest => ({ kind: "edit", edit: { op: "redact", speaker: "Host", s0, s1: s0 + 0.4, seqCoord: true } as never });
 const soon = () => new Promise((r) => setTimeout(r, 5));
 
 interface Save {
@@ -86,7 +87,7 @@ describe("an edit and its save", () => {
   it("is applied and answered before it is saved, and saved from where the backend was left", async () => {
     const { p, session, save, write } = setup();
     const { doc } = session;
-    const t = write(mute(5665));
+    const t = write(mute(1));
     expect(await t.applied).toMatchObject({ did: true, op: "redact", undo: 1 });
     expect([p.pending, session.doc === doc]).toEqual([1, false]);
     const s = await save(0);
@@ -98,10 +99,10 @@ describe("an edit and its save", () => {
 
   it("edits made during a save go out together in the next one", async () => {
     const { p, save, saves, write } = setup();
-    write(mute(5665));
+    write(mute(1));
     (await save(0)); // on its way
-    await write(mute(5668)).applied;
-    await write(mute(5671)).applied;
+    await write(mute(2)).applied;
+    await write(mute(3)).applied;
     (await save(0)).ok();
     const second = await save(1);
     expect(second.batch).toHaveLength(2);
@@ -114,7 +115,7 @@ describe("an edit and its save", () => {
   it("a failed save undoes every edit not saved, with their rows, and says so once", async () => {
     const { p, session, save, write, told, rows } = setup();
     const { doc } = session;
-    const [a, b] = [write(mute(5665)), write(mute(5668))];
+    const [a, b] = [write(mute(1)), write(mute(2))];
     await b.applied;
     await p.applied();
     await soon();
@@ -130,12 +131,12 @@ describe("an edit and its save", () => {
 
   it("a refused check saves the edits before it and undoes the rest", async () => {
     const { p, session, save, write, rows } = setup();
-    write(mute(5665));
+    write(mute(1));
     const first = await save(0);
-    const good = write(mute(5668));
+    const good = write(mute(2));
     await good.applied;
     const kept = session.doc;
-    const bad = write(mute(5671));
+    const bad = write(mute(3));
     await bad.applied;
     first.ok();
     (await save(1)).ok(1);
@@ -152,15 +153,15 @@ describe("an edit and its save", () => {
     let relint!: () => void;
     const { p, session, save, write } = setup({ findings: { issues: () => new Promise((r) => (relint = () => r([]))) } });
     const { doc } = session;
-    await write(mute(5665)).applied; // applied; its relint holds the turn
-    const behind = write(mute(5668));
+    await write(mute(1)).applied; // applied; its relint holds the turn
+    const behind = write(mute(2));
     (await save(0)).fail();
     await soon();
     relint();
     expect(await behind.applied).toMatchObject({ did: false, error: expect.stringMatching(/an edit before this one was undone/) });
     expect(session.doc).toBe(doc);
     // and the next one, made on the timeline as it is, goes through
-    expect(await write(mute(5668)).applied).toMatchObject({ did: true });
+    expect(await write(mute(2)).applied).toMatchObject({ did: true });
     relint();
     (await save(1)).ok();
     await p.settled();
@@ -168,7 +169,7 @@ describe("an edit and its save", () => {
 
   it("a stale base is passed on: someone else moved the project", async () => {
     const { p, save, write, stale } = setup();
-    write(mute(5665));
+    write(mute(1));
     (await save(0)).fail(true);
     await p.settled();
     expect(stale()).toBe(1);
@@ -179,7 +180,7 @@ describe("what became of a write, by its ticket", () => {
   it("each of two writes reads its own outcome, whichever came last", async () => {
     const { p, save, write } = setup();
     const refused = write({ kind: "edit", edit: { op: "redact", speaker: "nobody", s0: 1, s1: 2, seqCoord: true } as never });
-    const made = write(mute(5665));
+    const made = write(mute(1));
     await made.applied;
     expect(p.outcomeOf(refused.ticket)?.last).toMatchObject({ ok: false });
     expect(p.outcomeOf(made.ticket)?.last).toMatchObject({ ok: true, did: true });
@@ -191,11 +192,11 @@ describe("what became of a write, by its ticket", () => {
 
   it("a write made on another head is refused at the door, and in its turn", async () => {
     const { p, session, save, write } = setup();
-    const first = write(mute(5665), { baseSeq: session.seq });
-    const same = write(mute(5668), { baseSeq: session.seq }); // the head has not moved yet
+    const first = write(mute(1), { baseSeq: session.seq });
+    const same = write(mute(2), { baseSeq: session.seq }); // the head has not moved yet
     expect(await first.applied).toMatchObject({ did: true, hash: session.hash() });
     expect(await same.applied).toMatchObject({ did: false, conflict: true });
-    expect(p.submit({ request: mute(5668), place: session.shown, baseSeq: session.seq - 1 })).toMatchObject({ refused: { status: 409, body: { error: "head moved" } } });
+    expect(p.submit({ request: mute(2), place: session.shown, baseSeq: session.seq - 1 })).toMatchObject({ refused: { status: 409, body: { error: "head moved" } } });
     (await save(0)).ok();
     await p.settled();
   });
@@ -227,7 +228,7 @@ describe("the findings an edit is compared with", () => {
     let mixed!: () => void;
     const { session, save, write } = setup({ findings: { mix: () => new Promise((r) => (mixed = () => r(new Map() as never))) } });
     const { doc } = session;
-    await write(mute(5665)).applied;
+    await write(mute(1)).applied;
     await soon();
     // taken in after the first edit was applied, and before its save failed
     const sweep = write({ kind: "trim-silence", comp: COMP });
@@ -243,9 +244,9 @@ describe("the findings an edit is compared with", () => {
 describe("opening another document", () => {
   it("waits for the saves, and an edit that comes in meanwhile is made on the document as it is afterwards", async () => {
     const { p, session, save, write } = setup();
-    await write(mute(5665)).applied;
+    await write(mute(1)).applied;
     const reloaded = p.swap(async (now) => opened(newSession("p", now.doc)));
-    const during = write(mute(5668));
+    const during = write(mute(2));
     await soon();
     expect(p.session, "still the old one: its edit is not saved").toBe(session);
     (await save(0)).ok();
@@ -260,9 +261,9 @@ describe("opening another document", () => {
 
   it("an edit made on one project is not made on another", async () => {
     const { p, save, write } = setup();
-    await write(mute(5665)).applied;
+    await write(mute(1)).applied;
     const loaded = p.swap(async () => opened(newSession("q")));
-    const late = write(mute(5668)); // on p, still on the screen
+    const late = write(mute(2)); // on p, still on the screen
     (await save(0)).ok();
     const q = await loaded;
     const { doc } = q;
@@ -272,12 +273,12 @@ describe("opening another document", () => {
 
   it("a save lost in one project leaves the rows and the snapshots of the next alone", async () => {
     const { p, save, write, rows } = setup();
-    await write(mute(5665)).applied;
+    await write(mute(1)).applied;
     (await save(0)).ok();
     await p.settled();
     await p.swap(async () => opened(newSession("q")));
     expect(p.undoDepth, "undone snapshots belong to one opening").toBe(0);
-    await write(mute(5668)).applied;
+    await write(mute(2)).applied;
     await soon();
     (await save(1)).fail();
     await p.settled();
@@ -287,7 +288,7 @@ describe("opening another document", () => {
   it("a load that fails lets the writes behind it through, on the document still open", async () => {
     const { p, session, save, write } = setup();
     const load = p.swap(() => Promise.reject(new Error("no network")));
-    const behind = write(mute(5665));
+    const behind = write(mute(1));
     await expect(load).rejects.toThrow("no network");
     expect(await behind.applied).toMatchObject({ did: true });
     expect(p.session).toBe(session);
@@ -301,7 +302,7 @@ describe("who may stop the server", () => {
     const { p, save, write } = setup();
     const answered = p.hold();
     let quiet = false;
-    const t: Promise<Outcome> = write(mute(5665)).applied;
+    const t: Promise<Outcome> = write(mute(1)).applied;
     void p.quiet().then(() => (quiet = true));
     await t;
     await soon();

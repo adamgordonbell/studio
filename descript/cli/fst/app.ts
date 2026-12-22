@@ -150,6 +150,8 @@ export async function createApp(o: AppOptions): Promise<App> {
   remember?.(pipeline.session.projectId, pipeline.session.shown.name);
 
   const session = (): Session => pipeline.session;
+  /** Has anything been asked to change since the start or the last reset? Every write is a POST. */
+  const posted = { any: false };
   const bundle = bundles(o.prebuiltClient ? path.join(o.root, "client", "dist") : null);
   const docOf = (projectId: string): DescriptDocument | null => (projectId === session().projectId ? session().doc : null);
   const route = router(
@@ -162,7 +164,7 @@ export async function createApp(o: AppOptions): Promise<App> {
         rememberedComp: (id) => readLastOpen().comps?.[id],
         self: { session: randomUUID(), engineVersion: ENGINE_VERSION, bootedAt: Date.now(), port: () => o.port },
       }),
-      ...testRoutes({ local, pipeline, lint, watch, check, tell, open, comp: o.comp }),
+      ...testRoutes({ local, pipeline, lint, watch, check, tell, open, posted, comp: o.comp }),
     },
     async (x) => {
       // The page carries its own script: a cached one is an old page over new routes.
@@ -173,7 +175,9 @@ export async function createApp(o: AppOptions): Promise<App> {
 
   return {
     handle: (req, res) => {
-      if (used.note(new URL(req.url ?? "/", "http://localhost").pathname)) health.check(); // first after a long idle: the verdict is old
+      const { pathname } = new URL(req.url ?? "/", "http://localhost");
+      if (used.note(pathname)) health.check(); // first after a long idle: the verdict is old
+      if (req.method === "POST" && pathname !== "/test/reset") posted.any = true;
       return route(req, res);
     },
     pipeline,

@@ -16,9 +16,10 @@ import type { RefScenes } from "./reality-schedule.js";
 import type { RemovedSpan } from "../lib/fst/removed-spans.js";
 import type { GapKind } from "../lib/fst/lane-gaps.js";
 import type { RowRule } from "../lib/lint/rule-names.js";
+export { rowTrackSpan, rowClipSpan } from "../lib/fst/row-span.js";
 import type { FindingRow, LintRow, QuestionSetSummary } from "../lib/fst/routes.js";
-import type { CompT, TrackT, RefT, SeqT } from "./time.js";
-import { asComp, asTrack, asSeq } from "./time.js";
+import type { CompT, SeqT } from "./time.js";
+import { asComp, asSeq } from "./time.js";
 import type { TrackRefId } from "../lib/id-types.js";
 
 /** One in-flight optimistic edit (Chunk 2, migration-research/12 B1), and the stage it is at.
@@ -309,23 +310,6 @@ export interface ProblemsSlice {
   qOpen: boolean;
   /** the question sets' tallies from the last /lint */
   questionSets: QuestionSetSummary[];
-}
-
-/** A row's span as a time on ONE SPEAKER'S TRACK — what a redact of that track takes. Null
- *  when the row's span is on the clip clock instead, or the row doesn't say (never guess:
- *  a clip-clock time used as a track time lands seconds away on a spread project). */
-export function rowTrackSpan(i: LintRowLike): { speaker: string; t0: TrackT; t1: TrackT } | null {
-  if (i.spanClock !== "track" || i.srcStart == null || i.srcEnd == null || !i.speaker) return null;
-  return { speaker: i.speaker, t0: asTrack(i.srcStart), t1: asTrack(i.srcEnd) };
-}
-
-/** A row's span on the CLIP clock (the ref its clip cites — sequence time on an ordinary
- *  project): what a cut, a spread and a position inside a clip take. tau-filler files this
- *  separately (seqStart/seqEnd) beside its track-time span; the other rules' span is it. */
-export function rowClipSpan(i: LintRowLike): { s0: RefT; s1: RefT } | null {
-  if (i.seqStart != null && i.seqEnd != null) return { s0: i.seqStart, s1: i.seqEnd };
-  if (i.spanClock !== "seq" || i.srcStart == null || i.srcEnd == null) return null;
-  return { s0: i.srcStart, s1: i.srcEnd };
 }
 
 /** The redacts a row offers, each as a span on the SEQUENCE clock — the one clock all the

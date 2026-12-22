@@ -13,6 +13,9 @@
     "lint:strict": "eslint --max-warnings 0 lib/ cli/ test/ client/",
     "test": "npx vitest run",
     "test:changed": "tsx scripts/test-changed.ts",
+    "test:cached": "tsx scripts/test-cached.ts",
+    "test:slow": "tsx scripts/test-slow.ts",
+    "test:budget": "tsx scripts/test-budget.ts",
     "test:evals": "RUN_EVALS=1 npx vitest run",
     "test:heavy": "RUN_HEAVY=1 npx vitest run",
     "test:exact": "RUN_EXACT=1 npx vitest run"

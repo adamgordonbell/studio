@@ -151,7 +151,7 @@ For each `replaceTau` edit:
 
 If the replaced tau was on a **track** (not a composition):
 
-6. **Cascade**: recompute resolved alignment for the sequence (active words only). Refresh text on all compositions referencing that sequence via `cascadeTrackEdit` (preferred: set-intersection on formattedWords; fallback: text-walk against alignment).
+6. **Rebuild**: the batch must have a `rebuildSequenceAlignment` after it for each sequence that contains the track, or it is refused. That writes the sequence's words and the text of every composition clip that plays it.
 
 ### `addComposition`
 

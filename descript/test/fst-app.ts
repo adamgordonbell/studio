@@ -18,8 +18,6 @@ import type { Api, ApiReply } from "./fst-e2e-helpers.js";
 process.env.STUDIO_AUDIO_CACHE ??= path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");
 process.env.FST_STATE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "fst-app-"));
 
-const ROOT = path.join(import.meta.dirname, "..");
-
 /** What a page hears on /events, oldest first. */
 export type Heard = { event: string; data: Record<string, unknown> }[];
 
@@ -49,9 +47,9 @@ export async function fstApp(fixture: string, comp: string): Promise<TestApp> {
     backend, load, comp,
     first: await load(backend.projectId, { typed: comp }),
     allowWrite: true,
-    root: ROOT,
+    root: "", // no prebuilt page and no lint cache, which are all that read it
     port: 0,
-    labelsDir: path.join(ROOT, "test/fixtures/ui-edit/labels"),
+    labelsDir: path.join(import.meta.dirname, "fixtures/ui-edit/labels"),
     exit: (code) => {
       throw new Error(`the server exits (${code})`);
     },

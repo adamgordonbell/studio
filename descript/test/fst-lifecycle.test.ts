@@ -42,8 +42,8 @@ it("a second signal does not wait", () => {
 it("changed code marks it stale, names up to eight files once, and tells the pages each time", () => {
   const { life, tell } = server();
   expect(life.stale()).toBeNull();
-  for (const n of [0, 0, 1, 2, 3, 4, 5, 6, 7, 8]) life.codeChanged(`lib/${n}.ts`);
-  expect(life.stale()!.files).toEqual([0, 1, 2, 3, 4, 5, 6, 7].map((n) => `lib/${n}.ts`));
+  for (const n of [0, 0, 1, 2, 3, 4, 5, 6, 7, 8]) life.codeChanged(`file ${n}`);
+  expect(life.stale()!.files).toEqual([0, 1, 2, 3, 4, 5, 6, 7].map((n) => `file ${n}`));
   expect(tell).toHaveBeenCalledTimes(10);
 });
 
@@ -54,7 +54,7 @@ it.each([
   const s = server();
   s.at.tabs = tabs;
   s.life.serving();
-  s.life.codeChanged("lib/a.ts");
+  s.life.codeChanged("a file");
   await vi.advanceTimersByTimeAsync(ms - 2_000);
   s.at.usedAt = Date.now();
   await vi.advanceTimersByTimeAsync(ms - 2_000);
@@ -68,9 +68,9 @@ it("never by itself with a write in hand, before it serves, or with nothing chan
   const busy = server();
   busy.at.inflight = 1;
   busy.life.serving();
-  busy.life.codeChanged("lib/a.ts");
+  busy.life.codeChanged("a file");
   const booting = server();
-  booting.life.codeChanged("lib/a.ts");
+  booting.life.codeChanged("a file");
   const current = server();
   current.life.serving();
   await vi.advanceTimersByTimeAsync(day);

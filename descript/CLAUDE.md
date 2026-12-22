@@ -30,6 +30,8 @@ just descript clone <project>    ·    just descript backup <project>          #
 
 **Saving.** Dry run is opt-in: most commands save unless given `--dry-run`. The ones listed above with `[--apply]` are the other way round. Flags are strict, so a mistyped `--dry-run` stops the command instead of saving: an unknown flag exits 2 with the nearest name. `--comp`/`--composition` and `--seq`/`--sequence` are the same flag on every command. A command that writes in one composition refuses when none is named and the project has several; that includes `lint --fix`, `edit merge-contiguous` and `edit redact-bleeds`.
 
+**Exit codes.** `lint` and `validate` exit 1 on an error (`lint` warnings alone exit 0), a dry run exits 1 when the save would be refused (not because there is something to change), and a usage error exits 2.
+
 `build` places lines without an LLM; `--llm-match` turns on the paid tier for lines that paraphrase the tape ([docs/match-pipeline.md](docs/match-pipeline.md)).
 
 `export` is the one command on Descript's **official** API (`https://descriptapi.com/v1`, `lib/transport/public-api.ts`, auth = `DESCRIPT_API_TOKEN` from the environment or the env files (`lib/env.ts`), a Drive-scoped token from Settings → API tokens) — separate from the stytch JWT the rest of `lib/transport` scrapes; the two never mix. It is a *publish* job: Descript renders the composition server-side, makes a **private** share page (always private; no flag), and hands back a time-limited signed download that the command streams to `<comp>.mp4`/`.m4a` (via `.partial`, never overwriting). Publish is a snapshot of the composition now, so run it after the last edit; republishing the same comp reuses its share URL. `--dry-run` shows the exact request without calling the API. Afterwards `seams … --video <out>` is the staleness check.
@@ -116,10 +118,27 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 - `test:changed` follows imports, so it cannot see everything (a fixture, a JSON file: it says so). It never replaces the full run.
 - What each tier holds is in `vitest.config.ts`. The exactness and roundtrip tests (`test:exact`) and the save gate's guard the document: don't loosen them to save time.
 - Some default-tier files run on a slice of the ui-edit episode and on all of it under `RUN_EXACT` (`SLICED_TESTS`, `test/ui-edit-slice.ts`). A new test that needs no whole episode goes there (`tierEdit()`).
-- A fixture several tests use is loaded once per file (`test/exact-fixtures.ts`), never in each test.
+- A fixture several tests use is loaded once (`backup()` / `uiEdit()` in `test/exact-fixtures.ts`), never in each test, and never changed: `structuredClone` first.
+- In the default tier test files share a worker's modules, but a file that mocks a module or patches a global runs alone. `vitest.config.ts` tells them apart by reading them; a file that leaves a global changed fails and says so.
+- To know what is slow, read the history before measuring: `npm run test:slow` (every run adds to `.test-times/`).
+- **Time budget:** a default-tier test file gets 5 s and one test 3 s (`npm run test:budget`; the commit hook checks the staged ones against their recorded times). A file over it needs a line in `scripts/slow-tests.ts`: why, and what would make it cheap.
+- **Kept passes:** `npm run test:cached` (`-- exact`, `-- browser`; `test:changed -- --cached`) leaves out each test file that already passed on the same inputs in any worktree: its own code and all it imports, every fixture, the config, the tier. Use it for the once-per-batch runs and after a merge or rebase.
+  - Never kept: a failure, and a test whose inputs cannot be known (`-- --list` names each, with the reason and its seconds; `scripts/test-inputs.ts` decides). A pass does not depend on the files that ran before it, because a file that leaves something behind fails.
+  - A test that reads our source, loads a command's file or starts a command does it through `test/our-files.ts`, with the globs written out: they count as its inputs. Done any other way it runs every time, and `test:budget` fails it until `scripts/slow-tests.ts` says why.
+  - `-- --no-cache` runs everything. To forget the passes, delete `$(git rev-parse --git-common-dir)/test-results/`.
 - Don't edit `lib/` or `cli/` during a browser run: the servers restart themselves when their code changes.
 - Each browser-test worker takes a free port. `FST_TEST_BASE_PORT=<n>` pins them instead: worker i gets n + i.
 - `git log` here starts at the public cut. The history before it, which most "why is it like this" questions need, is in the private archive ([HISTORY.md](../HISTORY.md)).
+
+### Writing a test
+
+Take the first of these that can hold the guarantee:
+
+1. No test: a type, or a record every member of a union must have an entry in, so the compiler refuses the mistake.
+2. A pure function on a small built fixture (`test/edit-table-fixtures.ts`): milliseconds a case. If the logic sits inside a command or a handler, move it out into a function first.
+3. The slice of a real episode (`tierEdit()`, `test/ui-edit-slice.ts`).
+4. A whole episode: only in the exactness tier.
+5. A whole command, or a browser: only to show that the parts are wired together, one test per distinct wiring. Never one import of a command's file per case: the cases go to the function it calls, as rows of data.
 
 ## Key rules
 

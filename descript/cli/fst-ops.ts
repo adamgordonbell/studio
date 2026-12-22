@@ -43,7 +43,10 @@ import { commandFlags, type FlagSpec } from "./flags.js";
 import { seamToClose } from "../lib/close-seam.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipSpeaker, findEdge, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
-import { compClips, compToEdit, trackLabels, trackLevel, trackNames, write, post, get, type Clip } from "./fst-client.js";
+import { compClips, compToEdit, trackLabels, trackLevel, trackNames, post, get, settled, forgetClips, type Clip } from "./fst-client.js";
+import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
+import type { WriteName } from "../lib/fst/write-request.js";
+import type { LastWrite } from "../lib/fst/routes.js";
 import { formatTimeHundredths, parseTime } from "../lib/utils.js";
 
 const flat = (t: string) => t.replace(/\s+/g, " ").trim();
@@ -59,6 +62,17 @@ export interface EdgeMove {
   toWord?: string;
   side?: "before" | "after";
   speaker?: string;
+}
+
+/** Post one edit and wait for it. Throws with the server's reason when THIS edit was refused. */
+export async function make<O extends WriteName>(name: O, body: WriteBody<O>, what: string): Promise<Partial<LastWrite>> {
+  await post(WRITES[name].path, body);
+  const o = writeOutcome((await get<{ last?: LastWrite }>(settled())).last, name);
+  if ("refused" in o) throw new Error(`${what} refused: ${o.refused}`);
+  forgetClips();
+  if ("did" in o) return o.did;
+  console.log(`  (another edit was made just after this ${what}, so the server no longer says how it went: check with \`descript problems\`)`);
+  return {};
 }
 
 /** Move one clip edge; prints what moved and whether the clip's words changed. */
@@ -99,7 +113,7 @@ export async function moveEdge(m: EdgeMove): Promise<{ textChanged: boolean }> {
     return { textChanged: false };
   }
   const before = flat(clip.text);
-  await write("/edit/trim", { tauId: clip.tauId, edge, toSrcTime: to, comp: m.comp }, "edge move");
+  await make("trim", { tauId: clip.tauId, edge, toSrcTime: to, comp: m.comp }, "edge move");
   console.log(`moved the ${edge} of clip ${i + 1} (comp ${formatTimeHundredths(edge === "start" ? clip.outStart : clip.outEnd)}) from seq ${formatTimeHundredths(x)} to ${formatTimeHundredths(to)} (${to > x ? "+" : "−"}${Math.abs(to - x).toFixed(2)} s)${how}`);
   const after = (await compClips(m.comp)).clips.find((c) => c.tauId === clip.tauId);
   const now = after ? flat(after.text) : "";
@@ -116,7 +130,7 @@ export async function muteSpan(o: { speaker: string; s0: number; s1: number; com
   if (!(o.s1 > o.s0)) throw new Error("mute: the span must be longer than 0");
   const names = await trackNames();
   if (!names.includes(o.speaker)) throw new Error(`mute: --speaker must be one of ${names.join(", ")}`);
-  await write("/edit/redact", { speaker: o.speaker, s0: o.s0, s1: o.s1, ...(o.clock === "track" ? {} : { coord: "sequence" }), ...(o.comp ? { comp: o.comp } : {}) }, "mute");
+  await make("redact", { speaker: o.speaker, s0: o.s0, s1: o.s1, ...(o.clock === "track" ? {} : { coord: "sequence" as const }), ...(o.comp ? { comp: o.comp } : {}) }, "mute");
   console.log(`muted ${o.speaker} for ${(o.s1 - o.s0).toFixed(2)} s (${o.clock === "track" ? "track" : "seq"} ${formatTimeHundredths(o.s0)}–${formatTimeHundredths(o.s1)})`);
   console.log("  if that silenced words the sequence's text has, `descript sync <episode>` carries the change into the transcript and drafts");
 }
@@ -124,7 +138,7 @@ export async function muteSpan(o: { speaker: string; s0: number; s1: number; com
 /** Remove a stretch of composition time. */
 export async function cutRange(o: { comp: string; t0: number; t1: number }): Promise<void> {
   if (!(o.t1 > o.t0)) throw new Error("cut: --to must be after --from");
-  await write("/edit/delete-range", { comp: o.comp, t0: o.t0, t1: o.t1 }, "cut");
+  await make("delete-range", { comp: o.comp, t0: o.t0, t1: o.t1 }, "cut");
   console.log(`cut comp ${formatTimeHundredths(o.t0)}–${formatTimeHundredths(o.t1)} (−${(o.t1 - o.t0).toFixed(2)} s) from "${o.comp}"`);
   console.log(`  the draft no longer says this: \`descript pull <episode> --composition "${o.comp}"\` carries it in`);
 }
@@ -135,10 +149,8 @@ export async function spreadAt(o: { at: number; first: string; span: number; com
   const names = await trackNames();
   const second = names.find((n) => n !== o.first);
   if (!names.includes(o.first) || !second || names.length !== 2) throw new Error(`spread: --first must be one of ${names.join(", ")} (two tracks)`);
-  const rep = await post<{ seconds?: number; error?: string }>("/edit/spread", { first: o.first, second, s0: o.at, s1: o.at + o.span, ...(o.comp ? { comp: o.comp } : {}) });
-  const st = await get<{ last?: { ok?: boolean; seconds?: number; error?: string } }>("/edit-state?settled=1");
-  if (!st.last?.ok) throw new Error(`spread refused: ${st.last?.error ?? rep.error ?? "unknown"}`);
-  console.log(`spread at seq ${formatTimeHundredths(o.at)}: ${o.first} first, ${second} +${(st.last.seconds ?? rep.seconds ?? 0).toFixed(1)} s`);
+  const did = await make("spread", { first: o.first, second, s0: o.at, s1: o.at + o.span, ...(o.comp ? { comp: o.comp } : {}) }, "spread");
+  console.log(`spread at seq ${formatTimeHundredths(o.at)}: ${o.first} first, ${second} +${(did.seconds ?? 0).toFixed(1)} s`);
   console.log("  the sequence's words moved: `descript sync <episode>` carries it into the transcript and drafts");
 }
 
@@ -153,6 +165,13 @@ const FLAGS: Record<OpVerb, FlagSpec> = {
   cut: { values: ["comp", "from", "to"] },
   spread: { values: ["comp", "at", "first", "span"] },
 };
+
+/** A flag that is a number of seconds. */
+export function secondsOf(name: string, typed: string): number {
+  const v = Number(typed);
+  if (!typed.trim() || !Number.isFinite(v) || v < 0) throw new Error(`--${name} is a number of seconds, not "${typed}"`);
+  return v;
+}
 
 /** The flags as a call; throws naming what is missing. Exported for the tests. */
 export function opFromArgs(verb: string, options: Record<string, string | undefined>): { verb: OpVerb; args: Record<string, unknown> } {
@@ -170,12 +189,12 @@ export function opFromArgs(verb: string, options: Record<string, string | undefi
     }
     case "mute": {
       const at = parseTime(need("at", "<seq time>"));
-      return { verb, args: { speaker: need("speaker", "<name>"), s0: at, s1: at + parseFloat(need("span", "<seconds>")), comp: options.comp } };
+      return { verb, args: { speaker: need("speaker", "<name>"), s0: at, s1: at + secondsOf("span", need("span", "<seconds>")), comp: options.comp } };
     }
     case "cut":
       return { verb, args: { comp: need("comp", "<name>"), t0: parseTime(need("from", "<comp time>")), t1: parseTime(need("to", "<comp time>")) } };
     case "spread":
-      return { verb, args: { at: parseTime(need("at", "<seq time>")), first: need("first", "<speaker>"), span: options.span ? parseFloat(options.span) : 1, comp: options.comp } };
+      return { verb, args: { at: parseTime(need("at", "<seq time>")), first: need("first", "<speaker>"), span: options.span != null ? secondsOf("span", options.span) : 1, comp: options.comp } };
   }
   throw new Error(`unknown verb ${verb} (${VERBS.join(", ")})`);
 }

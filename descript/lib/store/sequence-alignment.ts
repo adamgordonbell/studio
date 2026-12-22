@@ -8,7 +8,7 @@
  *   1. combinedRef.voiceover.metadata.alignment        ← merged words
  *   2. combinedRef.voiceover.metadata.alignmentSource  ← per-word origin
  *   3. combined Transcript's tau text                   ← rendered merged
- *   4. each comp tau's text referencing this sequence  ← rendered slice
+ *   4. the text of each clip that plays this sequence   ← rendered slice (clip-text.ts)
  *
  * Code that writes any of these directly without updating the others trips
  * the underline UI globally. This module is the only sanctioned site for
@@ -17,27 +17,23 @@
  * endTime clamp in doc-helpers.ts which preserves word count/content).
  */
 
-import { current, isDraft } from "immer";
-import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord, AudioEnergies, Tau, DescriptDocument } from "../types.js";
+import { clipsCiting, refreshClips, setClipText } from "./clip-text.js";
+import { recordingWords } from "../recording-words.js";
+import { plainOf } from "../plain.js";
+import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord, AudioEnergies, Tau } from "../types.js";
 import type { StoredAround, StoredTrailing } from "./types.js";
-import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, remapToSequenceTime } from "../resolve-formatted-words.js";
+import { formattedWordsForTrack, rollUpTracks, remapToSequenceTime } from "../resolve-formatted-words.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { wordSliceIndex } from "../word-slice.js";
 import { resolveAll, outEnd, holdsRecordedText, type Slot } from "../coordinate-clock.js";
 import { renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import type { SeqT } from "../clock-types.js";
-import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "../text-layer.js";
+import type { RawWord, TrackWord, SeqWord } from "../text-layer.js";
 
 /**
- * Per-track read inputs for the rebuild, gathered off a PLAIN twin doc.
- *
- * The rebuild's cost is the ~28k-word pairing + owner scan; over an immer draft every
- * alignment/tau read is a proxy trap (~490ms vs ~130ms plain). A track's SOURCE alignment
- * and energies are never mutated by an edit, so they can be read straight off the plain
- * twin (`formattedWordsFrom`); only the scene taus change (a splice), so those are
- * snapshotted out of the draft with immer `current()`. Values are identical to reading the
- * draft — this only relocates WHERE the arrays are read, so the rebuilt structures (and the
- * committed delta) are byte-identical to the pure-draft path.
+ * What the rebuild reads of each track, as plain data (lib/plain.ts): the ~28k-word pairing and
+ * owner scan take ~490 ms through a draft's proxies and ~130 ms without. They are the values the
+ * batch has made so far, its new words for a recording included.
  */
 export interface TrackReadInputs {
   sceneId: string;
@@ -46,18 +42,13 @@ export interface TrackReadInputs {
   energies?: AudioEnergies;
 }
 
-function plainTrackInputs(seq: ResolvedSequence, wordsDoc: DescriptDocument): TrackReadInputs[] {
-  const refs = new Map((wordsDoc.mediaLibrary?.mediaRefs || []).map((r) => [r.id, r]));
-  return seq.tracks.map((t) => {
-    const rawTaus = t.scene.timeline.superTau.taus;
-    return {
-      sceneId: t.scene.id,
-      // Snapshot the (possibly spliced) draft taus to plain; unmutated tracks are identical.
-      taus: isDraft(rawTaus) ? current(rawTaus) : rawTaus,
-      alignment: asRawWords(refs.get(t.mediaRef.id)?.voiceover?.metadata?.alignment ?? t.alignment),
-      energies: refs.get(t.mediaRef.id)?.audio?.energies ?? t.mediaRef.audio?.energies,
-    };
-  });
+function plainTrackInputs(seq: ResolvedSequence): TrackReadInputs[] {
+  return seq.tracks.map((t) => ({
+    sceneId: t.scene.id,
+    taus: plainOf(t.scene.timeline.superTau.taus),
+    alignment: plainOf(t.alignment),
+    energies: plainOf(t.mediaRef.audio?.energies),
+  }));
 }
 
 /**
@@ -120,26 +111,22 @@ function reconcilePreservingEnds<T>(prev: T[], next: T[], eqFn?: (a: T, b: T) =>
 /** Write all four parallel structures from a single merged FormattedWord array.
  *  Caller is responsible for invalidateAlignment() and re-resolving the project.
  *
- *  `preserveCompText: true` skips step 4 — leaves comp tau text alone (e.g.
- *  when the cascade has already updated comp text from resolved alignment and
- *  re-rendering from `merged` would clobber paragraph-level formatting that
- *  doesn't survive the FormattedWord round-trip). Safe iff comp text equals
- *  the slice of `merged` over each comp tau's range, which is true after the
- *  track→comp cascade has run with current per-track resolved alignment. */
+ *  `preserveCompText: true` skips step 4 — leaves clip texts alone. Safe only when they are
+ *  already the slices of `merged` over the clips' spans, as when nothing but the
+ *  `alignmentSource` is being repaired. */
 export function writeSequenceAlignment(
   project: ResolvedProject,
   seq: ResolvedSequence,
   merged: SeqWord[],
-  opts: { preserveCompText?: boolean; reads?: TrackReadInputs[]; prevAlignment?: AlignmentWord[]; prevWords?: SeqWord[]; storedAround?: StoredAround[] } = {},
+  opts: { preserveCompText?: boolean; reads?: TrackReadInputs[]; prevWords?: SeqWord[]; storedAround?: StoredAround[] } = {},
 ): void {
   const metadata = seq.mediaRef.voiceover?.metadata;
   if (!metadata) {
     throw new Error(`writeSequenceAlignment: sequence mediaRef has no voiceover.metadata`);
   }
-  // `prevAlignment` — the reconcile base (plain twin of metadata.alignment, unmutated at this
-  // point). Reading the ~28k prev entries off the plain array avoids the draft proxy trap and,
-  // because those entries ARE the committed base objects, gives the diff ideal identity reuse.
-  const prevAlignment = opts.prevAlignment ?? metadata.alignment ?? [];
+  // The reconcile base. Its entries, read plain, ARE the committed base's objects, which gives the
+  // diff ideal identity reuse.
+  const prevAlignment = plainOf(metadata.alignment ?? []);
   const prevSource = metadata.alignmentSource;
 
   // (1) Combined alignment — merged words as AlignmentWord shape.
@@ -185,68 +172,23 @@ export function writeSequenceAlignment(
     };
   }
 
-  // (4) Composition tau text — for every tau referencing this sequence OR one
-  // of its tracks, slice and render directly. Do NOT use formattedWordsForTau
-  // (it would re-pair against stale comp text and silently keep the old word
-  // count). Track-ref taus (a clip hand-spliced from a raw track in the
-  // Descript UI) live in the TRACK's source time, so they slice that track's
-  // own formatted words — the merged sequence words are in sequence time and
-  // would slice wrong.
-  //
-  // CONTRACT: a track-ref tau's words are the track's TIMELINE-FILTERED
-  // formatted words — the same source resolveProject puts in sequenceWordsById
-  // and validateDrift/dump slice — NOT the raw alignment. So the refresh here
-  // and the drift gate agree by construction, including when the clip's span
-  // overlaps a track-timeline cut (the words under the cut drop out of the
-  // text even though the clip still plays that raw audio).
-  if (opts.preserveCompText) {
-    restoreStoredAround(project, seq, merged, metadata, opts.storedAround);
-    return;
-  }
-
-  const seqRefId = seq.mediaRef.id;
-  const trackByRef = new Map<string, { t: ResolvedSequence["tracks"][number]; i: number }>(seq.tracks.map((t, i) => [t.mediaRef.id, { t, i }]));
-  const trackWordsCache = new Map<string, TrackWord[]>();
-  const wordsForTrackRef = (refId: string): TrackWord[] => {
-    let words = trackWordsCache.get(refId);
-    if (!words) {
-      const { t, i } = trackByRef.get(refId)!;
-      // Plain reads (unmutated alignment + snapshot taus) when available, else the draft.
-      const r = opts.reads?.[i];
-      words = formattedWordsForTrack(r?.taus ?? t.scene.timeline.superTau.taus, r?.alignment ?? t.alignment);
-      trackWordsCache.set(refId, words);
-    }
-    return words;
-  };
-  // Every clip slices the same few word lists (none of them changes in this loop): through one
-  // index each rather than a scan of the whole list per clip.
-  const slicers = new Map<readonly FormattedWord[], (start: number, end: number) => FormattedWord[]>();
-  const sliceOf = (words: FormattedWord[], offset: number, duration: number): FormattedWord[] => {
-    let slice = slicers.get(words);
-    if (!slice) slicers.set(words, (slice = wordSliceIndex(words)));
-    return slice(offset, offset + duration);
-  };
-  for (const rc of project.compositions) {
-    const taus = rc.composition.timeline.superTau.taus;
-    for (let i = 0; i < taus.length; i++) {
-      const tau = taus[i];
-      if (!holdsRecordedText(tau)) continue; // a struck clip's text is kept true too
-      const seg = tau.audioSegment;
-      const isSeqRef = seg.mediaRefId === seqRefId;
-      if (!isSeqRef && !trackByRef.has(seg.mediaRefId)) continue;
-      // A clip renders the words of whatever it cites: sequence words for the sequence ref, track words for a track ref.
-      const cited: RefWords = isSeqRef ? merged : wordsForTrackRef(seg.mediaRefId);
-      const sliced = sliceOf(cited, seg.offset, seg.duration);
-      // A sequence clip whose words did not change keeps its own text, which can carry the
-      // composition's own case and punctuation: re-rendering every clip flattened all of them
-      // on every edit. It is re-rendered when its words changed or its text no longer pairs.
-      if (isSeqRef && opts.prevWords && sameSlice(sliceOf(opts.prevWords, seg.offset, seg.duration), sliced) && pairsWith(tau.text.string, sliced)) continue;
-      const trailing = tau.text.string.match(/(\s*)$/)?.[1] || " ";
-      const newText = sliced.length > 0
-        ? renderFormattedWords(sliced).trimEnd() + trailing
-        : "\n";
-      taus[i] = { ...tau, text: { ...tau.text, string: newText } };
-    }
+  // (4) The text of every clip that plays this sequence OR one of its recordings (a clip
+  // hand-spliced from a raw track, a duplicate-audio camera), pinned layers' included: sliced and
+  // rendered, never re-paired against the old text, which would silently keep the old word count.
+  // A recording's clip is on the recording's clock and has every word the recording has there,
+  // the ones its track no longer plays too: that is what the app holds its text to.
+  if (!opts.preserveCompText) {
+    const words = new Map<string, () => FormattedWord[]>([[seq.mediaRef.id, () => merged]]);
+    seq.tracks.forEach((t, i) => words.set(t.mediaRef.id, () => {
+      const { taus, alignment } = opts.reads?.[i] ?? { taus: t.scene.timeline.superTau.taus, alignment: t.alignment };
+      return recordingWords({ alignment, transcript: t.transcript, formattedWords: formattedWordsForTrack(taus, alignment) });
+    }));
+    // A sequence clip whose words did not change keeps its own text, which can carry the
+    // composition's own case and punctuation: re-rendering every clip flattened all of them on
+    // every edit. It is re-rendered when its words changed or its text no longer pairs.
+    const before = opts.prevWords && wordSliceIndex(opts.prevWords);
+    refreshClips(project.doc, words, ({ audioSegment: a, text }, now) =>
+      a.mediaRefId === seq.mediaRef.id && !!before && sameSlice(before(a.offset, a.offset + a.duration), now) && pairsWith(text.string, now));
   }
   restoreStoredAround(project, seq, merged, metadata, opts.storedAround);
 }
@@ -295,9 +237,9 @@ export function sequenceWordsPrint(words: readonly AlignmentWord[], from: number
  * What a track silence must record for its undo to put the sequence back exactly
  * (StoredAround): the stored alignmentSource entries over the clip it splits (the silence
  * re-owns the clip's later words, so all of the clip's runs can change), a fingerprint of the
- * stored words they cover, and the text of each composition clip citing the sequence that
- * overlaps the words it removes. Undefined when the sequence has no alignmentSource and no
- * such composition clip.
+ * stored words they cover, and the text of each clip of a composition or a layer citing the
+ * sequence that overlaps the words it removes. Undefined when the sequence has no
+ * alignmentSource and no such clip.
  */
 export function storedAroundFor(project: ResolvedProject, seq: ResolvedSequence, trackTaus: Tau[], hostId: string, removed: readonly FormattedWord[]): StoredAround | undefined {
   const meta = seq.mediaRef.voiceover?.metadata;
@@ -312,12 +254,9 @@ export function storedAroundFor(project: ResolvedProject, seq: ResolvedSequence,
   const w0 = removed.length ? toSeq(Math.min(...removed.map((w) => w.startTime))) : s0;
   const w1 = removed.length ? toSeq(Math.max(...removed.map((w) => w.endTime))) : s1;
   const comps: StoredAround["comps"] = [];
-  for (const rc of project.compositions) {
-    for (const t of rc.composition.timeline.superTau.taus) {
-      if (!holdsRecordedText(t) || t.audioSegment.mediaRefId !== seq.mediaRef.id) continue;
-      const a = t.audioSegment;
-      if (t.text?.string !== undefined && a.offset < w1 && a.offset + a.duration > w0) comps.push({ tauId: t.id, offset: a.offset, duration: a.duration, text: t.text.string });
-    }
+  for (const { tau: t } of clipsCiting(project.doc, (id) => id === seq.mediaRef.id)) {
+    const a = t.audioSegment;
+    if (t.text?.string !== undefined && holdsRecordedText(t) && a.offset < w1 && a.offset + a.duration > w0) comps.push({ tauId: t.id, offset: a.offset, duration: a.duration, text: t.text.string });
   }
   if (source.length === 0 && comps.length === 0) return undefined;
   return { source, words, comps };
@@ -352,14 +291,11 @@ function restoreStoredAround(project: ResolvedProject, seq: ResolvedSequence, me
       }
     }
     for (const c of rec.comps) {
-      for (const rc of project.compositions) {
-        const taus = rc.composition.timeline.superTau.taus;
-        const i = taus.findIndex((t) => t.id === c.tauId);
-        if (i < 0) continue;
-        const seg = taus[i].audioSegment;
-        if (!seg || seg.mediaRefId !== seq.mediaRef.id || seg.offset !== c.offset || seg.duration !== c.duration) continue;
-        if (taus[i].text.string === c.text || !pairsWith(c.text, sliceFormattedWords(merged, seg.offset, seg.duration))) continue;
-        taus[i] = { ...taus[i], text: { ...taus[i].text, string: c.text } };
+      for (const { tau, taus, index } of clipsCiting(project.doc, (id) => id === seq.mediaRef.id)) {
+        const seg = tau.audioSegment;
+        if (tau.id !== c.tauId || seg.offset !== c.offset || seg.duration !== c.duration) continue;
+        if (tau.text.string === c.text || !pairsWith(c.text, sliceFormattedWords(merged, seg.offset, seg.duration))) continue;
+        setClipText(taus, index, c.text);
       }
     }
   }
@@ -571,19 +507,12 @@ export function buildAlignmentSource(
 export function rebuildSequenceFromTracks(
   project: ResolvedProject,
   seq: ResolvedSequence,
-  opts: { preserveCompText?: boolean; formattedWordsFrom?: DescriptDocument; base?: PartialRebuildBase; spans?: [number, number][]; storedTrailing?: StoredTrailing[]; storedAround?: StoredAround[] } = {},
+  opts: { preserveCompText?: boolean; base?: PartialRebuildBase; spans?: [number, number][]; storedTrailing?: StoredTrailing[]; storedAround?: StoredAround[] } = {},
 ): SeqWord[] {
-  // `formattedWordsFrom` — a plain twin doc whose source alignment/energies are identical to
-  // (and un-proxied vs) the draft being edited. Reading the ~28k-word pairing inputs off it
-  // instead of the draft cuts the rebuild ~490ms → ~130ms; the result is byte-identical.
-  const reads = opts.formattedWordsFrom ? plainTrackInputs(seq, opts.formattedWordsFrom) : undefined;
-  const prevAlignment = opts.formattedWordsFrom
-    ? opts.formattedWordsFrom.mediaLibrary?.mediaRefs?.find((r) => r.id === seq.mediaRef.id)?.voiceover?.metadata?.alignment
-    : undefined;
-
-  const merged = rollUpTracks(reads ?? rollupTracksOf(seq));
+  const reads = plainTrackInputs(seq);
+  const merged = rollUpTracks(reads);
   const out = opts.base ? spliceRebuild(opts.base, merged, trackWordsInSeqTime(seq, reads), opts.spans, opts.storedTrailing) : merged;
-  writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevAlignment, prevWords: seq.formattedWords, storedAround: opts.storedAround });
+  writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevWords: seq.formattedWords, storedAround: opts.storedAround });
   return out;
 }
 
@@ -613,12 +542,10 @@ export function trackWordsInSeqTime(seq: ResolvedSequence, reads?: TrackReadInpu
   });
 }
 
-/** `plainDoc`: the un-drafted base the draft was made from (applyEdits' share path). Taken
- *  before the batch mutates anything, so its tracks are the draft's: reading them plain skips
- *  the immer proxy trap on every word (plainTrackInputs). */
-export function partialRebuildBase(seq: ResolvedSequence, plainDoc?: DescriptDocument): PartialRebuildBase | undefined {
+/** Taken before the batch changes anything. */
+export function partialRebuildBase(seq: ResolvedSequence): PartialRebuildBase | undefined {
   if (!seq.formattedWords?.length) return undefined;
-  return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(seq, plainDoc && plainTrackInputs(seq, plainDoc)) };
+  return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(seq, plainTrackInputs(seq)) };
 }
 
 /** A word's name in a StoredTrailing: `bare|start|end`, sequence seconds to the millisecond. */

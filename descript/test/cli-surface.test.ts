@@ -1,18 +1,19 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, existsSync } from "fs";
+import { readFileSync } from "fs";
 import { join } from "path";
 import { COMMANDS, allInvocableNames } from "../cli/commands.js";
+import { ourText } from "./our-files.js";
 
 // Drift guard for the descript CLI command surface. cli/commands.ts is the single
 // source of truth for `descript help`; this test proves it stays in lockstep with
 // the actual cli.sh dispatch, so no command can be undocumented (the trap that hid
 // `delete`/`list`) and help can't drift (the stale `rename` entry). See help.ts.
 
-const ROOT = join(__dirname, "..");
+const FILES = new Set([...Object.keys(ourText("cli/*", "scripts/pull-asset.ts")), "python/tile.py"]);
 
 /** Dispatch case labels from cli.sh, e.g. `restore-alignment|restore)` → ["restore-alignment","restore"]. */
 function dispatchCases(): string[] {
-  const sh = readFileSync(join(ROOT, "cli.sh"), "utf-8");
+  const sh = readFileSync(join(__dirname, "../cli.sh"), "utf-8");
   // Only the case arms: lines like `  name)` or `  a|b)` inside the case block.
   const cases: string[] = [];
   for (const line of sh.split("\n")) {
@@ -38,7 +39,7 @@ describe("descript CLI command surface", () => {
   });
 
   it("every command's source file exists (or is inline)", () => {
-    const missing = COMMANDS.filter((c) => c.file !== "inline" && !existsSync(join(ROOT, c.file))).map((c) => `${c.name} → ${c.file}`);
+    const missing = COMMANDS.filter((c) => c.file !== "inline" && !FILES.has(c.file)).map((c) => `${c.name} → ${c.file}`);
     expect(missing, `manifest files that don't exist: ${missing.join(", ")}`).toEqual([]);
   });
 

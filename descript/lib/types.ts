@@ -190,12 +190,11 @@ export interface AudioSegment {
  * `DescriptDocument.highlighters`, written when someone highlights text in the
  * Descript app. `range` is in CHARACTERS of `text.string`.
  *
- * Nothing in this codebase writes attributes (every tau we build starts `[]`),
- * and tau surgery does not carry them: `replaceTau` gives each new piece a fresh
- * empty array, so splitting or trimming a highlighted tau DROPS the highlight.
- * That is Descript's own behaviour for a cut too, so it is not treated as a bug —
- * but it does mean `dump --highlights` reports what survives, not what was
- * originally marked.
+ * Nothing in this codebase makes a new highlight (every clip we build starts `[]`).
+ * `replaceTau` carries a clip's highlights onto its pieces as the Descript app does
+ * (`lib/text-attributes.ts`): they stay on the words left at the clip's start or end,
+ * and a trim that moves both edges in one step loses them. So `dump --highlights`
+ * reports what survives the edits, not always what was originally marked.
  */
 /** One entry of the document's highlight palette. `color` is [r,g,b,a] 0–255. */
 export interface Highlighter {
@@ -663,9 +662,9 @@ export interface BuildCompositionStats {
   /**
    * Per-segment build report (match path, span, reconcile disposition) —
    * machine-readable input for the roundtrip text audit. See
-   * `BuildReportEntry` in `build/build-composition.ts`.
+   * `BuildReportEntry` in `build/line-outcome.ts`.
    */
-  report?: import("./build/build-composition.js").BuildReportEntry[];
+  report?: import("./build/line-outcome.js").BuildReportEntry[];
   /**
    * Ellipsis-split lines the closest-takes pass flagged: ambiguous (kept per-piece), ties, a piece
    * far from its anchor, pieces that can't be ordered. See `build/closest-take.ts`.
@@ -761,13 +760,16 @@ export interface ResolvedComposition {
  * Use `doc` only for unmodeled fields (validity, folders, settings) and
  * for final serialization.
  */
+/** Words by media ref, each list worked out when first asked for: no walk over the values. */
+export type WordsByRef = Pick<ReadonlyMap<string, RefWords>, "get" | "has" | "keys" | "size">;
+
 export interface ResolvedProject {
   sequences: ResolvedSequence[];         // all sequences (combined refs); may be empty — within `scope` when there is one
   tracks: ResolvedTrack[];               // all tracks (also available via sequence.tracks) — within `scope` when there is one
   compositions: ResolvedComposition[];   // enriched compositions — within `scope` when there is one
   voiceMap: ResolvedVoiceMap;            // voice lookup
   mediaRefById: Map<string, MediaRef>;   // all mediaRefs keyed by id
-  sequenceWordsById: Map<string, RefWords>; // mediaRefId → formattedWords (combined ref → its SeqWords, track ref → its TrackWords)
+  sequenceWordsById: WordsByRef; // mediaRefId → words a clip of it is written from (combined ref → its SeqWords, track ref → every TrackWord of the recording)
   standaloneMedia: MediaRef[];           // media not in any sequence
   doc: DescriptDocument;                 // the raw document (for fields we don't model)
   /** Set when the project was resolved narrowed to some sequences (lib/sequence-twins.ts): the
@@ -788,21 +790,6 @@ export interface SequenceScope {
 //
 // Typed interfaces between build-composition stages. Replaces ad-hoc `any`
 // objects that were implicit contracts between parse → embed → match → build.
-
-/** Typed output for buildComposition dryRun match details. */
-export interface MatchDebugInfo {
-  type: "heading" | "speech";
-  speaker: string | null;
-  text: string;
-  scriptClip: boolean;
-  match: {
-    startTime: number;
-    endTime: number;
-    confidence: number;
-    llmSegments?: unknown;
-    mediaRefId?: string;
-  } | null;
-}
 
 /** A sentence-sized piece of alignment data, for embedding and matching. */
 export interface AlignmentChunk {

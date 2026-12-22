@@ -31,6 +31,7 @@
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { deleteSequence, planDeleteSequence } from "../lib/delete-sequence.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { formatTimeTenths } from "../lib/utils.js";
 
@@ -102,30 +103,15 @@ async function main(): Promise<void> {
   console.log(`   Self-check: references left to removed ids: ${result.dangling.length === 0 ? "none" : ""}`);
   for (const d of result.dangling) console.log(`     ${d}`);
 
-  console.log(`\n4. Save gate...`);
-  const gate = store.gate(projectId, result.project);
-  if (gate.length === 0) {
-    console.log(`   clean — no structural errors, no new tau-text-drift`);
-  } else {
-    console.log(`   ✗ ${gate.length} finding(s) — ProjectStore.save would refuse this:`);
-    for (const g of gate) console.log(`     ${g}`);
-  }
-  const failed = gate.length > 0 || result.changed.length > 0 || result.dangling.length > 0;
-
-  if (!apply) {
-    store.discard(projectId);
-    console.log(`\n(dry run — pass --apply to save)`);
-    if (failed) process.exit(1);
-    return;
-  }
-  if (failed) {
-    store.discard(projectId);
-    console.error(`\nNot saved: a check failed (above). --force does not bypass it.`);
-    process.exit(1);
-  }
-
-  console.log(`\n5. Saving live edit...`);
-  await store.save(projectId, result.project, { note: { ops: ["delete-sequence"] } });
+  const saved = await finishLiveEdit({
+    store, projectId, project: result.project, apply, step: 4,
+    note: { ops: ["delete-sequence"] },
+    refusals: [
+      ...(result.changed.length > 0 ? ["self-check: other objects changed"] : []),
+      ...(result.dangling.length > 0 ? ["self-check: references left to removed ids"] : []),
+    ],
+  });
+  if (!saved) return;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`Sequence "${plan.sequence.label}" deleted.`);
   console.log(`URL: https://web.descript.com/${projectId}`);

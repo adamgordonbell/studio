@@ -40,9 +40,9 @@ import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { soleComposition } from "../lib/pick-comp.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
-import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { audioTaus } from "../lib/comp-edits.js";
 import { planPatchWord, applyPatchWordPlan, describePatchWord, parseTime, parseSpan, type PatchWordSpec } from "../lib/patch-word-edits.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { formatTimeHundredths } from "../lib/utils.js";
 
@@ -105,47 +105,12 @@ async function main(): Promise<void> {
   const result = applyPatchWordPlan(loaded, plan, { share: true });
   for (const line of describePatchWord(plan, result)) console.log(`   ${line}`);
 
-  // The save gate, in memory — the code that decides whether `save` would commit.
-  console.log(`\n4. Save gate...`);
-  const gate = store.gate(projectId, result.project);
-  if (gate.length === 0) {
-    console.log(`   clean — no structural errors, no new tau-text-drift`);
-  } else {
-    console.log(`   ✗ ${gate.length} finding(s) — ProjectStore.save would refuse this:`);
-    for (const g of gate) console.log(`     ${g}`);
-  }
-
-  if (!apply) {
-    store.discard(projectId);
-    console.log(`\n(dry run — pass --apply to save)`);
-    if (gate.length > 0) process.exit(1);
-    return;
-  }
-  if (gate.length > 0) {
-    store.discard(projectId);
-    console.error(`\nNot saved: the save gate failed (above). --force does not bypass the gate.`);
-    process.exit(1);
-  }
-
-  console.log(`\n5. Saving live edit...`);
-  await store.save(projectId, result.project);
-
-  // History rows for the split, best-effort (a gain change yields no lane of its own) — a recording
-  // failure must never fail the edit. The pin has no lane; it is reported in the log line only.
-  const entries: ActionEntry[] = [];
-  try {
-    entries.push(...manualEntriesForEdits(result.split.pre, result.split.edits, { op: "patch-word mute", comp }));
-  } catch (err) {
-    console.warn(`   (history: couldn't derive rows for the mute: ${(err as Error).message})`);
-  }
-  if (entries.length > 0) {
-    try {
-      addResolved(projectId, entries);
-      console.log(`   Recorded ${entries.length} History ${entries.length === 1 ? "row" : "rows"}.`);
-    } catch (err) {
-      console.warn(`   (history: couldn't persist ${entries.length} rows: ${(err as Error).message})`);
-    }
-  }
+  const saved = await finishLiveEdit({
+    store, projectId, project: result.project, apply, step: 4,
+    // the split's rows (a gain change yields no lane of its own); the pin has no lane, so only the line below names it
+    history: [{ what: "the mute", rows: () => manualEntriesForEdits(result.split.pre, result.split.edits, { op: "patch-word mute", comp }) }],
+  });
+  if (!saved) return;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`Layer "${plan.name}" laid at comp ${formatTimeHundredths(plan.target.compAt)}; check it in the app before exporting.`);
   console.log(`URL: https://web.descript.com/${projectId}`);

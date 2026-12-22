@@ -41,6 +41,7 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { addSequence, planAddSequenceFrom } from "../lib/add-sequence.js";
 import { sequenceLabel } from "../lib/doc-helpers.js";
 import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { formatTimeTenths } from "../lib/utils.js";
 
@@ -94,29 +95,7 @@ async function main(): Promise<void> {
     console.log(`   Warning: the --from tracks carry a picture; the new tracks and composition are audio only (\`descript set-video\` afterwards).`);
   }
 
-  console.log(`\n4. Save gate...`);
-  const gate = store.gate(projectId, added.project);
-  if (gate.length === 0) {
-    console.log(`   clean — no structural errors, no new tau-text-drift`);
-  } else {
-    console.log(`   ✗ ${gate.length} finding(s) — ProjectStore.save would refuse this:`);
-    for (const g of gate) console.log(`     ${g}`);
-  }
-
-  if (!apply) {
-    store.discard(projectId);
-    console.log(`\n(dry run — pass --apply to save)`);
-    if (gate.length > 0) process.exit(1);
-    return;
-  }
-  if (gate.length > 0) {
-    store.discard(projectId);
-    console.error(`\nNot saved: the save gate failed (above). --force does not bypass the gate.`);
-    process.exit(1);
-  }
-
-  console.log(`\n5. Saving live edit...`);
-  await store.save(projectId, added.project, { note: { ops: ["add-sequence"] } });
+  if (!(await finishLiveEdit({ store, projectId, project: added.project, apply, step: 4, note: { ops: ["add-sequence"] } }))) return;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`Sequence "${plan.spec.name}" and composition "${added.composition.compositionName}" added.`);
   console.log(`URL: https://web.descript.com/${projectId}`);

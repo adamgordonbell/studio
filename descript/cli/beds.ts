@@ -58,9 +58,9 @@ import { probeAudioFile, findExistingMediaRef, registerAudioMediaRef, type Local
 import { parseBedsPlan, planBeds, applyBedsPlan, describeBeds, compWords, type BedAsset, type BedsPlanSpec } from "../lib/music-beds.js";
 import { parseScore, compileScore, loadKit, type Kit, type ParsedScore } from "../lib/score.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
-import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
+import { finishLiveEdit, gateLiveEdit, saveLiveEdit, type LiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE = "Usage: descript beds <project> --comp <name> (<plan.json> | --score <score.md> [--kit kit.json]) [--apply] [--force]";
@@ -202,31 +202,17 @@ async function main(): Promise<void> {
   let { plan, result } = build(loaded, comp, spec, files, placeholders);
   for (const line of describeBeds(plan, result)) console.log(`   ${line}`);
 
-  const runGate = (label: string): string[] => {
-    console.log(`\n${label}`);
-    const gate = store.gate(projectId, result.project);
-    const pre = store.preexisting(projectId).length;
-    if (pre > 0) console.log(`   note: ${pre} structural finding(s) were already in the project before this edit — not counted`);
-    if (gate.length === 0) console.log(`   clean — no new structural errors, no new lint findings`);
-    else {
-      console.log(`   ✗ ${gate.length} finding(s) — ProjectStore.save would refuse this:`);
-      for (const g of gate) console.log(`     ${g}`);
-    }
-    return gate;
-  };
-  let gate = runGate("4. Save gate...");
-
-  if (!apply) {
-    store.discard(projectId);
-    console.log(`\n(dry run — nothing uploaded, nothing saved; pass --apply to upload and save)`);
-    if (gate.length > 0) process.exit(1);
-    return;
-  }
-  if (gate.length > 0) {
-    store.discard(projectId);
-    console.error(`\nNot saved, nothing uploaded: the save gate failed (above). --force does not bypass the gate.`);
-    process.exit(1);
-  }
+  const ending = (step: number, refusedNote: string): LiveEdit => ({
+    store, projectId, project: result.project, apply, step, refusedNote,
+    toSave: "nothing uploaded; pass --apply to upload and save",
+    // rows for the gap splits; layers have no lane
+    history: result.applied.flatMap((ab) => {
+      const split = ab.split;
+      return split ? [{ what: `bed ${ab.bed.index}'s gap`, rows: () => manualEntriesForEdits(split.pre, split.edits, { op: "beds gap", comp }) }] : [];
+    }),
+  });
+  // before anything is uploaded
+  if (!gateLiveEdit(ending(4, "Nothing uploaded."))) return;
 
   // Pass 2: upload each new file once, rebuild with the real refs, gate again.
   if (pending.length > 0) {
@@ -236,35 +222,9 @@ async function main(): Promise<void> {
       real.set(key, await registerAudioMediaRef(f.file, { upload: (file) => uploadAsset(jwt, projectId, file) }));
     }
     ({ plan, result } = build(loaded, comp, spec, files, real));
-    gate = runGate("6. Save gate (with the uploaded refs)...");
-    if (gate.length > 0) {
-      store.discard(projectId);
-      console.error(`\nNot saved: the save gate failed after upload. The uploaded asset(s) are in the project's storage but not referenced.`);
-      process.exit(1);
-    }
-  }
+    await finishLiveEdit(ending(6, "The uploaded asset(s) are in the project's storage but not referenced."));
+  } else await saveLiveEdit(ending(4, ""));
 
-  console.log(`\n7. Saving live edit...`);
-  await store.save(projectId, result.project);
-
-  // History rows for the gap splits, best-effort — never fails the edit. Layers have no lane.
-  const entries: ActionEntry[] = [];
-  for (const ab of result.applied) {
-    if (!ab.split) continue;
-    try {
-      entries.push(...manualEntriesForEdits(ab.split.pre, ab.split.edits, { op: "beds gap", comp }));
-    } catch (err) {
-      console.warn(`   (history: couldn't derive rows for bed ${ab.bed.index}'s gap: ${(err as Error).message})`);
-    }
-  }
-  if (entries.length > 0) {
-    try {
-      addResolved(projectId, entries);
-      console.log(`   Recorded ${entries.length} History ${entries.length === 1 ? "row" : "rows"}.`);
-    } catch (err) {
-      console.warn(`   (history: couldn't persist ${entries.length} rows: ${(err as Error).message})`);
-    }
-  }
   const layers = result.applied.reduce((n, ab) => n + ab.pins.edits.length, 0);
   console.log(`\n--- Done (live edit) ---`);
   console.log(`${layers} layer(s) in ${result.applied.length} bed(s) on "${comp}"; listen in the app before exporting.`);

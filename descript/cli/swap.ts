@@ -43,6 +43,7 @@ import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";
 import { formatTime } from "../lib/utils.js";
 import type { Edit } from "../lib/store/types.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE =
@@ -165,26 +166,7 @@ async function main(): Promise<void> {
     else if (a.tau !== b.tau) console.log(`   marker "${b.text}" re-anchored to another clip`);
   }
 
-  console.log(`\n5. Save gate...`);
-  const gate = store.gate(projectId, result);
-  if (gate.length === 0) console.log(`   clean — no structural errors, no new tau-text-drift`);
-  else {
-    console.log(`   ✗ ${gate.length} finding(s) — ProjectStore.save would refuse this:`);
-    for (const g of gate) console.log(`     ${g}`);
-  }
-  if (!apply) {
-    store.discard(projectId);
-    console.log(`\n(dry run — pass --apply to save)`);
-    if (gate.length > 0) process.exit(1);
-    return;
-  }
-  if (gate.length > 0) {
-    store.discard(projectId);
-    console.error(`\nNot saved: the save gate failed (above).`);
-    process.exit(1);
-  }
-  console.log(`\n6. Saving live edit...`);
-  await store.save(projectId, result, { note: { ops: ["swap"] } });
+  if (!(await finishLiveEdit({ store, projectId, project: result, apply, step: 5, note: { ops: ["swap"] } }))) return;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: https://web.descript.com/${projectId}`);
 }

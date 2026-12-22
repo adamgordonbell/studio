@@ -58,6 +58,7 @@ import type { ResolvedProject } from "../lib/types.js";
 import { planPush, applyPush, firstDiff } from "../lib/comp-roundtrip/push.js";
 import { timesAcross, seamView, checkSourceOrder } from "../lib/comp-roundtrip/across.js";
 import { formatTimeTenths as fmt } from "../lib/utils.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 /** A file (a map, a data.toml) says which composition an edit goes to: that very name, ignoring
@@ -183,40 +184,30 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
   console.log(`   source order: ${back.length === 0 ? "✓ every word steps forward through the recording (outside planned moves)" : `✗ ${back.length} backward step(s) outside the planned moves — a word matched from the wrong place: ${back.slice(0, 5).join(", ")}`}`);
   if (order.twins.length) console.log(`   ⚠ twin copies: ${order.twins.length} kept run(s) whose identical twin sits right where the tape resumes — check they came from the right sentence: ${order.twins.slice(0, 5).map((t) => `"${t.words}" (${fmt(t.at)})`).join(", ")}`);
 
-  const gate = store.gate(projectId, res.project);
-  console.log(`   save gate:    ${gate.length === 0 ? "✓ clean" : `✗ ${gate.length} finding(s)`}`);
-  for (const g of gate) console.log(`     ${g}`);
+  const saved = await finishLiveEdit({
+    store, projectId, project: res.project, apply,
+    note: { ops: [op] },
+    refusals: [
+      ...(!v.streamEqual ? ["round trip failed"] : []),
+      ...(!v.preservedOk ? ["preservation failed"] : []),
+      ...(v.doubled.length > 0 ? ["audio played twice (see above)"] : []),
+      ...(!v.headingsOk ? ["headings misplaced"] : []),
+      ...(back.length > 0 ? ["words out of source order (see above)"] : []),
+      ...(plan.refusals.length > 0 && !allowRefused ? ["refusals present (--allow-refused to save the rest)"] : []),
+    ],
+    ...(res.touched.size === 0 && res.moves === 0 && res.markerMoves === 0 ? { nothing: "Nothing to change." } : {}),
+    // the would-be cut's joins for /splice-judge, judged before --apply. Written only for a push that
+    // could save, so the ledger never describes a cut that can't happen. The base (default: this
+    // push's own map) is what the cuts are measured against — the episode's original pull, so
+    // earlier rounds' verdicts carry over.
+    onVerdict: (refused) => {
+      if (seams && !refused) console.log(`   splice view:  ${writeSeams(seams, seamsBase ? readMap(seamsBase) : map, res.pulled)} (+ transcript.md) — /splice-judge it`);
+      else if (seams) console.log(`   splice view:  not written — the push is blocked`);
+    },
+  });
+  if (!saved) return false;
 
-  const blocked = back.length > 0 || gate.length > 0 || !v.streamEqual || !v.preservedOk || v.doubled.length > 0 || !v.headingsOk || (plan.refusals.length > 0 && !allowRefused);
-  // the would-be cut's joins for /splice-judge, judged before --apply. Written only for a push that
-  // could save, so the ledger never describes a cut that can't happen. The base (default: this
-  // push's own map) is what the cuts are measured against — the episode's original pull, so
-  // earlier rounds' verdicts carry over.
-  if (seams && !blocked) {
-    const dest = writeSeams(seams, seamsBase ? readMap(seamsBase) : map, res.pulled);
-    console.log(`   splice view:  ${dest} (+ transcript.md) — /splice-judge it`);
-  } else if (seams) console.log(`   splice view:  not written — the push is blocked`);
-
-  if (!apply) {
-    store.discard(projectId);
-    console.log(`\n(dry run — pass --apply to save)`);
-    if (blocked) process.exit(1);
-    return false;
-  }
-  if (blocked) {
-    store.discard(projectId);
-    console.error(`\nNot saved: ${gate.length ? "save gate failed" : !v.streamEqual ? "round trip failed" : !v.preservedOk ? "preservation failed" : v.doubled.length ? "audio played twice (see above)" : !v.headingsOk ? "headings misplaced" : back.length ? "words out of source order (see above)" : "refusals present (--allow-refused to save the rest)"}.`);
-    process.exit(1);
-  }
-  if (res.touched.size === 0 && res.moves === 0 && res.markerMoves === 0) {
-    store.discard(projectId);
-    console.log(`\nNothing to change.`);
-    return false;
-  }
-  console.log(`\n5. Saving live edit...`);
-  await store.save(projectId, res.project, { note: { ops: [op] } });
-
-  console.log(`\n6. Verify (live, fresh fetch)...`);
+  console.log(`\n5. Verify (live, fresh fetch)...`);
   const check = new ProjectStore(jwt);
   const { project: live } = await check.load(projectId);
   const got = compWordStream(live, map.comp);

@@ -16,7 +16,7 @@
 import fs from "node:fs";
 
 import { ProjectStore } from "../lib/store/project-store.js";
-import { addResolved } from "../lib/fst/resolved.js";
+import { recordHistory } from "./live-edit.js";
 import { returnLogState, type ReturnLogState } from "../lib/episode/rollup-version.js";
 import { needsComparison, returnGateOn, returnGateNoteOps, returnGateRows, type GateVerdict } from "../lib/episode/return-gate.js";
 import { chainLinks, type ChainFiles } from "../lib/episode/chain-check.js";
@@ -90,13 +90,9 @@ export async function returnGateBeforeEdit(
     return r.verdict;
   }
   await store.save(projectId, r.reset.project, { force: opts.force, note: { ops: returnGateNoteOps(r.reset.steps) } });
-  const rows = returnGateRows(r.reset.steps);
-  try {
-    addResolved(projectId, rows);
-    console.log(`   Return gate: reset saved; ${rows.length} History ${rows.length === 1 ? "row" : "rows"} (${r.reset.steps.map((s) => s.op).join(", ")}).`);
-  } catch (err) {
-    console.warn(`   (return gate: the reset is saved, but its History rows could not be: ${(err as Error).message})`);
-  }
+  console.log(`   Return gate: reset saved (${r.reset.steps.map((s) => s.op).join(", ")}).`);
+  const { steps } = r.reset;
+  recordHistory(projectId, [{ what: "the reset", rows: () => returnGateRows(steps) }]);
   printChainAfterReset(projectId, r.reset.project.doc);
   return r.verdict;
 }

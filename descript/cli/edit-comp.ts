@@ -49,7 +49,6 @@ import { compositionOrExit, parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { soleComposition } from "../lib/pick-comp.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
-import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import {
   parseCompEditSpecs,
   planCompEdits,
@@ -61,6 +60,7 @@ import {
   audioTaus,
   findComp,
 } from "../lib/comp-edits.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE =
@@ -129,56 +129,14 @@ async function main(): Promise<void> {
     if (mismatches.length > 10) console.log(`     … and ${mismatches.length - 10} more`);
   }
 
-  // The save gate, in memory — ProjectStore's own check (validateDocumentDeep + lintForSave with the
-  // loaded doc as the no-new baseline), so a dry run answers "would this save?" with the code that
-  // decides it, and an --apply that would be refused says WHY before the store's one-line error.
-  console.log(`\n4. Save gate...`);
-  const gate = store.gate(projectId, result.project);
-  if (gate.length === 0) {
-    console.log(`   clean — no structural errors, no new tau-text-drift`);
-  } else {
-    console.log(`   ✗ ${gate.length} finding(s) — ProjectStore.save would refuse this:`);
-    for (const g of gate) console.log(`     ${g}`);
-  }
-
-  if (!apply) {
-    store.discard(projectId);
-    console.log(`\n(dry run — pass --apply to save)`);
-    if (gate.length > 0) process.exit(1);
-    return;
-  }
-  if (gate.length > 0) {
-    store.discard(projectId);
-    console.error(`\nNot saved: the save gate failed (above). Fix the spec; --force does not bypass the gate.`);
-    process.exit(1);
-  }
-  if (result.applied.length === 0) {
-    store.discard(projectId);
-    console.log(`\nNothing to change — no edit given.`);
-    return;
-  }
-
-  console.log(`\n5. Saving live edit...`);
-  await store.save(projectId, result.project, { note: { ops: ["edit-comp"] } });
-
-  // History rows for every removal, derived per step against the project that step saw — recorded
-  // only after the save landed, best-effort (a recording failure must never fail the edit).
-  const entries: ActionEntry[] = [];
-  for (const a of result.applied) {
-    try {
-      entries.push(...manualEntriesForEdits(a.pre, a.edits, { op: `edit-comp ${a.step.spec.op}`, comp }));
-    } catch (err) {
-      console.warn(`   (history: couldn't derive rows for ${a.step.spec.op}: ${(err as Error).message})`);
-    }
-  }
-  if (entries.length > 0) {
-    try {
-      addResolved(projectId, entries);
-      console.log(`   Recorded ${entries.length} History ${entries.length === 1 ? "row" : "rows"}.`);
-    } catch (err) {
-      console.warn(`   (history: couldn't persist ${entries.length} rows: ${(err as Error).message})`);
-    }
-  }
+  const saved = await finishLiveEdit({
+    store, projectId, project: result.project, apply, step: 4,
+    note: { ops: ["edit-comp"] },
+    ...(result.applied.length === 0 ? { nothing: "Nothing to change — no edit given." } : {}),
+    // rows for every removal, derived per step against the project that step saw
+    history: result.applied.map((a) => ({ what: a.step.spec.op, rows: () => manualEntriesForEdits(a.pre, a.edits, { op: `edit-comp ${a.step.spec.op}`, comp }) })),
+  });
+  if (!saved) return;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: https://web.descript.com/${projectId}`);
 }

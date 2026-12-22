@@ -69,7 +69,7 @@
 
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { addResolved, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
+import { liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { cname, selectComposition } from "../lib/pick-comp.js";
@@ -79,6 +79,7 @@ import { dataTomlForProject } from "../lib/episode/pointers.js";
 import { openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import type { ResolvedProject } from "../lib/types.js";
 
@@ -260,38 +261,19 @@ async function main() {
     process.exit(refused.length ? 1 : 0);
   }
   const inexact = checks.filter((c) => c.check.status === "mismatch");
-  const gate = store.gate(projectId, project);
-  console.log(gate.length ? `Save gate: ${gate.length} error(s)\n${gate.slice(0, 8).map((g) => `  ${g}`).join("\n")}` : `Save gate: clear`);
-  if (!apply) {
-    store.discard(projectId);
-    console.log(`\n(dry run: pass --apply to save)`);
-    process.exit(gate.length || refused.length || inexact.length ? 1 : 0);
-  }
-  if (gate.length) {
-    store.discard(projectId);
-    console.error(`\nNot saved: the save gate failed.`);
-    process.exit(1);
-  }
-  if (inexact.length && !("force-inexact" in options)) {
-    store.discard(projectId);
-    console.error(`\nNot saved: the self-check found the text not back as it was before ${inexact.map((c) => c.label).join(", ")}. Pass --force-inexact to save anyway.`);
-    process.exit(1);
-  }
-
   // What the commit says of itself decides whether a later rebuild is still safe
   // (lib/episode/stage.ts): undoing a sequence edit leaves every composition rebuildable;
   // undoing part of what was done to a composition is a hand edit to it.
   const comps = [...new Set(done.flatMap((d) => compsOf(d.row)))];
   const ops = [...new Set(done.map((d) => d.row.op.replace(/[\s,]+/g, "_")))];
-  await store.save(projectId, project, { note: comps.length ? { ops: ops.map((o) => `revert:${o}`) } : { ops: ["revert:sequence"] } });
-  try {
-    addResolved(projectId, done.map((d) => d.entry));
-    console.log(`   Recorded ${done.length} reverting row(s).`);
-  } catch (e) {
-    console.warn(`   (the undo is saved, but its rows were not recorded: ${(e as Error).message})`);
-  }
+  const saved = await finishLiveEdit({
+    store, projectId, project, apply,
+    note: { ops: comps.length ? ops.map((o) => `revert:${o}`) : ["revert:sequence"] },
+    refusals: inexact.length && !("force-inexact" in options) ? [`the self-check found the text not back as it was before ${inexact.map((c) => c.label).join(", ")} (--force-inexact saves anyway)`] : [],
+    history: [{ what: "the undo", rows: () => done.map((d) => d.entry) }],
+  });
 
-  if (dataToml && !("no-sync" in options)) followEpisode(dataToml, inStep);
+  if (saved && dataToml && !("no-sync" in options)) followEpisode(dataToml, inStep);
   process.exit(refused.length || inexact.length ? 1 : 0);
 }
 

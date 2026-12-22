@@ -176,7 +176,6 @@ test.describe("FST write path — API only", () => {
   // its composition time, and its message has to say that time, not the rule's sequence time
   // ("95:17" beside 0:37). A row outside the composition has only the sequence's, and says so.
   test("a row about the sequence names the same time in its message as in its time column", async ({ request }) => {
-    test.fail();
     const d = (await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json()) as LintResponse;
     const global = d.issues.filter((i) => i.scope === "global" && i.compTime != null && i.at);
     const outside = global.filter((i) => i.message!.includes("outside comp"));

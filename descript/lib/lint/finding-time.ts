@@ -31,6 +31,10 @@ export type FindingTime = CompTime | SeqTime;
 export const atSeq = (t: SeqT, end?: SeqT): SeqTime => ({ clock: "seq", t, ...(end !== undefined ? { end } : {}) });
 export const atComp = (t: CompT, end?: CompT, seq?: SeqTime): CompTime => ({ clock: "comp", t, ...(end !== undefined ? { end } : {}), ...(seq ? { seq } : {}) });
 
+/** A sequence finding's time once its place in a composition is known: from `start`, to `end` when it
+ *  is a stretch. A stretch the composition plays out of order has only its start. */
+export const placedIn = (at: SeqTime, start: CompT, end?: CompT): CompTime => atComp(start, at.end !== undefined && end !== undefined && end > start ? end : undefined, at);
+
 /** "1:35", or "1:35–1:40" for a stretch that ends in a later second. */
 const span = (at: FindingTime): string => {
   const from = formatTime(at.t);

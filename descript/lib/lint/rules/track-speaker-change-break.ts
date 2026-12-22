@@ -226,7 +226,7 @@ export const trackSpeakerChangeBreakRule = defineRule({
     for (const s of scanSpeakerChangeBreaks(project)) {
       if (s.flagged.length === 0) continue;
       const name = s.track.scene.name ?? s.track.mediaRef.id;
-      const eg = s.flagged.slice(0, 3).map((b) => `"${b.bare}" @${formatTimeTenths(b.seqStart)}`).join(", ");
+      const eg = s.flagged.slice(0, 3).map((b) => `"${b.bare}" @seq ${formatTimeTenths(b.seqStart)}`).join(", ");
       issues.push({
         rule: "track-speaker-change-break",
         severity: "warn",

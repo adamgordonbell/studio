@@ -69,7 +69,7 @@ export const seqBreaksNotOursRule = defineRule({
       const byKind: Partial<Record<BreakKind, number>> = {};
       for (const c of changes) byKind[c.kind] = (byKind[c.kind] ?? 0) + 1;
       const word = (k: string) => k.split("|")[0];
-      const eg = changes.slice(0, SHOW).map((c) => `"${word(c.at)}${JSON.stringify(c.from).slice(1, -1)}${word(c.next)}" @${formatTimeTenths(c.seqStart)}`).join(", ");
+      const eg = changes.slice(0, SHOW).map((c) => `"${word(c.at)}${JSON.stringify(c.from).slice(1, -1)}${word(c.next)}" @seq ${formatTimeTenths(c.seqStart)}`).join(", ");
       const kinds = Object.entries(byKind).map(([k, n]) => `${n} ${k}`).join(", ");
       const causes = describeBreakCauses(changes);
       const head = causes.appSigned > 0

@@ -139,8 +139,8 @@ export const seqStoredVsRebuiltRule = defineRule({
       // seen" lost "We"). The audio plays them; only the script is a word short. Not a problem.
       if (invented.length === 0 && !bad) continue;
       const sample = [
-        ...lost.slice(0, SAMPLE).map((w) => `missing "${w.bare}" @${formatTimeTenths(w.startTime)}`),
-        ...invented.slice(0, SAMPLE).map((w) => `unsupported "${w.word}" @${formatTimeTenths(w.startTime)}`),
+        ...lost.slice(0, SAMPLE).map((w) => `missing "${w.bare}" @seq ${formatTimeTenths(w.startTime)}`),
+        ...invented.slice(0, SAMPLE).map((w) => `unsupported "${w.word}" @seq ${formatTimeTenths(w.startTime)}`),
       ].join(", ");
       issues.push({
         rule: "seq-stored-vs-rebuilt",

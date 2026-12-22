@@ -229,11 +229,13 @@ export function toOutput(segs: Seg[], refId: string, srcT: number): number[] {
  * Sequence-offset → composition-time mapper for ONE composition's taus. The comp taus cite
  * the combined-sequence ref, so a "sequence time" here is that ref's `audioSegment.offset`;
  * this resolves it to comp time by finding the covering tau and adding the index-aligned
- * `tauCompStarts` base (precomputed once). Two closures share that base:
+ * `tauCompStarts` base (precomputed once). Three closures share that base:
  *  - `toComp`   — exact; `null` when the point lies in cut material (no comp tau covers it).
  *  - `toCompClamped` — falls back to the nearest kept-tau EDGE (flagged `outside: true`) so a
  *    point inside a cut still resolves to the closest comp position (the edge is where the
  *    listener wants to land anyway).
+ *  - `stretchToComp` — where the part of a stretch that plays starts and ends, by sequence order
+ *    (`end` is before `start` in a composition that plays it out of order); `null` when none does.
  * `seqRefId` gates which taus count (the combined-sequence ref); `undefined` → nothing maps.
  * The single home for the two inline copies that lived in cli/fst-serve.ts (/lint, /history).
  */
@@ -243,6 +245,7 @@ export function seqToCompMapper(
 ): {
   toComp: (seqT: SeqT) => CompT | null;
   toCompClamped: (seqT: SeqT) => { compTime: CompT; outside: boolean } | null;
+  stretchToComp: (s0: SeqT, s1: SeqT) => { start: CompT; end: CompT } | null;
 } {
   const starts = tauCompStarts(taus);
   const toComp = (t: SeqT): CompT | null => {
@@ -268,5 +271,19 @@ export function seqToCompMapper(
     }
     return best ? { compTime: best.compTime, outside: true } : null;
   };
-  return { toComp, toCompClamped };
+  const stretchToComp = (s0: SeqT, s1: SeqT): { start: CompT; end: CompT } | null => {
+    let first: { seq: number; comp: number } | null = null;
+    let last: { seq: number; comp: number } | null = null;
+    for (let i = 0; i < taus.length; i++) {
+      const a = taus[i].audioSegment;
+      if (!a?.mediaRefId || a.mediaRefId !== seqRefId || a.offset == null || a.duration == null) continue;
+      const lo = Math.max(a.offset, s0), hi = Math.min(a.offset + a.duration, s1);
+      if (hi <= lo) continue;
+      const comp = (t: number) => starts[i] + (t - a.offset) / (a.speed || 1);
+      if (!first || lo < first.seq) first = { seq: lo, comp: comp(lo) };
+      if (!last || hi > last.seq) last = { seq: hi, comp: comp(hi) };
+    }
+    return first && last ? { start: asComp(first.comp), end: asComp(last.comp) } : null;
+  };
+  return { toComp, toCompClamped, stretchToComp };
 }

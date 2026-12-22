@@ -173,7 +173,7 @@ import type {
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn, returnGateRows } from "../lib/episode/return-gate.js";
 import { printChainAfterReset } from "./return-gate.js";
-import { atComp, findingText } from "../lib/lint/finding-time.js";
+import { atComp, findingText, placedIn } from "../lib/lint/finding-time.js";
 
 /** The port when neither --port nor FST_PORT says otherwise. */
 const DEFAULT_FST_PORT = 8772;
@@ -2808,20 +2808,22 @@ async function main(): Promise<void> {
               const me = typeof d.seam === "number" ? toCompClamped(asSeq(d.seqTime + Math.max(0, d.seam))) : null;
               compTime = m ? m.compTime : null;
               compTimeEnd = m && me && me.compTime > m.compTime ? me.compTime : null;
-              if (m) at = atComp(m.compTime, undefined, i.at?.clock === "seq" ? i.at : undefined);
+              if (m && at?.clock === "seq") at = placedIn(at, m.compTime);
             }
             // Global rows (track-sync, alignment-suspect-gap) carry a sequence-clock
-            // span but no comp tau — map it into this comp so the panel can jump to it.
+            // span but no comp tau — map it into this comp, so the panel can jump to it and its
+            // message says the composition's time. A stretch is placed where any of it plays. One
+            // that is not in this comp keeps its sequence time and jumps to the nearest point.
             if (compTime == null && scope === "global" && typeof d.seqStart === "number") {
-              const { toCompClamped } = mapperFor(rowSeqRef(d));
-              const m = toCompClamped(asSeq(d.seqStart));
+              const { stretchToComp, toCompClamped } = mapperFor(rowSeqRef(d));
+              const s0 = asSeq(d.seqStart);
+              const placed = typeof d.seqEnd === "number" ? stretchToComp(s0, asSeq(d.seqEnd)) : null;
+              const m = placed ? { compTime: placed.start, outside: false } : toCompClamped(s0);
               if (m) {
                 compTime = m.compTime;
-                if (typeof d.seqEnd === "number") {
-                  const me = toCompClamped(asSeq(d.seqEnd));
-                  if (me && me.compTime > m.compTime) compTimeEnd = me.compTime;
-                }
+                if (placed && placed.end > placed.start) compTimeEnd = placed.end;
                 if (m.outside) note = " (outside comp — nearest point)";
+                else if (at?.clock === "seq") at = placedIn(at, m.compTime, placed?.end);
               }
             }
             rows.push({

@@ -12,7 +12,7 @@ import { probeOfRow, sameFinding } from "../lib/fst/finding-id.js";
 import { isIgnored, readIgnores } from "../lib/fst/ignores.js";
 import { listMarkSets } from "../lib/fst/marks.js";
 import { isResolvedEntry, readResolved, resolvedText, type ResolvedEntry } from "../lib/fst/resolved.js";
-import { atComp, atSeq, findingText, rowKey, startLabel, timeLabel } from "../lib/lint/finding-time.js";
+import { atComp, atSeq, findingText, placedIn, rowKey, startLabel, timeLabel } from "../lib/lint/finding-time.js";
 import type { RuleName } from "../lib/lint/rule-names.js";
 import { knownOf, recheck, seenOf, type IdRow, type Seen } from "../lib/problem-loop.js";
 
@@ -28,8 +28,10 @@ describe("a finding's time in words", () => {
     expect(startLabel(atSeq(asSeq(5717), asSeq(6420)))).toBe("seq 95:17");
   });
   it("in a composition: a point has its time there, a stretch keeps its sequence time beside it", () => {
-    expect(timeLabel(atComp(asComp(37), undefined, atSeq(asSeq(5717))))).toBe("0:37");
-    expect(timeLabel(atComp(asComp(37), asComp(730), atSeq(asSeq(5717), asSeq(6420))))).toBe("0:37–12:10 (seq 95:17–107:00)");
+    expect(timeLabel(placedIn(atSeq(asSeq(5717)), asComp(37), asComp(38.2)))).toBe("0:37");
+    const stretch = atSeq(asSeq(5717), asSeq(6420));
+    expect(timeLabel(placedIn(stretch, asComp(37), asComp(730)))).toBe("0:37–12:10 (seq 95:17–107:00)");
+    expect(timeLabel(placedIn(stretch, asComp(37), asComp(5)))).toBe("0:37 (seq 95:17–107:00)"); // played out of order
   });
 });
 

@@ -294,4 +294,16 @@ describe("seqToCompMapper", () => {
     expect(toCompClamped(asSeq(10.6))).toEqual({ compTime: 10, outside: true }); // nearer the left clip's end (10)
     expect(toCompClamped(asSeq(11.6))).toEqual({ compTime: 12, outside: true }); // nearer the right clip's start (12)
   });
+
+  it("stretchToComp gives the part of a stretch that plays, wherever its ends are", () => {
+    const { stretchToComp } = seqToCompMapper([audio("SEQ", 100, 10), audio("SEQ", 120, 8)], "SEQ");
+    expect(stretchToComp(asSeq(102), asSeq(104))).toEqual({ start: 2, end: 4 });
+    expect(stretchToComp(asSeq(50), asSeq(300)), "both ends cut").toEqual({ start: 0, end: 18 });
+    expect(stretchToComp(asSeq(112), asSeq(121)), "starts in the cut").toEqual({ start: 10, end: 11 });
+    expect(stretchToComp(asSeq(111), asSeq(119)), "all of it cut").toBeNull();
+  });
+  it("stretchToComp goes by sequence order when the clips play out of order", () => {
+    const { stretchToComp } = seqToCompMapper([audio("SEQ", 120, 8), audio("SEQ", 100, 10)], "SEQ");
+    expect(stretchToComp(asSeq(105), asSeq(121))).toEqual({ start: 13, end: 1 });
+  });
 });

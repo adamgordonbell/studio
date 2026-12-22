@@ -32,11 +32,10 @@
 import fs from "node:fs";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
-import { finishLiveEdit } from "./live-edit.js";
+import { finishWordsEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
-import { validateDrift } from "../lib/validate-drift.js";
 import type { Edit } from "../lib/store/types.js";
 import { recordingWords, setTrackWordsEdit } from "../lib/recording-words.js";
 import { asTrack } from "../lib/clock-types.js";
@@ -144,20 +143,11 @@ export async function main(): Promise<void> {
   edits.push(...br.edits);
   for (const s of project.sequences) edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id } as Edit);
 
-  const before = new Set(validateDrift(project));
   const counts = new Map(project.sequences.map((s) => [s.mediaRef.id, s.formattedWords.length]));
   const result = applyEdits(project, edits);
-  const drift = validateDrift(result).filter((d) => !before.has(d));
   console.log("");
   for (const s of result.sequences) console.log(`sequence "${sequenceLabel(s)}": ${counts.get(s.mediaRef.id)} words → ${s.formattedWords.length} after the roll-up`);
-  if (drift.length) {
-    console.error(`✗ ${drift.length} new text/alignment drift issue(s) — not saving.`);
-    for (const d of drift.slice(0, 6)) console.error(`    ${d}`);
-    store.discard(projectId);
-    process.exit(1);
-  }
-  console.log("no new text/alignment drift");
-  if (!(await finishLiveEdit({ store, projectId, project: result, apply, forcePastGate: "force" in options, oldFindingsOk: true }))) return;
+  if (!(await finishWordsEdit({ store, projectId, before: project, project: result, apply, force: "force" in options }))) return;
   console.log(`\nSaved to "${projectInfo.name}".`);
 }
 

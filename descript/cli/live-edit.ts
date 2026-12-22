@@ -8,6 +8,7 @@ import type { CommitNote } from "../lib/commit-note.js";
 import { addResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import type { ProjectStore } from "../lib/store/project-store.js";
 import type { ResolvedProject } from "../lib/types.js";
+import { newDrift, validateDrift, type NewDrift } from "../lib/validate-drift.js";
 
 /** The part of the store an ending uses. */
 export type LiveStore = Pick<ProjectStore, "gate" | "preexisting" | "save" | "discard">;
@@ -48,41 +49,53 @@ export interface LiveEdit {
   history?: HistoryPart[];
 }
 
-const heading = (step: number | undefined, text: string) => console.log(`\n${step === undefined ? "" : `${step}. `}${text}`);
+const heading = (step: number | undefined, text: string) => `\n${step === undefined ? "" : `${step}. `}${text}`;
+
+/** What the save gate and the command's own refusals come to. */
+export interface Verdict {
+  /** the gate's findings and the refusals, as printed */
+  lines: string[];
+  refused: boolean;
+  /** the last line of a run that ends here, on stderr for an --apply; undefined when the save goes on */
+  ending?: string;
+  exit: 0 | 1;
+}
+
+/** The verdict on an edit. `findings` is what the save gate found, null when it was not asked (a
+ *  forced save, which prints them itself); `preexisting` counts the structural errors the project
+ *  already had. Refused = any refusal of the command's own, or a finding that no --force goes past.
+ *  Knows nothing of the store or the project; prints nothing and ends nothing. */
+export function liveEditVerdict(e: Pick<LiveEdit, "apply" | "toSave" | "step" | "forcePastGate" | "refusals" | "refusedNote">, findings: string[] | null, preexisting: number): Verdict {
+  const { forcePastGate = false, refusals = [] } = e;
+  const lines: string[] = [];
+  if (findings) {
+    lines.push(heading(e.step, "Save gate..."));
+    if (preexisting > 0) lines.push(`   note: ${preexisting} structural error(s) were already in the project before this edit (not counted)`);
+    if (findings.length === 0) lines.push("   clean: no new structural errors, no new text drift, nothing from the save gate's lint rules");
+    else lines.push(`   ✗ ${findings.length} finding(s): ${forcePastGate ? "--force saves past them" : "the save is refused"}`, ...findings.map((f) => `     ${f}`));
+  }
+  lines.push(...refusals.map((r) => `   ✗ ${r}`));
+  const gateFailed = !!findings?.length && !forcePastGate;
+  const refused = refusals.length > 0 || gateFailed;
+  const exit = refused ? 1 : 0;
+  if (!e.apply) return { lines, refused, exit, ending: `\n(dry run: nothing saved${refused ? ", and the save would be refused (above)" : `; ${e.toSave ?? "pass --apply to save"}`})` };
+  if (!refused) return { lines, refused, exit };
+  return { lines, refused, exit, ending: `\nNot saved: ${[...(gateFailed ? ["the save gate failed"] : []), ...refusals].join("; ")}.${e.refusedNote ? ` ${e.refusedNote}` : ""}` };
+}
 
 /** The gate half: true when an --apply may go on. A dry run ends here (false; exit 1 when the
  *  save would be refused), and so does an --apply that is refused (exit 1). */
 export function gateLiveEdit(e: LiveEdit): boolean {
-  const { store, projectId, forcePastGate = false, refusals = [] } = e;
-  // a forced save prints what the gate finds itself
-  const askGate = !(e.apply && forcePastGate);
-  const findings = askGate ? store.gate(projectId, e.project, ...(e.oldFindingsOk ? [{ oldFindingsOk: true }] : [])) : [];
-  if (askGate) {
-    heading(e.step, "Save gate...");
-    const old = store.preexisting(projectId).length;
-    if (old > 0) console.log(`   note: ${old} structural error(s) were already in the project before this edit (not counted)`);
-    if (findings.length === 0) console.log("   clean: no new structural errors, no new text drift, nothing from the save gate's lint rules");
-    else {
-      console.log(`   ✗ ${findings.length} finding(s): ${forcePastGate ? "--force saves past them" : "the save is refused"}`);
-      for (const f of findings) console.log(`     ${f}`);
-    }
-  }
-  for (const r of refusals) console.log(`   ✗ ${r}`);
-  const refused = refusals.length > 0 || (findings.length > 0 && !forcePastGate);
-  e.onVerdict?.(refused);
-
-  if (!e.apply) {
-    store.discard(projectId);
-    console.log(`\n(dry run: nothing saved${refused ? ", and the save would be refused (above)" : `; ${e.toSave ?? "pass --apply to save"}`})`);
-    if (refused) process.exit(1);
-    return false;
-  }
-  if (refused) {
-    store.discard(projectId);
-    console.error(`\nNot saved: ${[...(findings.length ? ["the save gate failed"] : []), ...refusals].join("; ")}.${e.refusedNote ? ` ${e.refusedNote}` : ""}`);
-    process.exit(1);
-  }
-  return true;
+  const { store, projectId } = e;
+  const findings = e.apply && e.forcePastGate ? null : store.gate(projectId, e.project, ...(e.oldFindingsOk ? [{ oldFindingsOk: true }] : []));
+  const v = liveEditVerdict(e, findings, findings ? store.preexisting(projectId).length : 0);
+  for (const l of v.lines) console.log(l);
+  e.onVerdict?.(v.refused);
+  if (v.ending === undefined) return true;
+  store.discard(projectId);
+  (e.apply ? console.error : console.log)(v.ending);
+  if (v.exit) process.exit(v.exit);
+  return false;
 }
 
 /** The save half: true when something was saved. */
@@ -92,7 +105,7 @@ export async function saveLiveEdit(e: LiveEdit): Promise<boolean> {
     console.log(`\n${e.nothing}`);
     return false;
   }
-  heading(e.step === undefined ? undefined : e.step + 1, "Saving live edit...");
+  console.log(heading(e.step === undefined ? undefined : e.step + 1, "Saving live edit..."));
   const opts = { ...(e.forcePastGate === undefined ? {} : { force: e.forcePastGate }), ...(e.oldFindingsOk ? { oldFindingsOk: true } : {}), ...(e.note ? { note: e.note } : {}) };
   await e.store.save(e.projectId, e.project, opts);
   recordHistory(e.projectId, e.history ?? []);
@@ -103,6 +116,25 @@ export async function saveLiveEdit(e: LiveEdit): Promise<boolean> {
  *  nothing to save. A refusal exits 1. */
 export async function finishLiveEdit(e: LiveEdit): Promise<boolean> {
   return gateLiveEdit(e) && (await saveLiveEdit(e));
+}
+
+/** What an edit of transcript words did to the clips whose text does not match their words.
+ *  `lines` are printed, `refusals` stop the save. */
+export function driftVerdict({ fresh, carried }: NewDrift): { lines: string[]; refusals: string[] } {
+  const lines = carried.length ? [`⚠ ${carried.length} text/alignment drift issue(s) were in the project already; left as they are. e.g. ${carried[0]}`] : [];
+  if (fresh.length === 0) return { lines: [...lines, "No new text/alignment drift after the roll-up."], refusals: [] };
+  return { lines: [...lines, ...fresh.slice(0, 6).map((d) => `✗ ${d}`)], refusals: [`${fresh.length} new text/alignment drift issue(s) after the roll-up (--force does not save past these)`] };
+}
+
+/** How a command that writes transcript words ends (replace-sequence-transcript, carry-transcript,
+ *  insert-words, repair-timings): new drift is refused whatever the flags; then `finishLiveEdit`,
+ *  where --force saves past the gate and what the project already had does not stop the save.
+ *  `before` is the project the edits were applied to. */
+export async function finishWordsEdit(e: Pick<LiveEdit, "store" | "projectId" | "project" | "apply" | "toSave"> & { before: ResolvedProject; force: boolean }): Promise<boolean> {
+  const { before, force, ...edit } = e;
+  const { lines, refusals } = driftVerdict(newDrift(validateDrift(before), validateDrift(e.project)));
+  for (const l of lines) console.log(l);
+  return finishLiveEdit({ ...edit, refusals, forcePastGate: force, oldFindingsOk: true });
 }
 
 /** Write a saved edit's rows to the action log (FST's History, `descript revert`). The edit is

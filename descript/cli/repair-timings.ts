@@ -17,23 +17,17 @@
  */
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
-import { finishLiveEdit } from "./live-edit.js";
+import { finishWordsEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { repairDegenerateTimings, type OccupiedInterval, type TimingRepair } from "../lib/clean-into-descript.js";
 import { remapToSequenceTime, seqTimeToSourceTime } from "../lib/resolve-formatted-words.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
-import { validateDrift } from "../lib/validate-drift.js";
 import type { Edit } from "../lib/store/types.js";
 import { setTrackWordsEdit, unplayedWords } from "../lib/recording-words.js";
 import type { ResolvedSequence, ResolvedTrack } from "../lib/types.js";
 import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { formatTimeHundredths } from "../lib/utils.js";
-
-function driftKey(d: string): string {
-  const m = /Scene "(.*?)" tau (\w+)/.exec(d);
-  return m ? `${m[1]}::${m[2]}` : d;
-}
 
 /** Each track's packed runs repaired: source time, and a track is one speaker, so its neighbours
  *  bound the window. Tracks with nothing to repair are left out. */
@@ -99,17 +93,10 @@ async function main() {
   const editedRefs = new Set(edits.map((e) => (e as { trackMediaRefId: string }).trackMediaRefId));
   edits.push(...rebuildsForTracks(rolled, editedRefs));
 
-  const baselineKeys = new Set(validateDrift(rolled).map(driftKey));
   const result = applyEdits(rolled, edits);
-  const newDrift = validateDrift(result).filter((d) => !baselineKeys.has(driftKey(d)));
-  if (newDrift.length > 0) {
-    console.error(`✗ ${newDrift.length} NEW drift issue(s) after rollup — refusing to save. First: ${newDrift[0]}`);
-    store.discard(projectId);
-    process.exit(1);
-  }
-  console.log(`\n${totalRuns} run(s) repaired across ${editedRefs.size} track(s); rollup clean (no new drift).`);
+  console.log(`\n${totalRuns} run(s) repaired across ${editedRefs.size} track(s).`);
 
-  const saved = await finishLiveEdit({ store, projectId, project: result, apply: !dryRun, toSave: "run without --dry-run to save", forcePastGate: "force" in options, oldFindingsOk: true });
+  const saved = await finishWordsEdit({ store, projectId, before: rolled, project: result, apply: !dryRun, toSave: "run without --dry-run to save", force: "force" in options });
   if (!saved) return;
   console.log(`✅ Committed to "${projectInfo.name}" (live).`);
 }

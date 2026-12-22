@@ -28,7 +28,7 @@ const NO_SPEC = new Set(["help.ts", "clock-audit.ts", "gen-backup-with-commits.t
 
 /** What writing to Descript looks like in a command's file: a save, a commit, a new project, an API
  *  write, a write through the FST server; or being a front for one that does (add-media). */
-const WRITES = /finishLiveEdit\(|saveLiveEdit\(|\.save\(|editProjectInPlace\(|importProject\(|postCommitsInBatches\(|uploadAsset\(|createPublicApi\(|["'](POST|PUT|PATCH|DELETE)["']|["'`]\/(edit\/|ignore)|from "\.\/fst-ops\.js"|import\("\.\/create-project\.js"\)/;
+const WRITES = /finishLiveEdit\(|finishWordsEdit\(|saveLiveEdit\(|\.save\(|editProjectInPlace\(|importProject\(|postCommitsInBatches\(|uploadAsset\(|createPublicApi\(|["'](POST|PUT|PATCH|DELETE)["']|["'`]\/(edit\/|ignore)|from "\.\/fst-ops\.js"|import\("\.\/create-project\.js"\)/;
 const DECLARES = /\b(commandFlags|parseFlags)\(/;
 
 const commands = files.filter((f) => !MODULES.has(f) && !NO_SPEC.has(f));

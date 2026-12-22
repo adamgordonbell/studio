@@ -92,6 +92,18 @@ describe("copyComposition (store path)", () => {
       expect(result.compositions[1].name).toBe("Original (copy)");
     });
 
+    // copy-composition refuses a name already taken by checking stats.newComposition
+    it.each([["Original", undefined], ["original", undefined], ["orig", undefined], ["orig", "My Copy"]])(
+      "says beforehand what the copy of %j named %j will be called",
+      (typed, newName) => {
+        const doc = minimalDoc({ compositions: [makeComposition()] });
+        const { stats } = computeCopyCompositionEdits(resolveProject(doc), typed, newName);
+        const { doc: result } = copyViaStore(doc, typed, newName);
+        expect(stats.newComposition).toBe(result.compositions[1].name);
+        expect(stats.sourceComposition).toBe("Original");
+      },
+    );
+
     it("gives all taus in the copy fresh IDs", () => {
       const taus = [
         makeTau({ text: "a\n", duration: 1.0 }),

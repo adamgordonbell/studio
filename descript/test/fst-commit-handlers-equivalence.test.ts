@@ -67,6 +67,6 @@ describe("share-path equivalence — batch-op handlers (setSceneEffects / addCom
     // copyComposition's handler structuredClones the source composition. On the share path that
     // source is a draft Proxy; current() must snapshot it so the clone succeeds and matches the
     // clone path byte-for-byte. The shared UUID mock (reset before each apply) keeps new ids equal.
-    assertShareEquivalent("copyComposition", () => computeCopyCompositionEdits({} as never, COMP, "share-eq-copy").edits);
+    assertShareEquivalent("copyComposition", () => computeCopyCompositionEdits({ doc: {} } as never, COMP, "share-eq-copy").edits);
   });
 });

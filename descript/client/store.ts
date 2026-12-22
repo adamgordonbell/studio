@@ -15,13 +15,9 @@ import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { RefScenes } from "./reality-schedule.js";
 import type { RemovedSpan } from "../lib/fst/removed-spans.js";
-import type { GapKind } from "./derive.js";
+import type { GapKind } from "../lib/fst/lane-gaps.js";
 import type { RowRule } from "../lib/lint/rule-names.js";
 import type { FindingRow, LintRow, QuestionSetSummary } from "../lib/fst/routes.js";
-// Re-exported so widgets can name a gap kind without importing derive.js directly —
-// derive is not in the widgets' sanctioned leaf set (test/widget-boundaries.test.ts),
-// and the store, which already carries `gapKinds`, is the sanctioned way through.
-export type { GapKind };
 import type { CompT, TrackT, RefT, SeqT } from "./time.js";
 import { asComp, asTrack, asSeq } from "./time.js";
 import type { TrackRefId } from "../lib/id-types.js";

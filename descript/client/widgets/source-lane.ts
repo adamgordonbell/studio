@@ -46,7 +46,6 @@
 // cast on the laneSel dynamic-key read). No logic was restructured; the dense style is preserved.
 
 import { store, type SegLike } from "../store.js";
-import type { GapKind } from "../store.js";
 import { asSeq } from "../time.js";
 import { exec, type Widget } from "../registry.js";
 import { zoomBucket, type EditorTileKind, type WaveTileKind, type LabelsReply } from "../peaks.js";
@@ -56,9 +55,10 @@ import { A } from "../dom.js";
 import type { SeqLabel } from "../../lib/labels.js";
 import type { TrackRefId } from "../../lib/id-types.js";
 import { previewTrackSilence } from "../../lib/fst/silence-preview.js";
+import { laneGaps, dragIntoGap, LANE_GAP_MIN_S, type GapKind } from "../../lib/fst/lane-gaps.js";
 
 /** The per-frame source-lane geometry cache drawSrc stashes for the drag handlers. */
-type LaneInfo = { NT: number; names: string[]; trackIds: TrackRefId[]; ref: string | null; cssH: number; rulerCss: number; cuts: number[]; laneCuts: number[][]; taus: number[][][];
+type LaneInfo = { NT: number; names: string[]; trackIds: TrackRefId[]; ref: string | null; cssH: number; rulerCss: number; cuts: number[]; laneCuts: number[][]; taus: [number, number][][];
   /** what the lane selection will ACTUALLY silence (sequence time), when it is on screen — the
    *  selbar's button and the Playwright suite read it (silencePreview below) */
   silencePv?: { s0: number; s1: number }[] | null };
@@ -168,22 +168,23 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       pv.key=key; pv.spans=sp?sp.filter((x)=>!ref||x.trackMediaRefId===ref).map((x)=>({s0:x.s0,s1:x.s1})):null; }
     return pv.spans; }
 
-  /** How each gap kind (derive.ts GapKind) is drawn, and whether it carries edit affordances.
-   *  `editable: false` is the whole lock: no reveal, no ✕, and srcEdgeInfo refuses to widen a
-   *  cut-line drag into it — so no gesture is ever offered that would have to be refused.
+  /** The gaps between a lane's audio spans, each with its kind from the current view. */
+  const gapsOn=(ref: string|null,lane: number,spans: [number,number][])=>laneGaps(spans,(V.gapKinds[ref||""]||[])[lane]);
+
+  /** How each gap kind is drawn. Whether a gap may be edited is the gap's own `restorable`.
    *  Blue / orange / amber with distinct fill, hatch and glyph: never colour alone, no red-green. */
   const GAP_STYLE: Record<GapKind, {
-    name: string; editable: boolean; fill: string; hatch: string | null; border: string;
+    name: string; fill: string; hatch: string | null; border: string;
     dash: number[]; strike: string | null; label: string; hoverText: string;
   }> = {
     redact: {
-      name: "removed", editable: true,
+      name: "removed",
       fill: "rgba(12,14,19,0.66)", hatch: "rgba(150,160,176,0.32)",
       border: "rgba(255,150,40,0.6)", dash: [4, 3], strike: "rgba(220,160,90,0.7)",
       label: "#caa878", hoverText: "",
     },
     insert: {
-      name: "spacing", editable: false,
+      name: "spacing",
       // Flat and quiet: this is structure, not missing content. No hatch, no strike — both
       // of those say "something was taken out of here", and nothing was.
       fill: "rgba(24,34,48,0.55)", hatch: null,
@@ -191,7 +192,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       label: "#7d93ad", hoverText: "⇥ spacing — locked (no audio under it)",
     },
     unknown: {
-      name: "irregular", editable: false,
+      name: "irregular",
       // Deliberately louder than the other two: this is the damage shape one real episode shipped with.
       // It DOES cover audio, but its length and the source jump disagree, so how much is
       // unknowable — and guessing is how it got this way.
@@ -309,11 +310,6 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       srcCuts.sort((a,b)=>a-b); }
     // per-lane audio-tau spans (source time) for clamping a drag to legal audio
     const laneTaus=(EDIT&&V.refClips[ref as string])||[];
-    // Is the gap after seg g on lane i REAL removed audio, or a structural spacer?
-    // "insert" = a spread spacer (source ran straight on; nothing was removed), "unknown" =
-    // a hand-resized spacer we can't account for. Both are LOCKED: there is nothing under
-    // them to bring back, and shrinking one desyncs the two speakers for good.
-    const gapKind=(i: number,g: number): GapKind=>{ const k=(V.gapKinds[ref as string]||[])[i]; return (k&&k[g])||"unknown"; };
     // the tau on lane i that contains time t (or null) — a redact span must stay inside one
     const tauAt=(i: number,t: number)=>{ const ts=laneTaus[i]||[]; for(const cl of ts){ if(cl[0]-1e-6<=t&&t<=cl[1]+1e-6) return cl; } return null; };
     // Per-lane redact cut points = the combined kept-clip boundaries this lane has audio at,
@@ -444,7 +440,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       }
     }
     // ── GAPS between a lane's audio segs. THREE KINDS, and the whole point of drawing them
-    // differently is that they used to look identical (derive.ts classifyGaps):
+    // differently is that they used to look identical (lib/fst/lane-gaps.ts GapKind):
     //
     //   redact    real audio masked in place. Editable: reveal it, drag its edges, ✕ to
     //             bring it back. Orange, hatched, struck through — "gone, but recoverable".
@@ -460,10 +456,10 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     // The two non-redact kinds carry NO EDIT AFFORDANCES AT ALL: no ✕ is drawn, no reveal, and
     // srcEdgeInfo reports their gap as absent so a cut-line drag physically cannot travel into
     // them. Nothing refuses a gesture after the fact; the gesture simply isn't offered.
-    if(EDIT) for(let i=0;i<NT;i++){ const spans=laneTaus[i]||[]; if(spans.length<2) continue;
+    if(EDIT) for(let i=0;i<NT;i++){
       const y0=SRB+i*bandH, yc=y0+(bandH-26)/2;
-      for(let g=0;g<spans.length-1;g++){ const gl=spans[g][1], gr=spans[g+1][0];
-        if(gr-gl<0.02||gr<w0||gl>w1) continue;                              // no real gap / out of view
+      for(const gap of gapsOn(ref,i,laneTaus[i]||[])){ const gl=gap.start, gr=gap.end;
+        if(gr-gl<LANE_GAP_MIN_S||gr<w0||gl>w1) continue;                   // no real gap / out of view
         const a=sx(Math.max(w0,gl)), b=sx(Math.min(w1,gr)), wd=Math.max(2,b-a), bh=bandH-30;
         const E=1e-3;
         // REVEAL-on-interact: hovering this band, hovering its edge, or dragging its edge
@@ -473,8 +469,8 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
         const edgeHot=(IX.srcEdge&&IX.srcEdge.lane===i&&(Math.abs(IX.srcEdge.cut-gl)<E||Math.abs(IX.srcEdge.cut-gr)<E))
                     ||(IX.hoverSrcEdge&&IX.hoverSrcEdge.lane===i&&(Math.abs(IX.hoverSrcEdge.cut-gl)<E||Math.abs(IX.hoverSrcEdge.cut-gr)<E));
         const bandHot=!!(IX.hoverBand&&IX.hoverBand.lane===i&&Math.abs(IX.hoverBand.gl-gl)<E&&Math.abs(IX.hoverBand.gr-gr)<E);
-        const st=GAP_STYLE[gapKind(i,g)];
-        const reveal=!!(edgeHot||bandHot)&&st.editable;
+        const st=GAP_STYLE[gap.kind];
+        const reveal=!!(edgeHot||bandHot)&&gap.restorable;
         ctx.fillStyle=reveal?"rgba(12,14,19,0.10)":st.fill; ctx.fillRect(a,y0+4,wd,bh);
         // Reveal the masked audio under a redact so an edge can be placed on the real waveform
         // (bad align data is usually why you are here). The other kinds have nothing to reveal.
@@ -492,7 +488,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
         // ✕ DELETE: on band hover, a small circle-✕ in the top-left corner — one click restores
         // the WHOLE span (brings the audio back), vs dragging the edge all the way across. Its
         // hit rect (CSS px) is stashed so mousedown can test it before the edge/marquee gestures.
-        if(bandHot && !st.editable && wd>34){        // hover explains itself; there is no control to offer
+        if(bandHot && !gap.restorable && wd>34){        // hover explains itself; there is no control to offer
           ctx.fillStyle=st.label; ctx.font="12px -apple-system,sans-serif"; ctx.textAlign="left";
           ctx.fillText(st.hoverText, a+8, y0+18); }
         else if(bandHot && wd>34){
@@ -613,7 +609,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     // "silence" band (redact); into the adjacent removed band → BLUE "restore" band (audio
     // comes back). Orange/blue + hatch reads without colour.
     if(EDIT&&IX.srcEdge&&IX.srcEdge.lane<NT){ const orig=IX.srcEdge.cut;
-      const intoGap=(IX.srcEdge.gapDir>0&&IX.srcEdge.pos>orig+1e-6)||(IX.srcEdge.gapDir<0&&IX.srcEdge.pos<orig-1e-6);
+      const intoGap=dragIntoGap(IX.srcEdge);
       // a silence draws what the edit will cut (slivers folded in), a dashed tick where the pointer is
       const raw0=Math.min(orig,IX.srcEdge.pos), raw1=Math.max(orig,IX.srcEdge.pos);
       const sp=intoGap?null:silencePreview("redact",trackIds[IX.srcEdge.lane],names[IX.srcEdge.lane],raw0,raw1);
@@ -669,8 +665,9 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     // gap as absent clamps the drag to the audio tau, so the restore direction simply does not
     // exist there — no refusal to explain, nothing to undo. Redacting INTO the audio is
     // untouched: that is length-preserving and always legal.
-    const kinds=(V.gapKinds[(ux.laneInfo!.ref as string)||""]||[])[lane];
-    const openGap=(g: number)=>!!kinds&&kinds[g]==="redact";
+    // (Gap kinds go by position, so sorting `ts` keeps them right only because the spans
+    // already arrive in order.)
+    const gaps=gapsOn(ux.laneInfo!.ref,lane,ts);
     let leftTau: number[]|null=null,rightTau: number[]|null=null,interior: number[]|null=null,li=-1,ri=-1;
     for(let i=0;i<ts.length;i++){ const sp=ts[i];
       if(Math.abs(sp[1]-cut)<E){leftTau=sp;li=i;}
@@ -678,10 +675,10 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
       if(sp[0]+E<cut&&cut<sp[1]-E)interior=sp; }
     if(interior) return {lane,cut,lo:interior[0],hi:interior[1],gapDir:0};
     if(leftTau&&rightTau) return {lane,cut,lo:leftTau[0],hi:rightTau[1],gapDir:0};   // two clips meet, no gap
-    if(leftTau){ const nxt=ts[li+1]; const gap=!!nxt&&(nxt[0]-cut>0.02)&&openGap(li);  // audio left, maybe gap right
-      return {lane,cut,lo:leftTau[0],hi:gap?nxt[0]:cut,gapDir:gap?1:0}; }
-    if(rightTau){ const prv=ts[ri-1]; const gap=!!prv&&(cut-prv[1]>0.02)&&openGap(ri-1); // audio right, maybe gap left
-      return {lane,cut,lo:gap?prv[1]:cut,hi:rightTau[1],gapDir:gap?-1:0}; }
+    if(leftTau){ const nxt=gaps[li]; const gap=!!nxt&&(nxt.end-cut>LANE_GAP_MIN_S)&&nxt.restorable;  // audio left, maybe gap right
+      return {lane,cut,lo:leftTau[0],hi:gap?nxt.end:cut,gapDir:gap?1:0}; }
+    if(rightTau){ const prv=gaps[ri-1]; const gap=!!prv&&(cut-prv.start>LANE_GAP_MIN_S)&&prv.restorable; // audio right, maybe gap left
+      return {lane,cut,lo:gap?prv.start:cut,hi:rightTau[1],gapDir:gap?-1:0}; }
     return null;
   }
   // nearest cut line under (xCss,yCss) this lane can act on, or null.
@@ -696,12 +693,10 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
   // isn't inside one of this lane's silenced gaps.
   function srcBandHit(xCss: number,yCss: number,width: number){ if(!EDIT||!ux.laneInfo||IX.srcW1<=IX.srcW0) return null;
     const lane=srcLaneFromY(yCss); if(lane<0) return null;
-    const spans=(ux.laneInfo.taus&&ux.laneInfo.taus[lane])||[]; if(spans.length<2) return null;
     const t=IX.srcW0+xCss/width*(IX.srcW1-IX.srcW0);
-    const kinds=(V.gapKinds[(ux.laneInfo.ref as string)||""]||[])[lane];
-    for(let g=0;g<spans.length-1;g++){ const gl=spans[g][1], gr=spans[g+1][0];
-      if(gr-gl<0.02) continue;
-      if(t>gl&&t<gr) return {lane:lane,gl:gl,gr:gr,locked:!kinds||kinds[g]!=="redact"}; }
+    for(const {start:gl,end:gr} of gapsOn(ux.laneInfo.ref,lane,(ux.laneInfo.taus&&ux.laneInfo.taus[lane])||[])){
+      if(gr-gl<LANE_GAP_MIN_S) continue;
+      if(t>gl&&t<gr) return {lane:lane,gl:gl,gr:gr}; }
     return null; }
   // For a removed band [gl,gr] (seq clock) on `lane`, the underlying RAW file span [fL,fR] —
   // read from the centralized reverse-redact extraction (V.removedSpans, lib/fst/removed-spans).
@@ -731,8 +726,7 @@ export function createSourceLane(deps: SourceLaneDeps): SourceLaneWidget {
     // The commit dispatches through the command table (handled in edits-controller.ts): restore via
     // edit.restoreTrack, silence via edit.redactTrack carrying coord:"sequence" (source-panel
     // cut-line drag → s0/s1 are sequence/x-axis time).
-    const intoGap=(d.gapDir>0&&d.pos>d.cut+1e-6)||(d.gapDir<0&&d.pos<d.cut-1e-6);
-    if(intoGap) exec("edit.restoreTrack",{speaker:sp,ref:tref,s0:s0,s1:s1,okMsg:"restored "+sp+" "+fmt(s0)+"–"+fmt(s1)+" ("+(s1-s0).toFixed(2)+"s)"});
+    if(dragIntoGap(d)) exec("edit.restoreTrack",{speaker:sp,ref:tref,s0:s0,s1:s1,okMsg:"restored "+sp+" "+fmt(s0)+"–"+fmt(s1)+" ("+(s1-s0).toFixed(2)+"s)"});
     else exec("edit.redactTrack",{speaker:sp,ref:tref,s0:s0,s1:s1,okMsg:"silenced "+sp+" "+fmt(s0)+"–"+fmt(s1)+" ("+(s1-s0).toFixed(2)+"s)",coord:"sequence"}); }
 
   const widget: Widget = {

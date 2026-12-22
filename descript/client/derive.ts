@@ -21,6 +21,7 @@ import { resolve, outEnd } from "../lib/coordinate-clock.js";
 import type { RefT, SeqT } from "./time.js";
 import type { RefScenes } from "./reality-schedule.js";
 import { extractRemovedSpans, type RemovedSpan } from "../lib/fst/removed-spans.js";
+import type { GapKind } from "../lib/fst/lane-gaps.js";
 import type { TrackRefId } from "../lib/id-types.js";
 
 /** A word of the composition, on the clock of the clip that plays it (the fold lane places
@@ -73,20 +74,6 @@ export interface DerivedView {
    *  meaning the gap between seg g and g+1 (parallel to `refClips`). See `classifyGaps`. */
   gapKinds: Record<string, GapKind[][]>;
 }
-
-/** What a gap in a track lane actually IS. The document renders both the same way — a
- *  gain-0 spacer with no media — which is the ambiguity behind a real desync.
- *  They are separable from the document alone by whether SOURCE ran on across the gap:
- *
- *    redact — silence in place. Audio was masked, so the source jumps by the gap's length.
- *             Length-preserving. Restoring it is safe and meaningful: there IS audio under it.
- *    insert — a spread spacer. Source is continuous across the gap; nothing was removed.
- *             LENGTH-CHANGING. There is no audio under it to restore, and shrinking one side
- *             of a spread pair desyncs the two speakers permanently.
- *    unknown — neither shape (a hand-resized spacer), or the gap has no audio seg on one
- *             side. Treated as locked: if we can't prove audio was removed, we don't offer
- *             to bring it back. */
-export type GapKind = "redact" | "insert" | "unknown";
 
 /** Classify each gap between consecutive segs of one lane. `segs` are the resolved play
  *  instructions in sequence order.

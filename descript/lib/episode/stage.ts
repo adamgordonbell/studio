@@ -35,6 +35,7 @@
  * needed every command wired in by hand. The log sees every commit, whoever made it.
  */
 
+import { mainLine, PARTIAL_LOG, type LogView } from "../commit-log.js";
 import { parseCommitNote } from "../commit-note.js";
 
 /** The part of a commit this reads (the shape of lib/transport/history.ts's LogCommit). */
@@ -84,10 +85,10 @@ export type Stage =
   | { state: "frozen"; builtAt: number; rerun: string[]; blocking: Blocker[] }
   | { state: "unknown"; reason: string };
 
-export function compositionStage(commits: StageCommit[], compName: string, opts?: { partial?: boolean }): Stage {
+export function compositionStage(log: LogView<StageCommit>, compName: string): Stage {
   // An incomplete log cannot show that nothing happened since the build.
-  if (opts?.partial) return { state: "unknown", reason: "the project's commit log came back incomplete, or could not be replayed" };
-  const main = commits.filter((c) => c.server?.main !== false);
+  if (log.partial) return { state: "unknown", reason: PARTIAL_LOG };
+  const main = mainLine(log.commits);
   if (main.some((c) => !c.touched)) return { state: "unknown", reason: "the project's commit log was not replayed" };
   const here = (c: StageCommit) => c.touched!.comps.includes(compName);
   let built = -1;

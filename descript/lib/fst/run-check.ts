@@ -24,6 +24,7 @@
 import type { ResolvedProject } from "../types.js";
 import { liveActions, newActionId, type ActionEntry } from "./resolved.js";
 import { SEQUENCE_REWRITE_NOTES } from "./fix-ops.js";
+import { mainLine, type LogView } from "../commit-log.js";
 import { parseCommitNote } from "../commit-note.js";
 import { sequenceLabel } from "../doc-helpers.js";
 
@@ -213,17 +214,16 @@ export interface NoteCommit {
 /**
  * The commits after `since` (ISO time) that rewrote stored sequence text at places no row
  * records (SEQUENCE_REWRITE_NOTES), as "`op` (time)". An earlier run's undo is not exact past
- * any of them.
+ * any of them. `cannotTell`: the log is partial, so there may be more than it shows.
  */
-export function rewritesSince(commits: NoteCommit[], since: string): string[] {
+export function rewritesSince(log: LogView<NoteCommit>, since: string): { rewrites: string[]; cannotTell: boolean } {
   const out: string[] = [];
-  for (const c of commits) {
-    if (c.server?.main === false) continue;
+  for (const c of mainLine(log.commits)) {
     const t = c.server?.timestamp;
     if (!t || t <= since) continue;
     const ops = parseCommitNote(c.edit?.message)?.ops ?? [];
     const hit = ops.find((o) => SEQUENCE_REWRITE_NOTES.includes(o));
     if (hit) out.push(`\`${hit}\` (${t.slice(0, 16).replace("T", " ")})`);
   }
-  return out;
+  return { rewrites: out, cannotTell: log.partial };
 }

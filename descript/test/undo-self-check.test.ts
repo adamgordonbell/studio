@@ -103,8 +103,8 @@ describe("a full rebuild after a run", () => {
       { edit: { message: "studio: lint-fix" }, server: { timestamp: later } },
       { edit: { message: "Autosave" }, server: { timestamp: later } },
     ];
-    expect(rewritesSince(commits, at)).toEqual([expect.stringContaining("`restore-alignment`"), expect.stringContaining("`seq-rewrite`")]);
-    expect(rewritesSince(commits.slice(0, 1), at)).toEqual([]);
+    expect(rewritesSince({ commits, partial: false }, at)).toEqual({ rewrites: [expect.stringContaining("`restore-alignment`"), expect.stringContaining("`seq-rewrite`")], cannotTell: false });
+    expect(rewritesSince({ commits: commits.slice(0, 1), partial: false }, at)).toEqual({ rewrites: [], cannotTell: false });
     // with the barrier named, the check stands aside instead of failing
     expect(selfCheckRun(u.project, log, rows[0].runStamp!.id, { barrier: "`restore-alignment`" })).toEqual({ status: "skipped", why: "not exact past `restore-alignment`" });
   }, 180_000);

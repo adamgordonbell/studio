@@ -90,7 +90,7 @@ describe("decideReturnGate", () => {
 const touched = (sections: string[]) => ({ comps: [], whole: [], sections });
 const ours = (ops: string[], sections = ["sequenceScenes"]): LogCommit => ({ edit: { message: formatCommitNote({ ops }) }, server: { main: true }, touched: touched(sections) });
 const app = (sections: string[]): LogCommit => ({ edit: { actionType: "EDITOR/UPDATE_SCENE" }, server: { main: true }, touched: touched(sections) });
-const log = (...cs: LogCommit[]) => cs.map((c, i) => ({ ...c, server: { ...c.server, index: i } }));
+const log = (...cs: LogCommit[]) => ({ commits: cs.map((c, i) => ({ ...c, server: { ...c.server, index: i } })), partial: false });
 const adopt = () => ours([rollupNoteOp(ROLLUP_VERSION)], ["sequenceScenes", "mediaLibrary", "compositions"]);
 
 describe("returnLogState", () => {
@@ -116,7 +116,7 @@ describe("returnLogState", () => {
     expect(returnLogState(log(adopt(), raw(`jdp1:${JSON.stringify({ compositions: { 0: {} } })}`))).appTouchedSinceOurLast).toBe("no");
     expect(returnLogState(log(adopt(), raw(`jdp1:${JSON.stringify({ sequenceScenes: { 0: {} } })}`))).appTouchedSinceOurLast).toBe("yes");
     expect(returnLogState(log(adopt(), { edit: { actionType: "EDITOR/X" }, server: { main: true } })).appTouchedSinceOurLast).toBe("unknown");
-    expect(returnLogState(log(adopt()), { partial: true }).appTouchedSinceOurLast).toBe("unknown");
+    expect(returnLogState({ ...log(adopt()), partial: true }).appTouchedSinceOurLast).toBe("unknown");
   });
 });
 
@@ -134,7 +134,9 @@ describe("foreignChange (the editor's \"changed in Descript\" notice)", () => {
   it("says tracks or sequence, compositions only, or unknown, from the commits after ours", () => {
     const l = log(ours(["build"]), app(["compositions"]), app(["sequenceScenes"]));
     expect(foreignChange(l, 0)).toBe("tracks-or-sequence");
-    expect(foreignChange(l.slice(0, 2), 0)).toBe("compositions-only");
+    const compsOnly = { ...l, commits: l.commits.slice(0, 2) };
+    expect(foreignChange(compsOnly, 0)).toBe("compositions-only");
+    expect(foreignChange({ ...compsOnly, partial: true }, 0)).toBe("unknown"); // what is missing may be on the tracks
     expect(foreignChange(l, 2)).toBe("unknown"); // nothing after ours in the log yet
     expect(foreignChange(log(ours(["build"]), { edit: { actionType: "EDITOR/X" }, server: { main: true } }), 0)).toBe("unknown");
   });
@@ -214,7 +216,7 @@ describe("on a fixture the app re-rolled", { timeout: 90_000 }, () => {
 
   it("a log that cannot be read: stop, nothing written", async () => {
     const { app: a } = await get();
-    for (const l of ["unreadable" as const, returnLogState(log(adopt(), app(["sequenceScenes"])), { partial: true })]) {
+    for (const l of ["unreadable" as const, returnLogState({ ...log(adopt(), app(["sequenceScenes"])), partial: true })]) {
       const r = returnGateOn(a, l);
       expect(r.verdict).toMatchObject({ action: "stop", proceed: false });
       expect(r.reset).toBeUndefined();

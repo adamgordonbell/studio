@@ -19,6 +19,7 @@
  * We classify each commit into cli / app / server / unknown from these.
  */
 
+import { mainLine, type LogView } from "../commit-log.js";
 import { isStudioMessage } from "../commit-note.js";
 import { api } from "./transport.js";
 import { applyDelta, decodeDelta } from "./validate-project-lib.js";
@@ -48,10 +49,8 @@ export interface LogCommit {
   [key: string]: unknown;
 }
 
-export interface CommitLog {
-  commits: LogCommit[];
+export interface CommitLog extends LogView<LogCommit> {
   index: number;
-  partial: boolean;
 }
 
 /**
@@ -160,8 +159,7 @@ export function annotateTouched(commits: LogCommit[]): boolean {
   let doc: unknown;
   let lastRef: string | undefined;
   try {
-    for (const c of commits) {
-      if (c.server?.main === false) continue; // an orphaned branch: not part of the document
+    for (const c of mainLine(commits)) {
       const ref = c.graph?.ref ?? c.ref;
       const baseRef = (c.graph as { baseRef?: string } | undefined)?.baseRef ?? (c as { baseRef?: string }).baseRef;
       if (lastRef !== undefined && baseRef !== lastRef) return false; // a gap in the chain

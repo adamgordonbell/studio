@@ -617,8 +617,7 @@ async function main(): Promise<void> {
     // that from the project's commit log): say what would be lost and stop, unless told to
     // throw it away. The same goes for one the log says nothing about.
     if (!("discard-comp-edits" in options)) {
-      const { commits, partial } = await store.commitLog(projectId);
-      const stage = compositionStage(commits, name, { partial });
+      const stage = compositionStage(await store.commitLog(projectId), name);
       if (stage.state !== "rebuildable") {
         store.discard(projectId);
         const lost = stage.state === "frozen" ? stage.blocking.map((b) => `  ${b.at ? b.at.slice(0, 16).replace("T", " ") : "?"}  ${b.what}`) : [];

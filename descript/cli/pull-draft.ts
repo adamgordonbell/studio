@@ -105,7 +105,7 @@ async function main() {
   // cannot be the one that changed: the difference is an edit to the DRAFT, and writing the
   // composition's words over it would undo that edit without a word.
   const log = await fetchStageLog(jwt, projectId);
-  const stage = compositionStage(log.commits, pair.name, { partial: log.partial });
+  const stage = compositionStage(log, pair.name);
   // --after-edit: the caller just changed the project under a draft that was in step
   // (lib/episode/follow.ts), so the difference is that edit's and the draft follows.
   const draftLed = stage.state === "rebuildable" && !("after-edit" in options);

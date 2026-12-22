@@ -12,7 +12,7 @@ const c = (ops: string[] | null, t: { on?: string[]; whole?: string[]; sections?
   ...extra,
 });
 const build = (comp: string) => c(["build"], { whole: [comp] });
-const log = (...cs: StageCommit[]) => cs.map((x, i) => ({ ...x, server: { ...x.server, index: i } }));
+const log = (...cs: StageCommit[]) => ({ commits: cs.map((x, i) => ({ ...x, server: { ...x.server, index: i } })), partial: false });
 
 describe("commit notes", () => {
   it("say the tool and the operation, and nothing of the user's", () => {
@@ -73,12 +73,12 @@ describe("compositionStage: read from the commit log", () => {
     expect(compositionStage(log(build("a"), c(null, { sections: ["pinScenes"] }, { edit: { actionType: "EDITOR/x" } })), "a").state).toBe("frozen");
   });
   it("an incomplete log, or one that was not replayed, is never read as rebuildable", () => {
-    expect(compositionStage(log(build("a")), "a", { partial: true }).state).toBe("unknown");
-    expect(compositionStage([{ edit: { message: "studio: build" }, server: { main: true } }], "a").state).toBe("unknown");
+    expect(compositionStage({ ...log(build("a")), partial: true }, "a").state).toBe("unknown");
+    expect(compositionStage({ commits: [{ edit: { message: "studio: build" }, server: { main: true } }], partial: false }, "a").state).toBe("unknown");
   });
   it("commits that never reached main are ignored", () => {
     const orphan: StageCommit = { edit: { actionType: "EDITOR/x" }, server: { index: 9, main: false } };
-    expect(compositionStage([...log(build("a")), orphan], "a").state).toBe("rebuildable");
+    expect(compositionStage({ commits: [...log(build("a")).commits, orphan], partial: false }, "a").state).toBe("rebuildable");
   });
 });
 

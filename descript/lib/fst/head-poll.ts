@@ -20,6 +20,7 @@
  * exercised by the timer without a live project.
  */
 
+import { mainLine, type LogView } from "../commit-log.js";
 import type { LogCommit } from "../transport/history.js";
 import { touchedSections, TRACK_OR_SEQUENCE } from "../episode/rollup-version.js";
 
@@ -70,12 +71,15 @@ export function shouldReportForeignHead(s: HeadPollState): boolean {
  *  only compositions, or cannot tell. */
 export type ForeignChange = "tracks-or-sequence" | "compositions-only" | "unknown";
 
-/** The main-line commits after `sinceIndex` (the server index of our own head), by section. */
-export function foreignChange(commits: LogCommit[], sinceIndex: number): ForeignChange {
-  const after = commits.filter((c) => c.server?.main !== false && (c.server?.index ?? -1) > sinceIndex);
+/** The main-line commits after `sinceIndex` (the server index of our own head), by section. A
+ *  partial log may be missing the commit on the tracks: it never says "compositions-only".
+ *  (The bare array is what cli/fst-serve.ts still passes, dropping the flag; pass the log.) */
+export function foreignChange(given: LogView<LogCommit> | LogCommit[], sinceIndex: number): ForeignChange {
+  const log = Array.isArray(given) ? { commits: given, partial: false } : given;
+  const after = mainLine(log.commits).filter((c) => (c.server?.index ?? -1) > sinceIndex);
   if (after.length === 0) return "unknown";
   const secs = after.map(touchedSections);
   if (secs.some((s) => s?.some((x) => TRACK_OR_SEQUENCE.includes(x)))) return "tracks-or-sequence";
-  if (secs.some((s) => s === undefined)) return "unknown";
+  if (log.partial || secs.some((s) => s === undefined)) return "unknown";
   return "compositions-only";
 }

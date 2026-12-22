@@ -28,6 +28,7 @@
  * from the top-level keys of its own delta, which needs no replay (fetchCommitLog is enough).
  */
 
+import { mainLine, type LogView } from "../commit-log.js";
 import { parseCommitNote } from "../commit-note.js";
 import { classifyCommit, type LogCommit } from "../transport/history.js";
 import { decodeDelta } from "../transport/validate-project-lib.js";
@@ -72,7 +73,7 @@ export function touchedSections(c: LogCommit): string[] | undefined {
 type Touch = RollupState["appTouchedTracksOrSequenceSince"];
 
 /** Did an app or server commit among `since` change the tracks or the sequence? */
-function appTouched(since: LogCommit[], partial: boolean | undefined): Touch {
+function appTouched(since: LogCommit[], partial: boolean): Touch {
   if (partial) return "unknown";
   const secs = since.map(touchedSections);
   if (secs.some((x) => x === undefined)) return "unknown";
@@ -81,8 +82,8 @@ function appTouched(since: LogCommit[], partial: boolean | undefined): Touch {
   return hit.some((src) => src === "app" || src === "server") ? "yes" : hit.includes("unknown") ? "unknown" : "no";
 }
 
-export function rollupState(commits: LogCommit[], opts?: { partial?: boolean }): RollupState {
-  const main = commits.filter((c) => c.server?.main !== false);
+export function rollupState(log: LogView<LogCommit>): RollupState {
+  const main = mainLine(log.commits);
   let version = 1;
   let adopted = -1;
   let baseline = -1;
@@ -94,7 +95,7 @@ export function rollupState(commits: LogCommit[], opts?: { partial?: boolean }):
       if (op === RETURN_GATE_OP || op === `fst:${RETURN_GATE_OP}`) baseline = i;
     }
   });
-  const touched = appTouched(main.slice(baseline + 1), opts?.partial);
+  const touched = appTouched(main.slice(baseline + 1), log.partial);
   return { rollupVersion: version, ...(adopted >= 0 ? { adoptedAt: main[adopted].server?.index ?? adopted } : {}), appTouchedTracksOrSequenceSince: touched };
 }
 
@@ -105,9 +106,13 @@ export interface ReturnLogState extends RollupState {
   appTouchedSinceOurLast: Touch;
 }
 
-export function returnLogState(commits: LogCommit[], opts?: { partial?: boolean }): ReturnLogState {
-  const main = commits.filter((c) => c.server?.main !== false);
+export function returnLogState(log: LogView<LogCommit>): ReturnLogState;
+/** cli/fst-serve.ts still passes the two halves; the flag is required. New callers pass the log. */
+export function returnLogState(commits: LogCommit[], opts: { partial: boolean }): ReturnLogState;
+export function returnLogState(given: LogView<LogCommit> | LogCommit[], opts?: { partial: boolean }): ReturnLogState {
+  const log = Array.isArray(given) ? { commits: given, partial: opts?.partial ?? true } : given;
+  const main = mainLine(log.commits);
   let last = -1;
   main.forEach((c, i) => { if (classifyCommit(c) === "cli") last = i; });
-  return { ...rollupState(commits, opts), appTouchedSinceOurLast: appTouched(main.slice(last + 1), opts?.partial) };
+  return { ...rollupState(log), appTouchedSinceOurLast: appTouched(main.slice(last + 1), log.partial) };
 }

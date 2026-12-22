@@ -165,7 +165,7 @@ async function main() {
     const log = await fetchStageLog(jwt, projectId);
     // the return gate's verdict, as an applying command would reach it (nothing is written here)
     // about the named sequence: over twins, the project within it (the other twin's text is not this episode's)
-    const gate = returnGateOn(named?.scope ? resolveProject(structuredClone(doc), { scope: named.scope }) : whole, returnLogState(log.commits, { partial: log.partial }), { full: options.full === "true" });
+    const gate = returnGateOn(named?.scope ? resolveProject(structuredClone(doc), { scope: named.scope }) : whole, returnLogState(log), { full: options.full === "true" });
     const GATE_ROW: Record<GateAction, Verdict> = { proceed: "ok", notice: "warn", reset: "warn", stop: "fail", alarm: "fail" };
     const [gateHead, ...gateLines] = gate.verdict.message.split("\n");
     const gateDetail =
@@ -209,7 +209,7 @@ async function main() {
     // Which side moved, and so which command puts it right? The stage says: a composition
     // nothing has touched since its build cannot be the one that changed.
     const fixFor = (comp: string): string =>
-      compositionStage(log.commits, comp, { partial: log.partial }).state === "rebuildable"
+      compositionStage(log, comp).state === "rebuildable"
         ? `The composition has not been edited since it was built, so the draft was: \`descript build --replace\` applies it (a \`pull\` would undo the draft edit)`
         : `If the draft was edited, \`descript apply\` puts it into the composition in place. If the composition was edited, \`descript pull\` makes the draft follow it`;
     for (const c of ptr.compositions) {
@@ -223,7 +223,7 @@ async function main() {
       // Not a link, a stage: may this composition still be rebuilt from its draft, or is it
       // the source now? Read from the project's commit log (lib/episode/stage.ts). Printed
       // under the links, never a failure.
-      if (compNames.has(c.name)) states.push(describeStage(c.name, compositionStage(log.commits, c.name, { partial: log.partial })));
+      if (compNames.has(c.name)) states.push(describeStage(c.name, compositionStage(log, c.name)));
       // The other half: words the composition plays that the draft does not have. The lint
       // rule above leaves those out (it was written to catch lost speech, when nothing could
       // carry extra words back to a draft). `descript pull` now can, so the link is held to

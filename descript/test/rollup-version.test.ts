@@ -20,7 +20,7 @@ const app = (sections: string[]): LogCommit => ({ edit: { actionType: "EDITOR/UP
 const server = (sections: string[]): LogCommit => ({ edit: { message: "merge" }, server: { main: true }, touched: touched(sections) });
 const anon = (sections: string[]): LogCommit => ({ edit: {}, server: { main: true }, touched: touched(sections) });
 const adopt = () => ours([rollupNoteOp(ROLLUP_VERSION)], ["sequenceScenes", "mediaLibrary", "compositions"], ["draft"]);
-const log = (...cs: LogCommit[]) => cs.map((c, i) => ({ ...c, server: { ...c.server, index: i } }));
+const log = (...cs: LogCommit[]) => ({ commits: cs.map((c, i) => ({ ...c, server: { ...c.server, index: i } })), partial: false });
 
 describe("rollupState", () => {
   it("no adopting commit: rule 1, and anything the app did counts", () => {
@@ -47,7 +47,7 @@ describe("rollupState", () => {
   it("cannot tell: the log was not replayed, it is incomplete, or a source-less commit touched the tracks", () => {
     const notReplayed = { ...app(["sequenceScenes"]), touched: undefined };
     expect(rollupState(log(adopt(), notReplayed)).appTouchedTracksOrSequenceSince).toBe("unknown");
-    expect(rollupState(log(adopt()), { partial: true }).appTouchedTracksOrSequenceSince).toBe("unknown");
+    expect(rollupState({ ...log(adopt()), partial: true }).appTouchedTracksOrSequenceSince).toBe("unknown");
     expect(rollupState(log(adopt(), anon(["sequenceScenes"]))).appTouchedTracksOrSequenceSince).toBe("unknown");
     // but "yes" wins over a source-less commit
     expect(rollupState(log(adopt(), anon(["sequenceScenes"]), app(["sequenceScenes"]))).appTouchedTracksOrSequenceSince).toBe("yes");

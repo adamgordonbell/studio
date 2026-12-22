@@ -92,6 +92,7 @@ This takes every run of that op that still has rows in effect, newest first, lab
 
 - a composition rebuilt since;
 - a composition built on top since (allowed with `--built-on-ok`);
+- anything, when the project's commit log is incomplete or cannot be replayed, since it cannot say that nothing was built or rewritten since (allowed with `--past-rebuild`, plus `--built-on-ok` for a fix on the sequence or a track);
 - whatever `computeRevert` refuses;
 - a **sequence-text rewrite since the run**, read from the project's commit log (below).
 

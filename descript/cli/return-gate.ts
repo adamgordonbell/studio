@@ -42,7 +42,7 @@ export function gateFlags(argv: string[] = process.argv.slice(2)): { skip: boole
 export async function readReturnLog(store: ProjectStore, projectId: string): Promise<ReturnLogState | "unreadable"> {
   try {
     const log = await store.rawCommitLog(projectId);
-    return returnLogState(log.commits, { partial: log.partial });
+    return returnLogState(log);
   } catch (e) {
     console.warn(`   (return gate: the commit log could not be read: ${(e as Error).message})`);
     return "unreadable";

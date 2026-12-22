@@ -9,6 +9,7 @@
  *   descript revert <project | episode> --op <type> [--apply]  # undo every run of one fix type still applied, newest first
  *     [--built-on-ok]   undo a sequence-level fix even though a composition was built after it
  *     [--past-rebuild]  undo a run although the sequence text was rewritten since (not exact)
+ *                       (both: although the commit log cannot say)
  *     [--force-inexact] save although the self-check found the text not back as it was
  *     [--sequence <name>] where two sequences play the same recordings: the one the rows were made on
  *                       (else the one their composition plays; neither refuses — lib/sequence-scope.ts)
@@ -46,7 +47,10 @@
  *     transcript replace: the commit notes in lib/fst/fix-ops.ts SEQUENCE_REWRITE_NOTES),
  *     unless --past-rebuild. The undo re-merges only its own spans, so words the rewrite
  *     changed elsewhere stay changed and the stored text cannot come back as it was. The
- *     audio does come back: with the flag the run is undone and the self-check is skipped.
+ *     audio does come back: with the flag the run is undone and the self-check is skipped;
+ *   - anything, when the project's commit log came back incomplete or could not be replayed:
+ *     it cannot say that none of this happened. --past-rebuild goes past it (a fix on the
+ *     sequence or a track needs --built-on-ok as well); the self-check still runs.
  *
  * THE SELF-CHECK. A run's first row carries a fingerprint of the text as it stood before the
  * run (lib/fst/run-check.ts). When an undo leaves a whole run undone, the text is compared
@@ -69,8 +73,8 @@ import { ProjectStore } from "../lib/store/project-store.js";
 import { addResolved, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
 import { undoRows } from "../lib/fst/undo-rows.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
-import { describeSelfCheck, rewritesSince, selfCheckRun, type SelfCheck } from "../lib/fst/run-check.js";
-import { parseCommitNote } from "../lib/commit-note.js";
+import { compsOf, revertGuards } from "../lib/fst/revert-since.js";
+import { describeSelfCheck, selfCheckRun, type SelfCheck } from "../lib/fst/run-check.js";
 import { dataTomlForProject, findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
@@ -126,10 +130,6 @@ export function selfChecks(project: ResolvedProject, log: ActionEntry[], done: {
   const runIds = new Set(done.flatMap((d) => (d.row.runStamp?.id ? [d.row.runStamp.id] : [])));
   return [...runIds].map((runId) => ({ label, check: selfCheckRun(project, log, runId, { partial: true, ...(barrier.length ? { barrier: barrier.join(", ") } : {}) }) }));
 }
-
-/** The compositions a row was aimed at: its lanes say (a lane on a composition clip names it).
- *  A row with none edited the sequence or a track, which no rebuild replaces. */
-const compsOf = (e: ActionEntry): string[] => [...new Set((e.applied ?? []).flatMap((l) => (l.comp ? [l.comp] : [])))];
 
 const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
@@ -207,33 +207,12 @@ async function main() {
   const { project: loaded, projectInfo } = await store.load(projectId);
   console.log(`Project: "${projectInfo.name}"`);
 
-  // when each composition was last built, and what rewrote the sequence text, from the
-  // project's own log (lib/commit-note.ts)
-  const commits = (await store.commitLog(projectId)).commits;
-  const builtAt = new Map<string, string>();
-  for (const c of commits) {
-    if (c.server?.main === false) continue;
-    const n = parseCommitNote(c.edit?.message);
-    if (n?.ops.includes("build") && c.server?.timestamp) for (const name of c.touched?.whole ?? []) builtAt.set(name, c.server.timestamp);
-  }
+  // what the project's own log says happened since each row (lib/fst/revert-since.ts)
+  const guards = revertGuards(await store.commitLog(projectId), { builtOnOk: "built-on-ok" in options, pastRebuild: "past-rebuild" in options });
 
   // asked now, of the document as loaded: which drafts say what their compositions play
   const dataToml = dataTomlForProject(projectId);
   const inStep = dataToml ? compositionsInStep(dataToml, loaded.doc) : [];
-
-  const refuse = (row: ActionEntry): string | null => {
-    const rebuilt = compsOf(row).find((c) => (builtAt.get(c) ?? "") > row.at);
-    if (rebuilt) return `"${rebuilt}" was rebuilt since (${when(builtAt.get(rebuilt)!)}): the clips this row changed are gone`;
-    // A fix made under the compositions (a redacted bleed, a silenced backchannel) that a
-    // composition was BUILT on afterwards: the build placed its cuts around the silence, and
-    // undoing the fix brings the words back under those cuts, where they now play in full or
-    // in part. That is a change to how the composition sounds, so it is asked for by name.
-    if (compsOf(row).length === 0 && !("built-on-ok" in options)) {
-      const since = [...builtAt].filter(([, t]) => t > row.at).map(([name, t]) => `"${name}" (${when(t)})`);
-      if (since.length) return `built on since: ${since.join(", ")} was built after this fix, with its cuts placed around the silence. Undoing brings the words back under those cuts. Pass --built-on-ok to undo anyway, then rebuild (or listen to) that composition`;
-    }
-    return null;
-  };
 
   // Sequence twins (lib/sequence-twins.ts): the undo is computed within the one sequence the rows
   // were made on — --sequence, else the composition every chosen row names; neither refuses.
@@ -254,14 +233,13 @@ async function main() {
   const at = new Date().toISOString();
   for (const u of units) {
     // The sequence text rewritten since this run: its undo cannot give the text back.
-    const barrier = rewritesSince(commits, u.run?.from ?? u.rows[0].at);
-    if (barrier.length && !("past-rebuild" in options)) {
-      const why = `the sequence text was rewritten since (${barrier.join(", ")}): the undo would not give the stored text back as it was. Pass --past-rebuild to undo anyway (the audio comes back; the text is merged as it is now)`;
-      for (const row of u.rows) if (row.id && live.has(row.id)) refused.push({ row, why });
-      console.log(`${u.label}  ${u.rows[0].op}: refused, sequence text rewritten since`);
+    const { rewrites: barrier, refused: runRefused } = guards.run(u.run?.from ?? u.rows[0].at);
+    if (runRefused) {
+      for (const row of u.rows) if (row.id && live.has(row.id)) refused.push({ row, why: runRefused.why });
+      console.log(`${u.label}  ${u.rows[0].op}: refused, ${runRefused.short}`);
       continue;
     }
-    const r = undoRows(project, u.rows, { live, refuse, noBatch: "no-batch" in options, at, log });
+    const r = undoRows(project, u.rows, { live, refuse: guards.row, noBatch: "no-batch" in options, at, log });
     project = r.project;
     done.push(...r.done);
     refused.push(...r.refused);

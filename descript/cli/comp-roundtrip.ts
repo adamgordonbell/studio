@@ -253,7 +253,7 @@ async function applyDraft(): Promise<void> {
   // A composition nothing has touched since its build is better served by a rebuild: the
   // build places every edge with the whole draft in view, where a push cuts at gap midpoints.
   const log = await store.commitLog(projectId);
-  const stage = compositionStage(log.commits, pair.name, { partial: log.partial });
+  const stage = compositionStage(log, pair.name);
   if (stage.state === "rebuildable") console.log(`   note: "${pair.name}" is still draft-led; \`descript build --replace\` would rebuild it whole (and then rerun: ${stage.rerun.join(", ") || "nothing"}). Applying in place keeps it as it is and freezes it.`);
 
   const pulled = pullComp(project, pair.name);

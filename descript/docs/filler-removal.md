@@ -98,7 +98,7 @@ longer earn themselves.
 
 **PROMOTED 2026-07-15** (after ear-check: 29/29 rescues + 3/3 post-fix upgrades
 clean): batch filters are `conf !== "low"` in `remove-fillers-edits.ts`
-(`trusted`) and `cli/fst-html.ts` (`updateRemoveAll`) — imprint rescues and
+(`trusted`) and `client/widgets/problems.ts` (`updateRemoveAll`) — imprint rescues and
 two-signal upgrades ride `default` pool filler removal. `edit remove-fillers`
 is **one command end-to-end**: it self-labels via `ensureLabels` (tile +
 imprint, freshness-guarded no-ops when current; source audio through the fetcher: the asset's slot in the audio cache) before computing the batch.
@@ -120,14 +120,14 @@ Rule: **everything that happens ahead of time (tiling, imprint, refinement) is
 Python; everything in-app (detect, lint, batch, FST) is TS; shared facts live in
 one place.** Three mechanisms enforce it:
 
-- **`labels-contract.json`** (repo root) — the single source for constants both
+- **`labels-contract.json`** (in `descript/`) — the single source for constants both
   sides need: the filler lexicon, `freeDb`/`candDb`, and the conf-check
   thresholds. TS imports it; Python loads it. Change values there, never in code.
 - **`python/finelib.py`** — the fine-RMS / noise-floor / edge-margin formulas
   (5ms hop, floor = p20×1.5 clamped, dB-above-floor), used by both tile.py's
   in-memory framing and imprint_fill's streaming reader.
-- **`sttOk`/`sttWhy` per word label** (tile-v9) — the conf verdict, computed once
-  at label time. Version keys: `tile-v9` (cache) and `imp-v4` (`imprintVersion`,
+- **`sttOk`/`sttWhy` per word label** — the conf verdict, computed once
+  at label time. Version keys: `ALGO_VERSION` in `python/tile.py` (cache) and `imp-v4` (`imprintVersion`,
   pinned again in `cli/ensure-labels.ts`).
 
 **Long-term direction (2026-07-15): make the tiler more accurate, not the
@@ -159,7 +159,7 @@ trimmed away are skipped and counted.
 ### The pools (tiers of "safe to remove")
 
 Predicate in `inPool()` — **must stay identical to the FST chip classification**
-(`isAutoFiller` / `isSeamSafe` / `isWordSafe` in `cli/fst-html.ts`) or review and apply
+(`isAutoFiller` / `isSeamSafe` / `isWordSafe` in `client/widgets/problems.ts`) or review and apply
 drift apart.
 
 | Pool | What | Why it's its own tier |
@@ -217,7 +217,7 @@ run start).
 | Word-tail concept | `lib/labels.ts` (`tailEnd`) |
 | Interior-cut primitive | `lib/fst/edits.ts` (`keptPiecesAfterCuts`) |
 | Lint rule (review rows) | `lib/lint/rules/tau-filler.ts` |
-| FST chips + Remove all + per-row buttons | `cli/fst-html.ts`; server `/edit/remove-pool` in `cli/fst-serve.ts` |
+| FST chips + Remove all + per-row buttons | `client/widgets/problems.ts`; server `/edit/remove-pool` in `cli/fst-serve.ts` |
 | Ignores (the veto) | `lib/fst/ignores.ts`, `.fst-ignores/` |
 | Per-op CLI defaults | `edit-defaults.yaml` |
 | Label-time passes | `python/tile.py`, `python/imprint_fill.py`, `python/finelib.py`, orchestrated by `cli/ensure-labels.ts` |

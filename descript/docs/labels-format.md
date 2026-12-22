@@ -4,7 +4,7 @@ One file per recording + word list (so per track), produced ahead of time by the
 (`cli/ensure-labels.ts` orchestrates them), read at app time by the TS consumers
 (`detectFillers`, the lint rules, FST). TS type: `TileLabel` in `lib/labels.ts`.
 Shared constants (lexicon, dB tiers, conf thresholds) live in
-`labels-contract.json` at the repo root — both sides load that file.
+`descript/labels-contract.json` — both sides load that file.
 
 ## The file name: which file is a track's
 
@@ -68,7 +68,7 @@ All times are track-source seconds. Two producers, two freshness keys:
 
 | Producer | Writes | Freshness key |
 |---|---|---|
-| `python/tile.py` | the tiles + edge fields + `sttOk` | `ALGO_VERSION` (cache hash, currently `tile-v9`) |
+| `python/tile.py` | the tiles + edge fields + `sttOk` | `ALGO_VERSION` (cache hash, currently `tile-v15`) |
 | `python/imprint_fill.py` | `imprint*`, `startR/endR` refinements, `imprintCal` | `imprintVersion` (currently `imp-v4`, pinned again in `cli/ensure-labels.ts`) |
 
 ## A word label — the tile vs the diagnostics

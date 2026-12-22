@@ -8,7 +8,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { isNewLayout, loadScript, scriptsOf } from "../project";
-import { keepsOf, readTake, uncoveredKeeps, type TakeRecord } from "../take";
+import { parseKeeps } from "../compiler/keeps";
+import { readTake, uncoveredKeeps, type TakeRecord } from "../take";
 import { sourceDurationMs } from "./pipeline";
 import { resolveExample } from "./common";
 import { lipsyncState } from "../tools/lipsync";
@@ -92,7 +93,7 @@ export function statusLines(root: string): string[] {
 
     const record = readTake(take.dir);
     const msm = existsSync(take.edits) ? readFileSync(take.edits, "utf-8") : "";
-    const keeps = keepsOf(msm);
+    const keeps = parseKeeps(msm);
     const kept = keeps.reduce((n, [a, b]) => n + (b - a), 0);
     const source = record?.source ? path.resolve(take.dir, record.source) : undefined;
     const sourceMs = source && existsSync(source) ? sourceDurationMs(source) : Infinity;

@@ -30,7 +30,7 @@ import {
 } from "../tools/grade";
 import { isDeckSrc } from "../deck/materialize";
 import type { VideoDeclaration } from "../compiler/ast";
-import { keepsOf } from "../take";
+import { parseKeeps } from "../compiler/keeps";
 import type { Timeline } from "../types/timeline";
 import { resolveExample, UsageError } from "./common";
 import { runSync } from "./pipeline";
@@ -334,7 +334,7 @@ export function cmdGrade(args: string[]): void {
           writable: p.writable,
           flag: p.name,
           kind: p.kind,
-          keepsMs: edits && existsSync(edits) ? keepsOf(readFileSync(edits, "utf-8")) : undefined,
+          keepsMs: edits && existsSync(edits) ? parseKeeps(readFileSync(edits, "utf-8")) : undefined,
         };
       });
     } catch (err) {

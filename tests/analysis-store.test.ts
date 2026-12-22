@@ -10,7 +10,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { MatteIndex } from "../src/compositor/matte";
 import { mergeRanges, missingRanges, padRanges, pieces, type Range } from "../src/lib/ranges";
 import { matteProgress, matteWants, migrateMattes, openStore, readManifest, withRanges } from "../src/store";
-import { coverageOf, cutHash, ensureStoreFaces, msmKeeps, unionSamples, type FaceData } from "../src/store-faces";
+import { parseKeeps } from "../src/compiler/keeps";
+import { coverageOf, cutHash, ensureStoreFaces, unionSamples, type FaceData } from "../src/store-faces";
 import {
   acquireAnalysisLock,
   analysisOff,
@@ -326,7 +327,7 @@ describe("face positions in the store", () => {
     const analysis = path.join(root, ".studio", "analysis");
     const got = ensureStoreFaces(video, {
       ...base(analysis, video, calls),
-      keeps: msmKeeps(readFileSync(msm, "utf-8")),
+      keeps: parseKeeps(readFileSync(msm, "utf-8")),
       edits: msm,
     });
     expect(calls).toEqual([]);
@@ -374,7 +375,7 @@ describe("face positions in the store", () => {
     expect(
       unionSamples([sample(0), sample(400)], [sample(200), { timeMs: 400, faces: [] }]).map((s) => s.faces.length),
     ).toEqual([1, 1, 1]);
-    expect(msmKeeps("# cut\n100-200\n300-400 # a note\n")).toEqual([
+    expect(parseKeeps("# cut\n100-200\n300-400 # a note\n")).toEqual([
       [100, 200],
       [300, 400],
     ]);

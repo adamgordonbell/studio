@@ -24,6 +24,7 @@
 // it is not done twice and `studio status` can say whether the files still match it (src/commands/status.ts).
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { parseKeeps } from "./compiler/keeps";
 
 export interface TakeRecord {
   source?: string;
@@ -72,15 +73,6 @@ export function readTake(dir: string): TakeRecord | null {
   return existsSync(file) ? parseTake(readFileSync(file, "utf-8")) : null;
 }
 
-/** The keep ranges of a .edits.msm, in ms of the take. */
-export function keepsOf(msm: string): [number, number][] {
-  return msm
-    .split("\n")
-    .map((l) => l.split("#")[0].trim())
-    .filter((l) => /^\d+-\d+$/.test(l))
-    .map((l) => l.split("-").map(Number) as [number, number]);
-}
-
 /**
  * The parts of a cut that a picture graded only over `processedMs` does not cover: those frames are black in it.
  * A Descript keep can run a few frames past the end of the take; there are no frames there to grade, so each keep
@@ -91,7 +83,7 @@ export function uncoveredKeeps(
   processedMs: [number, number][],
   sourceEndMs = Infinity,
 ): [number, number][] {
-  return keepsOf(msm)
+  return parseKeeps(msm)
     .map(([a, b]) => [a, Math.min(b, sourceEndMs - 200)] as [number, number])
     .filter(([a, b]) => b > a && !processedMs.some(([pa, pb]) => pa <= a && b <= pb));
 }

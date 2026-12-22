@@ -10,6 +10,7 @@
 
 import type { TranscriptCaption } from "./resolve.js";
 import type { DropRange } from "./cuts.js";
+import { parseKeeps } from "./keeps.js";
 
 export interface KeepRange {
   sourceStartMs: number;
@@ -62,32 +63,18 @@ export class EditMap implements TimeMap {
     return new EditMap(keeps);
   }
 
-  /** Parse an edits file: lines of `startMs-endMs` with required `# edits: keeps` header. */
+  /** Parse an edits file: keep lines (keeps.ts) under a required `# edits: keeps` header. */
   static parseEditsFile(content: string): EditMap {
-    const lines = content.split("\n");
-
     // Find first non-blank line and validate header
-    const firstNonBlank = lines.find((l) => l.trim() !== "");
+    const firstNonBlank = content.split("\n").find((l) => l.trim() !== "");
     if (!firstNonBlank?.trim().startsWith("# edits:")) {
       throw new Error("Missing '# edits: keeps' header — is this a .cuts file?");
     }
 
-    const keeps: { sourceStartMs: number; sourceEndMs: number }[] = [];
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const match = /^(\d+)-(\d+)$/.exec(trimmed);
-      if (!match) {
-        console.warn(`  Warning: ignoring invalid edits line: "${trimmed}"`);
-        continue;
-      }
-      keeps.push({
-        sourceStartMs: parseInt(match[1], 10),
-        sourceEndMs: parseInt(match[2], 10),
-      });
-    }
-
-    return new EditMap(keeps);
+    const keeps = parseKeeps(content, (line) => {
+      console.warn(`  Warning: ignoring invalid edits line: "${line}"`);
+    });
+    return new EditMap(keeps.map(([sourceStartMs, sourceEndMs]) => ({ sourceStartMs, sourceEndMs })));
   }
 
   compositionDuration(): number {

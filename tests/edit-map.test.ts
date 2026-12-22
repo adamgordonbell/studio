@@ -1,5 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { EditMap } from "../src/compiler/edit-map";
+import { parseKeeps } from "../src/compiler/keeps";
+import { uncoveredKeeps } from "../src/take";
 import type { TranscriptCaption } from "../src/compiler/resolve";
 
 describe("parseEditsFile", () => {
@@ -35,6 +37,33 @@ describe("parseEditsFile", () => {
     const editMap = EditMap.parseEditsFile(content);
     expect(editMap.keeps).toEqual([
       { sourceStartMs: 0, sourceEndMs: 5000, compositionStartMs: 0, compositionEndMs: 5000 },
+    ]);
+  });
+});
+
+describe("a keep line with a note or spaces", () => {
+  const content = "# edits: keeps\n0-1000 # intro\n2000 - 3000\n4000-5000\n";
+
+  it("is a keep for the cut, as it is for face detection and status", () => {
+    const want = [
+      [0, 1000],
+      [2000, 3000],
+      [4000, 5000],
+    ];
+    expect(parseKeeps(content)).toEqual(want);
+    expect(EditMap.parseEditsFile(content).keeps.map((k) => [k.sourceStartMs, k.sourceEndMs])).toEqual(want);
+    expect(uncoveredKeeps(content, [])).toEqual(want);
+  });
+
+  it("warns of a line that is no keep, and leaves it out", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const map = EditMap.parseEditsFile("# edits: keeps\n0-1000\n1500-\n2000..3000 # typo\n");
+    const said = warn.mock.calls.map((c) => c[0] as string);
+    warn.mockRestore();
+    expect(map.keeps).toHaveLength(1);
+    expect(said).toEqual([
+      '  Warning: ignoring invalid edits line: "1500-"',
+      '  Warning: ignoring invalid edits line: "2000..3000 # typo"',
     ]);
   });
 });

@@ -22,7 +22,8 @@ import type { TranscriptCaption } from "./resolve";
 import { getOutDir } from "../paths";
 import { resolveMedia, scriptFor } from "../project";
 import { keepFacesSidecar } from "../sidecars";
-import { coversWhole, ensureStoreFaces, msmKeeps } from "../store-faces";
+import { parseKeeps } from "./keeps";
+import { coversWhole, ensureStoreFaces } from "../store-faces";
 import { videoDurationMs } from "../store";
 import { loadEnvForCli } from "../env";
 import { venvPythonOrExit } from "../lib/python";
@@ -336,7 +337,7 @@ export function detectFaces(
     analysisDir: o.analysisDir ?? path.join(outDir, "analysis"),
     hash,
     durationMs,
-    keeps: cutOnly ? msmKeeps(readFileSync(edits, "utf-8")) : undefined,
+    keeps: cutOnly ? parseKeeps(readFileSync(edits, "utf-8")) : undefined,
     edits,
     oldCache: { file: fbPath, hashFile: hashPath },
     python: venvPythonOrExit,

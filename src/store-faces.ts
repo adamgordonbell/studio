@@ -68,17 +68,6 @@ const readJson = (file: string): unknown => {
 export const cutHash = (picHash: string, msm: string): string =>
   createHash("sha256").update(picHash).update(msm).digest("hex").slice(0, 32) + "-cut";
 
-/** The keep ranges of an .edits.msm (`a-b` in ms, one a line). */
-export function msmKeeps(text: string): Range[] {
-  const out: Range[] = [];
-  for (const raw of text.split("\n")) {
-    const line = raw.split("#")[0].trim();
-    const m = /^(\d+)\s*-\s*(\d+)$/.exec(line);
-    if (m) out.push([Number(m[1]), Number(m[2])]);
-  }
-  return out;
-}
-
 /**
  * Face positions found before the store, for this picture: each with the ranges it covers. `whole` is the
  * recording's length, for a source that covers all of it.

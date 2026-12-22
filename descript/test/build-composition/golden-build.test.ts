@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Edit } from "../../lib/store/types.js";
+import { WHOLE } from "../ui-edit-slice.js";
 import { BUILDS, emit, locateBuild, type BuildName, type EdgeMode } from "./build-fixture.js";
 
 const DIR = join(__dirname, "golden-build");
@@ -45,7 +46,8 @@ async function build(ep: BuildName): Promise<string> {
 
 describe("a whole build of a fixture episode", () => {
   for (const ep of BUILDS) {
-    it(`${ep}: the stored lines and clips`, async () => {
+    // the shortest in every run, the others in the exactness tier
+    it.runIf(WHOLE || ep === "116-tape")(`${ep}: the stored lines and clips`, async () => {
       const got = await build(ep);
       const file = join(DIR, `${ep}.txt`);
       if (process.env.UPDATE_GOLDEN || !existsSync(file)) {

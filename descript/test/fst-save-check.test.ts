@@ -12,9 +12,9 @@ import { diff } from "../lib/transport/fst-differ.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { CheckUnavailable, SaveCheck, startWorker, type CheckReply, type CheckRequest, type CheckWorker, type StartWorker } from "../cli/fst-save-check.js";
 import { checker } from "../cli/fst-save-checker.js";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { tierEdit } from "./ui-edit-slice.js";
 
-const project = freshProject();
+const project = tierEdit();
 const opened = project.doc;
 
 /** `doc` with words added to its nth clip with text: the app refuses it. */

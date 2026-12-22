@@ -5,9 +5,10 @@ import { SLOW } from "../scripts/slow-tests.js";
 import type { Run } from "../scripts/test-times-record.js";
 
 const FILE = "test/some.test.ts";
-const run = (ms: number, load: [number, number] | null, tests: Record<string, number> = {}): Run =>
+const run = (ms: number, load: [number, number] | null, tests: Record<string, number> = {}): Run & { here?: boolean } =>
   ({ at: "2026-01-01T00:00:00.000Z", head: "x", load, wallMs: ms, whole: true, tests: 1, failed: 0, files: { [FILE]: { ms, n: 1, tests } } });
 const QUIET: [number, number] = [3, 5], BUSY: [number, number] = [5, 90];
+const here = (r: Run) => ({ ...r, here: true });
 const ms = (runs: Run[]) => budgetMs(runs, (r) => r.files[FILE]?.ms);
 
 describe("the time a file is held to", () => {
@@ -15,7 +16,9 @@ describe("the time a file is held to", () => {
     ["the median of the last three quiet runs", [run(9000, QUIET), run(100, QUIET), run(300, QUIET), run(200, QUIET), run(250, QUIET)], 250],
     ["not a loaded run", [run(200, QUIET), run(60_000, BUSY)], 200],
     ["nor one whose load nobody wrote down", [run(200, QUIET), run(60_000, null)], 200],
-    ["the newest run when it is shorter, loaded or not", [run(9000, QUIET), run(9000, QUIET), run(400, BUSY)], 400],
+    ["the shortest of this worktree's last three when that is less, loaded or not", [run(9000, QUIET), run(9000, QUIET), run(400, BUSY), run(700, BUSY)].map(here), 400],
+    ["not a short run before those", [run(400, BUSY), run(9000, QUIET), run(9000, QUIET), run(9000, QUIET)].map(here), 9000],
+    ["nor another worktree's", [run(9000, QUIET), run(400, BUSY)], 9000],
     ["nothing, with no quiet run", [run(60_000, BUSY)], undefined],
   ])("is %s", (_, runs, want) => expect(ms(runs)).toBe(want));
 });

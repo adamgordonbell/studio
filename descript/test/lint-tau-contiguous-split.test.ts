@@ -14,7 +14,7 @@ import { computeContiguousSplits, buildMergeContiguousEdits } from "../lib/lint/
 import { invertContiguousMerge } from "../lib/fst/action-log";
 import { applyEdits } from "../lib/store/apply-edits";
 import { resolveProject } from "../lib/doc-helpers";
-import { freshProject } from "./fst-commit-fuzz-util";
+import { tierEdit } from "./ui-edit-slice.js";
 import type { ResolvedProject } from "../lib/types";
 import type { DescriptDocument, Tau } from "../lib/types";
 
@@ -308,7 +308,7 @@ describe("merge batch → one row per run", () => {
 /** An AI-voiced clip carries the voice it is regenerated in (`defaultSpeaker`, lib/overdub.ts). */
 describe("merge keeps the speaker", () => {
   it("the merged clip has it, and so do both clips when the merge is undone", () => {
-    const doc = structuredClone(freshProject().doc);
+    const doc = structuredClone(tierEdit().doc);
     const taus = doc.compositions![0].timeline.superTau.taus;
     const i = taus.findIndex((t) => t.audioSegment?.mediaRefId && t.audioSegment.duration > 2);
     const a = taus[i].audioSegment!;

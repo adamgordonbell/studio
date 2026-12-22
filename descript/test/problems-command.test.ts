@@ -1,38 +1,22 @@
 /**
  * problems-command.test.ts — `descript problems` and the edit commands from the shell: what they
- * refuse to read, and the exit code when nothing was done. Run for real against a stand-in server.
+ * refuse to read, and the exit code when nothing was done. Run in this process against a stand-in server.
  */
-import { describe, it, expect, afterEach } from "vitest";
-import fs from "node:fs";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
-import os from "node:os";
-import path from "node:path";
+import { describe, it, expect } from "vitest";
 import { opFromArgs } from "../cli/fst-ops.js";
 import { flagOptions, muteFlag, spreadFlag } from "../lib/problem-loop.js";
+import { standIn } from "./fst-stand-in.js";
 import { ourCommands } from "./our-files.js";
 
 const COMMANDS = ourCommands("cli/problems.ts");
-const home = fs.mkdtempSync(path.join(os.tmpdir(), "fst-problems-"));
-let server: http.Server | undefined;
-afterEach(() => server?.close());
+const fst = standIn(COMMANDS);
 
 const silence = (srcStart: number) => ({ rule: "tau-silence", message: "pause", speaker: "adam", compTime: srcStart, srcStart, srcEnd: srcStart + 1, savedS: 0.5, spanClock: "seq", tauId: "t" });
 /** Two pauses, and a server whose last write was `last`. */
-async function problems(args: string[], last: object = { ok: true, op: "trim-silence" }): Promise<{ sent: string[]; code: number; out: string }> {
-  const sent: string[] = [];
-  server = http.createServer((req, res) => {
-    const route = (req.url ?? "").split("?")[0];
-    if (req.method === "POST") sent.push(route);
-    const reply = { "/lint": { comp: "c", issues: [silence(1), silence(5)] }, "/doc": { doc: { compositions: [{ name: "c" }] } }, "/edit-state": { last, saveFailures: 0 } }[route] ?? { projectId: "p1" };
-    req.resume();
-    res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify(reply));
-  });
-  await new Promise<void>((ok) => server!.listen(0, "127.0.0.1", ok));
-  const env = { ...process.env, HOME: home, FST_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
-  const { code, stdout, stderr } = await COMMANDS.start("problems", args, env);
-  return { sent, code, out: stdout + stderr };
+const replies = (last: object = { ok: true, op: "trim-silence" }) => ({ "/lint": { comp: "c", issues: [silence(1), silence(5)] }, "/doc": { doc: { compositions: [{ name: "c" }] } }, "/edit-state": { last, saveFailures: 0 } });
+async function problems(args: string[], last?: object): Promise<{ sent: string[]; code: number; out: string }> {
+  const r = await fst.run("problems", args, replies(last));
+  return { ...r, sent: r.sent.map((x) => x.route) };
 }
 const ids = (out: string): string[] => [...out.matchAll(/\b[0-9a-f]{5}\b/g)].map((m) => m[0]);
 
@@ -40,6 +24,10 @@ describe("descript problems", () => {
   it("an unknown --rule or --tier is an error that lists them, not an empty list", async () => {
     expect(await problems(["list", "--tier", "urgent"])).toMatchObject({ code: 2, out: expect.stringMatching(/--tier is one of fix, check, info/) as string });
     expect(await problems(["list", "--rule", "fillers"])).toMatchObject({ code: 2, out: expect.stringMatching(/no rule "fillers".*filler, silence/) as string });
+  });
+  it("the same as a program: exit 2, and the reason on stderr", async () => {
+    fst.answer(replies());
+    expect(await COMMANDS.start("problems", ["list", "--tier", "urgent"], fst.env())).toMatchObject({ code: 2, stderr: expect.stringMatching(/--tier is one of/) as string });
   }, 60_000);
 
   it("several rows: 1 when none was done, 0 when one was; another client's refusal is not theirs", async () => {
@@ -50,7 +38,7 @@ describe("descript problems", () => {
     expect((await problems(trim)).code).toBe(0);
     expect(await problems(trim, { ok: false, op: "cut", error: "theirs" })).toMatchObject({ code: 0, out: expect.stringMatching(/another edit was made just after/) as string });
     expect((await problems(["resolve", "zzzzz", "yyyyy", "--trim", "--comp", "c"])).code).toBe(1);
-  }, 120_000);
+  });
 });
 
 describe("flags", () => {

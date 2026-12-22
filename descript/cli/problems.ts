@@ -50,6 +50,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { commandFlags, type Options } from "./flags.js";
 import { asComp, type CompT } from "../lib/clock-types.js";
 import { formatTime, formatTimeHundredths, parseTime } from "../lib/utils.js";
@@ -611,7 +612,7 @@ const FLAGS = {
   booleans: ["all", "list", "move-edge", "close-seam", "trim", "cut", "ignore", "before", "after"],
 } as const;
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const { positional, options } = commandFlags(FLAGS);
   const verb = ["list", "next", "show", "resolve", "review", "fix"].includes(positional[0]) ? positional.shift()! : "list";
   if (options.rule != null) ruleOf(options.rule); // an unknown one is a typo, not an empty list
@@ -799,7 +800,9 @@ async function fix(comp: string | undefined, filter: { rule?: string; tier?: str
   if (!done) process.exitCode = 1;
 }
 
-main().catch((e) => {
-  console.error((e as Error).message);
-  process.exit(2);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error((e as Error).message);
+    process.exit(2);
+  });
+}

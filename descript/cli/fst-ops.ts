@@ -199,7 +199,7 @@ export function opFromArgs(verb: string, options: Record<string, string | undefi
   throw new Error(`unknown verb ${verb} (${VERBS.join(", ")})`);
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const verb = argv.shift() ?? "";
   if (!isVerb(verb)) throw new Error(`unknown verb ${verb} (${VERBS.join(", ")})`);

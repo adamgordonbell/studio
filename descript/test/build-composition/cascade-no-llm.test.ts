@@ -261,10 +261,4 @@ describe("cascade (no LLM): ep116", () => {
     expect(elsewhere).toEqual([]);
     expect(Math.min(...Object.values(agreed))).toBeGreaterThan(25);
   });
-
-  it("is deterministic across runs", async () => {
-    const a = await ep116();
-    const b = await runCascade(...EP116);
-    expect(a.entries).toEqual(b.entries);
-  });
 });

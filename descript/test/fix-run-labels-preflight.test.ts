@@ -14,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { silence, specs, tick } from "./fix-run-helpers.js";
-import { rolledUp as start } from "./exact-fixtures.js";
+import { tierRolledUp as start } from "./ui-edit-slice.js";
 import { runFixes, fixRunExitCode, FIX_RUN_EXIT, type Checker } from "../lib/fst/fix-run.js";
 import { labelsNeedPython } from "../cli/ensure-labels.js";
 import { labelsPreflight } from "../cli/fix-run.js";

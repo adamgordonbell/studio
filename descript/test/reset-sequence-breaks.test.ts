@@ -3,13 +3,14 @@
  * words left exactly as they are, the composition text citing them changed with them, and the
  * History row's stored inverse giving the document back exactly.
  *
- * Measured on the fixture project, whose stored sequence text the Descript app wrote: its
+ * Measured on the fixture project (all of it in the exactness tier, its slice by default), whose stored sequence text the Descript app wrote: its
  * separators differ from ours in 20 places (the two deliberate differences of
  * docs/document-format.md "Paragraph breaks", plus one spacing), and its word picks from ours in
  * one place.
  */
 import { describe, it, expect } from "vitest";
-import { shared, uiEdit } from "./exact-fixtures.js";
+import { shared } from "./exact-fixtures.js";
+import { tierEdit, WHOLE } from "./ui-edit-slice.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { computeResetBreakEdits, sequenceBreakChanges } from "../lib/sequence-breaks.js";
@@ -30,7 +31,7 @@ const lint = (p: ResolvedProject) => seqBreaksNotOursRule.check({ project: p } a
 const measure = () => shared("measured", makeMeasure, (m) => [m.p0.doc, m.p1.doc]);
 function makeMeasure() {
   // through one empty apply first: any apply adds the composition's card boundary, undo or not
-  const p0 = applyEdits(uiEdit(), []);
+  const p0 = applyEdits(tierEdit(), []);
   const docBefore = JSON.stringify(p0.doc);
   const { edits, stats } = computeResetBreakEdits(p0);
   const rows = manualEntriesForEdits(p0, edits, { op: "reset-sequence-breaks" });
@@ -38,22 +39,30 @@ function makeMeasure() {
   return { p0, docBefore, edits, stats, rows, p1 };
 }
 
+/** What the stored text of the whole fixture holds, and of the slice of it the default tier runs on. */
+const HELD = WHOLE
+  ? { byKind: { "break added": 14, "break removed": 4, spacing: 1 } as Record<string, number>, words: { onlyStored: 0, onlyOurs: 100, places: 86 }, until: 300, early: 3 }
+  : { byKind: { "break added": 3, "break removed": 3 } as Record<string, number>, words: { onlyStored: 0, onlyOurs: 9, places: 8 }, until: 4000, early: 2 };
+const CHANGES = Object.values(HELD.byKind).reduce((a, b) => a + b);
+
 describe("reset-sequence-breaks", () => {
   const m = measure();
 
   it("detects the app's separators, and the dry run counts them by kind", () => {
     const issues = lint(m.p0);
     expect(issues).toHaveLength(1);
-    expect(issues[0].data.byKind).toEqual({ "break added": 14, "break removed": 4, spacing: 1 });
-    expect(m.stats.byKind).toEqual({ "break added": 14, "break removed": 4, spacing: 1 });
-    expect(m.stats.changed).toBe(19);
+    expect(issues[0].data.byKind).toEqual(HELD.byKind);
+    expect(m.stats.byKind).toEqual(HELD.byKind);
+    expect(m.stats.changed).toBe(CHANGES);
     // the app's signature: its two deliberate departures from our rule, and word picks the reset leaves alone
-    expect(issues[0].message).toMatch(/^stored sequence text looks re-rolled by the Descript app: 4 breaks at clip changes on one track, 14 track breaks dropped where another track's silence interrupts, 1 other separator difference; 86 word-pick differences \(0 words only in the stored text, 100 only in ours\)/);
+    expect(issues[0].message).toMatch(WHOLE
+      ? /^stored sequence text looks re-rolled by the Descript app: 4 breaks at clip changes on one track, 14 track breaks dropped where another track's silence interrupts, 1 other separator difference; 86 word-pick differences \(0 words only in the stored text, 100 only in ours\)/
+      : /^stored sequence text looks re-rolled by the Descript app: 2 breaks at clip changes on one track, 4 other separator differences; 8 word-pick differences \(0 words only in the stored text, 9 only in ours\)/);
     // Our rule honours the Filler flag, as the app that re-rolled this text did, so it keeps
     // every word the app kept. It has 100 more: words the app's merge let a silent placeholder
     // swallow, which rule 3 never does (ROLLUP_VERSION 3; under rule 2 it was 1, "that" at
     // 6539.441, swallowed only through the app's float sums).
-    expect(m.stats.words).toEqual({ onlyStored: 0, onlyOurs: 100, places: 86 });
+    expect(m.stats.words).toEqual(HELD.words);
   });
 
   it("changes separators only: the stored words, their times and the alignment stay as they were", () => {
@@ -61,7 +70,7 @@ describe("reset-sequence-breaks", () => {
     expect(sequenceBreakChanges(m.p1.sequences[0]).words).toEqual(m.stats.words); // word picks not touched
     expect(m.p1.sequences[0].mediaRef.voiceover?.metadata?.alignment).toStrictEqual(m.p0.sequences[0].mediaRef.voiceover?.metadata?.alignment);
     expect(seqText(m.p1)).not.toBe(seqText(m.p0));
-    expect(seqText(m.p1).split("\n").length - seqText(m.p0).split("\n").length).toBe(14 - 4);
+    expect(seqText(m.p1).split("\n").length - seqText(m.p0).split("\n").length).toBe(HELD.byKind["break added"] - HELD.byKind["break removed"]);
     expect(lint(m.p1)).toEqual([]);
     expect(sequenceBreakChanges(m.p1.sequences[0]).changes).toEqual([]);
     expect(JSON.stringify(m.p0.doc)).toBe(m.docBefore); // the input project is not touched
@@ -96,12 +105,12 @@ describe("reset-sequence-breaks", () => {
   });
 
   it("a time range resets only the separators after words starting inside it", () => {
-    const { edits, stats } = computeResetBreakEdits(m.p0, { range: [asSeq(0), asSeq(300)] });
-    expect(stats.changed).toBe(3);
+    const { edits, stats } = computeResetBreakEdits(m.p0, { range: [asSeq(0), asSeq(HELD.until)] });
+    expect(stats.changed).toBe(HELD.early);
     const p = applyEdits(m.p0, edits);
     const left = sequenceBreakChanges(p.sequences[0]).changes;
-    expect(left).toHaveLength(16);
-    expect(left.every((c) => c.seqStart >= 300)).toBe(true);
+    expect(left).toHaveLength(CHANGES - HELD.early);
+    expect(left.every((c) => c.seqStart >= HELD.until)).toBe(true);
   });
 
   it("refuses a separator the stored text no longer has, naming the pair, and writes nothing", () => {

@@ -36,7 +36,8 @@ const UI_EDIT_STATE = [".labels", ".draft-manifests"].flatMap((d) => ["", ".json
 /** Where the editor starts (scripts/build-client.ts builds the pages from client/). */
 const EDITOR = ["cli/fst-serve.ts", "client/main.ts", "client/chain/main.ts"];
 const TOOLS = ["ffmpeg", "ffprobe", "uv"];
-const NOT_DATA = /(^|\/)(node_modules|\.venv|__pycache__|\.DS_Store|\.pytest_cache|\.ruff_cache)(\/|$)/;
+/** Not in the repository: installed, or written by a run (the browser tests' server makes `generated-*`). */
+const NOT_DATA = /(^|\/)(node_modules|\.venv|__pycache__|\.DS_Store|\.pytest_cache|\.ruff_cache)(\/|$)|(^|\/)generated-[^/]*$/;
 const CODE = /\.[cm]?tsx?$/;
 
 /** Every word of a text that could name a fixture, a file or a variable, `.` and `-` inside it included. */

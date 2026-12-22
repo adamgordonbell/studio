@@ -4,13 +4,12 @@
  * A composition clip trimmed down until nothing is left in it — a few frames of
  * audio carrying no words at all. Residue, not an edit.
  *
- * WHERE THEY COME FROM. The fold's trim handles clamp rather than delete:
- * `TRIM_MIN = 0.03` (client/widgets/fold.ts) is "the smallest clip we let a trim
- * leave", so dragging a handle all the way across a clip does not remove the clip,
- * it parks it at the floor. The user's gesture said "delete this"; the UI answered
- * with a 30ms stub that is too small to marquee and had, until now, no way to
- * select. On one episode's draft1 that left 90 of them; the same project's untouched
- * `pre-edit-draft1` build has 2. They are made by editing, never by building.
+ * WHERE THEY COME FROM. The fold's trim handles stop at `TRIM_MIN = 0.03`
+ * (client/widgets/fold.ts), "the smallest clip we let a trim leave". A handle dragged all the
+ * way across a clip used to park it there: the gesture said "delete this" and left a 30ms stub
+ * too small to marquee. (It deletes the clip now.) On one episode's draft1 that left 90 of
+ * them; the same project's untouched `pre-edit-draft1` build has 2. They are made by editing,
+ * never by building.
  *
  * WORDLESS **AND** SHORT, not either alone. Both halves are load-bearing:
  *   - Short alone flags real speech clipped tight — "have." living inside 0.150s
@@ -19,8 +18,7 @@
  *   - Wordless alone flags every deliberate hold. draft1 carries 30 wordless
  *     clips over half a second: carried pauses, room tone, beats someone placed
  *     on purpose. Flagging those would make the rule noise.
- * The conjunction is what isolates "you meant to delete this and the UI wouldn't
- * let you". Empirically the two populations barely touch: below 0.35s there are
+ * The conjunction is what isolates "you meant to delete this". Empirically the two populations barely touch: below 0.35s there are
  * 89 wordless clips, between 0.35s and the cut there is 1, and then the next
  * wordless clip is at 0.5s.
  *
@@ -69,9 +67,8 @@ import { pauseJudge, type PauseJudge } from "../../pause-piece.js";
 import { formatTime } from "../../utils.js";
 
 /** Longest a wordless clip can be and still read as trim residue rather than a
- *  held beat. Matches `SLIVER_MAX` in client/widgets/fold.ts, which gates the
- *  fold's own "remove clip" button — one number, two surfaces, so a clip the
- *  lint flags is exactly a clip the fold offers to remove. */
+ *  held beat. What resolve-slivers will absorb or delete stops here too
+ *  (lib/fst/sliver-plan.ts): a longer wordless clip needs an ear. */
 export const SLIVER_MAX = 0.5;
 
 /**

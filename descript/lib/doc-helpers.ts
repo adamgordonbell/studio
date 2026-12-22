@@ -10,6 +10,7 @@
 import type { Tau, TrackComponent, DescriptDocument, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord, Composition, SequenceScope, WordsByRef } from "./types.js";
 import { scopeDrops } from "./sequence-twins.js";
 import { uuid } from "./doc-ids.js";
+import { clampWordEnds } from "./load-heals.js";
 import { plainOf } from "./plain.js";
 import { recordingWords } from "./recording-words.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
@@ -128,51 +129,6 @@ export function invalidateAlignment(doc: DescriptDocument): void {
 
 // ─── resolveProject ─────────────────────────────────────────────────────────
 
-/** Maximum allowed duration for a single alignment word. Real STT words are
- *  well under 1s; anything larger is corrupt data (typically the recognizer
- *  failed to terminate the word boundary across a pause/cross-talk and the
- *  word's endTime jumped to the next word's start). */
-export const MAX_WORD_DURATION = 2.0;
-
-/** Where an alignment word really ends at the latest, whatever its stored end says. */
-export const clampedEnd = (w: { startTime: number; endTime: number }): number => Math.min(w.endTime, w.startTime + MAX_WORD_DURATION);
-
-/** Clamp degenerate alignment word endTimes in place. Two clamps:
- *  1. Cap any word's duration at MAX_WORD_DURATION (catches corrupt STT data
- *     where a word's endTime jumped far past its real boundary — e.g. across
- *     a long cross-talk pause where the recognizer never terminated cleanly).
- *  2. Ensure endTime never exceeds the next word's startTime.
- *  Idempotent.
- *
- *  SAFE under the alignment-text invariant (validity-and-drift.md): only
- *  endTime values change; word count and content stay identical, so all
- *  paired text in transcripts/comp taus continues to lJ-pair correctly.
- *  Verified on this project's per-track transcripts via per-track-lj-check
- *  scratch script. */
-function clampAlignmentEndTimes(alignment: { startTime: number; endTime: number }[]): void {
-  for (let i = 0; i < alignment.length; i++) {
-    const w = alignment[i];
-    if (w.endTime - w.startTime > MAX_WORD_DURATION) {
-      w.endTime = w.startTime + MAX_WORD_DURATION;
-    }
-    if (i + 1 < alignment.length && w.endTime > alignment[i + 1].startTime) {
-      w.endTime = alignment[i + 1].startTime;
-    }
-  }
-}
-
-/** Would `clampAlignmentEndTimes` write anything? Read-only: true when some word trips either
- *  test. When none does, the clamp is a no-op (each write is guarded by its own test, and the
- *  first never fires, so the second sees the original values). */
-function alignmentNeedsClamp(alignment: readonly { startTime: number; endTime: number }[]): boolean {
-  for (let i = 0; i < alignment.length; i++) {
-    const w = alignment[i];
-    if (w.endTime - w.startTime > MAX_WORD_DURATION) return true;
-    if (i + 1 < alignment.length && w.endTime > alignment[i + 1].startTime) return true;
-  }
-  return false;
-}
-
 /** Convert any non-integer `tauAnchor.location` values to integer character
  *  offsets. Descript asserts integer locations (chunk-5007/76768 →
  *  ../143948 `j` comparator → `getTimeOffsetForTextOffset`). Pre-fix,
@@ -278,10 +234,7 @@ export function resolveProject(
 
   // Clean degenerate alignment data (corrupt word endTimes from upstream STT)
   // once at load time so all downstream consumers see sane bounds.
-  for (const ref of mediaRefs) {
-    const a = ref.voiceover?.metadata?.alignment;
-    if (a && alignmentNeedsClamp(plainOf(a))) clampAlignmentEndTimes(a);
-  }
+  clampWordEnds(doc);
 
   // Heal any non-integer tauAnchor.location values from legacy reanchor.
   clampComponentLocations(doc);

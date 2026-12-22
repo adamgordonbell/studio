@@ -42,7 +42,7 @@
  * remedy is upstream, rebuilding the ref's alignment so the bogus word is gone.
  */
 
-import { clampedEnd, MAX_WORD_DURATION } from "../../doc-helpers.js";
+import { clampedEnd, MAX_WORD_DURATION } from "../../load-heals.js";
 import { QUIET_DB } from "../../energy-db.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Tau, AlignmentWord } from "../../types.js";

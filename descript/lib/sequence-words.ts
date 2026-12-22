@@ -24,6 +24,7 @@
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence } from "./types.js";
 import type { Edit, SequenceWordStretch, StoredSequenceWord } from "./store/types.js";
 import type { SeqT } from "./clock-types.js";
+import { lateEnds } from "./load-heals.js";
 import { invalidateAlignment, sequenceLabel, sequenceWithTracks } from "./doc-helpers.js";
 import { sequenceRollup, rollupTracksOf } from "./resolve-formatted-words.js";
 import { buildAlignmentSource, spliceAlignmentSource, storedWordKey, type AlignmentSourceEntry } from "./store/sequence-alignment.js";
@@ -98,17 +99,6 @@ export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA
   return out.filter((st) => !span || (st.t0 >= span[0] && st.t0 < span[1])).map(({ t0: _t0, ...st }) => st);
 }
 
-/** The alignment as resolveProject leaves it (doc-helpers clampAlignmentEndTimes): no word longer
- *  than 2 s, none ending after the next one starts. */
-function clamped(alignment: readonly AlignmentWord[]): AlignmentWord[] {
-  const out = alignment.map((a) => ({ ...a }));
-  for (let i = 0; i < out.length; i++) {
-    if (out[i].endTime - out[i].startTime > 2) out[i].endTime = out[i].startTime + 2;
-    if (i + 1 < out.length && out[i].endTime > out[i + 1].startTime) out[i].endTime = out[i + 1].startTime;
-  }
-  return out;
-}
-
 /**
  * The stretches, settled against the clamp every resolve applies (a word may not end after the
  * next one starts). Our words run on a microsecond clock and a stored word on the track's own
@@ -123,16 +113,15 @@ function settledStretches(storedW: readonly FormattedWord[], storedA: readonly A
   for (;;) {
     const stretches = sequenceWordStretches(storedW, storedA, ours, oursA, span, force);
     const next = applyStretches([...storedW], [...storedA], stretches);
-    const after = clamped(next.alignment);
+    const ends = lateEnds(next.alignment);
     const toByKey = new Map(stretches.flatMap((st) => st.to.map((e) => [storedWordKey({ bare: e.align.word, startTime: e.align.startTime, endTime: e.align.endTime }), e] as const)));
     let grew = false;
-    after.forEach((a, i) => {
-      if (a.endTime === next.alignment[i].endTime) return;
+    for (const [i, endTime] of ends) {
       const key = storedWordKey(next.words[i]);
       const mine = toByKey.get(key);
-      if (mine && JSON.stringify(next.alignment[i]) !== storedJson.get(key)) mine.align = { ...mine.align, endTime: a.endTime };
+      if (mine && JSON.stringify(next.alignment[i]) !== storedJson.get(key)) mine.align = { ...mine.align, endTime };
       else if (!force.has(key)) { force.add(key); grew = true; }
-    });
+    }
     if (!grew) return stretches;
   }
 }

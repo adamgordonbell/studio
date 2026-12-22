@@ -28,7 +28,7 @@
  * breath taus) are too common to mass-modify.
  */
 
-import { clampedEnd } from "../../doc-helpers.js";
+import { clampedEnd } from "../../load-heals.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Tau, AlignmentWord } from "../../types.js";

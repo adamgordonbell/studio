@@ -414,7 +414,7 @@ describe("text against the recording", () => {
   holds("a new clip of a recording has every word the recording has there", undefined, () =>
     newlyWrong(checked(load("trackRef", cutHostWord)), [{ type: "addComposition", name: "new", addCardBoundary: true, specs: [{ mediaRefId: HOST, offset: 0, duration: 5 }] }]));
 
-  holds("opening a project with a word longer than 2 s leaves clips and words agreeing", "the word is cut to 2 s, so another clip holds it, and no text follows", () => {
+  holds("opening a project with a word longer than 2 s leaves clips and words agreeing", undefined, () => {
     const doc = FIXTURES.plain();
     // "kilo" lasts from 10 to 14, and the third clip starts at 11.5 with most of it
     for (const r of doc.mediaLibrary.mediaRefs) {

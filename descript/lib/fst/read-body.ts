@@ -9,7 +9,7 @@
  * Pure: the bytes and the JSON.parse are the server's.
  */
 
-import { asComp, asRef, asSeq, asTrack } from "../clock-types.js";
+import { asComp, asRef, asSeq, asTrack, type Clocked } from "../clock-types.js";
 import { asTrackName, asTrackRefId, type TrackRefId } from "../id-types.js";
 import { isRuleName, type RuleName } from "../lint/rule-names.js";
 import { pickCompByName } from "../pick-comp.js";
@@ -48,9 +48,18 @@ const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v
 /** A body field read as text: strings as sent, numbers and booleans spelled out, anything else (missing, an object) the fallback. */
 const text = (v: unknown, fallback = ""): string =>
   typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : fallback;
-const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
-const numPair = (v: unknown): [number, number] | undefined =>
-  Array.isArray(v) && typeof v[0] === "number" && typeof v[1] === "number" ? [v[0], v[1]] : undefined;
+/** A number as the contract means it, else undefined. JSON has no NaN, so a client that worked one out
+ *  sends null: never `Number(v)`, which reads null (and "", false, []) as 0. */
+const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const numPair = (v: unknown): [number, number] | undefined => {
+  const [a, b] = Array.isArray(v) ? [finite(v[0]), finite(v[1])] : [];
+  return a === undefined || b === undefined ? undefined : [a, b];
+};
+/** The two ends of a span, on the clock `on` names; undefined when either is missing or not a number. */
+const span = <T extends Clocked>(s0: unknown, s1: unknown, on: (t: number) => T): [T, T] | undefined => {
+  const p = numPair([s0, s1]);
+  return p && [on(p[0]), on(p[1])];
+};
 
 /** A row's place on the tracks, sent back as /lint gave it: track name → [start, end] on that track's clock. */
 const rawSpansIn = (v: unknown): RawSpans | undefined => {
@@ -63,7 +72,7 @@ const rawSpansIn = (v: unknown): RawSpans | undefined => {
   return Object.keys(out).length ? out : undefined;
 };
 
-export const readEditCommon = (b: Raw<EditCommon>): EditCommon => ({ baseSeq: num(b.baseSeq), comp: str(b.comp), defer: b.defer === true });
+export const readEditCommon = (b: Raw<EditCommon>): EditCommon => ({ baseSeq: finite(b.baseSeq), comp: str(b.comp), defer: b.defer === true });
 
 // The write routes' readers: body → the WriteRequest it asks for. `defComp` is the comp a body
 // that names none means.
@@ -73,16 +82,16 @@ export const readEditCommon = (b: Raw<EditCommon>): EditCommon => ({ baseSeq: nu
 const readTrim = (b: Raw<TrimBody>, defComp: string, project: ResolvedProject): WriteRequest | Refusal => {
   const comp = text(b.comp, defComp);
   const tauId = text(b.tauId);
-  const toCompTime = num(b.toCompTime);
-  let toSrcTime = num(b.toSrcTime) ?? NaN;
-  if (Number.isNaN(toSrcTime) && toCompTime !== undefined) {
+  const toCompTime = finite(b.toCompTime);
+  let toSrcTime = finite(b.toSrcTime);
+  if (toSrcTime === undefined && toCompTime !== undefined) {
     const rc = pickCompByName(project.compositions, comp);
     const seg = rc && deriveViewSegments(rc, { threshold: 5 }).find((s) => s.type === "kept" && s.tauId === tauId);
     if (seg && seg.type === "kept") {
       toSrcTime = seg.sourceStart + (toCompTime - seg.outStart) * seg.speed;
     }
   }
-  if (!tauId || Number.isNaN(toSrcTime)) return { error: "trim needs {comp, tauId, edge, toSrcTime|toCompTime}" };
+  if (!tauId || toSrcTime === undefined) return { error: "trim needs {comp, tauId, edge, toSrcTime|toCompTime}" };
   return { kind: "edit", edit: { op: "trim", comp, tauId, edge: b.edge === "start" ? "start" : "end", toSrcTime: asRef(toSrcTime) } }; // the /edit/trim contract: the clip's own clock
 };
 
@@ -91,11 +100,9 @@ const readTrim = (b: Raw<TrimBody>, defComp: string, project: ResolvedProject): 
  *  CutSpec.tauId). refId is the span's clock (the row's clip ref) — keeps the span fallback on its
  *  own sequence when the comp plays from two (CutSpec.refId). */
 const readCut = (b: Raw<CutBody>, defComp: string): WriteRequest | Refusal => {
-  const s0 = Number(b.s0);
-  const s1 = Number(b.s1);
-  if (Number.isNaN(s0) || Number.isNaN(s1)) return { error: "cut needs {comp, s0, s1}" };
-  // the /edit/cut contract: the clip's own clock
-  return { kind: "edit", edit: { op: "cut", comp: text(b.comp, defComp), tauId: nonEmpty(b.tauId), refId: nonEmpty(b.refId), s0: asRef(s0), s1: asRef(s1) } };
+  const at = span(b.s0, b.s1, asRef); // the /edit/cut contract: the clip's own clock
+  if (!at) return { error: "cut needs {comp, s0, s1}" };
+  return { kind: "edit", edit: { op: "cut", comp: text(b.comp, defComp), tauId: nonEmpty(b.tauId), refId: nonEmpty(b.refId), s0: at[0], s1: at[1] } };
 };
 
 /** /edit/merge: collapse a contiguous run to one tau (tau-contiguous-split's resolve). Only the
@@ -126,51 +133,45 @@ const readAbsorb = (b: Raw<AbsorbBody>, defComp: string): WriteRequest | Refusal
   const sliverTauId = text(b.sliverTauId);
   const tauId = text(b.tauId);
   const edge = b.edge === "start" ? "start" : b.edge === "end" ? "end" : null;
-  const toSrcTime = Number(b.toSrcTime);
-  if (!sliverTauId || !tauId || !edge || !Number.isFinite(toSrcTime))
+  const toSrcTime = finite(b.toSrcTime);
+  if (!sliverTauId || !tauId || !edge || toSrcTime === undefined)
     return { error: "absorb needs {comp, sliverTauId, tauId, edge, toSrcTime}" };
   return { kind: "edit", edit: { op: "absorb", comp: text(b.comp, defComp), sliverTauId, tauId, edge, toSrcTime: asRef(toSrcTime) } }; // the row's absorb offer, sent back
 };
 
 /** A redact/restore target: the voice name (`speaker`, alias `track`) and/or the track's
- *  mediaRef id (`ref`, alias `trackMediaRefId`), and the span. */
-interface TrackSpan {
+ *  mediaRef id (`ref`, alias `trackMediaRefId`), and the span, on the clock the route reads it on. */
+interface TrackSpan<T extends Clocked> {
   speaker?: string;
   trackMediaRefId?: TrackRefId;
-  s0: number;
-  s1: number;
+  s0: T;
+  s1: T;
 }
-const readTrackSpan = (b: Raw<RedactBody> & Raw<RestoreBody>, op: "redact" | "restore"): TrackSpan | Refusal => {
-  const s0 = Number(b.s0);
-  const s1 = Number(b.s1);
+const readTrackSpan = <T extends Clocked>(b: Raw<RedactBody> & Raw<RestoreBody>, op: "redact" | "restore", on: (t: number) => T): TrackSpan<T> | Refusal => {
+  const at = span(b.s0, b.s1, on);
   const speaker = str(b.speaker) ?? str(b.track);
   const refId = str(b.ref) ?? str(b.trackMediaRefId);
   const trackMediaRefId = refId == null ? undefined : asTrackRefId(refId);
-  if (Number.isNaN(s0) || Number.isNaN(s1) || (!speaker && !trackMediaRefId)) return { error: `${op} needs {speaker|ref, s0, s1}` };
-  return { speaker, trackMediaRefId, s0, s1 };
+  if (!at || (!speaker && !trackMediaRefId)) return { error: `${op} needs {speaker|ref, s0, s1}` };
+  return { speaker, trackMediaRefId, s0: at[0], s1: at[1] };
 };
 /** /edit/redact: silence one track over [s0,s1] (the bleeding-word span). The source-panel cut-line
  *  drag sends SEQUENCE time (coord:"sequence"); the lint mute row sends source time (no coord).
  *  seqCoord makes the builder resolve the tau by sequence position — correct across
  *  spacers/offsets. */
 const readRedact = (b: Raw<RedactBody>): WriteRequest | Refusal => {
-  const t = readTrackSpan(b, "redact");
-  if (refused(t)) return t;
-  const { speaker, trackMediaRefId, s0, s1 } = t;
-  const seqCoord = b.coord === "sequence";
-  return {
-    kind: "edit",
-    edit: seqCoord
-      ? { op: "redact", speaker, trackMediaRefId, s0: asSeq(s0), s1: asSeq(s1), seqCoord }
-      : { op: "redact", speaker, trackMediaRefId, s0: asTrack(s0), s1: asTrack(s1), seqCoord },
-  };
+  if (b.coord === "sequence") {
+    const t = readTrackSpan(b, "redact", asSeq);
+    return refused(t) ? t : { kind: "edit", edit: { op: "redact", ...t, seqCoord: true } };
+  }
+  const t = readTrackSpan(b, "redact", asTrack);
+  return refused(t) ? t : { kind: "edit", edit: { op: "redact", ...t, seqCoord: false } };
 };
 /** /edit/restore: inverse of redact — bring back part of a silenced span (SEQUENCE time always:
  *  it's only ever the source-panel removed-band drag). */
 const readRestore = (b: Raw<RestoreBody>): WriteRequest | Refusal => {
-  const t = readTrackSpan(b, "restore");
-  if (refused(t)) return t;
-  return { kind: "edit", edit: { op: "restore", speaker: t.speaker, trackMediaRefId: t.trackMediaRefId, s0: asSeq(t.s0), s1: asSeq(t.s1) } };
+  const t = readTrackSpan(b, "restore", asSeq);
+  return refused(t) ? t : { kind: "edit", edit: { op: "restore", ...t } };
 };
 
 const readRemovePool = (b: Raw<RemovePoolBody>, defComp: string): WriteRequest | Refusal => {
@@ -188,25 +189,24 @@ const readRemovePool = (b: Raw<RemovePoolBody>, defComp: string): WriteRequest |
 const readSpread = (b: Raw<SpreadBody>): WriteRequest | Refusal => {
   const first = text(b.first);
   const second = text(b.second);
-  const s0 = Number(b.s0);
-  const s1 = Number(b.s1);
-  if (!first || !second || Number.isNaN(s0) || Number.isNaN(s1))
-    return { error: "spread needs {first, second, s0, s1} (sequence-clock span)" };
+  const at = span(b.s0, b.s1, asSeq); // the /edit/spread contract: a sequence-time span
+  if (!first || !second || !at) return { error: "spread needs {first, second, s0, s1} (sequence-clock span)" };
   // Optional: the graze (tight-seam) resolve button sends the true collision
   // magnitude so a WIDE span doesn't inflate d past the priced minor value, and
   // the pad-to-target gap so the applied gap lands where priced. Crosstalk omits
   // both → computeSpreadEdits defaults overlap to s1−s0 and gap to TURN_GAP.
-  const overlap = b.overlap == null ? undefined : Number(b.overlap);
-  const gap = b.gap == null ? undefined : Number(b.gap);
+  const overlap = finite(b.overlap);
+  const gap = finite(b.gap);
+  if ((b.overlap != null && overlap === undefined) || (b.gap != null && gap === undefined)) return { error: "spread needs overlap and gap to be numbers when given" };
   return {
     kind: "spread",
     spread: {
       first,
       second,
-      s0: asSeq(s0), // the /edit/spread contract: a sequence-time span
-      s1: asSeq(s1),
-      ...(overlap != null && !Number.isNaN(overlap) ? { overlap } : {}),
-      ...(gap != null && !Number.isNaN(gap) ? { gap } : {}),
+      s0: at[0],
+      s1: at[1],
+      ...(overlap !== undefined ? { overlap } : {}),
+      ...(gap !== undefined ? { gap } : {}),
     },
   };
 };
@@ -216,17 +216,13 @@ const readDeleteRange = (b: Raw<DeleteRangeCompBody> & Raw<DeleteRangeTrackBody>
   const speaker = str(b.speaker);
   const ref = str(b.ref);
   if (speaker || ref) {
-    const s0 = Number(b.s0);
-    const s1 = Number(b.s1);
-    if (Number.isNaN(s0) || Number.isNaN(s1) || !(s1 > s0))
-      return { error: "delete-range (track) needs {speaker|ref, s0, s1} (sequence time)" };
-    return { kind: "silence-range", range: { speaker, trackMediaRefId: ref == null ? undefined : asTrackRefId(ref), s0: asSeq(s0), s1: asSeq(s1) } }; // a lane selection: sequence time
+    const at = span(b.s0, b.s1, asSeq); // a lane selection: sequence time
+    if (!at || !(at[1] > at[0])) return { error: "delete-range (track) needs {speaker|ref, s0, s1} (sequence time)" };
+    return { kind: "silence-range", range: { speaker, trackMediaRefId: ref == null ? undefined : asTrackRefId(ref), s0: at[0], s1: at[1] } };
   }
-  const t0 = Number(b.t0);
-  const t1 = Number(b.t1);
-  if (Number.isNaN(t0) || Number.isNaN(t1) || !(t1 > t0))
-    return { error: "delete-range (comp) needs {comp, t0, t1} (composition time)" };
-  return { kind: "delete-range", range: { comp: text(b.comp, defComp), t0: asComp(t0), t1: asComp(t1) } }; // a fold selection: composition time
+  const at = span(b.t0, b.t1, asComp); // a fold selection: composition time
+  if (!at || !(at[1] > at[0])) return { error: "delete-range (comp) needs {comp, t0, t1} (composition time)" };
+  return { kind: "delete-range", range: { comp: text(b.comp, defComp), t0: at[0], t1: at[1] } };
 };
 
 const readRevert = (b: Raw<RevertBody>): WriteRequest | Refusal => {
@@ -234,14 +230,15 @@ const readRevert = (b: Raw<RevertBody>): WriteRequest | Refusal => {
   return id ? { kind: "revert", id } : { error: "revert needs {id} (an action-log entry id)" };
 };
 
-const readTrimSilence = (b: Raw<TrimSilenceBody>, defComp: string): WriteRequest => ({
-  kind: "trim-silence",
-  comp: text(b.comp, defComp),
-  s0: num(b.s0),
-  s1: num(b.s1),
-  run: numPair(b.run),
-  raw: rawSpansIn(b.raw),
-});
+/** /edit/trim-silence: one row's gap, or every gap of the comp when the body names no row. A row
+ *  whose times are missing is refused: read as "no row", it would trim them all. */
+const readTrimSilence = (b: Raw<TrimSilenceBody>, defComp: string): WriteRequest | Refusal => {
+  const comp = text(b.comp, defComp);
+  if (b.s0 === undefined && b.s1 === undefined && b.run === undefined && b.raw === undefined) return { kind: "trim-silence", comp };
+  const [s0, s1] = [finite(b.s0), finite(b.s1)];
+  if (s0 === undefined || s1 === undefined) return { error: "trim-silence needs {s0, s1} for one row, or neither for every gap" };
+  return { kind: "trim-silence", comp, s0, s1, run: numPair(b.run), raw: rawSpansIn(b.raw) };
+};
 
 /** The write routes that carry an edit in their body. */
 export type EditBodyPath = Exclude<EditPath, "/undo" | "/redo">;
@@ -269,9 +266,8 @@ export const isEditPath = (p: string): p is EditPath => p === "/undo" || p === "
 /** /ignore, /unignore. `rule` must be a lint rule (a review mark's `mark-<set>` is refused). */
 export const readIgnore = (b: Raw<IgnoreBody>): { rule: RuleName; s0: number; s1: number; speaker?: string; run?: [number, number]; text?: string; comp?: string } | Refusal => {
   const rule = isRuleName(b.rule) ? b.rule : undefined;
-  const s0 = Number(b.s0);
-  const s1 = Number(b.s1);
-  if (!rule || Number.isNaN(s0) || Number.isNaN(s1)) return { error: "ignore needs {rule, s0, s1}" };
+  const [s0, s1] = [finite(b.s0), finite(b.s1)];
+  if (!rule || s0 === undefined || s1 === undefined) return { error: "ignore needs {rule, s0, s1}" };
   // Stable word-run span (tau-filler) — the drift-proof veto identity, in the
   // same raw label frame as s0/s1. Recorded so a later two-signal seam upgrade
   // can't slip the veto (see lib/fst/finding-id.ts).
@@ -289,8 +285,8 @@ export const readMarkFeedback = (b: Raw<MarkFeedbackBody>): MarkFeedbackBody => 
 export const readMarkClear = (b: Raw<MarkClearBody>): MarkClearBody => ({ set: text(b.set) });
 
 export const readInject = (b: Raw<InjectBody>): InjectBody => ({
-  rejectPersists: num(b.rejectPersists),
-  failPersists: num(b.failPersists),
-  persistDelayMs: num(b.persistDelayMs),
+  rejectPersists: finite(b.rejectPersists),
+  failPersists: finite(b.failPersists),
+  persistDelayMs: finite(b.persistDelayMs),
   moveHead: b.moveHead === true,
 });

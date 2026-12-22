@@ -43,6 +43,35 @@ describe("reading a write's body", () => {
     }
   });
 
+  // JSON has no NaN: a browser that worked out NaN for a time sends null, and Number(null) is 0
+  const bad = [["null", null], ["NaN", NaN], ["missing", undefined], ["a string", "12"], ["empty", ""], ["true", true], ["a list", [3]]] as const;
+  const times: [EditBodyPath, field: string, body?: Record<string, unknown>][] = [
+    ["/edit/trim", "toSrcTime"],
+    ["/edit/cut", "s0"], ["/edit/cut", "s1"],
+    ["/edit/absorb", "toSrcTime"],
+    ["/edit/redact", "s0"], ["/edit/redact", "s1"],
+    ["/edit/restore", "s0"], ["/edit/restore", "s1"],
+    ["/edit/spread", "s0"], ["/edit/spread", "s1"],
+    ["/edit/delete-range", "t0"], ["/edit/delete-range", "t1"],
+    ["/edit/delete-range", "s0", { speaker: "adam", s0: 1, s1: 2 }], ["/edit/delete-range", "s1", { speaker: "adam", s0: 1, s1: 2 }],
+    ["/edit/trim-silence", "s0"], ["/edit/trim-silence", "s1"],
+  ];
+  it.each(times)("%s refuses a %s that is not a number, never reads it as 0", (path, field, body = GOOD[path][0]) => {
+    for (const [what, v] of bad) expect(read(path, { ...body, [field]: v }), what).toEqual({ error: expect.stringMatching(/ needs /) });
+  });
+
+  it("a silence row with no times at all is refused, not read as every gap in the composition", () => {
+    expect(read("/edit/trim-silence", { comp: "c", s0: NaN, s1: NaN })).toHaveProperty("error");
+    expect(read("/edit/trim-silence", { comp: "c", raw: { adam: [1, 2] } })).toHaveProperty("error");
+    expect(read("/edit/trim-silence", { comp: "c" })).toEqual({ kind: "trim-silence", comp: "c" });
+  });
+
+  it("a spread's overlap and gap may be left out, but not be something else", () => {
+    const body = GOOD["/edit/spread"][0];
+    expect(read("/edit/spread", { ...body, gap: null })).toEqual({ kind: "spread", spread: { first: "a", second: "b", s0: 1, s1: 2 } });
+    expect(read("/edit/spread", { ...body, overlap: "0.3" })).toHaveProperty("error");
+  });
+
   it("the fields every write may carry", () => {
     expect(readEditCommon({ comp: "c", baseSeq: 3, defer: true })).toEqual({ comp: "c", baseSeq: 3, defer: true });
     expect(readEditCommon({ comp: 4, baseSeq: "3", defer: "yes" })).toEqual({ defer: false });
@@ -58,5 +87,6 @@ describe("reading an ignore", () => {
   it("takes a lint finding; a review mark is refused", () => {
     expect(readIgnore({ rule: "tau-filler", s0: 1, s1: 2, run: [1, 2] })).toEqual({ rule: "tau-filler", s0: 1, s1: 2, run: [1, 2] });
     expect(readIgnore({ rule: "mark-x", s0: 1, s1: 2 })).toEqual({ error: "ignore needs {rule, s0, s1}" });
+    expect(readIgnore({ rule: "tau-filler", s0: null, s1: 2 }), "a span with no start").toEqual({ error: "ignore needs {rule, s0, s1}" });
   });
 });

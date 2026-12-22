@@ -172,6 +172,17 @@ test.describe("FST write path — API only", () => {
     await refusal("/edit/revert", { id: "no-such-row" }, "revert");
   });
 
+  // What a browser sends for a time it worked out as NaN is null (lib/fst/read-body.ts).
+  test("a redact with a null time is refused with the reason, and the document stays as it was", async ({ request }) => {
+    const head = async () => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;
+    const before = await head();
+    const res = await request.post("/edit/redact", { data: { comp: COMP, speaker: "adam", s0: null, s1: 600 } });
+    expect(res.status()).toBe(400);
+    expect(await res.json()).toEqual({ error: "redact needs {speaker|ref, s0, s1}" });
+    await request.get("/edit-state?settled=1", { timeout: SETTLE });
+    expect(await head()).toBe(before);
+  });
+
   // A row about the sequence (seq-solo-word-dropped, track-sync, alignment-suspect-gap) is placed at
   // its composition time, and its message has to say that time, not the rule's sequence time
   // ("95:17" beside 0:37). A row outside the composition has only the sequence's, and says so.

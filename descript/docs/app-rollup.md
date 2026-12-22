@@ -85,7 +85,7 @@ them on purpose and fixed the other (rule 3):
   gain above 1 that takes a sample past 65535 wraps instead of clipping. The input builder does the
   same (a typed-array store). No fixture has a track clip with gain above 1.
 
-## Energy: ours, not the app's (ROLLUP_VERSION 2)
+## Energy: ours, not the app's (since rule version 2)
 
 **What the app does.** Its input builder (`getSequenceTrackAlignmentAndEnergies`; re-read in the
 2026-12-18 build) gives each track clip `Math.trunc(duration * 10)` energy samples and copies them end

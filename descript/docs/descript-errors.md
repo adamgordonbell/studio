@@ -51,6 +51,9 @@ sentence varies but the meaning does not:
 
 ### `DocumentInvalidError: Multiple effect objects with the same id: <uuid>`
 
+Older app builds only. The current app lets effects share an id
+([What the app checks](document-format.md#what-the-app-checks)); our lint rule and save gate still refuse it.
+
 **Symptom:** nothing in the project can be edited. Not one composition — every composition,
 the sequence, and every track, all rejecting with the generic toast. The scope is the tell:
 the check is document-level, so a single duplicated id anywhere blocks everything.
@@ -137,7 +140,8 @@ flag is only the trigger. Guarded by `seq-alignment-source-schema` (cause) and
 ### `Document has corrupt text/audio alignment data`
 
 A tau's `text.string` does not pair word-for-word with its
-alignment slice. Guarded by `seq-text-unpairable` (mirrors Descript's `lJ`), `tau-text-drift`,
+alignment slice. The project opens and plays, and every edit is dropped, often with nothing on screen.
+Guarded by `seq-text-unpairable` (the combined text against its alignment), `tau-text-drift`,
 the deep validator's drift check (track scenes only), and `appWouldReject` (`lib/app-validate.ts`),
 which is the app's own check ported and covers struck clips, pinned layers and restorable scenes too.
 `validity.isAlignmentValid: false` does NOT make drift safe: on 2026-09-27 a project with `false`
@@ -159,9 +163,9 @@ descript lint <project>                 # every rule; ERROR-severity findings fi
 descript validate <project>             # structure + Descript's own crash checks
 ```
 
-`validate` reporting `HEALTHY` means the document opens — it is **not** a statement
-that edits will be accepted. `doc-duplicate-effect-id` is exactly the case that passes deep
-validation and still blocks every edit, which is why the lint rule exists separately.
+`validate` runs the save gate's checks as well as the structure ones: duplicate ids and anything the app
+would reject come back as BROKEN, so `HEALTHY` means the document opens and takes edits. It does not run
+the rest of the lint rules, so it says nothing about audio, cuts or missing words.
 
 Scope is the strongest signal available before you open the console:
 

@@ -5,7 +5,7 @@
 > `lib/app-validate.ts` is that check. File and line numbers below are from an older build
 > (`chunk-5007`), which also trusted `validity.isAlignmentValid`; the current one does not read it.
 
-This document explains how Descript decides whether a project is "valid" — specifically, whether `validity.isAlignmentValid` is true — and what triggers the drift underline UI. Understanding this is essential before mutating any field touched by the alignment-text pairing.
+This document explains how Descript decides whether a project is "valid" — specifically, whether every clip's text matches its alignment — and what triggers the drift underline UI. Understanding this is essential before mutating any field touched by the alignment-text pairing.
 
 Companion doc: [ui-data-mapping.md](ui-data-mapping.md). Fields are catalogued in [document-format.md](document-format.md). Time math is in [coordinate-system.md](coordinate-system.md).
 
@@ -13,9 +13,9 @@ Companion doc: [ui-data-mapping.md](ui-data-mapping.md). Fields are catalogued i
 
 For every audio-bearing tau in every scene (composition tau, sequence transcript tau, per-track transcript tau, per-track sequence-scene tau):
 
-> **The tau's `text.string` must pair word-for-word with the alignment words from `mediaRef.voiceover.metadata.alignment` whose `startTime` falls inside `[audioSegment.offset, audioSegment.offset + audioSegment.duration]`.**
+> **The tau's `text.string` must pair word-for-word with the alignment words from `mediaRef.voiceover.metadata.alignment` that have at least half their duration inside `[audioSegment.offset, audioSegment.offset + audioSegment.duration]`.** A word split exactly in half belongs to the later clip.
 
-If even one tau anywhere violates this, Descript's `checkAlignmentValidity` returns false and the entire document's `isAlignmentValid` flips to false. The UI then renders drift underlines on every clip in the affected scene/comp.
+If even one tau anywhere violates this, struck (`isBlocked`) clips included, the app finds the whole document invalid. It logs the error on load, the project still opens and plays, and every edit made in it is silently dropped: [What the app checks](document-format.md#what-the-app-checks).
 
 ## The pairing function (`lJ`)
 
@@ -39,7 +39,7 @@ If `lJ` returns undefined for any tau:
 
 ## What gets compared
 
-The "sub-alignment" for a tau is computed by `computeSubAlignment` (`chunk-5007/69140.js:111` → `WA` → `VA` → `d3` at `chunk-5007/80399.js:333`) — a **50%-occupancy time-window slice** of the raw alignment array. A word is kept when at least half its duration falls inside `[offset, offset+duration]`, and asymmetric `<` vs `<=` thresholds at the boundaries ensure a word straddling adjacent slices appears in exactly one. Our `sliceFormattedWords`, `resolvedAlignmentForTrack`, and `activeWordsInRange` (`lib/text/resolve-formatted-words.ts`, `lib/refresh-composition.ts`) mirror this rule. **Strict containment is wrong** — boundary words straddling tau cuts get dropped from text on both sides while `lJ` keeps them via occupancy, which produced layer-1/3 drift on continuer/silence splits.
+The "sub-alignment" for a tau is computed by `computeSubAlignment` (`chunk-5007/69140.js:111` → `WA` → `VA` → `d3` at `chunk-5007/80399.js:333`) — a **50%-occupancy time-window slice** of the raw alignment array. A word is kept when at least half its duration falls inside `[offset, offset+duration]`, and asymmetric `<` vs `<=` thresholds at the boundaries ensure a word straddling adjacent slices appears in exactly one. Ours is `wordsInSpan` (`lib/word-slice.ts`), which everything that carves a clip's text goes through. **Strict containment is wrong** — boundary words straddling tau cuts get dropped from text on both sides while `lJ` keeps them via occupancy, which produced layer-1/3 drift on continuer/silence splits.
 
 That means our cross-talk dedup must already have been applied to the array stored in `mediaRef.voiceover.metadata.alignment` for the combined ref. If the array claims words that aren't in the tau text (or vice versa), drift fires.
 
@@ -86,7 +86,7 @@ These never violate the invariant on their own:
 
 - **Clamping word `endTime`** (e.g. our load-time `clampAlignmentEndTimes`). Word count and content are unchanged, so all paired text still matches. Validated by running `pairTextWithAlignment` on per-track transcripts after clamp — passes 100%.
 - **Adding/removing a track tau** that splits an existing tau into two with concatenated text. This goes through `cascadeTrackEdit` which keeps comp text in sync.
-- **Setting `audioSegment.duration` smaller** (subtractive). Range shrinks; if old text still pairs against the smaller slice (because the original text was a prefix of the words), the existing `refreshTauText` walker handles it.
+- **Setting `audioSegment.duration` smaller** (subtractive). Range shrinks; if old text still pairs against the smaller slice (because the original text was a prefix of the words), `cascadeTrackEdit` (`lib/store/apply-edits.ts`) drops the words that left.
 
 ## Unsafe mutations (require parallel-structure update)
 
@@ -103,7 +103,7 @@ The current implementation at `descript/lib/store/apply-edits.ts` (search for `a
 3. Builds `alignmentSource` (Descript-schema `{offset, duration, sceneId, tauId}` intervals via `buildAlignmentSource`) and writes it
 4. Renders `combinedText = renderFormattedWords(merged)` and writes to the combined transcript's tau
 5. For each comp tau referencing the sequence: `text = renderFormattedWords(sliceFormattedWords(merged, offset, duration))` — no re-pair
-6. Calls `invalidateAlignment(doc)` so Descript recomputes validity on next read
+6. Calls `invalidateAlignment(doc)`, which stops the document claiming an alignment nobody checked. It protects nothing: the app checks the text whatever the flag says
 
 After this, the lint round-trip passes with no `--force` and the UI shows no drift.
 
@@ -132,7 +132,7 @@ Its drift detector pairs text with raw alignment slices, in **track scenes only*
 
 There is also `lib/validate-drift.ts` (`validateDrift(project)`), which re-derives expected text from our deduped `formattedWords` rather than the raw alignment array. It is useful as a development tool for catching cascade bugs in tests, but **over-reports drift on Descript-set state** on projects last rolled up by our older merge (before 2026-10-25 it differed from Descript's; the roll-up is now the app's own — docs/app-rollup.md). It runs at save as a *consistency warning*, not a blocker. Expect non-zero counts on freshly-loaded projects that Descript itself considers valid.
 
-`descript lint` runs the `tau-text-drift` rule (`lib/lint/rules/tau-text-drift.ts`) which mirrors `lJ` exactly — same 50% occupancy slice across transcript / sequenceScene / composition layers. Use this to sweep an existing project for drift without round-tripping through Descript's UI. The rule also runs in the test suite (`test/lint-tau-text-drift.test.ts`, plus a "no new tau-text-drift after applyEdits" check in `test/remove-continuers-edits.test.ts`) — regressions get caught in CI.
+`descript lint` runs the `tau-text-drift` rule (`lib/lint/rules/tau-text-drift.ts`) which pairs text with the same half-inside slice across transcript / sequenceScene / composition layers. It is narrower than the app: it skips struck clips, pinned layers and restorable scenes, which `appWouldReject` covers ([how ours differ](document-format.md#what-the-app-checks)). `descript validate` runs both. The rule also runs in the test suite (`test/lint-tau-text-drift.test.ts`, plus a "no new tau-text-drift after applyEdits" check in `test/remove-continuers-edits.test.ts`) — regressions get caught in CI.
 
 Other lint rules (`alignment-word-overlong`, `tau-overhang`, `alignment-suspect-gap`, `anchor-location-fractional`) catch *causes* of drift; `tau-text-drift` catches drift itself.
 

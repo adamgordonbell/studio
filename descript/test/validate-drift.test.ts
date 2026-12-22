@@ -299,6 +299,26 @@ describe("validateDrift", () => {
     const errors = validateDrift(project);
     expect(errors).toEqual([]);
   });
+
+  it("gives a word cut exactly in half to the later clip, as the clip text does", () => {
+    // "world" is 0.5–1.5 and the clips meet at 1.0
+    const alignmentWords = [
+      { word: "hello", startTime: 0, endTime: 0.5 },
+      { word: "world", startTime: 0.5, endTime: 1.5 },
+      { word: "goodbye", startTime: 1.5, endTime: 2.0 },
+    ];
+    const at = (first: string, second: string) =>
+      validateDrift(resolveProject(makeDriftDoc({
+        alignmentWords,
+        sequenceTaus: [
+          { text: first, offset: 0, duration: 1.0 },
+          { text: second, offset: 1.0, duration: 1.0 },
+        ],
+      }))).filter((e) => e.includes("Track 1"));
+    expect(at("hello", "world goodbye")).toEqual([]);
+    expect(at("hello world", "goodbye")).toHaveLength(2);
+    expect(at("hello", "goodbye")).toHaveLength(1); // in neither clip: a dropped word
+  });
 });
 
 // ─── Per-track ref through resolveProject ───────────────────────────────────

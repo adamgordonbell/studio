@@ -381,7 +381,8 @@ just typecheck                                     # tsc --noEmit, both projects
   pre-existing inconsistencies in a hand-edited master are preserved (and warned), not blocked. Refuses
   only on *new* drift, keyed by scene+tau.
 - ✅ **`validateDrift` majority-overlap fix** (`lib/validate-drift.ts`): a word whose audio straddles a
-  mid-word tau cut is assigned to the tau it *mostly* overlaps (was strict end-containment). This is a
+  mid-word tau cut is assigned to the tau it *mostly* overlaps, by the shared rule in `lib/word-slice.ts` (was strict
+  end-containment). This is a
   read-only counting fix — **no tau or alignment is mutated** — that zeroed one episode's 2 false-positive
   drifts at the root.
 - ✅ **Live acceptance** on real projects (clones, masters untouched): one with 23 merges (C++,

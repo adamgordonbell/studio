@@ -12,7 +12,8 @@
 import { normalizeWord, renderFormattedWords } from "./text/formatted-word.js";
 import { sliceFormattedWords } from "./text/resolve-formatted-words.js";
 import { isActiveAudioTau } from "./coordinate-clock.js";
-import type { AlignmentWord, ResolvedProject } from "./types.js";
+import { wordSliceIndex } from "./word-slice.js";
+import type { ResolvedProject } from "./types.js";
 
 /**
  * Check that each sequence/composition tau's text matches alignment.
@@ -22,14 +23,17 @@ export function validateDrift(project: ResolvedProject): string[] {
   const errors: string[] = [];
 
   // --- Sequence (track-level) drift ---
-  // Compare tau text against raw alignment words in [offset, offset+duration].
+  // Compare tau text against the raw alignment words its [offset, offset+duration] holds, by
+  // the rule every clip's text is carved by (lib/word-slice.ts): a cut that lands mid-word
+  // leaves the word to the clip with at least half of it, and an exact half to the later one.
   for (const track of project.tracks) {
+    const wordsIn = wordSliceIndex(track.alignment);
     const taus = track.scene.timeline?.superTau?.taus || [];
     for (const tau of taus) {
       if (!isActiveAudioTau(tau)) continue;
 
       const { offset, duration } = tau.audioSegment;
-      const alignWords = sliceAlignmentWords(track.alignment, offset, duration);
+      const alignWords = wordsIn(offset, offset + duration).map((w) => normalizeWord(w.word)).filter(Boolean);
 
       const tauWords = extractNormalized(tau.text?.string || "");
 
@@ -86,47 +90,6 @@ export function validateDrift(project: ResolvedProject): string[] {
   return errors;
 }
 
-
-/**
- * Slice raw alignment words to a tau's [offset, offset+duration], normalize, return bare words.
- *
- * A word belongs to the tau whose time range its audio MOSTLY overlaps (majority of the word's
- * duration), not strict containment. Tau cuts can land mid-word — a word whose tail (or head)
- * spills a fraction past the boundary still belongs to the tau it's mostly inside. Strict
- * `startTime>=offset && endTime<=end` mis-drops those, flagging false drift on hand-edited
- * projects (e.g. one episode's crosstalk fix left cuts mid-word). Contiguous taus + strict-majority
- * assign each word to exactly one tau, so no double-count.
- */
-function sliceAlignmentWords(alignment: AlignmentWord[], offset: number, duration: number): string[] {
-  const end = offset + duration;
-  const result: string[] = [];
-
-  // Binary search for the first word starting at/after offset...
-  let lo = 0;
-  let hi = alignment.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (alignment[mid].startTime < offset) lo = mid + 1;
-    else hi = mid;
-  }
-  // ...then back up to catch a word that starts before offset but extends into the segment.
-  while (lo > 0 && alignment[lo - 1].endTime > offset) lo--;
-
-  for (let i = lo; i < alignment.length; i++) {
-    const aw = alignment[i];
-    if (aw.startTime >= end) break;
-    const dur = aw.endTime - aw.startTime;
-    const overlap = Math.min(aw.endTime, end) - Math.max(aw.startTime, offset);
-    // Majority overlap; zero-duration words fall back to start-time containment.
-    const belongs = dur <= 0 ? aw.startTime >= offset && aw.startTime < end : overlap * 2 > dur;
-    if (belongs) {
-      const norm = normalizeWord(aw.word);
-      if (norm) result.push(norm);
-    }
-  }
-
-  return result;
-}
 
 /** Extract normalized words from text for drift comparison. */
 function extractNormalized(text: string): string[] {

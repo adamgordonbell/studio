@@ -26,7 +26,11 @@ just descript set-video <project> --from <file.mp4> [--scene <camera>]        # 
 just descript clone <project>    ·    just descript backup <project>          # work on a copy; offline snapshot
 ```
 
-`<project>` is a full id/URL, or (6+ chars) an id prefix or a name fragment — `resolveProjectId` in `cli/shared.ts` looks it up with one read-only list call and refuses ambiguity by listing the candidates. `--scene` (build, set-video) names the camera track whose picture the cards show; without it every path takes the same `pickVideoScene` default (the first scene carrying video).
+`<project>` is a full id/URL, or (6+ chars) an id prefix or a name fragment — `resolveProjectId` in `cli/shared.ts` looks it up with one read-only list call and refuses ambiguity by listing the candidates. A composition name matches exactly, then ignoring case, then as the only name containing it; a miss or an ambiguity exits 2 and lists the names (`compositionOrExit`). `--scene` (build, set-video) names the camera track whose picture the cards show; without it every path takes the same `pickVideoScene` default (the first scene carrying video).
+
+**Saving.** Dry run is opt-in: most commands save unless given `--dry-run`. The ones listed above with `[--apply]` are the other way round. Flags are strict, so a mistyped `--dry-run` stops the command instead of saving: an unknown flag exits 2 with the nearest name. `--comp`/`--composition` and `--seq`/`--sequence` are the same flag on every command. A command that writes in one composition refuses when none is named and the project has several; that includes `lint --fix`, `edit merge-contiguous` and `edit redact-bleeds`.
+
+`build` places lines without an LLM; `--llm-match` turns on the paid tier for lines that paraphrase the tape ([docs/match-pipeline.md](docs/match-pipeline.md)).
 
 `export` is the one command on Descript's **official** API (`https://descriptapi.com/v1`, `lib/transport/public-api.ts`, auth = `DESCRIPT_API_TOKEN` from the environment or the env files (`lib/env.ts`), a Drive-scoped token from Settings → API tokens) — separate from the stytch JWT the rest of `lib/transport` scrapes; the two never mix. It is a *publish* job: Descript renders the composition server-side, makes a **private** share page (always private; no flag), and hands back a time-limited signed download that the command streams to `<comp>.mp4`/`.m4a` (via `.partial`, never overwriting). Publish is a snapshot of the composition now, so run it after the last edit; republishing the same comp reuses its share URL. `--dry-run` shows the exact request without calling the API. Afterwards `seams … --video <out>` is the staleness check.
 
@@ -91,7 +95,7 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 - **Treat `.debackup` files as inspection-only, never a trusted stand-in for live state.** A backup can be stale/partial and carries artifacts of how it was made (e.g. a full-sequence composition stored as a single passthrough tau, which the crosstalk lint's `isCutComp` guard skips — this misled a first analysis pass). Confirm findings against a live (cloned or freshly-created) project.
 
 - **Investigate the live project read-only** (`validate`, `lint`), not a backup. Try an uncertain fix on a clone, have the owner check it, then apply to the real project and delete the clone.
-- **Live `edit`: one op per save**, each compared with its own standalone dry run; a gap means stop. Undo = forward commit to the `descript/backups/<ts>_pre-save.debackup` doc, then delete that run's rows from `.fst-resolved/<pid>.json`.
+- **Live `edit`: one op per save**, each compared with its own standalone dry run; a gap means stop. Undo = `descript revert <project>`: it lists the recorded runs, and `--run N --apply` takes one back and leaves later work in place. The `descript/backups/<ts>_<project>_pre-save.debackup` written before each command-line save is the fallback, for an edit `revert` can't take back.
 
 ## Tests
 
@@ -106,11 +110,14 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 - Some default-tier files run on a slice of the ui-edit episode and on all of it under `RUN_EXACT` (`SLICED_TESTS`, `test/ui-edit-slice.ts`). A new test that needs no whole episode goes there (`tierEdit()`).
 - A fixture several tests use is loaded once per file (`test/exact-fixtures.ts`), never in each test.
 - Don't edit `lib/` or `cli/` during a browser run: the servers restart themselves when their code changes.
+- Each browser-test worker takes a free port. `FST_TEST_BASE_PORT=<n>` pins them instead: worker i gets n + i.
+- `git log` here starts at the public cut. The history before it, which most "why is it like this" questions need, is in the private archive ([HISTORY.md](../HISTORY.md)).
 
 ## Key rules
 
 - Operations return `Edit[]` — all mutations flow through `applyEdits()` and `ProjectStore`
-- After mutating taus: `saveAnchorPositions` before, `reanchorPositions` + `cleanDanglingAnchors` after
+- Markers and cards keep their place through any edit: `applyEdits()` saves every anchor in source time before the batch and re-places it after (`saveSourceAnchors`, `reanchorSourceAnchors`). Operations don't do it themselves
+- The save gate (every command-line save; the FST editor only warns) refuses what an edit newly breaks: structure errors, `lintForSave` (`lib/lint/index.ts`), and the app's own document check, ported in `lib/app-validate.ts`. `descript validate` runs the same checks on a whole project. A document the app finds invalid still opens and plays, but every edit in it is silently dropped ([docs/document-format.md → What the app checks](docs/document-format.md#what-the-app-checks))
 - The document is four layers — raw file (source alignment, *the edit target*, shared across sequences) → track (`SequenceScene` cut timeline) → sequence (combined `Transcript`) → composition. Canonical reference: [docs/document-format.md → "The four layers"](docs/document-format.md).
 - Composition taus reference the **combined sequence mediaRefId**, except when duplicate-audio tracks are detected (same recording, different cameras) — then per-track ref is used for clean single-speaker resolution (the one exception to the composition-ref rule; see the canonical section)
 - Audio operations take `AudioFetcher` callback, not jwt/projectId

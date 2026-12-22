@@ -81,11 +81,11 @@ just descript backup <project>                                # offline .debacku
 just descript list                                            # recent projects
 ```
 
-`<project>` accepts a full id or URL, or — 6+ characters — an id prefix or a name fragment (ambiguity lists the candidates). All edit commands support `--dry-run` for preview without committing.
+`<project>` accepts a full id or URL, or — 6+ characters — an id prefix or a name fragment (ambiguity lists the candidates). A command that edits either takes `--dry-run`, or is a dry run until you add `--apply`; `help <cmd>` says which.
 
 ### build-composition
 
-**Markdown → Descript composition.** Parses a markdown draft, matches quoted passages and narration to recorded audio using vector embeddings, and builds a Descript timeline.
+**Markdown → Descript composition.** Parses a markdown draft, finds each quoted passage and narration line in the recorded audio by its words, and builds a Descript timeline.
 
 **Draft format** — markdown with `> Speaker: text` quotes for interview segments, plain paragraphs for narration, `# headings` for chapter markers:
 

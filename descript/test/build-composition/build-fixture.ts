@@ -8,7 +8,8 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildSegments, locateSegments } from "../../lib/build/build-composition.js";
+import { locateSegments } from "../../lib/build/build-composition.js";
+import { buildSegments } from "../../lib/build/draft-model.js";
 import {
   computeBuildCompositionEdits,
   type EnergyLookup,

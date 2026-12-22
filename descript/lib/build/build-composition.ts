@@ -19,14 +19,10 @@ import { validateDocumentDeep } from "../validate-project-lib.js";
 import {
   computeGapBreaks,
   passageToTimestamps,
-  tryNextLineMatch,
-  normalizeWord,
   wordSimilarity,
-  NEXT_LINE_WINDOW_SECONDS,
   NEXT_LINE_FUZZY_THRESHOLD,
   MATCH_PATHS,
   MATCH_PATH_INFO,
-  newMatchPathCounters,
   makeGapOccupancy,
   preferImmediateRetake,
   type GapOccupancy,
@@ -45,20 +41,6 @@ import {
   type Step,
 } from "./match-cascade.js";
 
-// Re-export tier code for the lib/build-composition.ts shim and tests that
-// import from it. Tier code lives in match-quote.ts; build-composition.ts is
-// the orchestrator.
-export {
-  passageToTimestamps,
-  tryNextLineMatch,
-  normalizeWord,
-  wordSimilarity,
-  NEXT_LINE_WINDOW_SECONDS,
-  NEXT_LINE_FUZZY_THRESHOLD,
-  MATCH_PATHS,
-  MATCH_PATH_INFO,
-  newMatchPathCounters,
-};
 import { embedTexts, cosineSim } from "../embed-utils.js";
 import { remapToSequenceTime } from "../resolve-formatted-words.js";
 import { bridgeDominatedFragment } from "./gap-bridge.js";
@@ -93,8 +75,6 @@ import { NARRATOR, isNarration, isQuote, speakerKey, type ScriptSegment } from "
 import type { SpeakerKey } from "../id-types.js";
 import { buildSegments, matchText, stripContinuation } from "./draft-model.js";
 
-// The draft reader lives in draft-model.ts; these are its long-standing import path.
-export { ANCHOR_RE, buildSegments, parseAnchorTime, parseDraft, splitOnEllipsis } from "./draft-model.js";
 import { createComposition, pickVideoScene } from "../script-convert.js";
 
 // ─── 1. Parse markdown ──────────────────────────────────────────────────────

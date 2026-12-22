@@ -27,7 +27,7 @@ import fs from "node:fs";
 import { commandFlags } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { buildSegments } from "../lib/build/build-composition.js";
+import { buildSegments } from "../lib/build/draft-model.js";
 import {
   draftLines,
   findDraftLine,

@@ -3,20 +3,16 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  parseDraft,
-  buildSegments,
   chunkAlignment,
-  normalizeWord,
-  wordSimilarity,
   scoreProbe,
   getActiveWindows,
   filterAlignmentByWindows,
-  passageToTimestamps,
   reconcileOverlaps,
-  tryNextLineMatch,
   findShortEllipsisPieces,
   MIN_ELLIPSIS_PIECE_WORDS,
-} from "../../lib/build-composition";
+} from "../../lib/build/build-composition";
+import { normalizeWord, wordSimilarity, passageToTimestamps, tryNextLineMatch } from "../../lib/build/match-quote";
+import { parseDraft, buildSegments } from "../../lib/build/draft-model";
 import { cosineSim } from "../../lib/embed-utils";
 import {
   clampPassageToDraft,

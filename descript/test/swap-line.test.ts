@@ -13,7 +13,7 @@ import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { makeTau, makeTrack, resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { buildSegments } from "../lib/build/build-composition.js";
+import { buildSegments } from "../lib/build/draft-model.js";
 import { draftLines, findDraftLine, setAnchor, parseTimeArg, findTakes, lineSegments } from "../lib/build/draft-lines.js";
 import { planSwap } from "../lib/build/swap-line.js";
 import { preferImmediateRetake } from "../lib/build/match-quote.js";

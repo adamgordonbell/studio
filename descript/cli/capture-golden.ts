@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
-import { buildComposition } from "../lib/build-composition.js";
+import { buildComposition } from "../lib/build/build-composition.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { AlignmentWord } from "../lib/types.js";
 import { commandFlags } from "./flags.js";

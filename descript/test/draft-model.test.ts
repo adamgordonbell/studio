@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { draftModel, type Range } from "../lib/build/draft-model";
-import { buildSegments } from "../lib/build/build-composition";
+import { buildSegments } from "../lib/build/draft-model";
 
 const at = (md: string, r: Range | undefined): string | undefined => r && md.slice(r.start, r.end);
 

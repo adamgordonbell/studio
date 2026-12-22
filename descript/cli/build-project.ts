@@ -58,7 +58,8 @@ import { registerDraft } from "../lib/build/draft-registry.js";
 import { loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio } from "../lib/episode/pointers.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
-import { buildSegments, locateSegments } from "../lib/build/build-composition.js";
+import { locateSegments } from "../lib/build/build-composition.js";
+import { buildSegments } from "../lib/build/draft-model.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
 import {
   computeBuildCompositionEdits,

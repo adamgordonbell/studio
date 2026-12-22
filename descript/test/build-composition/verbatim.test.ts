@@ -27,7 +27,8 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { parseDraft, splitHyphenatedWords } from "../../lib/build-composition";
+import { splitHyphenatedWords } from "../../lib/build/build-composition";
+import { parseDraft } from "../../lib/build/draft-model";
 import {
   locateOne,
   buildAlignmentBySpeaker,

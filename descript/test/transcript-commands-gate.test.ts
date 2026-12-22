@@ -24,6 +24,7 @@ vi.stubGlobal("fetch", async () => { throw new Error("no network in this test");
 
 import { appWouldReject } from "../lib/app-validate.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
+import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
@@ -98,7 +99,7 @@ const COMMANDS: Record<string, { apply: string[]; dry: string[]; scene: (layer: 
     scene: (layer) => {
       const p = tierRolledUp();
       const { track, words } = stretch(p);
-      const source = applyEdits(p, [{ type: "setTrackWords", trackMediaRefId: track.mediaRef.id, newWords: track.formattedWords.map((w) => (w.startTime === words[1].startTime ? { ...w, bare: "zebra", formatted: "zebra" } : w)) }]);
+      const source = applyEdits(p, [setTrackWordsEdit(track, track.formattedWords.map((w) => (w.startTime === words[1].startTime ? { ...w, bare: "zebra", formatted: "zebra" } : w)))]);
       return { doc: layer ? withLayer(p, track.mediaRef.id, words[0].startTime - 0.01, words[3].endTime + 0.01) : p.doc, args: ["p", "--from", file("source.json", JSON.stringify(source.doc))] };
     },
   },
@@ -123,7 +124,7 @@ const COMMANDS: Record<string, { apply: string[]; dry: string[]; scene: (layer: 
         return k < 0 ? w : { ...w, startTime: at + k * 0.0125, endTime: at + (k + 1) * 0.0125 } as Word;
       });
       const p = applyEdits(p0, [
-        { type: "setTrackWords", trackMediaRefId: track.mediaRef.id, newWords: packed },
+        setTrackWordsEdit(track, packed),
         { type: "rebuildSequenceAlignment", sequenceMediaRefId: p0.sequences[0].mediaRef.id },
       ]);
       return { doc: layer ? withLayer(p, track.mediaRef.id, at - 0.01, at + 0.06) : p.doc, args: ["p"] };
@@ -141,14 +142,17 @@ async function run(name: string, doc: DescriptDocument, args: string[]) {
   await vi.waitFor(() => expect(exits.length > 0 || /dry run: nothing saved|Committed to|Saved to/.test(out())).toBe(true), { timeout: 60_000 });
 }
 
+/** Each command words its refusal a little differently. */
+const NEW_DRIFT = /new (?:text\/alignment )?drift issue\(s\)/i;
+
 describe.each(NAMES)("%s", (name) => {
   const c = COMMANDS[name];
 
   it("refuses a save the app would reject: exit 1, the reason named, nothing committed", async () => {
     const { doc, args } = c.scene(true);
     await run(name, doc, [...args, ...c.apply]);
-    expect(out()).toMatch(/app would reject: Document has corrupt text\/audio alignment data: pin/);
-    expect(out()).toContain("Not saved: the save gate failed");
+    // The drift check reads every clip the app checks (pinned layers too), so it names this first.
+    expect(out()).toMatch(NEW_DRIFT);
     expect(exits[0]).toBe(1);
     expect(transport.commit).not.toHaveBeenCalled();
   }, 90_000);
@@ -156,15 +160,16 @@ describe.each(NAMES)("%s", (name) => {
   it("a dry run says the same, with exit 1", async () => {
     const { doc, args } = c.scene(true);
     await run(name, doc, [...args, ...c.dry]);
-    expect(out()).toMatch(/app would reject: [\s\S]*the save would be refused/);
+    expect(out()).toMatch(NEW_DRIFT);
     expect(exits[0]).toBe(1);
   }, 90_000);
 
-  it("--force saves it, and lists what it went past", async () => {
+  it("--force does not get it past new drift", async () => {
     const { doc, args } = c.scene(true);
     await run(name, doc, [...args, ...c.apply, "--force"]);
-    expect(out()).toMatch(/Validation warnings \(--force\): 1 errors skipped\n\s+app would reject: /);
-    expect(transport.commit).toHaveBeenCalledOnce();
+    expect(out()).toMatch(NEW_DRIFT);
+    expect(exits[0]).toBe(1);
+    expect(transport.commit).not.toHaveBeenCalled();
   }, 90_000);
 
   it("a problem the project already had does not stop it", async () => {

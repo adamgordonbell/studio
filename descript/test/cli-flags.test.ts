@@ -22,7 +22,7 @@ const source = (file: string) => fs.readFileSync(new URL(file, CLI), "utf8");
 const files = fs.readdirSync(CLI).filter((f) => f.endsWith(".ts"));
 
 /** Not commands: modules commands are made of. The FST server has its own parser and is a service. */
-const MODULES = new Set(["flags.ts", "shared.ts", "commands.ts", "live-edit.ts", "return-gate.ts", "fst-client.ts", "fst-backend.ts", "fst-save-check.ts", "fst-save-check-worker.ts", "fst-save-checker.ts", "fst-html.ts", "ensure-labels.ts", "open-episode.ts", "sse.ts", "fst-serve.ts"]);
+const MODULES = new Set(["flags.ts", "shared.ts", "commands.ts", "live-edit.ts", "return-gate.ts", "fst-client.ts", "fst-backend.ts", "fst-save-check.ts", "fst-save-check-worker.ts", "fst-save-checker.ts", "fst-html.ts", "ensure-labels.ts", "open-episode.ts", "sse.ts", "fst-serve.ts", "plan-build.ts", "edge-sources.ts"]);
 /** Commands that take no flags of their own, or hand them to another program's parser. All read-only on Descript. */
 const NO_SPEC = new Set(["help.ts", "clock-audit.ts", "gen-backup-with-commits.ts", "roundtrip-diff.ts", "pull-take.ts", "questions.ts"]);
 

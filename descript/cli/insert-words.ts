@@ -25,7 +25,8 @@
  * one sequence's breaks into another).
  *
  * Dry run unless --apply: prints each word with its neighbours, the sequences' word counts
- * after the roll-up, and whether the save gate would pass.
+ * after the roll-up, and whether the save gate would pass. New text/alignment drift is refused;
+ * --apply saves past anything else the gate finds, printing it.
  */
 import fs from "node:fs";
 import { ProjectStore } from "../lib/store/project-store.js";
@@ -94,7 +95,7 @@ function restoreBreaks(now: ResolvedProject, want: Map<string, Map<string, strin
   return { edits, lines };
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const { positional, options } = parseArgs(process.argv.slice(2), ["breaks-from"]);
   const [input, planPath] = positional;
   if (!input || (!planPath && !options["breaks-from"])) {
@@ -145,13 +146,16 @@ async function main(): Promise<void> {
   console.log("");
   for (const s of result.sequences) console.log(`sequence "${sequenceLabel(s)}": ${counts.get(s.mediaRef.id)} words → ${s.formattedWords.length} after the roll-up`);
   if (drift.length) {
-    console.error(`✗ save gate: ${drift.length} new text/alignment drift issue(s) — not saving.`);
+    console.error(`✗ ${drift.length} new text/alignment drift issue(s) — not saving.`);
     for (const d of drift.slice(0, 6)) console.error(`    ${d}`);
     store.discard(projectId);
     process.exit(1);
   }
-  console.log("save gate: no new drift");
+  console.log("no new text/alignment drift");
   if (!apply) {
+    const errors = store.gate(projectId, result);
+    console.log(errors.length ? `save gate: ${errors.length} problem(s); --apply saves anyway` : "save gate: would pass");
+    for (const e of errors) console.log(`    ${e}`);
     console.log("\nDry run: nothing saved. --apply saves.");
     store.discard(projectId);
     return;

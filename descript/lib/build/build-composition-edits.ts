@@ -6,7 +6,7 @@
  * then merges, places edges, and checks what will play against what the match asked for.
  */
 
-import type { ResolvedProject, LocateResult } from "../types.js";
+import type { AlignmentWord, ResolvedProject, LocateResult } from "../types.js";
 import { isTextClip } from "./line-outcome.js";
 import { pickVideoScene } from "../script-convert.js";
 import { isQuote, type ScriptSegment } from "../script.js";
@@ -61,6 +61,8 @@ export function computeBuildCompositionEdits(
   // raw specs were built to play, plus every deviation the passes record.
   const deviations: AssemblyDeviation[] = [];
   const intents = new Map<string, AssemblyIntent>();
+  /** The word lists already in `intents`: every line of a route brings the same one, the whole recording. */
+  const indexed = new Set<readonly AlignmentWord[]>();
   const intentFor = (refId: string): AssemblyIntent => {
     let it = intents.get(refId);
     if (!it) intents.set(refId, (it = { words: new Map(), intended: new Set() }));
@@ -96,7 +98,10 @@ export function computeBuildCompositionEdits(
     const { route } = outcome;
     const { clips, asked } = rawClips(seg, outcome);
     const intent = intentFor(route.mediaRefId);
-    for (const w of route.alignment) intent.words.set(intentKey(w), w);
+    if (!indexed.has(route.alignment)) {
+      indexed.add(route.alignment);
+      for (const w of route.alignment) intent.words.set(intentKey(w), w);
+    }
     for (const w of asked) intent.intended.add(intentKey(w));
     for (const { spec, meta } of clips) {
       specs.push(spec);

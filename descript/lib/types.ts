@@ -190,12 +190,11 @@ export interface AudioSegment {
  * `DescriptDocument.highlighters`, written when someone highlights text in the
  * Descript app. `range` is in CHARACTERS of `text.string`.
  *
- * Nothing in this codebase writes attributes (every tau we build starts `[]`),
- * and tau surgery does not carry them: `replaceTau` gives each new piece a fresh
- * empty array, so splitting or trimming a highlighted tau DROPS the highlight.
- * That is Descript's own behaviour for a cut too, so it is not treated as a bug —
- * but it does mean `dump --highlights` reports what survives, not what was
- * originally marked.
+ * Nothing in this codebase makes a new highlight (every clip we build starts `[]`).
+ * `replaceTau` carries a clip's highlights onto its pieces as the Descript app does
+ * (`lib/text-attributes.ts`): they stay on the words left at the clip's start or end,
+ * and a trim that moves both edges in one step loses them. So `dump --highlights`
+ * reports what survives the edits, not always what was originally marked.
  */
 /** One entry of the document's highlight palette. `color` is [r,g,b,a] 0–255. */
 export interface Highlighter {

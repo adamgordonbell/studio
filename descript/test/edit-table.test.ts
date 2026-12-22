@@ -495,7 +495,7 @@ describe("what an edit loses without a word", () => {
     const { doc } = applyEdits(load("plain"), [{ type: "setMarkers", compositionId: CUT, markers: [{ tauId: "cut-2", text: "Here" }] }, { type: "replaceTau", tauId: "cut-2", newTaus: [] }]);
     return compOf(doc).timeline.noAudioTrack!.components.length === 1 ? [] : ["no marker"];
   });
-  holds("the highlight on a clip that is trimmed", "every piece starts with no text attributes", () => {
+  holds("the highlight on a clip that is trimmed", undefined, () => {
     const p = load("cards");
     const { doc } = applyEdits(p, [{ type: "replaceTau", tauId: "cut-1", trim: true, newTaus: [specOf(clip(p, 1), 0, 3)] }]);
     return clipsOf(doc)[0].text.attributes.length === 1 ? [] : ["no highlight"];

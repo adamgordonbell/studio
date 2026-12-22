@@ -8,7 +8,7 @@
 import { asRef, plus } from "../clock-types.js";
 import { produce, setAutoFreeze } from "immer";
 import { plainOf } from "../plain.js";
-import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, FormattedWord, DescriptDocument, PinScene, PinComponent, SceneBase, TrackComponent, AlignmentWord, Effect } from "../types.js";
+import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, FormattedWord, DescriptDocument, PinScene, PinComponent, SceneBase, TrackComponent, AlignmentWord, Effect, TextAttribute } from "../types.js";
 import { isMarkerComponent } from "../types.js";
 import { rawStandIns, trackWordsToRaw, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
 import { compClipWords } from "../comp-words.js";
@@ -46,6 +46,7 @@ import { clipIndex, findOrderViolations, type OrderedTrack } from "../component-
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment } from "../refresh-composition.js";
 import { wordsInSpan, wordSliceIndex } from "../word-slice.js";
 import { keptByPieces } from "../clip-piece.js";
+import { attributesOfPiece } from "../text-attributes.js";
 import { holdsRecordedText, isActiveAudioTau } from "../coordinate-clock.js";
 import { copyName } from "../copy-composition-edits.js";
 import { requireComposition } from "../pick-comp.js";
@@ -364,6 +365,34 @@ export function buildSpecText(project: ResolvedProject, spec: TauSpec): string {
   return text;
 }
 
+/**
+ * The highlights each piece keeps, as the app's own steps leave them: a trim moves the clip's
+ * edges in one step, and each split cuts one end off what is left (lib/text-attributes.ts).
+ * `textOf` is the clip's text over another span.
+ */
+function attributesOfPieces(clip: Tau, specs: TauSpec[], texts: string[], trim: boolean | undefined, textOf: (span: TauSpec) => string): TextAttribute[][] {
+  const a = clip.audioSegment;
+  const isPiece = (s: TauSpec) => !!a?.mediaRefId && s.mediaRefId === a.mediaRefId && s.offset !== undefined && s.duration !== undefined;
+  const pieces = specs.filter(isPiece);
+  if (!a || !clip.text?.attributes?.length || pieces.length === 0) return specs.map(() => []);
+  const near = (x: number, y: number) => Math.abs(x - y) < 1e-6;
+  const span = (from: number, to: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: from, duration: to - from });
+  let whole: Tau["text"] = clip.text;
+  let end = a.offset + a.duration;
+  if (trim) {
+    const from = Math.min(...pieces.map((s) => s.offset!)), to = Math.max(...pieces.map((s) => s.offset! + s.duration!));
+    const string = textOf(span(from, to));
+    whole = { string, attributes: attributesOfPiece(whole, string, near(to, end) ? "end" : "start") };
+    end = to;
+  }
+  return specs.map((spec, i) => {
+    if (!isPiece(spec)) return [];
+    const rest = near(spec.offset! + spec.duration!, end) ? texts[i] : textOf(span(spec.offset!, Math.max(end, spec.offset! + spec.duration!)));
+    const left = { string: rest, attributes: attributesOfPiece(whole, rest, "end") };
+    return attributesOfPiece(left, spec.text ?? texts[i], "start");
+  });
+}
+
 function applyReplaceTau(
   project: ResolvedProject,
   edit: Extract<Edit, { type: "replaceTau" }>,
@@ -390,6 +419,7 @@ function applyReplaceTau(
 
   // What each piece keeps of the clip, where its spec does not say (lib/clip-piece.ts)
   const kept = keptByPieces(originalTau, edit.newTaus, edit.trim);
+  const attributes = attributesOfPieces(originalTau, edit.newTaus, carvedTexts, edit.trim, (span) => carveText(from, originalTau, [span], rawAlignmentFor(project, originalTau))[0]);
 
   // Build new taus from specs
   const newTaus: Tau[] = edit.newTaus.map((spec, i) => {
@@ -412,6 +442,7 @@ function applyReplaceTau(
       effects: spec.effects ?? kept[i].effects,
     });
 
+    tau.text.attributes = attributes[i];
     if (spec.isBlocked) tau.isBlocked = true;
     const keep = {
       channels: spec.channels ?? kept[i].channels,
@@ -426,9 +457,8 @@ function applyReplaceTau(
     if (spec.clip) {
       // the clip as it was: every field but id, text and span (an undo's re-join), in the order
       // it had them (id and text first, as every clip has them)
-      const { attributes, audioSegment, ...rest } = structuredClone(spec.clip);
-      const text = tau.text;
-      if (attributes) text.attributes = attributes;
+      const { attributes = [], audioSegment, ...rest } = structuredClone(spec.clip);
+      const text = { ...tau.text, attributes };
       const seg = audioSegment ? { ...audioSegment, offset: tau.audioSegment!.offset, duration: spec.duration } : tau.audioSegment;
       const ordered: Record<string, unknown> = { id: tau.id, text };
       for (const k of Object.keys(spec.clip)) {

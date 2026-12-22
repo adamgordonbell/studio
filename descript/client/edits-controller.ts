@@ -36,19 +36,20 @@
 // (lib/fst/routes.ts); command args are typed by registry.ts CommandArgs.
 
 import { store, type SegLike } from "./store.js";
-import { canApplyOptimistically, optimisticSkipReason, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
+import { editPathNow, applyLocalEdit, finalizePendingHash, confirmPending, rollbackPending, isPending, type EditBuilder } from "./apply.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, type CompRangeDeleteSpec, type FstEdit, type TrackRedactRangeSpec } from "../lib/fst/edits.js";
 import { trackSilenceEdits } from "../lib/fst/silence-preview.js";
-import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
+import type { WriteName } from "../lib/fst/write-request.js";
 import { invalidate as peaksInvalidate, type InvalidationLevel } from "./peaks.js";
 import { fmt } from "./util.js";
 import { asComp, asRef, asTrack, type RefT, type SeqT } from "./time.js";
 import { rearmSpan } from "./aud-rearm.js";
 import { seamCompForCut } from "../lib/fst/cut-seam.js";
 import { deleteCommand, ignoreBody, trimCommand, type After, type RowCommand } from "../lib/fst/row-command.js";
+import { dropAction, undoPlanFor } from "../lib/fst/optimistic.js";
 import { ownEdgeAfterSpread } from "../lib/fst/spread-follow.js";
 import { PANEL } from "../lib/fst/row-policy.js";
-import { WRITES, type WriteBody } from "../lib/fst/write-path.js";
+import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
 import { exec, type IgnoreArg, type RevertArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { EditAvail, EditCommon, EditConfirmed, EditPath, EditQueued, EditReply, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
@@ -264,7 +265,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // under: "can't re-cut this span…") left the caller on its success path, so a refused undo said
   // "undone" and changed nothing. /edit-state's `last` is where the server reports that outcome;
   // read it here, once, for every round-trip op rather than in each do-function. Matched on the
-  // write's name (isWriteOf: a spread's label carries its speakers, a revert's the op it reversed)
+  // write's name (writeOutcome: a spread's label carries its speakers, a revert's the op it reversed)
   // because `last` is the last write GLOBALLY — another tab's or the CLI's failure is not ours.
   // Resolves with whether it was refused, so a caller that reports success afterwards
   // (doUndo/doRedo) can stay quiet instead of overwriting the reason with "undone", and with what
@@ -273,9 +274,9 @@ export function createEditsController(deps: EditsDeps): EditsController {
     let refused = false, did: LastWrite | null = null;
     return apiGet("/edit-state").catch(function(){ return null; })
       .then(function(d){ if(d) setEditDepths(d);
-        const last = d && d.last;
-        if(last && last.ok===false && isWriteOf(last.op,op) && last.error){ refused = true; showHint(op+" refused: "+String(last.error),true); }
-        else { did = last && isWriteOf(last.op,op) ? last : null; if(okOf) showHint(okOf(did)); }
+        const o = writeOutcome(d?.last,op);
+        if("refused" in o){ refused = true; showHint(op+" refused: "+o.refused,true); }
+        else { did = "did" in o ? o.did : null; if(okOf) showHint(okOf(did)); }
         if(changesAudio(op)) SY.pendingPeakInvalidate=true;
         // Drop a span this op didn't record, so loadSegs can't narrow on someone else's numbers.
         if(SY.pendingPeakSpan&&SY.pendingPeakSpan.op!==op) SY.pendingPeakSpan=null;
@@ -298,10 +299,11 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // edited timeline either way — optimistic: after loadSegs(true)'s microtask re-derive.
   function commitEdit<E extends LocalEdit>(edit: E, body: WriteBody<E["op"]>, okMsg: string, tell: Outcome = {}){
     const op: E["op"]=edit.op;
-    if(!SY.frozen && canApplyOptimistically(op)){
+    const path=editPathNow(op);
+    if("local" in path){
       optimisticEdit(op,function(w){ return buildLocal(w,edit); },edit,body,okMsg,tell);
       return; }
-    logSkip(op);
+    logSkip(op,path.wait);
     tellRoundTrip(op,body,okMsg,tell); }
   // Make a planned write (lib/fst/row-command.ts): a Problems row's action, a trim drag's commit or a
   // deleted range. The four this client can build itself go the optimistic way; the server owns the
@@ -421,15 +423,14 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // On a big doc that's the whole difference between a 0 ms apply and a ~1s wait, so the
   // reason must be one console line away, never a guess (2026-07-18: a session round-
   // tripped every edit for hours and the stats showed only zeros).
-  function logSkip(op: string, extra?: string){
-    const why=SY.frozen?"write-frozen":(optimisticSkipReason(op)||extra||"?");
+  function logSkip(op: string, why: string){
     __optimisticStats.skipped=(__optimisticStats.skipped||0)+1;
     console.log("[optimistic] "+op+" round-trip: "+why); }
   function logConfirm(op: string, verdict: string, seq: number | null){ __optimisticStats[verdict]=(__optimisticStats[verdict]||0)+1;
     console.log("[optimistic] "+op+" "+verdict+(seq!=null?" @seq"+seq:"")); }
   // Apply one op locally via the SAME builder the server runs (buildEdits), render at 0 ms, POST
   // {baseSeq}, confirm the server's post-apply hash. Only reached when the caller has already
-  // checked canApplyOptimistically(opType) && !SY.frozen. opType keys sync.optimistic + the
+  // checked editPathNow(opType). opType keys sync.optimistic + the
   // peak-invalidation decision; editRecord is logged on divergence; okMsg is the success status.
   function optimisticEdit<O extends WriteName>(opType: O, buildEdits: EditBuilder, editRecord: unknown, params: WriteBody<O>, okMsg: string, tell: Outcome = {}){
     let edited: ResolvedProject, id: number;
@@ -496,17 +497,14 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // retry, no rebase (replaying onto a foreign head is the merge-desync class).
   function onOptimisticDropped(opType: string, err: unknown){
     __optimisticStats.dropped++;
-    const status=err instanceof ApiError?err.status:undefined;
-    if(status===409){
+    const then=dropAction(err instanceof ApiError?err.status:undefined);
+    if(then.do==="resync"){
       void dropOptimismAndResync("the project moved on the server — your last edit lost the race. "
         +"Refreshed to the latest; re-check before editing, and run track-sync lint if speakers drifted.");
       return; }
-    // 422 = the server-side apply threw while the client's local apply succeeded — a genuine
-    // engine divergence (fst-serve did:false). Same shape as a hash mismatch (confirmPending): drop
-    // this op type to round-trip for the session and raise the blue tripwire; without it a
-    // systematic divergence of this shape would churn (rollback+refetch) forever instead of
-    // falling back. Rollback + refetch still run below.
-    if(status===422){
+    // the server could not make an edit this page could: off for the session, as a hash mismatch is,
+    // or every edit of this kind would be shown and taken back
+    if(then.diverged){
       store.update("sync",function(s){ s.optimistic[opType]=false; });
       tripwireBanner(opType); }
     rollbackPending();
@@ -575,12 +573,11 @@ export function createEditsController(deps: EditsDeps): EditsController {
     const before=V.segs.slice(), beforeClips=V.refClips;
     PR.pendingCleared.clear(); PR.recheck=true;
     const okMsg=dir==="undo"?"undone":"redone";
-    const plan=dir==="undo"?SY.undoPlan:SY.redoPlan;
-    const fresh=!!plan&&SY.planSeq===store.state.doc.seq;
-    if(!SY.frozen && fresh && canApplyOptimistically(dir)){
-      optimisticEdit(dir,function(){ return plan; },{op:dir},{},okMsg,{after:function(){ rearmChanged(before,beforeClips); }});
+    const got=undoPlanFor(dir==="undo"?SY.undoPlan:SY.redoPlan,SY.planSeq,store.state.doc.seq), path=editPathNow(dir);
+    if("plan" in got && "local" in path){
+      optimisticEdit(dir,function(){ return got.plan; },{op:dir},{},okMsg,{after:function(){ rearmChanged(before,beforeClips); }});
       return; }
-    logSkip(dir,plan?(SY.planSeq===store.state.doc.seq?undefined:"plan is for an older head"):"no plan advertised (refused, too big, or older server)");
+    logSkip(dir,"wait" in path ? path.wait : "wait" in got ? got.wait : "?");
     postJSON(WRITES[dir].path,{}).then(function(d){ setEditDepths(d);
         if(!("queued" in d)){ showHint("nothing to "+dir,false); return; }
         // awaitAppliedRefresh's promise settles only after the refresh chain (incl. any

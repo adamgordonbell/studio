@@ -100,7 +100,7 @@ export function buildComposition(
 
   // Joins first, on the transcript's times: only the cuts that are left have an edge to place. A
   // recording with no level keeps its cuts where the transcript has them.
-  const merged = mergeClips(draft.clips, edges.snap ?? new Map());
+  const merged = mergeClips(draft.clips, edges.recordings ?? new Map());
   const placed = placeEdges(merged.clips, edges);
   const { clips } = placed;
 

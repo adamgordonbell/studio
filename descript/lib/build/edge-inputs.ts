@@ -1,7 +1,7 @@
 /**
  * edge-inputs.ts — what the sound and the labeling say about where a clip may start and end.
  *
- * Types only, all in sequence time. The CLI makes the values (build/ may not import audio/); the
+ * Types only, one value per recording, on its clock. The CLI makes the values (build/ may not import audio/); the
  * edge placement reads them.
  */
 
@@ -9,28 +9,8 @@
 /** One track's level: an RMS envelope at `hz` samples a second, and the level under which it is silent. */
 export type TrackE = { rms: Float64Array; hz: number; threshold: number };
 
-/**
- * Per-mediaRef source energy for boundary snapping. Built in the CLI layer
- * (so build/ never imports audio/) and threaded into the edit computation.
- * `rms` is a high-res energy envelope at `hz` samples/sec; `threshold` is the
- * adaptive silence cutoff for that source.
- */
-export type EnergyLookup = Map<string, TrackE>;
-
-/**
- * Per-track source energy keyed by speakerId, for word-boundary snapping on the
- * KEPT word's own speaker track (not the combined max-energy envelope, which is
- * masked in overlaps). `othersBySpeaker[sid]` is the max-energy of all OTHER
- * speakers — used to stop an end-cut carrying into the other speaker. Built in
- * the CLI. See docs/snap-cut-points.md. */
-export type TrackEnergy = {
-  bySpeaker: Map<string, TrackE>;
-  othersBySpeaker: Map<string, TrackE>;
-};
-
-/** Corrected word anchors per speaker, read from the labeling file (the producer
- *  already floor-walked them — the same cut points snapStartPost/snapEndPost
- *  re-derive). `{s,e}` spans in source time, sorted by `s`. `tail` is the end of
+/** A word's tile, read from the labeling file (the producer already floor-walked it:
+ *  the same cut points snapStartPost/snapEndPost re-derive). `tail` is the end of
  *  the silence/noise run following the word (= the next own-track word's onset,
  *  or the end of the labeled timeline) — the span a content-cut end may carry. */
 export type LabelAnchor = {
@@ -38,20 +18,20 @@ export type LabelAnchor = {
   e: number;
   tail?: number;
 };
-export type LabelAnchors = Map<string, LabelAnchor[]>;
-/** The labeling's NOISE tiles per speaker (breaths, clicks, room sound: what is neither a word
- *  nor silence), sequence time, sorted by `s`. Edge placement reads them as sound: an end stops
- *  before the other speaker's noise, a start is not slid back into the kept speaker's. */
-export type LabelNoise = Map<string, { s: number; e: number }[]>;
 
-/** What there is of one voice in a recording: its own level, its word tiles, its noise tiles. */
+/** What there is of one voice in a recording. */
 export interface VoiceSound {
+  /** Its own track's level: in an overlap the mix never dips, the speaker's own track does. */
   level?: TrackE;
+  /** Its word tiles, sorted by `s`. */
   words?: readonly LabelAnchor[];
+  /** Its NOISE tiles (breaths, clicks, room sound: neither a word nor silence), sorted by `s`. The
+   *  last stage of an edge reads them as sound. */
   noise?: readonly { s: number; e: number }[];
 }
 
-/** One recording as its edges are placed by: every voice in it, on its one clock. */
+/** One recording as its edges are placed by: every voice in it, on its one clock (sequence time). An
+ *  edge is compared with nothing else: another recording's sound is at other moments. */
 export interface RecordingSound {
   /** The level of all its tracks together. */
   mix?: TrackE;
@@ -80,18 +60,13 @@ export type RefineLoudCuts = {
 };
 
 /**
- * All of it, for one build: what `place-edges.ts` places by. A value left out is one the project does
- * not have (no audio, no labeling), and the placement falls back to the next best; none at all leaves
- * every edge on the transcript's word times.
+ * All of it, for one build: what the edges are placed by. What is left out the project does not have
+ * (no audio, no labeling), and the placement falls back to the next best; a recording left out keeps
+ * its edges on the transcript's word times.
  */
 export interface EdgeInputs {
-  /** Per recording: the level of all its tracks together. */
-  snap?: EnergyLookup;
-  /** Per speaker: their own track's level, and everyone else's. */
-  trackSnap?: TrackEnergy;
-  labelAnchors?: LabelAnchors;
-  /** The labeling's noise tiles per speaker (the last stage of an edge reads them as sound). */
-  labelNoise?: LabelNoise;
+  /** By the media ref the clips play. */
+  recordings?: ReadonlyMap<string, RecordingSound>;
   /** The loud-edge slide; left out, no edge slides. */
   refine?: RefineLoudCuts;
 }

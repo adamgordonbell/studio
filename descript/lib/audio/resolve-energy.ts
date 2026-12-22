@@ -129,24 +129,30 @@ export function resolveTrackEnergy(project: ResolvedProject, files: string[]): T
 }
 
 /**
- * Per-track energy: each speaker track's OWN asset, through the fetcher. The fetcher returns
- * the asset's slot in the audio cache: a download, or a link to the local file that was
- * uploaded when one was seeded there (`seedSourceAudio`), so there is one path either way.
- * One entry per speaker-carrying track that resolves to audio.
+ * One track's energy: its OWN asset, through the fetcher. The fetcher returns the asset's slot in
+ * the audio cache: a download, or a link to the local file that was uploaded when one was seeded
+ * there (`seedSourceAudio`), so there is one path either way. Null for a track with no speaker, or
+ * whose audio can't be had: the pass goes on without it.
  */
+export async function fetchTrackEnergy(project: ResolvedProject, idx: number, fetcher: AudioFetcher): Promise<TrackEnergy | null> {
+  const t = project.tracks[idx];
+  const meta = trackMeta(project, t, idx);
+  const guid = t.mediaRef?.assetGuid;
+  if (!meta || !guid) return null;
+  try {
+    return trackEntry(meta, computeRMSCachedByFile(await fetcher(guid)));
+  } catch {
+    return null;
+  }
+}
+
+/** `fetchTrackEnergy` of every track, the ones without left out. */
 export async function resolveTrackEnergyAsync(project: ResolvedProject, opts: { fetcher?: AudioFetcher }): Promise<TrackEnergy[]> {
   const out: TrackEnergy[] = [];
   if (!opts.fetcher) return out;
   for (let idx = 0; idx < project.tracks.length; idx++) {
-    const t = project.tracks[idx];
-    const meta = trackMeta(project, t, idx);
-    const guid = t.mediaRef?.assetGuid;
-    if (!meta || !guid) continue;
-    try {
-      out.push(trackEntry(meta, computeRMSCachedByFile(await opts.fetcher(guid))));
-    } catch {
-      // track asset unavailable: skip this track, not the whole pass
-    }
+    const e = await fetchTrackEnergy(project, idx, opts.fetcher);
+    if (e) out.push(e);
   }
   return out;
 }

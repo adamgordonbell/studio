@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildComposition } from "../lib/build/build-composition-edits.js";
+import type { VoiceSound } from "../lib/build/edge-inputs.js";
 import { newMatchPathCounters } from "../lib/build/match-quote.js";
 import { asAudioTime, asConfidence } from "../lib/types.js";
 import type { MatchResult } from "../lib/types.js";
@@ -442,7 +443,9 @@ describe("placeEdges trailing-silence carry", () => {
     const { project, alignment, mediaRefId } = carryProject();
     const seg: ScriptSegment = { type: "speech", text: "hello world", speaker: "Alice" };
     const located = makeLocateResult([[seg, { match: mkMatch(1.0, 2.0, 0.9), mediaRefId, alignment }]]);
-    const { edit } = buildComposition([seg], located, project, "Carry", { edges: { labelAnchors } });
+    const { edit } = buildComposition([seg], located, project, "Carry", {
+      edges: { recordings: new Map([[mediaRefId, { voices: new Map([...labelAnchors].map(([id, words]) => [id, { words }])) }]]) },
+    });
     return edit.specs[0];
   }
 
@@ -545,15 +548,10 @@ describe("placeEdges notch-slide round-up (refine)", () => {
     const located = makeLocateResult([
       [seg, { match: mkMatch(opts.matchStart ?? 1.0, opts.matchEnd ?? 1.8, 0.9), mediaRefId, alignment }],
     ]);
-    const te = energyTrack(3.0, opts.quiet);
-    const trackSnap = {
-      bySpeaker: new Map([[ADAM, te]]),
-      othersBySpeaker: new Map(),
-    };
-    const labelAnchors = new Map<string, A[]>([[ADAM, opts.adam ?? adamAnchors]]);
-    if (opts.don) labelAnchors.set(DON, opts.don);
+    const voices = new Map<string, VoiceSound>([[ADAM, { level: energyTrack(3.0, opts.quiet), words: opts.adam ?? adamAnchors }]]);
+    if (opts.don) voices.set(DON, { words: opts.don });
     const { edit, assembly } = buildComposition([seg], located, project, "Fill", {
-      edges: { trackSnap, labelAnchors, refine: opts.refine },
+      edges: { recordings: new Map([[mediaRefId, { voices }]]), refine: opts.refine },
     });
     return { spec: edit.specs[0], assembly };
   }
@@ -707,11 +705,12 @@ describe("placeEdges: clean edges", () => {
     const project = resolveProject(doc);
     const seg: ScriptSegment = { type: "speech", text: opts.text, speaker: "Alice" };
     const located = makeLocateResult([[seg, { match: mkMatch(opts.match[0], opts.match[1], 0.9), mediaRefId: "combined-1", alignment: opts.alignment }]]);
-    const trackSnap = { bySpeaker: new Map([[ADAM, opts.adam], [DON, opts.don]]), othersBySpeaker: new Map() };
     const L = opts.labels;
-    const anchors = L ? new Map<string, A[]>([[ADAM, L.adam], ...(L.don ? [[DON, L.don] as [string, A[]]] : [])]) : undefined;
-    const noise = L ? new Map<string, A[]>([...(L.adamNoise ? [[ADAM, L.adamNoise] as [string, A[]]] : []), ...(L.donNoise ? [[DON, L.donNoise] as [string, A[]]] : [])]) : undefined;
-    const { edit } = buildComposition([seg], located, project, "F", { edges: { trackSnap, labelAnchors: anchors, labelNoise: noise } });
+    const voices = new Map<string, VoiceSound>([
+      [ADAM, { level: opts.adam, words: L?.adam, noise: L?.adamNoise }],
+      [DON, { level: opts.don, words: L?.don, noise: L?.donNoise }],
+    ]);
+    const { edit } = buildComposition([seg], located, project, "F", { edges: { recordings: new Map([["combined-1", { voices }]]) } });
     const spec = edit.specs[0];
     return { start: spec.offset!, end: spec.offset! + spec.duration! };
   }

@@ -200,6 +200,13 @@ locate draft → raw run specs (alignment word times, small margins)
   → lint loud→loud on the result = manual review queue (+ optional auto cleanup)
 ```
 
+## One recording at a time
+
+An edge is compared with the sound and the tiles of the recording its clip plays (all the tracks of
+that sequence), and of no other: narration recorded on its own has its own clock, and a word of it at
+the same number of seconds is not there. `cli/edge-sources.ts` gives one `RecordingSound` per
+recording. A voice with two tracks in it is one voice that talks when either does.
+
 ## Test cases (one merged draft of a long two-speaker interview)
 
 Track index: **k=0 = Host**, **k=1 = Guest** (the kept speaker in case A).

@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { locateSegments } from "../../lib/build/build-composition.js";
 import { buildSegments } from "../../lib/build/draft-model.js";
 import { buildComposition } from "../../lib/build/build-composition-edits.js";
-import { type EdgeInputs, type EnergyLookup, type LabelAnchors, type LabelNoise, type TrackEnergy } from "../../lib/build/edge-inputs.js";
+import type { EdgeInputs, RecordingSound, TrackE } from "../../lib/build/edge-inputs.js";
+import { recordingSound, type TrackSound } from "../../lib/build/recording-sound.js";
 import { NOTCH_GAIN_DB, NOTCH_LOUD_DB, NOTCH_REACH } from "../../lib/notch-gate.js";
 import { remapToSequenceTime } from "../../lib/resolve-formatted-words.js";
 import type { LocateResult, ResolvedProject, ResolvedSequence } from "../../lib/types.js";
@@ -30,22 +31,19 @@ export type BuildName = (typeof BUILDS)[number];
 const HZ = 100;
 const REFINE = { reach: NOTCH_REACH, loudDb: NOTCH_LOUD_DB, gainDb: NOTCH_GAIN_DB, reachScale: 0 };
 
-type Env = { rms: Float64Array; hz: number; threshold: number };
-export type EdgeSources = { snap: EnergyLookup; trackSnap: TrackEnergy; anchors: LabelAnchors; noise: LabelNoise };
-
 /** A repeatable number in [0, 1) for a place on the tape. */
 const jitter = (n: number) => {
   const x = Math.sin(n * 12.9898) * 43758.5453;
   return x - Math.floor(x);
 };
-const maxOf = (envs: Env[]): Env => {
+const maxOf = (envs: TrackE[]): TrackE => {
   const rms = new Float64Array(Math.max(...envs.map((e) => e.rms.length)));
   for (const e of envs) for (let i = 0; i < e.rms.length; i++) if (e.rms[i] > rms[i]) rms[i] = e.rms[i];
   return { rms, hz: HZ, threshold: 0.004 };
 };
 
-function sequenceSources(seq: ResolvedSequence, into: EdgeSources): void {
-  const tracks: { id: string; env: Env }[] = [];
+function sequenceSound(seq: ResolvedSequence): RecordingSound {
+  const tracks: Required<TrackSound>[] = [];
   for (const t of seq.tracks) {
     const words = remapToSequenceTime(t.alignment, t.scene.timeline?.superTau?.taus ?? [])
       .filter((w) => w.endTime > w.startTime)
@@ -78,30 +76,20 @@ function sequenceSources(seq: ResolvedSequence, into: EdgeSources): void {
       const tail = tiles[i + 1]?.s ?? w.e + 5;
       if (tail > w.e) w.tail = tail;
     });
-    tracks.push({ id, env: { rms, hz: HZ, threshold: 0.004 } });
-    into.anchors.set(id, tiles);
-    into.noise.set(id, noise);
+    tracks.push({ speakerId: id, level: { rms, hz: HZ, threshold: 0.004 }, words: tiles, noise });
   }
-  if (!tracks.length) return;
-  into.snap.set(seq.mediaRef.id, maxOf(tracks.map((t) => t.env)));
-  for (const t of tracks) {
-    into.trackSnap.bySpeaker.set(t.id, t.env);
-    const others = tracks.filter((o) => o !== t);
-    if (others.length) into.trackSnap.othersBySpeaker.set(t.id, maxOf(others.map((o) => o.env)));
-  }
+  return recordingSound(tracks, tracks.length ? maxOf(tracks.map((t) => t.level)) : undefined);
 }
 
-export function edgeSources(project: ResolvedProject): EdgeSources {
-  const out: EdgeSources = { snap: new Map(), trackSnap: { bySpeaker: new Map(), othersBySpeaker: new Map() }, anchors: new Map(), noise: new Map() };
-  for (const seq of project.sequences) sequenceSources(seq, out);
-  return out;
-}
+/** The sound of every recording of the project. */
+export const edgeSources = (project: ResolvedProject): Map<string, RecordingSound> =>
+  new Map(project.sequences.map((seq) => [seq.mediaRef.id, sequenceSound(seq)]));
 
 export interface Loaded {
   project: ResolvedProject;
   segments: ScriptSegment[];
   located: LocateResult;
-  sources: EdgeSources;
+  sources: Map<string, RecordingSound>;
 }
 
 /**
@@ -140,12 +128,12 @@ export async function locateBuild(name: BuildName): Promise<Loaded> {
 /** `labels`: all the edge inputs. `level`: energy, no tiles, no slide. `words`: the transcript alone. */
 export type EdgeMode = "labels" | "level" | "words";
 
-export function emit({ project, segments, located, sources: s }: Loaded, mode: EdgeMode) {
-  const edges: EdgeInputs =
-    mode === "words"
-      ? {}
-      : mode === "level"
-        ? { snap: s.snap, trackSnap: s.trackSnap }
-        : { snap: s.snap, trackSnap: s.trackSnap, labelAnchors: s.anchors, labelNoise: s.noise, refine: REFINE };
-  return buildComposition(segments, located, project, "golden", { edges });
+export function emit({ project, segments, located, sources }: Loaded, mode: EdgeMode) {
+  const levelsOnly = ({ mix, voices }: RecordingSound): RecordingSound => ({ mix, voices: new Map([...voices].map(([id, { level }]) => [id, { level }])) });
+  const edges: Record<EdgeMode, EdgeInputs> = {
+    labels: { recordings: sources, refine: REFINE },
+    level: { recordings: new Map([...sources].map(([ref, sound]) => [ref, levelsOnly(sound)])) },
+    words: {},
+  };
+  return buildComposition(segments, located, project, "golden", { edges: edges[mode] });
 }

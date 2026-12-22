@@ -6,7 +6,7 @@
  * and every move, for the assembly check. How an edge is placed is start-edge.ts and end-edge.ts.
  * Knows nothing of the draft, the match or the headings. See docs/snap-cut-points.md.
  *
- * Each cut is judged on the KEPT speaker's own track, by the same post the cut lints use
+ * Each cut is judged by the recording it is in and no other, on the KEPT speaker's own track, by the same post the cut lints use
  * (lib/snap-boundaries.ts), so the build and the lints cannot disagree. Every real cut is between two
  * stretches of tape that are not next to each other, so placing its two sides apart from one another
  * cannot make them overlap.
@@ -14,7 +14,7 @@
 
 import type { AssemblyDeviation } from "./assembly-verify.js";
 import type { AudioClip, BuildClip } from "./build-clip.js";
-import type { EdgeInputs, RecordingSound, VoiceSound } from "./edge-inputs.js";
+import type { EdgeInputs } from "./edge-inputs.js";
 import { edgeOf, runStages, unplaced, type EdgeState } from "./edge-sound.js";
 import { END_STAGES } from "./end-edge.js";
 import { START_STAGES } from "./start-edge.js";
@@ -43,24 +43,12 @@ function endMoves(raw: number, { at, slid }: EdgeState): Moved[] {
   ];
 }
 
-/** The sound of the recording a clip plays. */
-function soundFor(edges: EdgeInputs, mediaRefId: string): RecordingSound {
-  const voices = new Map<string, VoiceSound>();
-  const add = (id: string, more: VoiceSound) => voices.set(id, { ...voices.get(id), ...more });
-  for (const [id, level] of edges.trackSnap?.bySpeaker ?? []) add(id, { level });
-  for (const [id, words] of edges.labelAnchors ?? []) add(id, { words });
-  for (const [id, noise] of edges.labelNoise ?? []) add(id, { noise });
-  return { mix: edges.snap?.get(mediaRefId), voices };
-}
-
 /** Each end that is a cut placed, and each start after one; an edge that plays on stays where the join put it. */
 export function placeEdges(clips: readonly BuildClip[], edges: EdgeInputs): { clips: BuildClip[]; moved: AssemblyDeviation[] } {
-  if (!edges.snap && !edges.trackSnap && !edges.labelAnchors) return { clips: [...clips], moved: [] };
-  const sounds = new Map<string, RecordingSound>();
   const moved: AssemblyDeviation[] = [];
   const place = (c: AudioClip, before: BuildClip | undefined): AudioClip => {
-    let sound = sounds.get(c.mediaRefId);
-    if (!sound) sounds.set(c.mediaRefId, (sound = soundFor(edges, c.mediaRefId)));
+    const sound = edges.recordings?.get(c.mediaRefId);
+    if (!sound) return c;
     const rawEnd = c.offset + c.duration;
     const playedInto = before?.kind === "audio" && before.end === "plays-on";
     const start = playedInto ? unplaced(c.offset) : runStages(START_STAGES, c.offset, edgeOf(c.first, sound, edges.refine));

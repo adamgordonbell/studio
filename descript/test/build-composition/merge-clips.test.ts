@@ -1,12 +1,14 @@
 /** Two clips in a row: cut, one clip, or two clips with no cut between; and what the joined one holds. */
 import { describe, expect, it } from "vitest";
 import { joinClips, writeClips, type AudioClip, type BuildClip, type TextClip } from "../../lib/build/build-clip.js";
+import type { RecordingSound } from "../../lib/build/edge-inputs.js";
 import { mergeClips } from "../../lib/build/merge-clips.js";
 import { audioClip } from "./clip-fixture.js";
 
 /** 100 s of `rms`, sound from `from` to `to`. */
 const level = (from = 0, to = 0) => ({ hz: 100, threshold: 0.01, rms: new Float64Array(10_000).map((_, i) => (i >= from * 100 && i < to * 100 ? 0.05 : 0.0005)) });
-const QUIET = new Map([["tape", level()]]);
+const tape = (mix = level()): ReadonlyMap<string, RecordingSound> => new Map([["tape", { mix, voices: new Map() }]]);
+const QUIET = tape();
 const spans = (clips: BuildClip[]) => clips.map((c) => (c.kind === "audio" ? [c.offset, c.offset + c.duration, c.end] : "text"));
 const text: TextClip = { kind: "text", text: "never said", lines: [], headings: [] };
 
@@ -33,10 +35,10 @@ describe("joinClips", () => {
 });
 
 describe("mergeClips", () => {
-  const cases: [name: string, clips: BuildClip[], levels: typeof QUIET, want: unknown[]][] = [
+  const cases: [name: string, clips: BuildClip[], recordings: typeof QUIET, want: unknown[]][] = [
     ["words said straight on are one clip", [audioClip(1, 2), audioClip(2.3, 3)], QUIET, [[1, 3, "cut"]]],
     ["a short pause plays", [audioClip(1, 2), audioClip(3.4, 4)], QUIET, [[1, 4, "cut"]]],
-    ["a pause with a sound in it is cut", [audioClip(1, 2), audioClip(3.4, 4)], new Map([["tape", level(2.5, 2.6)]]), [[1, 2, "cut"], [3.4, 4, "cut"]]],
+    ["a pause with a sound in it is cut", [audioClip(1, 2), audioClip(3.4, 4)], tape(level(2.5, 2.6)), [[1, 2, "cut"], [3.4, 4, "cut"]]],
     ["a long pause is cut, though the clips touch", [audioClip(1, 2, { duration: 50 }), audioClip(51, 52)], QUIET, [[1, 51, "cut"], [51, 52, "cut"]]],
     ["going back is a cut", [audioClip(5, 6), audioClip(1, 2)], QUIET, [[5, 6, "cut"], [1, 2, "cut"]]],
     ["another recording is a cut", [audioClip(1, 2), audioClip(2, 3, { mediaRefId: "other" })], QUIET, [[1, 2, "cut"], [2, 3, "cut"]]],
@@ -46,8 +48,8 @@ describe("mergeClips", () => {
     ["a heading keeps its clip, with no cut before it", [audioClip(1, 2), audioClip(2.3, 3, { headings: ["B"] })], QUIET, [[1, 2.3, "plays-on"], [2.3, 3, "cut"]]],
     ["so does an ellipsis piece", [audioClip(1, 2), audioClip(2.3, 3, { prependText: "... " })], QUIET, [[1, 2.3, "plays-on"], [2.3, 3, "cut"]]],
   ];
-  it.each(cases)("%s", (_, clips, levels, want) => {
-    const got = spans(mergeClips(clips, levels).clips);
+  it.each(cases)("%s", (_, clips, recordings, want) => {
+    const got = spans(mergeClips(clips, recordings).clips);
     expect(got.map((s) => (Array.isArray(s) ? s.map((v) => (typeof v === "number" ? Math.round(v * 1e6) / 1e6 : v)) : s))).toEqual(want);
   });
 

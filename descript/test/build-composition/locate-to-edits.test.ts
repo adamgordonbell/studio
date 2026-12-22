@@ -35,9 +35,8 @@ async function build(draft: string, said: AlignmentWord[][], dropped: AlignmentW
   const segments = buildSegments(draft);
   const speakers = new Map([["sam", "sam"], ["pat", "pat"], ["narrator", "sam"]]);
   const located = await locateSegments(segments, project.sequences, tracks, [], VOICES, speakers);
-  const { anchors, noise, snap, trackSnap } = edgeSources(project);
   const { edit, clips, assembly } = buildComposition(segments, located, project, "comp", {
-    edges: { snap, trackSnap, labelAnchors: anchors, labelNoise: noise },
+    edges: { recordings: edgeSources(project) },
   });
   /** The words of either track with their middle in the clip. */
   const heard = (from: number, to: number) =>

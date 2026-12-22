@@ -127,8 +127,8 @@ describe("the stages of a start", () => {
 it("two clips with no cut between them keep that edge; the ones around it are placed", () => {
   const a = audioClip(1, 2, { end: "plays-on" });
   const b = audioClip(2, 3);
-  const labelAnchors = new Map([["sam", [{ s: 0.95, e: 1.1 }, { s: 1.8, e: 1.9 }, { s: 2.1, e: 2.2 }, { s: 2.9, e: 3.05 }]]]);
-  const { clips, moved } = placeEdges([a, b], { labelAnchors });
+  const words = [{ s: 0.95, e: 1.1 }, { s: 1.8, e: 1.9 }, { s: 2.1, e: 2.2 }, { s: 2.9, e: 3.05 }];
+  const { clips, moved } = placeEdges([a, b], { recordings: new Map([["tape", { voices: new Map([["sam", { words }]]) }]]) });
   expect(clips).toMatchObject([{ offset: 0.95, end: "plays-on" }, { offset: 2 }]);
   expect(moved.map((m) => [m.kind, m.t0, m.t1])).toEqual([["start-expand", 0.95, 1], ["trail-carry", 3, 3.05]]);
 });

@@ -8,7 +8,7 @@
 
 import type { AssemblyDeviation } from "./assembly-verify.js";
 import { isUnmarked, joinClips, playOn, type AudioClip, type BuildClip, type Unmarked } from "./build-clip.js";
-import type { TrackE } from "./edge-inputs.js";
+import type { RecordingSound, TrackE } from "./edge-inputs.js";
 
 /** s — the most sound between two lines' words that is played through instead of cut out. */
 const BRIDGE_SPEECH = 0.5;
@@ -38,21 +38,21 @@ type Seam =
  * just shy of the next word of the recording, so between the clips themselves it is about 0 however
  * long the pause (two lines 50 s apart once played the 50 s). A recording with no level is all cuts.
  */
-function seamOf(a: BuildClip, b: BuildClip, levels: ReadonlyMap<string, TrackE>): Seam {
+function seamOf(a: BuildClip, b: BuildClip, recordings: ReadonlyMap<string, RecordingSound>): Seam {
   if (a.kind !== "audio" || b.kind !== "audio" || a.mediaRefId !== b.mediaRefId || b.offset <= a.offset) return { kind: "cut" };
-  const level = levels.get(a.mediaRefId);
+  const level = recordings.get(a.mediaRefId)?.mix;
   if (!level) return { kind: "cut" };
   const gap = b.first.onset - a.last.end;
   if (gap > BRIDGE_SPEECH && !(gap <= BRIDGE_SILENCE && allSilent(level, a.last.end, b.first.onset))) return { kind: "cut" };
   return isUnmarked(b) ? { kind: "one", a, b } : { kind: "plays-on", a, b };
 }
 
-export function mergeClips(clips: readonly BuildClip[], levels: ReadonlyMap<string, TrackE>): { clips: BuildClip[]; bridged: AssemblyDeviation[] } {
+export function mergeClips(clips: readonly BuildClip[], recordings: ReadonlyMap<string, RecordingSound>): { clips: BuildClip[]; bridged: AssemblyDeviation[] } {
   const out: BuildClip[] = [];
   const bridged: AssemblyDeviation[] = [];
   for (const next of clips) {
     const last = out.at(-1);
-    const seam: Seam = last ? seamOf(last, next, levels) : { kind: "cut" };
+    const seam: Seam = last ? seamOf(last, next, recordings) : { kind: "cut" };
     if (seam.kind !== "cut") {
       const { a, b } = seam;
       const aEnd = a.offset + a.duration;

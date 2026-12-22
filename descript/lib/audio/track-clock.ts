@@ -19,12 +19,17 @@
 
 import { isActiveAudioTau, resolveAll, toSource, outEnd, type Seg } from "../coordinate-clock.js";
 import { trackMeta } from "./resolve-energy.js";
-import type { ResolvedProject } from "../types.js";
+import type { ResolvedProject, ResolvedTrack } from "../types.js";
 import { asSeq, asTrack, plus, type CompT, type SeqT, type TrackT } from "../clock-types.js";
 import type { TrackName } from "../id-types.js";
 import { twinGroups } from "../sequence-twins.js";
 
 const EPS = 0.001;
+
+/** One track's own clock: the pieces of its recording its scene plays, gain-0 ones left out. */
+export function trackClock(t: Pick<ResolvedTrack, "scene">): Seg[] {
+  return resolveAll(t.scene.timeline?.superTau?.taus ?? []).flatMap((slot) => (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0 ? [slot.seg] : []));
+}
 
 /** Per-track audible scene maps, keyed by track name (= `TrackEnergy.name`).
  *  A key present with an EMPTY array is a real clock (everything cut / silent) and
@@ -61,10 +66,6 @@ export function sceneClocks(project: ResolvedProject): Map<TrackName, Seg[]> {
       }
       return;
     }
-    const segs: Seg[] = [];
-    for (const slot of resolveAll(taus)) {
-      if (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0) segs.push(slot.seg);
-    }
     const prev = keyedBy.get(meta.name);
     const was = prev === undefined ? undefined : twinOf.get(prev);
     const now = twinOf.get(t.scene.id);
@@ -74,7 +75,7 @@ export function sceneClocks(project: ResolvedProject): Map<TrackName, Seg[]> {
       );
     }
     keyedBy.set(meta.name, t.scene.id);
-    clocks.set(meta.name, segs);
+    clocks.set(meta.name, trackClock(t));
   });
   return clocks;
 }

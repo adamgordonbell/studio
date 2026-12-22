@@ -419,7 +419,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }, TIMEOUT_MS);
   timer.unref();
 
-  main().catch((err: Error) => {
+  main().finally(() => clearTimeout(timer)).catch((err: Error) => {
     console.error(`Fatal: ${err.message}`);
     process.exit(1);
   });

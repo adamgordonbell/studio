@@ -1,6 +1,8 @@
 /**
  * cli-flags.test.ts — a flag a command does not know is refused, before anything is read or
- * written. Each command's file is run for real, with the network, the token and the store shut.
+ * written. Each command's file is run for real, with the network, the token and the store shut: once
+ * with a flag it does not know, and once, if it reads values, with every one of them malformed. What
+ * a rule accepts is checked on the readers themselves, below; add a case there, not another run.
  */
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -14,6 +16,31 @@ vi.mock("../lib/transport/transport.js", async (orig) => ({
   getDescriptJWT: () => { touched.push("asked for a token"); throw new Error("no token in this test"); },
   api: async (method: string, path: string) => { touched.push(`${method} ${path}`); throw new Error("no network in this test"); },
 }));
+/** In one run, every value a command refuses in one `orFlagExit`, not only the first: a refused value
+ *  reads as "not given" until the end of the block, which then refuses them all. */
+vi.mock("../cli/flags.js", async (orig) => {
+  const real = await orig<typeof import("../cli/flags.js")>();
+  let refused: string[] | null = null;
+  const collect = <A extends unknown[], T>(read: (...a: A) => T) => (...a: A): T | undefined => {
+    try {
+      return read(...a);
+    } catch (e) {
+      if (!refused || !(e instanceof real.FlagError)) throw e;
+      refused.push(e.message);
+      return undefined;
+    }
+  };
+  const orFlagExit = (read: () => unknown) => real.orFlagExit(() => {
+    const mine: string[] = (refused = []);
+    try {
+      return read();
+    } finally {
+      refused = null;
+      if (mine.length) throw new real.FlagError(mine.join("\n"));
+    }
+  });
+  return { ...real, orFlagExit, flagAs: collect(real.flagAs), numFlag: collect(real.numFlag), speakerPairs: collect(real.speakerPairs) };
+});
 vi.stubEnv("FST_CHAIN_DIR", ""); // no real episode's data.toml is read
 vi.stubGlobal("fetch", async (url: unknown) => { touched.push(`fetch ${String(url)}`); throw new Error("no network in this test"); });
 
@@ -37,6 +64,34 @@ const writers = files.filter((f) => !MODULES.has(f) && WRITES.test(source(f)));
 const VERBS: Record<string, string[]> = { "comp-roundtrip.ts": ["pull", "push", "apply", "seams", "times"], "fst-ops.ts": ["edge", "mute", "cut", "spread"], "problems.ts": ["list", "resolve", "fix"] };
 const RUNS = commands.flatMap((f): [string, string, string[]][] => (VERBS[f] ? VERBS[f].map((v) => [`${f} ${v}`, f, [v]]) : [[f, f, []]]));
 
+const PROJECT = "00000000-0000-4000-8000-000000000000";
+/** Every command that reads a number, a time or pairs from a flag, with each such flag typed wrong. */
+const BAD: [string, string[], Record<string, string>][] = [
+  ["add-narration.ts", ["p"], { limit: "two" }],
+  ["carry-transcript.ts", ["p", "--from", "x.json"], { "tolerance-ms": "abc" }],
+  ["chapters.ts", ["p"], { offset: "2s", duration: "long" }],
+  ["clean-projects.ts", [], { "": "many" }], // a plain word, under the rule of a --limit
+  ["create-project.ts", ["p", "a.wav"], { timeout: "soon" }],
+  ["dump.ts", ["p", "--publish"], { speakers: "host:" }],
+  ["edit-project.ts", ["silence", "p"], { speed: "fast", "max-spread": "0", range: "5", pool: "x" }],
+  ["export.ts", ["p"], { timeout: "soon" }],
+  ["export-wav.ts", ["p"], { range: "9-3" }],
+  ["fix-dup-tau-ids.ts", ["p"], { port: "http" }],
+  ["list-projects.ts", [], { limit: "ten" }],
+  ["patch-word.ts", ["p"], { at: "noon", donor: "2-1", mute: "1", gain: "-1", fade: "12ms" }],
+  ["pin.ts", ["d.md", "1", "--takes"], { speakers: "host:Adam,guest" }],
+  ["project-history.ts", ["p"], { replay: "last" }],
+  ["prune-audio.ts", [], { days: "abc", "max-gb": "abc" }],
+  ["prune-cache.ts", [], { days: "-1" }],
+  ["questions.ts", ["add", PROJECT, "set"], { first: "abc" }],
+  ["replace-media.ts", ["p", "t", "new.wav"], { "tolerance-ms": "abc" }],
+  ["replace-sequence-transcript.ts", ["p", "clean.md"], { "max-deletions": "abc", "min-anchor": "90" }],
+  ["revert.ts", ["p"], { run: "1.5" }],
+  ["seams.ts", ["p"], { min: "abc", max: "abc", from: "abc", to: "1:75", kind: "abc" }],
+  ["set-video.ts", ["p"], { fps: "30/0", width: "wide", height: "10.5" }],
+  ["swap.ts", ["p", "c", "1", "--draft", "d.md"], { "refine-loud-cuts": "abc", "refine-loud": "abc", "refine-gain": "abc", "refine-reach-scale": "abc", speakers: "host=Adam" }],
+];
+
 describe("a command's flags", () => {
   const argv = process.argv;
   let printed: string[];
@@ -58,66 +113,27 @@ describe("a command's flags", () => {
     vi.restoreAllMocks();
   });
 
-  it.each(RUNS)("%s refuses one it does not know, with nothing read or written", async (_, file, verb) => {
+  /** Run a command's file with these words, up to its first exit. */
+  async function run(file: string, args: string[]): Promise<void> {
     const path = fileURLToPath(new URL(file, CLI));
-    process.argv = ["node", path, ...verb, "someproject", "a", "b", "--no-such-flag"];
-    // a fresh copy of the command's own file; what it imports stays loaded
+    process.argv = ["node", path, ...args];
+    // a fresh copy of the command's own file, which runs it; what it imports stays loaded
     await import(/* @vite-ignore */ `${path}?run=${++runs}`).catch(() => {});
-    await vi.waitFor(() => expect(exits.length).toBeGreaterThan(0), { timeout: 20_000 });
-    expect(printed.join("\n")).toMatch(/unknown flag --no-such-flag/);
+    await vi.waitFor(() => expect(exits.length).toBeGreaterThan(0), { timeout: 20_000, interval: 5 });
     expect(exits[0]).toBe(2);
     expect(touched).toEqual([]);
+  }
+
+  it.each(RUNS)("%s refuses one it does not know, with nothing read or written", async (_, file, verb) => {
+    await run(file, [...verb, "someproject", "a", "b", "--no-such-flag"]);
+    expect(printed.join("\n")).toMatch(/unknown flag --no-such-flag/);
   }, 60_000);
 
-  // every flag whose value is a number or a time, typed wrong
-  const PROJECT = "00000000-0000-4000-8000-000000000000";
-  const BAD: [string, string[], string, string][] = [
-    ["add-narration.ts", ["p"], "limit", "two"],
-    ["carry-transcript.ts", ["p", "--from", "x.json"], "tolerance-ms", "abc"],
-    ["chapters.ts", ["p"], "offset", "2s"],
-    ["chapters.ts", ["p"], "duration", "long"],
-    ["clean-projects.ts", [], "", "many"],
-    ["edit-project.ts", ["silence", "p"], "speed", "fast"],
-    ["edit-project.ts", ["spread-crosstalk", "p"], "max-spread", "0"],
-    ["edit-project.ts", ["reset-sequence-words", "p"], "range", "5"],
-    ["export.ts", ["p"], "timeout", "soon"],
-    ["export-wav.ts", ["p"], "range", "9-3"],
-    ["fix-dup-tau-ids.ts", ["p"], "port", "http"],
-    ["list-projects.ts", [], "limit", "ten"],
-    ["patch-word.ts", ["p", "--donor", "1-2"], "at", "noon"],
-    ["patch-word.ts", ["p", "--at", "1"], "donor", "2-1"],
-    ["patch-word.ts", ["p", "--at", "1", "--donor", "1-2"], "mute", "1"],
-    ["patch-word.ts", ["p", "--at", "1", "--donor", "1-2"], "gain", "-1"],
-    ["patch-word.ts", ["p", "--at", "1", "--donor", "1-2"], "fade", "12ms"],
-    ["project-history.ts", ["p"], "replay", "last"],
-    ["prune-audio.ts", [], "days", "abc"],
-    ["prune-audio.ts", [], "max-gb", "abc"],
-    ["prune-cache.ts", [], "days", "-1"],
-    ["questions.ts", ["add", PROJECT, "set"], "first", "abc"],
-    ["replace-media.ts", ["p", "t", "new.wav"], "tolerance-ms", "abc"],
-    ["replace-sequence-transcript.ts", ["p", "clean.md"], "max-deletions", "abc"],
-    ["replace-sequence-transcript.ts", ["p", "clean.md"], "min-anchor", "90"],
-    ["revert.ts", ["p"], "run", "1.5"],
-    ["seams.ts", ["p"], "min", "abc"],
-    ["seams.ts", ["p"], "to", "1:75"],
-    ["set-video.ts", ["p"], "fps", "abc"],
-    ["set-video.ts", ["p"], "fps", "30/0"],
-    ["set-video.ts", ["p"], "width", "wide"],
-    ["set-video.ts", ["p"], "height", "10.5"],
-    ["swap.ts", ["p", "c", "1", "--draft", "d.md"], "refine-loud", "abc"],
-    ["swap.ts", ["p", "c", "1", "--draft", "d.md"], "speakers", "host=Adam"],
-    ["pin.ts", ["d.md", "1", "--takes"], "speakers", "host:Adam,guest"],
-    ["dump.ts", ["p", "--publish"], "speakers", "host:"],
-  ];
-  it.each(BAD)("%s %j --%s %s: exit 2, the flag and the value named, nothing read or written", async (file, args, flag, value) => {
-    const path = fileURLToPath(new URL(file, CLI));
-    process.argv = ["node", path, ...args, ...(flag ? [`--${flag}`] : []), value];
-    await import(/* @vite-ignore */ path).catch(() => {});
-    await vi.waitFor(() => expect(exits.length).toBeGreaterThan(0), { timeout: 20_000 });
-    expect(printed[0]).toMatch(new RegExp(`^--${flag || "limit"}: `));
-    expect(printed[0]).toContain(value);
-    expect(exits[0]).toBe(2);
-    expect(touched).toEqual([]);
+  it.each(BAD)("%s %j refuses the malformed values of %j, each named, with nothing read or written", async (file, args, flags) => {
+    await run(file, [...args, ...Object.entries(flags).flatMap(([f, v]) => (f === "" ? [v] : [`--${f}`, v]))]);
+    const lines = printed[0].split("\n");
+    expect(lines.map((l) => /^--([\w-]+): /.exec(l)?.[1]).sort()).toEqual(Object.keys(flags).map((f) => f || "limit").sort());
+    for (const [f, v] of Object.entries(flags)) expect(lines.find((l) => l.startsWith(`--${f || "limit"}: `))).toContain(v);
   }, 60_000);
 });
 
@@ -151,6 +167,10 @@ describe("a new command cannot forget", () => {
   it("and so does every other command, unless it is listed as taking none", () => {
     expect(commands.filter((f) => !DECLARES.test(source(f)))).toEqual([]);
     expect([...MODULES, ...NO_SPEC].filter((f) => !files.includes(f))).toEqual([]);
+  });
+  it("one that reads values from its flags has a row of malformed ones", () => {
+    const reads = files.filter((f) => !MODULES.has(f) && /\b(numFlag|flagAs|speakerPairs)\(/.test(source(f)));
+    expect(reads.filter((f) => !BAD.some(([file]) => file === f))).toEqual([]);
   });
 });
 

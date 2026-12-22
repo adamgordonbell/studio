@@ -4,12 +4,12 @@
  * The eval suites (match-quote*.test.ts) assert on live LLM output: they need
  * an API key, a warm response cache, and expectations that go stale whenever
  * the prompt changes. This suite is the complement — it exercises the tiers
- * that are *pure functions over alignment data* (Tier 0 next-line, Tier 2a
- * unique-substring, and the scopes/gates around them) against real captured
+ * that are *pure functions over alignment data* (every Step but the LLM's, and
+ * the scopes/gates around them) against real captured
  * alignments, with no network and nothing to re-baseline.
  *
  * The trick is that `locateOne` takes the cascade as a parameter, so a
- * no-LLM cascade is a test-local const: same Tier 0 and Tier 2a, with the
+ * no-LLM cascade is a test-local const: the same free Steps, with the
  * llmExtract step swapped for a tripwire that records the query and reports
  * no-match. Falling through to the LLM is therefore not an error to handle
  * but the metric under test — every fallthrough is a line the deterministic
@@ -37,13 +37,18 @@ import {
   buildAlignmentBySpeaker,
   speakerFiltered,
   TODAY_CASCADE,
+  extraTapeWords,
+  fuzzyAnywhere,
+  gluedWords,
   type Step,
   type Strategy,
   type MatchQuery,
   type MatchContext,
 } from "../../lib/build/match-cascade";
 import { splitHyphens, type MatchPath } from "../../lib/build/match-quote";
-import type { AlignmentWord, SpeakerId } from "../../lib/types";
+import { PLACE_MIN_WORDS } from "../../lib/build/near-verbatim";
+import { exactOccurrences } from "../../lib/build/closest-take";
+import type { AlignmentWord, SpeakerAlignment, SpeakerId } from "../../lib/types";
 
 // ─── Fixture loading ─────────────────────────────────────────────────────────
 
@@ -88,10 +93,10 @@ function llmTripwire(sink: MatchQuery[]): Strategy {
 }
 
 function noLlmCascade(sink: MatchQuery[]): readonly Step[] {
-  // Tier 0 and Tier 2a verbatim from production — this suite is worthless if
-  // it drifts from TODAY_CASCADE, so take the real Steps rather than rebuild.
-  const [anchorStep, tier0, tier2a] = TODAY_CASCADE;
-  return [anchorStep, tier0, tier2a, { strategy: llmTripwire(sink), scope: speakerFiltered, path: "llm" }];
+  // The free Steps verbatim from production — this suite is worthless if it
+  // drifts from TODAY_CASCADE, so take the real ones rather than rebuild.
+  const free = TODAY_CASCADE.filter((s) => s.path !== "llm");
+  return [...free, { strategy: llmTripwire(sink), scope: speakerFiltered, settlesTies: true, path: "llm" }];
 }
 
 // ─── Driver — mirrors build-composition's Stage 2b loop ──────────────────────
@@ -108,6 +113,9 @@ interface Placed {
   kind: "quote" | "narration";
   path: MatchPath | null; // null = fell through to the tripwire
   text: string;
+  /** What was searched for, and whose words it was searched in. */
+  query: string;
+  speakerId: SpeakerId;
 }
 
 interface RunResult {
@@ -123,7 +131,7 @@ function tally(entries: Placed[], kind: Placed["kind"]) {
   return {
     total: mine.length,
     byPath,
-    free: (byPath["next-line"] ?? 0) + (byPath["unique-substring"] ?? 0),
+    free: mine.filter((e) => e.path).length,
     fellThrough: mine.filter((e) => !e.path).map((e) => e.text),
   };
 }
@@ -180,12 +188,12 @@ async function runCascade(draftPath: string, alignmentFile: string): Promise<Run
 
     const located = await locateOne(query, ctx, cascade);
     if (located.kind === "matched") {
-      entries.push({ kind, path: located.path, text: seg.text });
+      entries.push({ kind, path: located.path, text: seg.text, query: query.text, speakerId: info.speakerId as SpeakerId });
       minTimes.set(speaker, located.match.endTime);
     } else {
       // Fell through every step. The tripwire is the last one, so anything
       // unmatched here is a line the free tiers declined.
-      entries.push({ kind, path: null, text: seg.text });
+      entries.push({ kind, path: null, text: seg.text, query: query.text, speakerId: info.speakerId as SpeakerId });
     }
   }
 
@@ -203,9 +211,9 @@ async function runCascade(draftPath: string, alignmentFile: string): Promise<Run
 const EP116 = ["descript/test/fixtures/116/draft4.md", "alignment-116.json"] as const;
 
 /**
- * Locked to the measured baseline (2026-07-22): of 127 quote segments, 104
- * place on the free tiers (78 next-line + 26 unique-substring) and 23 fall
- * through. Narration is the other population — all 45 lines fall through,
+ * Locked to the measured baseline: of 127 quote segments, 114 place on the
+ * free tiers and 13 fall through (104 and 23 with the exact ones alone).
+ * Narration is the other population — nearly all 45 lines fall through,
  * which is correct: ep116's narration was reworded before recording, so there
  * is no verbatim tape for the deterministic tiers to find. It gets no floor
  * here precisely because the LLM tier legitimately owns it.
@@ -213,12 +221,15 @@ const EP116 = ["descript/test/fixtures/116/draft4.md", "alignment-116.json"] as 
  * Floors and ceilings, not equalities. An improvement should re-tighten these
  * in the same commit that earns it, so the ratchet only moves one way.
  */
-const QUOTE_FREE_FLOOR = 104;
-const QUOTE_FALLTHROUGH_CEILING = 23;
+const QUOTE_FREE_FLOOR = 114;
+const QUOTE_FALLTHROUGH_CEILING = 13;
 
 describe("cascade (no LLM): ep116", () => {
+  let first: Promise<RunResult> | undefined;
+  const ep116 = () => (first ??= runCascade(...EP116));
+
   it("places recorded quotes on the free tiers", async () => {
-    const q = tally((await runCascade(...EP116)).entries, "quote");
+    const q = tally((await ep116()).entries, "quote");
 
     // The failure message lists what changed, so a regression names its own
     // cause instead of just moving a number.
@@ -231,7 +242,7 @@ describe("cascade (no LLM): ep116", () => {
   });
 
   it("uses both free tiers — neither has silently stopped firing", async () => {
-    const q = tally((await runCascade(...EP116)).entries, "quote");
+    const q = tally((await ep116()).entries, "quote");
     // A threshold change can zero out one tier while the total holds, because
     // the other absorbs the work. Guard each independently.
     expect(q.byPath["next-line"] ?? 0).toBeGreaterThan(0);
@@ -241,7 +252,29 @@ describe("cascade (no LLM): ep116", () => {
   it("maps every draft speaker to the alignment", async () => {
     // A speaker-name typo or a renamed voice silently drops lines before the
     // cascade ever sees them — which would otherwise look like an improvement.
-    expect((await runCascade(...EP116)).noMapping).toEqual([]);
+    expect((await ep116()).noMapping).toEqual([]);
+  });
+
+  it("each near-verbatim rule on its own finds a line where the exact steps found it, or not at all", async () => {
+    const words = toAlignmentWords(loadAlignment(EP116[1]).combined);
+    const { entries } = await ep116();
+    const rules = { extra: extraTapeWords(), whole: fuzzyAnywhere(), glued: gluedWords(PLACE_MIN_WORDS) };
+    const agreed = { extra: 0, whole: 0, glued: 0 };
+    const elsewhere: string[] = [];
+    for (const e of entries) {
+      if (e.path !== "next-line" && e.path !== "unique-substring") continue;
+      const own = words.filter((w) => w.speaker?.speakerId === e.speakerId);
+      const said = exactOccurrences(e.query, own, -Infinity, Infinity);
+      if (said.length !== 1) continue; // said twice, or placed by the fuzzy score: nothing to hold the rule to
+      for (const [name, rule] of Object.entries(rules)) {
+        const out = await rule.match({ text: e.query }, own, { alignment: own as SpeakerAlignment });
+        if (out.kind === "no-match") continue;
+        if (out.results[0].startTime === said[0].startTime && out.results[0].endTime === said[0].endTime) agreed[name as keyof typeof rules]++;
+        else elsewhere.push(`${name}: ${e.text}`);
+      }
+    }
+    expect(elsewhere).toEqual([]);
+    expect(Math.min(...Object.values(agreed))).toBeGreaterThan(80);
   });
 
   it("is deterministic across runs", async () => {

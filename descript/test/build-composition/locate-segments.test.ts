@@ -158,6 +158,74 @@ describe("locateSegments: words are exact, punctuation is flexible", () => {
   });
 });
 
+describe("locateSegments: tape that is not word for word the draft, with no LLM", () => {
+  const placed = async (draft: string, ...runs: AlignmentWord[][]) => {
+    const { lines, report } = await locate(draft, recording(...runs));
+    return report.map((r, i) => [r.path ?? "unplaced", lines[i]?.[0] ?? null]);
+  };
+  const LAYER = "> Sam: so it's this double layer thing";
+
+  it("places a line the tape says with a word the draft left out", async () => {
+    expect(await placed(LAYER, say("sam", 10, "so it's like this double layer thing"))).toEqual([["extra-words", [10, 12.8]]]);
+  });
+
+  it("starts at the last start of a stutter", async () => {
+    expect(await placed(LAYER, say("sam", 10, "so so it's like this double layer thing"))).toEqual([["extra-words", [10.4, 13.2]]]);
+  });
+
+  it("allows one extra word in five, and none in a line under four words", async () => {
+    expect(await placed(LAYER, say("sam", 10, "so it's like you know this double layer thing"))).toEqual([["unplaced", null]]);
+    expect(await placed("> Sam: double layer thing", say("sam", 10, "double um layer thing"))).toEqual([["unplaced", null]]);
+  });
+
+  it("takes the one place in the next-line window, though the words are said again later", async () => {
+    const before = "we started with one small server";
+    const twice = [say("sam", 14, "so it's like this double layer thing"), say("sam", 300, "so it's um this double layer thing")];
+    expect(await placed(`> Sam: ${before}\n\n${LAYER}`, say("sam", 10, before), ...twice)).toEqual([
+      ["unique-substring", [10, 12.4]],
+      ["extra-words", [14, 16.8]],
+    ]);
+  });
+
+  it("does not choose between two places: the line is unplaced and the list says where they are", async () => {
+    const { lines, report } = await locate(
+      LAYER,
+      recording(say("sam", 10, "so it's like this double layer thing"), say("sam", 300, "so it's um this double layer thing")),
+    );
+    expect(lines).toEqual([null]);
+    expect(unplacedLines(report)[1]).toBe(
+      `  Sam: "so it's this double layer thing" — fits more than one place (0:10.00, 5:00.00): pin one with {@t}, or quote more of it`,
+    );
+  });
+
+  it("leaves two places to the LLM tier, which reads for meaning", async () => {
+    llm.set("so it's this double layer thing", ["so it's um this double layer thing"]);
+    expect(await placed(LAYER, say("sam", 10, "so it's like this double layer thing"), say("sam", 300, "so it's um this double layer thing"))).toEqual([
+      ["llm", [300, 302.8]],
+    ]);
+  });
+
+  it("places a misheard word in a long line outside the next-line window, when there is one such place", async () => {
+    const draft = "> Sam: we started\n\n> Sam: Computers and the internet played a big part in why John changed direction";
+    const heard = "computers and the internet played a big part in why John changed directions";
+    const start = say("sam", 10, "we started");
+    expect((await placed(draft, start, say("sam", 300, heard)))[1]).toEqual(["whole-recording", [300, 305.2]]);
+    expect((await placed(draft, start, say("sam", 300, heard), say("sam", 500, heard)))[1]).toEqual(["unplaced", null]);
+  });
+
+  it("places words the transcriber joined or split", async () => {
+    expect(await placed("> Sam: let's play tic-tac-toe", say("sam", 10, "okay let's play tictactoe now"))).toEqual([["glued-words", [10.4, 11.6]]]);
+    expect(await placed("> Sam: they did standup and chat", say("sam", 10, "they did stand up and chat"))).toEqual([["glued-words", [10, 12.4]]]);
+  });
+
+  it("places a short joined line only near the line before it", async () => {
+    const draft = "> Sam: we started\n\n> Sam: Like AI?";
+    const start = say("sam", 100, "we started");
+    expect((await placed(draft, start, say("sam", 110, "like a I")))[1]).toEqual(["glued-words", [110, 111.2]]);
+    expect((await placed(draft, start, say("sam", 10, "like a I")))[1]).toEqual(["unplaced", null]);
+  });
+});
+
 describe("locateSegments: after a match of several passages", () => {
   // the LLM tier places the first line on two stretches, 10–12 and 30–32
   const FIRST = "Our first server fell over, so we rewrote it";

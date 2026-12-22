@@ -42,7 +42,7 @@ import type { AlignmentWord, MatchResult } from "../types.js";
 import { asAudioTime, asConfidence } from "../types.js";
 import type { ScriptSegment } from "../script.js";
 import { matchText } from "./draft-model.js";
-import { hasInternalGap, normalizeWord, type GapOccupancy } from "./match-quote.js";
+import { hasInternalGap, keysOf, normalizeWord, type GapOccupancy } from "./match-quote.js";
 import { formatTimeHundredths } from "../utils.js";
 
 /** How far (s) from the line's own per-piece matches a candidate may be — Tier 0's reach. */
@@ -77,16 +77,6 @@ export type ClosestWarning = {
 
 export type ClosestResult = { moves: ClosestMove[]; warnings: ClosestWarning[] };
 
-const normCache = new WeakMap<readonly AlignmentWord[], string[]>();
-function normWords(corpus: readonly AlignmentWord[]): string[] {
-  let n = normCache.get(corpus);
-  if (!n) {
-    n = corpus.map((w) => normalizeWord(w.word));
-    normCache.set(corpus, n);
-  }
-  return n;
-}
-
 /**
  * Every occurrence of `passage`'s words, whole words and in one run (the cascade's contiguity
  * rule, `hasInternalGap`), starting at or after `lo` and ending by `hi`.
@@ -101,7 +91,7 @@ export function exactOccurrences(
   const p = passage.split(/\s+/).map(normalizeWord).filter(Boolean);
   const n = p.length;
   if (n === 0 || corpus.length === 0) return [];
-  const norm = normWords(corpus);
+  const norm = keysOf(corpus);
   let a = 0, b = corpus.length;
   while (a < b) {
     const mid = (a + b) >> 1;

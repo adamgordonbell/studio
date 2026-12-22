@@ -1,10 +1,8 @@
 /**
  * match-cascade.ts — Strategy × Scope × Step[] primitives for the matcher.
  *
- * Today's cascade is 3 Steps (next-line → unique-substring → llm) after the
- * 2026-05 deletion of wide-context and short-phrase. The module factors the
- * matcher along three orthogonal axes so adding/removing/reordering a Step
- * is a one-line `TODAY_CASCADE` edit:
+ * The module factors the matcher along three orthogonal axes so
+ * adding/removing/reordering a Step is a one-line `TODAY_CASCADE` edit:
  *
  *   1. Strategy — how text decides if it matches: (query, slice, ctx) → StrategyResult
  *   2. Scope    — what slice of alignment the strategy sees: (ctx, query) → AlignmentWord[] | null
@@ -23,6 +21,7 @@ import type {
   AlignmentWord,
   AudioTime,
   MatchResult,
+  Passage,
   SpeakerAlignment,
   SpeakerId,
 } from "../types.js";
@@ -39,6 +38,7 @@ import {
   type GapOccupancy,
   type MatchPath,
 } from "./match-quote.js";
+import { compactRuns, extraWordPlaces, fuzzyPlaces, PLACE_MIN_WORDS } from "./near-verbatim.js";
 
 /**
  * Everything *about the segment being matched* — text + neighborhood + hints.
@@ -94,9 +94,11 @@ export interface MatchContext {
  * - `embedding-none` / `llm-none`: judged-not-in-audio (orchestrator emits
  *   `[SCRIPT]` and creates a script clip).
  * - `miss`: passages located but couldn't be placed in alignment (orchestrator
- *   emits `[MISS]`, no segmentMatch entry created).
+ *   emits `[MISS]`).
+ * - `ambiguous`: the line fits more than one place (`at`). No later step may choose one, except a
+ *   Step that reads for meaning (`settlesTies`).
  */
-export type NonMatchReason = "embedding-none" | "llm-none" | "miss";
+export type NonMatchReason = "embedding-none" | "llm-none" | "miss" | "ambiguous";
 
 /**
  * What a Strategy returns. Discriminated so non-match telemetry travels
@@ -111,7 +113,7 @@ export type NonMatchReason = "embedding-none" | "llm-none" | "miss";
  */
 export type StrategyResult =
   | { kind: "matched"; results: readonly MatchResult[] }
-  | { kind: "no-match"; reason?: NonMatchReason };
+  | { kind: "no-match"; reason?: NonMatchReason; at?: readonly Passage[] };
 
 /**
  * A match Strategy is a (query, slice, ctx) → StrategyResult function plus
@@ -146,6 +148,8 @@ export interface Step {
   readonly scope: Scope;
   /** Optional confidence/quality predicate. If false, fall through to next Step. */
   readonly acceptIf?: (r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord[]) => boolean;
+  /** Still runs after an earlier step found the line in more than one place. */
+  readonly settlesTies?: boolean;
   /** MatchPath tag attached to the chosen MatchResult on success. */
   readonly path: MatchPath;
 }
@@ -153,7 +157,7 @@ export interface Step {
 /** Outcome of `locateOne`. */
 export type LocateOneResult =
   | { kind: "matched"; match: MatchResult; path: MatchPath }
-  | { kind: "no-match"; reason?: NonMatchReason };
+  | { kind: "no-match"; reason?: NonMatchReason; at?: readonly Passage[] };
 
 /**
  * Walk the cascade in order. For each step:
@@ -163,22 +167,24 @@ export type LocateOneResult =
  *
  * On a match, returns `{ kind: "matched", match, path }`. Otherwise returns
  * `{ kind: "no-match", reason? }`, where `reason` is the most recent
- * strategy-reported NonMatchReason (last-write-wins across the cascade).
+ * strategy-reported NonMatchReason (last-write-wins across the cascade, but for
+ * `ambiguous`, which stands: the words are there, twice).
  */
 export async function locateOne(
   query: MatchQuery,
   ctx: MatchContext,
   cascade: readonly Step[],
 ): Promise<LocateOneResult> {
-  let lastReason: NonMatchReason | undefined;
+  let last: { reason?: NonMatchReason; at?: readonly Passage[] } = {};
 
   for (const step of cascade) {
+    if (last.reason === "ambiguous" && !step.settlesTies) continue;
     const slice = step.scope.slice(ctx, query);
     if (!slice || slice.length === 0) continue;
 
     const out = await step.strategy.match(query, slice, ctx);
     if (out.kind === "no-match") {
-      if (out.reason) lastReason = out.reason;
+      if (out.reason && last.reason !== "ambiguous") last = { reason: out.reason, at: out.at };
       continue;
     }
     if (out.results.length === 0) continue; // defensive — kind="matched" should imply non-empty
@@ -188,7 +194,7 @@ export async function locateOne(
 
     return { kind: "matched", match: top, path: step.path };
   }
-  return { kind: "no-match", reason: lastReason };
+  return { kind: "no-match", ...last };
 }
 
 // ─── Counterfactual / debug variant ─────────────────────────────────────────
@@ -234,12 +240,13 @@ export async function locateOneWithTrace(
 ): Promise<LocateOneTrace> {
   const steps: StepTrace[] = [];
   let winnerIdx: number | null = null;
-  let lastReason: NonMatchReason | undefined;
+  let last: { reason?: NonMatchReason; at?: readonly Passage[] } = {};
 
   for (let i = 0; i < cascade.length; i++) {
     const step = cascade[i];
     const slice = step.scope.slice(ctx, query);
     const scopeAvailable = !!slice && slice.length > 0;
+    const tied = last.reason === "ambiguous" && !step.settlesTies;
 
     let stepResult: StrategyResult;
     let wouldAccept = false;
@@ -250,8 +257,8 @@ export async function locateOneWithTrace(
       stepResult = await step.strategy.match(query, slice, ctx);
       if (stepResult.kind === "matched" && stepResult.results.length > 0) {
         wouldAccept = !step.acceptIf || step.acceptIf(stepResult.results[0], query, slice);
-      } else if (stepResult.kind === "no-match" && stepResult.reason) {
-        lastReason = stepResult.reason;
+      } else if (stepResult.kind === "no-match" && stepResult.reason && last.reason !== "ambiguous") {
+        last = { reason: stepResult.reason, at: stepResult.at };
       }
     }
 
@@ -265,7 +272,7 @@ export async function locateOneWithTrace(
       wouldAccept,
     });
 
-    if (winnerIdx === null && wouldAccept) winnerIdx = i;
+    if (winnerIdx === null && wouldAccept && !tied) winnerIdx = i;
   }
 
   let result: LocateOneResult;
@@ -275,7 +282,7 @@ export async function locateOneWithTrace(
     const top = (winner.result as { kind: "matched"; results: readonly MatchResult[] }).results[0];
     result = { kind: "matched", match: top, path: winner.path };
   } else {
-    result = { kind: "no-match", reason: lastReason };
+    result = { kind: "no-match", ...last };
   }
 
   return { steps, winnerIdx, result };
@@ -436,6 +443,44 @@ export function uniqueSubstring(): Strategy {
   };
 }
 
+/** What a search that must not choose returns: its one place, or that there are several. */
+function onlyPlace(places: readonly MatchResult[]): StrategyResult {
+  if (places.length === 0) return { kind: "no-match" };
+  if (places.length > 1) return { kind: "no-match", reason: "ambiguous", at: places };
+  return { kind: "matched", results: places };
+}
+
+/** Every draft word on tape in order, with a few extra tape words among them, in one place. */
+export function extraTapeWords(): Strategy {
+  return {
+    name: "extra-tape-words",
+    async match(query, slice, ctx) {
+      return onlyPlace(extraWordPlaces(query.text, slice, ctx.gapOccupied));
+    },
+  };
+}
+
+/** Tier 0's fuzzy search and gate with no window, and no second place that passes the gate. */
+export function fuzzyAnywhere(): Strategy {
+  return {
+    name: "fuzzy-anywhere",
+    async match(query, slice, ctx) {
+      return onlyPlace(fuzzyPlaces(query.text, slice, (r) => nextLineGate(r, query, slice), ctx.gapOccupied));
+    },
+  };
+}
+
+/** The line's letters in one run of tape words, the word breaks aside, in one place. */
+export function gluedWords(minWords = 1): Strategy {
+  return {
+    name: "glued-words",
+    async match(query, slice, ctx) {
+      if (query.text.split(/\s+/).filter(Boolean).length < minWords) return { kind: "no-match" };
+      return onlyPlace(compactRuns(query.text, slice, ctx.gapOccupied));
+    },
+  };
+}
+
 /**
  * Tier 2c+d (bundled) — embedding pre-filter + LLM extraction.
  *
@@ -511,14 +556,11 @@ export function llmExtract(): Strategy {
 // ─── Today's cascade ─────────────────────────────────────────────────────────
 
 /**
- * The current cascade as data. Three Steps after the 2026-05 deletion of
- * wide-context (Tier 1) and short-phrase (Tier 2b):
- *   Tier 0 (next-line) → Tier 2a (unique-substring) → Tier 2c+d (LLM).
+ * The current cascade as data (`TODAY_CASCADE`), cheapest and surest first:
+ *   time-anchor → next-line → unique-substring → extra-words → whole-recording → glued-words → llm.
  *
- * Both deleted Steps were proven 0-unique on every corpus by --cascade-debug
- * (two interviews and a solo video) — every win was subsumed by another
- * Step at the same timestamp, with one beneficial exception (wide-context
- * picked an outlier on "9:20." that consensus tiers correctly resolved).
+ * `--cascade-debug` says what each Step is worth. Two were deleted on its evidence (wide-context
+ * and short-phrase, 2026-05): on every corpus another Step made each of their matches.
  */
 /**
  * Tier 0 coverage gate — a fuzzy-forward win must actually SPAN the draft
@@ -541,13 +583,17 @@ function coversQuery(r: MatchResult, query: MatchQuery, slice: readonly Alignmen
   return spanWords >= NEXT_LINE_MIN_COVERAGE * queryWords;
 }
 
+/** What a fuzzy match has to pass wherever one is accepted: the score, and spanning the line. */
+function nextLineGate(r: MatchResult, query: MatchQuery, slice: readonly AlignmentWord[]): boolean {
+  return r.confidence >= NEXT_LINE_FUZZY_THRESHOLD && coversQuery(r, query, slice);
+}
+
 export const TODAY_CASCADE: readonly Step[] = [
   // Step 0 — draft {@t} anchor: nearest occurrence in the anchor's window (skipped without one)
   {
     strategy: nearestToAnchor(),
     scope: anchoredWindow,
-    acceptIf: (r, query, slice) =>
-      r.confidence >= NEXT_LINE_FUZZY_THRESHOLD && coversQuery(r, query, slice),
+    acceptIf: nextLineGate,
     path: "time-anchor",
   },
 
@@ -555,14 +601,24 @@ export const TODAY_CASCADE: readonly Step[] = [
   {
     strategy: fuzzySubstring(),
     scope: forwardFromPriorEnd,
-    acceptIf: (r, query, slice) =>
-      r.confidence >= NEXT_LINE_FUZZY_THRESHOLD && coversQuery(r, query, slice),
+    acceptIf: nextLineGate,
     path: "next-line",
   },
 
   // Tier 2a — globally-unique verbatim substring
   { strategy: uniqueSubstring(), scope: speakerFiltered, path: "unique-substring" },
 
+  // The tape has a few words the draft left out: one such place in the window, else in the recording
+  { strategy: extraTapeWords(), scope: forwardFromPriorEnd, path: "extra-words" },
+  { strategy: extraTapeWords(), scope: speakerFiltered, path: "extra-words" },
+
+  // Tier 0's fuzzy match, anywhere in the recording
+  { strategy: fuzzyAnywhere(), scope: speakerFiltered, path: "whole-recording" },
+
+  // The transcriber joined or split words the draft writes the other way
+  { strategy: gluedWords(), scope: forwardFromPriorEnd, path: "glued-words" },
+  { strategy: gluedWords(PLACE_MIN_WORDS), scope: speakerFiltered, path: "glued-words" },
+
   // Tier 2c+d — embedding pre-filter + LLM, bundled (see llmExtract docs)
-  { strategy: llmExtract(), scope: speakerFiltered, path: "llm" },
+  { strategy: llmExtract(), scope: speakerFiltered, settlesTies: true, path: "llm" },
 ];

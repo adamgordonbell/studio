@@ -19,9 +19,10 @@ locateOne(query, ctx, TODAY_CASCADE):
      out   = step.strategy.match(query, slice, ctx)
      if out.kind === "matched" and (no acceptIf | acceptIf(top)):
         return { kind: "matched", match: top, path: step.path }
-   return { kind: "no-match", reason: <last reported> }
+     if out.reason === "ambiguous": skip every later Step but one with settlesTies (the LLM)
+   return { kind: "no-match", reason: <last reported; "ambiguous" stands> }
 
-Today's cascade (4 Steps; Step 0 only fires on anchored lines):
+Today's cascade (Step 0 only fires on anchored lines):
    ┌───────────────────────────────────────────────────────────────────────┐
    │ Step 0 — nearest-to-anchor  on anchored-window (anchor ±120s)         │
    │   fuzzy, occurrence nearest the anchor; acceptIf confidence ≥ 0.95    │
@@ -31,6 +32,9 @@ Today's cascade (4 Steps; Step 0 only fires on anchored lines):
    ├───────────────────────────────────────────────────────────────────────┤
    │ Tier 2a — unique-substring  on speaker-filtered                       │
    │   verbatim, must be globally unique                                   │
+   ├───────────────────────────────────────────────────────────────────────┤
+   │ extra-words, whole-recording, glued-words                             │
+   │   near-verbatim, in one place only: two is "ambiguous", not placed    │
    ├───────────────────────────────────────────────────────────────────────┤
    │ Tier 2c+d — llm-extract     on speaker-filtered                       │
    │   embedding pre-filter + Claude Sonnet (bundled, see refactor doc)    │
@@ -58,7 +62,7 @@ final segmentMatches map → composition assembly
 | `Strategy` | `(query, slice, ctx) => Promise<StrategyResult>` | Pure: no I/O dependent on outer state, no mutation of inputs. |
 | `StrategyResult` | `{ kind: "matched", results } \| { kind: "no-match", reason? }` | Discriminated. `reason` is non-match telemetry, not part of `MatchPath`. |
 | `Scope` | `(ctx, query) => AlignmentWord[] \| null` | `null` means scope unavailable for this query. |
-| `Step` | `{ strategy, scope, acceptIf?, path }` | One cascade entry. `path` is the static `MatchPath` tag. |
+| `Step` | `{ strategy, scope, acceptIf?, settlesTies?, path }` | One cascade entry. `path` is the static `MatchPath` tag. |
 
 `locateOne` returns `{ kind: "matched", match, path }` on success or `{ kind: "no-match", reason? }` if every Step fell through.
 
@@ -69,6 +73,7 @@ Every line without audio, whatever the reason, is in the composition as a **text
 | `unplaced.kind` | From | Log line |
 |---|---|---|
 | `not-found` | no step found the words | `[MISS]` |
+| `ambiguous` | the words fit more than one place (`at`: where) | `[MISS]` |
 | `no-mapping` | the speaker has no recording | `[MISS]` |
 | `unlocatable` | the LLM's passages are not in the alignment (`reason: "miss"`) | `[MISS]` |
 | `low-confidence` | a match below `LOW_THRESHOLD` | `[MISS]` |
@@ -125,6 +130,18 @@ Both use the `speakerFiltered` Scope: all of the route's own words (`ctx.alignme
 
 **Strategy**: `uniqueSubstring()`. Wraps `findUniqueSubstringMatch`. If the draft's words appear in one run *exactly once* in the speaker's transcript (whole words, punctuation ignored), locate that run with `findExactSubstring`; a run stitched across a real-time gap is no match. Catches pull-quotes copied verbatim.
 
+#### Near-verbatim — extra-words, whole-recording, glued-words
+
+A line the exact steps miss is mostly one the tape says almost word for word. Three rules, each for one way a transcript differs from a draft that quotes it (`lib/build/near-verbatim.ts`):
+
+| Path | Places a line when | Searched |
+|---|---|---|
+| `extra-words` | every draft word is on tape in order, with at most 20% extra tape words among them (one is always allowed): "so it's [like] this double layer thing". Lines of 4 words or more | the next-line window, then the recording |
+| `whole-recording` | Tier 0's fuzzy score and coverage gate pass: a misheard word in a long line | the recording |
+| `glued-words` | the letters are the same and only the word breaks differ: `tictactoe`, `stand up` | the next-line window, then (4 words or more) the recording |
+
+None of them chooses. A line that fits two places in the scope is `ambiguous`: no later free step may place it, and the unplaced list says where it was found, so the writer can pin one with `{@t}` or quote more. Over 2,788 lines of eight real drafts that the exact steps place and the tape says once, each rule on its own found the same place or none (`cascade-no-llm.test.ts` holds them to it on one of the recordings).
+
 #### Tier 2c+d — embedding pre-filter + LLM (bundled)
 
 **Strategy**: `llmExtract()`. Wraps `matchQuoteV2`. Embedding chunks the transcript (30/80/300-word windows sized to draft length), scores against the draft embedding, narrows to top chunks. If top score is below the per-store threshold → `{ kind: "no-match", reason: "embedding-none" }`. Otherwise sends the narrowed transcript to Claude Sonnet, parses passages from the response.
@@ -142,6 +159,7 @@ The cascade tags each match with a `MatchPath`:
 | `time-anchor` | Step 0 hit (draft `{@t}`) |
 | `next-line` | Tier 0 fuzzy-substring hit |
 | `unique-substring` | Tier 2a hit |
+| `extra-words`, `whole-recording`, `glued-words` | near-verbatim hits, one place only |
 | `llm` | Tier 2c+d hit (cache-transparent — same tag for hit and miss) |
 | `skip-narration` | `--skip-narration` mode → script clip, no matching attempted |
 | `no-mapping` | speaker has no route → text-only clip |
@@ -244,7 +262,8 @@ LLM cache: 253/253 hits
 |---|---|
 | Cascade primitives (Strategy/Scope/Step/MatchQuery/MatchContext) | `lib/build/match-cascade.ts` |
 | `locateOne` orchestrator | `lib/build/match-cascade.ts` |
-| Strategies (`fuzzySubstring`, `uniqueSubstring`, `llmExtract`) | `lib/build/match-cascade.ts` |
+| The near-verbatim searches | `lib/build/near-verbatim.ts` |
+| Strategies (`fuzzySubstring`, `uniqueSubstring`, `extraTapeWords`, `fuzzyAnywhere`, `gluedWords`, `llmExtract`) | `lib/build/match-cascade.ts` |
 | Scopes (`forwardFromPriorEnd`, `speakerFiltered`) | `lib/build/match-cascade.ts` |
 | `TODAY_CASCADE: Step[]` | `lib/build/match-cascade.ts` |
 | `routeAlignment` (Stage 1b) | `lib/build/build-composition.ts` |
@@ -269,6 +288,7 @@ LLM cache: 253/253 hits
 - **`NEXT_LINE_WINDOW_SECONDS` (60s)** — how far past `priorEnd` the Tier 0 scope looks. 60s on one long interview's draft captured 95% of theoretical max localized matches; further widening has diminishing returns.
 - **`NEXT_LINE_FUZZY_THRESHOLD` (0.95)** — Tier 0's `acceptIf` cutoff. `1.0` = verbatim only. Window-from-priorEnd makes the old "backward-wrap" wrong-occurrence mode impossible, so 0.95 is safe; lower thresholds risk fuzzy locking onto unrelated repeated phrasings inside the window.
 - **`MIN_ELLIPSIS_PIECE_WORDS` (3)** — at parse time, any piece in an ellipsis-split group with fewer words gets surfaced via `[ELLIPSIS-WARN]`. Short pieces (e.g. `"Yeah"` in `"Yeah ... so the burger thing"`) anchor independently in the priorEnd window and may pick the wrong occurrence. After matching, each line of two or more matched pieces re-chooses its takes together (`[CLOSEST]`, `lib/build/closest-take.ts`): candidates are every verbatim occurrence of each piece's words by its speaker inside the line's window (after the previous line's match, before the next one's, within 60 s of the line's own matches); a Viterbi pass picks one per piece in draft order minimising Σ√gap between consecutive pieces, plus 2 for a gap another speaker talks in — concave, so a piece goes to the take said in one run with its neighbour rather than splitting a jump; ties → earliest. The cascade still decides how a piece matches at all: a `{@t}`-pinned, fuzzy (< 1.0) or LLM-matched piece is a fixed point. A line needs an anchor (fixed, unique in the window, or ≥ 4 words); one without ("But ... the"), or with a piece of > 40 occurrences, keeps its per-piece matches and is reported.
+- **`EXTRA_WORDS_SHARE` (0.2) / `PLACE_MIN_WORDS` (4)** — extra tape words `extra-words` allows, as a share of the line, and the shortest line a near-verbatim rule places away from the line before it.
 - **`HIGH_THRESHOLD` (0.55) / `LOW_THRESHOLD` (0.4)** — match confidence cutoffs in `locateSegments` (after `locateOne` returns). Below LOW = miss; between LOW and HIGH = matched-but-flagged.
 
 ## Validation

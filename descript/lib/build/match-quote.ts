@@ -760,6 +760,9 @@ export const MATCH_PATHS = [
   "time-anchor",
   "next-line",
   "unique-substring",
+  "extra-words",
+  "whole-recording",
+  "glued-words",
   "llm",
   "anchor-rescue",
   "gap-bridge",
@@ -773,6 +776,9 @@ export const MATCH_PATH_INFO: Record<MatchPath, { label: string; description: st
   "time-anchor":      { label: "Time anchor",      description: "Step 0 — draft {@t} anchor, nearest occurrence in its window, free" },
   "next-line":        { label: "Next-line",        description: "Tier 0 — localized verbatim, free" },
   "unique-substring": { label: "Unique substring", description: "Tier 2a — verbatim pull-quote, free" },
+  "extra-words":      { label: "Extra words",      description: "every draft word in order, a few extra on tape, one place, free" },
+  "whole-recording":  { label: "Whole recording",  description: "Tier 0's fuzzy match outside its window, one place, free" },
+  "glued-words":      { label: "Glued words",      description: "same letters, other word breaks, one place, free" },
   "llm":              { label: "LLM",              description: "Tier 2c+d — embedding pre-filter + LLM extract" },
   "anchor-rescue":    { label: "Anchor rescue",    description: "post-pass — fragment placed between matched neighbors" },
   "gap-bridge":       { label: "Gap bridge",       description: "post-pass — dominated cross-talk fragment placed as the gap between its neighbours" },
@@ -979,6 +985,14 @@ export function normalizeWord(w: string): string {
 
 export { splitHyphens };
 
+const keyCache = new WeakMap<readonly AlignmentWord[], readonly string[]>();
+/** Each word's key, in order; kept per word list, which every step searches again for every line. */
+export function keysOf(words: readonly AlignmentWord[]): readonly string[] {
+  let keys = keyCache.get(words);
+  if (!keys) keyCache.set(words, (keys = words.map((w) => normalizeWord(w.word))));
+  return keys;
+}
+
 /**
  * Score how well two words match (0-1).
  * Exact = 1, prefix/suffix = 0.8, edit-distance based otherwise.
@@ -1025,7 +1039,7 @@ export function findExactSubstring(
 
   // Textually contiguous ≠ temporally contiguous (speaker-filtered corpus):
   // skip occurrences that stitch words across a real-time gap.
-  const occurrences = wordRuns(pWords, alignment.map((w) => normalizeWord(w.word)))
+  const occurrences = wordRuns(pWords, keysOf(alignment))
     .filter(([first, last]) => !hasInternalGap(alignment, first, last, gapOccupied))
     .map(([startWordIdx, endWordIdx]) => ({
       startWordIdx,
@@ -1071,7 +1085,7 @@ export function smithWatermanFuzzy(
   const pWords = passageWords(passage);
   if (pWords.length === 0) return null;
 
-  const normWords = alignment.map((w) => normalizeWord(w.word));
+  const normWords = keysOf(alignment);
   const n = normWords.length;
   const m = pWords.length;
 
@@ -1081,6 +1095,16 @@ export function smithWatermanFuzzy(
     if (a.length >= 2 && b.length >= 2 && (a.startsWith(b) || b.startsWith(a))) return 0.7;
     return 0;
   };
+
+  // A recording says the same few thousand words over and over: compare each with the passage once.
+  const ids = new Map<string, number>();
+  const wordId = normWords.map((w) => {
+    let id = ids.get(w);
+    if (id === undefined) ids.set(w, (id = ids.size));
+    return id;
+  });
+  const sims = new Float64Array(ids.size * m);
+  for (const [w, id] of ids) pWords.forEach((p, j) => (sims[id * m + j] = wsim(w, p)));
 
   const MATCH_SCORE = 2;
   const MISMATCH_PENALTY = -2;
@@ -1093,10 +1117,10 @@ export function smithWatermanFuzzy(
 
   for (let i = 1; i <= n; i++) {
     curr.fill(0);
-    const aw = normWords[i - 1];
+    const row = wordId[i - 1] * m;
 
     for (let j = 1; j <= m; j++) {
-      const sim = wsim(aw, pWords[j - 1]);
+      const sim = sims[row + j - 1];
       const matchScore = prev[j - 1] + (sim > 0 ? MATCH_SCORE * sim : MISMATCH_PENALTY);
       const gapAlign = curr[j - 1] + GAP_PENALTY;
       const gapPassage = prev[j] + GAP_PENALTY;
@@ -1220,7 +1244,7 @@ export function preferImmediateRetake(
   opts?: { hop?: boolean },
 ): MatchResult {
   if (passagesOf(match).length > 1) return match;
-  const norm = alignment.map((w) => normalizeWord(w.word));
+  const norm = keysOf(alignment);
   const idx = alignment.findIndex((w) => w.startTime >= match.startTime - 0.02);
   if (idx < 0) return match;
   let end = idx;

@@ -41,6 +41,7 @@ import {
   buildAlignmentBySpeaker,
   type MatchQuery,
   type MatchContext,
+  type LocateOneResult,
   type LocateOneTrace,
   type Step,
 } from "./match-cascade.js";
@@ -1269,6 +1270,14 @@ function buildRawSeqTimeWordsBySpeaker(tracks: ResolvedTrack[]): Map<SpeakerId, 
   return map;
 }
 
+/** Why every step fell through. "miss" is the LLM tier's: it named words the alignment doesn't have. */
+function unplacedFrom({ reason, at }: Extract<LocateOneResult, { kind: "no-match" }>): Unplaced {
+  if (reason === undefined) return { kind: "not-found" };
+  if (reason === "miss") return { kind: "unlocatable" };
+  if (reason === "ambiguous") return { kind: "ambiguous", at: (at ?? []).map((p) => p.startTime) };
+  return { kind: reason };
+}
+
 export async function locateSegments(
   segments: ScriptSegment[],
   sequences: ResolvedSequence[],
@@ -1601,8 +1610,7 @@ export async function locateSegments(
       continue;
     }
 
-    // Every step fell through. "miss" is the LLM tier's: it named words the alignment doesn't have.
-    leaveUnplaced(seg, info, { kind: located.reason === "miss" ? "unlocatable" : located.reason ?? "not-found" });
+    leaveUnplaced(seg, info, unplacedFrom(located));
   }
 
   // ── Stage 2b½: Anchor-bounded rescue ──

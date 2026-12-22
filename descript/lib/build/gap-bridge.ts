@@ -18,6 +18,7 @@
 import type { AlignmentWord, MatchResult } from "../types.js";
 import { asAudioTime, asConfidence, asSpeakerAlignment } from "../types.js";
 import { NEXT_LINE_FUZZY_THRESHOLD, passageToTimestamps } from "./match-quote.js";
+import { compactRuns } from "./near-verbatim.js";
 
 /** Longest neighbour gap a fragment may fill. Cross-talk interjections are sub-second. */
 export const MAX_BRIDGE_GAP_S = 2;
@@ -46,9 +47,12 @@ export function bridgeDominatedFragment(
   const slice = speakerRawWords.filter((w) => w.endTime > lo && w.startTime < hi);
   if (slice.length === 0) return null;
   const r = passageToTimestamps(text, asSpeakerAlignment(slice));
+  // The fallback when only the word breaks differ ("onetoone" for "One-to-one"): inside the
+  // bridge's sub-2s window the first such run is unambiguous enough.
+  const compact = compactRuns(text, slice)[0];
   const found = r && r.confidence >= NEXT_LINE_FUZZY_THRESHOLD
     ? { startTime: r.startTime as number, endTime: r.endTime as number, confidence: r.confidence as number }
-    : findCompactRun(text, slice);
+    : compact && { startTime: compact.startTime as number, endTime: compact.endTime as number, confidence: 1 };
   if (!found) return null;
   const fragment = { startTime: found.startTime, endTime: found.endTime };
 
@@ -65,30 +69,6 @@ export function bridgeDominatedFragment(
   }
   if (fragment.startTime >= prev.startTime && fragment.endTime <= next.endTime) {
     return { kind: "covered", fragment };
-  }
-  return null;
-}
-
-const letters = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-
-/**
- * Fallback when tokenization differs: Descript can store a hyphenated word as
- * one glued token ("onetoone" for "One-to-one"), which the word-level matcher
- * can't line up with the draft's split words. Inside the bridge's sub-2s window
- * a letters-only comparison of a contiguous run is unambiguous enough.
- */
-function findCompactRun(
-  text: string,
-  slice: readonly AlignmentWord[],
-): { startTime: number; endTime: number; confidence: number } | null {
-  const want = letters(text);
-  if (!want) return null;
-  for (let i = 0; i < slice.length; i++) {
-    let got = "";
-    for (let j = i; j < slice.length && got.length < want.length; j++) {
-      got += letters(slice[j].word);
-      if (got === want) return { startTime: slice[i].startTime, endTime: slice[j].endTime, confidence: 1 };
-    }
   }
   return null;
 }

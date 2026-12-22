@@ -33,26 +33,19 @@ import path from "node:path";
 
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
-import { findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { openEpisode } from "./open-episode.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText } from "../lib/episode/sync-text.js";
 import { legalCutFiles, pullDecision } from "../lib/episode/legal-cut.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 
-const cwd = process.env.STUDIO_CWD ?? process.cwd();
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 
 async function main() {
   const { positional, options } = parseArgs(process.argv.slice(2), ["composition"]);
   const dryRun = "dry-run" in options;
 
-  let ptr;
-  try {
-    ptr = loadEpisodePointers(findDataToml(positional[0], cwd));
-  } catch (e) {
-    console.error((e as Error).message);
-    process.exit(2);
-  }
+  const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
   const wanted = options.composition;
   const pairs = ptr.compositions.filter((c) => !wanted || c.name === wanted);

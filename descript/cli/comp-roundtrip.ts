@@ -53,7 +53,7 @@ import { findComp } from "../lib/comp-edits.js";
 import { pullComp, compWordStream, type PullMap } from "../lib/comp-roundtrip/pull.js";
 import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
 import { DEFAULT_FILLERS } from "../lib/filler-detect.js";
-import { findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { openEpisode } from "./open-episode.js";
 import { compositionStage } from "../lib/episode/stage.js";
 import type { ResolvedProject } from "../lib/types.js";
 import { planPush, applyPush, firstDiff } from "../lib/comp-roundtrip/push.js";
@@ -226,13 +226,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
 async function applyDraft(): Promise<void> {
   const { positional, options } = parseArgs(process.argv.slice(3), ["composition", "seams"]);
   const apply = "apply" in options;
-  let ptr;
-  try {
-    ptr = loadEpisodePointers(findDataToml(positional[0], process.env.STUDIO_CWD ?? process.cwd()));
-  } catch (e) {
-    console.error((e as Error).message);
-    process.exit(2);
-  }
+  const ptr = openEpisode(positional[0]);
   const pairs = ptr.compositions.filter((c) => !options.composition || c.name === options.composition);
   if (pairs.length !== 1) {
     console.error(pairs.length ? `${ptr.dataToml} names ${pairs.length} compositions (${pairs.map((c) => c.name).join(", ")}): pass --composition <name>` : `${ptr.dataToml} names no composition${options.composition ? ` "${options.composition}"` : ""}`);

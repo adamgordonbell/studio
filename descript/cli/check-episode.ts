@@ -49,7 +49,7 @@ import { namedSequence, sequenceTranscriptDrift } from "../lib/episode/sequence-
 import { allRules, runLint } from "../lib/lint/index.js";
 import { draftWarnings } from "../lib/build/validate-draft.js";
 import { draftPathFor, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
-import { findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { openEpisode } from "./open-episode.js";
 import { outOfPlace, reportSection, runLegalCheck } from "../lib/episode/legal-cut.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 import { compositionStage, describeStage } from "../lib/episode/stage.js";
@@ -57,7 +57,6 @@ import { fetchStageLog } from "../lib/transport/history.js";
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn, type GateAction } from "../lib/episode/return-gate.js";
 
-const cwd = process.env.STUDIO_CWD ?? process.cwd();
 
 type Verdict = "ok" | "fail" | "warn" | "skip";
 const MARK: Record<Verdict, string> = { ok: "ok  ", fail: "FAIL", warn: "warn", skip: "skip" };
@@ -96,13 +95,7 @@ async function main() {
   const { positional, options } = parseArgs(process.argv.slice(2), []);
   const offline = options.offline === "true";
 
-  let ptr;
-  try {
-    ptr = loadEpisodePointers(findDataToml(positional[0], cwd));
-  } catch (e) {
-    console.error((e as Error).message);
-    process.exit(2);
-  }
+  const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
   console.log(`Episode: ${ptr.dataToml}`);
   console.log(`Project: ${ptr.projectId}`);

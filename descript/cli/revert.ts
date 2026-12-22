@@ -67,7 +67,6 @@
  * the return gate stops it (nothing written). docs/fix-runs.md has the table.
  */
 
-import fs from "node:fs";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { addResolved, liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
@@ -75,7 +74,8 @@ import { undoRows } from "../lib/fst/undo-rows.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import { compsOf, revertGuards } from "../lib/fst/revert-since.js";
 import { describeSelfCheck, selfCheckRun, type SelfCheck } from "../lib/fst/run-check.js";
-import { dataTomlForProject, findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { dataTomlForProject } from "../lib/episode/pointers.js";
+import { openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
@@ -142,12 +142,7 @@ async function main() {
     process.exit(2);
   }
   // an episode (number, folder, data.toml) or a project
-  let projectRef = input;
-  try {
-    if (/^\d+$/.test(input) || fs.existsSync(input)) projectRef = loadEpisodePointers(findDataToml(input, process.env.STUDIO_CWD ?? process.cwd())).projectId;
-  } catch {
-    /* not an episode: take it as a project */
-  }
+  const projectRef = openEpisodeIfNamed(input)?.projectId ?? input;
   const { jwt, projectId } = await resolveProjectId(projectRef);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
   await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });

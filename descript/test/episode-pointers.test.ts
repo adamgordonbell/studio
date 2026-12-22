@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { findDataToml, loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio } from "../lib/episode/pointers.js";
+import { episodeNamed, findDataToml, loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio } from "../lib/episode/pointers.js";
 
 const dirs: string[] = [];
 function episode(toml: string): string {
@@ -131,5 +131,32 @@ describe("episode pointers", () => {
     expect(fs.readFileSync(file, "utf8")).toMatch(/project_id = "p-1".*\n# the files this project was made from[^\n]*\nsource_audio = \[\n/);
     expect(recordSourceAudio(file, "p-1", ["/elsewhere/adam.wav"])).toBe("unchanged");
     expect(loadEpisodePointers(file).sourceAudio).toEqual(after.sourceAudio);
+  });
+});
+
+describe("episodeNamed: an argument that is an episode or a project", () => {
+  it("reads the episode, by number, folder or file, relative to where the command was typed", () => {
+    const root = episode(FULL);
+    process.env.FST_CHAIN_DIR = root;
+    const file = path.join(root, "122", "data.toml");
+    for (const arg of ["122", path.join(root, "122"), file]) expect(episodeNamed(arg, "/")?.dataToml).toBe(file);
+    delete process.env.FST_CHAIN_DIR;
+    expect(episodeNamed("./122", root)?.projectId).toBe("p-1");
+  });
+
+  it("is null where there is no data.toml: a project's name or id, a folder without one, some other file", () => {
+    const root = episode(FULL);
+    fs.writeFileSync(path.join(root, "ep122-rebuild"), "a file called what the project is");
+    for (const arg of ["ep122-rebuild", "no-such-thing", "999", root]) expect(episodeNamed(arg, root)).toBeNull();
+  });
+
+  it("throws the data.toml's own error when it is there and broken, naming the file", () => {
+    for (const [toml, error] of [
+      ["[descript\nproject_id = ", /data\.toml: .*TOML/s],
+      ["[episode]\nformat = \"pair\"\n", /no \[descript\] table with a project_id/],
+    ] as const) {
+      const root = episode(toml);
+      expect(() => episodeNamed(path.join(root, "122"), "/")).toThrow(error);
+    }
   });
 });

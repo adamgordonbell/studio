@@ -42,7 +42,6 @@
  * 2 usage.
  */
 
-import fs from "node:fs";
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -55,7 +54,8 @@ import { FIX_RUN_EXIT, fixRunExitCode, fixRunTable, planFixRun, runFixes, type C
 import { chainLinks, followFilesChecked, type ChainFiles } from "../lib/episode/chain-check.js";
 import { legalCutText } from "../lib/episode/legal-cut.js";
 import { REGRESSION_RULES } from "../lib/fst/fix-ops.js";
-import { dataTomlForProject, findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { dataTomlForProject } from "../lib/episode/pointers.js";
+import { openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import { getOperation, loadEditDefaults, type OperationName } from "./edit-project.js";
@@ -118,20 +118,11 @@ async function main() {
   }
 
   // an episode (number, folder, data.toml) or a project
-  let projectRef = input;
-  let dataToml: string | null = null;
-  try {
-    if (/^\d+$/.test(input) || fs.existsSync(input)) {
-      dataToml = findDataToml(input, process.env.STUDIO_CWD ?? process.cwd());
-      projectRef = loadEpisodePointers(dataToml).projectId;
-    }
-  } catch {
-    /* not an episode: take it as a project */
-  }
-  const { jwt, projectId } = await resolveProjectId(projectRef);
+  const episode = openEpisodeIfNamed(input);
+  const { jwt, projectId } = await resolveProjectId(episode?.projectId ?? input);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
   await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
-  dataToml ??= dataTomlForProject(projectId);
+  const dataToml = episode?.dataToml ?? dataTomlForProject(projectId);
 
   const store = new ProjectStore(jwt);
   const { project: whole, projectInfo } = await store.load(projectId, { share: true });

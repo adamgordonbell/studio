@@ -113,7 +113,13 @@ export function dataTomlForProject(projectId: string): string | null {
 export function loadEpisodePointers(dataToml: string): EpisodePointers {
   const episodeDir = path.dirname(path.resolve(dataToml));
   const at = (p: string) => (p.startsWith("~/") ? path.join(os.homedir(), p.slice(2)) : path.resolve(episodeDir, p));
-  const d = table((parseToml(fs.readFileSync(dataToml, "utf8")) as Record<string, unknown>).descript);
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = parseToml(fs.readFileSync(dataToml, "utf8"));
+  } catch (e) {
+    throw new Error(`${dataToml}: ${(e as Error).message}`, { cause: e });
+  }
+  const d = table(parsed.descript);
   const projectId = str(d.project_id);
   if (!projectId) {
     throw new Error(`${dataToml} has no [descript] table with a project_id.\nAdd:\n  [descript]\n  project_id = "<uuid>"\n  [descript.sequence]\n  transcript = "transcript.md"\n  [[descript.composition]]\n  name = "draft1"\n  draft = "draft1.md"`);
@@ -131,6 +137,22 @@ export function loadEpisodePointers(dataToml: string): EpisodePointers {
   const retired = list(d.retired).flatMap((r) => (str(r.project_id) ? [{ projectId: str(r.project_id)!, note: str(r.note) }] : []));
   const sourceAudio = (Array.isArray(d.source_audio) ? d.source_audio : []).flatMap((f) => (str(f) ? [at(str(f)!)] : []));
   return { dataToml: path.resolve(dataToml), episodeDir, projectId, sequenceName: str(seq.name), sequenceTranscript, compositions, sourceAudio, retired };
+}
+
+/**
+ * The episode an argument that may also be a project means, or null when it names no data.toml:
+ * then it is a project's name or id. A data.toml that is there and does not load THROWS: taking
+ * "122" for a project's name because 122's data.toml has a typo hides the typo.
+ */
+export function episodeNamed(arg: string, cwd: string): EpisodePointers | null {
+  let dataToml: string;
+  try {
+    dataToml = findDataToml(arg, cwd);
+  } catch {
+    return null; // nothing there
+  }
+  // some other file that happens to be called what the project is
+  return path.extname(dataToml) === ".toml" ? loadEpisodePointers(dataToml) : null;
 }
 
 // ─── build's half: recording a composition's draft ───────────────────────────

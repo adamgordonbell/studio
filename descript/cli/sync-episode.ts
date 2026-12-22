@@ -32,13 +32,11 @@ import path from "node:path";
 
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
-import { findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { openEpisode } from "./open-episode.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText, type SyncResult } from "../lib/episode/sync-text.js";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { legalCutFiles } from "../lib/episode/legal-cut.js";
-
-const cwd = process.env.STUDIO_CWD ?? process.cwd();
 
 const legal = legalCutFiles;
 
@@ -49,13 +47,7 @@ async function main() {
   const dryRun = "dry-run" in options;
   const force = "force" in options;
 
-  let ptr;
-  try {
-    ptr = loadEpisodePointers(findDataToml(positional[0], cwd));
-  } catch (e) {
-    console.error((e as Error).message);
-    process.exit(2);
-  }
+  const ptr = openEpisode(positional[0]);
   const rel = (p: string) => path.relative(ptr.episodeDir, p) || p;
   if (!ptr.sequenceTranscript) {
     console.error(`${ptr.dataToml}: no [descript.sequence] transcript to sync`);

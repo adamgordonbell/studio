@@ -11,7 +11,8 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { FIX_OPS, fixOp } from "../lib/fst/fix-ops.js";
-import { OPERATIONS, PIPELINE_ORDER } from "../cli/edit-project.js";
+import { OPERATIONS } from "../cli/edit-project.js";
+import { PIPELINE_ORDER } from "../cli/edit-plan.js";
 import { allRules } from "../lib/lint/index.js";
 
 const ROOT = path.join(__dirname, "..");

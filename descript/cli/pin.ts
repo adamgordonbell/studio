@@ -24,7 +24,7 @@
  */
 
 import fs from "node:fs";
-import { commandFlags } from "./flags.js";
+import { commandFlags, orFlagExit, speakerPairs } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { buildSegments } from "../lib/build/draft-model.js";
@@ -60,6 +60,7 @@ function showTakes(takes: Take[], mark?: number): void {
 
 async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["project", "speakers"], booleans: ["clear", "takes", "one-speaker", "dry-run"] });
+  orFlagExit(() => speakerPairs(options)); // the build's reader (parseSpeakersOpt) drops a piece it cannot read
   const [draftPath, sel, what] = positional;
   const clear = "clear" in options;
   const listOnly = "takes" in options;

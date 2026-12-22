@@ -50,7 +50,7 @@ import {
 } from "../lib/descript-api.js";
 import type { DescriptDocument, ProjectInfo, SparseGraph } from "../lib/types.js";
 import { runLint, saveGateRules, saveGateNoNewRules } from "../lib/lint/index.js";
-import { commandFlags } from "./flags.js";
+import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 
 const SOURCE_LABEL: Record<CommitSource, string> = {
@@ -90,6 +90,7 @@ async function main(): Promise<void> {
   const { positional: [input], options } = commandFlags({ values: ["composition"], optional: ["replay"], booleans: ["json", "lint", "full"] });
   const json = "json" in options;
   const compFilter = options.composition;
+  const replay = orFlagExit(() => numFlag(options, "replay", { min: 1, int: true })); // may be left out
 
   if (!input) {
     console.error("Usage: descript history <project> [--composition <name>] [--json] [--lint]");
@@ -105,8 +106,7 @@ async function main(): Promise<void> {
     return;
   }
   if (options.replay !== undefined) {
-    const n = Number(options.replay);
-    replayStructure(project, commits, partial, Number.isFinite(n) && n > 0 ? n : 25);
+    replayStructure(project, commits, partial, replay ?? 25);
     return;
   }
   const doc = await fetchCurrentDoc(jwt, projectId);

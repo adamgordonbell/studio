@@ -99,6 +99,42 @@ export function parseFlags<const S extends FlagSpec>(argv: readonly string[], sp
   return { positional, options: options as Options<S> };
 }
 
+/** What `read` makes of a value flag's text, undefined when the flag was not given. What it throws
+ *  becomes a FlagError naming the flag: `flagAs(options, "at", parseTime)`. */
+export function flagAs<O extends Partial<Record<keyof O, string>>, T>(options: O, name: keyof O & string, read: (text: string) => T): T | undefined {
+  const text = options[name];
+  if (text === undefined || text === "") return undefined; // "" is an optional-value flag given bare
+  try {
+    return read(text);
+  } catch (e) {
+    const why = (e as Error).message;
+    throw new FlagError(`--${name}: ${why}${why.includes(text) ? "" : ` (in "${text}")`}`);
+  }
+}
+
+export interface NumberRule {
+  min?: number;
+  max?: number;
+  /** more than this, the bound itself refused */
+  above?: number;
+  /** a whole number */
+  int?: boolean;
+}
+
+/** Read a number that is the whole of `text` ("5 ms" and "abc" are not one) and inside `rule`. Throws. */
+export function readNumber(text: string, rule: NumberRule = {}): number {
+  const n = /^[-+]?(\d+\.?\d*|\.\d+)$/.test(text.trim()) ? Number(text) : NaN;
+  const { min, max, above, int } = rule;
+  if (Number.isFinite(n) && (min === undefined || n >= min) && (max === undefined || n <= max) && (above === undefined || n > above) && (!int || Number.isInteger(n))) return n;
+  const bounds = [...(above === undefined ? [] : [`above ${above}`]), ...(min === undefined ? [] : [`${min} or more`]), ...(max === undefined ? [] : [`${max} or less`])];
+  throw new Error(`wants ${int ? "a whole number" : "a number"}${bounds.length ? `, ${bounds.join(" and ")}` : ""}; got "${text}"`);
+}
+
+/** A number flag, undefined when it was not given. Throws FlagError on anything `rule` does not
+ *  allow: a NaN let through compares false with everything, which reads as "no limit". */
+export const numFlag = <O extends Partial<Record<keyof O, string>>>(options: O, name: keyof O & string, rule?: NumberRule): number | undefined =>
+  flagAs(options, name, (text) => readNumber(text, rule));
+
 /** What `read` reads off the command line; one it cannot read is printed and exits 2. */
 export function orFlagExit<T>(read: () => T): T {
   try {
@@ -113,3 +149,14 @@ export function orFlagExit<T>(read: () => T): T {
 /** A command's own command line, read by its declaration, or exit 2. */
 export const commandFlags = <const S extends FlagSpec>(spec: S, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } =>
   orFlagExit(() => parseFlags(argv, spec));
+
+/** `--speakers host:Host,guest:Guest` as the name in the text (lowercased) → the name it stands for.
+ *  Throws FlagError on a piece that is not one pair: dropped, its lines would go to no one, silently. */
+export function speakerPairs(options: { speakers?: string }): Map<string, string> {
+  const read = (text: string) => new Map(text.split(",").filter((p) => p.trim()).map((piece): [string, string] => {
+    const [from, to, ...more] = piece.split(":").map((x) => x.trim());
+    if (!from || !to || more.length) throw new Error(`"${piece.trim()}" is not <name in the text>:<name>`);
+    return [from.toLowerCase(), to];
+  }));
+  return flagAs(options, "speakers", read) ?? new Map();
+}

@@ -25,12 +25,11 @@
 import fs from "node:fs";
 import JSZip from "jszip";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { commandFlags } from "./flags.js";
-import { finishLiveEdit } from "./live-edit.js";
+import { commandFlags, numFlag, orFlagExit } from "./flags.js";
+import { finishWordsEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
-import { validateDrift } from "../lib/validate-drift.js";
 import type { DescriptDocument, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { carryRecordingWordsEdit } from "../lib/recording-words.js";
@@ -97,7 +96,7 @@ async function main() {
     process.exit(1);
   }
   const dryRun = options["dry-run"] === "true";
-  const tolS = (options["tolerance-ms"] ? parseFloat(options["tolerance-ms"]) : 3) / 1000;
+  const tolS = (orFlagExit(() => numFlag(options, "tolerance-ms", { min: 0 })) ?? 3) / 1000;
 
   const source = await loadSource(options.from);
   const { jwt, projectId } = await resolveProjectId(input);
@@ -114,17 +113,10 @@ async function main() {
   }
   for (const s of project.sequences) edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id } as Edit);
 
-  const before = new Set(validateDrift(project));
   const result = applyEdits(project, edits);
-  const drift = validateDrift(result).filter((d) => !before.has(d));
-  if (drift.length) {
-    console.error(`✗ ${drift.length} new text/alignment drift issue(s) after the roll-up — not saving. First: ${drift[0]}`);
-    store.discard(projectId);
-    process.exit(1);
-  }
   for (const s of result.sequences) console.log(`  sequence "${sequenceLabel(s)}": ${s.formattedWords.length} words after the roll-up`);
 
-  const saved = await finishLiveEdit({ store, projectId, project: result, apply: !dryRun, toSave: "run without --dry-run to save", forcePastGate: "force" in options, oldFindingsOk: true });
+  const saved = await finishWordsEdit({ store, projectId, before: project, project: result, apply: !dryRun, toSave: "run without --dry-run to save", force: "force" in options });
   if (!saved) return;
   console.log(`\n✅ Committed to "${projectInfo.name}" (live).`);
 }

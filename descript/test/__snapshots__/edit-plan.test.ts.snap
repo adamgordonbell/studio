@@ -1,0 +1,161 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`formatOpStats > adopt-rollup 1`] = `
+"
+Sequence "s": rebuilt under roll-up rule 4.
+   Against the stored text: 2 word-pick differences (1 word only in the stored text, 3 only in ours); 2 separator(s) differ.
+   A full rebuild: an undo barrier (History rows from before it can no longer be undone exactly).
+--
+
+Sequence "s": rebuilt under roll-up rule 4.
+   The stored text already is what rule 4 writes: nothing to commit, so no version is recorded."
+`;
+
+exports[`formatOpStats > apply-effects 1`] = `
+"
+2 scenes modified, 1 already had effects
+4 effects added"
+`;
+
+exports[`formatOpStats > apply-strikes 1`] = `
+"
+Composition: "c" (9 taus)
+Strike regions in file: 2
+Applied: 2 taus split → 4 words blocked (1.5s)
+
+Blocked taus stay in the composition (muted + skipped) — review/unblock in Descript or FST.
+--
+
+Composition: "c" (9 taus)
+⚠ word mismatch: struck file has 11 speech words, composition has 10.
+  The external step must ONLY add ~~ markers — re-dump with --strikes and re-strike.
+Strike regions in file: 2
+Applied: 2 taus split → 4 words blocked (1.5s)
+  skipped tau t1 ("a b"): text differs
+Skipped taus are NOT applied — a drift early in the file cascades; fix the file, don't force.
+
+Blocked taus stay in the composition (muted + skipped) — review/unblock in Descript or FST."
+`;
+
+exports[`formatOpStats > create-composition 1`] = `
+"
+Sequence: "s" (1:01)
+Composition: "c" created"
+`;
+
+exports[`formatOpStats > merge-contiguous 1`] = `
+"
+1 run(s) collapsed, 2 tau(s) removed
+   c: 1 run(s), -2 taus (longest 3)
+   2 seam(s) left alone:
+     2x speed"
+`;
+
+exports[`formatOpStats > redact-bleeds 1`] = `
+"
+Scope: c
+tau-cut-sound findings: 3 with a mute on offer, 1 without (never muted here: the clip's own sound, or a spread is the fix)
+Ignored in FST — skipped: 1
+Redacted: 1 of 2 spans (1 the other speaker's word, 1 their breath or noise)
+  don: 1 spans (0.25s silenced)
+  skipped don 1.00-1.50s: gone
+Sample (comp time · track · source span):
+  0:01.0 don 1.0-1.5
+Every redact is reversible in FST (drag the removed band back / undo)."
+`;
+
+exports[`formatOpStats > remove-continuers 1`] = `
+"
+Detected 16 continuers (4.0s):
+  15 transcribed, 1 untranscribed
+  don: 16 continuers (4.0s total)
+    0:01 (1.0s): "mm"
+    ... and 1 more
+Edited 1 sequences, 2 compositions
+Kept 1 bursts that start or end a real turn (floor switch — never cut):
+    0:03 don: "yeah so""
+`;
+
+exports[`formatOpStats > remove-fillers 1`] = `
+"
+Composition: "c" (9 taus)
+Detected: 3 free, 2 near, 1 embedded (labels: .labels/)
+Pool "auto" candidates (free hesitations): 3 (1 low-conf — label suspect, skipped) (1 ignored in FST — skipped)
+Under the other speaker: 1 — never cut (it would take their words too); \`edit silence-fillers\` mutes them on their own track
+In kept clips: 2 → 2 clips edited, 0.8s saved
+  don: 2 fillers (0.8s)
+Sample (source time):
+  0:01.0 don: "um"
+
+reviewed tiers: FST-review a chip (Ignore = keep), then --pool seam-safe / --pool word-safe applies the rest."
+`;
+
+exports[`formatOpStats > reset-sequence-breaks 1`] = `
+"
+Sequence "s" between 1.0s and 2.0s: 3 of 90 separators differ from ours
+   by cause: 2 by the app
+   NOT touched: 2 word-pick differences (1 word only in the stored text, 3 only in ours). This op sets separators only; reset-sequence-words sets the word picks.
+--
+
+Sequence "s": 0 of 90 separators differ from ours"
+`;
+
+exports[`formatOpStats > reset-sequence-words 1`] = `
+"
+Sequence "s" between 1.0s and 2.0s: 1 stretch where the stored words differ from ours (1 stored word → 2 of ours), 1 composition clip re-rendered over them
+--
+
+Sequence "s": 2 stretches where the stored words differ from ours (2 stored words → 1 of ours), 0 composition clips re-rendered over them"
+`;
+
+exports[`formatOpStats > resolve-slivers 1`] = `
+"
+Composition: "c" — 5 sliver(s)
+   absorbed 2 (1 into the previous clip, 1 into the next) — 0.40s kept in place
+   deleted  1 orphan trim stub(s) — comp 0.05s shorter
+   kept     1 harmless silence(s) — 1 piece(s) of a pause (info, nothing written), 0 dismissed in FST
+   listen   1 — stay in the lint for an ear
+   0:01.0  absorb quiet"
+`;
+
+exports[`formatOpStats > silence 1`] = `""`;
+
+exports[`formatOpStats > silence-fillers 1`] = `
+"
+Composition: "c"
+Pool fillers under the other speaker: 2 (1 low-conf — label suspect, skipped) (1 ignored in FST — skipped)
+In kept clips: 2 → 1 silenced (length unchanged)
+  don: 1 fillers (0.3s muted)
+  skipped 0:02.0 don "uh": already silent
+Sample (clip time):
+  0:01.0 don: "um"
+Every silence is reversible in FST (History, or drag the removed band back)."
+`;
+
+exports[`formatOpStats > spread-crosstalk 1`] = `
+"
+crosstalk rows: 4 → 2 auto-spread, 1 covered by a neighbouring spread, 1 skipped
+  covered 0:05.0 "yeah" — in the spread at 0:04.0
+Total silence injected: 1.3s (each spread revertible/jumpable in FST History)
+Applied AGAINST the turn direction (the logical one had no viable plan) — listen to these:
+  0:02.0 "but" — no viable plan
+Skipped (guard — left for manual + revert):
+  0:09.0 "right" — no room
+Sample (time · direction · cost · [other direction's cost] · [turn] text):
+  0:01.0  don→adam  0.50s (alt 0.75s)  "[a] so"
+  0:02.0  adam→don  0.75s  "[b] but""
+`;
+
+exports[`formatOpStats > spread-tight-seam 1`] = `
+"
+tight-seam rows: 4 → 2 auto-spread, 1 covered by a neighbouring spread, 1 skipped
+  covered 0:05.0 "yeah" — in the spread at 0:04.0
+Total silence injected: 1.3s (each nudge revertible/jumpable in FST History)
+Applied in the other direction (the first failed):
+  0:02.0 "but" — no viable plan
+Skipped (guard — left for manual + revert):
+  0:09.0 "right" — no room
+Sample (time · direction · cost · [other direction's cost] · text):
+  0:01.0  don→adam  0.50s (alt 0.75s)  "[a] so"
+  0:02.0  adam→don  0.75s  "[b] but""
+`;

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getDescriptJWT, listProjects, api } from "../lib/descript-api.js";
-import { commandFlags } from "./flags.js";
+import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 
 interface ProjectEntry {
   name: string;
@@ -18,9 +18,11 @@ function formatAge(ms: number): string {
 }
 
 async function main() {
-  const limit = parseInt(commandFlags({}).positional[0] || "50", 10);
+  // the count is a plain argument, not a flag; read under the same rule
+  const [limit = "50"] = commandFlags({}).positional;
+  const count = orFlagExit(() => numFlag({ limit }, "limit", { min: 1, int: true }));
   const jwt = getDescriptJWT();
-  const projects = await listProjects(jwt, { limit });
+  const projects = await listProjects(jwt, { limit: count });
 
   // Group by name
   const groups = new Map<string, ProjectEntry[]>();

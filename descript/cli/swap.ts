@@ -8,7 +8,7 @@
  *
  * The usual loop: `descript pin <draft.md> <line> take2` (or a time), then swap. The line is a file
  * line number or a unique text fragment (as `pin`). Flags the build takes and swap passes through:
- * --speakers, --one-speaker, --llm-match, --source-audio, the --refine-* knobs. Use the SAME ones
+ * --speakers, --one-speaker, --llm-match, --source-audio, --no-label, the --refine-* knobs. Use the SAME ones
  * the comp was built with — the neighbouring lines must match where they did then.
  *
  * How: the whole draft goes through the build's own plan (`planBuild` in cli/plan-build.ts:
@@ -28,7 +28,8 @@
 
 import { resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import fs from "node:fs";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { fileURLToPath } from "node:url";
+import { commandFlags, GATE_FLAGS, numFlag, orFlagExit, speakerPairs } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -45,17 +46,55 @@ import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";
 import { formatTime } from "../lib/utils.js";
 import type { Edit } from "../lib/store/types.js";
+import type { ResolvedProject } from "../lib/types.js";
+import type { AudioFetcher } from "../lib/audio/audio-energy.js";
+import { buildActionRow, type ActionEntry } from "../lib/fst/resolved.js";
+import { downloadMediaAudio } from "../lib/descript-api.js";
+import { ensureLabels, labelsNeedPython } from "./ensure-labels.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 const USAGE =
-  'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--llm-match] [--apply] [--force]';
+  'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--llm-match] [--no-label] [--apply] [--force]';
+
+/** What planBuild runs before it reads the audio, as `build` does: the track labels its cut edges are
+ *  placed by, made again where they are missing or older than the words. A dry run makes none, and
+ *  says when the plan is worked out without them. */
+export function labelsBeforePlan(project: ResolvedProject, o: { apply: boolean; noLabel: boolean; projectId: string; fetcher: AudioFetcher }): (() => Promise<void>) | undefined {
+  if (o.noLabel) return undefined;
+  return async () => {
+    if (!o.apply) {
+      const stale = labelsNeedPython(project, { projectId: o.projectId });
+      if (stale.length) console.log(`   [label] ${stale.join(", ")}: no labels, or older than the words. --apply makes them first, so its cut edges can differ from these`);
+      return;
+    }
+    try {
+      const { written, retiled } = await ensureLabels(project, { fetcher: o.fetcher, projectId: o.projectId });
+      console.log(`   [label] ${written.length} track labeling file(s) current${retiled.length ? ` (${retiled.length} re-tiled)` : ""}`);
+    } catch (e) {
+      throw new Error(`could not label the tracks: ${(e as Error).message}\n   (--no-label swaps without labels: cut edges are then placed by level alone)`);
+    }
+  };
+}
+
+/** The History row of a swap. It says the swap happened and refuses to undo it: History undoes by
+ *  what was cut, which would put the old take back beside the new one, and both would play. */
+export const swapRow = (comp: string, line: { first: number }, plan: { oldWords: string[]; newWords: string[] }): ActionEntry =>
+  buildActionRow({ op: "swap", at: new Date().toISOString(), comp }, null, {
+    uninvertible: `a swap of draft line ${line.first} ("${plan.oldWords.join(" ").slice(0, 60)}" → "${plan.newWords.join(" ").slice(0, 60)}"): pin the old take (descript pin) and swap again`,
+  });
 
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["draft", "speakers", "source-audio", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"], booleans: ["apply", "force", "one-speaker", "llm-match", "no-refine-loud-cuts", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["draft", "speakers", "source-audio", "refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"], booleans: ["apply", "force", "one-speaker", "llm-match", "no-refine-loud-cuts", "no-label", ...GATE_FLAGS] });
   const [input, compName, sel] = positional;
   const apply = "apply" in options;
   const force = "force" in options;
+  const noLabel = "no-label" in options;
+  // the build's reader (resolveRefineOpts) takes these as they come
+  orFlagExit(() => {
+    speakerPairs(options);
+    for (const name of ["refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"] as const) numFlag(options, name);
+  });
   if (!input || !compName || !sel || !options.draft) {
     console.error(USAGE);
     process.exit(1);
@@ -99,6 +138,8 @@ async function main(): Promise<void> {
     speakerOverrides: parseSpeakersOpt(options.speakers),
     locate: { oneSpeaker, llmMatch: "llm-match" in options },
     sourceAudio: options["source-audio"],
+    noLabel,
+    beforeEnergy: labelsBeforePlan(project, { apply, noLabel, projectId, fetcher: (g) => downloadMediaAudio(jwt, projectId, g) }),
     refine: resolveRefineOpts(options),
   });
   const add = buildEdits.find((e): e is Extract<Edit, { type: "addComposition" }> => e.type === "addComposition");
@@ -161,12 +202,14 @@ async function main(): Promise<void> {
     else if (a.tau !== b.tau) console.log(`   marker "${b.text}" re-anchored to another clip`);
   }
 
-  if (!(await finishLiveEdit({ store, projectId, project: result, apply, step: 5, note: { ops: ["swap"] } }))) return;
+  if (!(await finishLiveEdit({ store, projectId, project: result, apply, step: 5, note: { ops: ["swap"] }, history: [{ what: "the swap", rows: () => [swapRow(comp, line, plan)] }] }))) return;
   console.log(`\n--- Done (live edit) ---`);
   console.log(`URL: https://web.descript.com/${projectId}`);
 }
 
-main().catch((err: Error) => {
-  console.error(`Fatal: ${err.message}`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err: Error) => {
+    console.error(`Fatal: ${err.message}`);
+    process.exit(1);
+  });
+}

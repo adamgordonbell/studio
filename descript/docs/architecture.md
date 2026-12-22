@@ -240,7 +240,7 @@ Operations don't call these directly — `applyEdits()` does.
 
 1. **Decide the category** — source op, composition creator, or composition editor?
 2. **Write a `*-edits.ts` bridge** at `lib/` root. It takes `ResolvedProject` and returns `Edit[]`.
-3. **Register in `cli/edit-project.ts`** — add to `OPERATIONS` map with `run`, `hasChanges`, `printStats`
+3. **Register in `cli/edit-project.ts`** — add to the `OPERATIONS` map with `run` and `hasChanges`; its name and place in the order go in `PIPELINE_ORDER` (`cli/edit-plan.ts`), what it reports in `cli/edit-report.ts`
 4. **Respect boundaries** — if your operation needs audio download, take `AudioFetcher` not jwt/projectId. If it needs LLM, import from `lib/text/`. Never import transport from a concern directory. The test for whether you got this right: can you test the operation with in-memory data and no network? If not, the boundary is wrong.
 5. **Don't handle markers or cascade** — `applyEdits()` handles marker re-anchoring and composition cascade for track edits. Your operation just returns `Edit[]`.
 

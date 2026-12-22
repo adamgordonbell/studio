@@ -18,7 +18,7 @@ import { resolveSequenceScope } from "../lib/sequence-scope.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { EpisodePointers } from "../lib/episode/pointers.js";
 import type { ResolvedProject } from "../lib/types.js";
-import { dumpComposition } from "../cli/dump.js";
+import { dumpComposition } from "../lib/dump.js";
 import { episodeComposition } from "../cli/open-episode.js";
 import { compositionOrExit } from "../cli/shared.js";
 import { COMP, loadDoc } from "./fst-commit-fuzz-util.js";

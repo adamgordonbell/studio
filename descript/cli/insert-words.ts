@@ -32,11 +32,10 @@
 import fs from "node:fs";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
-import { finishLiveEdit } from "./live-edit.js";
+import { finishWordsEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
-import { validateDrift } from "../lib/validate-drift.js";
 import type { Edit } from "../lib/store/types.js";
 import { recordingWords, setTrackWordsEdit } from "../lib/recording-words.js";
 import { asTrack } from "../lib/clock-types.js";
@@ -116,20 +115,23 @@ export async function main(): Promise<void> {
 
   const edits: Edit[] = [];
   const problems: string[] = [];
+  const placed: string[] = [];
   for (const [name, add] of Object.entries(plan)) {
     const t = project.tracks.find((x) => lower(x.scene.name) === lower(name));
     if (!t) { problems.push(`no track named "${name}" (have ${[...new Set(project.tracks.map((x) => x.scene.name))].join(", ")})`); continue; }
     const r = withInsertedWords(recordingWords(t), add);
-    console.log(`\n${name}: ${t.alignment.length} words → ${r.words.length}`);
-    for (const p of r.placed) console.log(`  + "${p.word.formatted}" ${p.word.startTime.toFixed(2)}–${p.word.endTime.toFixed(2)}   after "${p.before?.bare ?? "(start)"}" (${p.before?.endTime.toFixed(2) ?? "—"}), before "${p.after?.bare ?? "(end)"}" (${p.after?.startTime.toFixed(2) ?? "—"})`);
+    placed.push(`\n${name}: ${t.alignment.length} words → ${r.words.length}`);
+    for (const p of r.placed) placed.push(`  + "${p.word.formatted}" ${p.word.startTime.toFixed(2)}–${p.word.endTime.toFixed(2)}   after "${p.before?.bare ?? "(start)"}" (${p.before?.endTime.toFixed(2) ?? "—"}), before "${p.after?.bare ?? "(end)"}" (${p.after?.startTime.toFixed(2) ?? "—"})`);
     for (const x of r.refused) problems.push(`${name}: ${x}`);
     edits.push(setTrackWordsEdit(t, r.words));
   }
   if (problems.length) {
     for (const p of problems) console.error(`✗ ${p}`);
+    console.error("Nothing placed: the plan is taken whole or not at all.");
     store.discard(projectId);
     process.exit(1);
   }
+  for (const line of placed) console.log(line);
   // each track copy keeps its own breaks: what it had before, or what the saved document holds
   let want = breaksOf(project);
   if (options["breaks-from"]) {
@@ -144,20 +146,11 @@ export async function main(): Promise<void> {
   edits.push(...br.edits);
   for (const s of project.sequences) edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id } as Edit);
 
-  const before = new Set(validateDrift(project));
   const counts = new Map(project.sequences.map((s) => [s.mediaRef.id, s.formattedWords.length]));
   const result = applyEdits(project, edits);
-  const drift = validateDrift(result).filter((d) => !before.has(d));
   console.log("");
   for (const s of result.sequences) console.log(`sequence "${sequenceLabel(s)}": ${counts.get(s.mediaRef.id)} words → ${s.formattedWords.length} after the roll-up`);
-  if (drift.length) {
-    console.error(`✗ ${drift.length} new text/alignment drift issue(s) — not saving.`);
-    for (const d of drift.slice(0, 6)) console.error(`    ${d}`);
-    store.discard(projectId);
-    process.exit(1);
-  }
-  console.log("no new text/alignment drift");
-  if (!(await finishLiveEdit({ store, projectId, project: result, apply, forcePastGate: "force" in options, oldFindingsOk: true }))) return;
+  if (!(await finishWordsEdit({ store, projectId, before: project, project: result, apply, force: "force" in options }))) return;
   console.log(`\nSaved to "${projectInfo.name}".`);
 }
 

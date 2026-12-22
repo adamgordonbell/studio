@@ -57,40 +57,33 @@ import { pullComposition } from "../lib/episode/comp-plays.js";
 import { compositionStage, describeStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import { returnLogState } from "../lib/episode/rollup-version.js";
-import { returnGateOn, type GateAction } from "../lib/episode/return-gate.js";
+import { returnGateOn } from "../lib/episode/return-gate.js";
+import { checkExit, compositionLink, compositionRow, formatCheck, gateRow, labelsRow, row, SEQUENCE_LINK, sequenceRow, type CheckRow, type CompositionFacts } from "./check-rows.js";
 
-
-type Verdict = "ok" | "fail" | "warn" | "skip";
-const MARK: Record<Verdict, string> = { ok: "ok  ", fail: "FAIL", warn: "warn", skip: "skip" };
-const rows: { verdict: Verdict; link: string; detail: string; lines: string[] }[] = [];
-const states: string[] = [];
-const clip = (s: string, n = 140) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
-const row = (verdict: Verdict, link: string, detail: string, lines: string[] = []) => rows.push({ verdict, link, detail, lines });
-
-/** episode-format's legal check on one draft: [legal verdict, out-of-place verdict]. */
-function draftChecks(draft: string, transcript: string, rel: (p: string) => string): void {
+/** episode-format's legal check on one draft: is it a cut of the transcript, and is each piece in place. */
+function draftChecks(draft: string, transcript: string, rel: (p: string) => string): CheckRow[] {
+  const rows: CheckRow[] = [];
   const name = `${rel(draft)} ← ${rel(transcript)}`;
   const r = runLegalCheck(draft, transcript);
   if (!r.ran) {
-    row("skip", "draft legal", `${name}: ${r.why.split("\n").pop()}`);
-    row("skip", "draft in place", name);
-    return;
+    return [row("skip", "draft legal", `${name}: ${r.why.split("\n").pop()}`), row("skip", "draft in place", name)];
   }
   const section = (heading: RegExp) => reportSection(r.stdout, heading);
   if (r.status === 0) {
-    row("ok", "draft legal", `${name}: ${/all (\d+) kept lines/.exec(r.stdout)?.[1] ?? "all"} lines`);
+    rows.push(row("ok", "draft legal", `${name}: ${/all (\d+) kept lines/.exec(r.stdout)?.[1] ?? "all"} lines`));
   } else {
     const bad = r.stdout.split("\n").filter((l) => /^ILLEGAL/.test(l.trim()));
-    row("fail", "draft legal", `${name}: ${bad.map((l) => l.trim().split(" in ")[0]).join("; ")}`, [...section(/^ILLEGAL — .*not byte-derivable/), ...section(/^ILLEGAL — .*out of recording order/)]);
+    rows.push(row("fail", "draft legal", `${name}: ${bad.map((l) => l.trim().split(" in ")[0]).join("; ")}`, [...section(/^ILLEGAL — .*not byte-derivable/), ...section(/^ILLEGAL — .*out of recording order/)]));
   }
   const misplaced = outOfPlace(r.stdout);
-  if (misplaced.length) row("fail", "draft in place", `${name}: ${misplaced.length} piece(s) the transcript does not have at that spot`, misplaced);
-  else row("ok", "draft in place", name);
+  if (misplaced.length) rows.push(row("fail", "draft in place", `${name}: ${misplaced.length} piece(s) the transcript does not have at that spot`, misplaced));
+  else rows.push(row("ok", "draft in place", name));
   // a warning, never a failure: lines struck out whole are not built (draftWarnings)
   const struck = draftWarnings(fs.readFileSync(draft, "utf8"));
   if (struck.length) {
-    row("warn", "draft struck lines", `${rel(draft)}: ${struck.length} line(s) struck out whole, not built; if struck to track narration, \`studio draft unstrike ${rel(draft)}\` takes the marks out`, struck.map((w) => `  line ${w.line}: ${w.excerpt}`));
+    rows.push(row("warn", "draft struck lines", `${rel(draft)}: ${struck.length} line(s) struck out whole, not built; if struck to track narration, \`studio draft unstrike ${rel(draft)}\` takes the marks out`, struck.map((w) => `  line ${w.line}: ${w.excerpt}`)));
   }
+  return rows;
 }
 
 async function main() {
@@ -109,12 +102,11 @@ async function main() {
   }
 
   // ── on Descript: the sequence and the compositions ──
-  const seqLink = "sequence = transcript";
-  const compLink = (name: string) => `composition = draft (${name})`;
-  let gateRow: () => void = () => {};
-  let labelsRow: () => void = () => row("skip", "labels current", "--offline");
-  let seqRow: () => void = () => row("skip", seqLink, offline ? "--offline" : "no [descript.sequence] transcript in data.toml");
-  const compRows = new Map<string, () => void>(ptr.compositions.map((c) => [c.name, () => row("skip", compLink(c.name), "--offline")]));
+  let gate: CheckRow | undefined;
+  let labels = row("skip", "labels current", "--offline");
+  let sequence = row("skip", SEQUENCE_LINK, offline ? "--offline" : "no [descript.sequence] transcript in data.toml");
+  const comps = new Map(ptr.compositions.map((c) => [c.name, row("skip", compositionLink(c.name), "--offline")]));
+  const stages: string[] = [];
 
   if (!offline) {
     const { jwt, projectId } = await resolveProjectId(ptr.projectId);
@@ -139,7 +131,7 @@ async function main() {
     const moved: string[] = [];
     if (ptr.sequenceTranscript) {
       if (label === undefined) {
-        seqRow = () => row("fail", seqLink, notNamed);
+        sequence = row("fail", SEQUENCE_LINK, notNamed);
       } else {
         const was = transcriptPathFor(projectId, label);
         if (was && was !== ptr.sequenceTranscript) moved.push(`sequence "${label}": registry had ${was}`);
@@ -150,24 +142,14 @@ async function main() {
     const log = await fetchStageLog(jwt, projectId);
     // the return gate's verdict, as an applying command would reach it (nothing is written here)
     // about the named sequence: over twins, the project within it (the other twin's text is not this episode's)
-    const gate = returnGateOn(named?.scope ? resolveProject(structuredClone(doc), { scope: named.scope }) : whole, returnLogState(log), { full: options.full === "true" });
-    const GATE_ROW: Record<GateAction, Verdict> = { proceed: "ok", notice: "warn", reset: "warn", stop: "fail", alarm: "fail" };
-    const [gateHead, ...gateLines] = gate.verdict.message.split("\n");
-    const gateDetail =
-      gate.verdict.action === "proceed" ? (gate.comparison === "skipped" ? "no app or server change to the tracks or sequence since our last commit (not compared; --full compares)" : "the stored sequence text is our roll-up")
-      : gate.verdict.action === "reset" ? `${gateHead} The next command that applies changes does this first.`
-      : gateHead;
-    gateRow = () => row(GATE_ROW[gate.verdict.action], "return gate", gateDetail, gateLines);
+    const judged = returnGateOn(named?.scope ? resolveProject(structuredClone(doc), { scope: named.scope }) : whole, returnLogState(log), { full: options.full === "true" });
+    gate = gateRow(judged.verdict, judged.comparison !== "skipped");
     // the tracks' labels (word edges, silences): what build places cuts by and what the audio
     // lints and label-reading fixes judge with. Missing or made from older words, they are wrong quietly.
     {
       const scoped = named?.scope ? resolveProject(structuredClone(doc), { scope: named.scope }) : whole;
       const stale = labelsNeedPython(scoped, { projectId });
-      const all = scoped.tracks.length;
-      labelsRow = () =>
-        stale.length
-          ? row("fail", "labels current", `${stale.map((n) => `"${n}"`).join(", ")}: no labels, or labels made from older words. \`descript label ${projectId.slice(0, 8)}\` makes them`)
-          : row("ok", "labels current", `${all} track(s)`);
+      labels = labelsRow(stale, scoped.tracks.length, projectId);
     }
     for (const c of ptr.compositions) {
       if (!compNames.has(c.name)) continue;
@@ -184,10 +166,7 @@ async function main() {
       // the named sequence alone, against data.toml's file (not whatever the registry holds for others)
       const { issues, skipped: not } = sequenceTranscriptDrift(doc, ptr.sequenceName, ptr.sequenceTranscript, projectId);
       const name = `"${label}" ↔ ${rel(ptr.sequenceTranscript)}`;
-      seqRow = () =>
-        not ? row("skip", seqLink, `${name}: rule could not run (needs ${not.join(", ")})`)
-        : issues.length ? row("fail", seqLink, `${name}: ${issues.length} difference(s)`, issues.map((i) => `  ${findingText(i)}`))
-        : row("ok", seqLink, name);
+      sequence = sequenceRow(name, issues.map((i) => findingText(i)), not);
     }
     const compIssues = result.issuesByRule.get("comp-draft-missing") ?? [];
     const not = result.skipped.get("comp-draft-missing");
@@ -198,71 +177,47 @@ async function main() {
         ? `The composition has not been edited since it was built, so the draft was: \`descript build --replace\` applies it (a \`pull\` would undo the draft edit)`
         : `If the draft was edited, \`descript apply\` puts it into the composition in place. If the composition was edited, \`descript pull\` makes the draft follow it`;
     for (const c of ptr.compositions) {
-      const name = `"${c.name}" ↔ ${rel(c.draft)}`;
-      const mine = compIssues.filter((i) => (i.data as { compName?: string } | undefined)?.compName === c.name);
-      compRows.set(c.name, () =>
-        !compNames.has(c.name) ? row("fail", compLink(c.name), `no composition "${c.name}" in the project (it has: ${[...compNames].map((n) => JSON.stringify(n)).join(", ")})`)
-        : not ? row("skip", compLink(c.name), `${name}: rule could not run (needs ${not.join(", ")})`)
-        : mine.length ? row("fail", compLink(c.name), `${name}: ${mine.length} place(s) where the draft has words the composition does not play. ${fixFor(c.name)}`, mine.map((i) => `  ${findingText(i)}`))
-        : row("ok", compLink(c.name), name));
+      const facts: CompositionFacts = {
+        comp: c.name,
+        draft: rel(c.draft),
+        inProject: [...compNames],
+        needs: not,
+        missing: compIssues.filter((i) => (i.data as { compName?: string } | undefined)?.compName === c.name).map((i) => findingText(i)),
+        fix: fixFor(c.name),
+      };
       // Not a link, a stage: may this composition still be rebuilt from its draft, or is it
       // the source now? Read from the project's commit log (lib/episode/stage.ts). Printed
       // under the links, never a failure.
-      if (compNames.has(c.name)) states.push(describeStage(c.name, compositionStage(log, c.name)));
+      if (compNames.has(c.name)) stages.push(describeStage(c.name, compositionStage(log, c.name)));
       // The other half: words the composition plays that the draft does not have. The lint
       // rule above leaves those out (it was written to catch lost speech, when nothing could
       // carry extra words back to a draft). `descript pull` now can, so the link is held to
       // "a pull would change nothing". This is what shows a clip that grew past its line,
       // and the short words a build plays through instead of cutting (its [BRIDGE] words).
-      if (compNames.has(c.name) && !not) {
-        const transcriptPath = c.transcript ?? ptr.sequenceTranscript;
-        if (!transcriptPath || !fs.existsSync(transcriptPath) || !fs.existsSync(c.draft)) continue;
+      const transcriptPath = c.transcript ?? ptr.sequenceTranscript;
+      if (compNames.has(c.name) && !not && transcriptPath && fs.existsSync(transcriptPath) && fs.existsSync(c.draft)) {
         if (ptr.sequenceTranscript && transcriptPath !== ptr.sequenceTranscript) {
           // A draft cut from some other file cannot be compared with what the sequence plays:
           // the comparison reads the composition's words out of the sequence's transcript.
-          compRows.set(c.name, () => row("skip", compLink(c.name), `${name}: the draft is cut from ${rel(transcriptPath)}, not the sequence's transcript (${rel(ptr.sequenceTranscript!)}), so extra words the composition plays cannot be checked. Point its \`transcript\` at the sequence's.`));
-          continue;
-        }
-        try {
-          const pulled = pullComposition(doc, ptr.sequenceName, c.name, fs.readFileSync(transcriptPath, "utf8"), fs.readFileSync(c.draft, "utf8"));
-          if (pulled.changes.length) {
-            const lines = pulled.changes.flatMap((ch) => [`  line ${ch.line}`, `    draft: ${clip(ch.before)}`, ...ch.after.map((l) => `    plays: ${clip(l)}`)]);
-const fix = fixFor(c.name);
-            // every differing line, both ways round: words only the draft has, and words only the composition plays
-            compRows.set(c.name, () => row("fail", compLink(c.name), `${name}: ${pulled.changes.length} line(s) where the draft and the composition differ (\`descript pull --dry-run\` shows them). ${fix}`, lines));
+          facts.pull = { cutFrom: rel(transcriptPath), notFrom: rel(ptr.sequenceTranscript) };
+        } else {
+          try {
+            facts.pull = pullComposition(doc, ptr.sequenceName, c.name, fs.readFileSync(transcriptPath, "utf8"), fs.readFileSync(c.draft, "utf8"));
+          } catch {
+            // the transcript is not the sequence's text: the first link reports that, and this one cannot be judged until it holds
+            facts.pull = "transcript differs";
           }
-        } catch {
-          // the transcript is not the sequence's text: the first link reports that, and this one cannot be judged until it holds
-          if (!mine.length) compRows.set(c.name, () => row("skip", compLink(c.name), `${name}: draft words are all played; extra words not checked until sequence = transcript holds`));
         }
       }
+      comps.set(c.name, compositionRow(facts));
     }
   }
 
   // ── report, in the order the work flows ──
-  gateRow();
-  labelsRow();
-  seqRow();
-  for (const c of ptr.compositions) {
-    draftChecks(c.draft, c.transcript, rel);
-    compRows.get(c.name)!();
-  }
+  const rows = [...(gate ? [gate] : []), labels, sequence, ...ptr.compositions.flatMap((c) => [...draftChecks(c.draft, c.transcript, rel), comps.get(c.name)!])];
   if (ptr.compositions.length === 0) console.log("\n(no [[descript.composition]] in data.toml: nothing to hold a draft to)");
-
-  console.log("");
-  const SHOW = 12;
-  for (const r of rows) {
-    console.log(`${MARK[r.verdict]}  ${r.link.padEnd(30)}  ${r.detail}`);
-    for (const l of r.lines.slice(0, SHOW)) console.log(`        ${l.trim()}`);
-    if (r.lines.length > SHOW) console.log(`        … and ${r.lines.length - SHOW} more`);
-  }
-  const fails = rows.filter((r) => r.verdict === "fail").length;
-  const skips = rows.filter((r) => r.verdict === "skip").length;
-  console.log(`\n${fails ? `${fails} link(s) broken` : "Every link checked holds"}${skips ? `; ${skips} not checked` : ""}.`);
-  for (const st of states) console.log(`state  ${st}`);
-  // A link that was not checked is not a link that holds: only --offline, which asks for the
-  // skips, may pass with them.
-  process.exit(fails ? 1 : skips && !offline ? 3 : 0);
+  for (const line of formatCheck(rows, stages)) console.log(line);
+  process.exit(checkExit(rows, offline));
 }
 
 main().catch((e) => {

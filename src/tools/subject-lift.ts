@@ -11,15 +11,11 @@
 // takes its place only in what is drawn.
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { swiftHelper } from "../lib/swift-helper";
 import type { Composition } from "../types/composition";
 import { gpuGaveNoise, visionCompute } from "./matte-check";
-
-const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "subject-lift.swift");
 
 /** What made it: a change to the model or the cut is a new version, and a new cut-out. @5: the noise check
  *  (src/tools/matte-check.ts), so a cut-out a GPU made noise of is made again. */
@@ -45,19 +41,7 @@ export interface Lift {
 /** The analyser, compiled once per version of its source into ~/.cache/studio/bin (as src/tools/matte.ts's). */
 function liftBinary(): string {
   if (process.platform !== "darwin") throw new LiftUnavailableError("it needs Apple Vision (macOS 14)");
-  const src = readFileSync(SWIFT_SRC);
-  const tag = crypto.createHash("sha256").update(src).digest("hex").slice(0, 12);
-  const dir = path.join(os.homedir(), ".cache", "studio", "bin");
-  const bin = path.join(dir, `subject-lift-${tag}`);
-  if (existsSync(bin)) return bin;
-  mkdirSync(dir, { recursive: true });
-  const r = spawnSync("xcrun", ["swiftc", "-O", SWIFT_SRC, "-o", `${bin}.tmp`], { encoding: "utf-8" });
-  if (r.status !== 0)
-    throw new LiftUnavailableError(
-      `swiftc failed: ${(r.stderr.trim() ? r.stderr : (r.error?.message ?? "")).slice(0, 400)}`,
-    );
-  renameSync(`${bin}.tmp`, bin);
-  return bin;
+  return swiftHelper("subject-lift", LiftUnavailableError);
 }
 
 /** The cut-out of `image` (an absolute path), made once, or undefined when there is no subject. */

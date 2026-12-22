@@ -20,21 +20,16 @@
 // Some GPUs make Vision return noise (src/tools/matte-check.ts): the analyser checks every frame and finishes the run
 // on the CPU when it sees it; each chunk is checked again here once (a few frames), and a chunk of noise (one made
 // before the check) is dropped from the index and made again.
-import { execFileSync, spawnSync } from "node:child_process";
-import crypto from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { pictureHash } from "../lib/cache";
+import { swiftHelper } from "../lib/swift-helper";
 import { mergeRanges, missingRanges, type Range } from "../store";
 import { matteChunk } from "./onepass";
 import { gpuGaveNoise, isNoise, MATTE_CHECK, matteFileRegions, visionCompute } from "./matte-check";
 import type { MatteIndex } from "../compositor/matte";
 import type { Composition } from "../types/composition";
-
-const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "person-matte.swift");
 
 export type MatteQuality = "fast" | "balanced" | "accurate";
 /** Best first. */
@@ -82,19 +77,7 @@ export const atQuality = (indexPath: string, q: MatteQuality) =>
 /** The analyser, compiled once per version of its source into ~/.cache/studio/bin. Needs macOS (Vision) and swiftc. */
 export function matteBinary(): string {
   if (process.platform !== "darwin") throw new MatteUnavailableError("it needs Apple Vision (macOS)");
-  const src = readFileSync(SWIFT_SRC);
-  const tag = crypto.createHash("sha256").update(src).digest("hex").slice(0, 12);
-  const dir = path.join(os.homedir(), ".cache", "studio", "bin");
-  const bin = path.join(dir, `person-matte-${tag}`);
-  if (existsSync(bin)) return bin;
-  mkdirSync(dir, { recursive: true });
-  const r = spawnSync("xcrun", ["swiftc", "-O", SWIFT_SRC, "-o", `${bin}.tmp`], { encoding: "utf-8" });
-  if (r.status !== 0)
-    throw new MatteUnavailableError(
-      `swiftc failed: ${(r.stderr.trim() ? r.stderr : (r.error?.message ?? "")).slice(0, 400)}`,
-    );
-  renameSync(`${bin}.tmp`, bin);
-  return bin;
+  return swiftHelper("person-matte", MatteUnavailableError);
 }
 
 export { mergeRanges, missingRanges };

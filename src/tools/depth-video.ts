@@ -14,18 +14,14 @@
 // (inverse depth), so it is turned to grey by one stretch for the whole recording, measured the first time on frames
 // sampled across every kept stretch and kept in the index, so every later piece is on the same scale.
 import { execFileSync, spawnSync } from "node:child_process";
-import crypto from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { pictureHash } from "../lib/cache";
+import { swiftHelper } from "../lib/swift-helper";
 import { mergeRanges, missingRanges, padRanges, videoDurationMs, type Range, type StoreManifest } from "../store";
 import type { MatteIndex } from "../compositor/matte";
 import { JOIN_MS, PAD_MS } from "./matte";
-
-const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "depth-video.swift");
 
 /** The Core ML model: Apple's build of Depth Anything V2 Small on Hugging Face, pinned to a revision. */
 export const COREML_DEPTH = {
@@ -85,19 +81,7 @@ export const depthModelUrls = (): { file: string; url: string }[] =>
 export function depthBinary(): string {
   const problem = coremlDepthProblem();
   if (problem) throw new DepthUnavailableError(problem);
-  const src = readFileSync(SWIFT_SRC);
-  const tag = crypto.createHash("sha256").update(src).digest("hex").slice(0, 12);
-  const dir = path.join(os.homedir(), ".cache", "studio", "bin");
-  const bin = path.join(dir, `depth-video-${tag}`);
-  if (existsSync(bin)) return bin;
-  mkdirSync(dir, { recursive: true });
-  const r = spawnSync("xcrun", ["swiftc", "-O", SWIFT_SRC, "-o", `${bin}.tmp`], { encoding: "utf-8" });
-  if (r.status !== 0)
-    throw new DepthUnavailableError(
-      `swiftc failed: ${(r.stderr.trim() ? r.stderr : (r.error?.message ?? "")).slice(0, 400)}`,
-    );
-  renameSync(`${bin}.tmp`, bin);
-  return bin;
+  return swiftHelper("depth-video", DepthUnavailableError);
 }
 
 /**

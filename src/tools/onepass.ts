@@ -19,21 +19,17 @@
 // scaled by ffmpeg: a few px apart at 4K, so the track is ANALYSER_ONEPASS and one made by the other is replaced, not
 // extended. The matte keeps its analyser (matteAnalyser): the masks differ from person-matte's by under 1/255 on
 // average, only at the edges, and the median and noise check are the same, so chunks from either sit in one index.
-import { execFileSync, spawnSync } from "node:child_process";
-import crypto from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { pictureHash } from "../lib/cache";
+import { swiftHelper } from "../lib/swift-helper";
 import { openStore, storeDir, videoDurationMs, writeJsonAtomic, type Range } from "../store";
 import { releaseAnalysisLock, tryAnalysisLock } from "./analysis-worker";
 import { visionCompute } from "./matte-check";
 import { ensureMatte, MatteUnavailableError, parseMatteRun, runMatte, type MatteQuality, type MatteRun } from "./matte";
 import { ANALYSER_ONEPASS, ensureMouthTrack, mouthSamples, trackMouth, type MouthRun } from "./mouth";
-
-const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "analyse-onepass.swift");
 
 export type AnalysisMode = "onepass" | "separate";
 
@@ -69,19 +65,7 @@ export class OnepassUnsupportedError extends Error {
 /** The helper, compiled once per version of its source into ~/.cache/studio/bin. Needs macOS and swiftc. */
 export function onepassBinary(): string {
   if (process.platform !== "darwin") throw new MatteUnavailableError("it needs Apple Vision (macOS)");
-  const src = readFileSync(SWIFT_SRC);
-  const tag = crypto.createHash("sha256").update(src).digest("hex").slice(0, 12);
-  const dir = path.join(os.homedir(), ".cache", "studio", "bin");
-  const bin = path.join(dir, `analyse-onepass-${tag}`);
-  if (existsSync(bin)) return bin;
-  mkdirSync(dir, { recursive: true });
-  const r = spawnSync("xcrun", ["swiftc", "-O", SWIFT_SRC, "-o", `${bin}.tmp`], { encoding: "utf-8" });
-  if (r.status !== 0)
-    throw new MatteUnavailableError(
-      `swiftc failed: ${(r.stderr.trim() ? r.stderr : (r.error?.message ?? "")).slice(0, 400)}`,
-    );
-  renameSync(`${bin}.tmp`, bin);
-  return bin;
+  return swiftHelper("analyse-onepass", MatteUnavailableError);
 }
 
 const secs = (rs: Range[], flag: string) =>

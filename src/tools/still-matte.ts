@@ -9,17 +9,13 @@
 //
 // A mask the user gives (`matte=<file>` on the cue) replaces Vision's: its luma (or its alpha, when it has one) is
 // the person. Its boxes are measured from it here, so nothing else changes.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { swiftHelper } from "../lib/swift-helper";
 import { MatteUnavailableError } from "./matte";
 import { gpuGaveNoise, visionCompute } from "./matte-check";
-
-const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "person-matte-still.swift");
 
 /** What made it: a change to the model or the scaling is a new version, and a new matte. @2: the noise check
  *  (src/tools/matte-check.ts), so a matte a GPU made noise of is made again. */
@@ -42,19 +38,7 @@ export interface StillMatte {
 /** The analyser, compiled once per version of its source into ~/.cache/studio/bin (as src/tools/matte.ts's). */
 function stillMatteBinary(): string {
   if (process.platform !== "darwin") throw new MatteUnavailableError("it needs Apple Vision (macOS)");
-  const src = readFileSync(SWIFT_SRC);
-  const tag = crypto.createHash("sha256").update(src).digest("hex").slice(0, 12);
-  const dir = path.join(os.homedir(), ".cache", "studio", "bin");
-  const bin = path.join(dir, `person-matte-still-${tag}`);
-  if (existsSync(bin)) return bin;
-  mkdirSync(dir, { recursive: true });
-  const r = spawnSync("xcrun", ["swiftc", "-O", SWIFT_SRC, "-o", `${bin}.tmp`], { encoding: "utf-8" });
-  if (r.status !== 0)
-    throw new MatteUnavailableError(
-      `swiftc failed: ${(r.stderr.trim() ? r.stderr : (r.error?.message ?? "")).slice(0, 400)}`,
-    );
-  renameSync(`${bin}.tmp`, bin);
-  return bin;
+  return swiftHelper("person-matte-still", MatteUnavailableError);
 }
 
 /** The file's content hash, 16 hex digits: the matte's key (a renamed image keeps it). */

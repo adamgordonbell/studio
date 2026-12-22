@@ -2,15 +2,12 @@
 // what it says (`mark circle text="kubectl apply"`, docs/callouts.md). The recognised lines and words are kept as
 // an analysis sidecar keyed by the image's contents (a frame: the recording's file and the time), so a recompile
 // reads them back; matching a phrase against them is pure (findText) and costs nothing.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { swiftHelper } from "../lib/swift-helper";
 
-const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "ocr-text.swift");
 /** What reads the text. A change to the request's settings gets a new version. */
 export const OCR_ANALYSER = "apple-vision-text/accurate@1";
 
@@ -44,19 +41,7 @@ export interface OcrResult {
 /** The reader, compiled once per version of its source into ~/.cache/studio/bin. Needs macOS (Vision) and swiftc. */
 export function ocrBinary(): string {
   if (process.platform !== "darwin") throw new OcrUnavailableError("it needs Apple Vision (macOS)");
-  const src = readFileSync(SWIFT_SRC);
-  const tag = crypto.createHash("sha256").update(src).digest("hex").slice(0, 12);
-  const dir = path.join(os.homedir(), ".cache", "studio", "bin");
-  const bin = path.join(dir, `ocr-text-${tag}`);
-  if (existsSync(bin)) return bin;
-  mkdirSync(dir, { recursive: true });
-  const r = spawnSync("xcrun", ["swiftc", "-O", SWIFT_SRC, "-o", `${bin}.tmp`], { encoding: "utf-8" });
-  if (r.status !== 0)
-    throw new OcrUnavailableError(
-      `swiftc failed: ${(r.stderr.trim() ? r.stderr : (r.error?.message ?? "")).slice(0, 400)}`,
-    );
-  renameSync(`${bin}.tmp`, bin);
-  return bin;
+  return swiftHelper("ocr-text", OcrUnavailableError);
 }
 
 const sha = (s: string | Buffer) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);

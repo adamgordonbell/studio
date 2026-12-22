@@ -9,18 +9,13 @@
 //
 // Like `prep whiten --keep`, only what the cut shows is analysed (its keeps, padded); a cut that grows past them
 // analyses only the new stretches and adds them to the track.
-import { execFileSync, spawnSync } from "node:child_process";
-import crypto from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { pictureHash } from "../lib/cache";
+import { swiftHelper } from "../lib/swift-helper";
 import type { MouthSample, MouthTrack } from "../compositor/mouth";
 import type { Composition } from "../types/composition";
-
-const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SWIFT_SRC = path.join(STUDIO_ROOT, "scripts", "mouth-track.swift");
 
 /** What makes the track. A change to the landmarks, the opening or the smoothing gets a new version. */
 export const ANALYSER = "apple-vision-landmarks/mouth-track@3";
@@ -53,19 +48,7 @@ export const mouthTrackFile = (analysisDir: string, hash: string) => path.join(a
 /** The tracker, compiled once per version of its source into ~/.cache/studio/bin. Needs macOS (Vision) and swiftc. */
 export function trackerBinary(): string {
   if (process.platform !== "darwin") throw new MouthUnavailableError("it needs Apple Vision (macOS)");
-  const src = readFileSync(SWIFT_SRC);
-  const tag = crypto.createHash("sha256").update(src).digest("hex").slice(0, 12);
-  const dir = path.join(os.homedir(), ".cache", "studio", "bin");
-  const bin = path.join(dir, `mouth-track-${tag}`);
-  if (existsSync(bin)) return bin;
-  mkdirSync(dir, { recursive: true });
-  const r = spawnSync("xcrun", ["swiftc", "-O", SWIFT_SRC, "-o", `${bin}.tmp`], { encoding: "utf-8" });
-  if (r.status !== 0)
-    throw new MouthUnavailableError(
-      `swiftc failed: ${(r.stderr.trim() ? r.stderr : (r.error?.message ?? "")).slice(0, 400)}`,
-    );
-  renameSync(`${bin}.tmp`, bin);
-  return bin;
+  return swiftHelper("mouth-track", MouthUnavailableError);
 }
 
 type Pt = [number, number];

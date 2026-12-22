@@ -12,7 +12,7 @@ import { pickVideoScene } from "../script-convert.js";
 import { isQuote, type ScriptSegment } from "../script.js";
 import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec } from "../store/types.js";
 import type { SnapMeta, SpecProvenance } from "./clip-words.js";
-import type { EnergyLookup, LabelAnchors, LabelNoise, RefineLoudCuts, TrackEnergy } from "./edge-inputs.js";
+import type { EdgeInputs } from "./edge-inputs.js";
 import { mergeTaus } from "./merge-clips.js";
 import { snapTaus } from "./place-edges.js";
 import { rawClips } from "./raw-clips.js";
@@ -32,16 +32,17 @@ export function computeBuildCompositionEdits(
   located: LocateResult,
   project: ResolvedProject,
   compositionName: string,
-  snap?: EnergyLookup,
-  trackSnap?: TrackEnergy,
-  labelAnchors?: LabelAnchors,
-  refine?: RefineLoudCuts,
-  /** `--scene`: the track scene whose picture every card shows (id / name / fragment). */
-  scene?: string,
-  /** Filled (when given) with spec → the draft segments it plays. Changes nothing else. */
-  provenance?: SpecProvenance,
-  /** The labeling's noise tiles per speaker (stage F reads them as sound). */
-  labelNoise?: LabelNoise,
+  {
+    edges = {},
+    scene,
+    provenance,
+  }: {
+    edges?: EdgeInputs;
+    /** `--scene`: the track scene whose picture every card shows (id / name / fragment). */
+    scene?: string;
+    /** Filled (when given) with spec → the draft segments it plays. Changes nothing else. */
+    provenance?: SpecProvenance;
+  } = {},
 ): Edit[] {
   const { outcomes } = located;
 
@@ -112,9 +113,9 @@ export function computeBuildCompositionEdits(
     }
   }
 
-  if (snap) mergeTaus(specs, markers, cardBoundaries, snap, snapMeta, deviations, provenance);
+  if (edges.snap) mergeTaus(specs, markers, cardBoundaries, edges.snap, snapMeta, deviations, provenance);
 
-  if (snap || trackSnap || labelAnchors) snapTaus(specs, snap, trackSnap, snapMeta, labelAnchors, deviations, refine, labelNoise);
+  if (edges.snap || edges.trackSnap || edges.labelAnchors) snapTaus(specs, snapMeta, edges, deviations);
 
   // Post-assembly verify: diff final tau coverage against the matched-span
   // intent; every word-level deviation is labeled by the pass that recorded it

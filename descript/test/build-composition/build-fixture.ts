@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { locateSegments } from "../../lib/build/build-composition.js";
 import { buildSegments } from "../../lib/build/draft-model.js";
 import { computeBuildCompositionEdits } from "../../lib/build/build-composition-edits.js";
-import { type EnergyLookup, type LabelAnchors, type LabelNoise, type TrackEnergy } from "../../lib/build/edge-inputs.js";
+import { type EdgeInputs, type EnergyLookup, type LabelAnchors, type LabelNoise, type TrackEnergy } from "../../lib/build/edge-inputs.js";
 import { type SpecProvenance } from "../../lib/build/clip-words.js";
 import { NOTCH_GAIN_DB, NOTCH_LOUD_DB, NOTCH_REACH } from "../../lib/notch-gate.js";
 import { remapToSequenceTime } from "../../lib/resolve-formatted-words.js";
@@ -143,11 +143,12 @@ export type EdgeMode = "labels" | "level" | "words";
 
 export function emit({ project, segments, located, sources: s }: Loaded, mode: EdgeMode) {
   const provenance: SpecProvenance = new Map();
-  const edits =
+  const edges: EdgeInputs =
     mode === "words"
-      ? computeBuildCompositionEdits(segments, located, project, "golden", undefined, undefined, undefined, undefined, undefined, provenance)
+      ? {}
       : mode === "level"
-        ? computeBuildCompositionEdits(segments, located, project, "golden", s.snap, s.trackSnap, undefined, undefined, undefined, provenance)
-        : computeBuildCompositionEdits(segments, located, project, "golden", s.snap, s.trackSnap, s.anchors, REFINE, undefined, provenance, s.noise);
+        ? { snap: s.snap, trackSnap: s.trackSnap }
+        : { snap: s.snap, trackSnap: s.trackSnap, labelAnchors: s.anchors, labelNoise: s.noise, refine: REFINE };
+  const edits = computeBuildCompositionEdits(segments, located, project, "golden", { edges, provenance });
   return { edits, provenance, assembly: located.stats.assembly! };
 }

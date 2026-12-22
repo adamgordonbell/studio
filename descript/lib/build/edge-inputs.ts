@@ -63,3 +63,20 @@ export type RefineLoudCuts = {
   gainDb: number;
   reachScale: number;
 };
+
+/**
+ * All of it, for one build: what `place-edges.ts` places by. A value left out is one the project does
+ * not have (no audio, no labeling), and the placement falls back to the next best; none at all leaves
+ * every edge on the transcript's word times.
+ */
+export interface EdgeInputs {
+  /** Per recording: the level of all its tracks together. */
+  snap?: EnergyLookup;
+  /** Per speaker: their own track's level, and everyone else's. */
+  trackSnap?: TrackEnergy;
+  labelAnchors?: LabelAnchors;
+  /** The labeling's noise tiles per speaker (stage F reads them as sound). */
+  labelNoise?: LabelNoise;
+  /** The loud-edge slide; left out, no edge slides. */
+  refine?: RefineLoudCuts;
+}

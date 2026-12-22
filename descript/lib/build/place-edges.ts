@@ -13,7 +13,7 @@ import { meanAmp, meanDb } from "../energy-db.js";
 import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, clearsNotch } from "../notch-gate.js";
 import type { AssemblyDeviation } from "./assembly-verify.js";
 import type { SnapMeta } from "./clip-words.js";
-import type { EnergyLookup, LabelAnchor, LabelAnchors, LabelNoise, RefineLoudCuts, TrackE, TrackEnergy } from "./edge-inputs.js";
+import type { EdgeInputs, LabelAnchor, LabelAnchors, RefineLoudCuts, TrackE } from "./edge-inputs.js";
 
 // Per-track edge placement (walk to the kept word's own silence trough, seeded
 // on the refined content) now lives in the shared snap brain
@@ -186,9 +186,7 @@ function stopBeforeNextSound(
   end: number,
   m: SnapMeta,
   la: LabelAnchor | undefined,
-  trackSnap: TrackEnergy | undefined,
-  labelAnchors: LabelAnchors | undefined,
-  labelNoise: LabelNoise | undefined,
+  { trackSnap, labelAnchors, labelNoise }: EdgeInputs,
 ): number {
   if (!m.endSpeaker || !trackSnap) return end;
   const te = trackSnap.bySpeaker.get(m.endSpeaker);
@@ -253,9 +251,7 @@ function startAtTheWord(
   offset: number,
   m: SnapMeta,
   la: LabelAnchor | undefined,
-  trackSnap: TrackEnergy | undefined,
-  labelAnchors: LabelAnchors | undefined,
-  labelNoise: LabelNoise | undefined,
+  { trackSnap, labelAnchors, labelNoise }: EdgeInputs,
 ): number {
   if (!m.startSpeaker || !trackSnap) return offset;
   const te = trackSnap.bySpeaker.get(m.startSpeaker);
@@ -452,12 +448,10 @@ function otherOnsetWithin(
 function placeStartEdge(
   spec: TauSpec,
   m: SnapMeta,
-  snapE: TrackE | undefined,
-  trackSnap: TrackEnergy | undefined,
-  labelAnchors: LabelAnchors | undefined,
-  refine: RefineLoudCuts | undefined,
-  labelNoise?: LabelNoise,
+  edges: EdgeInputs,
 ): { offset: number; refineStartTo: number | null } {
+  const { trackSnap, labelAnchors, refine } = edges;
+  const snapE = spec.mediaRefId ? edges.snap?.get(spec.mediaRefId) : undefined;
   let offset = spec.offset ?? 0;
   let refineStartTo: number | null = null;
   // A. PLACE — prefer the labeling anchor (the producer's floor-walked start); fall
@@ -512,7 +506,7 @@ function placeStartEdge(
   }
   // F. AT THE WORD — a start left on noise ahead of the word moves in to the word (an E slide
   // into that noise included).
-  const atWord = startAtTheWord(offset, m, la, trackSnap, labelAnchors, labelNoise);
+  const atWord = startAtTheWord(offset, m, la, edges);
   if (atWord > offset) {
     offset = atWord;
     refineStartTo = null;
@@ -556,12 +550,10 @@ function placeStartEdge(
 function placeEndEdge(
   spec: TauSpec,
   m: SnapMeta,
-  snapE: TrackE | undefined,
-  trackSnap: TrackEnergy | undefined,
-  labelAnchors: LabelAnchors | undefined,
-  refine: RefineLoudCuts | undefined,
-  labelNoise?: LabelNoise,
+  edges: EdgeInputs,
 ): { end: number; refineEndFrom: number | null; slideEndTo: number | null } {
+  const { trackSnap, labelAnchors, refine } = edges;
+  const snapE = spec.mediaRefId ? edges.snap?.get(spec.mediaRefId) : undefined;
   let end = (spec.offset ?? 0) + (spec.duration ?? 0);
   let refineEndFrom: number | null = null;
   let slideEndTo: number | null = null;
@@ -676,7 +668,7 @@ function placeEndEdge(
   // a sound on the other track; stop before it. Not after a slide: that edge was placed on
   // purpose at a breath.
   if (slideEndTo == null) {
-    const stopped = stopBeforeNextSound(end, m, la, trackSnap, labelAnchors, labelNoise);
+    const stopped = stopBeforeNextSound(end, m, la, edges);
     if (trace.length && stopped !== end) trace.push(`F next sound ${end.toFixed(2)} → ${stopped.toFixed(2)}`);
     end = stopped;
   }
@@ -756,13 +748,9 @@ function recordEndDeviation(
  */
 export function snapTaus(
   specs: TauSpec[],
-  snap: EnergyLookup | undefined,
-  trackSnap: TrackEnergy | undefined,
-  snapMeta: Map<TauSpec, SnapMeta>,
-  labelAnchors?: LabelAnchors,
-  deviations?: AssemblyDeviation[],
-  refine?: RefineLoudCuts,
-  labelNoise?: LabelNoise,
+  snapMeta: ReadonlyMap<TauSpec, SnapMeta>,
+  edges: EdgeInputs,
+  deviations: AssemblyDeviation[],
 ): void {
   // Loud-edge cut round-up (refine-loud-cuts, in placeStartEdge/placeEndEdge): where
   // a real cut lands on a LOUD kept-track edge (an embedded/loud cut on the kept
@@ -777,7 +765,6 @@ export function snapTaus(
     if (!spec.mediaRefId || spec.offset == null || spec.duration == null) continue;
     const m = snapMeta.get(spec);
     if (!m) continue;
-    const snapE = snap?.get(spec.mediaRefId);
     let offset = spec.offset;
     let end = spec.offset + spec.duration;
     // Round-up boundaries: when a slide fires, [offset, refineStartTo) / [refineEndFrom,
@@ -792,20 +779,18 @@ export function snapTaus(
     const endIsCut = k === specs.length - 1 || !m.contigNext;
 
     if (startIsCut) {
-      ({ offset, refineStartTo } = placeStartEdge(spec, m, snapE, trackSnap, labelAnchors, refine, labelNoise));
+      ({ offset, refineStartTo } = placeStartEdge(spec, m, edges));
     }
     if (endIsCut) {
-      ({ end, refineEndFrom, slideEndTo } = placeEndEdge(spec, m, snapE, trackSnap, labelAnchors, refine, labelNoise));
+      ({ end, refineEndFrom, slideEndTo } = placeEndEdge(spec, m, edges));
     }
 
     if (end > offset) {
       // Record how each edge moved vs the raw (post-merge) span, so the assembly
       // verify can attribute word-level consequences (intentional carry/slide vs
       // edge-echo/edge-trim defect). rawStart/rawEnd read spec BEFORE reassigning it.
-      if (deviations && spec.mediaRefId) {
-        recordStartDeviation(deviations, spec.mediaRefId, spec.offset, offset, refineStartTo);
-        recordEndDeviation(deviations, spec.mediaRefId, spec.offset + spec.duration, end, refineEndFrom, slideEndTo);
-      }
+      recordStartDeviation(deviations, spec.mediaRefId, spec.offset, offset, refineStartTo);
+      recordEndDeviation(deviations, spec.mediaRefId, spec.offset + spec.duration, end, refineEndFrom, slideEndTo);
       spec.offset = offset;
       spec.duration = end - offset;
     }

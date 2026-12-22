@@ -124,12 +124,14 @@ export async function planBuild(
 
   await args.beforeEnergy?.();
 
-  const { snap, trackSnap, labelAnchors, labelNoise } = await readEdgeSources(project, refIds, fetchAudio, { noLabel: args.noLabel });
+  const sources = await readEdgeSources(project, refIds, fetchAudio, { noLabel: args.noLabel });
 
   // Compute edits up front (pure, no API) so we can count what will actually be
   // emitted — including silent text-only taus — and report it before saving.
-  const edits = computeBuildCompositionEdits(
-    args.segments, located, project, args.name, snap, trackSnap, labelAnchors, args.refine, args.scene, provenance, labelNoise,
-  );
+  const edits = computeBuildCompositionEdits(args.segments, located, project, args.name, {
+    edges: { ...sources, refine: args.refine },
+    scene: args.scene,
+    provenance,
+  });
   return { located, edits, provenance };
 }

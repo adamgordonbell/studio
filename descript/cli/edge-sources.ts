@@ -6,7 +6,7 @@
  * lib/build/edge-inputs.ts, all on the sequence clock. Knows nothing of the draft or its matches.
  */
 
-import type { EnergyLookup, TrackEnergy, LabelAnchors, LabelNoise, LabelAnchor } from "../lib/build/edge-inputs.js";
+import type { EdgeInputs, EnergyLookup, TrackEnergy, LabelAnchors, LabelNoise, LabelAnchor } from "../lib/build/edge-inputs.js";
 import {
   buildHighResEnergyMap,
   HIGH_RES_HZ,
@@ -179,7 +179,7 @@ export async function readEdgeSources(
   refIds: ReadonlySet<string>,
   fetcher: AudioFetcher,
   opts: { noLabel?: boolean } = {},
-): Promise<{ snap?: EnergyLookup; trackSnap?: TrackEnergy; labelAnchors: LabelAnchors; labelNoise: LabelNoise }> {
+): Promise<Omit<EdgeInputs, "refine">> {
   const clocks = shiftedClocks(project);
   let snap: EnergyLookup | undefined;
   let trackSnap: TrackEnergy | undefined;

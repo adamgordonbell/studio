@@ -212,6 +212,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     IX.drag.previewSrc=dragSource(V,IX.drag,clientContentX(e),e.altKey); draw(); }   // ⌥ = free drag, no word snap
   function winDragUp(){ window.removeEventListener("mousemove",winDragMove); window.removeEventListener("mouseup",winDragUp);
     const d=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!d)return;
+    foldClicks.released();   // let go past the edge's limit, the pointer is over another clip
     const s=V.segs[d.segIdx]; const orig=d.edge==="start"?s.sourceStart!:s.sourceEnd!;
     if(Math.abs(d.previewSrc-orig)<0.02){ draw(); return; }   // negligible move = no-op
     if(atTrimFloor(s,d.edge,d.previewSrc)&&s.tauId){ exec("edit.removeClip",{tauId:s.tauId}); return; }
@@ -334,9 +335,9 @@ export function createFold(deps: FoldDeps): FoldWidget {
     switch(hit.kind){
       // A click selects that finding in the panel, through the command a row click fires, so
       // selection, scroll-into-view and arming are the same from the list and the timeline.
-      case "flag": e.preventDefault(); e.stopPropagation(); exec("problems.jump",hit.nav); return;
+      case "flag": e.preventDefault(); e.stopPropagation(); foldClicks.pressed(); exec("problems.jump",hit.nav); return;
       case "markerLane": return;
-      case "overview": { e.preventDefault(); e.stopPropagation(); overviewScroll(hit.px);
+      case "overview": { e.preventDefault(); e.stopPropagation(); foldClicks.pressed(); overviewScroll(hit.px);
         const mv=(ev: MouseEvent)=>overviewScroll(overviewPx(frame!,at(ev).x));
         const up=()=>{ window.removeEventListener("mousemove",mv); window.removeEventListener("mouseup",up); };
         follow(mv,up); return; }
@@ -358,7 +359,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
         IX.selDrag={kind:"fold",mode:"new",anchor:timeHeldAt(frame,x),armed:false,startX}; follow(selMove,selUp);
     } }
 
-  function click(e: MouseEvent){ if(foldClicks.claimed()||!frame) return;   // a marquee, a gutter drag or the ✕, not a seek
+  function click(e: MouseEvent){ if(foldClicks.claimed()||!frame) return;   // a gesture that ended here, not a seek
     const {x,y}=at(e), hit=foldHitAt(frame,x,y);
     if(hit.kind==="gutter"||hit.kind==="bandEdge") return;   // audition-only — never a seek or a disarm
     if(hit.kind==="trim") return;   // a handle, not the clip body

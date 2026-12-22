@@ -62,6 +62,7 @@ type FstWin = Window & typeof globalThis & {
   __fst(): FstSnap;
   __src(): SrcSnap;
   __srcFocusAt(t: number, px?: number): { w0: number; w1: number };
+  __state(): { problems: { markers: { t: number }[] } };
   __audMaxHead?: number;
 };
 
@@ -755,6 +756,29 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
   // time extent) is invariant under zoom — a sane layout. The #fold wheel handler zooms only
   // with a modifier (shift/ctrl/meta) — a plain wheel pans — and page.mouse.wheel can't carry
   // modifiers, so dispatch the WheelEvent the handler's own logic reads (fold.ts wheel handler).
+  test("fold strips: a click on a finding's flag leaves it armed, and one on the overview moves the view, not the playhead", async ({ page }) => {
+    const fold = (await page.locator("#fold").boundingBox())!;
+    const flag = await page.waitForFunction((width) => {
+      const w = window as FstWin, st = w.__fst();
+      for (const m of w.__state().problems.markers) {
+        const s = st.segs.find((s) => s.type === "kept" && m.t >= s.outStart! && m.t < s.outEnd!), x = s ? s.x + (m.t - s.outStart!) * st.pxps - st.scrollX : -1;
+        if (x > 20 && x < width - 20) return { x };
+      }
+      return null;
+    }, fold.width).then((h) => h.jsonValue());
+    await page.mouse.click(fold.x + flag!.x, fold.y + 25);
+    await page.waitForTimeout(50);
+    expect((await page.evaluate(() => (window as FstWin).__fst().aud)).source).toBe("lint");
+
+    const before = await page.evaluate(() => (window as FstWin).__fst());
+    await page.mouse.click(fold.x + fold.width * 0.7, fold.y + 6);
+    await page.waitForTimeout(50);
+    const after = await page.evaluate(() => (window as FstWin).__fst());
+    expect(after.scrollX).not.toBeCloseTo(before.scrollX, 0);
+    expect(after.headC).toBe(before.headC);
+    expect(after.aud.range).toEqual(before.aud.range);
+  });
+
   test("fold wheel-zoom: ctrl+wheel changes px/s and keeps the comp total invariant", async ({ page }) => {
     const before = await page.evaluate(() => {
       const f = (window as unknown as { __fst(): { pxps: number; total: number } }).__fst();

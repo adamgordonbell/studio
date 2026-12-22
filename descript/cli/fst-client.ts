@@ -9,6 +9,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import type { DescriptDocument, SequenceScope } from "../lib/types.js";
 import type { Lbl, Level } from "../lib/edit-points.js";
+import type { LastWrite } from "../lib/fst/routes.js";
 
 export const BASE = (process.env.FST_URL ?? `http://127.0.0.1:${process.env.FST_PORT ?? "8772"}`).replace(/\/$/, "");
 
@@ -45,16 +46,9 @@ export async function post<T>(path: string, body: unknown): Promise<T> {
   return (text ? JSON.parse(text) : {}) as T;
 }
 
-export interface LastWrite {
-  ok?: boolean;
-  op?: string;
-  error?: string;
-  seconds?: number;
-  spread?: { pFirst: number; pSecond: number; d: number };
-}
 /** Post one edit and wait for it (applied, and outside a batch saved and relinted). Throws with
  *  the server's reason when it was refused. */
-export async function write(path: string, body: unknown, what: string): Promise<LastWrite> {
+export async function write(path: string, body: unknown, what: string): Promise<Partial<LastWrite>> {
   await post(path, body);
   const st = await get<{ last?: LastWrite }>(settled());
   if (st.last?.ok === false) throw new Error(`${what} refused: ${st.last.error ?? "unknown"}`);

@@ -26,6 +26,7 @@ import type { Tier } from "./tier.js";
 import type { MarkRow, RowQuestion } from "./marks.js";
 import type { Turn, TurnSub } from "../lint/rules/tau-crosstalk.js";
 import type { SilenceKind } from "../audio/silence-plan.js";
+import type { SpreadPlan } from "../spread-edits.js";
 import type { OpLabel } from "./write-request.js";
 
 // ── shared pieces ─────────────────────────────────────────────
@@ -82,9 +83,12 @@ export interface LastWrite {
   undo?: number;
   redo?: number;
   error?: string;
-  /** remove-pool outcome: hits applied + output seconds removed. */
+  /** remove-pool outcome: hits applied + output seconds removed. A spread's `seconds` is the
+   *  silence it put in. */
   removed?: number;
   seconds?: number;
+  /** spread outcome: where the silence went in on each track, and how long it is. */
+  spread?: Pick<SpreadPlan, "pFirst" | "pSecond" | "d">;
   /** resolve-slivers outcome, per verdict. */
   slivers?: { absorbed: number; deleted: number; kept: number; listen: number };
   /** trim-silence outcome: gaps cut + output seconds removed. */
@@ -186,7 +190,7 @@ export interface FindingRow extends RowCommon {
    *  same-ref seam: a ready-made trim that makes the two clips contiguous. seamFrom is the
    *  edge's current source time (the trim's `orig`), seamTo the neighbour's. */
   seamGap?: number;
-  seamEdge?: string;
+  seamEdge?: "start" | "end";
   seamFrom?: number;
   seamTo?: number;
   /** tau-cut-sound: why an offer that applies to the row is missing (the rule's reasons) */

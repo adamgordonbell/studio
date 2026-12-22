@@ -15,18 +15,44 @@
  */
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProjectId, parseArgs } from "./shared.js";
-import { repairDegenerateTimings, type OccupiedInterval } from "../lib/clean-into-descript.js";
+import { repairDegenerateTimings, type OccupiedInterval, type TimingRepair } from "../lib/clean-into-descript.js";
 import { remapToSequenceTime, seqTimeToSourceTime } from "../lib/resolve-formatted-words.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
-import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
+import type { Edit } from "../lib/store/types.js";
+import { setTrackWordsEdit, unplayedWords } from "../lib/recording-words.js";
+import type { ResolvedSequence, ResolvedTrack } from "../lib/types.js";
 import { rebuildsForTracks } from "../lib/track-sequences.js";
 import { formatTimeHundredths } from "../lib/utils.js";
 
 function driftKey(d: string): string {
   const m = /Scene "(.*?)" tau (\w+)/.exec(d);
   return m ? `${m[1]}::${m[2]}` : d;
+}
+
+/** Each track's packed runs repaired: source time, and a track is one speaker, so its neighbours
+ *  bound the window. Tracks with nothing to repair are left out. */
+export function repairTrackTimings(seq: ResolvedSequence): { track: ResolvedTrack; repairs: TimingRepair[]; edit: Edit }[] {
+  const out: { track: ResolvedTrack; repairs: TimingRepair[]; edit: Edit }[] = [];
+  for (const track of seq.tracks) {
+    // The OTHER tracks' words, expressed in THIS track's source clock — the spread must never
+    // land on them (the rollup dedup keeps one speaker per time slice; see repairDegenerateTimings).
+    // Nor on this recording's own words that no clip plays: those stay where they are.
+    const thisTaus = track.scene.timeline.superTau.taus;
+    const occupied: OccupiedInterval[] = unplayedWords(track).map((w) => ({ start: w.startTime, end: w.endTime }));
+    for (const other of seq.tracks) {
+      if (other.mediaRef.id === track.mediaRef.id) continue;
+      for (const w of remapToSequenceTime(other.formattedWords, other.scene.timeline.superTau.taus)) {
+        const s = seqTimeToSourceTime(w.startTime, thisTaus);
+        const e = seqTimeToSourceTime(w.endTime, thisTaus);
+        if (s !== null && e !== null && e > s) occupied.push({ start: s, end: e });
+      }
+    }
+    const { words, repairs } = repairDegenerateTimings(track.formattedWords, occupied);
+    if (repairs.length > 0) out.push({ track, repairs, edit: setTrackWordsEdit(track, words) });
+  }
+  return out;
 }
 
 async function main() {
@@ -44,25 +70,10 @@ async function main() {
   console.log(`Loaded "${projectInfo.name}"  ${projectId}`);
   const rolled = resolveProject(project.doc);
 
-  // Repair per TRACK (source time; a track is one speaker, so neighbors bound the window).
   const seq = rolled.sequences.find((s) => s.tracks.length >= 2) ?? rolled.sequences[0];
   const edits: Edit[] = [];
   let totalRuns = 0;
-  for (const track of seq.tracks) {
-    // The OTHER tracks' words, expressed in THIS track's source clock — the spread must never
-    // land on them (the rollup dedup keeps one speaker per time slice; see repairDegenerateTimings).
-    const thisTaus = track.scene.timeline.superTau.taus;
-    const occupied: OccupiedInterval[] = [];
-    for (const other of seq.tracks) {
-      if (other.mediaRef.id === track.mediaRef.id) continue;
-      for (const w of remapToSequenceTime(other.formattedWords, other.scene.timeline.superTau.taus)) {
-        const s = seqTimeToSourceTime(w.startTime, thisTaus);
-        const e = seqTimeToSourceTime(w.endTime, thisTaus);
-        if (s !== null && e !== null && e > s) occupied.push({ start: s, end: e });
-      }
-    }
-    const { words, repairs } = repairDegenerateTimings(track.formattedWords, occupied);
-    if (repairs.length === 0) continue;
+  for (const { track, repairs, edit } of repairTrackTimings(seq)) {
     totalRuns += repairs.length;
     console.log(`\nTrack "${track.mediaRef.name ?? track.mediaRef.id.slice(0, 8)}": ${repairs.length} packed run(s)`);
     for (const r of repairs) {
@@ -71,7 +82,7 @@ async function main() {
           `${formatTimeHundredths(r.after[0])}-${formatTimeHundredths(r.after[1])} (${(r.after[1] - r.after[0]).toFixed(2)}s): "${r.text.slice(0, 60)}"`,
       );
     }
-    edits.push(setTrackWordsEdit(track.mediaRef.id, words));
+    edits.push(edit);
   }
 
   if (edits.length === 0) {
@@ -103,7 +114,9 @@ async function main() {
   console.log(`✅ Committed to "${projectInfo.name}" (live).`);
 }
 
-main().catch((e: Error) => {
-  console.error(`Fatal: ${e.message}`);
-  process.exit(1);
-});
+if (process.argv[1]?.endsWith("repair-timings.ts")) {
+  main().catch((e: Error) => {
+    console.error(`Fatal: ${e.message}`);
+    process.exit(1);
+  });
+}

@@ -34,7 +34,8 @@ import { resolveProjectId, parseArgs } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
-import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
+import type { Edit } from "../lib/store/types.js";
+import { recordingWords, setTrackWordsEdit } from "../lib/recording-words.js";
 import { asTrack } from "../lib/clock-types.js";
 import type { DescriptDocument, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 
@@ -45,7 +46,8 @@ const MIN_ROOM = 0.03;
 const lower = (s: string | undefined) => (s ?? "").toLowerCase();
 const bareOf = (w: string) => w.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "");
 
-/** The track's words with the plan's added, each fitted between its neighbours. */
+/** The recording's words with the plan's added, each fitted between its neighbours. `existing` is
+ *  every word of the recording, silenced ones too, so a new word never lands on one of those. */
 export function withInsertedWords(existing: TrackWord[], add: PlanWord[]): { words: TrackWord[]; placed: { word: TrackWord; before?: TrackWord; after?: TrackWord }[]; refused: string[] } {
   const words = [...existing].sort((a, b) => a.startTime - b.startTime);
   const placed: { word: TrackWord; before?: TrackWord; after?: TrackWord }[] = [];
@@ -114,11 +116,11 @@ export async function main(): Promise<void> {
   for (const [name, add] of Object.entries(plan)) {
     const t = project.tracks.find((x) => lower(x.scene.name) === lower(name));
     if (!t) { problems.push(`no track named "${name}" (have ${[...new Set(project.tracks.map((x) => x.scene.name))].join(", ")})`); continue; }
-    const r = withInsertedWords(t.formattedWords, add);
-    console.log(`\n${name}: ${t.formattedWords.length} words → ${r.words.length}`);
+    const r = withInsertedWords(recordingWords(t), add);
+    console.log(`\n${name}: ${t.alignment.length} words → ${r.words.length}`);
     for (const p of r.placed) console.log(`  + "${p.word.formatted}" ${p.word.startTime.toFixed(2)}–${p.word.endTime.toFixed(2)}   after "${p.before?.bare ?? "(start)"}" (${p.before?.endTime.toFixed(2) ?? "—"}), before "${p.after?.bare ?? "(end)"}" (${p.after?.startTime.toFixed(2) ?? "—"})`);
     for (const x of r.refused) problems.push(`${name}: ${x}`);
-    edits.push(setTrackWordsEdit(t.mediaRef.id, r.words));
+    edits.push(setTrackWordsEdit(t, r.words));
   }
   if (problems.length) {
     for (const p of problems) console.error(`✗ ${p}`);

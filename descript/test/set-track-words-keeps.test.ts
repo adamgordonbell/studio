@@ -10,11 +10,10 @@ import { describe, it, expect } from "vitest";
 import crypto from "node:crypto";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
-import { setTrackWordsEdit } from "../lib/store/types.js";
+import { carryRecordingWordsEdit, setTrackWordsEdit } from "../lib/recording-words.js";
 import type { DescriptDocument, AlignmentWord, MediaRef } from "../lib/types.js";
-import { asTrackRefId } from "../lib/id-types";
 import { validateDrift } from "../lib/validate-drift.js";
-import { asTrackWords, rawStandIns } from "../lib/text-layer.js";
+import { asTrackWords } from "../lib/text-layer.js";
 
 const uid = () => crypto.randomUUID();
 const REF = "trk";
@@ -43,7 +42,7 @@ describe("setTrackWords keeps what it does not change", () => {
     const words = asTrackWords(p.tracks[0].formattedWords.map((w) =>
       w.bare === "two" ? { ...w, startTime: 0.55 } : w.bare === "three" ? { ...w, formatted: "Three", trailing: "\n" } : w,
     ));
-    const r = applyEdits(p, [setTrackWordsEdit(asTrackRefId(REF), words)]);
+    const r = applyEdits(p, [setTrackWordsEdit(p.tracks[0], words)]);
     const al = r.mediaRefById.get(REF)!.voiceover!.metadata!.alignment!;
     expect(al[0]).toMatchObject({ word: "one", attrs: 4, tag: "t1", extra: { k: 1 } });
     expect(al[1].startTime).toBe(0.55);
@@ -58,8 +57,7 @@ describe("setTrackWords keeps what it does not change", () => {
     const d = doc();
     d.sequenceScenes![0].timeline.superTau.taus.find((t) => t.id === "b")!.isBlocked = true;
     const p = resolveProject(d);
-    const words = asTrackWords(rawStandIns(p.tracks[0].alignment).map((w) => (w.bare === "three" ? { ...w, bare: "tree", formatted: "Tree" } : w)));
-    const r = applyEdits(p, [setTrackWordsEdit(asTrackRefId(REF), words)]);
+    const r = applyEdits(p, [carryRecordingWordsEdit(p.tracks[0], p.tracks[0], (w) => (w.bare === "three" ? { ...w, bare: "tree", formatted: "Tree" } : w))]);
     const b = r.tracks[0].scene.timeline.superTau.taus.find((t) => t.id === "b")!;
     expect(b.text.string.trim()).toBe("Tree");
     b.isBlocked = false;

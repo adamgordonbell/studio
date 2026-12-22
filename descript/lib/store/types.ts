@@ -458,10 +458,3 @@ export interface TrailingChange {
 export function invertTrailings(edit: Extract<Edit, { type: "setTrackTrailings" }>): Edit {
   return { ...edit, words: edit.words.map((w) => ({ ...w, from: w.to, to: w.from })) };
 }
-
-/** A `setTrackWords` edit. Build it here rather than writing the literal under `as Edit`: a cast
- *  would let any word list through, and the words must be the track's own (lib/text-layer.ts) —
- *  sequence words go back through distributeToTracks first. */
-export function setTrackWordsEdit(trackMediaRefId: TrackRefId, newWords: TrackWord[]): Edit {
-  return { type: "setTrackWords", trackMediaRefId, newWords };
-}

@@ -28,7 +28,8 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import type { DescriptDocument, ResolvedProject, ResolvedTrack } from "../lib/types.js";
-import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
+import type { Edit } from "../lib/store/types.js";
+import { carryRecordingWordsEdit } from "../lib/recording-words.js";
 
 async function loadSource(p: string): Promise<ResolvedProject> {
   const json = p.endsWith(".json")
@@ -43,6 +44,46 @@ async function loadSource(p: string): Promise<ResolvedProject> {
 
 const lower = (s: string | undefined) => (s ?? "").trim().toLowerCase();
 const audioDur = (t: ResolvedTrack) => (t.mediaRef as { audio?: { duration?: number } }).audio?.duration;
+
+/** Each track of `project` given every word of the source track of its name, played there or not:
+ *  the recording is the same, and a stretch silenced in either project may be restored in this one. */
+export function carryTranscriptEdits(project: ResolvedProject, source: ResolvedProject, tolS: number): { edits: Edit[]; problems: string[]; lines: string[] } {
+  const nameToId = new Map<string, string>();
+  for (const v of project.voiceMap.voices) nameToId.set(lower(v.name), v.id);
+
+  const edits: Edit[] = [];
+  const problems: string[] = [];
+  const lines: string[] = [];
+  for (const t of project.tracks) {
+    const name = t.scene.name ?? t.mediaRef.id;
+    const from = source.tracks.find((s) => lower(s.scene.name) === lower(name));
+    if (!from) {
+      problems.push(`track "${name}": no track of that name in the source (it has ${source.tracks.map((s) => `"${s.scene.name}"`).join(", ")})`);
+      continue;
+    }
+    const a = audioDur(from);
+    const b = audioDur(t);
+    if (a === undefined || b === undefined || Math.abs(a - b) > tolS) {
+      problems.push(`track "${name}": audio is ${b?.toFixed(3)} s here and ${a?.toFixed(3)} s in the source — not the same file, the word times would not apply`);
+      continue;
+    }
+    let unmapped: string | undefined;
+    const edit = carryRecordingWordsEdit(t, from, (w) => {
+      const sid = w.speaker?.speakerId;
+      if (!sid) return w;
+      const id = nameToId.get(lower(source.voiceMap.byId.get(sid)));
+      if (!id) unmapped ??= source.voiceMap.byId.get(sid) ?? sid;
+      return { ...w, speaker: { ...w.speaker, speakerId: id ?? sid } };
+    });
+    if (unmapped) {
+      problems.push(`track "${name}": the source's speaker "${unmapped}" has no voice of that name here (have ${[...nameToId.keys()].join(", ")})`);
+      continue;
+    }
+    lines.push(`"${name}": ${t.alignment.length} words → ${from.alignment.length} from the source`);
+    edits.push(edit);
+  }
+  return { edits, problems, lines };
+}
 
 async function main() {
   const { positional, options } = parseArgs(process.argv.slice(2), ["from", "tolerance-ms"]);
@@ -60,39 +101,8 @@ async function main() {
   const { project, projectInfo } = await store.load(projectId, { force: true });
   console.log(`Loaded "${projectInfo.name}"  ${projectId}`);
 
-  const nameToId = new Map<string, string>();
-  for (const v of project.voiceMap.voices) nameToId.set(lower(v.name), v.id);
-
-  const edits: Edit[] = [];
-  const problems: string[] = [];
-  for (const t of project.tracks) {
-    const name = t.scene.name ?? t.mediaRef.id;
-    const from = source.tracks.find((s) => lower(s.scene.name) === lower(name));
-    if (!from) {
-      problems.push(`track "${name}": no track of that name in the source (it has ${source.tracks.map((s) => `"${s.scene.name}"`).join(", ")})`);
-      continue;
-    }
-    const a = audioDur(from);
-    const b = audioDur(t);
-    if (a === undefined || b === undefined || Math.abs(a - b) > tolS) {
-      problems.push(`track "${name}": audio is ${b?.toFixed(3)} s here and ${a?.toFixed(3)} s in the source — not the same file, the word times would not apply`);
-      continue;
-    }
-    let unmapped: string | undefined;
-    const words = from.formattedWords.map((w) => {
-      const sid = w.speaker?.speakerId;
-      if (!sid) return w;
-      const id = nameToId.get(lower(source.voiceMap.byId.get(sid)));
-      if (!id) unmapped ??= source.voiceMap.byId.get(sid) ?? sid;
-      return { ...w, speaker: { ...w.speaker, speakerId: id ?? sid } };
-    });
-    if (unmapped) {
-      problems.push(`track "${name}": the source's speaker "${unmapped}" has no voice of that name here (have ${[...nameToId.keys()].join(", ")})`);
-      continue;
-    }
-    console.log(`  "${name}": ${t.formattedWords.length} words → ${words.length} from the source`);
-    edits.push(setTrackWordsEdit(t.mediaRef.id, words));
-  }
+  const { edits, problems, lines } = carryTranscriptEdits(project, source, tolS);
+  for (const l of lines) console.log(`  ${l}`);
   if (problems.length) {
     for (const p of problems) console.error(`✗ ${p}`);
     store.discard(projectId);
@@ -119,7 +129,9 @@ async function main() {
   console.log(`\n✅ Committed to "${projectInfo.name}" (live).`);
 }
 
-main().catch((e: Error) => {
-  console.error(`Fatal: ${e.message}`);
-  process.exit(1);
-});
+if (process.argv[1]?.endsWith("carry-transcript.ts")) {
+  main().catch((e: Error) => {
+    console.error(`Fatal: ${e.message}`);
+    process.exit(1);
+  });
+}

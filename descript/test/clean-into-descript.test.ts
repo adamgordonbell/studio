@@ -20,7 +20,8 @@ import { validateDrift } from "../lib/validate-drift.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
-import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
+import type { Edit } from "../lib/store/types.js";
+import { setTrackWordsEdit } from "../lib/recording-words.js";
 import type {
   DescriptDocument, AlignmentWord, SequenceScene, Transcript, MediaRef, ResolvedProject, Composition,
 } from "../lib/types.js";
@@ -80,7 +81,7 @@ function runClean(project: ResolvedProject, seqId: string, cleanedMd: string) {
   const lift = liftCleanToSTT(seq.formattedWords, cleanedMd);
   const updates = distributeToTracks(lift, seq);
   const edits: Edit[] = [
-    ...updates.map((u) => setTrackWordsEdit(u.trackMediaRefId, u.words)),
+    ...updates.map((u) => setTrackWordsEdit(u.track, u.words)),
     { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id },
   ];
   return { result: applyEdits(project, edits), lift, updates };

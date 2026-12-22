@@ -1,10 +1,12 @@
 /**
- * clean-keeps-silenced-words.test.ts — putting a transcript back (`replace-sequence-transcript`)
- * leaves the words no clip plays where they are.
+ * clean-keeps-silenced-words.test.ts — every command that rewrites a recording's words
+ * (`replace-sequence-transcript`, `repair-timings`, `insert-words`, `carry-transcript`) leaves
+ * the words no clip plays where they are.
  *
  * A recording's alignment holds every word it says, silenced or not: a restore reads the words
  * back from it, and the recording's own transcript shows them. The write replaces the whole list
  * and used to be handed the PLAYED words only, so every word under a silence was gone for good.
+ * lib/recording-words.ts is where they are put back.
  */
 import { describe, it, expect } from "vitest";
 import { episode, shared } from "./exact-fixtures.js";
@@ -14,7 +16,11 @@ import { applyFstEdit } from "../lib/fst/edits.js";
 import { resolveAll } from "../lib/coordinate-clock.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
-import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
+import type { Edit } from "../lib/store/types.js";
+import { recordingWords, setTrackWordsEdit } from "../lib/recording-words.js";
+import { carryTranscriptEdits } from "../cli/carry-transcript.js";
+import { withInsertedWords } from "../cli/insert-words.js";
+import { repairTrackTimings } from "../cli/repair-timings.js";
 import { asSeq, asTrack } from "../lib/clock-types.js";
 import type { AlignmentWord, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 
@@ -40,7 +46,7 @@ function putBack(p: ResolvedProject, clean = (md: string) => md): ResolvedProjec
   const lift = liftCleanToSTT(seq.formattedWords, clean(renderFormattedWords(seq.formattedWords)));
   expect(lift.unsupported).toEqual([]);
   return applyEdits(p, [
-    ...distributeToTracks(lift, seq).map((u) => setTrackWordsEdit(u.trackMediaRefId, u.words)),
+    ...distributeToTracks(lift, seq).map((u) => setTrackWordsEdit(u.track, u.words)),
     { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id } as Edit,
   ]);
 }
@@ -68,34 +74,100 @@ describe("putting a transcript back on episode 112", () => {
   }, 120_000);
 });
 
-describe("a stretch silenced, the transcript replaced, the silence restored", () => {
-  it("gives the words back", async () => {
-    const p0 = await start("ui-edit");
-    // three words in a row on one track, well inside a clip
-    const t = p0.sequences[0].tracks[0];
-    const i = t.formattedWords.findIndex((w, k) => {
-      const run = t.formattedWords.slice(k, k + 3);
-      return k > 200 && run.length === 3 && run[2].endTime - run[0].startTime > 0.6 && run[2].endTime - run[0].startTime < 2 &&
-        t.scene.timeline.superTau.taus.some((x) => x.audioSegment?.mediaRefId && x.audioSegment.offset < run[0].startTime - 2 && x.audioSegment.offset + x.audioSegment.duration > run[2].endTime + 2);
-    });
-    const run = t.formattedWords.slice(i, i + 3);
-    const inRun = (tr: ResolvedTrack) => tr.formattedWords.filter((w) => w.startTime >= run[0].startTime && w.endTime <= run[2].endTime).map((w) => w.bare);
-
-    const p1 = applyFstEdit(p0, { op: "redact", trackMediaRefId: t.mediaRef.id, s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });
-    expect(inRun(trackOf(p1, t.mediaRef.id))).toEqual([]);
-    const p2 = putBack(p1);
-    expect(trackOf(p2, t.mediaRef.id).alignment.filter((w) => w.startTime >= run[0].startTime && w.endTime <= run[2].endTime).map((w) => w.word)).toEqual(run.map((w) => w.bare));
-
-    // the silence, found on the track, dragged back whole
-    const slots = resolveAll(trackOf(p2, t.mediaRef.id).scene.timeline.superTau.taus);
+/** Three words in a row on the first track, well inside a clip; silenced; and a way to drag the
+ *  silence back out of whatever a command made of the project. */
+function silenceThree(p0: ResolvedProject) {
+  const t = p0.sequences[0].tracks[0];
+  const i = t.formattedWords.findIndex((w, k) => {
+    const run = t.formattedWords.slice(k, k + 3);
+    return k > 200 && run.length === 3 && run[2].endTime - run[0].startTime > 0.6 && run[2].endTime - run[0].startTime < 2 &&
+      t.scene.timeline.superTau.taus.some((x) => x.audioSegment?.mediaRefId && x.audioSegment.offset < run[0].startTime - 2 && x.audioSegment.offset + x.audioSegment.duration > run[2].endTime + 2);
+  });
+  const run = t.formattedWords.slice(i, i + 3);
+  const id = t.mediaRef.id;
+  const stored = (p: ResolvedProject) => trackOf(p, id).alignment.filter((w) => w.startTime >= run[0].startTime && w.endTime <= run[2].endTime).map((w) => w.word);
+  const played = (p: ResolvedProject) => trackOf(p, id).formattedWords.filter((w) => w.startTime >= run[0].startTime && w.endTime <= run[2].endTime).map((w) => w.bare);
+  const redacted = applyFstEdit(p0, { op: "redact", trackMediaRefId: id, s0: asTrack(run[0].startTime), s1: asTrack(run[2].endTime) });
+  expect(played(redacted)).toEqual([]);
+  const restore = (p: ResolvedProject): ResolvedProject => {
+    const slots = resolveAll(trackOf(p, id).scene.timeline.superTau.taus);
     const k = slots.findIndex((s, j) => s.kind !== "audio" && slots[j - 1]?.kind === "audio" && Math.abs((slots[j - 1] as { seg: { srcEnd: number } }).seg.srcEnd - run[0].startTime) < 0.01);
     expect(k).toBeGreaterThan(0);
     const prev = slots[k - 1], next = slots[k + 1];
     if (prev.kind !== "audio" || next.kind !== "audio") throw new Error("no silence");
     const s0 = prev.seg.outStart + (prev.seg.srcEnd - prev.seg.srcStart) / prev.seg.speed;
-    const p3 = applyFstEdit(p2, { op: "restore", trackMediaRefId: t.mediaRef.id, s0: asSeq(s0), s1: asSeq(next.seg.outStart) });
-    expect(inRun(trackOf(p3, t.mediaRef.id))).toEqual(run.map((w) => w.bare));
+    return applyFstEdit(p, { op: "restore", trackMediaRefId: id, s0: asSeq(s0), s1: asSeq(next.seg.outStart) });
+  };
+  return { id, words: run.map((w) => w.bare), run, stored, played, redacted, restore };
+}
+
+const withRebuild = (p: ResolvedProject, edits: Edit[]) =>
+  applyEdits(p, [...edits, { type: "rebuildSequenceAlignment", sequenceMediaRefId: p.sequences[0].mediaRef.id } as Edit]);
+
+/** Six words of a track, played, crammed into a tenth of a second: what repair-timings heals. */
+function packed(p: ResolvedProject, trackIndex: number): ResolvedProject {
+  const t = p.sequences[0].tracks[trackIndex];
+  const others = p.sequences[0].tracks.filter((x) => x !== t).flatMap((x) => x.formattedWords);
+  const k = t.formattedWords.findIndex((w, i) => i > 20 && i < 190 && t.formattedWords.slice(i, i + 6).every((x) => x.startTime - w.startTime < 4) && !others.some((o) => o.startTime < w.startTime + 5 && o.endTime > w.startTime - 1));
+  expect(k).toBeGreaterThan(0);
+  const at = t.formattedWords[k].startTime;
+  const words = t.formattedWords.map((w, i) => (i >= k && i < k + 6 ? { ...w, startTime: asTrack(at + (i - k) * 0.015), endTime: asTrack(at + (i - k + 1) * 0.015) } : w));
+  return withRebuild(p, [setTrackWordsEdit(t, words)]);
+}
+
+describe("a stretch silenced, the recording's words rewritten, the silence restored", () => {
+  const commands: { name: string; prepare?: (p: ResolvedProject) => ResolvedProject; run: (p: ResolvedProject, at: ReturnType<typeof silenceThree>) => ResolvedProject }[] = [
+    { name: "replace-sequence-transcript", run: (p) => putBack(p) },
+    {
+      name: "repair-timings",
+      prepare: (p) => packed(p, 0),
+      run: (p) => {
+        const done = repairTrackTimings(p.sequences[0]);
+        expect(done.length).toBeGreaterThan(0);
+        return withRebuild(p, done.map((r) => r.edit));
+      },
+    },
+    {
+      name: "insert-words",
+      run: (p, { id }) => {
+        const t = trackOf(p, id);
+        const k = t.formattedWords.findIndex((w, i) => i > 20 && t.formattedWords[i + 1].startTime - w.endTime > 0.3);
+        const start = t.formattedWords[k].endTime + 0.1;
+        const r = withInsertedWords(recordingWords(t), [{ word: "zebra", start, end: start + 0.1 }]);
+        expect(r.placed.length).toBe(1);
+        const out = withRebuild(p, [setTrackWordsEdit(t, r.words)]);
+        expect(trackOf(out, id).alignment.filter((w) => w.word === "zebra").length).toBe(1);
+        expect(trackOf(out, id).alignment.length).toBe(t.alignment.length + 1);
+        return out;
+      },
+    },
+    {
+      name: "carry-transcript",
+      run: (p) => {
+        const { edits, problems } = carryTranscriptEdits(p, p, 0.003);
+        expect(problems).toEqual([]);
+        return withRebuild(p, edits);
+      },
+    },
+  ];
+  it.each(commands)("$name gives the words back", async ({ prepare, run }) => {
+    const start0 = await start("ui-edit");
+    const p0 = prepare ? prepare(start0) : start0;
+    const s = silenceThree(p0);
+    const p2 = run(s.redacted, s);
+    expect(s.stored(p2)).toEqual(s.words);
+    expect(s.played(p2)).toEqual([]);
+    const p3 = s.restore(p2);
+    expect(s.played(p3)).toEqual(s.words);
     const before = new Set(validateDrift(p0));
     expect(validateDrift(p3).filter((d) => !before.has(d))).toEqual([]);
+  }, 120_000);
+
+  it("insert-words puts no word on top of a silenced one", async () => {
+    const s = silenceThree(await start("ui-edit"));
+    const [w] = s.run;
+    const r = withInsertedWords(recordingWords(trackOf(s.redacted, s.id)), [{ word: "zebra", start: w.startTime, end: w.endTime }]);
+    expect(r.placed).toEqual([]);
+    expect(r.refused.length).toBe(1);
   }, 120_000);
 });

@@ -12,7 +12,7 @@ import { liftCleanToSTT, distributeToTracks, keepUnplayableEdits, seqWordToTrack
 import { validateDrift } from "../lib/validate-drift.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { setTrackWordsEdit } from "../lib/store/types.js";
+import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { asSeqWords } from "../lib/text-layer.js";
 import type { DescriptDocument, AlignmentWord, Tau } from "../lib/types.js";
 
@@ -93,9 +93,9 @@ function putBack(doc: DescriptDocument) {
   rebuildSequenceFromTracks(resolveProject(doc), resolveProject(doc).sequences[0]);
   const p = resolveProject(doc);
   const lift = liftCleanToSTT(p.sequences[0].formattedWords, "Hello, world!\nEcho foxtrot.\n");
-  const { words, trackMediaRefId } = distributeToTracks(lift, p.sequences[0]).find((u) => u.trackMediaRefId === "trkA")!;
+  const { words, track } = distributeToTracks(lift, p.sequences[0]).find((u) => u.trackMediaRefId === "trkA")!;
   const round = (t: number) => Math.round(t * 1e6) / 1e6;
-  const after = applyEdits(p, [setTrackWordsEdit(trackMediaRefId, words)]);
+  const after = applyEdits(p, [setTrackWordsEdit(track, words)]);
   const taus = after.doc.sequenceScenes!.find((s) => s.id === "sceneA")!.timeline.superTau.taus;
   return { words: words.map((w) => [w.bare, round(w.startTime), round(w.endTime)]), clips: taus.filter((t) => t.audioSegment?.mediaRefId).map((t) => t.text.string.trim()) };
 }
@@ -125,7 +125,7 @@ describe("putting a transcript back: a new word that would fall wholly in a sile
     const lift = keepUnplayableEdits(liftCleanToSTT(seq.formattedWords, md), seq);
     const updates = distributeToTracks(lift, seq);
     const after = applyEdits(p, [
-      ...updates.map((u) => setTrackWordsEdit(u.trackMediaRefId, u.words)),
+      ...updates.map((u) => setTrackWordsEdit(u.track, u.words)),
       { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id },
     ]);
     const alignment = after.tracks.find((t) => t.mediaRef.id === "trkA")!.alignment.map((x) => [x.word, +x.startTime.toFixed(6), +x.endTime.toFixed(6)]);

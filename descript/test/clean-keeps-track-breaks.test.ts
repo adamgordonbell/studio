@@ -14,7 +14,8 @@ import { freshProject } from "./fst-commit-fuzz-util.js";
 import { liftCleanToSTT, distributeToTracks } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
-import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
+import type { Edit } from "../lib/store/types.js";
+import { setTrackWordsEdit } from "../lib/recording-words.js";
 
 describe("an unchanged transcript put back leaves the tracks' spacing alone", () => {
   it("no track word gains a break from a speaker change, and the combined text is unchanged", () => {
@@ -27,7 +28,7 @@ describe("an unchanged transcript put back leaves the tracks' spacing alone", ()
     expect(lift.unsupported).toEqual([]);
     const updates = distributeToTracks(lift, seq);
     const p1 = applyEdits(p0, [
-      ...updates.map((u) => setTrackWordsEdit(u.trackMediaRefId, u.words)),
+      ...updates.map((u) => setTrackWordsEdit(u.track, u.words)),
       { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id },
     ]);
     // word by word in order (the lift may re-time a word; its spacing is the claim here)

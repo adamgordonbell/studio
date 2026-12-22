@@ -45,7 +45,8 @@ import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
 import { editorUndo, trackClips } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
+import type { Edit } from "../lib/store/types.js";
+import { setTrackWordsEdit } from "../lib/recording-words.js";
 import type { ResolvedProject } from "../lib/types.js";
 import type { ActionEntry } from "../lib/fst/resolved.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
@@ -161,7 +162,7 @@ export function trackBreakSuite(name: string, load: () => Promise<ResolvedProjec
         if (lift.unsupported.length) continue; // a text the lift cannot take back (not a clean)
         await tick();
         const p2 = applyEdits(p1, [
-          ...distributeToTracks(lift, seq).map((u) => setTrackWordsEdit(u.trackMediaRefId, u.words)),
+          ...distributeToTracks(lift, seq).map((u) => setTrackWordsEdit(u.track, u.words)),
           { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id },
         ]);
         expect(flagged(p2)).toBe(0);

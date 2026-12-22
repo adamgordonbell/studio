@@ -46,6 +46,8 @@
  * operator-invoked path; `--fix` will not apply it.
  */
 
+import { clampedEnd, MAX_WORD_DURATION } from "../../doc-helpers.js";
+import { QUIET_DB } from "../../energy-db.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
 import type { Tau, AlignmentWord } from "../../types.js";
@@ -55,10 +57,8 @@ import type { Seg } from "../../coordinate-clock.js";
 import { asSeq } from "../../clock-types.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 
-const MAX_WORD_DURATION = 2.0;
 const SLACK = 0.5;     // tolerated overshoot before flagging
 const TAIL_PAD = 0.05; // tiny buffer kept after the last word's clamped endTime
-const OVERSHOOT_LOUD = -45; // dB — kept track at/above this in the overshoot ⇒ genuine (its own audio plays)
 const BODY_WIN = 0.3;  // s — tail window before the overshoot, used to pick the kept speaker
 
 export interface TauOverhangPayload {
@@ -68,10 +68,6 @@ export interface TauOverhangPayload {
   oldDuration: number;
   newDuration: number;
   textSnippet: string;
-}
-
-function clampedEnd(w: AlignmentWord): number {
-  return Math.min(w.endTime, w.startTime + MAX_WORD_DURATION);
 }
 
 function findLastWordInRange(
@@ -200,7 +196,7 @@ export const tauOverhangRule = defineRule({
             .sort((a, b) => b.body - a.body)[0];
           if (!kept) continue; // no energy for this sequence's tracks — can't tell genuine from mute-fixable
           const keptOvershootDb = trackPeakDb(kept.tr, sane, end, ref.clockOn(kept.tr.name));
-          if (keptOvershootDb < OVERSHOOT_LOUD) continue; // mute-fixable or benign — not an overhang
+          if (keptOvershootDb <= QUIET_DB) continue; // mute-fixable or benign — not an overhang
           keptNote = ` [kept ${kept.tr.name} ${keptOvershootDb.toFixed(0)}dB in overshoot — genuine, mute won't fix]`;
         }
 
@@ -217,7 +213,7 @@ export const tauOverhangRule = defineRule({
         const odb = overshootDb(refId, sane, end);
         const energyNote =
           keptNote ||
-          (odb == null ? "" : odb > -45 ? ` [overshoot LOUD ${odb.toFixed(0)}dB — confirms bogus audio]` : ` [overshoot silent ${odb.toFixed(0)}dB]`);
+          (odb == null ? "" : odb > QUIET_DB ? ` [overshoot LOUD ${odb.toFixed(0)}dB — confirms bogus audio]` : ` [overshoot silent ${odb.toFixed(0)}dB]`);
         issues.push({
           rule: "tau-overhang",
           severity: "warn",

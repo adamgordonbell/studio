@@ -28,6 +28,7 @@
  * hard edit — listen first; never auto-fix.
  */
 
+import { SAME_EDGE_S } from "../../close-seam.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { asComp, asSeq, plus, type RefT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
@@ -42,7 +43,6 @@ import type { TrackEnergy } from "../../audio/resolve-energy.js";
 // like one that never gets shorter, every fix promoting the next in), so it sits above any real
 // episode: raised from 10 on 2026-07-31.
 const TOP_N_PER_COMP = 500;
-const MIN_GAP = 0.02; // s — at/below this the clips are contiguous/overlap (no removed material)
 const MAX_GAP = 8;    // s — above this the removed span is a natural pause, not a choppy cut
 // The loud-edge gate this lint detects is the one the build's cut-slide acts on —
 // shared so the two can't drift (see lib/notch-gate.ts). This lint is not tunable;
@@ -103,7 +103,7 @@ export const tauSuspectSeamRule = defineRule({
         const seam = seams[i];
         if (!seam) continue; // join must be within one source
         const { gap, to: bStart } = seam;
-        if (gap <= MIN_GAP || gap > MAX_GAP) continue; // contiguous/overlap, or a natural pause
+        if (gap <= SAME_EDGE_S || gap > MAX_GAP) continue; // contiguous/overlap, or a natural pause
         const a = taus[i].audioSegment!;
         const aEnd = plus(a.offset, a.duration);
         const ref = cited(a.mediaRefId!);
@@ -187,9 +187,9 @@ export const tauSuspectSeamRule = defineRule({
             gap: f.gap,
             usableNotch: f.usable,
             // only when the breath is far enough out to be a move at all, and short of the next clip
-            ...(f.postClean && f.off >= 0.03 && f.off < f.gap - 0.02
+            ...(f.postClean && f.off >= 0.03 && f.off < f.gap - SAME_EDGE_S
               ? { moveEdge: { tauId: f.aId, edge: "end" as const, toSrcTime: plus(f.srcStart, f.off), by: f.off, why: `out to the breath ${f.off.toFixed(2)} s past the cut` } }
-              : f.preUsable && f.preOff >= 0.03 && f.preOff < f.gap - 0.02
+              : f.preUsable && f.preOff >= 0.03 && f.preOff < f.gap - SAME_EDGE_S
                 ? { moveEdge: { tauId: f.bId, edge: "start" as const, toSrcTime: plus(f.srcEnd, -f.preOff), by: f.preOff, why: `back to the breath ${f.preOff.toFixed(2)} s before the cut` } }
                 : {}),
             // The removed span (sequence clock) — the join's stable identity for

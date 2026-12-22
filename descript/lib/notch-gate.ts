@@ -20,6 +20,8 @@
  * lead the lint's fixed one; the lint is not tunable and reads these directly.
  */
 
+import { LOUD_DB } from "./energy-db.js";
+
 /** The gate's two dB thresholds — all the `clearsNotch` predicate needs. The
  *  build's `RefineLoudCuts` is a structural superset (it adds the search params
  *  reach/reachScale), so it satisfies this type directly. */
@@ -32,7 +34,7 @@ export interface NotchParams {
   gainDb: number;
 }
 
-export const NOTCH_LOUD_DB = -40; // dB — the loud-speech floor (slide activation + the notch's quiet ceiling)
+export const NOTCH_LOUD_DB = LOUD_DB; // the loud-speech floor (slide activation + the notch's quiet ceiling)
 export const NOTCH_GAIN_DB = 10; // dB — how much quieter than the edge a landing must be to read as a breath
 export const NOTCH_EDGE_WIN = 0.03; // s — window used to level an edge before comparing levels
 export const NOTCH_REACH = 0.35; // s — default distance to search for the dip

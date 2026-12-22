@@ -11,9 +11,8 @@
  * project after load persists the cleaned alignment.
  */
 
+import { MAX_WORD_DURATION } from "../../doc-helpers.js";
 import { defineRule, type Issue } from "../types.js";
-
-const MAX_WORD_DURATION = 2.0;
 
 export interface AlignmentWordOverlongPayload {
   mediaRefId: string;

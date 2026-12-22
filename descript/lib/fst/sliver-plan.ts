@@ -32,6 +32,7 @@
  * is never absorbed or deleted here: always `listen`.
  */
 
+import { SAME_EDGE_S } from "../close-seam.js";
 import type { Tau } from "../types.js";
 import { renderedDuration } from "../coordinate-clock.js";
 import { absorbOfferFor, isSilentSpan, type AbsorbOffer, type SilenceTile } from "./absorb.js";
@@ -51,9 +52,6 @@ export interface SliverPlan {
  *  comp (two real pre-edit drafts) had a sliver under 50ms — build gaps
  *  start around 50ms and absorb handles them — so everything below it was made by hand-trimming. */
 export const DELETE_MAX = 0.05;
-
-/** Source gap under which a neighbour counts as continuing the sliver's audio. */
-const CONTIGUOUS = 0.02;
 
 export function planSliver(
   taus: readonly Tau[],
@@ -77,7 +75,7 @@ export function planSliver(
   const meets = (j: number, side: "prev" | "next") => {
     const a = taus[j]?.audioSegment;
     if (!a?.mediaRefId || a.mediaRefId !== seg.mediaRefId || a.duration == null) return false;
-    return Math.abs(side === "prev" ? s0 - (a.offset + a.duration) : a.offset - s1) < CONTIGUOUS;
+    return Math.abs(side === "prev" ? s0 - (a.offset + a.duration) : a.offset - s1) <= SAME_EDGE_S;
   };
   const orphan = !meets(idx - 1, "prev") && !meets(idx + 1, "next");
   const labelled = (tiles[seg.mediaRefId] ?? []).length > 0;

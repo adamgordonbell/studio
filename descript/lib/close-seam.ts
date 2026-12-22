@@ -11,6 +11,11 @@
 import type { Tau } from "./types.js";
 import { CLOSE_SEAM_MAX_S } from "./offer.js";
 
+/** s — two edges on one recording this close are one edge: the clips run on, and nothing is cut
+ *  between them. Edges written by different producers differ by float error and rounding, well under
+ *  a frame. At exactly this apart they still are. */
+export const SAME_EDGE_S = 0.02;
+
 type Clock = NonNullable<NonNullable<Tau["audioSegment"]>["offset"]>;
 type SeamTau = { audioSegment?: Pick<NonNullable<Tau["audioSegment"]>, "mediaRefId" | "offset" | "duration"> | null };
 

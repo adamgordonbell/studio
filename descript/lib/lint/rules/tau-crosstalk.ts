@@ -47,8 +47,7 @@ import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
 import type { MuteSpan, SpreadOffer } from "../../offer.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
-import { meanDb, meanAmp } from "../../energy-db.js";
-import { NOTCH_LOUD_DB } from "../../notch-gate.js";
+import { LOUD_DB, meanDb, meanAmp } from "../../energy-db.js";
 import { trackToSeq, requireSeqSpanToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import { spreadPlanner } from "../../spread-edits.js";
@@ -72,7 +71,7 @@ const MIN_REPORT = 0.25; // s — crosstalk / energy-only floor: shorter spans a
 // p50 0.10 / p90 0.20s on a real episode. So 0.10, not 0.05: a span in [0.10, 0.25) surfaces
 // only as a continuer, and only when the interloper actually says a guarded word
 // (a real "yeah", not a bleed flicker).
-const CONTINUER_MIN_REPORT = 0.1;
+export const CONTINUER_MIN_REPORT = 0.1;
 const FLOOR_MARGIN = 1.0; // s — window each side used to decide who holds the floor
 
 /**
@@ -379,7 +378,7 @@ function detect(inp: LintInputs<"tracks" | "project" | "clocks">): Issue<"tau-cr
     const windowOn = ref.windowOn(tr.name);
     return (t: number): boolean => {
       const w = windowOn(asSeq(t - WIN), asSeq(t + WIN));
-      return w != null && meanDb(tr, w.s0, w.s1) > NOTCH_LOUD_DB;
+      return w != null && meanDb(tr, w.s0, w.s1) > LOUD_DB;
     };
   };
 

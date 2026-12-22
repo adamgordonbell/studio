@@ -16,12 +16,12 @@
  * Pure and offline — no audio, no network. Unit-tested against fixtures.
  */
 
+import { SAME_EDGE_S } from "../close-seam.js";
 import type { ResolvedComposition } from "../types.js";
 import type { ViewSegment } from "./types.js";
 import { resolveAll, outEnd } from "../coordinate-clock.js";
 
 const GAP_BACK = -0.06; // source goes backwards past this → a jump (re-take / reorder)
-const GAP_VISIBLE_MIN = 0.02; // forward source gap above this is a real cut worth showing
 
 type Loaded =
   | {
@@ -143,7 +143,7 @@ export function deriveViewSegments(comp: ResolvedComposition, opts: DeriveOption
         duration: gap,
         playable: false,
       });
-    } else if (gap > GAP_VISIBLE_MIN) {
+    } else if (gap > SAME_EDGE_S) {
       vs.push({
         type: "visible-cut",
         sourceId: seg.sourceId,

@@ -19,7 +19,7 @@
  * audio, no labels, no per-track energy — unlike the audible-cut rules
  * (tau-suspect-seam, tau-cut-sound), which judge whether a REAL cut sounds bad.
  * This one judges whether a cut exists at all. Complementary, never overlapping:
- * tau-suspect-seam explicitly skips `gap <= MIN_GAP`, which contains this set.
+ * tau-suspect-seam explicitly skips `gap <= SAME_EDGE_S`, which contains this set.
  *
  * WARN, not error — merging changes no playback whatsoever. The payoff is
  * hygiene: fewer taus in dumps, no phantom trim-handle pair at a seam that

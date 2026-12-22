@@ -675,7 +675,10 @@ export function invalidateAlignment(doc: DescriptDocument): void {
  *  well under 1s; anything larger is corrupt data (typically the recognizer
  *  failed to terminate the word boundary across a pause/cross-talk and the
  *  word's endTime jumped to the next word's start). */
-const MAX_WORD_DURATION = 2.0;
+export const MAX_WORD_DURATION = 2.0;
+
+/** Where an alignment word really ends at the latest, whatever its stored end says. */
+export const clampedEnd = (w: { startTime: number; endTime: number }): number => Math.min(w.endTime, w.startTime + MAX_WORD_DURATION);
 
 /** Clamp degenerate alignment word endTimes in place. Two clamps:
  *  1. Cap any word's duration at MAX_WORD_DURATION (catches corrupt STT data

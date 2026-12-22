@@ -25,6 +25,7 @@
  * breath taus) are too common to mass-modify.
  */
 
+import { clampedEnd } from "../../doc-helpers.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Tau, AlignmentWord } from "../../types.js";
@@ -37,7 +38,6 @@ const MAX_TAU_SEC = 60.0;
 // like one that never gets shorter, every fix promoting the next in), so it sits above any real
 // episode: raised from 10 on 2026-07-31.
 const TOP_N_PER_COMP = 500;
-const MAX_WORD_DURATION = 2.0;
 
 // Seed-comp heuristics
 const MIN_TAUS_FOR_EDITED_COMP = 4;
@@ -54,10 +54,6 @@ export interface TauSuspectGapPayload {
   uncoveredSec: number;
   audioDur: number;
   textSnippet: string;
-}
-
-function clampedEnd(w: AlignmentWord): number {
-  return Math.min(w.endTime, w.startTime + MAX_WORD_DURATION);
 }
 
 function wordsInRange(alignment: AlignmentWord[], start: number, end: number): AlignmentWord[] {

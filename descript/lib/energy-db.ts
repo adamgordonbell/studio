@@ -15,6 +15,11 @@
  * here, above the boundary, next to the other shared numeric helpers.
  */
 
+/** dB — a track at or above this is loud: a voice, or a sound you hear cut. */
+export const LOUD_DB = -40;
+/** dB — a track at or under this is quiet: an edge may land here. */
+export const QUIET_DB = -45;
+
 /** Amplitude (linear RMS, ~0..1) → dBFS. The +1e-12 floors digital silence at
  *  ~-240 dB instead of -Infinity, so a fully silent window has a finite level. */
 export const dbFromAmp = (amp: number): number => 20 * Math.log10(amp + 1e-12);

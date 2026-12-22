@@ -29,7 +29,7 @@ import { computeBuildCompositionEdits } from "../../lib/build/build-composition-
 import { matchOf, routeOf } from "../../lib/build/line-outcome.js";
 import { unplacedLines, whyUnplaced } from "../../lib/build/unplaced.js";
 import { findTakes } from "../../lib/build/draft-lines.js";
-import { passagesOf, type AlignmentWord, type ResolvedProject, type ResolvedSequence, type ResolvedTrack, type ResolvedVoiceMap } from "../../lib/types.js";
+import { passagesOf, type AlignmentWord, type ResolvedComposition, type ResolvedProject, type ResolvedSequence, type ResolvedTrack, type ResolvedVoiceMap } from "../../lib/types.js";
 
 const WORD_S = 0.4;
 /** `text` said by `speaker` from `start`, one word every 0.4 s. */
@@ -485,5 +485,21 @@ describe("locateSegments: --cascade-debug", () => {
     const printed = log.mock.calls.map((c) => String(c[0]));
     expect(printed.filter((l) => /unique-substring +vs +llm/.test(l))).toEqual([expect.stringContaining("1 both → 1 same, 0 diff")]);
     expect(printed.join("\n")).not.toContain("Disagreement detail");
+  });
+});
+
+describe("locateSegments: a composition with a struck clip", () => {
+  const clip = (offset: number, duration: number, isBlocked = false) => ({ isBlocked, text: { string: "" }, audioSegment: { mediaRefId: "seq-1", offset, duration } });
+  // the last draft's composition plays 10-20 of the tape, with one clip of it struck
+  const lastDraft = { composition: { name: "draft1" }, sourceRefs: new Set(["seq-1"]), taus: [clip(10, 5), clip(15, 5, true)] } as unknown as ResolvedComposition;
+
+  it("says so of a line that is on the tape, outside what the compositions play", async () => {
+    const segments = buildSegments("> Sam: we started with one small server\n\n> Sam: then a bank called us on a friday\n\n> Sam: nobody ever said this at all");
+    const tape = recording(say("sam", 10, "we started with one small server"), say("sam", 40, "then a bank called us on a friday"));
+    const { stats } = await locateSegments(segments, [sequence(tape)], [], [lastDraft], VOICES, new Map([["sam", "sam"]]));
+    expect(stats.report!.map((r) => r.unplaced?.kind)).toEqual([undefined, "filtered-out", "not-found"]);
+    expect(whyUnplaced(stats.report![1].unplaced!)).toBe(
+      `it is on the tape at 0:40.00, which was not searched: "draft1" has a struck clip of this recording, so only what the project's compositions play is`,
+    );
   });
 });

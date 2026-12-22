@@ -16,12 +16,13 @@ import { explainJoinedLines } from "./joined-line.js";
 import { reportEntry, tally } from "./line-outcome.js";
 import { passagesOf } from "../types.js";
 import { verifyRoundtrip, printRoundtripSummary, type VerifiableSegment } from "./roundtrip-verify.js";
-import type { BuildCompositionStats, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, LocateResult } from "../types.js";
+import type { BuildCompositionStats, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, LocateResult, SpeakerRoute } from "../types.js";
 import { isNarration, isQuote, speakerKey, type ScriptSegment } from "../script.js";
 
 import { findShortEllipsisPieces, MIN_ELLIPSIS_PIECE_WORDS } from "./short-pieces.js";
 import { discoverSpeakerMapping } from "./speaker-route.js";
-import { filterAlignmentByWindows, getActiveWindows } from "./active-windows.js";
+import { filterAlignmentByWindows, getActiveWindows, struckIn } from "./active-windows.js";
+import { explainFilteredOut, type Narrowed } from "./filtered-out.js";
 import { resolveOverlaps } from "./overlap.js";
 import type { BuildReportEntry } from "./line-outcome.js";
 import { printCascadeDebugSummary, type CascadeTrace } from "./cascade-debug.js";
@@ -88,15 +89,18 @@ export async function locateSegments(
   }
 
   // ── Stage 1b: Filter alignment by retake-cleaned compositions ──
+  const narrowed = new Map<SpeakerRoute, Narrowed>();
   if (compositions && compositions.length > 0) {
     for (const [speaker, route] of speakerMapping) {
       const windows = getActiveWindows(route.mediaRefId, compositions);
       if (windows) {
+        const by = struckIn(route.mediaRefId, compositions);
+        narrowed.set(route, { whole: route.alignment, by });
         const before = route.alignment.length;
         route.alignment = filterAlignmentByWindows(route.alignment, windows);
         const after = route.alignment.length;
         console.log(
-          `   [FILTER] "${speaker}" alignment filtered: ${before} → ${after} words (${windows.length} active windows)`,
+          `   [FILTER] "${speaker}" alignment filtered: ${before} → ${after} words (${windows.length} active windows: struck clips in ${by.map((n) => `"${n}"`).join(", ")})`,
         );
       }
 
@@ -147,6 +151,8 @@ export async function locateSegments(
 
   // ── Stage 2b⅞ (cont.): Joined lines ──
   explainJoinedLines(matchSegments, outcomes, words);
+
+  explainFilteredOut(matchSegments, outcomes, narrowed, opts?.oneSpeaker);
 
   // ── Stage 2c: Reconcile overlapping matches (Step B) ──
   const overlapReconcile = resolveOverlaps(outcomes);

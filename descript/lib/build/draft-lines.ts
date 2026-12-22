@@ -13,7 +13,7 @@
  */
 
 import { routeWords } from "./route-words.js";
-import { getActiveWindows, filterAlignmentByWindows } from "./active-windows.js";
+import { getActiveWindows, filterAlignmentByWindows, struckIn } from "./active-windows.js";
 import { discoverSpeakerMapping } from "./speaker-route.js";
 import { ANCHOR_RE, parseAnchorTime } from "./draft-model.js";
 import { passageToTimestamps, NEXT_LINE_FUZZY_THRESHOLD, type GapOccupancy } from "./match-quote.js";
@@ -144,7 +144,7 @@ export async function lineTakes(
   segs: ScriptSegment[],
   speakerOverrides?: Map<string, string>,
   oneSpeaker?: boolean,
-): Promise<{ speaker: string; takes: Take[] }> {
+): Promise<{ speaker: string; takes: Take[]; /** Not the whole tape was searched: these compositions have a struck clip of it. */ struckIn: string[] }> {
   const speaker = speakerKey(segs[0]);
   const mapping = await discoverSpeakerMapping(project.sequences, project.tracks, segs, project.voiceMap, speakerOverrides);
   const route = mapping.get(speaker);
@@ -152,5 +152,9 @@ export async function lineTakes(
   const windows = getActiveWindows(route.mediaRefId, project.compositions);
   const routed = windows ? { ...route, alignment: filterAlignmentByWindows(route.alignment, windows) } : route;
   const words = routeWords([routed], oneSpeaker);
-  return { speaker, takes: findTakes(matchText(segs[0]), words.of(routed), words.occupied(routed)) };
+  return {
+    speaker,
+    takes: findTakes(matchText(segs[0]), words.of(routed), words.occupied(routed)),
+    struckIn: struckIn(route.mediaRefId, project.compositions),
+  };
 }

@@ -10,6 +10,18 @@ import type { AlignmentWord, ResolvedComposition } from "../types.js";
 interface TimeWindow { start: number; end: number }
 
 /**
+ * The compositions that have a struck (blocked) clip of the recording: they are what turns the
+ * windows on. Written for a full-length composition a retake pass had cleaned, but any struck clip
+ * in any composition does it, and the tape no composition plays is then not searched. So whoever
+ * filters by the windows has to name these.
+ */
+export function struckIn(mediaRefId: string, compositions: readonly ResolvedComposition[]): string[] {
+  return compositions
+    .filter((c) => c.sourceRefs.has(mediaRefId) && c.taus.some((t) => t.isBlocked && t.audioSegment?.mediaRefId === mediaRefId))
+    .map((c) => c.composition.name ?? "(unnamed)");
+}
+
+/**
  * Get active (non-blocked) time windows for a mediaRef from compositions.
  *
  * If any composition references this mediaRef and has blocked taus for it,
@@ -27,18 +39,7 @@ export function getActiveWindows(
   const relevant = compositions.filter((c) => c.sourceRefs.has(mediaRefId));
   if (relevant.length === 0) return null;
 
-  // Check if any have blocked taus for this mediaRef
-  let hasBlocked = false;
-  for (const rc of relevant) {
-    for (const tau of rc.taus) {
-      if (tau.audioSegment?.mediaRefId === mediaRefId && tau.isBlocked) {
-        hasBlocked = true;
-        break;
-      }
-    }
-    if (hasBlocked) break;
-  }
-  if (!hasBlocked) return null;
+  if (struckIn(mediaRefId, compositions).length === 0) return null;
 
   // Build windows from non-blocked taus' audioSegment offset+duration
   const windows: TimeWindow[] = [];

@@ -38,7 +38,7 @@ export const replaceTau: Handler<"replaceTau"> = (ctx, edit) => {
   }
 
   // Look up pre-computed formattedWords for validation and text carving
-  const from = carveSource(project, location.type === "composition" ? "comp" : "track", originalTau);
+  const from = carveSource(project, location.type === "composition" ? "comp" : { trackScene: location.sceneId }, originalTau);
 
   // Carve original text across new specs when text is omitted
   const carvedTexts = carveText(from, originalTau, edit.newTaus);
@@ -220,7 +220,7 @@ interface TauLocation {
   timeline: Timeline;
   location:
     | { type: "composition" }
-    | { type: "sequenceScene"; mediaRefId: string };
+    | { type: "sequenceScene"; sceneId: string; mediaRefId: string };
 }
 
 /**
@@ -241,7 +241,7 @@ function findTau(project: ResolvedProject, tauId: string): TauLocation | null {
       if (taus[index].id !== tauId) continue;
       matches++;
       const { timeline } = scene;
-      if (kind === "track") found ??= { taus, index, timeline, location: { type: "sequenceScene", mediaRefId: taus[index].audioSegment?.mediaRefId ?? "" } };
+      if (kind === "track") found ??= { taus, index, timeline, location: { type: "sequenceScene", sceneId: scene.id, mediaRefId: taus[index].audioSegment?.mediaRefId ?? "" } };
       else if (kind === "composition" && inScope.has(scene.id)) found ??= { taus, index, timeline, location: { type: "composition" } };
     }
   }

@@ -47,14 +47,15 @@ export type CarveSource = { raw: AlignmentWord[]; wordsOf: (mediaRefId: string) 
 const carveClipWords = (from: CarveSource, tau: Tau): CompWord[] | TrackWord[] | undefined =>
   from.layer === "comp" ? compClipWords(tau, from.refWords) : trackClipWords(tau, from.refWords);
 
-/** What `tau` is carved from, `layer` naming the kind of timeline it is on. */
-export function carveSource(project: ResolvedProject, layer: CarveSource["layer"], tau: Tau): CarveSource {
+/** What `tau` is carved from, `on` naming the timeline it is on: a composition, or the track with that
+ *  scene. Not the track of that recording: two sequences can each have one, cut differently. */
+export function carveSource(project: ResolvedProject, on: "comp" | { trackScene: string }, tau: Tau): CarveSource {
   const refId = tau.audioSegment?.mediaRefId;
   const raw = rawAlignmentOf(project, refId);
   const wordsOf = (id: string) => mediaWords(project, id);
-  if (layer === "comp") return { layer, raw, wordsOf, refWords: refId ? mediaWords(project, refId) : [] };
-  const track = refId ? project.tracks.find((t) => t.mediaRef.id === refId) : undefined;
-  return { layer, raw, wordsOf, refWords: track?.formattedWords ?? [] };
+  if (on === "comp") return { layer: on, raw, wordsOf, refWords: refId ? mediaWords(project, refId) : [] };
+  const track = project.tracks.find((t) => t.scene.id === on.trackScene);
+  return { layer: "track", raw, wordsOf, refWords: track?.formattedWords ?? [] };
 }
 
 /** The ref's RAW alignment — the immutable word list under `containerWords`. Last-resort

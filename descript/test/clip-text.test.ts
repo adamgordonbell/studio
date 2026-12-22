@@ -24,11 +24,11 @@ describe.each(Object.entries(FIXTURES))("%s", (_, make) => {
   it("a piece of a clip, inside it or past its ends", () => {
     let pieces = 0;
     for (const kind of [...PLAYING_SCENES, "track"] as const) {
-      for (const { taus } of documentScenes(project.doc, [kind])) {
+      for (const { scene, taus } of documentScenes(project.doc, [kind])) {
         for (const tau of taus) {
           if (!holdsRecordedText(tau)) continue;
           const { mediaRefId, offset, duration } = tau.audioSegment;
-          const from = carveSource(project, kind === "track" ? "track" : "comp", tau);
+          const from = carveSource(project, kind === "track" ? { trackScene: scene.id } : "comp", tau);
           for (let i = 0; i < 20; i++) {
             const start = Math.max(0, offset - 1 + next() * duration), length = 0.05 + next() * duration;
             const [text] = carveText(from, tau, [{ mediaRefId, offset: start, duration: length }]);

@@ -444,6 +444,18 @@ describe("text against the recording", () => {
       expect(taus.map((t) => t.text.string).join("").trimEnd()).toBe(FIXTURES.plain().transcripts.find((t) => t.transcriptVoiceoverRefId === SEQ)!.timeline.superTau.taus[0].text.string);
     });
 
+  it("a clip of a track takes its spelling from that track, not from another sequence's over the same recording", () => {
+    const p = checked(load("twins", (d) => silenceInPlace(d, `${SEQ}-host`, 1, 2))); // "bravo,"
+    const whole = resolveProject(p.doc); // both sequences, as a command on the project sees them
+    const twin = whole.sequences[1].tracks[0].scene.timeline.superTau.taus;
+    const { doc } = applyEdits(whole, [
+      { type: "replaceTau", tauId: twin[0].id, newTaus: [specOf(twin[0], 0, 4), specOf(twin[0], 4, LENGTH - 4)] },
+      ...whole.sequences.map((s): Edit => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id })),
+    ]);
+    const texts = doc.sequenceScenes!.find((s) => s.id === whole.sequences[1].tracks[0].scene.id)!.timeline.superTau.taus.map((t) => t.text.string);
+    expect(texts.join("")).toBe(twin[0].text.string);
+  });
+
   // a silence, and a clip of a recording, each given a clip of the sequence to play in its place
   it.each([["a silence", gap(2)], ["a clip of a recording", { mediaRefId: GUEST, offset: 6, duration: 2 }]] as const)("%s replaced by a clip that plays something else has the words of that", (_, was) => {
     const p = applyEdits(load("trackRef"), [{ type: "replaceTau", tauId: "cut-2", newTaus: [was] }]);

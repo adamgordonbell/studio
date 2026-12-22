@@ -1,7 +1,7 @@
 // client/widgets/fold.ts — the fold-lane widget.
 //
-// The last canvas to extract. Owns the top (composition) fold lane end-to-end: its GEOMETRY
-// (compToX/xToComp/xToCompC/segAtBiasAfter/visWin), the LAYOUT + CAMERA (relayout/clampScroll/
+// The last canvas to extract. Owns the top (composition) fold lane end-to-end: the
+// CAMERA over the segment layout of lib/fst/layout.ts (relayout/clampScroll/visWin/
 // lastFoldBucket, the fixed-grid queue-flush guard), the rAF-coalesced repaint SCHEDULER
 // (scheduleDraw — fold-internal, driving the tile pipeline's deferred repaints), the TILE PIPELINE (refParam/
 // enqueueTile/drawWaveSlice/drawWaveBlendSlice/drawTiled/tilesPeak + modeCh/blendCol/TRACKRGB),
@@ -37,7 +37,7 @@
 // ../util.js (a widget may import a leaf module). The layer helpers (LON/labelKey) stay in
 // main.ts with the sidebar/layers plumbing and ride in via deps;
 // so do the shared paint constants (DPR/WORD_MIN_PXPS/COL/RAWCOL/TRACKCOLS) and the EDIT write flag.
-// Fold-only constants (RB/FOLDH/MARK_*/HANDLE_PX/SNAP_SEC/TRIM_MIN/SEL_MIN) move in with the code.
+// Fold-only constants (RB/FOLDH/HANDLE_PX/SNAP_SEC/TRIM_MIN/SEL_MIN) move in with the code.
 //
 // __fst stays in main.ts (Ground rules — hook shapes frozen), assembled from V.*/SEL.* store reads.
 //
@@ -58,6 +58,7 @@ import { u } from "../mount.js";
 import type { SeqLabel } from "../../lib/labels.js";
 import type { PeakBin, BlendBin } from "../../lib/audio/buffer-math.js";
 import type { TrackRefId } from "../../lib/id-types.js";
+import * as layout from "../../lib/fst/layout.js";
 import { isSped, roomAround, spedInComp, spedInSource, SPED_WHY } from "../../lib/fst/sped-clips.js";
 
 /** the per-frame source-lane geometry updateSelBar reads (source-lane owns it; a getter is passed) */
@@ -163,7 +164,6 @@ export function createFold(deps: FoldDeps): FoldWidget {
   const FOLD_MIN = 160;
   /** top of the scrolled marker lane (the overview owns [0, OVERB)) */
   const MARKTOP = OVERB;
-  const MARK_SEC = 5, MARK_MIN = 44, MARK_MAX = 300; // collapsed-skip ~5s-conceptual width, scales with zoom, floored/capped
   const TRACKRGB = TRACKCOLS.map(h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
   function blendCol(fracs: number[]){ let r=0,g=0,b=0,t=0; for(let i=0;i<fracs.length;i++){const w=fracs[i],c=TRACKRGB[i%TRACKRGB.length];r+=c[0]*w;g+=c[1]*w;b+=c[2]*w;t+=w;}
     if(t<=0)return TRACKCOLS[0]; return "rgb("+Math.round(r/t)+","+Math.round(g/t)+","+Math.round(b/t)+")"; }
@@ -171,41 +171,12 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // [lo,hi) indices of V.words with start-time in [a,b) — the fold word overlay range (rangeIn dep).
   function wordRange(a: number,b: number){ return rangeIn(V.words,a,b); }
 
-  // comp-time -> view-x (px in content space); -1 if t isn't in a playable segment
-  function compToX(t: number){
-    for(let i=0;i<V.segs.length;i++){ const s=V.segs[i],L=V.layout[i];
-      if(s.playable&&t>=s.outStart!-1e-6&&t<=s.outEnd!+1e-6){
-        const sp=Math.max(1e-6,s.outEnd!-s.outStart!); return L.x+(t-s.outStart!)/sp*L.w; } }
-    return -1;
-  }
-  // view-x (content px) -> comp-time at nearest playable segment
-  function xToComp(px: number){
-    for(let i=0;i<V.layout.length;i++){ const L=V.layout[i],s=V.segs[i];
-      if(px>=L.x&&px<L.x+L.w){ if(!s.playable) return s.outStart!==undefined?s.outStart:PB.headC;
-        const sp=Math.max(1e-6,s.outEnd!-s.outStart!); return s.outStart!+(px-L.x)/Math.max(1,L.w)*sp; } }
-    return PB.headC;
-  }
-
-  // compToX that never vanishes: a comp time inside removed material snaps to the nearest
-  // playable boundary's x (the audition band + gutter grips render through this — an armed
-  // range must stay visible even when an endpoint sits in a gap).
-  function compToXClamped(t: number){
-    const x=compToX(t); if(x>=0) return x;
-    let bestX=-1, bestD=1e18;
-    for(let i=0;i<V.segs.length;i++){ const s=V.segs[i]; if(!s.playable) continue; const L=V.layout[i];
-      const dS=Math.abs(s.outStart!-t); if(dS<bestD){ bestD=dS; bestX=L.x; }
-      const dE=Math.abs(s.outEnd!-t); if(dE<bestD){ bestD=dE; bestX=L.x+L.w; } }
-    return bestX;
-  }
-  // Pick the playable segment containing comp-time t, biased AFTER a cut: a problem
-  // time at a cut point sits exactly on a boundary (prev.outEnd == next.outStart),
-  // and the audio the finding is about starts after the cut — so test t nudged
-  // forward, against half-open spans [outStart, outEnd).
-  function segAtBiasAfter(t: number){
-    const te=t+0.005;
-    for(let i=0;i<V.segs.length;i++){const s=V.segs[i]; if(s.playable&&te>=s.outStart!&&te<s.outEnd!)return i;}
-    return -1;
-  }
+  // The layout and its maps are lib/fst/layout.ts; these read the current view (during a trim
+  // drag, the previewed one: see draw).
+  const compToX=(t: number)=>layout.compToX(V,t);
+  const compToXClamped=(t: number)=>layout.compToXClamped(V,t);
+  const xToComp=(px: number)=>layout.xToComp(V,px)??PB.headC;
+  const segAtBiasAfter=(t: number)=>layout.segAtBiasAfter(V.segs,t);
   // Post-edit reseats use this instead of unconditional centering: recentering moves EVERY
   // pixel on screen and costs the user their bearings, even when the seat was already in
   // view. If the target is comfortably visible, the viewport does not move at all; only an
@@ -219,8 +190,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function jumpTo(t: number){
     exec("aud.disarm");   // a goto/nav jump is a manual seek — back to the normal transport
     unfocusSrc();
-    let idx=segAtBiasAfter(t);
-    if(idx<0){ let best=1e18; for(let i=0;i<V.segs.length;i++){const s=V.segs[i]; if(!s.playable)continue; const dd=Math.abs(s.outStart!-t); if(dd<best){best=dd;idx=i;}} }
+    const idx=layout.segForJump(V.segs,t);
     if(idx>=0) V.sel=idx;
     PB.headC=asComp(t);
     const W=A("#fold").clientWidth, px=compToX(t); if(px>=0){ V.scrollX=px-W/2; clampScroll(); }
@@ -266,8 +236,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // fit the range to ~60% of the view (clamped); point issues keep the deep preset
     V.pxps = hasRange ? Math.max(12, Math.min(260, W*0.6/(tEnd-t))) : 260;
     document.querySelectorAll(".zoom").forEach(x=>x.classList.remove("on")); relayout();
-    let idx=segAtBiasAfter(t);
-    if(idx<0){ let best=1e18; for(let i=0;i<V.segs.length;i++){const s=V.segs[i]; if(!s.playable)continue; const dd=Math.abs(s.outStart!-t); if(dd<best){best=dd;idx=i;}} }
+    const idx=layout.segForJump(V.segs,t);
     if(idx>=0) V.sel=idx;
     // Head parking is aud.arm's job now (AT the band start, where the next Space plays) —
     // the selection/highlight (the armed band, V.sel, zoom+centering) stays ON the problem.
@@ -289,26 +258,12 @@ export function createFold(deps: FoldDeps): FoldWidget {
     drawSrc();
   }
   let lastFoldBucket=-1;   // last fold zoom bucket seen by relayout (fixed-grid queue-flush guard)
-  // One width rule for both the settled layout (relayout) and the live drag preview
-  // (dragView) — extracted verbatim from relayout so the two can never disagree.
-  function segWidth(s: (typeof V.segs)[number]): number {
-    if(s.type==="kept"||s.type==="silence") return (s.outEnd!-s.outStart!)*V.pxps;
-    if(V.collapse) return 0;                       // playback view: removed gaps vanish
-    if(s.type==="visible-cut") return (s.sourceEnd!-s.sourceStart!)*V.pxps;
-    if(s.type==="collapsed-skip") return Math.max(MARK_MIN/2, Math.min(MARK_MAX/2, MARK_SEC/2*V.pxps)); // ~2.5s conceptual (halved), scales with zoom
-    return MARK_MIN; // source-change / jump: instantaneous, stay compact
-  }
   function relayout(){
     // Fixed-grid tiles survive scroll AND same-bucket zoom, so only a genuine zoom-BUCKET change
     // strands the queued fetches (they were for the old bucket). A resize / scroll-driven relayout
     // keeps them — flushing there was the old viewport-key churn that caused the refetch storm.
     const fb=zoomBucket(V.pxps); if(fb!==lastFoldBucket){ clearFetchQueue(); lastFoldBucket=fb; }
-    V.layout=[]; let x=0;
-    for(const s of V.segs){
-      const w=segWidth(s);
-      V.layout.push({x,w}); x+=w;
-    }
-    V.totalPx=x;
+    const laid=layout.layoutSegments(V.segs,V); V.layout=laid.layout; V.totalPx=laid.totalPx;
     updateZoomLabel();
     // assigning canvas.width blanks the bitmap even when the value is unchanged — guard it,
     // or every relayout costs a visible white flash before draw() repaints
@@ -531,8 +486,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
       else gi.sourceEnd=Math.max(prev,g.sourceStart!);
       gi.duration=Math.max(0,gi.sourceEnd!-gi.sourceStart!);
       segs[gj]=gi; }
-    const layout: typeof V.layout=[]; let x=0;
-    for(const sg of segs){ const w=segWidth(sg); layout.push({x,w}); x+=w; }
+    const laid=layout.layoutSegments(segs,V).layout;
     // START-edge drags anchor the clip's RIGHT edge: growth reveals earlier audio to the
     // LEFT (the edge under the cursor is the one that moves), instead of sliding the clip
     // and everything downstream rightward. Achieved by shifting the preview's scroll by
@@ -540,9 +494,9 @@ export function createFold(deps: FoldDeps): FoldWidget {
     // left edge is already the anchor).
     let scrollX=V.scrollX;
     if(d.edge==="start"){
-      scrollX+=(layout[d.segIdx].x+layout[d.segIdx].w)-(V.layout[d.segIdx].x+V.layout[d.segIdx].w);
+      scrollX+=(laid[d.segIdx].x+laid[d.segIdx].w)-(V.layout[d.segIdx].x+V.layout[d.segIdx].w);
     }
-    return {segs,layout,scrollX};
+    return {segs,layout:laid,scrollX};
   }
   function draw(){
     const pv=dragView();
@@ -845,14 +799,14 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // one of those was later removed by hand — so the release deletes the clip outright.
   function atTrimFloor(s: {sourceStart?: number; sourceEnd?: number}, edge: string, src: number){
     return edge==="end"?src<=s.sourceStart!+TRIM_MIN+1e-6:src>=s.sourceEnd!-TRIM_MIN-1e-6; }
-  function segEdgeX(i: number,edge: string){ const L=V.layout[i]; return edge==="start"?L.x:L.x+L.w; }
+  const segEdgeX=(i: number,edge: "start"|"end")=>layout.edgeX(V.layout,i,edge);
   // All clip edges within grab range, nearest first. At a cut point the previous clip's
   // END and the next clip's START coincide (the removed seg collapses to ~0px) — returning
   // only the scan-order first made the far edge un-grabbable: drag right on what LOOKS like
   // a clip start was an outward (clamped, frozen) drag of the previous clip's end. The drag
   // locks onto one of the coincident edges by its first movement direction (winDragMove).
   function edgeCands(cx: number){ if(!EDIT||V.pxps<WORD_MIN_PXPS) return [];
-    const out=[];
+    const out: {segIdx: number; edge: "start"|"end"; d: number}[]=[];
     for(let i=0;i<V.segs.length;i++){ const s=V.segs[i]; if(s.type!=="kept"||isSped(s))continue; const L=V.layout[i];
       if(Math.abs(cx-L.x)<=HANDLE_PX) out.push({segIdx:i,edge:"start",d:Math.abs(cx-L.x)});
       if(Math.abs(cx-(L.x+L.w))<=HANDLE_PX) out.push({segIdx:i,edge:"end",d:Math.abs(cx-(L.x+L.w))}); }
@@ -866,13 +820,13 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // instead: top half = left clip's end, bottom half = right clip's start (the
   // overlay draws matching half-height handles). Both drag directions then mean
   // trim-or-extend of THAT edge.
-  function seamPair(cands: {segIdx: number; edge: string; d: number}[]){
+  function seamPair(cands: {segIdx: number; edge: "start"|"end"; d: number}[]){
     if(cands.length<2) return null;
     const a=cands[0], b=cands.find(c=>c.edge!==a.edge); if(!b) return null;
     if(Math.abs(segEdgeX(a.segIdx,a.edge)-segEdgeX(b.segIdx,b.edge))>HANDLE_PX) return null;
     return { end:(a.edge==="end"?a:b), start:(a.edge==="start"?a:b) };
   }
-  function pickEdge(cands: {segIdx: number; edge: string; d: number}[], topHalf: boolean){
+  function pickEdge(cands: {segIdx: number; edge: "start"|"end"; d: number}[], topHalf: boolean){
     const p=seamPair(cands); if(!p) return cands.length?cands[0]:null;
     return topHalf?p.end:p.start;
   }
@@ -881,7 +835,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // Which half an edge's handle occupies in the overlay: "top"/"bottom" at a coincident
   // seam (end above, start below), null = isolated edge, full height. Coincident edges
   // are always order-adjacent (separated by a ~0px removed seg), so scan ±2 neighbours.
-  function seamHalf(i: number, edge: string){
+  function seamHalf(i: number, edge: "start"|"end"){
     const x=segEdgeX(i,edge); const other=edge==="end"?"start":"end";
     for(let j=Math.max(0,i-2);j<=Math.min(V.segs.length-1,i+2);j++){
       if(j===i) continue; const t=V.segs[j]; if(t.type!=="kept"||isSped(t)) continue;
@@ -889,8 +843,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
     }
     return null;
   }
-  function xToSrc(i: number,cx: number){ const s=V.segs[i],L=V.layout[i]; const f=Math.max(0,Math.min(1,(cx-L.x)/Math.max(1,L.w)));
-    return s.sourceStart!+f*(s.sourceEnd!-s.sourceStart!); }
+  const xToSrc=(i: number,cx: number)=>layout.srcAtX(V,i,cx);
   // snap a source time to the nearest word edge inside [lo,hi] (a clean, Descript-like
   // cut). The range is the clip PLUS any removed band an outward drag may reach into,
   // so restoring snaps to the removed words' edges too.
@@ -1005,20 +958,13 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // or silences it (source lane, one track). The server decomposes the range into
   // trim/cut/redact primitives and applies them as ONE undo unit (/edit/delete-range).
   const SEL_MIN=0.05;     // smallest span a marquee keeps (below = accidental)
-  // x→comp-time, clamped + monotone across removed bands (marquee needs every x to map)
-  function xToCompC(px: number){ let last: number|null=null;
-    for(let i=0;i<V.layout.length;i++){ const s=V.segs[i],L=V.layout[i]; if(!s.playable)continue;
-      if(px<L.x) return last!=null?last:s.outStart!;
-      if(px<=L.x+L.w){ const sp=Math.max(1e-6,s.outEnd!-s.outStart!); return s.outStart!+(px-L.x)/Math.max(1,L.w)*sp; }
-      last=s.outEnd!; }
-    return last!=null?last:0; }
   function clearSel(){ if(!SEL.foldSel&&!SEL.laneSel)return; SEL.foldSel=null; SEL.laneSel=null; updateSelBar(); draw(); drawSrc(); }
   /** `t`, held on the near side of a sped clip a selection from `from` would run into. */
   function heldAt(spans: [number, number][],from: number,t: number){ const r=roomAround(spans,from); return r?Math.max(r[0],Math.min(r[1],t)):from; }
   function selMove(e: MouseEvent){ if(!IX.selDrag)return;
     if(IX.selDrag.kind==="fold"){ const cx=clientContentX(e);
       if(!IX.selDrag.armed){ if(Math.abs(cx-IX.selDrag.startX)<4)return; IX.selDrag.armed=true; }
-      const m=IX.selDrag.mode, t=heldAt(spedInComp(V.segs),m==="new"?IX.selDrag.anchor!:SEL.foldSel![m==="t0"?"t1":"t0"],xToCompC(cx));
+      const m=IX.selDrag.mode, t=heldAt(spedInComp(V.segs),m==="new"?IX.selDrag.anchor!:SEL.foldSel![m==="t0"?"t1":"t0"],layout.xToCompHeld(V,cx));
       if(IX.selDrag.mode==="new") SEL.foldSel={t0:asComp(Math.min(IX.selDrag.anchor!,t)),t1:asComp(Math.max(IX.selDrag.anchor!,t))};
       else{ SEL.foldSel![IX.selDrag.mode as "t0" | "t1"]=asComp(t);
         if(SEL.foldSel!.t0>SEL.foldSel!.t1){ const v=SEL.foldSel!.t0; SEL.foldSel!.t0=SEL.foldSel!.t1; SEL.foldSel!.t1=v; IX.selDrag.mode=IX.selDrag.mode==="t0"?"t1":"t0"; } }
@@ -1117,7 +1063,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function gutterMove(e: MouseEvent){ if(!gutterDrag) return;
     const cx=clientContentX(e);
     if(!gutterDrag.armed){ if(Math.abs(cx-gutterDrag.startX)<4) return; gutterDrag.armed=true; }
-    const t=xToCompC(cx);
+    const t=layout.xToCompHeld(V,cx);
     if(gutterDrag.mode==="new"){ exec("aud.arm",{c0:Math.min(gutterDrag.anchor,t),c1:Math.max(gutterDrag.anchor,t),source:"gutter"}); return; }
     const r=PB.audRange; if(!r) return;
     let c0: number=r[0], c1: number=r[1];
@@ -1141,7 +1087,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function drawEditOverlay(ctx: CanvasRenderingContext2D,W: number,H: number){ if(!EDIT||V.pxps<WORD_MIN_PXPS) return;
     const midY=(RB+H)/2;
     for(let i=0;i<V.segs.length;i++){ const s=V.segs[i]; if(s.type!=="kept"||isSped(s))continue;
-      for(const edge of ["start","end"]){ const X=(segEdgeX(i,edge)-V.scrollX)*DPR; if(X<-4||X>W+4)continue;
+      for(const edge of ["start","end"] as const){ const X=(segEdgeX(i,edge)-V.scrollX)*DPR; if(X<-4||X>W+4)continue;
         const hot=IX.hoverEdge&&IX.hoverEdge.segIdx===i&&IX.hoverEdge.edge===edge;
         // coincident seam → the end handle owns the TOP half, the start handle the BOTTOM
         // half (matches pickEdge's pointer-half rule); isolated edges stay full height.
@@ -1217,10 +1163,10 @@ export function createFold(deps: FoldDeps): FoldWidget {
         unfocusSrc(); exec("aud.disarm"); PR.probSrcRange=null;
         if(pickDelGuard){ pickDelGuard=false; return; }   // the ✕ was clicked — not a seek
         V.pick=null;   // a click picks the clip under it, or (off every clip) nothing
-        for(let i=0;i<V.layout.length;i++){ const L=V.layout[i]; if(px>=L.x&&px<L.x+L.w){ V.sel=i; const s=V.segs[i]; if(EDIT&&s.type==="kept"&&s.tauId&&!isSped(s)) V.pick=s.tauId; const c=xToComp(px); PB.headC=asComp(c); if(PB.playing) startAt(c); draw(); drawSrc(); updateSelBar(); break; } }
+        const i=layout.segAtX(V.layout,px); if(i>=0){ V.sel=i; const s=V.segs[i]; if(EDIT&&s.type==="kept"&&s.tauId&&!isSped(s)) V.pick=s.tauId; const c=xToComp(px); PB.headC=asComp(c); if(PB.playing) startAt(c); draw(); drawSrc(); updateSelBar(); }
         if(V.pick===null) draw(); });
       A("#fold").addEventListener("dblclick",(e: MouseEvent)=>{ const rect=A("#fold").getBoundingClientRect(); const px=(e.clientX-rect.left)+V.scrollX;
-        for(let i=0;i<V.layout.length;i++){ const L=V.layout[i]; if(px>=L.x&&px<L.x+L.w){ const s=V.segs[i]; if(s.sourceStart!==undefined&&s.sourceEnd!==undefined) audition(s.sourceStart,s.sourceEnd,s.sourceId); break; } } });
+        const s=V.segs[layout.segAtX(V.layout,px)]; if(s&&s.sourceStart!==undefined&&s.sourceEnd!==undefined) audition(s.sourceStart,s.sourceEnd,s.sourceId); });
       // audition gutter (NOT EDIT-gated — it arms listening, never an edit): mousedown in the
       // top ruler strip starts a new-range drag, or grabs an armed edge to resize. The cursor
       // hint mousemove covers the gutter; the EDIT mousemove/mousedown below skip it.
@@ -1250,14 +1196,14 @@ export function createFold(deps: FoldDeps): FoldWidget {
       A("#fold").addEventListener("mousedown",(e: MouseEvent)=>{ if(!inGutterY(e)) return;
         e.preventDefault(); const cx=clientContentX(e);
         const k=gutterEdgeHit(cx);
-        gutterDrag = k ? {mode:k,anchor:xToCompC(cx),startX:cx,armed:true}
-                       : {mode:"new",anchor:xToCompC(cx),startX:cx,armed:false};
+        gutterDrag = k ? {mode:k,anchor:layout.xToCompHeld(V,cx),startX:cx,armed:true}
+                       : {mode:"new",anchor:layout.xToCompHeld(V,cx),startX:cx,armed:false};
         window.addEventListener("mousemove",gutterMove); window.addEventListener("mouseup",gutterUp); });
       if(EDIT){
         // Over a sped clip (its badge is drawn in drawBody): why nothing on it can be grabbed.
         A("#fold").addEventListener("mousemove",(e: MouseEvent)=>{ const cx=clientContentX(e);
-          const s=inGutterY(e)||inOverviewY(e)||inMarkerY(e)?undefined:V.segs.find((s,i)=>isSped(s)&&cx>=V.layout[i].x&&cx<V.layout[i].x+V.layout[i].w);
-          A("#fold").title=s?SPED_WHY:""; });
+          const s=inGutterY(e)||inOverviewY(e)||inMarkerY(e)?undefined:V.segs[layout.segAtX(V.layout,cx)];
+          A("#fold").title=s&&isSped(s)?SPED_WHY:""; });
         // The overview and marker strips are navigation, not clips: their own handlers above own
         // them. Without this skip a click-drag in the overview armed a marquee (→ "remove N
         // clips") and this hover cleared the overview's pointer cursor.
@@ -1277,15 +1223,15 @@ export function createFold(deps: FoldDeps): FoldWidget {
             // the pointer's half already resolved WHICH edge (pickEdge) — lock to it now;
             // the first-movement direction pick in winDragMove is a dead path for seams.
             e.preventDefault(); const h=pickEdge(cands,eTopHalf(e))!; const s=V.segs[h.segIdx];
-            IX.drag={tauId:s.tauId!,edge:h.edge as "start"|"end",segIdx:h.segIdx,previewSrc:(h.edge==="start"?s.sourceStart!:s.sourceEnd!),
+            IX.drag={tauId:s.tauId!,edge:h.edge,segIdx:h.segIdx,previewSrc:(h.edge==="start"?s.sourceStart!:s.sourceEnd!),
                   cands:[h] as {segIdx:number;edge:"start"|"end"}[],startCx:cx,locked:true};
             IX.hoverEdge={segIdx:h.segIdx,edge:h.edge};
             window.addEventListener("mousemove",winDragMove); window.addEventListener("mouseup",winDragUp); return; }
           // clip body: arm a marquee — becomes a selection after 4px of movement, else a plain
           // click (seek). Same zoom gate as the trim handles (the overlay that draws it is off below).
           if(V.pxps<WORD_MIN_PXPS) return;
-          if(!roomAround(spedInComp(V.segs),xToCompC(cx))){ clearSel(); return; }   // a sped clip — the click still seeks
-          IX.selDrag={kind:"fold",mode:"new",anchor:xToCompC(cx),armed:false,startX:cx};
+          if(!roomAround(spedInComp(V.segs),layout.xToCompHeld(V,cx))){ clearSel(); return; }   // a sped clip — the click still seeks
+          IX.selDrag={kind:"fold",mode:"new",anchor:layout.xToCompHeld(V,cx),armed:false,startX:cx};
           window.addEventListener("mousemove",selMove); window.addEventListener("mouseup",selUp); });
       }
     },

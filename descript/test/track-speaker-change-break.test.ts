@@ -13,8 +13,6 @@
  *   (d) do nothing the second time.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { backup } from "./exact-fixtures.js";
 import { tierEdit, tierRolledUp, WHOLE } from "./ui-edit-slice.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -23,6 +21,7 @@ import type { ResolvedProject } from "../lib/types.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { trackSpeakerChangeBreakRule, scanSpeakerChangeBreaks, unbreak } from "../lib/lint/rules/track-speaker-change-break.js";
 import { allRules, liveRules, runLint, collectFixEdits } from "../lib/lint/index.js";
+import { ourText } from "./our-files.js";
 
 const check = (p: ResolvedProject) => trackSpeakerChangeBreakRule.check({ doc: p.doc, project: p } as Parameters<typeof trackSpeakerChangeBreakRule.check>[0]);
 const fixOf = (p: ResolvedProject) => trackSpeakerChangeBreakRule.fix!(p, check(p));
@@ -152,7 +151,7 @@ describe("track-speaker-change-break", () => {
   it("the editor's live relint does not run it (it rolls the whole sequence up)", () => {
     expect(liveRules.map((r) => r.name)).not.toContain("track-speaker-change-break");
     expect(allRules.map((r) => r.name)).toContain("track-speaker-change-break");
-    const serve = readFileSync(join(__dirname, "../cli/fst-serve.ts"), "utf8");
+    const serve = Object.values(ourText("cli/fst-serve.ts"))[0];
     expect(serve).toMatch(/runLintYielding\(docAtStart, liveRules,/);
     expect(serve).not.toMatch(/runLintYielding\([^)]*allRules/);
   });

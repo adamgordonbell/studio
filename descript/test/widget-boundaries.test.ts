@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync, statSync } from "fs";
-import { join, basename } from "path";
+import { basename } from "path";
+import { ourText } from "./our-files.js";
 
 // Widget-boundary guard for the FST client module split (module-split ground
 // rules). Parses the import specifiers of every client/ source and asserts the architecture:
@@ -12,9 +12,7 @@ import { join, basename } from "path";
 // the client/ blocks) — defense in depth: vitest runs in CI/pre-commit where a lint step might not,
 // and a green test suite is the module split's acceptance gate.
 
-const ROOT = join(__dirname, "..");
-const CLIENT = join(ROOT, "client");
-const WIDGETS = join(CLIENT, "widgets");
+const client = ourText("client/**");
 
 // The one sanctioned import surface for a widget: the leaf modules (all one level up from widgets/)
 // plus the shared lib/ engine. NOT another widget, main.ts, or edits-controller.
@@ -44,11 +42,11 @@ const WIDGET_ALLOWED = new Set([
   "../reality-buffers.js",
   "../reality-render.js",
 ]);
-const isLibImport = (spec: string): boolean => spec.startsWith("../../lib/");
+const isLibImport = (spec: string): boolean => /^\.\.\/\.\.\/lib\//.test(spec);
 
 /** Extract every import specifier from a source file (`import … from "x"` and bare `import "x"`). */
 function importSpecs(file: string): string[] {
-  const src = readFileSync(file, "utf-8");
+  const src = client[file];
   const specs: string[] = [];
   const fromRe = /^\s*import\b[^\n]*?from\s*['"]([^'"]+)['"]/gm; // matches `import type {…} from "x"` too
   const bareRe = /^\s*import\s+['"]([^'"]+)['"]/gm;
@@ -58,22 +56,7 @@ function importSpecs(file: string): string[] {
   return specs;
 }
 
-/** Every .ts source under client/, skipping the built bundle + deps. */
-function clientSources(): string[] {
-  const out: string[] = [];
-  const walk = (d: string): void => {
-    for (const name of readdirSync(d)) {
-      if (name === "dist" || name === "node_modules") continue;
-      const full = join(d, name);
-      if (statSync(full).isDirectory()) { walk(full); continue; }
-      if (/\.ts$/.test(name)) out.push(full);
-    }
-  };
-  walk(CLIENT);
-  return out;
-}
-
-const widgetFiles = readdirSync(WIDGETS).filter((n) => n.endsWith(".ts")).map((n) => join(WIDGETS, n));
+const widgetFiles = Object.keys(ourText("client/widgets/*"));
 const importsAWidget = (spec: string): boolean => /(^|\/)widgets\/[^/]+\.js$/.test(spec);
 const importsEditsController = (spec: string): boolean => /(^|\/)edits-controller(\.js)?$/.test(spec);
 const importsMain = (spec: string): boolean => /(^|\/)main(\.js)?$/.test(spec);
@@ -108,14 +91,14 @@ describe("FST client widget boundaries", () => {
   });
 
   it("edits-controller imports no widget and not main.ts", () => {
-    const specs = importSpecs(join(CLIENT, "edits-controller.ts"));
+    const specs = importSpecs("client/edits-controller.ts");
     const bad = specs.filter((s) => importsAWidget(s) || importsMain(s));
     expect(bad).toEqual([]);
   });
 
   it("only main.ts imports a widget or edits-controller", () => {
     const offenders: string[] = [];
-    for (const file of clientSources()) {
+    for (const file of Object.keys(client)) {
       if (basename(file) === "main.ts") continue;
       for (const spec of importSpecs(file)) {
         if (importsAWidget(spec) || importsEditsController(spec)) {

@@ -3,7 +3,6 @@
  * refuse to read, and the exit code when nothing was done. Run for real against a stand-in server.
  */
 import { describe, it, expect, afterEach } from "vitest";
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,8 +10,9 @@ import os from "node:os";
 import path from "node:path";
 import { opFromArgs } from "../cli/fst-ops.js";
 import { flagOptions, muteFlag, spreadFlag } from "../lib/problem-loop.js";
+import { ourCommands } from "./our-files.js";
 
-const ROOT = path.join(__dirname, "..");
+const COMMANDS = ourCommands("cli/problems.ts");
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "fst-problems-"));
 let server: http.Server | undefined;
 afterEach(() => server?.close());
@@ -31,9 +31,8 @@ async function problems(args: string[], last: object = { ok: true, op: "trim-sil
   });
   await new Promise<void>((ok) => server!.listen(0, "127.0.0.1", ok));
   const env = { ...process.env, HOME: home, FST_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
-  return new Promise((done) =>
-    execFile(path.join(ROOT, "node_modules/.bin/tsx"), [path.join(ROOT, "cli/problems.ts"), ...args], { env, cwd: ROOT }, (e, stdout, stderr) => done({ sent, code: e ? Number(e.code) : 0, out: stdout + stderr })),
-  );
+  const { code, stdout, stderr } = await COMMANDS.start("problems", args, env);
+  return { sent, code, out: stdout + stderr };
 }
 const ids = (out: string): string[] => [...out.matchAll(/\b[0-9a-f]{5}\b/g)].map((m) => m[0]);
 

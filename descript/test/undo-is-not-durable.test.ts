@@ -19,12 +19,9 @@
  */
 
 import { describe, it, expect } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ourText } from "./our-files.js";
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const raw = fs.readFileSync(path.join(root, "cli/fst-serve.ts"), "utf8");
+const raw = Object.values(ourText("cli/fst-serve.ts"))[0];
 /** Code only. The comment ABOVE the stacks deliberately names the handoff to explain why it
  *  is gone; a scan that counted that as a resurrection would punish documenting the decision. */
 const serve = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");

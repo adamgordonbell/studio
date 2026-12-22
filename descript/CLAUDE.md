@@ -119,7 +119,8 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 - To know what is slow, read the history before measuring: `npm run test:slow` (every run adds to `.test-times/`).
 - **Time budget:** a default-tier test file gets 5 s and one test 3 s (`npm run test:budget`; the commit hook checks the staged ones against their recorded times). A file over it needs a line in `scripts/slow-tests.ts`: why, and what would make it cheap.
 - **Kept passes:** `npm run test:cached` (`-- exact`, `-- browser`; `test:changed -- --cached`) leaves out each test file that already passed on the same inputs in any worktree: its own code and all it imports, every fixture, the config, the tier. Use it for the once-per-batch runs and after a merge or rebase.
-  - Never kept: a failure, and any test that reads source or starts a command by path (`-- --list` names them; `scripts/test-inputs.ts` decides). A pass does not depend on the files that ran before it, because a file that leaves something behind fails.
+  - Never kept: a failure, and a test whose inputs cannot be known (`-- --list` names each, with the reason and its seconds; `scripts/test-inputs.ts` decides). A pass does not depend on the files that ran before it, because a file that leaves something behind fails.
+  - A test that reads our source, loads a command's file or starts a command does it through `test/our-files.ts`, with the globs written out: they count as its inputs. Done any other way it runs every time, and `test:budget` fails it until `scripts/slow-tests.ts` says why.
   - `-- --no-cache` runs everything. To forget the passes, delete `$(git rev-parse --git-common-dir)/test-results/`.
 - Don't edit `lib/` or `cli/` during a browser run: the servers restart themselves when their code changes.
 - Each browser-test worker takes a free port. `FST_TEST_BASE_PORT=<n>` pins them instead: worker i gets n + i.

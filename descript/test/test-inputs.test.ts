@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { ALWAYS, TestInputs } from "../scripts/test-inputs.js";
+import { TestInputs } from "../scripts/test-inputs.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "test-inputs-"));
 afterAll(() => fs.rmSync(dir, { recursive: true }));
@@ -17,6 +17,12 @@ const FILES: Record<string, string> = {
   "test/spawns.test.ts": `import { execFile } from "node:child_process"; execFile(tool, []);`,
   "test/walks.test.ts": `const src = readFileSync(join(__dirname, "../lib/one.ts"), "utf8");`,
   "test/computed.test.ts": "await import(`${file}?run=1`);",
+  "test/names.test.ts": `import { ourText, ourCommands } from "./our-files.js"; ourText("lib/one.ts"); ourText("client/**"); const c = ourCommands("cli/run.ts"); c.load("run");`,
+  "test/names-badly.test.ts": `import { ourText } from "./our-files.js"; ourText(...globs);`,
+  "test/names-and-reads.test.ts": `import { ourText } from "./our-files.js"; ourText("lib/one.ts"); fs.readFileSync("../lib/two.ts");`,
+  "test/names-what-it-has.test.ts": `import { ourText } from "./our-files.js"; const f = "lib/one.ts"; ourText("lib/one.ts")[f]; expect("none-of-ours.ts");`,
+  "test/names-nothing.test.ts": `import { ourText } from "./our-files.js"; ourText("lib/gone.ts");`,
+  "test/our-files.ts": `export const ourText = (...g) => g; export const ourCommands = (f) => import(f);`,
   "test/page.test.ts": `import { page } from "../cli/page.js";`,
   "lib/one.ts": `import type { T } from "./types.js"; export { deep } from "./two.js"; export const k = process.env.SOME_SETTING;`,
   "lib/two.ts": "export const deep = () => 1;",
@@ -25,6 +31,7 @@ const FILES: Record<string, string> = {
   "lib/unrelated.ts": "export const u = 1;",
   "cli/page.ts": `import { build } from "esbuild"; export const page = () => build;`,
   "client/main.ts": "export {};",
+  "cli/run.ts": `import { u } from "../lib/unrelated.js"; u;`,
   "package-lock.json": "{}",
 };
 const write = (f: string, text: string) => {
@@ -70,7 +77,26 @@ describe("the hash of a test file's inputs", () => {
     expect(withChange("client/main.ts", "test/page.test.ts")).not.toBe(hash("test/page.test.ts"));
   });
 
-  it.each(["test/spawns.test.ts", "test/walks.test.ts", "test/computed.test.ts"])("%s has none: it reaches files no import names", (file) => {
+  describe("of files named through test/our-files.ts", () => {
+    const test = "test/names.test.ts";
+    it.each(["lib/one.ts", "client/main.ts", "cli/run.ts", "lib/unrelated.ts"])("changes with a byte of %s", (file) => {
+      expect(withChange(file, test)).not.toBe(hash(test));
+    });
+    it("does not change with what a file read only as text imports", () => {
+      expect(withChange("lib/two.ts", test)).toBe(hash(test));
+    });
+    it("changes when a folder it names gains a file", () => {
+      const was = hash(test);
+      write("client/new.ts", "");
+      expect(hash(test)).not.toBe(was);
+      fs.rmSync(path.join(dir, "client/new.ts"));
+    });
+    it("may say the name of a file that counts already, or that is none of ours", () => {
+      expect(hash("test/names-what-it-has.test.ts")).not.toBeNull();
+    });
+  });
+
+  it.each(["test/spawns.test.ts", "test/walks.test.ts", "test/computed.test.ts", "test/names-badly.test.ts", "test/names-and-reads.test.ts", "test/names-nothing.test.ts"])("%s has none: it reaches files no import names", (file) => {
     expect(hash(file)).toBeNull();
   });
 });
@@ -79,9 +105,11 @@ describe("this repository's tests", () => {
   const root = path.join(__dirname, "..");
   const inputs = new TestInputs(root, ["vitest.config.ts"], "default");
 
-  it("those known to read source always run", () => {
-    const known = [...ALWAYS, "test/cli-flags.test.ts", "test/undo-is-not-durable.test.ts", "test/fix-ops.test.ts", "test/resolved.test.ts", "test/problems-command.test.ts", "test/transcript-commands-gate.test.ts"];
-    expect(known.filter((f) => inputs.hash(f) !== null)).toEqual([]);
+  it("one that reads source counts what it reads", () => {
+    for (const [test, file] of [["undo-is-not-durable", "cli/fst-serve.ts"], ["widget-boundaries", "client/main.ts"], ["cli-flags", "cli/swap.ts"], ["transcript-commands-gate", "cli/insert-words.ts"], ["problems-command", "lib/problem-loop.ts"]]) {
+      expect(inputs.reads(`test/${test}.test.ts`, [file]), test).toBe(true);
+      expect(inputs.hash(`test/${test}.test.ts`), test).not.toBeNull();
+    }
   });
 
   it("an undo test reaches the edit engine, through its helpers", () => {

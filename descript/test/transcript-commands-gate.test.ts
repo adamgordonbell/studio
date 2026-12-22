@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const transport = vi.hoisted(() => ({ load: vi.fn(), commit: vi.fn() }));
 vi.mock("../lib/transport/fetch.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/fetch.js")>()), createBackup: transport.load }));
@@ -40,6 +39,7 @@ import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
 import { shared } from "./shared-docs.js";
 import { tierRolledUp } from "./ui-edit-slice.js";
+import { ourCommands } from "./our-files.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "transcript-gate-"));
 const argv = process.argv;
@@ -146,12 +146,11 @@ const COMMANDS: Record<string, { apply: string[]; dry: string[]; scene: (layer: 
 const NAMES = Object.keys(COMMANDS);
 const scene = (name: string, layer: boolean): Scene => shared(`${name}:${layer}`, () => COMMANDS[name].scene(layer), (s) => [s.doc]);
 
-let runs = 0;
+const FILES = ourCommands("cli/replace-sequence-transcript.ts", "cli/carry-transcript.ts", "cli/insert-words.ts", "cli/repair-timings.ts");
 async function run(name: string, doc: DescriptDocument, args: string[]) {
   transport.load.mockResolvedValue({ doc: structuredClone(doc), project: { id: "p", name: "fixture" }, headRef: "h1", serverIndex: 1 });
-  const p = fileURLToPath(new URL(`../cli/${name}.ts`, import.meta.url));
-  process.argv = ["node", p, ...args];
-  await import(`${p}?run=${++runs}`); // a fresh copy of the command's own file; what it imports stays loaded
+  process.argv = ["node", FILES.path(name), ...args];
+  await FILES.load(name);
   await vi.waitFor(() => expect(exits.length > 0 || /dry run: nothing saved|Committed to|Saved to/.test(out())).toBe(true), { timeout: 60_000 });
 }
 

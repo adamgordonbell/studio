@@ -16,37 +16,19 @@
  * Patterns are assembled from fragments so this file never matches itself.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync, readdirSync, statSync } from "fs";
-import { join, relative } from "path";
+import { ourText } from "./our-files.js";
 
-const ROOT = join(__dirname, "..");
-const SELF = join(__dirname, "text-layer-marks.test.ts");
-
-function sourceFiles(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (d: string): void => {
-    for (const name of readdirSync(d)) {
-      if (name === "dist" || name === "node_modules" || name === "fixtures") continue;
-      const full = join(d, name);
-      if (statSync(full).isDirectory()) walk(full);
-      else if (/\.tsx?$/.test(name) && full !== SELF) out.push(full);
-    }
-  };
-  walk(dir);
-  return out;
-}
+const SELF = "test/text-layer-marks.test.ts";
+const source = Object.entries(ourText("lib/**", "cli/**", "client/**", "test/**")).filter(([f]) => f !== SELF);
 
 /** `file:line` for every line in `dirs` matching `re`, outside `allowed` (paths relative to ROOT). */
 function hits(dirs: string[], re: RegExp, allowed: string[] = []): string[] {
   const out: string[] = [];
-  for (const d of dirs) {
-    for (const f of sourceFiles(join(ROOT, d))) {
-      const rel = relative(ROOT, f);
-      if (allowed.includes(rel)) continue;
-      readFileSync(f, "utf8").split("\n").forEach((line, i) => {
-        if (re.test(line)) out.push(`${rel}:${i + 1}`);
-      });
-    }
+  for (const [f, text] of source) {
+    if (allowed.includes(f) || !dirs.some((d) => f.startsWith(`${d}/`))) continue;
+    text.split("\n").forEach((line, i) => {
+      if (re.test(line)) out.push(`${f}:${i + 1}`);
+    });
   }
   return out;
 }

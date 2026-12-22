@@ -24,6 +24,7 @@ import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
 import { tierEdit } from "./ui-edit-slice.js";
+import { ourCommands } from "./our-files.js";
 
 const argv = process.argv;
 const heading = fileURLToPath(new URL("./fixtures/one-heading.md", import.meta.url));
@@ -53,18 +54,18 @@ afterEach(() => {
 });
 
 const COMMANDS: [string, string, string[]][] = [
-  ["edit", "edit-project.ts", ["create-composition", "p", "--name", "whole", "--dry-run"]],
-  ["lint --fix", "lint-project.ts", ["p", "--comp", COMP, "--fix", "--dry-run", "--rule", "seq-solo-word-dropped"]],
-  ["markers --from", "markers.ts", ["p", "--comp", COMP.toUpperCase(), "--from", heading, "--dry-run"]],
-  ["set-video", "set-video.ts", ["p", "--dry-run"]],
+  ["edit", "edit-project", ["create-composition", "p", "--name", "whole", "--dry-run"]],
+  ["lint --fix", "lint-project", ["p", "--comp", COMP, "--fix", "--dry-run", "--rule", "seq-solo-word-dropped"]],
+  ["markers --from", "markers", ["p", "--comp", COMP.toUpperCase(), "--from", heading, "--dry-run"]],
+  ["set-video", "set-video", ["p", "--dry-run"]],
 ];
 
+const FILES = ourCommands("cli/edit-project.ts", "cli/lint-project.ts", "cli/markers.ts", "cli/set-video.ts", "cli/replace-sequence-transcript.ts", "cli/fix-run.ts", "cli/patch-word.ts");
 /** Run a command to its end: its last line, or its first exit. The file is loaded once for all. */
 async function run(file: string, args: string[]) {
-  const path = fileURLToPath(new URL(`../cli/${file}`, import.meta.url));
   process.argv = ["node", "", ...args];
-  const { main } = (await import(path)) as { main: () => Promise<void> };
-  process.argv = ["node", path, ...args];
+  const { main } = (await FILES.load(file, false)) as { main: () => Promise<void> };
+  process.argv = ["node", FILES.path(file), ...args];
   await main().catch((e) => {
     if ((e as Error).message !== "ended") throw e;
   });
@@ -89,7 +90,7 @@ it.each(COMMANDS.filter(([name]) => name !== "set-video"))("%s --dry-run --force
 
 // --sequence reaches the choice (choose-sequence.test.ts): the first is not taken in its place
 it("replace-sequence-transcript --seq of no sequence there is: exit 2", async () => {
-  await run("replace-sequence-transcript.ts", ["p", heading, "--seq", "no such sequence"]);
+  await run("replace-sequence-transcript", ["p", heading, "--seq", "no such sequence"]);
   expect(out()).toContain('sequence "no such sequence" not found');
   expect(exits[0]).toBe(2);
   expect(store.save).not.toHaveBeenCalled();
@@ -129,11 +130,11 @@ async function splitClips(...names: string[]): Promise<Project> {
 
 // one row for each command that asks which composition it writes in
 it.each<[string, string, string[]]>([
-  ["markers --from", "markers.ts", ["p", "--from", heading]],
-  ["edit silence", "edit-project.ts", ["silence", "p"]],
-  ["fix-run merge-contiguous", "fix-run.ts", ["p", "--ops", "merge-contiguous", "--allow-unproven", "merge-contiguous"]],
-  ["lint --fix", "lint-project.ts", ["p", "--fix"]],
-  ["patch-word", "patch-word.ts", ["p", "--at", "1", "--donor", "1-2", "--apply"]],
+  ["markers --from", "markers", ["p", "--from", heading]],
+  ["edit silence", "edit-project", ["silence", "p"]],
+  ["fix-run merge-contiguous", "fix-run", ["p", "--ops", "merge-contiguous", "--allow-unproven", "merge-contiguous"]],
+  ["lint --fix", "lint-project", ["p", "--fix"]],
+  ["patch-word", "patch-word", ["p", "--at", "1", "--donor", "1-2", "--apply"]],
 ])("%s with no composition named and two to choose from: lists them, exit 2", async (_, file, args) => {
   await twoCompositions();
   await run(file, args);
@@ -144,13 +145,13 @@ it.each<[string, string, string[]]>([
 
 it("markers lists the first of several, and says so", async () => {
   await twoCompositions();
-  await run("markers.ts", ["p"]);
+  await run("markers", ["p"]);
   expect(out()).toContain(`1 marker(s) in "${COMP}" (the first of 2 compositions: --comp names another)`);
 }, 90_000);
 
 const MERGES: [string, string, string[]][] = [
-  ["edit merge-contiguous", "edit-project.ts", ["merge-contiguous", "p", "--dry-run"]],
-  ["lint --fix", "lint-project.ts", ["p", "--fix", "--rule", "tau-contiguous-split", "--dry-run"]],
+  ["edit merge-contiguous", "edit-project", ["merge-contiguous", "p", "--dry-run"]],
+  ["lint --fix", "lint-project", ["p", "--fix", "--rule", "tau-contiguous-split", "--dry-run"]],
 ];
 
 // the composition named is the one edited, all the way to the document a save would write
@@ -172,7 +173,7 @@ it.each(MERGES)("%s with one composition uses it and says which", async (_, file
 // lint without --fix asks for no composition, and its exit code is its findings' (lintExit)
 it("plain lint still reports on every composition", async () => {
   await splitClips(COMP, "Other cut");
-  await run("lint-project.ts", ["p", "--rule", "tau-contiguous-split"]);
+  await run("lint-project", ["p", "--rule", "tau-contiguous-split"]);
   expect(out()).toContain("Run with --fix");
   expect(out()).toContain("[tau-contiguous-split] 2 issue(s)");
   expect(process.exitCode ?? 0).toBe(0); // warnings
@@ -189,7 +190,7 @@ it("lint --fix --rule of a document's own repair takes the whole project: the tw
   store.load.mockResolvedValue({ project: resolveProject(structuredClone(doc)), projectInfo: { name: "fixture" } });
   fetched.mockResolvedValue({ doc, project: { name: "fixture" } });
   store.gate.mockReturnValue([]);
-  await run("lint-project.ts", ["p", "--fix", "--rule", "doc-duplicate-effect-id", "--dry-run"]);
+  await run("lint-project", ["p", "--fix", "--rule", "doc-duplicate-effect-id", "--dry-run"]);
   expect(out()).toContain("Re-check of the repaired document (doc-only rules): 0 issue(s)");
   expect(exits).toEqual([]);
 }, 90_000);

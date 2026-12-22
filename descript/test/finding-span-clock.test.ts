@@ -3,14 +3,13 @@
  * clock — a track-time span must not be converted as if it were a sequence time.
  */
 import { describe, it, expect } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
 import { stampRaw, stampSeq, durableSpans, sameFinding } from "../lib/fst/finding-id";
 import { runOf, seqSpan, trackSpan, spanClockOfRule } from "../lib/lint/finding-span";
 import { asSeq, asTrack, type TrackT } from "../lib/clock-types";
 import type { Seg } from "../lib/coordinate-clock";
 import type { RuleName } from "../lib/lint/rule-names.js";
 import { asTrackName } from "../lib/id-types";
+import { ourText } from "./our-files.js";
 
 // one track with a 30 s spacer at 100 s: sequence 130 s plays track 100 s
 const segs: Seg[] = [
@@ -53,10 +52,8 @@ describe("spanClockOfRule", () => {
   // The table answers for stored entries that carry no spanClock, so it has to agree with
   // what each rule actually files. Read off the rule sources: which constructor, which names.
   it("agrees with the constructor every rule uses", () => {
-    const dir = path.join(__dirname, "../lib/lint/rules");
     let checked = 0;
-    for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".ts"))) {
-      const src = fs.readFileSync(path.join(dir, f), "utf8");
+    for (const [f, src] of Object.entries(ourText("lib/lint/rules/*"))) {
       const track = /\.\.\.trackSpan(Opt)?\(/.test(src);
       const seq = /\.\.\.seqSpan\(/.test(src);
       if (!track && !seq) continue;

@@ -33,7 +33,7 @@ beforeEach(() => {
   const start = track.formattedWords[i].startTime - 0.5;
   const plan = path.join(dir, "plan.json");
   fs.writeFileSync(plan, JSON.stringify({ [track.scene.name!]: [{ word: "hello", start, end: start + 0.3 }] }));
-  process.argv = ["node", "insert-words.ts", "p", plan];
+  process.argv = ["node", "x", "p", plan];
 });
 afterEach(() => {
   process.argv = argv;

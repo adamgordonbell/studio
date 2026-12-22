@@ -22,6 +22,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { history, typical } from "./test-history";
 import { TestInputs } from "./test-inputs";
 
 const ROOT = path.join(__dirname, "..");
@@ -88,7 +89,13 @@ export async function runCached(tier: CachedTier, { only, noCache = false, list 
   const run = files.filter((f) => !known.has(f));
   const always = run.filter((f) => hashes.get(f) === null).length;
   console.log(`${reused.length} test files reused, ${run.length} to run${always ? ` (${always} of them always run)` : ""}; reusing saves ${Math.round(reused.reduce((n, p) => n + p.ms, 0) / 1000)} s of test time`);
-  if (list) for (const f of run) console.log(`  ${f}${browser ? "" : `  ${inputs.always(f) ?? "no pass on these inputs"}`}`);
+  if (list) {
+    // the ones that always run first, dearest first, with the reason
+    const runs = history(tier);
+    const s = (f: string): number => typical(runs, (r) => r.files[f]?.ms).ms / 1000 || 0;
+    const rows = run.map((f) => ({ f, s: s(f), why: browser ? null : inputs.always(f) })).sort((x, y) => Number(!x.why) - Number(!y.why) || y.s - x.s);
+    for (const r of rows) console.log(`${r.s.toFixed(1).padStart(7)} s  ${r.f}  ${r.why ? `always runs: ${r.why}` : "no pass on these inputs"}`);
+  }
   if (list || !run.length) {
     await vitest?.close();
     return 0;

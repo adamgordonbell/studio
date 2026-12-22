@@ -1,8 +1,10 @@
 /**
- * slow-tests.ts — the default-tier test files allowed over the time budget (scripts/test-budget.ts),
- * each with why, and what would make it cheap. A file comes off when it is within the budget:
- * `npm run test:budget` says which.
+ * slow-tests.ts — the default-tier test files allowed past a rule of the test budget
+ * (scripts/test-budget.ts), each with why.
  */
+
+/** Over the time budget: why, and what would make it cheap. A file comes off when it is within the
+ *  budget; `npm run test:budget` says which. */
 export const SLOW: Record<string, string> = {
   // whole commands
   "test/live-edit-commands.test.ts": "38 runs of whole commands, one per dry run and composition rule. Cheap: check the gate and the composition choice once per distinct wiring, the rest on the functions they call",
@@ -14,6 +16,7 @@ export const SLOW: Record<string, string> = {
   // whole episodes: these belong in the exactness tier, or on the slice
   "test/build-composition/golden-build.test.ts": "three whole-episode builds against a stored result. Cheap: move to the exactness tier",
   "test/build-composition/cascade-no-llm.test.ts": "places a whole episode's quotes three times. Cheap: share one cascade run between the tests, and keep the second (determinism) for the exactness tier",
+  "test/build-composition/verbatim.test.ts": "places a whole episode's draft. Cheap: a few lines of it here, the episode in the exactness tier",
   "test/reset-sequence-breaks.test.ts": "exact counts measured on the whole ui-edit episode. Cheap: the slice, with its own counts, and the whole episode in the exactness tier",
   "test/track-speaker-change-break.test.ts": "two of its three projects are whole episodes, 116 and 120. Cheap: those two in the exactness tier only",
   "test/fst-edit-roundtrip.test.ts": "every trim, extend and redact on the whole ui-edit episode, resolved again for each. Cheap: the slice",
@@ -46,4 +49,12 @@ export const SLOW: Record<string, string> = {
   "test/timing-check.test.ts": "sliced; a silence and a check per case. Cheap: a small built document",
   "test/lint-tau-contiguous-split.test.ts": "one merge and its undo on the whole ui-edit episode. Cheap: a small built document",
   "test/source-model.test.ts": "one edit on the whole ui-edit episode, with a narration clip added. Cheap: a small built document",
+};
+
+/** Run every time, because their inputs cannot be known (scripts/test-inputs.ts). A test that reads
+ *  our source goes through test/our-files.ts instead. */
+export const ALWAYS_RUN: Record<string, string> = {
+  "test/test-inputs.test.ts": "works out the inputs of this repository's own tests, so any file counts",
+  "test/cli-sh.test.ts": "starts cli.sh, which may start any command",
+  "test/tile-word-order.test.ts": "runs python from python/.venv, whose packages are not hashed",
 };

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const store = vi.hoisted(() => ({ load: vi.fn(), gate: vi.fn(), preexisting: vi.fn(), save: vi.fn(), discard: vi.fn() }));
 const api = vi.hoisted(() => ({ upload: vi.fn(), commit: vi.fn() }));
@@ -26,6 +25,7 @@ vi.stubGlobal("fetch", async () => { throw new Error("no network in this test");
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import { tierEdit } from "./ui-edit-slice.js";
+import { ourCommands } from "./our-files.js";
 
 const wav = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "media-gate-")), "clean.wav");
 fs.writeFileSync(wav, "x");
@@ -38,7 +38,6 @@ const out = () => printed.join("\n");
 beforeEach(() => {
   printed = [];
   exits = [];
-  vi.resetModules();
   for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation((...a) => void printed.push(a.join(" ")));
   vi.spyOn(process, "exit").mockImplementation(((code: unknown) => {
     exits.push(code);
@@ -57,10 +56,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const COMMANDS = ourCommands("cli/replace-media.ts", "cli/rename-voices.ts");
 async function run(name: string, args: string[]) {
-  const p = fileURLToPath(new URL(`../cli/${name}.ts`, import.meta.url));
-  process.argv = ["node", p, ...args];
-  await import(p);
+  process.argv = ["node", COMMANDS.path(name), ...args];
+  await COMMANDS.load(name);
   await vi.waitFor(() => expect(exits.length > 0 || /dry run: nothing saved|Media replaced|voice\(s\) renamed/.test(out())).toBe(true), { timeout: 30_000 });
 }
 const saved = () => (store.save.mock.calls[0][1] as ResolvedProject).doc;

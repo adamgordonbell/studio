@@ -4,11 +4,9 @@
  * with a flag it does not know, and once, if it reads values, with every one of them malformed. What
  * a rule accepts is checked on the readers themselves, below; add a case there, not another run.
  */
-import fs from "node:fs";
-import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlagError, flagAs, numFlag, parseFlags, speakerPairs } from "../cli/flags.js";
+import { ourCommands } from "./our-files.js";
 
 const touched = vi.hoisted(() => [] as string[]);
 vi.mock("../lib/transport/transport.js", async (orig) => ({
@@ -44,14 +42,14 @@ vi.mock("../cli/flags.js", async (orig) => {
 vi.stubEnv("FST_CHAIN_DIR", ""); // no real episode's data.toml is read
 vi.stubGlobal("fetch", async (url: unknown) => { touched.push(`fetch ${String(url)}`); throw new Error("no network in this test"); });
 
-const CLI = new URL("../cli/", import.meta.url);
-const source = (file: string) => fs.readFileSync(new URL(file, CLI), "utf8");
-const files = fs.readdirSync(CLI).filter((f) => f.endsWith(".ts"));
+const CLI = ourCommands("cli/*");
+const source = CLI.text;
+const files = CLI.names;
 
 /** Not commands: modules commands are made of. The FST server has its own parser and is a service. */
-const MODULES = new Set(["flags.ts", "shared.ts", "commands.ts", "live-edit.ts", "check-rows.ts", "edit-plan.ts", "edit-report.ts", "return-gate.ts", "fst-client.ts", "fst-backend.ts", "fst-html.ts", "ensure-labels.ts", "open-episode.ts", "sse.ts", "fst-serve.ts", "fst-save-check.ts", "fst-save-check-worker.ts", "fst-save-checker.ts", "plan-build.ts", "edge-sources.ts"]);
+const MODULES = new Set(["flags", "shared", "commands", "live-edit", "check-rows", "edit-plan", "edit-report", "return-gate", "fst-client", "fst-backend", "fst-html", "ensure-labels", "open-episode", "sse", "fst-serve", "fst-save-check", "fst-save-check-worker", "fst-save-checker", "plan-build", "edge-sources"]);
 /** Commands that take no flags of their own, or hand them to another program's parser. All read-only on Descript. */
-const NO_SPEC = new Set(["help.ts", "clock-audit.ts", "gen-backup-with-commits.ts", "roundtrip-diff.ts", "pull-take.ts", "questions.ts"]);
+const NO_SPEC = new Set(["help", "clock-audit", "gen-backup-with-commits", "roundtrip-diff", "pull-take", "questions"]);
 
 /** What writing to Descript looks like in a command's file: a save, a commit, a new project, an API
  *  write, a write through the FST server; or being a front for one that does (add-media). */
@@ -61,42 +59,41 @@ const DECLARES = /\b(commandFlags|parseFlags)\(/;
 const commands = files.filter((f) => !MODULES.has(f) && !NO_SPEC.has(f));
 const writers = files.filter((f) => !MODULES.has(f) && WRITES.test(source(f)));
 /** A file that is several commands, by its first argument. */
-const VERBS: Record<string, string[]> = { "comp-roundtrip.ts": ["pull", "push", "apply", "seams", "times"], "fst-ops.ts": ["edge", "mute", "cut", "spread"], "problems.ts": ["list", "resolve", "fix"] };
+const VERBS: Record<string, string[]> = { "comp-roundtrip": ["pull", "push", "apply", "seams", "times"], "fst-ops": ["edge", "mute", "cut", "spread"], "problems": ["list", "resolve", "fix"] };
 const RUNS = commands.flatMap((f): [string, string, string[]][] => (VERBS[f] ? VERBS[f].map((v) => [`${f} ${v}`, f, [v]]) : [[f, f, []]]));
 
 const PROJECT = "00000000-0000-4000-8000-000000000000";
 /** Every command that reads a number, a time or pairs from a flag, with each such flag typed wrong. */
 const BAD: [string, string[], Record<string, string>][] = [
-  ["add-narration.ts", ["p"], { limit: "two" }],
-  ["carry-transcript.ts", ["p", "--from", "x.json"], { "tolerance-ms": "abc" }],
-  ["chapters.ts", ["p"], { offset: "2s", duration: "long" }],
-  ["clean-projects.ts", [], { "": "many" }], // a plain word, under the rule of a --limit
-  ["create-project.ts", ["p", "a.wav"], { timeout: "soon" }],
-  ["dump.ts", ["p", "--publish"], { speakers: "host:" }],
-  ["edit-project.ts", ["silence", "p"], { speed: "fast", "max-spread": "0", range: "5", pool: "x" }],
-  ["export.ts", ["p"], { timeout: "soon" }],
-  ["export-wav.ts", ["p"], { range: "9-3" }],
-  ["fix-dup-tau-ids.ts", ["p"], { port: "http" }],
-  ["list-projects.ts", [], { limit: "ten" }],
-  ["patch-word.ts", ["p"], { at: "noon", donor: "2-1", mute: "1", gain: "-1", fade: "12ms" }],
-  ["pin.ts", ["d.md", "1", "--takes"], { speakers: "host:Adam,guest" }],
-  ["project-history.ts", ["p"], { replay: "last" }],
-  ["prune-audio.ts", [], { days: "abc", "max-gb": "abc" }],
-  ["prune-cache.ts", [], { days: "-1" }],
-  ["questions.ts", ["add", PROJECT, "set"], { first: "abc" }],
-  ["replace-media.ts", ["p", "t", "new.wav"], { "tolerance-ms": "abc" }],
-  ["replace-sequence-transcript.ts", ["p", "clean.md"], { "max-deletions": "abc", "min-anchor": "90" }],
-  ["revert.ts", ["p"], { run: "1.5" }],
-  ["seams.ts", ["p"], { min: "abc", max: "abc", from: "abc", to: "1:75", kind: "abc" }],
-  ["set-video.ts", ["p"], { fps: "30/0", width: "wide", height: "10.5" }],
-  ["swap.ts", ["p", "c", "1", "--draft", "d.md"], { "refine-loud-cuts": "abc", "refine-loud": "abc", "refine-gain": "abc", "refine-reach-scale": "abc", speakers: "host=Adam" }],
+  ["add-narration", ["p"], { limit: "two" }],
+  ["carry-transcript", ["p", "--from", "x.json"], { "tolerance-ms": "abc" }],
+  ["chapters", ["p"], { offset: "2s", duration: "long" }],
+  ["clean-projects", [], { "": "many" }], // a plain word, under the rule of a --limit
+  ["create-project", ["p", "a.wav"], { timeout: "soon" }],
+  ["dump", ["p", "--publish"], { speakers: "host:" }],
+  ["edit-project", ["silence", "p"], { speed: "fast", "max-spread": "0", range: "5", pool: "x" }],
+  ["export", ["p"], { timeout: "soon" }],
+  ["export-wav", ["p"], { range: "9-3" }],
+  ["fix-dup-tau-ids", ["p"], { port: "http" }],
+  ["list-projects", [], { limit: "ten" }],
+  ["patch-word", ["p"], { at: "noon", donor: "2-1", mute: "1", gain: "-1", fade: "12ms" }],
+  ["pin", ["d.md", "1", "--takes"], { speakers: "host:Adam,guest" }],
+  ["project-history", ["p"], { replay: "last" }],
+  ["prune-audio", [], { days: "abc", "max-gb": "abc" }],
+  ["prune-cache", [], { days: "-1" }],
+  ["questions", ["add", PROJECT, "set"], { first: "abc" }],
+  ["replace-media", ["p", "t", "new.wav"], { "tolerance-ms": "abc" }],
+  ["replace-sequence-transcript", ["p", "clean.md"], { "max-deletions": "abc", "min-anchor": "90" }],
+  ["revert", ["p"], { run: "1.5" }],
+  ["seams", ["p"], { min: "abc", max: "abc", from: "abc", to: "1:75", kind: "abc" }],
+  ["set-video", ["p"], { fps: "30/0", width: "wide", height: "10.5" }],
+  ["swap", ["p", "c", "1", "--draft", "d.md"], { "refine-loud-cuts": "abc", "refine-loud": "abc", "refine-gain": "abc", "refine-reach-scale": "abc", speakers: "host=Adam" }],
 ];
 
 describe("a command's flags", () => {
   const argv = process.argv;
   let printed: string[];
   let exits: unknown[];
-  let runs = 0;
   beforeEach(() => {
     printed = [];
     exits = [];
@@ -115,10 +112,8 @@ describe("a command's flags", () => {
 
   /** Run a command's file with these words, up to its first exit. */
   async function run(file: string, args: string[]): Promise<void> {
-    const path = fileURLToPath(new URL(file, CLI));
-    process.argv = ["node", path, ...args];
-    // a fresh copy of the command's own file, which runs it; what it imports stays loaded
-    await import(/* @vite-ignore */ `${path}?run=${++runs}`).catch(() => {});
+    process.argv = ["node", CLI.path(file), ...args];
+    await CLI.load(file).catch(() => {});
     await vi.waitFor(() => expect(exits.length).toBeGreaterThan(0), { timeout: 20_000, interval: 5 });
     expect(exits[0]).toBe(2);
     expect(touched).toEqual([]);
@@ -210,11 +205,6 @@ describe("parseFlags", () => {
   it("a value flag does not swallow the flag after it", () => {
     expect(() => parse("--comp", "--apply")).toThrow(/--comp needs a value/);
   });
-});
-
-it("full-pipeline refuses a flag where its draft goes: it would be lost, and the edit run live", () => {
-  const cli = fileURLToPath(new URL("../cli.sh", import.meta.url));
-  expect(() => execFileSync("bash", [cli, "full-pipeline", "--dry-run", "someproject"], { stdio: "pipe", env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent" } })).toThrow(/the draft comes first/);
 });
 
 it("--speakers: pairs, the name in the text without case; a piece that is no pair is refused, never dropped", () => {

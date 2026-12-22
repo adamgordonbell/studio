@@ -1,6 +1,6 @@
 /** A project is named the same way in every command (an id, a URL, the start of an id, a name), and `delete` says when it failed. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fileURLToPath } from "node:url";
+import { ourCommands } from "./our-files.js";
 
 const ID = "aaaaaaaa-0000-4000-8000-000000000001";
 const asked = vi.hoisted(() => [] as string[]);
@@ -25,7 +25,6 @@ vi.stubGlobal("fetch", async () => { throw new Error("no network in this test");
 const argv = process.argv;
 let stdout: string[];
 let exits: unknown[];
-let runs = 0;
 beforeEach(() => {
   stdout = [];
   exits = [];
@@ -40,19 +39,19 @@ afterEach(() => {
   process.exitCode = undefined;
   vi.restoreAllMocks();
 });
+const FILES = ourCommands("cli/info-project.ts", "cli/dump.ts", "cli/create-backup.ts", "cli/project-history.ts", "cli/rename-voices.ts", "cli/delete-project.ts");
 async function run(file: string, args: string[], done: () => boolean) {
-  const path = fileURLToPath(new URL(`../cli/${file}`, import.meta.url));
-  process.argv = ["node", path, ...args];
-  await import(`${path}?run=${++runs}`); // a fresh copy of the command's own file; what it imports stays loaded
+  process.argv = ["node", FILES.path(file), ...args];
+  await FILES.load(file);
   await vi.waitFor(() => expect(done()).toBe(true), { timeout: 20_000 });
 }
 
 const COMMANDS: [string, string, string[]][] = [
-  ["info", "info-project.ts", []],
-  ["dump", "dump.ts", []],
-  ["backup", "create-backup.ts", []],
-  ["history", "project-history.ts", []],
-  ["rename-voices", "rename-voices.ts", ["a:b"]],
+  ["info", "info-project", []],
+  ["dump", "dump", []],
+  ["backup", "create-backup", []],
+  ["history", "project-history", []],
+  ["rename-voices", "rename-voices", ["a:b"]],
 ];
 for (const [what, typed] of [["a name", "pocket uni"], ["a URL", `https://web.descript.com/${ID}/abc12`], ["the start of an id", "aaaaaaaa"]])
   it.each(COMMANDS)(`%s takes ${what}`, async (_, file, rest) => {
@@ -61,18 +60,18 @@ for (const [what, typed] of [["a name", "pocket uni"], ["a URL", `https://web.de
     expect(asked.filter((a) => !a.includes(`/projects/${ID}`))).toEqual([]);
   }, 30_000);
 
-it.each(["dump.ts", "project-history.ts", "info-project.ts"])("%s keeps its progress off stdout, which is its document", async (file) => {
+it.each(["dump", "project-history", "info-project"])("%s keeps its progress off stdout, which is its document", async (file) => {
   await run(file, ["pocket uni"], () => exits.length > 0);
   expect(stdout.filter((l) => /Authenticating|JWT|Project "/.test(l))).toEqual([]);
 }, 30_000);
 
 it("delete: one that fails is exit 1, and the rest are still deleted", async () => {
   gone.add("/projects/one");
-  await run("delete-project.ts", ["one", "two"], () => asked.length === 2 && (process.exitCode !== undefined || stdout.length > 0));
+  await run("delete-project", ["one", "two"], () => asked.length === 2 && (process.exitCode !== undefined || stdout.length > 0));
   expect(asked).toEqual(["DELETE /projects/one", "DELETE /projects/two"]);
   expect(process.exitCode).toBe(1);
 }, 30_000);
 it("delete: all done is exit 0", async () => {
-  await run("delete-project.ts", ["one", "two"], () => stdout.length === 2);
+  await run("delete-project", ["one", "two"], () => stdout.length === 2);
   expect(process.exitCode ?? 0).toBe(0);
 }, 30_000);

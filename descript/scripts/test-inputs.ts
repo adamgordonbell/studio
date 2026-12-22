@@ -12,24 +12,15 @@
  *   - the values of the environment variables the code reads.
  *
  * A test that reads source as text, starts a program of ours, or imports by a computed path depends
- * on files no import names, so it has no hash (`null`): it always runs.
+ * on files no import names. Through test/our-files.ts it names them at the call, and they count: the
+ * text of an `ourText` file, and an `ourCommands` file with all it imports. Any other way it has no
+ * hash (`null`): it always runs.
  */
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-
-/** Tests that walk the source folders, or load the command files by a computed path. The scan below
- *  finds these and more; scripts/test-changed.ts adds them to every run. */
-export const ALWAYS = [
-  "test/cli-surface.test.ts",
-  "test/finding-span-clock.test.ts",
-  "test/live-edit-commands.test.ts",
-  "test/no-legacy-remnants.test.ts",
-  "test/rollup-layout-guard.test.ts",
-  "test/text-layer-marks.test.ts",
-  "test/widget-boundaries.test.ts",
-];
+import { expand } from "../test/our-files";
 
 /** Data outside test/ that code or tests read. */
 const DATA = ["python", "reference", "edit-defaults.yaml", "labels-contract.json", "cli.sh", "package.json", "package-lock.json", "tsconfig.json", "../episode-format"];
@@ -37,23 +28,33 @@ const NOT_DATA = /(^|\/)(node_modules|\.venv|__pycache__|\.DS_Store|\.pytest_cac
 const CODE = /\.[cm]?tsx?$/;
 
 const sha = (s: string | Buffer): string => createHash("sha1").update(s).digest("hex");
-const strip = (text: string): string => text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+/** Comments out; a glob in a string (`"lib/**"`) is not the start of one. */
+const strip = (text: string): string => text.replace(/("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, (_, string?: string) => string ?? "");
 
-/** Source reached by path and not by import: a string naming a source folder or a .ts file, the
- *  repository's root worked out from where the file is, a computed import, a program started (but
- *  ffmpeg's), the page's bundle built. Better to run one too many than to keep a stale pass. */
-export function readsSource(text: string): boolean {
+/** A call to test/our-files.ts with its globs written out. */
+const DECLARED = /\b(ourText|ourCommands)\(\s*((?:["'][^"'\n]+["']\s*,?\s*)+)\)/g;
+const HELPER = "test/our-files.ts";
+
+/** Why this text reaches source by path other than through test/our-files.ts: a string naming a source
+ *  folder or a .ts file, the repository's root worked out from where the file is, a computed import, a
+ *  program started (but ffmpeg's and uv's), the page's bundle built. Null when it does not. `counted`:
+ *  whether a named .ts file is among the test's inputs already, or is none of ours.
+ *  Better to run one too many than to keep a stale pass. */
+export function readsSource(text: string, counted: (name: string) => boolean = () => false): string | null {
   const code = strip(text)
+    .replace(DECLARED, "")
     .replace(/\b(from|import)\s*["'][^"']+["']/g, "")
-    .replace(/\b(import|vi\.\w+|importActual|require)\s*(<[^(]*>)?\(\s*["'][^"']+["']/g, "$1(");
-  return [
-    /["'`](\.{0,2}\/)*(lib|cli|client|scripts)\//,
-    /\b(join|resolve)\([^)\n]*["'`](\.{0,2}\/)*(lib|cli|client|scripts)["'`]/,
-    /["'`][^"'`\s]*\w\.ts["'`]/,
-    /["'`](\.\.\/?)["'`]\s*[,)]\s*(import\.meta\.url\s*)?\)*\s*;/,
-    /\bimport\(\s*(\/\*.*?\*\/\s*)?[^"'\s/)]/,
-    /\besbuild\b/,
-  ].some((r) => r.test(code)) || (/child_process/.test(text) && /(?<![.\w])(spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\(\s*(?!["'](ffmpeg|ffprobe)["'])/.test(code));
+    .replace(/\b(import|vi\.\w+|importActual|require)\s*(<[^(]*>)?\(\s*["'][^"']+["']/g, "$1(")
+    .replace(/(["'])([^"'`\s]*\w\.ts)\1/g, (all, _, name: string) => (counted(name) ? "0" : all));
+  const why = ([
+    ["globs worked out, not written at the call", /\b(ourText|ourCommands)\(/],
+    ["names a source folder or file", /["'`](\.{0,2}\/)*(lib|cli|client|scripts)\/|\b(join|resolve)\([^)\n]*["'`](\.{0,2}\/)*(lib|cli|client|scripts)["'`]|["'`][^"'`\s]*\w\.ts["'`]/],
+    ["works out the repository's root", /["'`](\.\.\/?)["'`]\s*[,)]/],
+    ["imports by a computed path", /\bimport\(\s*(\/\*.*?\*\/\s*)?[^"'\s/)]/],
+    ["builds the page", /\besbuild\b/],
+  ] as const).find(([, r]) => r.test(code))?.[0];
+  if (why) return why;
+  return /child_process/.test(text) && /(?<![.\w])(spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\((?!\s*["'](ffmpeg|ffprobe|uv)["'])/.test(code) ? "starts a program" : null;
 }
 
 /** Code of ours that builds the page from client/, starts another command, or prints a command's own header (cli/help.ts): any source may count. */
@@ -126,20 +127,61 @@ export class TestInputs {
     return (this.source ??= this.hashOf(["lib", "cli", "client"].flatMap((d) => this.tree(d, (f) => !f.startsWith("dist")))));
   }
 
+  /** What a test file names through test/our-files.ts, its helpers' calls included: `text` files as
+   *  they are, `run` files with all they import. */
+  private named(closure: string[]): { text: string[]; run: string[] } {
+    const out = { text: [] as string[], run: [] as string[] };
+    for (const f of closure) {
+      if (!this.isTest(f)) continue;
+      for (const [, call, globs] of strip(this.file(f).text).matchAll(DECLARED)) {
+        const files = expand(this.root, [...globs.matchAll(/["']([^"']+)["']/g)].map((m) => m[1])).map((x) => path.join(this.root, x));
+        if (call === "ourText") out.text.push(...files);
+        else out.run.push(...files.flatMap((x) => this.closure(x)));
+      }
+    }
+    return out;
+  }
+  private readonly isTest = (f: string): boolean => f.startsWith(path.join(this.root, "test") + path.sep) && f !== path.join(this.root, HELPER);
+
+  /** The files the test's result depends on, or why they cannot be known. */
+  private inputs(test: string): { files: string[] } | { why: string } {
+    const closure = this.closure(test);
+    let named: { text: string[]; run: string[] };
+    try {
+      named = this.named(closure);
+    } catch (e) {
+      return { why: (e as Error).message };
+    }
+    const files = new Set([...closure, ...named.run, ...named.text]);
+    for (const f of closure.filter(this.isTest)) {
+      const why = readsSource(this.file(f).text, (name) => {
+        const real = [path.resolve(path.dirname(f), name), ...["", "lib", "cli", "client", "scripts", "test"].map((d) => path.join(this.root, d, name))].filter((x) => fs.existsSync(x));
+        return real.every((x) => files.has(x));
+      });
+      if (why) return { why: path.join(this.root, test) === f ? why : `${path.relative(this.root, f)} ${why}` };
+    }
+    return { files: [...files].sort() };
+  }
+
   /** Why this test file always runs, or null when its result can be kept. */
   always(test: string): string | null {
-    if (ALWAYS.includes(test)) return "reads source";
-    const mine = path.join(this.root, "test") + path.sep;
-    const reader = this.closure(test).find((f) => f.startsWith(mine) && readsSource(this.file(f).text));
-    return reader ? `reads source, or runs a program, by path (${path.relative(this.root, reader)})` : null;
+    const i = this.inputs(test);
+    return "why" in i ? i.why : null;
   }
 
   /** The hash of everything the test file's result depends on; null when it always runs. */
   hash(test: string): string | null {
-    if (this.always(test)) return null;
-    const files = this.closure(test);
-    const all = files.some((f) => !f.includes("/test/") && runsSource(f, this.file(f).text));
-    return sha([this.shared, ...this.contents(files), all ? this.sourceHash() : ""].join("\n"));
+    const i = this.inputs(test);
+    if ("why" in i) return null;
+    const ran = [...this.closure(test), ...this.named(this.closure(test)).run];
+    const all = ran.some((f) => !f.includes("/test/") && runsSource(f, this.file(f).text));
+    return sha([this.shared, ...this.contents(i.files), all ? this.sourceHash() : ""].join("\n"));
+  }
+
+  /** Whether a change to one of `changed` (relative paths) can alter what this test reads by path. */
+  reads(test: string, changed: string[]): boolean {
+    const i = this.inputs(test);
+    return "why" in i || i.files.some((f) => changed.includes(path.relative(this.root, f)));
   }
 
   /** A browser spec drives the whole server and page, so all of their source counts. */

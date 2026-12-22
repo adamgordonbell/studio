@@ -8,14 +8,13 @@
  *   - the table's order is the edit pipeline's order (the order a run applies them in).
  */
 import { describe, it, expect } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
 import { FIX_OPS, fixOp } from "../lib/fst/fix-ops.js";
 import { OPERATIONS } from "../cli/edit-project.js";
 import { PIPELINE_ORDER } from "../cli/edit-plan.js";
 import { allRules } from "../lib/lint/index.js";
+import { ourText } from "./our-files.js";
 
-const ROOT = path.join(__dirname, "..");
+const TESTS = Object.keys(ourText("test/**"));
 
 describe("the fix-type table", () => {
   it("has one row per edit op and per lint rule with a fix, and no others", () => {
@@ -33,7 +32,7 @@ describe("the fix-type table", () => {
     for (const op of FIX_OPS) {
       if (op.auto) expect(op.undoExact, op.name).toBe("proven");
       if (op.undoExact === "proven") expect(op.proof?.length, op.name).toBeGreaterThan(0);
-      for (const f of op.proof ?? []) expect(fs.existsSync(path.join(ROOT, f)), `${op.name}: ${f}`).toBe(true);
+      for (const f of op.proof ?? []) expect(TESTS, op.name).toContain(f);
       if (op.history === "none") expect(op.undoExact, `${op.name}: nothing recorded, nothing to undo`).toBe("none");
     }
   });

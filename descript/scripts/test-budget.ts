@@ -9,11 +9,14 @@
  * A file's time is the median of its last three runs on a quiet machine, or its newest run when that
  * is shorter: a loaded machine only makes a test slower, so a short time there counts, and a file
  * just made cheap need not wait for a quiet run. A file with no quiet run is never over.
+ *
+ * It also holds the files whose passes cannot be kept (scripts/test-cached.ts) to the ones listed.
  */
 import fs from "node:fs";
 import path from "node:path";
-import { SLOW } from "./slow-tests";
+import { ALWAYS_RUN, SLOW } from "./slow-tests";
 import { history, median, trust } from "./test-history";
+import { TestInputs } from "./test-inputs";
 import { ROOT, type Run } from "./test-times-record";
 
 export const FILE_MS = 5_000;
@@ -49,6 +52,12 @@ export function overBudget(runs: Run[], files?: string[]): { file: string; why: 
     .flatMap((file) => { const why = file in SLOW ? null : over(runs, file); return why ? [{ file, why }] : []; });
 }
 
+/** The default-tier files among `files` that run every time, with why. */
+export function alwaysRun(files: string[]): { file: string; why: string }[] {
+  const inputs = new TestInputs(ROOT, [], "");
+  return files.flatMap((file) => { const why = inputs.always(file); return why ? [{ file, why }] : []; });
+}
+
 /** One line for other commands to print. */
 export function budgetLine(): string {
   const bad = overBudget(history("default"));
@@ -62,9 +71,15 @@ function main(): number {
   const bad = overBudget(runs, asked.length ? asked : undefined);
   for (const { file, why } of bad) console.log(`over the test budget: ${file}: ${why}`);
   if (bad.length) console.log(`Make it cheap (descript/CLAUDE.md, "Writing a test") and run it once, so its new time is known; or say in descript/scripts/slow-tests.ts why it cannot be.`);
-  const gone = Object.keys(SLOW).filter((f) => !fs.existsSync(path.join(ROOT, f)));
+  const tests = asked.length ? asked.filter((f) => fs.existsSync(path.join(ROOT, f))) : fs.readdirSync(path.join(ROOT, "test"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".test.ts")).map((f) => `test/${f}`);
+  const always = alwaysRun(tests);
+  const unlisted = always.filter((a) => !(a.file in ALWAYS_RUN));
+  for (const { file, why } of unlisted) console.log(`runs every time: ${file}: ${why}`);
+  if (unlisted.length) console.log("Reach our source through test/our-files.ts, so its passes can be kept (npm run test:cached); or say in descript/scripts/slow-tests.ts why it cannot.");
+  const gone = Object.keys({ ...SLOW, ...ALWAYS_RUN }).filter((f) => !fs.existsSync(path.join(ROOT, f)));
   if (gone.length) console.log(`scripts/slow-tests.ts names files that are gone: ${gone.join(", ")}`);
-  if (asked.length) return bad.length || gone.length ? 1 : 0;
+  const failed = bad.length || gone.length || unlisted.length ? 1 : 0;
+  if (asked.length) return failed;
 
   const done = Object.keys(SLOW).filter((f) => { const t = budgetMs(runs, (r) => r.files[f]?.ms); return t !== undefined && t < FILE_MS / 2 && !over(runs, f); });
   if (done.length) console.log(`cheap now, so they can come off scripts/slow-tests.ts: ${done.join(", ")}`);
@@ -81,7 +96,8 @@ function main(): number {
     if (before.length && grew.length) console.log("grew most since the runs before it:");
     for (const g of before.length ? grew : []) console.log(`  +${s(g.ms)}  ${g.f}${g.isNew ? " (new)" : ""}`);
   }
-  return bad.length || gone.length ? 1 : 0;
+  console.log(`${always.length} files run every time, ${always.reduce((n, a) => n + (budgetMs(runs, (r) => r.files[a.file]?.ms) ?? 0) / 1000, 0).toFixed(1)} s; the rest are left out by test:cached while nothing they read has changed`);
+  return failed;
 }
 
 if (require.main === module) process.exit(main());

@@ -9,8 +9,9 @@
  *   RUN_EXACT=1 npm run test:changed        # the same for the exact tier
  *
  * `vitest related` follows imports from the changed files to the tests. That misses a test that
- * reads source as text or imports it by a computed path, so those are added here: ALWAYS (scripts/test-inputs.ts), and any
- * test whose code names a changed file. For the loop while working on one change; the full tiers
+ * reads source as text or loads it by path, so those are added here: any test with a changed file
+ * among its inputs, or whose inputs cannot be known (scripts/test-inputs.ts), and any whose code
+ * names a changed file. For the loop while working on one change; the full tiers
  * still run once per batch (CLAUDE.md, "Tests").
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -18,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { runCached } from "./test-cached";
 import { budgetLine } from "./test-budget";
-import { ALWAYS } from "./test-inputs";
+import { TestInputs } from "./test-inputs";
 
 const ROOT = path.join(__dirname, "..");
 const args = process.argv.slice(2);
@@ -34,9 +35,6 @@ if (changed.length === 0) {
   process.exit(0);
 }
 
-const missing = ALWAYS.filter((f) => !fs.existsSync(path.join(ROOT, f)));
-if (missing.length) throw new Error(`test-changed: ALWAYS names tests that are gone: ${missing.join(", ")}`);
-
 const code = (file: string): string => fs.readFileSync(path.join(ROOT, file), "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
 const tests = git("ls-files", "--cached", "--others", "--exclude-standard", "test").filter((f) => f.endsWith(".test.ts") && fs.existsSync(path.join(ROOT, f)));
 const names = changed.map((f) => path.basename(f));
@@ -45,11 +43,14 @@ const naming = tests.filter((t) => {
   return names.some((n) => c.includes(`/${n}"`) || c.includes(`"${n}"`));
 });
 
+const hashed = new TestInputs(ROOT, [], "");
+const reading = tests.filter((t) => hashed.reads(t, changed));
+
 const isSource = (f: string): boolean => /\.tsx?$/.test(f);
 const untraced = changed.filter((f) => /^(test\/fixtures\/|vitest\.config|package(-lock)?\.json|tsconfig)|\.(json|yaml)$/.test(f));
 if (untraced.length) console.log(`no imports lead from these to the tests that use them; run the full tier for them: ${untraced.join(", ")}`);
 
-const inputs = [...new Set([...changed.filter((f) => isSource(f) && fs.existsSync(path.join(ROOT, f))), ...naming, ...ALWAYS])];
+const inputs = [...new Set([...changed.filter((f) => isSource(f) && fs.existsSync(path.join(ROOT, f))), ...naming, ...reading])];
 console.log(`${changed.length} file(s) changed since ${base}; ${budgetLine()}`);
 if (!list && !args.includes("--cached")) process.exit(spawnSync("npx", ["vitest", "related", "--run", ...inputs], { cwd: ROOT, stdio: "inherit" }).status ?? 1);
 

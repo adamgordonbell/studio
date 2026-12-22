@@ -4,24 +4,14 @@ import { vi } from "vitest";
 // Real-episode .debackup fixtures — slow to load/apply under full-suite load
 // (parallel benches); the 5s default flakes there while passing in isolation.
 vi.setConfig({ testTimeout: 30_000 });
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import { applyEdits } from "../lib/store/apply-edits";
 import { wordsInSpan } from "../lib/word-slice";
 import { normalizeWord } from "../lib/text/formatted-word";
 import type { Tau, AlignmentWord, ResolvedProject } from "../lib/types";
+import { backupProject, backupWithComp } from "./fixture-docs";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-async function loadDoc(path: string) {
-  const buf = readFileSync(join(__dirname, path));
-  const zip = await JSZip.loadAsync(buf);
-  return JSON.parse(await zip.file("document.json")!.async("string"));
-}
 
 function validateTauTextMatchesAlignment(
   tau: Tau,
@@ -85,10 +75,7 @@ function findTestComp(project: ResolvedProject) {
 
 describe("applyEdits round-trip: ep120", () => {
   it("no-op edit round-trip preserves document", async () => {
-    const doc = await loadDoc("fixtures/120/120-sequence.debackup");
-    let project = resolveProject(doc);
-    const { edits: createEdits } = computeCreateCompositionEdits(project, { compositionName: "test-roundtrip" });
-    project = applyEdits(project, createEdits);
+    const project = await backupWithComp("120/120-sequence.debackup", "test-roundtrip");
 
     const compBefore = findTestComp(project);
     const tauCountBefore = compBefore.taus.length;
@@ -105,10 +92,7 @@ describe("applyEdits round-trip: ep120", () => {
   });
 
   it("replaceTau: split, update, and delete", async () => {
-    const doc = await loadDoc("fixtures/120/120-sequence.debackup");
-    let project = resolveProject(doc);
-    const { edits: createEdits } = computeCreateCompositionEdits(project, { compositionName: "test-roundtrip" });
-    project = applyEdits(project, createEdits);
+    const project = await backupWithComp("120/120-sequence.debackup", "test-roundtrip");
 
     const comp = findTestComp(project);
     const taus = comp.taus;
@@ -188,10 +172,7 @@ describe("applyEdits round-trip: ep120", () => {
   });
 
   it("marker integrity after edits", async () => {
-    const doc = await loadDoc("fixtures/120/120-sequence.debackup");
-    let project = resolveProject(doc);
-    const { edits: createEdits } = computeCreateCompositionEdits(project, { compositionName: "test-roundtrip" });
-    project = applyEdits(project, createEdits);
+    const project = await backupWithComp("120/120-sequence.debackup", "test-roundtrip");
 
     const comp = findTestComp(project);
     const taus = comp.taus;
@@ -240,8 +221,7 @@ describe("applyEdits round-trip: ep120", () => {
 
 describe("applyEdits round-trip: ep112", () => {
   it("multi-sequence composition preserves mediaRefIds", async () => {
-    const doc = await loadDoc("fixtures/112/112.debackup");
-    const project = resolveProject(doc);
+    const project = await backupProject("112/112.debackup");
 
     // Capture pre-existing drift errors before any edits
     const { errors: baselineErrors } = validateDocumentDeep(project.doc);
@@ -309,8 +289,7 @@ describe("applyEdits round-trip: ep112", () => {
   });
 
   it("large composition stress test", async () => {
-    const doc = await loadDoc("fixtures/112/112.debackup");
-    const project = resolveProject(doc);
+    const project = await backupProject("112/112.debackup");
 
     // Capture pre-existing errors
     const { errors: baselineErrors } = validateDocumentDeep(project.doc);

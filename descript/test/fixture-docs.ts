@@ -7,7 +7,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import JSZip from "jszip";
+import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 
 export const FIXTURES = join(__dirname, "fixtures");
@@ -20,3 +22,9 @@ export async function backupDoc(rel: string): Promise<DescriptDocument> {
 
 /** A backup, resolved. */
 export const backupProject = async (rel: string): Promise<ResolvedProject> => resolveProject(await backupDoc(rel));
+
+/** A backup, resolved, with a new composition of its whole sequence added under `compositionName`. */
+export async function backupWithComp(rel: string, compositionName: string): Promise<ResolvedProject> {
+  const project = await backupProject(rel);
+  return applyEdits(project, computeCreateCompositionEdits(project, { compositionName }).edits);
+}

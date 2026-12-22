@@ -12,25 +12,18 @@
 
 import { describe, it, expect } from "vitest";
 import { asSeq } from "../lib/clock-types";
-import { readFileSync } from "fs";
 import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { computeSpreadEdits } from "../lib/spread-edits";
 import { trackMeta } from "../lib/audio/resolve-energy";
 import { applySpreadRows, dedupeSequenceRows, type CrosstalkRow } from "../lib/spread-crosstalk-edits";
 import type { ResolvedProject } from "../lib/types";
+import { backupWithComp } from "./fixture-docs";
 
 const NO_LABELS = join(__dirname, "fixtures/120/no-labels");
 
 async function load(): Promise<ResolvedProject> {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
-  const project = resolveProject(doc);
-  return applyEdits(project, computeCreateCompositionEdits(project, { compositionName: "batch-stale" }).edits);
+  return backupWithComp("120/120-sequence-small.debackup", "batch-stale");
 }
 
 function findOverlap(project: ResolvedProject): { s0: number; s1: number; names: string[] } {

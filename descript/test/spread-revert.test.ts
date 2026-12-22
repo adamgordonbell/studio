@@ -10,11 +10,7 @@
 
 import { describe, it, expect } from "vitest";
 import { asSeq } from "../lib/clock-types";
-import { readFileSync } from "fs";
 import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { computeSpreadEdits, computeSpreadRevertEdits, findSpreadSpacers } from "../lib/spread-edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
@@ -24,6 +20,7 @@ import { computeRevert } from "../lib/fst/revert";
 import type { ActionEntry } from "../lib/fst/resolved";
 import type { AppliedLane } from "../lib/fst/action-log";
 import type { ResolvedProject, Tau } from "../lib/types";
+import { backupWithComp } from "./fixture-docs";
 
 // Same label-isolation guard as spread-edits.test.ts: the ep120 fixture has no labelings
 // and these tests exercise the formattedWords fallback, so point at a directory that
@@ -33,12 +30,7 @@ const NO_LABELS = join(__dirname, "fixtures/120/no-labels");
 const COMP_NAME = "test-spread-comp";
 
 async function loadWithComposition(): Promise<ResolvedProject> {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
-  const project = resolveProject(doc);
-  const { edits } = computeCreateCompositionEdits(project, { compositionName: COMP_NAME });
-  return applyEdits(project, edits);
+  return backupWithComp("120/120-sequence-small.debackup", COMP_NAME);
 }
 
 function sceneLength(project: ResolvedProject, name: string): number {

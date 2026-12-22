@@ -1,15 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { existsSync, readFileSync } from "fs";
+import { existsSync } from "fs";
 import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { computeContinuerEdits } from "../lib/remove-continuers-edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift";
 import type { AudioFetcher } from "../lib/audio/audio-energy";
 import { runRule } from "../lib/lint/inputs";
+import { backupProject, backupWithComp } from "./fixture-docs";
 
 // assetGuid → local WAV path for the ep120 fixture
 const FIXTURE_AUDIO: Record<string, string> = {
@@ -24,16 +22,9 @@ const fetchAudio: AudioFetcher = async (assetGuid) => {
   return p;
 };
 
-async function loadDoc() {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  return JSON.parse(await zip.file("document.json")!.async("string"));
-}
-
 describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits", () => {
   it("returns empty edits when no words present", async () => {
-    const doc = await loadDoc();
-    const project = resolveProject(doc);
+    const project = await backupProject("120/120-sequence-small.debackup");
 
     // Wipe all words so no continuers detected
     for (const track of project.tracks) {
@@ -47,8 +38,7 @@ describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits", () => {
   });
 
   it("generates replaceTau edits with spacer specs for continuers", async () => {
-    const doc = await loadDoc();
-    const project = resolveProject(doc);
+    const project = await backupProject("120/120-sequence-small.debackup");
 
     const { edits, continuers, stats } = await computeContinuerEdits(project, fetchAudio);
 
@@ -88,11 +78,7 @@ describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits", () => {
 
 describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits: ep120 round-trip", () => {
   it("composition text after cascade has continuers removed", async () => {
-    const doc = await loadDoc();
-    let project = resolveProject(doc);
-
-    const { edits: createEdits } = computeCreateCompositionEdits(project, { compositionName: "test-comp" });
-    project = applyEdits(project, createEdits);
+    const project = await backupWithComp("120/120-sequence-small.debackup", "test-comp");
 
     const { edits } = await computeContinuerEdits(project, fetchAudio);
     const result = applyEdits(project, edits);
@@ -111,11 +97,7 @@ describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits: ep120 round-trip", () => {
   });
 
   it("passes drift validation after applyEdits", async () => {
-    const doc = await loadDoc();
-    let project = resolveProject(doc);
-
-    const { edits: createEdits } = computeCreateCompositionEdits(project, { compositionName: "test-comp" });
-    project = applyEdits(project, createEdits);
+    const project = await backupWithComp("120/120-sequence-small.debackup", "test-comp");
 
     const { edits } = await computeContinuerEdits(project, fetchAudio);
     const result = applyEdits(project, edits);
@@ -131,10 +113,7 @@ describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits: ep120 round-trip", () => {
     // before and after our edit; the count must not grow. This catches the
     // boundary-cut and silenced-region drift classes that produced UI
     // squiggles before commits 9e4318f (occupancy slice) and ba8b855 (rebuild).
-    const doc = await loadDoc();
-    let project = resolveProject(doc);
-    const { edits: createEdits } = computeCreateCompositionEdits(project, { compositionName: "test-comp" });
-    project = applyEdits(project, createEdits);
+    const project = await backupWithComp("120/120-sequence-small.debackup", "test-comp");
 
     const baseline = runRule(tauTextDriftRule, project.doc).length;
 

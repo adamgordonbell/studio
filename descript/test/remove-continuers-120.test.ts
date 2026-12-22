@@ -1,13 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { computeContinuerEdits } from "../lib/remove-continuers-edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { AudioFetcher } from "../lib/audio/audio-energy";
+import { backupWithComp } from "./fixture-docs";
 
 /**
  * Integration test: episode 120 remove-continuers pipeline.
@@ -35,19 +33,9 @@ const fetchAudio: AudioFetcher = async (assetGuid) => {
   return p;
 };
 
-async function loadDoc() {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  return JSON.parse(await zip.file("document.json")!.async("string"));
-}
-
 /** Load doc, create composition via store path, return resolved project */
 async function loadWithComposition() {
-  const doc = await loadDoc();
-  let project = resolveProject(doc);
-  const { edits: createEdits } = computeCreateCompositionEdits(project, { compositionName: COMP_NAME });
-  project = applyEdits(project, createEdits);
-  return project;
+  return backupWithComp("120/120-sequence-small.debackup", COMP_NAME);
 }
 
 function findComp(doc: { compositions: { name?: string; timeline: { superTau: { taus: { text: { string: string } }[] } } }[] }) {

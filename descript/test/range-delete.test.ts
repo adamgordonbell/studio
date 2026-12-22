@@ -13,11 +13,6 @@
 
 import { asComp, asSeq } from "../lib/clock-types";
 import { describe, it, expect, beforeAll } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { buildCompRangeDeleteEdits, buildRemoveTausEdits, buildTrackRedactRangeEdits, buildTrackRedactEdit, buildAbsorbSliverEdits, MIN_TRIM_DUR } from "../lib/fst/edits";
 import { applyEdits, beginAnchorBatch } from "../lib/store/apply-edits";
 import { computeResolveSliverEdits } from "../lib/resolve-slivers-edits";
@@ -25,16 +20,12 @@ import { serializeDoc } from "../lib/hash-doc";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import type { ResolvedProject } from "../lib/types";
 import { trackLabel } from "../lib/labels";
+import { backupWithComp } from "./fixture-docs";
 
 const COMP_NAME = "test-range-comp";
 
 async function loadWithComposition(): Promise<ResolvedProject> {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
-  const project = resolveProject(doc);
-  const { edits } = computeCreateCompositionEdits(project, { compositionName: COMP_NAME });
-  return applyEdits(project, edits);
+  return backupWithComp("120/120-sequence-small.debackup", COMP_NAME);
 }
 
 /** Kept comp clips with their cumulative OUT positions. */

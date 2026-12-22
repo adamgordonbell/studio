@@ -7,17 +7,12 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { toMappedSegments } from "../lib/script-convert";
 import { scriptToMarkdown, markdownToScript } from "../lib/script";
 import { diffStrikethrough } from "../lib/strikethrough-edits";
 import { extractWords } from "../lib/text/formatted-word";
-
+import { backupWithComp } from "./fixture-docs";
 
 // ─── Stop-word transform (deterministic, no LLM) ────────────────────────────
 
@@ -50,22 +45,11 @@ function strikethroughStopWords(markdown: string): { markdown: string; strikeCou
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-async function loadDoc() {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  return JSON.parse(await zip.file("document.json")!.async("string"));
-}
-
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 describe("clean-transcript: deterministic stop-word pipeline", () => {
   it("full pipeline: create composition → strikethrough stop words → diffStrikethrough → applyEdits", async () => {
-    const doc = await loadDoc();
-    let project = resolveProject(doc);
-
-    // Create composition
-    const { edits: createEdits } = computeCreateCompositionEdits(project, { compositionName: "test-comp" });
-    project = applyEdits(project, createEdits);
+    const project = await backupWithComp("120/120-sequence.debackup", "test-comp");
 
     const comp = project.compositions.find(c => c.composition.name === "test-comp")!;
 

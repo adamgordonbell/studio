@@ -10,27 +10,19 @@
  */
 
 import { describe, it, expect, afterEach } from "vitest";
-import { readFileSync } from "fs";
 import { join } from "path";
-import JSZip from "jszip";
 import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
-import { applyEdits } from "../lib/store/apply-edits";
 import { applySpreadRows, type CrosstalkRow } from "../lib/spread-crosstalk-edits";
 import { buildTrackInsertSilenceEdit, MIN_TRIM_DUR } from "../lib/fst/edits";
 import { trackMeta } from "../lib/audio/resolve-energy";
 import type { ResolvedProject } from "../lib/types";
 import { asSeq } from "../lib/clock-types";
+import { backupWithComp } from "./fixture-docs";
 
 const NO_LABELS = join(__dirname, "fixtures/120/no-labels");
 
 async function load(): Promise<ResolvedProject> {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
-  const project = resolveProject(doc);
-  const { edits } = computeCreateCompositionEdits(project, { compositionName: "batch-fast-comp" });
-  return applyEdits(project, edits);
+  return backupWithComp("120/120-sequence-small.debackup", "batch-fast-comp");
 }
 
 /** Genuine overlaps between the two tracks, at least 20 s apart. */

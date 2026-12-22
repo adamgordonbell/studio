@@ -5,20 +5,11 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
 import { toMappedSegments } from "../lib/script-convert";
 import type { ResolvedProject, ResolvedComposition } from "../lib/types";
+import { backupProject } from "./fixture-docs";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-async function loadDoc() {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  return JSON.parse(await zip.file("document.json")!.async("string"));
-}
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
@@ -27,8 +18,7 @@ describe("toMappedSegments: ep120", () => {
   let comp: ResolvedComposition;
 
   it("loads fixture and finds a composition", async () => {
-    const doc = await loadDoc();
-    project = resolveProject(doc);
+    project = await backupProject("120/120-sequence.debackup");
     expect(project.compositions.length).toBeGreaterThan(0);
     comp = project.compositions[0];
     expect(comp.taus.length).toBeGreaterThan(0);

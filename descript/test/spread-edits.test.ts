@@ -16,11 +16,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
 import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { computeSpreadEdits, computeSpreadRevertEdits, findSpreadSpacers, phraseEdgeAnchor, minimalShift, PHRASE_GAP, TURN_GAP } from "../lib/spread-edits";
 import type { Edit, TauSpec } from "../lib/store/types";
 import { STRETCH_EPS } from "../lib/store/apply-edits";
@@ -30,6 +26,7 @@ import { trackMeta } from "../lib/audio/resolve-energy";
 import { resolveAll } from "../lib/coordinate-clock";
 import type { ResolvedProject, Tau } from "../lib/types";
 import { asTrack as T, asSeq } from "../lib/clock-types";
+import { backupWithComp } from "./fixture-docs";
 
 /** ORACLE: the pre-2026-10-23 spread form, one replaceTau per touched clip. It is what the
  *  single stretchCompReferences edit replaced; the equivalence test below pins that both
@@ -75,12 +72,7 @@ const COMP_NAME = "test-spread-comp";
 export const NO_LABELS = join(__dirname, "fixtures/120/no-labels");
 
 async function loadWithComposition(): Promise<ResolvedProject> {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
-  const project = resolveProject(doc);
-  const { edits } = computeCreateCompositionEdits(project, { compositionName: COMP_NAME });
-  return applyEdits(project, edits);
+  return backupWithComp("120/120-sequence-small.debackup", COMP_NAME);
 }
 
 function sceneLength(project: ResolvedProject, name: string): number {

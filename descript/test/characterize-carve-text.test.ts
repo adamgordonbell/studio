@@ -6,25 +6,15 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { wordsInSpan } from "../lib/word-slice";
 import { normalizeWord } from "../lib/text/formatted-word";
 import type { ResolvedProject, AlignmentWord, Tau } from "../lib/types";
+import { backupWithComp } from "./fixture-docs";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 const COMP_NAME = "test-carve-comp";
-
-async function loadDoc() {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  return JSON.parse(await zip.file("document.json")!.async("string"));
-}
 
 function findAlignmentForTau(project: ResolvedProject, tau: Tau): AlignmentWord[] {
   const mediaRefId = tau.audioSegment?.mediaRefId;
@@ -55,10 +45,7 @@ describe("carveText (via applyEdits replaceTau)", () => {
   let project: ResolvedProject;
 
   it("loads ep120 fixture and creates composition", async () => {
-    const doc = await loadDoc();
-    const p = resolveProject(doc);
-    const { edits } = computeCreateCompositionEdits(p, { compositionName: COMP_NAME });
-    project = applyEdits(p, edits);
+    project = await backupWithComp("120/120-sequence-small.debackup", COMP_NAME);
     expect(project.compositions.length).toBeGreaterThan(0);
   });
 

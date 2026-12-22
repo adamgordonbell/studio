@@ -1,20 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
 import {
   resolvedAlignmentForTrack,
 } from "../lib/refresh-composition";
 import type { ResolvedProject } from "../lib/types";
+import { backupProject } from "./fixture-docs";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-async function loadDoc() {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-full.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  return JSON.parse(await zip.file("document.json")!.async("string"));
-}
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
@@ -22,8 +13,7 @@ describe("formattedWords parity: ep120", () => {
   let project: ResolvedProject;
 
   it("loads fixture without errors", async () => {
-    const doc = await loadDoc();
-    project = resolveProject(doc);
+    project = await backupProject("120/120-full.debackup");
     expect(project.sequences.length).toBeGreaterThan(0);
     expect(project.tracks.length).toBeGreaterThan(0);
   });

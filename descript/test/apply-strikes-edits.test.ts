@@ -8,27 +8,18 @@
  */
 
 import { describe, it, expect, beforeAll } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { applyEdits } from "../lib/store/apply-edits";
 import { buildStrikeMarkdown, computeApplyStrikesEdits } from "../lib/apply-strikes-edits";
 import { extractWords } from "../lib/text/formatted-word";
 import type { ResolvedProject } from "../lib/types";
+import { backupWithComp } from "./fixture-docs";
 
 const STRIKE_WORDS = /\b(um|uh|like|so|well|actually)\b/gi;
 
 let project: ResolvedProject;
 
 beforeAll(async () => {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
-  const p = resolveProject(doc);
-  const { edits } = computeCreateCompositionEdits(p, { compositionName: "test-comp" });
-  project = applyEdits(p, edits);
+  project = await backupWithComp("120/120-sequence.debackup", "test-comp");
 });
 
 describe("apply-strikes round trip", () => {

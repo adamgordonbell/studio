@@ -16,9 +16,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers.js";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { lintForSave } from "../lib/lint/index.js";
 import { validateDocumentDeep } from "../lib/validate-project-lib.js";
@@ -40,6 +37,7 @@ import {
   type BedAsset,
 } from "../lib/music-beds.js";
 import type { ResolvedProject, PinComponent, PinScene } from "../lib/types.js";
+import { backupWithComp } from "./fixture-docs.js";
 
 const COMP = "test-comp";
 const slim = JSON.parse(readFileSync(join(__dirname, "fixtures/music-layer/app-made-layer.slim.json"), "utf-8"));
@@ -49,12 +47,7 @@ const appComponent = slim.composition.pins.components[0] as PinComponent;
 let base: ResolvedProject;
 
 beforeAll(async () => {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
-  const p = resolveProject(doc);
-  const { edits } = computeCreateCompositionEdits(p, { compositionName: COMP });
-  base = applyEdits(p, edits);
+  base = await backupWithComp("120/120-sequence.debackup", COMP);
 });
 
 /** Deterministic id source for the tests (the CLI uses crypto.randomUUID). */

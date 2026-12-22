@@ -12,11 +12,7 @@
 
 import { describe, it, expect } from "vitest";
 import { asSeq, asRef } from "../lib/clock-types";
-import { readFileSync } from "fs";
 import { join } from "path";
-import JSZip from "jszip";
-import { resolveProject } from "../lib/doc-helpers";
-import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { computeSpreadEdits } from "../lib/spread-edits";
 import { buildFillerCutEdit } from "../lib/fst/edits";
 import { applyEdits } from "../lib/store/apply-edits";
@@ -26,6 +22,7 @@ import { trackMeta } from "../lib/audio/resolve-energy";
 import { newActionId } from "../lib/fst/resolved";
 import type { ManualEntry } from "../lib/fst/resolved";
 import type { ResolvedProject, Tau } from "../lib/types";
+import { backupWithComp } from "./fixture-docs";
 
 // Same label-isolation guard as spread-edits.test.ts: the ep120 fixture has no labelings
 // and these tests exercise the formattedWords fallback, so point at a directory that
@@ -35,12 +32,7 @@ const NO_LABELS = join(__dirname, "fixtures/120/no-labels");
 const COMP = "test-cut-anchor";
 
 async function loadWithComposition(): Promise<ResolvedProject> {
-  const buf = readFileSync(join(__dirname, "fixtures/120/120-sequence-small.debackup"));
-  const zip = await JSZip.loadAsync(buf);
-  const doc = JSON.parse(await zip.file("document.json")!.async("string"));
-  const project = resolveProject(doc);
-  const { edits } = computeCreateCompositionEdits(project, { compositionName: COMP });
-  return applyEdits(project, edits);
+  return backupWithComp("120/120-sequence-small.debackup", COMP);
 }
 
 const compTaus = (p: ResolvedProject): Tau[] => p.compositions.find((c) => c.composition.name === COMP)!.composition.timeline.superTau.taus;

@@ -11,6 +11,7 @@ describe("sync-edits helpers", () => {
 
   it("describes a change by kept pieces and total length", () => {
     expect(describeChange(["0-1000"], ["0-1000", "2000-62000"])).toBe("1 → 2 kept pieces, 0:01.0 → 1:01.0");
+    expect(describeChange(["0-59960"], ["0-599960"])).toBe("1 → 1 kept pieces, 1:00.0 → 10:00.0");
   });
 
   it("records the synced head in project.yaml, replacing an old one and leaving the rest", () => {

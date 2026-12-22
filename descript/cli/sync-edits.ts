@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { getDescriptJWT, fetchDocument, fetchLiveHead } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
+import { formatTimeTenths } from "../lib/utils.js";
 import { extractKeepsFromComposition, formatEditsFile } from "../lib/extract-edits.js";
 import {
   assetGuidOf,
@@ -58,8 +59,7 @@ export function describeChange(before: string[], after: string[]): string {
       const [a, b] = l.split("-").map(Number);
       return s + (b - a);
     }, 0);
-  const t = (ms: number): string => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, "0")}`;
-  return `${before.length} → ${after.length} kept pieces, ${t(total(before))} → ${t(total(after))}`;
+  return `${before.length} → ${after.length} kept pieces, ${formatTimeTenths(total(before) / 1000)} → ${formatTimeTenths(total(after) / 1000)}`;
 }
 
 /** project.yaml with descript.syncedHead set, everything else as written. */

@@ -22,17 +22,14 @@ import { createLabels } from "../label-painter.js";
 import { DPR, WORD_MIN_PXPS } from "../paint.js";
 import { foldFrame, foldHitAt, overviewPx, segmentAt, timeHeldAt, trimEdgeAt, type FoldFrame, type FoldTarget } from "../fold-frame.js";
 import { paintFold } from "../fold-paint.js";
+import type { SourceFrame } from "../source-frame.js";
 import { fmt } from "../util.js";
 import { A } from "../dom.js";
-import type { TrackRefId } from "../../lib/id-types.js";
 import { foldClicks, srcClicks } from "../click-guard.js";
 import { findingListen } from "../aud-policy.js";
 import * as layout from "../../lib/fst/layout.js";
 import { atTrimFloor, dragSource } from "../trim-drag.js";
 import { isSped, roomAround, spedInComp, spedInSource, SPED_WHY } from "../../lib/fst/sped-clips.js";
-
-/** the per-frame source-lane geometry updateSelBar reads (source-lane owns it; a getter is passed) */
-type LaneInfoLike = { NT: number; names: string[]; trackIds: TrackRefId[]; ref: string | null; cssH: number; rulerCss: number; silencePv?: { s0: number; s1: number }[] | null } | null;
 
 export interface FoldDeps {
   /** seek + play the comp transport at comp-time c (transport.startAt) — #fold click mid-play */
@@ -41,8 +38,8 @@ export interface FoldDeps {
   audition: (s0: number, s1: number, ref?: string | null) => void;
   /** relock the source panel to the comp transport (transport.unfocusSrc) — nav + #fold click */
   unfocusSrc: () => void;
-  /** the source-lane's per-frame lane geometry (source-lane.laneInfo) — updateSelBar reads it */
-  laneInfo: () => LaneInfoLike;
+  /** the source panel's last frame (source-lane.frame) — the lane marquee and updateSelBar read it */
+  sourceFrame: () => SourceFrame | null;
   /** --allow-write flag: gates the trim-drag/marquee gestures + the edit overlays (main.ts EDIT) */
   EDIT: boolean;
 }
@@ -76,7 +73,8 @@ export interface FoldWidget {
 }
 
 export function createFold(deps: FoldDeps): FoldWidget {
-  const { startAt, audition, unfocusSrc, laneInfo, EDIT } = deps;
+  const { startAt, audition, unfocusSrc, sourceFrame, EDIT } = deps;
+  const lanes=()=>{ const f=sourceFrame(); return f?.kind==="lanes"?f:null; };
   const PB = store.state.playback;
   const V = store.state.view;
   const IX = store.state.interaction;
@@ -239,8 +237,8 @@ export function createFold(deps: FoldDeps): FoldWidget {
     }else{ const rect=A("#src").getBoundingClientRect();
       if(!IX.selDrag.armed){ if(Math.abs(e.clientX-IX.selDrag.startX)<4)return; IX.selDrag.armed=true; }
       const m=IX.selDrag.mode, x=Math.max(IX.srcW0,Math.min(IX.srcW1,IX.srcW0+(e.clientX-rect.left)/rect.width*(IX.srcW1-IX.srcW0)));
-      const t=heldAt(spedInSource(V.segs,laneInfo()?.ref),m==="new"?IX.selDrag.anchor!:SEL.laneSel![m==="t0"?"s1":"s0"],x);
-      if(IX.selDrag.mode==="new"){ const li=laneInfo(); const lane=IX.selDrag.lane!;   // freeze the speaker NOW — laneInfo() is current here, but drifts under a #fold reseat before Delete commits (see SelectionSlice.laneSel)
+      const t=heldAt(spedInSource(V.segs,lanes()?.lanes.ref),m==="new"?IX.selDrag.anchor!:SEL.laneSel![m==="t0"?"s1":"s0"],x);
+      if(IX.selDrag.mode==="new"){ const li=lanes()?.lanes; const lane=IX.selDrag.lane!;   // freeze the speaker NOW — the frame is current here, but drifts under a #fold reseat before Delete commits (see SelectionSlice.laneSel)
         SEL.laneSel={lane:lane,name:(li&&li.names&&li.names[lane])||("track "+lane),ref:(li&&li.ref)||null,trackRef:(li&&li.trackIds&&li.trackIds[lane])||null,s0:asSeq(Math.min(IX.selDrag.anchor!,t)),s1:asSeq(Math.max(IX.selDrag.anchor!,t))}; }
       else{ SEL.laneSel![IX.selDrag.mode==="t0"?"s0":"s1"]=asSeq(t);
         if(SEL.laneSel!.s0>SEL.laneSel!.s1){ const v=SEL.laneSel!.s0; SEL.laneSel!.s0=SEL.laneSel!.s1; SEL.laneSel!.s1=v; IX.selDrag.mode=IX.selDrag.mode==="t0"?"t1":"t0"; } }
@@ -265,13 +263,13 @@ export function createFold(deps: FoldDeps): FoldWidget {
       x=rect.left+((x0>=0&&x1>=0?(x0+x1)/2:(x0>=0?x0:x1))-V.scrollX); y=rect.top+6;
       selbar.appendChild(selBtn("✂ delete "+(SEL.foldSel.t1-SEL.foldSel.t0).toFixed(2)+"s","",()=>exec("sel.deleteOrSilence")));
     }else{ const c=A("#src"),rect=c.getBoundingClientRect();
-      const li=laneInfo();   // widget-private ux.laneInfo (source-lane), read through the getter
+      const f=lanes(), li=f?.lanes;
       const sp=SEL.laneSel!.name;   // the frozen-at-creation speaker (survives a reseat — matches what doSilenceSel commits)
       const laneCss=li?(li.cssH-li.rulerCss)/li.NT:40;
       x=rect.left+((SEL.laneSel!.s0+SEL.laneSel!.s1)/2-IX.srcW0)/Math.max(1e-6,IX.srcW1-IX.srcW0)*rect.width;
       y=rect.top+(li?li.rulerCss:0)+SEL.laneSel!.lane*laneCss+4;
       // the button says what Silence will cut (the lane's preview), the hover lists the spans
-      const pv=li?.silencePv, cut=pv&&pv.length?pv.reduce((t,x)=>t+x.s1-x.s0,0):SEL.laneSel!.s1-SEL.laneSel!.s0;
+      const pv=f?.selection?.silences, cut=pv&&pv.length?pv.reduce((t,x)=>t+x.s1-x.s0,0):SEL.laneSel!.s1-SEL.laneSel!.s0;
       const b=selBtn("silence "+sp+" "+cut.toFixed(2)+"s","",()=>exec("sel.deleteOrSilence"));
       if(pv&&pv.length) b.title="silences "+pv.map((x)=>fmt(x.s0)+"–"+fmt(x.s1)).join(", ")+": what the edit will cut, with any kept sliver under a frame folded in";
       selbar.appendChild(b); }

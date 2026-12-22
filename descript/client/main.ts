@@ -332,10 +332,7 @@ apiGet("/vocab").then(d=>{ PF.vocab=d.kinds||[];
 // (additive) direction, unlike the top-bar trim.
 // srcEdge (active edge drag), hoverSrcEdge (hovered clip edge)
 // retired into IX.* (store.state.interaction; plain gesture state, initialState seeds null/null/false).
-// srcLaneInfo — the per-frame lane geometry {NT,names,ref,cssH,rulerCss,cuts,laneCuts,taus} — is
-// rich/non-JSON, so it stays OUT of the store; the `ux` holder that carries it is now widget-private
-// (widgets/source-lane.ts), read here through sourceLane.laneInfo() (updateSelBar / doSilenceSel /
-// the __src hook below).
+// What the source panel shows is its last frame (client/source-frame.ts), read through sourceLane.frame().
 // (The pool-chip's live setTimeout `removeArm` moved with updateRemoveAll into widgets/problems.ts.)
 // srcPlaying/srcWinS0/srcWinS1/srcLoadingNext live in PB; srcAudio/srcURL live in `media` (widgets/transport.ts).
 
@@ -585,8 +582,8 @@ const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc,
 // The edits controller (NOT a widget) owns the whole edit surface. Created here — after
 // transport (it uses startAt/dropAudioWindows directly) but before the other widgets, since problems
 // takes its queueRow. Its widget-sourced deps that don't exist yet
-// (source-lane laneInfo, problems renderProbs/buildChips, preview pvRecheckHint) ride in as late-
-// binding closures — the same trick fold uses for laneInfo (only invoked during gestures/edits, well
+// (problems renderProbs/buildChips, preview pvRecheckHint) ride in as late-
+// binding closures — the same trick fold uses for sourceFrame (only invoked during gestures/edits, well
 // after boot). Its main-resident deps are hoisted functions (loadSegs/loadDoc/renderWarnings) + the fold forwarders + the EDIT flag (fmt is imported from util.ts by the controller).
 const edits = createEditsController({
   loadSegs, loadDoc, renderWarnings, EDIT,
@@ -600,14 +597,14 @@ const { setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow }
 // __optimisticStats stays exposed FROM main.ts (frozen hook shape) off the controller's stats object.
 try{ window.__optimisticStats=edits.optimisticStats; }catch(_){}
 try{ window.__docCache=docCacheStats; }catch(_){}
-// The fold lane (widgets/fold.ts). laneInfo is late-binding: sourceLane is created just below and
+// The fold lane (widgets/fold.ts). sourceFrame is late-binding: sourceLane is created just below and
 // is only read during gestures. REG_CTX, transport and edits reach fold through the hoisted
 // forwarders above, because they are created first.
-const fold = createFold({ startAt, audition, unfocusSrc, laneInfo: () => sourceLane.laneInfo(), EDIT });
+const fold = createFold({ startAt, audition, unfocusSrc, sourceFrame: () => sourceLane.frame(), EDIT });
 // The source panel (widgets/source-lane.ts). selMove/selUp are the fold's own references, not
 // forwarders: the listeners this widget adds must be the ones fold's selUp removes.
 const sourceLane = createSourceLane({ updateStatus, toggleSolo, focusSrc, srcStartAt, followTopFromSrc,
-  compToX, updateZoomLabel: fold.updateZoomLabel, updateSelBar: fold.updateSelBar,
+  updateZoomLabel: fold.updateZoomLabel, updateSelBar: fold.updateSelBar,
   selMove: fold.selMove, selUp: fold.selUp, EDIT });
 // The Problems panel is a real widget now: it owns the PR slice + PROBNAV + the
 // tombstone row, and calls back into the still-here edit/fold code via the command stubs
@@ -676,8 +673,8 @@ const KEYMAP: KeyBinding[] = [
   // spectro tile cache and is what makes the lanes tall enough to read a frequency axis.
   { key:"g", hint:"spectrogram on the next source lane", match:e=>e.key==="g"||e.key==="G",
     not:takesLetters,
-    run:()=>{ const nt=sourceLane.laneInfo()?.NT??0;
-      PB.spectroLane=(nt<1||PB.spectroLane>=nt-1)?-1:PB.spectroLane+1; drawSrc(); } },
+    run:()=>{ const f=sourceLane.frame(); if(f?.kind!=="lanes") return;   // no lanes on screen to show one on
+      PB.spectroLane=PB.spectroLane>=f.lanes.NT-1?-1:PB.spectroLane+1; drawSrc(); } },
   { key:"F8 / ⇧F8 problem walk", match:e=>e.key==="F8", prevent:true,
     run:e=>exec(e.shiftKey?"problems.prev":"problems.next") },
   { key:"n / p", hint:"next / prev finding (also F8 / ⇧F8)", match:e=>e.key==="n"||e.key==="p", not:takesLetters,
@@ -771,7 +768,7 @@ document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ if(!th.dat
 // #undoBtn/#redoBtn wiring + the boot edit-badge/depths moved into the edits controller's mount.
 
 window.addEventListener("resize",()=>{relayout();drawSrc();placeLaneResizers();});
-const placeLaneResizers=mountLaneResizers({ PF, relayout, drawSrc, laneCount:()=>sourceLane.laneInfo()?.NT??1 });
+const placeLaneResizers=mountLaneResizers({ PF, relayout, drawSrc, laneCount:()=>{ const f=sourceLane.frame(); return !f?1:f.kind==="lanes"?f.lanes.NT:f.NT; } });
 // test hook — exposes the canvas layout so the Playwright suite can compute an edge's
 // screen pixel for a real drag (read-only snapshot; harmless in normal use).
 window.__fst=function(){ return {comp:V.comp, scrollX:V.scrollX, pxps:V.pxps, total:V.total, foldSel:SEL.foldSel, laneSel:SEL.laneSel,
@@ -801,8 +798,8 @@ window.__previewAB=function(rowIdx,variant){
   return {ok:true, rule:i.rule, speaker:preview.pvPrimarySpeaker(i), variant:v.label, variants:vs.length, lane:preview.pvLaneForSpeaker(preview.pvPrimarySpeaker(i))};
 };
 // source-lane geometry + legal clip spans, for the per-track edge-drag test
-window.__src=function(){ const c=A("#src"); const r=c.getBoundingClientRect();
-  return {w0:IX.srcW0,w1:IX.srcW1,lanes:sourceLane.laneInfo(),sel:V.sel,rect:{left:r.left,top:r.top,width:r.width,height:r.height}}; };
+window.__src=function(){ const c=A("#src"); const r=c.getBoundingClientRect(), f=sourceLane.frame();
+  return {w0:IX.srcW0,w1:IX.srcW1,lanes:f?.kind==="lanes"?{...f.lanes,silencePv:f.selection?.silences}:null,sel:V.sel,rect:{left:r.left,top:r.top,width:r.width,height:r.height}}; };
 // test hook: focus + pan the source window onto time t at a given zoom (clip edges are
 // sparse, so the edge-drag test needs to navigate to one). Mirrors focusSrc + wheel-pan.
 window.__srcFocusAt=function(t,px){ PB.srcFocus=true; A("#src").classList.add("focused");

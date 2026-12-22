@@ -58,7 +58,11 @@ export function ensureLift(image: string, analysisDir: string, log?: (s: string)
   }
   mkdirSync(analysisDir, { recursive: true });
   const r = spawnSync(liftBinary(), [image, "--out", png, "--compute", visionCompute()], { encoding: "utf-8" });
-  if (r.status !== 0) throw new LiftUnavailableError((r.stderr || "Vision failed").trim().slice(0, 400));
+  if (r.status !== 0) {
+    // a helper that cannot start has no stderr, only an error
+    const why = r.stderr?.trim() ? r.stderr : (r.error?.message ?? "Vision failed");
+    throw new LiftUnavailableError(why.trim().slice(0, 400));
+  }
   const got = JSON.parse(r.stdout.trim().split("\n").pop() ?? "{}") as {
     box: LiftRecord["box"];
     cut?: string[];

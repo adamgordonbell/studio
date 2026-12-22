@@ -7,6 +7,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tempName } from "../src/lib/atomic";
 import { swiftHelper } from "../src/lib/swift-helper";
+import { ensureLift, LiftUnavailableError } from "../src/tools/subject-lift";
 
 const SOURCE = path.resolve(import.meta.dirname, "../scripts/ocr-text.swift");
 
@@ -61,5 +62,25 @@ describe("swiftHelper", () => {
     const run = () => swiftHelper("ocr-text", ReaderUnavailableError);
     expect(run).toThrow(ReaderUnavailableError);
     expect(run).toThrow("no reader here: swiftc failed: spawnSync xcrun ENOENT");
+  });
+});
+
+describe.skipIf(process.platform !== "darwin")("a helper that fails (ensureLift)", () => {
+  const lift = (mode: number, body = "") => {
+    fakeXcrun(`printf '#!/bin/sh\\n${body}\\n' > "$5"; /bin/chmod ${mode.toString(8)} "$5"`);
+    const image = path.join(home, "cup.png");
+    writeFileSync(image, "a cup");
+    return () => ensureLift(image, path.join(home, "analysis"));
+  };
+  it("says why it could not start", () => {
+    const run = lift(0o644);
+    expect(run).toThrow(LiftUnavailableError);
+    expect(run).toThrow("EACCES");
+  });
+  it("says what it said", () => {
+    expect(lift(0o755, "echo no such model >&2; exit 1")).toThrow("no such model");
+  });
+  it("says Vision failed when it said nothing", () => {
+    expect(lift(0o755, "exit 1")).toThrow("Vision failed");
   });
 });

@@ -13,8 +13,9 @@
 import type { APIRequestContext } from "@playwright/test";
 import { test, expect } from "./fst-offline-server.js";
 import * as INV from "./fst-edit-invariants.js";
+import { formatTime } from "../lib/utils.js";
 import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
-import type { LastWrite } from "../lib/fst/routes.js";
+import type { LastWrite, LintResponse } from "../lib/fst/routes.js";
 import { COMP, SETTLE, getLintRows, editState, redactOthers, freeFillers, type LintIssue, type HistEntry } from "./fst-e2e-helpers.js";
 
 /** A raw /lint row with the fields the edit requests need. */
@@ -169,6 +170,18 @@ test.describe("FST write path — API only", () => {
     };
     await refusal("/edit/spread", { first: "adam", second: "nobody", s0: 1, s1: 2 }, "spread");
     await refusal("/edit/revert", { id: "no-such-row" }, "revert");
+  });
+
+  // Expected to fail until someone picks the clock. A row about the sequence (seq-solo-word-dropped,
+  // track-sync, alignment-suspect-gap) is placed at its composition time, but its message keeps the
+  // rule's sequence time ("95:17 don: …" beside 0:37). tau-tight-seam's message is moved to the
+  // composition's clock; these are not. A row outside the composition has only the sequence's time.
+  test("a row about the sequence names the same time in its message as in its time column", async ({ request }) => {
+    test.fail();
+    const d = (await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json()) as LintResponse;
+    const placed = d.issues.filter((i) => i.scope === "global" && i.compTime != null && /^\d+:\d\d/.test(i.message ?? "") && !i.message!.includes("outside comp"));
+    const said = placed.map((i) => /^\d+:\d\d/.exec(i.message!)![0]);
+    expect(said).toEqual(placed.map((i) => formatTime(i.compTime!)));
   });
 
   // The browser doc cache's validation (client/doc-cache.ts): `have` = the hash of a copy the

@@ -23,9 +23,9 @@ vi.mock("../../lib/embed-utils.js", async (importActual) => ({
   },
 }));
 
-import { buildSegments, locateSegments, routeAlignment } from "../../lib/build/build-composition.js";
+import { buildSegments, locateSegments, routeAlignment, type BuildReportEntry } from "../../lib/build/build-composition.js";
 import { computeBuildCompositionEdits } from "../../lib/build/build-composition-edits.js";
-import { unplacedLines } from "../../lib/build/unplaced.js";
+import { unplacedLines, whyUnplaced } from "../../lib/build/unplaced.js";
 import { findTakes } from "../../lib/build/draft-lines.js";
 import { passagesOf, type AlignmentWord, type ResolvedProject, type ResolvedSequence, type ResolvedTrack, type ResolvedVoiceMap } from "../../lib/types.js";
 
@@ -223,6 +223,56 @@ describe("locateSegments: tape that is not word for word the draft, with no LLM"
     const start = say("sam", 100, "we started");
     expect((await placed(draft, start, say("sam", 110, "like a I")))[1]).toEqual(["glued-words", [110, 111.2]]);
     expect((await placed(draft, start, say("sam", 10, "like a I")))[1]).toEqual(["unplaced", null]);
+  });
+});
+
+describe("locateSegments: a line that joins separate stretches of tape", () => {
+  const FIRST = "we started with one small server";
+  const SECOND = "then we bought a second one";
+  const why = (report: BuildReportEntry[]) => report.map((r) => r.unplaced && whyUnplaced(r.unplaced));
+
+  it("is not placed, and the list says where each stretch is and where the ellipsis goes", async () => {
+    const { lines, clips, report } = await locate(
+      `> Sam: ${FIRST}, ${SECOND}`,
+      recording(say("sam", 10, FIRST), say("sam", 13, "which was slow and loud"), say("sam", 40, SECOND)),
+    );
+    expect(lines).toEqual([null]);
+    expect(clips).toEqual([`[Sam] ${FIRST}, ${SECOND}`]);
+    expect(why(report)).toEqual(["joins 2 stretches — add `...` after 'with one small server,' (0:10.00-0:12.40 + 0:40.00-0:42.40)"]);
+  });
+
+  it("is placed, stretch by stretch, once the draft has the ellipsis there", async () => {
+    const { lines } = await locate(
+      `> Sam: ${FIRST}, ... ${SECOND}`,
+      recording(say("sam", 10, FIRST), say("sam", 13, "which was slow and loud"), say("sam", 40, SECOND)),
+    );
+    expect(lines).toEqual([[[10, 12.4]], [[40, 42.4]]]);
+  });
+
+  it("names every join, and a stretch said twice where it comes after the one before", async () => {
+    const { report } = await locate(
+      `> Sam: ${FIRST} ${SECOND} and it was loud`,
+      recording(say("sam", 5, SECOND), say("sam", 10, FIRST), say("sam", 40, SECOND), say("sam", 90, "and it was loud")),
+    );
+    expect(why(report)).toEqual([
+      "joins 3 stretches — add `...` after 'with one small server' and after 'bought a second one' (0:10.00-0:12.40 + 0:40.00-0:42.40 + 1:30.00-1:31.60)",
+    ]);
+  });
+
+  it("is not said of a line with a misheard word, whose words are by chance somewhere else", async () => {
+    const { report } = await locate(
+      `> Sam: ${FIRST} on the wikipedia small corpus`,
+      recording(say("sam", 10, `${FIRST} under wikipedia small corpus`), say("sam", 900, "it runs on the wikipedia servers")),
+    );
+    expect(why(report)).toEqual(["not said in the recording (LLM)"]);
+  });
+
+  it("is only said of a line whose every word is in a stretch of three or more", async () => {
+    const { report } = await locate(
+      `> Sam: ${FIRST} and everyone cheered\n\n> Sam: ${FIRST} right`,
+      recording(say("sam", 10, FIRST), say("sam", 40, "right and everyone left")),
+    );
+    expect(why(report)).toEqual(["not said in the recording (LLM)", "not said in the recording (LLM)"]);
   });
 });
 

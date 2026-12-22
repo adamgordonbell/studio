@@ -74,6 +74,7 @@ Every line without audio, whatever the reason, is in the composition as a **text
 |---|---|---|
 | `not-found` | no step found the words | `[MISS]` |
 | `ambiguous` | the words fit more than one place (`at`: where) | `[MISS]` |
+| `joined` | the line's words are on tape in 2-4 separate stretches: the reason says where each is and after which words to add `...` (`joined-line.ts`; never placed as one) | `[MISS]` / `[SCRIPT]` |
 | `no-mapping` | the speaker has no recording | `[MISS]` |
 | `unlocatable` | the LLM's passages are not in the alignment (`reason: "miss"`) | `[MISS]` |
 | `low-confidence` | a match below `LOW_THRESHOLD` | `[MISS]` |
@@ -274,6 +275,7 @@ LLM cache: 253/253 hits
 | Step B reconcile | `lib/build/build-composition.ts` (`reconcileOverlaps`) |
 | Orchestrator (`locateSegments`) | `lib/build/build-composition.ts` |
 | Ellipsis short-piece warn | `lib/build/build-composition.ts` (`findShortEllipsisPieces`) |
+| Line that joins separate stretches | `lib/build/joined-line.ts` |
 | Ellipsis line → closest takes (`[CLOSEST]`) | `lib/build/closest-take.ts`; tests `test/build-composition/closest-take.test.ts` |
 | Stats fields (`BuildCompositionStats`) | `lib/types.ts` |
 | Cascade unit tests (Strategy/Scope/`locateOne`/`buildAlignmentBySpeaker`) | `test/build-composition/match-cascade.test.ts` |

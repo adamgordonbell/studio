@@ -64,6 +64,8 @@ export {
 import { embedTexts, cosineSim } from "../embed-utils.js";
 import { remapToSequenceTime } from "../resolve-formatted-words.js";
 import { bridgeDominatedFragment } from "./gap-bridge.js";
+import { joinedStretches } from "./joined-line.js";
+import { splitHyphens } from "../word-key.js";
 import { whyUnplaced, type Unplaced } from "./unplaced.js";
 import { asAudioTime, asSpeakerId, asSpeakerAlignment, matchEnd, passagesOf, withFirstPassage } from "../types.js";
 import { verifyRoundtrip, printRoundtripSummary, type VerifiableSegment } from "./roundtrip-verify.js";
@@ -1788,6 +1790,23 @@ export async function locateSegments(
       console.log(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker}: ${w.message}`);
     }
     closestWarnings = closest.warnings;
+  }
+
+  // ── Stage 2b⅞ (cont.): Joined lines ──
+  // A line whose words are on the tape in separate stretches stays unplaced (joined-line.ts);
+  // the list says where each stretch is and where the `...` goes.
+  {
+    const lastEnd = new Map<string | undefined, number>(); // by recording
+    for (const seg of matchSegments) {
+      const placed = segmentMatches.get(seg);
+      if (placed?.match) lastEnd.set(placed.mediaRefId, matchEnd(placed.match));
+      const rep = reportBySeg.get(seg);
+      const info = speakerMapping.get(speakerKey(seg));
+      const why = rep?.unplaced?.kind;
+      if (!rep || !info || (why !== "not-found" && why !== "embedding-none" && why !== "llm-none")) continue;
+      const stretches = joinedStretches(splitHyphens(matchText(seg)), lookupSpeakerAlignment(info), lastEnd.get(info.mediaRefId), gapOccupied);
+      if (stretches) rep.unplaced = { kind: "joined", stretches };
+    }
   }
 
   // ── Stage 2c: Reconcile overlapping matches (Step B) ──

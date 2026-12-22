@@ -7,6 +7,7 @@
 
 import { formatTimeHundredths } from "../utils.js";
 import type { BuildReportEntry } from "./build-composition.js";
+import type { Stretch } from "./joined-line.js";
 
 export type Unplaced =
   /** The draft speaker has no recording. */
@@ -15,6 +16,8 @@ export type Unplaced =
   | { kind: "not-found" }
   /** The words fit more than one place: the start of each (of the first two, for the fuzzy step). */
   | { kind: "ambiguous"; at: number[] }
+  /** Its words are on the tape in separate stretches, and the draft has no `...` between them. */
+  | { kind: "joined"; stretches: Stretch[] }
   /** The LLM tier's embedding pre-filter, or the LLM itself, says it was never said. */
   | { kind: "embedding-none" | "llm-none" }
   /** The LLM named words that are not in the recording. */
@@ -33,6 +36,11 @@ export function whyUnplaced(u: Unplaced): string {
       return "its words are not in the recording as written";
     case "ambiguous":
       return `fits more than one place (${u.at.slice(0, 4).map(formatTimeHundredths).join(", ")}${u.at.length > 4 ? ", …" : ""}): pin one with {@t}, or quote more of it`;
+    case "joined": {
+      const joins = u.stretches.slice(0, -1).map((s) => `'${s.text.split(" ").slice(-4).join(" ")}'`);
+      const where = u.stretches.map((s) => `${formatTimeHundredths(s.startTime)}-${formatTimeHundredths(s.endTime)}`);
+      return `joins ${u.stretches.length} stretches — add \`...\` after ${joins.join(" and after ")} (${where.join(" + ")})`;
+    }
     case "embedding-none":
       return "nothing like it in the recording (embedding pre-filter)";
     case "llm-none":

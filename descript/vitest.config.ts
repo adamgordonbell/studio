@@ -72,6 +72,8 @@ const SLICED_TESTS = [
   "test/fst-edit-roundtrip.test.ts",
   "test/cli-history-grounding.test.ts",
   "test/clip-split-effects.test.ts",
+  "test/app-validate.test.ts", // whole: the cases on all of 116, whose verdicts are the app's
+  "test/import-validation.test.ts",
   "test/build-composition/golden-build.test.ts", // whole: the builds of 112 and 116
   "test/add-sequence.test.ts",
   "test/clip-piece-fields.test.ts",

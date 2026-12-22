@@ -4,6 +4,8 @@
  * oracle test asks the app again whenever its bundles are at hand, and the plain test holds our
  * port to them without it.
  */
+import { backupDoc } from "./fixture-docs.js";
+import { sliceOf, WHOLE } from "./ui-edit-slice.js";
 import type { AlignmentWord, Composition, DescriptDocument, Tau } from "../lib/types.js";
 
 /** Every fixture the app has a verdict on. Undefined is accepted. */
@@ -53,6 +55,47 @@ export function copyDoc(doc: DescriptDocument): DescriptDocument {
   return out;
 }
 
+/** Episode 116 cut to one of everything the cases touch: the start of `draft1` and a second
+ *  composition, with the tracks, transcripts and recordings those play. The whole episode under
+ *  RUN_EXACT, whose verdicts are the app's; here each case must give the same one. */
+export async function caseDoc(): Promise<DescriptDocument> {
+  const whole = await backupDoc("116/116.debackup");
+  if (WHOLE) return whole;
+  const doc = whole as Loose; // read from the file for us
+  const refs = (scenes: Loose[]) => new Set(scenes.flatMap((s) => s.timeline.superTau.taus).map((t: Tau) => t.audioSegment?.mediaRefId as string | undefined));
+  const cut = comp(doc);
+  const later = new Set(taus(cut).splice(KEPT_CLIPS).map((t) => t.id as string));
+  const marks = cut.timeline.noAudioTrack as Loose;
+  marks.components = marks.components.filter((c: Loose) => !later.has(c.tauAnchor.tauId));
+  doc.compositions = [cut, doc.compositions.find((c: Composition) => c.name === "Clips from draft1")];
+
+  const played = refs(doc.compositions);
+  const sequence = doc.mediaLibrary.mediaRefs.find((r: Loose) => played.has(r.id) && r.audio?.trackSceneIds?.length);
+  doc.sequenceScenes = doc.sequenceScenes.filter((s: Loose) => sequence.audio.trackSceneIds.includes(s.id));
+  const used = new Set([...played, ...refs(doc.sequenceScenes)]);
+  doc.mediaLibrary.mediaRefs = doc.mediaLibrary.mediaRefs.filter((r: Loose) => used.has(r.id));
+  doc.transcripts = doc.transcripts.filter((s: Loose) => [...refs([s])].every((id) => used.has(id)));
+  const left = new Set([...doc.compositions, ...doc.transcripts, ...doc.mediaLibrary.mediaRefs].map((x: Loose) => x.id as string));
+  const prune = (f: Loose): Loose => ({ ...f, items: f.items.filter((i: Loose) => i.items || left.has(i.id ?? i)).map((i: Loose) => (i.items ? prune(i) : i)) });
+  for (const k of Object.keys(doc)) if (/^root.*Folder$/.test(k)) doc[k] = prune(doc[k]);
+
+  // the words the clips left play, on whichever recording's clock, back to the pause before each
+  const said: [number, number][] = doc.mediaLibrary.mediaRefs.flatMap((r: Loose) => r.voiceover?.metadata?.alignment ?? [])
+    .map((w: AlignmentWord) => [w.startTime - 0.05, w.endTime + 0.05]).sort((a: number[], b: number[]) => b[1] - a[1]);
+  const pauseBefore = (t: number) => said.reduce((at, [s, e]) => (s <= at && at <= e ? s - 0.001 : at), t);
+  const spans = doc.compositions.flatMap((c: Composition) => taus(c)).filter((t: Tau) => t.audioSegment?.mediaRefId)
+    .map((t: Tau): [number, number] => [pauseBefore(t.audioSegment!.offset), t.audioSegment!.offset + t.audioSegment!.duration])
+    .sort((a: number[], b: number[]) => a[0] - b[0])
+    .reduce((out: [number, number][], [a, b]: [number, number]) => {
+      const last = out.at(-1);
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+      else out.push([a, b]);
+      return out;
+    }, []);
+  return sliceOf(doc, spans);
+}
+const KEPT_CLIPS = 127; // to the fourth struck clip with words, which `clip` picks
+
 export interface Case {
   name: string;
   change: (d: Loose) => void;
@@ -60,7 +103,7 @@ export interface Case {
   app: string | undefined;
 }
 
-/** All on test/fixtures/116/116.debackup. */
+/** All on `caseDoc`. */
 export const CASES: Case[] = [
   { name: "nothing changed", change: () => {}, app: undefined },
 

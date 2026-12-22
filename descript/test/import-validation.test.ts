@@ -5,15 +5,16 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import { backupDoc } from "./fixture-docs.js";
-import { CASES, copyDoc } from "./app-validate-cases.js";
+import { CASES, caseDoc, copyDoc } from "./app-validate-cases.js";
+import { WHOLE } from "./ui-edit-slice.js";
 import { checkImport } from "../lib/transport/projects.js";
 import { generateCommits } from "../lib/transport/split-doc-for-commits.js";
 import type { DescriptDocument } from "../lib/types.js";
 
 vi.mock("../lib/transport/transport.js", () => ({})); // nothing to call out with
 
-const base = backupDoc("116/116.debackup");
-/** The import check on fixture 116 with one case's change. */
+const base = caseDoc();
+/** The import check on the cases' document with one case's change. */
 async function check(name: string) {
   const doc = copyDoc(await base);
   CASES.find((c) => c.name === name)!.change(doc);
@@ -21,7 +22,8 @@ async function check(name: string) {
 }
 
 describe("checkImport", () => {
-  it.each(["112/112.debackup", "116/116.debackup", "120/120-simple.debackup", "120/120-full.debackup"])("accepts %s", async (rel) => {
+  // the larger episodes in the exactness tier; app-validate.test.ts has our validator accept them here
+  it.each([...(WHOLE ? ["112/112.debackup", "116/116.debackup"] : []), "120/120-simple.debackup", "120/120-full.debackup"])("accepts %s", async (rel) => {
     expect(checkImport(generateCommits(await backupDoc(rel))).errors).toEqual([]);
   });
 
@@ -42,7 +44,7 @@ describe("checkImport", () => {
 
   it("lists a few of many bad clips and counts the rest", async () => {
     const doc: DescriptDocument = copyDoc(await base);
-    for (const t of doc.compositions[1].timeline.superTau.taus) t.text = { ...t.text, string: "nothing like it" };
+    for (const t of doc.compositions.find((c) => c.name === "draft1")!.timeline.superTau.taus) t.text = { ...t.text, string: "nothing like it" };
     const { errors } = checkImport(generateCommits(doc));
     expect(errors.length).toBeLessThan(15);
     expect(errors.at(-1)).toMatch(/^and \d+ more clips whose text/);

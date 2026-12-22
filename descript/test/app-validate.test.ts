@@ -4,7 +4,7 @@
  * by test/app-validate-oracle.test.ts.
  */
 import { describe, it, expect } from "vitest";
-import { CASES, FIXTURE_VERDICTS, copyDoc } from "./app-validate-cases.js";
+import { CASES, FIXTURE_VERDICTS, caseDoc, copyDoc } from "./app-validate-cases.js";
 import { backupDoc } from "./fixture-docs.js";
 import { loadDoc } from "./fst-commit-fuzz-util.js";
 import { appProblems, appWouldReject } from "../lib/app-validate.js";
@@ -22,7 +22,7 @@ describe("appWouldReject", () => {
     else expect(found).toEqual([]);
   });
 
-  const base = backupDoc("116/116.debackup");
+  const base = caseDoc();
   it.each(CASES)("$name", async ({ change, app }) => {
     const doc = copyDoc(await base);
     change(doc);
@@ -45,7 +45,7 @@ describe("appWouldReject", () => {
   // A composition can play a track's own recording directly, not through the sequence. A silence on
   // the track does not change that clip's sound or its alignment, so its text keeps the word.
   it("accepts a silence on a track whose recording a composition also plays directly", async () => {
-    const p = resolveProject(await base);
+    const p = resolveProject(await backupDoc("116/116.debackup")); // its microphone sequence, which the cases leave out
     const played = new Set(p.compositions.flatMap((c) => c.taus.map((t) => t.audioSegment?.mediaRefId)));
     const track = p.tracks.find((t) => played.has(t.mediaRef.id))!;
     const { startTime: s0, endTime: s1 } = track.formattedWords[9];

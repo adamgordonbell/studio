@@ -58,7 +58,7 @@ afterEach(() => {
 
 const COMMANDS: [string, string, string[]][] = [
   ["edit", "edit-project", ["create-composition", "p", "--name", "whole", "--dry-run"]],
-  ["lint --fix", "lint-project", ["p", "--comp", COMP, "--fix", "--dry-run", "--rule", "seq-solo-word-dropped"]],
+  ["lint --fix", "lint-project", ["p", "--comp", COMP, "--fix", "--dry-run", "--rule", "tau-contiguous-split"]],
   ["markers --from", "markers", ["p", "--comp", COMP.toUpperCase(), "--from", heading, "--dry-run"]],
   ["set-video", "set-video", ["p", "--dry-run"]],
 ];
@@ -74,8 +74,12 @@ async function run(file: string, args: string[]) {
   });
 }
 
+/** Something for `lint --fix` to fix. */
+const needsFixing = async (file: string) => { if (file === "lint-project") await splitClips(COMP); };
+
 // --dry-run reaches the ending: the gate is asked, its refusal is the exit code, nothing is saved
 it.each(COMMANDS)("%s --dry-run: a save the gate would refuse is exit 1", async (_, file, args) => {
+  await needsFixing(file);
   store.gate.mockReturnValue(["two clips have one id"]);
   await run(file, args);
   expect(out()).toContain("two clips have one id");
@@ -85,6 +89,7 @@ it.each(COMMANDS)("%s --dry-run: a save the gate would refuse is exit 1", async 
 
 // and --force reaches it too
 it.each(COMMANDS.filter(([name]) => name !== "set-video"))("%s --dry-run --force: the save would go past the gate, so not exit 1", async (_, file, args) => {
+  await needsFixing(file);
   store.gate.mockReturnValue(["two clips have one id"]);
   await run(file, [...args, "--force"]);
   expect(out()).toContain("--force saves past them");

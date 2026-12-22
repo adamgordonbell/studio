@@ -39,7 +39,7 @@ const WANTED: [number, number][] = [
 const EDGE_ROOM = 0.05;
 
 /** `WANTED`, each edge moved on to the next pause of every speaker, so no word is cut by one. */
-export function keptStretches(doc: DescriptDocument): [number, number][] {
+export function keptStretches(doc: DescriptDocument, wanted = WANTED): [number, number][] {
   const words = doc.mediaLibrary.mediaRefs
     .flatMap((r) => r.voiceover?.metadata?.alignment ?? [])
     .map((w): [number, number] => [w.startTime - EDGE_ROOM, w.endTime + EDGE_ROOM])
@@ -48,12 +48,12 @@ export function keptStretches(doc: DescriptDocument): [number, number][] {
     for (const [s, e] of words) if (s <= t && t < e) t = e;
     return t;
   };
-  return WANTED.map(([a, b]): [number, number] => [a === 0 ? 0 : settle(a), settle(b)]);
+  return wanted.map(([a, b]): [number, number] => [a === 0 ? 0 : settle(a), settle(b)]);
 }
 
 /** `input` with only the words of the kept stretches. Pure: the input is not changed. */
-export function sliceOf(input: DescriptDocument): DescriptDocument {
-  const kept = keptStretches(input);
+export function sliceOf(input: DescriptDocument, wanted = WANTED): DescriptDocument {
+  const kept = keptStretches(input, wanted);
   const keep = (w: { startTime: number }): boolean => kept.some(([a, b]) => w.startTime >= a && w.startTime < b);
   const doc = structuredClone(input);
   const alignments = new Map(doc.mediaLibrary.mediaRefs.map((r) => [r.id as string, r.voiceover?.metadata?.alignment ?? []]));

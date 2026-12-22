@@ -26,8 +26,7 @@ export const SLOW: Record<string, string> = {
   "test/fst-server-api.test.ts": "sliced; 21 edits and their lints over the whole server and real audio, a reset before each. Cheap: a claim that needs no findings goes to fst-write-pipeline.test.ts, on a small built document",
   "test/fst-sequence-twins.test.ts": "sliced; two sequences' lints per test. Cheap: built energy, as sequence-scope",
   // many cases on one document
-  "test/app-validate.test.ts": "64 breaks, each on its own copy of the 9 MB episode 116. Cheap: a small built document with one of each thing that can break",
-  "test/import-validation.test.ts": "the same 116 copies, split into commits. Cheap: the same small document; episode 112 (5 s) in the exactness tier",
+  "test/app-validate.test.ts": "53 breaks on episode 116 cut to a fifth, and two whole episodes read. Cheap: the silence it accepts, on the small document",
   "test/clip-piece.test.ts": "61 cuts of one clip, each a whole edit on the slice. Cheap: a small built document",
   "test/clip-piece-fields.test.ts": "the same, for a clip carrying every field. Cheap: a small built document",
   "test/checked-clips.test.ts": "sliced; a planted clip per kind, each document checked whole three ways. Cheap: a small built document",

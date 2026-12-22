@@ -44,6 +44,7 @@ had touched it. The other direction is `descript pull`.
 | lines reordered | split at the line boundary (same piece mechanism), then `moveTaus` |
 | a line (or a ` ... ` piece) restored from the recording | a new clip for that source span, inserted after its predecessor |
 | a word in a line restored (auto-ops cut it) | searched in the source gap between its matched neighbours |
+| words added at a line's edge that the recording has right against its clip | that clip extended over them (no search) |
 | text that is not on tape | **refused** and reported — never guessed |
 
 Clips the diff doesn't reach are untouched: same id, span, gain, effects, blocked state. That is
@@ -60,6 +61,19 @@ A push is correct when all of these hold, checked in memory on every dry run and
 5. **Live.** On a clone: the save is accepted, `validate` is HEALTHY, a fresh re-pull still
    matches (2), and lint shows no new errors.
 6. **Ear.** The seams the push made play clean (human check; the plan lists them with comp times).
+7. **No doubled audio.** No two clips next to each other play the same stretch of the recording
+   unless they already did: a restored span over audio the clip beside it plays is never saved.
+
+**Edge words.** Before any search, a restored stretch is checked against the clip it touches on
+its line: if its words, verbatim (`tokenKey`) and by the same speaker, are the recording's words
+immediately before the next kept word's clip (that word opening the clip) or immediately after
+the previous one's (closing it), with no other word between, the span is taken from there and
+ends (or starts) exactly at the clip, which the merge then extends. Between two such clips the
+span fills the gap, unless the line has a ` ... ` there (the draft's cut). Otherwise the search
+below runs as before. `apply` writes a draft's added edge words onto the line of the same
+speaker's word they touch (a word on a draft line of its own joins the line it leads into), so
+they keep that neighbour; on a line of their own they were placed as free text and could land
+on another sentence's take.
 
 Test cases (each on a throwaway clone, never the real project): delete a word, delete a line,
 trim a line's head/tail, reorder two same-speaker lines, reorder across speakers, move a line

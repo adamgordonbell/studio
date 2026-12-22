@@ -12,7 +12,8 @@ import { lintForSave } from "../lib/lint/index.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
 import { pullComp } from "../lib/comp-roundtrip/pull.js";
 import { timesAcross, seamView, matchAcross, checkSourceOrder } from "../lib/comp-roundtrip/across.js";
-import { planPush, applyPush } from "../lib/comp-roundtrip/push.js";
+import { planPush, applyPush, newlyDoubled } from "../lib/comp-roundtrip/push.js";
+import { draftAsPush } from "../lib/comp-roundtrip/from-draft.js";
 import type { AlignmentWord, Composition, DescriptDocument, MediaRef, ResolvedProject, SequenceScene, Transcript } from "../lib/types.js";
 
 // ─── Fixture (the apply-edits.test.ts shape: one track, one combined sequence, one comp) ────────
@@ -203,6 +204,76 @@ describe("comp-roundtrip", () => {
     const { map } = pullComp(project, "Cut");
     map.taus = map.taus.slice(1);
     expect(() => planPush(project, map, "")).toThrow(/stale map/);
+  });
+});
+
+// ─── apply --restore: words added at a line's edge come from right against its clip ─────────
+
+/** A recording of [word, start, end]; a comp of [id, start, end] clips; a draft applied to it. */
+function applyDraft(rec: [string, number, number][], clips: [string, number, number][], draft: string) {
+  const align = rec.map(([w, s, e]) => word(w, s, e));
+  const text = rec.map(([w]) => w).join(" ") + "\n";
+  const project = buildProject(makeComp("Cut", clips.map(([id, s, e]) => ({ id, text: rec.filter(([, ws]) => ws >= s && ws < e).map(([w]) => w).join(" ") + "\n", offset: s, duration: e - s }))), align, text);
+  const { markdown, map } = pullComp(project, "Cut");
+  const asPush = draftAsPush(draft, markdown, new Set(["um", "uh"]));
+  const plan = planPush(project, map, asPush.markdown);
+  const res = applyPush(project, map, plan);
+  const spans = audioTaus(findComp(res.project, "Cut")).map((t) => [t.audioSegment!.offset, +(t.audioSegment!.offset + t.audioSegment!.duration).toFixed(3)]);
+  return { plan, res, spans, gate: lintForSave(res.project.doc, project.doc), repull: pullComp(res.project, "Cut").markdown };
+}
+const seq = (ws: string[], at = 0): [string, number, number][] => ws.map((w, i) => [w, at + i, at + i + 1]);
+
+describe("apply --restore: edge words from right against the line's clip", () => {
+  it("a word added at a line's start extends its clip back, not the nearest take after the line before", () => {
+    // "aa" is said twice: at 1 s (another sentence, right after the line before) and at 4 s, right
+    // before the kept "bb cc dd". The free search took the one at 1 s.
+    const { plan, res, spans, gate } = applyDraft(seq(["pp", "aa", "qq", "rr", "aa", "bb", "cc", "dd"]), [["tau-1", 0, 1], ["tau-2", 5, 8]], "> unknown: pp\n\n> unknown: aa bb cc dd");
+    expect(plan.restored).toEqual([expect.objectContaining({ words: ["aa"], s: 4, e: 5, adjacent: true })]);
+    expect(spans).toEqual([[0, 1], [4, 8]]); // one clip: tau-2 extended over "aa"
+    expect(res.verify).toMatchObject({ streamEqual: true, preservedOk: true, doubled: [] });
+    expect(gate).toEqual([]);
+  });
+
+  it("a restored opening sentence is taken whole from before the clip, not stitched from an earlier \"so\"", () => {
+    // "so the thing" fits at 2 s too, skipping "what so" (the search allows skipped words), and
+    // that "so" is nearer the line before: the restore came back as [so] + [the thing].
+    const { plan, spans, res } = applyDraft(seq(["hh", "uh", "so", "what", "so", "the", "thing", "like", "how"]), [["tau-1", 0, 1], ["tau-2", 7, 9]], "> unknown: hh\n\n> unknown: so the thing like how");
+    expect(plan.restored).toEqual([expect.objectContaining({ words: ["so", "the", "thing"], s: 4, e: 7 })]);
+    expect(spans).toEqual([[0, 1], [4, 9]]);
+    expect(res.verify).toMatchObject({ streamEqual: true, preservedOk: true, doubled: [] });
+  });
+
+  it("a word on a draft line of its own joins the next line's clip; a ` ... ` keeps a gap cut", () => {
+    // "yeah" (its own transcript line) leads into the kept "like"; "its" follows it, then a
+    // pause the draft cuts (` ... `) before "you know". Another "yeah" plays as a line of its own
+    // at the end: the restore must not take that clip and move it up.
+    const rec: [string, number, number][] = [...seq(["ok", "aa", "bb", "cc"]), ["yeah", 5, 6], ["like", 6, 7], ["its", 7, 8], ["you", 10, 11], ["know", 11, 12], ["zz", 13, 14], ["yeah", 17, 18]];
+    const clips: [string, number, number][] = [["tau-1", 0, 1], ["tau-2", 6, 7], ["tau-3", 10, 12], ["tau-4", 17, 18]];
+    const cut = applyDraft(rec, clips, "> unknown: ok\n\n> unknown: yeah,\n\n> unknown: like its ... you know\n\n> unknown: yeah");
+    expect(cut.plan.restored.map((r) => [r.words.join(" "), r.s, r.e])).toEqual([["yeah,", 4.75, 6], ["its", 7, 8.25]]);
+    expect(cut.spans).toEqual([[0, 1], [4.75, 8.25], [10, 12], [17, 18]]);
+    expect(cut.res.verify).toMatchObject({ streamEqual: true, preservedOk: true, doubled: [] });
+    expect(cut.gate).toEqual([]);
+    // no cut in the draft: "its" is said straight on into "you know", so the gap is filled
+    const whole = applyDraft(rec, clips, "> unknown: ok\n\n> unknown: yeah,\n\n> unknown: like its you know\n\n> unknown: yeah");
+    expect(whole.spans).toEqual([[0, 1], [4.75, 12], [17, 18]]);
+  });
+
+  it("words not right against the clip fall through to the search", () => {
+    // "aa" is said at 2 s only; "xx" and "qq rr" sit between it and either clip: not an edge word
+    const { plan } = applyDraft(seq(["pp", "xx", "aa", "qq", "rr", "bb", "cc"]), [["tau-1", 0, 1], ["tau-2", 5, 7]], "> unknown: pp\n\n> unknown: aa bb cc");
+    expect(plan.restored.map((r) => [r.words.join(" "), r.s, r.e, r.adjacent])).toEqual([["aa", 2, 3, undefined]]);
+  });
+});
+
+describe("newlyDoubled", () => {
+  const clip = (id: string, s: number, e: number) => Object.assign(makeTau({ text: "x\n", mediaRefId: "combined-1", offset: s, duration: e - s }), { id });
+  it("flags two neighbouring clips that now overlap in the recording, not repeats further apart or overlaps that were there", () => {
+    const a = clip("a", 0, 2), b = clip("b", 2, 4), c = clip("c", 6, 8);
+    expect(newlyDoubled([a, b, c], [a, clip("r", 1, 3), b, c])).toEqual([{ ref: "combined-1", s: 1, e: 2 }, { ref: "combined-1", s: 2, e: 3 }]);
+    expect(newlyDoubled([a, b, c], [a, b, c, clip("r", 0, 2)])).toEqual([]); // a repeat, not a stutter
+    const o = clip("o", 1.5, 3);
+    expect(newlyDoubled([a, o], [a, o])).toEqual([]);
   });
 });
 

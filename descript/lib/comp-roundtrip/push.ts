@@ -5,16 +5,18 @@
  *
  *   1. MATCH   each edited line's words to pulled words (exact lines in order, then moved lines,
  *              then word-level LCS for trimmed / split / joined lines).
- *   2. RESTORE words with no pulled match: first inside the source gap between their matched
- *              neighbours (a filler the auto-ops cut), then anywhere in the recording for a run of
- *              3+ words (a dropped line). Anything still unmatched is REFUSED — text that isn't on
- *              tape is never guessed.
+ *   2. RESTORE words with no pulled match: first right against the neighbouring kept clip when
+ *              the recording has them there (words added at a line's edge: `adjacentSpan`), then
+ *              inside the source gap between their matched neighbours (a filler the auto-ops cut),
+ *              then anywhere in the recording for a run of 3+ words (a dropped line). Anything
+ *              still unmatched is REFUSED — text that isn't on tape is never guessed.
  *   3. COMPILE the target word order into clip edits:
  *              A. each touched clip → its kept pieces (`replaceTau`; cut point = gap midpoint),
  *              B. restored spans → new clips (`replaceTau` on a clean anchor, then moved),
  *              C. clip order → `moveTaus` for every run not on the longest already-ordered chain.
  *   4. VERIFY  in memory: the result's word stream equals the edited markdown's (minus refusals),
- *              and every clip the edit didn't reach is unchanged.
+ *              every clip the edit didn't reach is unchanged, and no two neighbouring clips newly
+ *              play the same audio (`newlyDoubled`).
  *
  * Clips are never re-specified unless their kept span changes, so FST micro-edits, blocked spans
  * and auto-ops cuts outside the edit survive. Pure: no I/O; the CLI owns load/gate/save.
@@ -31,7 +33,9 @@ import { refWordsFor, speakerOf, compWordStream, pullComp, tauWords, wordLocatio
 
 // ─── Parse ────────────────────────────────────────────────────────────────────
 
-export interface EdTok { t: string; n: string }
+/** `cut`: a ` ... ` stands between this word and the one before it on its line (a cut the
+ *  restore must not join across; from-draft writes it next to restored words). */
+export interface EdTok { t: string; n: string; cut?: true }
 export type EdLine = { kind: "h"; text: string; ln: number } | { kind: "l"; sp: string; toks: EdTok[]; ln: number };
 
 export function parseEdited(md: string): EdLine[] {
@@ -45,7 +49,14 @@ export function parseEdited(md: string): EdLine[] {
     }
     const q = /^>\s*([^:]+):\s?(.*)$/.exec(line);
     if (!q) return;
-    const toks = q[2].split(/\s+/).filter(Boolean).map((t) => ({ t, n: tokenKey(t) })).filter((x) => x.n);
+    const toks: EdTok[] = [];
+    let cut = false;
+    for (const t of q[2].split(/\s+/).filter(Boolean)) {
+      const n = tokenKey(t);
+      if (!n) { if (/^(\.\.\.|…)$/.test(t)) cut = true; continue; }
+      toks.push(cut && toks.length ? { t, n, cut: true } : { t, n });
+      cut = false;
+    }
     out.push({ kind: "l", sp: q[1].trim(), toks, ln: i + 1 });
   });
   return out;
@@ -146,7 +157,15 @@ export function matchWords(map: PullMap, ed: EdLine[]): { assign: (number | null
             tries.push(lcsPairs(chunk, win.map((g) => W[g]), (t, w) => t.n === w.n).map(([a, b]) => [a, win[b]] as [number, number]));
           }
           const dense = (ps: [number, number][]) => spreadOf(ps) <= ps.length * 2 + 2;
-          const pairs = tries.sort((x, y) => Number(dense(y)) - Number(dense(x)) || y.length - x.length || spreadOf(x) - spreadOf(y))[0];
+          // The chunk ends (or starts) with the whole line, word for word: that line with words
+          // added at its edge. Align it there — an LCS pairs a repeated word ("but you know, you
+          // get…" against "you get…") with its first copy, which would split the line.
+          const n = p.g1 - p.g0;
+          const at = (off: number) => off >= 0 && W.slice(p.g0, p.g1).every((w, q) => chunk[off + q].n === w.n);
+          const off = free.length === n && n <= chunk.length ? (at(chunk.length - n) ? chunk.length - n : at(0) ? 0 : -1) : -1;
+          const pairs = off >= 0
+            ? Array.from({ length: n }, (_, q): [number, number] => [off + q, p.g0 + q])
+            : tries.sort((x, y) => Number(dense(y)) - Number(dense(x)) || y.length - x.length || spreadOf(x) - spreadOf(y))[0];
           const better = pairs.length > bestPairs.length || (pairs.length === bestPairs.length && bestP && Math.abs(pi - want) < Math.abs(bestP.idx - want));
           if (better && pairs.length > 0) { bestPairs = pairs; bestP = p; }
         }
@@ -155,7 +174,14 @@ export function matchWords(map: PullMap, ed: EdLine[]): { assign: (number | null
         // splice audio from the wrong place.
         const need = chunk.length <= 2 ? chunk.length : Math.max(2, Math.ceil(chunk.length * 0.6));
         const spread = bestPairs.length ? bestPairs[bestPairs.length - 1][1] - bestPairs[0][1] + 1 : 0;
-        if (bestP && bestPairs.length >= need && spread <= bestPairs.length * 2 + 2) {
+        // Or: the chunk holds the whole of the pulled line expected here, word for word, at its
+        // start or end — that line with words added at an edge (from-draft writes a restored
+        // opening onto the line it leads into), however few words the line itself has.
+        const len = bestP ? bestP.g1 - bestP.g0 : 0;
+        const whole = !!bestP && len > 0 && bestPairs.length === len && Math.abs(bestP.idx - want) <= 1
+          && bestPairs.every(([a, g], q) => a === bestPairs[0][0] + q && g === bestP.g0 + q)
+          && (bestPairs[0][0] === 0 || bestPairs[len - 1][0] === chunk.length - 1);
+        if (bestP && ((bestPairs.length >= need && spread <= bestPairs.length * 2 + 2) || whole)) {
           for (const [a, g] of bestPairs) take(ei, k + a, g);
           if (eToP[ei] < 0) eToP[ei] = bestP.idx;
           progress = true;
@@ -206,7 +232,11 @@ export function matchWords(map: PullMap, ed: EdLine[]): { assign: (number | null
 
 // ─── Restore ──────────────────────────────────────────────────────────────────
 
-export interface Restored { ref: string; s: number; e: number; sp: string; words: string[]; inGap: boolean }
+export interface Restored {
+  ref: string; s: number; e: number; sp: string; words: string[]; inGap: boolean;
+  /** taken from right against a kept clip (that clip extended over them), not searched for */
+  adjacent?: boolean;
+}
 export interface Refusal { ln: number; sp: string; words: string[]; why: string }
 
 const mid = (a: number, b: number) => (a + b) / 2;
@@ -233,6 +263,86 @@ function findSeq(project: ResolvedProject, src: FormattedWord[], norms: string[]
     if (ok) out.push(pos);
   }
   return out;
+}
+
+/**
+ * A restored span's padding stops where a clip of the composition already plays: [s0, e0] is
+ * the span, [w0, w1] its words. A clip on the same ref that ends inside the lead-in, or starts
+ * inside the tail, would play that audio twice. (A clip over the words themselves is not
+ * clamped away: the push's doubled-audio check refuses it.)
+ */
+function clearOfClips(taus: Tau[], ref: string, s0: number, e0: number, w0: number, w1: number): [number, number] {
+  for (const t of taus) {
+    const a = t.audioSegment;
+    if (a?.mediaRefId !== ref || t.isBlocked) continue;
+    const lo = a.offset, hi = a.offset + a.duration;
+    if (hi > s0 && hi <= w0 + 1e-4) s0 = hi;
+    if (lo < e0 && lo >= w1 - 1e-4) e0 = lo;
+  }
+  return [s0, e0];
+}
+
+/** Index of the src word that starts at `t` (the pull's words carry their ref word's times), or -1. */
+function srcIndexAt(src: FormattedWord[], t: number): number {
+  let lo = 0, hi = src.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (src[m].startTime < t - 1e-4) lo = m + 1; else hi = m; }
+  return lo < src.length && Math.abs(src[lo].startTime - t) <= 1e-4 ? lo : -1;
+}
+
+/**
+ * Words added at the edge of a kept clip, taken from where they were said: right against it.
+ *
+ * A draft line that gains a word or two at its start or end ("Yeah," in front of Don's line)
+ * almost always means the words the clip's cut left out. Searched for as free text, a short
+ * restore lands on the nearest take of the same words anywhere, often another sentence's. So
+ * before any search: if the words, verbatim (tokenKey) and by this speaker, are the source words
+ * immediately before the next kept word's clip (that word starting the clip), with no other word
+ * of anyone's between, they come from there and the span ends exactly where the clip starts —
+ * the clip is extended over them. Likewise after the previous kept word's clip, when that word
+ * ends it. Both: the span fills the gap between the two clips. Neither: null, and the ordinary
+ * search runs. `gp`/`gn` are the kept words either side on the edited line; a ` ... ` between
+ * (`cutBefore`/`cutAfter`: the draft cuts there) rules that side out as an anchor, though the
+ * span still stops short of re-playing that clip's audio.
+ */
+function adjacentSpan(
+  project: ResolvedProject, W: PullMap["words"], tauById: Map<string, Tau>, taus: Tau[], refToWords: ReturnType<typeof refWordsFor>,
+  norms: string[], sp: string, gp: number | null, gn: number | null, cutBefore: boolean, cutAfter: boolean,
+): { ref: string; s: number; e: number } | null {
+  const seg = (g: number) => tauById.get(W[g].tau)?.audioSegment;
+  const fits = (src: FormattedWord[], from: number) => from >= 0 && from + norms.length <= src.length
+    && norms.every((n, q) => tokenKey(src[from + q].formatted) === n && speakerOf(project, src[from + q]) === sp);
+  // after the previous clip: gp is the last word that clip plays, and the words follow it in the source
+  let after: { ref: string; s: number; last: number } | null = null;
+  if (gp !== null && !cutBefore && W[gp].sp === sp && (gp + 1 >= W.length || W[gp + 1].ti !== W[gp].ti)) {
+    const a = seg(gp);
+    const src: FormattedWord[] = a?.mediaRefId ? refToWords.get(a.mediaRefId) ?? [] : [];
+    const j = a ? srcIndexAt(src, W[gp].s) : -1;
+    if (a && j >= 0 && fits(src, j + 1)) after = { ref: a.mediaRefId!, s: a.offset + a.duration, last: j + norms.length };
+  }
+  // before the next clip: gn is the first word that clip plays, and the words lead up to it
+  let before: { ref: string; e: number; first: number } | null = null;
+  if (gn !== null && !cutAfter && W[gn].sp === sp && (gn === 0 || W[gn - 1].ti !== W[gn].ti)) {
+    const b = seg(gn);
+    const src: FormattedWord[] = b?.mediaRefId ? refToWords.get(b.mediaRefId) ?? [] : [];
+    const j = b ? srcIndexAt(src, W[gn].s) : -1;
+    if (b && j >= 0 && fits(src, j - norms.length)) before = { ref: b.mediaRefId!, e: b.offset, first: j - norms.length };
+  }
+  if (after && before && after.ref === before.ref && after.last + 1 === before.first + norms.length && after.s < before.e) {
+    return { ref: after.ref, s: after.s, e: before.e };
+  }
+  if (before) {
+    const src: FormattedWord[] = refToWords.get(before.ref)!;
+    const first = src[before.first], prevW = src[before.first - 1];
+    const [s] = clearOfClips(taus, before.ref, Math.max(first.startTime - RESTORE_PAD, prevW ? mid(prevW.endTime, first.startTime) : 0), before.e, first.startTime, before.e);
+    if (before.e - s >= MIN_TRIM_DUR) return { ref: before.ref, s, e: before.e };
+  }
+  if (after) {
+    const src: FormattedWord[] = refToWords.get(after.ref)!;
+    const last = src[after.last], nextW = src[after.last + 1];
+    const [, e] = clearOfClips(taus, after.ref, after.s, Math.min(last.endTime + RESTORE_PAD, nextW ? mid(last.endTime, nextW.startTime) : last.endTime + RESTORE_PAD), after.s, last.endTime);
+    if (e - after.s >= MIN_TRIM_DUR) return { ref: after.ref, s: after.s, e };
+  }
+  return null;
 }
 
 // ─── Plan ─────────────────────────────────────────────────────────────────────
@@ -301,6 +411,17 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
       const gn = k2 < el.toks.length ? assign[ei][k2] : null;
       const ref = gp !== null ? tauById.get(W[gp].tau)!.audioSegment!.mediaRefId! : gn !== null ? tauById.get(W[gn].tau)!.audioSegment!.mediaRefId! : (lastSrc as { ref: string } | null)?.ref ?? compRef;
       const src = refToWords.get(ref) ?? [];
+      // 0) right against the kept clip either side on its line, unless the line cuts between
+      //    them (` ... `)
+      const adj = adjacentSpan(project, W, tauById, rc.taus, refToWords, norms, el.sp, gp, gn, !!chunk[0].cut, k2 < el.toks.length && !!el.toks[k2].cut);
+      if (adj) {
+        const r: Restored = { ref: adj.ref, s: adj.s, e: adj.e, sp: el.sp, words: chunk.map((t) => t.t), inGap: gp !== null && gn !== null, adjacent: true };
+        restored.push(r);
+        items.push({ k: "r", r });
+        lastSrc = { ref: adj.ref, t: adj.e };
+        k = k2;
+        continue;
+      }
       let hit: { pos: number[]; inGap: boolean } | null = null;
       const near = (lastSrc as { t: number } | null)?.t ?? null;
       const windowIdx = (t0: number, t1: number): [number, number] => {
@@ -347,14 +468,14 @@ export function planPush(project: ResolvedProject, map: PullMap, editedMd: strin
         if (q > 0 && hit.pos[q] === hit.pos[q - 1] + 1) runsOf[runsOf.length - 1][1] = q;
         else runsOf.push([q, q]);
       }
-      runsOf.forEach(([qa, qb], ri) => {
+      runsOf.forEach(([qa, qb]) => {
         const first = src[hit.pos[qa]], last = src[hit.pos[qb]];
         const prevW = src[hit.pos[qa] - 1], nextW = src[hit.pos[qb] + 1];
-        let s0 = Math.max(first.startTime - RESTORE_PAD, prevW ? mid(prevW.endTime, first.startTime) : 0);
-        let e0 = Math.min(last.endTime + RESTORE_PAD, nextW ? mid(last.endTime, nextW.startTime) : last.endTime + RESTORE_PAD);
-        // never re-play audio a neighbouring kept clip already plays
-        if (ri === 0 && gp !== null) { const a = tauById.get(W[gp].tau)!.audioSegment!; if (a.mediaRefId === ref) { const aEnd = a.offset + a.duration; if (aEnd > s0 && aEnd <= first.startTime) s0 = aEnd; } }
-        if (ri === runsOf.length - 1 && gn !== null) { const b = tauById.get(W[gn].tau)!.audioSegment!; if (b.mediaRefId === ref && b.offset < e0 && b.offset >= last.endTime) e0 = b.offset; }
+        // never re-play audio a kept clip already plays
+        const [s0, e0] = clearOfClips(rc.taus, ref,
+          Math.max(first.startTime - RESTORE_PAD, prevW ? mid(prevW.endTime, first.startTime) : 0),
+          Math.min(last.endTime + RESTORE_PAD, nextW ? mid(last.endTime, nextW.startTime) : last.endTime + RESTORE_PAD),
+          first.startTime, last.endTime);
         const r: Restored = { ref, s: s0, e: e0, sp: el.sp, words: chunk.slice(qa, qb + 1).map((t) => t.t), inGap: hit.inGap };
         restored.push(r);
         items.push({ k: "r", r });
@@ -408,7 +529,40 @@ export interface PushResult {
   markerMoves: number;
   /** The result pulled back (what the pushed comp reads as). */
   pulled: PullMap;
-  verify: { streamEqual: boolean; firstDiff: number; ctxGot: string; ctxWant: string; preservedOk: boolean; preservedBad: string[]; headingsOk: boolean; headingsBad: string[] };
+  verify: {
+    streamEqual: boolean; firstDiff: number; ctxGot: string; ctxWant: string; preservedOk: boolean; preservedBad: string[]; headingsOk: boolean; headingsBad: string[];
+    /** source audio two neighbouring clips of the result both play, that they did not before
+     *  (a restored span over audio the clip beside it already plays): never saved */
+    doubled: { ref: string; s: number; e: number }[];
+  };
+}
+
+/** Overlaps shorter than this (s) are rounding, not audio played twice. */
+const DOUBLE_TOL = 0.002;
+
+/**
+ * Audio played twice in a row that was not before: two clips next to each other in the result
+ * that overlap in the recording (a restored span over audio the clip beside it already plays —
+ * a stutter). Repeats further apart (a teaser, a line said again on purpose) are not doubling.
+ */
+export function newlyDoubled(before: Tau[], after: Tau[]): { ref: string; s: number; e: number }[] {
+  const playing = (ts: Tau[]) => ts.filter((t) => t.audioSegment?.mediaRefId && !t.isBlocked && t.audioSegment.duration > 0);
+  const overlap = (x: Tau, y: Tau): [number, number] | null => {
+    const a = x.audioSegment!, b = y.audioSegment!;
+    if (a.mediaRefId !== b.mediaRefId) return null;
+    const s0 = Math.max(a.offset, b.offset), s1 = Math.min(a.offset + a.duration, b.offset + b.duration);
+    return s1 - s0 > DOUBLE_TOL ? [s0, s1] : null;
+  };
+  const was = new Map<string, number>();
+  const b = playing(before);
+  for (let i = 0; i + 1 < b.length; i++) { const o = overlap(b[i], b[i + 1]); if (o) was.set(`${b[i].id}|${b[i + 1].id}`, o[1] - o[0]); }
+  const out: { ref: string; s: number; e: number }[] = [];
+  const a = playing(after);
+  for (let i = 0; i + 1 < a.length; i++) {
+    const o = overlap(a[i], a[i + 1]);
+    if (o && !((was.get(`${a[i].id}|${a[i + 1].id}`) ?? -1) >= o[1] - o[0] - DOUBLE_TOL)) out.push({ ref: a[i].audioSegment!.mediaRefId!, s: o[0], e: o[1] });
+  }
+  return out;
 }
 
 const DEL = -1;
@@ -688,7 +842,7 @@ export function applyPush(project: ResolvedProject, map: PullMap, plan: PushPlan
 
   return {
     project: p1, touched, removed, created, moves: moveEdits.length, moved, listenAt, markerMoves, pulled: after3,
-    verify: { streamEqual, firstDiff: fd, ctxGot: ctx(got), ctxWant: ctx(plan.expect), preservedOk: preservedBad.length === 0, preservedBad, headingsOk: headBad.length === 0, headingsBad: headBad },
+    verify: { streamEqual, firstDiff: fd, ctxGot: ctx(got), ctxWant: ctx(plan.expect), preservedOk: preservedBad.length === 0, preservedBad, headingsOk: headBad.length === 0, headingsBad: headBad, doubled: newlyDoubled(taus, final) },
   };
 }
 

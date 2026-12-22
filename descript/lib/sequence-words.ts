@@ -64,8 +64,10 @@ export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA
   // Times to the microsecond: the roll-up's word clock is rounded to it (ROLLUP_VERSION 2), while
   // a stored word can carry the track's own float time (221.62099999999998 for 221.621). A word
   // equal but for that residue is kept as stored, not rewritten.
-  const alike = (i: number, j: number) => !force?.has(storedWordKey(storedW[i])) && storedW[i].formatted === ours[j].formatted && canon(atMicros(storedA[i])) === canon(atMicros(oursA[j]));
-  const sk = new Set(storedW.map(storedWordKey)), ok = new Set(ours.map(storedWordKey));
+  const storedKeys = storedW.map(storedWordKey), oursKeys = ours.map(storedWordKey);
+  const sameAlignment = (a: AlignmentWord, b: AlignmentWord) => JSON.stringify(a) === JSON.stringify(b) || canon(a) === canon(b);
+  const alike = (i: number, j: number) => !force?.has(storedKeys[i]) && storedW[i].formatted === ours[j].formatted && sameAlignment(atMicros(storedA[i]), atMicros(oursA[j]));
+  const sk = new Set(storedKeys), ok = new Set(oursKeys);
   const out: (SequenceWordStretch & { t0: number })[] = [];
   let cur: (SequenceWordStretch & { t0: number }) | undefined;
   let last: string | undefined;
@@ -79,16 +81,16 @@ export function sequenceWordStretches(storedW: readonly FormattedWord[], storedA
   let i = 0, j = 0;
   while (i < storedW.length || j < ours.length) {
     const s = storedW[i], o = ours[j];
-    if (s && !ok.has(storedWordKey(s))) { open(s.startTime).from.push(entry(s, storedA[i])); i++; continue; }
-    if (o && !sk.has(storedWordKey(o))) { open(o.startTime).to.push(entry(o, oursA[j])); j++; continue; }
-    if (!s || !o || storedWordKey(s) !== storedWordKey(o)) throw new Error(`the stored words and ours are not in the same order near ${s ? `"${s.formatted}" at ${s.startTime.toFixed(2)}s` : "the end"}`);
+    if (s && !ok.has(storedKeys[i])) { open(s.startTime).from.push(entry(s, storedA[i])); i++; continue; }
+    if (o && !sk.has(oursKeys[j])) { open(o.startTime).to.push(entry(o, oursA[j])); j++; continue; }
+    if (!s || !o || storedKeys[i] !== oursKeys[j]) throw new Error(`the stored words and ours are not in the same order near ${s ? `"${s.formatted}" at ${s.startTime.toFixed(2)}s` : "the end"}`);
     if (!alike(i, j)) {
       const c = open(s.startTime);
       c.from.push(entry(s, storedA[i]));
       c.to.push(entry(o, oursA[j]));
     } else {
-      close(storedWordKey(s));
-      last = storedWordKey(s);
+      close(storedKeys[i]);
+      last = storedKeys[i];
     }
     i++; j++;
   }

@@ -8,6 +8,9 @@
  *
  * A clip's effects stay on the piece that keeps the clip's id, the first, and on no other: two
  * effects with one id make Descript refuse every edit in the project (lib/effects.ts).
+ *
+ * Its `channels`, `ignoreAlignment` and fades go to the pieces as the app gives them
+ * (test/clip-piece-fields.test.ts), whichever op cut it, and come back exactly on undo.
  */
 import { describe, it, expect } from "vitest";
 import { storedBreaks, shared, comps, cliUndo, editorUndo } from "./exact-fixtures.js";
@@ -130,6 +133,31 @@ describe("a piece of a muted clip is muted", () => {
 
   it.each(OPS)("$name, then undo: the composition exactly as it was", async ({ edits }) => {
     const c = muted();
+    await expectUndoExact(c, edits(c));
+  });
+});
+
+describe("a piece keeps the clip's `channels`, `ignoreAlignment` and fades", () => {
+  const FADES = { fadeInDuration: 0.4, fadeInShape: 1, fadeOutDuration: 0.3, fadeOutShape: 2 };
+  const VIDEO = { fadeInDuration: 1, headTransitionEffect: { id: "head" }, fadeOutDuration: 1, tailTransitionEffect: { id: "tail" } };
+  const dressed = () =>
+    clipOf(withClip("dressed-clip", (t) => {
+      t.ignoreAlignment = true;
+      Object.assign(t.audioSegment!, { channels: "audio", audioFades: FADES, videoFades: VIDEO });
+    }));
+
+  it.each(OPS)("$name", ({ pieces, edits }) => {
+    const c = dressed();
+    const after = piecesAfter(c, edits(c));
+    expect(after.map((t) => [t.ignoreAlignment, t.audioSegment!.channels])).toEqual(Array(pieces).fill([true, "audio"]));
+    // each fade once: in on the first piece, out on the last
+    const has = (k: string) => after.map((t) => k in (t.audioSegment!.audioFades ?? {}) && k.replace("Shape", "Duration") in (t.audioSegment!.videoFades ?? {}));
+    expect(has("fadeInShape")).toEqual(after.map((_, i) => i === 0));
+    expect(has("fadeOutShape")).toEqual(after.map((_, i) => i === pieces - 1));
+  });
+
+  it.each(OPS)("$name, then undo: the composition exactly as it was", async ({ edits }) => {
+    const c = dressed();
     await expectUndoExact(c, edits(c));
   });
 });

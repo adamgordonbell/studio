@@ -756,11 +756,13 @@ function revertSilenceLane(
   };
 
   // Audio piece params from a same-ref neighbour (the redact split preserved them).
-  const neighbourAudio = (spTau: Tau): { gain: number; speed: number } => {
+  const neighbourAudio = (spTau: Tau): Pick<TauSpec, "gain" | "speed" | "channels" | "ignoreAlignment"> => {
     const idx = taus.indexOf(spTau);
     for (const j of [idx - 1, idx + 1, idx - 2, idx + 2]) {
       const a = taus[j]?.audioSegment;
-      if (a?.mediaRefId === lane.refId) return { gain: a.gain ?? 1, speed: a.speed ?? 1 };
+      if (a?.mediaRefId === lane.refId) {
+        return { gain: a.gain ?? 1, speed: a.speed ?? 1, ...(a.channels ? { channels: a.channels } : {}), ...(taus[j].ignoreAlignment ? { ignoreAlignment: true } : {}) };
+      }
     }
     return { gain: 1, speed: 1 };
   };
@@ -768,7 +770,7 @@ function revertSilenceLane(
   const edits: Edit[] = [];
   for (const { sp, bands } of bySpacer.values()) {
     const [sL, sR] = sp.src!;
-    const { gain, speed } = neighbourAudio(sp.tau);
+    const like = neighbourAudio(sp.tau);
     // Does the recording carry on after this silenced gap (the next clip of the same recording
     // starts where the gap's silence ends)? Then a piece ending at sR is mid-clip.
     let gapEnd = sR as number;
@@ -783,8 +785,7 @@ function revertSilenceLane(
       mediaRefId: lane.refId,
       offset: off,
       duration: dur,
-      gain,
-      speed,
+      ...like,
       suppressAutoMerge: true,
       text: textFor(off, off + dur, off + dur >= sR - EPS && !flushAfter),
     });

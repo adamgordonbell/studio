@@ -52,6 +52,7 @@ import { atComp, atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau, Timeline } from "../../types.js";
 import type { Edit } from "../../store/types.js";
+import { fadeAtSeam, joinedFades } from "../../clip-piece.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
 import { asComp, asSeq, type CompT, type SeqT } from "../../clock-types.js";
 
@@ -102,6 +103,8 @@ function mergeBlocker(a: Tau, b: Tau, anchored: Set<string>): string | null {
   if ((sa.gain ?? 0) !== (sb.gain ?? 0)) return "differing gain";
   if (a.defaultSpeaker?.speakerId !== b.defaultSpeaker?.speakerId) return "differing speaker";
   if (Boolean(a.ignoreAlignment) !== Boolean(b.ignoreAlignment)) return "differing ignoreAlignment";
+  if (sa.channels !== sb.channels) return "differing channels";
+  if (fadeAtSeam(sa, sb)) return "a fade at the seam";
   if ((sa.effects?.length ?? 0) > 0 || (sb.effects?.length ?? 0) > 0) return "per-tau effects";
   return null;
 }
@@ -396,6 +399,8 @@ export function buildMergeContiguousEdits(
         speed: sa.speed,
         isBlocked: first.isBlocked,
         suppressAutoMerge: true,
+        audioFades: joinedFades(sa.audioFades, sz.audioFades),
+        videoFades: joinedFades(sa.videoFades, sz.videoFades),
         ...(first.defaultSpeaker?.speakerId ? { defaultSpeakerId: first.defaultSpeaker.speakerId } : {}),
       }],
     });

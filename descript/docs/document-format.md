@@ -263,6 +263,17 @@ Tau {
 }
 ```
 
+### Splitting and trimming a clip
+
+What the Descript app keeps of a clip it cuts up, read from its editor (module numbers; a file is under `reference/deobfuscated/chunk-5007/` unless a web bundle is named), and what we write (`keptByPieces`, `lib/clip-piece.ts`, applied by every `replaceTau`).
+
+- **Every piece is the clip with a new span** (`IG`, module 19213 in `web-bundles/9937…`): the audio segment is copied whole, and `ignoreAlignment`, `isBlocked`, `isScriptClip` with it. So `channels`, speed and gain stay on every piece. Ours: the same.
+- **A split takes the fades off the cut** (`dw`, module 32902, same bundle; called from `79346.js` and `20721.js`): the first half loses its fade-out, the second its fade-in, for `audioFades` and `videoFades` alike. Taking out a middle is two splits. Ours: the fade-in goes to the piece that starts the clip, the fade-out to the one that ends it.
+- **A trim keeps both fades**, the moved edge's too, at their full length (`UB`, `13901.js`, called from `57164.js` and `5054.js`). Ours: a clip replaced by one piece keeps both. A cut that reaches a clip's edge is a trim to us, so it keeps that edge's fade; the app, which splits there, would drop it.
+- **Volume keyframes count on the recording's clock**, not from the clip's start: `24301.js` writes one at the clip's `offset` plus the time into the clip, and the renderer shifts them by the clip's `offset` (`34065.js`). So a trim leaves them as they are, and ours does. The app also crops them to the piece, with interpolated values at its edges (`30335.js`); that plays the same, and we do not.
+- **Effects**: the app gives the second half copies of the clip's effects with new ids (`fd`, `30335.js`). Ours leaves them on the first piece only, so a later piece loses its volume automation. Never two effects with one id: Descript refuses every edit in the project.
+- **Joining back**: the app merges two clips only when `ignoreAlignment`, `channels`, gain and speed agree (`5061.js`). Ours asks the same, and also that no fade crosses the seam (`mergeBlocker`, `lib/lint/rules/tau-contiguous-split.ts`).
+
 ## Voices
 
 ```

@@ -46,6 +46,7 @@ export function resetWorkCounters(): void {
 import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
 import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment } from "../refresh-composition.js";
 import { wordsInSpan, wordSliceIndex } from "../word-slice.js";
+import { keptByPieces } from "../clip-piece.js";
 import { holdsRecordedText, isActiveAudioTau } from "../coordinate-clock.js";
 import { copyName } from "../copy-composition-edits.js";
 import { requireComposition } from "../pick-comp.js";
@@ -394,6 +395,9 @@ function applyReplaceTau(
   // text carve above.
   const existingIds = collectTauIds(project);
 
+  // What each piece keeps of the clip, where its spec does not say (lib/clip-piece.ts)
+  const kept = keptByPieces(originalTau, edit.newTaus);
+
   // Build new taus from specs
   const newTaus: Tau[] = edit.newTaus.map((spec, i) => {
     if (spec.offset === undefined || spec.duration === undefined) {
@@ -416,6 +420,15 @@ function applyReplaceTau(
     });
 
     if (spec.isBlocked) tau.isBlocked = true;
+    const keep = {
+      channels: spec.channels ?? kept[i].channels,
+      audioFades: spec.audioFades ?? kept[i].audioFades,
+      videoFades: spec.videoFades ?? kept[i].videoFades,
+    };
+    if (spec.ignoreAlignment ?? kept[i].ignoreAlignment) tau.ignoreAlignment = true;
+    if (keep.channels) tau.audioSegment!.channels = keep.channels;
+    if (Object.keys(keep.audioFades ?? {}).length > 0) tau.audioSegment!.audioFades = keep.audioFades;
+    if (Object.keys(keep.videoFades ?? {}).length > 0) tau.audioSegment!.videoFades = keep.videoFades;
     if (spec.defaultSpeakerId) tau.defaultSpeaker = { speakerId: spec.defaultSpeakerId };
     if (spec.clip) {
       // the clip as it was: every field but id, text and span (an undo's re-join), in the order

@@ -92,6 +92,12 @@ export interface TauSpec {
   continuesAsParagraph?: boolean;
   suppressAutoMerge?: boolean; // prevent Descript from auto-merging adjacent taus
   effects?: import("../types.js").Effect[];  // compressor, limiter, EQ, etc.
+  /** On a `replaceTau`, left out = what a piece keeps of the clip it replaces (`keptByPieces`,
+   *  lib/clip-piece.ts); given = this instead, `{}` for no fades. */
+  channels?: import("../types.js").AudioSegment["channels"];
+  ignoreAlignment?: boolean;
+  audioFades?: Record<string, unknown>;
+  videoFades?: Record<string, unknown>;
   isScriptClip?: boolean;     // text-only tau (no audioSegment)
   defaultSpeakerId?: string;  // voice speakerId: a script clip's, or an AI-voiced clip's
   /**

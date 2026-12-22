@@ -852,20 +852,10 @@ export function withFirstPassage(m: MatchResult, change: Partial<Passage>): Matc
   return { ...m, ...change, llmSegments: m.llmSegments?.map((p, i) => (i === 0 ? { ...p, ...change } : p)) };
 }
 
-/** A draft segment paired with its match result and source info. */
-export interface SegmentMatch {
-  match: MatchResult | null;
-  /** The recording its speaker is routed to; none when the speaker has no route. */
-  mediaRefId?: string;
-  alignment: AlignmentWord[];
-  /** No audio, and it goes into the composition as a text-only clip. */
-  scriptClip?: boolean;
-}
-
 /** Result of locating all draft segments against recording sources. */
 export interface LocateResult {
-  /** Per-segment match info, keyed by segment identity (same order as input). */
-  segmentMatches: Map<ScriptSegment, SegmentMatch>;
+  /** What became of each speech segment, keyed by segment identity (same order as input). */
+  outcomes: Map<ScriptSegment, import("./build/line-outcome.js").LineOutcome>;
   /** Speaker → source routing discovered during matching. */
   speakerMapping: Map<string, SpeakerRoute>;
   /** Aggregate stats. */

@@ -1,8 +1,8 @@
 /**
  * unplaced.ts — the draft lines a build found no audio for: why, and the one list of them.
  *
- * Every such line is in the composition all the same, as a text-only clip (the emitters read
- * `SegmentMatch.scriptClip`), so nothing the draft asks for goes missing without a trace.
+ * Every such line is in the composition all the same, as a text-only clip (`isTextClip`
+ * in line-outcome.ts), so nothing the draft asks for goes missing without a trace.
  */
 
 import { formatTimeHundredths } from "../utils.js";

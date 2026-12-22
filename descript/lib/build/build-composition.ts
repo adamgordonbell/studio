@@ -64,6 +64,7 @@ import { remapToSequenceTime } from "../resolve-formatted-words.js";
 import { bridgeDominatedFragment } from "./gap-bridge.js";
 import { joinedStretches } from "./joined-line.js";
 import { splitHyphens } from "../word-key.js";
+import { isTextClip, judgedUnsaid, matchOf, placedAt, reportEntry, routeOf, tally, type LineOutcome, type Placed } from "./line-outcome.js";
 import { whyUnplaced, type Unplaced } from "./unplaced.js";
 import { asAudioTime, asSpeakerId, asSpeakerAlignment, matchEnd, passagesOf, withFirstPassage } from "../types.js";
 import { verifyRoundtrip, printRoundtripSummary, type VerifiableSegment } from "./roundtrip-verify.js";
@@ -78,7 +79,6 @@ import type {
   ResolvedVoiceMap,
   AlignmentChunk,
   MatchResult,
-  SegmentMatch,
   SpeakerAlignment,
   SpeakerId,
   SpeakerRoute,
@@ -319,30 +319,7 @@ function makeCardBoundary(tauId: string, sortTiebreaker: number): CardBoundaryCo
  */
 interface BuildSegment {
   segment: ScriptSegment;
-  match: MatchResult | null;
-  mediaRefId?: string;
-  alignment?: AlignmentWord[];
-  scriptClip?: boolean;
-}
-
-/** Pair parsed segments with their (post-reconcile) match info for tau construction. */
-function toBuildSegments(
-  segments: ScriptSegment[],
-  segmentMatches: Map<ScriptSegment, SegmentMatch>,
-): BuildSegment[] {
-  return segments.map((seg) => {
-    const matchInfo = segmentMatches.get(seg);
-    if (matchInfo) {
-      return {
-        segment: seg,
-        match: matchInfo.match,
-        mediaRefId: matchInfo.mediaRefId,
-        alignment: matchInfo.alignment,
-        scriptClip: matchInfo.scriptClip,
-      };
-    }
-    return { segment: seg, match: null };
-  });
+  outcome?: LineOutcome;
 }
 
 /** Count silent text-only taus (no audioSegment, non-empty text) in a tau list. */
@@ -372,8 +349,8 @@ function buildTausAndCards(allSegments: BuildSegment[]): {
       continue;
     }
 
-    if (!entry.match) {
-      if (isNarration(seg) || entry.scriptClip) {
+    if (entry.outcome?.kind !== "placed") {
+      if (isTextClip(seg, entry.outcome)) {
         // Unmatched or not-in-recording -> Descript "script clip".
         // Descript's native script clips require isScriptClip=true AND an audioSegment
         // with a valid mediaRefId (the sequence's media ref). Without the mediaRefId,
@@ -396,12 +373,13 @@ function buildTausAndCards(allSegments: BuildSegment[]): {
     }
 
     // Matched quote or narration -> audio tau(s) referencing the sequence's mediaRef
-    const alignWords = entry.alignment || [];
-    const mediaRefId = entry.mediaRefId;
+    const { match, route } = entry.outcome;
+    const alignWords = route.alignment;
+    const mediaRefId = route.mediaRefId;
 
     // One tau per passage — match.startTime/endTime only covers the first, so
     // building a single tau silently dropped the rest (observed: two 10–20w tails lost).
-    const segments = passagesOf(entry.match);
+    const segments = passagesOf(match);
 
     for (let pieceIdx = 0; pieceIdx < segments.length; pieceIdx++) {
       const seg_range = segments[pieceIdx];
@@ -1424,16 +1402,9 @@ export async function locateSegments(
   // ── Stage 2: Match each segment against its mapped sequence ──
   console.log(`\n   Stage 2: Matching`);
 
-  const segmentMatches = new Map<ScriptSegment, SegmentMatch>();
-  // Per-segment build report: match path/span + reconcile disposition, for
-  // machine consumption by the roundtrip audit (natural-edit workstream 1).
-  const reportBySeg = new Map<ScriptSegment, BuildReportEntry>();
-  let matched = 0,
-    lowConfidence = 0,
-    missed = 0;
-  let narrationMatched = 0,
-    narrationMissed = 0;
-  const matchPaths = newMatchPathCounters();
+  // One value per line (line-outcome.ts): each pass below replaces it, and the report, the counts
+  // and the emitted clips are read off it at the end.
+  const outcomes = new Map<ScriptSegment, LineOutcome>();
   // Counterfactual traces — only populated when opts.cascadeDebug is set.
   // alignment: the per-speaker (or combined) alignment used for this segment;
   // lets the disagreement printer show actual transcript words in each picked range.
@@ -1445,19 +1416,11 @@ export async function locateSegments(
   }[] = [];
 
   /** No audio for this line: it goes into the composition as text, and into the report with why. */
-  const leaveUnplaced = (seg: ScriptSegment, info: SpeakerRoute | undefined, unplaced: Unplaced) => {
-    segmentMatches.set(seg, { match: null, mediaRefId: info?.mediaRefId, alignment: info?.alignment ?? [], scriptClip: true });
-    const said = unplaced.kind === "embedding-none" || unplaced.kind === "llm-none";
-    const speaker = seg.speaker || "narrator";
-    reportBySeg.set(seg, { speaker, text: seg.text, disposition: said ? "script" : "miss", unplaced });
+  const leaveUnplaced = (seg: ScriptSegment, route: SpeakerRoute | undefined, why: Unplaced) => {
+    outcomes.set(seg, { kind: "unplaced", why, route });
+    const tag = judgedUnsaid(why) ? "[SCRIPT] ---      " : "[MISS] ---        ";
     const preview = seg.text.substring(0, 60) + (seg.text.length > 60 ? "..." : "");
-    if (said) {
-      console.log(`   [SCRIPT] ---       ${speaker}: "${preview}" (${whyUnplaced(unplaced)})`);
-      return;
-    }
-    if (isQuote(seg)) missed++;
-    else narrationMissed++;
-    console.log(`   [MISS] ---         ${speaker}: "${preview}" (${whyUnplaced(unplaced)})`);
+    console.log(`   ${tag} ${seg.speaker || "narrator"}: "${preview}" (${whyUnplaced(why)})`);
   };
 
   // ── Stage 2a: Parallel pre-warm for LLM calls ──
@@ -1527,7 +1490,6 @@ export async function locateSegments(
     const info = speakerMapping.get(speaker);
 
     if (!info) {
-      matchPaths["no-mapping"]++;
       leaveUnplaced(seg, undefined, { kind: "no-mapping" });
       continue;
     }
@@ -1536,13 +1498,7 @@ export async function locateSegments(
     // Used when narration hasn't been recorded yet — matching would hit interview
     // takes from the same speaker.
     if (opts?.skipNarration && isNarration(seg)) {
-      segmentMatches.set(seg, {
-        match: null,
-        mediaRefId: info.mediaRefId,
-        alignment: info.alignment,
-        scriptClip: true,
-      });
-      matchPaths["skip-narration"]++;
+      outcomes.set(seg, { kind: "script", route: info });
       const preview = seg.text.substring(0, 60) + (seg.text.length > 60 ? "..." : "");
       console.log(`   [SCRIPT] ---       narrator: "${preview}" (narration → script clip)`);
       continue;
@@ -1598,23 +1554,8 @@ export async function locateSegments(
         console.log(`   [RETAKE] narrator: later take at ${formatTime(matchResult.startTime)} (was ${formatTime(located.match.startTime)})`);
       }
       if (matchResult.confidence >= LOW_THRESHOLD) {
-        segmentMatches.set(seg, { match: matchResult, mediaRefId: info.mediaRefId, alignment: info.alignment });
+        outcomes.set(seg, placedAt(matchResult, located.path, info));
         minTimes.set(speaker, matchEnd(matchResult));
-        reportBySeg.set(seg, {
-          speaker: label || "narrator",
-          text: seg.text,
-          path: located.path,
-          confidence: matchResult.confidence,
-          startTime: matchResult.startTime,
-          endTime: matchResult.endTime,
-          llmSegments: matchResult.llmSegments?.map((s) => ({ startTime: s.startTime, endTime: s.endTime })),
-          disposition: "kept",
-        });
-
-        if (matchResult.confidence < HIGH_THRESHOLD) lowConfidence++;
-        if (isQuote(seg)) matched++;
-        else narrationMatched++;
-        matchPaths[located.path]++;
 
         const level = matchResult.confidence >= HIGH_THRESHOLD ? "HIGH" : "LOW ";
         // Tier tag rides at the end so `grep "[HIGH]"` keeps working, but a
@@ -1646,17 +1587,13 @@ export async function locateSegments(
     const RESCUE_FWD_S = 10;
     for (let si = 0; si < matchSegments.length; si++) {
       const seg = matchSegments[si];
-      const rep = reportBySeg.get(seg);
-      if (!rep || (rep.disposition !== "miss" && rep.disposition !== "script")) continue;
-      if (segmentMatches.get(seg)?.match) continue;
-      if (opts?.skipNarration && isNarration(seg)) continue;
-      const speaker = speakerKey(seg);
-      const info = speakerMapping.get(speaker);
-      if (!info) continue;
+      const outcome = outcomes.get(seg);
+      if (outcome?.kind !== "unplaced" || !outcome.route) continue;
+      const info = outcome.route;
       // Nearest matched neighbors in draft order — any speaker of this recording; anchors bound time.
       const matchHere = (s: ScriptSegment) => {
-        const at = segmentMatches.get(s);
-        return at?.mediaRefId === info.mediaRefId ? at.match : null;
+        const at = outcomes.get(s);
+        return at?.kind === "placed" && at.route.mediaRefId === info.mediaRefId ? at.match : null;
       };
       let prevEnd: number | undefined, nextStart: number | undefined;
       for (let j = si - 1; j >= 0; j--) {
@@ -1688,26 +1625,9 @@ export async function locateSegments(
         how = "anchor-bounded, after previous line";
       }
       if (!r) continue;
-      segmentMatches.set(seg, { match: r, mediaRefId: info.mediaRefId, alignment: info.alignment });
-      if (rep.disposition === "miss") {
-        if (isQuote(seg)) missed--;
-        else narrationMissed--;
-      }
-      if (isQuote(seg)) matched++;
-      else narrationMatched++;
-      if (r.confidence < HIGH_THRESHOLD) lowConfidence++;
-      matchPaths["anchor-rescue"]++;
-      reportBySeg.set(seg, {
-        speaker: rep.speaker,
-        text: seg.text,
-        path: "anchor-rescue",
-        confidence: r.confidence,
-        startTime: r.startTime,
-        endTime: r.endTime,
-        disposition: "kept",
-      });
+      outcomes.set(seg, placedAt(r, "anchor-rescue", info));
       console.log(
-        `   [RESCUE] ${formatTime(r.startTime)}-${formatTime(r.endTime)} ${rep.speaker}: ` +
+        `   [RESCUE] ${formatTime(r.startTime)}-${formatTime(r.endTime)} ${seg.speaker || "narrator"}: ` +
         `"${seg.text.substring(0, 60)}" (${how}, ${r.confidence.toFixed(3)})`,
       );
     }
@@ -1724,15 +1644,13 @@ export async function locateSegments(
     const rawBySpeaker = buildRawSeqTimeWordsBySpeaker(tracks);
     for (let si = 1; si < matchSegments.length - 1; si++) {
       const seg = matchSegments[si];
-      const rep = reportBySeg.get(seg);
-      if (!rep || (rep.disposition !== "miss" && rep.disposition !== "script")) continue;
-      if (segmentMatches.get(seg)?.match) continue;
-      if (!isQuote(seg)) continue;
-      const info = speakerMapping.get(speakerKey(seg));
+      const outcome = outcomes.get(seg);
+      if (outcome?.kind !== "unplaced" || !isQuote(seg)) continue;
+      const info = outcome.route;
       if (!info?.speakerId) continue;
-      const [prevAt, nextAt] = [segmentMatches.get(matchSegments[si - 1]), segmentMatches.get(matchSegments[si + 1])];
-      if (prevAt?.mediaRefId !== info.mediaRefId || nextAt?.mediaRefId !== info.mediaRefId) continue;
-      const [prev, next] = [prevAt.match, nextAt.match];
+      const [prevAt, nextAt] = [outcomes.get(matchSegments[si - 1]), outcomes.get(matchSegments[si + 1])];
+      if (routeOf(prevAt)?.mediaRefId !== info.mediaRefId || routeOf(nextAt)?.mediaRefId !== info.mediaRefId) continue;
+      const [prev, next] = [matchOf(prevAt), matchOf(nextAt)];
       if (!prev || !next) continue;
       const raw = rawBySpeaker.get(info.speakerId);
       if (!raw) continue;
@@ -1742,26 +1660,14 @@ export async function locateSegments(
       if (!b) continue;
       const frag = `${formatTime(b.fragment.startTime)}-${formatTime(b.fragment.endTime)}`;
       if (b.kind === "covered") {
-        console.log(`   [COVERED] ${frag} ${rep.speaker}: "${seg.text.substring(0, 60)}" (dominated; plays inside its neighbours)`);
-        rep.unplaced = { kind: "covered" };
+        console.log(`   [COVERED] ${frag} ${seg.speaker || "narrator"}: "${seg.text.substring(0, 60)}" (dominated; plays inside its neighbours)`);
+        outcomes.set(seg, { ...outcome, why: { kind: "covered" } });
         continue;
       }
       const r = b.match;
-      segmentMatches.set(seg, { match: r, mediaRefId: info.mediaRefId, alignment: info.alignment });
-      if (rep.disposition === "miss") missed--;
-      matched++;
-      matchPaths["gap-bridge"]++;
-      reportBySeg.set(seg, {
-        speaker: rep.speaker,
-        text: seg.text,
-        path: "gap-bridge",
-        confidence: r.confidence,
-        startTime: r.startTime,
-        endTime: r.endTime,
-        disposition: "kept",
-      });
+      outcomes.set(seg, placedAt(r, "gap-bridge", info));
       console.log(
-        `   [BRIDGE] ${formatTime(r.startTime)}-${formatTime(r.endTime)} ${rep.speaker}: ` +
+        `   [BRIDGE] ${formatTime(r.startTime)}-${formatTime(r.endTime)} ${seg.speaker || "narrator"}: ` +
         `"${seg.text.substring(0, 60)}" (dominated fragment ${frag}, gap kept)`,
       );
     }
@@ -1775,20 +1681,20 @@ export async function locateSegments(
   let closestWarnings: ClosestWarning[] = [];
   {
     const otherOcc = new Map<SpeakerRoute, GapOccupancy>();
-    const routeOf = (seg: ScriptSegment) => (isQuote(seg) ? speakerMapping.get(speakerKey(seg)) : undefined);
+    const quoteRoute = (seg: ScriptSegment) => (isQuote(seg) ? speakerMapping.get(speakerKey(seg)) : undefined);
     const closest = chooseClosestTakes(matchSegments, {
-      matchOf: (seg) => segmentMatches.get(seg)?.match, // narration too: it bounds a line's window
-      recordingOf: (seg) => segmentMatches.get(seg)?.mediaRefId,
+      matchOf: (seg) => matchOf(outcomes.get(seg)), // narration too: it bounds a line's window
+      recordingOf: (seg) => routeOf(outcomes.get(seg))?.mediaRefId,
       corpusOf: (seg) => {
-        const info = routeOf(seg);
+        const info = quoteRoute(seg);
         return info ? lookupSpeakerAlignment(info) : undefined;
       },
       gapOccupied: (seg) => {
-        const info = routeOf(seg);
+        const info = quoteRoute(seg);
         return info && gapOccupiedIn(info);
       },
       otherSpeakerOccupied: (seg) => {
-        const info = routeOf(seg);
+        const info = quoteRoute(seg);
         if (!info?.speakerId) return undefined;
         let occ = otherOcc.get(info);
         if (!occ) {
@@ -1799,17 +1705,12 @@ export async function locateSegments(
       },
     });
     for (const mv of closest.moves) {
-      const mi = segmentMatches.get(mv.seg)!;
       console.log(
         `   [CLOSEST] ${formatTime(mv.to.startTime)}-${formatTime(mv.to.endTime)} ${mv.seg.speaker}: "${mv.seg.text.substring(0, 60)}" ` +
           `(closest take to the line's other pieces; was ${formatTime(mv.from.startTime)}-${formatTime(mv.from.endTime)})`,
       );
-      mi.match = mv.to;
-      const rep = reportBySeg.get(mv.seg);
-      if (rep) {
-        rep.startTime = mv.to.startTime;
-        rep.endTime = mv.to.endTime;
-      }
+      const at = outcomes.get(mv.seg);
+      if (at?.kind === "placed") outcomes.set(mv.seg, placedAt(mv.to, at.path, at.route));
     }
     for (const w of closest.warnings) {
       console.log(`   [CLOSEST-${w.kind.toUpperCase()}] ${w.line[0].speaker}: ${w.message}`);
@@ -1821,40 +1722,37 @@ export async function locateSegments(
   // A line whose words are on the tape in separate stretches stays unplaced (joined-line.ts);
   // the list says where each stretch is and where the `...` goes.
   {
-    const lastEnd = new Map<string | undefined, number>(); // by recording
+    const lastEnd = new Map<string, number>(); // by recording
     for (const seg of matchSegments) {
-      const placed = segmentMatches.get(seg);
-      if (placed?.match) lastEnd.set(placed.mediaRefId, matchEnd(placed.match));
-      const rep = reportBySeg.get(seg);
-      const info = speakerMapping.get(speakerKey(seg));
-      const why = rep?.unplaced?.kind;
-      if (!rep || !info || (why !== "not-found" && why !== "embedding-none" && why !== "llm-none")) continue;
-      const stretches = joinedStretches(splitHyphens(matchText(seg)), lookupSpeakerAlignment(info), lastEnd.get(info.mediaRefId), gapOccupiedIn(info));
-      if (stretches) rep.unplaced = { kind: "joined", stretches };
+      const outcome = outcomes.get(seg);
+      if (outcome?.kind === "placed") lastEnd.set(outcome.route.mediaRefId, matchEnd(outcome.match));
+      if (outcome?.kind !== "unplaced" || !outcome.route) continue;
+      const { why, route } = outcome;
+      if (why.kind !== "not-found" && !judgedUnsaid(why)) continue;
+      const stretches = joinedStretches(splitHyphens(matchText(seg)), lookupSpeakerAlignment(route), lastEnd.get(route.mediaRefId), gapOccupiedIn(route));
+      if (stretches) outcomes.set(seg, { kind: "unplaced", why: { kind: "joined", stretches }, route });
     }
   }
 
   // ── Stage 2c: Reconcile overlapping matches (Step B) ──
   // Composition is a 1D timeline; overlapping taus replay audio. Resolve via
-  // reconcileOverlaps, then apply actions to segmentMatches in place.
+  // reconcileOverlaps, then apply its actions to the outcomes.
   let droppedNested = 0;
   let trimmedPartial = 0;
   let flaggedSameSpeaker = 0;
   const flagDetails: { aSeg: ScriptSegment; bSeg: ScriptSegment; aLabel: string; bLabel: string }[] = [];
   const dropDetails: { seg: ScriptSegment; label: string }[] = [];
   {
-    type Entry = { id: string; seg: ScriptSegment; info: SegmentMatch };
-    const entries: Entry[] = [];
-    let nextId = 0;
-    for (const [seg, info] of segmentMatches) {
-      if (info.match) entries.push({ id: String(nextId++), seg, info });
+    const entries: { id: string; seg: ScriptSegment; at: Placed }[] = [];
+    for (const [seg, at] of outcomes) {
+      if (at.kind === "placed") entries.push({ id: String(entries.length), seg, at });
     }
     const intervals: OverlapInterval[] = entries.map((e, order) => ({
       id: e.id,
-      startTime: e.info.match!.startTime,
-      endTime: e.info.match!.endTime,
+      startTime: e.at.match.startTime,
+      endTime: e.at.match.endTime,
       speaker: speakerKey(e.seg),
-      recording: e.info.mediaRefId,
+      recording: e.at.route.mediaRefId,
       order,
     }));
     const byId = new Map(entries.map((e) => [e.id, e]));
@@ -1869,21 +1767,14 @@ export async function locateSegments(
         if (e) {
           const label = isQuote(e.seg) ? e.seg.speaker || "narrator" : "narrator";
           dropDetails.push({ seg: e.seg, label });
-          e.info.match = null;
-          const r = reportBySeg.get(e.seg);
-          if (r) r.disposition = "dropped-nested";
+          const was = outcomes.get(e.seg);
+          if (was?.kind === "placed") outcomes.set(e.seg, { kind: "dropped-nested", was });
         }
       } else if (action.kind === "trim") {
         const e = byId.get(action.id);
-        if (e?.info.match) {
-          const r = reportBySeg.get(e.seg);
-          if (r) {
-            r.disposition = "trimmed";
-            r.trimmedTo = action.newStart;
-          }
-          // A new match, not this one changed: a --cascade-debug trace holds it, as the step found it.
-          e.info.match = withFirstPassage(e.info.match, { startTime: asAudioTime(action.newStart) });
-        }
+        const at = e && outcomes.get(e.seg);
+        // A new match, not this one changed: a --cascade-debug trace holds it, as the step found it.
+        if (at?.kind === "placed") outcomes.set(e!.seg, { ...at, match: withFirstPassage(at.match, { startTime: asAudioTime(action.newStart) }) });
       } else if (action.kind === "flag") {
         const a = byId.get(action.idA);
         const b = byId.get(action.idB);
@@ -1891,8 +1782,8 @@ export async function locateSegments(
           const aLabel = isQuote(a.seg) ? a.seg.speaker || "narrator" : "narrator";
           const bLabel = isQuote(b.seg) ? b.seg.speaker || "narrator" : "narrator";
           flagDetails.push({ aSeg: a.seg, bSeg: b.seg, aLabel, bLabel });
-          const rb = reportBySeg.get(b.seg);
-          if (rb && rb.disposition === "kept") rb.disposition = "flagged-nested";
+          const at = outcomes.get(b.seg);
+          if (at?.kind === "placed") outcomes.set(b.seg, { ...at, nested: true });
         }
       }
     }
@@ -1917,31 +1808,32 @@ export async function locateSegments(
   // ── Stage 2d: Roundtrip verify — draft text vs placed span text ──
   // Runs on the post-reconcile spans so trims are reflected. Dropped-nested
   // segments are skipped (their audio plays inside the container's tau).
+  const report: BuildReportEntry[] = [];
   {
     const verifiable: VerifiableSegment[] = [];
-    for (const [seg, info] of segmentMatches) {
-      const entry = reportBySeg.get(seg);
-      if (!entry || !info.match) continue;
+    for (const [seg, outcome] of outcomes) {
+      const entry = reportEntry(seg, outcome);
+      if (!entry) continue;
+      report.push(entry);
+      if (outcome.kind !== "placed") continue;
       // Same speaker-filtered alignment the matcher ran against — using the
       // full ref alignment would count cross-talk words as span extras.
-      const speaker = speakerKey(seg);
-      const mapping = speakerMapping.get(speaker);
-      if (!mapping) continue;
-      verifiable.push({ entry, alignment: lookupSpeakerAlignment(mapping), spans: passagesOf(info.match) });
+      verifiable.push({ entry, alignment: lookupSpeakerAlignment(outcome.route), spans: passagesOf(outcome.match) });
     }
-    const unplaced = [...reportBySeg.values()].filter((r) => r.unplaced).length;
+    const unplaced = report.filter((r) => r.unplaced).length;
     const rtSummary = verifyRoundtrip(verifiable, unplaced);
-    printRoundtripSummary(rtSummary, [...reportBySeg.values()]);
+    printRoundtripSummary(rtSummary, report);
   }
 
+  const counts = tally(outcomes, HIGH_THRESHOLD);
   const stats: BuildCompositionStats = {
     totalQuotes: quotes.length,
-    matched,
-    lowConfidence,
-    missed,
+    matched: counts.matched,
+    lowConfidence: counts.lowConfidence,
+    missed: counts.missed,
     narrationCount: narrations.length,
-    narrationMatched,
-    narrationMissed,
+    narrationMatched: counts.narrationMatched,
+    narrationMissed: counts.narrationMissed,
     headingCount,
     speakerMapping: Object.fromEntries(
       [...speakerMapping].map(([k, v]) => [
@@ -1949,17 +1841,17 @@ export async function locateSegments(
         { sequence: v.sequenceName, confidence: v.confidence, speakerId: v.speakerId, mediaRefId: v.mediaRefId },
       ]),
     ),
-    matchPaths,
+    matchPaths: counts.matchPaths,
     overlapReconcile: { droppedNested, trimmedPartial, flaggedSameSpeaker },
     ellipsisShortPieces: shortEllipsisWarnings.length,
     closestTakeWarnings: closestWarnings,
     textOnlyTaus: 0, // set in assembleComposition from the built taus (ground truth)
-    report: [...reportBySeg.values()],
+    report,
   };
 
   // Match-path breakdown — only print rows that fired so quiet builds stay quiet.
   const rows = MATCH_PATHS.map((p) =>
-    [MATCH_PATH_INFO[p].label, matchPaths[p], MATCH_PATH_INFO[p].description] as [string, number, string],
+    [MATCH_PATH_INFO[p].label, counts.matchPaths[p], MATCH_PATH_INFO[p].description] as [string, number, string],
   );
   const fired = rows.filter(([, n]) => n > 0);
   if (fired.length > 0) {
@@ -1974,7 +1866,7 @@ export async function locateSegments(
     printCascadeDebugSummary(cascadeTraces, cascade);
   }
 
-  return { segmentMatches, speakerMapping, stats };
+  return { outcomes, speakerMapping, stats };
 }
 
 // ─── 7. Assembly — LocateResult → Composition in document ────────────────────
@@ -1994,9 +1886,9 @@ export function assembleComposition(
   scene?: string,
 ): { doc: DescriptDocument; stats: BuildCompositionStats } {
   const doc = project.doc;
-  const { segmentMatches, stats } = located;
+  const { outcomes, stats } = located;
 
-  const allSegments = toBuildSegments(segments, segmentMatches);
+  const allSegments = segments.map((segment) => ({ segment, outcome: outcomes.get(segment) }));
 
   // Detect video metadata from source tracks — the shared camera pick, overridable with --scene.
   const videoSeq = pickVideoScene(project.doc, scene);
@@ -2068,19 +1960,20 @@ export async function buildComposition(
     // Include individual match details for testing
     const matches: MatchDebugInfo[] = [];
     for (const seg of segments) {
-      const matchInfo = located.segmentMatches.get(seg);
+      const outcome = located.outcomes.get(seg);
+      const match = matchOf(outcome);
       matches.push({
         type: seg.type,
         speaker: seg.speaker || null,
         text: seg.text,
-        scriptClip: matchInfo?.scriptClip || false,
-        match: matchInfo?.match
+        scriptClip: outcome?.kind === "script" || outcome?.kind === "unplaced",
+        match: match
           ? {
-              startTime: matchInfo.match.startTime,
-              endTime: matchInfo.match.endTime,
-              confidence: matchInfo.match.confidence,
-              llmSegments: matchInfo.match.llmSegments || undefined,
-              mediaRefId: matchInfo.mediaRefId,
+              startTime: match.startTime,
+              endTime: match.endTime,
+              confidence: match.confidence,
+              llmSegments: match.llmSegments || undefined,
+              mediaRefId: routeOf(outcome)?.mediaRefId,
             }
           : null,
       });

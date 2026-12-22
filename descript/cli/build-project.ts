@@ -75,6 +75,7 @@ import {
   type AudioFetcher,
   type EnergyMap,
 } from "../lib/audio/audio-energy.js";
+import { routeOf } from "../lib/build/line-outcome.js";
 import { printUnplaced } from "../lib/build/unplaced.js";
 import { printAssemblySummary } from "../lib/build/assembly-verify.js";
 import { NOTCH_LOUD_DB, NOTCH_GAIN_DB, NOTCH_REACH } from "../lib/notch-gate.js";
@@ -89,7 +90,7 @@ import { asSeq, asTrack, later, type SeqT } from "../lib/clock-types.js";
 import { outEnd, type Seg } from "../lib/coordinate-clock.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import type { BuildCompositionStats, MatchDebugInfo, Tau, ResolvedProject } from "../lib/types.js";
+import type { BuildCompositionStats, Tau, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import type { TrackName } from "../lib/id-types.js";
 import { isQuote, type ScriptSegment } from "../lib/script.js";
@@ -295,7 +296,10 @@ export async function planBuild(
   // the audio cache: a download, or the uploaded file itself when `--source-audio` named it.
   // With no audio at all the build degrades per-ref to alignment-only (contiguous) joins.
   const refIds = new Set<string>();
-  for (const m of located.segmentMatches.values()) if (m.mediaRefId) refIds.add(m.mediaRefId);
+  for (const o of located.outcomes.values()) {
+    const route = routeOf(o);
+    if (route) refIds.add(route.mediaRefId);
+  }
 
   let snap: EnergyLookup | undefined;
   let trackSnap: TrackEnergy | undefined;
@@ -592,26 +596,6 @@ async function main(): Promise<void> {
   if (located.stats.assembly) printAssemblySummary(located.stats.assembly);
 
   if (dryRun) {
-    // Include individual match details for testing
-    const matches: MatchDebugInfo[] = [];
-    for (const seg of segments) {
-      const matchInfo = located.segmentMatches.get(seg);
-      matches.push({
-        type: seg.type,
-        speaker: matchInfo ? seg.speaker || null : null,
-        text: seg.text,
-        scriptClip: matchInfo?.scriptClip || false,
-        match: matchInfo?.match
-          ? {
-              startTime: matchInfo.match.startTime,
-              endTime: matchInfo.match.endTime,
-              confidence: matchInfo.match.confidence,
-              llmSegments: matchInfo.match.llmSegments || undefined,
-              mediaRefId: matchInfo.mediaRefId,
-            }
-          : null,
-      });
-    }
     store.discard(projectId);
     printUnplaced(located.stats.report);
     console.log("\n--dry-run: no changes applied");

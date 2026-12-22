@@ -46,7 +46,7 @@ Step B — reconcileOverlaps (post-pass)
    same-speaker partial → trim later's start
    same-speaker nested → flag for review
    ↓
-final segmentMatches map → composition assembly
+one LineOutcome per line → report, counts, composition assembly
 ```
 
 > The 2026-05 deletion (`wide-context` Tier 1 + `short-phrase` Tier 2b) was justified by `--cascade-debug` evidence across four corpora (a long interview, two variants of a short one, and a solo video recording). Both deleted Steps had **0 unique wins** on every corpus — every match was subsumed by another Step at the same timestamp, except for one beneficial case where `wide-context` picked an outlier on `"9:20."` that the consensus tiers correctly resolved to a different time. See `--cascade-debug` flag in the build CLI for the counterfactual instrument.
@@ -68,7 +68,7 @@ final segmentMatches map → composition assembly
 
 ### A line no step places
 
-Every line without audio, whatever the reason, is in the composition as a **text-only clip** (`SegmentMatch.scriptClip`), and in the report with `unplaced`: why. The build ends with one list of them: speaker, text, reason (`lib/build/unplaced.ts`).
+Every line without audio, whatever the reason, is in the composition as a **text-only clip** (`isTextClip`), and in the report with `unplaced`: why. The build ends with one list of them: speaker, text, reason (`lib/build/unplaced.ts`).
 
 | `unplaced.kind` | From | Log line |
 |---|---|---|
@@ -185,7 +185,7 @@ Two routes can share a `speakerId`: one voice in two recordings, say an intervie
 
 **One recording at a time**: a time means nothing in another recording, so intervals with different `recording`s (mediaRef ids) never overlap. The same holds everywhere `locateSegments` compares times: the next-line hint borrowed from another speaker, gap occupancy, the anchor rescue, the gap bridge and the closest-takes window all read lines and words of the line's own recording only.
 
-**Pure function**: takes `OverlapInterval[]`, returns `OverlapAction[]` plus stats. Caller applies actions to its own data structures (the `locateSegments` orchestrator mutates `segmentMatches` based on the returned actions).
+**Pure function**: takes `OverlapInterval[]`, returns `OverlapAction[]` plus stats. Caller applies actions to its own data structures (the `locateSegments` orchestrator replaces the lines' outcomes based on the returned actions).
 
 **Rules**:
 
@@ -218,11 +218,11 @@ Cascade resolution:
 - Host's quote → Tier 0 hits Host's per-track alignment, returns `10.0 – 12.0`.
 - Guest's quote → Tier 0 hits Guest's per-track alignment, returns `11.0 – 11.3`.
 
-`segmentMatches` has both. They overlap.
+The lines' outcomes have both placed. They overlap.
 
 Step B reconcile:
 - Host (10.0–12.0) contains Guest (11.0–11.3); different speakers → **drop Guest's match**.
-- `segmentMatches` now has only Host's tau.
+- Only Host's line is `placed`; Guest's is `dropped-nested`.
 
 Composition assembly:
 - One tau referencing combined audio `10.0 – 12.0`.
@@ -279,6 +279,7 @@ LLM cache: 253/253 hits          (--llm-match only)
 | The LLM tier (`findPassagesByLlm`), its cache + `flushLLMCacheStats` | `lib/build/llm-match.ts` |
 | `MatchPath` enum + `MATCH_PATHS` table | `lib/build/match-quote.ts` |
 | Step B reconcile | `lib/build/build-composition.ts` (`reconcileOverlaps`) |
+| What became of each line (`LineOutcome`: placed, script, unplaced, dropped-nested), and the report and counts read off it | `lib/build/line-outcome.ts` |
 | Orchestrator (`locateSegments`) | `lib/build/build-composition.ts` |
 | Ellipsis short-piece warn | `lib/build/build-composition.ts` (`findShortEllipsisPieces`) |
 | Line that joins separate stretches | `lib/build/joined-line.ts` |

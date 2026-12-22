@@ -23,6 +23,7 @@ vi.mock("../../lib/embed-utils.js", async (importActual) => ({
 import { buildSegments, locateSegments, routeAlignment, type BuildReportEntry } from "../../lib/build/build-composition.js";
 import type { FindPassages } from "../../lib/build/match-cascade.js";
 import { computeBuildCompositionEdits } from "../../lib/build/build-composition-edits.js";
+import { matchOf, routeOf } from "../../lib/build/line-outcome.js";
 import { unplacedLines, whyUnplaced } from "../../lib/build/unplaced.js";
 import { findTakes } from "../../lib/build/draft-lines.js";
 import { passagesOf, type AlignmentWord, type ResolvedProject, type ResolvedSequence, type ResolvedTrack, type ResolvedVoiceMap } from "../../lib/types.js";
@@ -61,7 +62,7 @@ async function locate(
   const lines = segments
     .filter((s) => s.type === "speech")
     .map((s) => {
-      const match = located.segmentMatches.get(s)?.match;
+      const match = matchOf(located.outcomes.get(s));
       return match ? passagesOf(match).map((p) => [round(p.startTime), round(p.endTime)]) : null;
     });
   // the clips the build would write, in order: a text-only one is its text, an audio one its start
@@ -412,8 +413,8 @@ describe("locateSegments: two draft speakers on one voice, in two recordings", (
     expect([located.speakerMapping.get("sam")!.mediaRefId, route.mediaRefId]).toEqual(["seq-1", "seq-2"]);
     expect(route.speakerId).toBe(located.speakerMapping.get("sam")!.speakerId);
 
-    const placed = located.segmentMatches.get(segments[2])!;
-    expect([placed.mediaRefId, placed.match?.startTime]).toEqual(["seq-2", 50]); // was seq-1's time, 20, on seq-2
+    const placed = located.outcomes.get(segments[2]);
+    expect([routeOf(placed)?.mediaRefId, matchOf(placed)?.startTime]).toEqual(["seq-2", 50]); // was seq-1's time, 20, on seq-2
     expect(findTakes(LINE, routeAlignment(route)).map((t) => t.start)).toEqual([50]);
   });
 });
@@ -422,13 +423,13 @@ describe("locateSegments: two speakers, each in his own recording", () => {
   // both recordings start at 0, so the same time in the two is two different moments
   const locateApart = async (draft: string, sam: AlignmentWord[], pat: AlignmentWord[]) => {
     const segments = buildSegments(draft);
-    const { segmentMatches, stats } = await locateSegments(
+    const { outcomes, stats } = await locateSegments(
       segments, [sequence(sam, "seq-1"), sequence(pat, "seq-2")], [], [], VOICES, new Map([["sam", "sam"], ["pat", "pat"]]),
     );
     const lines = segments
       .filter((s) => s.type === "speech")
-      .map((s) => segmentMatches.get(s)!)
-      .map(({ match, mediaRefId }) => match && [mediaRefId, round(match.startTime), round(match.endTime)]);
+      .map((s) => outcomes.get(s))
+      .map((o) => o?.kind === "placed" ? [o.route.mediaRefId, round(o.match.startTime), round(o.match.endTime)] : null);
     return { lines, stats };
   };
   const SAM = "we started with one small server";

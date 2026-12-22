@@ -1,0 +1,108 @@
+/**
+ * line-outcome.ts — what became of each draft line: one value per line, and everything read off it.
+ *
+ * `locateSegments` gives every speech segment exactly one `LineOutcome`; each pass replaces it. The
+ * build report, the counts and what the emitters write are all derived from it, so they can't
+ * disagree about a line.
+ */
+
+import type { ScriptSegment } from "../script.js";
+import { isNarration, isQuote } from "../script.js";
+import type { BuildCompositionStats, MatchResult, SpeakerRoute } from "../types.js";
+import type { BuildReportEntry } from "./build-composition.js";
+import { newMatchPathCounters, type MatchPath } from "./match-quote.js";
+import type { Unplaced } from "./unplaced.js";
+
+/** The line has audio. */
+export interface Placed {
+  kind: "placed";
+  /** Where the match was found, by which step. */
+  found: MatchResult;
+  path: MatchPath;
+  /** What plays: `found`, or a later start where the overlap reconcile trimmed it. */
+  match: MatchResult;
+  /** Its words also play in another of the same speaker's lines (reconcile: for a person to see). */
+  nested?: true;
+  route: SpeakerRoute;
+}
+
+export type LineOutcome =
+  | Placed
+  /** `--skip-narration`: text on purpose, never looked for. */
+  | { kind: "script"; route: SpeakerRoute }
+  /** No audio found: text, in the list at the end of the build. No route: no recording. */
+  | { kind: "unplaced"; why: Unplaced; route?: SpeakerRoute }
+  /** Placed inside another speaker's turn, which already plays it. */
+  | { kind: "dropped-nested"; was: Placed };
+
+export const placedAt = (match: MatchResult, path: MatchPath, route: SpeakerRoute): Placed => ({ kind: "placed", found: match, path, match, route });
+
+/** What plays for the line, or null when nothing of its own does. */
+export function matchOf(o: LineOutcome | undefined): MatchResult | null {
+  return o?.kind === "placed" ? o.match : null;
+}
+
+/** The recording the line's speaker is routed to. */
+export function routeOf(o: LineOutcome | undefined): SpeakerRoute | undefined {
+  return o?.kind === "dropped-nested" ? o.was.route : o?.route;
+}
+
+/** Whether a line with nothing to play goes into the composition as text. */
+export function isTextClip(seg: ScriptSegment, o: LineOutcome | undefined): boolean {
+  switch (o?.kind) {
+    case "placed":
+      return false;
+    case "script":
+    case "unplaced":
+      return true;
+    case "dropped-nested": // its audio plays; a narration line's text is kept all the same
+    case undefined:
+      return isNarration(seg);
+  }
+}
+
+/** The LLM tier judged the line never said, as against not found: `[SCRIPT]`, not `[MISS]`. */
+export const judgedUnsaid = (why: Unplaced): boolean => why.kind === "embedding-none" || why.kind === "llm-none";
+
+/** The line's row in the build report; none for a line left as text on purpose. */
+export function reportEntry(seg: ScriptSegment, o: LineOutcome): BuildReportEntry | null {
+  const line = { speaker: seg.speaker || "narrator", text: seg.text };
+  if (o.kind === "script") return null;
+  if (o.kind === "unplaced") return { ...line, disposition: judgedUnsaid(o.why) ? "script" : "miss", unplaced: o.why };
+  const { found, path, match, nested } = o.kind === "placed" ? o : o.was;
+  const trimmed = match.startTime !== found.startTime;
+  return {
+    ...line,
+    path,
+    confidence: found.confidence,
+    startTime: found.startTime,
+    endTime: found.endTime,
+    ...(found.llmSegments && { llmSegments: found.llmSegments.map((s) => ({ startTime: s.startTime, endTime: s.endTime })) }),
+    disposition: o.kind === "dropped-nested" ? "dropped-nested" : trimmed ? "trimmed" : nested ? "flagged-nested" : "kept",
+    ...(trimmed && { trimmedTo: match.startTime }),
+  };
+}
+
+type Tally = Pick<BuildCompositionStats, "matched" | "lowConfidence" | "missed" | "narrationMatched" | "narrationMissed" | "matchPaths">;
+
+/** The build's counts. A dropped line counts as matched: it was, and its audio plays. */
+export function tally(outcomes: ReadonlyMap<ScriptSegment, LineOutcome>, highConfidence: number): Tally {
+  const n: Tally = { matched: 0, lowConfidence: 0, missed: 0, narrationMatched: 0, narrationMissed: 0, matchPaths: newMatchPathCounters() };
+  for (const [seg, o] of outcomes) {
+    if (o.kind === "script") {
+      n.matchPaths["skip-narration"]++;
+    } else if (o.kind === "unplaced") {
+      if (o.why.kind === "no-mapping") n.matchPaths["no-mapping"]++;
+      if (judgedUnsaid(o.why)) continue;
+      if (isQuote(seg)) n.missed++;
+      else n.narrationMissed++;
+    } else {
+      const { path, found } = o.kind === "placed" ? o : o.was;
+      n.matchPaths[path]++;
+      if (found.confidence < highConfidence) n.lowConfidence++;
+      if (isQuote(seg)) n.matched++;
+      else n.narrationMatched++;
+    }
+  }
+  return n;
+}

@@ -35,6 +35,7 @@ import { buildSegments, routeAlignment } from "../lib/build/build-composition.js
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
 import { draftLines, findDraftLine, lineSegments, findTakes, formatAnchor } from "../lib/build/draft-lines.js";
 import { matchText } from "../lib/build/draft-model.js";
+import { matchOf } from "../lib/build/line-outcome.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
 import { planBuild, parseSpeakersOpt, resolveRefineOpts } from "./build-project.js";
 import { speakerKey } from "../lib/script.js";
@@ -111,14 +112,14 @@ async function main(): Promise<void> {
 
   console.log(`\n3. The line in the build plan`);
   for (const seg of lineSegs) {
-    const r = located.stats.report?.find((x) => x.text === seg.text && x.startTime !== undefined && located.segmentMatches.get(seg)?.match?.startTime === x.startTime);
-    const m = located.segmentMatches.get(seg)?.match;
+    const r = located.stats.report?.find((x) => x.text === seg.text && x.startTime !== undefined && matchOf(located.outcomes.get(seg))?.startTime === x.startTime);
+    const m = matchOf(located.outcomes.get(seg));
     console.log(
       `   piece "${seg.text.slice(0, 50)}${seg.text.length > 50 ? "…" : ""}": ${m ? `${formatTime(m.startTime)}–${formatTime(m.endTime)} (${m.confidence.toFixed(3)}${r?.path ? ` · ${r.path}` : ""})` : "no match"}`,
     );
   }
   const route = located.speakerMapping.get(speakerKey(lineSegs[0]));
-  const chosen = located.segmentMatches.get(lineSegs[0])?.match;
+  const chosen = matchOf(located.outcomes.get(lineSegs[0]));
   if (route) {
     const takes = findTakes(matchText(lineSegs[0]), routeAlignment(route, oneSpeaker));
     console.log(`   takes of the first piece (pin one with \`descript pin <draft> ${line.first} take<N>\`):`);

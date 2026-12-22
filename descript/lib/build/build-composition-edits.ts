@@ -7,8 +7,9 @@
  */
 
 import { passagesOf, type ResolvedProject, type LocateResult } from "../types.js";
+import { isTextClip } from "./line-outcome.js";
 import { pickVideoScene } from "../script-convert.js";
-import { isNarration, isQuote, type ScriptSegment } from "../script.js";
+import { isQuote, type ScriptSegment } from "../script.js";
 import { CONTINUATION } from "./draft-model.js";
 import type { Edit, TauSpec, MarkerSpec, CardBoundarySpec } from "../store/types.js";
 import { snapStartPost, snapEndPost } from "../snap-boundaries.js";
@@ -1031,7 +1032,7 @@ export function computeBuildCompositionEdits(
   /** The labeling's noise tiles per speaker (stage F reads them as sound). */
   labelNoise?: LabelNoise,
 ): Edit[] {
-  const { segmentMatches } = located;
+  const { outcomes } = located;
 
   // Boundaries are energy-snapped: each edge moves to the nearest sustained
   // silence trough (bounded by neighbouring words), then a post-pass bridges
@@ -1063,7 +1064,7 @@ export function computeBuildCompositionEdits(
   };
 
   for (const seg of segments) {
-    const matchInfo = segmentMatches.get(seg);
+    const outcome = outcomes.get(seg);
 
     if (seg.type === "heading") {
       const markerText = seg.text;
@@ -1073,8 +1074,8 @@ export function computeBuildCompositionEdits(
       continue;
     }
 
-    if (!matchInfo?.match) {
-      if (isNarration(seg) || matchInfo?.scriptClip) {
+    if (outcome?.kind !== "placed") {
+      if (isTextClip(seg, outcome)) {
         // Text-only tau — no audioSegment
         const label = isQuote(seg) && seg.speaker ? `[${seg.speaker}] ` : "";
         specs.push({
@@ -1090,15 +1091,16 @@ export function computeBuildCompositionEdits(
     // Matched quote or narration → audio tau.
     // Text is omitted — applyEdits derives it from formatted words so it
     // matches the underlying alignment exactly (no draft/alignment drift).
-    const alignWords = matchInfo.alignment || [];
-    const mediaRefId = matchInfo.mediaRefId;
-    const startTime = matchInfo.match.startTime;
-    const endTime = matchInfo.match.endTime;
+    const { match, route } = outcome;
+    const alignWords = route.alignment;
+    const mediaRefId = route.mediaRefId;
+    const startTime = match.startTime;
+    const endTime = match.endTime;
 
     // A match can place one draft segment across disjoint source spans —
     // match.startTime/endTime only covers the first passage, so filtering by
     // that range silently dropped the rest.
-    const passages = passagesOf(matchInfo.match);
+    const passages = passagesOf(match);
 
     // Words inside any passage of this match
     const wordsInRange = alignWords.filter((w) =>

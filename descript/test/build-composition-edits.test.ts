@@ -3,6 +3,7 @@ import { computeBuildCompositionEdits } from "../lib/build/build-composition-edi
 import { newMatchPathCounters } from "../lib/build/match-quote.js";
 import { asAudioTime, asConfidence } from "../lib/types.js";
 import type { MatchResult } from "../lib/types.js";
+import { placedAt, type LineOutcome } from "../lib/build/line-outcome.js";
 
 const mkMatch = (startTime: number, endTime: number, confidence: number): MatchResult => ({
   startTime: asAudioTime(startTime),
@@ -18,7 +19,7 @@ import type {
   MediaRef,
   ResolvedProject,
   LocateResult,
-  SegmentMatch,
+  SpeakerRoute,
   BuildCompositionStats,
 } from "../lib/types.js";
 import type { ScriptSegment } from "../lib/script.js";
@@ -147,9 +148,17 @@ function emptyStats(): BuildCompositionStats {
   };
 }
 
-function makeLocateResult(matches: [ScriptSegment, SegmentMatch][]): LocateResult {
+/** A line's match and recording; no match is a line left unplaced. */
+type LineFate = { match: MatchResult | null; mediaRefId: string; alignment: AlignmentWord[] };
+
+function outcomeOf({ match, mediaRefId, alignment }: LineFate): LineOutcome {
+  const route: SpeakerRoute = { sequenceName: "test", mediaRefId, alignment, chunks: [], confidence: 1 };
+  return match ? placedAt(match, "next-line", route) : { kind: "unplaced", why: { kind: "not-found" }, route };
+}
+
+function makeLocateResult(lines: [ScriptSegment, LineFate][]): LocateResult {
   return {
-    segmentMatches: new Map(matches),
+    outcomes: new Map(lines.map(([seg, fate]) => [seg, outcomeOf(fate)])),
     speakerMapping: new Map(),
     stats: emptyStats(),
   };
@@ -260,7 +269,7 @@ describe("computeBuildCompositionEdits", () => {
 
     const seg: ScriptSegment = { type: "speech", text: "narrator voice over" };
 
-    // No match, but has scriptClip flag → text-only tau
+    // Not placed → text-only tau
     const located = makeLocateResult([
       [
         seg,
@@ -268,7 +277,6 @@ describe("computeBuildCompositionEdits", () => {
           match: null,
           mediaRefId,
           alignment,
-          scriptClip: true,
         },
       ],
     ]);
@@ -356,7 +364,7 @@ describe("computeBuildCompositionEdits", () => {
 
     // heading → marker + card at index 0
     // quote1 → spec[0] (audio)
-    // narration → no match, no scriptClip, isNarration → text-only spec[1]
+    // narration → no outcome, isNarration → text-only spec[1]
     // quote2 → spec[2] (audio)
     expect(edit.specs).toHaveLength(3);
     expect(edit.specs[0].mediaRefId).toBe(mediaRefId); // quote1

@@ -373,7 +373,7 @@ just typecheck                                     # tsc --noEmit, both projects
 
 **Done** — the driver, the gates, and a live acceptance all landed:
 
-- ✅ **High-level CLI** `replace-sequence-transcript <project> <combined-clean.md> [--seq] [--dry-run]
+- ✅ **High-level CLI** `replace-sequence-transcript <project> <combined-clean.md> [--sequence <name>] [--dry-run]
   [--allow-discourse] [--max-deletions N]` (`cli/replace-sequence-transcript.ts`, wired into `just
   descript`). Loads live → **rolls the combined up first** (so the "before" it diffs matches
   `dump --sequence`'s output; skipping this mis-reads the ~1.4% native-vs-rollup gap as edits) → T2 lift →

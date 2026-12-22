@@ -92,3 +92,10 @@ it.each(COMMANDS.filter(([name]) => name !== "set-video"))("%s --dry-run --force
   expect(out()).toContain("--force saves past them");
   expect(exits).toEqual([]);
 }, 90_000);
+
+it.each(["--sequence", "--seq"])("replace-sequence-transcript writes to the sequence %s names, not to the first", async (flag) => {
+  await run("replace-sequence-transcript.ts", ["p", fileURLToPath(new URL("./fixtures/one-heading.md", import.meta.url)), flag, "no such sequence"]);
+  expect(out()).toContain('no sequence named "no such sequence"');
+  expect(exits[0]).toBe(1);
+  expect(store.save).not.toHaveBeenCalled();
+}, 90_000);

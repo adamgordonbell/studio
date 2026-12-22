@@ -90,6 +90,10 @@ describe("parseFlags", () => {
     expect(parse("--to", "-0.3").options).toEqual({ to: "-0.3" }); // a negative number is a value
     expect(parse("p", "-", "-0.3").positional).toEqual(["p", "-", "-0.3"]);
   });
+  it.each([["seq", "sequence"]])("--%s and --%s are one flag, whichever a command declares", (a, b) => {
+    for (const [declared, typed] of [[a, b], [b, a], [a, a], [b, b]]) expect(parseFlags([`--${typed}`, "x"], { values: [declared] }).options).toEqual({ [declared]: "x" });
+    expect(() => parseFlags([`--${b}`, "x"], { values: ["out"] })).toThrow(/unknown flag/); // a command that takes neither
+  });
   it("an optional value may be left out", () => {
     expect(parse("--replay", "--apply").options).toEqual({ replay: "", apply: "true" });
     expect(parse("--replay", "5").options).toEqual({ replay: "5" });

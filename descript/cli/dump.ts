@@ -199,7 +199,6 @@ async function main(): Promise<void> {
     values: ["comp", "track", "output", "alignment", "speakers"],
     optional: ["sequence"], // its name may be left out
     booleans: ["force", "no-coalesce", "publish", "strikes", "highlights"],
-    aliases: { seq: "sequence" },
   });
   const seqMode = "sequence" in options;
   const seqName = options.sequence || null;

@@ -7,7 +7,7 @@
  * (`pod cast → Podcast`), splits (`alot → a lot`) — goes back in.
  *
  *   replace-sequence-transcript <project|uuid> <cleaned-combined.md>
- *       [--seq <name>] [--dry-run] [--allow-discourse] [--max-deletions N]
+ *       [--sequence <name>] [--dry-run] [--allow-discourse] [--max-deletions N]
  *
  * Flow (all built primitives): load live → pick sequence → lift the clean onto the current
  * combined (T2) → PRE-FLIGHT GATE (refuse on inserts / deletion flood) → distribute to origin
@@ -28,8 +28,9 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
+import { pickSequence } from "../lib/episode/sequence-markdown.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
-import type { ResolvedProject, ResolvedSequence, FormattedWord } from "../lib/types.js";
+import type { FormattedWord } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { rebuildsForTracks, sequencesWithTrack } from "../lib/track-sequences.js";
@@ -48,24 +49,13 @@ function driftKey(d: string): string {
   return m ? `${m[1]}::${m[2]}` : d;
 }
 
-/** Pick the combined sequence: by --seq name, else the multi-track one, else the first. */
-function pickSequence(project: ResolvedProject, name?: string): ResolvedSequence {
-  const seqs = project.sequences;
-  if (name) {
-    const byName = seqs.find((s) => sequenceLabel(s).toLowerCase() === name.toLowerCase());
-    if (!byName) throw new Error(`no sequence named "${name}" (have: ${seqs.map(sequenceLabel).join(", ")})`);
-    return byName;
-  }
-  return seqs.find((s) => s.tracks.length >= 2) ?? seqs[0];
-}
-
 async function main() {
-  const { positional, options } = commandFlags({ values: ["seq", "max-deletions", "min-anchor", "report"], booleans: ["dry-run", "allow-discourse"] });
+  const { positional, options } = commandFlags({ values: ["sequence", "max-deletions", "min-anchor", "report"], booleans: ["dry-run", "allow-discourse"] });
   const [input, cleanedPath] = positional;
   if (!input || !cleanedPath) {
     console.error(
       "usage: replace-sequence-transcript <project|uuid> <cleaned-combined.md>\n" +
-        "         [--seq <name>] [--dry-run] [--allow-discourse] [--max-deletions N]\n" +
+        "         [--sequence <name>] [--dry-run] [--allow-discourse] [--max-deletions N]\n" +
         "         [--report <path.md>]\n\n" +
         "Live edit — run `descript clone <project>` first if you need safety. --dry-run previews.\n" +
         "--report writes EVERY unanchorable spot (not the console's first-N sample) with timestamps,\n" +
@@ -87,10 +77,10 @@ async function main() {
   // against is byte-identical to what `dump --sequence` produced (and that you cleaned).
   // Descript's stored combined alignment differs from our rollup by ~1.4% (native-vs-rollup
   // divergence) — diffing against the stored one would mis-read every one of those as an edit.
-  const seq0 = pickSequence(project, options.seq);
+  const seq0 = pickSequence(project, options.sequence);
   rebuildSequenceFromTracks(project, seq0);
   const rolled = resolveProject(project.doc);
-  const seq = pickSequence(rolled, options.seq);
+  const seq = pickSequence(rolled, options.sequence);
   const combined = seq.formattedWords;
   const cleaned = fs.readFileSync(cleanedPath, "utf8");
 
@@ -240,7 +230,7 @@ async function main() {
   // labels + blockquote markers from the clean first, so a speaker-format clean compares on WORDS
   // (the flat re-render carries no labels); otherwise the labels alone would read as a difference.
   const stripLabels = (s: string) => s.replace(/^>\s*[A-Za-z][\w'’ .-]*?:\s?/gm, "").replace(/^>\s?/gm, "");
-  const after = renderFormattedWords(pickSequence(result, options.seq).formattedWords);
+  const after = renderFormattedWords(pickSequence(result, options.sequence).formattedWords);
   const putGet = norm(after) === norm(stripLabels(cleaned));
   console.log(`Rollup: new-drift=0${preExisting > 0 ? ` (${preExisting} pre-existing)` : ""}.  PutGet (combined'' == clean): ${putGet ? "✅ exact" : "≈ differs (expected unless the clean is dump-aligned)"}`);
 

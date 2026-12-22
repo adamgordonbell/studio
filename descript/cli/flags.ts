@@ -24,6 +24,9 @@ export interface FlagSpec {
 type NamesIn<L> = L extends readonly (infer N extends string)[] ? N : never;
 export type Options<S extends FlagSpec> = { [K in NamesIn<S["values"]> | NamesIn<S["booleans"]> | NamesIn<S["optional"]>]?: string };
 
+/** Two spellings of one flag: a command that takes either takes both. */
+const SPELLINGS: readonly (readonly [string, string])[] = [["seq", "sequence"]];
+
 /** The return gate's own flags (`gateFlags`, cli/return-gate.ts): every command that runs the gate takes them. */
 export const GATE_FLAGS = ["no-return-gate", "full"] as const;
 
@@ -58,6 +61,11 @@ function nearest(typed: string, known: string[]): string | undefined {
 export function parseFlags<const S extends FlagSpec>(argv: readonly string[], spec: S): { positional: string[]; options: Options<S> } {
   const values = new Set(spec.values), optional = new Set(spec.optional), booleans = new Set(spec.booleans);
   const aliases = new Map(Object.entries(spec.aliases ?? {}));
+  const takes = (name: string) => values.has(name) || optional.has(name) || booleans.has(name);
+  for (const [a, b] of SPELLINGS) {
+    if (takes(a)) aliases.set(b, a);
+    else if (takes(b)) aliases.set(a, b);
+  }
   const known = [...values, ...optional, ...booleans, ...aliases.keys()];
   const unknown = (word: string, name: string): FlagError => {
     const meant = nearest(name, known);

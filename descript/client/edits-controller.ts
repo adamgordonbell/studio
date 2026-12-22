@@ -57,7 +57,7 @@ import { rearmSpan } from "./aud-rearm.js";
 import { seamCompForCut, fillerCutTarget } from "./seam.js";
 import { exec, type RevertArg, type TrimArg, type Widget } from "./registry.js";
 import type { ResolvedProject } from "../lib/types.js";
-import type { EditAvail, EditCommon, EditConfirmed, EditPath, EditQueued, EditReply, RouteBody, RouteResponse } from "../lib/fst/routes.js";
+import type { EditAvail, EditCommon, EditConfirmed, EditPath, EditQueued, EditReply, LastWrite, RouteBody, RouteResponse } from "../lib/fst/routes.js";
 import { A } from "./dom.js";
 import { changesAudio } from "./edit-effects.js";
 import { apiGet, apiPost, ApiError } from "./api.js";
@@ -299,36 +299,41 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // read it here, once, for every round-trip op rather than in each do-function. Matched on the
   // write's name (isWriteOf: a spread's label carries its speakers, a revert's the op it reversed)
   // because `last` is the last write GLOBALLY — another tab's or the CLI's failure is not ours.
-  // Resolves TRUE when the write refused, so a caller that reports success afterwards
-  // (doUndo/doRedo) can stay quiet instead of overwriting the reason with "undone".
-  function awaitAppliedRefresh(op: WriteName): Promise<boolean> {
+  // Resolves TRUE when the write refused, so a caller that reports success or moves the view
+  // afterwards can stay quiet instead of overwriting the reason. `said` words the outcome.
+  function awaitAppliedRefresh(op: WriteName, said?: (last: LastWrite | null) => string): Promise<boolean> {
     let refused = false;
     return apiGet("/edit-state").catch(function(){ return null; })
       .then(function(d){ if(d) setEditDepths(d);
-        const last = d && d.last;
-        if(last && last.ok===false && isWriteOf(last.op,op) && last.error){ refused = true; editMsg(op+" refused: "+String(last.error),true); }
+        const last = d&&d.last&&isWriteOf(d.last.op,op) ? d.last : null;
+        if(last && last.ok===false && last.error){ refused = true; editMsg(op+" refused: "+String(last.error),true); }
+        else if(said) editMsg(said(last));
         if(changesAudio(op)) SY.pendingPeakInvalidate=true;
         // Drop a span this op didn't record, so loadSegs can't narrow on someone else's numbers.
         if(SY.pendingPeakSpan&&SY.pendingPeakSpan.op!==op) SY.pendingPeakSpan=null;
         return autoRefresh(); })
       .then(function(){ return refused; }); }
   function writeFailed(op: WriteName){ return function(err: unknown){ editMsg(WRITES[op].fail+": "+errText(err),true); }; }
-  // Post a write and wait for it to be applied: `okMsg` shows once it is accepted, and a refusal
-  // replaces it. Resolves TRUE when it was refused; rejects when the POST itself failed.
-  function roundTrip<O extends WriteName>(op: O, body: WriteBody<O>, okMsg?: string): Promise<boolean> {
+  // Post a write and wait for it to be applied: `okMsg` shows once it is accepted, or, as a function
+  // of the outcome, once it is applied; a refusal replaces it. Resolves TRUE when it was refused;
+  // rejects when the POST itself failed.
+  function roundTrip<O extends WriteName>(op: O, body: WriteBody<O>, okMsg?: string | ((last: LastWrite | null) => string)): Promise<boolean> {
     return postJSON(WRITES[op].path as (typeof WRITES)[O]["path"],body)
-      .then(function(rs){ if(okMsg) editMsg(okMsg); setEditDepths(rs); return awaitAppliedRefresh(op); }); }
+      .then(function(rs){ if(typeof okMsg==="string") editMsg(okMsg); setEditDepths(rs);
+        return awaitAppliedRefresh(op,typeof okMsg==="function"?okMsg:undefined); }); }
+  /** A round trip that ends in `after`, on the edited timeline. Not when it was refused: nothing changed. */
+  function roundTripThen<O extends WriteName>(op: O, body: WriteBody<O>, okMsg: string, after?: () => void): void {
+    roundTrip(op,body,okMsg).then(function(refused){ if(!refused) after?.(); }).catch(writeFailed(op)); }
   // Make an edit this client can build itself: applied here at 0 ms and confirmed by hash, or by
   // round trip when it can't be (frozen, switched off, another in flight). `after` runs on the
   // edited timeline either way — optimistic: after loadSegs(true)'s microtask re-derive.
   function commitEdit<E extends LocalEdit>(edit: E, body: WriteBody<E["op"]>, okMsg: string, after?: () => void){
     const op: E["op"]=edit.op;
     if(!SY.frozen && canApplyOptimistically(op)){
-      optimisticEdit(op,function(w){ return buildLocal(w,edit); },edit,body,okMsg);
-      if(after) setTimeout(after,0);
+      optimisticEdit(op,function(w){ return buildLocal(w,edit); },edit,body,okMsg,after);
       return; }
     logSkip(op);
-    roundTrip(op,body,okMsg).then(after).catch(writeFailed(op)); }
+    roundTripThen(op,body,okMsg,after); }
   // The trim COMMIT (the edits-resident half of the old winDragUp): fold's winDragUp does the gesture
   // cleanup + the negligible-move no-op, then dispatches exec("edit.trim", {tauId,edge,toSrcTime,orig}).
   // This runs the optimistic/round-trip write (unchanged) — orig rides in for the message + direction.
@@ -438,9 +443,8 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // byte-identical playback, so we park the head on the seam rather than arming a band.
   function doMerge(i: LintRowLike){ if(!i.headTauId){ editMsg("no run head on this row",true); return; }
     editMsg("merging run…");
-    roundTrip("merge",{headTauId:i.headTauId},"merged into 1 clip")   // the POST is stamped with the working comp
-      .then(function(){ if(i.compTime!=null){ ensureVisible(i.compTime); draw(); drawSrc(); } })
-      .catch(writeFailed("merge")); }
+    roundTripThen("merge",{headTauId:i.headTauId},"merged into 1 clip",   // the POST is stamped with the working comp
+      function(){ if(i.compTime!=null){ ensureVisible(i.compTime); draw(); drawSrc(); } }); }
   // Post-resolve confirmation listen for a crosstalk resolve (the widened band the Silence /
   // Redact row actions arm, produced here for the ops whose window has to be recomputed).
   // widen:true routes through aud-policy.widenSpan — edges ± AUD_ROLL, the exact span kept as
@@ -525,13 +529,13 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // {baseSeq}, confirm the server's post-apply hash. Only reached when the caller has already
   // checked canApplyOptimistically(opType) && !SY.frozen. opType keys sync.optimistic + the
   // peak-invalidation decision; editRecord is logged on divergence; okMsg is the success status.
-  function optimisticEdit<O extends WriteName>(opType: O, buildEdits: EditBuilder, editRecord: unknown, params: WriteBody<O>, okMsg: string){
+  function optimisticEdit<O extends WriteName>(opType: O, buildEdits: EditBuilder, editRecord: unknown, params: WriteBody<O>, okMsg: string, after?: () => void){
     let edited: ResolvedProject, id: number;
     try{ ({edited,id}=applyLocalEdit(opType,buildEdits,editRecord)); }
     catch(err){ // the client builder rejected it — fall back to the round-trip (the server may differ)
       __optimisticStats.fallback=(__optimisticStats.fallback||0)+1;
       console.log("[optimistic] "+opType+" builder-fallback: "+((err as Error)?.message||String(err)));
-      roundTrip(opType,params,okMsg).catch(writeFailed(opType)); return; }
+      roundTripThen(opType,params,okMsg,after); return; }
     __optimisticStats.applied++;
     // `id` guards every deferred step below: each asks isPending(id) before acting
     const baseSeq=store.state.sync.pending!.baseSeq;
@@ -540,6 +544,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
     // ops (redact/restore/silence-range) refresh the waveform on the confirm, once the server has
     // applied — invalidating now would only refetch the pre-apply peaks (A5/R5).
     void loadSegs(true);
+    if(after) setTimeout(after,0);   // after that microtask re-derive
     // Watchdog: a hung write POST (half-dead connection — fetch neither resolves nor rejects)
     // used to leave sync.pending set FOREVER: the FIFO stayed occupied (every later op silently
     // round-tripped) and the applied-poke swallow ate refreshes. Bound it: after 12s with no
@@ -670,16 +675,14 @@ export function createEditsController(deps: EditsDeps): EditsController {
     const plan=dir==="undo"?SY.undoPlan:SY.redoPlan;
     const fresh=!!plan&&SY.planSeq===store.state.doc.seq;
     if(!SY.frozen && fresh && canApplyOptimistically(dir)){
-      optimisticEdit(dir,function(){ return plan; },{op:dir},{},okMsg);
-      // after loadSegs(true)'s microtask re-derive, same as the cut path's reseat
-      setTimeout(function(){ rearmChanged(before,beforeClips); },0);
+      optimisticEdit(dir,function(){ return plan; },{op:dir},{},okMsg,function(){ rearmChanged(before,beforeClips); });
       return; }
     logSkip(dir,plan?(SY.planSeq===store.state.doc.seq?undefined:"plan is for an older head"):"no plan advertised (refused, too big, or older server)");
     postJSON(WRITES[dir].path,{}).then(function(d){ setEditDepths(d);
         if(!("queued" in d)){ editMsg("nothing to "+dir,false); return; }
         // awaitAppliedRefresh's promise settles only after the refresh chain (incl. any
         // coalesced trailing rerun) — so the diff below reads post-refresh truth.
-        return awaitAppliedRefresh(dir).then(function(refused){ if(!refused) editMsg(okMsg); rearmChanged(before,beforeClips); }); })
+        return awaitAppliedRefresh(dir).then(function(refused){ if(refused) return; editMsg(okMsg); rearmChanged(before,beforeClips); }); })
       .catch(writeFailed(dir)); }
   function doUndo(){ doUndoRedo("undo"); }
   // Stays a cheap silent no-op when there is nothing to redo — ⌘⇧Z is a keystroke, not a request.
@@ -793,34 +796,22 @@ export function createEditsController(deps: EditsDeps): EditsController {
       // labeling, which lives server-side.
       { id:"edit.resolveSlivers", run(){
           editMsg("resolving slivers…");
-          postJSON("/edit/resolve-slivers",{})   // postJSON stamps the working comp
-            .then(function(rs){ setEditDepths(rs); return apiGet("/edit-state").catch(function(){ return null; }); })
-            .then(function(d){ const sv=d&&d.last&&isWriteOf(d.last.op,"resolve-slivers")&&d.last.slivers;
-              if(d&&d.last&&isWriteOf(d.last.op,"resolve-slivers")&&d.last.ok===false){ editMsg("resolve slivers failed: "+d.last.error,true); return; }
-              editMsg(sv?("slivers: "+sv.absorbed+" absorbed · "+sv.deleted+" deleted · "+sv.kept+" kept"+(sv.listen?" · "+sv.listen+" left to listen":"")+" — one undo"):"slivers resolved");
-              return awaitAppliedRefresh("resolve-slivers"); })
+          roundTrip("resolve-slivers",{},function(last){ const sv=last?.slivers;   // postJSON stamps the working comp
+              return sv?("slivers: "+sv.absorbed+" absorbed · "+sv.deleted+" deleted · "+sv.kept+" kept"+(sv.listen?" · "+sv.listen+" left to listen":"")+" — one undo"):"slivers resolved"; })
             .catch(writeFailed("resolve-slivers")); } },
       // Trim silences — the batch of every un-dismissed tau-silence row in the comp, one commit.
       { id:"edit.trimSilence", run(){
           editMsg("trimming silences…");
-          postJSON("/edit/trim-silence",{})   // postJSON stamps the working comp
-            .then(function(rs){ setEditDepths(rs); return apiGet("/edit-state").catch(function(){ return null; }); })
-            .then(function(d){ const sv=d&&d.last&&isWriteOf(d.last.op,"trim-silence")&&d.last.silence;
-              if(d&&d.last&&isWriteOf(d.last.op,"trim-silence")&&d.last.ok===false){ editMsg("trim silences failed: "+d.last.error,true); return; }
-              editMsg(sv?("silences: "+sv.applied+" cut · "+sv.saved.toFixed(1)+"s removed — one undo"):"silences trimmed");
-              return awaitAppliedRefresh("trim-silence"); })
-            .catch(function(err){ editMsg("trim silences failed: "+err.message,true); }); } },
+          roundTrip("trim-silence",{},function(last){ const sv=last?.silence;   // postJSON stamps the working comp
+              return sv?("silences: "+sv.applied+" cut · "+sv.saved.toFixed(1)+"s removed — one undo"):"silences trimmed"; })
+            .catch(writeFailed("trim-silence")); } },
       // One planned silence: the row's identity rides the request; the server re-plans and
       // applies that gap's own edits.
       { id:"edit.trimSilenceOne", run(arg){
           const i=arg.i;
           if(i.srcStart==null||i.srcEnd==null){ editMsg("this row has no span — reload to pick up a fresh lint",true); return; }
           editMsg("trimming silence…");
-          postJSON("/edit/trim-silence",{s0:i.srcStart,s1:i.srcEnd,run:runOf(i),raw:i.raw})
-            .then(function(rs){ setEditDepths(rs); return apiGet("/edit-state").catch(function(){ return null; }); })
-            .then(function(d){ if(d&&d.last&&isWriteOf(d.last.op,"trim-silence")&&d.last.ok===false){ editMsg("trim silence failed: "+d.last.error,true); return; }
-              editMsg("silence trimmed"+(i.savedS!=null?" (−"+i.savedS.toFixed(2)+"s)":""));
-              return awaitAppliedRefresh("trim-silence"); })
+          roundTrip("trim-silence",{s0:i.srcStart,s1:i.srcEnd,run:runOf(i),raw:i.raw},()=>"silence trimmed"+(i.savedS!=null?" (−"+i.savedS.toFixed(2)+"s)":""))
             .catch(writeFailed("trim-silence")); } },
       { id:"edit.fillerCut", run(arg){ doFillerCut(arg); } },
       { id:"edit.ignore", run(arg){ doIgnore(arg.i,arg.on); } },

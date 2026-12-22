@@ -21,8 +21,7 @@ const EDGE_SLACK = 0.001;
 
 export interface RawClip {
   spec: TauSpec;
-  /** None when the match holds no word of the recording: there is nothing to place an edge by. */
-  meta?: SnapMeta;
+  meta: SnapMeta;
 }
 
 /** Indices into the words of the match, both inclusive. */
@@ -38,12 +37,21 @@ export function rawClips(seg: ScriptSegment, { match, route }: Placed): { clips:
   const words = alignment.filter((w) => passageOf(w) >= 0);
 
   if (words.length === 0) {
-    // No alignment words inside the match (rare): the match's own span, and whatever it covers is
-    // what the line asked for.
+    // No word of the recording inside the match: the gap bridge's line, whose words the sequence
+    // dropped, or a match on nothing (rare). It plays the match's own span, whose ends stand in for
+    // the edges of its words: without them the merge would take the lines around it for a cut with
+    // unspoken sound between, and the edge placement would take this line back out.
     const offset = Math.max(0, match.startTime - PRE_ROLL);
     const spec: TauSpec = { mediaRefId, offset, duration: match.endTime - offset, suppressAutoMerge: true };
     if (seg.continuesAsParagraph) spec.continuesAsParagraph = true;
-    return { clips: [{ spec }], asked: alignment.filter((w) => w.startTime >= offset && w.startTime < match.endTime) };
+    const meta: SnapMeta = {
+      startWordOnset: match.startTime,
+      prevWordEnd: alignment.filter((w) => w.endTime <= match.startTime + EDGE_SLACK).at(-1)?.endTime ?? null,
+      endWordStart: match.startTime,
+      endWordOffset: match.endTime,
+      nextWordStart: alignment.find((w) => w.startTime >= match.endTime - EDGE_SLACK)?.startTime ?? null,
+    };
+    return { clips: [{ spec, meta }], asked: alignment.filter((w) => w.startTime >= offset && w.startTime < match.endTime) };
   }
 
   const runs = splitRuns(words, passageOf);

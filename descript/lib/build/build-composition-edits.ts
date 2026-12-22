@@ -106,7 +106,7 @@ export function computeBuildCompositionEdits(
     for (const { spec, meta } of clips) {
       specs.push(spec);
       provenance?.set(spec, [seg]);
-      if (meta) snapMeta.set(spec, meta);
+      snapMeta.set(spec, meta);
     }
   }
 

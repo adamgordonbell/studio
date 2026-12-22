@@ -23,11 +23,11 @@ const say = (speaker: string, start: number, text: string): AlignmentWord[] =>
 
 const VOICES = { voices: ["sam", "pat"].map((n) => ({ id: `id-${n}`, name: n })), byId: new Map() } as unknown as ResolvedVoiceMap;
 
-/** The whole build of `draft`. */
-async function build(draft: string, said: AlignmentWord[][]) {
+/** The whole build of `draft`. `dropped`: words on a speaker's own track that the sequence left out. */
+async function build(draft: string, said: AlignmentWord[][], dropped: AlignmentWord[] = []) {
   const words = said.flat().sort((a, b) => a.startTime - b.startTime);
   const tracks = ["id-sam", "id-pat"].map((id) => ({
-    alignment: words.filter((w) => w.speaker?.speakerId === id),
+    alignment: [...words, ...dropped].filter((w) => w.speaker?.speakerId === id).sort((a, b) => a.startTime - b.startTime),
     scene: { timeline: { superTau: { taus: [{ audioSegment: { mediaRefId: id, offset: 0, duration: 1000 } }] } } },
   })) as unknown as ResolvedTrack[];
   const sequence = { mediaRef: { id: "seq" }, transcript: { name: "seq" }, alignment: words, tracks, formattedWords: [] } as unknown as ResolvedSequence;
@@ -45,8 +45,9 @@ async function build(draft: string, said: AlignmentWord[][]) {
   if (edit.type !== "addComposition") throw new Error("expected addComposition");
   /** The words of either track with their middle in the clip. */
   const heard = (from: number, to: number) =>
-    words
+    [...words, ...dropped]
       .filter((w) => (w.startTime + w.endTime) / 2 > from && (w.startTime + w.endTime) / 2 < to)
+      .sort((a, b) => a.startTime - b.startTime)
       .map((w) => w.word)
       .join(" ");
   return {
@@ -129,5 +130,16 @@ describe("a draft through the matcher and the emitter", () => {
       "kept", "kept", "kept", "kept", "dropped-nested", "kept", "kept", "miss", "kept", "kept", "kept",
     ]);
     expect(assembly.findings.filter((f) => f.kind === "extra")).toEqual([]);
+  });
+
+  it("plays a line whose words the sequence dropped, in the gap it keeps for them", async () => {
+    // the gap bridge's line has no word in the sequence: 1.2 s between its neighbours, all of it sound
+    const { clips, report } = await build(
+      "> Sam: That is how the whole thing works\n\n> Pat: Exactly right\n\n> Pat: And then it was done\n",
+      [say("sam", 10, "that is how the whole thing works"), say("pat", 14, "and then it was done")],
+      say("pat", 13, "exactly right"),
+    );
+    expect(report[1].path).toBe("gap-bridge");
+    expect(clips.map((c) => c.plays).join(" / ")).toBe("that is how the whole thing works exactly right and then it was done");
   });
 });

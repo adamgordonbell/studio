@@ -18,7 +18,7 @@ vi.mock("../cli/shared.js", async (orig) => ({
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { COMP } from "./fst-commit-fuzz-util.js";
-import { tierEdit } from "./ui-edit-slice.js";
+import { tierDoc, tierEdit } from "./ui-edit-slice.js";
 
 const argv = process.argv;
 let printed: string[];
@@ -105,7 +105,7 @@ it.each(["--sequence", "--seq"])("replace-sequence-transcript writes to the sequ
 
 /** The fixture with a second composition, so an unnamed one is a guess. */
 async function twoCompositions() {
-  const { doc } = (await store.load()).project as ReturnType<typeof freshProject>;
+  const { doc } = (await store.load()).project as ReturnType<typeof tierEdit>;
   store.load.mockClear();
   const project = applyEdits(resolveProject({ ...doc, compositions: doc.compositions.filter((c) => c.name === COMP) }), [{ type: "copyComposition", sourceCompositionName: COMP, newName: "Other cut" }]);
   store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
@@ -133,7 +133,7 @@ it("markers lists the first of several, and says so", async () => {
 }, 90_000);
 
 it.each(["--comp", "--composition"])("lint %s X --fix leaves the other compositions alone", async (flag) => {
-  const doc = loadDoc();
+  const doc = tierDoc();
   doc.compositions.push({ ...structuredClone(doc.compositions.find((c) => c.name === COMP)!), id: "other", name: "Other cut" });
   fetched.mockResolvedValue({ doc, project: { name: "fixture" } });
   store.gate.mockReturnValue([]);

@@ -198,7 +198,7 @@ export function isStaleBaseError(e: unknown): e is StaleBaseError {
   return e instanceof StaleBaseError || (e instanceof Error && e.name === "StaleBaseError");
 }
 
-export async function editProjectInPlace(jwt: string, { projectId, originalDoc, editedDoc, headRef, serverIndex, note }: {
+export async function editProjectInPlace(initialJwt: string, { projectId, originalDoc, editedDoc, headRef, serverIndex, note }: {
   projectId: string;
   originalDoc: DescriptDocument;
   editedDoc: DescriptDocument;
@@ -220,6 +220,8 @@ export async function editProjectInPlace(jwt: string, { projectId, originalDoc, 
   // so the write lands on an orphaned fork that the document never sees. That is exactly how
   // One project lost 41 commits on 2026-07-29 (6:42–7:00am) with every POST reporting success.
   // Refuse instead, and make the caller reload.
+  // The caller's token may be as old as its load: an upload can come between the two.
+  const jwt = ensureFreshJwt(initialJwt);
   const live = await fetchLiveHead(jwt, projectId);
   if (live.headRef && live.headRef !== headRef) {
     throw new StaleBaseError(

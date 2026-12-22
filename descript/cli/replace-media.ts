@@ -19,7 +19,11 @@
  * mismatch aborts with both lengths printed and no changes made.
  *
  * Usage:
- *   descript replace-media <project> <track> <new-file.wav|.mp4> [--current <local copy>] [--dry-run] [--tolerance-ms N]
+ *   descript replace-media <project> <track> <new-file.wav|.mp4> [--current <local copy>] [--dry-run] [--tolerance-ms N] [--force]
+ *
+ * The save goes through the save gate, asked before the upload and again with the real asset, after
+ * a backup of the project as it was. `--force` loads a project with structural errors and saves past
+ * the gate's findings, listing them; it never gets past the length guard.
  *
  * `--current <file>`: probe the current media's length from a local copy instead
  * of downloading it (a 3 GB video source can't be downloaded into memory; without
@@ -39,10 +43,10 @@ import {
   ensureFreshJwt,
   downloadMediaArtifact,
   uploadAsset,
-  editProjectInPlace,
 } from "../lib/descript-api.js";
-import { fetchDocument } from "../lib/transport/fetch.js";
+import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { finishLiveEdit, gateLiveEdit, type LiveEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import {
@@ -51,9 +55,12 @@ import {
   DEFAULT_TOLERANCE_MS,
   type AudioLength,
 } from "../lib/audio/audio-length.js";
-import type { DescriptDocument, MediaRef, ResolvedTrack } from "../lib/types.js";
+import type { DescriptDocument, MediaRef, ResolvedProject, ResolvedTrack } from "../lib/types.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { minutesAndSeconds } from "../lib/utils.js";
+
+/** Stands in for the new asset until there is one, so the gate can be asked first. */
+const NOT_UPLOADED = "not-uploaded";
 
 function fmtDuration(seconds: number): string {
   const [m, s] = minutesAndSeconds(seconds, 3);
@@ -81,15 +88,46 @@ function printLength(label: string, a: AudioLength): void {
   );
 }
 
+/** `doc` with the media ref playing another asset, and nothing else changed. */
+export function repointMedia(doc: DescriptDocument, mediaRefId: string, assetGuid: string, filename: string): ResolvedProject {
+  const edited = structuredClone(doc);
+  const found = edited.mediaLibrary.mediaRefs.find((r) => r.id === mediaRefId);
+  if (!found) throw new Error(`mediaRef ${mediaRefId} not found`);
+  // `assetLocalId` is a real Descript field not in our MediaRef model; widen here.
+  const editRef = found as MediaRef & { assetLocalId?: string };
+  // Swap the asset pointer to the new upload. Everything that pins the timeline
+  // (audio.duration, voiceover.metadata.alignment) is left exactly as-is.
+  //
+  // CRITICAL: do NOT re-mint `assetJson` to a `new-asset:///alignment-*.json`
+  // placeholder. That string is Descript's "generate an alignment artifact here"
+  // signal (create-project.ts sets it precisely to trigger transcription); stamping
+  // it on a ref that already has good alignment makes Descript RE-TRANSCRIBE the new
+  // audio on open and clobber the preserved word alignment (observed: one track
+  // went 7968→3371 words). Native "Replace file" (REPLACE_MEDIA_IN_LAYER) builds a fully
+  // RESOLVED assetJson and never touches the transcript — the "needs transcription"
+  // gate reads only audio/voiceover/noTranscript, never assetJson/assetGuid. So we
+  // preserve `assetJson` verbatim (points at the old, same-length artifact — the
+  // length guard guarantees the word-times still fit) and preserve `assetKey` (the
+  // per-tau realign export reads it). Audio still resolves to the new upload because
+  // resolution keys off assetGuid first.
+  editRef.assetGuid = assetGuid;
+  editRef.assetLocalId = assetGuid;
+  if (editRef.guid !== undefined) editRef.guid = assetGuid;
+  if (editRef.asset) editRef.asset.guid = assetGuid;
+  editRef.displayName = filename;
+  return resolveProject(edited);
+}
+
 async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["current", "tolerance-ms"], booleans: ["dry-run", ...GATE_FLAGS] });
+  const { positional, options } = commandFlags({ values: ["current", "tolerance-ms"], booleans: ["dry-run", "force", ...GATE_FLAGS] });
   const dryRun = "dry-run" in options;
+  const force = "force" in options;
   const toleranceMs = options["tolerance-ms"] ? parseFloat(options["tolerance-ms"]) : DEFAULT_TOLERANCE_MS;
 
   const [projectSelector, trackSelector, newFileArg] = positional;
   if (!projectSelector || !trackSelector || !newFileArg) {
     console.error(
-      "Usage: descript replace-media <project> <track> <new-file.wav|.mp4> [--current <local copy of the current media>] [--dry-run] [--tolerance-ms N]",
+      "Usage: descript replace-media <project> <track> <new-file.wav|.mp4> [--current <local copy of the current media>] [--dry-run] [--tolerance-ms N] [--force]",
     );
     process.exit(1);
   }
@@ -110,17 +148,12 @@ async function main(): Promise<void> {
   const projectId = auth.projectId;
   let jwt = auth.jwt;
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
-  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force: false });
+  await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
 
   console.log("\n2. Fetching project...");
-  const fetched = await fetchDocument(jwt, projectId);
-  const doc = fetched.doc;
-  const { headRef, serverIndex } = fetched;
-  if (!headRef) {
-    throw new Error("No headRef — read-only access to this project; cannot edit.");
-  }
-
-  const resolved = resolveProject(doc);
+  const store = new ProjectStore(jwt);
+  const { project: resolved } = await store.load(projectId, { force });
+  const { doc } = resolved;
   const track = findTrack(resolved.tracks, trackSelector);
   if (!track) {
     const available = resolved.tracks
@@ -195,19 +228,26 @@ async function main(): Promise<void> {
   const newFilename = path.basename(newFile);
 
   if (dryRun) {
-    console.log("\n4. Dry run — would:");
+    console.log("\nDry run, would:");
     console.log(`   - upload ${newFilename} (${(newStat.size / 1e6).toFixed(1)}MB) as a new asset`);
     console.log(
       `   - repoint track "${track.scene.name}" (mediaRef ${mediaRefId.substring(0, 8)}) ` +
         `from asset ${currentGuid.substring(0, 8)} to the new asset`,
     );
     console.log(`   - preserve transcript, ${track.alignment.length} word timings, and audio.duration`);
-    console.log("\n   No changes made (dry run).");
-    return;
   }
+  // names no clip by its id: what the project already had does not stop it
+  const ending = (assetGuid: string, step: number): LiveEdit => ({
+    store, projectId, project: repointMedia(doc, mediaRefId, assetGuid, newFilename), apply: !dryRun, step,
+    toSave: "nothing uploaded; run without --dry-run to upload and save",
+    refusedNote: assetGuid === NOT_UPLOADED ? "Nothing uploaded." : "The uploaded asset is in the project's storage but nothing plays it.",
+    forcePastGate: force, oldFindingsOk: true,
+  });
+  // before anything is uploaded
+  if (!gateLiveEdit(ending(NOT_UPLOADED, 4))) return;
 
   // ── Upload new asset ────────────────────────────────────────────────────────
-  console.log("\n4. Uploading new media...");
+  console.log("\n5. Uploading new media...");
   jwt = ensureFreshJwt(jwt);
   const { assetGuid: newGuid, artifactGuid } = await uploadAsset(jwt, projectId, {
     path: newFile,
@@ -217,39 +257,7 @@ async function main(): Promise<void> {
   });
   console.log(`   New asset ${newGuid}, artifact ${artifactGuid}`);
 
-  // ── Repoint the source mediaRef ─────────────────────────────────────────────
-  console.log("\n5. Repointing track media...");
-  const originalDoc = JSON.parse(JSON.stringify(doc)) as DescriptDocument;
-  const editedDoc = JSON.parse(JSON.stringify(doc)) as DescriptDocument;
-  const found = editedDoc.mediaLibrary.mediaRefs.find((r) => r.id === mediaRefId);
-  if (!found) {
-    throw new Error(`mediaRef ${mediaRefId} vanished from the fetched document — aborting.`);
-  }
-  // `assetLocalId` is a real Descript field not in our MediaRef model; widen here.
-  const editRef = found as MediaRef & { assetLocalId?: string };
-  // Swap the asset pointer to the new upload. Everything that pins the timeline
-  // (audio.duration, voiceover.metadata.alignment) is left exactly as-is.
-  //
-  // CRITICAL: do NOT re-mint `assetJson` to a `new-asset:///alignment-*.json`
-  // placeholder. That string is Descript's "generate an alignment artifact here"
-  // signal (create-project.ts sets it precisely to trigger transcription); stamping
-  // it on a ref that already has good alignment makes Descript RE-TRANSCRIBE the new
-  // audio on open and clobber the preserved word alignment (observed: one track
-  // went 7968→3371 words). Native "Replace file" (REPLACE_MEDIA_IN_LAYER) builds a fully
-  // RESOLVED assetJson and never touches the transcript — the "needs transcription"
-  // gate reads only audio/voiceover/noTranscript, never assetJson/assetGuid. So we
-  // preserve `assetJson` verbatim (points at the old, same-length artifact — the
-  // length guard guarantees the word-times still fit) and preserve `assetKey` (the
-  // per-tau realign export reads it). Audio still resolves to the new upload because
-  // resolution keys off assetGuid first.
-  editRef.assetGuid = newGuid;
-  editRef.assetLocalId = newGuid;
-  if (editRef.guid !== undefined) editRef.guid = newGuid;
-  if (editRef.asset) editRef.asset.guid = newGuid;
-  editRef.displayName = newFilename;
-
-  jwt = ensureFreshJwt(jwt);
-  await editProjectInPlace(jwt, { projectId, originalDoc, editedDoc, headRef, serverIndex });
+  if (!(await finishLiveEdit(ending(newGuid, 6)))) return;
 
   console.log("\n--- Media replaced ---");
   console.log(`Track:      ${track.scene.name}`);

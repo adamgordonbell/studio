@@ -227,7 +227,6 @@ export default tseslint.config(
       "cli/create-backup.ts",
       "cli/import-with-commits.ts",
       "cli/create-project.ts",
-      "cli/replace-media.ts", // fetch + repoint-mediaRef + editProjectInPlace, same transport pattern as create-project
       "cli/validate-project.ts",
       "cli/info-project.ts",
       "cli/export-edits.ts",

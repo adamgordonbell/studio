@@ -8,14 +8,14 @@
 
 import { describe, it, expectTypeOf } from "vitest";
 import type { RulePayloads } from "../lib/lint/payloads.js";
-import type { RuleName } from "../lib/lint/rule-names.js";
+import type { LiveRule } from "../lib/lint/rule-names.js";
 import type { Issue, Rule } from "../lib/lint/types.js";
 import type { TauCutSoundPayload } from "../lib/lint/rules/tau-cut-sound.js";
 import type { allRules } from "../lib/lint/index.js";
 
 describe("rule payloads", () => {
   it("every rule name has a payload entry, and nothing else does", () => {
-    expectTypeOf<keyof RulePayloads>().toEqualTypeOf<RuleName>();
+    expectTypeOf<keyof RulePayloads>().toEqualTypeOf<LiveRule>();
   });
 
   it("narrowing an issue on its rule types its data", () => {

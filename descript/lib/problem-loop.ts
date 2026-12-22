@@ -13,6 +13,7 @@ import type { CompT, SeqT, TrackT } from "./clock-types.js";
 import type { TrackName } from "./id-types.js";
 import type { RawSpans } from "./fst/finding-id.js";
 import { rowKey, type FindingTime } from "./lint/finding-time.js";
+import { currentRule } from "./lint/rule-names.js";
 import type { MoveEdgeOffer, SpreadOffer, SpreadOutOffer } from "./offer.js";
 
 /** A span on a speaker's own track (`seq` its sequence twin). */
@@ -169,7 +170,7 @@ export const SAME_SPOT_S = 0.3;
 /** The open row, if any, that is `r`'s problem still at its spot after a change. */
 export function stillThere(rule: string, at: CompT | null, all: readonly IdRow[], exceptId?: string): IdRow | undefined {
   if (at == null) return undefined;
-  return all.find((x) => x.id !== exceptId && x.rule === rule && !x.resolved && !x.ignored && x.compTime != null && Math.abs(x.compTime - at) <= SAME_SPOT_S);
+  return all.find((x) => x.id !== exceptId && x.rule === currentRule(rule) && !x.resolved && !x.ignored && x.compTime != null && Math.abs(x.compTime - at) <= SAME_SPOT_S);
 }
 
 /** s — rows this close (composition time) to a rechecked spot are listed with it. */

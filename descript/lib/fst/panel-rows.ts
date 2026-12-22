@@ -12,7 +12,7 @@ import { asComp, asRef, asSeq, asTrack, later, type CompT, type RefT, type SeqT,
 import type { TrackName } from "../id-types.js";
 import { atComp, findingText, placedIn } from "../lint/finding-time.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
-import type { RuleName } from "../lint/rule-names.js";
+import { currentRule, type RuleName } from "../lint/rule-names.js";
 import { turnDirection } from "../lint/rules/tau-crosstalk.js";
 import { tightSeamInComp } from "../lint/rules/tau-tight-seam.js";
 import type { Issue } from "../lint/types.js";
@@ -322,7 +322,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
         ct1 = toComp(recorded[1]);
       }
       rows.push({
-        rule: e.rule,
+        rule: currentRule(e.rule),
         severity: "warn",
         message: resolvedText(e, ct0),
         said: e.said,

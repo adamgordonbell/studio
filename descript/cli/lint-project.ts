@@ -52,7 +52,7 @@ import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type Tr
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
 import { allRules, runLint, planFixRuns, anyRuleReads, isDocOnly } from "../lib/lint/index.js";
-import type { RuleName } from "../lib/lint/rule-names.js";
+import { currentRule, type RuleName } from "../lib/lint/rule-names.js";
 import type { Edit } from "../lib/store/types.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { stampRun } from "../lib/fst/run-check.js";
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const ruleNames = ruleFilter ? ruleFilter.split(",").map((n) => n.trim()) : undefined;
+  const ruleNames = ruleFilter ? ruleFilter.split(",").map((n) => currentRule(n.trim())) : undefined;
   const unknown = ruleNames?.filter((n) => !allRules.some((r) => r.name === n)) ?? [];
   const rules = ruleNames ? allRules.filter((r) => ruleNames.includes(r.name)) : allRules;
   if (rules.length === 0 || unknown.length > 0) {

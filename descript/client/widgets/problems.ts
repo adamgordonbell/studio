@@ -281,7 +281,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   function typeKey(i: LintRowLike){ return isRedact(i)?"redact":isAutoFiller(i)?"auto-filler":isSeamSafe(i)?"seam-safe":isWordSafe(i)?"word-safe":i.rule==="tau-suspect-sliver"?"sliver":(loudKind(i)??i.rule); }
   function typeLabel(i: LintRowLike | string){ const rule=typeof i==="string"?i:(sliverTier(i)??i.rule); if(SLIVER_LABEL[rule]) return SLIVER_LABEL[rule]; if(typeof i!=="string"){ if(isRedact(i))return "redact"; if(isAutoFiller(i))return "auto-filler"; if(isSeamSafe(i))return "seam-safe"; if(isWordSafe(i))return "word-safe"; } if(rule==="closable") return "cut-sound";
     if(rule.startsWith("mark-")) return "question";
-    return rule==="tau-energy-cut"?"loud-cut":rule.replace(/^tau-suspect-|^tau-|^alignment-|^anchor-/,""); }
+    return rule.replace(/^tau-suspect-|^tau-|^alignment-|^anchor-/,""); }
   // glyph + word per verdict, so the tiers read apart without colour
   const SLIVER_LABEL: Record<string, string>={"sliver-absorb":"⊂ absorb","sliver-delete":"✕ stub","sliver-keep":"○ keep","sliver-listen":"♪ listen"};
   // Continuer chip carries a glyph (◗) so it reads distinctly without relying on

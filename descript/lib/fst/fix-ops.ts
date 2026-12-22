@@ -16,7 +16,7 @@
  * the run says the undo is not guaranteed.
  */
 
-import type { RuleName } from "../lint/rule-names.js";
+import type { LiveRule } from "../lint/rule-names.js";
 
 /** The parts of a project a fix writes (docs/document-format.md, "The four layers"). */
 export type Layer = "track-clips" | "track-text" | "sequence" | "composition";
@@ -436,4 +436,4 @@ export const SEQUENCE_REWRITE_NOTES: readonly string[] = ["restore-alignment", "
  *                           talks over it (expected, docs/app-rollup.md); a rising count means
  *                           an edit took words out of the text that were in it
  */
-export const REGRESSION_RULES: readonly RuleName[] = ["seq-solo-word-dropped"];
+export const REGRESSION_RULES: readonly LiveRule[] = ["seq-solo-word-dropped"];

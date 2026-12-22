@@ -18,7 +18,7 @@
  */
 
 import type { SeqT, TrackT } from "../clock-types.js";
-import type { RuleName } from "./rule-names.js";
+import { currentRule, type LiveRule, type RuleName } from "./rule-names.js";
 
 export type SpanClock = "track" | "seq";
 
@@ -36,14 +36,10 @@ export type NoSpan = { srcStart?: never; srcEnd?: never; spanClock?: never };
  *  rows that carry no `spanClock`: every ignore and resolved-log entry (they store only
  *  rule + span) and anything recorded before the field existed. test/finding-span-clock
  *  holds each rule's emitted `spanClock` to it. */
-const TRACK_SPAN_RULES: ReadonlySet<RuleName> = new Set<RuleName>([
-  "tau-filler",
-  "tau-cut-sound",
-  "tau-energy-cut", // retired; its stored ignores and resolved rows hold the bleeding word's span on its track
-]);
+const TRACK_SPAN_RULES: ReadonlySet<LiveRule> = new Set<LiveRule>(["tau-filler", "tau-cut-sound"]);
 
-/** The clock a rule files its span on. */
-export const spanClockOfRule = (rule: RuleName): SpanClock => (TRACK_SPAN_RULES.has(rule) ? "track" : "seq");
+/** The clock a rule files its span on (a retired name's stored spans: the clock of the rule it became). */
+export const spanClockOfRule = (rule: RuleName): SpanClock => (TRACK_SPAN_RULES.has(currentRule(rule)) ? "track" : "seq");
 
 /** A span on one speaker's own track (give `speaker` alongside it). */
 export const trackSpan = (t0: TrackT, t1: TrackT): TrackSpan => ({ srcStart: t0, srcEnd: t1, spanClock: "track" });

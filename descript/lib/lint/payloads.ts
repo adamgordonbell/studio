@@ -3,7 +3,7 @@
  *
  * Issue and Rule look a rule's payload up here, so a consumer that narrows on `issue.rule`
  * reads typed fields, and a rule that changes its payload breaks its consumers at compile
- * time. Every RuleName must have an entry (types.ts indexes this by RuleName; test/rule-payloads
+ * time. Every LiveRule must have an entry (types.ts indexes this by LiveRule; test/rule-payloads
  * holds the keys to the name list). A rule with no payload maps to `undefined`.
  *
  * Type-only imports: nothing here reaches the browser bundle.
@@ -63,7 +63,6 @@ export interface RulePayloads {
   "tau-contiguous-split": TauContiguousSplitPayload;
   "tau-continuer": TauContinuerPayload;
   "tau-crosstalk": TauCrosstalkPayload;
-  "tau-energy-cut": undefined; // retired (rule-names.ts): no rule emits it
   "tau-filler": TauFillerPayload | undefined; // none on the truncated-labeling row
   "tau-id-unique": TauIdUniquePayload;
   "track-duration-drift": TrackDurationDriftPayload;

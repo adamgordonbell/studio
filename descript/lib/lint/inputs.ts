@@ -36,7 +36,7 @@ import { compViews, type CompView } from "./comp-view.js";
 import { layersOf, type Rule, type Issue } from "./types.js";
 import { scopeDrops, twinGroups } from "../sequence-twins.js";
 import { trackMeta } from "../audio/resolve-energy.js";
-import type { RuleName } from "./rule-names.js";
+import type { LiveRule } from "./rule-names.js";
 import { resolveProject } from "../doc-helpers.js";
 import { sceneClocks } from "../audio/track-clock.js";
 import type { Seg } from "../coordinate-clock.js";
@@ -233,7 +233,7 @@ export function lintInputs(src: LintSources): AllInputs {
 }
 
 /** Run one rule against inputs already built, or say which needed layers are missing. */
-export function checkWith<N extends RuleName>(rule: Rule<N>, src: LintSources, inp: AllInputs): { issues: Issue<N>[] } | { missing: LayerName[] } {
+export function checkWith<N extends LiveRule>(rule: Rule<N>, src: LintSources, inp: AllInputs): { issues: Issue<N>[] } | { missing: LayerName[] } {
   const missing = missingLayers(src, rule.needs);
   return missing.length ? { missing } : { issues: rule.check(inp) };
 }
@@ -254,7 +254,7 @@ export function lintPlan(src: LintSources): {
   inp: AllInputs;
   /** true when the track-level rules are checked once per twin (not with `inp`) */
   split: boolean;
-  check<N extends RuleName>(rule: Rule<N>): { issues: Issue<N>[] } | { missing: LayerName[] };
+  check<N extends LiveRule>(rule: Rule<N>): { issues: Issue<N>[] } | { missing: LayerName[] };
 } {
   const inp = lintInputs(src);
   const groups = src.scope ? [] : twinGroups(src.doc);
@@ -280,7 +280,7 @@ export function lintPlan(src: LintSources): {
   return {
     inp,
     split: true,
-    check<N extends RuleName>(rule: Rule<N>) {
+    check<N extends LiveRule>(rule: Rule<N>) {
       if (!readsTracks(rule)) return checkWith(rule, src, inp);
       const issues: Issue<N>[] = [];
       const seen = new Set<string>();
@@ -343,7 +343,7 @@ function projectWithOnly(p: ResolvedProject, comp: Composition, doc: DescriptDoc
 
 /** Run ONE rule on a document, building its inputs from what is supplied. A rule whose needs
  *  cannot be met yields no findings here; use runLint to learn that it was skipped. */
-export function runRule<N extends RuleName>(rule: Rule<N>, doc: DescriptDocument, supplied: Omit<LintSources, "doc"> = {}): Issue<N>[] {
+export function runRule<N extends LiveRule>(rule: Rule<N>, doc: DescriptDocument, supplied: Omit<LintSources, "doc"> = {}): Issue<N>[] {
   const src = { doc, ...supplied };
   const r = lintPlan(src).check(rule);
   return "issues" in r ? r.issues : [];

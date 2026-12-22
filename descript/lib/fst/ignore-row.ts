@@ -9,7 +9,7 @@
  * rule's times never move: such a row is its own place.
  */
 import { spanClockOfRule } from "../lint/finding-span.js";
-import type { RuleName } from "../lint/rule-names.js";
+import { currentRule, type RuleName } from "../lint/rule-names.js";
 import { probeOfRow, sameFinding, stamped, type FindingProbe, type RawSpans } from "./finding-id.js";
 import type { IgnoreEntry } from "./ignores.js";
 
@@ -22,7 +22,7 @@ const STALE = "that finding is not where this row says: the row is from before a
 export function placeOfRow(issues: readonly { rule: RuleName; data?: unknown }[], row: IgnoreRowRef): RawSpans | undefined {
   if (spanClockOfRule(row.rule) !== "seq") return undefined;
   for (const i of issues) {
-    if (i.rule !== row.rule) continue;
+    if (currentRule(i.rule) !== currentRule(row.rule)) continue;
     const { speaker, srcStart, srcEnd, runStart, runEnd, raw } = stamped(i);
     const listed = probeOfRow({ rule: i.rule, speaker, srcStart, srcEnd, runStart, runEnd, raw: undefined });
     if (listed && sameFinding(listed, row)) return raw;
@@ -33,6 +33,6 @@ export function placeOfRow(issues: readonly { rule: RuleName; data?: unknown }[]
 /** What /unignore takes back: a History row names a stored ignore by the times it was stored with,
  *  a panel row by where its finding is now. */
 export function unignoreProbe(issues: Parameters<typeof placeOfRow>[0], stored: readonly IgnoreEntry[], row: IgnoreRowRef): FindingProbe {
-  const named = stored.find((e) => e.rule === row.rule && (e.speaker ?? "") === (row.speaker ?? "") && e.s0 === row.s0 && e.s1 === row.s1);
+  const named = stored.find((e) => currentRule(e.rule) === currentRule(row.rule) && (e.speaker ?? "") === (row.speaker ?? "") && e.s0 === row.s0 && e.s1 === row.s1);
   return named ?? { ...row, raw: placeOfRow(issues, row) };
 }

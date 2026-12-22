@@ -46,17 +46,44 @@ export const RULE_NAMES = [
   "track-sync",
 ] as const;
 
-/** Rules that are gone. No rule emits one, but ignores and resolved-log rows stored under its name
- *  are still read: the clock their span is on (lint/finding-span.ts), a resolved row's marker, an
- *  un-ignore from History. So the name stays a RuleName, and nothing registers it
- *  (test/rule-names).
+/** The name of a rule that runs. */
+export type LiveRule = (typeof RULE_NAMES)[number];
+
+/** Where a rule that is gone went. */
+interface Retired {
+  now: LiveRule;
+  /** The old rule's span was the stretch around the instant the new one files (a word, where the
+   *  new row is the cut inside it), so the two match when the instant is inside the stretch. */
+  held?: true;
+}
+
+/** Rules that are gone, each with the rule that reports the same thing now. Nothing on disk is
+ *  rewritten: an ignore, a resolved row, a question or a remembered row stored under an old name is
+ *  read as one of the current rule's (`currentRule`), wherever it is matched, timed or shown. So
+ *  retiring or renaming a rule is one line here, and nobody's ignores come back.
  *
  *  - tau-energy-cut: replaced by tau-cut-sound, which carries its offers (mute, close seam, the
- *    spread, the move out to a dip). An ignore stored under it still dismisses the cut-sound row
- *    at the same cut (lib/fst/finding-id.ts `sameFinding`). */
-export const RETIRED_RULE_NAMES = ["tau-energy-cut"] as const;
+ *    spread, the move out to a dip). */
+const RETIRED = {
+  "tau-energy-cut": { now: "tau-cut-sound", held: true },
+} as const satisfies Record<string, Retired>;
+type RetiredRule = keyof typeof RETIRED;
+export const RETIRED_RULE_NAMES = Object.keys(RETIRED) as readonly RetiredRule[];
 
-export type RuleName = (typeof RULE_NAMES)[number] | (typeof RETIRED_RULE_NAMES)[number];
+/** Any name a stored finding can carry. */
+export type RuleName = LiveRule | RetiredRule;
+
+const retired = (rule: string): Retired | undefined => (Object.hasOwn(RETIRED, rule) ? RETIRED[rule as RetiredRule] : undefined);
+
+/** The rule a finding's name means today; a name that is not a retired rule's is itself. */
+export function currentRule(rule: RuleName): LiveRule;
+export function currentRule(rule: string): string;
+export function currentRule(rule: string): string {
+  return retired(rule)?.now ?? rule;
+}
+
+/** Whether findings under this name are spanned by the stretch around the current rule's instant. */
+export const holdsInstant = (rule: RuleName): boolean => retired(rule)?.held === true;
 
 /** What a problems-panel row can carry: a lint rule, or `mark-<set>` for a review mark that
  *  rides the panel as a row. Questions asked of a row take this; anything stored takes RuleName. */

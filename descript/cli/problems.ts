@@ -54,6 +54,7 @@ import { asComp, type CompT } from "../lib/clock-types.js";
 import { formatTime, formatTimeHundredths, parseTime } from "../lib/utils.js";
 import { startLabel } from "../lib/lint/finding-time.js";
 import { runOf } from "../lib/lint/finding-span.js";
+import { currentRule } from "../lib/lint/rule-names.js";
 import { get, post, setBatch, settled, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { moveEdge, muteSpan } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
@@ -65,7 +66,7 @@ interface Face { t: number; edge: "start" | "end"; me: Clip; prev?: Clip; next?:
 type Label = Lbl;
 
 const RULES: Record<string, string> = { crosstalk: "tau-crosstalk", filler: "tau-filler", continuer: "tau-continuer", silence: "tau-silence", "cut-sound": "tau-cut-sound", seam: "tau-suspect-seam", "tight-seam": "tau-tight-seam", gap: "tau-suspect-gap" };
-const ruleName = (r: string | undefined) => (r ? (RULES[r] ?? r) : undefined);
+const ruleName = (r: string | undefined) => (r ? (RULES[r] ?? currentRule(r)) : undefined);
 const short = (rule: string) => Object.entries(RULES).find(([, v]) => v === rule)?.[0] ?? rule;
 
 /** Where the row sits on its own track when it says so (that does not move when an earlier

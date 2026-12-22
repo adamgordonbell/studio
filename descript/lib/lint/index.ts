@@ -4,7 +4,7 @@
 
 import { findingText } from "./finding-time.js";
 import type { Rule, Issue } from "./types.js";
-import type { RuleName } from "./rule-names.js";
+import type { LiveRule } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { appProblems } from "../app-validate.js";
@@ -53,8 +53,8 @@ import { seqSoloWordDroppedRule } from "./rules/seq-solo-word-dropped.js";
 //     loud both sides). On a label-driven build the cuts are clean, so this is
 //     the dominant residual, and an edge-level check can't see it.
 // tau-midword-cut and then tau-energy-cut (an edge in the loud third of an alignment word)
-// were each subsumed by the rule after them and removed; tau-energy-cut's name stays only for
-// stored rows (rule-names.ts RETIRED_RULE_NAMES).
+// were each subsumed by the rule after them and removed; rows stored under tau-energy-cut are read
+// as tau-cut-sound's (rule-names.ts RETIRED).
 export const allRules: Rule[] = [
   alignmentWordOverlongRule,
   tauOverhangRule,
@@ -169,15 +169,15 @@ export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument, 
 export type LintSupplied = Omit<LintSources, "doc">;
 
 export interface LintResult {
-  issuesByRule: Map<RuleName, Issue[]>;
+  issuesByRule: Map<LiveRule, Issue[]>;
   total: number;
   fixable: number;
   /** Rules that did NOT run, with the layers they need that this run could not supply (no
    *  source audio). They have an empty entry in `issuesByRule`; this is how to tell that
    *  empty from "ran and found nothing". */
-  skipped: Map<RuleName, LayerName[]>;
+  skipped: Map<LiveRule, LayerName[]>;
   /** Per-rule wall ms (runLintYielding only) — the server logs the slow ones per relint. */
-  msByRule?: Map<RuleName, number>;
+  msByRule?: Map<LiveRule, number>;
   /** ms spent inside rule.check, summed — vs the caller's wall clock, the difference is
    *  time the yields handed to other requests (the client's post-edit refresh). */
   ruleMs?: number;
@@ -210,8 +210,8 @@ function planned(src: LintSources, opts: LintRunOptions) {
 export function runLint(doc: DescriptDocument, rules: Rule[] = allRules, supplied: LintSupplied = {}, opts: LintRunOptions = {}): LintResult {
   const src = { doc, ...supplied };
   const plan = planned(src, opts);
-  const issuesByRule = new Map<RuleName, Issue[]>();
-  const skipped = new Map<RuleName, LayerName[]>();
+  const issuesByRule = new Map<LiveRule, Issue[]>();
+  const skipped = new Map<LiveRule, LayerName[]>();
   let total = 0;
   let fixable = 0;
   for (const rule of rules) {
@@ -237,9 +237,9 @@ export async function runLintYielding(
 ): Promise<LintResult> {
   const src = { doc, ...supplied };
   const plan = planned(src, opts);
-  const issuesByRule = new Map<RuleName, Issue[]>();
-  const skipped = new Map<RuleName, LayerName[]>();
-  const msByRule = new Map<RuleName, number>();
+  const issuesByRule = new Map<LiveRule, Issue[]>();
+  const skipped = new Map<LiveRule, LayerName[]>();
+  const msByRule = new Map<LiveRule, number>();
   let total = 0;
   let fixable = 0;
   let ruleMs = 0;
@@ -271,7 +271,7 @@ export function collectFixEdits(
   project: ResolvedProject,
   rules: Rule[] = allRules,
   /** Rules the caller named. A `fixOptIn` rule contributes edits only when named here. */
-  named: ReadonlySet<RuleName> = new Set(),
+  named: ReadonlySet<LiveRule> = new Set(),
 ): Edit[] {
   const edits: Edit[] = [];
   for (const rule of rules) {
@@ -293,7 +293,7 @@ export function planFixRuns(
   result: LintResult,
   project: ResolvedProject,
   rules: Rule[] = allRules,
-  named: ReadonlySet<RuleName> = new Set(),
+  named: ReadonlySet<LiveRule> = new Set(),
 ): { op: string; edits: Edit[] }[] {
   const own = rules.filter((r) => r.fixOptIn);
   const runs = [{ op: "lint-fix", edits: collectFixEdits(result, project, rules.filter((r) => !r.fixOptIn), named) }];

@@ -42,6 +42,10 @@ pre-commit:
       root: "descript/"
       glob: "descript/{lib,cli,test,client}/**/*.ts"
       run: npx eslint --max-warnings 0 --no-warn-ignored {staged_files}
+    - name: descript-test-budget
+      root: "descript/"
+      glob: "descript/test/**/*.test.ts"
+      run: npx tsx scripts/test-budget.ts {staged_files}
     - name: descript-lint-all
       glob: ["descript/eslint.config.ts", "descript/tsconfig.json", "descript/client/tsconfig.check.json", "descript/package.json", "descript/package-lock.json", "lefthook.yml"]
       run: cd descript && npx eslint --max-warnings 0 lib/ cli/ test/ client/

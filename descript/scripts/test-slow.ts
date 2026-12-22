@@ -10,13 +10,11 @@
  * repository. The best runs there are count alone: quiet ones, else ones whose load is not known
  * (`?`), else ones on a machine loaded over LOADED (`!`: read those as an order, not as seconds).
  */
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { history, LOADED, trust, typical, type Typical } from "./test-history";
 import { LISTED_MS, ROOT, type Run, type Tier } from "./test-times-record";
 
-/** 1-minute load over which durations say as much about the machine as about the test. */
-const LOADED = 20;
 const TIERS: Tier[] = ["default", "exact", "heavy", "browser"];
 const args = process.argv.slice(2);
 const option = (name: string, or: number): number => {
@@ -25,40 +23,6 @@ const option = (name: string, or: number): number => {
 };
 const top = option("--top", 20), recent = option("--runs", 10);
 const tiers = TIERS.some((t) => args.includes(t)) ? TIERS.filter((t) => args.includes(t)) : TIERS;
-
-const worktrees = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: ROOT, encoding: "utf8" })
-  .split("\n").filter((l) => l.startsWith("worktree ")).map((l) => path.join(l.slice("worktree ".length), "descript"));
-
-function history(tier: Tier): Run[] {
-  const runs: Run[] = [];
-  for (const dir of new Set([ROOT, ...worktrees])) {
-    const file = path.join(dir, ".test-times", `${tier}.jsonl`);
-    if (!fs.existsSync(file)) continue;
-    for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-      try {
-        if (line) runs.push(JSON.parse(line) as Run);
-      } catch {
-        // a line cut short by a stopped run
-      }
-    }
-  }
-  return runs.sort((a, b) => a.at.localeCompare(b.at));
-}
-
-type Trust = " " | "?" | "!";
-const trust = (r: Run): Trust => (!r.load ? "?" : Math.max(...r.load) > LOADED ? "!" : " ");
-interface Typical { ms: number; mark: Trust; n: number }
-const median = (xs: number[]): number => {
-  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
-/** The median of a time over the most trustworthy of the runs that have it. */
-function typical(runs: Run[], ms: (r: Run) => number | undefined): Typical {
-  const has = runs.filter((r) => ms(r) !== undefined);
-  const mark = ([" ", "?", "!"] as const).find((t) => has.some((r) => trust(r) === t)) ?? "!";
-  const used = has.filter((r) => trust(r) === mark).slice(-recent);
-  return { ms: median(used.map((r) => ms(r)!)), mark, n: used.length };
-}
 
 const secs = (ms: number): string => (ms / 1000).toFixed(1).padStart(7);
 function table(title: string, rows: (Typical & { name: string })[]): void {
@@ -75,8 +39,8 @@ for (const tier of tiers) {
   // gone, or moved to another tier since: not in the newest run of the whole one
   const newest = runs.filter((r) => r.whole && Object.keys(r.files).length).at(-1);
   const files = [...last.keys()].filter((f) => fs.existsSync(path.join(ROOT, f)) && (!newest || f in newest.files || last.get(f)!.at > newest.at));
-  table("slowest files", files.map((f) => ({ name: f, ...typical(runs, (r) => r.files[f]?.ms) })));
-  table(`slowest tests (over ${LISTED_MS} ms)`, files.flatMap((f) => Object.keys(last.get(f)!.files[f].tests).map((t) => ({ name: `${f} > ${t}`, ...typical(runs, (r) => r.files[f]?.tests[t]) }))));
+  table("slowest files", files.map((f) => ({ name: f, ...typical(runs, (r) => r.files[f]?.ms, recent) })));
+  table(`slowest tests (over ${LISTED_MS} ms)`, files.flatMap((f) => Object.keys(last.get(f)!.files[f].tests).map((t) => ({ name: `${f} > ${t}`, ...typical(runs, (r) => r.files[f]?.tests[t], recent) }))));
   const whole = runs.filter((r) => r.whole).slice(-recent);
   console.log(`\nwall time of the whole tier, oldest first (load at start and end; ! over ${LOADED}, ? not known)`);
   for (const r of whole) {

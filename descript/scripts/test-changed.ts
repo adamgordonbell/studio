@@ -17,6 +17,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { runCached } from "./test-cached";
+import { budgetLine } from "./test-budget";
 import { ALWAYS } from "./test-inputs";
 
 const ROOT = path.join(__dirname, "..");
@@ -49,7 +50,7 @@ const untraced = changed.filter((f) => /^(test\/fixtures\/|vitest\.config|packag
 if (untraced.length) console.log(`no imports lead from these to the tests that use them; run the full tier for them: ${untraced.join(", ")}`);
 
 const inputs = [...new Set([...changed.filter((f) => isSource(f) && fs.existsSync(path.join(ROOT, f))), ...naming, ...ALWAYS])];
-console.log(`${changed.length} file(s) changed since ${base}`);
+console.log(`${changed.length} file(s) changed since ${base}; ${budgetLine()}`);
 if (!list && !args.includes("--cached")) process.exit(spawnSync("npx", ["vitest", "related", "--run", ...inputs], { cwd: ROOT, stdio: "inherit" }).status ?? 1);
 
 void (async () => {

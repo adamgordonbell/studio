@@ -16,7 +16,7 @@
  *                   Nothing better is near: reported without a fix, at the lowest tier.
  *
  * A cut that only grazes the word the clip KEEPS is not raised at all: an own-off-tile or
- * own-touching cut whose sliced tile (`slicedAt`, what the planner reports as `context.sliced`) is
+ * own-touching cut whose sliced tile (`slicedAt`) is
  * the clip's own edge word, at most GRAZE inside that word's far edge. That is the word's natural
  * ending (or start) as the speaker said it; the level there is the word, not a slice of anything,
  * and a listener hears nothing (owner listening, ep 122 draft7: "company", "you" 42 ms in, "it's",
@@ -179,7 +179,7 @@ export type TauCutSoundPayload = {
    *  (`move`, own-* rows with no `moveEdge`), and why no spread / mute (other-* rows without one).
    *  Each entry starts with a code (`loud`, `text`, `gains`, `loses`, `neighbour`, `clip`, `scene`,
    *  `clock`, `reach`, `no-quiet`, `no-dip`, `no-trough`, `no-owner`, `planner`, …) and then the detail. What
-   *  `descript cut-sound plan` reads to say why a row has no mechanical fix. */
+   *  `descript problems show` prints to say why a row has no mechanical fix. */
   refused?: { move?: string[]; spread?: string; mute?: string };
 } & TrackSpan;
 
@@ -195,7 +195,7 @@ function minDb(tr: TrackEnergy, t0: number, t1: number): number {
 /** What a cut at track time `tCut` slices on its speaker's tiles: the non-silence tile it is in
  *  (on a boundary, the one on the side the clip plays), else one within ON_TILE of it; and
  *  whether that tile is the clip's own edge word (`edgeTok`, already `plain`). The rule's
- *  kept-word test and the planner's `context.sliced` (lib/cut-sound-plan.ts) both read this. */
+ *  kept-word test reads this. */
 export function slicedAt(T: readonly TileLabel[], tCut: number, edge: "start" | "end", edgeTok: string): { tile: TileLabel; keptWord: boolean } | undefined {
   const inside = edge === "start" ? tCut + 0.001 : tCut - 0.001;
   const tile = T.find((l) => l.start <= inside && inside < l.end && l.kind !== "silence") ?? T.find((l) => l.start - ON_TILE <= tCut && tCut < l.end + ON_TILE && l.kind !== "silence");

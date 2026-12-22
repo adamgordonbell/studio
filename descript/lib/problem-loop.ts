@@ -1,0 +1,165 @@
+/**
+ * problem-loop.ts — the decisions behind `descript problems fix` and `problems show`'s recheck,
+ * apart from the server calls (cli/problems.ts). Pure.
+ *
+ *   suggest      the option a row itself points at, as the flag `problems resolve` takes
+ *   planFix      which open rows `problems fix` applies (a one-step, mechanical option) and why
+ *                the rest are left for a reader
+ *   rowEdge      the clip edge a row is about (what `resolve --edge-to` moves)
+ *   recheck      after a change: is the row still there, and what rows sit near the spot now
+ */
+
+/** A span on a speaker's own track (`seq` its sequence twin). */
+export interface Span {
+  speaker: string;
+  s0: number;
+  s1: number;
+  seq?: [number, number];
+}
+export interface Offer {
+  first: string;
+  second: string;
+  d: number;
+}
+/** One Problems row as `/lint` serves it (the fields the command line reads). */
+export interface Row {
+  rule: string;
+  severity?: string;
+  message: string;
+  tier?: string;
+  ignored?: boolean;
+  resolved?: boolean;
+  compTime?: number | null;
+  compTimeEnd?: number | null;
+  srcStart?: number;
+  srcEnd?: number;
+  spanClock?: string;
+  speaker?: string;
+  text?: string;
+  mutes?: Span[];
+  spreads?: Offer[];
+  turn?: string;
+  turnSub?: string;
+  turnFirst?: string;
+  overlap?: number;
+  gap?: number;
+  run?: [number, number];
+  // cuts through a sound (tau-cut-sound): the span is on the sliced speaker's own track, `spanSeq` the same in sequence time
+  spanSeq?: [number, number];
+  tauId?: string;
+  redact?: boolean;
+  cutDb?: number;
+  /** tau-cut-sound: which edge of its clip the cut is */
+  cutEdge?: "start" | "end";
+  seamGap?: number;
+  seamEdge?: "start" | "end";
+  /** tau-cut-sound: why the rule offered no move / spread / mute */
+  refused?: { move?: string[]; spread?: string; mute?: string };
+  // tau-silence: the whole quiet run and what trimming it saves; tau-filler: the cut span on the clip's clock
+  runStart?: number;
+  runEnd?: number;
+  savedS?: number;
+  durationS?: number;
+  seqStart?: number;
+  seqEnd?: number;
+  refId?: string;
+  category?: string;
+  /** a ready-made trim that fixes the row (out to the breath / the dip) */
+  moveEdge?: { tauId: string; edge: "start" | "end"; toSrcTime: number; by: number; why: string };
+  /** tau-cut-sound: the spread that takes the other speaker's sound out of the cut */
+  spreadOut?: { first: string; second: string; s0: number; s1: number; overlap: number; d: number };
+}
+export type IdRow = Row & { id: string };
+
+/** The option the row itself points at, as the flag `resolve` takes; undefined = listen and judge. */
+export function suggest(r: Row): { flag: string; why: string } | undefined {
+  if (r.spreadOut) return { flag: `--spread ${r.spreadOut.first}-first`, why: `the other speaker's sound leaves the cut (+${r.spreadOut.d.toFixed(1)} s)` };
+  if (r.moveEdge) return { flag: "--move-edge", why: `${r.moveEdge.why} (${/^in /.test(r.moveEdge.why) ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s)` };
+  if (r.rule === "tau-cut-sound" && r.redact && r.mutes?.[0]) return { flag: `--mute ${r.mutes[0].speaker}`, why: `their sound at the cut is silenced on their own track (${(r.mutes[0].s1 - r.mutes[0].s0).toFixed(2)} s); no spread fits` };
+  if (r.rule === "tau-cut-sound" && r.seamGap != null) return { flag: "--close-seam", why: `the ${r.seamGap.toFixed(2)} s between the clips plays again and the cut is gone` };
+  const offers = r.spreads ?? [];
+  if (r.rule === "tau-tight-seam" && offers.length) {
+    const o = [...offers].sort((a, b) => a.d - b.d)[0];
+    return { flag: `--spread ${o.first}-first`, why: `the smaller move (+${o.d.toFixed(1)} s)` };
+  }
+  const turn = offers.find((o) => r.turnFirst && o.first === r.turnFirst);
+  if (r.rule === "tau-crosstalk" && turn && (r.mutes ?? []).length === 2 && !/\b0w under/.test(r.message)) return { flag: `--spread ${turn.first}-first`, why: `turn order (+${turn.d.toFixed(1)} s)` };
+  return undefined;
+}
+
+/** A suggestion's flag as the options `resolve` reads. */
+export function flagOptions(flag: string): Record<string, string> {
+  const [k, v] = flag.replace(/^--/, "").split(/\s+/);
+  return { [k]: v ?? "" };
+}
+
+export interface FixPlan {
+  apply: { id: string; flag: string; why: string }[];
+  skip: { id: string; why: string }[];
+}
+/** `problems fix`: every open row whose own suggestion is one mechanical step (an edge move, a mute,
+ *  a seam close, a spread). The rest need reading and listening. */
+export function planFix(rows: readonly IdRow[]): FixPlan {
+  const plan: FixPlan = { apply: [], skip: [] };
+  for (const r of rows) {
+    if (r.resolved || r.ignored) continue;
+    const s = suggest(r);
+    if (s) plan.apply.push({ id: r.id, flag: s.flag, why: s.why });
+    else plan.skip.push({ id: r.id, why: "no one-step option: read it (`problems show`) and choose" });
+  }
+  return plan;
+}
+
+/** The clip edge a row is about: its ready-made move's, else the cut's. */
+export function rowEdge(r: Row): { tauId: string; edge: "start" | "end" } | undefined {
+  if (r.moveEdge) return { tauId: r.moveEdge.tauId, edge: r.moveEdge.edge };
+  const edge = r.cutEdge ?? r.seamEdge;
+  return r.tauId && edge ? { tauId: r.tauId, edge } : undefined;
+}
+
+/** What `problems` remembers of a row it has seen, to find the spot again once the row is gone. */
+export interface Seen {
+  compTime: number | null;
+  tauId?: string;
+  edge?: "start" | "end";
+  rule: string;
+  message: string;
+  /** when `problems` first saw the row, and last saw it open (ms) */
+  first?: number;
+  last?: number;
+}
+/** The record of a row seen now, carrying forward when it was first seen and last seen open. */
+export const seenOf = (r: Row, prev: Seen | undefined, now: number): Seen => ({
+  compTime: r.compTime ?? null,
+  ...rowEdge(r),
+  rule: r.rule,
+  message: r.message,
+  first: prev?.first ?? now,
+  last: r.resolved || r.ignored ? prev?.last : now,
+});
+/** The rows known before a row was changed: first seen no later than it was last seen open. A row
+ *  first seen after that is one the change made. */
+export function knownBefore(seen: Record<string, Seen>, id: string): Set<string> {
+  const t = seen[id]?.last;
+  return new Set(Object.entries(seen).filter(([, v]) => t == null || (v.first ?? 0) <= t).map(([k]) => k));
+}
+
+/** s — rows this close (composition time) to a rechecked spot are listed with it. */
+export const NEAR_S = 3;
+
+/** After a change: the row's state and the open rows around its spot (`known` = ids seen before,
+ *  so a row the change made is marked new). `at` is where the spot plays now. */
+export function recheck(id: string, at: number | null, all: readonly IdRow[], known: ReadonlySet<string>): string[] {
+  const me = all.find((r) => r.id === id);
+  const out: string[] = [];
+  if (!me) out.push(`fixed: no row at this edge now (${id} is gone from the lint)`);
+  else if (me.resolved) out.push(`fixed: ${id} is in the resolved log`);
+  else if (me.ignored) out.push(`${id} is ignored`);
+  if (at == null) return out;
+  const near = all.filter((r) => r.id !== id && !r.resolved && !r.ignored && r.compTime != null && Math.abs(r.compTime - at) <= NEAR_S);
+  if (!near.length) out.push(`no other open row within ${NEAR_S} s of it`);
+  const isNew = (x: string) => known.size > 0 && !known.has(x); // nothing remembered yet: nothing can be called new
+  for (const r of near) out.push(`  ${isNew(r.id) ? "NEW " : "near"}  ${r.id}  ${(r.compTime! - at >= 0 ? "+" : "−") + Math.abs(r.compTime! - at).toFixed(1)} s  ${r.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+  if (near.some((r) => isNew(r.id))) out.push(`a NEW row is one the change made (the problem moved): \`problems show <id>\` it`);
+  return out;
+}

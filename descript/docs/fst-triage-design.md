@@ -18,7 +18,7 @@ Explanations are hover titles on each control and badge.
 
 | Tier | Rules |
 | --- | --- |
-| ▲ Fix | crosstalk the spread left · suspect gap (missing word) · every cut through a sound (with or without its fix on the row: an edge move, a spread, a mute of the other speaker, a Close seam; also between two words spoken with no gap) · any `error` row. A cut that only grazes the word the clip keeps (on its boundary, or ≤ 50 ms inside its far edge) is no row at all, unless the other speaker sounds within 0.25 s of it: `GRAZE` in `lib/lint/rules/tau-cut-sound.ts`. The edge move a row carries may shave a word's tail or onset (under 80 ms and under a third of the word: `SHAVE_MAX`, the tiles overrun the audio) and, with nothing quiet near, may land in the trough between two sounds when it is 15 dB under the word (`DIP_DB`); a row with no such move gets every clean cut point to the sentence ends as draft options from `descript cut-sound plan` |
+| ▲ Fix | crosstalk the spread left · suspect gap (missing word) · every cut through a sound (with or without its fix on the row: an edge move, a spread, a mute of the other speaker, a Close seam; also between two words spoken with no gap) · any `error` row. A cut that only grazes the word the clip keeps (on its boundary, or ≤ 50 ms inside its far edge) is no row at all, unless the other speaker sounds within 0.25 s of it: `GRAZE` in `lib/lint/rules/tau-cut-sound.ts`. The edge move a row carries may shave a word's tail or onset (under 80 ms and under a third of the word: `SHAVE_MAX`, the tiles overrun the audio) and, with nothing quiet near, may land in the trough between two sounds when it is 15 dB under the word (`DIP_DB`); a row with no such move gets the clean cut points a few words each way (a pause, or a clear dip, out to the sentence ends) from `descript problems show <id>`, each as a ready `descript edge … --to-word` command |
 | ● Check | continuer · filler (high, rescued) · no-breath seam · sliver to listen · wordless clip that is not a clean pause (any length; `lib/pause-piece.ts`) · any rule not named here |
 | ○ Info | tight seam · silence · sequence (`seq-*`) warnings · piece of a pause (source in order, silence or noise on every track, no track word) · planned slivers (absorb, delete, keep) when there are no labels to judge by · contiguous split · trim candidate · alignment warnings |
 
@@ -40,6 +40,9 @@ The server stamps the tier on each `/lint` row, so the rule lives in one place.
   
 - **Trim silences.** Solo silence in Info.
   
+## From the command line
+`descript problems` is the same panel for a person or an agent at a terminal (`cli/problems.ts`): `list`, `show <id>` (context with the edge marked, the tiler's word tiles with times, both tracks' levels, and every option as a ready command), `resolve`, and `fix` (every row whose own option is one mechanical step: an edge move, a mute, a seam close, a spread; `--list` first). The edits behind them are plain commands by time that any task can use: `descript edge` (one clip edge to a sequence time, a shift, the neighbour with `--to seam`, or a word boundary with `--to-word`), `descript mute`, `descript cut`, `descript spread` (`cli/fst-ops.ts`). All post to the panel's own routes, so they land in History. After a change, `show <id>` says whether the row is gone and lists the rows within 3 s, marking any the change made. The loop for an agent: `.claude/skills/fix-cuts/SKILL.md`.
+
 ## Later
 - **Reviewed state.** Rows you pass while listening count as reviewed, so To do drops as you go.
   

@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { pickCompByName, cname, soleComposition, selectComposition, requireComposition, CompositionNameError } from "../lib/pick-comp.js";
+import { pickCompByName, requireCompByName, cname, soleComposition, selectComposition, requireComposition, CompositionNameError } from "../lib/pick-comp.js";
 import type { ResolvedComposition } from "../lib/types.js";
 
 const comp = (name: string | undefined): ResolvedComposition =>
@@ -102,5 +102,15 @@ describe("soleComposition", () => {
 
   it("names the project when it has no compositions at all", () => {
     expect(() => soleComposition([], "Empty")).toThrow(/"Empty" has no compositions/);
+  });
+});
+
+describe("requireCompByName", () => {
+  const comps = ["draft1", "Draft2", "raw", "raw"].map(comp);
+  it("is the editor's pick, but a miss or a name that means several is an error with the names", () => {
+    expect(requireCompByName(comps, "DRAFT1")).toBe(comps[0]);
+    expect(requireCompByName(comps, "raw"), "several with exactly this name: the first").toBe(comps[2]);
+    expect(() => requireCompByName(comps, "draft7")).toThrow(/"draft7" not found\. Compositions:\n {2}draft1/);
+    expect(() => requireCompByName(comps, "draft"), "never the first that contains it").toThrow(/ambiguous: 2 match/);
   });
 });

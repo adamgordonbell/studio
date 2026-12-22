@@ -70,13 +70,15 @@ export function soleComposition<T extends NamedComposition>(comps: readonly T[],
 /** The FST editor's pick: no name takes the first `draft2*` composition, else the first; a name
  *  goes by the rule, a miss being null. The one exception is several compositions with exactly
  *  this name: the editor passes on the name of the one it has open, so the first is taken. */
-export function pickCompByName(
-  comps: ResolvedComposition[],
-  name: string | undefined,
-): ResolvedComposition | null {
+export function pickCompByName<T extends NamedComposition>(comps: readonly T[], name: string | undefined): T | null {
   if (comps.length === 0) return null;
-  if (!name) return comps.find((c) => /draft2/i.test(cname(c))) ?? comps[0];
+  if (!name) return comps.find((c) => /draft2/i.test(nameOf(c))) ?? comps[0];
   const m = selectComposition(comps, name);
   if (m.status === "found") return m.comp;
-  return comps.find((c) => cname(c) === name) ?? null;
+  return comps.find((c) => nameOf(c) === name) ?? null;
+}
+
+/** pickCompByName for a name someone typed or asked for: a miss throws, listing the names. */
+export function requireCompByName<T extends NamedComposition>(comps: readonly T[], name: string): T {
+  return pickCompByName(comps, name) ?? requireComposition(comps, name);
 }

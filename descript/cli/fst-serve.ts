@@ -24,7 +24,7 @@ import * as path from "node:path";
 import * as zlib from "node:zlib";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { resolveProjectId } from "./shared.js";
+import { COMPOSITION_NAME_EXIT, resolveProjectId } from "./shared.js";
 import { sseSend as sseSendTo, sseBroadcast as sseBroadcastTo } from "./sse.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { compositionScope, twinGroups } from "../lib/sequence-twins.js";
@@ -117,7 +117,7 @@ import { plannedGapOf } from "../lib/fst/silence-row.js";
 import { planSilence, buildWordTimingMap } from "../lib/audio/silence-plan.js";
 import { computeResolveSliverEdits, type ResolveSliversStats } from "../lib/resolve-slivers-edits.js";
 import { labelsToSequence, combineLabelings, silenceTilesByRef } from "../lib/label-lift.js";
-import { pickCompByName, cname } from "../lib/pick-comp.js";
+import { cname, CompositionNameError, pickCompByName, requireCompByName, selectComposition } from "../lib/pick-comp.js";
 import { asRef, asTrack, type RefT } from "../lib/clock-types.js";
 import { sceneClocks, trackToSeq, rawSpanToComp } from "../lib/audio/track-clock.js";
 import { seqMappers } from "../lib/fst/seq-mappers.js";
@@ -192,6 +192,11 @@ function parse(argv: string[]) {
 // which used to keep its own copy). Thin wrapper keeps the project-taking call sites below.
 const pickComp = (project: ResolvedProject, name: string | undefined): ResolvedComposition | null =>
   pickCompByName(project.compositions, name);
+/** Why `pickComp` has nothing for a name: none by that name, or several. */
+const noSuchComp = (project: ResolvedProject, name: string): string => {
+  const m = selectComposition(project.compositions, name);
+  return m.status === "found" ? "" : new CompositionNameError(name, m).message;
+};
 
 /**
  * Read a sequence-time window [s0,s1] from ONE track's source PCM. Each audio tau's
@@ -414,7 +419,14 @@ interface Loaded {
 // backwards seq reads as stale/already-seen to a client tracking a high-water mark.
 const projectSeqHighWater = new Map<string, number>();
 
-async function loadProject(projectId: string, compArg?: string, explicitSources: string[] = []): Promise<Loaded> {
+/** The composition to open a project on. `typed` (--comp) must name one: a miss is an error listing
+ *  the names. `remembered` (last open here) may be gone since: then the default one opens. */
+interface OpenOn {
+  typed?: string;
+  remembered?: string;
+}
+
+async function loadProject(projectId: string, on: OpenOn = {}, explicitSources: string[] = []): Promise<Loaded> {
   // backend.load (not store.load) so we keep the raw doc — the lint rules check it directly.
   const { doc: rawDoc, project: projectInfo, headRef, serverIndex } = await backend.load(projectId);
   const tRes0 = Date.now();
@@ -423,7 +435,11 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
   // Over sequence twins, everything below works within the sequence the opening composition
   // plays (see Loaded.twins). No twins: `project` IS `whole`, as before.
   const twins = twinGroups(rawDoc).length > 0;
-  const opening = twins ? pickComp(whole, compArg) ?? whole.compositions[0] : undefined;
+  const all = whole.compositions;
+  const start =
+    (on.remembered ? pickCompByName(all, on.remembered) : null) ??
+    (on.typed ? requireCompByName(all, on.typed) : (pickCompByName(all, undefined) ?? all[0]));
+  const opening = twins ? start : undefined;
   const opened = opening ? compositionScope(rawDoc, cname(opening)) : {};
   const project = opened.scope ? resolveProject(rawDoc, { scope: opened.scope }) : whole;
   // Server-merge alarm: a divergent app branch folded onto main can silently desync
@@ -502,7 +518,7 @@ async function loadProject(projectId: string, compArg?: string, explicitSources:
   );
 
   const refName = (id: string): string => project.mediaRefById.get(id)?.displayName ?? id.slice(0, 8);
-  const defaultComp = opening ? (pickComp(project, cname(opening)) ?? opening) : (pickComp(project, compArg) ?? project.compositions[0]);
+  const defaultComp = opening ? (pickComp(project, cname(opening)) ?? opening) : start;
   // Seed seq past this project's high-water so a reload/load never rewinds it (the load
   // itself is a head move, so it also consumes a fresh seq); reserve it now so back-to-back
   // loads with no edits between them still get distinct, increasing seqs.
@@ -1301,8 +1317,7 @@ function rebuildSources(L: Loaded): void {
  *  scope doesn't change. `comp` is matched as pickComp does, against every composition. */
 function scopeTo(L: Loaded, comp: string | undefined): void {
   if (!L.twins || !comp) return;
-  const q = comp.toLowerCase();
-  const name = L.compNames.find((n) => n === comp) ?? L.compNames.find((n) => n.toLowerCase().includes(q));
+  const name = pickCompByName(L.compNames.map((n) => ({ name: n })), comp)?.name;
   if (!name || name === L.scopeComp) return;
   const { scope, problem } = compositionScope(L.rawDoc, name);
   L.scopeComp = name;
@@ -1493,15 +1508,15 @@ async function bootLoad(o: {
   // argProjectId is "" when there was no arg, no memory, or the id was unparseable
   // / unauthenticatable — those candidates are simply dropped and the picker-list
   // fallback below carries the boot.
-  const primary: { id: string; comp?: string; sources: string[]; why: string }[] = [];
+  const primary: { id: string; on: OpenOn; sources: string[]; why: string }[] = [];
   const { last, argProjectId } = o;
   if (last.projectId && last.projectId !== argProjectId) {
-    primary.push({ id: last.projectId, comp: last.comps?.[last.projectId], sources: [], why: "remembered" });
-    primary.push({ id: argProjectId, comp: o.compArg, sources: o.initialSources, why: "arg fallback" });
+    primary.push({ id: last.projectId, on: { remembered: last.comps?.[last.projectId] }, sources: [], why: "remembered" });
+    primary.push({ id: argProjectId, on: { typed: o.compArg }, sources: o.initialSources, why: "arg fallback" });
   } else {
     primary.push({
       id: argProjectId,
-      comp: last.comps?.[argProjectId] ?? o.compArg,
+      on: { remembered: last.comps?.[argProjectId], typed: o.compArg },
       sources: o.initialSources,
       why: "arg",
     });
@@ -1515,8 +1530,14 @@ async function bootLoad(o: {
       tried.add(c.id);
       try {
         if (c.why !== "arg") console.log(`   resuming ${c.why} project ${c.id}`);
-        return await loadProject(c.id, c.comp, c.sources);
+        return await loadProject(c.id, c.on, c.sources);
       } catch (e) {
+        // The project is there and --comp names nothing in it: say what it has. Not the fallback
+        // below, which would open some other project over a mistyped name.
+        if (e instanceof CompositionNameError) {
+          console.error(e.message);
+          process.exit(COMPOSITION_NAME_EXIT);
+        }
         firstErr ??= e as Error;
         console.log(`   ${c.why} project ${c.id} failed to load (${(e as Error).message})`);
       }
@@ -1528,7 +1549,7 @@ async function bootLoad(o: {
     for (const p of others) {
       if (tried.has(p.id)) continue;
       try {
-        const loaded = await loadProject(p.id, undefined, []);
+        const loaded = await loadProject(p.id);
         console.log(`   fell back to most-recent project "${p.name || p.id}" — use the picker to switch`);
         return loaded;
       } catch {
@@ -2079,7 +2100,7 @@ async function main(): Promise<void> {
             return;
           }
           await swapDocument(writeChain, () => persistChain, async () => {
-            cur = await loadProject(id, readLast().comps?.[id]); // resume this project's last-viewed comp
+            cur = await loadProject(id, { remembered: readLast().comps?.[id] }); // resume this project's last-viewed comp
             await gateOnLoad(cur);
           });
           headDivergenceReported = false; // fresh head — a LATER divergence must alarm again
@@ -2121,7 +2142,7 @@ async function main(): Promise<void> {
           // Re-fetch the (edited) doc for the current project and re-run lint, but carry
           // the decoded audio energy over — the edit changed, the source audio didn't.
           await swapDocument(writeChain, () => persistChain, async () => {
-            cur = await loadProject(cur.projectId, cur.twins ? cur.scopeComp : undefined); // over twins, stay in the open one
+            cur = await loadProject(cur.projectId, { remembered: cur.twins ? cur.scopeComp : undefined }); // over twins, stay in the open one
             await gateOnLoad(cur);
           });
           headDivergenceReported = false; // re-fetched the live head — re-arm the poll
@@ -2184,7 +2205,7 @@ async function main(): Promise<void> {
             pendingActionIds.clear();
             lastWrite = null;
             headDivergenceReported = false;
-            cur = await loadProject(cur.projectId, compArgs[0]);
+            cur = await loadProject(cur.projectId, { typed: compArgs[0] });
             await ensureLint(cur); // energy rebuilt for the reloaded doc (sequence clock may have moved)
           });
           sendJson("/test/reset", { ok: true, seq: cur.seq, ms: Date.now() - t0 });
@@ -2314,7 +2335,7 @@ async function main(): Promise<void> {
           scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
-            sendError(404, { error: `no composition "${compName}" in this project` });
+            sendError(404, { error: noSuchComp(cur.project, compName) });
             return;
           }
           const issues = await ensureLint(cur);
@@ -2360,7 +2381,7 @@ async function main(): Promise<void> {
           scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
-            sendError(404, { error: `no composition "${compName}" in this project` });
+            sendError(404, { error: noSuchComp(cur.project, compName) });
             return;
           }
           sendJson("/history", { comp: compName, entries: historyRows(panelInput(cur, comp, compName)) });
@@ -2415,7 +2436,7 @@ async function main(): Promise<void> {
           scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
-            sendError(404, { error: `no composition "${compName}" in this project` });
+            sendError(404, { error: noSuchComp(cur.project, compName) });
             return;
           }
           const sets = listMarkSets(cur.projectId);
@@ -2589,7 +2610,7 @@ async function main(): Promise<void> {
           scopeTo(cur, compName); // over twins: the sequence this comp plays
           const comp = pickComp(cur.project, compName);
           if (!comp) {
-            sendError(404, { error: `no composition "${compName}" in this project` });
+            sendError(404, { error: noSuchComp(cur.project, compName) });
             return;
           }
           await ensureCompSourced(cur, comp); // ensure refs sourced before assembling audio
@@ -2712,6 +2733,11 @@ async function main(): Promise<void> {
             // a batch's write (EditCommon.defer): no finding diff, no relint in its tail. Undo and
             // redo don't take it.
             const deferLint = !undoOrRedo && common.defer === true;
+            // over twins, which sequence to act on is the composition's to say: one it cannot be told from is refused
+            if (cur.twins && reqComp && !pickComp(cur.project, reqComp)) {
+              sendError(404, { error: noSuchComp(cur.project, reqComp) });
+              return;
+            }
             scopeTo(cur, reqComp); // over twins: the write acts within the sequence its comp plays
             const request: WriteRequest | Refusal = undoOrRedo
               ? { kind: route === "/undo" ? "undo" : "redo" }

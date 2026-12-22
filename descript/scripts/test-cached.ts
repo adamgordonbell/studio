@@ -104,6 +104,7 @@ export async function runCached(tier: CachedTier, { only, noCache = false, list 
   let ok: boolean;
   let passed: { file: string; ms: number }[];
   if (vitest) {
+    if (!only && run.length === files.length) process.env.TEST_TIMES_WHOLE = "1";
     await vitest.start(run.map((f) => path.join(ROOT, f)));
     const done = vitest.state.getFiles();
     const stray = vitest.state.getUnhandledErrors().length > 0;

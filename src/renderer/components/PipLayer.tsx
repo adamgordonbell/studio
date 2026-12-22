@@ -37,7 +37,10 @@ export const PipLayer: React.FC<Record<string, unknown>> = (props) => {
   const pos = (props.pos as string | undefined) ?? "tr";
   const enter = props.enter as PipTransition | undefined;
   const exit = props.exit as PipTransition | undefined;
-  const { fps, width: outW, height: outH, durationInFrames } = useVideoConfig();
+  const { fps, width: outW, height: outH, durationInFrames: onFrames } = useVideoConfig();
+  // what the exit is timed from: the entry's own length, one less than the frames it is on when it is carried onto
+  // the composition's last frame (entryFrames, from CompositionRenderer)
+  const durationInFrames = Math.min(onFrames, (props.lengthFrames as number | undefined) ?? onFrames);
   const frame = useCurrentFrame();
   const theme = useTheme();
   const trimFrame = exactSrcFrame(startMs, atMs, fps);

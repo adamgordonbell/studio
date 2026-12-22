@@ -4,7 +4,7 @@
 
 import type { SwitchEnter } from "../types/composition";
 import type { SwitchDir } from "../types/timeline";
-import { compositionFrames } from "../compositor/frames";
+import { endFrameAt } from "../compositor/frames";
 import { exactSrcFrame, msToFrame } from "./utils";
 
 export interface SegmentTiming {
@@ -91,7 +91,7 @@ export function groupRuns(segments: Record<string, unknown>[], segmentTimings: S
  * kept range it starts in: those frames were cut, and a player can't be asked for a negative trim.
  *
  * With the composition's `durationMs`, a last run that reaches its end stays up through the last frame rendered
- * (compositionFrames counts a part of a frame as one; rounding the run's end would leave that frame empty).
+ * (endFrameAt).
  */
 export function planSwitches(
   segments: Record<string, unknown>[],
@@ -138,8 +138,7 @@ export function planSwitches(
   });
   // after the switches, whose windows are measured on the rounded lengths
   const last = runs.at(-1);
-  if (last && durationMs !== undefined && last.endMs >= durationMs)
-    frames[frames.length - 1].endFrame = compositionFrames(durationMs, fps);
+  if (last && durationMs !== undefined) frames[frames.length - 1].endFrame = endFrameAt(last.endMs, durationMs, fps);
   return { runs, frames, phases };
 }
 

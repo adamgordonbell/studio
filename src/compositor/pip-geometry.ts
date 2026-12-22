@@ -21,6 +21,7 @@ export const FACE_Y = 0.5;
  * Entrance and exit progress for this entry at a frame: 0→1 over `enter` from its first frame, 1→0
  * over `exit` into its last. Both are stamped by the planner only where the PiP really appears or
  * disappears; an entry the PiP carries into (a layout change under it) has neither and holds at 1.
+ * `durationInFrames` is the entry's own length (entryFrames' lengthFrames); past it the exit is over.
  */
 export function pipPhaseAt(
   frame: number,

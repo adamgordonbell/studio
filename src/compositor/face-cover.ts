@@ -8,7 +8,7 @@
 import type { Composition } from "../types/composition";
 import type { FaceBoundsSample } from "../types/timeline";
 import { evaluateFrame, FPS, type EvalContext } from "./evaluate";
-import { msToFrame } from "./frames";
+import { entryFrames } from "./frames";
 import { isPicture, type Op, type Rect } from "./types";
 
 /** One graphic over one face at one frame, frame px. */
@@ -100,9 +100,8 @@ function graphicFrames(composition: Composition, fps: number, step: number): num
     if (NOT_GRAPHICS.has(layer.name) || layer.continuous) continue;
     for (const e of layer.entries) {
       if (NOT_GRAPHICS.has(e.component)) continue;
-      const a = msToFrame(e.startMs, fps);
-      const b = msToFrame(e.endMs, fps);
-      for (let f = a; f < b; f += step) frames.add(f);
+      const on = entryFrames(e, composition.durationMs, fps);
+      if (on) for (let f = on.startFrame; f < on.endFrame; f += step) frames.add(f);
     }
   }
   return [...frames].sort((x, y) => x - y);

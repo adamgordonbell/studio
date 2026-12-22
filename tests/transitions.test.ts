@@ -11,6 +11,7 @@ import { flatten } from "../src/compiler/flatten";
 import { planComposition } from "../src/planner/plan-composition";
 import { typeExit } from "../src/compositor/type";
 import { usePanelVelocity } from "../src/renderer/utils";
+import { DEFAULT_THEME } from "../src/themes";
 import type { Phrase, Timeline, FlatAction } from "../src/types/timeline";
 import type { Composition, VideoProps } from "../src/types/composition";
 
@@ -434,6 +435,35 @@ describe("ContinuousVideo — fade switch", () => {
     const { ContinuousVideo } = await import("../src/renderer/components/ContinuousVideo");
     const html = renderToStaticMarkup(React.createElement(ContinuousVideo, { segments, segmentTimings: timings }));
     expect(html).not.toContain("feGaussianBlur");
+  });
+});
+
+describe("CompositionVideo — the last frame of a composition that ends partway into it", () => {
+  // 1010 ms is 30.3 frames: 31 rendered
+  const composition = (endMs: number, props: Record<string, unknown> = {}): Composition => ({
+    durationMs: 1010,
+    width: 1920,
+    height: 1080,
+    theme: DEFAULT_THEME,
+    layers: [
+      { name: "pip", zIndex: 2, entries: [{ startMs: 0, endMs, component: "pip", props: { src: "a.mp4", ...props } }] },
+    ],
+  });
+  async function htmlAt(frame: number, c: Composition): Promise<string> {
+    rig.frame = frame;
+    const { CompositionVideo } = await import("../src/renderer/CompositionRenderer");
+    return renderToStaticMarkup(React.createElement(CompositionVideo, c));
+  }
+
+  it("has an overlay that runs to the end, and not one that ends before it", async () => {
+    expect(await htmlAt(30, composition(1010))).toContain("<video");
+    expect(await htmlAt(29, composition(1000))).toContain("<video");
+    expect(await htmlAt(30, composition(1000))).not.toContain("<video");
+  });
+  it("times its exit from its own length", async () => {
+    const exit = { type: "fade", durationMs: 300 };
+    expect(await htmlAt(29, composition(1010, { exit }))).toBe(await htmlAt(29, composition(1000, { exit })));
+    expect(await htmlAt(30, composition(1010, { exit }))).toMatch(/opacity:0[;"]/);
   });
 });
 

@@ -277,6 +277,8 @@ interface GaugeSegment {
 interface GaugeRunProps {
   segments: GaugeSegment[];
   runStartMs: number;
+  /** the entry's own length in frames (CompositionRenderer) */
+  lengthFrames?: number;
 }
 
 const GaugePhrase: React.FC<{ segment: GaugeSegment }> = ({ segment }) => {
@@ -321,14 +323,16 @@ const GaugePhrase: React.FC<{ segment: GaugeSegment }> = ({ segment }) => {
   );
 };
 
-export const GaugeRun: React.FC<GaugeRunProps> = ({ segments, runStartMs }) => {
-  const { fps } = useVideoConfig();
+export const GaugeRun: React.FC<GaugeRunProps> = ({ segments, runStartMs, lengthFrames }) => {
+  const { fps, durationInFrames } = useVideoConfig();
+  // a run carried onto the composition's last frame (entryFrames) carries its last segment with it
+  const held = Math.max(0, durationInFrames - (lengthFrames ?? durationInFrames));
 
   return (
     <AbsoluteFill>
       {segments.map((segment, i) => {
         const startFrame = msToFrame(segment.startMs - runStartMs, fps);
-        const endFrame = msToFrame(segment.endMs - runStartMs, fps);
+        const endFrame = msToFrame(segment.endMs - runStartMs, fps) + (i === segments.length - 1 ? held : 0);
         return (
           <Sequence key={`gauge-${i}`} from={startFrame} durationInFrames={endFrame - startFrame}>
             <GaugePhrase segment={segment} />

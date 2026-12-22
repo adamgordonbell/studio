@@ -41,6 +41,7 @@ import {
 } from "../src/compositor/pip-geometry";
 import { fullFrameCamera } from "../src/compositor/video-geometry";
 import { evaluateFrame, sourcesIn } from "../src/compositor/evaluate";
+import { entryFrames } from "../src/compositor/frames";
 import type { Composition, Layer } from "../src/types/composition";
 import type { CaptionOp, DrawOp, FillOp, Op, Sources } from "../src/compositor/types";
 
@@ -789,5 +790,22 @@ describe("full-frame camera", () => {
     // face centre 0.7 in a 0.3165-wide window: (0.7 − 0.5 × 0.3165) / (1 − 0.3165)
     expect(fullFrameCamera({ coverFrac: 0.3165, faceBounds }, 0, undefined).objectPosition).toBe("79.3% 50%");
     expect(fullFrameCamera({ faceBounds }, 0, undefined).objectPosition).toBeUndefined();
+  });
+});
+
+describe("the frames an entry is on (every engine's, entryFrames)", () => {
+  const on = (startMs: number, endMs: number, durationMs: number) => entryFrames({ startMs, endMs }, durationMs, FPS);
+  it("carries one that reaches the composition's end onto its last frame, and keeps its length", () => {
+    expect(on(100, 340, 340)).toEqual({ startFrame: 3, endFrame: 11, lengthFrames: 7 });
+    expect(on(100, 339, 340)).toEqual({ startFrame: 3, endFrame: 10, lengthFrames: 7 });
+    expect(on(100, 900, 340)).toEqual({ startFrame: 3, endFrame: 27, lengthFrames: 24 });
+  });
+  it("changes nothing where the composition's end rounds up, or is a whole frame", () => {
+    expect(on(0, 33066, 33066)).toEqual({ startFrame: 0, endFrame: 992, lengthFrames: 992 });
+    expect(on(0, 1000, 1000)).toEqual({ startFrame: 0, endFrame: 30, lengthFrames: 30 });
+  });
+  it("gives an entry too short for a frame none, at the end too", () => {
+    expect(on(330, 340, 340)).toBeNull();
+    expect(on(100, 110, 340)).toBeNull();
   });
 });

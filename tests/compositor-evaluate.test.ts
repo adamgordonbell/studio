@@ -416,14 +416,40 @@ describe("the last frame of a composition that ends partway into it", () => {
   it("still has none past a video that ends before the composition does", () => {
     expect(empty(cut, 400)).toEqual([10, 11]);
   });
-  // An overlay's end is rounded like any other time, so one that runs to the end of the video is gone on that last
-  // frame, with the picture alone under it. Extending it would also move the exit animations timed from its length,
-  // on frames that are right today: whether to is a choice, not made here.
-  it.fails("has the overlays that run to the end", () => {
-    const over = { startMs: 0, endMs: 340, component: "pip", props: { src: "b.mp4", startMs: 0, pos: "tr" } };
-    const c = comp([videoLayer(one), { name: "pip", zIndex: 2, entries: [over] }], { durationMs: 340 });
-    const layers = (n: number) => evaluateFrame(c, n, ctx).ops.map((o) => (o as DrawOp).layer);
-    if (!layers(9).includes("pip")) return; // no PiP to lose: this passes, and it.fails says so
-    expect(layers(10)).toContain("pip");
+  it("has the overlays that run to the end, a caption and a sound among them", () => {
+    const layers = (c: Composition, n: number) => evaluateFrame(c, n, ctx).ops.map((o) => (o as DrawOp).layer);
+    const pages = [{ startMs: 0, endMs: 340, tokens: [], longestWordText: "" }];
+    const over = (endMs: number): Layer[] => [
+      { name: "pip", zIndex: 2, entries: [{ startMs: 0, endMs, component: "pip", props: { src: "b.mp4" } }] },
+      { name: "shot", zIndex: 3, entries: [{ startMs: 0, endMs, component: "shot", props: { src: "b.mp4" } }] },
+      { name: "caption", zIndex: 4, entries: [{ startMs: 0, endMs, component: "caption", props: { pages } }] },
+      { name: "audio", zIndex: 0, entries: [{ startMs: 0, endMs, component: "audio", props: { src: "cut.wav" } }] },
+    ];
+    const toEnd = comp([videoLayer(one), ...over(340)], { durationMs: 340 });
+    expect(layers(toEnd, 9)).toEqual(["video", "pip", "shot", "caption"]);
+    expect(layers(toEnd, 10)).toEqual(["video", "pip", "shot", "caption"]);
+    expect(audioTracks(toEnd)[0].endMs).toBeCloseTo(366.667, 3); // 11 frames
+    // one that ends any earlier keeps its rounded end
+    const before = comp([videoLayer(one), ...over(339)], { durationMs: 340 });
+    expect(layers(before, 9)).toEqual(["video", "pip", "shot", "caption"]);
+    expect(layers(before, 10)).toEqual(["video"]);
+    expect(audioTracks(before)[0].endMs).toBeCloseTo(333.333, 3);
+  });
+
+  it("leaves an exit where it was: over on the last frame, not a frame later", () => {
+    // 1010 ms is 30.3 frames: 31 rendered; the exit is the 9 frames up to frame 30, as in a video of 1000 ms
+    const fading = (durationMs: number) => {
+      const props = { src: "b.mp4", exit: { type: "fade", durationMs: 300 } };
+      const entries = [{ startMs: 0, endMs: durationMs, component: "pip", props }];
+      const c = comp([{ name: "pip", zIndex: 2, entries }], { durationMs });
+      return Array.from({ length: compositionFrames(durationMs) }, (_, n) =>
+        evaluateFrame(c, n, ctx).ops.map((o) => (o as DrawOp).opacity),
+      );
+    };
+    const held = fading(1010);
+    expect(held).toHaveLength(31);
+    expect(held.slice(0, 30)).toEqual(fading(1000));
+    expect(held[29][0]).toBeGreaterThan(0);
+    expect(held[30].filter((o) => o > 0)).toEqual([]);
   });
 });

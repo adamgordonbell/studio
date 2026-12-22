@@ -1,8 +1,7 @@
 import React from "react";
 import { AbsoluteFill, getRemotionEnvironment, Sequence, useVideoConfig } from "remotion";
 import type { Composition, Layer } from "../types/composition";
-import { compositionFrames } from "../compositor/frames";
-import { msToFrame } from "./utils";
+import { compositionFrames, entryFrames } from "../compositor/frames";
 import { componentRegistry } from "./ComponentRegistry";
 import { CompositionThemeProvider } from "./CompositionThemeProvider";
 import { ensureFonts } from "./font";
@@ -70,20 +69,19 @@ export const CompositionVideo: React.FC<Composition> = (composition) => {
               layer.entries.map((entry, i) => {
                 const Component = componentRegistry[entry.component];
                 if (!Component) return null;
-                const startFrame = msToFrame(entry.startMs, fps);
-                const durationInFrames = msToFrame(entry.endMs, fps) - startFrame;
-                if (durationInFrames <= 0) return null;
+                const on = entryFrames(entry, composition.durationMs, fps);
+                if (!on) return null;
                 // An entry that plays a video (the PiP) mounts a second earlier, so its <video> has
                 // opened and seeked before it shows; mounted cold, the preview stalls at its start.
                 const hasVideo = typeof (entry.props as Record<string, unknown>).src === "string";
                 return (
                   <Sequence
                     key={`${layer.name}-${entry.component}-${i}`}
-                    from={startFrame}
-                    durationInFrames={durationInFrames}
+                    from={on.startFrame}
+                    durationInFrames={on.endFrame - on.startFrame}
                     premountFor={hasVideo ? fps : 0}
                   >
-                    <Component {...(entry.props as Record<string, unknown>)} />
+                    <Component {...(entry.props as Record<string, unknown>)} lengthFrames={on.lengthFrames} />
                   </Sequence>
                 );
               })

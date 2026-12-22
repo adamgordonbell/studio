@@ -15,6 +15,8 @@ interface DefinitionRunProps {
   source?: string;
   segments: DefinitionSegment[];
   runStartMs: number;
+  /** the entry's own length in frames (CompositionRenderer) */
+  lengthFrames?: number;
 }
 
 const DefinitionPhrase: React.FC<{ segment: DefinitionSegment; heading?: string; source?: string }> = ({
@@ -145,14 +147,22 @@ const DefinitionToken: React.FC<{
   );
 };
 
-export const DefinitionRun: React.FC<DefinitionRunProps> = ({ heading, source, segments, runStartMs }) => {
-  const { fps } = useVideoConfig();
+export const DefinitionRun: React.FC<DefinitionRunProps> = ({
+  heading,
+  source,
+  segments,
+  runStartMs,
+  lengthFrames,
+}) => {
+  const { fps, durationInFrames } = useVideoConfig();
+  // a run carried onto the composition's last frame (entryFrames) carries its last segment with it
+  const held = Math.max(0, durationInFrames - (lengthFrames ?? durationInFrames));
 
   return (
     <AbsoluteFill>
       {segments.map((segment, i) => {
         const startFrame = msToFrame(segment.startMs - runStartMs, fps);
-        const endFrame = msToFrame(segment.endMs - runStartMs, fps);
+        const endFrame = msToFrame(segment.endMs - runStartMs, fps) + (i === segments.length - 1 ? held : 0);
         return (
           <Sequence key={`def-${i}`} from={startFrame} durationInFrames={endFrame - startFrame}>
             <DefinitionPhrase

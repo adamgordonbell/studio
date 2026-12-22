@@ -14,6 +14,39 @@ export function msToFrame(ms: number, fps: number): number {
   return Math.round((ms / 1000) * fps);
 }
 
+/**
+ * The frame after the last one something ending at `endMs` is on. A time that reaches the composition's end means
+ * its last rendered frame, which rounding misses when the composition ends in the first half of a frame (340 ms is
+ * 10.2 frames: 11 are rendered, and 340 ms rounds to 10); any earlier end is rounded like every other time.
+ */
+export function endFrameAt(endMs: number, durationMs: number, fps: number): number {
+  const end = msToFrame(endMs, fps);
+  return endMs >= durationMs ? Math.max(end, compositionFrames(durationMs, fps)) : end;
+}
+
+/** The frames an entry is on, and its length. */
+export interface EntryFrames {
+  startFrame: number;
+  /** the frame after its last (endFrameAt) */
+  endFrame: number;
+  /** its own length in frames, rounded: what its exit is timed from. One less than the frames it is on when it is
+   *  carried onto the composition's last frame, so the exit stays where it was and is over on that frame, and an
+   *  entry with no exit holds. */
+  lengthFrames: number;
+}
+
+/** When an entry is on screen, in every engine; null when it is too short to have a frame. */
+export function entryFrames(
+  entry: { startMs: number; endMs: number },
+  durationMs: number,
+  fps: number,
+): EntryFrames | null {
+  const startFrame = msToFrame(entry.startMs, fps);
+  const lengthFrames = msToFrame(entry.endMs, fps) - startFrame;
+  if (lengthFrames <= 0) return null;
+  return { startFrame, endFrame: endFrameAt(entry.endMs, durationMs, fps), lengthFrames };
+}
+
 /** Convert frame number to milliseconds. */
 export function frameToMs(frame: number, fps: number): number {
   return (frame / fps) * 1000;

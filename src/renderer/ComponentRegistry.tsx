@@ -186,6 +186,7 @@ componentRegistry["definition-run"] = (props: Record<string, unknown>) => {
       source={props.source as string | undefined}
       segments={props.segments as { startMs: number; endMs: number; visibleTokens: Token[] }[]}
       runStartMs={props.runStartMs as number}
+      lengthFrames={props.lengthFrames as number | undefined}
     />
   );
 };
@@ -195,6 +196,7 @@ componentRegistry["gauge-run"] = (props: Record<string, unknown>) => {
     <GaugeRun
       segments={props.segments as { startMs: number; endMs: number }[]}
       runStartMs={props.runStartMs as number}
+      lengthFrames={props.lengthFrames as number | undefined}
     />
   );
 };

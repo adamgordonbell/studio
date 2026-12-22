@@ -47,7 +47,7 @@ import {
   tokenState,
 } from "./caption";
 import { ramp } from "./ease";
-import { compositionFrames, exactSrcFrame, FPS, frameToMs, leadIn, msToFrame } from "./frames";
+import { compositionFrames, entryFrames, exactSrcFrame, FPS, frameToMs, leadIn, msToFrame } from "./frames";
 import {
   movingCrop,
   PIP_BORDER,
@@ -648,12 +648,16 @@ function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: E
 
 // --- per-entry components ---
 
-/** The entry's Sequence window: its frame at absolute frame n, or null when it is not mounted. */
-function localFrame(entry: LayerEntry, n: number, fps: number): { frame: number; durationInFrames: number } | null {
-  const startFrame = msToFrame(entry.startMs, fps);
-  const durationInFrames = msToFrame(entry.endMs, fps) - startFrame;
-  const frame = n - startFrame;
-  return durationInFrames > 0 && frame >= 0 && frame < durationInFrames ? { frame, durationInFrames } : null;
+/** The entry's Sequence window (entryFrames): its frame at absolute frame n, or null when it is not mounted. */
+function localFrame(
+  entry: LayerEntry,
+  n: number,
+  durationMs: number,
+  fps: number,
+): { frame: number; lengthFrames: number } | null {
+  const on = entryFrames(entry, durationMs, fps);
+  if (!on || n < on.startFrame || n >= on.endFrame) return null;
+  return { frame: n - on.startFrame, lengthFrames: on.lengthFrames };
 }
 
 interface EntryAt {
@@ -662,14 +666,14 @@ interface EntryAt {
   index: number;
   n: number;
   frame: number;
-  durationInFrames: number;
+  lengthFrames: number;
   composition: Composition;
   ctx: EvalContext;
 }
 
 /** PipLayer.tsx */
 function pipOps(at: EntryAt): DrawOp[] {
-  const { composition, ctx, frame, durationInFrames } = at;
+  const { composition, ctx, frame, lengthFrames } = at;
   const fps = ctx.fps ?? FPS;
   const { width: outW, height: outH, theme } = composition;
   const props = at.entry.props as Props;
@@ -700,7 +704,7 @@ function pipOps(at: EntryAt): DrawOp[] {
   const m = pipMotionAt({
     frame,
     fps,
-    durationInFrames,
+    durationInFrames: lengthFrames,
     enter,
     exit,
     pos,
@@ -1226,7 +1230,7 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
         // counters, title cards and lower thirds (./titles.ts) and charts (./chart.ts): laid out once per block around
         // the face the pictures under it show (so left out of those pictures); marks (./callout-mark.ts) draw on a
         // card or the frame
-        if (!withType || !localFrame(entry, frame, fps)) return;
+        if (!withType || !localFrame(entry, frame, composition.durationMs, fps)) return;
         const tctx = {
           width: composition.width,
           height: composition.height,
@@ -1251,7 +1255,7 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
       }
       if (entry.component === "photo-card") {
         // a photo cut into layers with lines between them, under one camera (./photo-card.ts)
-        if (!localFrame(entry, frame, fps)) return;
+        if (!localFrame(entry, frame, composition.durationMs, fps)) return;
         const cctx = { width: composition.width, height: composition.height, fps, sources: ctx.sources };
         const tMs = frameToMs(frame, fps);
         if (cardCovers(entry, tMs, cctx)) coveredBelow = ops.length;
@@ -1260,7 +1264,7 @@ function frameOps(composition: Composition, frame: number, ctx: EvalContext, wit
       }
       const fn = ENTRY_OPS[entry.component];
       if (!fn) return;
-      const local = localFrame(entry, frame, fps);
+      const local = localFrame(entry, frame, composition.durationMs, fps);
       if (!local) return;
       const made = fn({ layer, entry, index, n: frame, ...local, composition, ctx });
       // `behind: [person]` on the entry (docs/layers.md): an occluder follows its ops (./occlude.ts). An op that
@@ -1301,17 +1305,16 @@ export function audioTracks(composition: Composition, fps = FPS): AudioTrack[] {
     for (const entry of layer.entries) {
       if (entry.component !== "audio") continue;
       const p = entry.props as { src: string; sourceStartMs?: number; volume?: number; channels?: number };
-      const startFrame = msToFrame(entry.startMs, fps);
-      const endFrame = msToFrame(entry.endMs, fps);
-      if (endFrame <= startFrame) continue;
+      const on = entryFrames(entry, composition.durationMs, fps);
+      if (!on) continue;
       const trimBefore = p.sourceStartMs != null ? Math.round((p.sourceStartMs / 1000) * fps) : undefined;
       // a sound planned to start before its file does starts those frames later (leadIn)
       const lead = leadIn(trimBefore);
       out.push({
         layer: layer.name,
         src: p.src,
-        startMs: r3(frameToMs(startFrame + lead.from, fps)),
-        endMs: r3(frameToMs(endFrame, fps)),
+        startMs: r3(frameToMs(on.startFrame + lead.from, fps)),
+        endMs: r3(frameToMs(on.endFrame, fps)),
         srcStartMs: r3(frameToMs(lead.trimBefore ?? 0, fps)),
         gain: (p.volume ?? 1) * (p.channels === 1 ? Math.SQRT1_2 : 1),
         ...(p.channels ? { channels: p.channels } : {}),

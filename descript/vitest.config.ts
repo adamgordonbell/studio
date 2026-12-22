@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import { defineConfig, configDefaults } from "vitest/config";
+import { recordTimes } from "./scripts/test-times-record";
 import { patchesGlobals, testFilesUnder } from "./test/setup/patches-globals";
 
 // LLM / network-dependent suites: the real LLM tier (lib/build/llm-match.ts).
@@ -103,6 +104,8 @@ const NOT_RUN = [
 ];
 
 export default defineConfig({
+  // every run adds its durations to .test-times/ (`npm run test:slow` reads them)
+  plugins: process.env.RUN_EVALS ? [] : [recordTimes(process.env.RUN_HEAVY ? "heavy" : process.env.RUN_EXACT ? "exact" : "default")],
   test: {
     // a project adds its own lists to these, so with projects `include` is theirs alone
     include: split ? [] : RUN,

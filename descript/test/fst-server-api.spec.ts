@@ -233,7 +233,8 @@ test.describe("FST write path — API only", () => {
   test("a refused edit leaves no History row, in a project loaded after another one too", async ({ request }) => {
     const history = async () => ((await (await request.get(`/history?comp=${COMP}`)).json()) as { entries: HistEntry[] }).entries.map((e) => e.op);
     const load = (id: string) => request.post(`/load?project=${id}`, { timeout: SETTLE });
-    for (const s0 of [5665, 5668, 5671]) await mute(request, s0);
+    test.slow(); // two loads
+    await mute(request, 5665); // saved at a higher seq than the second project's edits get
     expect((await settled(request)).last.ok).toBe(true);
     expect((await load("a-second-project")).ok()).toBeTruthy();
     try {

@@ -8,9 +8,8 @@ import {
   getActiveWindows,
   filterAlignmentByWindows,
   reconcileOverlaps,
-  findShortEllipsisPieces,
-  MIN_ELLIPSIS_PIECE_WORDS,
 } from "../../lib/build/build-composition";
+import { findShortEllipsisPieces, MIN_ELLIPSIS_PIECE_WORDS } from "../../lib/build/short-pieces";
 import { normalizeWord, wordSimilarity, passageToTimestamps, tryNextLineMatch } from "../../lib/build/match-quote";
 import { parseDraft, buildSegments } from "../../lib/build/draft-model";
 import { cosineSim } from "../../lib/embed-utils";

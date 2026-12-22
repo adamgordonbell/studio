@@ -3,7 +3,7 @@
  * carry-transcript.ts — put another project's track transcripts onto this project's tracks.
  *
  *   carry-transcript <project|uuid> --from <backup.debackup|document.json> [--dry-run]
- *                    [--tolerance-ms N]
+ *                    [--tolerance-ms N] [--force]
  *
  * For starting a project over on the same audio. A fresh project gets a fresh transcription,
  * and two transcription runs over identical audio disagree on a few percent of words — enough
@@ -18,12 +18,15 @@
  * same audio length (`--tolerance-ms`, default 3, as `replace-media`), since the times would
  * otherwise point at the wrong audio.
  *
- * LIVE: saves to the project unless --dry-run.
+ * LIVE: saves to the project unless --dry-run. The save gate refuses a save that would add a
+ * problem the project did not have (exit 1, on a dry run too); --force saves past it and lists
+ * what it found. New drift is always refused.
  */
 import fs from "node:fs";
 import JSZip from "jszip";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
@@ -87,10 +90,10 @@ export function carryTranscriptEdits(project: ResolvedProject, source: ResolvedP
 }
 
 async function main() {
-  const { positional, options } = commandFlags({ values: ["from", "tolerance-ms"], booleans: ["dry-run"] });
+  const { positional, options } = commandFlags({ values: ["from", "tolerance-ms"], booleans: ["dry-run", "force"] });
   const [input] = positional;
   if (!input || !options.from) {
-    console.error("usage: carry-transcript <project|uuid> --from <backup.debackup|document.json> [--dry-run] [--tolerance-ms N]");
+    console.error("usage: carry-transcript <project|uuid> --from <backup.debackup|document.json> [--dry-run] [--tolerance-ms N] [--force]");
     process.exit(1);
   }
   const dryRun = options["dry-run"] === "true";
@@ -121,12 +124,8 @@ async function main() {
   }
   for (const s of result.sequences) console.log(`  sequence "${sequenceLabel(s)}": ${s.formattedWords.length} words after the roll-up`);
 
-  if (dryRun) {
-    console.log("\n--dry-run: not saving.");
-    store.discard(projectId);
-    return;
-  }
-  await store.save(projectId, result, { force: true });
+  const saved = await finishLiveEdit({ store, projectId, project: result, apply: !dryRun, toSave: "run without --dry-run to save", forcePastGate: "force" in options, oldFindingsOk: true });
+  if (!saved) return;
   console.log(`\n✅ Committed to "${projectInfo.name}" (live).`);
 }
 

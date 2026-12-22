@@ -19,7 +19,7 @@ vi.mock("../lib/transport/projects.js", () => ({ editProjectInPlace: vi.fn(), li
 
 import { createBackup } from "../lib/transport/fetch.js";
 import { editProjectInPlace } from "../lib/transport/projects.js";
-import { ProjectStore } from "../lib/store/project-store.js";
+import { ProjectStore, saveFindings } from "../lib/store/project-store.js";
 import { runRule } from "../lib/lint/inputs.js";
 
 const effect = (id: string) => ({
@@ -148,6 +148,29 @@ describe("save gate — no new problem the app would reject", () => {
 
   it("says once what a rule already said", () => {
     expect(lintForSave(driftDoc(["hello\n", "hello world\n"]), good())).toEqual([expect.stringMatching(/^tau-text-drift: /)]);
+  });
+});
+
+describe("save gate — what the project already had", () => {
+  it("a doubled id is refused even when old, unless the edit names no clip by id", () => {
+    const loaded = doc([comp("a", ["layer-dup"]), comp("b", ["layer-dup"])]);
+    const edited = structuredClone(loaded);
+    expect(saveFindings(loaded, edited)).toEqual([expect.stringMatching(/^doc-duplicate-card-layer-id/)]);
+    expect(saveFindings(loaded, edited, { oldFindingsOk: true })).toEqual([]);
+    edited.compositions[1].timeline.superTau.taus[0].id = edited.compositions[0].timeline.superTau.taus[0].id;
+    (edited.compositions[1].timeline.cards!.components[0] as CardBoundaryComponent).tauAnchor.tauId = edited.compositions[0].timeline.superTau.taus[0].id;
+    expect(saveFindings(loaded, edited, { oldFindingsOk: true })).toEqual([expect.stringMatching(/^tau-id-unique/)]);
+  });
+
+  it("a track clip that already drifted is the same finding when its words change", () => {
+    const loaded = driftDoc(["hello world\n"]);
+    const t = makeTau({ text: "hello there\n", duration: 1.0, mediaRefId: "ref-1", offset: 0 });
+    loaded.sequenceScenes![0].timeline.superTau.taus = [t];
+    const edited = structuredClone(loaded);
+    edited.sequenceScenes![0].timeline.superTau.taus[0].text.string = "hello again there\n";
+    expect(saveFindings(loaded, edited)).toEqual([]);
+    loaded.sequenceScenes![0].timeline.superTau.taus[0].text.string = "hello world\n";
+    expect(saveFindings(loaded, edited)).toContainEqual(expect.stringContaining("text/alignment drift"));
   });
 });
 

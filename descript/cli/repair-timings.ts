@@ -2,7 +2,7 @@
 /**
  * repair-timings.ts — heal DEGENERATE WORD TIMINGS already baked into a live project.
  *
- *   descript repair-timings <project|uuid> [--dry-run]
+ *   descript repair-timings <project|uuid> [--dry-run] [--force]
  *
  * A past lift (or upstream STT) can leave packed runs — many words confined to a fraction of a
  * second (observed: "and then we went back to the start again No" = 10 words in 0.19s) — which
@@ -12,9 +12,12 @@
  * words (source time, one speaker per track), then rolls up the affected sequences.
  *
  * LIVE by design — `descript clone <project>` first if you need safety. --dry-run previews.
+ * The save gate refuses a save that would add a problem the project did not have (exit 1, on a dry
+ * run too); --force saves past it and lists what it found. New drift is always refused.
  */
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { repairDegenerateTimings, type OccupiedInterval, type TimingRepair } from "../lib/clean-into-descript.js";
 import { remapToSequenceTime, seqTimeToSourceTime } from "../lib/resolve-formatted-words.js";
@@ -57,10 +60,10 @@ export function repairTrackTimings(seq: ResolvedSequence): { track: ResolvedTrac
 }
 
 async function main() {
-  const { positional, options } = commandFlags({ booleans: ["dry-run"] });
+  const { positional, options } = commandFlags({ booleans: ["dry-run", "force"] });
   const [input] = positional;
   if (!input) {
-    console.error("usage: repair-timings <project|uuid> [--dry-run]");
+    console.error("usage: repair-timings <project|uuid> [--dry-run] [--force]");
     process.exit(1);
   }
   const dryRun = options["dry-run"] === "true";
@@ -106,12 +109,8 @@ async function main() {
   }
   console.log(`\n${totalRuns} run(s) repaired across ${editedRefs.size} track(s); rollup clean (no new drift).`);
 
-  if (dryRun) {
-    console.log("--dry-run: not saving.");
-    store.discard(projectId);
-    return;
-  }
-  await store.save(projectId, result, { force: true });
+  const saved = await finishLiveEdit({ store, projectId, project: result, apply: !dryRun, toSave: "run without --dry-run to save", forcePastGate: "force" in options, oldFindingsOk: true });
+  if (!saved) return;
   console.log(`✅ Committed to "${projectInfo.name}" (live).`);
 }
 

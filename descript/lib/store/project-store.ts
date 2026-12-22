@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { editProjectInPlace, listProjects } from "../transport/projects.js";
 import { validateDocumentDeep } from "../transport/validate-project-lib.js";
 import { validateDrift } from "../validate-drift.js";
-import { lintForSave } from "../lint/index.js";
+import { lintForSave, type SaveLintOptions } from "../lint/index.js";
 import { resolveProject } from "../doc-helpers.js";
 import { noteOpenedAs } from "../project-local-id.js";
 import type { ProjectInfo, ResolvedProject, DescriptDocument } from "../types.js";
@@ -78,20 +78,15 @@ export class ProjectStore {
   }
 
   /** The save gate, without the save: every error `save()` would refuse on for this edited
-   *  project — structural validation plus the lint assertions, with the loaded document as the
-   *  no-new baseline. Empty means the save would commit. A dry run (`edit-comp`) reports this so
-   *  "would this save?" is answered by the same code that decides it. */
-  gate(projectId: string, project: ResolvedProject): string[] {
+   *  project (`saveFindings`), with the loaded document as the baseline. Empty means the save would
+   *  commit. A dry run reports this so "would this save?" is answered by the same code that
+   *  decides it. */
+  gate(projectId: string, project: ResolvedProject, opts?: SaveLintOptions): string[] {
     const snapshot = this.snapshots.get(projectId);
     if (!snapshot) {
       throw new Error(`No snapshot for project ${projectId} — call load() first`);
     }
-    // Structural errors already present in the loaded document are the project's, not this edit's:
-    // Descript opens that project today, so a save that adds none of its own is accepted. Only
-    // NEW structural errors block (same no-new rule the lint half has always used).
-    const before = new Set(validateDocumentDeep(snapshot.originalDoc).errors);
-    const fresh = validateDocumentDeep(project.doc).errors.filter((e) => !before.has(e));
-    return [...fresh, ...lintForSave(project.doc, snapshot.originalDoc)];
+    return saveFindings(snapshot.originalDoc, project.doc, opts);
   }
 
   /** Structural errors the loaded document already had — reported, never a save blocker. */
@@ -103,31 +98,18 @@ export class ProjectStore {
 
   /** Save a modified project. Diffs against snapshot, validates, commits.
    *  Pass `force: true` to downgrade validation errors to warnings. */
-  async save(projectId: string, project: ResolvedProject, opts?: { force?: boolean; backup?: boolean; note?: CommitNote }): Promise<{ headRef: string; serverIndex: number }> {
+  async save(projectId: string, project: ResolvedProject, opts?: SaveLintOptions & { force?: boolean; backup?: boolean; note?: CommitNote }): Promise<{ headRef: string; serverIndex: number }> {
     const snapshot = this.snapshots.get(projectId);
     if (!snapshot) {
       throw new Error(`No snapshot for project ${projectId} — call load() first`);
     }
 
-    // The save gate uses validateDocumentDeep ONLY — it implements Descript's
-    // own `lJ` invariant (text vs raw alignment slice) across all scenes. The
-    // older lib/validate-drift.ts is left in place as a development tool: it
-    // checks "does our applyEdits-derived text match what we'd re-render from
-    // formattedWords" and is useful for catching cascade bugs in tests, but
-    // it OVER-reports drift on Descript-set state because our cross-talk dedup
-    // is more aggressive than Descript's (we drop short backchannel "yeah"s
-    // that Descript keeps in stored composition text). See validity-and-drift.md
-    // "How to detect drift" and the comment at validate-project-lib.ts's
-    // composition drift section.
-    //
-    // validateDocumentDeep has no duplicate-id or card-layer checks, so the save gate ALSO runs
-    // the structural lint assertions (`saveGateRules`): the document-level rejections Descript
-    // raises at load / on every edit, and the silent misroutes. Same blocker/--force semantics.
-    // Composition text drift is among them (validateDocumentDeep skips compositions) as a
-    // no-new check against the loaded doc: a save may not ADD drift (lib/lint/index.ts). Last, the
-    // app's own validator, ported (lib/app-validate.ts), also no-new: it covers what the rules do
-    // not, such as struck clips, pinned layers and dangling references.
-    const errors = this.gate(projectId, project);
+    // What refuses the save is the gate (`saveFindings`). lib/validate-drift.ts only prints a
+    // note: it checks "does our applyEdits-derived text match what we'd re-render from
+    // formattedWords", which catches cascade bugs, but it over-reports on text Descript set,
+    // because our cross-talk dedup drops short backchannel words that Descript keeps
+    // (validity-and-drift.md, "How to detect drift").
+    const errors = this.gate(projectId, project, opts);
     const consistencyWarnings = validateDrift(project);
     if (consistencyWarnings.length > 0 && !opts?.force) {
       console.warn(`Note: ${consistencyWarnings.length} apply-edits consistency warning(s) (validateDrift) — not a save blocker.`);
@@ -187,6 +169,28 @@ export class ProjectStore {
   discard(projectId: string): void {
     this.snapshots.delete(projectId);
   }
+}
+
+/** A structural error's identity from one version of a document to the next. A drifted clip is the
+ *  same drifted clip when its words change, as every other drift check here has it (scene + tau):
+ *  the message quotes the words, so a corrected transcript would read as new drift. */
+const structuralKey = (error: string): string => error.replace(/(: text\/alignment drift) .*$/s, "$1");
+
+/**
+ * The save gate: why `edited` must not be written over `original`, one line each; empty when it may.
+ *
+ *   validateDocumentDeep   structure: missing media, broken tracks, a track clip's text. No-new:
+ *                          an error the original has too is the project's, not this edit's.
+ *   lintForSave            the rules for doubled ids, component order and picture-less cards
+ *                          (refused even when old, unless `oldFindingsOk`), composition text drift
+ *                          (no-new), and the app's own validator, ported (lib/app-validate.ts,
+ *                          no-new), for what those miss: struck clips, pinned layers, dangling
+ *                          references.
+ */
+export function saveFindings(original: DescriptDocument, edited: DescriptDocument, opts?: SaveLintOptions): string[] {
+  const before = new Set(validateDocumentDeep(original).errors.map(structuralKey));
+  const fresh = validateDocumentDeep(edited).errors.filter((e) => !before.has(structuralKey(e)));
+  return [...fresh, ...lintForSave(edited, original, opts)];
 }
 
 /** backups/<ts>_<name>_pre-save.debackup — the loaded (pre-edit) document as a restorable backup. */

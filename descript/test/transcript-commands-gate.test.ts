@@ -1,0 +1,181 @@
+/**
+ * The commands that write transcript words, each run whole through the real store and its save
+ * gate, with only the transport and the login replaced: `replace-sequence-transcript`,
+ * `carry-transcript`, `insert-words`, `repair-timings`. They used to save with `force` always on,
+ * and the only check they made themselves (validateDrift) looks at tracks and compositions. The
+ * edit here is one that check passes and the app rejects: the words change under a pinned layer,
+ * whose text stays as it was.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const transport = vi.hoisted(() => ({ load: vi.fn(), commit: vi.fn() }));
+vi.mock("../lib/transport/fetch.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/fetch.js")>()), createBackup: transport.load }));
+vi.mock("../lib/transport/projects.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/projects.js")>()), editProjectInPlace: transport.commit }));
+vi.mock("../cli/shared.js", async (orig) => ({
+  ...(await orig<typeof import("../cli/shared.js")>()),
+  resolveProjectId: async () => ({ jwt: "", projectId: "p" }),
+}));
+vi.stubEnv("FST_CHAIN_DIR", ""); // no real episode's data.toml is read
+vi.stubGlobal("fetch", async () => { throw new Error("no network in this test"); });
+
+import { appWouldReject } from "../lib/app-validate.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
+import { renderFormattedWords } from "../lib/text/formatted-word.js";
+import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
+import { COMP } from "./fst-commit-fuzz-util.js";
+import { tierRolledUp } from "./ui-edit-slice.js";
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "transcript-gate-"));
+const argv = process.argv;
+let printed: string[];
+let exits: unknown[];
+const out = () => printed.join("\n");
+
+beforeEach(() => {
+  printed = [];
+  exits = [];
+  vi.resetModules();
+  for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation((...a) => void printed.push(a.join(" ")));
+  vi.spyOn(process, "exit").mockImplementation(((code: unknown) => {
+    exits.push(code);
+    if (exits.length === 1) throw new Error("ended");
+  }) as never);
+  transport.load.mockReset();
+  transport.commit.mockReset().mockResolvedValue({ newHeadRef: "h2", newServerIndex: 2 });
+});
+afterEach(() => {
+  process.argv = argv;
+  vi.restoreAllMocks();
+});
+
+const file = (name: string, text: string) => {
+  const p = path.join(dir, name);
+  fs.writeFileSync(p, text);
+  return p;
+};
+
+type Word = ResolvedProject["tracks"][number]["formattedWords"][number];
+/** Words of one track a while in, plain ones, with a pause of a second or more before the last. */
+function stretch(p: ResolvedProject) {
+  const track = p.tracks[0];
+  const w = track.formattedWords;
+  const alone = (x: Word) => p.tracks.slice(1).every((t) => t.formattedWords.every((o) => o.endTime < x.startTime - 1 || o.startTime > x.endTime + 1));
+  const i = w.findIndex((x, n) => n > 20 && x.startTime - w[n - 1].endTime > 1 && [1, 2, 3, 4].every((k) => /^[a-z]{3,}$/.test(w[n - k].bare) && alone(w[n - k])) && alone(x));
+  expect(i).toBeGreaterThan(0);
+  return { track, words: w.slice(i - 4, i + 1) };
+}
+
+/** The document with a layer over `from`–`to` of the track. */
+function withLayer(p: ResolvedProject, mediaRefId: string, from: number, to: number): DescriptDocument {
+  const comp = p.doc.compositions.find((c) => c.name === COMP)!;
+  const doc = applyEdits(p, [{ type: "addAudioPin", compositionId: comp.id, anchorTauId: comp.timeline.superTau.taus[0].id, mediaRefId, offset: from, duration: to - from }]).doc;
+  expect(appWouldReject(doc).filter((r) => r.includes("pin"))).toEqual([]); // valid as loaded
+  return doc;
+}
+
+interface Scene { doc: DescriptDocument; args: string[] }
+/** Each command with an edit that changes the words under a layer, or the same edit with no layer. */
+const COMMANDS: Record<string, { apply: string[]; dry: string[]; scene: (layer: boolean) => Scene }> = {
+  "replace-sequence-transcript": {
+    apply: [], dry: ["--dry-run"],
+    scene: (layer) => {
+      const p = tierRolledUp();
+      const { track, words } = stretch(p);
+      const target = words[1];
+      const seq = p.sequences[0];
+      let changed = 0;
+      const said = seq.formattedWords.map((w) => (w.bare === target.bare && !changed && Math.abs(w.endTime - w.startTime - (target.endTime - target.startTime)) < 1e-6 ? (changed++, { ...w, formatted: "zebra" }) : w));
+      expect(changed).toBe(1);
+      return { doc: layer ? withLayer(p, track.mediaRef.id, words[0].startTime - 0.01, words[3].endTime + 0.01) : p.doc, args: ["p", file("clean.md", renderFormattedWords(said))] };
+    },
+  },
+  "carry-transcript": {
+    apply: [], dry: ["--dry-run"],
+    scene: (layer) => {
+      const p = tierRolledUp();
+      const { track, words } = stretch(p);
+      const source = applyEdits(p, [{ type: "setTrackWords", trackMediaRefId: track.mediaRef.id, newWords: track.formattedWords.map((w) => (w.startTime === words[1].startTime ? { ...w, bare: "zebra", formatted: "zebra" } : w)) }]);
+      return { doc: layer ? withLayer(p, track.mediaRef.id, words[0].startTime - 0.01, words[3].endTime + 0.01) : p.doc, args: ["p", "--from", file("source.json", JSON.stringify(source.doc))] };
+    },
+  },
+  "insert-words": {
+    apply: ["--apply"], dry: [],
+    scene: (layer) => {
+      const p = tierRolledUp();
+      const { track, words } = stretch(p);
+      const start = words[4].startTime - 0.6;
+      return { doc: layer ? withLayer(p, track.mediaRef.id, words[0].startTime - 0.01, words[4].endTime + 0.01) : p.doc, args: ["p", file("plan.json", JSON.stringify({ [track.scene.name!]: [{ word: "hello", start, end: start + 0.3 }] }))] };
+    },
+  },
+  "repair-timings": {
+    apply: [], dry: ["--dry-run"],
+    scene: (layer) => {
+      const p0 = tierRolledUp();
+      const { track, words } = stretch(p0);
+      // the four words before the pause packed into a twentieth of a second
+      const at = words[0].startTime;
+      const packed = track.formattedWords.map((w) => {
+        const k = words.slice(0, 4).findIndex((x) => x.startTime === w.startTime);
+        return k < 0 ? w : { ...w, startTime: at + k * 0.0125, endTime: at + (k + 1) * 0.0125 } as Word;
+      });
+      const p = applyEdits(p0, [
+        { type: "setTrackWords", trackMediaRefId: track.mediaRef.id, newWords: packed },
+        { type: "rebuildSequenceAlignment", sequenceMediaRefId: p0.sequences[0].mediaRef.id },
+      ]);
+      return { doc: layer ? withLayer(p, track.mediaRef.id, at - 0.01, at + 0.06) : p.doc, args: ["p"] };
+    },
+  },
+};
+
+const NAMES = Object.keys(COMMANDS);
+
+async function run(name: string, doc: DescriptDocument, args: string[]) {
+  transport.load.mockResolvedValue({ doc: structuredClone(doc), project: { id: "p", name: "fixture" }, headRef: "h1", serverIndex: 1 });
+  const p = fileURLToPath(new URL(`../cli/${name}.ts`, import.meta.url));
+  process.argv = ["node", p, ...args];
+  await import(p);
+  await vi.waitFor(() => expect(exits.length > 0 || /dry run: nothing saved|Committed to|Saved to/.test(out())).toBe(true), { timeout: 60_000 });
+}
+
+describe.each(NAMES)("%s", (name) => {
+  const c = COMMANDS[name];
+
+  it("refuses a save the app would reject: exit 1, the reason named, nothing committed", async () => {
+    const { doc, args } = c.scene(true);
+    await run(name, doc, [...args, ...c.apply]);
+    expect(out()).toMatch(/app would reject: Document has corrupt text\/audio alignment data: pin/);
+    expect(out()).toContain("Not saved: the save gate failed");
+    expect(exits[0]).toBe(1);
+    expect(transport.commit).not.toHaveBeenCalled();
+  }, 90_000);
+
+  it("a dry run says the same, with exit 1", async () => {
+    const { doc, args } = c.scene(true);
+    await run(name, doc, [...args, ...c.dry]);
+    expect(out()).toMatch(/app would reject: [\s\S]*the save would be refused/);
+    expect(exits[0]).toBe(1);
+  }, 90_000);
+
+  it("--force saves it, and lists what it went past", async () => {
+    const { doc, args } = c.scene(true);
+    await run(name, doc, [...args, ...c.apply, "--force"]);
+    expect(out()).toMatch(/Validation warnings \(--force\): 1 errors skipped\n\s+app would reject: /);
+    expect(transport.commit).toHaveBeenCalledOnce();
+  }, 90_000);
+
+  it("a problem the project already had does not stop it", async () => {
+    const { doc: clean, args } = c.scene(false);
+    const doc = structuredClone(clean);
+    // two effects with one id, and a speaker that is not there
+    const effect = { id: "twin", type: "com.superpowered.limiter", keyframes: [], isDisabled: false };
+    doc.sequenceScenes![0].effects = [effect, structuredClone(effect)] as never;
+    doc.compositions[0].timeline.superTau.taus[0].defaultSpeaker = { speakerId: "nobody" };
+    await run(name, doc, [...args, ...c.apply]);
+    expect(out()).toContain("clean: no new structural errors");
+    expect(transport.commit).toHaveBeenCalledOnce();
+  }, 90_000);
+});

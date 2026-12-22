@@ -98,9 +98,10 @@ export const liveRules: Rule[] = allRules.filter((r) => !r.cliOnly);
 
 /**
  * The save gate: the assertion rules whose finding means the STORED document is one Descript
- * rejects outright (DocumentInvalidError at load or on every edit — duplicate effect / card-layer
- * ids, unordered components) or misroutes silently (duplicate tau / scene ids, a video card with
- * no picture source). Pure structure, no audio, milliseconds on a full episode. `ProjectStore.save`
+ * rejects outright (DocumentInvalidError: duplicate card-layer ids, unordered components) or
+ * misroutes silently (duplicate tau / scene ids, a video card with no picture source). Duplicate
+ * effect ids are stricter than the app on purpose: older builds refused every edit over one, the
+ * current build lets effects share an id (lib/app-validate.ts), and we still never write one. Pure structure, no audio, milliseconds on a full episode. `ProjectStore.save`
  * refuses to commit while any of them fires (`--force` downgrades to a warning) and `descript
  * validate` reports them — until 2026-09-26 these rules only ran under `descript lint`, and a
  * copy-composition that duplicated 22 card-layer ids sailed through the save gate and locked
@@ -140,14 +141,21 @@ function newAppProblems(doc: DescriptDocument, baseline: DescriptDocument | unde
   return problems.filter((p) => !before.has(p.key)).map((p) => `app would reject: ${p.message}`);
 }
 
+export interface SaveLintOptions {
+  /** A finding of `saveGateRules` that the baseline has too, word for word, is not reported. They
+   *  are refused even when old because most edits name their clip by id, and a doubled id sends the
+   *  edit to the wrong copy. For an edit that names no clip by id, or that repairs those ids. */
+  oldFindingsOk?: boolean;
+}
+
 /** Run the save gate against a raw document: the rules, then the app's own check. Returns one line per finding ("rule: message"),
  *  empty when the document is clean. With `baseline` (the document as loaded), the no-new rules
  *  report only findings absent from it; without one (`descript validate`) they report everything. */
-export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument): string[] {
+export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument, opts: SaveLintOptions = {}): string[] {
   const out: string[] = [];
-  for (const rule of saveGateRules) {
-    for (const issue of runRule(rule, doc)) out.push(`${rule.name}: ${findingText(issue)}`);
-  }
+  const asserted = (d: DescriptDocument) => saveGateRules.flatMap((rule) => runRule(rule, d).map((issue) => `${rule.name}: ${findingText(issue)}`));
+  const old = new Set(baseline && opts.oldFindingsOk ? asserted(baseline) : []);
+  out.push(...asserted(doc).filter((line) => !old.has(line)));
   for (const rule of saveGateNoNewRules) {
     const before = baseline ? new Set(runRule(rule, baseline).map((i) => issueKey(rule, i))) : new Set<string>();
     for (const issue of runRule(rule, doc)) {

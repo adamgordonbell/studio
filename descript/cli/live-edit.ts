@@ -33,6 +33,9 @@ export interface LiveEdit {
   /** Given only by a command whose `--force` saves past the save gate, as whether it was passed.
    *  Most commands' --force does not, and they leave this out. Never bypasses `refusals`. */
   forcePastGate?: boolean;
+  /** Findings the project already had do not stop the save, a doubled id among them. Only for an
+   *  edit that names no clip by its id, or that repairs those ids (SaveLintOptions, lib/lint). */
+  oldFindingsOk?: boolean;
   /** the command's own reasons not to save, beside the gate's */
   refusals?: string[];
   /** printed when an --apply is refused: what state that leaves */
@@ -53,7 +56,7 @@ export function gateLiveEdit(e: LiveEdit): boolean {
   const { store, projectId, forcePastGate = false, refusals = [] } = e;
   // a forced save prints what the gate finds itself
   const askGate = !(e.apply && forcePastGate);
-  const findings = askGate ? store.gate(projectId, e.project) : [];
+  const findings = askGate ? store.gate(projectId, e.project, ...(e.oldFindingsOk ? [{ oldFindingsOk: true }] : [])) : [];
   if (askGate) {
     heading(e.step, "Save gate...");
     const old = store.preexisting(projectId).length;
@@ -90,7 +93,7 @@ export async function saveLiveEdit(e: LiveEdit): Promise<boolean> {
     return false;
   }
   heading(e.step === undefined ? undefined : e.step + 1, "Saving live edit...");
-  const opts = { ...(e.forcePastGate === undefined ? {} : { force: e.forcePastGate }), ...(e.note ? { note: e.note } : {}) };
+  const opts = { ...(e.forcePastGate === undefined ? {} : { force: e.forcePastGate }), ...(e.oldFindingsOk ? { oldFindingsOk: true } : {}), ...(e.note ? { note: e.note } : {}) };
   await e.store.save(e.projectId, e.project, opts);
   recordHistory(e.projectId, e.history ?? []);
   return true;

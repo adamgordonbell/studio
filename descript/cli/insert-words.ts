@@ -2,8 +2,8 @@
 /**
  * insert-words.ts — add words the transcription missed to a track, at their times in the file.
  *
- *   insert-words <project> <plan.json> [--apply]
- *   insert-words <project> --breaks-from <document.json> [--apply]
+ *   insert-words <project> <plan.json> [--apply] [--force]
+ *   insert-words <project> --breaks-from <document.json> [--apply] [--force]
  *
  * For speech said under the other speaker that the transcriber dropped: the voice is on the
  * track, the transcript has no word for it, so nothing downstream (crosstalk, spread, the
@@ -25,12 +25,14 @@
  * one sequence's breaks into another).
  *
  * Dry run unless --apply: prints each word with its neighbours, the sequences' word counts
- * after the roll-up, and whether the save gate would pass. New text/alignment drift is refused;
- * --apply saves past anything else the gate finds, printing it.
+ * after the roll-up, and what the save gate says. New text/alignment drift is refused, and so is
+ * a save the gate finds a new problem in (exit 1, on a dry run too); --force saves past the gate,
+ * not past drift, and lists what it found.
  */
 import fs from "node:fs";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
@@ -99,10 +101,10 @@ function restoreBreaks(now: ResolvedProject, want: Map<string, Map<string, strin
 }
 
 export async function main(): Promise<void> {
-  const { positional, options } = commandFlags({ values: ["breaks-from"], booleans: ["apply"] });
+  const { positional, options } = commandFlags({ values: ["breaks-from"], booleans: ["apply", "force"] });
   const [input, planPath] = positional;
   if (!input || (!planPath && !options["breaks-from"])) {
-    console.error("Usage: descript insert-words <project> <plan.json> [--apply]");
+    console.error("Usage: descript insert-words <project> <plan.json> [--apply] [--force]");
     process.exit(1);
   }
   const apply = "apply" in options;
@@ -155,15 +157,7 @@ export async function main(): Promise<void> {
     process.exit(1);
   }
   console.log("no new text/alignment drift");
-  if (!apply) {
-    const errors = store.gate(projectId, result);
-    console.log(errors.length ? `save gate: ${errors.length} problem(s); --apply saves anyway` : "save gate: would pass");
-    for (const e of errors) console.log(`    ${e}`);
-    console.log("\nDry run: nothing saved. --apply saves.");
-    store.discard(projectId);
-    return;
-  }
-  await store.save(projectId, result, { force: true });
+  if (!(await finishLiveEdit({ store, projectId, project: result, apply, forcePastGate: "force" in options, oldFindingsOk: true }))) return;
   console.log(`\nSaved to "${projectInfo.name}".`);
 }
 

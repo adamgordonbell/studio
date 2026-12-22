@@ -7,12 +7,14 @@
  * (`pod cast → Podcast`), splits (`alot → a lot`) — goes back in.
  *
  *   replace-sequence-transcript <project|uuid> <cleaned-combined.md>
- *       [--sequence <name>] [--dry-run] [--allow-discourse] [--max-deletions N]
+ *       [--sequence <name>] [--dry-run] [--allow-discourse] [--max-deletions N] [--force]
  *
  * Flow (all built primitives): load live → pick sequence → lift the clean onto the current
  * combined (T2) → PRE-FLIGHT GATE (refuse on inserts / deletion flood) → distribute to origin
  * tracks (T3) → setTrackWords ×track (T4) → rebuildSequenceAlignment (T5) → validateDrift (T6)
- * → PutGet report → save (live) unless --dry-run.
+ * → PutGet report → save gate → save (live) unless --dry-run. A save that would add a problem the
+ * project did not have is refused, exit 1, on a dry run too; --force saves past the gate's findings
+ * and lists them (never past new drift).
  *
  * LIVE by design (the rollup dedup needs the project's stored per-track energies). Edits are
  * live — `descript clone <project>` first if you need safety. `--dry-run` previews without saving.
@@ -22,6 +24,7 @@ import fs from "node:fs";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { commandFlags } from "./flags.js";
+import { finishLiveEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { keepUnplayableEdits, liftCleanToSTT, distributeToTracks, preflightGate } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -50,14 +53,15 @@ function driftKey(d: string): string {
 }
 
 async function main() {
-  const { positional, options } = commandFlags({ values: ["sequence", "max-deletions", "min-anchor", "report"], booleans: ["dry-run", "allow-discourse"] });
+  const { positional, options } = commandFlags({ values: ["sequence", "max-deletions", "min-anchor", "report"], booleans: ["dry-run", "allow-discourse", "force"] });
   const [input, cleanedPath] = positional;
   if (!input || !cleanedPath) {
     console.error(
       "usage: replace-sequence-transcript <project|uuid> <cleaned-combined.md>\n" +
-        "         [--sequence <name>] [--dry-run] [--allow-discourse] [--max-deletions N]\n" +
+        "         [--sequence <name>] [--dry-run] [--allow-discourse] [--max-deletions N] [--force]\n" +
         "         [--report <path.md>]\n\n" +
         "Live edit — run `descript clone <project>` first if you need safety. --dry-run previews.\n" +
+        "--force saves past the save gate's findings, listing them.\n" +
         "--report writes EVERY unanchorable spot (not the console's first-N sample) with timestamps,\n" +
         "which is what you need to reconcile an out-of-date clean against a re-transcribed project.",
     );
@@ -234,13 +238,8 @@ async function main() {
   const putGet = norm(after) === norm(stripLabels(cleaned));
   console.log(`Rollup: new-drift=0${preExisting > 0 ? ` (${preExisting} pre-existing)` : ""}.  PutGet (combined'' == clean): ${putGet ? "✅ exact" : "≈ differs (expected unless the clean is dump-aligned)"}`);
 
-  if (dryRun) {
-    console.log("\n--dry-run: not saving.");
-    store.discard(projectId);
-    return;
-  }
-
-  await store.save(projectId, result, { force: true });
+  const saved = await finishLiveEdit({ store, projectId, project: result, apply: !dryRun, toSave: "run without --dry-run to save", forcePastGate: "force" in options, oldFindingsOk: true });
+  if (!saved) return;
   console.log(`\n✅ Committed to "${projectInfo.name}" (live).`);
   const marker = writeSequenceSyncMarker(cleanedPath, fs.readFileSync(cleanedPath, "utf-8"), { project: projectId, projectName: projectInfo.name, op: "replace-sequence-transcript" });
   if (marker) console.log(`Sync marker: ${marker} (episode_status Phase 5 "push" reads it)`);

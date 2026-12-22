@@ -29,6 +29,7 @@ import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
 import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
+import { pieceOf } from "../clip-piece.js";
 import { rebuildsForTracks } from "../track-sequences.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
@@ -209,16 +210,7 @@ export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edi
     throw new Error(`trim: resulting duration ${newDuration.toFixed(3)}s < ${MIN_TRIM_DUR}s minimum`);
   }
 
-  const newSpec: TauSpec = {
-    mediaRefId: a.mediaRefId,
-    offset: newOffset,
-    duration: newDuration,
-    speed: a.speed ?? 1,
-    gain: a.gain ?? 1,
-    suppressAutoMerge: true,
-    // text omitted → applyEdits re-carves from the (shorter) span.
-  };
-  return [{ type: "replaceTau", tauId: spec.tauId, newTaus: [newSpec] }];
+  return [{ type: "replaceTau", tauId: spec.tauId, newTaus: [pieceOf(a, newOffset, newDuration)] }];
 }
 
 // ─── filler-cut (interior comp-trim) ──────────────────────────────────────────
@@ -251,21 +243,13 @@ export function keptPiecesAfterCuts(
 ): TauSpec[] {
   const lo = a.offset ?? 0;
   const hi = lo + (a.duration ?? 0);
-  const piece = (off: number, dur: number): TauSpec => ({
-    mediaRefId: a.mediaRefId,
-    offset: off,
-    duration: dur,
-    speed: a.speed ?? 1,
-    gain: a.gain ?? 1,
-    suppressAutoMerge: true,
-  });
   const newTaus: TauSpec[] = [];
   let cursor = lo;
   for (const c of mergedCuts(spans, lo, hi)) {
-    if (c.s0 - cursor >= MIN_TRIM_DUR) newTaus.push(piece(cursor, c.s0 - cursor));
+    if (c.s0 - cursor >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, cursor, c.s0 - cursor));
     cursor = c.s1;
   }
-  if (hi - cursor >= MIN_TRIM_DUR) newTaus.push(piece(cursor, hi - cursor));
+  if (hi - cursor >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, cursor, hi - cursor));
   return newTaus;
 }
 
@@ -446,17 +430,6 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   }
 
   if (s0 - lo >= MIN_TRIM_DUR) s0 = settledEdge(lo, s0); // the cut reads back as itself (clip-edge.ts)
-  const mediaRefId = a.mediaRefId!;
-  const gain = a.gain ?? 1;
-  const speed = a.speed ?? 1;
-  const audio = (off: number, dur: number): TauSpec => ({
-    mediaRefId,
-    offset: off,
-    duration: dur,
-    gain,
-    speed,
-    suppressAutoMerge: true,
-  });
   const spacer = spacerSpec(s1 - s0);
 
   // A kept sliver under MIN_TRIM_DUR is too short to be its own clip, so it folds INTO the
@@ -469,9 +442,9 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   spacer.duration = (spacer.duration ?? 0) + headSliver + tailSliver;
 
   const newTaus: TauSpec[] = [];
-  if (s0 - lo >= MIN_TRIM_DUR) newTaus.push(audio(lo, s0 - lo));
+  if (s0 - lo >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, lo, s0 - lo));
   newTaus.push(spacer);
-  if (hi - s1 >= MIN_TRIM_DUR) newTaus.push(audio(s1, hi - s1));
+  if (hi - s1 >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, s1, hi - s1));
   // the whole clip silenced: the silence is as long as the clip was, to the bit
   if (newTaus.length === 1) spacer.duration = a.duration;
 
@@ -776,23 +749,20 @@ export function buildTrackRedactBatchEdits(
     const a = tau.audioSegment!;
     const lo = a.offset;
     const hi = a.offset + a.duration;
-    const gain = a.gain ?? 1;
-    const speed = a.speed ?? 1;
-    const audio = (off: number, dur: number): TauSpec => ({ mediaRefId: a.mediaRefId, offset: off, duration: dur, gain, speed, suppressAutoMerge: true });
     const newTaus: TauSpec[] = [];
     let cursor: number = lo;
     for (const c of mergedCuts(spans, lo, hi)) {
       // a kept sliver under MIN_TRIM_DUR folds into the silenced span (its length is
       // preserved by the spacer, so the track stays aligned — same as the single builder)
       const spacerStart = c.s0 - cursor >= MIN_TRIM_DUR ? settledEdge(cursor, c.s0) : cursor; // clip-edge.ts
-      if (spacerStart > cursor) newTaus.push(audio(cursor, spacerStart - cursor));
+      if (spacerStart > cursor) newTaus.push(pieceOf(a, cursor, spacerStart - cursor));
       newTaus.push(spacerSpec(c.s1 - spacerStart));
       cursor = c.s1;
     }
     // one piece and nothing cut: the clip keeps its own duration, bit for bit
     if (newTaus.length === 0 && cursor === lo) continue;
     if (newTaus.length === 1 && !newTaus[0].mediaRefId && cursor >= hi - 1e-9) newTaus[0].duration = a.duration;
-    else if (hi - cursor >= MIN_TRIM_DUR) newTaus.push(audio(cursor, hi - cursor));
+    else if (hi - cursor >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, cursor, hi - cursor));
     else if (newTaus.length > 0 && hi > cursor) {
       // trailing sliver → extend the final spacer so the sequence length is unchanged
       const last = newTaus[newTaus.length - 1];
@@ -884,7 +854,7 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
     edits.push({
       type: "replaceTau",
       tauId: taus[hit.from - 1].id,
-      newTaus: [{ mediaRefId: prev.mediaRefId, offset: prev.offset, duration: onGrid(prev.duration + grow * speed), gain: prev.gain ?? 1, speed, suppressAutoMerge: true }],
+      newTaus: [pieceOf(prev, prev.offset, onGrid(prev.duration + grow * speed))],
     });
   } else if (nextOk && Math.abs(spec.s1 - spacerEnd) < 1e-3) {
     // grow the right neighbour leftward into the span: reveal the source just before its start
@@ -892,7 +862,7 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
     edits.push({
       type: "replaceTau",
       tauId: taus[hit.to + 1].id,
-      newTaus: [{ mediaRefId: next.mediaRefId, offset: next.offset - grow * speed, duration: onGrid(next.duration + grow * speed), gain: next.gain ?? 1, speed, suppressAutoMerge: true }],
+      newTaus: [pieceOf(next, next.offset - grow * speed, onGrid(next.duration + grow * speed))],
     });
   } else {
     throw new Error(`restore: span must abut an audio clip on this track (drag from a removed-band edge)`);

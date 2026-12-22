@@ -32,6 +32,7 @@ import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.j
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
 import type { Seg } from "../coordinate-clock.js";
 import { spacerSpec } from "../spacer.js";
+import { pieceOf } from "../clip-piece.js";
 import { sequencesWithTrack } from "../track-sequences.js";
 import type { TrackName } from "../id-types.js";
 
@@ -409,12 +410,7 @@ function revertCutLane(
   const textFor = (off: number, dur: number): string | undefined =>
     refWords.length > 0 ? renderFormattedWords(sliceFormattedWords(refWords, off, dur)) : undefined;
   const spec = (a: (typeof clips)[number]["a"], off: number, dur: number, withText: boolean): TauSpec => ({
-    mediaRefId: lane.refId,
-    offset: off,
-    duration: dur,
-    speed: a.speed ?? 1,
-    gain: a.gain ?? 1,
-    suppressAutoMerge: true,
+    ...pieceOf(a, off, dur),
     ...(withText ? { text: textFor(off, dur) } : {}), // omitted → carve keeps the old text
   });
 

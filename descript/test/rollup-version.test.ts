@@ -30,7 +30,7 @@ describe("rollupState", () => {
 
   it("the latest adopting commit is the version; only what came after it counts", () => {
     const s = rollupState(log(app(["sequenceScenes"]), adopt(), ours(["remove-fillers"], ["compositions"]), app(["compositions"])));
-    expect(s).toEqual({ rollupVersion: 2, adoptedAt: 1, appTouchedTracksOrSequenceSince: "no" });
+    expect(s).toEqual({ rollupVersion: ROLLUP_VERSION, adoptedAt: 1, appTouchedTracksOrSequenceSince: "no" });
   });
 
   it("an app or server commit on the tracks, transcripts or media after it: yes", () => {
@@ -61,9 +61,9 @@ describe("rollupState", () => {
 
 describe("the adopt step's note", () => {
   it("is `rollup-<version>`, written and read back by the commit-note vocabulary", () => {
-    expect(ROLLUP_VERSION).toBe(2);
-    expect(formatCommitNote({ ops: [rollupNoteOp(ROLLUP_VERSION)] })).toBe("studio: rollup-2");
-    expect(parseCommitNote("studio: rollup-2")?.ops).toEqual(["rollup-2"]);
+    expect(ROLLUP_VERSION).toBe(3);
+    expect(formatCommitNote({ ops: [rollupNoteOp(ROLLUP_VERSION)] })).toBe("studio: rollup-3");
+    expect(parseCommitNote("studio: rollup-3")?.ops).toEqual(["rollup-3"]);
   });
 
   it("is an undo barrier, and adopt-rollup's row says it rewrites stored text", () => {
@@ -84,7 +84,7 @@ describe("adopt-rollup on the app-written fixture", () => {
   it("before: the stored text is the app's; after: it is ours, words and separators", () => {
     const p0 = applyEdits(resolveProject(loadDoc()), []);
     const { edits, stats } = computeAdoptRollupEdits(p0);
-    expect(stats).toMatchObject({ version: 2, separators: 20, words: { onlyStored: 0, onlyOurs: 1, places: 1 } });
+    expect(stats).toMatchObject({ version: 3, separators: 19, words: { onlyStored: 0, onlyOurs: 100, places: 86 } });
     const p1 = applyEdits(p0, edits);
     const after = sequenceBreakChanges(p1.sequences[0]);
     expect({ separators: after.changes.length, words: after.words }).toEqual({ separators: 0, words: { onlyStored: 0, onlyOurs: 0, places: 0 } });

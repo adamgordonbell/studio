@@ -18,7 +18,7 @@
  * reports what is stored, and this rule is where the divergence gets named.
  *
  * The re-derivation is our roll-up (the app's merge, lib/text/app-rollup.ts, on our inputs:
- * ROLLUP_VERSION 2, docs/app-rollup.md "Energy"). Where every track clip is on the 0.1 s grid it
+ * ROLLUP_VERSION 3, docs/app-rollup.md "Energy"). Where every track clip is on the 0.1 s grid it
  * is the app's to the byte, so an app-written sequence rebuilds to what is stored; off the grid
  * the app's truncated energy picks some crosstalk words differently from ours, and so does a
  * project last rolled up by our older merge (before 2026-10-25). Those choices are normal and

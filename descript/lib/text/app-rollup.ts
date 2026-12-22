@@ -16,8 +16,9 @@
  *     placeholder, a non-filler over a filler, then the louder (mean energy over the word);
  *   - stickiness: if the previous winner's track is louder over the 0.5 s after the words and its
  *     next real word starts within `preferenceTime` of the last real word's end, it keeps the floor;
- *   - every pending word that starts before the pick ends is skipped — on every track. That is
- *     how a solo word can vanish: a placeholder that wins the step swallows it.
+ *   - every pending word that starts before the pick ends is skipped — on every track. In the
+ *     app that is how a solo word can vanish: a placeholder that wins the step swallows it. Our
+ *     rule (3) differs here only: a placeholder never swallows a real word (`silenceSwallows`).
  *
  * Pure: words and energy arrays in, picked words out.
  */
@@ -99,11 +100,13 @@ function earlier<W extends RollWord>(a: Cand<W> | undefined, b: Cand<W>): Cand<W
 }
 
 /** Ie: move each pointer past words that start before the last pick ends, and bleeds. */
-function skipCovered<W extends RollWord>(ptr: number[], tracks: RollTrack<W>[], last: Cand<W> | undefined): number[] {
+function skipCovered<W extends RollWord>(ptr: number[], tracks: RollTrack<W>[], last: Cand<W> | undefined, silenceSwallows: boolean): number[] {
   return ptr.map((p, i) => {
     if (!last) return p;
     const a = tracks[i].alignment;
-    const covers = (w: W) => w.startTime < last.item.endTime;
+    // Ours (silenceSwallows false): a placeholder that won the step covers only other
+    // placeholders. A real word that starts inside it stays pending and gets its own step.
+    const covers = (w: W) => w.startTime < last.item.endTime && (silenceSwallows || !(isPlaceholder(last.item) && isReal(w)));
     while (p < a.length && (covers(a[p]) || a[p].bleed)) p++;
     return p;
   });
@@ -197,9 +200,14 @@ function pick<W extends RollWord>(
 /** se: the app's roll-up. Returns the real words it keeps, in order, with the track each came from. */
 export function appRollup<W extends RollWord>(
   tracks: RollTrack<W>[],
-  { hz, preferenceTime = 1, trace }: {
+  { hz, preferenceTime = 1, trace, silenceSwallows = false }: {
     hz?: number;
     preferenceTime?: number;
+    /** true = the app's own behaviour: a silent placeholder that wins a step skips every word that
+     *  starts before it ends, real ones included, so a word nobody talked over can vanish. Our rule
+     *  (false, rule 3) never lets silence swallow a word. Only tests that replay app-written text
+     *  pass true (docs/app-rollup.md "Versions"). */
+    silenceSwallows?: boolean;
     /** Every step, placeholders included — for experiments. */
     trace?: (step: { word: W; track: number; held: boolean }) => void;
   } = {},
@@ -213,7 +221,7 @@ export function appRollup<W extends RollWord>(
   let prev: Cand<W> | undefined;
   let lastRealEnd = 0;
   for (;;) {
-    ptr = skipCovered(ptr, tracks, prev);
+    ptr = skipCovered(ptr, tracks, prev, silenceSwallows);
     nextMatching(ptr, nextReal, tracks, isReal);
     nextMatching(ptr, nextCorr, tracks, isCorrection);
     const r = pick(ptr, tracks, energyHz, preferenceTime, prev, nextReal, nextCorr, lastRealEnd);

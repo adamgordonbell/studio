@@ -1,7 +1,7 @@
 # The app's roll-up (tracks → combined transcript)
 
-**Status:** every sequence roll-up runs this port of the app's merge on our own inputs (rule 2,
-"Energy" below): `sequenceRollup` in `lib/resolve-formatted-words.ts`. There is no switch: the text
+**Status:** every sequence roll-up runs this port of the app's merge on our own inputs, with one
+change to the merge (rule 3: "Energy" and "Words the merge leaves out" below): `sequenceRollup` in `lib/resolve-formatted-words.ts`. There is no switch: the text
 every check compares against does not depend on the environment, and a track without word timings
 is an error, not a case for another merge.
 
@@ -41,30 +41,30 @@ Both merges are exact on whichever side wrote the transcript last.
 
 ## Words the merge leaves out though nobody talked over them
 
-Read this before chasing a `seq-solo-word-dropped` row. The merge leaves some words out of the combined
-text even when no other speaker says anything over them. That is the app's behaviour, kept on purpose,
-not a bug. It happens two ways:
+Read this before chasing a `seq-solo-word-dropped` row. The app's merge leaves some words out of the
+combined text even when no other speaker says anything over them. It does it two ways. We keep one of
+them on purpose and fixed the other (rule 3):
 
-- **Holding the floor.** The previous speaker pauses, then talks again within 1 s and is louder over
-  the next 0.5 s. The pause stays theirs: their silent placeholder wins the step, and a short word the
-  other speaker says inside it is skipped. Example (ep 122, 57:01 in the recording):
+- **Holding the floor (kept).** The previous speaker pauses, then talks again within 1 s and is louder
+  over the next 0.5 s. The pause stays theirs: their silent placeholder wins the step, and a short word
+  the other speaker says inside it is skipped. Example (ep 122, 57:01 in the recording):
 
   ```
   A:  … did you win or lose  [0.7 s pause]  So it has …
   B:                           Okay
   ```
 
-  B's "Okay" is on B's track but not in the text. Most of these are backchannels ("yeah", "okay",
-  "right") in the other person's pause, so the text reads as turns instead of being broken up by them.
-- **Swallowed by a gap placeholder.** A silent placeholder on the other speaker's track wins a step, and
-  a word that starts before that placeholder ends is skipped. In one case the app dropped "You" in
-  "Yeah, that's true. You have not been". It was in the pause after "true". Tracing the merge step by
-  step at that spot shows it.
-
-**Why we keep it.** There is one merge and no switch for it (an experiment that stopped the gap
-placeholder swallowing, and a fallback to an older merge, were both removed). Turning these words into
-text would be a new rule version (see "Versions") that every project adopts with a full rebuild. On ep
-122 that would have added 9 words out of 28,282, lost 2 others, and left the floor-holding words out anyway.
+  B's "Okay" is on B's track but not in the text. Nearly all of these are backchannels ("yeah",
+  "okay", "right") in the other person's pause. Leaving them out keeps the text in turns, instead of
+  splitting A's paragraph at every "yeah", in the transcript and in every draft.
+- **Swallowed by silence (fixed in rule 3).** In the app, a silent 0.25 s placeholder that wins a step
+  skips every word that starts before it ends, real words included. So silence beat speech. In one
+  case the app dropped "You" in "Yeah, that's true. You have not been": it was in the pause after
+  "true". On a fixture with no stored energy it dropped 99 words mid-sentence ("really upset cause he
+  thought he ruined it" lost "cause he"). Our merge never lets a placeholder skip a real word
+  (`appRollup` `silenceSwallows`, false for us; only tests that replay app-written text pass true).
+  On ep 122 that brought back 9 words, among them "but" in "backgammon, but like", and changed which
+  of two overlapping backchannels is kept at 2 places.
 
 **What it means downstream:**
 
@@ -74,7 +74,7 @@ text would be a new rule version (see "Versions") that every project adopts with
   no text shows it. Usually that is a backchannel in a pause and sounds natural. Sometimes it is a real
   word ("backgammon, but like") or a repeat ("Okay. So, okay, here's"), worth a listen.
 - `build` matches a draft against the combined text, so it cannot place such a word on purpose.
-- `seq-solo-word-dropped` lists these words (info tier). A fix run also watches its count
+- `seq-solo-word-dropped` lists these words (info tier); under rule 3 they are the floor-holding ones. A fix run also watches its count
   (`REGRESSION_RULES`): an edit that adds track clips, a spread above all, gives the merge more
   placeholders. A rising count means an edit took words out of the text that were in it before.
 
@@ -146,16 +146,18 @@ fixture tests; `test/rollup-layout-guard.test.ts` keeps it out of `lib/`, `cli/`
 
 ## Versions
 
-`ROLLUP_VERSION` (`lib/resolve-formatted-words.ts`) is 2. Rule 1 is the app's (truncated energy, no
-Filler flag), which every earlier tool also wrote. A project's text moves to the current rule only
+`ROLLUP_VERSION` (`lib/resolve-formatted-words.ts`) is 3. Rule 1 is the app's (truncated energy, no
+Filler flag), which every earlier tool also wrote. Rule 2 laid the energy at its true time, rounded the
+word clock to the microsecond and honoured the Filler flag ("Energy"). Rule 3 is rule 2 where silence
+never swallows a word ("Words the merge leaves out"). A project's text moves to the current rule only
 by a deliberate full rebuild:
 
     descript edit adopt-rollup [--sequence <name>]
 
-Its commit note is `studio: rollup-2` (`lib/commit-note.ts`). That note is an undo barrier
+Its commit note is `studio: rollup-<n>`, now `rollup-3` (`lib/commit-note.ts`). That note is an undo barrier
 (`SEQUENCE_REWRITE_NOTES`): History rows from before it cannot be undone exactly. A partial rebuild
-(any track edit of ours) re-merges its spans under rule 2 whatever the project was adopted under.
-If the stored text already is what rule 2 writes there is nothing to commit, so no note.
+(any track edit of ours) re-merges its spans under the current rule whatever the project was adopted under.
+If the stored text already is what the current rule writes there is nothing to commit, so no note.
 
 `rollupState` (`lib/episode/rollup-version.ts`) reads the log back:
 `{ rollupVersion, appTouchedTracksOrSequenceSince: "yes" | "no" | "unknown" }`. The version is the

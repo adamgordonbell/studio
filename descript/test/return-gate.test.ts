@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { backupProject } from "./fixture-docs.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { sequenceRollup, rollupTracksOf } from "../lib/resolve-formatted-words.js";
+import { sequenceRollup, rollupTracksOf, ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
 import { writeSequenceAlignment } from "../lib/store/sequence-alignment.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { formatCommitNote } from "../lib/commit-note.js";
@@ -26,7 +26,7 @@ import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 const equal: RollupComparison = { sequence: "s", equal: true, stretches: 0, separators: 0, places: [] };
 const differs: RollupComparison = { sequence: "s", equal: false, stretches: 2, separators: 3, places: [{ at: 75.2, stored: "um", ours: "no" }] };
 const broken: RollupComparison = { ...differs, error: "the stored sequence text is not its words rendered" };
-const st = (o: Partial<ReturnLogState>): ReturnLogState => ({ rollupVersion: 2, appTouchedTracksOrSequenceSince: "no", appTouchedSinceOurLast: "no", ...o });
+const st = (o: Partial<ReturnLogState>): ReturnLogState => ({ rollupVersion: ROLLUP_VERSION, appTouchedTracksOrSequenceSince: "no", appTouchedSinceOurLast: "no", ...o });
 
 describe("decideReturnGate", () => {
   it("equal: proceed silently, whatever the log says", () => {
@@ -91,7 +91,7 @@ const touched = (sections: string[]) => ({ comps: [], whole: [], sections });
 const ours = (ops: string[], sections = ["sequenceScenes"]): LogCommit => ({ edit: { message: formatCommitNote({ ops }) }, server: { main: true }, touched: touched(sections) });
 const app = (sections: string[]): LogCommit => ({ edit: { actionType: "EDITOR/UPDATE_SCENE" }, server: { main: true }, touched: touched(sections) });
 const log = (...cs: LogCommit[]) => cs.map((c, i) => ({ ...c, server: { ...c.server, index: i } }));
-const adopt = () => ours([rollupNoteOp(2)], ["sequenceScenes", "mediaLibrary", "compositions"]);
+const adopt = () => ours([rollupNoteOp(ROLLUP_VERSION)], ["sequenceScenes", "mediaLibrary", "compositions"]);
 
 describe("returnLogState", () => {
   it("since our last commit: an app track edit after it is yes; a composition-only app edit is no", () => {

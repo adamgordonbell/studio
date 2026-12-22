@@ -44,7 +44,7 @@ type Kind = "clip change on one track" | "interrupted run";
 
 /** `layout` "app-truncating": the merge the app ran when it wrote these fixtures (energy
  *  truncated clip by clip), so the separators are compared on the app's own picks. "true-time":
- *  our rule (ROLLUP_VERSION 2), whose picks differ from the app's on these many-clip tracks. */
+ *  our rule (ROLLUP_VERSION 3), whose picks differ from the app's on these many-clip tracks. */
 async function compare(file: string, layout: EnergyLayout = "app-truncating") {
   const p = await backupProject(file);
   const seq = p.sequences.find((s) => s.tracks.length > 1)!;
@@ -52,7 +52,7 @@ async function compare(file: string, layout: EnergyLayout = "app-truncating") {
   const ours = sequenceRollup(ins, undefined, layout);
   // the same merge, every step, for the app's rule and for each word's clip
   const steps: RollWord[] = [];
-  const kept = appRollup(rollupInputs(ins, layout), { hz: 10, trace: (st) => steps.push(st.word) }).map((k) => k.word);
+  const kept = appRollup(rollupInputs(ins, layout), { hz: 10, silenceSwallows: layout === "app-truncating", trace: (st) => steps.push(st.word) }).map((k) => k.word);
   const app = appJoinRule(steps);
   expect(kept.length).toBe(ours.length);
   const at = new Map(ours.map((w, j) => [storedWordKey(w), j]));
@@ -105,23 +105,23 @@ describe("our separators on the app's own merge, against the app-written fixture
 });
 
 /**
- * Our rule (ROLLUP_VERSION 2: energy at its true time, word clock to the microsecond, the Filler
- * flag honoured) picks differently from the app wherever the app's truncated energy misplaced a
+ * Our rule (ROLLUP_VERSION 3: energy at its true time, word clock to the microsecond, the Filler
+ * flag honoured, and silence never swallows a word) picks differently from the app wherever the app's truncated energy misplaced a
  * crosstalk decision: on these two fixtures every track clip is off the 0.1 s grid (3.7 s and
  * 3.4 s of drift by the end of the longest tracks). Pinned as measured, not as a target: a
  * change in these numbers is a change of our rule, and docs/app-rollup.md says what they were.
  */
-describe("our rule (ROLLUP_VERSION 2) against the app-written fixtures", () => {
-  it("fixture 112: word picks differ (52 only stored, 67 only ours); separators still the app's two departures, plus one", async () => {
+describe("our rule (ROLLUP_VERSION 3) against the app-written fixtures", () => {
+  it("fixture 112: word picks differ (48 only stored, 67 only ours); separators still the app's two departures, plus one", async () => {
     const r = await compare("112/112.debackup", "true-time");
-    expect([r.missing, r.extra]).toEqual([52, 67]);
+    expect([r.missing, r.extra]).toEqual([48, 67]); // rule 2 was [52, 67]: 4 words its silence swallowed
     expect(r.counts).toEqual({ "interrupted run": 8 });
     expect(r.other).toBe(1);
   }, 180_000);
 
-  it("fixture 116: word picks differ (34 only stored, 41 only ours); the one clip change on one track", async () => {
+  it("fixture 116: word picks differ (33 only stored, 41 only ours); the one clip change on one track", async () => {
     const r = await compare("116/116.debackup", "true-time");
-    expect([r.missing, r.extra]).toEqual([34, 41]);
+    expect([r.missing, r.extra]).toEqual([33, 41]); // rule 2 was [34, 41]
     expect(r.counts).toEqual({ "clip change on one track": 1 });
     expect(r.other).toBe(0);
   }, 180_000);

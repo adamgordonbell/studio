@@ -44,16 +44,18 @@ describe("the ui-edit fixture's app-written sequence text", () => {
     return { onlyStored: seq.formattedWords.filter((w) => !ou.has(key(w))).map(key), onlyOurs: ours.filter((w) => !st.has(key(w))).map(key) };
   };
 
-  it("our roll-up gives back every stored word, and one more: a word the app's float sums swallowed", () => {
+  it("our roll-up gives back every stored word, and 100 more: words the app's silence swallowed", () => {
     const { onlyStored, onlyOurs } = diff(loadDoc());
     expect(onlyStored).toEqual([]);
     // "Go was | that pigeon": the other speaker's "that" starts at 6539.441, exactly where "was"
     // ends. The app's summed clock put it at 6539.440999…, inside the first track's silent
     // placeholder from 6539.441, which won the step and swallowed it (docs/app-rollup.md
     // "Swallowed words"). Our clock is to the microsecond, so it starts at the placeholder's
-    // start and gets its own step.
-    expect(onlyOurs).toHaveLength(1);
-    expect(onlyOurs[0]).toMatch(/\|that\|6539\.441$/);
+    // start and gets its own step. The other 99 are words this fixture's app merge (no energy
+    // here) let a silent placeholder swallow mid-sentence, e.g. "cause he" in "really upset cause
+    // he thought he ruined it"; rule 3 never lets silence swallow a word.
+    expect(onlyOurs).toHaveLength(100);
+    expect(onlyOurs.some((k) => /\|that\|6539\.441$/.test(k))).toBe(true);
   });
 
   it("without the flag the picks differ in dozens of places (what the old input builder gave)", () => {
@@ -64,6 +66,6 @@ describe("the ui-edit fixture's app-written sequence text", () => {
     }
     expect(n).toBeGreaterThan(1000);
     const { onlyStored, onlyOurs } = diff(doc);
-    expect([onlyStored.length, onlyOurs.length]).toEqual([58, 53]);
+    expect([onlyStored.length, onlyOurs.length]).toEqual([58, 152]);
   });
 });

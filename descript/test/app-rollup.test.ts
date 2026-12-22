@@ -49,11 +49,10 @@ describe("appRollup — the Descript app's roll-up", () => {
     // placeholder wins that step, and A's "you" (1.95) starts before it ends — skipped.
     const a = [w("true", 0.84, 1.14), ph(1.14), ph(1.39), ph(1.64), w("you", 1.95, 2.23), w("have", 2.23, 2.36)];
     const b = [0.28, 0.53, 0.78, 1.03, 1.28, 1.53, 1.78, 2.03, 2.28].map(ph);
-    const out = appRollup(
-      [{ alignment: a, energies: energy(3, [0.8, 1.2, 5000], [2.2, 2.4, 5000]) }, { alignment: b, energies: energy(3, [1.2, 2.2, 300]) }],
-      { hz: HZ },
-    );
-    expect(words(out)).toEqual(["true", "have"]);
+    const tracks = [{ alignment: a, energies: energy(3, [0.8, 1.2, 5000], [2.2, 2.4, 5000]) }, { alignment: b, energies: energy(3, [1.2, 2.2, 300]) }];
+    expect(words(appRollup(tracks, { hz: HZ, silenceSwallows: true }))).toEqual(["true", "have"]);
+    // ours (rule 3): silence never swallows a word
+    expect(words(appRollup(tracks, { hz: HZ }))).toEqual(["true", "you", "have"]);
   });
 });
 

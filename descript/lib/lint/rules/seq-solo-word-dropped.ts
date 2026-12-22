@@ -4,14 +4,12 @@
  * A word that is on a speaker's track, is not in the sequence's combined text, and has no word from
  * another speaker over it.
  *
- * EXPECTED, NOT A BUG. The roll-up is the app's own merge (lib/text/app-rollup.ts), and it leaves
- * such a word out two ways (docs/app-rollup.md, "Words the merge leaves out though nobody talked over
- * them"):
- *   - holding the floor: the other speaker pauses but talks again within 1 s and is louder over the
- *     next 0.5 s, so the pause stays theirs and a short word said in it ("Okay", "Yeah") is skipped;
- *   - a gap placeholder: the other track's silent 0.25 s placeholder wins a step and swallows a word
- *     that starts before it ends.
- * We keep that behaviour on purpose; the doc says why.
+ * EXPECTED, NOT A BUG. The roll-up (lib/text/app-rollup.ts) holds the floor as the app does: the
+ * other speaker pauses but talks again within 1 s and is louder over the next 0.5 s, so the pause
+ * stays theirs and a short word said in it ("Okay", "Yeah") is left out, keeping the text in turns
+ * (docs/app-rollup.md, "Words the merge leaves out though nobody talked over them"). The app's other
+ * way of dropping such a word, silence swallowing it, our rule 3 does not do. Text written under an
+ * older rule can still show those until `descript edit adopt-rollup`.
  *
  * What a row means downstream:
  *   - The word is in no text layer (sequence, transcript.md, draft, composition text), so
@@ -62,7 +60,7 @@ const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 export const seqSoloWordDroppedRule = defineRule({
   name: "seq-solo-word-dropped",
   description:
-    "A word is on a track but the merge leaves it out of the sequence text, though nobody talked over it: expected (the other speaker held the floor, or a gap placeholder swallowed it; docs/app-rollup.md). It still plays wherever a clip covers it.",
+    "A word is on a track but the merge leaves it out of the sequence text, though nobody talked over it: expected (the other speaker held the floor; docs/app-rollup.md). It still plays wherever a clip covers it.",
   class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
   needs: ["project"],
@@ -107,7 +105,7 @@ export const seqSoloWordDroppedRule = defineRule({
           issues.push({
             rule: "seq-solo-word-dropped",
             severity: "warn",
-            message: `${mss(run[0].startTime)} ${track}: “${text}” is on the track but the merge leaves it out of the text (expected: a word in the other speaker's turn, or swallowed by a gap); it plays wherever a clip covers it`,
+            message: `${mss(run[0].startTime)} ${track}: “${text}” is on the track but the merge leaves it out of the text (expected: a word in the other speaker's turn); it plays wherever a clip covers it`,
             location: `sequence "${sequenceLabel(seq)}"`,
             fixable: false,
             data: { mediaRefId: seq.mediaRef.id, track, seqStart: run[0].startTime, seqEnd: run[run.length - 1].endTime, words: text, wordCount: run.length },

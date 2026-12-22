@@ -42,17 +42,16 @@ describe("reset-sequence-breaks", () => {
   it("detects the app's separators, and the dry run counts them by kind", () => {
     const issues = lint(m.p0);
     expect(issues).toHaveLength(1);
-    expect(issues[0].data.byKind).toEqual({ "break added": 15, "break removed": 4, spacing: 1 });
-    expect(m.stats.byKind).toEqual({ "break added": 15, "break removed": 4, spacing: 1 });
-    expect(m.stats.changed).toBe(20);
+    expect(issues[0].data.byKind).toEqual({ "break added": 14, "break removed": 4, spacing: 1 });
+    expect(m.stats.byKind).toEqual({ "break added": 14, "break removed": 4, spacing: 1 });
+    expect(m.stats.changed).toBe(19);
     // the app's signature: its two deliberate departures from our rule, and word picks the reset leaves alone
-    expect(issues[0].message).toMatch(/^stored sequence text looks re-rolled by the Descript app: 4 breaks at clip changes on one track, 15 track breaks dropped where another track's silence interrupts, 1 other separator difference; 1 word-pick difference \(0 words only in the stored text, 1 only in ours\)/);
-    // Our rule honours the Filler flag (ROLLUP_VERSION 2), as the app that re-rolled this text
-    // did: the picks then agree everywhere but one word, "that" at 6539.441, which the app's
-    // float sums started a hair inside the other track's silent placeholder (so it was
-    // swallowed) and our microsecond clock starts exactly at its end. Under the old rule
-    // (no Filler flag) it was 39 places, 58 words only stored and 52 only ours.
-    expect(m.stats.words).toEqual({ onlyStored: 0, onlyOurs: 1, places: 1 });
+    expect(issues[0].message).toMatch(/^stored sequence text looks re-rolled by the Descript app: 4 breaks at clip changes on one track, 14 track breaks dropped where another track's silence interrupts, 1 other separator difference; 86 word-pick differences \(0 words only in the stored text, 100 only in ours\)/);
+    // Our rule honours the Filler flag, as the app that re-rolled this text did, so it keeps
+    // every word the app kept. It has 100 more: words the app's merge let a silent placeholder
+    // swallow, which rule 3 never does (ROLLUP_VERSION 3; under rule 2 it was 1, "that" at
+    // 6539.441, swallowed only through the app's float sums).
+    expect(m.stats.words).toEqual({ onlyStored: 0, onlyOurs: 100, places: 86 });
   });
 
   it("changes separators only: the stored words, their times and the alignment stay as they were", () => {
@@ -60,7 +59,7 @@ describe("reset-sequence-breaks", () => {
     expect(sequenceBreakChanges(m.p1.sequences[0]).words).toEqual(m.stats.words); // word picks not touched
     expect(m.p1.sequences[0].mediaRef.voiceover?.metadata?.alignment).toStrictEqual(m.p0.sequences[0].mediaRef.voiceover?.metadata?.alignment);
     expect(seqText(m.p1)).not.toBe(seqText(m.p0));
-    expect(seqText(m.p1).split("\n").length - seqText(m.p0).split("\n").length).toBe(15 - 4);
+    expect(seqText(m.p1).split("\n").length - seqText(m.p0).split("\n").length).toBe(14 - 4);
     expect(lint(m.p1)).toEqual([]);
     expect(sequenceBreakChanges(m.p1.sequences[0]).changes).toEqual([]);
     expect(JSON.stringify(m.p0.doc)).toBe(m.docBefore); // the input project is not touched
@@ -99,7 +98,7 @@ describe("reset-sequence-breaks", () => {
     expect(stats.changed).toBe(3);
     const p = applyEdits(m.p0, edits);
     const left = sequenceBreakChanges(p.sequences[0]).changes;
-    expect(left).toHaveLength(17);
+    expect(left).toHaveLength(16);
     expect(left.every((c) => c.seqStart >= 300)).toBe(true);
   });
 

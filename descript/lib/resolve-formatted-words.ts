@@ -294,7 +294,8 @@ export function decodeRms(energies: AudioEnergies): DecodedRms | null {
 // ─── The roll-up ─────────────────────────────────────────────────────────────
 //
 // Every sequence roll-up is sequenceRollup: the port of the Descript app's merge
-// (lib/text/app-rollup.ts) on our inputs, energy at its true time (rule 2, docs/app-rollup.md).
+// (lib/text/app-rollup.ts) on our inputs, energy at its true time, silence never swallowing a word
+// (rule 3, docs/app-rollup.md).
 // There is one roll-up and no switch for it: the text a check compares against never depends on
 // the environment.
 
@@ -306,18 +307,20 @@ const PLACEHOLDER_STEP = 0.25;
 /**
  * The roll-up rule our text is written under. 1: the app's own (energy truncated clip by clip,
  * word times as summed). 2: ours — energy at its true sequence time, word clock to the
- * microsecond, the Filler flag honoured (docs/app-rollup.md "Our rule"). A project's text says
+ * microsecond, the Filler flag honoured (docs/app-rollup.md "Our rule"). 3: as 2, and a silent
+ * placeholder never swallows a real word (docs/app-rollup.md "Words the merge leaves out"). A project's text says
  * which rule wrote it through the commit note of the full rebuild that adopted it
  * (`descript edit adopt-rollup`, lib/episode/rollup-version.ts).
  */
-export const ROLLUP_VERSION = 2;
+export const ROLLUP_VERSION = 3;
 
 /**
  * How the merge's energy is laid along a track (rollupInputs):
  *   "true-time"       ours: each clip's samples at the clip's true place on the word clock.
  *   "app-truncating"  the app's: each clip gets trunc(duration·hz) samples, copied end to end, so
  *                     every clip whose length is not a whole number of tenths pulls all later
- *                     energy on its track early. Kept ONLY for tests that pin the app-written
+ *                     energy on its track early; and its merge lets silence swallow a word
+ *                     (appRollup silenceSwallows). Kept ONLY for tests that pin the app-written
  *                     fixtures (test/app-breaks.test.ts); test/rollup-layout-guard.test.ts fails
  *                     if anything under lib/, cli/ or client/ asks for it.
  */
@@ -339,7 +342,8 @@ export function sequenceRollup(
   /** Tests of the app's own rule only (EnergyLayout). */
   layout: EnergyLayout = "true-time",
 ): SeqWord[] {
-  const picks = appRollup(rollupInputs(tracks, layout), { hz: ROLLUP_HZ });
+  // The app-written fixtures replay under the app's whole rule: its energy layout and its silence that swallows words.
+  const picks = appRollup(rollupInputs(tracks, layout), { hz: ROLLUP_HZ, silenceSwallows: layout === "app-truncating" });
   if (clipsOut) for (const { word } of picks) clipsOut.push(word.clip ?? "");
   const out: FormattedWord[] = picks.map(({ word }) => ({ ...word.fw!, startTime: word.startTime, endTime: word.endTime }));
   for (let i = 0; i < out.length; i++) out[i].trailing = ourSeparator(out[i], out[i + 1]);

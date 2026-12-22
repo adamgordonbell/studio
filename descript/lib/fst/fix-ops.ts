@@ -422,10 +422,10 @@ export const rewritesStoredText = (op: FixOp): boolean => op.rebuild === "full" 
  * re-derives or replaces stored sequence text at places no action-log row records. The words
  * such a commit flipped stay flipped when the earlier fix is undone, because an undo re-merges
  * only its own spans. `seq-rewrite` is what `lint --fix` adds to its note when a fixed rule
- * is one of the table's `rewritesStoredText` rows; `rollup-2` is what `adopt-rollup` writes
+ * is one of the table's `rewritesStoredText` rows; `rollup-2` and `rollup-3` are what `adopt-rollup` writes
  * (`rollup-<ROLLUP_VERSION>`: a later rule adds its own word here).
  */
-export const SEQUENCE_REWRITE_NOTES: readonly string[] = ["restore-alignment", "replace-sequence-transcript", "carry-transcript", "repair-timings", "seq-rewrite", "rollup-2"];
+export const SEQUENCE_REWRITE_NOTES: readonly string[] = ["restore-alignment", "replace-sequence-transcript", "carry-transcript", "repair-timings", "seq-rewrite", "rollup-2", "rollup-3"];
 
 /**
  * Lint rules whose count must not rise in a fix run, whatever their severity: a rise means the

@@ -60,7 +60,7 @@ describe("seq-solo-word-dropped", () => {
   });
 });
 
-describe("appRollup: a placeholder swallows a word", () => {
+describe("appRollup: silence never swallows a word (rule 3)", () => {
   const ph = (s: number, e: number): RollWord => ({ word: "<PLACEHOLDER>", startTime: s, endTime: e, placeholder: true });
   const real = (word: string, s: number, e: number): RollWord => ({ word, startTime: s, endTime: e });
   // ep122 rebuild, 120:58: Don alone, Adam's track silent. the two tracks' gap placeholders
@@ -70,7 +70,10 @@ describe("appRollup: a placeholder swallows a word", () => {
     { alignment: [real("losers", 0, 0.44), ph(0.44, 0.69), ph(0.69, 0.94), real("They", 1.12, 1.26), real("said", 1.3, 1.48)], energies: new Array<number>(20).fill(5) },
   ];
   it("the app's merge lets the placeholder swallow the word", () => {
-    expect(appRollup(tracks(), { hz: 10 }).map((p) => p.word.word)).toEqual(["losers", "said"]);
+    expect(appRollup(tracks(), { hz: 10, silenceSwallows: true }).map((p) => p.word.word)).toEqual(["losers", "said"]);
+  });
+  it("ours keeps it", () => {
+    expect(appRollup(tracks(), { hz: 10 }).map((p) => p.word.word)).toEqual(["losers", "They", "said"]);
   });
 
 });

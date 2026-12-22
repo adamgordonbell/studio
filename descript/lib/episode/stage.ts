@@ -55,6 +55,7 @@ const KEPT = [
   // `adopt-rollup`: a full rebuild of the sequence text under our current roll-up rule
   // (lib/episode/rollup-version.ts); a composition it changed only had its text re-cited
   "rollup-2",
+  "rollup-3",
   // the resets to our roll-up (lib/sequence-words.ts, lib/sequence-breaks.ts), by hand or by the
   // return gate (lib/episode/return-gate.ts): a composition they changed only had its text re-cited
   "reset-sequence-words", "reset-sequence-breaks", "return-gate", "fst:return-gate",

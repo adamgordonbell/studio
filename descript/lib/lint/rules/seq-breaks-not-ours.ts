@@ -19,7 +19,7 @@
  * re-rolled the whole sequence text (breaks at the cut, ~30 word picks changed across the
  * episode).
  *
- * "Ours" is ROLLUP_VERSION 2 (docs/app-rollup.md "Energy"). Its separators are the old rule's;
+ * "Ours" is ROLLUP_VERSION 3 (docs/app-rollup.md "Energy"). Its separators are the old rule's;
  * its word picks differ from the app's where track clips are off the 0.1 s grid, so on an
  * app-written text with many such clips the word-pick count is larger than the separators
  * alone would suggest. The signature is still read from the separators, which the energy rule

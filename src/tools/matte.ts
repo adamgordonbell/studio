@@ -21,9 +21,10 @@
 // on the CPU when it sees it; each chunk is checked again here once (a few frames), and a chunk of noise (one made
 // before the check) is dropped from the index and made again.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { pictureHash } from "../lib/cache";
+import { writeJsonAtomic } from "../lib/atomic";
 import { mergeRanges, missingRanges, padRanges, type Range } from "../lib/ranges";
 import { swiftHelper } from "../lib/swift-helper";
 import { matteChunk } from "./onepass";
@@ -235,8 +236,7 @@ export function matteIndexFor(
   if (o.publicReadFrom) index.readFrom = o.publicReadFrom;
   if (!existsSync(file) || JSON.stringify(index) !== before) {
     mkdirSync(o.store, { recursive: true });
-    writeFileSync(`${file}.tmp`, JSON.stringify(index) + "\n");
-    renameSync(`${file}.tmp`, file);
+    writeJsonAtomic(file, index);
   }
   return file;
 }
@@ -277,8 +277,7 @@ export function ensureMatte(
   if (o.publicSrc) index.src = o.publicSrc;
   if (o.publicReadFrom) index.readFrom = o.publicReadFrom;
   const writeIndex = () => {
-    writeFileSync(`${file}.tmp`, JSON.stringify(index) + "\n");
-    renameSync(`${file}.tmp`, file);
+    writeJsonAtomic(file, index);
   };
   if (checkChunks(index, o.store, o.log) && existsSync(file)) writeIndex();
   const want = padRanges(o.rangesMs, o.padMs ?? PAD_MS, JOIN_MS);

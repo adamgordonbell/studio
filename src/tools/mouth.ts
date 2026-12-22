@@ -10,8 +10,9 @@
 // Like `prep whiten --keep`, only what the cut shows is analysed (its keeps, padded); a cut that grows past them
 // analyses only the new stretches and adds them to the track.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { writeJsonAtomic } from "../lib/atomic";
 import { pictureHash } from "../lib/cache";
 import { mergeRanges, missingRanges, padRanges } from "../lib/ranges";
 import { swiftHelper } from "../lib/swift-helper";
@@ -212,8 +213,7 @@ export function ensureMouthTrack(
   for (const s of got.samples) byT.set(s.t, s);
   track.samples = [...byT.values()].sort((a, b) => a.t - b.t);
   mkdirSync(o.analysisDir, { recursive: true });
-  writeFileSync(`${file}.tmp`, JSON.stringify(track) + "\n");
-  renameSync(`${file}.tmp`, file);
+  writeJsonAtomic(file, track);
   const per = got.frames ? ((Date.now() - t0) / got.frames).toFixed(0) : "?";
   o.log?.(
     `Mouth track: ${got.frames} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s (${per} ms a frame) → ${path.basename(file)}`,

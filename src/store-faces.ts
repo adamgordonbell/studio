@@ -14,9 +14,10 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { writeJsonAtomic } from "./lib/atomic";
 import { cacheGet } from "./lib/cache";
 import { mergeRanges, missingRanges, padRanges, rangesMs, type Range } from "./lib/ranges";
-import { openStore, writeJsonAtomic } from "./store";
+import { openStore } from "./store";
 
 export interface FaceSampleJson {
   timeMs: number;

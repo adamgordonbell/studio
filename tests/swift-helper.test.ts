@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { tempName } from "../src/lib/atomic";
 import { swiftHelper } from "../src/lib/swift-helper";
 
 const SOURCE = path.resolve(import.meta.dirname, "../scripts/ocr-text.swift");
@@ -44,7 +45,7 @@ describe("swiftHelper", () => {
     expect(readdirSync(binDir())).toEqual([path.basename(bin)]);
 
     expect(swiftHelper("ocr-text", ReaderUnavailableError)).toBe(bin);
-    expect(compiles()).toEqual([`swiftc -O ${SOURCE} -o ${bin}.tmp`]);
+    expect(compiles()).toEqual([`swiftc -O ${SOURCE} -o ${tempName(bin)}`]);
   });
 
   it("throws the caller's error with what the compiler said, and tries again next time", () => {

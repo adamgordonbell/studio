@@ -18,11 +18,12 @@
 // as compile reads it), not out/transcript.json: that one is sync's output, the OLD script's words
 // laid onto the timings, so after a re-cut it still says what the old script said.
 
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parse } from "../compiler/parse";
 import { loadCompositionTranscript, normalizeWord } from "../compiler/sync";
 import { isDeckSrc } from "../deck/materialize";
+import { writeFileAtomic } from "../lib/atomic";
 import { clockHundredths } from "../lib/clock";
 import { astRows, layoutRow, scanRows, type RowAnchor, type RowLayout } from "./add-cue";
 import { getOutDir } from "../paths";
@@ -772,7 +773,7 @@ export function runReconcile(argv: string[], deps: ReconcileDeps): void {
       console.log(`\nDry run — pass --write to update ${name}`);
       return;
     }
-    writeFileSyncAtomic(scriptPath, result.script);
+    writeFileAtomic(scriptPath, result.script);
     console.log(`\n→ Wrote ${scriptPath}`);
     deps.recompile(scriptPath);
     console.log("→ Re-compiled successfully after reconcile");
@@ -783,10 +784,4 @@ export function runReconcile(argv: string[], deps: ReconcileDeps): void {
     }
     throw err;
   }
-}
-
-function writeFileSyncAtomic(file: string, text: string): void {
-  const tmp = `${file}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file);
 }

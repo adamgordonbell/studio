@@ -110,10 +110,11 @@ def matte_binary() -> str:
     if not b.exists():
         d.mkdir(parents=True, exist_ok=True)
         print("  compiling the person-matte helper...", file=sys.stderr)
-        r = subprocess.run(["xcrun", "swiftc", "-O", str(MATTE_SRC), "-o", f"{b}.tmp"], capture_output=True, text=True)
+        tmp = f"{b}.{os.getpid()}.tmp"  # its own name: Studio may be compiling the same helper
+        r = subprocess.run(["xcrun", "swiftc", "-O", str(MATTE_SRC), "-o", tmp], capture_output=True, text=True)
         if r.returncode:
             sys.exit(f"swiftc failed: {r.stderr[:400]}")
-        os.replace(f"{b}.tmp", b)
+        os.replace(tmp, b)
     return str(b)
 
 

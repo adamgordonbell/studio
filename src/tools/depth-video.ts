@@ -14,9 +14,10 @@
 // (inverse depth), so it is turned to grey by one stretch for the whole recording, measured the first time on frames
 // sampled across every kept stretch and kept in the index, so every later piece is on the same scale.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { writeJsonAtomic } from "../lib/atomic";
 import { pictureHash } from "../lib/cache";
 import { mergeRanges, missingRanges, padRanges, type Range } from "../lib/ranges";
 import { swiftHelper } from "../lib/swift-helper";
@@ -289,8 +290,7 @@ export function ensureDepthVideo(
   index.stretch ??= got.stretch;
   index.chunks.push({ file: chunkName, rate: 30, t: got.t });
   index.ranges = mergeRanges([...index.ranges, ...todo]);
-  writeFileSync(`${file}.tmp`, JSON.stringify(index) + "\n");
-  renameSync(`${file}.tmp`, file);
+  writeJsonAtomic(file, index);
   const wall = (Date.now() - t0) / 1000;
   o.log?.(
     `Depth video: ${got.frames} frames in ${wall.toFixed(1)} s (${got.frames ? (got.frames / Math.max(wall, 1e-3)).toFixed(0) : "?"} fps, ` +

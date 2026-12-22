@@ -14,8 +14,9 @@
 // writes frames (render, still, clip) over the ranges its composition needs. A re-cut adds only the source ranges no
 // earlier cut kept. Ranges are ms of the recording, sorted and disjoint.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
+import { writeJsonAtomic } from "./lib/atomic";
 import { mergeRanges, missingRanges, padRanges, rangesMs, type Range } from "./lib/ranges";
 
 export interface StoreManifest {
@@ -53,13 +54,6 @@ export function readManifest(dir: string): StoreManifest | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** Write a JSON file whole: a reader (the worker, a preview) never sees half of it. */
-export function writeJsonAtomic(file: string, v: unknown): void {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(v) + "\n");
-  renameSync(tmp, file);
 }
 
 /**

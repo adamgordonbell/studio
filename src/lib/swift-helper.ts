@@ -4,10 +4,11 @@
 // same place by the same rule: change the path or the tag in both.
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { tempName } from "./atomic";
 
 const STUDIO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -22,9 +23,12 @@ export function swiftHelper(name: string, Unavailable: new (why: string) => Erro
   const bin = path.join(dir, `${name}-${tag}`);
   if (existsSync(bin)) return bin;
   mkdirSync(dir, { recursive: true });
-  const r = spawnSync("xcrun", ["swiftc", "-O", source, "-o", `${bin}.tmp`], { encoding: "utf-8" });
-  if (r.status !== 0)
+  const tmp = tempName(bin);
+  const r = spawnSync("xcrun", ["swiftc", "-O", source, "-o", tmp], { encoding: "utf-8" });
+  if (r.status !== 0) {
+    rmSync(tmp, { force: true });
     throw new Unavailable(`swiftc failed: ${(r.stderr?.trim() ? r.stderr : (r.error?.message ?? "")).slice(0, 400)}`);
-  renameSync(`${bin}.tmp`, bin);
+  }
+  renameSync(tmp, bin);
   return bin;
 }

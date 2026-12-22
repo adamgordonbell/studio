@@ -4,7 +4,8 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { acquireRenderLock, lockPath, pidAlive, readRenderLock, RenderLockedError } from "../src/render/lock";
-import { builtPath, partialPath, writeFileAtomic } from "../src/render/outputs";
+import { builtPath, partialPath } from "../src/render/outputs";
+import { writeFileAtomic } from "../src/lib/atomic";
 
 const outDir = () => mkdtempSync(path.join(tmpdir(), "render-lock-"));
 

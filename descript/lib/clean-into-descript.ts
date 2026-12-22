@@ -594,8 +594,10 @@ export interface TrackUpdate {
  *
  * Time: back to the track's own clock. A word the roll-up cut off at its clip's end ends exactly
  * where the clip does, and that point is outside every clip's range, so it has no source time of
- * its own: it ends as far after its start as it did in sequence time. (It used to keep the
- * SEQUENCE end time — on a track shifted by a silence, ten seconds off the track's clock.)
+ * its own: it ends as far after its start as it did in sequence time; a word that starts before
+ * its clip does starts as far before its end. (It used to keep the
+ * SEQUENCE time there — on a track shifted by a silence, ten seconds off the track's clock. A
+ * word with neither end in a clip still does.)
  *
  * Text: the break at a speaker change belongs to the combined text, not to the track — the
  * roll-up writes it again at every speaker change. Carried down, it would stay on the track as a
@@ -606,8 +608,9 @@ export interface TrackUpdate {
 export function seqWordToTrack(word: SeqWord, taus: Tau[], endsTurn: boolean, trackWords: TrackWord[]): TrackWord {
   const ss = seqTimeToSourceTime(word.startTime, taus);
   const se = seqTimeToSourceTime(word.endTime, taus);
-  const start = ss ?? word.startTime;
-  const end = se ?? (ss != null ? ss + (word.endTime - word.startTime) : word.endTime);
+  const length = word.endTime - word.startTime;
+  const start = ss ?? (se != null ? se - length : word.startTime);
+  const end = se ?? (ss != null ? ss + length : word.endTime);
   const out = asTrackWords([{ ...word, startTime: start, endTime: end }])[0];
   if (endsTurn && out.trailing.includes("\n")) {
     // the same word on the track: nearest in time (a corrected or re-timed word still sits within a second)

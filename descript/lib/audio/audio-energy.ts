@@ -284,8 +284,8 @@ export function combineOnSequenceClock(laid: { rms: Float64Array; segs: Seg[] }[
  * Why this exists: Descript's own client posts `MEDIA/SET_ENERGIES_FOR_MEDIA_REFS`
  * some minutes after a project is created. Anything that derives the combined
  * sequence before then — `create-project` above all — finds no energies and
- * `deduplicateOverlappingSpeakers` silently falls back to comparing word
- * DURATIONS instead of loudness. That fallback is not the algorithm Descript
+ * the roll-up's pick loses its loudness input (lib/text/app-rollup.ts) and decides by its
+ * other rules alone. That fallback is not the algorithm Descript
  * uses for the rest of the project's life, so the sequence is built once by one
  * rule and maintained forever after by another. Computing energies ourselves
  * from the local source audio closes that window.

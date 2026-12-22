@@ -209,7 +209,7 @@ export interface OccupiedInterval {
  * neighbor window is no roomier than its packed span is left alone.
  *
  * `occupied` — the OTHER speaker's word intervals (same clock). The combined-sequence model
- * holds ONE speaker per time slice (energy dedup, deduplicateOverlappingSpeakers): spreading a
+ * holds ONE speaker per time slice (the roll-up's pick, lib/text/app-rollup.ts): spreading a
  * run onto the other speaker's words EVICTS those words from the combined alignment (observed: the
  * re-spread "and that's the time…" run swallowed the other speaker's whole question). So the
  * window never crosses an occupied interval, and a run whose packed span itself sits on

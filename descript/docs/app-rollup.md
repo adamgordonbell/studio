@@ -2,14 +2,13 @@
 
 **Status:** every sequence roll-up runs this port of the app's merge on our own inputs (rule 2,
 "Energy" below): `sequenceRollup` in `lib/resolve-formatted-words.ts`. There is no switch: the text
-every check compares against does not depend on the environment. Only a track without word timings
-falls back to the old merge (`mergeFormattedWords`).
+every check compares against does not depend on the environment, and a track without word timings
+is an error, not a case for another merge.
 
 ## What it is
 
 A multitrack sequence has one transcript per track and a combined transcript. Descript rebuilds the
-combined one from the tracks after any track edit. Our old merge (`mergeFormattedWords` in
-`lib/text/formatted-word.ts`) was ported from the wrong function. It came from the app's top-down path,
+combined one from the tracks after any track edit. Our old merge (`mergeFormattedWords`, since deleted) was ported from the wrong function. It came from the app's top-down path,
 which decides which track a word edited in the script goes back to. It never matched the app's
 roll-up. On one two-speaker episode the two differed by about 450 words, mostly crosstalk choices.
 
@@ -40,13 +39,47 @@ merge and the port on each backup.
 
 Both merges are exact on whichever side wrote the transcript last.
 
-## Quirks the port keeps on purpose
+## Words the merge leaves out though nobody talked over them
 
-These are the app's behaviour. They explain some of the solo words it drops:
+Read this before chasing a `seq-solo-word-dropped` row. The merge leaves some words out of the combined
+text even when no other speaker says anything over them. That is the app's behaviour, kept on purpose,
+not a bug. It happens two ways:
 
-- **Swallowed words.** In one case the app dropped "You" in "Yeah, that's true. You have not been". It was
-  in the pause after "true". A silent placeholder on the other speaker's track won that step, and "You" starts before
-  that placeholder ends. Tracing the merge step by step at that spot shows it.
+- **Holding the floor.** The previous speaker pauses, then talks again within 1 s and is louder over
+  the next 0.5 s. The pause stays theirs: their silent placeholder wins the step, and a short word the
+  other speaker says inside it is skipped. Example (ep 122, 57:01 in the recording):
+
+  ```
+  A:  … did you win or lose  [0.7 s pause]  So it has …
+  B:                           Okay
+  ```
+
+  B's "Okay" is on B's track but not in the text. Most of these are backchannels ("yeah", "okay",
+  "right") in the other person's pause, so the text reads as turns instead of being broken up by them.
+- **Swallowed by a gap placeholder.** A silent placeholder on the other speaker's track wins a step, and
+  a word that starts before that placeholder ends is skipped. In one case the app dropped "You" in
+  "Yeah, that's true. You have not been". It was in the pause after "true". Tracing the merge step by
+  step at that spot shows it.
+
+**Why we keep it.** There is one merge and no switch for it (an experiment that stopped the gap
+placeholder swallowing, and a fallback to an older merge, were both removed). Turning these words into
+text would be a new rule version (see "Versions") that every project adopts with a full rebuild. On ep
+122 that would have added 9 words out of 28,282, lost 2 others, and left the floor-holding words out anyway.
+
+**What it means downstream:**
+
+- The word is in no text layer: not the sequence text, not `transcript.md`, not a draft, not the
+  composition's text. So `descript check` passes. Its links compare text with text, and the layers agree.
+- A composition clip plays everything in its span. If a clip covers the word, the word **plays** though
+  no text shows it. Usually that is a backchannel in a pause and sounds natural. Sometimes it is a real
+  word ("backgammon, but like") or a repeat ("Okay. So, okay, here's"), worth a listen.
+- `build` matches a draft against the combined text, so it cannot place such a word on purpose.
+- `seq-solo-word-dropped` lists these words (info tier). A fix run also watches its count
+  (`REGRESSION_RULES`): an edit that adds track clips, a spread above all, gives the merge more
+  placeholders. A rising count means an edit took words out of the text that were in it before.
+
+## Other quirks the port keeps on purpose
+
 - **Blocked clips.** A blocked clip takes no time on the roll-up's word clock (see "Still open").
 - **Gain wraps.** The app scales a clip's energy by its gain in a `Uint16Array` (`l[t] *= e`), so a
   gain above 1 that takes a sample past 65535 wraps instead of clipping. The input builder does the

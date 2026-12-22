@@ -236,8 +236,7 @@ Both functions live in `lib/clean-into-descript.ts`. Read `test/clean-into-descr
    byte-for-byte, so the one-way collapse survives the rebuild.
 
    > **The canonical definition of "dominated" lives in the dedup, not in this rule.**
-   > `deduplicateOverlappingSpeakers` (`lib/text/formatted-word.ts`; energy- or duration-based — written
-   > up in `coordinate-system.md`) is what *decides* which overlapping word loses and is dropped from combined.
+   > The roll-up (`lib/text/app-rollup.ts`; written up in `app-rollup.md`) is what *decides* which overlapping word loses and is dropped from combined.
    > T3's retained-set test is the **inverse** of that decision, recovered after the fact — it finds
    > "whatever combined didn't keep." If the dedup rule ever changes (a different winner), this read-back
    > still works, but the *meaning* of dominated is owned by the dedup. Treat the dedup as the spec and
@@ -294,7 +293,7 @@ Where each transition lives, for poking around:
 | `lib/text/transcript-diff.ts` | `myersDiff` + `bareFromFormatted`, used by T2. |
 | `lib/store/sequence-alignment.ts` | **T5** rollup — `rebuildSequenceFromTracks` (the `rebuildSequenceAlignment` Edit type dispatches to it in `apply-edits.ts`). |
 | `lib/resolve-formatted-words.ts` | `seqTimeToSourceTime` (sequence↔track time), `formattedWordsForSequence`. |
-| `lib/text/formatted-word.ts` | `deduplicateOverlappingSpeakers` (the crosstalk dedup — **defines "dominated"**), `renderFormattedWords`, `normalizeWord`. |
+| `lib/text/app-rollup.ts` | the roll-up: which track's word the combined text keeps — **defines "dominated"**. `lib/text/formatted-word.ts` has `renderFormattedWords`, `normalizeWord`. |
 | `lib/validate-drift.ts` | **T6** `validateDrift` — combined″ vs combined′. |
 | `test/clean-into-descript.test.ts` | The `runClean` loop — the executable spec for T2→T6 (13 scenarios). |
 | `test/clean-into-descript/` | Real-episode tests + fixtures loader (`fixtures.ts`, `real-episodes.test.ts`); `test/fixtures/<ep>/` holds the corpus. The hypothesis test on real data. |

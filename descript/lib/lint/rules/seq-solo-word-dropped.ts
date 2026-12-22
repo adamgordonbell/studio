@@ -1,20 +1,29 @@
 /**
- * Rule: seq-solo-word-dropped (assertion)
+ * Rule: seq-solo-word-dropped (assertion, info tier)
  *
- * A sequence's combined text is a merge of its tracks' words, and where two speakers talk at
- * once the merge keeps one of them. That choice is expected. This rule reports the other kind
- * of loss: a word that is on a track, is NOT in the combined text, and has no word from another
- * speaker anywhere near it — nobody was talking over it, the merge dropped it anyway.
+ * A word that is on a speaker's track, is not in the sequence's combined text, and has no word from
+ * another speaker over it.
  *
- * The app's merge (lib/text/app-rollup.ts) does this by design: a silent 0.25 s gap placeholder
- * on the other track can win a step and swallow a word that starts before it ends, and the
- * previous speaker's one-second grace can take the floor from a word said just before theirs
- * (docs/app-rollup.md "Swallowed words"). It gets worse as tracks gain clips: on one episode's rebuild
- * it was 69 words on a fresh project and 198 after the crosstalk spread.
+ * EXPECTED, NOT A BUG. The roll-up is the app's own merge (lib/text/app-rollup.ts), and it leaves
+ * such a word out two ways (docs/app-rollup.md, "Words the merge leaves out though nobody talked over
+ * them"):
+ *   - holding the floor: the other speaker pauses but talks again within 1 s and is louder over the
+ *     next 0.5 s, so the pause stays theirs and a short word said in it ("Okay", "Yeah") is skipped;
+ *   - a gap placeholder: the other track's silent 0.25 s placeholder wins a step and swallows a word
+ *     that starts before it ends.
+ * We keep that behaviour on purpose; the doc says why.
  *
- * It matters because `build` matches a draft against the combined text. A word missing there
- * cannot be placed, so the line is cut around it — a clipped or missing word in the edit that
- * no later step put there.
+ * What a row means downstream:
+ *   - The word is in no text layer (sequence, transcript.md, draft, composition text), so
+ *     `descript check` passes: its links compare text with text.
+ *   - A composition clip plays everything in its span, so the word still PLAYS where a clip covers
+ *     it. Usually a backchannel in a pause, which sounds natural; sometimes a real word or a repeat.
+ *   - `build` matches drafts against the combined text, so it cannot place the word on purpose.
+ *
+ * Why it is a rule at all: a fix run watches its count (REGRESSION_RULES in lib/fst/fix-ops.ts). An
+ * edit that adds track clips (a spread) gives the merge more placeholders; a rising count means an
+ * edit took words out of the text that were in it before. On one episode's rebuild it was 69 words
+ * on a fresh project and 198 after the crosstalk spread.
  *
  * One row per run of dropped words (same track, under a second apart). Fillers (um, uh) are
  * not reported.
@@ -53,7 +62,7 @@ const mss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 export const seqSoloWordDroppedRule = defineRule({
   name: "seq-solo-word-dropped",
   description:
-    "A word is on a track, missing from the sequence's combined text, and nobody was talking over it — the track merge dropped it. `build` matches against the combined text, so the word cannot be placed.",
+    "A word is on a track but the merge leaves it out of the sequence text, though nobody talked over it: expected (the other speaker held the floor, or a gap placeholder swallowed it; docs/app-rollup.md). It still plays wherever a clip covers it.",
   class: "assertion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
   needs: ["project"],
@@ -98,7 +107,7 @@ export const seqSoloWordDroppedRule = defineRule({
           issues.push({
             rule: "seq-solo-word-dropped",
             severity: "warn",
-            message: `${mss(run[0].startTime)} ${track}: “${text}” is on the track but not in the sequence text, and nobody is talking over it`,
+            message: `${mss(run[0].startTime)} ${track}: “${text}” is on the track but the merge leaves it out of the text (expected: a word in the other speaker's turn, or swallowed by a gap); it plays wherever a clip covers it`,
             location: `sequence "${sequenceLabel(seq)}"`,
             fixable: false,
             data: { mediaRefId: seq.mediaRef.id, track, seqStart: run[0].startTime, seqEnd: run[run.length - 1].endTime, words: text, wordCount: run.length },

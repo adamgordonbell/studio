@@ -449,7 +449,7 @@ function buildMultiTrackProject(opts: {
   });
 
   const seqFW = formattedWordsForSequence(
-    resolvedTracks.map((t) => ({ formattedWords: t.formattedWords, taus: t.scene.timeline.superTau.taus })),
+    resolvedTracks.map((t) => ({ formattedWords: t.formattedWords, taus: t.scene.timeline.superTau.taus, alignment: asRawWords(t.alignment) })),
   );
 
   // Build sequenceWordsById: combined → seqFW, per-track → track.formattedWords

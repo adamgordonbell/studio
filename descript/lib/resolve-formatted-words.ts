@@ -12,8 +12,8 @@ import type { SeqT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau } from "./types.js";
 import { resolvedAlignmentForTrack, activeWordsIndex } from "./refresh-composition.js";
-import { pairTextWithAlignment, mergeFormattedWords, renderFormattedWords } from "./text/formatted-word.js";
-import { resolve, resolveAll, toSource, clip, outEnd, type Seg } from "./coordinate-clock.js";
+import { pairTextWithAlignment, renderFormattedWords } from "./text/formatted-word.js";
+import { resolve, clip, outEnd } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
 import { formattedWordsForTau, sliceFormattedWords } from "./text/resolve-formatted-words.js";
 
@@ -242,87 +242,21 @@ function remapWordsThroughScene<T extends { startTime: number; endTime: number }
 }
 
 /**
- * Compute FormattedWord[] for a sequence by merging per-track formattedWords.
- *
- * When every track has its recording's word timings (always, for a real project), this is
- * sequenceRollup, the one roll-up. Only a track without them falls back to the older merge
- * below. Each track's formattedWords are in source time. The fallback:
- *
- * 1. Remaps per-track times from source → sequence using the track's taus
- * 2. Merges all tracks via mergeFormattedWords (interleave by time, speaker breaks)
- *
- * The taus define the source→sequence mapping: each tau's cumulative position
- * in the track timeline determines where its source audio sits in the sequence.
- *
- * For co-timed simultaneous recordings (all tracks recorded at the same time),
- * source time already IS sequence time. remapToSequenceTime detects this
- * automatically when every audio tau has position === offset and speed === 1.
- */
-/**
- * Compute FormattedWord[] for a sequence by merging per-track formattedWords.
- *
- * When every track has its recording's word timings (always, for a real project), this is
- * sequenceRollup, the one roll-up. Only a track without them falls back to the older merge
- * below. Each track's formattedWords are in source time. The fallback:
- *   1. Remaps per-track times from source → sequence time using track taus
- *   2. Annotates each word with audio energy from stored RMS data (when available)
- *   3. Merges all tracks via mergeFormattedWords (sort, dedup, speaker breaks)
- *
- * Energy annotation enables the overlap dedup in mergeFormattedWords.
- * Each word gets three fields:
- *   - energy:           mean RMS of this word's own track in [startTime, endTime]
- *   - otherTrackEnergy: max mean RMS of all other tracks in the same range
- *   - trackIndex:       position in the tracks array (tie-break for equal energy)
- *
- * When energies are absent (no AudioEnergies on mediaRef), words are merged
- * without dedup. The energies come from mediaRef.audio.energies — Descript
- * stores Uint16 RMS chunks at 10hz on each track's mediaRef.
+ * A sequence's combined words from its tracks: sequenceRollup, the one roll-up. Every track must
+ * carry its recording's word timings; a track without them throws. (`formattedWords` is accepted
+ * and ignored: the roll-up pairs each clip's text with the timings itself.)
  */
 export function formattedWordsForSequence(
-  tracks: { formattedWords: TrackWord[]; taus: Tau[]; energies?: AudioEnergies; alignment?: RawWord[] }[],
+  tracks: { formattedWords?: TrackWord[]; taus: Tau[]; energies?: AudioEnergies; alignment: RawWord[] }[],
 ): SeqWord[] {
   if (tracks.length === 0) return [];
-  if (tracks.every((t) => t.alignment)) {
-    return sequenceRollup(tracks.map((t) => ({ taus: t.taus, alignment: t.alignment!, energies: t.energies })));
+  const missing = tracks.findIndex((t) => !t.alignment);
+  if (missing >= 0) {
+    // There is one roll-up and it needs the recording's word timings. A track without them is a
+    // broken input, not a case to merge some other way: say so instead of writing a different text.
+    throw new Error(`roll-up: track ${missing} has no word timings (its recording's alignment); the sequence text cannot be built`);
   }
-
-  const decodedRms = tracks.map(t => t.energies ? decodeRms(t.energies) : null);
-
-  // The stored RMS arrays index each track's RAW source clock, but after
-  // remapToSequenceTime the word times are SEQUENCE times — the two coincide
-  // only for identity scenes. Map every energy read back through the owning
-  // track's scene (audio taus, gain > 0); a sequence instant a track doesn't
-  // play reads as zero energy.
-  const sceneSegs = tracks.map(t => {
-    const segs: Seg[] = [];
-    for (const slot of resolveAll(t.taus)) {
-      if (slot.kind === "audio" && (slot.tau.audioSegment?.gain ?? 1) > 0) segs.push(slot.seg);
-    }
-    return segs;
-  });
-  const energyAtSeq = (trackIdx: number, seqT0: number, seqT1: number): number => {
-    const rms = decodedRms[trackIdx];
-    if (!rms) return 0;
-    const s0 = toSource(sceneSegs[trackIdx], seqT0);
-    const s1 = toSource(sceneSegs[trackIdx], seqT1);
-    if (!s0 || !s1) return 0;
-    return meanEnergy(rms, s0.t, s1.t);
-  };
-
-  const remapped = tracks.map((t, trackIdx) => {
-    const words = remapToSequenceTime(t.formattedWords, t.taus);
-    if (!decodedRms[trackIdx]) return words;
-
-    const otherIdx = tracks.map((_, i) => i).filter(i => i !== trackIdx && decodedRms[i]);
-
-    return words.map(w => {
-      const ownEnergy = energyAtSeq(trackIdx, w.startTime, w.endTime);
-      const otherEnergy = Math.max(0, ...otherIdx.map(i => energyAtSeq(i, w.startTime, w.endTime)));
-      return { ...w, energy: ownEnergy, otherTrackEnergy: otherEnergy, trackIndex: trackIdx };
-    });
-  });
-
-  return asSeqWords(mergeFormattedWords(...remapped)); // the roll-up: track words → sequence words
+  return sequenceRollup(tracks.map((t) => ({ taus: t.taus, alignment: t.alignment, energies: t.energies })));
 }
 
 // ─── Energy helpers ────────────────────────────────────────────────────────
@@ -355,26 +289,6 @@ export function decodeRms(energies: AudioEnergies): DecodedRms | null {
     }
   }
   return { rms, hz };
-}
-
-/**
- * Compute mean RMS energy over a time range.
- *
- * Matches Descript's Wx function (module 91744):
- *   start = Math.round(startTime * hz)
- *   end   = max(Math.round(endTime * hz), start + 1)
- *   return sum(rms[start..end]) / (end - start)
- */
-function meanEnergy(decoded: DecodedRms, startTime: number, endTime: number): number {
-  const { rms, hz } = decoded;
-  const s = Math.round(startTime * hz);
-  const e = Math.max(Math.round(endTime * hz), s + 1);
-  const clampedS = Math.max(0, s);
-  const clampedE = Math.min(rms.length, e);
-  if (clampedE <= clampedS) return 0;
-  let sum = 0;
-  for (let i = clampedS; i < clampedE; i++) sum += rms[i];
-  return sum / (clampedE - clampedS);
 }
 
 // ─── The roll-up ─────────────────────────────────────────────────────────────
@@ -466,18 +380,9 @@ export type RollupTrack = { taus: Tau[]; alignment: RawWord[]; energies?: AudioE
 export const rollupTracksOf = (seq: ResolvedSequence): RollupTrack[] =>
   seq.tracks.map((t) => ({ taus: t.scene.timeline.superTau.taus, alignment: t.alignment, energies: t.mediaRef.audio?.energies }));
 
-/** A sequence rolled up from its tracks' clips and recordings, the way a rebuild does it:
- *  sequenceRollup, or for a track without word timings each track paired
- *  (formattedWordsForTrack) and merged by formattedWordsForSequence. */
+/** A sequence rolled up from its tracks' clips and recordings, the way a rebuild does it. */
 export function rollUpTracks(tracks: RollupTrack[]): SeqWord[] {
-  // the same test formattedWordsForSequence makes, without pairing every track for nothing
-  if (tracks.length > 0 && tracks.every((t) => t.alignment)) return sequenceRollup(tracks);
-  return formattedWordsForSequence(tracks.map((t) => ({
-    formattedWords: formattedWordsForTrack(t.taus, t.alignment),
-    taus: t.taus,
-    energies: t.energies,
-    alignment: t.alignment,
-  })));
+  return formattedWordsForSequence(tracks);
 }
 
 /** The Filler flag on a recording's word (`attrs` bit 4, set by Descript's transcription). */

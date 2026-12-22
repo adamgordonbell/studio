@@ -45,7 +45,7 @@ describe("audio energies: encode → decode", () => {
   });
 
   it("keeps silence below Descript's silence threshold (65)", () => {
-    // Both-tracks-quiet is a tie in `deduplicateOverlappingSpeakers`, and a
+    // Both-tracks-quiet is a tie in the roll-up's loudness pick, and a
     // digital-silence encode that landed at 66 would break that tie arbitrarily.
     const d = decodeRms(encodeRmsToAudioEnergies(ramp(1, () => 0)))!;
     for (const v of d.rms) expect(v).toBeLessThan(65);

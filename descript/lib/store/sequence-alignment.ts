@@ -547,12 +547,12 @@ export function buildAlignmentSource(
  * write all four parallel structures. This is a FULL rebuild, not a patch:
  *
  *   per-track FormattedWords  →  remap to sequence time  →  merge + cross-talk
- *   dedup (formattedWordsForSequence / mergeFormattedWords)  →  combined words.
+ *   pick (the roll-up, lib/text/app-rollup.ts)  →  combined words.
  *
  * The merge step is load-bearing, NOT cosmetic: when both speakers talk at once
  * their tracks both carry words over the same span, and Descript's combined
- * alignment keeps only the louder track's word per region (energy dedup — see
- * deduplicateOverlappingSpeakers in lib/text/formatted-word.ts). Skipping it
+ * alignment keeps only one track's word per region (the roll-up's pick — see
+ * lib/text/app-rollup.ts). Skipping it
  * would leave overlapping cross-talk in the combined alignment and break editing
  * in Descript. So a redact's effect on the combined alignment is NOT "delete the
  * redacted words" — silencing a track removes a dedup competitor, which can
@@ -775,7 +775,7 @@ export function spliceRebuild(base: PartialRebuildBase, fresh: SeqWord[], after:
   const wordId = (w: FormattedWord) => `${w.speaker?.speakerId ?? ""}|${w.bare}|${w.startTime.toFixed(3)}|${w.endTime.toFixed(3)}`;
   const freshAt = new Map(fresh.map((w, i) => [wordId(w), i]));
   const storedAt = new Map(base.stored.map((w, i) => [wordId(w), i]));
-  // A speaker change always breaks the paragraph (as mergeFormattedWords writes it). A stored
+  // A speaker change always breaks the paragraph (as the roll-up writes it, ourSeparator). A stored
   // word whose neighbour changed in the splice drops a lone "\n" that marked a speaker change
   // no longer there (e.g. the continuer that split the paragraph was cut). Every other
   // trailing — including a stored paragraph break inside one speaker's run — is kept.

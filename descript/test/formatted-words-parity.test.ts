@@ -6,7 +6,6 @@ import { resolveProject } from "../lib/doc-helpers";
 import {
   resolvedAlignmentForTrack,
 } from "../lib/refresh-composition";
-import { formattedWordsForSequence } from "../lib/resolve-formatted-words";
 import type { ResolvedProject } from "../lib/types";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -47,23 +46,6 @@ describe("formattedWords parity: ep120", () => {
         expect(track.mediaRef.audio?.energies?.hz).toBe(10);
         expect(track.mediaRef.audio?.energies?.rmsValuesEncoded?.length).toBeGreaterThan(0);
       }
-    }
-  });
-
-  it("sequence formattedWords have energy annotations from dedup", () => {
-    // resolveProject prefers transcript-pair (no dedup) when available, so
-    // seq.formattedWords don't carry energy in the happy path. Test the dedup
-    // path directly — that's what produces energy-annotated words.
-    for (const seq of project.sequences) {
-      const dedupedWords = formattedWordsForSequence(
-        seq.tracks.map((t) => ({
-          formattedWords: t.formattedWords,
-          taus: t.scene.timeline.superTau.taus,
-          energies: t.mediaRef.audio?.energies,
-        })),
-      );
-      const withEnergy = dedupedWords.filter((w) => w.energy !== undefined);
-      expect(withEnergy.length).toBe(dedupedWords.length);
     }
   });
 

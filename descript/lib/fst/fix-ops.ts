@@ -432,7 +432,8 @@ export const SEQUENCE_REWRITE_NOTES: readonly string[] = ["restore-alignment", "
  * fix broke something, not that it moved findings around. `descript fix-run` judges an op worse
  * when any of these counts goes up, and shows them in its table.
  *
- *   seq-solo-word-dropped   a word on a track that the combined text lost with nobody talking
- *                           over it: build cannot place it, so the edit clips it
+ *   seq-solo-word-dropped   a word on a track the merge leaves out of the text though nobody
+ *                           talks over it (expected, docs/app-rollup.md); a rising count means
+ *                           an edit took words out of the text that were in it
  */
 export const REGRESSION_RULES: readonly RuleName[] = ["seq-solo-word-dropped"];

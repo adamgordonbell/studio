@@ -126,7 +126,7 @@ This is the ground floor. Every word has exact timestamps from STT, paired with 
 
 1. Take each track's `formattedWords` (track time)
 2. **Remap** each to sequence time using that track's taus (see formula below)
-3. **Merge** all tracks via `mergeFormattedWords` -- interleave by time, insert `\n` at speaker changes, and **drop dominated words via cross-speaker dedup** (`deduplicateOverlappingSpeakers`; see "Cross-speaker dedup and replay" below)
+3. **Merge** all tracks via the roll-up (`sequenceRollup`, `lib/text/app-rollup.ts`) -- interleave by time, insert `\n` at speaker changes, and **drop dominated words** (see "Cross-speaker dedup and replay" below)
 
 Output: `FormattedWord[]` in **sequence time**, with all speakers interleaved. **This is fewer words than the sum of the per-track word counts** — the merge discards the quieter word wherever both mics caught the same instant.
 
@@ -208,7 +208,7 @@ Dedup is the gray hexagon at track→sequence (the only place real simultaneity 
 
 ### track → sequence: cross-speaker dedup (the count gotcha)
 
-When both mics catch the **same instant** (both people talking at once, or one mic bleeding the other), each track carries its own word over that span. The merge keeps only the **louder** word and discards the quieter one. The discarded word is a **dominated word**: it still lives on its own track (track time), but it is **absent from the combined sequence**. This is `deduplicateOverlappingSpeakers` (`lib/text/formatted-word.ts`), run as part of `mergeFormattedWords` / `rebuildSequenceFromTracks`.
+When both mics catch the **same instant** (both people talking at once, or one mic bleeding the other), each track carries its own word over that span. The merge keeps only the **louder** word and discards the quieter one. The discarded word is a **dominated word**: it still lives on its own track (track time), but it is **absent from the combined sequence**. This is the roll-up's pick (`lib/text/app-rollup.ts`), run by `rebuildSequenceFromTracks`.
 
 **The consequence that keeps catching us out:**
 
@@ -352,7 +352,7 @@ Fixed in commits `9e4318f` (slice rule → 50% occupancy across all consumers an
 
 ### Resolved: cross-talk dedup not applied to merged combined alignment
 
-Earlier our `mergeFormattedWords` concatenated per-track words without dedup; Descript's merger drops the quieter speaker's words during overlap. Energy-based dedup matching Descript's `58349.js:330` is implemented. Counts now agree post-rebuild on the two episodes checked. See **"Cross-speaker dedup and replay"** above for the conceptual model and the count-mismatch gotcha (combined ≠ sum of per-track) this produces by design.
+Earlier our merge concatenated per-track words without dedup; Descript's merger drops the quieter speaker's words during overlap. The roll-up now ports the app's merge (docs/app-rollup.md). Counts now agree post-rebuild on the two episodes checked. See **"Cross-speaker dedup and replay"** above for the conceptual model and the count-mismatch gotcha (combined ≠ sum of per-track) this produces by design.
 
 ### Constraint: Descript validates all compositions on every edit
 

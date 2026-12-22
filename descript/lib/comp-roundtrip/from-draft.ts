@@ -56,6 +56,10 @@ export interface Tok {
   sp: string;
   t: string;
   n: string;
+  /** which draft line the word is on (index among the draft's lines), and which kept piece
+   *  (counted across the draft): a ` ... ` or a `~~trim~~` between two words starts a new one */
+  dl?: number;
+  pc?: number;
 }
 
 /** A draft's tape words in order, under the composition's spelling of each speaker: what the
@@ -63,15 +67,17 @@ export interface Tok {
  *  and a commented-out line are not words. */
 export function draftWords(draft: string, name: Map<string, string>, unknown: Set<string>): Tok[] {
   const out: Tok[] = [];
-  for (const l of draftModel(draft).lines) {
+  let pc = 0;
+  for (const [dl, l] of draftModel(draft).lines.entries()) {
     if (l.kind !== "quote") continue;
     const label = l.speaker!;
     const sp = name.get(label.toLowerCase());
     if (!sp) unknown.add(label);
     for (const p of l.pieces) {
+      pc++;
       for (const t of p.text.split(/\s+/).filter(Boolean)) {
         const n = tokenKey(t);
-        if (n) out.push({ sp: sp ?? label, t, n });
+        if (n) out.push({ sp: sp ?? label, t, n, dl, pc });
       }
     }
   }
@@ -232,17 +238,23 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
     if (cur?.words.length) out.push(`> ${cur.sp}: ${cur.words.join(" ")}`, "");
     cur = null;
   };
-  const say = (sp: string, t: string, brk: boolean) => {
+  // A restored word and its neighbour on one line, from two kept pieces of one draft line: the
+  // draft cuts between them, so the line says so with ` ... ` (the push reads it as a cut and
+  // does not join the restored words to the clip across it). A draft line break is not a cut.
+  let lastDi = -1;
+  const say = (sp: string, t: string, brk: boolean, di: number, restoredNow: boolean) => {
     if (brk || cur?.sp !== sp) {
       flush();
       cur = { sp, words: [] };
-    }
+    } else if (lastDi >= 0 && (restoredNow || m[lastDi] < 0) && dw[lastDi].dl === dw[di].dl && dw[lastDi].pc !== dw[di].pc) cur.words.push("...");
     cur.words.push(t);
+    lastDi = di;
   };
   const said = new Uint8Array(comp.length);
   const headings = [...headBefore.keys()].sort((x, y) => x - y);
   let last = -1; // the composition word written last (-1: none, or a restored word on its own line)
   let differences = 0, expect = 0;
+  let joinedNext = false; // the restored words just written begin the next played word's line
   for (let i = 0; i < dw.length; i++) {
     if (skip[i]) continue;
     const c = m[i];
@@ -259,8 +271,9 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
         }
       }
       if (c !== expect) differences++;
-      const carriesOn = last >= 0 && comp[last].line === comp[c].line && c > last;
-      say(comp[c].sp, comp[c].t, !carriesOn);
+      const carriesOn = (last >= 0 && comp[last].line === comp[c].line && c > last) || joinedNext;
+      joinedNext = false;
+      say(comp[c].sp, comp[c].t, !carriesOn, i, false);
       said[c] = 1;
       last = c;
       expect = c + 1;
@@ -269,8 +282,23 @@ export function draftAsPush(draft: string, pulled: string, fillers: ReadonlySet<
       while (e + 1 < dw.length && m[e + 1] < 0 && !skip[e + 1]) e++;
       const after = e + 1 < dw.length ? m[e + 1] : -1;
       const inside = last >= 0 && after > last && comp[last].line === comp[after].line && dw.slice(i, e + 1).every((w) => w.sp === comp[last].sp);
+      // Words added at the edge of a line go on the line of the played word they touch, when it
+      // is the same speaker's: on a line of their own they lose their neighbour, and the push
+      // then places them as free text (a "Yeah," taken from another minute, or a whole pulled
+      // line "Yeah," moved in from elsewhere). With the neighbour on their line, the push takes
+      // them from right against its clip (push.ts: adjacentSpan). The neighbour on the same
+      // draft line wins; otherwise the word after them.
+      const sp = dw[i].sp;
+      const one = dw.slice(i, e + 1).every((w) => w.sp === sp);
+      const canNext = !inside && one && after >= 0 && comp[after].sp === sp;
+      const canPrev = !inside && one && last >= 0 && comp[last].sp === sp && (cur as { sp: string } | null)?.sp === sp;
+      const prevSameLine = canPrev && i > 0 && dw[i - 1].dl === dw[i].dl;
+      const nextSameLine = canNext && dw[e + 1].dl === dw[e].dl;
+      const joinNext = canNext && (nextSameLine || !prevSameLine || !canPrev);
+      const joinPrev = canPrev && !joinNext;
       differences++;
-      dw.slice(i, e + 1).forEach((w, k) => say(w.sp, w.t, !inside && k === 0));
+      dw.slice(i, e + 1).forEach((w, k) => say(w.sp, w.t, !inside && !joinPrev && k === 0, i + k, true));
+      if (joinNext) joinedNext = true;
       if (!inside) last = -1;
       i = e;
     }

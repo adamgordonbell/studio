@@ -153,7 +153,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
   const plan = planPush(project, map, md);
   const res = applyPush(project, map, plan, { share: true });
   console.log(`   ${plan.deleted} word(s) deleted · ${plan.restored.length} restored span(s) · ${res.moves} move(s) · ${res.touched.size} clip(s) re-cut · ${res.removed.length} removed · ${res.created.length} created`);
-  for (const r of plan.restored) console.log(`   restore ${r.inGap ? "in-line" : "line   "} ${r.sp}: "${r.words.join(" ")}" (source ${fmt(r.s)}–${fmt(r.e)})`);
+  for (const r of plan.restored) console.log(`   restore ${r.adjacent ? "edge   " : r.inGap ? "in-line" : "line   "} ${r.sp}: "${r.words.join(" ")}" (source ${fmt(r.s)}–${fmt(r.e)})`);
   for (const h of plan.headingChanges) console.log(`   ⚠ ${h}`);
   if (plan.refusals.length) {
     console.log(`   ✗ ${plan.refusals.length} refused (not applied):`);
@@ -168,6 +168,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
   const v = res.verify;
   console.log(`   round trip:   ${v.streamEqual ? "✓ the result reads back as the edited markdown" : `✗ diverges at word ${v.firstDiff}\n     got:  ${v.ctxGot}\n     want: ${v.ctxWant}`}`);
   console.log(`   preservation: ${v.preservedOk ? "✓ every clip the edit didn't reach is unchanged" : `✗ ${v.preservedBad.length} clip(s) changed outside the edit: ${v.preservedBad.slice(0, 5).join(", ")}`}`);
+  console.log(`   doubled audio: ${v.doubled.length === 0 ? "✓ no clip replays audio the clip beside it plays" : `✗ ${v.doubled.length} stretch(es) of the recording would play twice in a row — a restored span over audio the clip beside it already plays: ${v.doubled.slice(0, 5).map((d) => `${fmt(d.s)}–${fmt(d.e)}`).join(", ")}`}`);
   console.log(`   headings:     ${v.headingsOk ? `✓ every section marker sits where the md puts it${res.markerMoves ? ` (${res.markerMoves} re-anchored)` : ""}` : `✗ ${v.headingsBad.join("; ")}`}`);
   const order = checkSourceOrder(map, res.pulled, res.moved);
   const back = order.backward.map((b) => `"${b.words}" (${fmt(b.at)})`);
@@ -178,7 +179,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
   console.log(`   save gate:    ${gate.length === 0 ? "✓ clean" : `✗ ${gate.length} finding(s)`}`);
   for (const g of gate) console.log(`     ${g}`);
 
-  const blocked = back.length > 0 || gate.length > 0 || !v.streamEqual || !v.preservedOk || !v.headingsOk || (plan.refusals.length > 0 && !allowRefused);
+  const blocked = back.length > 0 || gate.length > 0 || !v.streamEqual || !v.preservedOk || v.doubled.length > 0 || !v.headingsOk || (plan.refusals.length > 0 && !allowRefused);
   // the would-be cut's joins for /splice-judge, judged before --apply. Written only for a push that
   // could save, so the ledger never describes a cut that can't happen. The base (default: this
   // push's own map) is what the cuts are measured against — the episode's original pull, so
@@ -196,7 +197,7 @@ async function planVerifySave({ jwt, projectId, store, project, map, md, apply, 
   }
   if (blocked) {
     store.discard(projectId);
-    console.error(`\nNot saved: ${gate.length ? "save gate failed" : !v.streamEqual ? "round trip failed" : !v.preservedOk ? "preservation failed" : !v.headingsOk ? "headings misplaced" : back.length ? "words out of source order (see above)" : "refusals present (--allow-refused to save the rest)"}.`);
+    console.error(`\nNot saved: ${gate.length ? "save gate failed" : !v.streamEqual ? "round trip failed" : !v.preservedOk ? "preservation failed" : v.doubled.length ? "audio played twice (see above)" : !v.headingsOk ? "headings misplaced" : back.length ? "words out of source order (see above)" : "refusals present (--allow-refused to save the rest)"}.`);
     process.exit(1);
   }
   if (res.touched.size === 0 && res.moves === 0 && res.markerMoves === 0) {

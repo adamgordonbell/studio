@@ -57,6 +57,8 @@ export interface ApiErrorBody {
 export interface Health {
   ok: boolean;
   reason?: string;
+  /** the reason in full, when `reason` is the short of it */
+  why?: string;
 }
 
 /** The in-memory undo snapshot depth (diagnostic; not the undo gate). */
@@ -85,6 +87,8 @@ export interface LastWrite {
   undo?: number;
   redo?: number;
   error?: string;
+  /** the error in full, when `error` is the short of it */
+  why?: string;
   /** remove-pool outcome: hits applied + output seconds removed. A spread's `seconds` is the
    *  silence it put in. */
   removed?: number;
@@ -138,6 +142,7 @@ interface RowCommon {
 export interface FindingRow extends RowCommon {
   rule: RuleName;
   mark?: undefined;
+  /** tau-filler: its removal tier; tau-crosstalk: "crosstalk" or "continuer" */
   category?: string;
   /** tau-filler: another speaker is talking over it — a cut would take their audio, so only
    *  silencing the filler speaker's track is offered */
@@ -176,7 +181,7 @@ export interface FindingRow extends RowCommon {
    *  spread button sends both back, so the applied move is the priced one. */
   overlap?: number;
   gap?: number;
-  /** tau-crosstalk / tau-continuer: the overlap's turn shape (also in the message).
+  /** tau-crosstalk: the overlap's turn shape (also in the message).
    *  floor-switch | yield | interjection */
   turn?: Turn;
   turnSub?: TurnSub;
@@ -217,7 +222,8 @@ export interface FindingRow extends RowCommon {
   savedS?: number;
   silenceKind?: SilenceKind;
   /** tau-silence: the span on each track's own recording, which no edit moves; the Trim button
-   *  sends it back (/edit/trim-silence). Other rows leave it on the server. */
+   *  sends it back (/edit/trim-silence). tau-crosstalk: the same, what `descript problems` makes
+   *  the row's id from. Other rows leave it on the server. */
   raw?: RawSpans;
 }
 
@@ -317,6 +323,9 @@ export interface StatusResponse {
 export interface EditStateResponse extends StackDepths {
   avail: EditAvail;
   last: LastWrite | null;
+  /** saves lost since the server started, each with the edits it undid: `last` shows only the
+   *  latest write */
+  saveFailures: number;
   health: Health;
 }
 
@@ -499,6 +508,8 @@ export interface InjectBody {
   failPersists?: number;
   persistDelayMs?: number;
   moveHead?: boolean;
+  breakSaves?: number;
+  failChecks?: number;
 }
 
 // ── the map ───────────────────────────────────────────────────
@@ -618,7 +629,7 @@ export interface SseEvents {
   avail: EditAvail;
   /** a persist landed; failures arrive as persist-failed instead */
   settled: { seq: number; ok: true };
-  "persist-failed": { seq: number; revertedToSeq: number; hash: string; error: string | undefined; avail: EditAvail };
+  "persist-failed": { seq: number; revertedToSeq: number; hash: string; error: string | undefined; why?: string; avail: EditAvail };
   "record-failed": { op: OpLabel; seq: number; error: string };
   "lint-ready": { seq: number; lintGen: number };
   "server-stale": StaleInfo;

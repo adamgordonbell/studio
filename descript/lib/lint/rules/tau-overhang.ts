@@ -1,5 +1,5 @@
 /**
- * Rule: tau-overhang (assertion; autoFix:false)
+ * Rule: tau-overhang (assertion)
  *
  * RMS BY DESIGN — the optional overshoot audit (loud = corruption, silent =
  * benign trailing breath) reads raw RMS on purpose and does NOT consult the
@@ -26,8 +26,7 @@
  * energy is available we identify the KEPT speaker (voiced in the tail just
  * before the overshoot) and measure that track across the overshoot:
  *   - kept track LOUD in the overshoot → this speaker's OWN bogus audio is
- *     playing; no mute removes it → genuine overhang, flag (and `fix()`, which
- *     trims the tau, is the right remedy).
+ *     playing; no mute removes it → genuine overhang, flag.
  *   - kept track QUIET → either dead air (benign) OR the loudness is the OTHER
  *     speaker bleeding through. Both are fixable WITHOUT trimming this tau —
  *     silence is benign, and a bleed is a `tau-cut-sound` other-speaker row (the
@@ -39,26 +38,22 @@
  *     the per-track read. Falls back to the combined annotation when no
  *     per-track WAVs are resolved.)
  *
- * autoFix is OFF: a fix() exists (shrink audioSegment.duration to the last
- * word's clamped endTime) but the correct remediation is upstream — rebuild
- * the mediaRef's alignment so the bogus word is gone — not shrinking the tau,
- * which would discard real recorded audio. The fix() stays for an explicit,
- * operator-invoked path; `--fix` will not apply it.
+ * NO FIX, on purpose. Shrinking the clip to its last word would throw away recorded audio; the
+ * remedy is upstream, rebuilding the ref's alignment so the bogus word is gone.
  */
 
+import { clampedEnd, MAX_WORD_DURATION } from "../../doc-helpers.js";
+import { QUIET_DB } from "../../energy-db.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Edit } from "../../store/types.js";
-import type { Tau, MediaRef, AlignmentWord } from "../../types.js";
+import type { Tau, AlignmentWord } from "../../types.js";
 import { seqToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import type { Seg } from "../../coordinate-clock.js";
 import { asSeq } from "../../clock-types.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
 
-const MAX_WORD_DURATION = 2.0;
 const SLACK = 0.5;     // tolerated overshoot before flagging
 const TAIL_PAD = 0.05; // tiny buffer kept after the last word's clamped endTime
-const OVERSHOOT_LOUD = -45; // dB — kept track at/above this in the overshoot ⇒ genuine (its own audio plays)
 const BODY_WIN = 0.3;  // s — tail window before the overshoot, used to pick the kept speaker
 
 export interface TauOverhangPayload {
@@ -68,10 +63,6 @@ export interface TauOverhangPayload {
   oldDuration: number;
   newDuration: number;
   textSnippet: string;
-}
-
-function clampedEnd(w: AlignmentWord): number {
-  return Math.min(w.endTime, w.startTime + MAX_WORD_DURATION);
 }
 
 function findLastWordInRange(
@@ -89,18 +80,14 @@ function findLastWordInRange(
 
 export const tauOverhangRule = defineRule({
   name: "tau-overhang",
-  description: "Composition tau whose audioSegment.duration extends past its last alignment word's clamped endTime *because that word is itself overlong* — the comp-layer mirror of alignment-word-overlong. Real fix is upstream alignment rebuild, so autoFix is off.",
+  description: "Composition tau whose audioSegment.duration extends past its last alignment word's clamped endTime *because that word is itself overlong* — the comp-layer mirror of alignment-word-overlong. The remedy is an upstream alignment rebuild, so there is no fix.",
   class: "assertion",
-  autoFix: false,
 
   needs: ["project", "clocks"],
   wants: ["mix", "tracks"],
   check(inp) {
-    const { doc, mix: audio, tracks } = inp;
+    const { comps, refById, mix: audio, tracks } = inp;
     const issues: Issue<"tau-overhang">[] = [];
-    const refs = doc.mediaLibrary?.mediaRefs ?? [];
-    const refById = new Map<string, MediaRef>();
-    for (const r of refs) refById.set(r.id, r);
 
     // A sequence-referenced tau's offsets are SEQUENCE times; the per-track rms
     // arrays index each track's RAW source clock (see lib/audio/track-clock.ts).
@@ -156,11 +143,9 @@ export const tauOverhangRule = defineRule({
     // TWO PASSES: gather all corruption candidates from the RAW alignment
     // first, then gate — the gate's cited() clamps the alignment in place,
     // which would destroy later candidates' raw-duration signal.
-    type Candidate = { comp: (typeof comps)[number]; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
-    const comps = doc.compositions ?? [];
+    type Candidate = { compName: string; tau: Tau; seg: NonNullable<Tau["audioSegment"]>; refId: string; end: number; sane: number };
     const candidates: Candidate[] = [];
-    for (const comp of comps) {
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
+    for (const { name: compName, taus } of comps) {
       for (const tau of taus) {
         const seg = tau.audioSegment;
         if (!seg?.mediaRefId || seg.duration <= 0) continue;
@@ -183,11 +168,11 @@ export const tauOverhangRule = defineRule({
         const sane = clampedEnd(last) + TAIL_PAD;
         const overshoot = end - sane;
         if (overshoot <= SLACK) continue;
-        candidates.push({ comp, tau, seg, refId: seg.mediaRefId, end, sane });
+        candidates.push({ compName, tau, seg, refId: seg.mediaRefId, end, sane });
       }
     }
 
-    for (const { comp, tau, seg, refId, end, sane } of candidates) {
+    for (const { compName, tau, seg, refId, end, sane } of candidates) {
       {
         // Per-track gate: flag only when muting one track won't fix it — i.e.
         // the KEPT speaker (loudest track in the tail just before the overshoot)
@@ -205,13 +190,12 @@ export const tauOverhangRule = defineRule({
             .sort((a, b) => b.body - a.body)[0];
           if (!kept) continue; // no energy for this sequence's tracks — can't tell genuine from mute-fixable
           const keptOvershootDb = trackPeakDb(kept.tr, sane, end, ref.clockOn(kept.tr.name));
-          if (keptOvershootDb < OVERSHOOT_LOUD) continue; // mute-fixable or benign — not an overhang
+          if (keptOvershootDb <= QUIET_DB) continue; // mute-fixable or benign — not an overhang
           keptNote = ` [kept ${kept.tr.name} ${keptOvershootDb.toFixed(0)}dB in overshoot — genuine, mute won't fix]`;
         }
 
         const newDuration = Math.max(0, sane - seg.offset);
         const snippet = (tau.text?.string ?? "").replace(/\s+/g, " ").trim().substring(0, 60);
-        const compName = comp.name ?? "?";
         const payload: TauOverhangPayload = {
           tauId: tau.id,
           compName,
@@ -223,48 +207,17 @@ export const tauOverhangRule = defineRule({
         const odb = overshootDb(refId, sane, end);
         const energyNote =
           keptNote ||
-          (odb == null ? "" : odb > -45 ? ` [overshoot LOUD ${odb.toFixed(0)}dB — confirms bogus audio]` : ` [overshoot silent ${odb.toFixed(0)}dB]`);
+          (odb == null ? "" : odb > QUIET_DB ? ` [overshoot LOUD ${odb.toFixed(0)}dB — confirms bogus audio]` : ` [overshoot silent ${odb.toFixed(0)}dB]`);
         issues.push({
           rule: "tau-overhang",
           severity: "warn",
           message: `tau ${tau.id.substring(0, 8)} plays ${seg.duration.toFixed(1)}s but text ends at ${sane.toFixed(2)}s — shrink to ${newDuration.toFixed(2)}s ("${snippet}")${energyNote}`,
           location: `composition "${compName}"`,
-          fixable: false, // assertion, but autoFix:false — remediate upstream, not via --fix
+          fixable: false, // remediate upstream, not via --fix
           data: payload,
         });
       }
     }
     return issues;
-  },
-
-  fix(project, issues) {
-    const edits: Edit[] = [];
-    for (const issue of issues) {
-      const p = issue.data;
-      const tau = project.compositions
-        .flatMap((c) => c.taus)
-        .find((t) => t.id === p.tauId);
-      if (!tau?.audioSegment) continue;
-
-      const seg = tau.audioSegment;
-      edits.push({
-        type: "replaceTau",
-        tauId: tau.id,
-        newTaus: [
-          {
-            mediaRefId: seg.mediaRefId,
-            offset: seg.offset,
-            duration: p.newDuration,
-            text: tau.text?.string,
-            gain: seg.gain,
-            speed: seg.speed,
-            suppressAutoMerge: seg.suppressAutoMerge,
-            ...(tau.isBlocked ? { isBlocked: true } : {}),
-          },
-        ],
-        trim: true,
-      });
-    }
-    return edits;
   },
 });

@@ -5,6 +5,8 @@
 // are the verbatim main.ts functions; only number/array param annotations were added to
 // satisfy the strict tsconfig program (client/tsconfig.check.json), which this file joins.
 
+/** Text for innerHTML, in an element or a quoted attribute. */
+export function escapeHtml(s: string): string { return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"} as Record<string,string>)[c]); }
 /** m:ss.dd time formatter (was main.ts fmt). Seconds that round up to 60 carry, as in
  *  lib/utils.ts formatTimeHundredths; this leaf imports nothing, so it keeps its own. */
 export function fmt(s: number){s=Math.max(0,s);const m=Math.floor(s/60),x=(s-m*60).toFixed(2);return Number(x)>=60?(m+1)+":00.00":m+":"+x.padStart(5,"0");}
@@ -51,3 +53,5 @@ export function rangeIn(arr: readonly {t: number}[],a: number,b: number): number
 export function bootMark(name: string): void {
   try{ const n="fst:"+name; if(performance.getEntriesByName(n,"mark").length===0) performance.mark(n); }catch(_){ /* no performance API */ }
 }
+/** The `&ref=<id>` of a request for one recording's audio; nothing for the main sequence. */
+export function refParam(ref: string | null | undefined): string { return ref ? "&ref=" + ref : ""; }

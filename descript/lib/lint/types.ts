@@ -14,7 +14,7 @@
 import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import type { LayerName, LintInputs } from "./inputs.js";
-import type { RuleName } from "./rule-names.js";
+import type { LiveRule } from "./rule-names.js";
 import type { FindingTime } from "./finding-time.js";
 import type { RulePayloads } from "./payloads.js";
 
@@ -25,26 +25,25 @@ export type Severity = "error" | "warn";
  * so the runner can *enforce* it rather than relying on convention:
  *
  *   - "assertion": deterministic. The defect is definitely present (a value
- *     that cannot be valid). Safe to act on — may auto-fix under `--fix`,
- *     unless the rule sets `autoFix: false` because its remediation is lossy
- *     (the real fix is upstream). Named plainly: `<subject>-<defect>`.
+ *     that cannot be valid). Safe to act on — may have a `fix()`, which
+ *     `--fix` runs; `autoFix: false` says the real fix is upstream. Named plainly: `<subject>-<defect>`.
  *   - "suspicion": heuristic. The signal is "listen first" — it may be a
  *     deliberate edit (a carried pause, an intentional crosstalk mute). NEVER
- *     auto-fixed by `--fix`, even if a `fix()` exists. Named with a `suspect`
+ *     auto-fixed by `--fix`, so it has no `fix()`. Named with a `suspect`
  *     marker: `<subject>-suspect-<defect>`.
  */
 export type RuleClass = "assertion" | "suspicion";
 
-type PayloadOf<K extends RuleName> = undefined extends RulePayloads[K] ? { data?: RulePayloads[K] } : { data: RulePayloads[K] };
+type PayloadOf<K extends LiveRule> = undefined extends RulePayloads[K] ? { data?: RulePayloads[K] } : { data: RulePayloads[K] };
 
 /** A rule's name with its payload. Narrowing on `rule` gives that rule's `data` (RulePayloads);
  *  a payload that can be absent (or a rule with none) is optional. */
-type DataByRule = { [K in RuleName]: { rule: K } & PayloadOf<K> };
-export type IssueData<N extends RuleName = RuleName> = DataByRule[N];
+type DataByRule = { [K in LiveRule]: { rule: K } & PayloadOf<K> };
+export type IssueData<N extends LiveRule = LiveRule> = DataByRule[N];
 
 /** One finding. `data` is the rule-specific payload preserved across check → fix. */
-type IssueByRule = { [K in RuleName]: DataByRule[K] & IssueCommon };
-export type Issue<N extends RuleName = RuleName> = IssueByRule[N];
+type IssueByRule = { [K in LiveRule]: DataByRule[K] & IssueCommon };
+export type Issue<N extends LiveRule = LiveRule> = IssueByRule[N];
 
 interface IssueCommon {
   severity: Severity;
@@ -58,18 +57,17 @@ interface IssueCommon {
 }
 
 /** The findings of one rule, typed as that rule's. */
-export function issuesOf<I extends IssueData, N extends RuleName>(issues: readonly I[], name: N): Extract<I, { rule: N }>[] {
+export function issuesOf<I extends IssueData, N extends LiveRule>(issues: readonly I[], name: N): Extract<I, { rule: N }>[] {
   return issues.filter((i): i is Extract<I, { rule: N }> => i.rule === name);
 }
 
-export interface Rule<N extends RuleName = RuleName, L extends LayerName = LayerName, O extends LayerName = LayerName> {
+export interface Rule<N extends LiveRule = LiveRule, L extends LayerName = LayerName, O extends LayerName = LayerName> {
   name: N;
   description: string;
   /** Detection confidence — gates auto-fix (see RuleClass). */
   class: RuleClass;
-  /** For an `assertion` that has a `fix()`: set `false` when the remediation
-   *  is lossy and must not run under `--fix` (the correct fix is upstream).
-   *  Ignored for suspicions (never auto-fixed) and rules with no `fix()`. */
+  /** `false` on an `assertion` says the remedy is upstream or by hand, not under `--fix`. Such a
+   *  rule, like a suspicion, has no `fix()`: nothing would run it (test/fix-ops.test.ts). */
   autoFix?: boolean;
   /** The layers `check` cannot run without (lint/inputs.ts). When the caller has no way to
    *  supply one — no source audio for `tracks` or `mix` — the rule is not run and the runner
@@ -106,7 +104,7 @@ export interface Rule<N extends RuleName = RuleName, L extends LayerName = Layer
 
 /** Declare a rule. The name and the declared layers are inferred from the literal, so `check`
  *  is typed to exactly the inputs the rule said it reads. */
-export function defineRule<const N extends RuleName, const L extends LayerName = never, const O extends LayerName = never>(
+export function defineRule<const N extends LiveRule, const L extends LayerName = never, const O extends LayerName = never>(
   rule: Rule<N, L, O>,
 ): Rule<N, L, O> {
   return rule;

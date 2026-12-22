@@ -16,7 +16,10 @@
  *   - Skip taus longer than `maxTauSec` (default 60s) — those are seed/import
  *     placements, not edits, and their natural pauses are not actionable.
  *   - Skip individual gaps larger than `maxGapSec` (default 15s) — those are
- *     natural conversation silences, not edit artifacts.
+ *     natural conversation silences, not edit artifacts. Not the stretch after a clip's LAST
+ *     word: a pause ends in a word, and a clip that plays on this long after its last one is
+ *     one whose end was read off a bad word (tau-overhang). That word is repaired by the next
+ *     save, and from then on this row is the only one that shows it.
  *   - Skip comps that look like raw imports (≤3 audio-bearing taus, or a
  *     single tau covering ≥80% of the comp's duration).
  *   - Limit per-comp output to `topN` (default 10) by largest gap.
@@ -25,10 +28,10 @@
  * breath taus) are too common to mass-modify.
  */
 
+import { clampedEnd } from "../../doc-helpers.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Tau, MediaRef, AlignmentWord, Composition } from "../../types.js";
-import { tauCompStarts } from "../../coordinate-clock.js";
+import type { Tau, AlignmentWord } from "../../types.js";
 import { asComp, type CompT } from "../../clock-types.js";
 
 const MIN_GAP_SEC = 2.0;
@@ -38,7 +41,6 @@ const MAX_TAU_SEC = 60.0;
 // like one that never gets shorter, every fix promoting the next in), so it sits above any real
 // episode: raised from 10 on 2026-07-31.
 const TOP_N_PER_COMP = 500;
-const MAX_WORD_DURATION = 2.0;
 
 // Seed-comp heuristics
 const MIN_TAUS_FOR_EDITED_COMP = 4;
@@ -55,10 +57,6 @@ export interface TauSuspectGapPayload {
   uncoveredSec: number;
   audioDur: number;
   textSnippet: string;
-}
-
-function clampedEnd(w: AlignmentWord): number {
-  return Math.min(w.endTime, w.startTime + MAX_WORD_DURATION);
 }
 
 function wordsInRange(alignment: AlignmentWord[], start: number, end: number): AlignmentWord[] {
@@ -78,6 +76,8 @@ interface Gap {
   size: number;
   srcStart: number;
   srcEnd: number;
+  /** it runs from the clip's last word to its end */
+  tail?: boolean;
 }
 function gapSpans(words: AlignmentWord[], tauStart: number, tauEnd: number): Gap[] {
   const gaps: Gap[] = [];
@@ -93,12 +93,11 @@ function gapSpans(words: AlignmentWord[], tauStart: number, tauEnd: number): Gap
     if (b > a) gaps.push({ size: b - a, srcStart: a, srcEnd: b });
   }
   const lastEnd = Math.min(clampedEnd(words[words.length - 1]), tauEnd);
-  if (tauEnd - lastEnd > 0) gaps.push({ size: tauEnd - lastEnd, srcStart: lastEnd, srcEnd: tauEnd });
+  if (tauEnd - lastEnd > 0) gaps.push({ size: tauEnd - lastEnd, srcStart: lastEnd, srcEnd: tauEnd, tail: true });
   return gaps;
 }
 
-function looksLikeSeedComp(comp: Composition): boolean {
-  const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
+function looksLikeSeedComp(taus: readonly Tau[]): boolean {
   const audioTaus = taus.filter((t) => t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 0);
   if (audioTaus.length < MIN_TAUS_FOR_EDITED_COMP) return true;
   const totalDur = audioTaus.reduce((s, t) => s + (t.audioSegment!.duration ?? 0), 0);
@@ -113,25 +112,18 @@ export const tauSuspectGapRule = defineRule({
     "Composition tau has ≥2s of audio not covered by aligned words — script reads blank/short while audio plays. May be a deliberate pause/breath or genuinely missing audio; investigate before deleting, never auto-fix.",
   class: "suspicion",
 
-  check({ doc }) {
+  check({ comps, refById }) {
     const issues: Issue<"tau-suspect-gap">[] = [];
-
-    const refs = doc.mediaLibrary?.mediaRefs ?? [];
-    const refById = new Map<string, MediaRef>();
-    for (const r of refs) refById.set(r.id, r);
 
     interface Hit {
       payload: TauSuspectGapPayload;
       maxGap: number;
     }
 
-    for (const comp of doc.compositions ?? []) {
-      if (looksLikeSeedComp(comp)) continue;
-      const compName = comp.name ?? "(unnamed)";
+    for (const { name: compName, taus, starts } of comps) {
+      if (looksLikeSeedComp(taus)) continue;
 
       const hits: Hit[] = [];
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      const starts = tauCompStarts(taus);
       let idx = 0;
 
       for (const tau of taus) {
@@ -148,7 +140,7 @@ export const tauSuspectGapRule = defineRule({
         const start = seg.offset;
         const end = seg.offset + dur;
         const words = wordsInRange(alignment, start, end);
-        const gaps = gapSpans(words, start, end).filter((g) => g.size >= MIN_GAP_SEC && g.size <= MAX_GAP_SEC);
+        const gaps = gapSpans(words, start, end).filter((g) => g.size >= MIN_GAP_SEC && (g.size <= MAX_GAP_SEC || g.tail));
         if (gaps.length === 0) continue;
 
         const big = gaps.reduce((m, g) => (g.size > m.size ? g : m));

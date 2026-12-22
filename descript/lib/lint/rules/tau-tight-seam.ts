@@ -29,6 +29,7 @@
  * offset, which track-sync filters as a transient, so they don't read as desync.
  */
 
+import { CONTINUER_MIN_REPORT } from "./tau-crosstalk.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { plus, asSeq, type SeqT } from "../../clock-types.js";
 import { atSeq } from "../finding-time.js";
@@ -42,8 +43,8 @@ import { spreadPlanner, SpreadRefusal, PHRASE_GAP } from "../../spread-edits.js"
 import { asTrackName, type TrackName } from "../../id-types.js";
 
 /** Below this seam (i.e. an overlap this deep) it's a real talk-over — tau-crosstalk's
- *  domain. Matches crosstalk's CONTINUER_MIN_REPORT floor so the two are disjoint. */
-const SEAM_MIN = -0.1;
+ *  domain, from the shortest one it reports, so the two are disjoint. */
+const SEAM_MIN = -CONTINUER_MIN_REPORT;
 /** At or above this word-to-word seam a turn already has room for a clean one-sided cut,
  *  so it's left alone. Set to TARGET_SEAM: anything tighter than the tail we pad to can't
  *  be cut without catching the other speaker, so it's in-band; anything looser already can. */

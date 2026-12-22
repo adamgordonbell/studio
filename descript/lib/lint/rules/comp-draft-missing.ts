@@ -25,8 +25,7 @@ import { wordKeys } from "../../word-key.js";
 import { asComp } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Tau } from "../../types.js";
-import { isActiveAudioTau, renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
+import { isActiveAudioTau, renderedDuration } from "../../coordinate-clock.js";
 import { diffWords } from "../../text/word-diff.js";
 import { HESITATIONS } from "../../filler-detect.js";
 
@@ -63,14 +62,11 @@ export const compDraftMissingRule = defineRule({
   class: "assertion",
   needs: ["drafts"],
 
-  check({ doc, drafts }) {
+  check({ comps, drafts }) {
     const issues: Issue<"comp-draft-missing">[] = [];
-    for (const comp of doc.compositions ?? []) {
-      const compName = comp.name ?? "?";
+    for (const { name: compName, taus, starts } of comps) {
       const draft = drafts.forComp(compName);
       if (!draft) continue;
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      const starts = tauCompStarts(taus);
       // the composition's words, each with the clip it is in and its place in that clip
       const words: string[] = [];
       const at: { tau: number; i: number; n: number }[] = [];

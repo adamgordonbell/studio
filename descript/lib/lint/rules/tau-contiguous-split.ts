@@ -19,7 +19,7 @@
  * audio, no labels, no per-track energy — unlike the audible-cut rules
  * (tau-suspect-seam, tau-cut-sound), which judge whether a REAL cut sounds bad.
  * This one judges whether a cut exists at all. Complementary, never overlapping:
- * tau-suspect-seam explicitly skips `gap <= MIN_GAP`, which is precisely this set.
+ * tau-suspect-seam explicitly skips `gap <= SAME_EDGE_S`, which contains this set.
  *
  * WARN, not error — merging changes no playback whatsoever. The payoff is
  * hygiene: fewer taus in dumps, no phantom trim-handle pair at a seam that
@@ -54,6 +54,8 @@ import type { DescriptDocument, Tau, Timeline } from "../../types.js";
 import type { Edit } from "../../store/types.js";
 import { fadeAtSeam, joinedFades } from "../../clip-piece.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
+import { seamBeside } from "../../close-seam.js";
+import { compViews, type CompView } from "../comp-view.js";
 import { asComp, asSeq, type CompT, type SeqT } from "../../clock-types.js";
 
 /** Gap (s) at or under which two same-source taus are playing continuously.
@@ -157,13 +159,10 @@ export function contiguousRuns(taus: Tau[], anchored: Set<string>): ContiguousSc
 
   for (let i = 0; i + 1 < taus.length; i++) {
     const a = taus[i], b = taus[i + 1];
-    const sa = a.audioSegment, sb = b.audioSegment;
-    const joined =
-      !!sa?.mediaRefId && sb?.mediaRefId === sa.mediaRefId &&
-      sa.offset != null && sa.duration != null && sb.offset != null &&
-      Math.abs(sb.offset - (sa.offset + sa.duration)) <= EPS &&
-      sb.offset > sa.offset;                       // forward only — a backward seam is a rearrangement
-    if (!joined) { close(); continue; }
+    const seam = seamBeside(taus, i, "end");
+    const sa = a.audioSegment!, sb = b.audioSegment!;
+    // forward only — a backward seam is a rearrangement
+    if (!seam || Math.abs(seam.gap) > EPS || sb.offset <= sa.offset) { close(); continue; }
 
     const blocker = mergeBlocker(a, b, anchored);
     if (blocker) {
@@ -189,20 +188,25 @@ interface Container {
   compName?: string;
   timeline: Timeline | undefined;
   taus: Tau[];
+  /** Where each clip starts. In a composition that IS comp time. In a track scene it's the
+   *  SEQUENCE clock — a scene's concatenated taus are the track's timeline, which is what
+   *  sceneClocks/resolveAll build their segs from. The two are different clocks and must be
+   *  reported under different keys (see below). */
+  starts: number[];
 }
 
 /** Every timeline that owns taus. Compositions AND track scenes: the fold's trim
  *  edits comps, but redact/restore split track scenes the same way, and the
  *  invariant is identical on both. They differ in CLOCK, though — see check(). */
-function containers(doc: DescriptDocument): Container[] {
+function containers(doc: DescriptDocument, comps: readonly CompView[]): Container[] {
   const out: Container[] = [];
-  for (const comp of doc.compositions ?? []) {
-    const name = comp.name ?? "?";
-    out.push({ label: `composition "${name}"`, compName: name, timeline: comp.timeline, taus: comp.timeline?.superTau?.taus ?? [] });
+  for (const { comp, name, taus, starts } of comps) {
+    out.push({ label: `composition "${name}"`, compName: name, timeline: comp.timeline, taus, starts });
   }
   for (const scene of doc.sequenceScenes ?? []) {
-    const ref = scene.timeline?.superTau?.taus?.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
-    out.push({ label: `track scene ${(scene.id ?? ref ?? "?").slice(0, 8)}`, timeline: scene.timeline, taus: scene.timeline?.superTau?.taus ?? [] });
+    const taus = scene.timeline?.superTau?.taus ?? [];
+    const ref = taus.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
+    out.push({ label: `track scene ${(scene.id ?? ref ?? "?").slice(0, 8)}`, timeline: scene.timeline, taus, starts: tauCompStarts(taus) });
   }
   return out;
 }
@@ -238,17 +242,12 @@ export type TauContiguousSplitPayload = ContiguousWhere &
       }
   );
 
-export function computeContiguousSplits(doc: DescriptDocument): Issue<"tau-contiguous-split">[] {
+export function computeContiguousSplits(doc: DescriptDocument, comps: readonly CompView[] = compViews(doc)): Issue<"tau-contiguous-split">[] {
   const issues: Issue<"tau-contiguous-split">[] = [];
-  for (const { label, compName, timeline, taus } of containers(doc)) {
+  for (const { label, compName, timeline, taus, starts } of containers(doc, comps)) {
     if (taus.length < 2) continue;
     const anchored = anchoredTauIds(timeline);
     const cards = anchoredTauIds(timeline, ["cards"]);
-    // Cumulative rendered starts. In a composition that IS comp time. In a track
-    // scene it's the SEQUENCE clock — a scene's concatenated taus are the track's
-    // timeline, which is what sceneClocks/resolveAll build their segs from. The two
-    // are different clocks and must be reported under different keys (see below).
-    const starts = tauCompStarts(taus);
     const { runs, blocked } = contiguousRuns(taus, anchored);
 
     // ONE finding per maximal run — the unit a user would actually fix. Reporting pairs
@@ -419,8 +418,8 @@ export const tauContiguousSplitRule = defineRule({
   // an anchor (pinned taus). Safe under --fix.
   autoFix: true,
 
-  check({ doc }) {
-    return computeContiguousSplits(doc);
+  check({ doc, comps }) {
+    return computeContiguousSplits(doc, comps);
   },
 
   fix(project, issues): Edit[] {

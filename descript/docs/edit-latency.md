@@ -153,7 +153,7 @@ of the WHOLE of that input — there is no span-scoped or partial rerun:
   track-duration-drift, alignment-word-overlong, alignment-suspect-gap.
 - `"per-composition"`: that, plus each composition on its own; the rule is run on a view holding
   only the compositions whose hash changed. tau-silence, tau-cut-sound, tau-suspect-seam,
-  tau-crosstalk, tau-continuer.
+  tau-crosstalk.
 - No declaration: rerun every time (the default). tau-filler and tau-text-drift keep their
   composition-free part in a `staged` step keyed like a "sequences" rule.
 

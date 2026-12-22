@@ -8,7 +8,7 @@
  * form of hitting the TURN-DIRECTION button on every row (see "Direction" below) — the
  * sibling of `redact-bleeds` (crosstalk-bleed). Same detector, same `data.spreads` offers,
  * same shared `computeSpreadEdits`, same action-log/revert — nothing here re-implements
- * detection. (`remove-continuers` is NOT the tau-continuer rows' batch: it has its own
+ * detection. (`remove-continuers` is NOT the continuer rows' batch: it has its own
  * energy-burst detector; see docs/crosstalk-turns.md.)
  *
  * Ordering: spreads insert silence, shifting every later sequence position by `d`.
@@ -39,7 +39,7 @@
  * said together, or bleed past the guard) are never auto-spread: which side is the
  * "holder" is arbitrary there, and a spread plays the words twice.
  *
- * Only tau-crosstalk rows are planned. Interjections are tau-continuer rows (the
+ * Only the lint's `crosstalk` category is planned. Interjections are `continuer` (the
  * holder talked straight on) and stay in FST for a listen-through.
  *
  * Guard: a row whose interloper run has no words (a wordless laugh / nonverbal
@@ -381,7 +381,7 @@ export function planSpreadCrosstalk(
 ): CrosstalkRow[] {
   // within the caller's sequence scope (lib/sequence-twins.ts): a twin's tracks and compositions are not read
   const res = runLint(withScannablePassthroughComps(rawDoc, seqIds), [tauCrosstalkRule], { tracks, ...(opts.scope ? { scope: opts.scope } : {}) });
-  const issues = issuesOf([...res.issuesByRule.values()].flat(), "tau-crosstalk");
+  const issues = issuesOf([...res.issuesByRule.values()].flat(), "tau-crosstalk").filter((i) => i.data.category === "crosstalk");
   const rows: CrosstalkRow[] = [];
   for (const { data: d } of issues) {
     const maxCost = opts.maxCost;
@@ -439,7 +439,7 @@ export interface SpreadCrosstalkResult {
 export function finishSpreadBatch(
   project: ResolvedProject,
   rows: CrosstalkRow[],
-  label: (row: CrosstalkRow, offer: SpreadOffer) => { rule: RuleName; message: string },
+  label: (row: CrosstalkRow, offer: SpreadOffer) => { rule: RuleName; category?: string; message: string },
 ): SpreadCrosstalkResult {
   const { project: cur, captured, applied } = applySpreadRows(project, rows);
   const belowShift = new Map<CrosstalkRow, number>();
@@ -491,6 +491,7 @@ export function computeSpreadCrosstalk(
   const rows = planSpreadCrosstalk(rawDoc, tracks, seqIds, { ...opts, ...(project.scope ? { scope: project.scope } : {}) });
   return finishSpreadBatch(project, rows, (row, offer) => ({
     rule: "tau-crosstalk",
+    category: "crosstalk",
     message: row.text || `crosstalk de-overlapped (${offer.first}→${offer.second})`,
   }));
 }

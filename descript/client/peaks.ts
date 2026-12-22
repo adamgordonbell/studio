@@ -6,8 +6,8 @@
  * delete-range/remove-pool) don't change — so those edits KEEP their tiles across a
  * reconcile (no full-canvas blank+repaint). Track-level edits (redact/restore/silence-
  * range/spread) and undo/redo change the sequence audio, so they call `invalidate("all")`.
- * That comp-vs-track decision is made from the applied op's type in main.ts's SSE `applied`
- * handler (12 Part C, risk R5), not guessed after a refresh.
+ * That comp-vs-track decision is client/edit-effects.ts, made from the applied op's type
+ * (12 Part C, risk R5), not guessed after a refresh.
  *
  * A tile's kind (TileKind) decides which cache holds it and what shape its data has; callers
  * go through getTile/putTile with the kind and never pick a cache themselves. The caches are

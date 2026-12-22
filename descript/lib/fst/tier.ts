@@ -1,4 +1,4 @@
-import type { RuleName } from "../lint/rule-names.js";
+import { currentRule, storedCategory, type LiveRule, type RuleName } from "../lint/rule-names.js";
 /**
  * tier.ts — how urgent a finding is, as one of three tiers the problems panel filters by.
  *
@@ -32,7 +32,7 @@ export interface TierInput {
   spreadOut?: unknown;
 }
 
-const INFO_RULES = new Set([
+const INFO_RULES: ReadonlySet<LiveRule> = new Set<LiveRule>([
   "tau-tight-seam",        // a tight turn on the raw tracks; most never reach the output
   "tau-silence",           // a long gap: pacing, not a defect
   "tau-contiguous-split",  // lossless merge, identical playback
@@ -44,8 +44,11 @@ const INFO_RULES = new Set([
 
 function baseTier(i: TierInput): Tier {
   if (i.severity === "error") return "fix";
-  switch (i.rule) {
-    case "tau-crosstalk":   // an overlap the spread left: both voices at once
+  const rule = currentRule(i.rule);
+  switch (rule) {
+    case "tau-crosstalk":
+      // an overlap the spread left is both voices at once; a continuer is a backchannel under the talker
+      return storedCategory(i) === "continuer" ? "check" : "fix";
     case "tau-suspect-gap": // possible missing word
     case "comp-draft-missing": // words the draft keeps are not played
       return "fix";
@@ -53,7 +56,6 @@ function baseTier(i: TierInput): Tier {
       // Every cut through a sound is Fix (the owner's call, 2026-12-21): a sliced sound is
       // audible, with or without a ready move, spread or mute on the row.
       return "fix";
-    case "tau-continuer":   // a backchannel under the talker
     case "tau-filler":
     case "tau-suspect-seam":
       return "check";
@@ -92,10 +94,9 @@ function baseTier(i: TierInput): Tier {
     case "tau-tight-seam":
     case "tau-trim-candidate":
     case "track-sync":
-    case "tau-energy-cut": // retired: only stored rows carry it
       break;
   }
-  if (INFO_RULES.has(i.rule) || i.rule.startsWith("seq-")) return "info";
+  if (INFO_RULES.has(rule) || rule.startsWith("seq-")) return "info";
   return "check";
 }
 

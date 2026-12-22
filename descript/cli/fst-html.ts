@@ -55,6 +55,7 @@ export function renderFstHtml(opts: FstHtmlOptions): string {
   #src.focused{box-shadow:inset 0 0 0 2px #ffd24e}
   #srcfoc{color:#ffd24e;font-size:11px;margin-left:8px}
   #hint{margin-left:auto;color:var(--mut);font-size:11px}
+  #hint.bad::before{content:"⚠ "}
   kbd{background:#222631;border:1px solid #333949;border-radius:3px;padding:0 4px}
   .panel{position:relative}
   .laneresize{position:absolute;right:14px;width:12px;cursor:ns-resize;z-index:5;border-radius:3px;

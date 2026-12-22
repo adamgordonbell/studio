@@ -24,7 +24,7 @@ describe("rowOffer", () => {
     ["cut sound, only a better edge", row("tau-cut-sound", move), ["move-edge"], "move-edge"],
     ["cut sound, nothing worked out", row("tau-cut-sound"), [], undefined],
     ["crosstalk", row("tau-crosstalk", both), ["mute", "mute", "spread", "spread"], undefined],
-    ["continuer", row("tau-continuer", both), ["mute", "mute", "spread", "spread"], undefined],
+    ["continuer", row("tau-crosstalk", { ...both, category: "continuer" }), ["mute", "mute", "spread", "spread"], undefined],
     ["tight seam", row("tau-tight-seam", { spreads: both.spreads }), ["spread", "spread"], undefined],
     ["split", row("tau-contiguous-split", { headTauId: "t" }), ["merge"], "merge"],
     ["suspect seam", row("tau-suspect-seam", move), ["move-edge"], "move-edge"],

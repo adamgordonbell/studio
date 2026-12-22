@@ -42,20 +42,20 @@ export const compComponentsUnorderedRule = defineRule({
   class: "assertion",
   autoFix: true,
 
-  check({ doc }) {
+  check({ doc, comps }) {
     const issues: Issue<"comp-components-unordered">[] = [];
     const refOf = refLookup(doc);
-    for (const comp of doc.compositions ?? []) {
+    for (const { comp, name } of comps) {
       const clips = clipIndex(comp, refOf);
       for (const track of ORDERED_TRACKS) {
-        const comps = comp.timeline?.[track]?.components ?? [];
-        for (const v of findOrderViolations(comps, clips)) {
+        const components = comp.timeline?.[track]?.components ?? [];
+        for (const v of findOrderViolations(components, clips)) {
           const { prev, cur } = v;
           issues.push({
             rule: "comp-components-unordered",
             severity: "error",
             message: `${track}[${v.index - 1}→${v.index}] unordered: prev(tau ${prev.idx}, loc ${prev.loc}, off ${prev.off}, tb ${prev.tb}) vs cur(tau ${cur.idx}, loc ${cur.loc}, off ${cur.off}, tb ${cur.tb}) "${v.label}" — Descript will reject the document`,
-            location: `composition "${comp.name ?? "?"}"`,
+            location: `composition "${name}"`,
             fixable: true,
             data: { compositionId: comp.id, track },
           });

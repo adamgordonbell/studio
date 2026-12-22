@@ -50,7 +50,7 @@ export function documentScenes(doc: DescriptDocument, kinds: readonly SceneKind[
 export function sceneLabel({ kind, scene }: SceneEntry): string {
   const id = ((scene.id as string | undefined) ?? "?").slice(0, 8);
   switch (kind) {
-    case "composition": return `composition "${scene.name}"`;
+    case "composition": return `composition "${scene.name ?? "?"}"`;
     case "transcript": return `transcript ${((scene as { transcriptVoiceoverRefId?: string }).transcriptVoiceoverRefId ?? "?").slice(0, 8)}`;
     case "track": return `track scene ${id}`;
     case "pin": return `pinned layer "${scene.name}" ${id}`;

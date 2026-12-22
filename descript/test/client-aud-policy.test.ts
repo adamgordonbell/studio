@@ -7,7 +7,7 @@
  * arms into a band. Small on purpose: each rule as one assert.
  */
 import { describe, it, expect } from "vitest";
-import { AUD_ROLL, POINT_EPS, widenPoint, widenSpan, atBound, playFrom } from "../client/aud-policy.js";
+import { AUD_ROLL, POINT_EPS, widenPoint, widenSpan, atBound, playFrom, findingListen } from "../client/aud-policy.js";
 
 describe("aud-policy", () => {
   it("widenPoint: a real span arms exactly — even a short filler", () => {
@@ -39,5 +39,17 @@ describe("aud-policy", () => {
     expect(playFrom([10, 20], 20, false)).toBe(10);   // at the end → replay
     expect(playFrom([10, 20], 14, true)).toBe(10);    // stoppedAtEnd → replay
     expect(playFrom([10, 20], 3, false)).toBe(10);    // stray head outside → band start
+  });
+});
+
+describe("findingListen", () => {
+  it("a real stretch is its own band, once", () => {
+    expect(findingListen(10, 12)).toEqual({ end: 12, widen: false, loop: false });
+  });
+  it("a point, a short finding and a silence get context and loop", () => {
+    expect(findingListen(10, undefined)).toEqual({ end: null, widen: true, loop: true });
+    expect(findingListen(10, 10.01)).toEqual({ end: null, widen: true, loop: true });
+    expect(findingListen(10, 10.5)).toEqual({ end: 10.5, widen: true, loop: true });
+    expect(findingListen(10, 14, "tau-silence")).toEqual({ end: 14, widen: true, loop: true });
   });
 });

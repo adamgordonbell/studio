@@ -24,6 +24,10 @@ describe("the fix-type table", () => {
     expect([...have].sort()).toEqual(want);
   });
 
+  it("every rule's fix can run: `lint --fix` leaves out suspicions and rules with autoFix off", () => {
+    expect(allRules.filter((r) => r.fix && (r.class === "suspicion" || r.autoFix === false)).map((r) => r.name)).toEqual([]);
+  });
+
   it("only proven ops are auto, and each names an exactness test that exists", () => {
     for (const op of FIX_OPS) {
       if (op.auto) expect(op.undoExact, op.name).toBe("proven");

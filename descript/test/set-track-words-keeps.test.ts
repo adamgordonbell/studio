@@ -4,6 +4,7 @@
  *   - a word the edit does not move keeps what the app stored on it besides text and times
  *     (`attrs`, `tag`, `extra`); a word it changes does not inherit another word's;
  *   - a clip struck through (`isBlocked`) gets its new words too;
+ *   - the Transcript has every word of the recording, each apart from the next;
  *   - a clip no word falls in keeps its blank text (" ", as the app writes it) rather than "".
  */
 import { describe, it, expect } from "vitest";
@@ -11,7 +12,7 @@ import crypto from "node:crypto";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { carryRecordingWordsEdit, setTrackWordsEdit } from "../lib/recording-words.js";
-import type { DescriptDocument, AlignmentWord, MediaRef } from "../lib/types.js";
+import type { DescriptDocument, AlignmentWord, MediaRef, ResolvedTrack } from "../lib/types.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import { asTrackWords } from "../lib/text-layer.js";
 
@@ -51,6 +52,16 @@ describe("setTrackWords keeps what it does not change", () => {
     const taus = r.tracks[0].scene.timeline.superTau.taus;
     expect(taus.find((t) => t.id === "blank")!.text.string).toBe(" ");
     expect(taus.find((t) => t.id === "b")!.text.string).toBe("Three\n");
+  });
+
+  it.each([
+    ["setTrackWordsEdit", (t: ResolvedTrack) => setTrackWordsEdit(t, t.formattedWords)],
+    ["carryRecordingWordsEdit", (t: ResolvedTrack) => carryRecordingWordsEdit(t, t, (w) => w)],
+  ] as const)("%s: the Transcript keeps the track's last played word apart from an unplayed one after it", (_name, edit) => {
+    const d = doc();
+    d.sequenceScenes![0].timeline.superTau.taus.find((t) => t.id === "b")!.isBlocked = true;
+    const p = resolveProject(d);
+    expect(applyEdits(p, [edit(p.tracks[0])]).doc.transcripts![0].timeline.superTau.taus[0].text.string.split(/\s+/)).toEqual(["one", "two", "three"]);
   });
 
   it("a struck clip gets the new words like any other, so un-striking it is no drift", () => {

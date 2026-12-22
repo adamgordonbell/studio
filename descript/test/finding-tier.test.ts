@@ -10,8 +10,9 @@ describe("findingTier", () => {
   it("keeps fillers and quiet cuts out of fix", () => {
     expect(findingTier({ rule: "tau-filler", category: "near", conf: "high" })).toBe("check");
     expect(findingTier({ rule: "tau-filler", category: "near", conf: "rescued" })).toBe("check");
-    expect(findingTier({ rule: "tau-continuer" })).toBe("check");
-    expect(findingTier({ rule: "tau-energy-cut" })).toBe("check"); // retired: only a stored row carries it
+    expect(findingTier({ rule: "tau-crosstalk", category: "continuer" })).toBe("check");
+    expect(findingTier({ rule: "tau-continuer" })).toBe("check"); // retired: a category of tau-crosstalk
+    expect(findingTier({ rule: "tau-energy-cut" })).toBe("fix"); // retired: read as tau-cut-sound
   });
   it("puts every cut through a sound in fix, whatever the row offers", () => {
     expect(findingTier({ rule: "tau-cut-sound", category: "own-off-tile", cutDb: -10 })).toBe("fix");

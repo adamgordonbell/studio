@@ -40,6 +40,7 @@ import type { SilenceTile } from "./fst/absorb.js";
 import { planSliver, type SliverAction } from "./fst/sliver-plan.js";
 import { buildAbsorbSliverEdits, buildRemoveTausEdits } from "./fst/edits.js";
 import { applyEdits, beginAnchorBatch } from "./store/apply-edits.js";
+import { compViews } from "./lint/comp-view.js";
 import { computeSlivers, SLIVER_MAX } from "./lint/rules/tau-suspect-sliver.js";
 import { pauseJudge } from "./pause-piece.js";
 import { sceneClocks } from "./audio/track-clock.js";
@@ -122,7 +123,7 @@ export function computeResolveSliverEdits(
         }
       }
     : undefined;
-  const findings = computeSlivers(project.doc, judge).filter((i) => {
+  const findings = computeSlivers(compViews(project.doc), judge).filter((i) => {
     const d = i.data;
     if (d.compName !== compositionName) return false;
     if (d.durationS >= SLIVER_MAX) return false;

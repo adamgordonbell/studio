@@ -238,6 +238,8 @@ export default tseslint.config(
       "cli/sync-episode.ts", // the same read
       "cli/pull-draft.ts", // the same read
       "cli/fst-serve.ts", // viewer lists projects + mints a fresh JWT — legitimately transport-level
+      "cli/fst-save-check.ts", // the save's own delta (lib/transport/fst-differ.ts), checked before it is sent
+      "cli/fst-save-checker.ts", // the same delta, applied in the worker
       "cli/fst-backend.ts", // the one place fst-serve reaches Descript (load, commit, audio, head, list)
       "cli/export.ts", // official-API publish client (lib/transport/public-api.ts) — a transport, not a doc operation
     ],

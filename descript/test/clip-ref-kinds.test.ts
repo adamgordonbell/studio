@@ -67,7 +67,7 @@ vi.mock("../lib/doc-helpers.js", async (orig) => ({
   ...(await orig<typeof import("../lib/doc-helpers.js")>()),
   resolveProject: () => PROJECT,
 }));
-const { tauCrosstalkRule, tauContinuerRule } = await import("../lib/lint/rules/tau-crosstalk.js");
+const { tauCrosstalkRule } = await import("../lib/lint/rules/tau-crosstalk.js");
 const { tauSuspectSeamRule } = await import("../lib/lint/rules/tau-suspect-seam.js");
 const { tauOverhangRule } = await import("../lib/lint/rules/tau-overhang.js");
 const { tauCutSoundRule } = await import("../lib/lint/rules/tau-cut-sound.js");
@@ -95,7 +95,7 @@ describe("tau-crosstalk", () => {
   const tracks = ["hh", "ii", "nn"].map((n) => energy(n, SAID[n].map(([a, b]): Loud => [a, b, 0.3]), wordsOf(n)));
   const rows = (ref: string) => {
     const doc = docOf([clip(ref, 8, 14), clip(ref, 14, 20), clip(ref, 20, 24), clip(ref, 24, 28)]);
-    return [...runRule(tauCrosstalkRule, doc, { tracks }), ...runRule(tauContinuerRule, doc, { tracks })].map((i) => ({
+    return runRule(tauCrosstalkRule, doc, { tracks }).map((i) => ({
       at: Math.round(i.data.srcStart),
       mutes: i.data.mutes.map((m) => `${m.speaker} ${Math.round(m.s0)}-${Math.round(m.s1)}`),
       spreads: i.data.spreads.map((s) => `${s.first}>${s.second}`),

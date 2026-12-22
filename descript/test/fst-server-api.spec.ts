@@ -11,7 +11,7 @@
  */
 
 import type { APIRequestContext } from "@playwright/test";
-import { test, expect } from "./fst-offline-server.js";
+import { test, expect, inject } from "./fst-offline-server.js";
 import * as INV from "./fst-edit-invariants.js";
 import { formatTime } from "../lib/utils.js";
 import { isWriteOf, type WriteName } from "../lib/fst/write-request.js";
@@ -179,6 +179,115 @@ test.describe("FST write path — API only", () => {
     const shown = await hash();
     await request.post("/reload", { timeout: SETTLE });
     expect(await hash(), "what the page shows is what was saved").toBe(shown);
+  });
+
+  // The save check (cli/fst-save-check.ts). `saved()` reloads, so it reads what the backend holds.
+  const mute = (request: APIRequestContext, s0: number) =>
+    request.post("/edit/redact", { data: { comp: COMP, speaker: "adam", s0, s1: s0 + 0.4, coord: "sequence" }, timeout: SETTLE });
+  const hashOf = async (request: APIRequestContext) => ((await (await request.get(`/doc?comp=${COMP}`)).json()) as { hash: string }).hash;
+  const settled = async (request: APIRequestContext) =>
+    (await (await request.get("/edit-state?settled=1", { timeout: SETTLE })).json()) as { last: LastWrite; undo: number; health: { ok: boolean; reason?: string; why?: string } };
+  const saved = async (request: APIRequestContext) => {
+    await request.post("/reload", { timeout: SETTLE });
+    return hashOf(request);
+  };
+
+  test("an edit whose document the app would refuse is undone and never saved; the next one is saved", async ({ request }) => {
+    const before = await hashOf(request);
+    await inject(request, { breakSaves: 1 });
+    expect((await mute(request, 5665)).ok(), "the edit is answered before the check").toBeTruthy();
+    const st = await settled(request);
+    expect(st.last).toMatchObject({ ok: false, op: "redact" });
+    expect(st.last.error).toMatch(/^⚠ edit undone: Descript would refuse the project · clip at \d+:\d\d/);
+    expect(st.last.why).toMatch(/corrupt text\/audio alignment data/);
+    expect(st.undo).toBe(0);
+    expect(st.health.ok, "no freeze").toBe(true);
+    expect(await hashOf(request)).toBe(before);
+    expect(await saved(request)).toBe(before);
+    await mute(request, 5665);
+    expect((await settled(request)).last).toMatchObject({ ok: true, did: true });
+    const after = await hashOf(request);
+    expect(after).not.toBe(before);
+    expect(await saved(request)).toBe(after);
+  });
+
+  test("of edits that wait for one save, those before the refused one are saved", async ({ request }) => {
+    await inject(request, { persistDelayMs: 45_000 }); // the first save is out while the other two edits come in
+    const edit = async (s0: number) => {
+      await mute(request, s0);
+      await request.get("/edit-state", { timeout: SETTLE });
+      return hashOf(request);
+    };
+    await edit(5665);
+    const second = await edit(5668);
+    await inject(request, { breakSaves: 1 });
+    expect(await edit(5671)).not.toBe(second);
+    await inject(request, { persistDelayMs: 0 });
+    expect((await settled(request)).last.error).toMatch(/^⚠ edit undone/);
+    expect(await hashOf(request)).toBe(second);
+    expect((await editState(request)).avail.undo, "the saved edits can still be undone").toBe(true);
+    expect(await saved(request)).toBe(second);
+  });
+
+  // The first edit's save is held, so the second's row is written before its document is refused.
+  test("a refused edit leaves no History row, in a project loaded after another one too", async ({ request }) => {
+    const history = async () => ((await (await request.get(`/history?comp=${COMP}`)).json()) as { entries: HistEntry[] }).entries.map((e) => e.op);
+    const load = (id: string) => request.post(`/load?project=${id}`, { timeout: SETTLE });
+    test.slow(); // two loads
+    await mute(request, 5665); // saved at a higher seq than the second project's edits get
+    expect((await settled(request)).last.ok).toBe(true);
+    expect((await load("a-second-project")).ok()).toBeTruthy();
+    try {
+      await inject(request, { persistDelayMs: 45_000 });
+      await mute(request, 5674);
+      await request.get("/edit-state", { timeout: SETTLE });
+      await inject(request, { breakSaves: 1 });
+      await mute(request, 5677);
+      await expect.poll(async () => (await history()).length, { timeout: SETTLE }).toBe(2);
+      await inject(request, { persistDelayMs: 0 });
+      expect((await settled(request)).last.ok).toBe(false);
+      expect(await history(), "the saved edit's row alone").toHaveLength(1);
+    } finally {
+      await inject(request, { persistDelayMs: 0 });
+      await load("offline-fixture");
+    }
+  });
+
+  test("an edit that waits behind one that is undone is not made on the timeline without it, and the lost save stays on record", async ({ request }) => {
+    const before = await hashOf(request);
+    const failures = async () => ((await (await request.get("/edit-state?settled=1", { timeout: SETTLE })).json()) as { saveFailures: number }).saveFailures;
+    const had = await failures();
+    await inject(request, { breakSaves: 1 });
+    await mute(request, 5665); // answered at once, applied in its turn; the next waits for its relint
+    await mute(request, 5668);
+    const { last } = await settled(request);
+    expect(last.error).toMatch(/an edit before this one was undone/);
+    expect(await hashOf(request)).toBe(before);
+    await mute(request, 5668);
+    expect((await settled(request)).last.ok).toBe(true);
+    expect(await failures(), "one save lost, though the last write is fine").toBe(had + 1);
+  });
+
+  test("a save check that dies once is started again and the edit is saved; twice, the edit is undone and edits wait for it", async ({ request }) => {
+    const before = await hashOf(request);
+    await inject(request, { failChecks: 1 });
+    await mute(request, 5665);
+    expect((await settled(request)).last).toMatchObject({ ok: true, did: true });
+    const after = await hashOf(request);
+    expect(after).not.toBe(before);
+
+    await inject(request, { failChecks: 1_000 });
+    await mute(request, 5668);
+    const st = await settled(request);
+    expect(st.last).toMatchObject({ ok: false, error: "⚠ edit undone: the save check is not running" });
+    expect(st.health).toMatchObject({ ok: false, reason: "the save check is not running" });
+    expect(await hashOf(request), "back at the last save").toBe(after);
+    expect((await mute(request, 5668)).status(), "refused while there is no check").toBe(503);
+    await inject(request, { failChecks: 0 });
+    await mute(request, 5668); // asking tries it again
+    await expect.poll(async () => (await settled(request)).health.ok, { timeout: SETTLE }).toBe(true);
+    await mute(request, 5668);
+    expect((await settled(request)).last).toMatchObject({ ok: true, did: true });
   });
 
   test("ignore a row listed before a spread upstream: refused; the row as listed now is ignored", async ({ request }) => {

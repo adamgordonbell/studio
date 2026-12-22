@@ -14,15 +14,12 @@
  * silent/uncaptioned blob in Descript's UI, even though the underlying audio
  * is full of speech from the suppressed track.
  *
- * A fix() exists (rebuild the combined-seq alignment from per-track data via
- * the `rebuildSequenceAlignment` Edit) for an explicit, operator-invoked path —
- * but because the rule is a suspicion, `--fix` will never apply it
- * automatically (it would un-do an intentional mute).
+ * NO FIX, on purpose: rebuilding the sequence's words from the tracks would undo an
+ * intentional mute, and would do it to the whole sequence.
  */
 
 import { atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Edit } from "../../store/types.js";
 import type { MediaRef } from "../../types.js";
 import { isActiveAudioTau, resolveAll, type Seg } from "../../coordinate-clock.js";
 import { asSeq, asTrack, type SeqT } from "../../clock-types.js";
@@ -48,11 +45,9 @@ export const alignmentSuspectGapRule = defineRule({
   class: "suspicion",
   docReads: "sequences", // reads no composition (lint/reuse.ts)
 
-  check({ doc }) {
+  check({ doc, refById }) {
     const issues: Issue<"alignment-suspect-gap">[] = [];
     const refs = doc.mediaLibrary?.mediaRefs ?? [];
-    const refById = new Map<string, MediaRef>();
-    for (const r of refs) refById.set(r.id, r);
 
     for (const combined of refs) {
       const trackSceneIds = combined.audio?.trackSceneIds;
@@ -125,18 +120,5 @@ export const alignmentSuspectGapRule = defineRule({
       }
     }
     return issues;
-  },
-
-  fix(_project, issues) {
-    // One rebuild per affected sequence regardless of how many gaps it has.
-    const seen = new Set<SeqRefId>();
-    const edits: Edit[] = [];
-    for (const issue of issues) {
-      const refId = issue.data.mediaRefId;
-      if (seen.has(refId)) continue;
-      seen.add(refId);
-      edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: refId });
-    }
-    return edits;
   },
 });

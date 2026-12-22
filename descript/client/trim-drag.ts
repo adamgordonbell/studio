@@ -1,0 +1,199 @@
+// client/trim-drag.ts — the arithmetic of dragging a clip's edge on the fold lane.
+//
+// In: the laid-out view (segments, slots, zoom, collapse), the words to snap to, the recorded
+// spans per lane, and the pointer's content x. Out: which edge is grabbed, the source time the
+// edge would move to, and the view to draw while it moves.
+//
+// Must not know: the canvas, mouse events, the store, or how a trim is saved. fold.ts turns the
+// pointer into content px and dispatches the edit.
+
+import { edgeX, layoutSegments, srcAtX, type LaidOut, type LayoutOptions, type Slot } from "../lib/fst/layout.js";
+import { isSped } from "../lib/fst/sped-clips.js";
+import type { SegLike } from "./store.js";
+
+/** What the drag reads of the view (the store's view slice is one). */
+export interface TrimView extends LaidOut<SegLike>, LayoutOptions {
+  words: readonly { t: number; e: number }[];
+  /** ref -> lanes -> recorded [start, end] spans */
+  refClips: Readonly<Record<string, readonly (readonly [number, number][])[]>>;
+}
+
+export type Edge = "start" | "end";
+export interface EdgeAt { segIdx: number; edge: Edge }
+export interface EdgeCand extends EdgeAt { /** px from the pointer */ d: number }
+
+/** Grab radius of an edge handle (px). */
+export const HANDLE_PX = 7;
+/** Word snap: this many px, and never more than this many seconds, so it is subtle at every zoom. */
+const SNAP_SEC = 0.12;
+const SNAP_PX = 6;
+/** The smallest clip a trim leaves (seconds). */
+export const TRIM_MIN = 0.03;
+
+const editable = (s: SegLike): boolean => s.type === "kept" && !isSped(s);
+
+/** Every clip edge within reach of `cx`, nearest first. At a cut two edges share an x, so both
+ *  come back and pickEdge chooses. */
+export function edgeCands({ segs, layout }: LaidOut<SegLike>, cx: number): EdgeCand[] {
+  const out: EdgeCand[] = [];
+  segs.forEach((s, segIdx) => {
+    if (!editable(s)) return;
+    for (const edge of ["start", "end"] as const) {
+      const d = Math.abs(cx - edgeX(layout, segIdx, edge));
+      if (d <= HANDLE_PX) out.push({ segIdx, edge, d });
+    }
+  });
+  return out.sort((a, b) => a.d - b.d);
+}
+
+/** The edge a press grabs. Where the left clip's end and the right clip's start meet, x cannot
+ *  say which is meant, so the pointer's half of the lane does: top = the end, bottom = the start.
+ *  Either edge can then be dragged both ways. */
+export function pickEdge(layout: readonly Slot[], cands: readonly EdgeCand[], topHalf: boolean): EdgeCand | null {
+  const a = cands[0];
+  if (!a) return null;
+  const b = cands.find((c) => c.edge !== a.edge);
+  if (!b || Math.abs(edgeX(layout, a.segIdx, a.edge) - edgeX(layout, b.segIdx, b.edge)) > HANDLE_PX) return a;
+  return (a.edge === "end") === topHalf ? a : b;
+}
+
+/** Which half of the lane an edge's handle is drawn in: the half pickEdge gives it at a shared
+ *  cut, null (full height) for an edge on its own. Edges that share an x are at most two
+ *  segments apart (a removed segment of no width lies between them). */
+export function handleHalf({ segs, layout }: LaidOut<SegLike>, i: number, edge: Edge): "top" | "bottom" | null {
+  const x = edgeX(layout, i, edge), other = edge === "end" ? "start" : "end";
+  for (let j = Math.max(0, i - 2); j <= Math.min(segs.length - 1, i + 2); j++) {
+    if (j === i || !editable(segs[j])) continue;
+    if (Math.abs(edgeX(layout, j, other) - x) <= HANDLE_PX) return edge === "end" ? "top" : "bottom";
+  }
+  return null;
+}
+
+/** `src` moved to the nearest word edge inside [lo, hi], if one is in reach. */
+export function snapToWord(words: TrimView["words"], pxps: number, lo: number, hi: number, src: number): number {
+  let best = src, bd = Math.min(SNAP_SEC, SNAP_PX / Math.max(1, pxps));
+  for (const w of words) {
+    if (w.e < lo || w.t > hi) continue;
+    for (const t of [w.t, w.e]) {
+      const d = Math.abs(t - src);
+      if (d < bd) { bd = d; best = t; }
+    }
+  }
+  return best;
+}
+
+/** The removed band beside a clip edge when an outward drag can open into it: drawn (not
+ *  collapsed), on the clip's own source, and carrying a source span. */
+export function outwardGapIdx({ segs, collapse }: Pick<TrimView, "segs" | "collapse">, i: number, edge: Edge): number | null {
+  if (collapse) return null;
+  const j = edge === "end" ? i + 1 : i - 1, g = segs[j];
+  return g && (g.type === "visible-cut" || g.type === "collapsed-skip") && g.sourceId === segs[i].sourceId ? j : null;
+}
+
+/** The nearest clip on the same source in SOURCE order: an extension past it would replay
+ *  material the composition plays somewhere else. */
+function sourceOrderBound(segs: readonly SegLike[], i: number, edge: Edge): number | null {
+  const s = segs[i];
+  let best: number | null = null;
+  segs.forEach((n, j) => {
+    if (j === i || n.type !== "kept" || n.sourceId !== s.sourceId || n.sourceStart == null || n.sourceEnd == null) return;
+    if (edge === "start") { if (n.sourceEnd <= s.sourceStart! + 1e-6 && (best == null || n.sourceEnd > best)) best = n.sourceEnd; }
+    else if (n.sourceStart >= s.sourceEnd! - 1e-6 && (best == null || n.sourceStart < best)) best = n.sourceStart;
+  });
+  return best;
+}
+
+/** Where the recording around `at` begins or ends, the widest across the lanes. */
+function recordingBound(refClips: TrimView["refClips"], refId: string | undefined, at: number, edge: Edge): number | null {
+  let best: number | null = null;
+  for (const lane of (refId && refClips[refId]) || []) for (const cl of lane) {
+    if (at < cl[0] - 1e-6 || at > cl[1] + 1e-6) continue;
+    const b = edge === "start" ? cl[0] : cl[1];
+    if (best == null || (edge === "start" ? b < best : b > best)) best = b;
+  }
+  return best;
+}
+
+/**
+ * How far an edge may move OUTWARD, as a source time.
+ *
+ * The next clip along the composition bounds it when it plays the same source further on; how
+ * the removed band between them is drawn makes no difference. Across a backward jump the
+ * neighbour bounds nothing (the trim builder skips its overlap guard there too, buildCompTrimEdit
+ * in lib/fst/edits.ts), so the bound is then the nearest clip in source order, then the extent of
+ * the recording, then the edge itself.
+ */
+export function outwardRoom(v: Pick<TrimView, "segs" | "collapse" | "refClips">, i: number, edge: Edge): number {
+  const s = v.segs[i], step = edge === "end" ? 1 : -1;
+  const at = edge === "end" ? s.sourceEnd! : s.sourceStart!;
+  for (let j = i + step; j >= 0 && j < v.segs.length; j += step) {
+    const n = v.segs[j];
+    if (n.type === "visible-cut" || n.type === "collapsed-skip" || n.type === "jump") continue;
+    if (n.type === "kept" && n.sourceId === s.sourceId) {
+      if (edge === "end" && n.sourceStart! >= at) return n.sourceStart!;
+      if (edge === "start" && n.sourceEnd! <= at) return n.sourceEnd!;
+    }
+    break;
+  }
+  const g = outwardGapIdx(v, i, edge);
+  if (g != null) return edge === "end" ? v.segs[g].sourceEnd! : v.segs[g].sourceStart!;
+  return sourceOrderBound(v.segs, i, edge) ?? recordingBound(v.refClips, s.sourceId, at, edge) ?? at;
+}
+
+/**
+ * The source time the dragged edge goes to with the pointer at `cx`.
+ *
+ * Inside the clip that is the time drawn there. Past the clip's edge the drag keeps the lane's
+ * own scale, one second per `pxps` px, whatever width the removed band is drawn at: a skip
+ * marker shows 30 s in 100 px, and mapping through it made 5 px move the edge 1.5 s. Held to
+ * outwardRoom on one side and TRIM_MIN on the other. `free` turns word snapping off.
+ */
+export function dragSource(v: TrimView, at: EdgeAt, cx: number, free: boolean): number {
+  const s = v.segs[at.segIdx], past = cx - edgeX(v.layout, at.segIdx, at.edge);
+  const room = outwardRoom(v, at.segIdx, at.edge);
+  const snap = (lo: number, hi: number, t: number): number => (free ? t : snapToWord(v.words, v.pxps, lo, hi, t));
+  if (at.edge === "end") {
+    const src = past > 0 ? s.sourceEnd! + past / v.pxps : srcAtX(v, at.segIdx, cx);
+    return Math.max(s.sourceStart! + TRIM_MIN, Math.min(room, snap(s.sourceStart!, room, src)));
+  }
+  const src = past < 0 ? s.sourceStart! + past / v.pxps : srcAtX(v, at.segIdx, cx);
+  return Math.min(s.sourceEnd! - TRIM_MIN, Math.max(room, snap(room, s.sourceEnd!, src)));
+}
+
+/** Dragged all the way across: the release removes the clip instead of leaving a TRIM_MIN stub. */
+export function atTrimFloor(s: SegLike, edge: Edge, src: number): boolean {
+  return edge === "end" ? src <= s.sourceStart! + TRIM_MIN + 1e-6 : src >= s.sourceEnd! - TRIM_MIN - 1e-6;
+}
+
+/** What the fold lane draws. */
+export interface FoldView { segs: SegLike[]; layout: Slot[]; scrollX: number }
+
+/**
+ * The view to DRAW while an edge is dragged to source time `to`: the clip follows it, the
+ * removed band beside it gives up or takes the same span, and everything downstream shifts.
+ * Null when the segment is not a clip with both spans.
+ *
+ * Only for drawing. Pointer x must keep mapping through the settled view, or the drag would
+ * feed back into itself.
+ */
+export function dragPreview(v: TrimView & { scrollX: number }, at: EdgeAt, to: number): FoldView | null {
+  const s = v.segs[at.segIdx];
+  if (!s || s.sourceStart == null || s.sourceEnd == null || s.outStart == null || s.outEnd == null) return null;
+  const segs = v.segs.slice();
+  const speed = Math.max(1e-9, (s.sourceEnd - s.sourceStart) / Math.max(1e-9, s.outEnd - s.outStart));
+  segs[at.segIdx] = at.edge === "end"
+    ? { ...s, sourceEnd: to, outEnd: s.outStart + (to - s.sourceStart) / speed }
+    : { ...s, sourceStart: to, outStart: s.outEnd - (s.sourceEnd - to) / speed };
+  const gj = outwardGapIdx(v, at.segIdx, at.edge);
+  if (gj != null) {
+    const g = { ...v.segs[gj] };
+    if (at.edge === "end") g.sourceStart = Math.min(to, g.sourceEnd!);
+    else g.sourceEnd = Math.max(to, g.sourceStart!);
+    g.duration = Math.max(0, g.sourceEnd! - g.sourceStart!);
+    segs[gj] = g;
+  }
+  const { layout } = layoutSegments(segs, v);
+  // A start edge keeps the clip's RIGHT edge still, so the edge under the pointer is the one that moves.
+  const scrollX = at.edge === "end" ? v.scrollX : v.scrollX + edgeX(layout, at.segIdx, "end") - edgeX(v.layout, at.segIdx, "end");
+  return { segs, layout, scrollX };
+}

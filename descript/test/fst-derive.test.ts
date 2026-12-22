@@ -1,11 +1,10 @@
 import { asRef } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
 import { deriveViewSegments, loadCompSegments } from "../lib/fst/derive-segments";
-import { layoutSegments, totalWidth, compTimeToViewX, viewXToIndex } from "../lib/fst/layout";
 import type { ResolvedComposition, Tau } from "../lib/types";
 
 /**
- * Folded Source Timeline — derivation + layout unit tests.
+ * Folded Source Timeline — derivation unit tests (layout: client-fold-layout.test.ts).
  * Parity target is fst.py's `_load_comp` / `_version` / `derive`.
  */
 
@@ -92,35 +91,5 @@ describe("deriveViewSegments — marker rules between consecutive kept clips", (
     const taus = [kept("A", 0, 1), kept("A", 4, 1)]; // gap 3
     expect(deriveViewSegments(comp(taus), { threshold: 5 })[1].type).toBe("visible-cut");
     expect(deriveViewSegments(comp(taus), { threshold: 1 })[1].type).toBe("collapsed-skip");
-  });
-});
-
-describe("layout + mapping", () => {
-  const vs = deriveViewSegments(comp([kept("A", 0, 2), kept("A", 3, 2)]), THRESH); // kept, visible-cut(1s), kept
-  const laid = layoutSegments(vs, { pxps: 10, markPx: 96, collapse: false });
-
-  it("duration-proportional widths; cut takes source-span width", () => {
-    expect(laid[0].w).toBe(20); // 2s * 10
-    expect(laid[1].w).toBe(10); // 1s cut * 10
-    expect(laid[2].w).toBe(20);
-    expect(totalWidth(laid)).toBe(50);
-  });
-
-  it("collapse mode zeroes the cut width", () => {
-    const c = layoutSegments(vs, { pxps: 10, markPx: 96, collapse: true });
-    expect(c[1].w).toBe(0);
-    expect(totalWidth(c)).toBe(40);
-  });
-
-  it("compTimeToViewX hops across the cut (discontinuous)", () => {
-    expect(compTimeToViewX(laid, 0)).toBe(0);
-    expect(compTimeToViewX(laid, 2)).toBe(20); // end of clip 1
-    expect(compTimeToViewX(laid, 2.0001)).toBeCloseTo(30, 1); // start of clip 2 — jumped past the 10px cut
-  });
-
-  it("viewXToIndex lands on the right segment", () => {
-    expect(viewXToIndex(laid, 5)).toBe(0);
-    expect(viewXToIndex(laid, 25)).toBe(1); // inside the cut
-    expect(viewXToIndex(laid, 45)).toBe(2);
   });
 });

@@ -10,6 +10,7 @@
  *   tsx descript/cli/find-drift.ts <project-id> [--ref <id-prefix>] [--comp <name>]
  */
 
+import { clampedEnd } from "../lib/doc-helpers.js";
 import { tauCompStarts } from "../lib/coordinate-clock.js";
 import { getDescriptJWT, createBackup } from "../lib/descript-api.js";
 import type { Tau, MediaRef, AlignmentWord } from "../lib/types.js";
@@ -17,13 +18,8 @@ import { formatTimeMillis } from "../lib/utils.js";
 import { compositionOrExit } from "./shared.js";
 import { commandFlags } from "./flags.js";
 
-const MAX_WORD_DURATION = 2.0;
 const SLACK = 0.5;
 const TAIL_PAD = 0.05;
-
-function clampedEnd(w: AlignmentWord): number {
-  return Math.min(w.endTime, w.startTime + MAX_WORD_DURATION);
-}
 
 function findLastWordInRange(alignment: AlignmentWord[], offset: number, end: number): AlignmentWord | null {
   let last: AlignmentWord | null = null;

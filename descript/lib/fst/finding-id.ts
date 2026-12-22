@@ -24,7 +24,7 @@ import { outEnd, type Seg } from "../coordinate-clock.js";
 import type { ResolvedProject } from "../types.js";
 import { asTrackName, type TrackName } from "../id-types.js";
 import { runOf, spanClockOfRule } from "../lint/finding-span.js";
-import type { RuleName } from "../lint/rule-names.js";
+import { currentRule, holdsInstant, identitySpeaker, type RuleName } from "../lint/rule-names.js";
 import type { PayloadFields } from "../lint/payloads.js";
 
 /** trackName → [rawStart, rawEnd] — the finding's span on each track's raw clock. */
@@ -37,6 +37,9 @@ export const rawEntries = (raw: RawSpans): [TrackName, [TrackT, TrackT]][] => Ob
 export interface FindingId {
   rule: RuleName;
   speaker?: string;
+  /** What kind it was when recorded (tau-crosstalk). For display: an edit beside the finding can
+   *  change it, so it is never compared. */
+  category?: string;
   /** The span, on the clock the RULE files it on (lint/finding-span.ts `spanClockOfRule`):
    *  track time on `speaker`'s track for tau-filler / tau-cut-sound, sequence time as of
    *  the moment it was recorded for the rest. Never read these as a position without asking
@@ -203,12 +206,10 @@ export function recordedSeqSpan(f: FindingProbe): [SeqT, SeqT] | null {
 
 const near = (a: number, b: number) => Math.abs(a - b) <= MATCH_EPS;
 
-/** A finding stored under the retired tau-energy-cut (an ignore, a resolved row) is the
- *  tau-cut-sound row at the same cut: same track, and the cut row's sliced instant (the middle
- *  of its span) inside the word the old row named. Both spans are track time on `speaker`'s
- *  track, which no edit moves. */
-function retiredCutMatch(old: FindingProbe, cur: FindingProbe): boolean {
-  if (old.rule !== "tau-energy-cut" || cur.rule !== "tau-cut-sound" || (old.speaker ?? "") !== (cur.speaker ?? "")) return false;
+/** A finding stored under a retired rule whose span was the stretch around what the current rule
+ *  files (rule-names.ts `held`): the same one when the current row's instant, the middle of its
+ *  span, is inside the stretch. */
+function insideHeld(old: FindingProbe, cur: FindingProbe): boolean {
   const t = (cur.s0 + cur.s1) / 2;
   return t >= old.s0 - MATCH_EPS && t <= old.s1 + MATCH_EPS;
 }
@@ -227,13 +228,13 @@ function runElsewhere(a: FindingProbe, b: FindingProbe): boolean {
   return shared.length > 0 && shared.every((name) => Math.abs(a.raw![name][0] - b.raw![name][0]) > run[1] - run[0] + MATCH_EPS);
 }
 
-/** Same finding? rule + speaker must match; then the word-run span (cut-span-drift
+/** Same finding? rule + speaker (`identitySpeaker`) must match; then the word-run span (cut-span-drift
  *  proof, unless their places on the tracks rule it out), the plain span (shift-fragile but exact for raw-clock rules), or any
- *  shared track's raw span (shift-stable). A row of the retired tau-energy-cut is the
- *  tau-cut-sound row at its cut (`retiredCutMatch`). */
+ *  shared track's raw span (shift-stable). A name of a retired rule reads as the rule that
+ *  replaced it (rule-names.ts). */
 export function sameFinding(a: FindingProbe, b: FindingProbe): boolean {
-  if (retiredCutMatch(a, b) || retiredCutMatch(b, a)) return true;
-  if (a.rule !== b.rule || (a.speaker ?? "") !== (b.speaker ?? "")) return false;
+  if (currentRule(a.rule) !== currentRule(b.rule) || identitySpeaker(a) !== identitySpeaker(b)) return false;
+  if (holdsInstant(a.rule) !== holdsInstant(b.rule)) return holdsInstant(a.rule) ? insideHeld(a, b) : insideHeld(b, a);
   if (runElsewhere(a, b)) {
     // the runs' numbers were read before and after a spread: they say nothing
   } else if (a.run && b.run) {

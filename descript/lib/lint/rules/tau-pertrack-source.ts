@@ -38,7 +38,7 @@ export interface TauPertrackSourcePayload {
   compName: string;
   tauId: string;
   tauIndex: number;
-  seqOffset: number;     // tau position within composition timeline (sequence clock)
+  seqOffset: number;     // where the clip starts in the composition
   sourceRefId: string;
   sourceName: string;
   sourceOffset: number;  // tau's source-file in-point (source clock)
@@ -56,12 +56,8 @@ export const tauPertrackSourceRule = defineRule({
   description: "Composition tau references a per-track mediaRefId rather than a combined-sequence ref (informational — legitimate in duplicate-audio mode).",
   class: "assertion",
 
-  check({ doc }) {
+  check({ doc, comps, refById }) {
     const issues: Issue<"tau-pertrack-source">[] = [];
-
-    const refs = doc.mediaLibrary?.mediaRefs ?? [];
-    const refById = new Map<string, MediaRef>();
-    for (const r of refs) refById.set(r.id, r);
 
     // Track refs = the set of every sequenceScene's mediaRefId. Anything in
     // here, used as a comp tau's mediaRefId, is a "per-track" reference.
@@ -81,16 +77,10 @@ export const tauPertrackSourceRule = defineRule({
     }
 
     // Walk every comp tau; flag if its mediaRefId is in the track set.
-    let compIdx = 0;
-    for (const comp of doc.compositions ?? []) {
-      compIdx++;
-      const compName = comp.name ?? `composition #${compIdx}`;
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-
-      let seqClock = 0; // running sum of tau durations = sequence offset within comp
+    for (const { name: compName, taus, starts } of comps) {
       let tauIdx = 0;
       for (const tau of taus) {
-        tauIdx++;
+        const start = starts[tauIdx++];
         const seg = tau.audioSegment;
         const dur = seg?.duration ?? 0;
 
@@ -101,7 +91,7 @@ export const tauPertrackSourceRule = defineRule({
             compName,
             tauId: tau.id,
             tauIndex: tauIdx,
-            seqOffset: seqClock,
+            seqOffset: start,
             sourceRefId: seg.mediaRefId,
             sourceName: refDisplay(ref),
             sourceOffset: seg.offset ?? 0,
@@ -112,7 +102,7 @@ export const tauPertrackSourceRule = defineRule({
             rule: "tau-pertrack-source",
             severity: "warn",
             message:
-              `tau#${tauIdx} (${tau.id.substring(0, 8)}) @ seq ${formatTimeMillis(seqClock)} ` +
+              `tau#${tauIdx} (${tau.id.substring(0, 8)}) @ seq ${formatTimeMillis(start)} ` +
               `→ track "${payload.sourceName}" @ src ${formatTimeMillis(payload.sourceOffset)} +${dur.toFixed(2)}s` +
               (snippet ? ` — "${snippet}"` : ""),
             location: `composition "${compName}"`,
@@ -120,8 +110,6 @@ export const tauPertrackSourceRule = defineRule({
             data: payload,
           });
         }
-
-        seqClock += dur;
       }
     }
 

@@ -1,14 +1,12 @@
 /**
  * store.ts — the FST client's one hand-rolled typed emitter (migration-research/12 A1).
  *
- * The only mutable module state in the app. Named slices, one writer each; `update`
- * marks a slice dirty and fires ONE coalesced change per microtask (the dirty-slice
- * set), so N writes in a turn wake each subscriber once. Subscribers pull from
+ * Most of the app's mutable state, in named slices. Modules write the slices they alias in place;
+ * `update` also marks a slice dirty and fires one coalesced change per microtask. Nothing
+ * subscribes today, so a direct write misses nothing: repaints are explicit calls. Several slices
+ * have more than one writer (grep the alias before assuming who owns a field). Read from
  * `store.state` — it is plain, JSON-ish, and dumpable via the `__state` debug hook
  * (reachable as `window.__state()` in the browser, since `globalThis === window` there).
- *
- * Chunk 1 lands the doc/sync/session slices (the whole-doc data plane); selection,
- * playback, and problems slices fold in as later chunks retire their module globals.
  */
 
 import type { WriteName } from "../lib/fst/write-request.js";
@@ -103,8 +101,7 @@ export interface SyncSlice {
   planSeq: number;
   /** per-op-type optimistic-apply switch (B2). `true` → apply locally + {baseSeq} + confirm;
    *  absent/`false` → the Chunk 1 server round-trip. A tripwire mismatch flips an op to
-   *  `false` for the rest of the session (the per-op fallback, B3) — no graduation ceremony.
-   *  Chunk 2 step 2 turns on `cut` only; the rest roll out op-by-op in later steps. */
+   *  `false` for the rest of the session (the per-op fallback, B3). */
   optimistic: Record<string, boolean>;
 }
 
@@ -366,9 +363,6 @@ export interface DragState {
   edge: "start" | "end";
   segIdx: number;
   previewSrc: number;
-  cands: { segIdx: number; edge: "start" | "end" }[];
-  startCx: number;
-  locked: boolean;
 }
 
 /** A marquee gesture on either lane: `kind` picks the lane, `mode` the sub-gesture
@@ -410,13 +404,11 @@ export interface InteractionSlice {
   drag: DragState | null;
   hoverEdge: { segIdx: number; edge: string } | null;
   selDrag: SelDragState | null;
-  foldSelGuard: boolean;
   srcEdge: SrcEdgeDrag | null;
   hoverSrcEdge: SrcEdgeHit | null;
   /** A source-lane REMOVED (silenced) band under the cursor — the reveal + ✕-delete target:
    *  lane index and the removed span's [gl,gr] edges (sequence clock). */
   hoverBand: { lane: number; gl: number; gr: number } | null;
-  srcClickGuard: boolean;
   srcW0: number;
   srcW1: number;
 }
@@ -444,8 +436,8 @@ function initialState(): ClientState {
       healthFrozen: false, mergeFrozen: false, selfHeadMoves: 0, refreshing: false, refreshAgain: false, pendingPeakInvalidate: false, pendingPeakSpan: null,
       undoPlan: null, redoPlan: null, planSeq: -1,
       // Per-op optimistic switch (B2). The spec's optimistic set: trim, cut, redact, restore,
-      // delete-range(comp), silence-range(delete-range track). spread/remove-pool/undo/redo stay
-      // round-trip (absent → false). A tripwire mismatch flips one to false for the session (B3).
+      // delete-range(comp), silence-range(delete-range track), remove-taus, undo/redo with a plan.
+      // Absent → round trip. A tripwire mismatch flips one to false for the session (B3).
       optimistic: { trim: true, cut: true, redact: true, restore: true, "delete-range": true, "silence-range": true, "remove-taus": true, undo: true, redo: true } },
     session: { projectId: null, comp: null, allowWrite: false },
     view: { comp: "", thr: 5, pxps: 32, scrollX: 0, totalPx: 0, total: asComp(0), collapse: true, projName: "",
@@ -459,8 +451,8 @@ function initialState(): ClientState {
       probIdx: -1, curSel: null, probSrcRange: null, pendingCleared: new Set(), recheck: false, lintError: null,
       qOnly: false, qSet: "", qOpen: false, questionSets: [] },
     prefs: { layerOn: {}, vocab: [], rms: false, foldH: 260, srcLaneH: 150 },
-    interaction: { drawPending: false, drag: null, hoverEdge: null, selDrag: null, foldSelGuard: false,
-      srcEdge: null, hoverSrcEdge: null, hoverBand: null, srcClickGuard: false, srcW0: 0, srcW1: 0 },
+    interaction: { drawPending: false, drag: null, hoverEdge: null, selDrag: null,
+      srcEdge: null, hoverSrcEdge: null, hoverBand: null, srcW0: 0, srcW1: 0 },
   };
 }
 

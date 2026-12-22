@@ -25,7 +25,7 @@ import { asSeq } from "../clock-types.js";
 import type { ResolvedProject } from "../types.js";
 
 export interface IgnoreEntry {
-  rule: RuleName; // lint rule name (tau-filler, tau-cut-sound, …; a retired name on an older entry)
+  rule: RuleName; // lint rule name (tau-filler, tau-cut-sound, …; a retired name on an older entry, read as the rule it became)
   speaker?: string; // track/speaker name the finding was reported on
   /** The finding's span on the clock its RULE files on (finding-id.ts `FindingId.s0`). */
   s0: RefT;

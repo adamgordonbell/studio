@@ -11,6 +11,7 @@
 
 import type { CompT, SeqT } from "../clock-types.js";
 import { formatTime } from "../utils.js";
+import { currentRule } from "./rule-names.js";
 
 /** A point in the sequence, or a stretch of it (`end`). */
 export interface SeqTime {
@@ -57,9 +58,10 @@ export const findingText = (f: { at?: FindingTime; message: string }): string =>
 /** What makes a row without a span the same row in a later listing: its rule, what it says and the
  *  time its rule gave it. That is the sequence's for a finding placed from there: its composition
  *  time moves with every edit upstream. A row recorded before `said` had its rule's time at the
- *  front of its message, which is the form the key has. */
+ *  front of its message, which is the form the key has. A retired rule's name reads as the current one. */
 export function rowKey(r: { rule: string; message?: string; said?: string; at?: FindingTime }): string {
-  if (r.said === undefined) return `${r.rule}|${r.message ?? ""}`;
+  const rule = currentRule(r.rule);
+  if (r.said === undefined) return `${rule}|${r.message ?? ""}`;
   const filed = r.at?.clock === "comp" ? (r.at.seq ?? r.at) : r.at;
-  return `${r.rule}|${filed ? `${span(filed)}: ` : ""}${r.said}`;
+  return `${rule}|${filed ? `${span(filed)}: ` : ""}${r.said}`;
 }

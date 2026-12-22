@@ -16,7 +16,7 @@
  * the run says the undo is not guaranteed.
  */
 
-import type { RuleName } from "../lint/rule-names.js";
+import type { LiveRule } from "../lint/rule-names.js";
 
 /** The parts of a project a fix writes (docs/document-format.md, "The four layers"). */
 export type Layer = "track-clips" | "track-text" | "sequence" | "composition";
@@ -276,28 +276,6 @@ export const FIX_OPS: readonly FixOp[] = [
     note: "fixed by the load+save cycle (fixViaSave); nothing recorded",
   },
   {
-    name: "lint:tau-overhang",
-    source: "lint",
-    writes: ["composition"],
-    rebuild: "none",
-    history: "rows",
-    undoExact: "unproven",
-    auto: false,
-    shiftsTime: false,
-    note: "autoFix off: the shrink drops recorded audio, the real fix is upstream",
-  },
-  {
-    name: "lint:alignment-suspect-gap",
-    source: "lint",
-    writes: ["sequence"],
-    rebuild: "partial",
-    history: "none",
-    undoExact: "none",
-    auto: false,
-    shiftsTime: false,
-    note: "a suspicion: never run by --fix. A rebuild-only batch records no row",
-  },
-  {
     name: "lint:seq-stored-vs-rebuilt",
     source: "lint",
     writes: ["sequence"],
@@ -436,4 +414,4 @@ export const SEQUENCE_REWRITE_NOTES: readonly string[] = ["restore-alignment", "
  *                           talks over it (expected, docs/app-rollup.md); a rising count means
  *                           an edit took words out of the text that were in it
  */
-export const REGRESSION_RULES: readonly RuleName[] = ["seq-solo-word-dropped"];
+export const REGRESSION_RULES: readonly LiveRule[] = ["seq-solo-word-dropped"];

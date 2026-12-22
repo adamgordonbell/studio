@@ -20,11 +20,15 @@ import { describe, it, expect, vi } from "vitest";
 import type { ResolvedProject, Tau, DescriptDocument } from "../lib/types.js";
 import type { TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { trackWords } from "../lib/audio/resolve-energy.js";
+import { isIgnored } from "../lib/fst/ignores.js";
+import type { RawSpans } from "../lib/fst/finding-id.js";
+import { asSeq } from "../lib/clock-types.js";
 import { classifyTurn, turnRowClass, turnDirection } from "../lib/lint/rules/tau-crosstalk.js";
 import { selectSpread, type CrosstalkData } from "../lib/spread-crosstalk-edits.js";
 import { isTurnBurst } from "../lib/remove-continuers.js";
 import { asTrackName } from "../lib/id-types";
 import { runRule } from "../lib/lint/inputs.js";
+import { onlyAsked, runLint } from "../lib/lint/index.js";
 
 describe("classifyTurn — thresholds", () => {
   const f = (o: Partial<Parameters<typeof classifyTurn>[0]>) =>
@@ -127,14 +131,14 @@ vi.mock("../lib/doc-helpers.js", async (orig) => ({
   ...(await orig<typeof import("../lib/doc-helpers.js")>()),
   resolveProject: () => PROJECT,
 }));
-const { tauCrosstalkRule, tauContinuerRule } = await import("../lib/lint/rules/tau-crosstalk.js");
+const { tauCrosstalkRule } = await import("../lib/lint/rules/tau-crosstalk.js");
 
-function energy(name: string): TrackEnergy {
+function energy(name: string, SPANS_: Record<string, [number, number][]> = SPANS): TrackEnergy {
   const rms = new Float64Array(LEN * HZ).fill(QUIET);
-  for (const [a, b] of SPANS[name]) for (let i = Math.round(a * HZ); i < Math.round(b * HZ); i++) rms[i] = LOUD;
+  for (const [a, b] of SPANS_[name]) for (let i = Math.round(a * HZ); i < Math.round(b * HZ); i++) rms[i] = LOUD;
   // each track says its own words, except E where both say "pick it up now"
   const E = ["pick", "it", "up", "now"];
-  const words = wordsOf(SPANS[name]).map((w, k) => ({ ...w, w: w.t >= 41 && w.t < 43 ? E[Math.floor((w.t - 41) / 0.5 + 1e-6)] : `${name}${k}` }));
+  const words = wordsOf(SPANS_[name]).map((w, k) => ({ ...w, w: w.t >= 41 && w.t < 43 ? E[Math.floor((w.t - 41) / 0.5 + 1e-6)] : `${name}${k}` }));
   return { speakerId: name, name: asTrackName(name), rms, hz: HZ, threshold: 0.01, words: trackWords(words) };
 }
 const clip = (offset: number, duration: number): Tau =>
@@ -142,9 +146,9 @@ const clip = (offset: number, duration: number): Tau =>
 const DOC = { compositions: [{ name: "c", timeline: { superTau: { taus: [clip(0, 10), clip(10, 10), clip(20, 10), clip(30, 10), clip(40, 10)] } } }] } as unknown as DescriptDocument;
 const tracks = [energy("hh"), energy("ii")];
 
-type Row = { rule: string; t: number; data: CrosstalkData & { turn: string; turnSub?: string; runWords: number } };
+type Row = { rule: string; t: number; data: CrosstalkData & { category: string; turn: string; turnSub?: string; runWords: number } };
 const rows = (): Row[] =>
-  [...runRule(tauCrosstalkRule, DOC, { tracks }), ...runRule(tauContinuerRule, DOC, { tracks })]
+  runRule(tauCrosstalkRule, DOC, { tracks })
     .map((i) => ({ rule: i.rule, t: (i.data as { srcStart: number }).srcStart, data: i.data as Row["data"] }))
     .sort((a, b) => a.t - b.t);
 const at = (t: number) => rows().find((r) => Math.abs(r.t - t) < 0.3)!;
@@ -153,7 +157,7 @@ describe("tau-crosstalk — turn-based classes on synthetic tracks", () => {
   it("A: a one-word turn start ('Now' + the rest of the turn) is crosstalk/takeover, not a continuer", () => {
     const r = at(5.2);
     expect(r.data.runWords).toBe(1); // the old word-count rule made this a continuer
-    expect(r.rule).toBe("tau-crosstalk");
+    expect(r.data.category).toBe("crosstalk");
     expect(r.data.turn).toBe("floor-switch");
     expect(r.data.turnSub).toBe("takeover");
     expect(r.data.holder).toBe("hh");
@@ -163,19 +167,19 @@ describe("tau-crosstalk — turn-based classes on synthetic tracks", () => {
   it("B: a two-word interjection the holder talks straight over is a continuer", () => {
     const r = at(14.0);
     expect(r.data.runWords).toBe(2); // the old rule made this crosstalk (≥2 words)
-    expect(r.rule).toBe("tau-continuer");
+    expect(r.data.category).toBe("continuer");
     expect(r.data.turn).toBe("interjection");
   });
 
   it("C: a word landing as the holder stops is a yield ⇒ crosstalk", () => {
     const r = at(24.6);
-    expect(r.rule).toBe("tau-crosstalk");
+    expect(r.data.category).toBe("crosstalk");
     expect(r.data.turn).toBe("yield");
   });
 
   it("D: the outgoing speaker finishing while the other came in early is finishing-speaker; its spread direction reverses", () => {
     const r = at(32.6);
-    expect(r.rule).toBe("tau-crosstalk");
+    expect(r.data.category).toBe("crosstalk");
     expect(r.data.turn).toBe("floor-switch");
     expect(r.data.turnSub).toBe("finishing-speaker");
     // rule labels: the incoming hh has more word-mass, so it's the "holder"
@@ -194,16 +198,60 @@ describe("tau-crosstalk — turn-based classes on synthetic tracks", () => {
 
   it("F: a 'yeah' 0.6s after the interloper's own sentence ended is an interjection, not its finish (run gap 0.3s, not the 0.7s chain gap)", () => {
     const r = at(45.6);
-    expect(r.rule).toBe("tau-continuer");
+    expect(r.data.category).toBe("continuer");
     expect(r.data.turn).toBe("interjection");
     expect(r.data.runWords).toBe(1);
   });
 
   it("the message names the turn", () => {
-    const msgs = [...runRule(tauCrosstalkRule, DOC, { tracks }), ...runRule(tauContinuerRule, DOC, { tracks })].map((i) => i.message);
+    const msgs = runRule(tauCrosstalkRule, DOC, { tracks }).map((i) => i.message);
     expect(msgs.some((m) => m.includes("[floor-switch: takeover]"))).toBe(true);
     expect(msgs.some((m) => m.includes("[interjection]"))).toBe(true);
     expect(msgs.some((m) => m.includes("[yield]"))).toBe(true);
+  });
+});
+
+/** The overlap at `t` as the ignore an editor stores for it, and as the relint asks after it. */
+const overlapAt = (t: number, on: TrackEnergy[], shift = 0) => {
+  const i = runRule(tauCrosstalkRule, DOC, { tracks: on }).find((x) => Math.abs(x.data.srcStart - t) < 0.3)!;
+  const { srcStart: s0, srcEnd: s1, speaker } = i.data;
+  const raw = { hh: [s0, s1], ii: [s0, s1] } as unknown as RawSpans;
+  return { turn: i.data.turn, id: { rule: i.rule, speaker, s0: asSeq(s0 + shift), s1: asSeq(s1 + shift), raw } };
+};
+
+describe("--rule names for an overlap", () => {
+  const all = runLint(DOC, [tauCrosstalkRule], { tracks });
+  const kinds = (...names: string[]) => [...new Set((onlyAsked(all, names).issuesByRule.get("tau-crosstalk") ?? []).map((i) => (i.data as { category: string }).category))].sort();
+  it("the rule's name lists both kinds, the retired one only continuers, both names both", () => {
+    expect(kinds("tau-crosstalk")).toEqual(["continuer", "crosstalk"]);
+    expect(kinds("tau-continuer")).toEqual(["continuer"]);
+    expect(kinds("tau-continuer", "tau-crosstalk")).toEqual(["continuer", "crosstalk"]);
+    expect(onlyAsked(all, ["tau-continuer"]).total).toBeLessThan(all.total);
+  });
+});
+
+describe("an ignored overlap stays ignored when an edit beside it changes its turn", () => {
+  // the holder's words right after ii's interjection at 14.0 are cut: what was talked over is now a yield
+  const cut = { ...SPANS, hh: SPANS.hh.map(([a, b]) => (a === 12 ? [12, 15.1] : [a, b]) as [number, number]) };
+  const before = overlapAt(14, tracks);
+  const after = overlapAt(14, [energy("hh", cut), energy("ii", cut)], 3); // …and a spread upstream moved it 3 s
+
+  it("the edit turns the interjection into a yield, over the same stretch of both recordings", () => {
+    expect([before.turn, after.turn]).toEqual(["interjection", "yield"]);
+    expect(after.id.raw).toEqual(before.id.raw);
+  });
+  it("ignored as a continuer, not back as crosstalk; and the reverse", () => {
+    expect(isIgnored([before.id], after.id)).toBe(true);
+    expect(isIgnored([after.id], before.id)).toBe(true);
+  });
+  it("so does one stored when the two were separate rules", () => {
+    for (const stored of [{ ...before.id, rule: "tau-continuer" as const, speaker: "ii" }, { ...before.id, rule: "tau-crosstalk" as const, speaker: "both" }]) {
+      expect(isIgnored([stored], before.id)).toBe(true);
+      expect(isIgnored([stored], after.id)).toBe(true);
+    }
+  });
+  it("another overlap is still another finding", () => {
+    expect(isIgnored([before.id], overlapAt(24.6, tracks).id)).toBe(false);
   });
 });
 

@@ -28,6 +28,7 @@
  * run from its inputs, resolve-slivers from the files it already reads.
  */
 
+import { SAME_EDGE_S } from "./close-seam.js";
 import type { ResolvedProject, Tau } from "./types.js";
 import type { TileLabel } from "./labels.js";
 import { labelCoverage } from "./labels.js";
@@ -39,9 +40,6 @@ import { seqSpanToTrack } from "./audio/track-clock.js";
 
 export type PauseVerdict = { pause: true } | { pause: false; why: string };
 
-/** Source gap under which the clip before or after counts as meeting this one (floats from
- *  different producers; well under a frame). */
-const ORDER_TOL = 0.02;
 /** A word must reach this far into the clip to count: alignment edges are not exact, and a
  *  word that merely touches the edge is the neighbour's. */
 const WORD_EPS = 0.01;
@@ -144,9 +142,9 @@ export function pauseJudge(project: ResolvedProject, clocks: Map<TrackName, Seg[
       };
       const prev = near(-1);
       const next = near(1);
-      if (prev && !(prev.mediaRefId === ref && prev.offset + (prev.duration ?? 0) <= s0 + ORDER_TOL))
+      if (prev && !(prev.mediaRefId === ref && prev.offset + (prev.duration ?? 0) <= s0 + SAME_EDGE_S))
         return { pause: false, why: "its source does not follow on from the clip before" };
-      if (next && !(next.mediaRefId === ref && s1 <= next.offset + ORDER_TOL))
+      if (next && !(next.mediaRefId === ref && s1 <= next.offset + SAME_EDGE_S))
         return { pause: false, why: "its source does not run on into the clip after" };
 
       for (const tr of infos) {

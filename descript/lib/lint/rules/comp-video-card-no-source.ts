@@ -49,11 +49,11 @@ export const compVideoCardNoSourceRule = defineRule({
     "Every card of a video composition needs a visible layer sourced from the composition and showing a scene with video — otherwise Descript renders the scene with no picture. Fix re-points a copied layer or adds a full-frame one.",
   class: "assertion",
 
-  check({ doc }) {
+  check({ doc, comps }) {
     const issues: Issue<"comp-video-card-no-source">[] = [];
     const videoScenes = videoSceneIndex(doc);
     const fallback = defaultVideoScene(doc)?.id;
-    for (const comp of doc.compositions ?? []) {
+    for (const { comp, name } of comps) {
       if (!comp.isVideo) continue;
       const cards = comp.timeline?.cards?.components ?? [];
       const preferred = sceneUsedByComp(comp, videoScenes) ?? fallback;
@@ -66,10 +66,10 @@ export const compVideoCardNoSourceRule = defineRule({
           rule: "comp-video-card-no-source",
           severity: "error",
           message:
-            `composition "${comp.name ?? "?"}" card ${i} (${(card.id ?? "?").slice(0, 8)}): ${problem} — ` +
+            `composition "${name}" card ${i} (${(card.id ?? "?").slice(0, 8)}): ${problem} — ` +
             `Descript shows this scene with no video` +
             (preferred ? "" : "; no video scene in the project to fix it with"),
-          location: `composition "${comp.name ?? "?"}" cards[${i}]`,
+          location: `composition "${name}" cards[${i}]`,
           fixable: !!preferred,
           data: { compositionId: comp.id, cardId: card.id, sequenceSceneId: preferred },
         });

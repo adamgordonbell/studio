@@ -2,7 +2,7 @@
 /**
  * problems.ts — the editor's Problems panel from the command line, one row at a time.
  *
- *   descript problems [list] [--comp <name>] [--rule crosstalk|cut-sound|seam|tight-seam|gap|continuer|filler|silence] [--tier fix|check|info] [--all]
+ *   descript problems [list] [--comp <name>] [--rule crosstalk|continuer|cut-sound|seam|tight-seam|gap|filler|silence] [--tier fix|check|info] [--all]
  *   descript problems next   [--comp <name>] [--rule crosstalk]
  *   descript problems show <id|next> [--comp <name>] [--pad <seconds>] [--near <comp time>]
  *   descript problems show --at <sequence time> [--span <seconds>]      any spot, row or not
@@ -54,6 +54,8 @@ import { asComp, type CompT } from "../lib/clock-types.js";
 import { formatTime, formatTimeHundredths, parseTime } from "../lib/utils.js";
 import { startLabel } from "../lib/lint/finding-time.js";
 import { runOf } from "../lib/lint/finding-span.js";
+import { rawEntries } from "../lib/fst/finding-id.js";
+import { identitySpeaker, ruleAsked, storedCategory } from "../lib/lint/rule-names.js";
 import { get, post, setBatch, settled, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { moveEdge, muteSpan } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
@@ -64,27 +66,33 @@ import { suggest, planFix, flagOptions, rowEdge, recheck, saidOf, seenOf, knownB
 interface Face { t: number; edge: "start" | "end"; me: Clip; prev?: Clip; next?: Clip }
 type Label = Lbl;
 
-const RULES: Record<string, string> = { crosstalk: "tau-crosstalk", filler: "tau-filler", continuer: "tau-continuer", silence: "tau-silence", "cut-sound": "tau-cut-sound", seam: "tau-suspect-seam", "tight-seam": "tau-tight-seam", gap: "tau-suspect-gap" };
-const ruleName = (r: string | undefined) => (r ? (RULES[r] ?? r) : undefined);
-const short = (rule: string) => Object.entries(RULES).find(([, v]) => v === rule)?.[0] ?? rule;
+const RULES: Record<string, string> = { filler: "tau-filler", silence: "tau-silence", "cut-sound": "tau-cut-sound", seam: "tau-suspect-seam", "tight-seam": "tau-tight-seam", gap: "tau-suspect-gap" };
+/** `--rule`: a short name above, a rule's own name, or one kind of overlap (`tau-crosstalk` is both). */
+const ruleOf = (name: string): { rule: string; category?: string } => (name === "crosstalk" || name === "continuer" ? { rule: "tau-crosstalk", category: name } : ruleAsked(RULES[name] ?? name));
+const short = (r: { rule: string; category?: string }) => (ruleAsked(r.rule).rule === "tau-crosstalk" ? storedCategory(r)! : (Object.entries(RULES).find(([, v]) => v === r.rule)?.[0] ?? r.rule));
 
 /** Where the row sits on its own track when it says so (that does not move when an earlier
  *  spread lengthens the sequence), else its span on the rule's clock. */
 function rowId(r: Row): string {
+  // an overlap is its span on the recordings: who talks over whom, and so whose mute is the longer,
+  // changes with an edit beside it
+  const on = r.rule === "tau-crosstalk" && r.raw ? rawEntries(r.raw).sort(([a], [b]) => (a < b ? -1 : 1))[0] : undefined;
   const m = r.rule === "tau-cut-sound" ? undefined : r.mutes?.[0]; // a cut row's identity is its cut, whatever it offers
-  const at = m
+  const at = on
+    ? `${on[0]}:${on[1][0].toFixed(2)}`
+    : m
     ? `${m.speaker}:${m.s0.toFixed(2)}`
     : r.srcStart == null && r.tauId
       ? `${r.tauId}:${((r.compTimeEnd ?? r.compTime ?? 0) - (r.compTime ?? 0)).toFixed(1)}` // only a composition time (it moves with every edit upstream): the clip and the stretch's length
       : `${r.spanClock ?? ""}:${(r.srcStart ?? r.compTime ?? 0).toFixed(2)}:${(r.srcEnd ?? 0).toFixed(2)}`;
-  return crypto.createHash("sha1").update(`${r.rule}|${at}|${r.speaker ?? ""}`).digest("hex").slice(0, 5);
+  return crypto.createHash("sha1").update(`${r.rule}|${at}|${identitySpeaker(r)}`).digest("hex").slice(0, 5);
 }
 
 async function rows(comp: string | undefined, opts: { rule?: string; tier?: string; all?: boolean }): Promise<{ comp: string; rows: IdRow[]; every: IdRow[] }> {
   const q = comp ? `?comp=${encodeURIComponent(comp)}` : "";
   await get("/edit-state?settled=1"); // a write still relinting: wait for its rows
   const d = await get<{ comp: string; issues: Row[] }>(`/lint${q}`);
-  const rule = ruleName(opts.rule);
+  const asked = opts.rule ? ruleOf(opts.rule) : undefined;
   // Ids are numbered over EVERY row before any filter: the same stretch of tape played twice in
   // a composition is two rows with one identity, the later ones get -2, -3. Numbered after the
   // filter, an id named a different row under `--tier fix` than in the full list.
@@ -96,7 +104,7 @@ async function rows(comp: string | undefined, opts: { rule?: string; tier?: stri
     if (n > 1) r.id = `${r.id}-${n}`;
   }
   remember(d.comp, every);
-  const list = every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!rule || r.rule === rule) && (!opts.tier || (r.tier ?? "check") === opts.tier));
+  const list = every.filter((r) => (opts.all || (!r.resolved && !r.ignored)) && (!asked || (r.rule === asked.rule && (!asked.category || r.category === asked.category))) && (!opts.tier || (r.tier ?? "check") === opts.tier));
   return { comp: d.comp, rows: list, every };
 }
 
@@ -134,7 +142,7 @@ function printList(comp: string, list: IdRow[]): void {
   console.log(`${list.length} row(s) in "${comp}"`);
   for (const r of list) {
     const state = r.resolved ? " (resolved)" : r.ignored ? " (ignored)" : "";
-    console.log(`  ${r.id}  ${at(r).padStart(9)}  ${short(r.rule).padEnd(10)} ${(r.tier ?? "check").padEnd(5)} ${saidOf(r)}${state}`);
+    console.log(`  ${r.id}  ${at(r).padStart(9)}  ${short(r).padEnd(10)} ${(r.tier ?? "check").padEnd(5)} ${saidOf(r)}${state}`);
   }
 }
 
@@ -275,7 +283,7 @@ async function showCut(r: IdRow, comp: string, pad: number): Promise<void> {
   const edge = r.cutEdge ?? (/ end /.test(r.message) ? "end" : "start");
   const around = r.tauId ? await clipAround(comp, r.tauId) : undefined;
   if (!around || !r.spanSeq) {
-    console.log(`${r.id} · ${at(r)} · ${short(r.rule)} · ${saidOf(r)}`);
+    console.log(`${r.id} · ${at(r)} · ${short(r)} · ${saidOf(r)}`);
     console.log("(the clip this row names is not in the composition any more: list again)");
     return;
   }
@@ -325,7 +333,7 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     }
   }
   if (r.srcStart == null || r.srcEnd == null || r.spanClock !== "seq") {
-    console.log(`${r.id} · ${at(r)} · ${short(r.rule)} · ${saidOf(r)}`);
+    console.log(`${r.id} · ${at(r)} · ${short(r)} · ${saidOf(r)}`);
     console.log("(no two-track view for this kind of row yet)");
     return;
   }
@@ -340,12 +348,12 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     /* showCut printed the heading */
   } else if (r.rule === "spot") console.log(`sequence ${formatTime(r.srcStart)} to ${formatTime(r.srcEnd)} (the marked span is the stretch asked for, not a finding)`);
   else {
-    const what: Record<string, string> = { "tau-crosstalk": "both voiced", "tau-continuer": "both voiced", "tau-suspect-seam": "removed between two clips (the marked span is what was cut)", "tau-tight-seam": "around the seam", "tau-suspect-gap": "plays with no words in the transcript", "tau-silence": "silence", "tau-filler": "filler" };
-    console.log(`${short(r.rule)} ${r.id} · "${comp}" at ${at(r)} (sequence ${formatTime(r.srcStart)}) · ${(r.srcEnd - r.srcStart).toFixed(2)} s ${what[r.rule] ?? ""}${turn ? ` · ${turn}` : ""}`);
+    const what: Record<string, string> = { "tau-crosstalk": "both voiced", "tau-suspect-seam": "removed between two clips (the marked span is what was cut)", "tau-tight-seam": "around the seam", "tau-suspect-gap": "plays with no words in the transcript", "tau-silence": "silence", "tau-filler": "filler" };
+    console.log(`${short(r)} ${r.id} · "${comp}" at ${at(r)} (sequence ${formatTime(r.srcStart)}) · ${(r.srcEnd - r.srcStart).toFixed(2)} s ${what[r.rule] ?? ""}${turn ? ` · ${turn}` : ""}`);
     console.log(`  ${saidOf(r)}`);
     // where it sits in the composition: the clip it is in, or the two clips a seam joins
     const cc = await compClips(comp);
-    if (cc && r.rule !== "tau-crosstalk" && r.rule !== "tau-continuer") {
+    if (cc && r.rule !== "tau-crosstalk") {
       const { clips } = cc;
       const a = clips.findIndex((c) => Math.abs(c.sourceEnd - r.srcStart!) < 0.01), b = clips.findIndex((c) => Math.abs(c.sourceStart - r.srcEnd!) < 0.01);
       console.log(`\nIn the composition`);
@@ -472,7 +480,7 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     const logical = r.turnFirst && o.first === r.turnFirst;
     opt(`spread ${o.first} first (+${o.d.toFixed(1)} s): ${o.second}'s phrase moves after ${o.first}'s${logical ? "   ← turn order" : ""}`, resolveCmd(`--spread ${o.first}-first`));
   }
-  if (!offers.length && (r.rule === "tau-crosstalk" || r.rule === "tau-continuer" || r.rule === "tau-tight-seam")) console.log(`  (no spread on offer: no phrase edge to move from; by hand: \`descript spread --at ${formatTimeHundredths(r.srcStart)} --first <speaker> --span ${(r.srcEnd - r.srcStart).toFixed(1)} ${cq}\`)`);
+  if (!offers.length && (r.rule === "tau-crosstalk" || r.rule === "tau-tight-seam")) console.log(`  (no spread on offer: no phrase edge to move from; by hand: \`descript spread --at ${formatTimeHundredths(r.srcStart)} --first <speaker> --span ${(r.srcEnd - r.srcStart).toFixed(1)} ${cq}\`)`);
   if (r.rule === "tau-silence") opt(`trim (−${(r.savedS ?? 0).toFixed(2)} s): shortens this ${(r.durationS ?? 0).toFixed(2)} s pause (the marked span is what goes)`, resolveCmd("--trim"));
   if (r.rule === "tau-filler") opt(`cut (−${(r.srcEnd - r.srcStart).toFixed(2)} s): removes “${r.text ?? "the filler"}” from this composition (${r.category ?? "?"}); the sequence keeps it`, resolveCmd("--cut"));
   if (r.rule === "tau-suspect-gap") {
@@ -512,7 +520,7 @@ async function review(comp: string, list: IdRow[], filterText: string, pad: numb
     // a gap whose pause has its own silence row: that row's trim is the suggestion
     const sil = r.rule === "tau-suspect-gap" ? buf.map((l) => /silence row (\S+): .* takes ([\d.]+) s/.exec(l)).filter((m): m is RegExpExecArray => !!m) : [];
     if (!sg && sil.length) sg = { flag: `resolve ${sil.map((m) => m[1]).join(" ")} --trim --rule silence`, why: `tighten the pause inside it (−${sil.reduce((x, m) => x + parseFloat(m[2]), 0).toFixed(2)} s); a row of another kind, so it is its own command` };
-    out.push(`## ${++n}. ${r.id} · ${at(r)} · ${short(r.rule)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : "listen and judge (nothing one-step on offer)"}`, "", "Verdict:", "");
+    out.push(`## ${++n}. ${r.id} · ${at(r)} · ${short(r)}`, "", "```", ...buf, "```", "", `Suggested: ${sg ? `\`${sg.flag}\` — ${sg.why}` : "listen and judge (nothing one-step on offer)"}`, "", "Verdict:", "");
   }
   return out.join("\n");
 }
@@ -665,6 +673,7 @@ async function main(): Promise<void> {
       if (options.spread) todo.sort((a, b) => b.spreadOut!.s0 - a.spreadOut!.s0);
       const held: string[] = [];
       let floor = Infinity, done = 0;
+      const lostBefore = (await get<{ saveFailures: number }>("/edit-state?settled=1")).saveFailures;
       setBatch(true);
       try {
         for (const r of todo) {
@@ -681,11 +690,13 @@ async function main(): Promise<void> {
       } finally {
         setBatch(false);
       }
-      const st = await get<{ last?: { ok?: boolean; error?: string } }>("/edit-state?settled=1");
+      const st = await get<{ last?: { ok?: boolean; error?: string }; saveFailures: number }>("/edit-state?settled=1");
+      const lost = st.saveFailures - lostBefore;
+      if (lost > 0) console.log(`${lost} save(s) did not reach Descript, and the edits in them were undone (the server's log says why): the rows still listed are not done`);
       if (st.last?.ok === false) console.log(`the last write did not save: ${st.last.error ?? "unknown"}`);
       const after = await rows(comp, filter);
       const still = todo.filter((r) => !held.includes(r.id) && after.rows.some((x) => x.id === r.id)).map((r) => r.id);
-      console.log(`batch: ${done} applied, saved, relinted once; ${after.rows.length} row(s) now open under this filter`);
+      console.log(`batch: ${done} applied, ${lost > 0 ? "not all saved" : "saved"}, relinted once; ${after.rows.length} row(s) now open under this filter`);
       if (still.length) console.log(`  still listed after the edit: ${still.join(" ")}`);
       if (held.length) console.log(`  held back (within 3 s of another spread in this batch, so its span moved): ${held.join(" ")}: list again and resolve`);
       return;
@@ -719,7 +730,7 @@ async function main(): Promise<void> {
       console.error(`no row ${want} in "${open.comp}" (project ${status.projectId ?? "?"}), and no record of where it was: \`--near <comp time>\` names the spot, \`descript problems\` lists the rows`);
       process.exit(1);
     }
-    if (was) console.log(`${want} was: ${short(was.rule)} at comp ${was.compTime != null ? formatTimeHundredths(was.compTime) : "?"} · ${was.message}`);
+    if (was) console.log(`${want} was: ${short(was)} at comp ${was.compTime != null ? formatTimeHundredths(was.compTime) : "?"} · ${was.message}`);
     for (const l of recheck(want, near, open.every, knownBefore(known?.[open.comp] ?? {}, want), was?.rule ?? r?.rule)) console.log(l);
     return;
   }
@@ -763,7 +774,7 @@ async function fix(comp: string | undefined, filter: { rule?: string; tier?: str
   const byId = new Map(open.rows.map((r) => [r.id, r]));
   for (const a of plan.apply) console.log(`  ${list ? "would" : "will "}  ${a.id}  ${at(byId.get(a.id)!).padStart(9)}  ${a.flag.padEnd(20)} ${a.why}`);
   if (plan.skip.length > 20) console.log(`  ${plan.skip.length} rows to read: \`descript problems list\` (narrow with --rule / --tier)`);
-  else for (const k of plan.skip) console.log(`  read   ${k.id}  ${at(byId.get(k.id)!).padStart(9)}  ${short(byId.get(k.id)!.rule).padEnd(20)} ${k.why}`);
+  else for (const k of plan.skip) console.log(`  read   ${k.id}  ${at(byId.get(k.id)!).padStart(9)}  ${short(byId.get(k.id)!).padEnd(20)} ${k.why}`);
   if (list || !plan.apply.length) return;
   let done = 0;
   const stuck: string[] = [];

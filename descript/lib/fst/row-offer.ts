@@ -191,7 +191,6 @@ const split = (i: FindingRow): RowAction[] =>
 const EDITS: Partial<Record<RuleName, (i: FindingRow) => RowAction[]>> = {
   "tau-cut-sound": cutSound,
   "tau-crosstalk": overlap,
-  "tau-continuer": overlap,
   "tau-tight-seam": spreads,
   "tau-contiguous-split": split,
   "tau-suspect-sliver": sliver,
@@ -200,7 +199,7 @@ const EDITS: Partial<Record<RuleName, (i: FindingRow) => RowAction[]>> = {
 };
 
 /** Rules whose row is a choice of which speaker gives way. */
-const CHOICE: ReadonlySet<RuleName> = new Set<RuleName>(["tau-crosstalk", "tau-continuer", "tau-tight-seam"]);
+const CHOICE: ReadonlySet<RuleName> = new Set<RuleName>(["tau-crosstalk", "tau-tight-seam"]);
 
 /** Any rule may have worked out where a clip's edge should be. */
 const moveEdge = (i: FindingRow): RowAction[] =>

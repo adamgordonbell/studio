@@ -12,7 +12,7 @@ import { asComp, asRef, asSeq, asTrack, later, type CompT, type RefT, type SeqT,
 import type { TrackName } from "../id-types.js";
 import { atComp, findingText, placedIn } from "../lint/finding-time.js";
 import { spanClockOfRule } from "../lint/finding-span.js";
-import type { RuleName } from "../lint/rule-names.js";
+import { currentRule, storedCategory, type RuleName } from "../lint/rule-names.js";
 import { turnDirection } from "../lint/rules/tau-crosstalk.js";
 import { tightSeamInComp } from "../lint/rules/tau-tight-seam.js";
 import type { Issue } from "../lint/types.js";
@@ -108,7 +108,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
     });
   };
   // A Problems-panel row (lib/fst/routes.ts LintRow); its raw-clock identity `raw` matches
-  // ignores and the resolved log, and leaves with a tau-silence row only.
+  // ignores and the resolved log, and leaves with a tau-silence or a tau-crosstalk row only.
   type Row = FindingRow;
   const probeOf = (r: Row) => probeOfRow({ ...r, raw: r.raw });
   // A finding's plain numbers, labelled with the clock LintRow names for each field.
@@ -221,7 +221,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
       // tau-tight-seam only: what those offers were priced with; the button sends them
       // back. Narrowed on the rule — tau-suspect-seam has a `gap` that means something else.
       ...(i.rule === "tau-tight-seam" ? { overlap: i.data.overlap, gap: i.data.gap } : {}),
-      // turn shape (tau-crosstalk / tau-continuer): floor-switch | yield | interjection
+      // turn shape (tau-crosstalk): floor-switch | yield | interjection
       turn: d.turn,
       turnSub: d.turnSub,
       // who plays first in the turn direction (holder, or the finishing speaker) —
@@ -322,7 +322,8 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
         ct1 = toComp(recorded[1]);
       }
       rows.push({
-        rule: e.rule,
+        rule: currentRule(e.rule),
+        category: storedCategory(e),
         severity: "warn",
         message: resolvedText(e, ct0),
         said: e.said,
@@ -407,7 +408,7 @@ export function lintRows({ project, comp, compName, issues, absorbTiles, ignores
   }
   // comp issues by comp-time, doc-global last
   // Matching-only: dropped to keep the payload lean, except where the row's button sends it back.
-  for (const r of rows) if (r.rule !== "tau-silence") delete r.raw;
+  for (const r of rows) if (r.rule !== "tau-silence" && r.rule !== "tau-crosstalk") delete r.raw;
   const all: LintRow[] = [...rows, ...markRows];
   const rank = (r: LintRow) => (r.scope === "global" ? 1 : 0);
   all.sort((a, b) => rank(a) - rank(b) || (a.compTime ?? 1e9) - (b.compTime ?? 1e9));

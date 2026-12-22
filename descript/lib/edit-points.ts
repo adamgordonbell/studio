@@ -21,7 +21,9 @@
  * sound clean), not this module's.
  */
 
-import { DIP_DB, QUIET_DB } from "./lint/rules/tau-cut-sound.js";
+import { SAME_EDGE_S } from "./close-seam.js";
+import { QUIET_DB } from "./energy-db.js";
+import { DIP_DB } from "./lint/rules/tau-cut-sound.js";
 import { parseTime } from "./utils.js";
 
 /** s — a silence this long between two words is a pause a cut can sit in. */
@@ -244,7 +246,7 @@ export function cleanPoints(inp: CleanPointsInput): CleanPoint[] {
       const land = landBetween(own, a, b, edge, level);
       const to = land.to;
       if (Math.abs(to - x) > MAX_REACH) break;
-      if (kind === "extend" && nbEdge != null && (dir > 0 ? to > nbEdge + 0.02 : to < nbEdge - 0.02)) break;
+      if (kind === "extend" && nbEdge != null && (dir > 0 ? to > nbEdge + SAME_EDGE_S : to < nbEdge - SAME_EDGE_S)) break;
       if (kind === "drop" && (dir > 0 ? to >= clipFar - 0.2 : to <= clipFar + 0.2)) break;
       if (otherWord(x, to)) break;
       const words = W.filter((w) => {

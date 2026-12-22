@@ -115,7 +115,7 @@ function makeDriftDoc(opts: {
     transcripts: [
       {
         id: trackTranscriptId,
-        name: "Track 1",
+        name: "Transcript 1",
         transcriptVoiceoverRefId: trackRefId,
         timeline: {
           id: "tl-tr-1",
@@ -219,7 +219,7 @@ describe("validateDrift", () => {
     expect(errors.length).toBeGreaterThan(0);
   });
 
-  it("skips script clips", () => {
+  it("checks a clip marked as a script clip, as the app does", () => {
     const doc = makeDriftDoc({
       alignmentWords: [
         { word: "hello", startTime: 0, endTime: 0.5 },
@@ -230,10 +230,11 @@ describe("validateDrift", () => {
     });
     const project = resolveProject(doc);
     const errors = validateDrift(project);
-    expect(errors).toEqual([]);
+    expect(errors.some((e) => e.includes("Composition 1"))).toBe(true);
+    expect(errors.some((e) => e.includes("Track 1"))).toBe(true);
   });
 
-  it("skips blocked taus", () => {
+  it("checks a struck clip, as the app does", () => {
     const doc = makeDriftDoc({
       alignmentWords: [
         { word: "hello", startTime: 0, endTime: 0.5 },
@@ -244,7 +245,8 @@ describe("validateDrift", () => {
     });
     const project = resolveProject(doc);
     const errors = validateDrift(project);
-    expect(errors).toEqual([]);
+    expect(errors.some((e) => e.includes("Composition 1"))).toBe(true);
+    expect(errors.some((e) => e.includes("Track 1"))).toBe(true);
   });
 
   it("handles punctuation differences (normalization)", () => {
@@ -497,10 +499,10 @@ function buildMultiTrackProject(opts: {
       formattedWords: compFW,
     }] as unknown as ResolvedComposition[],
     voiceMap: { voices: [], byId: new Map() },
-    mediaRefById: new Map(),
+    mediaRefById: new Map([["combined", []] as const, ...opts.tracks.map((t) => [t.refId, t.alignment] as const)].map(([id, alignment]) => [id, { id, voiceover: { metadata: { alignment } } }])),
     sequenceWordsById: seqWordsById,
     standaloneMedia: [],
-    doc: {},
+    doc: { sequenceScenes: resolvedTracks.map((t) => t.scene) },
   } as unknown as ResolvedProject;
 }
 

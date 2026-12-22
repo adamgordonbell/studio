@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { seamCompForCut, type SeamSeg } from "../client/seam.js";
+import { closeSeamMove, seamCompForCut, trimAfterSpread, type SeamSeg } from "../client/seam.js";
 
 /** A kept clip. Comp span is [outStart,outEnd), source span [sourceStart,sourceEnd). */
 const clip = (sourceStart: number, sourceEnd: number, outStart: number, sourceId = "adam"): SeamSeg => ({
@@ -79,5 +79,34 @@ describe("seamCompForCut", () => {
     // re-resolves by span), so the reseat should still work rather than refuse.
     const after = [clip(10, 14, 100, "adam"), clip(15, 20, 104, "adam")];
     expect(seamCompForCut(after, 14, 15, undefined)).toBe(104);
+  });
+});
+
+describe("closing a seam", () => {
+  const at = (tauId: string, sourceStart: number, sourceEnd: number, sourceId = "a"): SeamSeg => ({ type: "kept", tauId, sourceId, sourceStart, sourceEnd });
+  const segs = [at("A", 0, 10), { type: "removed" }, at("other", 5, 6, "b"), at("B", 12, 20)];
+
+  it("each side moves to the nearest clip of its own source", () => {
+    expect(closeSeamMove(segs, "A", "end")).toEqual({ orig: 10, target: 12, gap: 2 });
+    expect(closeSeamMove(segs, "B", "start")).toEqual({ orig: 12, target: 10, gap: 2 });
+  });
+  it("is already closed once the other face has been", () => {
+    expect(closeSeamMove([at("A", 0, 12), at("B", 12, 20)], "B", "start")).toMatchObject({ gap: 0 });
+  });
+  it("says why there is nothing to close", () => {
+    expect([closeSeamMove(segs, "gone", "end"), closeSeamMove(segs, "A", "start")]).toEqual(["clip gone", "no neighbour"]);
+  });
+});
+
+describe("the cut after a spread", () => {
+  const before = { sourceStart: 10, sourceEnd: 20 };
+  it("goes back onto its word when the clip took up the gap", () => {
+    expect(trimAfterSpread(before, { sourceStart: 10, sourceEnd: 20.5 }, "start", 0.5)).toEqual({ toSrcTime: 10.5 });
+    expect(trimAfterSpread(before, { sourceStart: 10, sourceEnd: 20.5 }, "end", 0.5)).toEqual({ toSrcTime: 20 });
+  });
+  it("needs nothing at an end that did not stretch, and is left alone when it stretched otherwise", () => {
+    expect(trimAfterSpread(before, before, "end", 0.5)).toBeNull();
+    expect(trimAfterSpread(before, before, "start", 0.5)).toBe("look");
+    expect(trimAfterSpread(before, { sourceStart: 11, sourceEnd: 21.5 }, "start", 0.5)).toBe("look");
   });
 });

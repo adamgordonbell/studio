@@ -15,6 +15,11 @@ import { formattedWordsForTrack } from "./resolve-formatted-words.js";
 const key = (w: { bare: string; startTime: number; endTime: number }) => `${w.bare}|${w.startTime}|${w.endTime}`;
 const byStart = (a: TrackWord, b: TrackWord) => a.startTime - b.startTime;
 
+/** `words` in time order. A track's last played word has no separator after it; where a word the
+ *  track does not play now follows, it needs one, or the Transcript is written with the two as one. */
+const inOrder = (words: TrackWord[]): TrackWord[] =>
+  words.sort(byStart).map((w, i) => (w.trailing === "" && i < words.length - 1 ? { ...w, trailing: " " } : w));
+
 /**
  * The recording's words that no clip of this track plays, exactly as stored. Their text is the
  * recording's own transcript's, which the write renders again.
@@ -30,7 +35,7 @@ export function unplayedWords(track: ResolvedTrack): TrackWord[] {
 /** Every word of the track's recording, in time order: the ones its clips play, as the track
  *  spells them, and the ones they don't. */
 export function recordingWords(track: ResolvedTrack): TrackWord[] {
-  return [...track.formattedWords, ...unplayedWords(track)].sort(byStart);
+  return inOrder([...track.formattedWords, ...unplayedWords(track)]);
 }
 
 /** A `setTrackWords` edit from the words a track plays (`words`, corrected, re-timed or added
@@ -38,7 +43,7 @@ export function recordingWords(track: ResolvedTrack): TrackWord[] {
  *  own (lib/text-layer.ts): sequence words go back through distributeToTracks first. */
 export function setTrackWordsEdit(track: ResolvedTrack, words: TrackWord[]): Edit {
   const have = new Set(words.map(key));
-  const newWords = [...words, ...unplayedWords(track).filter((w) => !have.has(key(w)))].sort(byStart);
+  const newWords = inOrder([...words, ...unplayedWords(track).filter((w) => !have.has(key(w)))]);
   return { type: "setTrackWords", trackMediaRefId: track.mediaRef.id, newWords };
 }
 

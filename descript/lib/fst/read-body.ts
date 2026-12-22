@@ -289,4 +289,6 @@ export const readInject = (b: Raw<InjectBody>): InjectBody => ({
   failPersists: finite(b.failPersists),
   persistDelayMs: finite(b.persistDelayMs),
   moveHead: b.moveHead === true,
+  breakSaves: finite(b.breakSaves),
+  failChecks: finite(b.failChecks),
 });

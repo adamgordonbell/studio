@@ -1,11 +1,12 @@
 /**
- * Rule: tau-trim-candidate (suspicion; doc-only)
+ * Rule: tau-trim-candidate (suspicion)
  *
  * Surfaces EXTERNAL word-trim candidates as advisory findings — the
  * findings-only vehicle for editorial micro-trims (the draft2-edited parity
- * W-list on a real episode). Candidates live in a sidecar JSON next to the labels:
+ * W-list on a real episode). Candidates live in a JSON file in the project's label folder, which
+ * the lint caches stamp, so a new or changed file is seen at the next lint:
  *
- *   .labels/trim-candidates-<slug>.json
+ *   .labels/<project id>/trim-candidates-<slug>.json
  *   { projectId, comp, candidates: [{ text, srcStart, srcEnd, mediaRefId }] }
  *
  * Nothing is pre-applied: each candidate is one Problems-panel row with a jump
@@ -20,46 +21,8 @@
 
 import { asComp, asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
-import fs from "node:fs";
-import path from "node:path";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Composition, Tau } from "../../types.js";
-import { tauCompStarts } from "../../coordinate-clock.js";
-import { isCutComp } from "../../cut-comp.js";
-
-const LABELS_DIR = ".labels";
-
-interface Candidate {
-  text: string;
-  srcStart: number;
-  srcEnd: number;
-  mediaRefId?: string;
-}
-interface CandidateFile {
-  projectId?: string;
-  comp?: string;
-  candidates: Candidate[];
-}
-
-function loadCandidateFiles(): CandidateFile[] {
-  let names: string[];
-  try {
-    names = fs.readdirSync(LABELS_DIR).filter((n) => n.startsWith("trim-candidates-") && n.endsWith(".json"));
-  } catch {
-    return [];
-  }
-  const out: CandidateFile[] = [];
-  for (const n of names) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(path.join(LABELS_DIR, n), "utf8"));
-      if (Array.isArray(parsed?.candidates)) out.push(parsed);
-    } catch {
-      /* unreadable file — skip */
-    }
-  }
-  return out;
-}
 
 export type TauTrimCandidatePayload = {
   compName: string;
@@ -70,22 +33,20 @@ export type TauTrimCandidatePayload = {
 export const tauTrimCandidateRule = defineRule({
   name: "tau-trim-candidate",
   description:
-    "External editorial word-trim candidate (sidecar .labels/trim-candidates-*.json) — an advisory finding with a jump target, nothing pre-applied. Act on it or ignore it; a candidate already trimmed out of the comp stops appearing. Never auto-fixed.",
+    "External editorial word-trim candidate (trim-candidates-*.json in the project's label folder) — an advisory finding with a jump target, nothing pre-applied. Act on it or ignore it; a candidate already trimmed out of the comp stops appearing. Never auto-fixed.",
   class: "suspicion",
 
-  check({ doc }) {
+  needs: ["trimCandidates"],
+
+  check({ doc, comps, trimCandidates }) {
     const issues: Issue<"tau-trim-candidate">[] = [];
-    const files = loadCandidateFiles().filter(
+    const files = trimCandidates.filter(
       (f) => !f.projectId || !doc.projectId || f.projectId === doc.projectId,
     );
     if (files.length === 0) return issues;
 
-    const comps: Composition[] = doc.compositions ?? [];
-    for (const comp of comps) {
-      const compName = comp.name ?? "?";
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      if (!isCutComp(taus)) continue;
-      const starts = tauCompStarts(taus);
+    for (const { isCut, name: compName, taus, starts } of comps) {
+      if (!isCut) continue;
 
       for (const file of files) {
         if (file.comp && file.comp !== compName) continue;

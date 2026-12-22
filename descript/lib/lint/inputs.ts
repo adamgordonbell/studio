@@ -8,6 +8,8 @@
  *   layer     what it is                                             comes from
  *   -------   ----------------------------------------------------   -------------------------
  *   doc       the raw document                                       always present
+ *   comps     its compositions: name, clips, starts, seams           derived from doc, always present
+ *   refById   its media refs, by id                                  derived from doc, always present
  *   project   the document resolved (tracks, sequences, comps)       derived from doc, once
  *   clocks    each track's scene clock: sequence time ↔ track time   derived from project, once
  *   tracks    per speaker: RMS envelope + words, on TRACK time       a source (the caller's WAVs)
@@ -15,6 +17,7 @@
  *   labels    per speaker: the word labeling file, on TRACK time     a source (read on demand)
  *   drafts    per composition: the draft it was built from           a source (read on demand)
  *   transcripts  per sequence: the transcript file its text matches  a source (read on demand)
+ *   trimCandidates  word trims someone proposed, from files beside the labels  a source (read on demand)
  *
  * Derived layers can always be built. A source layer is present only when the caller supplied
  * it; a rule that `needs` an absent one is not run, and the runner says so (LintResult.skipped)
@@ -26,20 +29,22 @@
  * it has — take `inp`, not a destructured `{ project }`, in such a rule.
  */
 
-import type { Composition, DescriptDocument, ResolvedProject, SequenceScope } from "../types.js";
+import type { Composition, DescriptDocument, MediaRef, ResolvedProject, SequenceScope } from "../types.js";
 import type { EnergyMap } from "../audio/audio-energy.js";
 import type { TrackEnergy } from "../audio/resolve-energy.js";
 import type { TrackName } from "../id-types.js";
+import { compViews, type CompView } from "./comp-view.js";
 import { layersOf, type Rule, type Issue } from "./types.js";
 import { scopeDrops, twinGroups } from "../sequence-twins.js";
 import { trackMeta } from "../audio/resolve-energy.js";
-import type { RuleName } from "./rule-names.js";
+import type { LiveRule } from "./rule-names.js";
 import { resolveProject } from "../doc-helpers.js";
 import { sceneClocks } from "../audio/track-clock.js";
 import type { Seg } from "../coordinate-clock.js";
 import { readTrackLabelsByName, labelsDirFor, type TileLabel } from "../labels.js";
 import { localProjectId } from "../project-local-id.js";
 import fs from "node:fs";
+import path from "node:path";
 import { draftPathFor, transcriptPathFor } from "../build/draft-registry.js";
 import { buildSegments } from "../build/build-composition.js";
 
@@ -70,6 +75,35 @@ export interface SeqTranscripts {
   forSequence(label: string): { path: string; turns: { speaker: string | undefined; text: string }[] } | null;
 }
 
+/** Word trims proposed for a project from outside: `trim-candidates-<slug>.json` in its label folder.
+ *  A span is on the clock of the media ref the clips cite. */
+export interface TrimCandidateFile {
+  /** the document's own id; absent = any */
+  projectId?: string;
+  /** the composition; absent = every one */
+  comp?: string;
+  candidates: { text: string; srcStart: number; srcEnd: number; mediaRefId?: string }[];
+}
+
+function readTrimCandidates(dir: string): TrimCandidateFile[] {
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.startsWith("trim-candidates-") && n.endsWith(".json"));
+  } catch {
+    return []; // no labels yet
+  }
+  const out: TrimCandidateFile[] = [];
+  for (const n of names) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(path.join(dir, n), "utf8")) as Partial<TrimCandidateFile> | null;
+      if (Array.isArray(parsed?.candidates)) out.push(parsed as TrimCandidateFile);
+    } catch {
+      /* unreadable file — skip */
+    }
+  }
+  return out;
+}
+
 export interface LintLayers {
   project: ResolvedProject;
   clocks: Map<TrackName, Seg[]>;
@@ -78,6 +112,7 @@ export interface LintLayers {
   labels: TrackLabels;
   drafts: CompDrafts;
   transcripts: SeqTranscripts;
+  trimCandidates: readonly TrimCandidateFile[];
 }
 export type LayerName = keyof LintLayers;
 
@@ -104,10 +139,18 @@ export interface LintSources {
   scope?: SequenceScope;
 }
 
+/** What every rule is given: the raw document, and the two ways into it the rules share. Neither
+ *  resolves the project, so a rule may read them while it still needs the document as stored. */
+export interface DocInputs {
+  readonly doc: DescriptDocument;
+  readonly comps: readonly CompView[];
+  readonly refById: ReadonlyMap<string, MediaRef>;
+}
+
 /** A rule's view: the document, the layers it `needs`, and the layers it `wants` (those may
  *  be absent, so they are optional). `stage`, when present, is how a rule keeps an expensive
  *  part of its work that reads no composition across relints (see `staged`). */
-export type LintInputs<L extends LayerName = never, O extends LayerName = never> = { readonly doc: DescriptDocument; readonly stage?: Stage } & Readonly<
+export type LintInputs<L extends LayerName = never, O extends LayerName = never> = DocInputs & { readonly stage?: Stage } & Readonly<
   Pick<LintLayers, L>
 > &
   Readonly<Partial<Pick<LintLayers, O>>>;
@@ -195,8 +238,17 @@ export function lintInputs(src: LintSources): AllInputs {
     drops && drops.seqRefIds.size > 0
       ? { ...src.doc, compositions: (src.doc.compositions ?? []).filter((c) => !(c.timeline?.superTau?.taus ?? []).some((t) => drops.seqRefIds.has(t.audioSegment?.mediaRefId ?? ""))) }
       : src.doc;
+  let comps: CompView[] | undefined;
+  let refById: Map<string, MediaRef> | undefined;
+  let trimCandidates: TrimCandidateFile[] | undefined;
   const inp: AllInputs = {
     doc,
+    get comps() {
+      return (comps ??= compViews(doc));
+    },
+    get refById() {
+      return (refById ??= new Map((doc.mediaLibrary?.mediaRefs ?? []).map((r) => [r.id, r])));
+    },
     get project() {
       return (project ??= resolveProject(src.doc, src.scope ? { scope: src.scope } : undefined));
     },
@@ -209,12 +261,16 @@ export function lintInputs(src: LintSources): AllInputs {
     labels,
     drafts,
     transcripts,
+    get trimCandidates() {
+      const dir = src.labelsDir ?? (pid ? labelsDirFor(pid) : undefined);
+      return (trimCandidates ??= dir ? readTrimCandidates(dir) : []);
+    },
   };
   return inp;
 }
 
 /** Run one rule against inputs already built, or say which needed layers are missing. */
-export function checkWith<N extends RuleName>(rule: Rule<N>, src: LintSources, inp: AllInputs): { issues: Issue<N>[] } | { missing: LayerName[] } {
+export function checkWith<N extends LiveRule>(rule: Rule<N>, src: LintSources, inp: AllInputs): { issues: Issue<N>[] } | { missing: LayerName[] } {
   const missing = missingLayers(src, rule.needs);
   return missing.length ? { missing } : { issues: rule.check(inp) };
 }
@@ -235,7 +291,7 @@ export function lintPlan(src: LintSources): {
   inp: AllInputs;
   /** true when the track-level rules are checked once per twin (not with `inp`) */
   split: boolean;
-  check<N extends RuleName>(rule: Rule<N>): { issues: Issue<N>[] } | { missing: LayerName[] };
+  check<N extends LiveRule>(rule: Rule<N>): { issues: Issue<N>[] } | { missing: LayerName[] };
 } {
   const inp = lintInputs(src);
   const groups = src.scope ? [] : twinGroups(src.doc);
@@ -261,7 +317,7 @@ export function lintPlan(src: LintSources): {
   return {
     inp,
     split: true,
-    check<N extends RuleName>(rule: Rule<N>) {
+    check<N extends LiveRule>(rule: Rule<N>) {
       if (!readsTracks(rule)) return checkWith(rule, src, inp);
       const issues: Issue<N>[] = [];
       const seen = new Set<string>();
@@ -288,6 +344,10 @@ export function compositionView(inp: AllInputs, comp: Composition): AllInputs {
   let project: ResolvedProject | undefined;
   const view: AllInputs = {
     doc,
+    comps: inp.comps.filter((c) => c.comp === comp),
+    get refById() {
+      return inp.refById;
+    },
     get project() {
       return (project ??= projectWithOnly(inp.project, comp, doc));
     },
@@ -299,6 +359,9 @@ export function compositionView(inp: AllInputs, comp: Composition): AllInputs {
     labels: inp.labels,
     drafts: inp.drafts,
     transcripts: inp.transcripts,
+    get trimCandidates() {
+      return inp.trimCandidates;
+    },
     // the base is the same with one composition as with all of them: the same stages
     ...(inp.stage ? { stage: inp.stage } : {}),
   };
@@ -320,7 +383,7 @@ function projectWithOnly(p: ResolvedProject, comp: Composition, doc: DescriptDoc
 
 /** Run ONE rule on a document, building its inputs from what is supplied. A rule whose needs
  *  cannot be met yields no findings here; use runLint to learn that it was skipped. */
-export function runRule<N extends RuleName>(rule: Rule<N>, doc: DescriptDocument, supplied: Omit<LintSources, "doc"> = {}): Issue<N>[] {
+export function runRule<N extends LiveRule>(rule: Rule<N>, doc: DescriptDocument, supplied: Omit<LintSources, "doc"> = {}): Issue<N>[] {
   const src = { doc, ...supplied };
   const r = lintPlan(src).check(rule);
   return "issues" in r ? r.issues : [];

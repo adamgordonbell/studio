@@ -4,7 +4,7 @@
 
 import { findingText } from "./finding-time.js";
 import type { Rule, Issue } from "./types.js";
-import type { RuleName } from "./rule-names.js";
+import { ruleAsked, type LiveRule } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { appProblems } from "../app-validate.js";
@@ -20,7 +20,7 @@ import { tauPertrackSourceRule } from "./rules/tau-pertrack-source.js";
 import { tauSuspectGapRule } from "./rules/tau-suspect-gap.js";
 import { tauSuspectSeamRule } from "./rules/tau-suspect-seam.js";
 import { tauCutSoundRule } from "./rules/tau-cut-sound.js";
-import { tauCrosstalkRule, tauContinuerRule } from "./rules/tau-crosstalk.js";
+import { tauCrosstalkRule } from "./rules/tau-crosstalk.js";
 import { tauTightSeamRule } from "./rules/tau-tight-seam.js";
 import { tauFillerRule } from "./rules/tau-filler.js";
 import { tauStrikeRule } from "./rules/tau-strike.js";
@@ -53,8 +53,8 @@ import { seqSoloWordDroppedRule } from "./rules/seq-solo-word-dropped.js";
 //     loud both sides). On a label-driven build the cuts are clean, so this is
 //     the dominant residual, and an edge-level check can't see it.
 // tau-midword-cut and then tau-energy-cut (an edge in the loud third of an alignment word)
-// were each subsumed by the rule after them and removed; tau-energy-cut's name stays only for
-// stored rows (rule-names.ts RETIRED_RULE_NAMES).
+// were each subsumed by the rule after them and removed; rows stored under tau-energy-cut are read
+// as tau-cut-sound's (rule-names.ts RETIRED).
 export const allRules: Rule[] = [
   alignmentWordOverlongRule,
   tauOverhangRule,
@@ -66,7 +66,6 @@ export const allRules: Rule[] = [
   tauSuspectSeamRule,
   tauCutSoundRule,
   tauCrosstalkRule,
-  tauContinuerRule,
   tauTightSeamRule,
   tauFillerRule,
   tauStrikeRule,
@@ -169,15 +168,15 @@ export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument, 
 export type LintSupplied = Omit<LintSources, "doc">;
 
 export interface LintResult {
-  issuesByRule: Map<RuleName, Issue[]>;
+  issuesByRule: Map<LiveRule, Issue[]>;
   total: number;
   fixable: number;
   /** Rules that did NOT run, with the layers they need that this run could not supply (no
    *  source audio). They have an empty entry in `issuesByRule`; this is how to tell that
    *  empty from "ran and found nothing". */
-  skipped: Map<RuleName, LayerName[]>;
+  skipped: Map<LiveRule, LayerName[]>;
   /** Per-rule wall ms (runLintYielding only) — the server logs the slow ones per relint. */
-  msByRule?: Map<RuleName, number>;
+  msByRule?: Map<LiveRule, number>;
   /** ms spent inside rule.check, summed — vs the caller's wall clock, the difference is
    *  time the yields handed to other requests (the client's post-edit refresh). */
   ruleMs?: number;
@@ -185,6 +184,18 @@ export interface LintResult {
   reuse?: ReuseStats;
   /** The run was ended early by `opts.stop`: the result is partial. */
   stopped?: boolean;
+}
+
+/** A run's result with only the findings the names someone typed ask for: a name that is one
+ *  category of a rule (`tau-continuer`) keeps that category, unless the rule is also named. */
+export function onlyAsked(result: LintResult, names: readonly string[]): LintResult {
+  const asked = names.map(ruleAsked);
+  const issuesByRule = new Map([...result.issuesByRule].map(([rule, issues]) => {
+    const cats = asked.filter((a) => a.rule === rule).map((a) => a.category);
+    return [rule, cats.includes(undefined) ? issues : issues.filter((i) => cats.includes((i.data as { category?: string } | undefined)?.category))];
+  }));
+  const kept = [...issuesByRule.values()].flat();
+  return { ...result, issuesByRule, total: kept.length, fixable: kept.filter((i) => i.fixable).length };
 }
 
 /** Options for a run. `reuse`: keep what this run finds and take what the last run found for
@@ -210,8 +221,8 @@ function planned(src: LintSources, opts: LintRunOptions) {
 export function runLint(doc: DescriptDocument, rules: Rule[] = allRules, supplied: LintSupplied = {}, opts: LintRunOptions = {}): LintResult {
   const src = { doc, ...supplied };
   const plan = planned(src, opts);
-  const issuesByRule = new Map<RuleName, Issue[]>();
-  const skipped = new Map<RuleName, LayerName[]>();
+  const issuesByRule = new Map<LiveRule, Issue[]>();
+  const skipped = new Map<LiveRule, LayerName[]>();
   let total = 0;
   let fixable = 0;
   for (const rule of rules) {
@@ -237,9 +248,9 @@ export async function runLintYielding(
 ): Promise<LintResult> {
   const src = { doc, ...supplied };
   const plan = planned(src, opts);
-  const issuesByRule = new Map<RuleName, Issue[]>();
-  const skipped = new Map<RuleName, LayerName[]>();
-  const msByRule = new Map<RuleName, number>();
+  const issuesByRule = new Map<LiveRule, Issue[]>();
+  const skipped = new Map<LiveRule, LayerName[]>();
+  const msByRule = new Map<LiveRule, number>();
   let total = 0;
   let fixable = 0;
   let ruleMs = 0;
@@ -263,22 +274,22 @@ export async function runLintYielding(
 /** Build the union of fix Edits from rules eligible for auto-fix. The class
  *  taxonomy is *enforced* here, not just documented: only `assertion` rules
  *  contribute Edits, and an assertion that opts out with `autoFix: false`
- *  (its remediation is lossy) is skipped too. `suspicion` rules never auto-fix
- *  even when they define a `fix()`. Rules with `fixViaSave: true` contribute
+ *  (its remedy is upstream) is skipped too. test/fix-ops.test.ts keeps either
+ *  kind from having a `fix()` nothing would run. Rules with `fixViaSave: true` contribute
  *  zero Edits (their fix runs through the load+save cycle on its own). */
 export function collectFixEdits(
   result: LintResult,
   project: ResolvedProject,
   rules: Rule[] = allRules,
   /** Rules the caller named. A `fixOptIn` rule contributes edits only when named here. */
-  named: ReadonlySet<RuleName> = new Set(),
+  named: ReadonlySet<LiveRule> = new Set(),
 ): Edit[] {
   const edits: Edit[] = [];
   for (const rule of rules) {
     const issues = result.issuesByRule.get(rule.name) ?? [];
     if (issues.length === 0) continue;
     if (rule.class !== "assertion") continue; // suspicions are listen-first — never auto-fix
-    if (rule.autoFix === false) continue; // assertion whose fix is lossy (fix upstream instead)
+    if (rule.autoFix === false) continue; // the remedy is upstream
     if (rule.fixOptIn && !named.has(rule.name)) continue; // only when asked for by name
     if (rule.fix) edits.push(...rule.fix(project, issues));
   }
@@ -293,7 +304,7 @@ export function planFixRuns(
   result: LintResult,
   project: ResolvedProject,
   rules: Rule[] = allRules,
-  named: ReadonlySet<RuleName> = new Set(),
+  named: ReadonlySet<LiveRule> = new Set(),
 ): { op: string; edits: Edit[] }[] {
   const own = rules.filter((r) => r.fixOptIn);
   const runs = [{ op: "lint-fix", edits: collectFixEdits(result, project, rules.filter((r) => !r.fixOptIn), named) }];
@@ -309,7 +320,7 @@ export function anyRuleReads(layer: LayerName, rules: Rule[] = allRules): boolea
 
 /** A rule that reads only the document and what is derived from it — safe to re-run on an
  *  edited document without re-resolving audio. */
-export const isDocOnly = (rule: Rule): boolean => !layersOf(rule).some((l) => l === "tracks" || l === "mix" || l === "labels" || l === "drafts" || l === "transcripts");
+export const isDocOnly = (rule: Rule): boolean => !layersOf(rule).some((l) => l === "tracks" || l === "mix" || l === "labels" || l === "drafts" || l === "transcripts" || l === "trimCandidates");
 
 export type { Rule, Issue, IssueData, Severity } from "./types.js";
 export { issuesOf, defineRule, layersOf } from "./types.js";

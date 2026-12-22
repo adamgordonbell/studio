@@ -22,7 +22,7 @@
  * and a listener hears nothing (owner listening, ep 122 draft7: "company", "you" 42 ms in, "it's",
  * "this"). The removed neighbour touching it with no gap, loud as it is, does not change that (it
  * was loud at every one of those). One exception keeps the row: the OTHER track sounding within
- * REACH of the cut (≥ CUT_SOUND_DB), crosstalk at the seam, the one case of these where the owner
+ * REACH of the cut (≥ LOUD_DB), crosstalk at the seam, the one case of these where the owner
  * did hear something and took a spread. A cut deeper into the kept word, or inside the removed
  * neighbour's tile, or on a noise, is raised as before.
  *   - other-word / other-noise
@@ -67,12 +67,11 @@ import { trackSpan, type TrackSpan } from "../finding-span.js";
 import { asComp, asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
 import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
-import type { Composition, Tau } from "../../types.js";
-import { isClosable, seamBeside } from "../../close-seam.js";
+import type { Tau } from "../../types.js";
+import { isClosable, SAME_EDGE_S, seamBeside } from "../../close-seam.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOutOffer } from "../../offer.js";
-import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
-import { isCutComp } from "../../cut-comp.js";
-import { dbFromAmp, sampleAt } from "../../energy-db.js";
+import { renderedDuration } from "../../coordinate-clock.js";
+import { dbFromAmp, LOUD_DB, QUIET_DB, sampleAt } from "../../energy-db.js";
 import { seqToTrack, trackToSeq, requireClock } from "../../audio/track-clock.js";
 import { citedRefs } from "../../audio/cited-ref.js";
 import type { TrackEnergy } from "../../audio/resolve-energy.js";
@@ -80,12 +79,7 @@ import type { TileLabel } from "../../labels.js";
 import { candidates, valueRange } from "../../span-index.js";
 import { spreadPlanner, SpreadRefusal } from "../../spread-edits.js";
 
-const CONTIG = 0.02; // s — an edge this close to its neighbour's is continuous: no cut
 const WIN = 0.015; // s — the kept-side window the edge level is read over (its minimum)
-/** dB — an edge at or above this slices something audible. */
-export const CUT_SOUND_DB = -40;
-/** dB — an edge moved to here or below is in quiet. */
-export const QUIET_DB = -45;
 const REACH = 0.25; // s — how far an edge may move
 const MIN_MOVE = 0.02; // s — below this it is not a move
 const ON_TILE = 0.03; // s — a cut this close to a tile boundary is on it
@@ -261,9 +255,8 @@ export const tauCutSoundRule = defineRule({
   docReads: "per-composition", // each composition on its own (lint/reuse.ts)
 
   needs: ["tracks", "project", "clocks", "labels"],
-  check({ doc, tracks, project, clocks, labels }) {
+  check({ comps, tracks, project, clocks, labels }) {
     const issues: Issue<"tau-cut-sound">[] = [];
-    const comps: Composition[] = doc.compositions ?? [];
     const cited = citedRefs(project, clocks, "tau-cut-sound");
     const tilesOf = new Map<string, TileLabel[]>();
     const tiles = (tr: TrackEnergy): TileLabel[] => {
@@ -281,8 +274,8 @@ export const tauCutSoundRule = defineRule({
     // full a minute later).
     type Played = { ref: string; s0: number; s1: number; words: Set<string> };
     let played: Played[] = [];
-    const playedBy = (c: Composition): Played[] =>
-      (c.timeline?.superTau?.taus ?? []).flatMap((tau) => {
+    const playedBy = (taus: Tau[]): Played[] =>
+      taus.flatMap((tau) => {
         const a = tau.audioSegment;
         if (!a?.mediaRefId || cited(a.mediaRefId).kind !== "sequence" || tau.isBlocked || a.offset == null || a.duration == null) return [];
         return [{ ref: a.mediaRefId, s0: a.offset, s1: a.offset + a.duration, words: new Set((tau.text?.string ?? "").split(/\s+/).map(plain).filter(Boolean)) }];
@@ -293,7 +286,7 @@ export const tauCutSoundRule = defineRule({
       const q1 = trackToSeq(clock, plus(w.e, -0.001));
       if (q0 == null || q1 == null) return false;
       const word = plain(w.w);
-      return played.some((p) => p.ref === refId && p.s0 <= q0 + 0.02 && q1 <= p.s1 + 0.02 && p.words.has(word));
+      return played.some((p) => p.ref === refId && p.s0 <= q0 + SAME_EDGE_S && q1 <= p.s1 + SAME_EDGE_S && p.words.has(word));
     };
     // A word the sequence's own text carries as this track's speaker's word is speech: the
     // sequence's full-span composition plays it, and a mute (track-wide) would take it out of the
@@ -324,12 +317,9 @@ export const tauCutSoundRule = defineRule({
       return !twin;
     };
 
-    for (const comp of comps) {
-      const taus: Tau[] = comp.timeline?.superTau?.taus ?? [];
-      if (!isCutComp(taus)) continue;
-      const compName = comp.name ?? "?";
-      const starts = tauCompStarts(taus);
-      played = playedBy(comp);
+    for (const { isCut, name: compName, taus, starts } of comps) {
+      if (!isCut) continue;
+      played = playedBy(taus);
 
       taus.forEach((tau, i) => {
         const a = tau.audioSegment;
@@ -346,7 +336,7 @@ export const tauCutSoundRule = defineRule({
           const x = edge === "start" ? a.offset : plus(a.offset, a.duration); // the edge, on the clip's own clock (sequence time: the clip cites one)
           const seam = seamBeside(taus, i, edge);
           const nbEdge = seam?.to ?? null;
-          if (nbEdge != null && Math.abs(nbEdge - x) <= CONTIG) continue; // plays straight through
+          if (nbEdge != null && Math.abs(nbEdge - x) <= SAME_EDGE_S) continue; // plays straight through
           const out = edge === "start" ? -1 : 1; // the direction that plays MORE
           const inside = edge === "start" ? 0.001 : -0.001; // a point just inside the clip
           /** a track's time at the edge moved by dx (sequence seconds) */
@@ -360,7 +350,7 @@ export const tauCutSoundRule = defineRule({
 
           const faces = trs.map((tr) => ({ tr, t: at(tr, 0), db: level(tr, 0) }));
           const loud = faces.reduce((m, f) => (f.db > m.db ? f : m));
-          if (loud.db < CUT_SOUND_DB || loud.t == null) continue;
+          if (loud.db < LOUD_DB || loud.t == null) continue;
 
           // Whose clip edge this is: the one track with the clip's first (or last) word at it.
           const tok = edge === "start" ? words[0] : words[words.length - 1];
@@ -398,7 +388,7 @@ export const tauCutSoundRule = defineRule({
           // Only the kept word's own ending (or start): nothing was sliced, so no row, unless the
           // other track sounds within reach of the cut (crosstalk at the seam: a spread's business).
           if ((what === "own-off-tile" || what === "own-touching") && tok && grazesKeptWord(L, loud.t, edge, tok)) {
-            const crosstalk = faces.some((f) => f.tr !== loud.tr && f.t != null && maxDb(f.tr, f.t - REACH, f.t + REACH) >= CUT_SOUND_DB);
+            const crosstalk = faces.some((f) => f.tr !== loud.tr && f.t != null && maxDb(f.tr, f.t - REACH, f.t + REACH) >= LOUD_DB);
             if (!crosstalk) continue;
           }
 
@@ -412,7 +402,7 @@ export const tauCutSoundRule = defineRule({
             if (by < MIN_MOVE) return "tiny";
             if (by > reach) return `reach ${by.toFixed(2)} s > ${reach} s`;
             const outward = Math.sign(dx) === out;
-            if (outward && nbEdge != null && Math.abs(nbEdge - x) < 1 && by > Math.abs(nbEdge - x) - CONTIG) return `neighbour (its audio ${Math.abs(nbEdge - x).toFixed(2)} s away)`; // would run into the neighbour's audio
+            if (outward && nbEdge != null && Math.abs(nbEdge - x) < 1 && by > Math.abs(nbEdge - x) - SAME_EDGE_S) return `neighbour (its audio ${Math.abs(nbEdge - x).toFixed(2)} s away)`; // would run into the neighbour's audio
             if (!outward && by > a.duration - 0.2) return "clip too short";
             for (const f of faces) {
               const t0 = f.t, t1 = at(f.tr, dx);
@@ -583,8 +573,8 @@ export const tauCutSoundRule = defineRule({
           // Only where the clip's speaker IS clean at the cut, and never over speech the edit keeps.
           let mute: MuteSpan | undefined;
           let muteRefused: string | undefined;
-          if (!spreadOut && what.startsWith("other")) muteRefused = !owner ? "no-owner" : owner.db >= CUT_SOUND_DB ? `own-loud: ${owner.tr.name} is ${owner.db.toFixed(0)} dB at the cut too` : !tile || (tile.kind !== "word" && tile.kind !== "noise") ? "no-tile" : undefined;
-          if (!spreadOut && what.startsWith("other") && owner && owner.db < CUT_SOUND_DB && tile && (tile.kind === "word" || tile.kind === "noise")) {
+          if (!spreadOut && what.startsWith("other")) muteRefused = !owner ? "no-owner" : owner.db >= LOUD_DB ? `own-loud: ${owner.tr.name} is ${owner.db.toFixed(0)} dB at the cut too` : !tile || (tile.kind !== "word" && tile.kind !== "noise") ? "no-tile" : undefined;
+          if (!spreadOut && what.startsWith("other") && owner && owner.db < LOUD_DB && tile && (tile.kind === "word" || tile.kind === "noise")) {
             // the tile, widened to the alignment word under the cut: silencing the whole word drops
             // it from the track's words, so nothing of it is left to slice
             const aw = wordContaining(loud.tr.words, loud.t);

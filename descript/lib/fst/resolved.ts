@@ -110,6 +110,7 @@ interface ActionCommon {
 export interface ResolvedEntry extends ActionCommon {
   rule: RuleName;
   speaker?: string;
+  category?: string; // see finding-id.ts
   /** The finding's span as of resolve time, on the clock its RULE files on (finding-id.ts). */
   s0: RefT;
   s1: RefT;

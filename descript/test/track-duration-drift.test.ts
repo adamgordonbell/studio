@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { runRule } from "../lib/lint/index.js";
 import { driftsUnderGrid, trackDurationDriftRule } from "../lib/lint/rules/track-duration-drift.js";
 import { freshProject } from "./fst-commit-fuzz-util.js";
 
@@ -13,7 +14,7 @@ describe("track-duration-drift", () => {
 
   it("names the drifted track clip in a document", () => {
     const p = freshProject();
-    const check = () => trackDurationDriftRule.check({ doc: p.doc, project: p } as Parameters<typeof trackDurationDriftRule.check>[0]);
+    const check = () => runRule(trackDurationDriftRule, p.doc);
     const before = check().length;
     const tau = p.doc.sequenceScenes![0].timeline.superTau.taus.find((t) => t.audioSegment?.mediaRefId)!;
     tau.audioSegment!.duration = 47.9 - 1e-13;

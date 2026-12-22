@@ -32,7 +32,10 @@
  * An unknown name is an ERROR listing the real ones. It used to be accepted and then
  * silently ignored, which reports a full-project lint under a flag that says otherwise.
  *
- * Per-track audio rules (tau-crosstalk, tau-continuer) need per-speaker audio.
+ * A rule that is gone is still a name: --rule tau-continuer lists the continuers among
+ * tau-crosstalk's findings (lib/lint/rule-names.ts).
+ *
+ * Per-track audio rules (tau-crosstalk) need per-speaker audio.
  * Pass --sources to point at local WAVs; without it, per-track energy is fetched
  * from Descript (the same path the edit ops use), so those rules still run
  * instead of silently reporting a false clean.
@@ -51,8 +54,8 @@ import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
 import { seedSourceAudio, resolveProjectEnergy, resolveTrackEnergyAsync, type TrackEnergy } from "../lib/audio/resolve-energy.js";
 import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher, EnergyMap } from "../lib/audio/audio-energy.js";
-import { allRules, runLint, planFixRuns, anyRuleReads, isDocOnly } from "../lib/lint/index.js";
-import type { RuleName } from "../lib/lint/rule-names.js";
+import { onlyAsked, allRules, runLint, planFixRuns, anyRuleReads, isDocOnly } from "../lib/lint/index.js";
+import { currentRule, type RuleName } from "../lib/lint/rule-names.js";
 import type { Edit } from "../lib/store/types.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { stampRun } from "../lib/fst/run-check.js";
@@ -85,7 +88,8 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const ruleNames = ruleFilter ? ruleFilter.split(",").map((n) => n.trim()) : undefined;
+  const typed = ruleFilter?.split(",").map((n) => n.trim());
+  const ruleNames = typed?.map((n) => currentRule(n));
   const unknown = ruleNames?.filter((n) => !allRules.some((r) => r.name === n)) ?? [];
   const rules = ruleNames ? allRules.filter((r) => ruleNames.includes(r.name)) : allRules;
   if (rules.length === 0 || unknown.length > 0) {
@@ -181,7 +185,8 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n3. Running ${rules.length} rule(s)...`);
-  const result = runLint(doc, rules, { mix: audio, tracks, projectId });
+  const full = runLint(doc, rules, { mix: audio, tracks, projectId });
+  const result = typed ? onlyAsked(full, typed) : full;
 
   // Report
   for (const rule of rules) {

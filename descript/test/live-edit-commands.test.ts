@@ -112,7 +112,7 @@ async function twoCompositions() {
   fetched.mockResolvedValue({ doc: structuredClone(project.doc), project: { name: "fixture" } });
 }
 
-type Project = ReturnType<typeof freshProject>;
+type Project = ReturnType<typeof tierEdit>;
 const clips = (p: Project, name: string) => p.compositions.find((c) => c.composition.name === name)!.taus;
 
 /** The loaded project, only the compositions `names` in it, each with its longest clip stored as two. */

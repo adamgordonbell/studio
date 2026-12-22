@@ -8,6 +8,7 @@ import * as jsondiffpatch from "jsondiffpatch/with-text-diffs";
 import type { Commit, DescriptDocument, MediaRef, Tau, TauAnchor } from "../types.js";
 import { wordsInSpan } from "../word-slice.js";
 import { isActiveAudioTau } from "../coordinate-clock.js";
+import { appProblems } from "../app-validate.js";
 
 export interface ValidationResult {
   errors: string[];
@@ -190,8 +191,8 @@ export function validateDocumentStructure(doc: unknown): ValidationResult {
     // RECALCULATES the alignment instead of asserting a stale claim. It is the
     // safe value. The dangerous one is `true` on a document whose alignment has
     // actually drifted — Descript's parser throws "Document has corrupt
-    // text/audio alignment data" for that case (63782-document-parser.js:1560),
-    // and it is checked further down plus by the seq-* lint rules.
+    // text/audio alignment data" for that case (63782-document-parser.js:1560;
+    // the current build throws it whatever the claim is). lib/app-validate.ts checks it.
     //
     // This used to warn unconditionally, which meant every post-build log
     // carried a scary line describing normal operation — and it cost real time:
@@ -208,6 +209,21 @@ export function validateDocumentStructure(doc: unknown): ValidationResult {
   }
 
   return { errors, warnings, info };
+}
+
+/** How many of the app's reasons are named before the rest are counted. */
+const APP_SHOWN = 10;
+
+/** Why the app would find this document invalid (lib/app-validate.ts), a few by name: what a load
+ *  prints. The project still opens and plays there, with every edit in it silently dropped, and it
+ *  can still be loaded and repaired here, so this is a warning and never stops one. */
+export function appWarnings(doc: DescriptDocument): string[] {
+  const problems = appProblems(doc);
+  const more = problems.length - APP_SHOWN;
+  return [
+    ...problems.slice(0, APP_SHOWN).map((p) => `the app would reject this: ${p.message}`),
+    ...(more > 0 ? [`and ${more} more reasons the app would reject this`] : []),
+  ];
 }
 
 // --- Deep document validation (mirrors Descript's validateDocument) ---
@@ -275,14 +291,6 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
           `Transcript mediaRef ${ref.id?.substring(0, 8)}: missing voiceover.metadata — ` +
             `Descript will crash when accessing alignment`,
         );
-      } else if (!ref.voiceover!.metadata.alignment) {
-        // Not necessarily an error — new/unprocessed transcripts may not have alignment yet.
-        // But if the document claims alignment is valid, this is suspicious.
-        if (d.validity?.isAlignmentValid) {
-          warnings.push(
-            `Transcript mediaRef ${ref.id?.substring(0, 8)}: no alignment data but doc claims alignment is valid`,
-          );
-        }
       }
     }
   }
@@ -311,9 +319,10 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
   }
 
   // --- Scene/tau validation ---
-  // Mirrors checkAlignmentValidity from 63782-document-parser.js:1136-1149
-  // Descript checks ALL scene types (compositions, transcripts, sequences, pins,
-  // restorables) via sceneIteration.ow(doc). Each tau's text must match alignment.
+  // Whether each clip's text pairs with its alignment is the app's own check, ported in
+  // lib/app-validate.ts, which runs beside this one: at load, at import, in the save gate and in
+  // `descript validate`. Nothing here asks what `validity.isAlignmentValid` claims: the app
+  // doesn't, and every edit of ours clears it.
   const scenes = [...(d.sequenceScenes || []), ...(d.compositions || []), ...(d.transcripts || [])];
 
   for (const scene of scenes) {
@@ -335,54 +344,6 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
             `references mediaRef ${mrid.substring(0, 8)} which has voiceover but no metadata`,
         );
       }
-
-      // Check empty text vs non-empty alignment — Descript's lJ() will fail
-      // with "Not enough words in str" when text is empty but alignment has words.
-      // Checked only when the doc claims its alignment is valid, which was the app's own
-      // condition once. The current app checks every clip whatever the claim is
-      // (docs/document-format.md, "What the app checks"); lib/app-validate.ts does too, and
-      // the save gate and the import path run it.
-      if (
-        d.validity?.isAlignmentValid === true &&
-        ref.voiceover?.metadata?.alignment?.length &&
-        !tau.ignoreAlignment &&
-        !tau.isBlocked &&
-        !tau.isScriptClip
-      ) {
-        const textStr = tau.text?.string || "";
-        const textWordCount = textStr.split(/\s+/).filter((w: string) => w.length > 0).length;
-        // Only the words inside this clip's own source window count: a kept stretch of silence
-        // (a pause, a breath, b-roll audio) has no words, so its empty text is correct.
-        const seg = tau.audioSegment;
-        const from = seg?.offset ?? 0;
-        const to = from + (seg?.duration ?? Infinity);
-        const inWindow = ref.voiceover.metadata.alignment.filter((w) => w.startTime < to && w.endTime > from).length;
-        if (textWordCount === 0 && inWindow > 0) {
-          errors.push(
-            `Scene "${scene.name || scene.id?.substring(0, 8)}" tau ${tau.id?.substring(0, 8)}: ` +
-              `empty text but its source window ${from.toFixed(2)}–${to.toFixed(2)}s of mediaRef ${mrid.substring(0, 8)} has ${inWindow} alignment words — ` +
-              `will cause 'Document has corrupt text/audio alignment data'`,
-          );
-        }
-      }
-    }
-  }
-
-  // --- Validity consistency ---
-  // From 63782-document-parser.js:1560-1563:
-  // if (doc.validity.isAlignmentValid && !computedValidity.isAlignmentValid)
-  //   throw "Document has corrupt text/audio alignment data"
-  // (An older build; the current one checks whatever the claim is.) Obviously broken cases
-  // only: the whole check is lib/app-validate.ts.
-  if (d.validity?.isAlignmentValid === true) {
-    const hasVoiceoverWithoutMetadata = (d.mediaLibrary?.mediaRefs || []).some(
-      (r) => r.voiceover && !r.voiceover.metadata,
-    );
-    if (hasVoiceoverWithoutMetadata) {
-      errors.push(
-        "Document claims isAlignmentValid=true but has voiceover refs without metadata — " +
-          "Descript will throw 'Document has corrupt text/audio alignment data'",
-      );
     }
   }
 

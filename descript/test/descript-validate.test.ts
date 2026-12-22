@@ -165,15 +165,15 @@ describe("validateDocumentDeep", () => {
 
   // --- Validity consistency ---
 
-  it("errors when isAlignmentValid=true but voiceover has no metadata", () => {
+  it.each([true, false])("errors on a voiceover with no metadata, isAlignmentValid=%s", (isAlignmentValid) => {
     const doc = minimalDoc({
       mediaLibrary: {
         mediaRefs: [{ id: "ref-1", voiceover: {} }],
       },
-      validity: { version: 3, isAlignmentValid: true },
+      validity: { version: 3, isAlignmentValid },
     });
     const result = validateDocumentDeep(doc);
-    expect(result.errors).toContainEqual(expect.stringContaining("corrupt text/audio alignment"));
+    expect(result.errors).toContainEqual(expect.stringContaining("has voiceover but no metadata"));
   });
 
   // --- Track structure ---

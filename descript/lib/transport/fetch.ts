@@ -5,7 +5,7 @@
 import JSZip from "jszip";
 import { api, assertProjectInfo, assertSparseGraph } from "./transport.js";
 import { generateCommits } from "./split-doc-for-commits.js";
-import { applyDelta, validateDocumentDeep } from "./validate-project-lib.js";
+import { appWarnings, applyDelta, validateDocumentDeep } from "./validate-project-lib.js";
 import type { DescriptDocument, Commit, ProjectInfo, SparseGraph } from "../types.js";
 
 // ─── Backup creation ─────────────────────────────────────────────────────────
@@ -57,6 +57,7 @@ export async function createBackup(
   // Validate
   console.log("   Validating document...");
   const validation = validateDocumentDeep(doc as DescriptDocument);
+  validation.warnings.push(...appWarnings(doc as DescriptDocument));
   if (validation.info.length > 0) {
     validation.info.forEach((i) => console.log(`   ${i}`));
   }
@@ -97,8 +98,8 @@ export interface FetchDocumentResult {
 export async function fetchDocument(
   jwt: string,
   projectId: string,
-  /** readOnly: the caller never writes this document back (exporting a cut), so the save-safety
-   *  checks (e.g. a tau with audio but no text, which Descript rejects on save) warn instead of throw. */
+  /** readOnly: the caller never writes this document back (exporting a cut), so what
+   *  validateDocumentDeep refuses warns instead of throwing. */
   opts: { readOnly?: boolean } = {},
 ): Promise<FetchDocumentResult> {
   console.log("   Fetching project metadata...");
@@ -137,6 +138,7 @@ export async function fetchDocument(
   console.log(`   Document loaded (${commits.length} commits applied on top of snapshot)`);
 
   const validation = validateDocumentDeep(doc as DescriptDocument);
+  validation.warnings.push(...appWarnings(doc as DescriptDocument));
   if (validation.info.length > 0) validation.info.forEach((i) => console.log(`   ${i}`));
   if (validation.warnings.length > 0) validation.warnings.forEach((w) => console.log(`   WARN: ${w}`));
   if (validation.errors.length > 0) {

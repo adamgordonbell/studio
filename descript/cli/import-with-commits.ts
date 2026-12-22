@@ -34,7 +34,7 @@ import {
   getDriveId,
   jwtTimeRemaining,
 } from "../lib/descript-api.js";
-import { validateDocumentDeep } from "../lib/validate-project-lib.js";
+import { appWarnings, validateDocumentDeep } from "../lib/validate-project-lib.js";
 import type { DescriptDocument, Commit, ProjectInfo, SignedUploadUrlResponse } from "../lib/types.js";
 import { commandFlags } from "./flags.js";
 
@@ -212,6 +212,7 @@ async function main(): Promise<void> {
     for (const warn of validation.warnings) console.warn(`     WARN: ${warn}`);
     process.exit(1);
   }
+  validation.warnings.push(...appWarnings(doc)); // a backup of a broken project may be imported to repair it
   if (validation.warnings.length > 0) {
     for (const warn of validation.warnings) console.warn(`   WARN: ${warn}`);
   }

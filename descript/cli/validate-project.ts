@@ -24,6 +24,22 @@ import { commandFlags } from "./flags.js";
 
 // --- Main ---
 
+/** Every check of a document, printed: its structure, then what the save gate asks, the app's own
+ *  check included (lib/app-validate.ts). True when there is no error. */
+function reportDocument(doc: unknown): boolean {
+  const structure = validateDocumentStructure(doc);
+  printResults("Document structure", structure);
+
+  console.log(`\nRunning deep validation (Descript crash checks)...`);
+  const deep = validateDocumentDeep(doc);
+  printResults("Deep validation", deep);
+
+  console.log(`\nRunning save-gate lint (${[...saveGateRules, ...saveGateNoNewRules].map((r) => r.name).join(", ")}) and the app's own check...`);
+  const lint = lintForSave(doc as DescriptDocument);
+  printResults("Save-gate lint", { errors: lint, warnings: [], info: [] });
+  return structure.errors.length + deep.errors.length + lint.length === 0;
+}
+
 async function main(): Promise<void> {
   const { positional: [input], options } = commandFlags({ booleans: ["diff"] });
   const showDiff = "diff" in options;
@@ -57,8 +73,7 @@ async function main(): Promise<void> {
       const docFile = zip.file("document.json");
       if (docFile) {
         sourceDoc = JSON.parse(await docFile.async("string"));
-        const result = validateDocumentStructure(sourceDoc);
-        printResults("Document structure", result);
+        process.exit(reportDocument(sourceDoc) ? 0 : 1);
       }
       process.exit(0);
     }
@@ -150,17 +165,10 @@ async function main(): Promise<void> {
   }
 
   // --- Validate reconstructed document ---
+  let docOk = false;
   if (replay.doc) {
     console.log(`\nValidating reconstructed document...`);
-    const result = validateDocumentStructure(replay.doc);
-    printResults("Document structure", result);
-
-    console.log(`\nRunning deep validation (Descript crash checks)...`);
-    const deepResult = validateDocumentDeep(replay.doc);
-    printResults("Deep validation", deepResult);
-
-    console.log(`\nRunning save-gate lint (${[...saveGateRules, ...saveGateNoNewRules].map((r) => r.name).join(", ")})...`);
-    printResults("Save-gate lint", { errors: lintForSave(replay.doc as DescriptDocument), warnings: [], info: [] });
+    docOk = reportDocument(replay.doc);
 
     if (sourceDoc && showDiff) {
       console.log("\nComparing reconstructed vs backup document.json...");
@@ -182,10 +190,6 @@ async function main(): Promise<void> {
 
   // --- Summary ---
   const chainOk = replay.errors.length === 0;
-  const structOk = replay.doc && validateDocumentStructure(replay.doc).errors.length === 0;
-  const deepOk = replay.doc && validateDocumentDeep(replay.doc).errors.length === 0;
-  const lintOk = replay.doc && lintForSave(replay.doc as DescriptDocument).length === 0;
-  const docOk = structOk && deepOk && lintOk;
 
   console.log(`\n${"=".repeat(50)}`);
   console.log(`Source: ${source!}`);

@@ -21,14 +21,8 @@ async function check(name: string) {
 }
 
 describe("checkImport", () => {
-  it.each(["116/116.debackup", "120/120-simple.debackup", "120/120-full.debackup"])("accepts %s", async (rel) => {
+  it.each(["112/112.debackup", "116/116.debackup", "120/120-simple.debackup", "120/120-full.debackup"])("accepts %s", async (rel) => {
     expect(checkImport(generateCommits(await backupDoc(rel))).errors).toEqual([]);
-  });
-
-  // The app accepts 112. validateDocumentDeep reports 18 of its blank clips, because it counts a word
-  // the clip holds any part of, where the app (and we, everywhere else) want half of it.
-  it.fails("accepts 112/112.debackup", async () => {
-    expect(checkImport(generateCommits(await backupDoc("112/112.debackup"))).errors).toEqual([]);
   });
 
   it.each(["punctuation, case and line breaks only"])("accepts a document with changed %s", async (name) => {

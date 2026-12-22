@@ -117,6 +117,9 @@ elsewhere) — the idle path exists precisely so you don't have to pick the mome
 - A fixture several tests use is loaded once (`backup()` / `uiEdit()` in `test/exact-fixtures.ts`), never in each test, and never changed: `structuredClone` first.
 - In the default tier test files share a worker's modules, but a file that mocks a module or patches a global runs alone. `vitest.config.ts` tells them apart by reading them; a file that leaves a global changed fails and says so.
 - To know what is slow, read the history before measuring: `npm run test:slow` (every run adds to `.test-times/`).
+- **Kept passes:** `npm run test:cached` (`-- exact`, `-- browser`; `test:changed -- --cached`) leaves out each test file that already passed on the same inputs in any worktree: its own code and all it imports, every fixture, the config, the tier. Use it for the once-per-batch runs and after a merge or rebase.
+  - Never kept: a failure, and any test that reads source or starts a command by path (`-- --list` names them; `scripts/test-inputs.ts` decides). A pass does not depend on the files that ran before it, because a file that leaves something behind fails.
+  - `-- --no-cache` runs everything. To forget the passes, delete `$(git rev-parse --git-common-dir)/test-results/`.
 - Don't edit `lib/` or `cli/` during a browser run: the servers restart themselves when their code changes.
 - Each browser-test worker takes a free port. `FST_TEST_BASE_PORT=<n>` pins them instead: worker i gets n + i.
 - `git log` here starts at the public cut. The history before it, which most "why is it like this" questions need, is in the private archive ([HISTORY.md](../HISTORY.md)).

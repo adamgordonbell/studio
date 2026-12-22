@@ -1,0 +1,52 @@
+/**
+ * write-request.test.ts — the op name each write goes by (lib/fst/write-request.ts).
+ *
+ * The client and the History view compare these strings, so each is spelled out here.
+ */
+import { describe, it, expect } from "vitest";
+import { opLabel, reversalOf, type WriteRequest } from "../lib/fst/write-request";
+import { asComp, asRef, asSeq, asTrack } from "../lib/clock-types";
+import { asTrackRefId } from "../lib/id-types";
+
+const comp = "draft1";
+const s0 = asSeq(1);
+const s1 = asSeq(2);
+
+const LABELS: [string, WriteRequest][] = [
+  ["undo", { kind: "undo" }],
+  ["redo", { kind: "redo" }],
+  ["trim", { kind: "edit", edit: { op: "trim", comp, tauId: "t", edge: "end", toSrcTime: 1 } }],
+  ["cut", { kind: "edit", edit: { op: "cut", comp, s0: asRef(1), s1: asRef(2) } }],
+  ["merge", { kind: "edit", edit: { op: "merge", comp, headTauId: "t" } }],
+  ["remove-taus", { kind: "edit", edit: { op: "remove-taus", comp, tauIds: ["t"] } }],
+  ["absorb", { kind: "edit", edit: { op: "absorb", comp, sliverTauId: "s", tauId: "t", edge: "start", toSrcTime: 1 } }],
+  ["redact", { kind: "edit", edit: { op: "redact", speaker: "don", s0: asTrack(1), s1: asTrack(2), seqCoord: false } }],
+  ["redact", { kind: "edit", edit: { op: "redact", speaker: "don", s0, s1, seqCoord: true } }],
+  ["restore", { kind: "edit", edit: { op: "restore", speaker: "don", s0, s1 } }],
+  ["remove-pool:default", { kind: "remove-pool", comp, pool: "default" }],
+  ["remove-pool:auto", { kind: "remove-pool", comp, pool: "auto", conf: undefined }],
+  ["remove-pool:near-word:high", { kind: "remove-pool", comp, pool: "near-word", conf: "high" }],
+  ["remove-pool:seam-safe:rescued", { kind: "remove-pool", comp, pool: "seam-safe", conf: "rescued" }],
+  ["remove-pool:word-safe:low", { kind: "remove-pool", comp, pool: "word-safe", conf: "low" }],
+  ["spread:adam→don", { kind: "spread", spread: { first: "adam", second: "don", s0, s1 } }],
+  ["spread:adam→don", { kind: "spread", spread: { first: "adam", second: "don", s0, s1, overlap: 0.05, gap: 0.1 } }],
+  ["delete-range", { kind: "delete-range", range: { comp, t0: asComp(1), t1: asComp(2) } }],
+  ["silence-range", { kind: "silence-range", range: { speaker: "don", s0, s1 } }],
+  ["silence-range", { kind: "silence-range", range: { trackMediaRefId: asTrackRefId("R"), s0, s1 } }],
+  ["revert", { kind: "revert", id: "e1" }],
+  ["resolve-slivers", { kind: "resolve-slivers", comp }],
+  ["trim-silence", { kind: "trim-silence", comp }],
+  ["trim-silence", { kind: "trim-silence", comp, s0: 1, s1: 2, run: [3, 4] }],
+];
+
+describe("opLabel", () => {
+  it.each(LABELS)("%s", (label, request) => {
+    expect(opLabel(request)).toBe(label);
+  });
+});
+
+describe("reversalOf", () => {
+  it("names undo, redo and revert, and nothing else", () => {
+    expect(LABELS.map(([, r]) => reversalOf(r)).filter(Boolean)).toEqual(["undo", "redo", "revert"]);
+  });
+});

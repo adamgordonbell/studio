@@ -72,7 +72,8 @@ import type { BundleName } from "../scripts/build-client.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
-import { computeRemoveFillerEdits, type FillerPool, type RemoveFillersStats } from "../lib/remove-fillers-edits.js";
+import { opLabel, reversalOf, type WriteRequest } from "../lib/fst/write-request.js";
+import { computeRemoveFillerEdits, type RemoveFillersStats } from "../lib/remove-fillers-edits.js";
 import { computeSpreadEdits, findSpreadSpacers, spreadSeqPos, type SpreadStats, type SpreadRecord } from "../lib/spread-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import { readIgnores, addIgnore, removeIgnore, ignoresDir } from "../lib/fst/ignores.js";
@@ -94,7 +95,6 @@ import {
   editAvailability,
   staleHeadRefusal,
   reversalRefusal,
-  type ReversalKind,
   type ResolvedEntry,
   type ActionEntry,
   resolvedDir,
@@ -137,6 +137,7 @@ import type {
   DeleteRangeTrackBody,
   EditAvail,
   EditCommon,
+  EditPath,
   EditReply,
   Health,
   HistoryRow,
@@ -1280,42 +1281,71 @@ const numPair = (v: unknown): [number, number] | undefined =>
 
 const readEditCommon = (b: Raw<EditCommon>): EditCommon => ({ baseSeq: num(b.baseSeq), comp: str(b.comp), defer: b.defer === true });
 
-/** /edit/trim. Validated by the handler: a toCompTime has to be mapped through the clip first. */
-const readTrim = (b: Raw<TrimBody>, defComp: string): TrimBody & { comp: string } => ({
-  comp: text(b.comp, defComp),
-  tauId: text(b.tauId),
-  edge: b.edge === "start" ? "start" : "end",
-  toSrcTime: num(b.toSrcTime),
-  toCompTime: num(b.toCompTime),
-});
+// The write routes' readers: body → the WriteRequest it asks for. `defComp` is the comp a body
+// that names none means.
 
-const readCut = (b: Raw<CutBody>, defComp: string): (CutBody & { comp: string }) | Refusal => {
+/** /edit/trim. The UI sends the new edge in the clip's ref coordinate (toSrcTime); a
+ *  composition-time (toCompTime) is accepted too, mapped through the targeted segment. */
+const readTrim = (b: Raw<TrimBody>, defComp: string, project: ResolvedProject): WriteRequest | Refusal => {
+  const comp = text(b.comp, defComp);
+  const tauId = text(b.tauId);
+  const toCompTime = num(b.toCompTime);
+  let toSrcTime = num(b.toSrcTime) ?? NaN;
+  if (Number.isNaN(toSrcTime) && toCompTime !== undefined) {
+    const rc = pickComp(project, comp);
+    const seg = rc && deriveViewSegments(rc, { threshold: 5 }).find((s) => s.type === "kept" && s.tauId === tauId);
+    if (seg && seg.type === "kept") {
+      toSrcTime = seg.sourceStart + (toCompTime - seg.outStart) * seg.speed;
+    }
+  }
+  if (!tauId || Number.isNaN(toSrcTime)) return { error: "trim needs {comp, tauId, edge, toSrcTime|toCompTime}" };
+  return { kind: "edit", edit: { op: "trim", comp, tauId, edge: b.edge === "start" ? "start" : "end", toSrcTime } };
+};
+
+/** /edit/cut: excise an interior span (a free-standing filler) from a comp clip. tauId is a hint
+ *  only — cuts queue behind other edits, so the clip is re-resolved by span at apply time (see
+ *  CutSpec.tauId). refId is the span's clock (the row's clip ref) — keeps the span fallback on its
+ *  own sequence when the comp plays from two (CutSpec.refId). */
+const readCut = (b: Raw<CutBody>, defComp: string): WriteRequest | Refusal => {
   const s0 = Number(b.s0);
   const s1 = Number(b.s1);
   if (Number.isNaN(s0) || Number.isNaN(s1)) return { error: "cut needs {comp, s0, s1}" };
-  return { comp: text(b.comp, defComp), tauId: nonEmpty(b.tauId), refId: nonEmpty(b.refId), s0, s1 };
+  // the /edit/cut contract: the clip's own clock
+  return { kind: "edit", edit: { op: "cut", comp: text(b.comp, defComp), tauId: nonEmpty(b.tauId), refId: nonEmpty(b.refId), s0: asRef(s0), s1: asRef(s1) } };
 };
 
-const readMerge = (b: Raw<MergeBody>, defComp: string): (MergeBody & { comp: string }) | Refusal => {
+/** /edit/merge: collapse a contiguous run to one tau (tau-contiguous-split's resolve). Only the
+ *  run HEAD is sent: extent is re-derived from the live comp at apply time, so a row that has since
+ *  widened merges the whole run, and a row whose seam is gone throws rather than merging something
+ *  adjacent. */
+const readMerge = (b: Raw<MergeBody>, defComp: string): WriteRequest | Refusal => {
   const headTauId = text(b.headTauId);
   if (!headTauId) return { error: "merge needs {comp, headTauId}" };
-  return { comp: text(b.comp, defComp), headTauId };
+  return { kind: "edit", edit: { op: "merge", comp: text(b.comp, defComp), headTauId } };
 };
 
-const readRemoveTaus = (b: Raw<RemoveTausBody>, defComp: string): (RemoveTausBody & { comp: string }) | Refusal => {
+/** /edit/remove-taus: batch delete whole clips by id (the tau-suspect-sliver "Remove all"). Ids
+ *  only: the caller has been removing rows one at a time, so any comp time it could send is stale
+ *  by construction. Already-gone ids are skipped by the builder, so a partly-done list still
+ *  applies. */
+const readRemoveTaus = (b: Raw<RemoveTausBody>, defComp: string): WriteRequest | Refusal => {
   const tauIds = Array.isArray(b.tauIds) ? b.tauIds.filter((t: unknown): t is string => typeof t === "string" && t !== "") : [];
   if (tauIds.length === 0) return { error: "remove-taus needs {comp, tauIds: [string, …]}" };
-  return { comp: text(b.comp, defComp), tauIds };
+  return { kind: "edit", edit: { op: "remove-taus", comp: text(b.comp, defComp), tauIds } };
 };
 
-const readAbsorb = (b: Raw<AbsorbBody>, defComp: string): (AbsorbBody & { comp: string }) | Refusal => {
+/** /edit/absorb: dissolve a sliver into a neighbour (the length-PRESERVING tau-suspect-sliver
+ *  resolve). The client posts the offer /lint computed — the two silence gates live there, next to
+ *  the labeling, and are not re-run here. The builder still refuses a stale offer: both taus must
+ *  still be live clips, and the trim's own outward bound is evaluated against the current comp. */
+const readAbsorb = (b: Raw<AbsorbBody>, defComp: string): WriteRequest | Refusal => {
   const sliverTauId = text(b.sliverTauId);
   const tauId = text(b.tauId);
   const edge = b.edge === "start" ? "start" : b.edge === "end" ? "end" : null;
   const toSrcTime = Number(b.toSrcTime);
   if (!sliverTauId || !tauId || !edge || !Number.isFinite(toSrcTime))
     return { error: "absorb needs {comp, sliverTauId, tauId, edge, toSrcTime}" };
-  return { comp: text(b.comp, defComp), sliverTauId, tauId, edge, toSrcTime };
+  return { kind: "edit", edit: { op: "absorb", comp: text(b.comp, defComp), sliverTauId, tauId, edge, toSrcTime } };
 };
 
 /** A redact/restore target: the voice name (`speaker`, alias `track`) and/or the track's
@@ -1335,18 +1365,31 @@ const readTrackSpan = (b: Raw<RedactBody> & Raw<RestoreBody>, op: "redact" | "re
   if (Number.isNaN(s0) || Number.isNaN(s1) || (!speaker && !trackMediaRefId)) return { error: `${op} needs {speaker|ref, s0, s1}` };
   return { speaker, trackMediaRefId, s0, s1 };
 };
-/** /edit/redact. coord:"sequence" = sequence time (the source-panel drag); else track time. */
-const readRedact = (b: Raw<RedactBody>): (TrackSpan & { seqCoord: boolean }) | Refusal => {
+/** /edit/redact: silence one track over [s0,s1] (the bleeding-word span). The source-panel cut-line
+ *  drag sends SEQUENCE time (coord:"sequence"); the lint mute row sends source time (no coord).
+ *  seqCoord makes the builder resolve the tau by sequence position — correct across
+ *  spacers/offsets. */
+const readRedact = (b: Raw<RedactBody>): WriteRequest | Refusal => {
   const t = readTrackSpan(b, "redact");
-  return refused(t) ? t : { ...t, seqCoord: b.coord === "sequence" };
+  if (refused(t)) return t;
+  const { speaker, trackMediaRefId, s0, s1 } = t;
+  const seqCoord = b.coord === "sequence";
+  return {
+    kind: "edit",
+    edit: seqCoord
+      ? { op: "redact", speaker, trackMediaRefId, s0: asSeq(s0), s1: asSeq(s1), seqCoord }
+      : { op: "redact", speaker, trackMediaRefId, s0: asTrack(s0), s1: asTrack(s1), seqCoord },
+  };
 };
-/** /edit/restore — always sequence time. */
-const readRestore = (b: Raw<RestoreBody>): TrackSpan | Refusal => readTrackSpan(b, "restore");
+/** /edit/restore: inverse of redact — bring back part of a silenced span (SEQUENCE time always:
+ *  it's only ever the source-panel removed-band drag). */
+const readRestore = (b: Raw<RestoreBody>): WriteRequest | Refusal => {
+  const t = readTrackSpan(b, "restore");
+  if (refused(t)) return t;
+  return { kind: "edit", edit: { op: "restore", speaker: t.speaker, trackMediaRefId: t.trackMediaRefId, s0: asSeq(t.s0), s1: asSeq(t.s1) } };
+};
 
-const readRemovePool = (
-  b: Raw<RemovePoolBody>,
-  defComp: string,
-): { comp: string; pool: FillerPool; conf?: "high" | "rescued" | "low" } | Refusal => {
+const readRemovePool = (b: Raw<RemovePoolBody>, defComp: string): WriteRequest | Refusal => {
   const pool = text(b.pool);
   if (pool !== "auto" && pool !== "seam-safe" && pool !== "word-safe" && pool !== "near-word" && pool !== "default")
     return { error: `remove-pool needs {pool: default|auto|seam-safe|word-safe|near-word}, got "${pool}"` };
@@ -1355,10 +1398,10 @@ const readRemovePool = (
   // "low" is the supervised opt-in: the owner reviewed the low band and
   // Ignored the keepers; without it low-conf hits never batch-cut.
   const conf = b.conf === "high" || b.conf === "rescued" || b.conf === "low" ? b.conf : undefined;
-  return { comp: text(b.comp, defComp), pool, conf };
+  return { kind: "remove-pool", comp: text(b.comp, defComp), pool, conf };
 };
 
-const readSpread = (b: Raw<SpreadBody>): { first: string; second: string; s0: SeqT; s1: SeqT; overlap?: number; gap?: number } | Refusal => {
+const readSpread = (b: Raw<SpreadBody>): WriteRequest | Refusal => {
   const first = text(b.first);
   const second = text(b.second);
   const s0 = Number(b.s0);
@@ -1372,20 +1415,20 @@ const readSpread = (b: Raw<SpreadBody>): { first: string; second: string; s0: Se
   const overlap = b.overlap == null ? undefined : Number(b.overlap);
   const gap = b.gap == null ? undefined : Number(b.gap);
   return {
-    first,
-    second,
-    s0: asSeq(s0), // the /edit/spread contract: a sequence-time span
-    s1: asSeq(s1),
-    ...(overlap != null && !Number.isNaN(overlap) ? { overlap } : {}),
-    ...(gap != null && !Number.isNaN(gap) ? { gap } : {}),
+    kind: "spread",
+    spread: {
+      first,
+      second,
+      s0: asSeq(s0), // the /edit/spread contract: a sequence-time span
+      s1: asSeq(s1),
+      ...(overlap != null && !Number.isNaN(overlap) ? { overlap } : {}),
+      ...(gap != null && !Number.isNaN(gap) ? { gap } : {}),
+    },
   };
 };
 
-type RangeReq =
-  | { kind: "comp"; comp: string; t0: CompT; t1: CompT }
-  | { kind: "track"; speaker?: string; trackMediaRefId?: TrackRefId; s0: SeqT; s1: SeqT };
 /** /edit/delete-range: a speaker or ref makes it the track form, else the comp form. */
-const readDeleteRange = (b: Raw<DeleteRangeCompBody> & Raw<DeleteRangeTrackBody>, defComp: string): RangeReq | Refusal => {
+const readDeleteRange = (b: Raw<DeleteRangeCompBody> & Raw<DeleteRangeTrackBody>, defComp: string): WriteRequest | Refusal => {
   const speaker = str(b.speaker);
   const ref = str(b.ref);
   if (speaker || ref) {
@@ -1393,26 +1436,48 @@ const readDeleteRange = (b: Raw<DeleteRangeCompBody> & Raw<DeleteRangeTrackBody>
     const s1 = Number(b.s1);
     if (Number.isNaN(s0) || Number.isNaN(s1) || !(s1 > s0))
       return { error: "delete-range (track) needs {speaker|ref, s0, s1} (sequence time)" };
-    return { kind: "track", speaker, trackMediaRefId: ref == null ? undefined : asTrackRefId(ref), s0: asSeq(s0), s1: asSeq(s1) }; // a lane selection: sequence time
+    return { kind: "silence-range", range: { speaker, trackMediaRefId: ref == null ? undefined : asTrackRefId(ref), s0: asSeq(s0), s1: asSeq(s1) } }; // a lane selection: sequence time
   }
   const t0 = Number(b.t0);
   const t1 = Number(b.t1);
   if (Number.isNaN(t0) || Number.isNaN(t1) || !(t1 > t0))
     return { error: "delete-range (comp) needs {comp, t0, t1} (composition time)" };
-  return { kind: "comp", comp: text(b.comp, defComp), t0: asComp(t0), t1: asComp(t1) }; // a fold selection: composition time
+  return { kind: "delete-range", range: { comp: text(b.comp, defComp), t0: asComp(t0), t1: asComp(t1) } }; // a fold selection: composition time
 };
 
-const readRevert = (b: Raw<RevertBody>): { id: string } | Refusal => {
+const readRevert = (b: Raw<RevertBody>): WriteRequest | Refusal => {
   const id = str(b.id) ?? "";
-  return id ? { id } : { error: "revert needs {id} (an action-log entry id)" };
+  return id ? { kind: "revert", id } : { error: "revert needs {id} (an action-log entry id)" };
 };
 
-const readTrimSilence = (b: Raw<TrimSilenceBody>, defComp: string): TrimSilenceBody & { comp: string } => ({
+const readTrimSilence = (b: Raw<TrimSilenceBody>, defComp: string): WriteRequest => ({
+  kind: "trim-silence",
   comp: text(b.comp, defComp),
   s0: num(b.s0),
   s1: num(b.s1),
   run: numPair(b.run),
 });
+
+/** The write routes that carry an edit in their body, each with its reader. */
+const EDIT_READERS: Record<
+  Exclude<EditPath, "/undo" | "/redo">,
+  (b: Record<string, unknown>, defComp: string, project: ResolvedProject) => WriteRequest | Refusal
+> = {
+  "/edit/trim": readTrim,
+  "/edit/cut": readCut,
+  "/edit/merge": readMerge,
+  "/edit/remove-taus": readRemoveTaus,
+  "/edit/absorb": readAbsorb,
+  "/edit/redact": readRedact,
+  "/edit/restore": readRestore,
+  "/edit/remove-pool": readRemovePool,
+  "/edit/spread": readSpread,
+  "/edit/delete-range": readDeleteRange,
+  "/edit/revert": readRevert,
+  "/edit/resolve-slivers": (b, defComp) => ({ kind: "resolve-slivers", comp: text(b.comp, defComp) }),
+  "/edit/trim-silence": readTrimSilence,
+};
+const isEditPath = (p: string): p is EditPath => p === "/undo" || p === "/redo" || Object.hasOwn(EDIT_READERS, p);
 
 /** /ignore, /unignore. `rule` must be a lint rule (a review mark's `mark-<set>` is refused). */
 const readIgnore = (b: Raw<IgnoreBody>): { rule: RuleName; s0: number; s1: number; speaker?: string; run?: [number, number]; text?: string; comp?: string } | Refusal => {
@@ -3407,23 +3472,7 @@ async function main(): Promise<void> {
           // just-landed write `avail` can be one row behind; the `avail` SSE poke fired after
           // the row is written is the authoritative one.
           sendJson("/edit-state", { ...stackDepths(cur.projectId), avail: editAvail(cur), last: lastWrite, health });
-        } else if (
-          url.pathname === "/edit/trim" ||
-          url.pathname === "/edit/redact" ||
-          url.pathname === "/edit/restore" ||
-          url.pathname === "/edit/cut" ||
-          url.pathname === "/edit/merge" ||
-          url.pathname === "/edit/remove-taus" ||
-          url.pathname === "/edit/absorb" ||
-          url.pathname === "/edit/resolve-slivers" ||
-          url.pathname === "/edit/trim-silence" ||
-          url.pathname === "/edit/remove-pool" ||
-          url.pathname === "/edit/spread" ||
-          url.pathname === "/edit/delete-range" ||
-          url.pathname === "/edit/revert" ||
-          url.pathname === "/undo" ||
-          url.pathname === "/redo"
-        ) {
+        } else if (isEditPath(url.pathname)) {
           // ── Write endpoints — only with --allow-write, and only on the edited fixture.
           if (!allowWrite) {
             sendError(405, { error: "writes disabled — start fst-serve with --allow-write" });
@@ -3470,187 +3519,36 @@ async function main(): Promise<void> {
           });
           try {
             // Parse + validate first (may 400 early, off the write chain).
-            let action: "undo" | "redo" | "commit";
-            let e: FstEdit | null = null;
+            const route = url.pathname;
+            const undoOrRedo = route === "/undo" || route === "/redo";
+            // ⌘Z / ⌘⇧Z need no body: an unreadable one reads as empty.
+            const body = await (undoOrRedo ? readJsonBody(req).catch(() => ({}) as Record<string, unknown>) : readJsonBody(req));
+            const common = readEditCommon(body);
             // Optimistic-apply compare-and-set (frontend-migration Chunk 2, spec B4). A client
             // that applied the edit LOCALLY sends the confirmed head seq it applied against as
             // `{baseSeq}`. Present → this is an optimistic write: we CAS against the current head
             // (409 if it moved) and, instead of the fire-and-forget {queued} response, reply with
             // this write's post-apply {seq,hash} so the client's confirm compares against it.
-            // Absent (legacy page, undo/redo, spread/remove-pool) → the unchanged Chunk 1 path.
-            let baseSeq: number | null = null;
-            // remove-pool: batch-apply one reviewed filler pool (FST chip) in ONE commit.
-            // The edits are computed INSIDE the queued task, against the head the batch
-            // will actually apply to (a prior in-flight edit may still be committing).
-            let poolReq: { comp: string; pool: FillerPool; conf?: "high" | "rescued" | "low" } | null = null;
-            // spread: de-overlap crosstalk (paired silence at phrase edges on both
-            // tracks + comp renumber + full cascade — see lib/spread-edits.ts).
-            // Like remove-pool, the edits are computed INSIDE the queued task
-            // against the head the batch will actually apply to.
-            let spreadReq: { first: string; second: string; s0: SeqT; s1: SeqT; overlap?: number; gap?: number } | null = null;
-            // delete-range: the marquee selection. Comp form deletes a comp-time range
-            // (splitting clips as needed); track form silences a sequence-time range on
-            // one lane. Both compute + apply inside the task as ONE batch/undo unit.
-            let rangeReq: RangeReq | null = null;
-            // revert (slice 3): compensating edit for one action-log entry, by entry id.
-            // Computed at APPLY time against the settled head (never precomputed — the
-            // guard has to consult the live doc anyway; see lib/fst/revert.ts).
-            let revertReq: { id: string } | null = null;
-            // resolve-slivers: every open sliver in one comp, each by its plan (absorb / delete
-            // / dismiss / leave) — computed inside the task against the settled head.
-            let sliversReq: { comp: string } | null = null;
-            // trim-silence: ONE planned gap (s0/s1/run name it — the tau-silence row's identity)
-            // or, without a span, every un-dismissed gap in the comp as one commit. Planned
-            // inside the task against the settled head, like resolve-slivers.
-            let silenceReq: { comp: string; s0?: number; s1?: number; run?: [number, number] } | null = null;
+            // Absent (a curl, the CLI, spread/remove-pool) → the unchanged Chunk 1 path.
+            // ⌘Z is an optimistic write like any other: the client applies the revert plan
+            // `avail` shipped and sends the head seq it applied against.
+            const baseSeq = common.baseSeq ?? null;
             // The comp the user was WORKING IN when they made this edit (the client
             // stamps it on every /edit/ body) — every new action-log row scopes to it,
             // so History reads "what I did while working on this comp" (owner call).
-            let reqComp: string | undefined;
-            // a batch's write (EditCommon.defer): no finding diff, no relint in its tail
-            let deferLint = false;
+            const reqComp = common.comp;
+            // a batch's write (EditCommon.defer): no finding diff, no relint in its tail. Undo and
+            // redo don't take it.
+            const deferLint = !undoOrRedo && common.defer === true;
+            scopeTo(cur, reqComp); // over twins: the write acts within the sequence its comp plays
+            const request: WriteRequest | Refusal = undoOrRedo
+              ? { kind: route === "/undo" ? "undo" : "redo" }
+              : EDIT_READERS[route](body, cname(cur.defaultComp), cur.project);
             // A refused body: the route's 400, before anything is queued.
-            const reject400 = (r: Refusal): void => sendError(400, r);
-            if (url.pathname === "/undo" || url.pathname === "/redo") {
-              action = url.pathname === "/undo" ? "undo" : "redo";
-              // ⌘Z is an optimistic write like any other now: the client applies the revert
-              // plan `avail` shipped and sends the head seq it applied against, so this write
-              // CASes and answers {seq,hash} for the confirm instead of {queued}. A body
-              // without baseSeq (the old client, the CLI, a curl) still takes the round-trip
-              // path — the branch below is the only thing that changes.
-              const common = readEditCommon(await readJsonBody(req).catch(() => ({}) as Record<string, unknown>));
-              if (common.baseSeq !== undefined) baseSeq = common.baseSeq;
-              if (common.comp !== undefined) reqComp = common.comp;
-              scopeTo(cur, reqComp); // over twins: undo within the sequence the comp plays
-            } else {
-            action = "commit";
-            const body = await readJsonBody(req);
-            const common = readEditCommon(body);
-            if (common.baseSeq !== undefined) baseSeq = common.baseSeq;
-            if (common.comp !== undefined) reqComp = common.comp;
-            deferLint = common.defer === true;
-            scopeTo(cur, reqComp); // over twins: the edit acts within the sequence its comp plays
-            const defComp = cname(cur.defaultComp);
-            if (url.pathname === "/edit/trim") {
-              const { comp, tauId, edge, toSrcTime: src, toCompTime } = readTrim(body, defComp);
-              // The UI sends the new edge in the clip's ref coordinate (toSrcTime); accept a
-              // composition-time (toCompTime) too, mapping it through the targeted segment.
-              let toSrcTime = src ?? NaN;
-              if (Number.isNaN(toSrcTime) && toCompTime !== undefined) {
-                const rc = pickComp(cur.project, comp);
-                const seg = rc && deriveViewSegments(rc, { threshold: 5 }).find((s) => s.type === "kept" && s.tauId === tauId);
-                if (seg && seg.type === "kept") {
-                  toSrcTime = seg.sourceStart + (toCompTime - seg.outStart) * seg.speed;
-                }
-              }
-              if (!tauId || Number.isNaN(toSrcTime)) {
-                reject400({ error: "trim needs {comp, tauId, edge, toSrcTime|toCompTime}" });
-                return;
-              }
-              e = { op: "trim", comp, tauId, edge, toSrcTime };
-            } else if (url.pathname === "/edit/cut") {
-              // excise an interior span (a free-standing filler) from a comp clip.
-              // tauId is a hint only — cuts queue behind other edits, so the clip is
-              // re-resolved by span at apply time (see CutSpec.tauId). refId is the span's
-              // clock (the row's clip ref) — keeps the span fallback on its own sequence when
-              // the comp plays from two (CutSpec.refId).
-              const c = readCut(body, defComp);
-              if (refused(c)) {
-                reject400(c);
-                return;
-              }
-              e = { op: "cut", comp: c.comp, tauId: c.tauId, refId: c.refId, s0: asRef(c.s0), s1: asRef(c.s1) }; // the /edit/cut contract: the clip's own clock
-            } else if (url.pathname === "/edit/merge") {
-              // Collapse a contiguous run to one tau (tau-contiguous-split's resolve).
-              // Only the run HEAD is sent: extent is re-derived from the live comp at apply
-              // time, so a row that has since widened merges the whole run, and a row whose
-              // seam is gone throws rather than merging something adjacent.
-              const m = readMerge(body, defComp);
-              if (refused(m)) {
-                reject400(m);
-                return;
-              }
-              e = { op: "merge", comp: m.comp, headTauId: m.headTauId };
-            } else if (url.pathname === "/edit/remove-taus") {
-              // Batch delete whole clips by id (the tau-suspect-sliver "Remove all"). Ids
-              // only: the caller has been removing rows one at a time, so any comp time it
-              // could send is stale by construction. Already-gone ids are skipped by the
-              // builder, so a partly-done list still applies.
-              const rt = readRemoveTaus(body, defComp);
-              if (refused(rt)) {
-                reject400(rt);
-                return;
-              }
-              e = { op: "remove-taus", comp: rt.comp, tauIds: rt.tauIds };
-            } else if (url.pathname === "/edit/absorb") {
-              // Dissolve a sliver into a neighbour (the length-PRESERVING tau-suspect-sliver
-              // resolve). The client posts the offer /lint computed — the two silence gates
-              // live there, next to the labeling, and are not re-run here. The builder still
-              // refuses a stale offer: both taus must still be live clips, and the trim's own
-              // outward bound is evaluated against the current comp.
-              const a = readAbsorb(body, defComp);
-              if (refused(a)) {
-                reject400(a);
-                return;
-              }
-              e = { op: "absorb", comp: a.comp, sliverTauId: a.sliverTauId, tauId: a.tauId, edge: a.edge, toSrcTime: a.toSrcTime };
-            } else if (url.pathname === "/edit/redact") {
-              // /edit/redact — silence one track over [s0,s1] (the bleeding-word span).
-              const r = readRedact(body);
-              if (refused(r)) {
-                reject400(r);
-                return;
-              }
-              // The source-panel cut-line drag sends SEQUENCE time (coord:"sequence"); the
-              // lint mute row sends source time (no coord). seqCoord makes the
-              // builder resolve the tau by sequence position — correct across spacers/offsets.
-              const { speaker, trackMediaRefId, s0, s1, seqCoord } = r;
-              e = seqCoord
-                ? { op: "redact", speaker, trackMediaRefId, s0: asSeq(s0), s1: asSeq(s1), seqCoord }
-                : { op: "redact", speaker, trackMediaRefId, s0: asTrack(s0), s1: asTrack(s1), seqCoord };
-            } else if (url.pathname === "/edit/restore") {
-              // inverse of redact — bring back part of a silenced span (SEQUENCE time always:
-              // it's only ever the source-panel removed-band drag).
-              const r = readRestore(body);
-              if (refused(r)) {
-                reject400(r);
-                return;
-              }
-              e = { op: "restore", speaker: r.speaker, trackMediaRefId: r.trackMediaRefId, s0: asSeq(r.s0), s1: asSeq(r.s1) }; // the /edit/restore contract: sequence time
-            } else if (url.pathname === "/edit/remove-pool") {
-              const rp = readRemovePool(body, defComp);
-              if (refused(rp)) {
-                reject400(rp);
-                return;
-              }
-              poolReq = rp;
-            } else if (url.pathname === "/edit/spread") {
-              const sp = readSpread(body);
-              if (refused(sp)) {
-                reject400(sp);
-                return;
-              }
-              spreadReq = sp;
-            } else if (url.pathname === "/edit/delete-range") {
-              const dr = readDeleteRange(body, defComp);
-              if (refused(dr)) {
-                reject400(dr);
-                return;
-              }
-              rangeReq = dr;
-            } else if (url.pathname === "/edit/revert") {
-              const rv = readRevert(body);
-              if (refused(rv)) {
-                reject400(rv);
-                return;
-              }
-              revertReq = rv;
-            } else if (url.pathname === "/edit/resolve-slivers") {
-              sliversReq = { comp: text(body.comp, defComp) };
-            } else if (url.pathname === "/edit/trim-silence") {
-              silenceReq = readTrimSilence(body, defComp);
+            if (refused(request)) {
+              sendError(400, request);
+              return;
             }
-            } // end commit-case parse
             // Divergence backstop for the three REVERSING writes (⌘Z, ⌘⇧Z, ↩). Each picks its
             // target from the log re-read off disk and inverts it against the in-memory project,
             // so once a foreign commit has moved the head those two describe different documents
@@ -3665,7 +3563,7 @@ async function main(): Promise<void> {
               sendError(409, { error: cur.scopeProblem });
               return;
             }
-            const reversal: ReversalKind | null = action !== "commit" ? action : revertReq ? "revert" : null;
+            const reversal = reversalOf(request);
             const stale = reversal ? staleHeadRefusal(reversal, headDivergenceReported) : null;
             if (stale) {
               sendError(409, { error: stale, seq: cur.seq, hash: headHash(cur) });
@@ -3679,24 +3577,7 @@ async function main(): Promise<void> {
             // reverts the head and surfaces via /edit-state?settled=1 (see queuePersist).
             // `let`: the revert branch re-labels it `revert:<op>` once the entry is
             // looked up (below), so History reads which op was reverted.
-            let op =
-              action === "commit"
-                ? poolReq
-                  ? `remove-pool:${poolReq.pool}${poolReq.conf ? `:${poolReq.conf}` : ""}`
-                  : spreadReq
-                    ? `spread:${spreadReq.first}→${spreadReq.second}`
-                    : rangeReq
-                      ? rangeReq.kind === "comp"
-                        ? "delete-range"
-                        : "silence-range"
-                      : revertReq
-                        ? "revert"
-                        : sliversReq
-                          ? "resolve-slivers"
-                          : silenceReq
-                            ? "trim-silence"
-                            : e!.op
-                : action;
+            let op = opLabel(request);
             // Compare-and-set for an optimistic write (B4): the client applied against
             // `baseSeq`; if the head has moved since (another tab, an external commit, or a
             // prior in-flight edit already applied), reject with 409 + the current {seq,hash}
@@ -3770,153 +3651,172 @@ async function main(): Promise<void> {
                   casRejected = true;
                   did = false;
                 } else preProject = cur.project; // pre-edit state the applied batch was built against
-                if (casRejected) {
-                  /* rejected — nothing applies */
-                } else if (action === "undo" || action === "redo") {
-                  // Undo/redo are NOT a second mechanism any more: each reverses one row of the
-                  // action log through the same computeRevert the ↩ button uses, and records
-                  // itself as a row (`reverts` + `via`). That is what makes the log a complete
-                  // record — before this, undo wrote a zero-lane row that said something
-                  // happened without saying what, so it could never be reversed in turn.
-                  //
-                  // The in-memory undo stack survives as a FALLBACK, not a peer, and only in
-                  // the undo direction: it can reverse a write predating the log's slice-0
-                  // coverage, which carries no bands to invert. It no longer owns the
-                  // zero-lane class — setSceneEffects and addComposition carry a stored
-                  // `inverse` on their row now (blocker 2), so the log describes them too.
-                  // Redo has no fallback at all: nothing predating the log can be redone,
-                  // since redo means reversing an undo the log itself recorded.
-                  // Log first, snapshot when the log has nothing to offer.
-                  const log = scopedLog(cur, readResolved(cur.projectId)); // over twins, this twin's rows only
-                  const target = action === "undo" ? newestUndoable(log) : newestRedoable(log);
-                  // computeEditorRevert = computeRevert + the re-join of the clips an undone
-                  // track silence had split; the row is recorded from the revert alone
-                  // (laneEdits) — lib/fst/editor-revert.ts says why.
-                  const plan = target ? editorRevert(cur.project, target, log) : null;
-                  if (target && plan?.ok) {
-                    op = `revert:${target.op}`;
-                    revertedRowId = target.id ?? null;
-                    revertedVia = action === "undo" ? "undo" : "redo";
-                    revertedSpread = target.spread ?? null;
+                if (!casRejected) switch (request.kind) {
+                  case "undo":
+                  case "redo": {
+                    // Undo/redo are NOT a second mechanism any more: each reverses one row of the
+                    // action log through the same computeRevert the ↩ button uses, and records
+                    // itself as a row (`reverts` + `via`). That is what makes the log a complete
+                    // record — before this, undo wrote a zero-lane row that said something
+                    // happened without saying what, so it could never be reversed in turn.
+                    //
+                    // The in-memory undo stack survives as a FALLBACK, not a peer, and only in
+                    // the undo direction: it can reverse a write predating the log's slice-0
+                    // coverage, which carries no bands to invert. It no longer owns the
+                    // zero-lane class — setSceneEffects and addComposition carry a stored
+                    // `inverse` on their row now (blocker 2), so the log describes them too.
+                    // Redo has no fallback at all: nothing predating the log can be redone,
+                    // since redo means reversing an undo the log itself recorded.
+                    // Log first, snapshot when the log has nothing to offer.
+                    const log = scopedLog(cur, readResolved(cur.projectId)); // over twins, this twin's rows only
+                    const target = request.kind === "undo" ? newestUndoable(log) : newestRedoable(log);
+                    // computeEditorRevert = computeRevert + the re-join of the clips an undone
+                    // track silence had split; the row is recorded from the revert alone
+                    // (laneEdits) — lib/fst/editor-revert.ts says why.
+                    const plan = target ? editorRevert(cur.project, target, log) : null;
+                    if (target && plan?.ok) {
+                      op = `revert:${target.op}`;
+                      revertedRowId = target.id ?? null;
+                      revertedVia = request.kind === "undo" ? "undo" : "redo";
+                      revertedSpread = target.spread ?? null;
+                      applyBatchEdits(cur, plan.edits);
+                      appliedEdits = plan.laneEdits;
+                      did = true;
+                    } else if (!target) {
+                      // Nothing in the log to reverse. For undo that can still mean a write
+                      // predating the log's coverage (rows recorded before slice 0 carry no
+                      // `applied`) — snapshot. For redo it means exactly nothing: a redoable row
+                      // is by definition one the log recorded, so an empty answer is a no-op.
+                      // Not over twins: the snapshot's top may be a write made in the other twin.
+                      did = request.kind === "undo" && !cur.twins ? applyUndo(cur) : false;
+                    } else {
+                      // The log HAS a target and computeRevert refused it. Do NOT quietly fall
+                      // back to the snapshot: the snapshot's top is whatever the last write was,
+                      // which is not necessarily this target, so using it silently reverses
+                      // something else. Observed 2026-07-29 — the fallback popped the snapshot
+                      // pushed by the PREVIOUS undo, so a second ⌘Z redid the first instead of
+                      // undoing the next edit, with no diagnostic. Surface the reason instead —
+                      // WITH the target row's identity, since undo picks its own target and a
+                      // bare code-path reason gets read against whatever History was showing.
+                      throw new Error(reversalRefusal(request.kind, target, plan && !plan.ok ? plan.reason : undefined));
+                    }
+                    break;
+                  }
+                  case "remove-pool": {
+                    // Compute against the settled head; ignores from .fst-ignores/ apply here,
+                    // so "Ignore the keepers, Remove all the rest" is exact.
+                    const { edits, stats: s } = computeRemoveFillerEdits(cur.project, {
+                      compositionName: request.comp,
+                      projectId: cur.projectId,
+                      pool: request.pool,
+                      conf: request.conf,
+                    });
+                    stats = s;
+                    if (edits.length > 0) {
+                      applyBatchEdits(cur, edits);
+                      appliedEdits = edits;
+                    } else did = false; // nothing left in the pool — no snapshot, no commit
+                    break;
+                  }
+                  case "spread": {
+                    // Expensive by design: every downstream word shifts by d, so the apply's
+                    // alignment cascade and the persist's diff cover the whole tail.
+                    const { edits, stats: s } = computeSpreadEdits(cur.project, request.spread);
+                    spreadStats = s;
+                    applyBatchEdits(cur, edits);
+                    appliedEdits = edits;
+                    // Capture the two injected spacer taus NOW (post-apply) — the drift-proof
+                    // revert locator (composition/other-spread edits can't move a track tau id).
+                    spreadSpacers = findSpreadSpacers(cur.project, s.plan);
+                    break;
+                  }
+                  case "delete-range":
+                  case "silence-range": {
+                    // Computed against the settled head (like remove-pool/spread) so the
+                    // range lands on exactly the timeline the user saw after prior edits.
+                    const edits =
+                      request.kind === "delete-range"
+                        ? buildCompRangeDeleteEdits(cur.project, request.range)
+                        : buildTrackRedactRangeEdits(cur.project, request.range).edits;
+                    applyBatchEdits(cur, edits);
+                    appliedEdits = edits;
+                    break;
+                  }
+                  case "resolve-slivers": {
+                    const tiles = await sliverTiles(cur);
+                    const ignores = readIgnores(cur.projectId);
+                    const { edits, stats: s, keeps } = computeResolveSliverEdits(cur.project, {
+                      compositionName: request.comp,
+                      tiles,
+                      // same identity /lint marks rows ignored by
+                      isIgnored: (s0, s1) => ignores.some((e) => sameFinding(e, { rule: "tau-suspect-sliver", s0, s1 })),
+                      // the rule's pause verdict, from the labels /lint reads: a piece of a pause is
+                      // info already, so it gets no dismissal
+                      labelsFor: (name) => loadTrackLabels(cur, name),
+                    });
+                    sliverStats = s;
+                    // Harmless silences become dismissals — local review state, recorded the same
+                    // way the panel's own Ignore does, so they sit behind the "ignored" chip.
+                    for (const k of keeps) addIgnore(cur.projectId, { ...k, raw: rawForFinding(cur.project, k.rule, k.s0, k.s1), comp: request.comp });
+                    if (edits.length > 0) {
+                      applyBatchEdits(cur, edits);
+                      appliedEdits = edits;
+                    } else did = false; // nothing to edit (keeps alone are not a commit)
+                    break;
+                  }
+                  case "trim-silence": {
+                    const mix = await ensureEnergy(cur);
+                    if (!mix) throw new Error("trim-silence: no energy for this project");
+                    const rc = pickComp(cur.project, request.comp);
+                    if (!rc) throw new Error(`trim-silence: no composition "${request.comp}"`);
+                    const ignores = readIgnores(cur.projectId);
+                    const plan = planSilence(rc.taus, mix, buildWordTimingMap(cur.project), {
+                      // same identity /lint marks rows ignored by
+                      isIgnored: (s0, s1, run) => ignores.some((e) => sameFinding(e, { rule: "tau-silence", s0, s1, run })),
+                    });
+                    let edits: Edit[];
+                    if (request.s0 != null && request.s1 != null) {
+                      const want = { rule: "tau-silence" as const, s0: request.s0, s1: request.s1, run: request.run };
+                      const item = plan.items.find((it) => sameFinding({ rule: "tau-silence", s0: it.srcStart, s1: it.srcEnd, run: it.run }, want));
+                      if (!item) throw new Error("that gap is no longer in the plan — relint and try again");
+                      edits = item.edits;
+                      silenceStats = { applied: 1, saved: item.saved };
+                    } else {
+                      edits = plan.edits;
+                      silenceStats = { applied: plan.items.filter((it) => !it.ignored).length, saved: plan.saved };
+                    }
+                    if (edits.length > 0) {
+                      applyBatchEdits(cur, edits);
+                      appliedEdits = edits;
+                    } else did = false;
+                    break;
+                  }
+                  case "revert": {
+                    // Compensating edit (slice 3): recompute against the settled head — the
+                    // /lint verdict was advisory; THIS is the authoritative guard+apply, one
+                    // code path (computeRevert). A failed guard throws → did:false, no apply.
+                    const log = scopedLog(cur, readResolved(cur.projectId)); // over twins, this twin's rows only
+                    const entry = log.find((x) => x.id === request.id);
+                    if (!entry) {
+                      if (readResolved(cur.projectId).some((x) => x.id === request.id))
+                        throw new Error("revert: that row was made in the other sequence over these recordings — open a composition that plays it to revert it");
+                      throw new Error("revert: entry not found (log rotated since?)");
+                    }
+                    op = `revert:${entry.op}`; // before persist/lastWrite/record — they all read op
+                    revertedRowId = entry.id ?? null; // which row this reverses (ActionCommon.reverts)
+                    revertedSpread = entry.spread ?? null;
+                    const plan = editorRevert(cur.project, entry, log);
+                    if (!plan.ok) throw new Error(reversalRefusal("revert", entry, plan.reason));
                     applyBatchEdits(cur, plan.edits);
-                    appliedEdits = plan.laneEdits;
-                    did = true;
-                  } else if (!target) {
-                    // Nothing in the log to reverse. For undo that can still mean a write
-                    // predating the log's coverage (rows recorded before slice 0 carry no
-                    // `applied`) — snapshot. For redo it means exactly nothing: a redoable row
-                    // is by definition one the log recorded, so an empty answer is a no-op.
-                    // Not over twins: the snapshot's top may be a write made in the other twin.
-                    did = action === "undo" && !cur.twins ? applyUndo(cur) : false;
-                  } else {
-                    // The log HAS a target and computeRevert refused it. Do NOT quietly fall
-                    // back to the snapshot: the snapshot's top is whatever the last write was,
-                    // which is not necessarily this target, so using it silently reverses
-                    // something else. Observed 2026-07-29 — the fallback popped the snapshot
-                    // pushed by the PREVIOUS undo, so a second ⌘Z redid the first instead of
-                    // undoing the next edit, with no diagnostic. Surface the reason instead —
-                    // WITH the target row's identity, since undo picks its own target and a
-                    // bare code-path reason gets read against whatever History was showing.
-                    throw new Error(reversalRefusal(action, target, plan && !plan.ok ? plan.reason : undefined));
+                    appliedEdits = plan.laneEdits; // the row: the revert, not the re-join
+                    break;
                   }
+                  case "edit":
+                    appliedEdits = applyFstEdit(cur, request.edit);
+                    break;
+                  default:
+                    request satisfies never;
                 }
-                else if (poolReq) {
-                  // Compute against the settled head; ignores from .fst-ignores/ apply here,
-                  // so "Ignore the keepers, Remove all the rest" is exact.
-                  const { edits, stats: s } = computeRemoveFillerEdits(cur.project, {
-                    compositionName: poolReq.comp,
-                    projectId: cur.projectId,
-                    pool: poolReq.pool,
-                    conf: poolReq.conf,
-                  });
-                  stats = s;
-                  if (edits.length > 0) {
-                    applyBatchEdits(cur, edits);
-                    appliedEdits = edits;
-                  } else did = false; // nothing left in the pool — no snapshot, no commit
-                } else if (spreadReq) {
-                  // Expensive by design: every downstream word shifts by d, so the apply's
-                  // alignment cascade and the persist's diff cover the whole tail.
-                  const { edits, stats: s } = computeSpreadEdits(cur.project, spreadReq);
-                  spreadStats = s;
-                  applyBatchEdits(cur, edits);
-                  appliedEdits = edits;
-                  // Capture the two injected spacer taus NOW (post-apply) — the drift-proof
-                  // revert locator (composition/other-spread edits can't move a track tau id).
-                  spreadSpacers = findSpreadSpacers(cur.project, s.plan);
-                } else if (rangeReq) {
-                  // Computed against the settled head (like remove-pool/spread) so the
-                  // range lands on exactly the timeline the user saw after prior edits.
-                  const edits =
-                    rangeReq.kind === "comp"
-                      ? buildCompRangeDeleteEdits(cur.project, rangeReq)
-                      : buildTrackRedactRangeEdits(cur.project, rangeReq).edits;
-                  applyBatchEdits(cur, edits);
-                  appliedEdits = edits;
-                } else if (sliversReq) {
-                  const tiles = await sliverTiles(cur);
-                  const ignores = readIgnores(cur.projectId);
-                  const { edits, stats: s, keeps } = computeResolveSliverEdits(cur.project, {
-                    compositionName: sliversReq.comp,
-                    tiles,
-                    // same identity /lint marks rows ignored by
-                    isIgnored: (s0, s1) => ignores.some((e) => sameFinding(e, { rule: "tau-suspect-sliver", s0, s1 })),
-                    // the rule's pause verdict, from the labels /lint reads: a piece of a pause is
-                    // info already, so it gets no dismissal
-                    labelsFor: (name) => loadTrackLabels(cur, name),
-                  });
-                  sliverStats = s;
-                  // Harmless silences become dismissals — local review state, recorded the same
-                  // way the panel's own Ignore does, so they sit behind the "ignored" chip.
-                  for (const k of keeps) addIgnore(cur.projectId, { ...k, raw: rawForFinding(cur.project, k.rule, k.s0, k.s1), comp: sliversReq.comp });
-                  if (edits.length > 0) {
-                    applyBatchEdits(cur, edits);
-                    appliedEdits = edits;
-                  } else did = false; // nothing to edit (keeps alone are not a commit)
-                } else if (silenceReq) {
-                  const mix = await ensureEnergy(cur);
-                  if (!mix) throw new Error("trim-silence: no energy for this project");
-                  const rc = pickComp(cur.project, silenceReq.comp);
-                  if (!rc) throw new Error(`trim-silence: no composition "${silenceReq.comp}"`);
-                  const ignores = readIgnores(cur.projectId);
-                  const plan = planSilence(rc.taus, mix, buildWordTimingMap(cur.project), {
-                    // same identity /lint marks rows ignored by
-                    isIgnored: (s0, s1, run) => ignores.some((e) => sameFinding(e, { rule: "tau-silence", s0, s1, run })),
-                  });
-                  let edits: Edit[];
-                  if (silenceReq.s0 != null && silenceReq.s1 != null) {
-                    const want = { rule: "tau-silence" as const, s0: silenceReq.s0, s1: silenceReq.s1, run: silenceReq.run };
-                    const item = plan.items.find((it) => sameFinding({ rule: "tau-silence", s0: it.srcStart, s1: it.srcEnd, run: it.run }, want));
-                    if (!item) throw new Error("that gap is no longer in the plan — relint and try again");
-                    edits = item.edits;
-                    silenceStats = { applied: 1, saved: item.saved };
-                  } else {
-                    edits = plan.edits;
-                    silenceStats = { applied: plan.items.filter((it) => !it.ignored).length, saved: plan.saved };
-                  }
-                  if (edits.length > 0) {
-                    applyBatchEdits(cur, edits);
-                    appliedEdits = edits;
-                  } else did = false;
-                } else if (revertReq) {
-                  // Compensating edit (slice 3): recompute against the settled head — the
-                  // /lint verdict was advisory; THIS is the authoritative guard+apply, one
-                  // code path (computeRevert). A failed guard throws → did:false, no apply.
-                  const log = scopedLog(cur, readResolved(cur.projectId)); // over twins, this twin's rows only
-                  const entry = log.find((x) => x.id === revertReq.id);
-                  if (!entry) {
-                    if (readResolved(cur.projectId).some((x) => x.id === revertReq.id))
-                      throw new Error("revert: that row was made in the other sequence over these recordings — open a composition that plays it to revert it");
-                    throw new Error("revert: entry not found (log rotated since?)");
-                  }
-                  op = `revert:${entry.op}`; // before persist/lastWrite/record — they all read op
-                  revertedRowId = entry.id ?? null; // which row this reverses (ActionCommon.reverts)
-                  revertedSpread = entry.spread ?? null;
-                  const plan = editorRevert(cur.project, entry, log);
-                  if (!plan.ok) throw new Error(reversalRefusal("revert", entry, plan.reason));
-                  applyBatchEdits(cur, plan.edits);
-                  appliedEdits = plan.laneEdits; // the row: the revert, not the re-join
-                } else appliedEdits = applyFstEdit(cur, e!);
                 // Skip all bookkeeping on a CAS reject — the doc is untouched, so leave lastWrite
                 // and the persist chain exactly as the prior write left them.
                 if (!casRejected) {
@@ -4019,10 +3919,10 @@ async function main(): Promise<void> {
                   // One SpreadRecord, built once, so the resolved path and the manual path
                   // below cannot disagree about what a spread row carries.
                   const spreadRec: SpreadRecord | undefined =
-                    spreadStats && spreadReq
+                    spreadStats && request.kind === "spread"
                       ? {
-                          first: spreadReq.first,
-                          second: spreadReq.second,
+                          first: request.spread.first,
+                          second: request.spread.second,
                           pFirst: spreadStats.plan.pFirst,
                           pSecond: spreadStats.plan.pSecond,
                           d: spreadStats.plan.d,

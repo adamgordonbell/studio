@@ -30,6 +30,7 @@ import { asSpeakerAlignment, asConfidence } from "../types.js";
 import {
   clampPassageToDraft,
   computeGapBreaks,
+  findExactSubstring,
   findUniqueSubstringMatch,
   matchQuoteV2,
   passageToTimestamps,
@@ -428,7 +429,8 @@ export function uniqueSubstring(): Strategy {
       const transcript = searchTranscript(slice, ctx);
       const passage = findUniqueSubstringMatch(query.text, transcript);
       if (passage === null) return { kind: "no-match" };
-      const result = passageToTimestamps(passage, asSpeakerAlignment(slice), query.preferredTime, ctx.gapOccupied);
+      // the passage is the slice's own words: found exactly, or (across a real-time gap) not at all
+      const result = findExactSubstring(passage, slice, query.preferredTime, ctx.gapOccupied);
       return result ? { kind: "matched", results: [result] } : { kind: "no-match" };
     },
   };

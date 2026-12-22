@@ -106,7 +106,7 @@ The intended writer is a take picker: transcript → choose takes → a verbatim
 
 **Algorithm**:
 1. Scope slices alignment to `[priorEnd, priorEnd + 60s]`. Window starts strictly at `priorEnd` — no backward slop. Backward content is what made fuzzy SW lock onto an earlier local optimum (Mode A wrong-occurrence, seen three times in one long interview). Excluding it makes that mode structurally impossible.
-2. Strategy runs `passageToTimestamps` over the slice — normalized substring (case + punctuation insensitive, apostrophes preserved).
+2. Strategy runs `passageToTimestamps` over the slice — the draft's words in one run (case + punctuation insensitive, apostrophes preserved). Whole words: "experiment" is not in "experiments" (`wordRuns` in `match-quote.ts`, shared with Tier 2a).
 3. Exact substring hit → confidence 1.0 (always above 0.95 acceptIf).
 4. Smith-Waterman fuzzy fallback returns confidence — `acceptIf` filters to ≥ 0.95 (lets minor STT noise / contractions / extra fillers through). SW boundaries come from full pointer-matrix traceback.
 5. Below 0.95 → cascade falls through to next Step.
@@ -123,7 +123,7 @@ Both use the `speakerFiltered` Scope: all of the route's own words (`ctx.alignme
 
 #### Tier 2a — unique-substring
 
-**Strategy**: `uniqueSubstring()`. Wraps `findUniqueSubstringMatch`. If the draft appears verbatim *exactly once* in the speaker's transcript (after normalization), locate it via `passageToTimestamps`. Catches pull-quotes copied verbatim.
+**Strategy**: `uniqueSubstring()`. Wraps `findUniqueSubstringMatch`. If the draft's words appear in one run *exactly once* in the speaker's transcript (whole words, punctuation ignored), locate that run with `findExactSubstring`; a run stitched across a real-time gap is no match. Catches pull-quotes copied verbatim.
 
 #### Tier 2c+d — embedding pre-filter + LLM (bundled)
 

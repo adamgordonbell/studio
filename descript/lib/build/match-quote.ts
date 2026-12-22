@@ -702,30 +702,30 @@ export function clampPassageToDraft(draftText: string, passage: string): string 
   return pTokens.slice(start, end + 1).join(" ");
 }
 
-/** Lowercase, drop punctuation, collapse whitespace. Used for substring matching. */
-function normalizeForSubstringMatch(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
-}
-
 /**
- * Map a normalized-text byte index back to the original transcript words for
- * a phrase of `draftWordCount` words.
+ * Where a run of whole words occurs in a list of words: `[first, last]` indices into `keys`. Both
+ * sides are word keys, so punctuation and case don't count, but a word is only ever itself
+ * ("experiment" is not in "experiments"). An empty key is no word and is stepped over.
  */
-function transcriptSliceFromNormIndex(
-  transcript: string,
-  normTranscript: string,
-  normCharIdx: number,
-  draftWordCount: number,
-): string | null {
-  const wordsBefore = normTranscript.slice(0, normCharIdx).split(" ").filter(Boolean).length;
-  const allWords = transcript.split(/\s+/);
-  const matched = allWords.slice(wordsBefore, wordsBefore + draftWordCount);
-  return matched.length > 0 ? matched.join(" ") : null;
+export function wordRuns(want: readonly string[], keys: readonly string[]): [number, number][] {
+  const words = want.filter(Boolean);
+  if (words.length === 0) return [];
+  const at: number[] = [];
+  keys.forEach((k, i) => {
+    if (k) at.push(i);
+  });
+  const runs: [number, number][] = [];
+  for (let i = 0; i + words.length <= at.length; i++) {
+    let j = 0;
+    while (j < words.length && keys[at[i + j]] === words[j]) j++;
+    if (j === words.length) runs.push([at[i], at[i + j - 1]]);
+  }
+  return runs;
 }
 
 /**
- * If `draftText` appears verbatim exactly once in `transcript` (after normalization),
- * return the matching transcript words. Otherwise null.
+ * If `draftText`'s words appear exactly once in `transcript`, return the matching transcript words.
+ * Otherwise null. An apostrophe counts as punctuation here ("dont" is "don't").
  *
  * Catches conversational beats and verbatim pull-quotes that the embedding pre-filter
  * misses (low semantic signal on short queries). Multi-occurrence (retake, common
@@ -733,16 +733,10 @@ function transcriptSliceFromNormIndex(
  * knows to pick the latest take.
  */
 export function findUniqueSubstringMatch(draftText: string, transcript: string): string | null {
-  const normDraft = normalizeForSubstringMatch(draftText);
-  const draftWordCount = normDraft.split(" ").filter(Boolean).length;
-  if (draftWordCount === 0) return null;
-
-  const normTranscript = normalizeForSubstringMatch(transcript);
-  const firstIdx = normTranscript.indexOf(normDraft);
-  if (firstIdx === -1) return null;
-  if (normTranscript.indexOf(normDraft, firstIdx + 1) !== -1) return null;
-
-  return transcriptSliceFromNormIndex(transcript, normTranscript, firstIdx, draftWordCount);
+  const key = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const words = transcript.split(/\s+/);
+  const runs = wordRuns(draftText.split(/\s+/).map(key), words.map(key));
+  return runs.length === 1 ? words.slice(runs[0][0], runs[0][1] + 1).join(" ") : null;
 }
 
 /**
@@ -1005,24 +999,17 @@ export function wordSimilarity(a: string, b: string): number {
   return Math.max(0, 1 - dist / maxLen);
 }
 
-/**
- * Normalize a passage to its space-joined alphanumeric form for substring
- * search, and return both the joined string and the per-word array. Returns
- * null when the passage normalizes to empty.
- */
-function normalizePassage(passage: string): { passageNorm: string; pWords: string[] } | null {
-  const pWords = passage.split(/\s+/).map(normalizeWord).filter(Boolean);
-  if (pWords.length === 0) return null;
-  return { passageNorm: pWords.join(" "), pWords };
+/** The keys of a passage's words, in order; a token that is no word is left out. */
+function passageWords(passage: string): string[] {
+  return passage.split(/\s+/).map(normalizeWord).filter(Boolean);
 }
 
 /**
- * Phase 1 — verbatim substring search inside the alignment.
+ * Phase 1 — verbatim search inside the alignment: the passage's words, whole words, in one run
+ * (case + punctuation insensitive, apostrophes preserved).
  *
- * Builds normalized strings (case + punctuation insensitive, apostrophes
- * preserved) for both passage and alignment, then `indexOf` to find
- * occurrences. With `preferredTime`, scans all occurrences and picks the one
- * whose audio start-time is closest. Without, returns the first occurrence.
+ * With `preferredTime`, picks the occurrence whose audio start-time is closest. Without, returns
+ * the first occurrence.
  *
  * Returns null if the passage isn't found verbatim.
  */
@@ -1033,34 +1020,18 @@ export function findExactSubstring(
   gapOccupied?: GapOccupancy,
 ): MatchResult | null {
   if (!passage || alignment.length === 0) return null;
-  const norm = normalizePassage(passage);
-  if (!norm) return null;
-  const { passageNorm } = norm;
+  const pWords = passageWords(passage);
+  if (pWords.length === 0) return null;
 
-  const normWords = alignment.map((w) => normalizeWord(w.word));
-  const joined = normWords.join(" ");
-
-  const occurrences: { startWordIdx: number; endWordIdx: number; startTime: number }[] = [];
-  let scanFrom = 0;
-  while (true) {
-    const pos = joined.indexOf(passageNorm, scanFrom);
-    if (pos < 0) break;
-    const startWordIdx = pos === 0 ? 0 : joined.substring(0, pos).split(" ").length - 1;
-    const matchedStr = joined.substring(pos, pos + passageNorm.length);
-    const endWordIdx = startWordIdx + matchedStr.split(" ").length - 1;
-    // Textually contiguous ≠ temporally contiguous (speaker-filtered corpus):
-    // skip occurrences that stitch words across a real-time gap. A later
-    // occurrence may be tight, so keep scanning.
-    if (!hasInternalGap(alignment, startWordIdx, endWordIdx, gapOccupied)) {
-      occurrences.push({
-        startWordIdx,
-        endWordIdx,
-        startTime: alignment[startWordIdx].startTime,
-      });
-      if (preferredTime === undefined) break;
-    }
-    scanFrom = pos + 1;
-  }
+  // Textually contiguous ≠ temporally contiguous (speaker-filtered corpus):
+  // skip occurrences that stitch words across a real-time gap.
+  const occurrences = wordRuns(pWords, alignment.map((w) => normalizeWord(w.word)))
+    .filter(([first, last]) => !hasInternalGap(alignment, first, last, gapOccupied))
+    .map(([startWordIdx, endWordIdx]) => ({
+      startWordIdx,
+      endWordIdx,
+      startTime: alignment[startWordIdx].startTime,
+    }));
 
   if (occurrences.length === 0) return null;
 
@@ -1097,9 +1068,8 @@ export function smithWatermanFuzzy(
   gapOccupied?: GapOccupancy,
 ): MatchResult | null {
   if (!passage || alignment.length === 0) return null;
-  const norm = normalizePassage(passage);
-  if (!norm) return null;
-  const { pWords } = norm;
+  const pWords = passageWords(passage);
+  if (pWords.length === 0) return null;
 
   const normWords = alignment.map((w) => normalizeWord(w.word));
   const n = normWords.length;

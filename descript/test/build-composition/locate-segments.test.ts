@@ -136,6 +136,28 @@ describe("locateSegments: a line with no audio", () => {
   });
 });
 
+describe("locateSegments: words are exact, punctuation is flexible", () => {
+  it("does not find a word inside a longer one", async () => {
+    // both free steps: the first line has no line before it, the second is looked for after one
+    const { lines } = await locate(
+      "> Sam: experiment\n\n> Sam: we ran it for a week\n\n> Sam: D",
+      recording(say("sam", 10, "our experiments failed"), say("sam", 20, "we ran it for a week"), say("sam", 24, "decompress it"), say("sam", 30, "plan D")),
+    );
+    expect(lines).toEqual([null, [[20, 22.4]], [[30.4, 30.8]]]);
+  });
+
+  it("counts whole words when it asks if a line is said once", async () => {
+    // "experiments" is not a second "experiment"
+    const { lines } = await locate("> Sam: the experiment", recording(say("sam", 10, "the experiments failed"), say("sam", 20, "the experiment worked")));
+    expect(lines).toEqual([[[20, 20.8]]]);
+  });
+
+  it("reads past punctuation, a token of nothing but punctuation included", async () => {
+    const { lines } = await locate("> Sam: So, we bought (a second) one!", say("sam", 10, "so — we bought a second one."));
+    expect(lines).toEqual([[[10, 12.8]]]);
+  });
+});
+
 describe("locateSegments: after a match of several passages", () => {
   // the LLM tier places the first line on two stretches, 10–12 and 30–32
   const FIRST = "Our first server fell over, so we rewrote it";

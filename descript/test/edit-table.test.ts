@@ -27,7 +27,8 @@ import { asSeqRefId } from "../lib/id-types.js";
 import { lintForSave } from "../lib/lint/index.js";
 import { setTrackWordsEdit } from "../lib/recording-words.js";
 import { computeResetWordEdits } from "../lib/sequence-words.js";
-import { applyEdits, deterministicId } from "../lib/store/apply-edits.js";
+import { deterministicId } from "../lib/doc-ids.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
 import { storedWordKey } from "../lib/store/sequence-alignment.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
 import type { CardBoundaryComponent, DescriptDocument, MediaRef, ResolvedProject, Tau, Transcript } from "../lib/types.js";
@@ -308,8 +309,6 @@ const KNOWN: Record<string, Known> = {
   "replaceTau: removes every clip": { on: ["pinned", "cards"], bug: "the layers and cards go with their clips; the layer order and the cues still name them" },
   "replaceTau: silences a track word, rebuilt": { on: ["trackRef"], bug: "the rebuild writes a clip of a recording from the words its track still plays, not all the recording has there" },
   "replaceTau: silences a track word, not rebuilt": { on: allBut(), bug: "the refresh takes the word out of composition text and leaves it in the alignment that text must match" },
-  "copyComposition: a copy": { on: ["cards"], bug: "a storyboard cue keeps its id; the app lets cues share one" },
-  "copyComposition: a copy of the copy": { on: ["cards"], bug: "a storyboard cue keeps its id; the app lets cues share one" },
   "stretchCompReferences: a spread": { on: ["pinned", "struck"], bug: "a layer that plays the sequence is not moved along" },
   "setTrackWords: a host word, rebuilt": { on: ["pinned"], bug: "a layer that plays the recording keeps the old word" },
   "setTrackWords: a guest word, rebuilt": { on: ["pinned", "struck"], bug: "a layer that plays the sequence keeps the old word" },
@@ -369,10 +368,10 @@ describe.each([
 
 // ─── Bugs that need a document or a question of their own ───────────────────
 
-/** Ids of the composition `from` and of the layers' scenes that `copy` still names. */
-const namesOf = (doc: Doc, copy: string, from: string): string[] => {
+/** Ids that the composition `from` and the layers' scenes had in `before`, which `copy` still names. */
+const namesOf = (doc: Doc, copy: string, before: Doc, from: string): string[] => {
   const strings = stringsIn(compOf(doc, copy));
-  return [...idsIn([compOf(doc, from), doc.pinScenes]).keys()].filter((id) => strings.has(id)).map((id) => `the copy names ${id}`);
+  return [...idsIn([compOf(before, from), before.pinScenes]).keys()].filter((id) => strings.has(id)).map((id) => `the copy names ${id}`);
 };
 /** Layers' scenes that no composition plays. */
 const orphanLayers = (doc: Doc): string[] => {
@@ -442,11 +441,11 @@ describe("text against the recording", () => {
 });
 
 describe("copying and deleting a composition", () => {
-  const cues = "layer order, card ends and cues still name the original's, and the layers' scenes are shared";
   for (const fixture of ["pinned", "cards"] as const) {
-    holds(`a copy names nothing inside the original: ${fixture}`, cues, () => {
-      const { doc } = applyEdits(load(fixture), [copyAs("copy")]);
-      return namesOf(doc, compId(doc, "copy"), CUT);
+    holds(`a copy names nothing inside the original: ${fixture}`, undefined, () => {
+      const p = load(fixture);
+      const { doc } = applyEdits(p, [copyAs("copy")]);
+      return namesOf(doc, compId(doc, "copy"), p.doc, CUT);
     });
     holds(`a copy outlives the original: ${fixture}`, undefined, () => newlyWrong(load(fixture), [copyAs("copy"), { type: "deleteComposition", compositionId: CUT }]));
   }
@@ -471,19 +470,18 @@ describe("copying and deleting a composition", () => {
 });
 
 describe("ids", () => {
-  const taken = "the ids of the clips in the edit are not checked";
-  holds("a new sequence whose clip has the id of another", taken, () => {
+  holds("a new sequence whose clip has the id of another", undefined, () => {
     const p = load("plain");
     const e = newSequence(p);
     e.scenes[0].timeline.superTau.taus[0].id = "cut-1";
     return newlyWrong(p, [e]);
   });
-  holds("a new recording whose transcript clip has the id of another", taken, () => newlyWrong(load("plain"), [{ type: "addMediaRef", mediaRef: newRef(), transcript: newTranscript("cut-1") }]));
+  holds("a new recording whose transcript clip has the id of another", undefined, () => newlyWrong(load("plain"), [{ type: "addMediaRef", mediaRef: newRef(), transcript: newTranscript("cut-1") }]));
 
-  holds("an inserted clip given an effect of another clip", "the effect keeps its id", () =>
+  holds("an inserted clip given an effect of another clip", undefined, () =>
     newlyWrong(load("cards"), [{ type: "insertTaus", afterTauId: "cut-2", newTaus: [{ ...specOf(clip(load("cards"), 2), 6, 2), effects: [volume("cut-1-volume")] }] }]));
 
-  holds("a split under a sequence scope sees the ids of the twin's composition", "they are left out of the ids to avoid", () => {
+  holds("a split under a sequence scope sees the ids of the twin's composition", undefined, () => {
     const doc = JSON.parse(serializeDoc(FIXTURES.twins()).replaceAll('"twin-cut-1"', JSON.stringify(deterministicId("cut-1|piece1")))) as Doc;
     const p = checked(resolveProject(doc, { scope: { sequenceRefIds: [SEQ] } }));
     return newlyWrong(p, [{ type: "replaceTau", tauId: "cut-1", newTaus: [specOf(clip(p, 1), 0, 2), specOf(clip(p, 1), 2, 3)] }]);

@@ -21,10 +21,11 @@
  * typed text waiting for it (`isScratchText`), is never reported here; the app reports one whose
  * speech is current and whose text does not pair.
  *
- * PURE: imports types and the scene walk, so any layer (transport included) can use it.
+ * PURE: imports types, the scene walk and the reference table, so any layer (transport included) can use it.
  */
 
 import type { AlignmentWord, DescriptDocument, MediaRef, Tau } from "./types.js";
+import { APP_DOCUMENT, walkIds } from "./doc-references.js";
 import { ALL_SCENES, documentScenes, type SceneKind } from "./doc-scenes.js";
 
 // ─── The document as the app reads it ───────────────────────────────────────
@@ -71,215 +72,6 @@ const problem = (kind: string, id: string, message: string): AppProblem => ({ ki
 
 // ─── 1. Ids and references ──────────────────────────────────────────────────
 
-/** Where the document declares an object with an id (`entity`) and where it names one (`ref`).
- *  Printed from the app's compiled declarations (646736 over the document schema 395486 `xr`). */
-type Decl =
-  | { kind: "entity"; type: string; sharedOk: boolean }
-  | { kind: "ref"; types: string[]; weak: boolean; except?: string }
-  | { kind: "object"; fields: [string, Decl][] }
-  | { kind: "array"; item: Decl }
-  | { kind: "record"; value: Decl }
-  | { kind: "byType"; on: string; absent?: string; of: Record<string, Decl> };
-
-const entity = (type: string): Decl => ({ kind: "entity", type, sharedOk: false });
-/** An id the app lets several objects share (its `allowLegacyDuplicateIds`). */
-const sharedId = (type: string): Decl => ({ kind: "entity", type, sharedOk: true });
-const ref = (...types: string[]): Decl => ({ kind: "ref", types, weak: false });
-/** A reference that may dangle; one that resolves must still name an object of the right type. */
-const weakRef = (...types: string[]): Decl => ({ kind: "ref", types, weak: true });
-const obj = (fields: Record<string, Decl>): Decl => ({ kind: "object", fields: Object.entries(fields) });
-const list = (item: Decl): Decl => ({ kind: "array", item });
-
-const EFFECT = obj({ id: sharedId("effect") });
-const CARD_EFFECT = obj({ id: sharedId("effect"), definitionId: weakRef("customEffect") });
-const FADES = obj({ headTransitionEffect: EFFECT, tailTransitionEffect: EFFECT });
-const TEXT = obj({ attributes: list(obj({ attribute: { kind: "byType", on: "name", of: { highlight: obj({ value: ref("highlighter") }) } } })) });
-const ANCHOR = obj({ tauId: ref("tau") });
-const CONTINUITY = obj({ mediaRefId: weakRef("mediaReference") });
-const words = (speaker: Decl): Decl => list(obj({ speaker: obj({ speakerId: speaker }) }));
-
-const TAU = obj({
-  id: entity("tau"),
-  audioSegment: obj({
-    mediaRefId: ref("mediaReference"),
-    audioFades: FADES,
-    videoFades: FADES,
-    effects: list(EFFECT),
-    multicamSceneId: ref("sequenceTrack"),
-  }),
-  text: TEXT,
-  defaultSpeaker: obj({ speakerId: ref("speaker") }),
-  overdubInfo: obj({ leadingContinuity: CONTINUITY, trailingContinuity: CONTINUITY }),
-  replacedContentSceneId: ref("restorableTrack"),
-  aiSpeechVideoTracks: list(obj({ pinId: weakRef("pinComponent"), sourceSequenceTrackId: weakRef("sequenceTrack") })),
-  visual: obj({ filterToSpeakerId: weakRef("speaker") }),
-});
-
-const TIMELINE = obj({
-  id: sharedId("timeline"),
-  superTau: obj({ id: sharedId("superTau"), taus: list(TAU), effects: list(EFFECT) }),
-  noAudioTrack: obj({
-    id: sharedId("componentList"),
-    components: list({
-      kind: "byType",
-      on: "type",
-      of: {
-        markerComponent: obj({ id: entity("marker"), tauAnchor: ANCHOR }),
-        inlineNoteComponent: obj({ id: entity("inlineNote"), tauAnchor: ANCHOR, attrText: TEXT }),
-      },
-    }),
-  }),
-  pins: obj({
-    id: sharedId("componentList"),
-    components: list(
-      obj({
-        id: entity("pinComponent"),
-        tauAnchor: ANCHOR,
-        sceneId: ref("pinTrack"),
-        endAnchor: { kind: "byType", on: "type", of: { cardBoundary: obj({ cardBoundaryId: ref("card") }) } },
-      }),
-    ),
-  }),
-  cards: obj({
-    id: sharedId("componentList"),
-    components: list(
-      obj({
-        id: entity("card"),
-        tauAnchor: ANCHOR,
-        layers: list(
-          obj({
-            effects: list(CARD_EFFECT),
-            id: entity("cardLayer"),
-            sourceSceneId: ref("composition", "pinTrack"),
-            sequenceSceneId: ref("sequenceTrack"),
-            textProperties: obj({ fontMediaRefId: ref("mediaReference") }),
-            avatarId: ref("avatar"),
-          }),
-        ),
-        layoutInfo: obj({ smartFillableLayerIds: list(ref("cardLayer")) }),
-        videoFades: FADES,
-        effects: list(CARD_EFFECT),
-      }),
-    ),
-  }),
-  layerOrder: list({ kind: "ref", types: ["pinComponent"], weak: false, except: "script" }),
-});
-
-const scene = (type: string, more: Record<string, Decl> = {}): Decl =>
-  obj({
-    effects: list(EFFECT),
-    storyboardCues: list(
-      obj({
-        id: sharedId("storyboardCue"),
-        anchor: obj({ layerId: ref("cardLayer") }),
-        keyframes: list(obj({ id: sharedId("cueKeyframe") })),
-      }),
-    ),
-    timeline: TIMELINE,
-    ...more,
-    id: entity(type),
-  });
-
-/** A folder tree: `leaves` are the item types it may hold besides folders. */
-function folder(leaves: Record<string, Decl>): Decl {
-  const items: Extract<Decl, { kind: "byType" }> = { kind: "byType", on: "type", of: { ...leaves } };
-  const tree = obj({ id: entity("folder"), items: list(items) });
-  items.of.folder = tree;
-  return tree;
-}
-const COMP_ITEM = { composition: obj({ id: ref("composition") }) };
-const MEDIA_ITEM = { media_reference: obj({ id: ref("mediaReference", "fileReference") }) };
-
-const DOCUMENT = obj({
-  mediaLibrary: obj({
-    mediaRefs: list({
-      kind: "byType",
-      on: "type",
-      absent: "media",
-      of: {
-        file: obj({ id: entity("fileReference") }),
-        media: obj({
-          id: entity("mediaReference"),
-          audio: obj({
-            defaultVoiceId: ref("speaker"),
-            trackSceneIds: list(ref("sequenceTrack")),
-            LEGACY_perChannelRefs: list(weakRef("mediaReference")),
-            diarizationWizardResult: list(obj({ speakerId: weakRef("speaker") })),
-            analyses: obj({ bleedV2: list(obj({ words: words(ref("speaker")) })) }),
-            roomtoneRefId: ref("mediaReference"),
-          }),
-          voiceover: obj({
-            metadata: obj({
-              alignment: words(ref("speaker")),
-              alignmentSource: list(
-                obj({
-                  sceneId: weakRef("composition", "transcript", "pinTrack", "sequenceTrack", "restorableTrack"),
-                  tauId: weakRef("tau"),
-                }),
-              ),
-            }),
-          }),
-          generativeMedia: obj({
-            inputMediaRefIds: obj({ image: list(weakRef("mediaReference")), video: list(weakRef("mediaReference")) }),
-          }),
-          printLeadingContinuity: CONTINUITY,
-          printTrailingContinuity: CONTINUITY,
-        }),
-      },
-    }),
-  }),
-  rootFolder: folder({ ...COMP_ITEM, ...MEDIA_ITEM }),
-  rootCompositionFolder: folder(COMP_ITEM),
-  rootMediaFileFolder: folder(MEDIA_ITEM),
-  compositions: list(
-    scene("composition", {
-      fileMetadata: obj({ artworkRefId: weakRef("mediaReference") }),
-      translation: obj({
-        sourceCompositionId: weakRef("composition"),
-        translationSegments: list(
-          obj({
-            speakerRef: obj({ speakerId: weakRef("speaker") }),
-            originalSpeakerRef: obj({ speakerId: weakRef("speaker") }),
-            audio: CONTINUITY,
-            video: CONTINUITY,
-          }),
-        ),
-        originalAlignment: words(weakRef("speaker")),
-      }),
-    }),
-  ),
-  transcripts: list(scene("transcript", { transcriptVoiceoverRefId: ref("mediaReference") })),
-  pinScenes: list(
-    scene("pinTrack", {
-      headTransition: obj({ effect: EFFECT }),
-      tailTransition: obj({ effect: EFFECT }),
-      presetAnimations: list(obj({ id: entity("presetAnimation") })),
-      linkGroupId: sharedId("linkGroup"),
-    }),
-  ),
-  sequenceScenes: list(scene("sequenceTrack")),
-  restorableScenes: list(scene("restorableTrack")),
-  highlighters: list(obj({ id: entity("highlighter") })),
-  voices: list(
-    obj({
-      id: entity("speaker"),
-      avatar: obj({
-        id: entity("avatar"),
-        imageMediaRefId: ref("mediaReference"),
-        generations: { kind: "record", value: obj({ mediaRefId: ref("mediaReference") }) },
-      }),
-    }),
-  ),
-  effectDefinitions: list(obj({ id: entity("customEffect") })),
-  settings: obj({
-    defaultFolders: obj(
-      Object.fromEntries(
-        ["projectFiles", "sequences", "overdubs", "recordings", "stockMedia", "aiAssets", "brandMedia", "savedKeyframes"].map((k) => [k, ref("folder")]),
-      ),
-    ),
-  }),
-});
-
 interface IdUse {
   entities: { type: string; sharedOk: boolean }[];
   refs: { types: string[]; weak: boolean; at: string }[];
@@ -289,62 +81,21 @@ interface IdUse {
 function idUses(doc: unknown): Map<string, IdUse> {
   const uses = new Map<string, IdUse>();
   const seenRefs = new Set<string>();
-  const path: (string | number)[] = [];
   const useOf = (id: string): IdUse => {
     let u = uses.get(id);
     if (!u) uses.set(id, (u = { entities: [], refs: [] }));
     return u;
   };
-  const walk = (decl: Decl, value: unknown): void => {
-    switch (decl.kind) {
-      case "entity":
-        if (typeof value === "string") useOf(value).entities.push({ type: decl.type, sharedOk: decl.sharedOk });
-        return;
-      case "ref": {
-        if (typeof value !== "string" || value === decl.except) return;
-        const key = `${value}\0${decl.types.join("|")}\0${decl.weak}`;
-        if (seenRefs.has(key)) return;
-        seenRefs.add(key);
-        useOf(value).refs.push({ types: decl.types, weak: decl.weak, at: path.join(">") });
-        return;
-      }
-      case "object": {
-        if (!value || typeof value !== "object") return;
-        for (const [k, d] of decl.fields) {
-          const v = (value as Raw)[k];
-          if (v === undefined) continue;
-          path.push(k);
-          walk(d, v);
-          path.pop();
-        }
-        return;
-      }
-      case "array":
-        if (!Array.isArray(value)) return;
-        for (let i = 0; i < value.length; i++) {
-          path.push(i);
-          walk(decl.item, value[i]);
-          path.pop();
-        }
-        return;
-      case "record":
-        if (!value || typeof value !== "object") return;
-        for (const [k, v] of Object.entries(value)) {
-          path.push(k);
-          walk(decl.value, v);
-          path.pop();
-        }
-        return;
-      case "byType": {
-        if (!value || typeof value !== "object") return;
-        const type = (value as Raw)[decl.on] ?? decl.absent;
-        const d = typeof type === "string" && Object.hasOwn(decl.of, type) ? decl.of[type] : undefined;
-        if (d) walk(d, value);
-        return;
-      }
+  walkIds(APP_DOCUMENT, doc, (decl, id, _holder, _key, path) => {
+    if (decl.kind === "entity") {
+      useOf(id).entities.push({ type: decl.type, sharedOk: decl.sharedOk });
+      return;
     }
-  };
-  walk(DOCUMENT, doc);
+    const key = `${id}\0${decl.types.join("|")}\0${decl.weak}`;
+    if (seenRefs.has(key)) return;
+    seenRefs.add(key);
+    useOf(id).refs.push({ types: decl.types, weak: decl.weak, at: path.join(">") });
+  });
   return uses;
 }
 

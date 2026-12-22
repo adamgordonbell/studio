@@ -34,7 +34,7 @@
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { getDescriptJWT, jwtTimeRemaining } from "../lib/descript-api.js";
-import { deterministicId } from "../lib/store/apply-edits.js";
+import { idsInUse, uniqueId } from "../lib/doc-ids.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { ALL_SCENES, documentScenes, sceneLabel } from "../lib/doc-scenes.js";
 import type { DescriptDocument, TauAnchor } from "../lib/types.js";
@@ -65,8 +65,7 @@ function probeServer(port: number): Promise<boolean> {
 export function remintDuplicateTauIds(doc: DescriptDocument): { old: string; new: string; where: string }[] {
   const scenes = documentScenes(doc, ALL_SCENES);
   const seen = new Map<string, string>(); // id → where first seen
-  const allIds = new Set<string>();
-  for (const { taus } of scenes) for (const t of taus) if (t.id) allIds.add(t.id);
+  const taken = idsInUse(doc);
   const renames: { old: string; new: string; where: string }[] = [];
   for (const s of scenes) {
     const { taus } = s;
@@ -80,11 +79,7 @@ export function remintDuplicateTauIds(doc: DescriptDocument): { old: string; new
         seen.set(id, `${label}[${i}]`);
         continue;
       }
-      let fresh = deterministicId(id + "|dedup" + renames.length);
-      for (let salt = 1; allIds.has(fresh); salt++) {
-        fresh = deterministicId(id + "|dedup" + renames.length + "|salt" + salt);
-      }
-      allIds.add(fresh);
+      const fresh = uniqueId(id + "|dedup" + renames.length, taken);
       renames.push({ old: id, new: fresh, where: `${label}[${i}] (first copy at ${firstAt} keeps the id)` });
       taus[i].id = fresh;
       if (!moved.has(id)) moved.set(id, fresh);

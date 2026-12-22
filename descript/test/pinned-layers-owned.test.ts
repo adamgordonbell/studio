@@ -85,9 +85,9 @@ describe.each([["cloned", false], ["shared", true]])("copyComposition (%s docume
 
   it("the layer order names the copy's pins", () => {
     const p = pinned();
-    (compNamed(p.doc, COMP) as { layerOrder?: string[] }).layerOrder = ["script", pinsOf(p.doc, COMP)[0].id];
+    (compNamed(p.doc, COMP).timeline as { layerOrder?: string[] }).layerOrder = ["script", pinsOf(p.doc, COMP)[0].id];
     const { doc } = copy(p, share);
-    expect((compNamed(doc, "copy") as { layerOrder?: string[] }).layerOrder).toEqual(["script", pinsOf(doc, "copy")[0].id]);
+    expect((compNamed(doc, "copy").timeline as { layerOrder?: string[] }).layerOrder).toEqual(["script", pinsOf(doc, "copy")[0].id]);
     expect(appWouldReject(doc)).toEqual([]);
   });
 });
@@ -128,7 +128,7 @@ describe("a clip id used twice, once in a pinned layer", () => {
     const { doc } = pinned();
     const edited = structuredClone(doc);
     edited.pinScenes![1].timeline.superTau.taus[0].id = compNamed(edited, COMP).timeline.superTau.taus[0].id;
-    expect(saveFindings(doc, edited)).toContainEqual(expect.stringMatching(/app would reject: .*same id/));
+    expect(saveFindings(doc, edited)).toContainEqual(expect.stringMatching(/^tau-id-unique: .*pinned layer "inner layer"/));
   });
 
   it("fix-dup-tau-ids gives the layer's clip an id of its own, and its anchors follow", () => {

@@ -6,14 +6,10 @@
  * assertMediaRefsExist() catches dangling mediaRefId references at build time.
  */
 
-// crypto shim: Web Crypto globals only, so this module bundles browser-clean with no
-// node:* import (the FST client imports it). See migration-research/12 A0.
-// NOTE `crypto.randomUUID` is SECURE-CONTEXT-ONLY in browsers — absent on plain-HTTP
-// custom hosts like http://tools.example/audio-editor/ (it silently broke every optimistic edit there,
-// 2026-07-18). `getRandomValues` has no such restriction, so uuid() falls back to a
-// hand-rolled v4. Same for `crypto.subtle` — see lib/hash-doc.ts.
+// No node:* import: the FST client bundles this module. See migration-research/12 A0.
 import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord, Composition, SequenceScope } from "./types.js";
 import { scopeDrops } from "./sequence-twins.js";
+import { uuid } from "./doc-ids.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import { asRef, type RefT } from "./clock-types.js";
 import { renderedDuration } from "./coordinate-clock.js";
@@ -21,20 +17,6 @@ import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromSto
 import { asRawWords, type CompWord, type RawWord, type RefWords, type TrackWord, type SeqWord } from "./text-layer.js";
 import { compClipWords, formattedWordsForComposition } from "./comp-words.js";
 import { ORDERED_TRACKS, sortTrackComponents, type OrderedTrack } from "./component-order.js";
-
-/** crypto.randomUUID where available, spec-shaped v4 via getRandomValues elsewhere
- *  (insecure contexts). These ids are transient in the FST apply path — apply-edits
- *  overwrites new-tau ids with deterministicId() for client/server hash parity. */
-export function uuid(): string {
-  const c = globalThis.crypto;
-  if (typeof c.randomUUID === "function") return c.randomUUID();
-  const b = new Uint8Array(16);
-  c.getRandomValues(b);
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
-}
 
 // ─── makeTau ─────────────────────────────────────────────────────────────────
 

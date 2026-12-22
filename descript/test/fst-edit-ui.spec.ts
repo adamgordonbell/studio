@@ -262,6 +262,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     const entryIds = (await resolved()).map((i) => i.entryId);
 
     await page.locator("#doneView").click();
+    await expect(page.locator("#sortToggle"), "Done opens with what was done last on top").toHaveText("sort: edit time");
     const revertBtn = page.locator("#probbody button:not([disabled])", { hasText: "↩ revert" }).first();
     await expect(revertBtn).toBeVisible({ timeout: SETTLE });
     const revertReq = page.waitForRequest((q) => q.url().includes("/edit/revert"));

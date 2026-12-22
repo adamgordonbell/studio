@@ -252,8 +252,10 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     const cct=(n: number)=>'<span class="cct">'+n+'</span>';
     // 1. View
     wrap.appendChild(seg("viewseg",[
-      { on:PR.view==="todo", html:"To do"+cct(m.open), id:"todoView", tip:"findings still open", click:()=>{ PR.view="todo"; PR.typeSel=""; } },
-      { on:PR.view==="done", html:"Done"+cct(m.done), id:"doneView", tip:"what you already handled — resolved by an edit (✓, with ↩ revert) or ignored (✗, with un-ignore)", click:()=>{ PR.view="done"; PR.typeSel=""; } },
+      { on:PR.view==="todo", html:"To do"+cct(m.open), id:"todoView", tip:"findings still open", click:()=>{ if(PR.sort.key==="when"){ PR.sort.key="time"; PR.sort.dir=1; }   // open rows have no edit time
+          PR.view="todo"; PR.typeSel=""; } },
+      { on:PR.view==="done", html:"Done"+cct(m.done), id:"doneView", tip:"what you already handled — resolved by an edit (✓, with ↩ revert) or ignored (✗, with un-ignore)", click:()=>{ if(PR.view!=="done"){ PR.sort.key="when"; PR.sort.dir=-1; }   // what you did last comes first
+          PR.view="done"; PR.typeSel=""; } },
       { on:PR.view==="history", html:"History", id:"historyChip", tip:"everything you did, in the order you did it — resolves, ignores, manual edits, reverts (newest first). "
           +"The durable record: it survives restarts and Descript-side edits, and each ↩ is recomputed against the live document.",
         click:()=>{ PR.view="history"; } },

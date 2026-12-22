@@ -7,11 +7,13 @@
  *           dropping of components with no clip left
  *   not     which edits ran, and what the order is (component-order.ts says)
  */
-import type { FormattedWord, ResolvedProject, Tau, Timeline } from "../types.js";
+import type { CardBoundaryComponent, DescriptDocument, FormattedWord, ResolvedProject, Tau, Timeline, TrackComponent } from "../types.js";
 import { refLookup, type RefOf } from "../app-clips.js";
 import { asRef, type RefT } from "../clock-types.js";
 import { compClipWords } from "../comp-words.js";
 import { ANCHOR_TRACK_NAMES, ORDERED_TRACKS, clipIndex, sortTrackComponents, type OrderedScene, type OrderedTrack } from "../component-order.js";
+import { ALL_SCENES, documentScenes } from "../doc-scenes.js";
+import { pinnedSceneIds, unplayedPinScenes } from "../pinned-scenes.js";
 import { trackClipWords } from "../resolve-formatted-words.js";
 import type { CompWord, TrackWord } from "../text-layer.js";
 
@@ -413,15 +415,43 @@ export function reanchorSourceAnchors(project: ResolvedProject, saved: SavedSour
 
   // Danglers/ties can only arise on timelines we touched; clean every one.
   const refOf = refLookup(project.doc);
+  const dropped: AnchoredComponent[] = [];
   for (const scene of anchorTimelines(project)) {
     const { timeline } = scene;
-    cleanDanglingAnchors(timeline);
+    dropped.push(...cleanDanglingAnchors(timeline));
     restoreComponentOrder(scene, refOf);
     pinStartCard(timeline);
     ensureComponentTiebreakers(timeline);
   }
+  if (dropped.length > 0) forgetComponents(project.doc, dropped);
 
   return reanchored;
+}
+
+type AnchoredComponent = TrackComponent["components"][number];
+
+/** Take out what still names components that are gone: a layer's place in the layer order, a layer's
+ *  end on a card, the cues of a card's layers, and the scenes of layers that nothing plays now. */
+function forgetComponents(doc: DescriptDocument, gone: readonly AnchoredComponent[]): void {
+  const ids = new Set(gone.map((c) => c.id as string));
+  const cardLayers = new Set(gone.flatMap((c) => (c as Partial<CardBoundaryComponent>).layers ?? []).map((l) => l.id));
+  for (const { scene } of documentScenes(doc, ALL_SCENES)) {
+    const { timeline } = scene as { timeline?: Timeline & { layerOrder?: string[] } };
+    if (timeline?.layerOrder?.some((id) => ids.has(id))) timeline.layerOrder = timeline.layerOrder.filter((id) => !ids.has(id));
+    for (const c of timeline?.pins?.components ?? []) {
+      const end = (c as { endAnchor?: { type?: string; cardBoundaryId?: string } }).endAnchor;
+      if (end?.cardBoundaryId && ids.has(end.cardBoundaryId)) (c as { endAnchor?: unknown }).endAnchor = { type: "endOfComposition" };
+    }
+    const cued = scene as { storyboardCues?: { anchor?: { layerId?: string } }[] };
+    if (cued.storyboardCues?.some((c) => cardLayers.has(c.anchor?.layerId ?? ""))) cued.storyboardCues = cued.storyboardCues.filter((c) => !cardLayers.has(c.anchor?.layerId ?? ""));
+  }
+  const played = new Set<string>();
+  for (const c of gone) {
+    const pin = doc.pinScenes?.find((p) => p.id === (c as { sceneId?: string }).sceneId);
+    if (pin) for (const id of [pin.id, ...pinnedSceneIds(doc, pin)]) played.add(id);
+  }
+  const unplayed = unplayedPinScenes(doc, played);
+  if (unplayed.size > 0) doc.pinScenes = doc.pinScenes!.filter((p) => !unplayed.has(p.id));
 }
 
 /**
@@ -518,11 +548,11 @@ export function ensureComponentTiebreakers(timeline: Timeline): number {
 /**
  * Remove components whose tauAnchor references a tau that no longer exists.
  * Call after any mutation that splits/removes taus.
- * Returns the number of components removed.
+ * Returns the components removed.
  */
-export function cleanDanglingAnchors(timeline: Timeline): number {
+export function cleanDanglingAnchors(timeline: Timeline): AnchoredComponent[] {
   const tauIds = new Set((timeline.superTau?.taus || []).map(t => t.id));
-  let removed = 0;
+  const removed: AnchoredComponent[] = [];
 
   for (const trackName of ANCHOR_TRACK_NAMES) {
     const track = timeline[trackName];
@@ -537,8 +567,8 @@ export function cleanDanglingAnchors(timeline: Timeline): number {
     // draft stays clean and the commit diff can match the timeline by reference (a sequence
     // delete otherwise rewrote every later track scene field by field into the one before it).
     if (kept.length === before) continue;
+    removed.push(...track.components.filter((c) => !kept.includes(c)));
     track.components = kept;
-    removed += before - kept.length;
   }
 
   return removed;

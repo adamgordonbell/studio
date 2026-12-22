@@ -8,7 +8,7 @@
 import { asRef, plus } from "../clock-types.js";
 import { produce, setAutoFreeze } from "immer";
 import { plainOf } from "../plain.js";
-import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, FormattedWord, DescriptDocument, PinScene, PinComponent, SceneBase, TrackComponent, AlignmentWord, Effect, TextAttribute } from "../types.js";
+import type { ResolvedProject, SequenceScope, Tau, Composition, CardBoundaryComponent, MarkerComponent, FormattedWord, DescriptDocument, PinScene, PinComponent, TrackComponent, AlignmentWord, Effect, TextAttribute } from "../types.js";
 import { isMarkerComponent } from "../types.js";
 import { rawStandIns, trackWordsToRaw, type CompWord, type RefWords, type TrackWord } from "../text-layer.js";
 import { compClipWords } from "../comp-words.js";
@@ -57,6 +57,7 @@ import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted
 import { ALL_SCENES, documentScenes } from "../doc-scenes.js";
 import { DocIds, deterministicId, uniqueId } from "../doc-ids.js";
 import { eachEffect } from "../effects.js";
+import { layersOnlyOn, pinnedSceneIds } from "../pinned-scenes.js";
 import { eachCardLayer, cardVideoSourceProblem, videoSceneIndex } from "../card-layers.js";
 import { clipsCiting, mediaWords, refreshClips } from "./clip-text.js";
 import { rebuildSequenceFromTracks, partialRebuildBase, type PartialRebuildBase } from "./sequence-alignment.js";
@@ -798,22 +799,6 @@ function applySetTranscriptTauText(
 
 // ─── copyComposition ─────────────────────────────────────────────────────────
 
-/** The pin scenes a scene plays, by its `pins` track, and the ones those play in turn. */
-function pinnedSceneIds(doc: DescriptDocument, scene: SceneBase): Set<string> {
-  const ids = new Set<string>();
-  const queue: SceneBase[] = [scene];
-  for (let s = queue.pop(); s; s = queue.pop()) {
-    for (const c of s.timeline.pins?.components ?? []) {
-      const id = (c as PinComponent).sceneId as string | undefined;
-      if (!id || ids.has(id)) continue;
-      ids.add(id);
-      const pinned = (doc.pinScenes ?? []).find((p) => p.id === id);
-      if (pinned) queue.push(pinned);
-    }
-  }
-  return ids;
-}
-
 function applyCopyComposition(
   project: ResolvedProject,
   edit: { type: "copyComposition"; sourceCompositionName: string; newName?: string },
@@ -858,28 +843,6 @@ function applyCopyComposition(
 }
 
 // ─── deleteComposition ──────────────────────────────────────────────────────
-
-/** The pin scenes that nothing plays once composition `compositionId` is gone. One another
- *  composition plays stays: copies made before 2026-12-22 play their original's layers. */
-export function layersOnlyOn(doc: DescriptDocument, compositionId: string): Set<string> {
-  const target = (doc.compositions ?? []).find((c) => c.id === compositionId);
-  if (!target) return new Set();
-  const gone = pinnedSceneIds(doc, target);
-  if (gone.size === 0) return gone;
-  const keep = (id: string | undefined) => {
-    const pin = id && gone.has(id) ? doc.pinScenes?.find((p) => p.id === id) : undefined;
-    if (!pin) return;
-    for (const played of [pin.id, ...pinnedSceneIds(doc, pin)]) gone.delete(played);
-  };
-  for (const { scene } of documentScenes(doc, ALL_SCENES)) {
-    if (scene.id === compositionId || gone.has(scene.id)) continue;
-    for (const id of pinnedSceneIds(doc, scene)) keep(id);
-    eachCardLayer(scene, "", (layer) => keep(layer.sourceSceneId)); // a card can show a layer's scene
-  }
-  // an id no pin scene has is nothing to remove
-  const there = new Set((doc.pinScenes ?? []).map((p) => p.id));
-  return new Set([...gone].filter((id) => there.has(id)));
-}
 
 function dropFolderEntry(folder: unknown, id: string): void {
   const f = folder as { items?: { id?: string; type?: string }[] } | undefined;

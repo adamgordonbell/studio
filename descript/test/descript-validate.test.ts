@@ -570,7 +570,7 @@ describe("cleanDanglingAnchors", () => {
         { id: "c-2", tauAnchor: { tauId: "tau-GONE", location: 0 } },
       ],
     );
-    const removed = cleanDanglingAnchors(tl);
+    const removed = cleanDanglingAnchors(tl).length;
     expect(removed).toBe(1);
     expect(tl.cards!.components).toHaveLength(1);
   });
@@ -582,13 +582,13 @@ describe("cleanDanglingAnchors", () => {
         { id: "c-1" }, // no tauAnchor — kept
       ],
     );
-    const removed = cleanDanglingAnchors(tl);
+    const removed = cleanDanglingAnchors(tl).length;
     expect(removed).toBe(0);
   });
 
   it("returns 0 when nothing to clean", () => {
     const tl = timelineWith(["tau-1"], [{ id: "c-1", tauAnchor: { tauId: "tau-1", location: 0 } }]);
-    expect(cleanDanglingAnchors(tl)).toBe(0);
+    expect(cleanDanglingAnchors(tl)).toEqual([]);
   });
 
   it("cleans all four track types", () => {
@@ -616,7 +616,7 @@ describe("cleanDanglingAnchors", () => {
         components: [{ id: "c4", tauAnchor: { tauId: "tau-GONE", location: 0 } }] as never[],
       },
     };
-    const removed = cleanDanglingAnchors(tl);
+    const removed = cleanDanglingAnchors(tl).length;
     expect(removed).toBe(4);
   });
 });

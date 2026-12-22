@@ -306,7 +306,6 @@ interface Known {
 }
 /** What the table finds wrong today, by `type: batch`. */
 const KNOWN: Record<string, Known> = {
-  "replaceTau: removes every clip": { on: ["pinned", "cards"], bug: "the layers and cards go with their clips; the layer order and the cues still name them" },
   "replaceTau: silences a track word, not rebuilt": { on: allBut(), bug: "the refresh takes the word out of composition text and leaves it in the alignment that text must match" },
 };
 /** Where the share path and the clone path part today. */
@@ -385,7 +384,7 @@ describe("layers", () => {
   holds("deleting a composition takes its layers' scenes with it", undefined, () =>
     orphanLayers(applyEdits(load("pinned"), [{ type: "deleteComposition", compositionId: CUT }]).doc));
 
-  holds("a layer laid on a clip that the same batch removes is not half lost", "its component goes, its scene stays", () =>
+  holds("a layer laid on a clip that the same batch removes is not half lost", undefined, () =>
     orphanLayers(applyEdits(load("plain"), [
       { type: "addAudioPin", compositionId: CUT, anchorTauId: "cut-2", mediaRefId: SEQ, offset: 16, duration: 1 },
       { type: "replaceTau", tauId: "cut-2", newTaus: [] },
@@ -482,10 +481,9 @@ describe("ids", () => {
 });
 
 describe("what an edit loses without a word", () => {
-  const swapped = "its place is looked for between the clips that were beside it, which are not beside it now";
   // the clip that moves and its marker; then a clip that keeps its neighbour before it, and its marker
   for (const [what, tauId] of [["a clip that is moved", "cut-4"], ["a clip whose next clip is moved", "cut-3"]]) {
-    holds(`the place of a marker on ${what}`, swapped, () => {
+    holds(`the place of a marker on ${what}`, "its place is looked for between the clips that were beside it", () => {
       const p = load("plain", (d) => { compOf(d).timeline.noAudioTrack!.components = [marker("here", tauId, "Here", 1)]; });
       const { doc } = applyEdits(checked(p), [{ type: "moveTaus", tauIds: ["cut-4"], beforeTauId: "cut-1" }]);
       const { tauAnchor } = compOf(doc).timeline.noAudioTrack!.components[0] as ReturnType<typeof marker>;

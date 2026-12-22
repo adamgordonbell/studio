@@ -109,7 +109,7 @@ import { trimSilenceToFixpoint } from "../lib/audio/trim-fixpoint.js";
 import { computeSpeedSilenceEdits } from "../lib/audio/compute-speed-edits.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
-import { dataTomlForProject } from "../lib/episode/pointers.js";
+import { dataTomlOfProject } from "./open-episode.js";
 import type { ResolvedProject, RemoveContinuersStats } from "../lib/types.js";
 import type { ApplyEffectsStats } from "../lib/apply-effects-edits.js";
 import { computeAdoptRollupEdits, computeResetBreakEdits, describeWordPicks, type AdoptRollupStats, type ResetBreaksStats } from "../lib/sequence-breaks.js";
@@ -889,6 +889,8 @@ async function main(): Promise<void> {
 
   // 1. Auth + resolve project ID
   const { jwt, projectId } = await resolveProjectId(input);
+  // the episode whose files follow the edit, asked before anything is written
+  const episodeToml = args.includes("--no-sync") ? null : dataTomlOfProject(projectId);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts). Not for the
   // ops that ARE its remedies (the two resets, adopt-rollup): the gate would stop the very fix.
   const remedies = new Set(["reset-sequence-words", "reset-sequence-breaks", "adopt-rollup"]);
@@ -993,8 +995,7 @@ async function main(): Promise<void> {
 
   // Before the save, while the loaded document is still in hand: which of the episode's
   // drafts say what their compositions play (lib/episode/follow.ts runs `pull` for those after).
-  const episodeToml = dryRun ? null : dataTomlForProject(projectId);
-  const inStepBefore = episodeToml ? compositionsInStep(episodeToml, loadedProject.doc) : [];
+  const inStepBefore = episodeToml && !dryRun ? compositionsInStep(episodeToml, loadedProject.doc) : [];
   // The commit says which passes made it and which composition they were aimed at: that note
   // in the project's own log is what later tells a rebuild whether it is safe (lib/episode/stage.ts).
   // adopt-rollup's word in the note is the rule's version, which is what lib/episode/rollup-version.ts reads
@@ -1014,7 +1015,7 @@ async function main(): Promise<void> {
   // an episode's data.toml names this project, bring its transcript and drafts back in step.
   // A separate program on purpose: this command edits audio and knows nothing of those files.
   // Best-effort: the edit is saved either way, and `descript check` shows a sync that is owed.
-  if (!args.includes("--no-sync") && episodeToml) followEpisode(episodeToml, inStepBefore);
+  if (episodeToml) followEpisode(episodeToml, inStepBefore);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

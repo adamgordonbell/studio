@@ -7,6 +7,7 @@ const fetched = vi.hoisted(() => vi.fn());
 vi.mock("../lib/store/project-store.js", () => ({ ProjectStore: function ProjectStore() { return store; } }));
 // `lint` fetches the document itself; nothing here may reach the network
 vi.mock("../lib/transport/fetch.js", async (orig) => ({ ...(await orig<typeof import("../lib/transport/fetch.js")>()), createBackup: fetched }));
+vi.stubEnv("FST_CHAIN_DIR", ""); // no real episode's data.toml is read
 vi.stubGlobal("fetch", async () => { throw new Error("no network in this test"); });
 vi.mock("../cli/return-gate.js", () => ({ gateFlags: () => ({}), returnGateBeforeEdit: async () => null }));
 vi.mock("../cli/shared.js", async (orig) => ({

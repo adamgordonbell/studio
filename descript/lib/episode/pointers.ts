@@ -91,22 +91,37 @@ export function findDataToml(arg: string | undefined, cwd: string): string {
 }
 
 /** The data.toml under $FST_CHAIN_DIR whose `[descript]` table names this project as its
- *  working project, or null (no such folder, or no episode claims the project). */
+ *  working project, or null (no such folder, or no episode claims the project). Throws when none
+ *  does but one that may is broken (it holds the project's id and is not TOML, or its table names
+ *  the project and does not load): null would say the project has no episode, and the caller would
+ *  leave that episode's files behind without a word. */
 export function dataTomlForProject(projectId: string): string | null {
   const raw = process.env.FST_CHAIN_DIR?.trim();
   if (!raw) return null;
   const root = raw.startsWith("~/") ? path.join(os.homedir(), raw.slice(2)) : raw;
   if (!fs.existsSync(root)) return null;
+  const broken: string[] = [];
   for (const d of fs.readdirSync(root)) {
     const f = path.join(root, d, "data.toml");
     if (!fs.existsSync(f) || !fs.readFileSync(f, "utf8").includes(projectId)) continue;
     try {
       if (loadEpisodePointers(f).projectId === projectId) return f;
-    } catch {
-      // no [descript] table, or an incomplete one: not this episode
+    } catch (e) {
+      // the id is in the file: as a table that names no project (quiet: not this episode's), or…
+      if (mayName(f, projectId)) broken.push((e as Error).message);
     }
   }
+  if (broken.length) throw new Error(`${broken.join("\n")}\nThis file holds project ${projectId}'s id, so it may be the project's episode, and it does not load. Fix it first.`);
   return null;
+}
+
+/** Could a data.toml that does not load be the one that names this project? */
+function mayName(dataToml: string, projectId: string): boolean {
+  try {
+    return str(table(parseToml(fs.readFileSync(dataToml, "utf8")).descript).project_id) === projectId;
+  } catch {
+    return true; // not TOML: it cannot say
+  }
 }
 
 /** Read the `[descript]` table. Throws, saying what to add, when it is missing or incomplete. */

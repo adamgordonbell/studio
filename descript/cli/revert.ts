@@ -75,8 +75,7 @@ import { describeScope, resolveSequenceScope, scopedProject } from "../lib/seque
 import { cname, selectComposition } from "../lib/pick-comp.js";
 import { compsOf, revertGuards } from "../lib/fst/revert-since.js";
 import { describeSelfCheck, selfCheckRun, type SelfCheck } from "../lib/fst/run-check.js";
-import { dataTomlForProject } from "../lib/episode/pointers.js";
-import { openEpisodeIfNamed } from "./open-episode.js";
+import { dataTomlOfProject, openEpisodeIfNamed } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import { finishLiveEdit } from "./live-edit.js";
@@ -146,6 +145,9 @@ async function main() {
   // an episode (number, folder, data.toml) or a project
   const projectRef = openEpisodeIfNamed(input)?.projectId ?? input;
   const { jwt, projectId } = await resolveProjectId(projectRef);
+  const listing = !options.row && !options.op && (!options.run || "rows" in options);
+  // the episode whose files follow the undo, asked before anything is written
+  const dataToml = listing || "no-sync" in options ? null : dataTomlOfProject(projectId);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)
   await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun: !apply, force: false });
 
@@ -161,7 +163,7 @@ async function main() {
     process.exit(2);
   }
 
-  if (!options.row && !options.op && (runNo === undefined || "rows" in options)) {
+  if (listing) {
     if ("rows" in options) {
       const rows = runNo ? runs[runNo - 1].rows : forward.slice(-60);
       for (const e of rows) console.log(`${(e.id ?? "(no id)").slice(0, 10).padEnd(11)} ${when(e.at)}  ${e.op.padEnd(22)} ${compsOf(e).join(",") || "sequence"}${e.id && !live.has(e.id) ? "  (undone)" : ""}`);
@@ -208,7 +210,6 @@ async function main() {
   const guards = revertGuards(await store.commitLog(projectId), { builtOnOk: "built-on-ok" in options, pastRebuild: "past-rebuild" in options });
 
   // asked now, of the document as loaded: which drafts say what their compositions play
-  const dataToml = dataTomlForProject(projectId);
   const inStep = dataToml ? compositionsInStep(dataToml, loaded.doc) : [];
 
   // Sequence twins (lib/sequence-twins.ts): the undo is computed within the one sequence the rows
@@ -273,7 +274,7 @@ async function main() {
     history: [{ what: "the undo", rows: () => done.map((d) => d.entry) }],
   });
 
-  if (saved && dataToml && !("no-sync" in options)) followEpisode(dataToml, inStep);
+  if (saved && dataToml) followEpisode(dataToml, inStep);
   process.exit(refused.length || inexact.length ? 1 : 0);
 }
 

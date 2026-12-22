@@ -50,7 +50,7 @@ import { stampRun } from "../lib/fst/run-check.js";
 import { fixOp, rewritesStoredText, type FixOp } from "../lib/fst/fix-ops.js";
 
 const NO_REWRITE = { rebuild: "none" } as FixOp;
-import { dataTomlForProject } from "../lib/episode/pointers.js";
+import { dataTomlOfProject } from "./open-episode.js";
 import { compositionsInStep } from "../lib/episode/comp-plays.js";
 import { followEpisode } from "../lib/episode/follow.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -81,6 +81,8 @@ async function main(): Promise<void> {
   }
 
   const { jwt, projectId } = await resolveProjectId(positional[0]);
+  // the episode whose files follow a fix, asked before anything is written
+  const episodeToml = fix && !("no-sync" in options) ? dataTomlOfProject(projectId) : null;
   // the return gate, before --fix writes: is the stored sequence text still ours? (cli/return-gate.ts)
   if (fix) await returnGateBeforeEdit(jwt, projectId, { ...gateFlags(), dryRun, force });
 
@@ -235,8 +237,7 @@ async function main(): Promise<void> {
   }
 
   // asked before the save, of the document as loaded (lib/episode/follow.ts)
-  const episodeToml = dryRun ? null : dataTomlForProject(projectId);
-  const inStepBefore = episodeToml ? compositionsInStep(episodeToml, project.doc) : [];
+  const inStepBefore = episodeToml && !dryRun ? compositionsInStep(episodeToml, project.doc) : [];
   // A fix that rewrites stored sequence text where no row records it says so in the note: an
   // earlier run's undo is not exact past it (lib/fst/fix-ops.ts, cli/revert.ts).
   // (the rules collectFixEdits took edits from, by its own conditions)
@@ -251,7 +252,7 @@ async function main(): Promise<void> {
   if (!saved) return;
 
   // A fix can change the sequence's words or what a composition plays: the episode's files follow.
-  if (episodeToml && !("no-sync" in options)) followEpisode(episodeToml, inStepBefore);
+  if (episodeToml) followEpisode(episodeToml, inStepBefore);
 
   console.log(`\nDone. Re-run lint to confirm.`);
 }

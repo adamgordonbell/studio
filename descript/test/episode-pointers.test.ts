@@ -1,9 +1,10 @@
 /** episode pointers — the `[descript]` table of an episode's data.toml. */
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { episodeNamed, findDataToml, loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio } from "../lib/episode/pointers.js";
+import { dataTomlForProject, episodeNamed, findDataToml, loadEpisodePointers, pointersForDraft, recordComposition, recordSourceAudio } from "../lib/episode/pointers.js";
+import { dataTomlOfProject } from "../cli/open-episode.js";
 
 const dirs: string[] = [];
 function episode(toml: string): string {
@@ -158,5 +159,44 @@ describe("episodeNamed: an argument that is an episode or a project", () => {
       const root = episode(toml);
       expect(() => episodeNamed(path.join(root, "122"), "/")).toThrow(error);
     }
+  });
+});
+
+describe("dataTomlForProject: the episode a project is cut in", () => {
+  const under = (toml: string, others: Record<string, string> = {}) => {
+    const root = episode(toml);
+    for (const [name, text] of Object.entries(others)) {
+      fs.mkdirSync(path.join(root, name));
+      fs.writeFileSync(path.join(root, name, "data.toml"), text);
+    }
+    process.env.FST_CHAIN_DIR = root;
+    return path.join(root, "122", "data.toml");
+  };
+  const NOT_TOML = '[descript]\nproject_id = "p-1"\nname = \n';
+
+  it("is the file that names it, whatever else is broken beside it", () => {
+    expect(dataTomlForProject("p-1")).toBeNull(); // no folder of episodes
+    const file = under(FULL, { "121": NOT_TOML, "123": NOT_TOML });
+    expect(dataTomlForProject("p-1")).toBe(file);
+  });
+
+  it("is null, quietly, when no episode names it: not there, retired, or only mentioned", () => {
+    under(FULL, { "121": "[descript\nbroken, about another project", "123": '[episode]\nnotes = "was p-0 once"\n' });
+    expect(dataTomlForProject("p-9")).toBeNull();
+    expect(dataTomlForProject("p-0")).toBeNull();
+  });
+
+  it.each([
+    ["not TOML", NOT_TOML, /122\/data\.toml: .*TOML/s],
+    ["a table that names the project and does not load", '[descript]\nproject_id = "p-1"\n[[descript.composition]]\nname = "d"\n', /122\/data\.toml: .*needs both name and draft/s],
+  ])("a file that may name it is an error with its path: %s", (_, toml, error) => {
+    under(toml);
+    expect(() => dataTomlForProject("p-1")).toThrow(error);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation((code) => { throw new Error(`exit ${code}`); });
+    expect(() => dataTomlOfProject("p-1")).toThrow("exit 2");
+    expect(said.mock.calls[0][0]).toMatch(error);
+    said.mockRestore();
+    exit.mockRestore();
   });
 });

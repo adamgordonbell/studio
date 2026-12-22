@@ -100,12 +100,12 @@ export async function returnGateBeforeEdit(
 /** After an automatic reset: the composition text may have followed the sequence's, so say
  *  where the episode's chain stands. */
 export function printChainAfterReset(projectId: string, doc: Parameters<typeof chainLinks>[0]): void {
-  const toml = dataTomlForProject(projectId);
-  if (!toml) {
-    console.log("   Chain: no episode names this project; not checked.");
-    return;
-  }
-  try {
+  try { // the reset is saved: nothing here fails the command
+    const toml = dataTomlForProject(projectId);
+    if (!toml) {
+      console.log("   Chain: no episode names this project; not checked.");
+      return;
+    }
     const links = chainLinks(doc, episodeFiles(toml));
     const bad = links.filter((l) => l.verdict === "fail");
     console.log(`   Chain after the reset: ${bad.length === 0 ? "every link holds" : `${bad.length} link${bad.length === 1 ? "" : "s"} do not hold`} (${toml})`);

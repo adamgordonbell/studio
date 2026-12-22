@@ -3,7 +3,7 @@
  * Relative paths are read from where the command was typed (STUDIO_CWD).
  */
 
-import { episodeNamed, findDataToml, loadEpisodePointers, type CompositionPointer, type EpisodePointers } from "../lib/episode/pointers.js";
+import { dataTomlForProject, episodeNamed, findDataToml, loadEpisodePointers, type CompositionPointer, type EpisodePointers } from "../lib/episode/pointers.js";
 import { compositionOrExit } from "./shared.js";
 
 const cwd = () => process.env.STUDIO_CWD ?? process.cwd();
@@ -23,6 +23,10 @@ export const openEpisode = (arg: string | undefined): EpisodePointers => orExit(
 
 /** For a command that takes a project or an episode: null means a project. */
 export const openEpisodeIfNamed = (arg: string): EpisodePointers | null => orExit(() => episodeNamed(arg, cwd()));
+
+/** The data.toml of the episode a project is being cut in, or null when no episode names it. One
+ *  that may name it and is broken is an error: ask before anything is written. */
+export const dataTomlOfProject = (projectId: string): string | null => orExit(() => dataTomlForProject(projectId));
 
 /** The composition of an episode a command works on: the one `--composition` means, or its only
  *  one. A name that means none, or none given and not exactly one: its error and exit 2. */

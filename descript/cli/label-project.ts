@@ -19,7 +19,8 @@ import { downloadMediaAudio, assetAudioIdentity } from "../lib/descript-api.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
 import { ensureLabels } from "./ensure-labels.js";
 import { describeScope, resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
-import { dataTomlForProject, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { loadEpisodePointers } from "../lib/episode/pointers.js";
+import { dataTomlOfProject } from "./open-episode.js";
 
 async function main() {
   const { positional, options } = parseArgs(process.argv.slice(2), ["source", "source-audio", "sequence", "composition"]);
@@ -35,8 +36,8 @@ async function main() {
   // Two sequences over the same recordings have tracks of the same name, and a track's labels
   // are filed under its name: label one sequence's. --sequence / --composition, else the
   // sequence the episode's data.toml names; with none of them it refuses and lists them.
-  const toml = dataTomlForProject(projectId);
-  const sequence = options.sequence ?? (options.composition || !toml ? undefined : loadEpisodePointers(toml).sequenceName);
+  const toml = options.sequence || options.composition ? null : dataTomlOfProject(projectId);
+  const sequence = options.sequence ?? (toml ? loadEpisodePointers(toml).sequenceName : undefined);
   if (options.composition) compositionOrExit(loaded.compositions, options.composition);
   const scope = resolveSequenceScope(loaded, { sequence, composition: options.composition });
   const project = scopedProject(loaded, scope);

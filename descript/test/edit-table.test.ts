@@ -149,7 +149,7 @@ function spread(p: ResolvedProject): Edit[] {
       const [t] = track.scene.timeline.superTau.taus;
       return { type: "replaceTau", tauId: t.id, newTaus: [specOf(t, 0, 5), gap(2), specOf(t, 5, LENGTH - 5)] };
     }),
-    { type: "adjustSequenceDuration", sequenceMediaRefId, deltaSeconds: 2 },
+    { type: "adjustSequenceDuration", sequenceMediaRefId, at: 5, deltaSeconds: 2 },
     { type: "stretchCompReferences", sequenceMediaRefIds: [sequenceMediaRefId], at: 5, delta: 2 },
     rebuild(p, { full: true }),
   ];
@@ -274,7 +274,7 @@ const TABLE: { [T in EditType]: Row } = {
     "after its compositions": { on: allBut("pinned", "struck"), edits: (p) => [...deleteComps(p), { type: "deleteSequence", sequenceMediaRefId: seqOf(p).mediaRef.id }] },
   } },
   adjustSequenceDuration: { ids: "fixed", batches: {
-    "two seconds longer": { edits: (p) => [{ type: "adjustSequenceDuration", sequenceMediaRefId: seqOf(p).mediaRef.id, deltaSeconds: 2 }] },
+    "two seconds longer": { edits: (p) => [{ type: "adjustSequenceDuration", sequenceMediaRefId: seqOf(p).mediaRef.id, at: LENGTH, deltaSeconds: 2 }] },
   } },
   stretchCompReferences: { ids: "fixed", batches: {
     "a spread": { edits: spread },
@@ -425,6 +425,23 @@ describe("text against the recording", () => {
     if (specs.length < 4 || rows.length === 0 || undone.refused.length > 0) throw new Error("nothing silenced, or not undone");
     return [after, undone.project].flatMap((q) => [...newProblems(p.doc, q.doc), ...texts(q).filter((t, i) => t !== texts(p)[i])]);
   });
+
+  /** the sequence's own transcript in two clips, cut at `at` */
+  const inTwoClips = (at: number) => (doc: Doc) => {
+    const taus = doc.transcripts.find((t) => t.transcriptVoiceoverRefId === SEQ)!.timeline.superTau.taus;
+    taus.push({ ...structuredClone(taus[0]), id: "script-seq-rest" });
+    recite(taus[0], SEQ, 0, at);
+    recite(taus[1], SEQ, at, LENGTH - at);
+  };
+  it.each([["before the cut", 8, [[0, 10], [10, 12]]], ["at the cut", 5, [[0, 7], [7, 15]]], ["after the cut", 3, [[0, 3], [3, 19]]]] as const)(
+    "a spread %s of a sequence transcript in two clips keeps both on their words", (_, cut, spans) => {
+      const p = checked(load("plain", inTwoClips(cut)));
+      const after = applyEdits(p, spread(p));
+      expect(newlyWrong(p, spread(p), after.doc)).toEqual([]);
+      const { taus } = seqOf(after).transcript.timeline.superTau;
+      expect(taus.map((t) => [t.audioSegment!.offset, t.audioSegment!.duration])).toEqual(spans);
+      expect(taus.map((t) => t.text.string).join("").trimEnd()).toBe(FIXTURES.plain().transcripts.find((t) => t.transcriptVoiceoverRefId === SEQ)!.timeline.superTau.taus[0].text.string);
+    });
 
   holds("opening a project with a word longer than 2 s leaves clips and words agreeing", undefined, () => {
     const doc = FIXTURES.plain();

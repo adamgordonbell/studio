@@ -29,7 +29,10 @@ export function rawClips(seg: ScriptSegment, { match, route }: Placed): { clips:
   const passages = passagesOf(match);
   const passageOf = (w: AlignmentWord): number =>
     passages.findIndex((p) => w.startTime >= p.startTime - EDGE_SLACK && w.endTime <= p.endTime + EDGE_SLACK);
-  const words = alignment.filter((w) => passageOf(w) >= 0);
+  // The whole recording is gone through for every line: most of it is outside the match altogether.
+  const from = Math.min(...passages.map((p) => p.startTime)) - EDGE_SLACK;
+  const to = Math.max(...passages.map((p) => p.endTime)) + EDGE_SLACK;
+  const words = alignment.filter((w) => w.startTime >= from && w.endTime <= to && passageOf(w) >= 0);
 
   if (words.length === 0) {
     // No word of the recording inside the match: the gap bridge's line, whose words the sequence

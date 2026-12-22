@@ -11,7 +11,7 @@ import { meanDb } from "../energy-db.js";
 import { NOTCH_EDGE_WIN, NOTCH_LOUD_DB, clearsNotch } from "../notch-gate.js";
 import type { EndWord } from "./build-clip.js";
 import {
-  dipAfter, EDGE_MIN_MOVE, EDGE_QUIET_DB, effReach, keptTrack, levelsOf, LOUD_FLOOR, MAX_EXPAND, maxWinDb,
+  dipAfter, EDGE_MIN_MOVE, EDGE_QUIET_DB, effReach, firstAfter, keptTrack, levelsOf, LOUD_FLOOR, MAX_EXPAND, maxWinDb,
   nearestTile, nextSpeechOnset, onsetWithin, quietAfter, SEL_INT, silentUntil,
   type Edge, type EdgeState, type Stage,
 } from "./edge-sound.js";
@@ -155,10 +155,12 @@ function nextSound(s: EdgeState, { word: w, own, others }: EndEdge): EdgeState {
       }
     }
   }
-  for (const { words = [], noise = [], level: other } of others) {
-    const word = words.find((t) => t.s > q);
-    const heard = other && noise.find((t) => t.s > q && (t.s >= Math.min(o, end) || maxWinDb(other, t.s, t.e) > EDGE_QUIET_DB));
-    o = Math.min(o, word?.s ?? Infinity, heard?.s ?? Infinity);
+  o = Math.min(o, nextSpeechOnset(others, q) ?? Infinity);
+  for (const { noise = [], level: other } of others) {
+    if (!other) continue;
+    for (let i = firstAfter(noise, q); i < noise.length && noise[i].s < Math.min(o, end); i++) {
+      if (maxWinDb(other, noise[i].s, noise[i].e) > EDGE_QUIET_DB) o = noise[i].s;
+    }
   }
   if (!(o < end) || o - q < EDGE_PAUSE_S) return s;
   if (maxWinDb(level, q, o) > EDGE_QUIET_DB) return s; // the kept speaker sounds again before it

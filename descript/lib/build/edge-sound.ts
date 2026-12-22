@@ -219,11 +219,22 @@ export function effReach(edgeDb: number, o: RefineLoudCuts): number {
   return o.reach + o.reachScale * Math.max(0, edgeDb - o.loudDb);
 }
 
+/** Index of the first tile that starts after `t`; the tiles are sorted by `s`. */
+export function firstAfter(tiles: readonly { s: number }[], t: number): number {
+  let [lo, hi] = [0, tiles.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (tiles[mid].s > t) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
 /** Earliest word onset strictly after `t` across all the voices given, or null if none. */
 export function nextSpeechOnset(voices: Iterable<VoiceSound>, t: number): number | null {
   let best: number | null = null;
   for (const { words = [] } of voices) {
-    const next = words.find((w) => w.s > t); // sorted by s: this voice's earliest
+    const next = words[firstAfter(words, t)] as LabelAnchor | undefined;
     if (next && (best == null || next.s < best)) best = next.s;
   }
   return best;

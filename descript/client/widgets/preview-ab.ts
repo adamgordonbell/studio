@@ -26,6 +26,7 @@
 // — pv.hover holds the hovered ROW, not the index its old annotation claimed). No logic was restructured.
 
 import { store } from "../store.js";
+import { showHint } from "../hint.js";
 import { focusOf, takesLetters } from "../keymap.js";
 import { rowRedactsOnSeq, type LintRowLike } from "../store.js";
 import { plus, later, asSeq, type SeqT } from "../time.js";
@@ -49,8 +50,6 @@ const PV_PAD=5;          // ±5s window around the edit site
 type PvVariant = { label: string; spans: { speaker: string; s0: SeqT; s1: SeqT }[] };
 
 export interface PreviewDeps {
-  /** hint on the #hint line (main.ts editMsg); bad=true recolours it red */
-  editMsg: (msg: string, bad?: boolean) => void;
   /** server-window audition fallback when the mixer's decode/fetch fails (main.ts audition) */
   audition: (s0: number, s1: number, ref?: string) => void;
   /** cut-sound-with-a-mute classifier (widgets/problems.ts isRedact) */
@@ -70,7 +69,7 @@ export interface PreviewWidget {
 }
 
 export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
-  const { editMsg, audition, isRedact, probKey } = deps;
+  const { audition, isRedact, probKey } = deps;
   const V = store.state.view;
 
   // The honest caveat (plan 262–263; 10-audio §fidelity): a redact PREVIEWS as a gain
@@ -130,18 +129,18 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
   // Play one A/B variant for a finding row. Fetch+decode all lanes over the padded window,
   // build the schedule (redacts = the variant's dip spans), and play. Writes NOTHING.
   function pvPlay(i: LintRowLike, variant: PvVariant){
-    const lane=pvLaneForSpeaker(pvPrimarySpeaker(i)); if(!lane){ editMsg("preview unavailable here",true); return; }
+    const lane=pvLaneForSpeaker(pvPrimarySpeaker(i)); if(!lane){ showHint("preview unavailable here",true); return; }
     const ref=lane.ref, N=lane.trackCount;
     const all=pvVariants(i).flatMap(v=>v.spans);
-    if(all.length===0){ editMsg("preview unavailable here — this span is not on the timeline",true); return; }
+    if(all.length===0){ showHint("preview unavailable here — this span is not on the timeline",true); return; }
     let lo=all[0].s0, hi=all[0].s1;
     for(const sp of all){ if(sp.s0<lo)lo=sp.s0; if(sp.s1>hi)hi=sp.s1; }
     const s0=later(asSeq(0),plus(lo,-PV_PAD)), s1=plus(hi,PV_PAD), windowDur=s1-s0;
-    if(windowDur<=0){ editMsg("preview span empty",true); return; }
-    if(pvWindowHasSpeed(ref,s0,s1)){ editMsg("preview unavailable here (speed region) — commit to hear",true); return; }
-    if(!pvEnsureAudio()){ editMsg("no Web Audio — preview unavailable",true); return; }
+    if(windowDur<=0){ showHint("preview span empty",true); return; }
+    if(pvWindowHasSpeed(ref,s0,s1)){ showHint("preview unavailable here (speed region) — commit to hear",true); return; }
+    if(!pvEnsureAudio()){ showHint("no Web Audio — preview unavailable",true); return; }
     const siteId=(typeof probKey==="function"?probKey(i):(""+lo+"_"+hi));
-    editMsg("▶ "+variant.label+"…");
+    showHint("▶ "+variant.label+"…");
     pv.cache!.ensure(ref, siteId, s0, s1, N).then(function(laneBufs){
       // laneBufs: Map<trackIdx, AudioBuffer> → keyed map for the player.
       const bufMap=new Map<string, AudioBuffer>(); const windowSlices: TrackWindowSlices[]=[];
@@ -159,7 +158,7 @@ export function createPreviewAB(deps: PreviewDeps): PreviewWidget {
       pv.player!.play(schedule, bufMap);
     }).catch(function(_err){
       // Decode/network failure → drop the mixer for this region, fall back to server audition.
-      editMsg("preview fell back to server window",false);
+      showHint("preview fell back to server window",false);
       audition(s0, s1, ref);
     });
   }

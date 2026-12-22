@@ -73,6 +73,7 @@ import { bootMark, escapeHtml } from "./util.js";
 import { labelColour, labelKey, LON } from "./layers.js";
 import { readCachedDoc, writeCachedDoc, touchCachedDoc, whenIdle, docCacheStats, UNREADABLE } from "./doc-cache.js";
 import { u } from "./mount.js";
+import { showHint } from "./hint.js";
 import { changesAudio } from "./edit-effects.js";
 import { dispatchKey, focusOf, takesLetters, typesText, type KeyBinding } from "./keymap.js";
 import { apiGet, apiPostQuery, apiUrl, ApiError, sseData } from "./api.js";
@@ -169,8 +170,8 @@ function switchComp(){
   if(rc&&compNeedsSourcing(rc)) return loadDoc().then(()=>loadSegs());
   return loadSegs();
 }
-window.addEventListener("error",e=>{ const h=A("#hint"); if(h){ h.style.color="#ff6b6b"; h.textContent="JS error: "+(e.message||e.error)+" @"+(e.lineno||"?"); } });
-window.addEventListener("unhandledrejection",e=>{ const h=A("#hint"); if(h){ h.style.color="#ff6b6b"; h.textContent="promise: "+(e.reason&&e.reason.message||e.reason); } });
+window.addEventListener("error",e=>{ showHint("JS error: "+(e.message||e.error)+" @"+(e.lineno||"?"),true); });
+window.addEventListener("unhandledrejection",e=>{ showHint("promise: "+(e.reason&&e.reason.message||e.reason),true); });
 const BOOT=window.__FST_BOOT;
 const SY=store.state.sync;   // SYNC-family module globals (edit depths, audio-stale, freeze causes, refresh coalescing, peak-invalidate) live in store.state.sync; mutated in place — the imperative coordination path, no subscribers
 const PB=store.state.playback;   // PLAYBACK-family module globals (comp + source transports: playhead/windows/follow/rate, source focus/pan/zoom) live in store.state.playback; mutated in place — same imperative path, no subscribers. Its time fields carry the time.ts brands (headC/winC0/winC1 = CompT; srcCenter/srcHead/srcWinS0/srcWinS1 = SeqT); DOM/resource handles (Audio elements + object URLs) stay OUT of the store in `media` below so the store stays JSON-ish.
@@ -646,7 +647,7 @@ const edits = createEditsController({
   buildChips: () => problems.buildChips(),
   pvRecheckHint: (op) => preview.pvRecheckHint(op),
 });
-const { editMsg, setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow } = edits;
+const { setEditDepths, setHealth, autoRefresh, dropOptimismAndResync, queueRow } = edits;
 // __optimisticStats stays exposed FROM main.ts (frozen hook shape) off the controller's stats object.
 try{ window.__optimisticStats=edits.optimisticStats; }catch(_){}
 try{ window.__docCache=docCacheStats; }catch(_){}
@@ -667,8 +668,8 @@ const problems = createProblems({ queueRow, EDIT, projectId: () => curProjectId,
 // The A/B redact-audition mixer is a real widget now: it owns the pv holder + the a/s/d
 // keyboard and registers preview.addABButton itself. main.ts drives it through the returned methods
 // (pvRecheckHint from onOptimisticConfirm; the __previewAB hook below). Its main-resident needs ride
-// in on this deps object (editMsg/audition + the isRedact/probKey classifiers).
-const preview = createPreviewAB({ editMsg, audition, isRedact, probKey });
+// in on this deps object (audition + the isRedact/probKey classifiers).
+const preview = createPreviewAB({ audition, isRedact, probKey });
 const WIDGETS: Widget[] = [
   // transport: owns play.toggle/focus.source/focus.comp/goto + the tick loop;
   // its mount wires #play/#speed/#goto/#gotoBtn and captures drawSrc from Ctx.
@@ -940,7 +941,7 @@ function startSSE(){
     if(p&&d.op&&d.seq===p.baseSeq+1&&isWriteOf(d.op,p.op)) return;   // a ⌘Z comes back as revert:<op>
     const lw=d.lastWrite;
     if(lw&&isWriteOf(lw.op,"remove-pool")&&lw.removed!=null){
-      editMsg("removed "+lw.removed+" fillers ("+(lw.seconds!=null?lw.seconds.toFixed(1):"?")+"s) — one undo reverts the batch"); }
+      showHint("removed "+lw.removed+" fillers ("+(lw.seconds!=null?lw.seconds.toFixed(1):"?")+"s) — one undo reverts the batch"); }
     if(d.seq!==store.state.doc.seq){ if(changesAudio(d.op??"")) SY.pendingPeakInvalidate=true; void autoRefresh(); } });
   // avail: what ⌘Z/⌘⇧Z can reach now, re-derived from the action log AFTER the write's row was
   // appended. Its own frame because the `applied` poke fires in the apply finally, one step before
@@ -951,20 +952,20 @@ function startSSE(){
   // is reported on persist-failed. Guard ok===false defensively regardless.
   // The server only ever sends ok:true here (failures come as persist-failed); the guard is defensive.
   es.addEventListener("settled",function(e){ const d: { ok?: boolean; error?: string }=sseData("settled",e);
-    if(d.ok===false){ editMsg("save failed: "+(d.error||"persist error"),true); void autoRefresh(); } });
+    if(d.ok===false){ showHint("save failed: "+(d.error||"persist error"),true); void autoRefresh(); } });
   // persist-failed: the background save failed; the server reverted its head and cleared the
   // undo stack. Resync to the reverted truth + surface the banner.
   es.addEventListener("persist-failed",function(e){ const d=sseData("persist-failed",e);
     // The stack really is empty now; availability is whatever the log says once the abandoned
     // lineage's rows were removed — the server sends it rather than letting us assume 0/0.
     setEditDepths({undo:0,avail:d.avail});
-    editMsg(d.error||"save to Descript failed — timeline reverted",true);
+    showHint(d.error||"save to Descript failed — timeline reverted",true);
     SY.pendingPeakInvalidate=true; void autoRefresh(); });
   // record-failed: the write landed in the document but its History row did not. Everything
   // reversible about that edit lived in that row, so ⌘Z and ↩ simply cannot reach it — a
   // silent one, which is what this event exists to stop. Sticky error line; the fix is human.
   es.addEventListener("record-failed",function(e){ const d=sseData("record-failed",e);
-    editMsg("⚠ "+(d.op||"edit")+" applied but was NOT recorded in History — it cannot be undone"
+    showHint("⚠ "+(d.op||"edit")+" applied but was NOT recorded in History — it cannot be undone"
       +(d.error?" ("+d.error+")":""),true); });
   // lint-ready: a stable relint finished — pull the authoritative rows (replaces the client's
   // post-edit lint-refetch guesswork).

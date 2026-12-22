@@ -20,7 +20,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { loadStudioEnv } from "../env.js";
 import { embedTexts, cosineSim, hashText, getLLMCache } from "../embed-utils.js";
 import type { AlignmentWord, AudioTime, MatchResult, SpeakerAlignment } from "../types.js";
-import { asAudioTime, asConfidence } from "../types.js";
+import { asAudioTime, asConfidence, passagesOf, withFirstPassage } from "../types.js";
 
 let _client: Anthropic | null = null;
 function getClient() {
@@ -1249,7 +1249,7 @@ export function preferImmediateRetake(
   windowSec = 6,
   opts?: { hop?: boolean },
 ): MatchResult {
-  if (match.llmSegments && match.llmSegments.length > 1) return match;
+  if (passagesOf(match).length > 1) return match;
   const norm = alignment.map((w) => normalizeWord(w.word));
   const idx = alignment.findIndex((w) => w.startTime >= match.startTime - 0.02);
   if (idx < 0) return match;
@@ -1267,7 +1267,7 @@ export function preferImmediateRetake(
     }
     if (restart !== idx) {
       const startTime = alignment[restart].startTime as AudioTime;
-      return { ...match, startTime, llmSegments: match.llmSegments?.length === 1 ? [{ ...match.llmSegments[0], startTime }] : match.llmSegments };
+      return withFirstPassage(match, { startTime });
     }
   }
   const n = end - idx;
@@ -1300,10 +1300,5 @@ export function preferImmediateRetake(
   if (cur.start === idx) return match;
   const startTime = alignment[cur.start].startTime as AudioTime;
   const endTime = alignment[cur.end - 1].endTime as AudioTime;
-  return {
-    ...match,
-    startTime,
-    endTime,
-    llmSegments: match.llmSegments ? [{ startTime, endTime }] : undefined,
-  };
+  return withFirstPassage(match, { startTime, endTime });
 }

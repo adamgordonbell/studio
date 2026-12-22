@@ -814,18 +814,36 @@ export interface AlignmentChunk {
   wordEnd: number;    // exclusive end index
 }
 
-/** Result of matching a draft segment to a recording time range. */
+/** One continuous stretch of the recording that a match covers. */
+export interface Passage {
+  startTime: AudioTime;
+  endTime: AudioTime;
+}
+
+/**
+ * Result of matching a draft segment to the recording. `startTime..endTime` is the FIRST passage
+ * only; read the whole match with `passagesOf`, and move its first passage with `withFirstPassage`.
+ */
 export interface MatchResult {
   startTime: AudioTime;
   endTime: AudioTime;
   confidence: Confidence;
   /**
-   * Multi-passage matches (LLM tier returning N separate passages) carry
-   * each passage's range here. Single-passage matches leave this undefined.
-   * The first entry's startTime tracks `startTime` and is updated by
-   * Step B trim actions.
+   * Every passage, in time order, of a match the LLM tier placed — one entry or several. The other
+   * tiers place a single passage and leave this undefined, so its presence also says the LLM placed
+   * the line (closest-take.ts reads it that way). The first entry always equals `startTime..endTime`.
    */
-  llmSegments?: { startTime: AudioTime; endTime: AudioTime }[];
+  llmSegments?: Passage[];
+}
+
+/** Every stretch of the recording a match covers, in time order. Never empty. */
+export function passagesOf(m: MatchResult): readonly Passage[] {
+  return m.llmSegments?.length ? m.llmSegments : [{ startTime: m.startTime, endTime: m.endTime }];
+}
+
+/** A copy of the match with its first passage's start and/or end changed; later passages stay put. */
+export function withFirstPassage(m: MatchResult, change: Partial<Passage>): MatchResult {
+  return { ...m, ...change, llmSegments: m.llmSegments?.map((p, i) => (i === 0 ? { ...p, ...change } : p)) };
 }
 
 /** A draft segment paired with its match result and source info. */

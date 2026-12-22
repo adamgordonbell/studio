@@ -6,7 +6,7 @@
  * TauSpec/MarkerSpec/CardBoundarySpec instead of raw Tau/Component objects.
  */
 
-import type { ResolvedProject, LocateResult } from "../types.js";
+import { passagesOf, type ResolvedProject, type LocateResult } from "../types.js";
 import { pickVideoScene } from "../script-convert.js";
 import { isNarration, isQuote, type ScriptSegment } from "../script.js";
 import { CONTINUATION } from "./draft-model.js";
@@ -1095,13 +1095,10 @@ export function computeBuildCompositionEdits(
     const startTime = matchInfo.match.startTime;
     const endTime = matchInfo.match.endTime;
 
-    // Multi-passage LLM matches (llmSegments) place one draft segment across
-    // disjoint source spans — match.startTime/endTime only covers the first
-    // passage, so filtering by the outer range silently dropped the rest.
-    const passages =
-      matchInfo.match.llmSegments && matchInfo.match.llmSegments.length > 1
-        ? matchInfo.match.llmSegments.map((s) => ({ startTime: s.startTime as number, endTime: s.endTime as number }))
-        : [{ startTime, endTime }];
+    // A match can place one draft segment across disjoint source spans —
+    // match.startTime/endTime only covers the first passage, so filtering by
+    // that range silently dropped the rest.
+    const passages = passagesOf(matchInfo.match);
 
     // Words inside any passage of this match
     const wordsInRange = alignWords.filter((w) =>

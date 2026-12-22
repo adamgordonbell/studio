@@ -84,8 +84,8 @@ export interface RoundtripSummary {
 export interface VerifiableSegment {
   entry: BuildReportEntry;
   alignment: readonly AlignmentWord[];
-  /** Effective span(s): llm multi-passage segments when present, else the match span. */
-  spans: { startTime: number; endTime: number }[];
+  /** The passages of the match (`passagesOf`). */
+  spans: readonly { startTime: number; endTime: number }[];
 }
 
 /**

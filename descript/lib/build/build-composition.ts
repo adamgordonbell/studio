@@ -63,7 +63,7 @@ export {
 import { embedTexts, cosineSim } from "../embed-utils.js";
 import { remapToSequenceTime } from "../resolve-formatted-words.js";
 import { bridgeDominatedFragment } from "./gap-bridge.js";
-import { asAudioTime, asSpeakerId, asSpeakerAlignment } from "../types.js";
+import { asAudioTime, asSpeakerId, asSpeakerAlignment, passagesOf, withFirstPassage } from "../types.js";
 import { verifyRoundtrip, printRoundtripSummary, type VerifiableSegment } from "./roundtrip-verify.js";
 import type {
   DescriptDocument,
@@ -396,13 +396,9 @@ function buildTausAndCards(allSegments: BuildSegment[]): {
     const alignWords = entry.alignment || [];
     const mediaRefId = entry.mediaRefId;
 
-    // Multi-passage LLM matches (llmSegments) need one tau per passage —
-    // match.startTime/endTime only covers the first passage, so building a
-    // single tau silently dropped the rest (observed: two 10–20w tails lost).
-    const segments =
-      entry.match.llmSegments && entry.match.llmSegments.length > 1
-        ? entry.match.llmSegments.map((s) => ({ startTime: s.startTime as number, endTime: s.endTime as number }))
-        : [{ startTime: entry.match.startTime, endTime: entry.match.endTime }];
+    // One tau per passage — match.startTime/endTime only covers the first, so
+    // building a single tau silently dropped the rest (observed: two 10–20w tails lost).
+    const segments = passagesOf(entry.match);
 
     for (let pieceIdx = 0; pieceIdx < segments.length; pieceIdx++) {
       const seg_range = segments[pieceIdx];
@@ -1831,10 +1827,8 @@ export async function locateSegments(
             r.disposition = "trimmed";
             r.trimmedTo = action.newStart;
           }
-          e.info.match.startTime = asAudioTime(action.newStart);
-          if (e.info.match.llmSegments && e.info.match.llmSegments[0]) {
-            e.info.match.llmSegments[0].startTime = asAudioTime(action.newStart);
-          }
+          // In place: a --cascade-debug trace holds this same match object.
+          Object.assign(e.info.match, withFirstPassage(e.info.match, { startTime: asAudioTime(action.newStart) }));
         }
       } else if (action.kind === "flag") {
         const a = byId.get(action.idA);
@@ -1874,17 +1868,12 @@ export async function locateSegments(
     for (const [seg, info] of segmentMatches) {
       const entry = reportBySeg.get(seg);
       if (!entry || !info.match) continue;
-      const m = info.match;
-      const spans =
-        m.llmSegments && m.llmSegments.length > 0
-          ? m.llmSegments.map((s) => ({ startTime: s.startTime as number, endTime: s.endTime as number }))
-          : [{ startTime: m.startTime as number, endTime: m.endTime as number }];
       // Same speaker-filtered alignment the matcher ran against — using the
       // full ref alignment would count cross-talk words as span extras.
       const speaker = speakerKey(seg);
       const mapping = speakerMapping.get(speaker);
       if (!mapping) continue;
-      verifiable.push({ entry, alignment: lookupSpeakerAlignment(mapping), spans });
+      verifiable.push({ entry, alignment: lookupSpeakerAlignment(mapping), spans: passagesOf(info.match) });
     }
     const unplaced = [...reportBySeg.values()].filter((r) => r.disposition === "miss").length;
     const rtSummary = verifyRoundtrip(verifiable, unplaced);

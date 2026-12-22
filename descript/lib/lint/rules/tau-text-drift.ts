@@ -51,7 +51,7 @@ import type { AlignmentWord, MediaRef, ResolvedTrack, Tau, FormattedWord } from 
 import type { Edit } from "../../store/types.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
-import { wordsInSpan } from "../../word-slice.js";
+import { wordSliceIndex, wordsInSpan } from "../../word-slice.js";
 import { formatTime } from "../../utils.js";
 import { isActiveAudioTau } from "../../coordinate-clock.js";
 import { playsNoWords, scenesBelowCompositions, textIsChecked, type CheckedScene } from "../../checked-clips.js";
@@ -120,6 +120,12 @@ function tokenizeNormalized(text: string): string[] {
 /** Drift rows for the scenes of the given layers, in order. */
 function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { layer: string; scenes: CheckedScene[] }[]): Issue<"tau-text-drift">[] {
   const issues: Issue<"tau-text-drift">[] = [];
+  const slices = new Map<string, (start: number, end: number) => AlignmentWord[]>();
+  const slicesOf = (ref: MediaRef) => {
+    let s = slices.get(ref.id);
+    if (!s) slices.set(ref.id, (s = wordSliceIndex(ref.voiceover!.metadata!.alignment!)));
+    return s;
+  };
   for (const { layer, scenes } of scenesByLayer) {
     for (const scene of scenes) {
       const taus = scene.timeline?.superTau?.taus ?? [];
@@ -129,7 +135,7 @@ function driftRows(refById: ReadonlyMap<string, MediaRef>, scenesByLayer: { laye
         const ref = refById.get(tau.audioSegment?.mediaRefId ?? "");
         if (!textIsChecked(tau, ref)) continue;
         const seg = tau.audioSegment;
-        const slice = playsNoWords(tau) ? [] : wordsInSpan(ref!.voiceover!.metadata!.alignment!, seg.offset, seg.offset + seg.duration);
+        const slice = playsNoWords(tau) ? [] : slicesOf(ref!)(seg.offset, seg.offset + seg.duration);
         const alignWords = slice.map((aw) => driftNormalize(aw.word)).filter(Boolean);
         const tauWords = tokenizeNormalized(tau.text?.string ?? "");
 

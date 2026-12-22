@@ -33,6 +33,7 @@ import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Tau, AlignmentWord } from "../../types.js";
 import { asComp, type CompT } from "../../clock-types.js";
+import { spanLookup } from "../../span-index.js";
 
 const MIN_GAP_SEC = 2.0;
 const MAX_GAP_SEC = 15.0;
@@ -59,14 +60,19 @@ export interface TauSuspectGapPayload {
   textSnippet: string;
 }
 
-function wordsInRange(alignment: AlignmentWord[], start: number, end: number): AlignmentWord[] {
-  const out: AlignmentWord[] = [];
-  for (const w of alignment) {
-    if (w.startTime >= end) break;
-    if (clampedEnd(w) <= start) continue;
-    out.push(w);
-  }
-  return out;
+/** The words under a span of one recording, by index: a clip's cost is its own words, not the recording's. */
+function wordsUnder(alignment: AlignmentWord[]): (start: number, end: number) => AlignmentWord[] {
+  const range = spanLookup(alignment, (w) => w.startTime, clampedEnd);
+  return (start, end) => {
+    const out: AlignmentWord[] = [];
+    const [from, to] = range(start, end);
+    for (let i = from; i < to; i++) {
+      const w = alignment[i];
+      if (w.startTime >= end) break;
+      if (clampedEnd(w) > start) out.push(w);
+    }
+    return out;
+  };
 }
 
 // A gap is a stretch of the tau's source span [srcStart, srcEnd] covered by no
@@ -111,9 +117,11 @@ export const tauSuspectGapRule = defineRule({
   description:
     "Composition tau has ≥2s of audio not covered by aligned words — script reads blank/short while audio plays. May be a deliberate pause/breath or genuinely missing audio; investigate before deleting, never auto-fix.",
   class: "suspicion",
+  docReads: "per-composition", // each composition on its own (lint/reuse.ts)
 
   check({ comps, refById }) {
     const issues: Issue<"tau-suspect-gap">[] = [];
+    const lookups = new Map<string, ReturnType<typeof wordsUnder>>();
 
     interface Hit {
       payload: TauSuspectGapPayload;
@@ -139,7 +147,9 @@ export const tauSuspectGapRule = defineRule({
         const speed = seg.speed || 1;
         const start = seg.offset;
         const end = seg.offset + dur;
-        const words = wordsInRange(alignment, start, end);
+        let wordsIn = lookups.get(seg.mediaRefId);
+        if (!wordsIn) lookups.set(seg.mediaRefId, (wordsIn = wordsUnder(alignment)));
+        const words = wordsIn(start, end);
         const gaps = gapSpans(words, start, end).filter((g) => g.size >= MIN_GAP_SEC && (g.size <= MAX_GAP_SEC || g.tail));
         if (gaps.length === 0) continue;
 

@@ -3,7 +3,7 @@
  * the index can't vouch for falls back to the whole range.
  */
 import { describe, it, expect } from "vitest";
-import { candidates, valueRange, startsBefore, maxEndTo } from "../lib/span-index.js";
+import { candidates, spanLookup, valueRange, startsBefore, maxEndTo } from "../lib/span-index.js";
 import { mulberry32 } from "./fst-commit-fuzz-util.js";
 
 type S = { t: number; e: number };
@@ -42,6 +42,13 @@ describe("span index", () => {
       xs.forEach((x, i) => expect(x.t >= lo && x.t <= hi).toBe(i >= a && i < b));
       expect(startsBefore(xs, "t-e", T, E, hi)).toBe(xs.filter((x) => x.t < hi).length);
     }
+  });
+  it("spanLookup gives the ranges candidates does, and sees a list changed since the last one was made", () => {
+    const xs = spans(mulberry32(5), 60);
+    const was = spanLookup(xs, T, E);
+    for (let lo = -1; lo < 40; lo += 0.7) expect(was(lo, lo + 2)).toEqual(candidates(xs, "t-e", T, E, lo, lo + 2));
+    xs[0].e = 1000; // now every span from the first on can overlap
+    expect(spanLookup(xs, T, E)(500, 600)[0]).toBe(0);
   });
   it("an unsorted list, or one with a NaN, gets the whole range", () => {
     const xs: S[] = [{ t: 2, e: 3 }, { t: 1, e: 1.5 }];

@@ -10,7 +10,7 @@
 
 import { asTrack } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { uiEdit } from "./exact-fixtures.js";
 import { buildTrackRedactEdit } from "../lib/fst/edits.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
@@ -22,7 +22,7 @@ const trackTaus = (p: ResolvedProject, refId: string): Tau[] =>
 
 describe("CLI history recording", () => {
   it("turns a redact into one revertible History row per removed span", () => {
-    const p0 = freshProject();
+    const p0 = uiEdit();
     // A track with a comfortably long audio tau to redact a mid-span from.
     const tr = p0.tracks.find((t) => trackTaus(p0, t.mediaRef.id).some((x) => x.audioSegment?.mediaRefId && (x.audioSegment.duration ?? 0) > 4))!;
     const refId = tr.mediaRef.id;
@@ -49,7 +49,7 @@ describe("CLI history recording", () => {
   });
 
   it("records nothing for edits that remove nothing", () => {
-    const p0 = freshProject();
+    const p0 = uiEdit();
     expect(manualEntriesForEdits(p0, [], { op: "apply-effects" })).toEqual([]);
   });
 });

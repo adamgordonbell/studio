@@ -12,7 +12,7 @@ vi.mock("../cli/shared.js", async (orig) => ({
 }));
 
 import { main } from "../cli/insert-words.js";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { uiEdit } from "./exact-fixtures.js";
 
 const argv = process.argv;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "insert-words-"));
@@ -24,7 +24,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation((...a) => void printed.push(a.join(" ")));
   vi.spyOn(process, "exit").mockImplementation((code) => { throw new Error(`exit ${code}: ${printed.join("\n")}`); });
   for (const f of Object.values(store)) f.mockReset();
-  const project = freshProject();
+  const project = uiEdit();
   store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
   // one word in the first second-long pause of the first track
   const track = project.tracks[0];

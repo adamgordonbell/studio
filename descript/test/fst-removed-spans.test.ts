@@ -12,7 +12,7 @@
 
 import { asTrack } from "../lib/clock-types";
 import { describe, it, expect } from "vitest";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { uiEdit } from "./exact-fixtures.js";
 import { applyFstEdit } from "../lib/fst/edits.js";
 import { extractRemovedSpans, removedSpanAt } from "../lib/fst/removed-spans.js";
 import type { ResolvedProject, Tau } from "../lib/types.js";
@@ -29,7 +29,7 @@ const seqStartOf = (taus: Tau[], idx: number): number => {
 
 describe("extractRemovedSpans (the reverse of redact)", () => {
   it("round-trips a MID-CLIP redact: raw == [s0,s1], both neighbours present, unambiguous", () => {
-    const p0 = freshProject();
+    const p0 = uiEdit();
     const tr = p0.tracks.find((t) => trackTaus(p0, t.mediaRef.id).some((x) => x.audioSegment?.mediaRefId && (x.audioSegment.duration ?? 0) > 4))!;
     const refId = tr.mediaRef.id;
     const taus0 = trackTaus(p0, refId);
@@ -52,7 +52,7 @@ describe("extractRemovedSpans (the reverse of redact)", () => {
   });
 
   it("BASE CASE — redact to the very END reconstitutes [s0,s1] from the LEFT neighbour (openEnd)", () => {
-    const p0 = freshProject();
+    const p0 = uiEdit();
     // the LAST audio tau in some track, large enough to trim its tail
     let refId = asTrackRefId(""), lastIdx = -1;
     for (const t of p0.tracks) {
@@ -77,7 +77,7 @@ describe("extractRemovedSpans (the reverse of redact)", () => {
   });
 
   it("BASE CASE — redact from the very BEGINNING reconstitutes [s0,s1] from the RIGHT neighbour (openStart)", () => {
-    const p0 = freshProject();
+    const p0 = uiEdit();
     // the FIRST audio tau in some track, large enough to trim its head
     let refId = asTrackRefId(""), firstIdx = -1;
     for (const t of p0.tracks) {
@@ -100,7 +100,7 @@ describe("extractRemovedSpans (the reverse of redact)", () => {
   });
 
   it("removedSpanAt locates the span by seq time", () => {
-    const p0 = freshProject();
+    const p0 = uiEdit();
     const tr = p0.tracks.find((t) => trackTaus(p0, t.mediaRef.id).some((x) => x.audioSegment?.mediaRefId && (x.audioSegment.duration ?? 0) > 4))!;
     const refId = tr.mediaRef.id;
     const a0 = trackTaus(p0, refId).find((t) => t.audioSegment?.mediaRefId && (t.audioSegment.duration ?? 0) > 4)!.audioSegment!;

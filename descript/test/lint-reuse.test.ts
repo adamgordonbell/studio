@@ -31,7 +31,8 @@ import { liveRules, runLint, LintReuse, type LintResult } from "../lib/lint/inde
 import { compositionView, lintInputs, checkWith } from "../lib/lint/inputs.js";
 import type { DescriptDocument, ResolvedProject } from "../lib/types.js";
 import type { Edit } from "../lib/store/types.js";
-import { loadDoc, mulberry32, randomFstEdit, installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
+import { uiEdit } from "./exact-fixtures.js";
+import { mulberry32, randomFstEdit, installUuidMock, resetUuid, COMP } from "./fst-commit-fuzz-util.js";
 
 const LABELS = path.join(__dirname, "fixtures/ui-edit/labels");
 const OTHER = "ui-edit-fixture-orig";
@@ -90,7 +91,7 @@ const aimAt = (p: ResolvedProject, name: string): ResolvedProject =>
 describe("lint reuse", () => {
   it(`a ${STEPS}-step edit run: the reusing relint's rows are the full relint's, every step`, () => {
     const rng = mulberry32(SEED);
-    let project = resolveProject(structuredClone(loadDoc()));
+    let project = uiEdit();
     const env = envelopes(project, mulberry32(7));
     const reuse = new LintReuse();
     const undo: DescriptDocument[] = [];
@@ -171,7 +172,7 @@ describe("lint reuse", () => {
   }, 600_000);
 
   it("a per-composition rule's findings are its findings on each composition alone, in order", () => {
-    const project = resolveProject(structuredClone(loadDoc()));
+    const project = uiEdit();
     const { tracks, mix } = energy(project, envelopes(project, mulberry32(7)));
     const src = { doc: project.doc, tracks, mix, labelsDir: LABELS };
     const inp = lintInputs(src);
@@ -186,7 +187,7 @@ describe("lint reuse", () => {
   });
 
   it("a changed label file, or other audio, drops what was kept", () => {
-    const project = resolveProject(structuredClone(loadDoc()));
+    const project = uiEdit();
     const env = envelopes(project, mulberry32(7));
     const { tracks, mix } = energy(project, env);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lint-reuse-labels-"));

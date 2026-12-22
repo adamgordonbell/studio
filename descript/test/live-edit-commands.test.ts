@@ -17,7 +17,8 @@ vi.mock("../cli/shared.js", async (orig) => ({
 
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { COMP, freshProject, loadDoc } from "./fst-commit-fuzz-util.js";
+import { COMP } from "./fst-commit-fuzz-util.js";
+import { uiEdit } from "./exact-fixtures.js";
 
 const argv = process.argv;
 let printed: string[];
@@ -35,12 +36,12 @@ beforeEach(() => {
     if (exits.length === 1) throw new Error("ended");
   }) as never);
   for (const f of [...Object.values(store), fetched]) f.mockReset();
-  const project = applyEdits(freshProject(), []);
+  const project = applyEdits(uiEdit(), []);
   const comp = project.doc.compositions.find((c) => c.name === COMP)!;
   comp.timeline.noAudioTrack = { components: [{ type: "markerComponent", id: "m1", text: "Old", tauAnchor: { tauId: comp.timeline.superTau.taus[0].id, location: 0 } }] } as never;
   store.load.mockResolvedValue({ project, projectInfo: { name: "fixture" } });
   store.preexisting.mockReturnValue([]);
-  fetched.mockResolvedValue({ doc: loadDoc(), project: { name: "fixture" } });
+  fetched.mockResolvedValue({ doc: uiEdit().doc, project: { name: "fixture" } });
 });
 afterEach(() => {
   process.argv = argv;

@@ -9,7 +9,8 @@ import { applyEdits } from "../lib/store/apply-edits";
 import { wordsInSpan } from "../lib/word-slice";
 import { normalizeWord } from "../lib/text/formatted-word";
 import type { Tau, AlignmentWord, ResolvedProject } from "../lib/types";
-import { backupProject, backupWithComp } from "./fixture-docs";
+import { backupWithComp } from "./fixture-docs";
+import { backup, sharedAsync } from "./exact-fixtures";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -66,6 +67,8 @@ function findAlignmentForTau(project: ResolvedProject, tau: Tau): AlignmentWord[
 }
 
 const COMP_NAME = "test-roundtrip";
+/** Episode 120 with a composition of its whole sequence, made once for the file (read-only). */
+const withTestComp = () => sharedAsync("120+comp", () => backupWithComp("120/120-sequence.debackup", COMP_NAME), (p) => [p.doc]);
 
 function findTestComp(project: ResolvedProject) {
   return project.compositions.find(c => c.composition.name === COMP_NAME)!;
@@ -75,7 +78,7 @@ function findTestComp(project: ResolvedProject) {
 
 describe("applyEdits round-trip: ep120", () => {
   it("no-op edit round-trip preserves document", async () => {
-    const project = await backupWithComp("120/120-sequence.debackup", "test-roundtrip");
+    const project = await withTestComp();
 
     const compBefore = findTestComp(project);
     const tauCountBefore = compBefore.taus.length;
@@ -92,7 +95,7 @@ describe("applyEdits round-trip: ep120", () => {
   });
 
   it("replaceTau: split, update, and delete", async () => {
-    const project = await backupWithComp("120/120-sequence.debackup", "test-roundtrip");
+    const project = await withTestComp();
 
     const comp = findTestComp(project);
     const taus = comp.taus;
@@ -172,7 +175,7 @@ describe("applyEdits round-trip: ep120", () => {
   });
 
   it("marker integrity after edits", async () => {
-    const project = await backupWithComp("120/120-sequence.debackup", "test-roundtrip");
+    const project = await withTestComp();
 
     const comp = findTestComp(project);
     const taus = comp.taus;
@@ -221,7 +224,7 @@ describe("applyEdits round-trip: ep120", () => {
 
 describe("applyEdits round-trip: ep112", () => {
   it("multi-sequence composition preserves mediaRefIds", async () => {
-    const project = await backupProject("112/112.debackup");
+    const project = await backup("112/112.debackup");
 
     // Capture pre-existing drift errors before any edits
     const { errors: baselineErrors } = validateDocumentDeep(project.doc);
@@ -289,7 +292,7 @@ describe("applyEdits round-trip: ep112", () => {
   });
 
   it("large composition stress test", async () => {
-    const project = await backupProject("112/112.debackup");
+    const project = await backup("112/112.debackup");
 
     // Capture pre-existing errors
     const { errors: baselineErrors } = validateDocumentDeep(project.doc);

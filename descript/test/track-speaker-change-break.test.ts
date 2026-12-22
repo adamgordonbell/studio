@@ -13,10 +13,9 @@
  *   (d) do nothing the second time.
  */
 import { describe, it, expect } from "vitest";
-import { backupProject } from "./fixture-docs.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { freshProject } from "./fst-commit-fuzz-util.js";
+import { backup, rolledUp, uiEdit } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -97,18 +96,18 @@ function holdsTheProperty(p0: ResolvedProject, opts: { expectFlagged: boolean })
 
 describe("track-speaker-change-break", () => {
   it("a project cleaned before the fix: its leftover breaks come off, the sequence text does not move", () => {
-    const p0 = freshProject();
+    const p0 = uiEdit();
     const { flagged } = holdsTheProperty(p0, { expectFlagged: true });
     // most of this project's speaker changes carry a leftover break on the track
     expect(flagged).toBeGreaterThan(400);
   }, 120_000);
 
   it("a Descript-made sequence: the breaks the transcriber put at speaker changes are flagged too, and safe to take off", async () => {
-    holdsTheProperty(await backupProject("120/120-full.debackup"), { expectFlagged: true });
+    holdsTheProperty(await backup("120/120-full.debackup"), { expectFlagged: true });
   }, 120_000);
 
   it("a cut Descript-made project: clip-final breaks are never flagged", async () => {
-    const p0 = await backupProject("116/116.debackup");
+    const p0 = await backup("116/116.debackup");
     const scans = scanSpeakerChangeBreaks(p0);
     expect(scans.reduce((n, s) => n + s.clipFinalBreaks, 0)).toBeGreaterThan(0);
     const { p1 } = holdsTheProperty(p0, { expectFlagged: true });
@@ -122,8 +121,8 @@ describe("track-speaker-change-break", () => {
   }, 120_000);
 
   it("every flagged word is followed, in the roll-up, by the other speaker", () => {
-    const p0 = freshProject();
-    const rolled = fullRebuild(p0);
+    const p0 = uiEdit();
+    const rolled = rolledUp();
     for (const scan of scanSpeakerChangeBreaks(p0)) {
       const words = rolled.sequences.find((s) => s.mediaRef.id === scan.sequence.mediaRef.id)!.formattedWords;
       const sid = scan.track.formattedWords[0].speaker?.speakerId;
@@ -138,7 +137,7 @@ describe("track-speaker-change-break", () => {
     }
   }, 120_000);
   it("the fix is opt-in: a plain fix-all leaves it, naming the rule applies it", () => {
-    const p0 = freshProject();
+    const p0 = uiEdit();
     const result = runLint(p0.doc, [trackSpeakerChangeBreakRule]);
     expect((result.issuesByRule.get("track-speaker-change-break") ?? []).length).toBeGreaterThan(0); // still reported
     const plain = collectFixEdits(result, p0, allRules);

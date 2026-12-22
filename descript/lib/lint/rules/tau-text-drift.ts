@@ -50,7 +50,7 @@ import type { AlignmentWord, MediaRef, ResolvedTrack, Tau, FormattedWord } from 
 import type { Edit } from "../../store/types.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sliceFormattedWords } from "../../text/resolve-formatted-words.js";
-import { activeWordsInRange } from "../../refresh-composition.js";
+import { wordsInSpan } from "../../word-slice.js";
 
 export interface TauTextDriftPayload {
   layer: string;
@@ -90,43 +90,6 @@ function insertMissingWords(text: string, slice: AlignmentWord[]): string {
   for (; j < tokens.length; j++) out += tokens[j].tok + tokens[j].sep;   // none expected: the check proved a subsequence
   out = out.replace(/[ \t]+$/, "");
   return /\n$/.test(text) && !out.endsWith("\n") ? out + "\n" : out;
-}
-
-const SLICE_OCCUPANCY = 0.5;
-
-/** Match Descript's d3 slice exactly: 50% occupancy with asymmetric boundaries. */
-function sliceRawAlignment(alignment: AlignmentWord[], offset: number, duration: number): AlignmentWord[] {
-  if (alignment.length === 0) return [];
-  const end = offset + duration;
-
-  let p = -1;
-  for (let i = 0; i < alignment.length; i++) {
-    if (alignment[i].endTime > offset) { p = i; break; }
-  }
-  if (p < 0) return [];
-
-  let f = -1;
-  for (let i = alignment.length - 1; i >= p; i--) {
-    if (alignment[i].startTime < end) { f = i; break; }
-  }
-  if (f < 0) return [];
-
-  if (p !== f) {
-    const first = alignment[p];
-    const r0 = (first.endTime - first.startTime) * SLICE_OCCUPANCY;
-    if (first.startTime < offset && first.endTime - offset < r0) p += 1;
-    const last = alignment[f];
-    const r1 = (last.endTime - last.startTime) * SLICE_OCCUPANCY;
-    if (last.endTime > end && end - last.startTime <= r1) f -= 1;
-  } else {
-    const w = alignment[p];
-    const r = (w.endTime - w.startTime) * SLICE_OCCUPANCY;
-    const inside = Math.min(w.endTime, end) - Math.max(w.startTime, offset);
-    if (inside < r) return [];
-  }
-
-  if (p > f) return [];
-  return alignment.slice(p, f + 1);
 }
 
 const driftNormalize = (word: string): string => {
@@ -176,7 +139,7 @@ function driftRows(refMap: Map<string, MediaRef>, scenesByLayer: { layer: string
         const alignment = ref?.voiceover?.metadata?.alignment;
         if (!alignment || alignment.length === 0) continue;
 
-        const slice = sliceRawAlignment(alignment, seg.offset, seg.duration);
+        const slice = wordsInSpan(alignment, seg.offset, seg.offset + seg.duration);
         const alignWords = slice.map((aw) => driftNormalize(aw.word)).filter(Boolean);
         const tauWords = tokenizeNormalized(tau.text?.string ?? "");
 
@@ -235,7 +198,7 @@ export const tauTextDriftRule = defineRule({
         const tau = tr?.timeline?.superTau?.taus?.find((t) => t.id === p.tauId);
         const align = project.mediaRefById.get(p.mediaRefId)?.voiceover?.metadata?.alignment;
         if (!tau || !align) continue;
-        edits.push({ type: "setTranscriptTauText", tauId: p.tauId!, text: insertMissingWords(tau.text?.string ?? "", sliceRawAlignment(align, p.offset, p.duration)) });
+        edits.push({ type: "setTranscriptTauText", tauId: p.tauId!, text: insertMissingWords(tau.text?.string ?? "", wordsInSpan(align, p.offset, p.offset + p.duration)) });
         continue;
       }
       const track = project.tracks.find((t) => t.scene.id === p.sceneId);
@@ -243,7 +206,7 @@ export const tauTextDriftRule = defineRule({
       const seg = tau?.audioSegment;
       if (!track || !tau || !seg?.mediaRefId) continue;
       const text = p.blank ? blankClipText(track, tau)
-        : insertMissingWords(tau.text?.string ?? "", sliceRawAlignment(project.mediaRefById.get(seg.mediaRefId)?.voiceover?.metadata?.alignment ?? [], seg.offset, seg.duration));
+        : insertMissingWords(tau.text?.string ?? "", wordsInSpan(project.mediaRefById.get(seg.mediaRefId)?.voiceover?.metadata?.alignment ?? [], seg.offset, seg.offset + seg.duration));
       if (!text) continue;
       edits.push({
         type: "replaceTau",
@@ -271,7 +234,7 @@ function blankClipText(track: ResolvedTrack, tau: Tau): string | null {
     const paired: FormattedWord[] = [];
     for (const t of audioTaus) {
       const a = t.audioSegment!;
-      paired.push(...pairTextWithAlignment(t.text.string, activeWordsInRange(track.alignment, a.offset, a.offset + a.duration)));
+      paired.push(...pairTextWithAlignment(t.text.string, wordsInSpan(track.alignment, a.offset, a.offset + a.duration)));
     }
     if (paired.length === track.alignment.length) words = paired;
   } catch {

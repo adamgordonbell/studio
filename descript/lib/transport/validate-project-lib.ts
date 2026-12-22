@@ -6,6 +6,7 @@
 import zlib from "node:zlib";
 import * as jsondiffpatch from "jsondiffpatch/with-text-diffs";
 import type { Commit, DescriptDocument, MediaRef, Tau, TauAnchor } from "../types.js";
+import { wordsInSpan } from "../word-slice.js";
 
 export interface ValidationResult {
   errors: string[];
@@ -575,7 +576,6 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
   // --- Tau/alignment word drift detection ---
   // For each tau with audio backing, check that the tau's text words match
   // the resolved alignment words in the tau's [offset, offset+duration] range.
-  // Uses resolved alignment: words actually covered by sequence taus.
   // Hard error — drift must be fixed before committing.
 
   // Inline normalizeWord (same as formatted-word.ts — transport can't import text)
@@ -588,29 +588,6 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
     while (w.endsWith("'") || w.endsWith('"')) w = w.slice(0, -1);
     return w;
   };
-
-  // Build resolved alignment: active word time ranges from sequence taus.
-  // A word is "active" if it's covered by an audio tau in any sequence scene.
-  const activeWordKeys = new Set<string>();
-  for (const scene of d.sequenceScenes || []) {
-    const sceneTaus = scene.timeline?.superTau?.taus || [];
-    const audioTaus = sceneTaus.filter(
-      (t: { audioSegment?: { mediaRefId?: string; offset: number; duration: number } }) => t.audioSegment?.mediaRefId,
-    );
-    for (const at of audioTaus) {
-      const as = at.audioSegment!;
-      const refId = as.mediaRefId;
-      if (!refId) continue;
-      const ref = mediaRefMap.get(refId);
-      const alignment = ref?.voiceover?.metadata?.alignment;
-      if (!alignment || !Array.isArray(alignment)) continue;
-      for (const aw of alignment) {
-        if (aw.startTime >= as.offset && aw.endTime <= as.offset + as.duration) {
-          activeWordKeys.add(`${aw.startTime}:${aw.endTime}`);
-        }
-      }
-    }
-  }
 
   const isComposition = new Set((d.compositions || []).map((c: { id?: string }) => c.id));
 
@@ -627,7 +604,9 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
     // validator would now catch (text words in comp text that aren't in the
     // alignment slice — typically backchannel words from older crosstalk-dedup
     // states). Until then, comp drift is reported by validateDrift() as a
-    // consistency warning at save (see project-store.ts).
+    // consistency warning at save (see project-store.ts). When the skip lifts, a
+    // composition's slice must also be narrowed to the words its sequence's tracks
+    // still play (the resolved alignment), or cut words read as drift.
     if (isComp) continue;
 
     for (const tau of taus) {
@@ -644,57 +623,11 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
       const offset = tau.audioSegment.offset;
       const end = offset + tau.audioSegment.duration;
 
-      // 50% occupancy slice — mirrors Descript's d3 (chunk-5007/80399.js:333),
-      // which is what lJ consults. Boundary words straddling tau edges are
-      // kept when ≥half their duration is inside the range. Asymmetric `<`
-      // vs `<=` ensures a word straddling adjacent taus appears in exactly
-      // one slice.
-      const SLICE_OCCUPANCY = 0.5;
-
-      let p = -1;
-      for (let i = 0; i < alignment.length; i++) {
-        if (alignment[i].endTime > offset) {
-          p = i;
-          break;
-        }
-      }
-      let f = -1;
-      if (p >= 0) {
-        for (let i = alignment.length - 1; i >= p; i--) {
-          if (alignment[i].startTime < end) {
-            f = i;
-            break;
-          }
-        }
-      }
-
+      // The words this clip holds, by the one slice rule (lib/word-slice.ts).
       const alignWords: string[] = [];
-      if (p >= 0 && f >= 0) {
-        if (p !== f) {
-          const first = alignment[p];
-          const r0 = (first.endTime - first.startTime) * SLICE_OCCUPANCY;
-          if (first.startTime < offset && first.endTime - offset < r0) p += 1;
-          const last = alignment[f];
-          const r1 = (last.endTime - last.startTime) * SLICE_OCCUPANCY;
-          if (last.endTime > end && end - last.startTime <= r1) f -= 1;
-        } else {
-          const w = alignment[p];
-          const r = (w.endTime - w.startTime) * SLICE_OCCUPANCY;
-          const inside = Math.min(w.endTime, end) - Math.max(w.startTime, offset);
-          if (inside < r) {
-            p = -1;
-            f = -1;
-          }
-        }
-        if (p >= 0 && p <= f) {
-          for (let i = p; i <= f; i++) {
-            const aw = alignment[i];
-            // For compositions, only include active words (covered by sequence taus)
-            if (isComp && !activeWordKeys.has(`${aw.startTime}:${aw.endTime}`)) continue;
-            const norm = driftNormalize(aw.word);
-            if (norm) alignWords.push(norm);
-          }
-        }
+      for (const aw of wordsInSpan(alignment, offset, end)) {
+        const norm = driftNormalize(aw.word);
+        if (norm) alignWords.push(norm);
       }
 
       const tauText = tau.text?.string || "";

@@ -57,7 +57,8 @@ import type { Edit } from "../../store/types.js";
 import type { AlignmentWord, FormattedWord, ResolvedProject, ResolvedSequence, ResolvedTrack, Tau } from "../../types.js";
 import type { SeqRefId, TrackRefId } from "../../id-types.js";
 import { rollupInputs, rollUpTracks, rollupTracksOf } from "../../resolve-formatted-words.js";
-import { resolvedAlignmentForTrack, activeWordsIndex } from "../../refresh-composition.js";
+import { resolvedAlignmentForTrack } from "../../refresh-composition.js";
+import { wordSliceIndex } from "../../word-slice.js";
 import { pairTextWithAlignment, renderFormattedWords } from "../../text/formatted-word.js";
 import { sequenceLabel } from "../../doc-helpers.js";
 import { formatTimeTenths } from "../../utils.js";
@@ -112,7 +113,7 @@ const rollKey = (w: { startTime: number; endTime: number; bare: string; speaker?
 /** A track's clips as the roll-up reads them: each audio clip's text paired with the words under it. */
 function clipsOf(taus: Tau[], alignment: AlignmentWord[]): { tau: Tau; words: FormattedWord[] | null; roundTrips: boolean }[] {
   const resolved = resolvedAlignmentForTrack(taus, alignment);
-  const wordsIn = activeWordsIndex(resolved);
+  const wordsIn = wordSliceIndex(resolved);
   const out: { tau: Tau; words: FormattedWord[] | null; roundTrips: boolean }[] = [];
   for (const tau of taus) {
     const seg = tau.audioSegment;

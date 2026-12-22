@@ -11,7 +11,7 @@ import { resolveProject } from "../lib/doc-helpers";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import { applyEdits } from "../lib/store/apply-edits";
-import { activeWordsInRange } from "../lib/refresh-composition";
+import { wordsInSpan } from "../lib/word-slice";
 import { normalizeWord } from "../lib/text/formatted-word";
 import type { Tau, AlignmentWord, ResolvedProject } from "../lib/types";
 
@@ -33,7 +33,7 @@ function validateTauTextMatchesAlignment(
 
   const offset = tau.audioSegment.offset;
   const end = offset + tau.audioSegment.duration;
-  const words = activeWordsInRange(alignment, offset, end);
+  const words = wordsInSpan(alignment, offset, end);
 
   const alignNorms = words.map((w) => normalizeWord(w.word)).filter(Boolean);
   const tokenRe = /\S+/g;

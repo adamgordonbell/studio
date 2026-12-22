@@ -20,7 +20,7 @@ import { wordKeys } from "../word-key.js";
 import { asRef, later } from "../clock-types.js";
 import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
-import { activeWordsInRange } from "../refresh-composition.js";
+import { wordsInSpan } from "../word-slice.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
 import { renderFormattedWords } from "../text/formatted-word.js";
 import { MIN_TRIM_DUR, trackSpeakerName, buildTrackRedactBatchEdits, buildCompCutBatchEdits } from "./edits.js";
@@ -766,7 +766,7 @@ function revertSilenceLane(
   // it sits mid-clip, and the undo's re-join keeps whatever this piece ends with. Rows recorded
   // by the old start-time rule miss a word straddling a snapped edge and land here.
   const textFor = (b0: number, b1: number, endsClip: boolean): string | undefined => {
-    const words = activeWordsInRange(alignment, b0, b1);
+    const words = wordsInSpan(alignment, b0, b1);
     if (words.length === 0) return undefined;
     const was = recorded(b0, b1);
     if (was && norm(was) === norm(words.map((w) => w.word).join(" "))) return was;

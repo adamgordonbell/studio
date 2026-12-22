@@ -1,12 +1,13 @@
 /**
- * The indexed word-range reads (`activeWordsIndex`/`wordSliceIndex`, the clip index inside
+ * The indexed word-range reads (`wordSliceIndex`, the clip index inside
  * `resolvedAlignmentForTrack`, the partial rebuild's span growth) are speedups of plain scans,
  * so they must return exactly what the scans do — on any word list, sorted or not, overlapping or not, with NaN/Infinity times.
  * The scans are restated here as the oracle.
  */
 import { describe, it, expect } from "vitest";
-import { activeWordsInRange, activeWordsIndex, resolvedAlignmentForTrack } from "../lib/refresh-composition.js";
-import { sliceFormattedWords, wordSliceIndex } from "../lib/text/resolve-formatted-words.js";
+import { resolvedAlignmentForTrack } from "../lib/refresh-composition.js";
+import { sliceFormattedWords } from "../lib/text/resolve-formatted-words.js";
+import { wordsInSpan, wordSliceIndex } from "../lib/word-slice.js";
 import { growSplicedSpans, growSplicedSpansScan } from "../lib/store/sequence-alignment.js";
 import { seqWindowToSrc, seqWindowToSrcIndex } from "../lib/audio/track-clock.js";
 import { asSeq } from "../lib/clock-types.js";
@@ -72,23 +73,23 @@ function taus(r: () => number, n: number, weird: boolean): Tau[] {
   return out;
 }
 
-describe("activeWordsIndex", () => {
-  it("returns exactly what activeWordsInRange returns", () => {
+describe("wordSliceIndex", () => {
+  it("returns exactly what wordsInSpan returns", () => {
     for (let seed = 1; seed <= 400; seed++) {
       const r = rng(seed);
       const ws = words(r, Math.floor(r() * 30), { sorted: r() < 0.6, weird: seed % 5 === 0 });
-      const at = activeWordsIndex(ws);
+      const at = wordSliceIndex(ws);
       for (let q = 0; q < 40; q++) {
         const a = Math.round(r() * 44 - 2) / 4;
         const b = a + Math.round(r() * 20 - 2) / 4;
-        expect(at(a, b), `seed ${seed} [${a}, ${b}]`).toEqual(activeWordsInRange(ws, a, b));
+        expect(at(a, b), `seed ${seed} [${a}, ${b}]`).toEqual(wordsInSpan(ws, a, b));
       }
     }
   });
 
   it("hands back the list's own word objects", () => {
     const ws = words(rng(7), 20, { sorted: true, weird: false });
-    const got = activeWordsIndex(ws)(1, 6);
+    const got = wordSliceIndex(ws)(1, 6);
     expect(got.length).toBeGreaterThan(0);
     for (const w of got) expect(ws).toContain(w);
   });
@@ -105,7 +106,7 @@ describe("resolvedAlignmentForTrack (indexed clip lookup)", () => {
   });
 });
 
-describe("wordSliceIndex", () => {
+describe("wordSliceIndex against a clip's slice", () => {
   it("returns exactly what sliceFormattedWords returns (offset, offset + duration)", () => {
     for (let seed = 1; seed <= 300; seed++) {
       const r = rng(seed * 7);

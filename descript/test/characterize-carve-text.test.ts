@@ -12,7 +12,7 @@ import JSZip from "jszip";
 import { resolveProject } from "../lib/doc-helpers";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits";
 import { applyEdits } from "../lib/store/apply-edits";
-import { activeWordsInRange } from "../lib/refresh-composition";
+import { wordsInSpan } from "../lib/word-slice";
 import { normalizeWord } from "../lib/text/formatted-word";
 import type { ResolvedProject, AlignmentWord, Tau } from "../lib/types";
 
@@ -72,7 +72,7 @@ describe("carveText (via applyEdits replaceTau)", () => {
 
     const seg = tau!.audioSegment!;
     const alignment = findAlignmentForTau(project, tau!);
-    const words = activeWordsInRange(alignment, seg.offset, seg.offset + seg.duration);
+    const words = wordsInSpan(alignment, seg.offset, seg.offset + seg.duration);
     expect(words.length).toBeGreaterThanOrEqual(2);
 
     // Split at midpoint
@@ -120,14 +120,14 @@ describe("carveText (via applyEdits replaceTau)", () => {
       if (!t.audioSegment?.mediaRefId || t.isBlocked || t.isScriptClip) return false;
       const seg = t.audioSegment;
       const align = findAlignmentForTau(project, t);
-      const words = activeWordsInRange(align, seg.offset, seg.offset + seg.duration);
+      const words = wordsInSpan(align, seg.offset, seg.offset + seg.duration);
       return words.length >= 6;
     });
     expect(tau).toBeDefined();
 
     const seg = tau!.audioSegment!;
     const alignment = findAlignmentForTau(project, tau!);
-    const words = activeWordsInRange(alignment, seg.offset, seg.offset + seg.duration);
+    const words = wordsInSpan(alignment, seg.offset, seg.offset + seg.duration);
 
     const split1 = words[Math.floor(words.length / 3)].startTime;
     const split2 = words[Math.floor((2 * words.length) / 3)].startTime;
@@ -174,7 +174,7 @@ describe("carveText (via applyEdits replaceTau)", () => {
 
     const seg = tau!.audioSegment!;
     const alignment = findAlignmentForTau(project, tau!);
-    const words = activeWordsInRange(alignment, seg.offset, seg.offset + seg.duration);
+    const words = wordsInSpan(alignment, seg.offset, seg.offset + seg.duration);
     expect(words.length).toBeGreaterThanOrEqual(2);
 
     // Create a spec with a tiny range before any words

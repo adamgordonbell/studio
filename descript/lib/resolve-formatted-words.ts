@@ -11,7 +11,8 @@
 import type { SeqT } from "./clock-types.js";
 import { asTrackWords, asSeqWords, rawStandIns, type RawWord, type TrackWord, type SeqWord } from "./text-layer.js";
 import type { AlignmentWord, AudioEnergies, FormattedWord, ResolvedSequence, Tau } from "./types.js";
-import { resolvedAlignmentForTrack, activeWordsIndex } from "./refresh-composition.js";
+import { resolvedAlignmentForTrack } from "./refresh-composition.js";
+import { wordSliceIndex } from "./word-slice.js";
 import { pairTextWithAlignment, renderFormattedWords } from "./text/formatted-word.js";
 import { resolve, clip, outEnd } from "./coordinate-clock.js";
 import { appRollup, type RollWord } from "./text/app-rollup.js";
@@ -83,7 +84,7 @@ function pairClipTexts(
 ): FormattedWord[] {
   const resolved = resolvedAlignmentForTrack(taus, alignment);
   if (resolved.length === 0) return [];
-  const wordsIn = activeWordsIndex(resolved);
+  const wordsIn = wordSliceIndex(resolved);
 
   const result: FormattedWord[] = [];
 
@@ -424,7 +425,7 @@ export function rollupInputs(
   const t6 = ours ? toMicros : (x: number) => x;
   return tracks.map((t, ti) => {
     const resolved = resolvedAlignmentForTrack(t.taus, t.alignment);
-    const wordsIn = activeWordsIndex(resolved);
+    const wordsIn = wordSliceIndex(resolved);
     const rms = t.energies ? decodeRms(t.energies) : null;
     const lens = t.taus.map((tau) => Math.trunc((tau.audioSegment?.duration ?? 0) * ROLLUP_HZ));
     let total = lens.reduce((a, b) => a + b, 0);

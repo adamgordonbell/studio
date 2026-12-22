@@ -16,7 +16,7 @@
  */
 
 import { anchoredTauIds, buildMergeContiguousEdits, contiguousRuns } from "../lint/rules/tau-contiguous-split.js";
-import { activeWordsInRange } from "../refresh-composition.js";
+import { wordsInSpan } from "../word-slice.js";
 import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
 import type { Edit } from "../store/types.js";
 import { recordClip, type AppliedLane, type Band, type RecordedClip } from "./action-log.js";
@@ -148,7 +148,7 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
  * part of the transcript: left in, each undone silence would add a blank paragraph.
  *
  * …plus any word of the recording that NO piece holds but the joined clip does. A clip holds
- * a word when at least half of it lies inside (activeWordsInRange), so a silence narrower
+ * a word when at least half of it lies inside (wordsInSpan), so a silence narrower
  * than half a word, inside it, leaves that word in none of the three pieces: the audio before
  * and after each hold too little of it, and so does the restored band. The silence dropped it
  * from the transcript, the undo plays it again, and the joined clip, which holds it whole,
@@ -158,8 +158,8 @@ export function rejoinEdits(project: ResolvedProject, restored: RestoredBands[],
 function joinedText(pieces: Tau[], alignment: AlignmentWord[]): string {
   const spans = pieces.map((p) => spanOf(p)!);
   const key = (w: AlignmentWord) => `${w.startTime}:${w.endTime}`;
-  const held = new Set(spans.flatMap(([a, b]) => activeWordsInRange(alignment, a, b).map(key)));
-  const lost = activeWordsInRange(alignment, spans[0][0], spans[spans.length - 1][1]).filter((w) => !held.has(key(w)));
+  const held = new Set(spans.flatMap(([a, b]) => wordsInSpan(alignment, a, b).map(key)));
+  const lost = wordsInSpan(alignment, spans[0][0], spans[spans.length - 1][1]).filter((w) => !held.has(key(w)));
   let out = "";
   let k = 0;
   pieces.forEach((p, i) => {

@@ -44,7 +44,8 @@ export function resetWorkCounters(): void {
 }
 
 import { findOrderViolations, indexTauTimes, type OrderedTrack } from "../component-order.js";
-import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment, activeWordsInRange, activeWordsIndex } from "../refresh-composition.js";
+import { resolvedAlignmentForSequence, resolvedAlignmentForTrack, subtractTauTextByAlignment } from "../refresh-composition.js";
+import { wordsInSpan, wordSliceIndex } from "../word-slice.js";
 import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, trackClipWords } from "../resolve-formatted-words.js";
 import { normalizeWord, renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
@@ -1640,7 +1641,7 @@ function applySetTrackTrailings(project: ResolvedProject, edit: Extract<Edit, { 
   const refused: string[] = [];
   const writes: { tau: Tau; text: string }[] = [];
   const taus = track.scene.timeline.superTau.taus;
-  const wordsIn = activeWordsIndex(resolvedAlignmentForTrack(taus, track.alignment));
+  const wordsIn = wordSliceIndex(resolvedAlignmentForTrack(taus, track.alignment));
   for (const tau of taus) {
     const seg = tau.audioSegment;
     if (!seg?.mediaRefId || tau.isScriptClip || tau.isBlocked) continue;
@@ -1910,7 +1911,7 @@ function rawAlignmentFor(project: ResolvedProject, tau: Tau): AlignmentWord[] {
   if (!refId) return [];
   const alignment = project.mediaRefById.get(refId)?.voiceover?.metadata?.alignment ?? [];
   // Share path: the alignment is an immer draft, and carving scans it once per piece
-  // (activeWordsInRange) — every element read a proxy trap that also mints a child draft.
+  // (wordsInSpan) — every element read a proxy trap that also mints a child draft.
   // `current` hands back the plain array with the same values: the untouched base itself
   // when the draft is unmodified (O(1), the usual case), else a one-off plain copy. The
   // carve only reads it. (240 silenced words on a ~28k-word episode spent ~9 s of a 15 s
@@ -1923,7 +1924,7 @@ function rawAlignmentFor(project: ResolvedProject, tau: Tau): AlignmentWord[] {
  *  covered it. "\n" only when the span truly holds no words. A piece that ends mid-clip
  *  (`endsClip` false) ends with a space, not a paragraph break (see carveMediaText). */
 function rawTextForSpan(rawAlignment: AlignmentWord[], offset: number, duration: number, endsClip = true): string {
-  const words = activeWordsInRange(rawAlignment, offset, offset + duration);
+  const words = wordsInSpan(rawAlignment, offset, offset + duration);
   return words.length > 0 ? words.map((w) => w.word).join(" ") + (endsClip ? "\n" : " ") : "\n";
 }
 
@@ -1936,7 +1937,7 @@ function rawTextForSpan(rawAlignment: AlignmentWord[], offset: number, duration:
  *  wherever the container had the word. No raw alignment → `sliced` as it was. */
 function fillFromRaw(sliced: FormattedWord[], rawAlignment: AlignmentWord[], offset: number, duration: number): FormattedWord[] {
   if (rawAlignment.length === 0) return sliced;
-  const raw = activeWordsInRange(rawAlignment, offset, offset + duration);
+  const raw = wordsInSpan(rawAlignment, offset, offset + duration);
   if (raw.length === sliced.length && raw.every((w, i) => Math.abs(w.startTime - sliced[i].startTime) < 1e-6)) return sliced;
   const byStart = new Map(sliced.map((w) => [Math.round(w.startTime * 1e6), w]));
   return raw.map((w) => byStart.get(Math.round(w.startTime * 1e6))

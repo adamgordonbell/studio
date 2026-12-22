@@ -3,10 +3,10 @@ import { asSeqWords } from "../lib/text-layer.js";
 import {
   resolvedAlignmentForTrack,
   resolvedAlignmentForSequence,
-  activeWordsInRange,
   subtractTauTextByAlignment,
   refreshComposition,
 } from "../lib/refresh-composition";
+import { wordsInSpan } from "../lib/word-slice";
 import { makeTau } from "../lib/doc-helpers";
 import type { AlignmentWord, FormattedWord, Tau, Composition } from "../lib/types";
 
@@ -142,9 +142,9 @@ describe("resolvedAlignmentForSequence", () => {
   });
 });
 
-// ─── activeWordsInRange ─────────────────────────────────────────────────────
+// ─── wordsInSpan ────────────────────────────────────────────────────────────
 
-describe("activeWordsInRange", () => {
+describe("wordsInSpan", () => {
   const alignment = [
     word("hello", 0, 0.5),
     word("world", 1.0, 1.5),
@@ -152,21 +152,21 @@ describe("activeWordsInRange", () => {
   ];
 
   it("returns words fully within range", () => {
-    const result = activeWordsInRange(alignment, 0, 3);
+    const result = wordsInSpan(alignment, 0, 3);
     expect(result.map(w => w.word)).toEqual(["hello", "world", "foo"]);
   });
 
   it("excludes words outside range", () => {
-    const result = activeWordsInRange(alignment, 0, 1.5);
+    const result = wordsInSpan(alignment, 0, 1.5);
     expect(result.map(w => w.word)).toEqual(["hello", "world"]);
   });
 
   it("returns empty when no words in range", () => {
-    expect(activeWordsInRange(alignment, 5, 10)).toEqual([]);
+    expect(wordsInSpan(alignment, 5, 10)).toEqual([]);
   });
 
   it("returns empty for empty alignment", () => {
-    expect(activeWordsInRange([], 0, 10)).toEqual([]);
+    expect(wordsInSpan([], 0, 10)).toEqual([]);
   });
 });
 

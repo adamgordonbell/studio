@@ -12,7 +12,8 @@
  */
 import type { Tau } from "./types.js";
 import { asCompWords, refWordsStandIn, type CompWord, type RefWords } from "./text-layer.js";
-import { formattedWordsForTau, sliceFormattedWords, wordSliceIndex, pairSlice } from "./text/resolve-formatted-words.js";
+import { formattedWordsForTau, sliceFormattedWords, pairSlice } from "./text/resolve-formatted-words.js";
+import { wordSliceIndex } from "./word-slice.js";
 
 /** A composition clip's words: its text paired with the slice of `refWords` it plays.
  *  undefined for a spacer, script or blocked clip, an empty slice, or text that does not pair. */

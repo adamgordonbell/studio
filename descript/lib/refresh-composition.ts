@@ -14,7 +14,7 @@
 import type { AlignmentWord, FormattedWord, Tau, Composition } from "./types.js";
 import { normalizeWord, renderFormattedWords } from "./text/formatted-word.js";
 import { compClipWords } from "./comp-words.js";
-import { wordSliceIndex } from "./text/resolve-formatted-words.js";
+import { WORD_OCCUPANCY, wordsInSpan } from "./word-slice.js";
 import type { RefWords } from "./text-layer.js";
 
 // ─── Resolved Alignment ────────────────────────────────────────────────────
@@ -24,13 +24,9 @@ import type { RefWords } from "./text-layer.js";
  * Returns only alignment words that are fully covered by an audio tau.
  * Words in gaps (spacer taus, excised regions) are excluded.
  */
-// 50% occupancy threshold — matches Descript's d3 slice (chunk-5007/80399.js:333)
-// which is what lJ uses to check tau text against the raw alignment slice.
-// A word is "active" if at least half its duration falls inside an active
-// audio tau's range. Strict containment under-counts boundary words and
-// produced drift when continuer/silence splits cut through words.
-const ALIGN_OCCUPANCY = 0.5;
-
+// A word is "active" if at least half its duration (WORD_OCCUPANCY, lib/word-slice.ts) falls
+// inside an active audio tau's range. This asks whether ANY clip covers the word, so an exact
+// half counts on either side (`>=`), where a span's own slice gives it to the later span.
 export function resolvedAlignmentForTrack(
   taus: Tau[],
   alignment: AlignmentWord[],
@@ -46,7 +42,7 @@ export function resolvedAlignmentForTrack(
     const offset = t.audioSegment!.offset;
     const end = offset + t.audioSegment!.duration;
     const overlap = Math.min(w.endTime, end) - Math.max(w.startTime, offset);
-    return overlap >= (w.endTime - w.startTime) * ALIGN_OCCUPANCY;
+    return overlap >= (w.endTime - w.startTime) * WORD_OCCUPANCY;
   };
   const coveredByAny = (w: AlignmentWord): boolean => audioTaus.some(t => covered(w, t));
 
@@ -71,7 +67,7 @@ export function resolvedAlignmentForTrack(
   return alignment.filter(w => {
     const wDur = w.endTime - w.startTime;
     if (wDur <= 0) return false;
-    if (!finite || !(wDur * ALIGN_OCCUPANCY > 0) || !Number.isFinite(w.startTime) || !Number.isFinite(w.endTime)) return coveredByAny(w);
+    if (!finite || !(wDur * WORD_OCCUPANCY > 0) || !Number.isFinite(w.startTime) || !Number.isFinite(w.endTime)) return coveredByAny(w);
     let lo = 0, hi = n; // first clip with offset >= w.endTime
     while (lo < hi) {
       const mid = (lo + hi) >>> 1;
@@ -114,58 +110,6 @@ export function resolvedAlignmentForSequence(
 // ─── Tau Text Refresh ───────────────────────────────────────────────────────
 
 /**
- * Get alignment words within a time range, mirroring Descript's d3 slice
- * (50% occupancy threshold). Boundary words are kept when at least half
- * their duration falls inside [start, end]. Asymmetric `<` vs `<=` ensures
- * a word straddling adjacent slices appears in exactly one.
- */
-export function activeWordsInRange(
-  resolvedAlignment: AlignmentWord[],
-  start: number,
-  end: number,
-): AlignmentWord[] {
-  if (resolvedAlignment.length === 0) return [];
-
-  let p = -1;
-  for (let i = 0; i < resolvedAlignment.length; i++) {
-    if (resolvedAlignment[i].endTime > start) { p = i; break; }
-  }
-  if (p < 0) return [];
-
-  let f = -1;
-  for (let i = resolvedAlignment.length - 1; i >= p; i--) {
-    if (resolvedAlignment[i].startTime < end) { f = i; break; }
-  }
-  if (f < 0) return [];
-
-  if (p !== f) {
-    const first = resolvedAlignment[p];
-    const r0 = (first.endTime - first.startTime) * ALIGN_OCCUPANCY;
-    if (first.startTime < start && first.endTime - start < r0) p += 1;
-    const last = resolvedAlignment[f];
-    const r1 = (last.endTime - last.startTime) * ALIGN_OCCUPANCY;
-    if (last.endTime > end && end - last.startTime <= r1) f -= 1;
-  } else {
-    const w = resolvedAlignment[p];
-    const r = (w.endTime - w.startTime) * ALIGN_OCCUPANCY;
-    const inside = Math.min(w.endTime, end) - Math.max(w.startTime, start);
-    if (inside < r) return [];
-  }
-
-  if (p > f) return [];
-  return resolvedAlignment.slice(p, f + 1);
-}
-
-/**
- * `activeWordsInRange` for many ranges over ONE word list that does not change between the
- * calls (a resolve slicing a track's words per clip: the linear scans made that clips × words).
- * The same 50% rule as `sliceFormattedWords`, so it is that module's index (wordSliceIndex).
- */
-export function activeWordsIndex(words: AlignmentWord[]): (start: number, end: number) => AlignmentWord[] {
-  return wordSliceIndex(words);
-}
-
-/**
  * Subtract a tau's text down to the words still present in the resolved
  * alignment.
  *
@@ -202,7 +146,7 @@ export function subtractTauTextByAlignment(
   if (tau.isBlocked) return tau;
 
   const { offset, duration } = tau.audioSegment;
-  const resolved = activeWordsInRange(resolvedAlignment, offset, offset + duration);
+  const resolved = wordsInSpan(resolvedAlignment, offset, offset + duration);
 
   if (resolved.length === 0) {
     return {

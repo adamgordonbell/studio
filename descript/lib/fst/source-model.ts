@@ -1,6 +1,6 @@
 /**
  * source-model.ts — which audio files each reference of the open project plays, and through which
- * taus. The peaks, the spectrogram and the audition read it (cli/fst-serve.ts). The files never
+ * taus. The peaks, the spectrogram and the audition read it (cli/fst/read-routes.ts). The files never
  * change with an edit, the taus do, so it is built again after every edit from the same paths.
  */
 import type { ResolvedProject, Tau } from "../types.js";
@@ -14,9 +14,8 @@ export interface TrackSource {
 export interface SourceModel {
   /** the main sequence's tracks: what a ref that is not in `refSources` falls back to */
   trackSources: TrackSource[];
-  /** composition refId → the track(s) whose audio realises it.
-   *   - sequence ref → its tracks, offsets on the sequence clock
-   *   - standalone ref (its own asset: narration, an overdub) → its own file, offset = file time (no taus) */
+  /** each sequence's ref → its tracks, offsets on the sequence clock. A standalone ref (narration, an overdub)
+   *  is no track's: cli/fst/session.ts holds those. */
   refSources: Map<string, TrackSource[]>;
 }
 
@@ -36,14 +35,8 @@ export function requireTrackTaus(tr: ResolvedProject["tracks"][number], where: s
   return taus;
 }
 
-/** The model for `project` as it now is. `pcmById`: a track's mediaRef id → its decoded file.
- *  `held`: what was there before (after an edit or a change of sequence); `twins`: see Loaded.twins. */
-export function sourceModel(
-  project: ResolvedProject,
-  pcmById: ReadonlyMap<string, string>,
-  where: string,
-  held?: { refSources: SourceModel["refSources"]; twins: boolean },
-): SourceModel {
+/** The model for `project` as it now is. `pcmById`: a track's mediaRef id → its decoded file. */
+export function sourceModel(project: ResolvedProject, pcmById: ReadonlyMap<string, string>, where: string): SourceModel {
   const playing = (tracks: ResolvedProject["tracks"]) => tracks.filter((tr) => pcmById.has(tr.mediaRef.id));
   const source = (tr: ResolvedProject["tracks"][number]): TrackSource => ({ path: pcmById.get(tr.mediaRef.id)!, taus: requireTrackTaus(tr, where) });
   const refSources = new Map<string, TrackSource[]>();
@@ -51,11 +44,5 @@ export function sourceModel(
     const tracks = playing(seq.tracks);
     if (tracks.length) refSources.set(seq.mediaRef.id, tracks.map(source));
   }
-  // Kept as they were: a standalone ref, which no edit can move (its file is sourced when its
-  // composition is opened, and an edit does not open it again: without it the lane drew the main
-  // tracks' audio); over twins the other twin's lanes, which an edit here never touches and a
-  // second tab may be drawing from.
-  for (const [id, tks] of held?.refSources ?? [])
-    if (!refSources.has(id) && (held?.twins || tks.every((t) => t.taus.length === 0))) refSources.set(id, tks);
   return { trackSources: playing(project.tracks).map(source), refSources };
 }

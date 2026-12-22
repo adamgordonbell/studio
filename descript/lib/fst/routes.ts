@@ -1,5 +1,5 @@
 /**
- * routes.ts — the HTTP contract between cli/fst-serve.ts and the FST client (client/).
+ * routes.ts — the HTTP contract between the FST server (cli/fst/) and the FST client (client/).
  *
  * One map from route path to its method, query, request body and response. The server
  * builds every JSON reply against `RouteResponse<P>` and reads every request body through
@@ -314,14 +314,15 @@ export interface StatusResponse {
   idleMs: number;
   sseClients: number;
   recentActivity: { path: string; at: number }[];
-  /** Reused relints checked against a full one in the background (cli/fst-serve.ts
-   *  verifyReusedLint): how many matched or not, and the last that didn't. Nonzero
+  /** Reused relints checked against a full one in the background (cli/fst/lint-plane.ts
+   *  `recheck`): how many matched or not, and the last that didn't. Nonzero
    *  `mismatches` means a lint rule's reuse declaration is wrong. */
   lintCheck: { checked: number; mismatches: number; superseded: number; lastMismatch: null | { at: number; projectId: string; rules: string[] } };
 }
 
 export interface EditStateResponse extends StackDepths {
   avail: EditAvail;
+  /** the latest write's outcome; with `?write=<ticket>`, that write's (null: no such ticket, or long ago) */
   last: LastWrite | null;
   /** saves lost since the server started, each with the edits it undid: `last` shows only the
    *  latest write */
@@ -335,6 +336,8 @@ export interface EditStateResponse extends StackDepths {
  *  scopes the row to it); `baseSeq` marks an optimistic write (compare-and-set on the head). */
 export interface EditCommon {
   comp?: string;
+  /** the project the edit was made on: refused (409) when the server has another one open */
+  projectId?: string;
   baseSeq?: number;
   /** One write of a batch a tool is driving: skip the finding diff and the relint after this
    *  write (the caller relints once at the end). The write still gets its History row, with
@@ -458,12 +461,15 @@ export interface EditQueued {
   ok: true;
   queued: true;
   op: OpLabel;
+  /** names this write to `/edit-state?write=` */
+  ticket: string;
 }
 
 /** An optimistic write (body carries baseSeq) is answered after apply, with the new head. */
 export interface EditConfirmed extends StackDepths {
   ok: true;
   op: OpLabel;
+  ticket: string;
   seq: number;
   hash: string;
 }
@@ -565,7 +571,7 @@ export interface Routes {
   };
   "/peaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak"; track?: number; raw?: "1" }; response: PeakBin[] };
   "/blendpeaks": { method: "GET"; query: TileQuery & { mode?: "rms" | "peak" }; response: BlendBin[] };
-  "/edit-state": { method: "GET"; query: { settled?: "1" }; response: EditStateResponse };
+  "/edit-state": { method: "GET"; query: { settled?: "1"; write?: string }; response: EditStateResponse };
   "/edit/trim": Write<TrimBody>;
   "/edit/cut": Write<CutBody>;
   "/edit/merge": Write<MergeBody>;

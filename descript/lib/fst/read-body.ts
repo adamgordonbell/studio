@@ -1,7 +1,7 @@
 /**
  * read-body.ts — a request body, read into what its route asks for.
  *
- * A body arrives untyped. Each route of cli/fst-serve.ts reads it through one of these: the
+ * A body arrives untyped. Each route of the server (cli/fst/) reads it through one of these: the
  * parameter type names exactly the fields the route's contract (routes.ts) declares, so reading a
  * field the contract doesn't have is a compile error; the values are still checked here. A
  * `{ error }` return is the route's 400, message as the client sees it.
@@ -72,7 +72,7 @@ const rawSpansIn = (v: unknown): RawSpans | undefined => {
   return Object.keys(out).length ? out : undefined;
 };
 
-export const readEditCommon = (b: Raw<EditCommon>): EditCommon => ({ baseSeq: finite(b.baseSeq), comp: str(b.comp), defer: b.defer === true });
+export const readEditCommon = (b: Raw<EditCommon>): EditCommon => ({ baseSeq: finite(b.baseSeq), comp: str(b.comp), projectId: str(b.projectId), defer: b.defer === true });
 
 // The write routes' readers: body → the WriteRequest it asks for. `defComp` is the comp a body
 // that names none means.

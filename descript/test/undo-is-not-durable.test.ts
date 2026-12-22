@@ -4,7 +4,7 @@
  * Undo is DEMOTED, not deleted. It stays in the tree on purpose, as the in-session escape
  * hatch for the one case the log cannot describe: a row predating slice 0, which carries no
  * `applied` bands to invert. So this is not a no-legacy-remnants sweep — `/undo`, `/redo` and
- * the undo STACK must all still exist. (The redo stack does not: redo is "reverse the newest
+ * the undo snapshots must all still exist. (The redo stack does not: redo is "reverse the newest
  * live undo row", a log question with no snapshot behind it — deleted 2026-07-30 along with
  * `/clear-redo`.)
  *
@@ -26,13 +26,12 @@ import { fileURLToPath } from "node:url";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const server = path.join(root, "cli/fst");
 const raw = fs.readdirSync(server).map((f) => fs.readFileSync(path.join(server, f), "utf8")).join("\n");
-/** Code only. The comment ABOVE the stacks deliberately names the handoff to explain why it
- *  is gone; a scan that counted that as a resurrection would punish documenting the decision. */
+/** Code only: a comment may name the handoff to say why it is gone. */
 const serve = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 describe("undo is demoted, not deleted (plan criterion 3)", () => {
   it("keeps undo as the in-session escape hatch", () => {
-    expect(serve).toContain("undoStacks");
+    expect(serve).toContain("this.open.snapshots.push(before)");
     expect(serve, "/undo must still be routable").toMatch(/["'`]\/undo["'`]/);
     expect(serve, "/redo must still be routable — it just runs off the log").toMatch(/["'`]\/redo["'`]/);
   });
@@ -50,10 +49,10 @@ describe("undo is demoted, not deleted (plan criterion 3)", () => {
     });
   }
 
-  it("stores stacks as plain docs — no cross-run delta chain to materialize", () => {
+  it("stores snapshots as plain docs — no cross-run delta chain to materialize", () => {
     // The delta representation existed ONLY so a stack could be written to disk; whole-doc
     // entries share structure in memory. Its return would mean the handoff came back with it.
     expect(serve).not.toContain("deltaFromAbove");
-    expect(serve).toContain("const undoStacks = new Map<string, DescriptDocument[]>()");
+    expect(serve).toContain("snapshots: DescriptDocument[]");
   });
 });

@@ -1,6 +1,6 @@
 /**
  * recorded-row.ts — what an applied batch of edits leaves in the action log. The one place that
- * works it out, for the editor server (cli/fst-serve.ts), the CLI's edits (record-edit.ts) and the
+ * works it out, for the editor server (write-record.ts), the CLI's edits (record-edit.ts) and the
  * CLI's undo (undo-rows.ts): each had its own copy, and a spread redone in one was not recorded as
  * the other recorded it. Pure, apart from the row ids and one console warning.
  */

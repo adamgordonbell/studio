@@ -4,7 +4,7 @@
  *
  * Pure: the project, the findings, the action log, the ignores and the question sets come in, the
  * reply goes out. Reading those files, scoping the log over sequence twins, and keeping the reply
- * (reply-cache.ts) are cli/fst-serve.ts's.
+ * (reply-cache.ts) are cli/fst/read-routes.ts's.
  */
 
 import { sceneClocks, trackToSeq, rawSpanToComp } from "../audio/track-clock.js";

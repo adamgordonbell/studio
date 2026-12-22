@@ -153,7 +153,7 @@ describe("track-speaker-change-break", () => {
     expect(allRules.map((r) => r.name)).toContain("track-speaker-change-break");
     const dir = join(__dirname, "../cli/fst");
     const serve = readdirSync(dir).map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
-    expect(serve).toMatch(/runLintYielding\(docAtStart, liveRules,/);
+    expect(serve).toMatch(/runLintYielding\(doc, liveRules,/);
     expect(serve).not.toMatch(/runLintYielding\([^)]*allRules/);
   });
 });

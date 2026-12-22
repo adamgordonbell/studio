@@ -1,13 +1,24 @@
 /**
- * fst-e2e-helpers.ts — reads shared by the offline FST specs (browser and API-only).
+ * fst-e2e-helpers.ts — reads shared by the offline FST suites: the same ones the client makes.
  *
- * Everything here goes through the server's HTTP API, the same reads the client makes; no
- * page needed. The server is the per-worker offline fixture (fst-offline-server.ts).
+ * The server is a browser spec's per-worker one (fst-offline-server.ts) or a node test's, in its own
+ * process (fst-app.ts).
  */
 
-import type { APIRequestContext } from "@playwright/test";
-import { expect } from "./fst-offline-server.js";
 import * as INV from "./fst-edit-invariants.js";
+
+export interface ApiReply {
+  ok(): boolean;
+  status(): number;
+  text(): Promise<string>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each caller names the reply it expects
+  json(): Promise<any>;
+}
+/** Asks a server: Playwright's `request`, or a node test's own. */
+export interface Api {
+  get(url: string, o?: { timeout?: number }): Promise<ApiReply>;
+  post(url: string, o?: { data?: unknown; timeout?: number }): Promise<ApiReply>;
+}
 
 export const COMP = "ui-edit-fixture";
 // An edit's relint + in-memory persist settle in seconds offline; give polls generous room.
@@ -18,9 +29,9 @@ export type LintIssue = INV.LintRow & { resolved?: boolean; resolvedOp?: string;
 /** A /history entry (newest first). */
 export type HistEntry = { at: string; op: string; kind?: string; entryId?: string; revert?: { ok: boolean; reason?: string } };
 
-export async function getLintRows(req: APIRequestContext): Promise<INV.LintRow[]> {
+export async function getLintRows(req: Api): Promise<INV.LintRow[]> {
   const r = await req.get(`/lint?comp=${COMP}`, { timeout: SETTLE }); // a relint runs ~13s; can queue behind a write
-  expect(r.ok()).toBeTruthy();
+  if (!r.ok()) throw new Error(`/lint: ${r.status()} ${await r.text()}`);
   const d = await r.json();
   // resolved-log rows are records of past fixes, not open problems — the tests
   // themselves generate them (every edit + drain-undo), so drop them here.
@@ -43,7 +54,7 @@ export const freeFillers = (rows: INV.LintRow[]) => rows.filter((r) => r.rule ==
 // the background Descript persist) so assertions and the afterEach drain see the
 // backend state, not just the in-memory head the UI refreshes from.
 export type EditState = { undo: number; avail: { undo: boolean; redo: boolean }; last: unknown };
-export async function editState(req: APIRequestContext): Promise<EditState> {
+export async function editState(req: Api): Promise<EditState> {
   // SETTLE, not the 20s default actionTimeout: `?settled=1` is the DURABLE barrier and waits on
   // the background Descript persist, which has been measured at 26.6s on this fixture — so the
   // default guaranteed a timeout on whichever test happened to draw a slow persist, which is why

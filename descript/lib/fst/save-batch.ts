@@ -1,6 +1,6 @@
 /**
  * save-batch.ts — which of the documents waiting to be saved goes to Descript, and what the user
- * and the log are told when one may not (cli/fst-serve.ts, the save line).
+ * and the log are told when one may not (cli/fst/saver.ts).
  */
 import type { AppProblem } from "../app-validate.js";
 import { tauCompStarts } from "../coordinate-clock.js";

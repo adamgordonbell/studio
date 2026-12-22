@@ -1,7 +1,7 @@
 /**
  * refusal.ts — what the FST server answers when it does not do what it was asked: always a status
  * and `{error: reason}` as JSON (ApiErrorBody), because the client shows that reason and has only
- * "HTTP 500" to show for anything else (client/api.ts). Pure; cli/fst-serve.ts sends it.
+ * "HTTP 500" to show for anything else (client/api.ts). Pure; cli/fst/router.ts sends it.
  */
 import type { ApiErrorBody, RoutePath, Routes } from "./routes.js";
 

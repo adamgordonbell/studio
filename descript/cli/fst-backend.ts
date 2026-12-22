@@ -1,7 +1,7 @@
 /**
  * fst-backend.ts — everything fst-serve asks of Descript, behind one interface.
  *
- * fst-serve applies edits in memory and persists them behind (see persistDoc). The only parts
+ * fst-serve applies edits in memory and saves them behind (cli/fst/saver.ts). The only parts
  * that touch the network are: load a project, read merge warnings, fetch a track's audio,
  * commit a delta, read the live head, list projects, and keep the session token fresh. They
  * all live here.

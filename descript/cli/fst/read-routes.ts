@@ -1,0 +1,275 @@
+/**
+ * read-routes.ts — the routes that read the open project: its document, its problems and history, its audio.
+ *
+ * In: the open session (bound once per request), the lint plane, the labels. Out: replies. Owns nothing.
+ * Must not know writes or saves. A request works in the view of the composition it names, and moves no
+ * other request's: only `/doc?comp=`, which a page opens a composition with, also makes it the one that
+ * requests naming neither a composition nor a ref are about.
+ */
+import type { FstBackend } from "../fst-backend.js";
+import { peaksFromPcmRemapped, readMixWindowRemapped, readSeqWindow, renderCompWindow } from "./audio-windows.js";
+import type { Labels } from "./labels.js";
+import type { LintPlane } from "./lint-plane.js";
+import { bannerNotices } from "./notices.js";
+import type { Exchange, RouteTable } from "./router.js";
+import { pcmOf, type Place, type Session } from "./session.js";
+import path from "node:path";
+import { spectroFromArray } from "../../lib/audio/spectro.js";
+import { rawSpanToComp, sceneClocks, trackToSeq } from "../../lib/audio/track-clock.js";
+import { blendPeaksFromArrays, encodeWav16, PEAKS_CACHE_SR as SR, peaksFromArray, readMixWindow, type PeakMode } from "../../lib/audio/wav-peaks.js";
+import { asRef, asTrack, type RefT } from "../../lib/clock-types.js";
+import { deriveViewSegments } from "../../lib/fst/derive-segments.js";
+import { ignoresDir, readIgnores } from "../../lib/fst/ignores.js";
+import { isPointMark, listMarkSets, markKind, markLabels, marksDir, readFeedback, readMarkSet, renderMarksHtml, type MarkRow } from "../../lib/fst/marks.js";
+import { historyRows, lintRows, type PanelInput } from "../../lib/fst/panel-rows.js";
+import { dirStamp, fileStamp, gzipOnly } from "../../lib/fst/reply-cache.js";
+import { resolvedDir } from "../../lib/fst/resolved.js";
+import { revertPlanOf } from "../../lib/fst/revert-memo.js";
+import type { RouteResponse } from "../../lib/fst/routes.js";
+import { seqMappers } from "../../lib/fst/seq-mappers.js";
+import { combineLabelings, labelsToSequence } from "../../lib/label-lift.js";
+import { cname, CompositionNameError, requireComposition } from "../../lib/pick-comp.js";
+import type { ResolvedComposition, ResolvedProject } from "../../lib/types.js";
+
+type ReadPath = "/doc" | "/lint" | "/history" | "/marks" | "/marks.json" | "/vocab" | "/labels" | "/peaks" | "/spectro" | "/blendpeaks" | "/audio" | "/audition";
+
+/** Why there is no composition by a name: none has it, or several do. */
+export function noSuchComp(project: ResolvedProject, name: string): string {
+  try {
+    requireComposition(project.compositions, name);
+    return "";
+  } catch (e) {
+    if (e instanceof CompositionNameError) return e.message;
+    throw e;
+  }
+}
+
+export function readRoutes(o: { session: () => Session; backend: Pick<FstBackend, "audio">; lint: LintPlane; labels: Labels }): Pick<RouteTable, ReadPath> {
+  const { lint, labels } = o;
+
+  /** The composition the request names, else the one shown; null when the 404 has been sent. */
+  const compOf = (x: Exchange, asked: string | null): { s: Session; place: Place; comp: ResolvedComposition } | null => {
+    const s = o.session();
+    const place = s.at(asked);
+    const comp = place.view.comp(place.name);
+    if (comp) return { s, place, comp };
+    x.sendError(404, { error: noSuchComp(place.view.project, place.name) });
+    return null;
+  };
+
+  const panel = (s: Session, { view, name }: Place, comp: ResolvedComposition): PanelInput => {
+    const { project } = view;
+    return { project, comp, compName: name, log: view.log(), ignores: readIgnores(s.projectId), revertPlan: (row) => revertPlanOf(project, row) };
+  };
+
+  const doc = async (x: Exchange): Promise<void> => {
+    const s = o.session();
+    const asked = x.query("/doc", "comp");
+    const place = asked ? s.show(asked) : s.shown;
+    const { view } = place;
+    // The page draws the composition itself, so nothing else would have its narration's files decoded.
+    const comp = asked ? view.comp(asked) : null;
+    if (comp) await s.sourceRefs(view, comp, pcmOf(o.backend, s.projectId));
+    const hash = s.hash();
+    // `have`: the copy the browser kept (client/doc-cache.ts). The same hash is the same document.
+    const current = x.query("/doc", "have") === hash;
+    const twins = view.scope !== undefined || place.problem !== null;
+    const reply = (withDoc: boolean): RouteResponse<"/doc"> => ({
+      seq: s.seq,
+      hash,
+      ...(withDoc ? { doc: s.doc } : {}),
+      projectId: s.projectId,
+      ...(view.scope ? { scope: view.scope } : {}),
+      ...(place.problem ? { scopeProblem: place.problem } : {}),
+      ...(twins ? { notices: bannerNotices(labels, s, place), returnGate: view.gate.block } : {}),
+    });
+    if (current || !x.acceptsGzip()) return x.sendJson("/doc", reply(!current));
+    // ~15 MB, ~0.8 s to write out and gzip: kept until the head moves.
+    const rest = JSON.stringify(reply(false));
+    x.sendBody(view.replies.get("doc", [s.doc], rest) ?? view.replies.set("doc", [s.doc], rest, gzipOnly(JSON.stringify(reply(true)))));
+  };
+
+  const lintList = async (x: Exchange): Promise<void> => {
+    const at = compOf(x, x.query("/lint", "comp"));
+    if (!at) return;
+    const { s, place, comp } = at;
+    const { view, name } = place;
+    const issues = await lint.issues(view);
+    // The reply is made from these and nothing else, so it is kept until one of them changes.
+    const withMarks = x.query("/lint", "marks") === "1";
+    const made = [view.project, issues];
+    const stamp = (): string =>
+      [
+        fileStamp(path.join(ignoresDir(), `${s.projectId}.json`)),
+        fileStamp(path.join(resolvedDir(), `${s.projectId}.json`)),
+        dirStamp(labels.dir(s.projectId)),
+        withMarks ? dirStamp(marksDir(s.projectId)) : "",
+      ].join("|");
+    const slot = `lint|${name}|${withMarks}`;
+    const files = stamp();
+    const kept = view.replies.get(slot, made, files);
+    if (kept) return x.sendBody(kept);
+    const absorbTiles = issues.some((i) => i.rule === "tau-suspect-sliver") ? await lint.tiles(view) : {}; // not free, and most lints have no sliver
+    const json = JSON.stringify(
+      lintRows({
+        ...panel(s, place, view.comp(name) ?? comp),
+        issues,
+        absorbTiles,
+        questions: withMarks ? listMarkSets(s.projectId).map((set) => ({ set, answers: readFeedback(s.projectId, set.set) })) : null,
+      }),
+    );
+    const still = view.project === made[0] && lint.cached(view) === issues && stamp() === files; // nothing moved in the waits above
+    x.sendBody(still ? view.replies.set(slot, made, files, json) : { json });
+  };
+
+  /** Review marks (lib/fst/marks.ts): points and stretches somebody wants looked at, with the answers. */
+  const marks = (route: "/marks" | "/marks.json") => async (x: Exchange): Promise<void> => {
+    const at = compOf(x, x.query(route, "comp"));
+    if (!at) return;
+    const { s, place, comp } = at;
+    const sets = listMarkSets(s.projectId);
+    const set = readMarkSet(s.projectId, x.query(route, "set") ?? sets[0]?.set ?? "") ?? null;
+    const lanes = await lint.tracks(place.view);
+    const { project } = place.view;
+    const mappers = seqMappers(project, (place.view.comp(place.name) ?? comp).taus);
+    const clocks = sceneClocks(project);
+    const answers = set ? readFeedback(s.projectId, set.set) : {};
+    const rows: MarkRow[] = (set?.marks ?? []).filter(isPointMark).map((m) => {
+      const { toComp } = mappers.forTrack(m.track);
+      const end = m.end ?? m.start;
+      const clock = clocks.get(m.track);
+      const middle = clock ? trackToSeq(clock, asTrack((m.start + end) / 2)) : null;
+      const exact = middle === null ? null : toComp(middle);
+      return {
+        ...m,
+        compT: exact ?? rawSpanToComp(clocks, m.track, toComp, m.start, end),
+        inComp: exact !== null,
+        lane: lanes.findIndex((t) => t.name === m.track),
+        feedback: answers[m.id],
+      };
+    });
+    if (route === "/marks.json") x.sendJson(route, { project: s.projectId, comp: cname(comp), set: set?.set ?? null, rows });
+    else x.send("text/html", renderMarksHtml({ projectId: s.projectId, projectName: s.name, comp: cname(comp), sets, set, rows }));
+  };
+
+  /** Every kind of label the tracks have, and whether it carries text: the page has a toggle for each. */
+  const vocab = async (x: Exchange): Promise<void> => {
+    const s = o.session();
+    const { view } = s.shown;
+    const kinds = new Map<string, boolean>();
+    for (const tr of await lint.tracks(view)) {
+      for (const l of labels.of(view.project, s.projectId, tr.name) ?? []) kinds.set(l.kind, (kinds.get(l.kind) ?? false) || l.w !== "");
+    }
+    for (const set of listMarkSets(s.projectId)) kinds.set(markKind(set.set), true); // review marks ride the same lanes
+    x.sendJson("/vocab", { kinds: [...kinds].map(([kind, hasText]) => ({ kind, hasText })) });
+  };
+
+  /** Labels on the sequence's clock, for a lane (`track`, numbered as in `/peaks`) or, `combined`, for all of
+   *  them at once: any word, and silence where every track is silent. */
+  const labelList = async (x: Exchange): Promise<void> => {
+    const s = o.session();
+    const ref = x.query("/labels", "ref");
+    const view = s.viewOf(ref);
+    const s0 = parseFloat(x.query("/labels", "s0") ?? "0");
+    const s1 = parseFloat(x.query("/labels", "s1") ?? "1e9");
+    const energies = await lint.tracks(view);
+    const { project } = view;
+    // With several sequences the lanes are `ref`'s own: over all tracks, a narration's first lane drew the
+    // host's labels. A lane without energy stays, empty, so that the numbers hold.
+    const seq = ref && project.sequences.length > 1 ? project.sequences.find((q) => q.mediaRef.id === ref) : undefined;
+    const speakerOf = (t: ResolvedProject["tracks"][number]) => t.formattedWords.find((w) => w.speaker)?.speaker?.speakerId;
+    const lanes = seq ? seq.tracks.filter((t) => s.pcmByTrack.has(t.mediaRef.id)).map((t) => energies.find((e) => e.speakerId === speakerOf(t))) : energies;
+    const shown = <L extends { start: number; end: number }>(all: L[]) => all.filter((l) => l.end >= s0 && l.start <= s1);
+    if (x.query("/labels", "combined") === "1") {
+      const tracks = lanes.filter((t) => t !== undefined);
+      const lifted = tracks.map((t) => labelsToSequence(project, t, labels.of(project, s.projectId, t.name) ?? []));
+      const reviewed = tracks.flatMap((t) => labelsToSequence(project, t, markLabels(s.projectId, t.name))); // shown only: no part of the roll-up
+      const list = shown([...combineLabelings(lifted), ...reviewed]);
+      return x.sendJson("/labels", { combined: true, count: list.length, labels: list });
+    }
+    const track = parseInt(x.query("/labels", "track") ?? "0", 10);
+    const lane = lanes[track];
+    const own = lane && labels.of(project, s.projectId, lane.name);
+    if (!own) return x.sendJson("/labels", { track, name: lane?.name ?? null, labels: [] });
+    const list = shown(labelsToSequence(project, lane, [...own, ...markLabels(s.projectId, lane.name)]));
+    x.sendJson("/labels", { track, name: lane.name, count: list.length, labels: list });
+  };
+
+  // ── audio: a window on the clock of the ref it names ──
+
+  type Windowed = "/peaks" | "/spectro" | "/blendpeaks" | "/audition";
+  const windowOf = (x: Exchange, route: Windowed): [RefT, RefT] => [asRef(parseFloat(x.query(route, "s0") ?? "0")), asRef(parseFloat(x.query(route, "s1") ?? "0"))];
+  const tracksOf = (x: Exchange, route: Windowed) => o.session().sourcesFor(x.query(route, "ref"));
+  /** One track's samples, when the request names a track there is. `raw`: the recording itself, whatever the
+   *  edits did to it (the page shows it under a mute, and lays the edits on it itself). */
+  const oneTrack = (x: Exchange, route: Exclude<Windowed, "/blendpeaks">, s0: RefT, s1: RefT): Float32Array | null => {
+    const track = x.query(route, "track");
+    const source = track === null ? undefined : tracksOf(x, route)[+track];
+    if (!source) return null;
+    return x.query(route, "raw") ? readMixWindow([source.path], s0, s1, SR) : readSeqWindow(source.path, source.taus, s0, s1, SR);
+  };
+  const modeOf = (x: Exchange, route: "/peaks" | "/blendpeaks"): PeakMode => (x.query(route, "mode") === "rms" ? "rms" : "peak");
+
+  return {
+    "/doc": doc,
+    "/lint": lintList,
+    "/history": (x) => {
+      const at = compOf(x, x.query("/history", "comp"));
+      if (at) x.sendJson("/history", { comp: at.place.name, entries: historyRows(panel(at.s, at.place, at.comp)) });
+    },
+    "/marks": marks("/marks"),
+    "/marks.json": marks("/marks.json"),
+    "/vocab": vocab,
+    "/labels": labelList,
+    "/peaks": (x) => {
+      const [s0, s1] = windowOf(x, "/peaks");
+      const n = parseInt(x.query("/peaks", "n") ?? "800", 10);
+      const mode = modeOf(x, "/peaks");
+      const one = oneTrack(x, "/peaks", s0, s1);
+      x.sendJson("/peaks", one ? peaksFromArray(one, n, mode) : peaksFromPcmRemapped(tracksOf(x, "/peaks"), s0, s1, n, mode));
+    },
+    // Decibels, not a picture: the page colours them, and recolours without asking again (docs/spectro-lane.md).
+    "/spectro": (x) => {
+      const [s0, s1] = windowOf(x, "/spectro");
+      const n = parseInt(x.query("/spectro", "n") ?? "512", 10);
+      const bands = parseInt(x.query("/spectro", "bands") ?? "128", 10);
+      const samples = oneTrack(x, "/spectro", s0, s1) ?? readMixWindowRemapped(tracksOf(x, "/spectro"), s0, s1, SR);
+      const cells = spectroFromArray(samples, SR, n, bands);
+      x.send("application/octet-stream", Buffer.from(cells.buffer, cells.byteOffset, cells.length));
+    },
+    // Each bin with every track's share of it, for the fold's speaker colours. The windows are of one length.
+    "/blendpeaks": (x) => {
+      const [s0, s1] = windowOf(x, "/blendpeaks");
+      const n = parseInt(x.query("/blendpeaks", "n") ?? "800", 10);
+      const windows = tracksOf(x, "/blendpeaks").map((t) => readSeqWindow(t.path, t.taus, s0, s1, SR));
+      x.sendJson("/blendpeaks", blendPeaksFromArrays(windows, n, modeOf(x, "/blendpeaks")));
+    },
+    "/audio": async (x) => {
+      const at = compOf(x, x.query("/audio", "comp"));
+      if (!at) return;
+      const { s, place, comp } = at;
+      const { view } = place;
+      await s.sourceRefs(view, comp, pcmOf(o.backend, s.projectId));
+      const { project } = view;
+      const segments = deriveViewSegments(comp, { threshold: 5, refName: (id) => project.mediaRefById.get(id)?.displayName ?? id.slice(0, 8) });
+      const c0 = parseFloat(x.query("/audio", "c0") ?? "0");
+      const c1 = parseFloat(x.query("/audio", "c1") ?? "0");
+      x.send("audio/wav", renderCompWindow((ref) => s.sourcesFor(ref, view), segments, c0, c1));
+    },
+    // One track as recorded or as edited, unattenuated: the page mixes them. No track: the mix of all.
+    "/audition": (x) => {
+      const [s0, s1] = windowOf(x, "/audition");
+      const one = oneTrack(x, "/audition", s0, s1);
+      const samples = one ? padded(one, Math.floor(s1 * SR) - Math.max(0, Math.floor(s0 * SR))) : readMixWindowRemapped(tracksOf(x, "/audition"), s0, s1, SR);
+      x.send("audio/wav", encodeWav16(samples, SR));
+    },
+  };
+}
+
+/** At least `count` samples: past the end of the file is silence, and a browser will not decode an empty WAV. */
+function padded(samples: Float32Array, count: number): Float32Array {
+  if (samples.length >= count) return samples;
+  const out = new Float32Array(count);
+  out.set(samples);
+  return out;
+}

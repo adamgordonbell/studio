@@ -237,7 +237,9 @@ export default tseslint.config(
       "cli/check-episode.ts", // reads the project as stored (pre-clamp), as lint does
       "cli/sync-episode.ts", // the same read
       "cli/pull-draft.ts", // the same read
-      "cli/fst-serve.ts", // viewer lists projects + mints a fresh JWT — legitimately transport-level
+      "cli/fst/server.ts", // reads the project id it is given
+      "cli/fst/saver.ts", // the delta it saves, and whether a refused save lost a race
+      "cli/fst/session.ts", // the type of a merge warning
       "cli/fst-save-check.ts", // the save's own delta (lib/transport/fst-differ.ts), checked before it is sent
       "cli/fst-save-checker.ts", // the same delta, applied in the worker
       "cli/fst-backend.ts", // the one place fst-serve reaches Descript (load, commit, audio, head, list)
@@ -246,7 +248,7 @@ export default tseslint.config(
     rules: {
       "no-restricted-imports": ["error", {
         patterns: [{
-          group: ["../lib/transport/*", "../lib/transport"],
+          group: ["../lib/transport/*", "../lib/transport", "../../lib/transport/*", "../../lib/transport"],
           message: "CLI scripts should use ProjectStore, not transport directly. If this is a transport-level script, add it to the exceptions in eslint.config.ts.",
         }],
       }],

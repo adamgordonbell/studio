@@ -6,94 +6,18 @@
  */
 
 // No node:* import: the FST client bundles this module. See migration-research/12 A0.
-import type { Tau, TrackComponent, DescriptDocument, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord, Composition, SequenceScope, WordsByRef } from "./types.js";
+import type { Tau, DescriptDocument, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, Composition, SequenceScope, WordsByRef } from "./types.js";
 import { scopeDrops } from "./sequence-twins.js";
-import { uuid } from "./doc-ids.js";
 import { clampWordEnds } from "./load-heals.js";
 import { plainOf } from "./plain.js";
 import { recordingWords } from "./recording-words.js";
-import { renderFormattedWords } from "./text/formatted-word.js";
-import { asRef } from "./clock-types.js";
 import { renderedDuration } from "./coordinate-clock.js";
 import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored } from "./resolve-formatted-words.js";
 import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "./text-layer.js";
 import { formattedWordsForComposition } from "./comp-words.js";
 import { ANCHOR_TRACK_NAMES } from "./component-order.js";
 
-// ─── makeTau ─────────────────────────────────────────────────────────────────
-
-interface MakeTauOpts {
-  text: string;
-  mediaRefId?: string;
-  offset?: number;
-  duration: number;
-  gain?: number;
-  speed?: number;
-  suppressAutoMerge?: boolean;
-  isScriptClip?: boolean;
-  effects?: import("./types.js").Effect[];
-}
-
-/**
- * Build a valid Tau. Always includes text.attributes:[], always has an id.
- * Produces audioSegment when mediaRefId or duration > 0.
- */
-export function makeTau(opts: MakeTauOpts): Tau {
-  const tau: Tau = {
-    id: uuid(),
-    text: { string: opts.text, attributes: [] },
-    ignoreAlignment: false,
-    isBlocked: false,
-    isScriptClip: opts.isScriptClip ?? false,
-  };
-
-  tau.audioSegment = {
-    offset: asRef(opts.offset ?? 0), // a clip's offset is on its own clip clock
-    duration: opts.duration,
-    gain: opts.gain ?? 1,
-    speed: opts.speed ?? 1,
-    suppressAutoMerge: opts.suppressAutoMerge ?? false,
-    effects: opts.effects ?? [],
-    ...(opts.mediaRefId ? { mediaRefId: opts.mediaRefId } : {}),
-  };
-
-  return tau;
-}
-
-// ─── formattedWordsToTau ─────────────────────────────────────────────────────
-
-/** Build a Tau from a group of FormattedWords. Derives text, offset, and
- *  duration from the words. Bridges the text layer (FormattedWord) and
- *  the document model (Tau). */
-export function formattedWordsToTau(
-  words: FormattedWord[],
-  mediaRefId: string,
-  opts?: { blocked?: boolean; suppressAutoMerge?: boolean },
-): Tau {
-  const text = renderFormattedWords(words);
-  const tau = makeTau({
-    text,
-    mediaRefId,
-    offset: words[0].startTime,
-    duration: words[words.length - 1].endTime - words[0].startTime,
-    suppressAutoMerge: opts?.suppressAutoMerge ?? false,
-  });
-  if (opts?.blocked) tau.isBlocked = true;
-  return tau;
-}
-
-// ─── makeTrack ───────────────────────────────────────────────────────────────
-
-/**
- * Build a valid TrackComponent. Always has id and components array.
- */
-export function makeTrack(type: string, components?: TrackComponent["components"]): TrackComponent {
-  return {
-    type,
-    id: uuid(),
-    components: components ?? [],
-  };
-}
+export { formattedWordsToTau, makeTau, makeTrack } from "./store/make.js";
 
 // ─── invalidateAlignment ─────────────────────────────────────────────────────
 

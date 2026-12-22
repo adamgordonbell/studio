@@ -15,7 +15,8 @@ import { compClipWords } from "../comp-words.js";
 import { applySetSequenceBreaks } from "../sequence-breaks.js";
 import { applySetSequenceWords } from "../sequence-words.js";
 import { fillVideoCardLayers, videoCardLayer, defaultVideoScene } from "../script-convert.js";
-import { makeTau, makeTrack, resolveProject, invalidateAlignment, sequenceLabel } from "../doc-helpers.js";
+import { resolveProject, invalidateAlignment, sequenceLabel } from "../doc-helpers.js";
+import { makeCard, makeComposition, makeMarker, makePin, makePinScene, makeTau, makeTextTau, makeTrack } from "./make.js";
 import { reanchorSourceAnchors, rebindSourceAnchors, restoreComponentOrder, saveNewAnchors, saveSourceAnchors, type AnchorBatch } from "./anchors.js";
 import { inheritOpenedAs } from "../project-local-id.js";
 import { sequenceCiters } from "../sequence-twins.js";
@@ -616,18 +617,13 @@ function applyAddComposition(
   const taus: Tau[] = edit.specs.map((spec) => {
     // Text-only tau (script clip or unmatched narration) — no audioSegment
     if (spec.duration === undefined || spec.offset === undefined) {
-      const text = spec.text ?? "\n";
-      const tau: Tau = {
+      return makeTextTau({
         id: ids.fresh(),
-        text: { string: text, attributes: [] },
-        ignoreAlignment: false,
-        isBlocked: spec.isBlocked ?? false,
-        isScriptClip: spec.isScriptClip ?? false,
-      };
-      if (spec.defaultSpeakerId) {
-        tau.defaultSpeaker = { speakerId: spec.defaultSpeakerId };
-      }
-      return tau;
+        text: spec.text ?? "\n",
+        isBlocked: spec.isBlocked,
+        isScriptClip: spec.isScriptClip,
+        speakerId: spec.defaultSpeakerId,
+      });
     }
 
     const text = buildSpecText(project, spec);
@@ -659,7 +655,7 @@ function applyAddComposition(
       const idx = Math.min(cb.tauIndex, taus.length - 1);
       if (idx >= 0 && !cardTauIds.has(taus[idx].id)) {
         cardTauIds.add(taus[idx].id);
-        cardComponents.push(makeCardBoundaryComponent(taus[idx].id, cardTiebreaker, ids.fresh));
+        cardComponents.push(makeCard(taus[idx].id, cardTiebreaker, ids.fresh));
         cardTiebreaker += 0.001;
       }
     }
@@ -667,7 +663,7 @@ function applyAddComposition(
 
   // Ensure card at start (Descript requires >= 1 per composition)
   if (edit.addCardBoundary && taus.length > 0 && !cardTauIds.has(taus[0].id)) {
-    cardComponents.unshift(makeCardBoundaryComponent(taus[0].id, 0.001, ids.fresh));
+    cardComponents.unshift(makeCard(taus[0].id, 0.001, ids.fresh));
   }
 
   // Build marker components with strictly increasing sortTiebreaker.
@@ -679,18 +675,7 @@ function applyAddComposition(
     for (const ms of edit.markers) {
       const idx = Math.min(ms.tauIndex, taus.length - 1);
       if (idx >= 0) {
-        markerComponents.push({
-          type: "markerComponent",
-          id: ids.fresh(),
-          offsetFromBaseTime: 0,
-          offsetFromAnchor: 0,
-          tauAnchor: { tauId: taus[idx].id, location: 0 },
-          sortTiebreaker: markerTiebreaker,
-          isBlocked: false,
-          baseType: "trackComponent",
-          shortName: "component",
-          text: ms.text,
-        });
+        markerComponents.push(makeMarker(taus[idx].id, ms.text, markerTiebreaker, ids.fresh()));
         markerTiebreaker += 0.001;
       }
     }
@@ -698,36 +683,14 @@ function applyAddComposition(
 
   const videoMetadata = edit.videoMetadata;
 
-  const composition: Composition = {
-    id: ids.fresh(),
+  const composition = makeComposition({
     name: edit.name,
-    gain: 1,
-    pan: 0,
-    isMuted: false,
-    isSoloed: false,
-    effects: [],
-    suppressRoomtone: false,
-    type: "composition",
-    changedSinceLastPublish: false,
-    isVideo: !!videoMetadata,
-    ...(videoMetadata ? { videoMetadata } : {}),
-    timeline: {
-      id: ids.fresh(),
-      superTau: {
-        id: ids.fresh(),
-        type: "superTau",
-        taus,
-        effects: [],
-        gain: 1,
-        pan: 0,
-      },
-      noAudioTrack: makeTrack("noAudioTrack", markerComponents),
-      LEGACY_voiceoverMetadataTrack: { type: "voiceoverMetadataTrack", id: "temp:vo-meta-track", components: [] },
-      pins: makeTrack("pinsTrack"),
-      cues: makeTrack("cueTrack"),
-      cards: makeTrack("cardTrack", cardComponents),
-    },
-  };
+    taus,
+    markers: markerComponents,
+    cards: cardComponents,
+    videoMetadata,
+    mint: ids.fresh,
+  });
 
   // A video composition renders picture only through its cards' layers; without them
   // Descript plays the audio over black. Point every card at the camera's track scene.
@@ -1022,18 +985,7 @@ function applySetMarkers(
   const kept = (track.components ?? []).filter((c) => !isMarkerComponent(c));
   let tiebreaker = 0.003;
   const fresh: MarkerComponent[] = edit.markers.map((m) => {
-    const component: MarkerComponent = {
-      type: "markerComponent",
-      id: ids.fresh(),
-      offsetFromBaseTime: 0,
-      offsetFromAnchor: 0,
-      tauAnchor: { tauId: m.tauId, location: 0 },
-      sortTiebreaker: tiebreaker,
-      isBlocked: false,
-      baseType: "trackComponent",
-      shortName: "component",
-      text: m.text,
-    };
+    const component = makeMarker(m.tauId, m.text, tiebreaker, ids.fresh());
     tiebreaker += 0.001;
     return component;
   });
@@ -1196,7 +1148,6 @@ function applyAddAudioPin(
   if (ids.has(deterministicId(seed + "|scene"))) {
     throw new Error(`addAudioPin: this pin already exists (same anchor, media and span) — applied once already?`);
   }
-  const sceneId = id("scene");
 
   // Text = the alignment slice for the span, rendered like any tau text; a span with no words
   // gets the app's single-space default (3566/39203 SPACE), which pairs with an empty slice.
@@ -1224,43 +1175,18 @@ function applyAddAudioPin(
     isScriptClip: false,
   };
 
-  const track = (type: string, tag: string): TrackComponent => ({ type, id: id(tag), components: [] });
-  const scene: PinScene = {
+  const scene = makePinScene({
     name: edit.name ?? ref.displayName ?? ref.name ?? "New Pin",
-    ...(comp.videoMetadata ? { videoMetadata: { ...comp.videoMetadata } } : {}),
-    gain: comp.gain ?? 1,
-    pan: comp.pan ?? 0,
-    isMuted: false,
-    isSoloed: false,
-    timeline: {
-      id: id("timeline"),
-      superTau: { id: id("supertau"), type: "superTau", taus: [tau], effects: [], gain: 1, pan: 0 },
-      noAudioTrack: track("noAudioTrack", "noAudioTrack"),
-      LEGACY_voiceoverMetadataTrack: { type: "voiceoverMetadataTrack", id: "temp:vo-meta-track", components: [] },
-      pins: track("pinsTrack", "pins"),
-      cues: track("cueTrack", "cues"),
-      cards: track("cardTrack", "cards"),
-    },
-    effects: [],
-    suppressRoomtone: comp.suppressRoomtone ?? false,
-    id: sceneId,
-    type: "pin",
-  };
+    tau,
+    videoMetadata: comp.videoMetadata,
+    gain: comp.gain,
+    pan: comp.pan,
+    suppressRoomtone: comp.suppressRoomtone,
+    mint: id,
+  });
+  const component = makePin({ sceneId: scene.id, tauId: anchor.id, id: id("component") });
 
-  const component: PinComponent = {
-    type: "sceneComponent",
-    id: id("component"),
-    offsetFromBaseTime: 0,
-    offsetFromAnchor: 0,
-    tauAnchor: { tauId: anchor.id, location: 0 },
-    sortTiebreaker: 1,
-    isBlocked: false,
-    baseType: "trackComponent",
-    shortName: "component",
-    sceneId,
-  };
-
-  insertPin(doc, comp, scene, component, () => track("pinsTrack", "comp-pins"), "addAudioPin");
+  insertPin(doc, comp, scene, component, () => makeTrack("pinsTrack", [], id("comp-pins")), "addAudioPin");
   // Pins are not part of the resolved model; the composition's taus are untouched — no re-resolve.
   return project;
 }
@@ -1345,7 +1271,6 @@ function applyAddMusicLayer(
   if (ids.has(musicLayerSceneId(edit))) {
     throw new Error(`${L}: this layer already exists (same anchor, nudge, media and span) — applied once already?`);
   }
-  const sceneId = id("scene");
 
   const words = mediaWords(project, edit.mediaRefId);
   const sliced = sliceFormattedWords(words, edit.offset, edit.duration);
@@ -1373,43 +1298,23 @@ function applyAddMusicLayer(
     isBlocked: false,
   } as unknown as Tau;
 
-  const track = (type: string, tag: string): TrackComponent => ({ type, id: id(tag), components: [] });
-  const scene: PinScene = {
+  const scene = makePinScene({
     name: edit.name ?? (ref.displayName ?? ref.name ?? "Music").replace(/\.[^.]+$/, ""),
-    ...(comp.videoMetadata ? { videoMetadata: { ...comp.videoMetadata } } : {}),
-    gain: 1,
-    pan: 0,
-    isMuted: false,
-    isSoloed: false,
-    timeline: {
-      id: id("timeline"),
-      superTau: { id: id("supertau"), type: "superTau", taus: [tau], effects: [], gain: 1, pan: 0 },
-      noAudioTrack: track("noAudioTrack", "noAudioTrack"),
-      LEGACY_voiceoverMetadataTrack: { type: "voiceoverMetadataTrack", id: "temp:vo-meta-track", components: [] },
-      pins: track("pinsTrack", "pins"),
-      cards: track("cardTrack", "cards"),
-    },
-    effects: [],
-    suppressRoomtone: false,
-    id: sceneId,
-    type: "pin",
-  };
-
-  const component: PinComponent = {
-    type: "sceneComponent",
-    id: id("component"),
-    offsetFromBaseTime: edit.offsetFromBaseTime,
-    offsetFromAnchor: 0,
-    tauAnchor: { tauId: anchor.id, location: edit.location },
-    sortTiebreaker: 1,
-    isBlocked: false,
-    baseType: "trackComponent",
-    shortName: "component",
-    sceneId,
+    tau,
+    videoMetadata: comp.videoMetadata,
+    cues: false,
+    mint: id,
+  });
+  const component = makePin({
+    sceneId: scene.id,
+    tauId: anchor.id,
+    location: edit.location,
+    nudge: edit.offsetFromBaseTime,
     endAnchor: { type: "endOfComposition" },
-  };
+    id: id("component"),
+  });
 
-  insertPin(doc, comp, scene, component, () => track("pinsTrack", "comp-pins"), L);
+  insertPin(doc, comp, scene, component, () => makeTrack("pinsTrack", [], id("comp-pins")), L);
   return project;
 }
 
@@ -1972,37 +1877,6 @@ function validateText(text: string, words: FormattedWord[], offset: number, dura
 }
 
 /**
- * Create a card boundary component anchored to a tau. `mint` gives the ids of the card and of its
- * transition effect: seeded where the client applies the edit too (R4 hash determinism), random in
- * a one-shot build.
- */
-function makeCardBoundaryComponent(tauId: string, sortTiebreaker: number, mint: (tag: string) => string): CardBoundaryComponent {
-  return {
-    type: "cardBoundaryComponent",
-    id: mint("card"),
-    offsetFromBaseTime: 0,
-    offsetFromAnchor: 0,
-    tauAnchor: { tauId, location: 0 },
-    sortTiebreaker,
-    isBlocked: false,
-    baseType: "trackComponent",
-    shortName: "component",
-    layers: [],
-    effects: [],
-    videoFades: {
-      fadeInDuration: -0.4,
-      headCurve: "ease-in-and-out",
-      headTransitionEffect: {
-        type: "com.descript.smartTransition",
-        id: mint("trans"),
-        keyframes: [{ offset: 0, value: [1] }],
-        isDisabled: false,
-      },
-    },
-  };
-}
-
-/**
  * Heal Descript's "composition has tau but no card" invariant on every composition.
  *
  * Descript's client requires each composition's FIRST card boundary component to be anchored
@@ -2034,7 +1908,7 @@ function ensureCompositionStartCards(doc: DescriptDocument): void {
     // the optimistic-apply hash-confirm mismatch on every edit (R4). Anchor tau is stable.
     const seed = comp.id + "|" + taus[0].id;
     const mint = (tag: string) => ids.mint(`${seed}|${tag}`);
-    const card = makeCardBoundaryComponent(taus[0].id, 0.001, mint);
+    const card = makeCard(taus[0].id, 0.001, mint);
     // A VIDEO composition renders picture only through its cards' layers: a bare start card
     // is a scene with no video that has to be re-picked in the UI (a real video project,
     // 2026-09-26). Same deterministic-id contract for the layer and its effects.

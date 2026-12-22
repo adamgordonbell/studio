@@ -32,6 +32,7 @@ import type { ResolvedProject, Tau } from "../types.js";
 import type { ActionEntry } from "./resolved.js";
 import { resolveAll } from "../coordinate-clock.js";
 import { trackMeta } from "../audio/resolve-energy.js";
+import { formatTimeHundredths } from "../utils.js";
 
 /** Time an edit declares it inserts: `by` seconds on every track, at `at[track ref]`
  *  (sequence time BEFORE the edit). */
@@ -230,14 +231,9 @@ export function declaredShifts(project: ResolvedProject, rows: ActionEntry[]): T
   return out;
 }
 
-const clock = (t: number): string => {
-  const m = Math.floor(t / 60);
-  return `${m}:${(t - m * 60).toFixed(2).padStart(5, "0")}`;
-};
-
 /** One violation in words: track, word, time, by how much. */
 export function describeViolation(v: TimingViolation): string {
-  const who = v.word !== undefined ? `${v.track} "${v.word}" at ${clock(v.seq ?? 0)}` : v.track;
+  const who = v.word !== undefined ? `${v.track} "${v.word}" at ${formatTimeHundredths(v.seq ?? 0)}` : v.track;
   switch (v.kind) {
     case "moved":
       return `${who}: plays ${Math.abs(v.by ?? 0).toFixed(3)} s ${(v.by ?? 0) > 0 ? "later" : "earlier"} than it should`;

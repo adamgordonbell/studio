@@ -35,6 +35,7 @@
 import { diffWords } from "../text/word-diff.js";
 import { parse, placeDraft, spliceLine, type LinePart, type Piece } from "./sync-text.js";
 import { wordKeys } from "../word-key.js";
+import { formatTimeTenths } from "../utils.js";
 
 export interface SeqWord {
   /** the word as the sequence stores it (any punctuation is ignored) */
@@ -71,8 +72,6 @@ export interface PullResult {
    *  their neighbours, and a `{@t}` (given in the note) pins one that lands on the wrong take */
   ambiguous: PullNote[];
 }
-
-const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 
 export function compToDraft(transcript: string, draft: string, seqWords: readonly SeqWord[], clips: readonly ClipSpan[], fillers: ReadonlySet<string> = new Set()): PullResult {
   const tr = parse(transcript);
@@ -212,7 +211,7 @@ export function compToDraft(transcript: string, draft: string, seqWords: readonl
       if (cur && cur.spk === a.spk) cur.parts.push(part);
       else made.push({ spk: a.spk, label, parts: [part] });
       if (r.fresh && !untouched && occurrences(r.toks) > 1) {
-        result.ambiguous.push({ line: line + 1, piece: text, note: `these words occur more than once; if the build takes the wrong one, put it on its own line ending {@${clock(sw[r.toks[0]].t0)}}` });
+        result.ambiguous.push({ line: line + 1, piece: text, note: `these words occur more than once; if the build takes the wrong one, put it on its own line ending {@${formatTimeTenths(sw[r.toks[0]].t0)}}` });
       }
     }
     const text = made.map((m, i) =>

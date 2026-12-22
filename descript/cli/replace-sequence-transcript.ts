@@ -31,6 +31,7 @@ import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { ResolvedProject, ResolvedSequence, FormattedWord } from "../lib/types.js";
 import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
 import { rebuildsForTracks, sequencesWithTrack } from "../lib/track-sequences.js";
+import { minutesAndSeconds } from "../lib/utils.js";
 
 const norm = (s: string) => s.trim().split(/\s+/).join(" ");
 
@@ -115,8 +116,11 @@ async function main() {
   // re-transcribed. Two STT runs over identical audio disagree on ~5-10% of words, so the lift
   // reports hundreds of unanchorable spots and you need every one, located, to repair the clean.
   if (options.report) {
-    const hhmmss = (t: number | undefined) =>
-      t === undefined ? "  --:--  " : `${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}:${(t % 60).toFixed(2).padStart(5, "0")}`;
+    const hhmmss = (t: number | undefined) => {
+      if (t === undefined) return "  --:--  ";
+      const [m, s] = minutesAndSeconds(t, 2);
+      return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${s.padStart(5, "0")}`;
+    };
     const speakerOf = (w: FormattedWord | undefined) =>
       (w?.speaker?.speakerId && rolled.voiceMap.byId.get(w.speaker.speakerId)) || "?";
     const L: string[] = [

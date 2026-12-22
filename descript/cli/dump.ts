@@ -51,6 +51,7 @@ import { buildStrikeMarkdown } from "../lib/apply-strikes-edits.js";
 import { coalesceScript, flattenInternalParagraphs, scriptToMarkdown, scriptToPublishMarkdown } from "../lib/script.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
+import { formatTimeTenths } from "../lib/utils.js";
 
 /** Dump a single TRACK's source transcript. */
 function dumpTrack(doc: DescriptDocument, trackName: string, opts: { coalesce?: boolean }): string {
@@ -112,12 +113,6 @@ function collectHighlights(
   return out;
 }
 
-function fmtTime(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds - m * 60;
-  return `${m}:${s.toFixed(1).padStart(4, "0")}`;
-}
-
 function renderHighlights(hits: ReturnType<typeof collectHighlights>): string {
   if (hits.length === 0) return "";
   const lines: string[] = [];
@@ -127,7 +122,7 @@ function renderHighlights(hits: ReturnType<typeof collectHighlights>): string {
       comp = h.comp;
       lines.push(`\n## ${comp}\n`);
     }
-    lines.push(`- **${fmtTime(h.time)}** · ${h.colour} · \`${h.tauId.slice(0, 8)}\``);
+    lines.push(`- **${formatTimeTenths(h.time)}** · ${h.colour} · \`${h.tauId.slice(0, 8)}\``);
     lines.push(`  > ${h.text.replace(/\s+/g, " ").trim()}`);
     lines.push(`  <sub>${h.context}</sub>`);
   }

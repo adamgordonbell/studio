@@ -35,6 +35,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { normalizeWord } from "./text/formatted-word.js";
+import { formatTimeHundredths } from "./utils.js";
 import { layoutClips, type AnchorPoint, type BedAsset, type BedClipSpec, type BedSpec, type BedsPlanSpec, type CompWord, type Keyframe } from "./music-beds.js";
 
 // ─── Kit ──────────────────────────────────────────────────────────────────────
@@ -237,8 +238,6 @@ export function parseScore(md: string): ParsedScore {
 
 // ─── Match ────────────────────────────────────────────────────────────────────
 
-const fmt = (s: number): string => `${s < 0 ? "-" : ""}${Math.floor(Math.abs(s) / 60)}:${(Math.abs(s) % 60).toFixed(2).padStart(5, "0")}`;
-
 /** The composition's words that take part in matching (punctuation-only words dropped). */
 export function matchableWords(words: CompWord[]): CompWord[] {
   return words.filter((w) => normalizeWord(w.word.bare) !== "");
@@ -252,7 +251,7 @@ export function matchScoreWords(score: ParsedScore, comp: CompWord[]): void {
     if (score.words[i].norm === want) continue;
     const ctx = (from: number, list: string[]) => list.slice(Math.max(0, from - 4), from + 4).join(" ");
     throw new Error(
-      `score word ${i + 1} "${score.words[i].text}" (line ${score.words[i].line}) is not the composition's word ${i + 1} "${comp[i].word.bare}" at ${fmt(comp[i].time)}.\n` +
+      `score word ${i + 1} "${score.words[i].text}" (line ${score.words[i].line}) is not the composition's word ${i + 1} "${comp[i].word.bare}" at ${formatTimeHundredths(comp[i].time)}.\n` +
         `  score:       …${ctx(i, score.words.map((w) => w.text))}…\n` +
         `  composition: …${ctx(i, comp.map((w) => w.word.bare))}…\n` +
         `  The score's words must be the composition's own (dump it, then insert cues; do not retype words).`,
@@ -456,11 +455,11 @@ export function compileScore(score: ParsedScore, words: CompWord[], kit: Kit = D
     const p = pointFor(c.wordIndex, gap);
     if (!p) {
       throw new Error(
-        `line ${c.line}: [${c.text}] sits before "${comp[c.wordIndex].word.bare}" (${fmt(comp[c.wordIndex].time)}), a mid-clip word with no anchorable caret — move the cue a word over`,
+        `line ${c.line}: [${c.text}] sits before "${comp[c.wordIndex].word.bare}" (${formatTimeHundredths(comp[c.wordIndex].time)}), a mid-clip word with no anchorable caret — move the cue a word over`,
       );
     }
     if (p.clipStart) {
-      notes.push(`line ${c.line}: "${p.word.bare}" starts ${(comp[c.wordIndex].time - p.time).toFixed(3)} s into its clip — the gap opens at the clip's start (${fmt(p.time)})`);
+      notes.push(`line ${c.line}: "${p.word.bare}" starts ${(comp[c.wordIndex].time - p.time).toFixed(3)} s into its clip — the gap opens at the clip's start (${formatTimeHundredths(p.time)})`);
     }
     const norm = normalizeWord(p.word.bare);
     let n = 0;
@@ -543,7 +542,7 @@ export function compileScore(score: ParsedScore, words: CompWord[], kit: Kit = D
     const stop = own.find((c) => c.kind === "stops" && (!ending || c.wordIndex >= ending.wordIndex));
     let clips: BedClipSpec[];
     let length: number;
-    const where = `${name} (line ${s.line}, "${comp[s.wordIndex]?.word.bare}" ${fmt(t0)})`;
+    const where = `${name} (line ${s.line}, "${comp[s.wordIndex]?.word.bare}" ${formatTimeHundredths(t0)})`;
     const wordAt = (i: number) => (i >= comp.length ? "the end of the composition" : `"${comp[i].word.bare}"`);
     if (ending) {
       // Old form: the ending starts at its cue word.

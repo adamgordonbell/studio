@@ -22,6 +22,7 @@ import type { SeqT } from "../../clock-types.js";
 import { sequenceLabel } from "../../doc-helpers.js";
 import { diffWords } from "../../text/word-diff.js";
 import { compareWords } from "./comp-draft-missing.js";
+import { formatTimeHours } from "../../utils.js";
 
 export interface SeqTranscriptDriftPayload {
   /** the sequence's combined ref */
@@ -37,7 +38,6 @@ export interface SeqTranscriptDriftPayload {
 
 const UNRELATED = 0.5;
 const SHOW = 10; // words shown per side in the message
-const hms = (t: number) => `${Math.floor(t / 3600)}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const bare = (tok: string) => tok.slice(tok.indexOf(":") + 1);
 const squash = (toks: string[]) => toks.map(bare).join("").replace(/'/g, "");
 const show = (toks: string[]) => (toks.length > SHOW ? `${toks.slice(0, SHOW).map(bare).join(" ")} … (${toks.length} words)` : toks.map(bare).join(" "));
@@ -97,7 +97,7 @@ export const seqTranscriptDriftRule = defineRule({
         issues.push({
           rule: "seq-transcript-drift",
           severity: "warn",
-          message: `${hms(seqStart)} ${who}: ${what}`,
+          message: `${formatTimeHours(seqStart)} ${who}: ${what}`,
           location,
           fixable: false,
           data: {

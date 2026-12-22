@@ -23,6 +23,7 @@
 
 import type { ResolvedComposition, ResolvedProject, Tau } from "./types.js";
 import { renderedDuration } from "./coordinate-clock.js";
+import { formatTime, formatTimeTenths } from "./utils.js";
 
 export type SeamKind = "spacer" | "skip" | "jump" | "source" | "insert";
 export const SEAM_KINDS: readonly SeamKind[] = ["spacer", "skip", "jump", "source", "insert"];
@@ -266,11 +267,7 @@ export function parseDurationMs(input: string): number {
 
 /** Composition clock as m:ss.s — `65300` → `1:05.3`. */
 export function fmtCompTime(ms: number): string {
-  const total = ms / 1000;
-  const m = Math.floor(total / 60);
-  const s = total - m * 60;
-  const ss = s.toFixed(1).padStart(4, "0");
-  return `${m}:${ss}`;
+  return formatTimeTenths(ms / 1000);
 }
 
 /** Source clock as m:ss.s — same shape as comp time, kept separate so the clocks read alike but never share a helper's assumptions. */
@@ -282,7 +279,5 @@ export function fmtJump(jumpMs: number | null): string {
   const sign = jumpMs < 0 ? "−" : "+";
   const abs = Math.abs(jumpMs);
   if (abs < 60000) return `${sign}${(abs / 1000).toFixed(1)}s`;
-  const m = Math.floor(abs / 60000);
-  const s = Math.round((abs - m * 60000) / 1000);
-  return `${sign}${m}:${String(s).padStart(2, "0")}`;
+  return `${sign}${formatTime(Math.round(abs / 1000))}`;
 }

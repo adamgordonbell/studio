@@ -32,10 +32,9 @@ import { parseArgs, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { deleteSequence, planDeleteSequence } from "../lib/delete-sequence.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { formatTimeTenths } from "../lib/utils.js";
 
 const USAGE = "Usage: descript delete-sequence <project> <sequence name> [--apply] [--force]";
-
-const mmss = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 
 async function main(): Promise<void> {
   const { positional, options } = parseArgs(process.argv.slice(2), []);
@@ -67,7 +66,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const label = (id: string) => `"${loaded.doc.mediaLibrary.mediaRefs.find((r) => r.id === id)?.displayName ?? id.slice(0, 8)}"`;
-  console.log(`   Sequence: "${plan.sequence.label}" (${plan.sequence.refId}), ${mmss(plan.sequence.duration)}`);
+  console.log(`   Sequence: "${plan.sequence.label}" (${plan.sequence.refId}), ${formatTimeTenths(plan.sequence.duration)}`);
 
   if (plan.citers.length > 0) {
     store.discard(projectId);

@@ -27,6 +27,7 @@ import { resolveAll, type Seg } from "../../coordinate-clock.js";
 import { asTrack, type SeqT } from "../../clock-types.js";
 import { trackToSeq } from "../../audio/track-clock.js";
 import { asSeqRefId, type SeqRefId } from "../../id-types.js";
+import { formatTimeHours } from "../../utils.js";
 
 const MIN_GAP_SECONDS = 5.0;
 const MIN_SUPPRESSED_WORDS = 3;
@@ -108,10 +109,7 @@ export const alignmentSuspectGapRule = defineRule({
         const summary = fillers
           .map((f) => `${f.ref.displayName || f.ref.id.substring(0, 8)}: ${f.words}w`)
           .join(", ");
-        const t = (s: number) => {
-          const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = (s % 60).toFixed(0);
-          return `${h}:${String(m).padStart(2, "0")}:${ss.padStart(2, "0")}`;
-        };
+        const t = (s: number) => formatTimeHours(Math.round(s));
         issues.push({
           rule: "alignment-suspect-gap",
           severity: "warn",

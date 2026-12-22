@@ -13,6 +13,7 @@
 import { resolveProjectId } from "../cli/shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import type { AlignmentWord } from "../lib/types.js";
+import { minutesAndSeconds } from "../lib/utils.js";
 
 function parseTime(s: string): number {
   const [a, b] = s.split(":").map(Number);
@@ -20,8 +21,7 @@ function parseTime(s: string): number {
 }
 
 function fmt(t: number): string {
-  const m = Math.floor(t / 60);
-  const s = (t - m * 60).toFixed(2);
+  const [m, s] = minutesAndSeconds(t, 2);
   return `${String(m).padStart(2, "0")}:${s.padStart(5, "0")}`;
 }
 

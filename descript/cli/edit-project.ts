@@ -120,6 +120,7 @@ import type { TrimStats } from "../lib/trim-silence.js";
 import type { SpeedSilenceStats } from "../lib/speed-silence.js";
 import type { CreateCompositionStats } from "../lib/create-composition-edits.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { formatTime, formatTimeTenths } from "../lib/utils.js";
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
@@ -141,8 +142,7 @@ interface SpreadCrosstalkStats {
 /** A spread batch's result → printable stats (spread-crosstalk + spread-tight-seam).
  *  `withTurn` tags each sample with its turn (crosstalk rows; tight-seam rows have none). */
 function spreadBatchStats(res: SpreadCrosstalkResult, withTurn: boolean): SpreadCrosstalkStats {
-  const t = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
-  const brief = (r: { s0: number; text: string }, reason: string) => ({ time: t(r.s0), reason, text: r.text.slice(0, 40) });
+  const brief = (r: { s0: number; text: string }, reason: string) => ({ time: formatTimeTenths(r.s0), reason, text: r.text.slice(0, 40) });
   return {
     rows: res.rows.length,
     applied: res.applied.length,
@@ -159,7 +159,7 @@ function spreadBatchStats(res: SpreadCrosstalkResult, withTurn: boolean): Spread
         // fallback that is offers[0], not the last one)
         const alt = r.offers.find((o) => o.first !== done.first || o.second !== done.second);
         return {
-          time: t(r.s0),
+          time: formatTimeTenths(r.s0),
           dir: `${done.first}→${done.second}`,
           d: done.d,
           alt: alt?.d,
@@ -329,9 +329,7 @@ export const OPERATIONS: OperationMap = {
     nameSuffix: " (composition)",
     hasChanges: (stats) => stats.created,
     printStats: (stats) => {
-      const mins = Math.floor(stats.duration / 60);
-      const secs = Math.round(stats.duration % 60);
-      console.log(`\nSequence: "${stats.sequenceName}" (${mins}:${secs.toString().padStart(2, "0")})`);
+      console.log(`\nSequence: "${stats.sequenceName}" (${formatTime(Math.round(stats.duration))})`);
       console.log(`Composition: "${stats.compositionName}" ${stats.created ? "created" : "(dry run)"}`);
     },
   },

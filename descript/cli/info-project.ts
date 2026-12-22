@@ -14,6 +14,7 @@ import { getDescriptJWT, api, assertSparseGraph } from "../lib/descript-api.js";
 import { applyDelta } from "../lib/validate-project-lib.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { renderedDuration } from "../lib/coordinate-clock.js";
+import { minutesAndSeconds } from "../lib/utils.js";
 import type {
   DescriptDocument,
   ProjectInfo,
@@ -24,9 +25,8 @@ import type {
 } from "../lib/types.js";
 
 function fmt(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return m > 0 ? `${m}m${s.toFixed(1)}s` : `${s.toFixed(1)}s`;
+  const [m, s] = minutesAndSeconds(seconds, 1);
+  return m > 0 ? `${m}m${s}s` : `${s}s`;
 }
 
 function tauDuration(taus: Tau[]): number {

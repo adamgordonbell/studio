@@ -298,6 +298,7 @@ function xToTime(x) { return viewStart + (x / wrap.clientWidth) * (viewEnd - vie
 function timeToX(t) { return ((t - viewStart) / (viewEnd - viewStart)) * wrap.clientWidth; }
 
 function formatTime(t) {
+  t = Math.round(t * 10) / 10; // round first, so 59.96 is 1:00.0 and not 0:60.0
   const m = Math.floor(t / 60);
   const s = (t % 60).toFixed(1);
   return m + ":" + s.padStart(4, "0");

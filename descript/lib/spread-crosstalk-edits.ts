@@ -60,6 +60,7 @@ import { applyEdits } from "./store/apply-edits.js";
 import { partialRebuildBase } from "./store/sequence-alignment.js";
 import type { Edit } from "./store/types.js";
 import { newActionId, type ResolvedEntry } from "./fst/resolved.js";
+import { formatTimeTenths } from "./utils.js";
 import type { RuleName } from "./lint/rule-names.js";
 import type { SeqRefId } from "./id-types.js";
 
@@ -256,10 +257,9 @@ export function applySpreadRows(
   let floorBy: CrosstalkRow | null = null;
   const captured: AppliedSpread[] = [];
   const applied: CrosstalkRow[] = [];
-  const mss = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
   for (const r of applicable) {
     if (r.s0 >= floor - 1e-6) {
-      r.covered = `inside the spread at ${mss(floorBy!.s0)} (its window starts ${mss(floor)}) — already re-timed; re-lint to confirm`;
+      r.covered = `inside the spread at ${formatTimeTenths(floorBy!.s0)} (its window starts ${formatTimeTenths(floor)}) — already re-timed; re-lint to confirm`;
       continue;
     }
     const s1 = earlier(r.s1, floor);

@@ -56,6 +56,7 @@ import { isActiveAudioTau, renderedDuration, tauCompStarts } from "./coordinate-
 import { spacerSpec } from "./spacer.js";
 import { findComp, FRAME } from "./comp-edits.js";
 import { parseTime } from "./patch-word-edits.js";
+import { formatTimeHundredths } from "./utils.js";
 
 // ─── Anchor math ──────────────────────────────────────────────────────────────
 
@@ -457,10 +458,10 @@ export function planBeds(project: ResolvedProject, compName: string, spec: BedsP
       word = `${p.word.bare}`;
     } else {
       atTime = typeof b.at === "number" ? b.at : parseTime(b.at);
-      if (atTime > rc.duration) throw new Error(`beds[${index}].at ${fmt(atTime)} is past the end of "${comp}" (${fmt(rc.duration)})`);
+      if (atTime > rc.duration) throw new Error(`beds[${index}].at ${formatTimeHundredths(atTime)} is past the end of "${comp}" (${formatTimeHundredths(rc.duration)})`);
       if (gap > 0) {
         const p = nearestWordStart(points, atTime);
-        if (Math.abs(p.time - atTime) > 0.5) warnings.push(`at ${fmt(atTime)} snapped ${Math.abs(p.time - atTime).toFixed(2)} s to the start of "${p.word.bare}" for the gap`);
+        if (Math.abs(p.time - atTime) > 0.5) warnings.push(`at ${formatTimeHundredths(atTime)} snapped ${Math.abs(p.time - atTime).toFixed(2)} s to the start of "${p.word.bare}" for the gap`);
         atTime = p.time;
         word = p.word.bare;
       }
@@ -478,7 +479,7 @@ export function planBeds(project: ResolvedProject, compName: string, spec: BedsP
   const sorted = [...beds].sort((x, y) => x.atTime - y.atTime);
   for (let i = 1; i < sorted.length; i++) {
     const p = sorted[i - 1];
-    if (p.atTime + p.length > sorted[i].atTime) sorted[i].warnings.push(`starts inside bed ${p.index} (${fmt(p.atTime)}–${fmt(p.atTime + p.length)})`);
+    if (p.atTime + p.length > sorted[i].atTime) sorted[i].warnings.push(`starts inside bed ${p.index} (${formatTimeHundredths(p.atTime)}–${formatTimeHundredths(p.atTime + p.length)})`);
   }
   return { comp, compositionId: rc.composition.id, beds };
 }
@@ -523,7 +524,7 @@ export function applyBedsPlan(project: ResolvedProject, plan: BedsPlan, opts?: {
       const rc = findComp(cur, plan.comp);
       const points = compGapPoints(cur, rc);
       const w = points.find((p) => Math.abs(p.time - bed.atTime) < 1e-4 && p.word.bare === bed.word);
-      if (!w) throw new Error(`bed ${bed.index}: the start word "${bed.word}" at ${fmt(bed.atTime)} is gone`);
+      if (!w) throw new Error(`bed ${bed.index}: the start word "${bed.word}" at ${formatTimeHundredths(bed.atTime)} is gone`);
       const { edits, splitAt } = insertSpacerAtWord(rc, w, bed.gap);
       const pre = cur;
       cur = applyEdits(cur, edits, opts);
@@ -573,8 +574,6 @@ export function applyBedsPlan(project: ResolvedProject, plan: BedsPlan, opts?: {
 
 // ─── Report ───────────────────────────────────────────────────────────────────
 
-const fmt = (s: number): string => `${s < 0 ? "-" : ""}${Math.floor(Math.abs(s) / 60)}:${(Math.abs(s) % 60).toFixed(2).padStart(5, "0")}`;
-
 /** The dry-run report: per bed, where it starts and the gap; per layer, its comp span as it lands
  *  in the FINAL composition (anchors read back through `anchorToCompTime`), its anchor, gain, fades
  *  and automation. */
@@ -585,7 +584,7 @@ export function describeBeds(plan: BedsPlan, result: BedsResult): string[] {
   const pins = (rc.composition.timeline.pins?.components ?? []) as { id: string; sceneId?: string; tauAnchor?: { tauId: string; location: number }; offsetFromBaseTime?: number }[];
   for (const ab of [...result.applied].sort((x, y) => x.bed.index - y.bed.index)) {
     const b = ab.bed;
-    const where = typeof b.spec.at === "string" && b.spec.at.startsWith("word:") ? `${b.spec.at} (${fmt(b.atTime)})` : `${fmt(b.atTime)}${b.word ? ` → "${b.word}"` : ""}`;
+    const where = typeof b.spec.at === "string" && b.spec.at.startsWith("word:") ? `${b.spec.at} (${formatTimeHundredths(b.atTime)})` : `${formatTimeHundredths(b.atTime)}${b.word ? ` → "${b.word}"` : ""}`;
     lines.push(`bed ${b.index}  at ${where}  ${b.layers.length} layer(s), ${b.length.toFixed(2)} s  anchor=${b.anchorMode}`);
     if (ab.split) {
       const r = ab.split.edits[0] as Extract<Edit, { type: "replaceTau" }>;
@@ -601,11 +600,11 @@ export function describeBeds(plan: BedsPlan, result: BedsResult): string[] {
       const fades = `fade ${(e.fadeIn ?? 0).toFixed(2)}/${(e.fadeOut ?? 0).toFixed(2)}`;
       const kf = e.keyframes?.length ? `  vol ${e.keyframes.map((k) => `${k.offset.toFixed(1)}:${k.value.toFixed(2)}`).join(" ")}` : "";
       lines.push(
-        `  layer   "${e.name}" ${fmt(t)}–${fmt(t + e.duration)}  src ${e.offset.toFixed(2)}+${e.duration.toFixed(2)}  ` +
+        `  layer   "${e.name}" ${formatTimeHundredths(t)}–${formatTimeHundredths(t + e.duration)}  src ${e.offset.toFixed(2)}+${e.duration.toFixed(2)}  ` +
           `anchor tau #${ti} @${c?.tauAnchor?.location ?? "?"}${word ? ` "${word}"` : ""} ${e.offsetFromBaseTime >= 0 ? "+" : ""}${e.offsetFromBaseTime.toFixed(3)} s  gain ${(e.gain ?? 1).toFixed(2)}  ${fades}${kf}`,
       );
     }
   }
-  lines.push(`pins on "${plan.comp}": ${pins.length}; pin scenes in document: ${(result.project.doc.pinScenes ?? []).length}; composition length ${fmt(rc.duration)}`);
+  lines.push(`pins on "${plan.comp}": ${pins.length}; pin scenes in document: ${(result.project.doc.pinScenes ?? []).length}; composition length ${formatTimeHundredths(rc.duration)}`);
   return lines;
 }

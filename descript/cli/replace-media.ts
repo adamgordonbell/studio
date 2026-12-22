@@ -52,11 +52,11 @@ import {
 } from "../lib/audio/audio-length.js";
 import type { DescriptDocument, MediaRef, ResolvedTrack } from "../lib/types.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { minutesAndSeconds } from "../lib/utils.js";
 
 function fmtDuration(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds - m * 60;
-  return m > 0 ? `${m}m${s.toFixed(3)}s` : `${s.toFixed(3)}s`;
+  const [m, s] = minutesAndSeconds(seconds, 3);
+  return m > 0 ? `${m}m${s}s` : `${s}s`;
 }
 
 function refAssetGuid(ref: MediaRef): string | undefined {

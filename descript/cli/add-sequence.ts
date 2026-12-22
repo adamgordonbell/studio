@@ -42,10 +42,9 @@ import { addSequence, planAddSequenceFrom } from "../lib/add-sequence.js";
 import { sequenceLabel } from "../lib/doc-helpers.js";
 import { ROLLUP_VERSION } from "../lib/resolve-formatted-words.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
+import { formatTimeTenths } from "../lib/utils.js";
 
 const USAGE = "Usage: descript add-sequence <project> <new sequence name> --from <existing sequence> [--apply] [--force]";
-
-const mmss = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 
 async function main(): Promise<void> {
   const { positional, options } = parseArgs(process.argv.slice(2), ["from"]);
@@ -76,14 +75,14 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const seq = added.sequence;
-  console.log(`   New sequence: "${plan.spec.name}" from "${sequenceLabel(plan.from)}" — ${plan.tracks.length} track(s), ${mmss(seq.mediaRef.audio?.duration ?? 0)}`);
+  console.log(`   New sequence: "${plan.spec.name}" from "${sequenceLabel(plan.from)}" — ${plan.tracks.length} track(s), ${formatTimeTenths(seq.mediaRef.audio?.duration ?? 0)}`);
   plan.tracks.forEach((t, i) => {
-    console.log(`     ${i + 1}. "${t.name}"  speaker ${t.speaker ? `"${t.speaker}"` : "(none)"}  ref ${t.mediaRefId.slice(0, 8)} ${t.file}  ${mmss(t.duration)} (whole file, speed 1)`);
+    console.log(`     ${i + 1}. "${t.name}"  speaker ${t.speaker ? `"${t.speaker}"` : "(none)"}  ref ${t.mediaRefId.slice(0, 8)} ${t.file}  ${formatTimeTenths(t.duration)} (whole file, speed 1)`);
   });
   console.log(`   Roll-up (rule ${ROLLUP_VERSION}): ${seq.formattedWords.length} words, ${added.text.length} characters of sequence text`);
   const stripped = Object.entries(added.strippedBreaks);
   if (stripped.length > 0) console.log(`   Speaker-change breaks made spaces on the new tracks: ${stripped.map(([n, k]) => `"${n}" ${k}`).join(", ")}`);
-  console.log(`   Composition: "${added.composition.compositionName}" — one clip over the whole sequence (${mmss(added.composition.duration)})`);
+  console.log(`   Composition: "${added.composition.compositionName}" — one clip over the whole sequence (${formatTimeTenths(added.composition.duration)})`);
   console.log(`   Already in the project: untouched (${loaded.sequences.length} sequence(s), ${loaded.compositions.length} composition(s))`);
   if (added.normalized.length > 0) {
     console.log(`   Note: any save here also gives ${added.normalized.length} existing object(s) the start card every composition must have (${added.normalized.join(", ")})`);

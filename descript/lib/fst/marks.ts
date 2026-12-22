@@ -37,6 +37,7 @@ import { asTrack, type TrackT } from "../clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fstStateDir, writeStateFile } from "./state-dir.js";
+import { formatTimeTenths } from "../utils.js";
 import type { TileLabel } from "../labels.js";
 import type { TrackName } from "../id-types.js";
 import type { RawSpans } from "./finding-id.js";
@@ -270,7 +271,6 @@ export interface MarkRow extends PointMark {
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
 
 /** The review page. Plain HTML + a little inline JS; it talks to the same server
  *  (`marks/feedback`, `audition`) and retargets the viewer tab through its `#…&t=` deep link. */
@@ -294,7 +294,7 @@ export function renderMarksHtml(o: {
       const jump =
         r.compT == null
           ? `<span class="dim">not in ${esc(o.comp)}</span>`
-          : `<a class="jump" target="fstmain" href="./#project=${encodeURIComponent(o.projectId)}&comp=${encodeURIComponent(o.comp)}&t=${r.compT.toFixed(3)}">${clock(r.compT)}</a>${r.inComp ? "" : ` <span class="dim" title="the mark is in cut material; this is the nearest kept spot">≈ cut</span>`}`;
+          : `<a class="jump" target="fstmain" href="./#project=${encodeURIComponent(o.projectId)}&comp=${encodeURIComponent(o.comp)}&t=${r.compT.toFixed(3)}">${formatTimeTenths(r.compT)}</a>${r.inComp ? "" : ` <span class="dim" title="the mark is in cut material; this is the nearest kept spot">≈ cut</span>`}`;
       const fb = r.feedback;
       const chosen = answerOf(fb);
       const btns = (r.choices?.length ? r.choices : verdicts)
@@ -302,7 +302,7 @@ export function renderMarksHtml(o: {
         .join("");
       return `${head}<tr class="row" data-i="${i}" data-id="${esc(r.id)}" data-lane="${r.lane}" data-s="${r.start}" data-e="${r.end ?? r.start}">
 <td class="n">${i + 1}</td>
-<td><b>${esc(r.track)}</b> ${clock(r.start)} <span class="dim">${dur}</span></td>
+<td><b>${esc(r.track)}</b> ${formatTimeTenths(r.start)} <span class="dim">${dur}</span></td>
 <td>${esc(r.text)}${r.note ? `<div class="dim">${esc(r.note)}</div>` : ""}</td>
 <td><button class="play" title="play this track, 1 s either side (space)">▶ track</button> ${jump}</td>
 <td class="vs">${btns}</td>

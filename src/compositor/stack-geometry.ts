@@ -3,19 +3,9 @@
 // lays them out as CSS; the draw-list evaluator turns them into fills and pictures.
 
 import { msToFrame } from "./frames";
+import { seeded } from "./seeded";
 import { spring } from "./spring";
 import { transitionAt } from "./transition";
-
-/** Seeded PRNG (mulberry32) for deterministic renders. */
-function mulberry32(seed: number): () => number {
-  let s = seed | 0;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const SPRING_CONFIG = { damping: 12, stiffness: 180, mass: 0.7 };
 
@@ -39,7 +29,7 @@ export interface CardLayout {
 
 /** Where each of `count` cards rests: spread out so they don't fully cover each other. */
 export function stackCards(count: number): CardLayout[] {
-  const rand = mulberry32(7);
+  const rand = seeded(7);
   return Array.from({ length: count }, (_x, i) => ({
     rotation: (rand() - 0.5) * 16, // ±8 degrees
     offsetX: (rand() - 0.5) * 120 + (i % 2 === 0 ? -40 : 40), // alternate left/right

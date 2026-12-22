@@ -16,6 +16,7 @@
 // A cue's `sfx=` overrides: `off` silences the block, a library name plays that sound instead, `auto` turns the
 // defaults on for that block when the project has them off (and, on a `type` block, at all).
 import { FPS } from "../compositor/frames";
+import { seeded } from "../compositor/seeded";
 import type { Composition, LayerEntry } from "../types/composition";
 
 /** Sounds no closer than this (between the instants they hit): the brief's 150 ms, so two never smear into one. */
@@ -347,20 +348,14 @@ function crowded(placed: PlacedCue[], t: number): boolean {
   );
 }
 
-/** A small deterministic generator (mulberry32) seeded from a string: the same cue varies the same way each time. */
+/** Random numbers seeded from a string: the same cue varies the same way each time. */
 function rng(seed: string): () => number {
   let h = 1779033703 ^ seed.length;
   for (let i = 0; i < seed.length; i++) {
     h = Math.imul(h ^ seed.charCodeAt(i), 3432918353);
     h = (h << 13) | (h >>> 19);
   }
-  let a = h >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  return seeded(h);
 }
 
 /**

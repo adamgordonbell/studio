@@ -1,18 +1,8 @@
 import React from "react";
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
+import { seeded } from "../../compositor/seeded";
 import { useTheme } from "../ThemeContext";
 import { msToFrame, useTransition } from "../utils";
-
-/** Seeded PRNG (mulberry32) for deterministic renders. */
-function mulberry32(seed: number): () => number {
-  let s = seed | 0;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const COLORS = [
   "#FF6B6B", // red
@@ -63,7 +53,7 @@ export const Confetti: React.FC<{
   // Theme-aware colors: accent + secondary first, then festive palette
   const particles = React.useMemo<Particle[]>(() => {
     const colors = [theme.accent, theme.secondary, ...COLORS.slice(2)];
-    const rand = mulberry32(SEED);
+    const rand = seeded(SEED);
     const result: Particle[] = [];
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       result.push({

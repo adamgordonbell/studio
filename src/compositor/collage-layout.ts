@@ -6,6 +6,7 @@
 //
 // Greedy, in the order the images arrive: each image takes the best place left, so an image that is already up never
 // moves when the next one comes.
+import { seeded } from "./seeded";
 import { areaTables, type Coverage, faceMatte, type FaceBox } from "./type-layout";
 import type { Rect } from "./types";
 
@@ -154,18 +155,6 @@ export function collageRefFrame(entry: { startMs: number }, fps: number): number
   return Math.round((entry.startMs / 1000) * fps);
 }
 
-/** A small seeded generator (mulberry32), so a block's tilts are the same every frame and every render. */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** Place the images (in arrival order) in a W×H frame round `faces` (frame px; none: a head in the middle). */
 export function layoutCollage(
   imgs: CollageImageIn[],
@@ -223,7 +212,7 @@ export function layoutCollage(
   const head: Rect = { x: face.x - 0.1 * face.w, y: face.y - 0.55 * face.h, w: face.w * 1.2, h: face.h * 1.55 };
   const faceCx = face.x + face.w / 2;
   const size = opts.size ?? 1;
-  const rand = rng(opts.seed ?? 7);
+  const rand = seeded(opts.seed ?? 7);
 
   /** the free width beside the head, left (-1) and right (+1), to the side margin */
   const free = (s: number): number => (s < 0 ? head.x - side : W - side - (head.x + head.w));

@@ -16,6 +16,7 @@
 //   arrow      a curved shaft to the target (to its edge, from `from=` or from the roomier side), then the head's
 //              two strokes
 import { cardPoint, cardState, type CardContext, type CardEntry } from "./callout-card";
+import { seeded } from "./seeded";
 import type { MarkKind } from "../types/timeline";
 import type { Op, StrokeOp, StrokePath } from "./types";
 
@@ -72,18 +73,6 @@ interface Shape {
 }
 
 // --- noise ---
-
-/** A small deterministic generator (mulberry32). */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** Smooth noise along s (0..1): three low sines with random phases, about −1..1. */
 function wobble(r: () => number, cycles = 1.6): (s: number) => number {
@@ -438,7 +427,7 @@ function arrowShape(
 
 /** The mark's strokes in its space's pixels at rest, or undefined without a target. */
 export function markShape(p: MarkProps, space: Target, seed: number): Shape | undefined {
-  const r = rng(seed);
+  const r = seeded(seed);
   const scale = 1;
   const map = (f: [number, number, number, number]): Target => ({
     x: space.x + f[0] * space.w,

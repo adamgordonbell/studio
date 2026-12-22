@@ -69,7 +69,7 @@
  * the return gate stops it (nothing written). docs/fix-runs.md has the table.
  */
 
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { liveActions, readResolved, type ActionEntry } from "../lib/fst/resolved.js";
@@ -145,6 +145,7 @@ async function main() {
     console.error("Usage: descript revert <project | episode> [--rows] [--run N | --row <id> | --op <type>] [--sequence <name>] [--apply]");
     process.exit(2);
   }
+  const runNo = orFlagExit(() => numFlag(options, "run", { min: 1, int: true }));
   // an episode (number, folder, data.toml) or a project
   const projectRef = openEpisodeIfNamed(input)?.projectId ?? input;
   const { jwt, projectId } = await resolveProjectId(projectRef);
@@ -160,8 +161,7 @@ async function main() {
   const forward = all.filter((e) => !e.reverts);
   const runs = runsOf(forward).reverse();
 
-  const runNo = options.run ? Number(options.run) : undefined;
-  if (runNo !== undefined && !(runNo >= 1 && runNo <= runs.length)) {
+  if (runNo !== undefined && runNo > runs.length) {
     console.error(`No run ${options.run}: the log has ${runs.length} (descript revert ${input} lists them)`);
     process.exit(2);
   }

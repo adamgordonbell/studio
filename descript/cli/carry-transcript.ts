@@ -25,7 +25,7 @@
 import fs from "node:fs";
 import JSZip from "jszip";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { commandFlags } from "./flags.js";
+import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -97,7 +97,7 @@ async function main() {
     process.exit(1);
   }
   const dryRun = options["dry-run"] === "true";
-  const tolS = (options["tolerance-ms"] ? parseFloat(options["tolerance-ms"]) : 3) / 1000;
+  const tolS = (orFlagExit(() => numFlag(options, "tolerance-ms", { min: 0 })) ?? 3) / 1000;
 
   const source = await loadSource(options.from);
   const { jwt, projectId } = await resolveProjectId(input);

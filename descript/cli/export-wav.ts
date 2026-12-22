@@ -36,7 +36,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { commandFlags } from "./flags.js";
+import { commandFlags, flagAs, orFlagExit } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/descript-api.js";
 import { resolveProject } from "../lib/doc-helpers.js";
@@ -53,10 +53,10 @@ type Source = (typeof SOURCES)[number];
 
 export function parseRange(s: string): [number, number] {
   const m = /^\s*([^-\s]+)\s*-\s*([^-\s]+)\s*$/.exec(s);
-  if (!m) throw new Error(`--range wants <a>-<b> (seconds, m:ss or h:mm:ss), got "${s}"`);
+  if (!m) throw new Error(`wants <a>-<b> (seconds, m:ss or h:mm:ss), got "${s}"`);
   const a = parseDurationMs(m[1]) / 1000;
   const b = parseDurationMs(m[2]) / 1000;
-  if (!(b > a)) throw new Error(`--range end must be after start (${s})`);
+  if (!(b > a)) throw new Error(`the end must be after start (${s})`);
   return [a, b];
 }
 
@@ -91,6 +91,7 @@ async function main(): Promise<void> {
   const source = (options.source ?? "original") as Source;
   if (!SOURCES.includes(source)) throw new Error(`--source wants ${SOURCES.join(" | ")}, got "${options.source}"`);
 
+  const range = orFlagExit(() => flagAs(options, "range", parseRange));
   const { jwt: jwt0, projectId } = await resolveProjectId(positional[0]);
   let jwt = jwt0;
   const backup = await createBackup(jwt, projectId, { force: options.force === "true" });
@@ -100,8 +101,8 @@ async function main(): Promise<void> {
   const total = totalFrames(tl);
   let f0 = 0;
   let f1 = total;
-  if (options.range) {
-    const [a, b] = parseRange(options.range);
+  if (range) {
+    const [a, b] = range;
     f0 = Math.round(a * SAMPLE_RATE);
     f1 = Math.min(total, Math.round(b * SAMPLE_RATE));
   }

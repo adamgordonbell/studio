@@ -23,7 +23,7 @@
 import fs from "node:fs";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { ProjectStore } from "../lib/store/project-store.js";
-import { commandFlags } from "./flags.js";
+import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { resolveProjectId } from "./shared.js";
 import { keepUnplayableEdits, liftCleanToSTT, distributeToTracks, preflightGate } from "../lib/clean-into-descript.js";
@@ -69,8 +69,10 @@ async function main() {
   }
   const dryRun = options["dry-run"] === "true";
   const allowDiscourse = options["allow-discourse"] === "true";
-  const maxDeletions = options["max-deletions"] ? parseInt(options["max-deletions"], 10) : undefined;
-  const minAnchorRatio = options["min-anchor"] ? parseFloat(options["min-anchor"]) : undefined;
+  const { maxDeletions, minAnchorRatio } = orFlagExit(() => ({
+    maxDeletions: numFlag(options, "max-deletions", { min: 0, int: true }),
+    minAnchorRatio: numFlag(options, "min-anchor", { min: 0, max: 1 }),
+  }));
 
   const { jwt, projectId } = await resolveProjectId(input);
   const store = new ProjectStore(jwt);

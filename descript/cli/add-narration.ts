@@ -28,7 +28,7 @@
 
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const dryRun = "dry-run" in options;
-  const limit = options.limit ? Number(options.limit) : Infinity;
+  const limit = orFlagExit(() => numFlag(options, "limit", { min: 1, int: true })) ?? Infinity;
 
   const { jwt: jwt0, projectId } = await resolveProjectId(input);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)

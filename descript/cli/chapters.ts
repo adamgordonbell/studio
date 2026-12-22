@@ -38,7 +38,7 @@
 
 import { readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
-import { commandFlags } from "./flags.js";
+import { commandFlags, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { listMarkers } from "../lib/markers.js";
 import { chaptersFromJson, chaptersFromMarkers, toFfmetadata, toPodcastChapters, toToc } from "../lib/chapters.js";
@@ -62,19 +62,12 @@ function fail(msg: string): never {
 /** The wrapper cds into the toolkit before running this; file arguments are relative to where the user was. */
 const userPath = (p: string | undefined) => (p == null ? undefined : resolve(process.env.STUDIO_CWD || process.cwd(), p));
 
-function seconds(raw: string | undefined, flag: string): number | undefined {
-  if (raw == null) return undefined;
-  const n = Number(raw);
-  if (!Number.isFinite(n)) fail(`--${flag} takes seconds, got "${raw}"`);
-  return n;
-}
-
 async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["comp", "format", "out", "offset", "mp3", "mp3-out", "duration", "from"], booleans: ["force"] });
   const typed = options.comp;
   const format = (options.format ?? "podcast") as Format;
   if (!FORMATS.includes(format)) fail(`--format must be one of ${FORMATS.join(", ")}`);
-  const offsetS = seconds(options.offset, "offset") ?? 0;
+  const { offsetS = 0, typedDurationS } = orFlagExit(() => ({ offsetS: numFlag(options, "offset"), typedDurationS: numFlag(options, "duration", { above: 0 }) }));
   const force = options.force === "true";
   const from = userPath(options.from);
   const out = userPath(options.out);
@@ -118,7 +111,7 @@ async function main(): Promise<void> {
   if (chapters[0].startTime > 0) note(`\nNote: the first chapter starts at ${formatTime(chapters[0].startTime)}, not 0:00. Some players show the stretch before it as untitled.`);
 
   // ── the published file, when there is one ────────────────────────────────
-  let durationS = seconds(options.duration, "duration");
+  let durationS = typedDurationS;
   if (mp3) {
     const fileS = mediaDurationS(mp3);
     durationS = fileS;

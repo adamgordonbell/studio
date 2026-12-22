@@ -32,16 +32,28 @@
  */
 
 import { execSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { fillVideoCardLayers, pickVideoScene } from "../lib/script-convert.js";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, GATE_FLAGS, flagAs, numFlag, orFlagExit, readNumber } from "./flags.js";
 import { resolveProjectId } from "./shared.js";
 import type { DescriptDocument } from "../lib/types.js";
 import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 
 interface VideoDims { width: number; height: number; framerateNumerator: number; framerateDenominator: number }
+
+/** The picture's size and frame rate from `--width --height --fps N[/D]`, 1920x1080 at 30/1 where not
+ *  given. Throws FlagError; knows nothing of the project or of --from. */
+export function dimsFromFlags(options: { width?: string; height?: string; fps?: string }): VideoDims {
+  const [n, d] = flagAs(options, "fps", (text) => {
+    const [over, under = "1", ...more] = text.split("/");
+    if (more.length) throw new Error(`wants N or N/D, got "${text}"`);
+    return [readNumber(over, { above: 0 }), readNumber(under, { above: 0 })] as const;
+  }) ?? [30, 1];
+  return { width: numFlag(options, "width", { min: 1, int: true }) ?? 1920, height: numFlag(options, "height", { min: 1, int: true }) ?? 1080, framerateNumerator: n, framerateDenominator: d };
+}
 
 function probe(file: string): VideoDims {
   const out = execSync(
@@ -104,11 +116,8 @@ async function main(): Promise<void> {
   }
   let dims: VideoDims | null = null;
   if (!("off" in options)) {
-    if (options.from) dims = probe(options.from);
-    else {
-      const [n, d] = (options.fps ?? "30/1").split("/").map(Number);
-      dims = { width: Number(options.width ?? 1920), height: Number(options.height ?? 1080), framerateNumerator: n, framerateDenominator: d || 1 };
-    }
+    const typed = orFlagExit(() => dimsFromFlags(options)); // read even beside --from: a bad flag is an error either way
+    dims = options.from ? probe(options.from) : typed;
   }
 
   const { jwt, projectId } = await resolveProjectId(input);
@@ -126,4 +135,6 @@ async function main(): Promise<void> {
   console.log(`\n--- Done ---\nURL: https://web.descript.com/${projectId}`);
 }
 
-main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
+}

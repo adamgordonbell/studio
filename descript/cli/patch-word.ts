@@ -36,7 +36,7 @@
  * found under --at; the pin's ids are deterministic).
  */
 
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, GATE_FLAGS, flagAs, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { cname } from "../lib/pick-comp.js";
@@ -51,29 +51,23 @@ const USAGE =
   "Usage: descript patch-word <project> --comp <name> --at <comp time> --donor <s0>-<s1> [--word <w>]\n" +
   "                           [--donor-ref <track|refId>] [--mute <s0>-<s1>] [--gain 1.0] [--fade 12] [--name <layer>] [--apply] [--force]";
 
-function num(v: string | undefined, flag: string): number | undefined {
-  if (v === undefined) return undefined;
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < 0) throw new Error(`${flag} wants a number ≥ 0, got "${v}"`);
-  return n;
-}
-
 async function main(): Promise<void> {
   const { positional, options } = commandFlags({ values: ["comp", "at", "word", "donor", "donor-ref", "mute", "gain", "fade", "name"], booleans: ["apply", "force", ...GATE_FLAGS] });
   const apply = "apply" in options;
   const force = "force" in options;
   const [input] = positional;
-  if (!input || !options.at || !options.donor) {
+  // Parse every argument before touching the network — a typo should fail in a millisecond.
+  const { at, donor, mute, gain, fadeMs } = orFlagExit(() => ({
+    at: flagAs(options, "at", (s) => parseTime(s)),
+    donor: flagAs(options, "donor", (s) => parseSpan(s)),
+    mute: flagAs(options, "mute", (s) => parseSpan(s)),
+    gain: numFlag(options, "gain", { min: 0 }),
+    fadeMs: numFlag(options, "fade", { min: 0 }),
+  }));
+  if (!input || at === undefined || !donor) {
     console.error(USAGE);
     process.exit(1);
   }
-
-  // Parse every argument before touching the network — a typo should fail in a millisecond.
-  const at = parseTime(options.at);
-  const donor = parseSpan(options.donor);
-  const mute = options.mute ? parseSpan(options.mute) : undefined;
-  const gain = num(options.gain, "--gain");
-  const fadeMs = num(options.fade, "--fade");
 
   const { jwt, projectId } = await resolveProjectId(input);
   // the return gate: is the stored sequence text still ours? (cli/return-gate.ts)

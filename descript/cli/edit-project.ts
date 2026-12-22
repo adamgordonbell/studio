@@ -75,7 +75,7 @@
 
 import { downloadMediaAudio } from "../lib/descript-api.js";
 import type { AudioFetcher } from "../lib/audio/audio-energy.js";
-import { commandFlags, GATE_FLAGS } from "./flags.js";
+import { commandFlags, flagAs, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { computeCreateCompositionEdits } from "../lib/create-composition-edits.js";
 import { ensureLabels } from "./ensure-labels.js";
@@ -129,6 +129,11 @@ import { finishLiveEdit } from "./live-edit.js";
 import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 import { asSeq, type SeqT } from "../lib/clock-types.js";
 import { formatTime, formatTimeTenths, parseSpan } from "../lib/utils.js";
+
+// What the number flags may be: checked on the command line before anything is read, and again by
+// the op, whose options can also come from edit-defaults.yaml. A --speed of 0 is a trim.
+const SPEED_RULE = { min: 0 };
+const MAX_SPREAD_RULE = { above: 0 };
 
 // ─── Operation registry ──────────────────────────────────────────────────────
 
@@ -293,15 +298,15 @@ export const OPERATIONS: OperationMap = {
     oneComposition: true,
     description: "Trim silence (default) or speed up silent parts (--speed 2)",
     run: async (project, options) => {
-      const speed = options.speed as string | undefined;
+      const speed = numFlag({ speed: options.speed as string | undefined }, "speed", SPEED_RULE) ?? 0;
       const fetchAudio = options.fetchAudio as (assetGuid: string) => Promise<string>;
 
-      if (speed && speed !== "0") {
+      if (speed > 0) {
         // Speed silence
         const { edits, stats } = await computeSpeedSilenceEdits(project, {
           compositionName: options.compositionName as string | undefined,
           fetchAudio,
-          silentSpeed: parseFloat(speed),
+          silentSpeed: speed,
         });
         const scopedEdits = scoped(project, options, edits);
         if (scopedEdits.length === 0) return { doc: project.doc, stats };
@@ -528,8 +533,7 @@ export const OPERATIONS: OperationMap = {
         const stats: SpreadCrosstalkStats = { rows: 0, applied: 0, totalSilence: 0, skipped: [], sample: [] };
         return { doc: project.doc, stats };
       }
-      const maxSpread = options.maxSpread != null ? Number(options.maxSpread) : undefined;
-      if (maxSpread != null && !(maxSpread > 0)) throw new Error(`--max-spread must be a positive number of seconds (got "${options.maxSpread}")`);
+      const maxSpread = numFlag({ "max-spread": options.maxSpread as string | undefined }, "max-spread", MAX_SPREAD_RULE);
       const res = computeSpreadCrosstalk(project, project.doc, tracks, { maxCost: maxSpread });
       const stats = spreadBatchStats(res, true);
       return { doc: res.project.doc, stats, historyEntries: res.entries };
@@ -777,6 +781,11 @@ async function main(): Promise<void> {
     values: ["draft", "name", "composition", "speed", "sequence", "from", "pool", "only", "max-spread", "range"],
     booleans: ["dry-run", "force", "no-sync", ...GATE_FLAGS],
     aliases: { "silent-speed": "speed" }, // the flag's old name
+  });
+  orFlagExit(() => {
+    numFlag(options, "speed", SPEED_RULE);
+    numFlag(options, "max-spread", MAX_SPREAD_RULE);
+    flagAs(options, "range", sequenceRange);
   });
   const dryRun = "dry-run" in options;
   const force = "force" in options;

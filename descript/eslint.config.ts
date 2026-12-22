@@ -50,12 +50,12 @@ export default tseslint.config(
   {
     files: SOURCE,
     ignores: [
-      "lib/text-layer.ts", "lib/doc-helpers.ts", "lib/store/clip-text.ts", "lib/store/sequence-alignment.ts",
+      "lib/text-layer.ts", "lib/resolve-project.ts", "lib/store/clip-text.ts",
       "lib/resolve-formatted-words.ts", "lib/comp-words.ts", "lib/clean-into-descript.ts", "lib/recording-words.ts",
     ],
     rules: { "studio/mint-words": "error" },
   },
-  { files: SOURCE, ignores: ["lib/text-layer.ts", "lib/doc-helpers.ts", "lib/store/clip-text.ts"], rules: { "studio/mint-raw-words": "error" } },
+  { files: SOURCE, ignores: ["lib/text-layer.ts", "lib/resolve-project.ts", "lib/store/clip-text.ts"], rules: { "studio/mint-raw-words": "error" } },
   { files: SOURCE, ignores: ["lib/text-layer.ts", "lib/comp-words.ts"], rules: { "studio/mint-comp-words": "error" } },
   { files: SOURCE, ignores: ["lib/text-layer.ts"], rules: { "studio/cast-words": "error" } },
   { files: [...SOURCE, "test/**/*.ts"], ignores: ["lib/recording-words.ts"], rules: { "studio/set-track-words-literal": "error" } },

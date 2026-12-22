@@ -12,13 +12,13 @@
  * a verdict, never auto-fixed.
  */
 
-import { asSeq } from "../../clock-types.js";
+import { asComp, asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
+import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
-import { formatTime } from "../../utils.js";
 
 export type TauStrikePayload = {
   compName: string;
@@ -53,7 +53,8 @@ export const tauStrikeRule = defineRule({
         issues.push({
           rule: "tau-strike",
           severity: "warn",
-          message: `${formatTime(compStart)}: struck "${text}" (${dur.toFixed(2)}s muted) — review: keep struck or unblock`,
+          at: atComp(asComp(compStart)),
+          message: `struck "${text}" (${dur.toFixed(2)}s muted) — review: keep struck or unblock`,
           location: `composition "${compName}"`,
           fixable: false,
           data: {

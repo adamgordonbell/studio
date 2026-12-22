@@ -22,12 +22,13 @@
  */
 
 import { wordKeys } from "../../word-key.js";
+import { asComp } from "../../clock-types.js";
+import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Tau } from "../../types.js";
 import { isActiveAudioTau, renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
 import { diffWords } from "../../text/word-diff.js";
 import { HESITATIONS } from "../../filler-detect.js";
-import { formatTime } from "../../utils.js";
 
 export interface CompDraftMissingPayload {
   compName: string;
@@ -125,8 +126,9 @@ export const compDraftMissingRule = defineRule({
         issues.push({
           rule: "comp-draft-missing",
           severity: "warn",
+          at: atComp(asComp(compTime)),
           message:
-            `${formatTime(compTime)}: the draft has “${shown}” here (${missing.length} word${missing.length === 1 ? "" : "s"}) and the composition does not — ` +
+            `the draft has “${shown}” here (${missing.length} word${missing.length === 1 ? "" : "s"}) and the composition does not — ` +
             `“…${draftBefore} [${shown}] ${draftAfter}…”` +
             (has.length ? ` (composition has “${has.slice(0, 8).join(" ")}”)` : ""),
           location,

@@ -2,6 +2,7 @@
  * lint/index.ts — Rule registry and runner.
  */
 
+import { findingText } from "./finding-time.js";
 import type { Rule, Issue } from "./types.js";
 import type { RuleName } from "./rule-names.js";
 import type { DescriptDocument, ResolvedProject } from "../types.js";
@@ -125,7 +126,7 @@ export const saveGateNoNewRules: Rule<"tau-text-drift">[] = [tauTextDriftRule];
 
 const issueKey = (rule: Rule<"tau-text-drift">, issue: Issue<"tau-text-drift">) => {
   const d = issue.data;
-  return d.tauId ? `${rule.name}:${d.sceneId ?? ""}:${d.tauId}` : `${rule.name}:${issue.message}`;
+  return d.tauId ? `${rule.name}:${d.sceneId ?? ""}:${d.tauId}` : `${rule.name}:${findingText(issue)}`;
 };
 
 /** Run the save gate against a raw document. Returns one line per finding ("rule: message"),
@@ -134,12 +135,12 @@ const issueKey = (rule: Rule<"tau-text-drift">, issue: Issue<"tau-text-drift">) 
 export function lintForSave(doc: DescriptDocument, baseline?: DescriptDocument): string[] {
   const out: string[] = [];
   for (const rule of saveGateRules) {
-    for (const issue of runRule(rule, doc)) out.push(`${rule.name}: ${issue.message}`);
+    for (const issue of runRule(rule, doc)) out.push(`${rule.name}: ${findingText(issue)}`);
   }
   for (const rule of saveGateNoNewRules) {
     const before = baseline ? new Set(runRule(rule, baseline).map((i) => issueKey(rule, i))) : new Set<string>();
     for (const issue of runRule(rule, doc)) {
-      if (!before.has(issueKey(rule, issue))) out.push(`${rule.name}: ${issue.message}`);
+      if (!before.has(issueKey(rule, issue))) out.push(`${rule.name}: ${findingText(issue)}`);
     }
   }
   return out;

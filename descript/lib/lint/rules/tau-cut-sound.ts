@@ -64,7 +64,8 @@
  */
 
 import { trackSpan, type TrackSpan } from "../finding-span.js";
-import { asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
+import { asComp, asSeq, asTrack, plus, type TrackT } from "../../clock-types.js";
+import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import { CLOSE_SEAM_MAX_S, type MoveEdgeOffer, type MuteSpan, type SpreadOutOffer } from "../../offer.js";
@@ -77,7 +78,6 @@ import type { TrackEnergy } from "../../audio/resolve-energy.js";
 import type { TileLabel } from "../../labels.js";
 import { candidates, valueRange } from "../../span-index.js";
 import { spreadPlanner, SpreadRefusal } from "../../spread-edits.js";
-import { formatTime } from "../../utils.js";
 
 const CONTIG = 0.02; // s — an edge this close to its neighbour's is continuous: no cut
 const WIN = 0.015; // s — the kept-side window the edge level is read over (its minimum)
@@ -619,7 +619,8 @@ export const tauCutSoundRule = defineRule({
           issues.push({
             rule: "tau-cut-sound",
             severity: "warn",
-            message: `${formatTime(compTime)}: ${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${gap.toFixed(2)} s)` : ""}`,
+            at: atComp(asComp(compTime)),
+            message: `${edge === "end" ? "Before" : "After"} the cut, ${whose} (${loud.db.toFixed(0)}dB) — ${whatStr[what]}${best ? `; move ${best.why}` : ""}${spreadOut ? `; spread ${spreadOut.first} first (+${spreadOut.d.toFixed(1)} s)` : ""}${mute ? `; mute ${mute.speaker} (${(mute.s1 - mute.s0).toFixed(2)} s)` : ""}${closable ? `; seam closable (${gap.toFixed(2)} s)` : ""}`,
             location: `composition "${compName}"`,
             fixable: false, // suspicion: a person approves the move
             data: {

@@ -59,8 +59,9 @@
  */
 
 import { renderedDuration, tauCompStarts } from "../../coordinate-clock.js";
-import { asSeq } from "../../clock-types.js";
+import { asComp, asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
+import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau } from "../../types.js";
 import { pauseJudge, type PauseJudge } from "../../pause-piece.js";
@@ -133,13 +134,14 @@ export function computeSlivers(doc: DescriptDocument, judge?: () => PauseJudge |
       if (long && (!verdict || verdict.pause)) continue;
       const len = long ? `${dur.toFixed(2)}s` : `${(dur * 1000).toFixed(0)}ms`;
       const message = !verdict
-        ? `${formatTime(start)}: ${len} clip with no words in composition "${name}" — trim residue; remove it (comp shortens) or keep it as a beat`
+        ? `${len} clip with no words in composition "${name}" — trim residue; remove it (comp shortens) or keep it as a beat`
         : verdict.pause
-          ? `${formatTime(start)}: ${len} piece of a pause in composition "${name}" — silence between cuts in source order; nothing to do`
-          : `${formatTime(start)}: ${len} clip with no words in composition "${name}" — not a clean pause (${verdict.why}); listen`;
+          ? `${len} piece of a pause in composition "${name}" — silence between cuts in source order; nothing to do`
+          : `${len} clip with no words in composition "${name}" — not a clean pause (${verdict.why}); listen`;
       issues.push({
         rule: "tau-suspect-sliver",
         severity: "warn",
+        at: atComp(asComp(start)),
         message,
         location: `composition "${name}" @ ${formatTime(start)}`,
         // Never auto-fixable: suspicion class, and removal shortens the composition.

@@ -83,6 +83,7 @@ import { asTrackName, asTrackRefId, type TrackName, type TrackRefId } from "../l
 import { spanClockOfRule } from "../lib/lint/finding-span.js";
 import {
   readResolved,
+  resolvedText,
   addResolved,
   removeActions,
   dedupeFindings,
@@ -172,7 +173,7 @@ import type {
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn, returnGateRows } from "../lib/episode/return-gate.js";
 import { printChainAfterReset } from "./return-gate.js";
-import { formatTime } from "../lib/utils.js";
+import { atComp, findingText } from "../lib/lint/finding-time.js";
 
 /** The port when neither --port nor FST_PORT says otherwise. */
 const DEFAULT_FST_PORT = 8772;
@@ -909,7 +910,7 @@ function recordResolved(
         : undefined;
     const applied = lanes.length > 0 ? lanesForFinding(lanes, { rule: fid.rule, speaker: fid.speaker, s0: fid.s0, s1: fid.s1, raw: fid.raw, seq }) : undefined;
     const comp = compOf(i) || reqComp; // finding's own comp, else the comp being worked on
-    gone.push(buildActionRow({ op, at, lanes: applied, comp, sequence, spread }, { ...fid, message: i.message }));
+    gone.push(buildActionRow({ op, at, lanes: applied, comp, sequence, spread }, { ...fid, message: findingText(i), said: i.message }));
   }
   // Dedupe intra-batch before persisting: a single lint pass can carry the same finding twice
   // (mirror rows), which would write byte-identical entries sharing this `at`. addResolved only
@@ -2796,17 +2797,18 @@ async function main(): Promise<void> {
               typeof d.compTime === "number" ? d.compTime : tauHit ? (tauStart.get(d.tauId!) as number) : null;
             // end of the flagged range (e.g. the silence span); null for point issues
             let compTimeEnd = typeof d.compTimeEnd === "number" ? d.compTimeEnd : null;
-            let message = i.message;
+            let at = i.at;
+            let note = "";
             // tau-tight-seam files `seqTime`: the outgoing phrase end on the SEQUENCE clock (the
-            // rule never sees a comp). Map it into this comp, and the message's mm:ss with it,
-            // so the row, the time column and the jump all name the same spot.
+            // rule never sees a comp). Map it into this comp, and the row's time with it, so
+            // the message, the time column and the jump all name the same spot.
             if (i.rule === "tau-tight-seam" && typeof d.seqTime === "number") {
               const { toCompClamped } = mapperFor(rowSeqRef(d));
               const m = toCompClamped(d.seqTime);
               const me = typeof d.seam === "number" ? toCompClamped(asSeq(d.seqTime + Math.max(0, d.seam))) : null;
               compTime = m ? m.compTime : null;
               compTimeEnd = m && me && me.compTime > m.compTime ? me.compTime : null;
-              if (m) message = message.replace(/^\d+:\d\d:/, `${formatTime(m.compTime)}:`);
+              if (m) at = atComp(m.compTime, undefined, i.at?.clock === "seq" ? i.at : undefined);
             }
             // Global rows (track-sync, alignment-suspect-gap) carry a sequence-clock
             // span but no comp tau — map it into this comp so the panel can jump to it.
@@ -2819,13 +2821,15 @@ async function main(): Promise<void> {
                   const me = toCompClamped(asSeq(d.seqEnd));
                   if (me && me.compTime > m.compTime) compTimeEnd = me.compTime;
                 }
-                if (m.outside) message += " (outside comp — nearest point)";
+                if (m.outside) note = " (outside comp — nearest point)";
               }
             }
             rows.push({
               rule: i.rule,
               severity: i.severity,
-              message,
+              message: findingText({ at, message: i.message }) + note,
+              said: i.message + note,
+              at,
               compTime: compTime === null ? null : asComp(compTime),
               compTimeEnd: compTimeEnd === null ? null : asComp(compTimeEnd),
               scope,
@@ -2971,7 +2975,9 @@ async function main(): Promise<void> {
               rows.push({
                 rule: e.rule,
                 severity: "warn",
-                message: e.message,
+                message: resolvedText(e, ct0),
+                said: e.said,
+                ...(ct0 !== null ? { at: atComp(ct0) } : {}),
                 compTime: ct0,
                 compTimeEnd: ct0 != null && ct1 != null && ct1 > ct0 ? ct1 : null,
                 scope: "comp",
@@ -3086,13 +3092,13 @@ async function main(): Promise<void> {
           const clocks = sceneClocks(cur.project);
           // A recorded raw/source span → today's comp time (spread-proof, probes outward
           // from a silenced gap), via the comp clips of THAT track's sequence.
-          const rawJump = (name: TrackName, r0: TrackT, r1 = r0): number | null =>
+          const rawJump = (name: TrackName, r0: TrackT, r1 = r0): CompT | null =>
             rawSpanToComp(clocks, name, sm.forTrack(name).toComp, r0, r1);
           // A recorded sequence time with no track source: the named speaker's sequence.
-          const seqJump = (t: SeqT, speaker?: string): number | null => sm.forTrack(speaker).toComp(t);
+          const seqJump = (t: SeqT, speaker?: string): CompT | null => sm.forTrack(speaker).toComp(t);
           // A recorded finding (resolved row, ignore): by its place on a track's own clock when
           // it has one; its recorded sequence time only for a sequence-clock rule without.
-          const findingJump = (f: FindingId): number | null => {
+          const findingJump = (f: FindingId): CompT | null => {
             for (const [name, [r0, r1]] of rawEntries(durableSpans(f) ?? {})) {
               const ct = rawJump(name, r0, r1);
               if (ct != null) return ct;
@@ -3103,7 +3109,7 @@ async function main(): Promise<void> {
           // A spread inserts silence and removes nothing, so it has no `applied` lane to
           // jump from. Locate its live spacer instead (drift-proof; also covers legacy
           // rows recorded before spreads carried a jumpable s0) → today's comp time.
-          const spreadJump = (e: { spread?: SpreadRecord }): number | null => {
+          const spreadJump = (e: { spread?: SpreadRecord }): CompT | null => {
             if (!e.spread) return null;
             const p = spreadSeqPos(cur.project, e.spread);
             return p == null ? null : (sm.forTrack(e.spread.first).toComp(p) ?? null);
@@ -3134,7 +3140,7 @@ async function main(): Promise<void> {
             if (isResolvedEntry(e)) {
               let compTime = spreadJump(e); // a spread-resolved row jumps by its live spacer
               if (compTime == null) compTime = findingJump(e);
-              rows.push({ at: e.at, op: e.op, kind: "resolve", rule: e.rule, speaker: e.speaker, message: e.message, compTime, entryId: e.id, revert, s0: e.s0, s1: e.s1, run: e.run });
+              rows.push({ at: e.at, op: e.op, kind: "resolve", rule: e.rule, speaker: e.speaker, message: resolvedText(e, compTime), compTime, entryId: e.id, revert, s0: e.s0, s1: e.s1, run: e.run });
             } else {
               const lanes = e.applied ?? [];
               const secs = lanes.reduce((s, l) => s + l.bands.reduce((x, b) => x + (b[1] - b[0]), 0), 0);

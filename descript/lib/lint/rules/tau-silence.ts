@@ -21,8 +21,9 @@
  * edit changed (lint/reuse.ts). It used to memoise on the composition object, which missed a
  * change to the words it reads (the sequence's) under an unchanged composition.
  */
-import { asSeq } from "../../clock-types.js";
+import { asComp, asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
+import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
 import { isCutComp } from "../../cut-comp.js";
@@ -64,7 +65,8 @@ export function computeSilenceRows({ mix: audio, project }: LintInputs<"mix" | "
     const mine: Issue<"tau-silence">[] = plan.items.map((it) => ({
       rule: "tau-silence",
       severity: "warn",
-      message: `${formatTime(it.region.start)}: ${it.region.duration.toFixed(2)}s silence — ${KIND_WORD[it.kind]}, −${it.saved.toFixed(2)}s (${it.keep.toFixed(2)}s stays)`,
+      at: atComp(asComp(it.region.start)),
+      message: `${it.region.duration.toFixed(2)}s silence — ${KIND_WORD[it.kind]}, −${it.saved.toFixed(2)}s (${it.keep.toFixed(2)}s stays)`,
       location: `composition "${name}" @ ${formatTime(it.region.start)}`,
       fixable: false,
       data: {

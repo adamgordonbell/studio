@@ -34,6 +34,7 @@ import { fmt, fmtWhen, bootMark } from "../util.js";
 import { A } from "../dom.js";
 import { u } from "../mount.js";
 import type { CompT } from "../time.js";
+import { rowKey } from "../../lib/lint/finding-time.js";
 import type { RuleName } from "../../lib/lint/rule-names.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
 
@@ -110,7 +111,7 @@ function liveCompTime(i: LintRowLike, end = false): number | null {
 
 export function probKey(i: LintRowLike){ return i.srcStart!=null&&i.srcEnd!=null
   ? i.rule+"|"+(i.speaker||"")+"|"+(+i.srcStart).toFixed(3)+"|"+(+i.srcEnd).toFixed(3)
-  : i.rule+"|"+(i.message||""); }
+  : rowKey(i); }
 
 export interface ProblemsDeps {
   /** mark a row queued + disable its buttons while an edit is in flight (main.ts queueRow) */
@@ -423,7 +424,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       else if(k==="when"){ av=whenOf(a); bv=whenOf(b); if(!av&&bv)return 1; if(av&&!bv)return -1; }
       else if(k==="type"){ av=typeLabel(a); bv=typeLabel(b); }
       else if(k==="sev"){ av=a.severity==="error"?0:1; bv=b.severity==="error"?0:1; }
-      else { av=(a.message||"").toLowerCase(); bv=(b.message||"").toLowerCase(); }
+      else { av=(a.said??a.message??"").toLowerCase(); bv=(b.said??b.message??"").toLowerCase(); }
       return (av<bv?-1:av>bv?1:0)*dir; });
     const nRes=PR.rows.filter(i=>i.resolved).length;
     // PR.recheck: an undo/redo landed and these rows are still the PRE-undo lint, so the

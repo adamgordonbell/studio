@@ -5,33 +5,33 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { formatTime, formatTimeHours, formatTimeHundredths, formatTimeMillis, formatTimeTenths, minutesAndSeconds } from "../lib/utils.js";
+import { formatTime, formatTimeHundredths, formatTimeMillis, formatTimeTenths, minutesAndSeconds } from "../lib/utils.js";
 import { fmt } from "../client/util.js";
 import { fmtCompTime, fmtJump } from "../lib/seams.js";
 import { describeViolation } from "../lib/fst/timing-check.js";
 import { asSeq } from "../lib/clock-types.js";
 
-//    seconds    M:SS     tenths     hundredths   milliseconds    H:MM:SS
-const TABLE: [number, string, string, string, string, string][] = [
-  [0, "0:00", "0:00.0", "0:00.00", "0:00.000", "0:00:00"],
-  [59.94, "0:59", "0:59.9", "0:59.94", "0:59.940", "0:00:59"],
-  [59.96, "0:59", "1:00.0", "0:59.96", "0:59.960", "0:00:59"],
-  [59.994, "0:59", "1:00.0", "0:59.99", "0:59.994", "0:00:59"],
-  [59.996, "0:59", "1:00.0", "1:00.00", "0:59.996", "0:00:59"],
-  [59.9996, "0:59", "1:00.0", "1:00.00", "1:00.000", "0:00:59"],
-  [60, "1:00", "1:00.0", "1:00.00", "1:00.000", "0:01:00"],
-  [599.96, "9:59", "10:00.0", "9:59.96", "9:59.960", "0:09:59"],
-  [3599.999, "59:59", "60:00.0", "60:00.00", "59:59.999", "0:59:59"],
-  [3599.9996, "59:59", "60:00.0", "60:00.00", "1:00:00.000", "0:59:59"], // the carry reaches the hour
-  [3661.25, "61:01", "61:01.3", "61:01.25", "1:01:01.250", "1:01:01"], // minutes run past the hour
-  [-1.5, "-0:01", "-0:01.5", "-0:01.50", "?", "-0:00:01"],
-  [-59.996, "-0:59", "-1:00.0", "-1:00.00", "?", "-0:00:59"],
-  [-65.25, "-1:05", "-1:05.3", "-1:05.25", "?", "-0:01:05"],
+//    seconds    M:SS     tenths     hundredths   milliseconds
+const TABLE: [number, string, string, string, string][] = [
+  [0, "0:00", "0:00.0", "0:00.00", "0:00.000"],
+  [59.94, "0:59", "0:59.9", "0:59.94", "0:59.940"],
+  [59.96, "0:59", "1:00.0", "0:59.96", "0:59.960"],
+  [59.994, "0:59", "1:00.0", "0:59.99", "0:59.994"],
+  [59.996, "0:59", "1:00.0", "1:00.00", "0:59.996"],
+  [59.9996, "0:59", "1:00.0", "1:00.00", "1:00.000"],
+  [60, "1:00", "1:00.0", "1:00.00", "1:00.000"],
+  [599.96, "9:59", "10:00.0", "9:59.96", "9:59.960"],
+  [3599.999, "59:59", "60:00.0", "60:00.00", "59:59.999"],
+  [3599.9996, "59:59", "60:00.0", "60:00.00", "1:00:00.000"], // the carry reaches the hour
+  [3661.25, "61:01", "61:01.3", "61:01.25", "1:01:01.250"], // minutes run past the hour
+  [-1.5, "-0:01", "-0:01.5", "-0:01.50", "?"],
+  [-59.996, "-0:59", "-1:00.0", "-1:00.00", "?"],
+  [-65.25, "-1:05", "-1:05.3", "-1:05.25", "?"],
 ];
 
 describe("a printed time", () => {
-  it.each(TABLE)("%d", (s, whole, tenths, hundredths, millis, hours) => {
-    expect([formatTime(s), formatTimeTenths(s), formatTimeHundredths(s), formatTimeMillis(s), formatTimeHours(s)]).toEqual([whole, tenths, hundredths, millis, hours]);
+  it.each(TABLE)("%d", (s, whole, tenths, hundredths, millis) => {
+    expect([formatTime(s), formatTimeTenths(s), formatTimeHundredths(s), formatTimeMillis(s)]).toEqual([whole, tenths, hundredths, millis]);
   });
 
   it("is ? at milliseconds when there is none", () => expect(formatTimeMillis(Infinity)).toBe("?"));

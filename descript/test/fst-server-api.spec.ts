@@ -172,16 +172,18 @@ test.describe("FST write path — API only", () => {
     await refusal("/edit/revert", { id: "no-such-row" }, "revert");
   });
 
-  // Expected to fail until someone picks the clock. A row about the sequence (seq-solo-word-dropped,
-  // track-sync, alignment-suspect-gap) is placed at its composition time, but its message keeps the
-  // rule's sequence time ("95:17 don: …" beside 0:37). tau-tight-seam's message is moved to the
-  // composition's clock; these are not. A row outside the composition has only the sequence's time.
+  // A row about the sequence (seq-solo-word-dropped, track-sync, alignment-suspect-gap) is placed at
+  // its composition time, and its message has to say that time, not the rule's sequence time
+  // ("95:17" beside 0:37). A row outside the composition has only the sequence's, and says so.
   test("a row about the sequence names the same time in its message as in its time column", async ({ request }) => {
     test.fail();
     const d = (await (await request.get(`/lint?comp=${COMP}`, { timeout: SETTLE })).json()) as LintResponse;
-    const placed = d.issues.filter((i) => i.scope === "global" && i.compTime != null && /^\d+:\d\d/.test(i.message ?? "") && !i.message!.includes("outside comp"));
-    const said = placed.map((i) => /^\d+:\d\d/.exec(i.message!)![0]);
-    expect(said).toEqual(placed.map((i) => formatTime(i.compTime!)));
+    const global = d.issues.filter((i) => i.scope === "global" && i.compTime != null && i.at);
+    const outside = global.filter((i) => i.message!.includes("outside comp"));
+    const placed = global.filter((i) => !outside.includes(i));
+    expect(placed.length).toBeGreaterThan(0);
+    expect(placed.map((i) => /^(seq )?\d+:\d\d/.exec(i.message!)?.[0])).toEqual(placed.map((i) => formatTime(i.compTime!)));
+    for (const i of outside) expect(i.message).toMatch(/^seq \d+:\d\d/);
   });
 
   // /edit/trim-silence with a row's times plans the gaps again and cuts the row's. The times are the

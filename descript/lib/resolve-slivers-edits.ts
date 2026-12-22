@@ -32,6 +32,7 @@
  * pause tests; those are for an ear, not this batch, and are left out of it.
  */
 
+import { findingText } from "./lint/finding-time.js";
 import type { RefT } from "./clock-types.js";
 import type { ResolvedProject } from "./types.js";
 import type { Edit } from "./store/types.js";
@@ -168,7 +169,7 @@ export function computeResolveSliverEdits(
       note(d.compTime, "delete", plan.why);
     } else if (plan.action === "keep") {
       if (d.pause === true) stats.pauses++;
-      else if (d.srcStart != null && d.srcEnd != null) keeps.push({ rule: "tau-suspect-sliver", s0: d.srcStart, s1: d.srcEnd, text: f.message });
+      else if (d.srcStart != null && d.srcEnd != null) keeps.push({ rule: "tau-suspect-sliver", s0: d.srcStart, s1: d.srcEnd, text: findingText(f) });
       stats.kept++;
       note(d.compTime, "keep", plan.why);
     } else {

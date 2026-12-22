@@ -49,12 +49,12 @@
  * physical displacement.
  */
 
+import { atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Seg } from "../../coordinate-clock.js";
 import { outEnd } from "../../coordinate-clock.js";
 import { seqToTrack, trackNamesByRef } from "../../audio/track-clock.js";
 import { asSeq, type SeqT } from "../../clock-types.js";
-import { formatTime } from "../../utils.js";
 
 const REL_TOL = 0.25; // s — co-timed tolerance; above this the pair is out of sync
 const STEP = 0.2; // s — sync-scan granularity (pure arithmetic, so cheap even at 0.2s)
@@ -188,7 +188,8 @@ export const trackSyncRule = defineRule({
           issues.push({
             rule: "track-sync",
             severity: "error",
-            message: `${formatTime(sp.s0)}–${formatTime(sp.s1)}: tracks "${A}" and "${B}" out of sync — relative offset up to ${Math.abs(sp.maxRel).toFixed(2)}s (${A} ${sgn(sp.offA)}, ${B} ${sgn(sp.offB)})`,
+            at: atSeq(sp.s0, sp.s1),
+            message: `tracks "${A}" and "${B}" out of sync — relative offset up to ${Math.abs(sp.maxRel).toFixed(2)}s (${A} ${sgn(sp.offA)}, ${B} ${sgn(sp.offB)})`,
             location: `sequence tracks ${A}+${B}`,
             fixable: false,
             data: {

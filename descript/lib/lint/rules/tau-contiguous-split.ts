@@ -48,12 +48,12 @@
  * draft: all 7 flagged seams were section starts). Layers (pins) and cues still block.
  */
 
+import { atComp, atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { DescriptDocument, Tau, Timeline } from "../../types.js";
 import type { Edit } from "../../store/types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
 import { asComp, asSeq, type CompT, type SeqT } from "../../clock-types.js";
-import { formatTime } from "../../utils.js";
 
 /** Gap (s) at or under which two same-source taus are playing continuously.
  *  See the header: this is a lossless-merge threshold, NOT a bridging one. */
@@ -258,7 +258,8 @@ export function computeContiguousSplits(doc: DescriptDocument): Issue<"tau-conti
       issues.push({
         rule: "tau-contiguous-split",
         severity: "warn",
-        message: `${formatTime(at)}: ${n} clips play as one in ${label} — ${n - 1} redundant split${n > 2 ? "s" : ""}; merge into 1${run.blockedAfter ? ` (run ends: ${run.blockedAfter})` : ""}`,
+        at: compName ? atComp(asComp(at)) : atSeq(asSeq(at)),
+        message: `${n} clips play as one in ${label} — ${n - 1} redundant split${n > 2 ? "s" : ""}; merge into 1${run.blockedAfter ? ` (run ends: ${run.blockedAfter})` : ""}`,
         location: `${label}[${run.headIndex}…${run.headIndex + n - 1}]`,
         fixable: compName !== undefined,
         data: {
@@ -292,7 +293,8 @@ export function computeContiguousSplits(doc: DescriptDocument): Issue<"tau-conti
       issues.push({
         rule: "tau-contiguous-split",
         severity: "warn",
-        message: `${formatTime(at)}: contiguous seam in ${label} — taus ${a.id.slice(0, 8)}/${b.id.slice(0, 8)} play through, but can't merge (${blocker})`,
+        at: compName ? atComp(asComp(at)) : atSeq(asSeq(at)),
+        message: `contiguous seam in ${label} — taus ${a.id.slice(0, 8)}/${b.id.slice(0, 8)} play through, but can't merge (${blocker})`,
         location: `${label}[${seam.index}]`,
         fixable: false,   // a blocked seam is reported, never merged
         data: {

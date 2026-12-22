@@ -15,6 +15,7 @@ import type { ResolvedProject } from "../types.js";
 import type { Edit } from "../store/types.js";
 import type { LayerName, LintInputs } from "./inputs.js";
 import type { RuleName } from "./rule-names.js";
+import type { FindingTime } from "./finding-time.js";
 import type { RulePayloads } from "./payloads.js";
 
 export type Severity = "error" | "warn";
@@ -47,6 +48,10 @@ export type Issue<N extends RuleName = RuleName> = IssueByRule[N];
 
 interface IssueCommon {
   severity: Severity;
+  /** When it is, on the clock the rule reads (finding-time.ts). Absent when it is about a whole
+   *  track, composition or document. */
+  at?: FindingTime;
+  /** What was found, without its time: print a finding with `findingText`. */
   message: string;
   location?: string;
   fixable: boolean;

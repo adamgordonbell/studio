@@ -22,6 +22,7 @@ import type { PeakBin, BlendBin } from "../audio/buffer-math.js";
 import type { MoveEdgeOffer, MuteSpan, SpreadOffer, SpreadOutOffer } from "../offer.js";
 import type { AbsorbOffer } from "./absorb.js";
 import type { RawSpans } from "./finding-id.js";
+import type { FindingTime } from "../lint/finding-time.js";
 import type { SliverAction } from "./sliver-plan.js";
 import type { Tier } from "./tier.js";
 import type { MarkRow, RowQuestion } from "./marks.js";
@@ -108,7 +109,13 @@ export interface StaleInfo {
 /** What every problems-panel row has, whatever it is a row for. */
 interface RowCommon {
   severity?: string;
+  /** the row as one line: its time (`at`), then what it says (`said`) */
   message?: string;
+  /** `message` without the time. Absent on a row that has none (a review mark) and on a resolved
+   *  row recorded before the two were kept apart: there the text is the message as it was. */
+  said?: string;
+  /** the time `message` shows, with its clock */
+  at?: FindingTime;
   /** "comp" = on a clip of this comp; "global" = doc-wide (always shown) */
   scope?: "comp" | "global";
   speaker?: string;

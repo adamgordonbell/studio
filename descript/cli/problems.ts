@@ -52,11 +52,12 @@ import path from "node:path";
 import { parseArgs } from "./shared.js";
 import { asComp, type CompT } from "../lib/clock-types.js";
 import { formatTime, formatTimeHundredths } from "../lib/utils.js";
+import { startLabel } from "../lib/lint/finding-time.js";
 import { runOf } from "../lib/lint/finding-span.js";
 import { get, post, setBatch, settled, forgetClips, compClips, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { moveEdge, muteSpan } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, parseTime, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
-import { suggest, planFix, flagOptions, rowEdge, recheck, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
+import { suggest, planFix, flagOptions, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
 
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
 interface Face { t: number; edge: "start" | "end"; me: Clip; prev?: Clip; next?: Clip }
@@ -126,13 +127,13 @@ function remember(comp: string, list: IdRow[]): void {
   }
 }
 
-const at = (r: Row) => (r.compTime != null ? formatTime(r.compTime) : r.srcStart != null ? `seq ${formatTime(r.srcStart)}` : "—");
+const at = (r: Row) => (r.at ? startLabel(r.at) : r.compTime != null ? formatTime(r.compTime) : r.srcStart != null ? `seq ${formatTime(r.srcStart)}` : "—");
 
 function printList(comp: string, list: IdRow[]): void {
   console.log(`${list.length} row(s) in "${comp}"`);
   for (const r of list) {
     const state = r.resolved ? " (resolved)" : r.ignored ? " (ignored)" : "";
-    console.log(`  ${r.id}  ${at(r).padStart(9)}  ${short(r.rule).padEnd(10)} ${(r.tier ?? "check").padEnd(5)} ${r.message.replace(/^\d+:\d+(:\d+)?: /, "")}${state}`);
+    console.log(`  ${r.id}  ${at(r).padStart(9)}  ${short(r.rule).padEnd(10)} ${(r.tier ?? "check").padEnd(5)} ${saidOf(r)}${state}`);
   }
 }
 
@@ -273,14 +274,14 @@ async function showCut(r: IdRow, comp: string, pad: number): Promise<void> {
   const edge = r.cutEdge ?? (/ end /.test(r.message) ? "end" : "start");
   const around = r.tauId ? await clipAround(comp, r.tauId) : undefined;
   if (!around || !r.spanSeq) {
-    console.log(`${r.id} · ${at(r)} · ${short(r.rule)} · ${r.message}`);
+    console.log(`${r.id} · ${at(r)} · ${short(r.rule)} · ${saidOf(r)}`);
     console.log("(the clip this row names is not in the composition any more: list again)");
     return;
   }
   const { me, prev, next } = around;
   const t = edge === "start" ? me.sourceStart : me.sourceEnd;
   console.log(`cut through a sound ${r.id} · "${comp}" at ${at(r)} · the ${edge} of clip ${around.n} of ${around.of} (comp ${formatTimeHundredths(edge === "start" ? me.outStart : me.outEnd)}, sequence ${formatTimeHundredths(t)})`);
-  console.log(`  ${r.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+  console.log(`  ${saidOf(r)}`);
   console.log(`\nIn the composition`);
   const other = edge === "start" ? prev : next;
   if (edge === "start") { clipLine(prev, "before"); clipLine(me, "THIS ▶"); } else { clipLine(me, "THIS ◀"); clipLine(next, "after"); }
@@ -323,7 +324,7 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
     }
   }
   if (r.srcStart == null || r.srcEnd == null || r.spanClock !== "seq") {
-    console.log(`${r.id} · ${at(r)} · ${short(r.rule)} · ${r.message}`);
+    console.log(`${r.id} · ${at(r)} · ${short(r.rule)} · ${saidOf(r)}`);
     console.log("(no two-track view for this kind of row yet)");
     return;
   }
@@ -340,7 +341,7 @@ async function show(r: IdRow, comp: string, pad: number, face?: Face): Promise<v
   else {
     const what: Record<string, string> = { "tau-crosstalk": "both voiced", "tau-continuer": "both voiced", "tau-suspect-seam": "removed between two clips (the marked span is what was cut)", "tau-tight-seam": "around the seam", "tau-suspect-gap": "plays with no words in the transcript", "tau-silence": "silence", "tau-filler": "filler" };
     console.log(`${short(r.rule)} ${r.id} · "${comp}" at ${at(r)} (sequence ${formatTime(r.srcStart)}) · ${(r.srcEnd - r.srcStart).toFixed(2)} s ${what[r.rule] ?? ""}${turn ? ` · ${turn}` : ""}`);
-    console.log(`  ${r.message.replace(/^\d+:\d+(:\d+)?(\.\d+)?(–[\d:.]+)?:? (— )?/, "")}`);
+    console.log(`  ${saidOf(r)}`);
     // where it sits in the composition: the clip it is in, or the two clips a seam joins
     const cc = await compClips(comp);
     if (cc && r.rule !== "tau-crosstalk" && r.rule !== "tau-continuer") {
@@ -710,7 +711,7 @@ async function main(): Promise<void> {
       console.error(`no row ${want} in "${open.comp}" (project ${status.projectId ?? "?"}), and no record of where it was: \`--near <comp time>\` names the spot, \`descript problems\` lists the rows`);
       process.exit(1);
     }
-    if (was) console.log(`${want} was: ${short(was.rule)} at comp ${was.compTime != null ? formatTimeHundredths(was.compTime) : "?"} · ${was.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+    if (was) console.log(`${want} was: ${short(was.rule)} at comp ${was.compTime != null ? formatTimeHundredths(was.compTime) : "?"} · ${was.message}`);
     for (const l of recheck(want, near, open.every, knownBefore(known?.[open.comp] ?? {}, want), was?.rule ?? r?.rule)) console.log(l);
     return;
   }
@@ -772,7 +773,7 @@ async function fix(comp: string | undefined, filter: { rule?: string; tier?: str
       const same = stillThere(r.rule, r.compTime ?? null, (await rows(comp, filter)).rows, r.id);
       if (same) {
         stuck.push(same.id);
-        console.log(`${a.id}: NOT cleared: ${same.id} is the same problem at this spot now: ${same.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+        console.log(`${a.id}: NOT cleared: ${same.id} is the same problem at this spot now: ${saidOf(same)}`);
       }
     } catch (e) {
       console.log(`${a.id}: NOT done: ${(e as Error).message}`);

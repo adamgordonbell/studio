@@ -21,8 +21,9 @@
  * verdict. Listen first.
  */
 
-import { asRef, asTrack, type RefT } from "../../clock-types.js";
+import { asComp, asRef, asTrack, type RefT } from "../../clock-types.js";
 import { trackSpan, type TrackSpan } from "../finding-span.js";
+import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { staged } from "../inputs.js";
 import type { Composition, Tau } from "../../types.js";
@@ -33,7 +34,6 @@ import { detectFillers, othersAsPlayed, type FillerHit, type SttWord, type Track
 import { labelCoverage, RELABEL_HINT } from "../../labels.js";
 import { trackToSeq, srcSpanToSeq, requireClock, DIRECT_CLOCK } from "../../audio/track-clock.js";
 import { citedRefs } from "../../audio/cited-ref.js";
-import { formatTime } from "../../utils.js";
 
 export type TauFillerPayload = {
   compName: string;
@@ -226,7 +226,8 @@ export const tauFillerRule = defineRule({
         issues.push({
           rule: "tau-filler",
           severity: "warn",
-          message: `${formatTime(f.ct0)}: filler "${f.text}" (${f.name}, edge ${f.sdb.toFixed(0)}/${f.edb.toFixed(0)}dB) — ${f.cat}${f.other ? ", under the other speaker (silence only)" : ""}, cut ${(f.ctWordEnd - f.ct0).toFixed(2)}s${f.ct1 - f.ctWordEnd > 0.005 ? ` +${(f.ct1 - f.ctWordEnd).toFixed(2)}s tail` : ""}${f.conf === "low" ? ` \u26a0 low-conf: ${f.confWhy}` : f.conf === "rescued" ? ` \u2691 rescued: ${f.confWhy}` : ""}`,
+          at: atComp(asComp(f.ct0)),
+          message: `filler "${f.text}" (${f.name}, edge ${f.sdb.toFixed(0)}/${f.edb.toFixed(0)}dB) — ${f.cat}${f.other ? ", under the other speaker (silence only)" : ""}, cut ${(f.ctWordEnd - f.ct0).toFixed(2)}s${f.ct1 - f.ctWordEnd > 0.005 ? ` +${(f.ct1 - f.ctWordEnd).toFixed(2)}s tail` : ""}${f.conf === "low" ? ` \u26a0 low-conf: ${f.confWhy}` : f.conf === "rescued" ? ` \u2691 rescued: ${f.confWhy}` : ""}`,
           location: `composition "${compName}"`,
           fixable: false,
           data: {

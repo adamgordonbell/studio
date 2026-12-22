@@ -26,7 +26,8 @@
  * takes a row out, and it says so on stdout.
  */
 
-import type { RefT } from "../clock-types.js";
+import type { CompT, RefT } from "../clock-types.js";
+import { atComp, findingText } from "../lint/finding-time.js";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -115,7 +116,18 @@ export interface ResolvedEntry extends ActionCommon {
   s1: RefT;
   run?: [RefT, RefT]; // stable word-run span (see finding-id.ts)
   raw?: RawSpans; // shift-stable identity (see finding-id.ts)
-  message: string; // what the finding said, verbatim — the reviewable record
+  message: string; // the finding as one line, verbatim — the reviewable record
+  /** `message` without its time, so a list can show the finding's time as it is now. Absent on
+   *  entries recorded before the two were kept apart. */
+  said?: string;
+}
+
+/** A logged finding's line as the lists show it: its time today in the composition being looked at,
+ *  then what it said. Without a place there, or with nothing but the old message, as recorded. */
+export function resolvedText(e: ResolvedEntry, now: CompT | null): string {
+  if (e.said !== undefined) return now === null ? e.message : findingText({ at: atComp(now), message: e.said });
+  // an old tight-seam row starts with its sequence time and does not say so
+  return e.rule === "tau-tight-seam" ? `seq ${e.message}` : e.message;
 }
 
 /** A manual op (trim, drag-redact, spread, range delete) — no finding attached.
@@ -144,7 +156,7 @@ export interface ActionRowCore {
 }
 
 /** The finding a write cleared, when the row is attributed to one (the resolved diff). */
-export type FindingAttribution = FindingId & { message: string };
+export type FindingAttribution = FindingId & { message: string; said?: string };
 
 /** The fields ONLY a finding-less row may carry — the compensating batch for a zero-lane op,
  *  a declared hole, and the three reversal markers. Kept off the finding-attributed overload

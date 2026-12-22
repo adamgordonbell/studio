@@ -25,11 +25,11 @@
  * breath taus) are too common to mass-modify.
  */
 
+import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Tau, MediaRef, AlignmentWord, Composition } from "../../types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
 import { asComp, type CompT } from "../../clock-types.js";
-import { formatTimeMillis } from "../../utils.js";
 
 const MIN_GAP_SEC = 2.0;
 const MAX_GAP_SEC = 15.0;
@@ -189,7 +189,8 @@ export const tauSuspectGapRule = defineRule({
         issues.push({
           rule: "tau-suspect-gap",
           severity: "warn",
-          message: `${formatTimeMillis(p.compTime)}–${formatTimeMillis(p.compTimeEnd)} — ${p.maxGap.toFixed(2)}s gap — search ${search}`,
+          at: atComp(p.compTime, p.compTimeEnd),
+          message: `${p.maxGap.toFixed(2)}s gap — search ${search}`,
           location: `composition "${compName}"`,
           fixable: false,
           data: p,

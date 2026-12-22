@@ -12,6 +12,7 @@
 import type { CompT, SeqT, TrackT } from "./clock-types.js";
 import type { TrackName } from "./id-types.js";
 import type { RawSpans } from "./fst/finding-id.js";
+import { rowKey, type FindingTime } from "./lint/finding-time.js";
 import type { MoveEdgeOffer, SpreadOffer, SpreadOutOffer } from "./offer.js";
 
 /** A span on a speaker's own track (`seq` its sequence twin). */
@@ -25,7 +26,12 @@ export interface Span {
 export interface Row {
   rule: string;
   severity?: string;
+  /** the row as one line, time first */
   message: string;
+  /** the same without the time; absent on a resolved row recorded before the two were kept apart */
+  said?: string;
+  /** the time, with its clock */
+  at?: FindingTime;
   tier?: string;
   ignored?: boolean;
   resolved?: boolean;
@@ -124,7 +130,10 @@ export interface Seen {
   tauId?: string;
   edge?: "start" | "end";
   rule: string;
+  /** what it said, without its time */
   message: string;
+  /** its `rowKey`; absent on a record from before the time left the message (the two were one then) */
+  key?: string;
   /** when `problems` first saw the row, and last saw it open (ms) */
   first?: number;
   last?: number;
@@ -134,7 +143,8 @@ export const seenOf = (r: Row, prev: Seen | undefined, now: number): Seen => ({
   compTime: r.compTime ?? null,
   ...rowEdge(r),
   rule: r.rule,
-  message: r.message,
+  message: saidOf(r),
+  key: rowKey(r),
   first: prev?.first ?? now,
   last: r.resolved || r.ignored ? prev?.last : now,
 });
@@ -144,13 +154,14 @@ export function knownBefore(seen: Record<string, Seen>, id: string): Set<string>
   const t = seen[id]?.last;
   return knownOf(Object.entries(seen).filter(([, v]) => t == null || (v.first ?? 0) <= t));
 }
-/** A row's identity apart from its id: rule + message. An info row's id can move with a nearby edit
- *  (its nearest composition point moves) while it says the same thing; it is not new. */
-export const rowKey = (r: { rule: string; message: string }): string => `${r.rule}|${r.message}`;
-/** The ids and the rule+message keys of rows seen, for `recheck`'s `known`. */
+/** The ids and the keys (`rowKey`) of rows seen, for `recheck`'s `known`. An info row's id can move
+ *  with a nearby edit (its nearest composition point moves) while it says the same thing of the same
+ *  place in the sequence; it is not new. */
 export function knownOf(seen: [string, Seen][]): Set<string> {
-  return new Set(seen.flatMap(([k, v]) => [k, rowKey(v)]));
+  return new Set(seen.flatMap(([k, v]) => [k, v.key ?? rowKey({ rule: v.rule, message: v.message })]));
 }
+/** What a row says, for a line that gives its place some other way. */
+export const saidOf = (r: { said?: string; message: string }): string => r.said ?? r.message;
 
 /** s — an open row of the same rule this close to a changed row's spot is the same problem still
  *  there (a move too small to clear it gives the row a new id), not a fix. */
@@ -170,7 +181,7 @@ export function recheck(id: string, at: CompT | null, all: readonly IdRow[], kno
   const me = all.find((r) => r.id === id);
   const out: string[] = [];
   const same = (!me || me.resolved) && (me?.rule ?? rule) ? stillThere((me?.rule ?? rule)!, at, all, id) : undefined;
-  if (same) out.push(`NOT fixed: ${same.id} is the same problem at this spot now (the change moved it ${(same.compTime! - at! >= 0 ? "+" : "−") + Math.abs(same.compTime! - at!).toFixed(2)} s): ${same.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+  if (same) out.push(`NOT fixed: ${same.id} is the same problem at this spot now (the change moved it ${(same.compTime! - at! >= 0 ? "+" : "−") + Math.abs(same.compTime! - at!).toFixed(2)} s): ${saidOf(same)}`);
   else if (!me) out.push(`fixed: no row at this edge now (${id} is gone from the lint)`);
   else if (me.resolved) out.push(`fixed: ${id} is in the resolved log`);
   else if (me.ignored) out.push(`${id} is ignored`);
@@ -179,7 +190,7 @@ export function recheck(id: string, at: CompT | null, all: readonly IdRow[], kno
   if (!near.length) out.push(`no other open row within ${NEAR_S} s of it`);
   // nothing remembered yet: nothing can be called new; a row saying what a seen row said is not new
   const isNew = (r: IdRow) => known.size > 0 && !known.has(r.id) && !known.has(rowKey(r));
-  for (const r of near) out.push(`  ${isNew(r) ? "NEW " : "near"}  ${r.id}  ${(r.compTime! - at >= 0 ? "+" : "−") + Math.abs(r.compTime! - at).toFixed(1)} s  ${r.message.replace(/^\d+:\d+(:\d+)?: /, "")}`);
+  for (const r of near) out.push(`  ${isNew(r) ? "NEW " : "near"}  ${r.id}  ${(r.compTime! - at >= 0 ? "+" : "−") + Math.abs(r.compTime! - at).toFixed(1)} s  ${saidOf(r)}`);
   if (near.some(isNew)) out.push(`a NEW row is one the change made (the problem moved): \`problems show <id>\` it`);
   return out;
 }

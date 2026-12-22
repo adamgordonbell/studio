@@ -38,6 +38,7 @@
  * nothing failed but a link could not be checked (a skip is not a pass; --offline is exempt).
  */
 
+import { findingText } from "../lib/lint/finding-time.js";
 import { labelsNeedPython } from "./ensure-labels.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -184,7 +185,7 @@ async function main() {
       const name = `"${label}" ↔ ${rel(ptr.sequenceTranscript)}`;
       seqRow = () =>
         not ? row("skip", seqLink, `${name}: rule could not run (needs ${not.join(", ")})`)
-        : issues.length ? row("fail", seqLink, `${name}: ${issues.length} difference(s)`, issues.map((i) => `  ${i.message}`))
+        : issues.length ? row("fail", seqLink, `${name}: ${issues.length} difference(s)`, issues.map((i) => `  ${findingText(i)}`))
         : row("ok", seqLink, name);
     }
     const compIssues = result.issuesByRule.get("comp-draft-missing") ?? [];
@@ -201,7 +202,7 @@ async function main() {
       compRows.set(c.name, () =>
         !compNames.has(c.name) ? row("fail", compLink(c.name), `no composition "${c.name}" in the project (it has: ${[...compNames].map((n) => JSON.stringify(n)).join(", ")})`)
         : not ? row("skip", compLink(c.name), `${name}: rule could not run (needs ${not.join(", ")})`)
-        : mine.length ? row("fail", compLink(c.name), `${name}: ${mine.length} place(s) where the draft has words the composition does not play. ${fixFor(c.name)}`, mine.map((i) => `  ${i.message}`))
+        : mine.length ? row("fail", compLink(c.name), `${name}: ${mine.length} place(s) where the draft has words the composition does not play. ${fixFor(c.name)}`, mine.map((i) => `  ${findingText(i)}`))
         : row("ok", compLink(c.name), name));
       // Not a link, a stage: may this composition still be rebuilt from its draft, or is it
       // the source now? Read from the project's commit log (lib/episode/stage.ts). Printed

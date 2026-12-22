@@ -31,6 +31,7 @@
 
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import { plus, asSeq, type SeqT } from "../../clock-types.js";
+import { atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
 import type { SpreadOffer } from "../../offer.js";
@@ -39,7 +40,6 @@ import { meanAmp } from "../../energy-db.js";
 import { sceneClocks, trackToSeq, seqToTrack, requireClock, trackNamesByRef } from "../../audio/track-clock.js";
 import { spreadPlanner, SpreadRefusal, PHRASE_GAP } from "../../spread-edits.js";
 import { asTrackName, type TrackName } from "../../id-types.js";
-import { formatTime } from "../../utils.js";
 
 /** Below this seam (i.e. an overlap this deep) it's a real talk-over — tau-crosstalk's
  *  domain. Matches crosstalk's CONTINUER_MIN_REPORT floor so the two are disjoint. */
@@ -242,7 +242,8 @@ function seamsAmong(
     issues.push({
       rule: "tau-tight-seam",
       severity: "warn",
-      message: `${formatTime(A.s1)}: tight seam — ${A.tr.name} …"${A.lastW}" → ${B.tr.name} "${B.firstW}"… (${kind})${note}`,
+      at: atSeq(asSeq(A.s1)),
+      message: `tight seam — ${A.tr.name} …"${A.lastW}" → ${B.tr.name} "${B.firstW}"… (${kind})${note}`,
       location: `sequence tracks ${A.tr.name}+${B.tr.name}`,
       fixable: false,
       data: {

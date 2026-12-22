@@ -31,6 +31,7 @@
  * instead of silently reporting a false clean.
  */
 
+import { findingText } from "../lib/lint/finding-time.js";
 import path from "node:path";
 import fs from "node:fs";
 import { registerDraft, registerTranscript } from "../lib/build/draft-registry.js";
@@ -181,7 +182,7 @@ async function main(): Promise<void> {
       const loc = issue.location ? ` @ ${issue.location}` : "";
       const fixTag = issue.fixable ? " (fixable)" : "";
       console.log(`  ${tag}${loc}${fixTag}`);
-      console.log(`    ${issue.message}`);
+      console.log(`    ${findingText(issue)}`);
     }
   }
 
@@ -234,7 +235,7 @@ async function main(): Promise<void> {
     console.log(`\n5. Re-check of the repaired document (doc-only rules): ${after.total} issue(s)`);
     for (const rule of rules) {
       const issues = after.issuesByRule.get(rule.name) ?? [];
-      for (const issue of issues) console.log(`   [${rule.name}] ${issue.location ?? ""} ${issue.message}`);
+      for (const issue of issues) console.log(`   [${rule.name}] ${issue.location ?? ""} ${findingText(issue)}`);
     }
     console.log(`\n--dry-run: no changes applied. Run with --fix to save.`);
     return;

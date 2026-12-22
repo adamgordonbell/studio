@@ -20,6 +20,7 @@
  * automatically (it would un-do an intentional mute).
  */
 
+import { atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Edit } from "../../store/types.js";
 import type { MediaRef } from "../../types.js";
@@ -27,7 +28,6 @@ import { isActiveAudioTau, resolveAll, type Seg } from "../../coordinate-clock.j
 import { asSeq, asTrack, type SeqT } from "../../clock-types.js";
 import { trackToSeq } from "../../audio/track-clock.js";
 import { asSeqRefId, type SeqRefId } from "../../id-types.js";
-import { formatTimeHours } from "../../utils.js";
 
 const MIN_GAP_SECONDS = 5.0;
 const MIN_SUPPRESSED_WORDS = 3;
@@ -110,11 +110,11 @@ export const alignmentSuspectGapRule = defineRule({
         const summary = fillers
           .map((f) => `${f.ref.displayName || f.ref.id.substring(0, 8)}: ${f.words}w`)
           .join(", ");
-        const t = (s: number) => formatTimeHours(Math.round(s));
         issues.push({
           rule: "alignment-suspect-gap",
           severity: "warn",
-          message: `combined-seq has ${gap.toFixed(0)}s gap ${t(gapStart)}–${t(gapEnd)}; per-track has speech (${summary})`,
+          at: atSeq(gapStart, gapEnd),
+          message: `combined-seq has a ${gap.toFixed(0)}s gap; per-track has speech (${summary})`,
           location: `combined "${combinedLabel}" (${combined.id.substring(0, 8)})`,
           fixable: false, // suspicion — may be an intentional mute; never auto-fix
           // gapStart/gapEnd are sequence-clock (the combined alignment IS the sequence

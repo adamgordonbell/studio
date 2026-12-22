@@ -40,7 +40,8 @@
  */
 
 import { seqSpan, type SeqSpan } from "../finding-span.js";
-import { earlier, later, plus, type TrackT, asSeq } from "../../clock-types.js";
+import { asComp, earlier, later, plus, type TrackT, asSeq } from "../../clock-types.js";
+import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { LintInputs } from "../inputs.js";
 import type { Composition, Tau } from "../../types.js";
@@ -53,7 +54,6 @@ import { NOTCH_LOUD_DB } from "../../notch-gate.js";
 import { trackToSeq, requireSeqSpanToTrack } from "../../audio/track-clock.js";
 import { citedRefs, type CitedRef } from "../../audio/cited-ref.js";
 import { spreadPlanner } from "../../spread-edits.js";
-import { formatTime } from "../../utils.js";
 
 const WHOLE_SEQUENCE_MIN = 60; // seconds: one clip this long on a sequence is its full-length comp, not a seed
 // Scan granularity: the energy envelope's own resolution (HIGH_RES_HZ = 100), so there is
@@ -655,7 +655,8 @@ function computeDetection(inp: DetectInputs): Detection {
       crosstalk.push({
         rule: "tau-crosstalk",
         severity: "warn",
-        message: `${formatTime(f.ct0)}: crosstalk [${turnLabel(f)}] — ${f.dur.toFixed(2)}s both voiced; ${f.interTr.name} ${f.runWords}w${f.text ? ` "${f.text}"` : ""} under ${f.holderName}${f.turnSub === "finishing-speaker" ? ` (${f.interTr.name} finishing, ${f.holderName} came in early)` : ""}`,
+        at: atComp(asComp(f.ct0)),
+        message: `crosstalk [${turnLabel(f)}] — ${f.dur.toFixed(2)}s both voiced; ${f.interTr.name} ${f.runWords}w${f.text ? ` "${f.text}"` : ""} under ${f.holderName}${f.turnSub === "finishing-speaker" ? ` (${f.interTr.name} finishing, ${f.holderName} came in early)` : ""}`,
         location: `composition "${compName}"`,
         fixable: false,
         data: {
@@ -682,7 +683,8 @@ function computeDetection(inp: DetectInputs): Detection {
       continuers.push({
         rule: "tau-continuer",
         severity: "warn",
-        message: `${formatTime(f.ct0)}: continuer [${turnLabel(f)}] — ${label} (${f.interTr.name}, ${f.runWords}w) under ${f.holderName} · ${f.db.toFixed(0)}dB`,
+        at: atComp(asComp(f.ct0)),
+        message: `continuer [${turnLabel(f)}] — ${label} (${f.interTr.name}, ${f.runWords}w) under ${f.holderName} · ${f.db.toFixed(0)}dB`,
         location: `composition "${compName}"`,
         fixable: false,
         data: {

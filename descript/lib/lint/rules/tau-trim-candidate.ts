@@ -18,15 +18,15 @@
  * strikes required manually backing out every disagreement; findings don't.
  */
 
-import { asSeq } from "../../clock-types.js";
+import { asComp, asSeq } from "../../clock-types.js";
 import { seqSpan, type SeqSpan } from "../finding-span.js";
 import fs from "node:fs";
 import path from "node:path";
+import { atComp } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import type { Composition, Tau } from "../../types.js";
 import { tauCompStarts } from "../../coordinate-clock.js";
 import { isCutComp } from "../../cut-comp.js";
-import { formatTime } from "../../utils.js";
 
 const LABELS_DIR = ".labels";
 
@@ -104,7 +104,8 @@ export const tauTrimCandidateRule = defineRule({
           issues.push({
             rule: "tau-trim-candidate",
             severity: "warn",
-            message: `${formatTime(compTime)}: trim candidate "${cand.text}" (${(cand.srcEnd - cand.srcStart).toFixed(2)}s) — optional editorial cut`,
+            at: atComp(asComp(compTime)),
+            message: `trim candidate "${cand.text}" (${(cand.srcEnd - cand.srcStart).toFixed(2)}s) — optional editorial cut`,
             location: `composition "${compName}"`,
             fixable: false,
             data: {

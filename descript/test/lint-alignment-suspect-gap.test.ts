@@ -6,6 +6,7 @@
 import { describe, it, expect } from "vitest";
 import { makeTau, resolveProject } from "../lib/doc-helpers.js";
 import { isSpacer } from "../lib/spacer.js";
+import { findingText } from "../lib/lint/finding-time.js";
 import { alignmentSuspectGapRule } from "../lib/lint/rules/alignment-suspect-gap.js";
 import type { DescriptDocument, Tau } from "../lib/types.js";
 
@@ -34,9 +35,9 @@ function check(taus: Tau[], guest: ReturnType<typeof word>[], combined: ReturnTy
 const dropped = [word("one", 62), word("two", 63), word("three", 64)];
 
 describe("alignment-suspect-gap", () => {
-  it("prints an edge that rounds up to the minute as the minute", () => {
+  it("says where the hole is on the sequence", () => {
     const [issue] = check([clip(0, 300)], dropped, [word("before", 59.3), word("after", 119.6)]);
-    expect(issue.message).toContain("gap 0:01:00–0:02:00;");
+    expect(findingText(issue)).toMatch(/^seq 0:59–1:59: combined-seq has a 60s gap;/);
   });
 
   it("reads a track that opens with a spacer", () => {

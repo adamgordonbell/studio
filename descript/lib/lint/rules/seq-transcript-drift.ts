@@ -17,12 +17,12 @@
  * (build/draft-registry.ts) is not checked.
  */
 
+import { atSeq } from "../finding-time.js";
 import { defineRule, type Issue } from "../types.js";
 import { asSeq, type SeqT } from "../../clock-types.js";
 import { sequenceLabel } from "../../doc-helpers.js";
 import { diffWords } from "../../text/word-diff.js";
 import { compareWords } from "./comp-draft-missing.js";
-import { formatTimeHours } from "../../utils.js";
 
 export interface SeqTranscriptDriftPayload {
   /** the sequence's combined ref */
@@ -97,7 +97,8 @@ export const seqTranscriptDriftRule = defineRule({
         issues.push({
           rule: "seq-transcript-drift",
           severity: "warn",
-          message: `${formatTimeHours(seqStart)} ${who}: ${what}`,
+          at: atSeq(seqStart),
+          message: `${who}: ${what}`,
           location,
           fixable: false,
           data: {

@@ -24,15 +24,6 @@ export function formatTime(seconds: number): string {
 }
 
 /**
- * Format seconds as "H:MM:SS", hours always shown, for whole recordings (the second it is in, not the nearest one).
- */
-export function formatTimeHours(seconds: number): string {
-  const t = Math.floor(Math.abs(seconds));
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${sign(seconds)}${Math.floor(t / 3600)}:${two(Math.floor((t % 3600) / 60))}:${two(t % 60)}`;
-}
-
-/**
  * Format seconds as "M:SS.s" (rounded to a tenth); "-M:SS.s" below zero.
  */
 export function formatTimeTenths(seconds: number): string {

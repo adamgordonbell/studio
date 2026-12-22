@@ -34,13 +34,13 @@ import { fmt, fmtWhen, bootMark } from "../util.js";
 import { A } from "../dom.js";
 import { u } from "../mount.js";
 import type { CompT } from "../time.js";
-import { rowKey } from "../../lib/lint/finding-time.js";
-import { identitySpeaker } from "../../lib/lint/rule-names.js";
 import type { RuleName } from "../../lib/lint/rule-names.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
 import { rowOffer, type RowActionSpec, type RowOffer } from "../../lib/fst/row-offer.js";
 import { clearedWith, onSpedClip, rowCommand } from "../../lib/fst/row-command.js";
 import { PANEL } from "../../lib/fst/row-policy.js";
+import { batchOffer, chipModel, isContinuer, isRedact, panelRows, probKey, questionsOf, rowConf, rowTier, typeLabel, type BatchOffer, type BatchWrite } from "../../lib/fst/row-list.js";
+import { twoPress } from "../../lib/fst/two-press.js";
 import { SPED_WHY } from "../../lib/fst/sped-clips.js";
 
 /** one GET /history row (fst-serve's HRow) */
@@ -61,11 +61,6 @@ interface HistoryRow {
   seconds?: number;
 }
 
-// ── Pure classifiers exported for main.ts's preview family (pvIsRedactFamily/pvVariants/pvPlay
-// still call these). They close over nothing, so they live at module scope, not in the factory.
-// A cut through the other speaker's sound with a mute on offer (a "bleed") is its own
-// filter/label/colour, split out of the cut-sound rule so the mute candidates can be isolated.
-export function isRedact(i: LintRowLike){ return i.rule==="tau-cut-sound" && !!i.redact && Array.isArray(i.mutes) && i.mutes.length>0; }
 /**
  * Where a finding is on the timeline RIGHT NOW, resolved from its source anchor.
  *
@@ -113,10 +108,6 @@ function liveCompTime(i: LintRowLike, end = false): number | null {
     return (i.cutEdge ? i.cutEdge==="end" : end) ? s.outEnd : s.outStart;
   return s.outStart+(src-s.sourceStart)/(s.speed??1);
 }
-
-export function probKey(i: LintRowLike){ return i.srcStart!=null&&i.srcEnd!=null
-  ? i.rule+"|"+identitySpeaker(i)+"|"+(+i.srcStart).toFixed(3)+"|"+(+i.srcEnd).toFixed(3)
-  : rowKey(i); }
 
 export interface ProblemsDeps {
   /** mark a row queued + disable its buttons while an edit is in flight (main.ts queueRow) */
@@ -168,12 +159,6 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   // curSel (the identity-anchored finding cursor) retired into PR.curSel (store.state.problems; initialState seeds null). tombstoneTr (the greyed dead-finding row) stays a module let — DOM artifact, out of the store.
   let tombstoneTr: HTMLTableRowElement | null = null;
 
-  // Ignored and resolved rows arrive flagged and live in the Done view. Word-label confidence
-  // (i.conf; absent = high) is no longer a filter: low moved the row down a tier server-side
-  // (lib/fst/tier.ts) and shows as a ⚠ badge; rescued (imprint-vouched) shows ↺. Batch ops
-  // cut high + rescued; low only batches when the visible rows are all low.
-  function rowConf(i: LintRowLike){ return i.conf==="low"?"low":i.conf==="rescued"?"rescued":"high"; }
-
   const esc=(t: string)=>t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"} as Record<string,string>)[c]);
   function clearTombstone(){ if(tombstoneTr){ tombstoneTr.remove(); tombstoneTr=null; } }
   function setCurProb(k: number){
@@ -197,19 +182,13 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       else { for(let j=PROBNAV.length-1;j>=0;j--){ const c=PROBNAV[j].i.compTime; if(c!=null&&c<=t){ k=j; break; } } if(k<0)k=PROBNAV.length-1; }
       setCurProb(k); return; }
     setCurProb(PR.probIdx<0?(dir>0?0:PROBNAV.length-1):PR.probIdx+dir); }
-  // Auto-filler: the exact subset the "edit remove-fillers" batch op would take —
-  // free-tier AND every word a pure hesitation. Its own chip so the batch can be
-  // reviewed (and rows ignored) before running it.
-  const HES=new Set(deps.hesitations);
-  function allHes(i: LintRowLike){ if(!i.text)return false;
-    const ws=String(i.text).toLowerCase().split(/\s+/).map(function(w){return w.replace(/[^a-z']/g,"");}).filter(Boolean);
-    return ws.length>0&&ws.every(function(w){return HES.has(w);}); }
+  const HES: ReadonlySet<string>=new Set(deps.hesitations);
   // ── questions (lib/fst/marks.ts, docs/questions.md) ───────────────────────────
   // A question rides on a row (`questions`): on the lint finding it is about, or on a row of
   // its own at a track point. Its answer buttons sit with the row's action buttons but only
   // RECORD (dashed outline; nothing is edited) — saved at once to <set>.feedback.json.
   /** the row's questions, narrowed to the set the question view is showing */
-  function rowQs(i: LintRowLike | null | undefined): RowQuestion[] { return (i?.questions??[]).filter(q=>!PR.qSet||q.set===PR.qSet); }
+  function rowQs(i: LintRowLike | null | undefined): RowQuestion[] { return questionsOf(i,PR.qSet); }
   function qAnswered(q: RowQuestion){ return q.answer.length>0||!!q.answerNote; }
   /** Save one question's whole answer. Updates the question in place so a re-render keeps it
    *  without waiting for the next /lint, and the set's tally with it. */
@@ -249,57 +228,13 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     nt.onchange=()=>{ saveAnswer(q,q.answer,nt.value).then(()=>{ paintQ(tr,q); buildChips(); }).catch(markFailed); };
     w.appendChild(nt); td.appendChild(w); paintQ(tr,q,w);
   }
-  /** Clear (archive) a whole question set — two clicks, like Remove all. */
-  let qClearArm: { set: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** Clear (archive) a whole question set — two presses, like Remove all. */
+  const clearPress=twoPress(()=>buildChips());
   function clearSet(set: string){
-    if(qClearArm&&qClearArm.set===set){ clearTimeout(qClearArm.timer); qClearArm=null;
-      fetch(u("/marks/clear"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set})}).then(r=>r.json()).then(j=>{
-        if(!j.ok) throw new Error(j.error||"not cleared");
-        PR.qOnly=false; PR.qSet=""; PR.qOpen=false; loadLint(); }).catch(markFailed);
-      return; }
-    if(qClearArm) clearTimeout(qClearArm.timer);
-    qClearArm={set,timer:setTimeout(()=>{ qClearArm=null; buildChips(); },4000)};
-    buildChips();
+    fetch(u("/marks/clear"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set})}).then(r=>r.json()).then(j=>{
+      if(!j.ok) throw new Error(j.error||"not cleared");
+      PR.qOnly=false; PR.qSet=""; PR.qOpen=false; loadLint(); }).catch(markFailed);
   }
-  // A filler someone is talking over is in NO cut pool, whatever its own edges: a cut takes
-  // that stretch from every speaker. It keeps its row (plain tau-filler chip) with Silence only.
-  function isAutoFiller(i: LintRowLike){ return i.rule==="tau-filler"&&!i.otherTalking&&i.category==="free"&&allHes(i); }
-  // The two "almost auto" axes, each one step from the batch predicate:
-  //   seam-safe — free-tier like/right: the cut is clean by construction, the WORD is the question.
-  //   word-safe — near-tier pure hesitations: the word is disposable, the SEAM is the question.
-  // Reviewing these is how the auto set grows: removals here calibrate the lexicon / freeDb.
-  function isSeamSafe(i: LintRowLike){ return i.rule==="tau-filler"&&!i.otherTalking&&i.category==="free"&&!allHes(i); }
-  function isWordSafe(i: LintRowLike){ return i.rule==="tau-filler"&&!i.otherTalking&&i.category==="near"&&allHes(i); }
-  // Cut-sound sub-kind: "closable" carries an ACTION (the seam is narrow enough to close),
-  // so it gets its own chip stop; the rest file under the rule.
-  function loudKind(i: LintRowLike){
-    if(i.rule!=="tau-cut-sound") return null;
-    return i.seamGap!=null ? "closable" : null;
-  }
-  // A sliver's verdict (server-side, lib/fst/sliver-plan.ts) is its TIER of tau-suspect-sliver,
-  // not its own rule: same finding, four populations — absorb (length kept), delete (orphan
-  // trim stub), keep (harmless silence), listen (needs an ear). Splitting here gives each a
-  // chip stop, so the one population that needs you can be soloed.
-  function sliverTier(i: LintRowLike){ return i.rule==="tau-suspect-sliver"&&i.sliverAction?"sliver-"+i.sliverAction:null; }
-  // One rule finds both overlaps; its category is the chip and the row badge.
-  function isContinuer(i: LintRowLike){ return i.rule==="tau-crosstalk"&&i.category==="continuer"; }
-  // The type a row files under in the type chips. Slivers are ONE type: the verdict
-  // (absorb/delete/keep vs listen) already decides the tier, and the row tag shows it.
-  function typeKey(i: LintRowLike){ return isRedact(i)?"redact":isAutoFiller(i)?"auto-filler":isSeamSafe(i)?"seam-safe":isWordSafe(i)?"word-safe":i.rule==="tau-suspect-sliver"?"sliver":isContinuer(i)?"continuer":(loudKind(i)??i.rule); }
-  function typeLabel(i: LintRowLike | string){ const rule=typeof i==="string"?i:(sliverTier(i)??i.rule); if(SLIVER_LABEL[rule]) return SLIVER_LABEL[rule]; if(typeof i!=="string"){ if(isRedact(i))return "redact"; if(isAutoFiller(i))return "auto-filler"; if(isSeamSafe(i))return "seam-safe"; if(isWordSafe(i))return "word-safe"; if(i.rule==="tau-crosstalk")return CHIP_LABEL[typeKey(i)]; } if(rule==="closable") return "cut-sound";
-    if(rule.startsWith("mark-")) return "question";
-    return rule.replace(/^tau-suspect-|^tau-|^alignment-|^anchor-/,""); }
-  // glyph + word per verdict, so the tiers read apart without colour
-  const SLIVER_LABEL: Record<string, string>={"sliver-absorb":"⊂ absorb","sliver-delete":"✕ stub","sliver-keep":"○ keep","sliver-listen":"♪ listen"};
-  // Continuer chip carries a glyph (◗) so it reads distinctly without relying on
-  // colour — the amber/blue palette is colorblind-safe but the shape is the tell.
-  // Type-chip labels: family · sub-type, so the chips read as one list without groups.
-  const CHIP_LABEL: Record<string, string>={
-    "redact":"bleed", "continuer":"◗ continuer", "tau-crosstalk":"⇄ crosstalk", "sliver":"sliver",
-    "auto-filler":"filler·auto", "seam-safe":"filler·seam", "word-safe":"filler·word", "tau-filler":"filler·near",
-    "closable":"cut-sound·⇥ closable",
-  };
-  function chipLabel(key: string){ return CHIP_LABEL[key]??typeLabel(key); }
   // ── triage model (docs/fst-triage-design.md): View · Tier · Type ──────────────
   // View = which list (to do / done / history). Tier = how urgent (server-stamped, low
   // confidence already folded in). Type = one type within the tier, or all of them.
@@ -309,13 +244,6 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     { id:"info",  glyph:"○", label:"Info",  tip:"probably fine, or not something you hear — sequence prep, planned slivers, long silences, and low-confidence Check rows." },
     { id:"all",   glyph:"",  label:"All",   tip:"every open finding in time order — one pass through the whole episode" },
   ];
-  function rowTier(i: LintRowLike){ return i.tier??"check"; }
-  function isDone(i: LintRowLike){ return !!(i.resolved||i.ignored); }
-  /** In the current view (and, for To do, the current tier) — before the type chip. */
-  function inView(i: LintRowLike){
-    return PR.view==="done" ? isDone(i) : !isDone(i)&&(PR.tier==="all"||rowTier(i)===PR.tier);
-  }
-  function passesTypeFilter(i: LintRowLike){ return !PR.typeSel||typeKey(i)===PR.typeSel; }
   /** the composition PR.rows are about (a failed load keeps them only while it is still open) */
   let rowsOf="";
   function loadLint(){
@@ -358,13 +286,12 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   }
   function buildChips(){
     const wrap=A("#typefilter"); if(!wrap)return; wrap.innerHTML="";
-    const open=PR.rows.filter(i=>!isDone(i));
-    const nDone=PR.rows.length-open.length;
+    const m=chipModel(PR.rows,PR,HES);
     const cct=(n: number)=>'<span class="cct">'+n+'</span>';
     // 1. View
     wrap.appendChild(seg("viewseg",[
-      { on:PR.view==="todo", html:"To do"+cct(open.length), id:"todoView", tip:"findings still open", click:()=>{ PR.view="todo"; PR.typeSel=""; } },
-      { on:PR.view==="done", html:"Done"+cct(nDone), id:"doneView", tip:"what you already handled — resolved by an edit (✓, with ↩ revert) or ignored (✗, with un-ignore)", click:()=>{ PR.view="done"; PR.typeSel=""; } },
+      { on:PR.view==="todo", html:"To do"+cct(m.open), id:"todoView", tip:"findings still open", click:()=>{ PR.view="todo"; PR.typeSel=""; } },
+      { on:PR.view==="done", html:"Done"+cct(m.done), id:"doneView", tip:"what you already handled — resolved by an edit (✓, with ↩ revert) or ignored (✗, with un-ignore)", click:()=>{ PR.view="done"; PR.typeSel=""; } },
       { on:PR.view==="history", html:"History", id:"historyChip", tip:"everything you did, in the order you did it — resolves, ignores, manual edits, reverts (newest first). "
           +"The durable record: it survives restarts and Descript-side edits, and each ↩ is recomputed against the live document.",
         click:()=>{ PR.view="history"; } },
@@ -391,38 +318,34 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
           sc.dataset.qset=x.set; sc.innerHTML=esc(x.title)+'<span class="cct">'+x.answered+"/"+x.items+"</span>"; sc.title=(x.ask||x.title)+(on?" — click for every set":" — only this set");
           sc.onclick=()=>{ PR.qSet=on?"":x.set; buildChips(); renderProbs(); }; wrap.appendChild(sc); }
         const target=PR.qSet||(sets.length===1?sets[0].set:"");
-        if(target){ const armed=qClearArm?.set===target; const t=sets.find(x=>x.set===target)!;
+        if(target){ const armed=clearPress.isArmed(target); const t=sets.find(x=>x.set===target)!;
           const cc=document.createElement("span"); cc.id="qClearChip"; cc.className="chip"+(armed?" onchip":"");
           cc.textContent=armed?"✕ really clear “"+t.title+"”?":"✕ clear set";
           cc.title="done with these questions: archive the set and its answers (archive/ beside it — nothing is lost, the agent can still read them) and show the rows as they were";
-          cc.onclick=()=>clearSet(target); wrap.appendChild(cc); }
+          cc.onclick=()=>clearPress.press(target,()=>clearSet(target)); wrap.appendChild(cc); }
       }
     }
     if(PR.qOnly) return;   // the question view ignores tier and type — don't offer them
     // 2. Tier (To do only)
     if(PR.view==="todo"){
-      const n=(t: string)=>t==="all"?open.length:open.filter(i=>rowTier(i)===t).length;
-      wrap.appendChild(seg("tierseg",TIERS.map(t=>({ on:PR.tier===t.id, html:(t.glyph?t.glyph+" ":"")+t.label+(t.id==="all"?"":cct(n(t.id))), tip:t.tip,
+      wrap.appendChild(seg("tierseg",TIERS.map(t=>({ on:PR.tier===t.id, html:(t.glyph?t.glyph+" ":"")+t.label+(t.id==="all"?"":cct(m.tiers[t.id])), tip:t.tip,
         click:()=>{ PR.tier=t.id; PR.typeSel=""; } }))));
     }
     // 3. Types present in this view. Click = only this type; click again = all.
-    const counts: Record<string, number>={};
-    for(const i of PR.rows) if(inView(i)){ const k=typeKey(i); counts[k]=(counts[k]||0)+1; }
-    if(PR.typeSel&&!counts[PR.typeSel]) PR.typeSel="";   // its last row went — back to all
-    const keys=Object.keys(counts).sort((a,b)=>counts[b]-counts[a]||(a<b?-1:1));
-    if(keys.length>1||PR.typeSel){
-      for(const key of keys){
+    PR.typeSel=m.typeSel;   // its last row went — back to all
+    if(m.types.length>1||PR.typeSel){
+      for(const {key,label,count} of m.types){
         const on=PR.typeSel===key;
         const ch=document.createElement("span");
         ch.className="chip"+(key==="redact"?" redactchip":key==="continuer"||key==="tau-crosstalk"?" continuerchip":"")+(on?" onchip":"")+(PR.typeSel&&!on?" off":"");
-        ch.innerHTML=chipLabel(key)+cct(counts[key]);
-        ch.title=on?"showing only "+chipLabel(key)+" — click for all types":"show only "+chipLabel(key);
+        ch.innerHTML=label+cct(count);
+        ch.title=on?"showing only "+label+" — click for all types":"show only "+label;
         ch.onclick=()=>{ PR.typeSel=on?"":key; buildChips(); renderProbs(); };
         wrap.appendChild(ch);
       }
     }
     // Done only: order by timeline position or by when you acted.
-    if(PR.view==="done"&&nDone>0){
+    if(PR.view==="done"&&m.done>0){
       const byTime=PR.sort.key==="when";
       const sc=document.createElement("span"); sc.className="chip"+(byTime?" onchip":"");
       sc.id="sortToggle";
@@ -437,32 +360,20 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     if(PR.view==="history"){
       // the pool fire button belongs to the problems table — without this it lingers
       // from the last problems render, offering "Remove all" against the history feed
-      const rm=A("#removeAllBtn"); if(rm) rm.style.display="none";
-      disarmRemoveAll();
+      paintBatch(null);
       // Same reasoning for the fold's marker lane: it mirrors the FINDINGS list, and there
       // isn't one while History shows. Leaving the marks up would strand them against a
       // list you can no longer click back to.
       PR.markers.length=0; exec("fold.repaint");
       renderHistory(); return;
     }
-    const rows=PR.rows.filter(i=>(PR.qOnly?rowQs(i).length>0&&(!PR.qOpen||!rowQs(i).every(qAnswered)):inView(i)&&passesTypeFilter(i))&&!(PR.pendingCleared.has(probKey(i))&&!i.resolved));
-    const k=PR.sort.key, dir=PR.sort.dir;
-    // "when" = the moment the action was recorded (resolve/ignore stamps, ISO strings —
-    // lexicographic order IS time order). Open rows have no stamp and sink to the end.
-    const whenOf=(i: LintRowLike)=> i.resolvedAt||i.ignoredAt||"";
-    rows.sort((a,b)=>{ let av: number | string,bv: number | string;
-      if(k==="time"){ av=a.compTime==null?Infinity:a.compTime; bv=b.compTime==null?Infinity:b.compTime; }
-      else if(k==="when"){ av=whenOf(a); bv=whenOf(b); if(!av&&bv)return 1; if(av&&!bv)return -1; }
-      else if(k==="type"){ av=typeLabel(a); bv=typeLabel(b); }
-      else if(k==="sev"){ av=a.severity==="error"?0:1; bv=b.severity==="error"?0:1; }
-      else { av=(a.said??a.message??"").toLowerCase(); bv=(b.said??b.message??"").toLowerCase(); }
-      return (av<bv?-1:av>bv?1:0)*dir; });
+    const rows=panelRows(PR.rows,PR,PR.pendingCleared,HES);
     const nRes=PR.rows.filter(i=>i.resolved).length;
     // PR.recheck: an undo/redo landed and these rows are still the PRE-undo lint, so the
     // "resolved" ones are precisely what may have just re-opened. Say that rather than
     // letting a stale ✓ read as fact for the ~1.4s the relint takes.
     const tt=A("#probtitle"); if(tt) tt.textContent=(PR.view==="done"?(nRes+" resolved · "+PR.ignored+" ignored · "):"")+(PR.recheck?"re-checking after undo…":"");
-    updateRemoveAll(rows);
+    paintBatch(EDIT?batchOffer(rows,PR.rows,PR,PR.pendingCleared,HES):null);
     const body=A("#probbody"); if(!body)return; body.innerHTML="";
     PR.markers.length=0;   // rebuilt below alongside PROBNAV — the fold lane draws this
     PROBNAV.length=0; PR.probIdx=-1; tombstoneTr=null;   // rebuilt below from the filtered+sorted jumpable rows (F8 walks this)
@@ -488,7 +399,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       // live position, so the column agrees with where clicking the row actually goes
       const shown=liveCompTime(i)??i.compTime;
       const td1=document.createElement("td"); td1.className="c-time"; td1.textContent=shown!=null?fmt(shown).replace(/\.\d+$/,""):"–"; tr.appendChild(td1);
-      const td2=document.createElement("td"); td2.className="c-type"; const tg=document.createElement("span"); tg.className="tdtag"; tg.textContent=typeLabel(i); if(i.sliverWhy) tg.title=i.sliverWhy; td2.appendChild(tg);
+      const td2=document.createElement("td"); td2.className="c-type"; const tg=document.createElement("span"); tg.className="tdtag"; tg.textContent=typeLabel(i,HES); if(i.sliverWhy) tg.title=i.sliverWhy; td2.appendChild(tg);
       if(rowConf(i)==="low"){ const lc=document.createElement("span"); lc.className="tdtag lowconf"; lc.textContent="⚠ low";
         lc.title=(i.confWhy||"word-label confidence low — tile anchors suspect")+" · moved down a tier for it"; td2.appendChild(lc); }
       else if(rowConf(i)==="rescued"){ const rc=document.createElement("span"); rc.className="tdtag rescconf"; rc.textContent="↺ resc";
@@ -567,7 +478,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       if(i.compTime!=null){ const k=PROBNAV.length; PROBNAV.push({i:i,tr:tr}); tr.onclick=()=>exec("problems.jump",k);
         // …and the same row as a fold-lane marker. Published, not queried: the fold owns no
         // lint knowledge, so the lane shows exactly this filtered+sorted set for free.
-        if(shown!=null) PR.markers.push({t:shown,nav:k,err:i.severity==="error"||rowTier(i)==="fix",rule:i.rule,label:typeLabel(i)}); }
+        if(shown!=null) PR.markers.push({t:shown,nav:k,err:i.severity==="error"||rowTier(i)==="fix",rule:i.rule,label:typeLabel(i,HES)}); }
       // right-click → copy a compact fixture locator (only rows with a source range,
       // i.e. filler candidates) so a wrong one can be carved into a test fixture.
       if(i.srcStart!=null && i.srcEnd!=null){ tr.style.cursor="context-menu";
@@ -681,7 +592,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     const td1=document.createElement("td"); td1.className="c-time";
     td1.textContent=PR.curSel.compTime!=null?fmt(PR.curSel.compTime).replace(/\.\d+$/,""):"–"; tr.appendChild(td1);
     const td2=document.createElement("td"); td2.className="c-type";
-    const tg=document.createElement("span"); tg.className="tdtag"; tg.textContent=typeLabel(PR.curSel); td2.appendChild(tg); tr.appendChild(td2);
+    const tg=document.createElement("span"); tg.className="tdtag"; tg.textContent=typeLabel(PR.curSel,HES); td2.appendChild(tg); tr.appendChild(td2);
     const td3=document.createElement("td"); td3.className="c-msg";
     const ms=document.createElement("span"); ms.className="tsmsg"; ms.textContent=PR.curSel.message as string; td3.appendChild(ms);
     const st=document.createElement("span"); st.className="tdtag tsdone";
@@ -735,131 +646,24 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     exec("edit.row",{cmd,failed:()=>{ for(const k of keys) PR.pendingCleared.delete(k); buildChips(); renderProbs(); }});
   }
 
-  // ── batch "Remove all" (the pool-chip fire button) ────────────────────
-  // Two-click arm/fire instead of confirm() (a native dialog would block the page).
-  const POOL_CHIPS: Record<string, string>={"auto-filler":"auto","seam-safe":"seam-safe","word-safe":"word-safe","tau-filler":"near-word"};
-  // removeArm ({key,timer} — the armed pool chip awaiting its confirming click) carries a live
-  // setTimeout handle, so it stays OUT of the JSON-ish store. In main.ts it rode on the shared `ux`
-  // holder; its only two consumers (disarmRemoveAll/updateRemoveAll) both moved here, so it is now
-  // this widget's own holder — still accessed as ux.removeArm to keep those bodies verbatim.
-  const ux: { removeArm: { key: string; timer: ReturnType<typeof setTimeout> } | null } = { removeArm: null };
-  function disarmRemoveAll(){ if(ux.removeArm){ clearTimeout(ux.removeArm.timer); ux.removeArm=null; } }
-  /** The visible sliver rows this batch would delete: open (not ignored, not already
-   *  resolved) and still carrying a clip id. Ignoring a row is how you keep it — the
-   *  supervised path is filter to slivers, listen, Ignore the keepers, Remove all. */
-  function sliverBatch(rows: LintRowLike[]): string[] {
-    return rows.filter(r=>r.rule==="tau-suspect-sliver"&&!r.ignored&&!r.resolved&&r.tauId)
-               .map(r=>r.tauId as string);
-  }
-  function updateRemoveAll(rows: LintRowLike[]){
+  // ── the batch button: what the list offers as one commit (lib/fst/row-list.ts batchOffer) ──
+  const batchPress=twoPress(()=>renderProbs());
+  function paintBatch(o: BatchOffer | null){
+    batchPress.keep(o?o.key:null);
     const b=A("#removeAllBtn"); if(!b) return;
-    // Sliver batch — its own arm/fire, sharing this button and the pool batch's two-click
-    // idiom. Offered only when the visible list is slivers ONLY, so "Remove all" can never
-    // mean "and some other rule's rows too": narrowing the filter IS the safety mechanism.
-    const sl=sliverBatch(rows);
-    // Resolve slivers — the push-button path: every open sliver in the comp by its verdict
-    // (absorb, delete stubs, dismiss harmless silence; listen rows untouched). Offered when the
-    // view is slivers only and NOT narrowed to one tier — a soloed tier keeps "Remove all"
-    // for supervised work on exactly what's shown (the listen queue, typically).
-    const open=rows.filter(r=>r.rule==="tau-suspect-sliver"&&!r.ignored&&!r.resolved);
-    const n=(a: string)=>open.filter(r=>r.sliverAction===a).length;
-    const doable=n("absorb")+n("delete")+n("keep");
-    if(EDIT&&doable>0&&rows.every(r=>r.rule==="tau-suspect-sliver")){
-      const armKey="resolve-slivers:"+doable;
-      const armed=ux.removeArm&&ux.removeArm.key===armKey;
-      if(!armed) disarmRemoveAll();
-      const parts=[["absorb","absorb"],["delete","delete"],["keep","keep"]].filter(([a])=>n(a)>0).map(([a,w])=>n(a)+" "+w);
-      b.style.display=""; b.disabled=false;
-      b.textContent=armed?("really resolve "+doable+"?"):("Resolve slivers: "+parts.join(" · ")+(n("listen")?" · "+n("listen")+" to listen":""));
-      b.classList.toggle("armed",!!armed);
-      b.title="one commit, one undo: absorb build gaps (length kept), delete orphan trim stubs (<50ms), dismiss harmless silences (they move behind the ignored chip). ♪ listen rows are left for you. Ignored rows are never touched.";
-      b.onclick=function(){
-        if(ux.removeArm&&ux.removeArm.key===armKey){ disarmRemoveAll(); exec("edit.resolveSlivers"); renderProbs(); return; }
-        disarmRemoveAll();
-        ux.removeArm={key:armKey,timer:setTimeout(function(){ disarmRemoveAll(); renderProbs(); },4000)};
-        renderProbs();
-      };
-      return;
+    b.style.display=o?"":"none"; if(!o) return;
+    const armed=batchPress.isArmed(o.key), w=o.write;
+    b.disabled=!w; b.textContent=armed?o.confirm:o.label; b.title=o.title; b.classList.toggle("armed",armed);
+    b.onclick=w?()=>batchPress.press(o.key,()=>fireBatch(w)):null;
+  }
+  function fireBatch(w: BatchWrite){
+    if(SY.frozen){ editMsg("editing is frozen — nothing was sent",true); return; }
+    switch(w.kind){
+      case "resolve-slivers": exec("edit.resolveSlivers"); return;
+      case "trim-silence": exec("edit.trimSilence"); return;
+      case "remove-slivers": exec("edit.removeSliverAll",{tauIds:w.tauIds}); return;
+      case "remove-pool": exec("edit.removePool",{pool:w.pool,n:w.n,conf:w.conf}); return;
     }
-    // Trim silences — every un-dismissed tau-silence row as one commit (what the CLI op
-    // would do, minus the gaps you ignored). Offered only when the visible list is silence
-    // rows ONLY, same safety as the sliver batches: narrowing the filter is the mechanism.
-    const silOpen=rows.filter(r=>r.rule==="tau-silence"&&!r.ignored&&!r.resolved);
-    if(EDIT&&silOpen.length>0&&rows.every(r=>r.rule==="tau-silence")){
-      const armKey="trim-silence:"+silOpen.length;
-      const armed=ux.removeArm&&ux.removeArm.key===armKey;
-      if(!armed) disarmRemoveAll();
-      let saved=0; for(const r of silOpen) if(r.savedS!=null) saved+=r.savedS;
-      b.style.display=""; b.disabled=false;
-      b.textContent=armed?("really trim "+silOpen.length+"?"):("Trim silences: "+silOpen.length+" · −"+saved.toFixed(1)+"s");
-      b.classList.toggle("armed",!!armed);
-      b.title="one commit, one undo: shorten every listed gap as the silence op would. Ignore the beats you want to keep first — ignored rows are never touched, here or by `descript edit silence`.";
-      b.onclick=function(){
-        if(ux.removeArm&&ux.removeArm.key===armKey){ disarmRemoveAll(); exec("edit.trimSilence"); renderProbs(); return; }
-        disarmRemoveAll();
-        ux.removeArm={key:armKey,timer:setTimeout(function(){ disarmRemoveAll(); renderProbs(); },4000)};
-        renderProbs();
-      };
-      return;
-    }
-    if(EDIT&&sl.length>0&&rows.every(r=>r.rule==="tau-suspect-sliver")){
-      const armKey="sliver:"+sl.length;
-      const armed=ux.removeArm&&ux.removeArm.key===armKey;
-      if(!armed) disarmRemoveAll();
-      let secs=0; for(const r of rows) if(r.durationS!=null) secs+=r.durationS;
-      const kept=rows.length-sl.length;
-      b.style.display=""; b.disabled=false;
-      b.textContent=armed?("really remove "+sl.length+"?")
-        :("Remove all "+sl.length+" ("+secs.toFixed(1)+"s)"+(kept>0?" · "+kept+" kept":""));
-      b.classList.toggle("armed",!!armed);
-      b.title="delete every visible sliver as ONE commit (one undo) — Ignore rows first to keep them; clips are sent by id, so nothing shifts underneath the batch";
-      b.onclick=function(){
-        if(ux.removeArm&&ux.removeArm.key===armKey){ disarmRemoveAll(); exec("edit.removeSliverAll",{tauIds:sl}); renderProbs(); return; }
-        disarmRemoveAll();
-        ux.removeArm={key:armKey,timer:setTimeout(function(){ disarmRemoveAll(); renderProbs(); },4000)};
-        renderProbs();
-      };
-      return;
-    }
-    // batch fires only when a group chip is cycled to a SPECIFIC batchable tier
-    // (never on its "all" stop, never on the crosstalk tiers — those need a manual
-    // per-overlap pick). rows[] passed in is already that tier's visible set.
-    const poolKey=(PR.typeSel&&POOL_CHIPS[PR.typeSel])?PR.typeSel:null;
-    // Default batch = high + rescued (graduated 2026-07-15). Low-conf rows sit a tier down
-    // (Info), so a filler type soloed there is all low: that is the supervised low batch —
-    // listen, Ignore the keepers, Remove all the rest. The conf rides the request.
-    const allLow=rows.length>0&&rows.every(function(r){ return rowConf(r)==="low"; });
-    const conf=allLow?"low":null;
-    // A filler someone is talking over is never batch-CUT (the server skips it too): it stays
-    // in the list for Silence.
-    const under=rows.filter(function(r){ return !!r.otherTalking; }).length;
-    const hi=(allLow?rows:rows.filter(function(r){ return rowConf(r)!=="low"; })).filter(function(r){ return !r.otherTalking; });
-    if(!EDIT||!poolKey){ b.style.display="none"; disarmRemoveAll(); return; }
-    if(hi.length===0){ // pool soloed but nothing batchable — say why instead of vanishing
-      disarmRemoveAll();
-      b.style.display=""; b.disabled=true; b.classList.remove("armed");
-      b.textContent="pool clear";
-      b.title="nothing batchable in this view";
-      b.onclick=null;
-      return;
-    }
-    b.disabled=false;
-    let secs=0; hi.forEach(function(r){ if(r.srcStart!=null&&r.srcEnd!=null) secs+=r.srcEnd-r.srcStart; });
-    b.style.display="";
-    const armKey=poolKey+":"+(conf||"all");
-    const armed=ux.removeArm&&ux.removeArm.key===armKey;
-    if(!armed) disarmRemoveAll(); // armed on a different chip/conf — a filter change unarms
-    const lowN=rows.length-hi.length-under;
-    const lowNote=(lowN>0?(" · "+lowN+" low-conf stay"):"")+(under>0?(" · "+under+" under the other speaker stay"):"");
-    b.textContent=armed?("really remove "+hi.length+"?"):("Remove all "+hi.length+" ("+secs.toFixed(1)+"s)"+(conf?" · "+conf+" only":"")+lowNote);
-    b.classList.toggle("armed",!!armed);
-    b.title="batch-apply every visible “"+chipLabel(poolKey)+"” row as ONE commit (one undo) — Ignore rows first to keep them";
-    b.onclick=function(){
-      if(ux.removeArm&&ux.removeArm.key===armKey){ disarmRemoveAll(); exec("edit.removePool",{pool:POOL_CHIPS[poolKey],n:hi.length,conf}); renderProbs(); return; }
-      disarmRemoveAll();
-      ux.removeArm={key:armKey,timer:setTimeout(function(){ disarmRemoveAll(); renderProbs(); },4000)};
-      renderProbs();
-    };
   }
 
   function trOf(i: LintRowLike): HTMLTableRowElement | null {

@@ -31,7 +31,8 @@ import { register, exec, type Widget, type Ctx } from "./registry.js";
 // edit.*/fold.showRange command stubs the widget calls back through. isRedact/probKey are the
 // two pure classifiers the preview widget still needs — imported here and passed into its deps
 // (a widget never imports another widget).
-import { createProblems, isRedact, probKey } from "./widgets/problems.js";
+import { createProblems } from "./widgets/problems.js";
+import { isRedact, probKey } from "../lib/fst/row-list.js";
 // widgets/preview-ab.ts owns the PREVIEW_MIX A/B redact-audition mixer (the pv holder + the a/s/d
 // keyboard). It REGISTERS the preview.addABButton command itself; main.ts calls pvRecheckHint from
 // the optimistic-confirm path and delegates the __previewAB test hook to its exported methods.
@@ -908,7 +909,7 @@ A("#relintBtn").onclick=async ()=>{ const b=A("#relintBtn"); b.disabled=true; b.
   exec("aud.disarm"); loadDoc().then(()=>loadSegs()).catch(e=>{ A("#hdr").textContent="doc load failed: "+e; });
   b.disabled=false; b.textContent="↻ refresh"; };
 document.querySelectorAll<HTMLElement>("#probtable th").forEach(th=>{ if(!th.dataset.sort)return;
-  th.onclick=()=>{ const key=th.dataset.sort!; if(PR.sort.key===key)PR.sort.dir*=-1; else {PR.sort.key=key;PR.sort.dir=1;} problems.renderProbs(); }; });
+  th.onclick=()=>{ const key=th.dataset.sort!; if(PR.sort.key===key)PR.sort.dir*=-1; else {PR.sort.key=key;PR.sort.dir=1;} problems.buildChips(); problems.renderProbs(); }; });   // the chips too: Done says how it is sorted
 // #undoBtn/#redoBtn wiring + the boot edit-badge/depths moved into the edits controller's mount.
 
 window.addEventListener("resize",()=>{relayout();drawSrc();placeLaneResizers();});

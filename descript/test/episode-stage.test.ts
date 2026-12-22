@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { compositionStage, type StageCommit } from "../lib/episode/stage.js";
 import { formatCommitNote, parseCommitNote } from "../lib/commit-note.js";
-import { annotateTouched, type LogCommit } from "../lib/transport/history.js";
+import { annotateTouched, holdsEveryCommit, type LogCommit } from "../lib/transport/history.js";
 
 /** A commit of ours: its ops, and what it changed. `on` = compositions changed inside,
  *  `whole` = made or removed whole, `sections` defaults to "compositions" when any is named. */
@@ -122,5 +122,21 @@ describe("annotateTouched: which compositions each commit changed, from its delt
     gap[1].graph!.baseRef = "elsewhere";
     expect(annotateTouched(gap)).toBe(false);
     expect(gap[0].touched).toBeUndefined();
+  });
+
+  it("a log that cannot be replayed is still known to be whole when its links say so, and only then", () => {
+    const whole = () => { const c = chain([doc0], {}, { sequenceScenes: { 0: { x: [1, 2] }, _t: "a" } }); c[1].graph!.delta = "no-such-format:{}"; return c; };
+    expect(annotateTouched(whole())).toBe(false);
+    expect(holdsEveryCommit(whole())).toBe(true);
+    const orphan = { graph: { ref: "o", baseRef: "r0" }, server: { main: false } } as LogCommit;
+    expect(holdsEveryCommit([...whole(), orphan])).toBe(true);
+    const broken: [string, (c: LogCommit[]) => LogCommit[]][] = [
+      ["empty", () => []],
+      ["one missing in the middle", (c) => [c[0], c[2]]],
+      ["the first missing", (c) => c.slice(1)],
+      ["the first missing, and the next not saying what it builds on", (c) => { c[2].graph!.baseRef = undefined; return c.slice(2); }],
+      ["a commit with no ref", (c) => { c[1].graph!.ref = undefined; c[2].graph!.baseRef = undefined; return c; }],
+    ];
+    for (const [what, cut] of broken) expect(holdsEveryCommit(cut(whole())), what).toBe(false);
   });
 });

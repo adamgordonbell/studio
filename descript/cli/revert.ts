@@ -48,9 +48,11 @@
  *     unless --past-rebuild. The undo re-merges only its own spans, so words the rewrite
  *     changed elsewhere stay changed and the stored text cannot come back as it was. The
  *     audio does come back: with the flag the run is undone and the self-check is skipped;
- *   - anything, when the project's commit log came back incomplete or could not be replayed:
- *     it cannot say that none of this happened. --past-rebuild goes past it (a fix on the
- *     sequence or a track needs --built-on-ok as well); the self-check still runs.
+ *   - anything, when the project's commit log came back incomplete: it cannot say that none of
+ *     this happened. --past-rebuild goes past it (a fix on the sequence or a track needs
+ *     --built-on-ok as well); the self-check still runs. A log that is all there but could not
+ *     be replayed still says what was built and rewritten, and when: then only a row older than
+ *     a build is refused, since which composition the build made cannot be told.
  *
  * THE SELF-CHECK. A run's first row carries a fingerprint of the text as it stood before the
  * run (lib/fst/run-check.ts). When an undo leaves a whole run undone, the text is compared

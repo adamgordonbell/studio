@@ -7,13 +7,15 @@
 /** What lib/transport/history.ts's CommitLog is to a reader of it. */
 export interface LogView<C> {
   commits: C[];
-  /** the log came back incomplete, or could not be replayed: what it does not show may still
-   *  have happened, so "not in the log" means "cannot tell" */
+  /** the log is not known to hold every commit: what it does not show may still have happened,
+   *  so "not in the log" means "cannot tell". A log that is all there but could not be replayed
+   *  is not this: its commits have no `touched`, so what each CHANGED cannot be told, but that
+   *  each happened, when, and what its message says can. */
   partial: boolean;
 }
 
 /** Why a partial log answers nothing, for a report. */
-export const PARTIAL_LOG = "the project's commit log came back incomplete, or could not be replayed";
+export const PARTIAL_LOG = "the project's commit log came back incomplete";
 
 /** The commits that are part of the document: a commit the server put on an orphaned branch
  *  (`main: false`) is not. One that does not say is taken as on main. */

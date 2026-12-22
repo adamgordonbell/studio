@@ -41,6 +41,32 @@ describe("revertGuards on a whole log", () => {
   });
 });
 
+describe("revertGuards on a whole log that could not be replayed", () => {
+  const unread = (...commits: StageCommit[]) => log(...commits.map(({ touched: _, ...c }) => c));
+  const both = [onComp, onSequence];
+
+  it("answers as the replayed log does when nothing was built since: the messages say all of it", () => {
+    for (const commits of [[], [commit("silence")], [commit("restore-alignment")], [commit("build", ["draft1"], false)]]) {
+      const [seen, blind] = [log(...commits), unread(...commits)].map((l) => revertGuards(l, none));
+      expect(blind.run(AT)).toEqual(seen.run(AT));
+      for (const r of both) expect(blind.row(r)).toBe(seen.row(r));
+    }
+  });
+
+  it("never lets through a row the replayed log refuses: a build since may be of any composition", () => {
+    for (const flags of [none, { ...none, builtOnOk: true }, { ...none, pastRebuild: true }]) {
+      const [seen, blind] = [log(commit("build", ["draft1"])), unread(commit("build", ["draft1"]))].map((l) => revertGuards(l, flags));
+      for (const r of both) if (seen.row(r) && !(r === onComp && flags.pastRebuild)) expect(blind.row(r)).toMatch(/built since.*could not be replayed/);
+    }
+    expect(revertGuards(unread(commit("build", ["draft1"])), { ...none, pastRebuild: true }).row(onComp)).toBeNull(); // the flag, as on a partial log
+  });
+
+  it("a build before the row does not count", () => {
+    const g = revertGuards(unread(commit("build", ["draft1"])), none);
+    for (const r of both) expect(g.row({ ...r, at: "2026-10-01T12:00:00.000Z" })).toBeNull();
+  });
+});
+
 describe("revertGuards on a partial log: nothing in it is not nothing since", () => {
   // the build and the rewrite are past the point the log broke off
   const partial = { commits: [commit("silence")], partial: true };

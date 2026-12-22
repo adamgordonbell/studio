@@ -3,7 +3,9 @@
  * that makes undoing it wrong: a composition rebuilt, or built on top of it, or the sequence
  * text rewritten. `descript revert` (cli/revert.ts, whose header has the reasons) refuses on
  * these unless told to go ahead. A partial log cannot say that none of them happened: that is
- * refused too, as `build --replace` and the return gate do, and the same flags go past it.
+ * refused too, as `build --replace` and the return gate do, and the same flags go past it. A log
+ * that is all there but could not be replayed can: a rewrite or a build says so in its message.
+ * Only WHICH composition a build made is lost, so a build since is refused as one that may count.
  */
 
 import { mainLine, PARTIAL_LOG, type LogView } from "../commit-log.js";
@@ -36,9 +38,16 @@ export interface RevertGuards {
 export function revertGuards(log: LogView<StageCommit>, flags: SinceFlags): RevertGuards {
   // when each composition was last built
   const builtAt = new Map<string, string>();
+  // when something was last built, by a log that cannot say what
+  let builtSomeAt = "";
   for (const c of mainLine(log.commits)) {
-    if (parseCommitNote(c.edit?.message)?.ops.includes("build") && c.server?.timestamp) for (const name of c.touched?.whole ?? []) builtAt.set(name, c.server.timestamp);
+    if (!parseCommitNote(c.edit?.message)?.ops.includes("build") || !c.server?.timestamp) continue;
+    if (c.touched) for (const name of c.touched.whole) builtAt.set(name, c.server.timestamp);
+    else builtSomeAt = c.server.timestamp;
   }
+  /** Why the log cannot say that no composition was built after `at`, or null. */
+  const blindSince = (at: string): string | null =>
+    log.partial ? PARTIAL_LOG : builtSomeAt > at ? `a composition was built since (${when(builtSomeAt)}), and the project's commit log could not be replayed to say which` : null;
   return {
     run(from) {
       const { rewrites, cannotTell } = rewritesSince(log, from);
@@ -63,7 +72,8 @@ export function revertGuards(log: LogView<StageCommit>, flags: SinceFlags): Reve
     row(row) {
       const rebuilt = compsOf(row).find((c) => (builtAt.get(c) ?? "") > row.at);
       if (rebuilt) return `"${rebuilt}" was rebuilt since (${when(builtAt.get(rebuilt)!)}): the clips this row changed are gone`;
-      if (log.partial && compsOf(row).length > 0 && !flags.pastRebuild) return `${PARTIAL_LOG}, so whether ${compsOf(row).map((c) => `"${c}"`).join(", ")} was rebuilt since cannot be told. Pass --past-rebuild to undo anyway`;
+      const blind = blindSince(row.at);
+      if (blind && compsOf(row).length > 0 && !flags.pastRebuild) return `${blind}, so whether ${compsOf(row).map((c) => `"${c}"`).join(", ")} was rebuilt since cannot be told. Pass --past-rebuild to undo anyway`;
       // A fix made under the compositions (a redacted bleed, a silenced backchannel) that a
       // composition was BUILT on afterwards: the build placed its cuts around the silence, and
       // undoing the fix brings the words back under those cuts, where they now play in full or
@@ -71,7 +81,7 @@ export function revertGuards(log: LogView<StageCommit>, flags: SinceFlags): Reve
       if (compsOf(row).length === 0 && !flags.builtOnOk) {
         const since = [...builtAt].filter(([, t]) => t > row.at).map(([name, t]) => `"${name}" (${when(t)})`);
         if (since.length) return `built on since: ${since.join(", ")} was built after this fix, with its cuts placed around the silence. Undoing brings the words back under those cuts. Pass --built-on-ok to undo anyway, then rebuild (or listen to) that composition`;
-        if (log.partial) return `${PARTIAL_LOG}, so whether a composition was built after this fix cannot be told. Pass --built-on-ok to undo anyway, then listen to the compositions`;
+        if (blind) return `${blind}, so whether a composition was built on this fix cannot be told. Pass --built-on-ok to undo anyway, then listen to the compositions`;
       }
       return null;
     },

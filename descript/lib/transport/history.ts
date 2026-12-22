@@ -121,12 +121,29 @@ const MAX_LOG_PAGES = 200;
 /**
  * The log, with what each commit changed worked out (`touched`): what lib/episode/stage.ts
  * reads. Costs a replay of the whole log, so it is asked for by the commands that need the
- * stage and not by every load. A log that cannot be replayed comes back `partial`.
+ * stage and not by every load. A log that cannot be replayed comes back without `touched`, and
+ * `partial` as well unless its own chain shows that no commit is missing.
  */
 export async function fetchStageLog(jwt: string, projectId: string): Promise<CommitLog> {
   const log = await fetchCommitLog(jwt, projectId);
-  if (!log.partial && !annotateTouched(log.commits)) log.partial = true;
+  if (!log.partial && !annotateTouched(log.commits)) log.partial = !holdsEveryCommit(log.commits);
   return log;
+}
+
+/** Is every commit on main here, by the commits' own links? The first makes the whole document
+ *  (it builds on nothing) and each later one names the one before it. The server's word that there
+ *  are no more pages covers the end. */
+export function holdsEveryCommit(commits: LogCommit[]): boolean {
+  const main = mainLine(commits);
+  const ref = (c: LogCommit) => c.graph?.ref ?? c.ref;
+  const base = (c: LogCommit) => c.graph?.baseRef ?? (c as { baseRef?: string }).baseRef;
+  if (main.length === 0) return false;
+  try {
+    if (base(main[0]) || !Array.isArray(decodeDelta(main[0].graph?.delta ?? main[0].delta).delta)) return false;
+  } catch {
+    return false;
+  }
+  return main.every((c, i) => !!ref(c) && (i === 0 || base(c) === ref(main[i - 1])));
 }
 
 // ─── What each commit changed ─────────────────────────────────────────────────

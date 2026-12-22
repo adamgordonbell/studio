@@ -6,7 +6,7 @@
 // follow/status family VERBATIM out of main.ts: setRate, loadAudioWindow/setPlayBtn/startAt/
 // togglePlay (comp transport), loadSrcWindow/srcStartAt/srcTogglePlay/focusSrc/unfocusSrc
 // (source transport + panel focus), curRef/audition, dropAudioWindows, srcToComp/followTopFromSrc,
-// updateStatus, doGoto/parseTime, and the rAF `tick()` loop that drives both playheads.
+// updateStatus, doGoto, and the rAF `tick()` loop that drives both playheads.
 //
 // Inbound (main.ts -> widget): plain imports of the returned methods. The source-lane click/drag
 // handlers (widgets/source-lane.ts) call focusSrc/srcStartAt/unfocusSrc/followTopFromSrc; the
@@ -29,7 +29,7 @@
 // exports suffice, but the ids are registered for the dispatch table): play.toggle (Space; the
 // srcFocus branch stays inside — focused source lane owns the toggle, else the comp transport),
 // focus.source (focusSrc) / focus.comp (unfocusSrc; the Escape keydown execs focus.comp), goto
-// (doGoto + parseTime). This sets the commands-not-imports precedent for cross-widget traffic INTO
+// (doGoto). This sets the commands-not-imports precedent for cross-widget traffic INTO
 // the transport. The #speed <select> onchange wires setRate directly (its parseFloat path), the same
 // way #play wires togglePlay — no rate command (an exec("rate.set") surface never materialized).
 //
@@ -51,6 +51,7 @@ import { renderScheduleWav } from "../reality-render.js";
 import { buildPreviewSchedule } from "../preview-schedule.js";
 import { PreviewPlayer, PreviewBufferCache, PLAY_LEAD_IN } from "../preview-player.js";
 import { A } from "../dom.js";
+import { readTime } from "../../lib/utils.js";
 import { u } from "../mount.js";
 
 export interface TransportDeps {
@@ -466,12 +467,9 @@ export function createTransport(deps: TransportDeps): TransportWidget {
   // clears the stop bound — the pause-clears-bound rule at togglePlay).
   function pauseComp(){ if(PB.playing){ media.audio&&media.audio.pause(); rpStop(); PB.playing=false; PB.stopAtC=null; setPlayBtn(); } }
 
-  function doGoto(){ const g=A("#goto"); const t=parseTime(g.value); if(t===null){ g.style.borderColor="#ff6b6b"; return; }
+  // A time that does not parse stays put: red border, and the text selected to type over.
+  function doGoto(){ const g=A("#goto"); const t=readTime(g.value); if(t===null){ g.style.borderColor="#ff6b6b"; g.select(); return; }
     g.style.borderColor=""; jumpTo(Math.min(V.total,t)); }
-  // parse "45:39" / "45:39.5" / "2735" → seconds (null if unparseable)
-  function parseTime(str: string){ str=(str||"").trim(); if(!str)return null; let v: number;
-    if(str.includes(":")){ const p=str.split(":"); const m=parseFloat(p[0])||0, sec=parseFloat(p[1])||0; v=m*60+sec; } else v=parseFloat(str);
-    return isFinite(v)?Math.max(0,v):null; }
 
   // rAF loop driving BOTH transports' playheads: pages the comp window, follows the playing
   // segment into the source panel, pages the source window, and writes the #time readout.
@@ -579,7 +577,7 @@ export function createTransport(deps: TransportDeps): TransportWidget {
       // focus.comp).
       { id:"focus.source", run(arg){ focusSrc(arg==null?null:Number(arg)); } },
       { id:"focus.comp", run(){ unfocusSrc(); } },
-      // goto — parse the #goto field + jump (parseTime/doGoto moved in with the field wiring).
+      // goto — parse the #goto field + jump .
       { id:"goto", run(){ doGoto(); } },
     ],
   };

@@ -6,7 +6,7 @@ import { asSeq } from "../lib/clock-types.js";
 import { parseTo } from "../lib/edit-points.js";
 import { parseBedsPlan } from "../lib/music-beds.js";
 import { parseDurationMs } from "../lib/seams.js";
-import { parseSpan, parseTime } from "../lib/utils.js";
+import { parseSpan, parseTime, readTime } from "../lib/utils.js";
 
 describe("parseTime", () => {
   it.each([["77.2", 77.2], ["754", 754], ["1:17.2", 77.2], ["75:00", 4500], ["1:17:02", 4622], ["1:17:02.5", 4622.5], [" 0:05 ", 5]])("%s is %d s", (typed, s) => {
@@ -32,4 +32,8 @@ it.each<[string, (t: string) => unknown, unknown]>([
   ["questions --at", (t) => parseAt(`host@${t}-1:02:04=x`), { track: "host", start: 3723, end: 3724, text: "x" }],
 ])("%s takes h:mm:ss", (_, take, means) => {
   expect(take("1:02:03")).toEqual(means);
+});
+
+it("a page's go-to box takes the same times, and null for a typo", () => {
+  expect(["1:02:03", "79:09.47", "4749.469", "1:75", "45:3x", ""].map(readTime)).toEqual([3723, 4749.47, 4749.469, null, null, null]);
 });

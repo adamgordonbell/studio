@@ -19,15 +19,22 @@ const sign = (seconds: number): string => (seconds < 0 ? "-" : "");
 
 /**
  * Read a typed time: seconds, m:ss(.s) or h:mm:ss(.s); what follows a colon is under 60. Seconds,
- * on the clock `as` claims for it (`parseTime(at, asSeq)`). Throws on anything else.
+ * or null for anything else. For a field on a page, where a typo is not an exception.
  */
+export function readTime(s: string): number | null {
+  const m = /^(?:(?:(\d+):)?(\d+):)?(\d+(?:\.\d+)?)$/.exec(s.trim());
+  if (!m) return null;
+  const [h, min, sec] = m.slice(1).map((x) => Number(x ?? 0));
+  if ((m[1] && min >= 60) || (m[2] && sec >= 60)) return null;
+  return (h * 60 + min) * 60 + sec;
+}
+
+/** `readTime` on the clock `as` claims for it (`parseTime(at, asSeq)`). Throws on anything that is not a time. */
 export function parseTime(s: string): number;
 export function parseTime<T extends Clocked>(s: string, as: (t: number) => T): T;
 export function parseTime(s: string, as?: (t: number) => number): number {
-  const m = /^(?:(?:(\d+):)?(\d+):)?(\d+(?:\.\d+)?)$/.exec(s.trim());
-  const [h, min, sec] = m ? m.slice(1).map((x) => Number(x ?? 0)) : [];
-  if (!m || (m[1] && min >= 60) || (m[2] && sec >= 60)) throw new Error(`not a time: "${s}" (h:mm:ss.s, m:ss.s or seconds; under 60 after a colon)`);
-  const t = (h * 60 + min) * 60 + sec;
+  const t = readTime(s);
+  if (t === null) throw new Error(`not a time: "${s}" (h:mm:ss.s, m:ss.s or seconds; under 60 after a colon)`);
   return as ? as(t) : t;
 }
 

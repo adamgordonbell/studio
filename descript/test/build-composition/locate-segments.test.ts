@@ -202,3 +202,20 @@ describe("locateSegments: two draft speakers on one voice, in two recordings", (
     expect(findTakes(LINE, routeAlignment(route)).map((t) => t.start)).toEqual([50]);
   });
 });
+
+describe("locateSegments: --cascade-debug", () => {
+  it("compares what the steps found, not what the overlap trim made of it", async () => {
+    // two steps place Pat's line on the same words; the reconcile then trims its start. The
+    // heading resets the next-line window, so only those two can place it.
+    llm.set("and we paid for it with a loan", ["and we paid for it with a loan"]);
+    const { lines } = await locate(
+      "> Sam: we started with one small server\n\n## Next\n\n> Pat: and we paid for it with a loan",
+      recording(say("sam", 10, "we started with one small server"), say("pat", 12.2, "and we paid for it with a loan")),
+      { cascadeDebug: true },
+    );
+    expect(lines).toEqual([[[10, 12.4]], [[12.4, 15.4]]]);
+    const printed = log.mock.calls.map((c) => String(c[0]));
+    expect(printed.filter((l) => /unique-substring +vs +llm/.test(l))).toEqual([expect.stringContaining("1 both → 1 same, 0 diff")]);
+    expect(printed.join("\n")).not.toContain("Disagreement detail");
+  });
+});

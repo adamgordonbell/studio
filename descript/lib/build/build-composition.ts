@@ -1831,8 +1831,8 @@ export async function locateSegments(
             r.disposition = "trimmed";
             r.trimmedTo = action.newStart;
           }
-          // In place: a --cascade-debug trace holds this same match object.
-          Object.assign(e.info.match, withFirstPassage(e.info.match, { startTime: asAudioTime(action.newStart) }));
+          // A new match, not this one changed: a --cascade-debug trace holds it, as the step found it.
+          e.info.match = withFirstPassage(e.info.match, { startTime: asAudioTime(action.newStart) });
         }
       } else if (action.kind === "flag") {
         const a = byId.get(action.idA);

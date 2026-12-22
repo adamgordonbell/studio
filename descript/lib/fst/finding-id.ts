@@ -23,7 +23,7 @@ import { asSeq, asTrack, plus, later, type RefT, type SeqT, type TrackT } from "
 import { outEnd, type Seg } from "../coordinate-clock.js";
 import type { ResolvedProject } from "../types.js";
 import { asTrackName, type TrackName } from "../id-types.js";
-import { spanClockOfRule } from "../lint/finding-span.js";
+import { runOf, spanClockOfRule } from "../lint/finding-span.js";
 import type { RuleName } from "../lint/rule-names.js";
 import type { PayloadFields } from "../lint/payloads.js";
 
@@ -56,6 +56,26 @@ export interface FindingId {
  *  lint row or a request, whose spans are still bare numbers. Only identity is compared, so
  *  nothing here is read as a position; a stored FindingId (typed spans) is one too. */
 export type FindingProbe = Omit<FindingId, "s0" | "s1" | "run"> & { s0: number; s1: number; run?: [number, number] };
+
+/** What a finding says of itself, as a lint row or a batch step holds it. `raw` may be
+ *  undefined (a track-clock rule, a span nothing plays in) but may not be left out: without it
+ *  a sequence-clock finding is matched on sequence times, which any earlier spread has moved. */
+export interface SpannedRow {
+  rule: RuleName;
+  speaker?: string;
+  srcStart?: number | null;
+  srcEnd?: number | null;
+  runStart?: number | null;
+  runEnd?: number | null;
+  raw: RawSpans | undefined;
+}
+
+/** The probe for a row: the one way to ask whether a finding is a stored one. Null when the
+ *  row has no span, so no identity. */
+export function probeOfRow(r: SpannedRow): FindingProbe | null {
+  if (r.srcStart == null || r.srcEnd == null) return null;
+  return { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, run: runOf(r), raw: r.raw };
+}
 
 /** Span match tolerance (s). Above detector re-grid jitter (one 0.02s scan step
  *  per edge), far below the 0.25s hole-merge that separates distinct findings. */

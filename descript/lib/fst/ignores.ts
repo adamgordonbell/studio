@@ -18,8 +18,12 @@ import type { RefT } from "../clock-types.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fstStateDir } from "./state-dir.js";
-import { sameFinding, type FindingProbe, type RawSpans } from "./finding-id.js";
+import { probeOfRow, rawSpansOf, sameFinding, type FindingProbe, type RawSpans } from "./finding-id.js";
 import type { RuleName } from "../lint/rule-names.js";
+import { spanClockOfRule } from "../lint/finding-span.js";
+import { sceneClocks } from "../audio/track-clock.js";
+import { asSeq } from "../clock-types.js";
+import type { ResolvedProject } from "../types.js";
 
 export interface IgnoreEntry {
   rule: RuleName; // lint rule name (tau-filler, tau-cut-sound, …; a retired name on an older entry)
@@ -91,4 +95,18 @@ export function isIgnored(
   f: FindingProbe,
 ): boolean {
   return list.some((e) => sameFinding(e, f));
+}
+
+/** "Did the editor ignore this one?" for a batch step that plans `rule`'s findings itself (the
+ *  silence trim, the sliver resolve) from bare spans. It gives each span its place on the tracks
+ *  as `project` stands, as /lint does its rows, so a batch skips exactly the rows the panel
+ *  shows as ignored. */
+export function ignoredIn(project: ResolvedProject, rule: RuleName, list: IgnoreEntry[]): (s0: number, s1: number, run?: [number, number]) => boolean {
+  if (list.length === 0) return () => false;
+  const clocks = spanClockOfRule(rule) === "seq" ? sceneClocks(project) : undefined;
+  return (s0, s1, run) => {
+    const raw = clocks && rawSpansOf(clocks, asSeq(s0), asSeq(s1));
+    const probe = probeOfRow({ rule, srcStart: s0, srcEnd: s1, runStart: run?.[0], runEnd: run?.[1], raw });
+    return probe !== null && isIgnored(list, probe);
+  };
 }

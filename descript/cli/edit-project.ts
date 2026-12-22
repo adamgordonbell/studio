@@ -78,8 +78,8 @@ import { readTrackLabels, labelsDirFor } from "../lib/labels.js";
 import { trackMeta } from "../lib/audio/resolve-energy.js";
 import { silenceTilesByRef } from "../lib/label-lift.js";
 import { computeResolveSliverEdits, type ResolveSliversStats, type SliverKeep } from "../lib/resolve-slivers-edits.js";
-import { addIgnore, readIgnores } from "../lib/fst/ignores.js";
-import { rawForFinding, sameFinding } from "../lib/fst/finding-id.js";
+import { addIgnore, ignoredIn, readIgnores } from "../lib/fst/ignores.js";
+import { rawForFinding } from "../lib/fst/finding-id.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits, workCounters, resetWorkCounters } from "../lib/store/apply-edits.js";
@@ -290,8 +290,7 @@ export const OPERATIONS: OperationMap = {
       const trimOpts = {
         compositionName: options.compositionName as string | undefined,
         fetchAudio,
-        isIgnored: (s0: number, s1: number, run?: [number, number]) =>
-          silenceIgnores.some((e) => sameFinding(e, { rule: "tau-silence", s0, s1, run })),
+        isIgnored: ignoredIn(project, "tau-silence", silenceIgnores), // the passes cut the composition only: the track clocks stay as they are
       };
       const historyEntries: ManualEntry[] = [];
       const { project: cur, stats, passes } = await trimSilenceToFixpoint(project, {
@@ -670,7 +669,7 @@ export const OPERATIONS: OperationMap = {
         // the rule's pause verdict: a piece of a pause is info already, so no dismissal for it
         labelsFor: (name) => labelsByName.get(name) ?? null,
         // a sliver dismissed in FST is a keeper — never absorbed or deleted behind its back
-        isIgnored: (s0, s1) => ignores.some((e) => sameFinding(e, { rule: "tau-suspect-sliver", s0, s1 })),
+        isIgnored: ignoredIn(project, "tau-suspect-sliver", ignores),
       });
       if (edits.length === 0) return { doc: project.doc, stats, keeps };
       const updated = applyEdits(project, edits, { share: true });

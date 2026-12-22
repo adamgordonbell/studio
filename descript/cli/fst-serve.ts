@@ -77,10 +77,10 @@ import { pinHead } from "../lib/fst/head-pin.js";
 import { computeRemoveFillerEdits, type RemoveFillersStats } from "../lib/remove-fillers-edits.js";
 import { computeSpreadEdits, findSpreadSpacers, spreadSeqPos, type SpreadStats, type SpreadRecord } from "../lib/spread-edits.js";
 import type { Edit } from "../lib/store/types.js";
-import { readIgnores, addIgnore, removeIgnore, ignoresDir } from "../lib/fst/ignores.js";
-import { stampRaw, stampSeq, stamped, recordedSeqSpan, rawForFinding, sameFinding, durableSpans, rawEntries, type RawSpans, type FindingId } from "../lib/fst/finding-id.js";
+import { readIgnores, addIgnore, removeIgnore, ignoredIn, ignoresDir } from "../lib/fst/ignores.js";
+import { stampRaw, stampSeq, stamped, recordedSeqSpan, rawForFinding, sameFinding, probeOfRow, durableSpans, rawEntries, type RawSpans, type FindingId } from "../lib/fst/finding-id.js";
 import { asTrackRefId, type TrackName, type TrackRefId } from "../lib/id-types.js";
-import { runOf, spanClockOfRule } from "../lib/lint/finding-span.js";
+import { spanClockOfRule } from "../lib/lint/finding-span.js";
 import {
   readResolved,
   addResolved,
@@ -2734,6 +2734,7 @@ async function main(): Promise<void> {
           // A Problems-panel row (lib/fst/routes.ts LintRow), plus its raw-clock identity for
           // matching ignores and the resolved log; `raw` is deleted before the reply.
           type Row = FindingRow & { raw?: RawSpans };
+          const probeOf = (r: Row) => probeOfRow({ ...r, raw: r.raw });
           // A finding's plain numbers, labelled with the clock LintRow names for each field.
           // Runtime identity: undefined and null pass through untouched.
           const onRef = (t: number | undefined): RefT | undefined => (t === undefined ? t : asRef(t));
@@ -2882,19 +2883,8 @@ async function main(): Promise<void> {
           const ignores = readIgnores(cur.projectId);
           let ignoredCount = 0;
           for (const r of rows) {
-            const hit =
-              r.srcStart != null && r.srcEnd != null
-                ? ignores.find((e) =>
-                    sameFinding(e, {
-                      rule: r.rule,
-                      speaker: r.speaker,
-                      s0: r.srcStart!,
-                      s1: r.srcEnd!,
-                      run: runOf(r),
-                      raw: r.raw,
-                    }),
-                  )
-                : undefined;
+            const probe = probeOf(r);
+            const hit = probe ? ignores.find((e) => sameFinding(e, probe)) : undefined;
             r.ignored = !!hit;
             if (hit?.at) r.ignoredAt = hit.at; // when the dismissal was recorded — the "by time" sort key (slice 1)
             if (r.ignored) ignoredCount++;
@@ -2920,7 +2910,10 @@ async function main(): Promise<void> {
               if (!isResolvedEntry(e)) continue; // manual action rows are History's (slice 2), not the resolved chip's
               if (!e.id) continue; // pre-slice-0 entries: going-forward only (owner call, 2026-07-18)
               if (e.comp && e.comp !== compName) continue; // comp-tagged rows stay in their comp
-              if (rows.some((r) => r.srcStart != null && !r.resolved && sameFinding(e, { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd!, run: runOf(r), raw: r.raw }))) continue;
+              if (rows.some((r) => {
+                const probe = r.resolved ? null : probeOf(r);
+                return probe !== null && sameFinding(e, probe);
+              })) continue;
               if (shown.some((k) => sameFinding(k, e))) continue; // an older resolve of the same finding — the newest one is already drawn
               shown.push(e);
               // Where the marker goes now. The entry's place on a track's own clock (which no
@@ -2989,11 +2982,7 @@ async function main(): Promise<void> {
           const qSummary: QuestionSetSummary[] = [];
           if (wantMarks) {
             const mclocks = sceneClocks(cur.project);
-            const probe = (r: Row) =>
-              r.srcStart == null || r.srcEnd == null
-                ? null
-                : { rule: r.rule, speaker: r.speaker, s0: r.srcStart, s1: r.srcEnd, run: runOf(r), raw: r.raw };
-            const probes = rows.map((r) => ({ r, p: probe(r) }));
+            const probes = rows.map((r) => ({ r, p: probeOf(r) }));
             for (const ms of listMarkSets(cur.projectId)) {
               const fb = readFeedback(cur.projectId, ms.set);
               const sum: QuestionSetSummary = { set: ms.set, title: ms.title, ask: ms.ask, items: ms.marks.length, answered: 0, placed: 0 };
@@ -3748,7 +3737,7 @@ async function main(): Promise<void> {
                       compositionName: request.comp,
                       tiles,
                       // same identity /lint marks rows ignored by
-                      isIgnored: (s0, s1) => ignores.some((e) => sameFinding(e, { rule: "tau-suspect-sliver", s0, s1 })),
+                      isIgnored: ignoredIn(cur.project, "tau-suspect-sliver", ignores),
                       // the rule's pause verdict, from the labels /lint reads: a piece of a pause is
                       // info already, so it gets no dismissal
                       labelsFor: (name) => loadTrackLabels(cur, name),
@@ -3771,7 +3760,7 @@ async function main(): Promise<void> {
                     const ignores = readIgnores(cur.projectId);
                     const plan = planSilence(rc.taus, mix, buildWordTimingMap(cur.project), {
                       // same identity /lint marks rows ignored by
-                      isIgnored: (s0, s1, run) => ignores.some((e) => sameFinding(e, { rule: "tau-silence", s0, s1, run })),
+                      isIgnored: ignoredIn(cur.project, "tau-silence", ignores),
                     });
                     let edits: Edit[];
                     if (request.s0 != null && request.s1 != null) {

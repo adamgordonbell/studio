@@ -41,7 +41,6 @@
  * The test file mocks lib/audio/audio-energy.js (`vi.mock` has to sit in the test file) and
  * passes the holder its mock reads from as `energy`.
  */
-import { expectAppRejects } from "./app-check.js";
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
 import { editorUndo, trackClips } from "./exact-fixtures.js";
@@ -104,12 +103,10 @@ function noBreakBack(before: ResolvedProject, after: ResolvedProject, what: stri
   }
 }
 
-/** Apply, check, undo the way `descript revert` does, check. `rejects`: why the app would reject
- *  what the edits make, if it would. */
-async function andUndo(p: ResolvedProject, edits: Edit[], op: string, rejects?: string) {
+/** Apply, check, undo the way `descript revert` does, check. */
+async function andUndo(p: ResolvedProject, edits: Edit[], op: string) {
   expect(edits.length).toBeGreaterThan(0);
-  const apply = () => applyEdits(p, edits, { share: true });
-  const after = rejects ? expectAppRejects(rejects, apply) : apply();
+  const after = applyEdits(p, edits, { share: true });
   noBreakBack(p, after, op);
   await tick();
   const rows: ActionEntry[] = manualEntriesForEdits(p, edits, { op });
@@ -176,13 +173,10 @@ export function trackBreakSuite(name: string, load: () => Promise<ResolvedProjec
 
     it("the redact batch builder (silence-fillers, redact-bleeds), and its undo", async () => {
       const { p1 } = await start();
-      const tracks = new Set(p1.tracks.map((t) => t.mediaRef.id as string));
-      const direct = p1.compositions.some((c) => c.taus.some((t) => tracks.has(t.audioSegment?.mediaRefId ?? "")));
-      const rejects = direct ? "a silenced word leaves the text of a composition clip that plays the track's recording directly (app-validate.test.ts)" : undefined;
       const specs = p1.tracks.flatMap((t) =>
         t.formattedWords.filter((_, i) => i % 120 === 9).map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime })),
       );
-      await andUndo(p1, buildTrackRedactBatchEdits(p1, specs).edits, "silence-fillers", rejects);
+      await andUndo(p1, buildTrackRedactBatchEdits(p1, specs).edits, "silence-fillers");
     }, 120_000);
 
     it("remove-continuers (its own builder), and its undo", async () => {

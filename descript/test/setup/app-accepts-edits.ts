@@ -8,13 +8,16 @@
  * begin with. A call that puts part of the work off (`rebuildLater`, `anchorsLater`) returns a
  * document that is not finished: it is not checked, and the call that finishes the work is held to
  * the document the first of them was given. The check is 75 to 150 ms a document.
+ *
+ * A document broken on purpose is made inside `expectAppRejects` (test/app-check.ts), which turns
+ * the check round for that call alone.
  */
 import { afterAll, afterEach, expect, vi } from "vitest";
 import { appCheck } from "../app-check.js";
 import { appProblems, type AppProblem } from "../../lib/app-validate.js";
 import type { DescriptDocument, ResolvedProject } from "../../lib/types.js";
 
-const made = vi.hoisted((): { before: DescriptDocument; after: DescriptDocument }[] => []);
+const made = vi.hoisted((): { before: DescriptDocument; after: DescriptDocument; rejecting?: string }[] => []);
 
 vi.mock("../../lib/store/apply-edits.js", async (original) => {
   const real = await original<typeof import("../../lib/store/apply-edits.js")>();
@@ -24,7 +27,7 @@ vi.mock("../../lib/store/apply-edits.js", async (original) => {
     const before = began.get(args[0].doc) ?? args[0].doc;
     const result = real.applyEdits(...args);
     if (args[2]?.rebuildLater || args[2]?.anchorsLater) began.set(result.doc, before);
-    else made.push({ before, after: result.doc });
+    else made.push({ before, after: result.doc, rejecting: appCheck.rejecting });
     return result;
   };
   return { ...real, applyEdits };
@@ -45,16 +48,17 @@ function problems(doc: DescriptDocument): AppProblem[] {
 }
 
 afterEach(async () => {
-  const why = appCheck.rejected;
-  appCheck.rejected = undefined;
   const added = new Set<string>();
-  for (const { before, after } of made.splice(0)) {
+  const accepted: string[] = [];
+  for (const { before, after, rejecting } of made.splice(0)) {
     const had = new Set(problems(before).map((p) => p.key));
-    for (const p of problems(after)) if (!had.has(p.key)) added.add(p.message);
+    const fresh = problems(after).filter((p) => !had.has(p.key));
+    if (!rejecting) for (const p of fresh) added.add(p.message);
+    else if (fresh.length === 0) accepted.push(rejecting);
     await new Promise((r) => setImmediate(r)); // test/tick.ts
   }
-  if (why) expect(added.size, `the app would accept this test's documents now, so it need not say: ${why}`).toBeGreaterThan(0);
-  else expect([...added], "the app would reject a document this test's edits made").toEqual([]);
+  expect(accepted, "the app would accept these documents, so they need no expectAppRejects").toEqual([]);
+  expect([...added], "the app would reject a document this test's edits made").toEqual([]);
 });
 
 /** APP_CHECK_MS=1 prints what the check cost each file. */

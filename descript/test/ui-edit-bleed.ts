@@ -14,7 +14,7 @@
  * Redact button, `tr.redact`); don's still has a spread, which is offered instead.
  * `test/ui-edit-bleed.test.ts` holds it to exactly that one mute row.
  */
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, renameSync, writeFileSync } from "fs";
 import { gunzipSync, gzipSync } from "zlib";
 import path from "path";
 
@@ -100,16 +100,23 @@ function findMedia(doc: Doc, prefix: string): Doc {
   return m;
 }
 
-/** Write the document to `<dir>/document.json.gz`, with `<dir>/audio` pointing at the fixture's
- *  audio (the offline server reads a fixture's audio from beside it). Returns the path. */
-export function writeBleedFixture(dir: string): string {
-  mkdirSync(dir, { recursive: true });
-  const out = path.join(dir, "document.json.gz");
-  writeFileSync(
-    out,
-    gzipSync(JSON.stringify(withBleeds(JSON.parse(gunzipSync(readFileSync(UI_EDIT_FIXTURE)).toString())))),
-  );
-  const audio = path.join(dir, "audio");
-  if (!existsSync(audio)) symlinkSync(path.join(path.dirname(UI_EDIT_FIXTURE), "audio"), audio);
+/**
+ * Write a document made from the fixture to `ui-edit/generated-<name>.json.gz` (git-ignored) and
+ * return its path. It sits beside the fixture because the offline server reads a document's audio
+ * from beside it, and the decode cache is keyed by the audio's path (lib/audio/wav-peaks.ts): from
+ * here every variant, worker and run shares the fixture's own decode. A temp directory per worker
+ * decoded both 2 h 50 min tracks again each time (1.3 GB of cache).
+ * Written whole and renamed, so workers starting together never read half a file, and each
+ * worktree writes only its own.
+ */
+export function writeGeneratedFixture(name: string, doc: unknown): string {
+  const out = path.join(path.dirname(UI_EDIT_FIXTURE), `generated-${name}.json.gz`);
+  const tmp = `${out}.${process.pid}.tmp`;
+  writeFileSync(tmp, gzipSync(JSON.stringify(doc)));
+  renameSync(tmp, out);
   return out;
 }
+
+/** The fixture with the bleeds, on disk for the offline server. Returns the path. */
+export const writeBleedFixture = (): string =>
+  writeGeneratedFixture("bleed", withBleeds(JSON.parse(gunzipSync(readFileSync(UI_EDIT_FIXTURE)).toString())));

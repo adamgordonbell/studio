@@ -27,7 +27,6 @@ import { spawn, type ChildProcess } from "node:child_process";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { mkdtempSync, rmSync } from "node:fs";
 import { writeBleedFixture } from "./ui-edit-bleed.js";
 import { writeTwinFixture } from "./ui-edit-twins.js";
 
@@ -82,8 +81,7 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
       // FST_TEST_AUDIO_CACHE names another directory for them (a run that must not touch the shared one).
       env.STUDIO_AUDIO_CACHE =
         process.env.FST_TEST_AUDIO_CACHE ?? path.join(os.homedir(), ".cache", "studio", "descript", "audio-offline");
-      const bleedDir = bleeds || twins ? mkdtempSync(path.join(os.tmpdir(), twins ? "fst-twins-" : "fst-bleed-")) : undefined;
-      const fixture = bleedDir ? (twins ? writeTwinFixture(bleedDir) : writeBleedFixture(bleedDir)) : FIXTURE;
+      const fixture = twins ? writeTwinFixture() : bleeds ? writeBleedFixture() : FIXTURE;
       let out = "";
       const start = async (): Promise<{ proc: ChildProcess; url: string }> => {
         const port = BASE_PORT != null ? BASE_PORT + workerInfo.workerIndex : await freePort();
@@ -127,7 +125,6 @@ export const test = base.extend<{ fstReset: void }, { fstServer: { url: string }
         await use({ url });
       } finally {
         await stop(proc);
-        if (bleedDir) rmSync(bleedDir, { recursive: true, force: true }); // the copy; its audio link, not the audio
       }
     },
     { scope: "worker", timeout: 300_000 },

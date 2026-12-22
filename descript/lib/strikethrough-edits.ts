@@ -177,7 +177,8 @@ export function diffStrikethrough(
         if (wordBlocked[spanStart]) spec.isBlocked = true;
         if (seg.speed !== undefined && seg.speed !== 1) spec.speed = seg.speed;
         if (seg.gain !== undefined && seg.gain !== 1) spec.gain = seg.gain;
-        if (seg.effects && seg.effects.length > 0) spec.effects = seg.effects;
+        // only on the piece that keeps the clip's id (the first): a second copy would repeat effect ids
+        if (newTaus.length === 0 && seg.effects && seg.effects.length > 0) spec.effects = seg.effects;
 
         newTaus.push(spec);
         spanStart = i;

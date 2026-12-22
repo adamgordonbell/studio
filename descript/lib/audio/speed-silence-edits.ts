@@ -24,14 +24,15 @@ export function speedEditsToStoreEdits(speedEdits: SpeedEdit[], taus: Tau[]): Ed
       type: "replaceTau",
       tauId: tau.id,
       newTaus: edit.segments.map(
-        (seg): TauSpec => ({
+        (seg, i): TauSpec => ({
           mediaRefId: as.mediaRefId,
           offset: seg.offset,
           duration: seg.duration,
           speed: seg.speed,
           gain: as.gain,
           suppressAutoMerge: true,
-          effects: as.effects,
+          // only on the piece that keeps the clip's id: a second copy would repeat effect ids
+          effects: i === 0 ? as.effects : undefined,
         }),
       ),
     };

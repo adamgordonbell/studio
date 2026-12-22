@@ -18,13 +18,15 @@ let server: http.Server | undefined;
 afterEach(() => server?.close());
 
 const silence = (srcStart: number) => ({ rule: "tau-silence", message: "pause", speaker: "adam", compTime: srcStart, srcStart, srcEnd: srcStart + 1, savedS: 0.5, spanClock: "seq", tauId: "t" });
-/** Two pauses, and a server whose last write was `last`. */
-async function problems(args: string[], last: object = { ok: true, op: "trim-silence" }): Promise<{ sent: string[]; code: number; out: string }> {
+/** Two pauses, and a server that says `mine` of the command's own writes; the last write it had was someone else's, refused. */
+async function problems(args: string[], mine: object | null = { ok: true, op: "trim-silence" }): Promise<{ sent: string[]; code: number; out: string }> {
   const sent: string[] = [];
   server = http.createServer((req, res) => {
-    const route = (req.url ?? "").split("?")[0];
+    const url = new URL(req.url ?? "", "http://x");
+    const route = url.pathname;
+    const last = url.searchParams.get("write") === "w1" ? mine : { ok: false, op: "trim-silence", error: "theirs" };
     if (req.method === "POST") sent.push(route);
-    const reply = { "/lint": { comp: "c", issues: [silence(1), silence(5)] }, "/doc": { doc: { compositions: [{ name: "c" }] } }, "/edit-state": { last, saveFailures: 0 } }[route] ?? { projectId: "p1" };
+    const reply = { "/lint": { comp: "c", issues: [silence(1), silence(5)] }, "/doc": { doc: { compositions: [{ name: "c" }] } }, "/edit-state": { last, saveFailures: 0 } }[route] ?? { projectId: "p1", ticket: "w1" };
     req.resume();
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(reply));
@@ -42,13 +44,13 @@ describe("descript problems", () => {
     expect(await problems(["list", "--rule", "fillers"])).toMatchObject({ code: 2, out: expect.stringMatching(/no rule "fillers".*filler, silence/) as string });
   }, 60_000);
 
-  it("several rows: 1 when none was done, 0 when one was; another client's refusal is not theirs", async () => {
+  it("several rows: 1 when none was done, 0 when one was; another client's refusal is not theirs; a server that has forgotten says so", async () => {
     const [a, b] = ids((await problems(["list"])).out);
     expect([a, b].every(Boolean)).toBe(true);
     const trim = ["resolve", a, b, "--trim", "--comp", "c"];
     expect(await problems(trim, { ok: false, op: "trim-silence", error: "head moved" })).toMatchObject({ code: 1, sent: ["/edit/trim-silence", "/edit/trim-silence"], out: expect.stringMatching(/NOT done: trim-silence refused: head moved/) as string });
     expect((await problems(trim)).code).toBe(0);
-    expect(await problems(trim, { ok: false, op: "cut", error: "theirs" })).toMatchObject({ code: 0, out: expect.stringMatching(/another edit was made just after/) as string });
+    expect(await problems(trim, null)).toMatchObject({ code: 0, out: expect.stringMatching(/no longer says how it went/) as string });
     expect((await problems(["resolve", "zzzzz", "yyyyy", "--trim", "--comp", "c"])).code).toBe(1);
   }, 120_000);
 });

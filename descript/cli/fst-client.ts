@@ -10,7 +10,7 @@ import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { cname, requireComposition, soleComposition } from "../lib/pick-comp.js";
 import type { DescriptDocument, SequenceScope } from "../lib/types.js";
 import type { Lbl, Level } from "../lib/edit-points.js";
-import type { LastWrite } from "../lib/fst/routes.js";
+import type { EditPath, EditQueued, EditStateResponse, LastWrite } from "../lib/fst/routes.js";
 
 export const BASE = (process.env.FST_URL ?? `http://127.0.0.1:${process.env.FST_PORT ?? "8772"}`).replace(/\/$/, "");
 
@@ -30,32 +30,59 @@ export async function get<T>(path: string): Promise<T> {
   return (await r.json()) as T;
 }
 
-/** Inside a batch (several rows, one option): each write is sent with `defer`, so the server
- *  skips its relint, and the caller waits only for the write to apply. One relint and one wait
- *  for the save close the batch. */
-let BATCH = false;
-export const setBatch = (on: boolean): void => {
-  BATCH = on;
-};
-export const settled = (): string => (BATCH ? "/edit-state" : "/edit-state?settled=1");
+/** The rows of a batch, each with the tickets of the writes applied for it; null outside one. */
+let batch: string[][] | null = null;
 
 export async function post<T>(path: string, body: unknown): Promise<T> {
-  if (BATCH && path.startsWith("/edit/") && body && typeof body === "object") body = { ...body, defer: true };
+  if (batch && path.startsWith("/edit/") && body && typeof body === "object") body = { ...body, defer: true };
   const r = await fetch(BASE + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const text = await r.text();
   if (!r.ok) throw new Error(`${path}: ${r.status} ${text.slice(0, 400)}`);
   return (text ? JSON.parse(text) : {}) as T;
 }
 
-/** Post one edit and wait for it (applied, and outside a batch saved and relinted). Throws with
- *  the server's reason when it was refused. */
-export async function write(path: string, body: unknown, what: string): Promise<Partial<LastWrite>> {
-  await post(path, body);
-  const st = await get<{ last?: LastWrite }>(settled());
-  if (st.last?.ok === false) throw new Error(`${what} refused: ${st.last.error ?? "unknown"}`);
+/** Post one edit and wait for it: applied, and outside a batch saved and relinted. What became of this
+ *  one, whatever others were made after it; null when the server no longer knows (it has restarted). */
+export async function write(path: EditPath, body: object): Promise<LastWrite | null> {
+  const { ticket } = await post<EditQueued>(path, body);
+  const last = await outcome(ticket, !batch);
+  if (last?.ok !== false) batch?.at(-1)?.push(ticket);
   forgetClips();
-  return st.last ?? {};
+  return last;
 }
+const outcome = async (ticket: string, saved: boolean): Promise<LastWrite | null> =>
+  (await get<EditStateResponse>(`/edit-state?${saved ? "settled=1&" : ""}write=${encodeURIComponent(ticket)}`)).last;
+
+/** How one row of a batch went. `refused`: why it was not made, or not all of it. `lost`: why what was
+ *  made for it is not saved, or not known to be. */
+export interface RowOutcome {
+  refused?: string;
+  lost?: string;
+}
+
+/** Several rows, one option: the server relints once, after the last, and a row is done only when each
+ *  of its writes is saved. `resolve` makes one row's writes. */
+export async function inBatch<T>(rows: readonly T[], resolve: (row: T) => Promise<void>): Promise<RowOutcome[]> {
+  const out: RowOutcome[] = [];
+  const tickets: string[][] = [];
+  batch = tickets;
+  try {
+    for (const row of rows) {
+      tickets.push([]);
+      out.push(await resolve(row).then(() => ({}), (e: unknown) => ({ refused: (e as Error).message })));
+    }
+  } finally {
+    batch = null;
+  }
+  await get("/edit-state?settled=1");
+  for (const [i, mine] of tickets.entries())
+    for (const t of mine) {
+      const last = await outcome(t, true);
+      if (!last?.ok) out[i].lost ??= last ? (last.error ?? "no reason given") : UNKNOWN;
+    }
+  return out;
+}
+export const UNKNOWN = "the server no longer says how it went (it has restarted): check with `descript problems`";
 
 export type Clip = Extract<ReturnType<typeof loadCompSegments>[number], { kind: "audio" }>;
 type Project = ReturnType<typeof resolveProject>;

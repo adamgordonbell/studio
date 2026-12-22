@@ -64,7 +64,7 @@ import { edgesAfterSpread, ownEdgeAfterSpread, plainWord, type EdgeTrim, type Tr
 import { SPED_WHY, type ClipLike } from "../lib/fst/sped-clips.js";
 import { loadCompSegments } from "../lib/fst/derive-segments.js";
 import { requireComposition } from "../lib/pick-comp.js";
-import { get, post, setBatch, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
+import { get, post, inBatch, forgetClips, compClips, compToEdit, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { make, moveEdge, muteSpan, secondsOf } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
 import { movesIn } from "../lib/offer.js";
@@ -661,34 +661,24 @@ async function main(): Promise<void> {
       }
       if (options.spread) todo.sort((a, b) => b.spreadOut!.s0 - a.spreadOut!.s0);
       const held: string[] = [];
-      let floor = Infinity, done = 0;
-      const lostBefore = (await get<{ saveFailures: number }>("/edit-state?settled=1")).saveFailures;
-      setBatch(true);
-      try {
-        for (const r of todo) {
-          if (options.spread && r.spreadOut && r.spreadOut.s1 > floor - 3) { held.push(r.id); continue; }
-          try {
-            await resolve(r, open.comp, options.spread && r.spreadOut ? { ...options, spread: `${r.spreadOut.first}-first` } : options);
-            done++;
-            if (options.spread && r.spreadOut) floor = Math.min(floor, r.spreadOut.s0 - 1);
-          } catch (e) {
-            console.log(`${r.id}: NOT done: ${(e as Error).message}`);
-          }
-          forgetClips();
-        }
-      } finally {
-        setBatch(false);
+      let floor = Infinity;
+      const went = await inBatch(todo, async (r) => {
+        if (options.spread && r.spreadOut && r.spreadOut.s1 > floor - 3) return void held.push(r.id);
+        await resolve(r, open.comp, options.spread && r.spreadOut ? { ...options, spread: `${r.spreadOut.first}-first` } : options);
+        if (options.spread && r.spreadOut) floor = Math.min(floor, r.spreadOut.s0 - 1);
+      });
+      for (const [i, { refused, lost }] of went.entries()) {
+        if (refused !== undefined) console.log(`${todo[i].id}: NOT done: ${refused}`);
+        if (lost !== undefined) console.log(`${todo[i].id}: NOT saved: ${lost}`);
       }
-      const st = await get<{ last?: { ok?: boolean; error?: string }; saveFailures: number }>("/edit-state?settled=1");
-      const lost = st.saveFailures - lostBefore;
-      if (lost > 0) console.log(`${lost} save(s) did not reach Descript, and the edits in them were undone (the server's log says why): the rows still listed are not done`);
-      if (st.last?.ok === false) console.log(`the last write did not save: ${st.last.error ?? "unknown"}`);
+      const lost = went.filter((w) => w.lost !== undefined).length;
+      const done = went.filter((w) => w.refused === undefined && w.lost === undefined).length - held.length;
       const after = await rows(comp, filter);
       const still = todo.filter((r) => !held.includes(r.id) && after.rows.some((x) => x.id === r.id)).map((r) => r.id);
-      console.log(`batch: ${done} applied, ${lost > 0 ? "not all saved" : "saved"}, relinted once; ${after.rows.length} row(s) now open under this filter`);
+      console.log(`batch: ${done} applied and saved${lost ? `, ${lost} NOT saved` : ""}, relinted once; ${after.rows.length} row(s) now open under this filter`);
       if (still.length) console.log(`  still listed after the edit: ${still.join(" ")}`);
       if (held.length) console.log(`  held back (within 3 s of another spread in this batch, so its span moved): ${held.join(" ")}: list again and resolve`);
-      if (done - lost <= 0) process.exitCode = 1;
+      if (done <= 0) process.exitCode = 1;
       return;
     }
     // several rows, one option: each is found again by id after the one before it (ids outlive an edit)

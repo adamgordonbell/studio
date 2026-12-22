@@ -43,8 +43,8 @@ import { commandFlags, type FlagSpec } from "./flags.js";
 import { seamToClose } from "../lib/close-seam.js";
 import { requireComposition } from "../lib/pick-comp.js";
 import { clipSpeaker, findEdge, parseTo, wordTarget, WORD_REACH, type Edge } from "../lib/edit-points.js";
-import { compClips, compToEdit, trackLabels, trackLevel, trackNames, post, get, settled, forgetClips, type Clip } from "./fst-client.js";
-import { WRITES, writeOutcome, type WriteBody } from "../lib/fst/write-path.js";
+import { compClips, compToEdit, trackLabels, trackLevel, trackNames, write, UNKNOWN, type Clip } from "./fst-client.js";
+import { WRITES, type WriteBody } from "../lib/fst/write-path.js";
 import type { WriteName } from "../lib/fst/write-request.js";
 import type { LastWrite } from "../lib/fst/routes.js";
 import { formatTimeHundredths, parseTime } from "../lib/utils.js";
@@ -66,13 +66,10 @@ export interface EdgeMove {
 
 /** Post one edit and wait for it. Throws with the server's reason when THIS edit was refused. */
 export async function make<O extends WriteName>(name: O, body: WriteBody<O>, what: string): Promise<Partial<LastWrite>> {
-  await post(WRITES[name].path, body);
-  const o = writeOutcome((await get<{ last?: LastWrite }>(settled())).last, name);
-  if ("refused" in o) throw new Error(`${what} refused: ${o.refused}`);
-  forgetClips();
-  if ("did" in o) return o.did;
-  console.log(`  (another edit was made just after this ${what}, so the server no longer says how it went: check with \`descript problems\`)`);
-  return {};
+  const last = await write(WRITES[name].path, body);
+  if (!last) console.log(`  (${what}: ${UNKNOWN})`);
+  if (last?.ok === false) throw new Error(`${what} refused: ${last.error || "no reason given"}`);
+  return last ?? {};
 }
 
 /** Move one clip edge; prints what moved and whether the clip's words changed. */

@@ -338,9 +338,10 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
 
       // Check empty text vs non-empty alignment — Descript's lJ() will fail
       // with "Not enough words in str" when text is empty but alignment has words.
-      // Only check when doc claims alignment is valid — the gate at 63782:300
-      // only fires when isAlignmentValid=true. After track edits, applyEdits
-      // calls invalidateAlignment() which sets false, so this is expected.
+      // Checked only when the doc claims its alignment is valid, which was the app's own
+      // condition once. The current app checks every clip whatever the claim is
+      // (docs/document-format.md, "What the app checks"); lib/app-validate.ts does too, and
+      // the save gate and the import path run it.
       if (
         d.validity?.isAlignmentValid === true &&
         ref.voiceover?.metadata?.alignment?.length &&
@@ -371,8 +372,8 @@ export function validateDocumentDeep(doc: unknown): ValidationResult {
   // From 63782-document-parser.js:1560-1563:
   // if (doc.validity.isAlignmentValid && !computedValidity.isAlignmentValid)
   //   throw "Document has corrupt text/audio alignment data"
-  // We can't fully compute alignment validity without Descript's internal logic,
-  // but we can check for obviously broken cases.
+  // (An older build; the current one checks whatever the claim is.) Obviously broken cases
+  // only: the whole check is lib/app-validate.ts.
   if (d.validity?.isAlignmentValid === true) {
     const hasVoiceoverWithoutMetadata = (d.mediaLibrary?.mediaRefs || []).some(
       (r) => r.voiceover && !r.voiceover.metadata,

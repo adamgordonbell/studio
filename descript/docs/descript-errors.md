@@ -136,13 +136,14 @@ flag is only the trigger. Guarded by `seq-alignment-source-schema` (cause) and
 
 ### `Document has corrupt text/audio alignment data`
 
-`63782-document-parser.js:1560`. A tau's `text.string` does not pair word-for-word with its
+A tau's `text.string` does not pair word-for-word with its
 alignment slice. Guarded by `seq-text-unpairable` (mirrors Descript's `lJ`), `tau-text-drift`,
-and the deep validator's drift check (sequence scenes only — it skips compositions).
+the deep validator's drift check (track scenes only), and `appWouldReject` (`lib/app-validate.ts`),
+which is the app's own check ported and covers struck clips, pinned layers and restorable scenes too.
 `validity.isAlignmentValid: false` does NOT make drift safe: on 2026-09-27 a project with `false`
 and 12 drifted composition taus threw this at load (`[initial-invalid-document]`) and on every
 word delete (`[edit-document-m2]`). The save gate refuses any save that ADDS a `tau-text-drift`
-finding, and `descript validate` reports any as BROKEN. The usual producer: a `replaceTau`
+finding or any other problem the app would reject, and `descript validate` reports any as BROKEN. The usual producer: a `replaceTau`
 reaching past the original tau (an FST trim that extends an edge, a take swap) — `carveText`
 now carves those from the source alignment.
 

@@ -359,82 +359,118 @@ ZIP containing: `document.json`, `project.json`, `commits.json` (synthetic), `ba
 - **Energies data**: Waveform visualization. Not critical — Descript computes client-side.
 - **`assetJson` population**: Server fills via `MEDIA_LIBRARY_ASSET_UPDATED`. Our projects work without it.
 
-## Alignment validity
+## What the app checks
 
-Descript's alignment validity check is a two-phase gate that throws `"Document has corrupt text/audio alignment data"` if the document claims alignment is valid but the computed check disagrees.
+The app has one function that decides whether a document is valid, `Documents.validate`. It throws
+`DocumentInvalidError` at the first problem it finds. `lib/app-validate.ts` is our port of it:
+`appWouldReject(doc)` lists every reason the app would reject the document, and an empty list means
+it would accept it.
 
-### Phase 1: The gate (document-parser encode path)
+Everything in this section was read in the web build 157.0.13 (document version 153.0.1), in
+`reference/build-2026-12-18-157.0.13/pretty/5235.pretty.js`, and confirmed by running that build's own
+code offline on our fixtures and on about sixty documents each broken in one way
+(`test/app-validate-oracle.test.ts`), except where it says *inferred*. Numbers are webpack module ids
+in that build. `deobfuscated/chunk-5007/` is an older build and differs, as noted below.
 
-Source: `63782-document-parser.js:298-302`
+### When it runs
 
-```
-computedValidity = computeValidity(doc)
-if (doc.validity.isAlignmentValid && !computedValidity.isAlignmentValid)
-  throw DocumentInvalidError("Document has corrupt text/audio alignment data")
-```
+| Where | On a bad document |
+|---|---|
+| Opening a project | Logged as `[initial-invalid-document]`; the project still opens |
+| Every edit in the editor | The edit is refused (`[edit-document-…]`) |
+| Merging another client's commits | The merge is refused |
+| Encoding a whole document | Throws |
 
-This runs every time the document is **encoded** — which happens on any text edit, not just on load. A document can load fine and only throw when you try to change it.
+So a document with one bad clip opens, and then no edit anywhere in the project works. The document
+is migrated to the current version before the first check. What a person sees for the merge and
+encode cases is *inferred* from the code.
 
-If `validity.isAlignmentValid` is `false` (or version < 3), Descript recomputes and self-heals. The error only fires when the document **claims** validity but **fails** the check. Setting `isAlignmentValid: false` is always safe — Descript will recompute.
+### The checks, in order (module 695141)
 
-### Phase 2: computeValidity → checkAlignmentValidity
+1. **Ids and references** (431629, over the declarations in 395486). Every id in the document is
+   declared with a type, and so is every field that names one.
+   - Two objects with the same id: `Multiple <type> objects with the same id`. This covers media,
+     folders, compositions, transcripts, track, pinned-layer and restorable scenes, clips, markers,
+     notes, pins, cards, card layers, preset animations, highlighters, voices, avatars and effect
+     definitions. Objects that may share an id: effects, timelines, `superTau`s, component tracks,
+     storyboard cues and their keyframes, link groups. (The older build refused shared effect ids.
+     Our `doc-duplicate-effect-id` rule still does.)
+   - A reference to nothing: `Missing <type> object with id`. That includes a clip's media, a marker's
+     or card's clip, a word's speaker, a sequence's tracks, a highlight's highlighter, and a
+     composition or media file that a folder lists.
+   - A reference to an object of the wrong type: `Invalid reference type`.
+   - Some references may dangle: `alignmentSource` entries, `filterToSpeakerId`, a translation's
+     source, the media used to make generated media. A composition that no folder lists is fine.
+2. **Storyboard documents** (`isStoryboard`; 161114, 990643).
+   - Each composition that a folder lists and that has clips must have a card, and its first card must
+     sit at the start of its first clip.
+   - No card may hold the same avatar twice.
+   - No pinned layer may be empty.
+3. **Component order**, in compositions only (745745, 657115). The legacy voiceover track, the
+   markers, the pins and the cards must each be in time order, with rising tiebreakers on a tie, or it
+   throws `Components are in incorrect order`. Cues are not checked. A component whose text location
+   is not a whole number counts as out of order.
+4. **Text against alignment**, in every clip of every scene: compositions, transcripts, tracks,
+   pinned layers and restorable scenes. One bad clip gives `Document has corrupt text/audio alignment
+   data`, which does not say which clip.
 
-Source: `63782-document-parser.js:1123-1149`
+It does not check media files, durations against the recording, overlaps, or whether a composition
+agrees with its sequence.
 
-Iterates **all scene types** — compositions, transcripts, sequences, pins, restorables — via `sceneIteration.ow(doc)`. For each scene, calls `tausAndDataBasic()` which computes `hasInvalidAlignment` per tau.
+### A clip's text (module 586347, `dA`)
 
-If **any tau in any scene** has `hasInvalidAlignment: true`, the whole document is marked invalid.
+A clip fails when its `text.string` is not, word for word, the words its media's
+`voiceover.metadata.alignment` has between the clip's start and end. A clip is not checked when:
 
-### Phase 3: Per-tau alignment check (tausAndDataBasic → lJ)
+- `ignoreAlignment` is set;
+- it is a freeze frame, or its media has no alignment array;
+- it plays AI speech that is still being made, or is typed text waiting for speech;
+- it has no alignment words and its text has no word characters.
 
-For each tau with an `audioSegment.mediaRefId`:
+These do **not** exempt a clip:
 
-1. **Look up the mediaRef's alignment** (`voiceover.metadata.alignment`)
-2. **Slice to the tau's time range** using `audioSegment.offset` and `audioSegment.duration`
-3. **Pair alignment words with text** via `lJ()` (`80399.js:432-457`)
+- `isBlocked` (Ignore): a struck clip is checked like any other, so we write its text by the same rule
+  as a live one (`holdsRecordedText`, `lib/coordinate-clock.ts`).
+- `isScriptClip`: the check does not read it.
+- an alignment array that is empty: any words in the text are then too many.
+- `channels: "video"`: such a clip has no alignment words, so any text on it fails.
+- `validity.isAlignmentValid: false`. The older build threw only when the document claimed to be
+  valid (`63782-document-parser.js:298`). This one does not read the claim, so `false` makes nothing
+  safe. It only keeps the document from saying something untrue.
 
-The `lJ` function walks the tau's `text.string` through a native `enumerateWords` tokenizer. For each text word, it checks against the corresponding alignment word using `X_`:
+**Which words a clip holds** (645938 `d3`): a word cut by the clip's edge belongs to it when at least
+half of the word is inside, and an exact half goes to the later clip. Times within one sample at
+44.1 kHz are equal. A tagged entry (a sound, not a word) is never dropped at an edge.
+`lib/word-slice.ts` is the rule we write text by; it has neither the tolerance nor the tag exception.
 
-```
-X_(alignmentWord, rawTextWord, normalizedTextWord):
-  return alignmentWord.word === rawTextWord
-      || normalize(alignmentWord.word) === normalizedTextWord
-```
+**When two words match** (878362): they are the same string, or they are the same once upper-cased
+and stripped of punctuation, symbols and outer quotes. Letters with accents count as themselves,
+unlike in our `normalizeWord`. So punctuation, case, spacing and paragraph breaks never matter, and
+one word too many, too few or different always does. An alignment entry that is only punctuation
+throws `No aligned word for word string` as soon as a clip's text reaches it. Text with Chinese or
+Japanese characters is split a character at a time.
 
-`normalize` strips punctuation (except mid-word apostrophes), strips leading/trailing quotes, lowercases. So `"Yeah."` in text matches `"Yeah"` in alignment via the normalized path.
+### How our checks compare
 
-`lJ` fails (returns undefined → `hasInvalidAlignment: true`) when:
-- **Too many text words**: text has words beyond the alignment count
-- **Too few text words**: alignment has words the text doesn't cover
-- **Word mismatch**: neither exact nor normalized match at some position
+| Check | Against the app |
+|---|---|
+| `appWouldReject` (`lib/app-validate.ts`) | The port. It does not work out whether AI speech is current, so it never reports a clip playing generated speech; the app can. |
+| `tau-text-drift` lint rule | Skips struck clips, pinned layers, restorable scenes and media with an empty alignment, and compares words without their accents. Stricter on `ignoreAlignment` clips. |
+| `validateDocumentDeep` | Compares text in track scenes only. Stricter on blank clips: it counts a word the clip holds any part of, so it reports 18 clips of fixture 112, which the app accepts. |
+| `validateDrift` | Compares with our own roll-up, not the stored alignment. Skips struck clips. |
+| `doc-duplicate-effect-id` | Stricter: the current app accepts shared effect ids. |
 
-### What this means for document creation
+The save gate (`lintForSave`) runs the port next to the lint rules, and blocks a save only on problems
+the loaded document did not have. Importing a
+project (`checkImport`) refuses any text problem and warns of the rest.
 
-The critical invariant: **every tau in every scene type must have text that matches its alignment word-for-word (counting, not necessarily exact punctuation)**. This includes transcripts that seem invisible in the UI.
+### Common causes
 
-Common violations:
-- **Empty transcript taus with alignment**: Per-source transcripts created before `TRANSCRIPTION_COMPLETED` fills in text. If the alignment gets attached (e.g. we write it) but text stays empty → 0 words vs N alignment words → invalid.
-- **Text with extra formatting**: If text has words the alignment doesn't (e.g. injected labels, speaker names in text).
-- **Stale text after edits**: Composition text edited in Descript but alignment not updated → drift.
-
-Safe patterns:
-- `isAlignmentValid: false` or `validity.version < 3` → Descript recomputes, no crash
-- `ignoreAlignment: true` on a tau → skipped during check
-- `isBlocked: true` on a tau (Ignore) is **not** skipped: neither the app's per-clip check (`dA` in
-  `chunk-5007/69140.js`) nor its re-render (`le` in `66594.js`, `T` in web-bundle module 12823)
-  looks at it. We write a struck clip's text by the same rule as a live one
-  (`holdsRecordedText`, `lib/coordinate-clock.ts`). Our own drift checks do skip struck clips.
-- `isScriptClip: true` on a tau → skipped during check
-
-### Our validate-project-lib coverage
-
-`validate-project-lib.ts` checks a subset of this:
-- Voiceover without metadata (line 308-316)
-- Tau text/alignment word drift (validateDocumentDeep, line 516+)
-
-It does **not** currently check:
-- Empty text taus where alignment has words (a bug found on an early from-scratch test project)
-- Whether `validity.isAlignmentValid` is consistent with tau-level checks
+- **An empty transcript with alignment**: a per-source transcript made before
+  `TRANSCRIPTION_COMPLETED` filled in its text. If we write the alignment and leave the text empty,
+  every word is missing.
+- **Text the alignment does not have**, such as speaker names or labels.
+- **Stale text**: the alignment changed and a clip's text did not, or the clip's edges moved.
 
 ## Validation rules
 
@@ -447,5 +483,4 @@ From `validate-project-lib.ts`:
 | SuperTau must have `taus.length > 0` | UI crash |
 | `transcriptVoiceoverRefId` must reference existing mediaRef | Broken link |
 | Non-sequence refs need `assetGuid` | Missing media |
-| Every tau's text must match its alignment word count | `Document has corrupt text/audio alignment data` |
-| `validity.isAlignmentValid` must agree with computed check | Same error — gate fires on encode |
+| Every clip's text must be its alignment's words | `Document has corrupt text/audio alignment data` |

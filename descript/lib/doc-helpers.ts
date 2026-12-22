@@ -659,7 +659,8 @@ export function cleanDanglingAnchors(timeline: Timeline): number {
 // ─── invalidateAlignment ─────────────────────────────────────────────────────
 
 /**
- * Clear isAlignmentValid so Descript recalculates instead of asserting.
+ * Clear isAlignmentValid, so the document does not claim what an edit may have changed. The app
+ * checks the text whatever the flag says (docs/document-format.md, "What the app checks").
  * Call after any mutation that changes tau text or offsets.
  */
 export function invalidateAlignment(doc: DescriptDocument): void {

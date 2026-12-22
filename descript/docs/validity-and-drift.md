@@ -1,5 +1,10 @@
 # Validity, Drift, and the Alignment-Text Invariant
 
+> What the app checks, when, and what it skips is written up from the current build in
+> [document-format.md → What the app checks](document-format.md#what-the-app-checks), and
+> `lib/app-validate.ts` is that check. File and line numbers below are from an older build
+> (`chunk-5007`), which also trusted `validity.isAlignmentValid`; the current one does not read it.
+
 This document explains how Descript decides whether a project is "valid" — specifically, whether `validity.isAlignmentValid` is true — and what triggers the drift underline UI. Understanding this is essential before mutating any field touched by the alignment-text pairing.
 
 Companion doc: [ui-data-mapping.md](ui-data-mapping.md). Fields are catalogued in [document-format.md](document-format.md). Time math is in [coordinate-system.md](coordinate-system.md).
@@ -117,13 +122,13 @@ After this, the lint round-trip passes with no `--force` and the UI shows no dri
 
 ## How to detect drift (and why `--force` is a trap)
 
-The canonical drift check is `validateDocumentDeep` (`lib/transport/validate-project-lib.ts`). It runs automatically:
+The app's own check, ported, is `appWouldReject` (`lib/app-validate.ts`). It runs in the save gate (`lintForSave`, on problems the loaded document did not have) and before a project is imported. `validateDocumentDeep` (`lib/transport/validate-project-lib.ts`) is older and narrower. It runs automatically:
 
 - During `createBackup` / `store.load` (fetch-time, against the server's current doc)
 - During `store.save` (post-edit, before pushing commits to Descript)
 - During `replayCommits` (after applying CRDT commits in `lib/transport/projects.ts`)
 
-Its drift detector mirrors Descript's `checkAlignmentValidity` / `lJ` — same per-layer, per-tau pairing on raw alignment slices. If it reports zero `text/alignment drift` errors, Descript's `isAlignmentValid` will also be true on save. **This is the save gate.**
+Its drift detector pairs text with raw alignment slices, in **track scenes only**: a clean result says nothing about compositions, transcripts or pinned layers.
 
 There is also `lib/validate-drift.ts` (`validateDrift(project)`), which re-derives expected text from our deduped `formattedWords` rather than the raw alignment array. It is useful as a development tool for catching cascade bugs in tests, but **over-reports drift on Descript-set state** on projects last rolled up by our older merge (before 2026-10-25 it differed from Descript's; the roll-up is now the app's own — docs/app-rollup.md). It runs at save as a *consistency warning*, not a blocker. Expect non-zero counts on freshly-loaded projects that Descript itself considers valid.
 
@@ -159,11 +164,10 @@ that can catch a sequence built by a derivation other than the canonical
 `rebuildSequenceFromTracks`. A clean `tau-text-drift` is **not** evidence of a
 healthy sequence.
 
-Related trap: `validity.isAlignmentValid === false` is *not* a defect signal —
-every edit sets it deliberately via `invalidateAlignment()` so Descript
-recalculates rather than asserting a stale claim. `false` is the safe value;
-`true` on a drifted document is what makes Descript's parser throw. The
-validator reports it as info, not a warning, for that reason.
+Related trap: `validity.isAlignmentValid === false` says nothing either way. Every edit of ours
+sets it (`invalidateAlignment()`) so the document does not claim what we have not checked. It is not
+a defect signal, and it is not protection: the current app throws on a drifted document whatever the
+flag says.
 
 ### `--force` skips validation
 

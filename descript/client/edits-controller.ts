@@ -108,7 +108,7 @@ export interface EditsController {
    *  diagnostics. Either may be absent; a call with neither just repaints from current state. */
   setEditDepths: (d?: EditDepthsIn | EditQueued | null) => void;
   /** Descript-session health → the write freeze (SSE) */
-  setHealth: (h: { ok?: boolean; reason?: string } | null | undefined) => void;
+  setHealth: (h: { ok?: boolean; reason?: string; why?: string } | null | undefined) => void;
   /** eventually-consistent post-edit refresh (SSE pokes drive it) */
   autoRefresh: () => Promise<unknown>;
   /** drop all pending optimism + resync to server truth (SSE head-moved) */
@@ -236,10 +236,10 @@ export function createEditsController(deps: EditsDeps): EditsController {
   // count our own switches and swallow exactly that many head-moved frames.
   function applyFreeze(){ const f=SY.healthFrozen||SY.mergeFrozen; if(f===SY.frozen) return; SY.frozen=f;
     document.body.classList.toggle("frozen",f); }
-  function setHealth(h: { ok?: boolean; reason?: string } | null | undefined){ if(!h||!EDIT) return; const was=SY.healthFrozen; SY.healthFrozen=(h.ok===false);
+  function setHealth(h: { ok?: boolean; reason?: string; why?: string } | null | undefined){ if(!h||!EDIT) return; const was=SY.healthFrozen; SY.healthFrozen=(h.ok===false);
     if(SY.healthFrozen===was) return; applyFreeze();
     showHint(SY.healthFrozen?"editing frozen — "+(h.reason||"Descript session unavailable")
-            :"Descript session back — editing re-enabled",SY.healthFrozen); }
+            :"editing re-enabled",SY.healthFrozen,h.why); }
   /** How much of the waveform cache `opType` invalidates. A span only when THIS op is the one
    *  that recorded it (SY.pendingPeakSpan is op-tagged, so a stale span from an earlier edit
    *  can never be applied to a different one); "all" otherwise, which is every op whose extent

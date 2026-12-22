@@ -903,7 +903,7 @@ function startSSE(){
     // The stack really is empty now; availability is whatever the log says once the abandoned
     // lineage's rows were removed — the server sends it rather than letting us assume 0/0.
     setEditDepths({undo:0,avail:d.avail});
-    showHint(d.error||"save to Descript failed — timeline reverted",true);
+    showHint(d.error||"save to Descript failed — timeline reverted",true,d.why);
     SY.pendingPeakInvalidate=true; void autoRefresh(); });
   // record-failed: the write landed in the document but its History row did not. Everything
   // reversible about that edit lived in that row, so ⌘Z and ↩ simply cannot reach it — a

@@ -72,7 +72,9 @@ import { renderFstHtml } from "./fst-html.js";
 import { buildClient, buildClientBundle, ENTRIES } from "../scripts/build-client.js";
 import type { BundleName } from "../scripts/build-client.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
-import { validateDocumentDeep } from "../lib/transport/validate-project-lib.js";
+import { diff as fstDiff } from "../lib/transport/fst-differ.js";
+import { CheckUnavailable, SaveCheck, startWorker, type Verdict } from "./fst-save-check.js";
+import { deltaPlaces, refusalText, sortBatch } from "../lib/fst/save-batch.js";
 import { buildFstEdits, buildCompRangeDeleteEdits, buildTrackRedactRangeEdits, type FstEdit } from "../lib/fst/edits.js";
 import { swapDocument, WriteChain } from "../lib/fst/write-chain.js";
 import { recordOfWrite, reversingRow, spreadRecordOf } from "../lib/fst/recorded-row.js";
@@ -321,7 +323,7 @@ interface Loaded {
   // them immediately); backendBase advances only when a persist lands. headRef/
   // serverIndex belong to backendBase. Persists run in order on persistChain, so
   // backendBase always converges on rawDoc; on a persist failure the in-memory
-  // head is reverted to backendBase (see persistFailure).
+  // head is reverted to backendBase (see undoUnsaved).
   backendBase: DescriptDocument;
   headRef: string;
   serverIndex: number;
@@ -1226,28 +1228,29 @@ function advanceHead(L: Loaded, target: DescriptDocument): void {
   L.project = resolveProject(target, L.scope ? { scope: L.scope } : undefined); // within the open twin (Loaded.twins)
 }
 
-/** Persist one applied revision: diff `target` against the BACKEND base and POST the
- *  delta. Runs on the serialized persist chain, strictly in apply order, so each diff's
- *  base is exactly what the backend holds. validateDocumentDeep runs warn-only (parity
- *  with the old --force save). */
-async function persistDoc(L: Loaded, target: DescriptDocument, op: string): Promise<void> {
-  const validation = validateDocumentDeep(target);
-  if (validation.errors.length > 0) {
-    console.warn(`   Validation warnings (--allow-write): ${validation.errors.length} skipped`);
+/** Save one checked document: POST its delta against the BACKEND base. Runs on the serialized
+ *  persist chain, strictly in apply order, so each delta's base is exactly what the backend
+ *  holds. `ops`: the edits it takes there, more than one when several waited together. */
+async function persistDoc(L: Loaded, target: DescriptDocument, ops: OpLabel[], checked: Verdict): Promise<void> {
+  // the check's own delta, unless the document it was made from was not saved
+  const delta = checked.from === L.backendBase ? checked.delta : fstDiff(L.backendBase, target);
+  // An edit and its undo that waited together leave nothing to send.
+  if (delta !== undefined) {
+    const { newHeadRef, newServerIndex } = await backend.persist({
+      projectId: L.projectId,
+      originalDoc: L.backendBase, // what the backend holds (immutable — applies never mutate)
+      editedDoc: target,
+      delta,
+      headRef: L.headRef,
+      serverIndex: L.serverIndex,
+      // the edits' names go into the project's own log, so a later `build` can tell an FST
+      // spread (which a rebuild keeps) from an FST cut (which it would lose): lib/episode/stage.ts
+      note: { ops: ops.map((op) => `fst:${op}`) },
+    });
+    L.headRef = newHeadRef;
+    L.serverIndex = newServerIndex;
   }
-  const { newHeadRef, newServerIndex } = await backend.persist({
-    projectId: L.projectId,
-    originalDoc: L.backendBase, // what the backend holds (immutable — applies never mutate)
-    editedDoc: target,
-    headRef: L.headRef,
-    serverIndex: L.serverIndex,
-    // the edit's name goes into the project's own log, so a later `build` can tell an FST
-    // spread (which a rebuild keeps) from an FST cut (which it would lose): lib/episode/stage.ts
-    note: { ops: [`fst:${op}`] },
-  });
   L.backendBase = target;
-  L.headRef = newHeadRef;
-  L.serverIndex = newServerIndex;
 }
 
 /** Apply one FST edit IN MEMORY via the structural-sharing fast path: immer copy-on-write
@@ -1708,15 +1711,27 @@ async function main(): Promise<void> {
   // below must treat a mismatch as ours-in-flight rather than foreign.
   let pendingPersists = 0;
 
+  // The app's own check of every document before it is saved, in a worker (cli/fst-save-check.ts).
+  const saveCheck: SaveCheck = new SaveCheck(
+    (on) => (backend instanceof LocalBackend && backend.checkFails() ? Promise.reject(new Error("injected check failure")) : startWorker(on)),
+    () => checkHealth(),
+  );
+  const NO_CHECK = (why: string): string =>
+    `Every document is checked before it is saved, so that a bad one cannot lock the project in Descript. That check failed twice (${why}). Until it runs again nothing is saved and edits are refused. It is tried again every 30 s and on every edit; restarting the server starts it afresh.`;
+  /** Take the document just loaded as the one whose problems are known. Not awaited by a load. */
+  const openCheck = (L: Loaded): Promise<void> => (allowWrite ? saveCheck.open(L.rawDoc) : Promise.resolve());
+
   // ── Descript-session health: edits are only worth applying if they can persist.
   // A heartbeat keeps the JWT fresh while the Descript app is open (its cookie is
   // the only refresh source). When the token runs out AND can't refresh, writes
   // FREEZE (503 + health on /edit-state) so the client disables the editing UI —
   // finding out before the edit beats an applied-then-reverted save failure.
+  // The same freeze holds while the save check has no worker: nothing is saved unchecked.
   let health: Health = { ok: true };
   const checkHealth = (): void => {
     const wasOk = health.ok;
     health = backend.health();
+    if (health.ok && saveCheck.down !== null) health = { ok: false, reason: "the save check is not running", why: NO_CHECK(saveCheck.down) };
     // Push the verdict to connected clients only when it FLIPS — replaces the client's
     // 30s /edit-state health poll. /edit-state's own `health` field is unchanged.
     if (health.ok !== wasOk) sseBroadcast("health", health);
@@ -1731,7 +1746,9 @@ async function main(): Promise<void> {
   const recentActivity: ({ path: string; at: number } | null)[] = new Array(12).fill(null);
   let recentActivityIdx = 0;
   setInterval(() => {
-    if (Date.now() - lastActivity < IDLE_AFTER_MS) checkHealth();
+    if (Date.now() - lastActivity >= IDLE_AFTER_MS) return;
+    checkHealth();
+    if (saveCheck.down !== null) void saveCheck.probe();
   }, 30_000).unref();
   // ── Head poll (plan criterion 4): FST must not silently show a document that differs
   // from Descript. `head-moved` already existed but only fired REACTIVELY, when a /load or
@@ -1867,76 +1884,109 @@ async function main(): Promise<void> {
     pendingActionIds.set(seq, [...(pendingActionIds.get(seq) ?? []), ...ids]);
   };
 
+  interface PendingSave { L: Loaded; target: DescriptDocument; op: OpLabel; gen: number; seq: number }
+  /** Applied revisions waiting for their save. The next save takes them all (saveBatch). */
+  let waitingSaves: PendingSave[] = [];
+
   /** Queue one applied revision for background persistence. Ordered; a failure
    *  reverts the in-memory head to the last durable doc and abandons the queued
    *  lineage (running later persists would resurrect the reverted edits). */
-  const queuePersist = (L: Loaded, target: DescriptDocument, op: OpLabel): void => {
-    const gen = L.persistGen;
-    const queuedSeq = L.seq; // the revision this persist makes durable (the head may move on before it lands)
+  const queuePersist = (L: Loaded, doc: DescriptDocument, op: OpLabel): void => {
+    const target = backend instanceof LocalBackend ? backend.outgoing(doc) : doc;
+    waitingSaves.push({ L, target, op, gen: L.persistGen, seq: L.seq });
     pendingPersists++; // the head poll must not read our own not-yet-landed commit as foreign
     persistChain = persistChain.then(async () => {
-      if (L.persistGen !== gen) {
-        pendingPersists--;
-        return; // lineage abandoned by an earlier failure
-      }
+      const taken = waitingSaves; // empty when the save before this one took them
+      waitingSaves = [];
       try {
-        const t0 = Date.now();
-        await persistDoc(L, target, op);
-        console.log(`   ⏱ ${op}: persist ${Date.now() - t0}ms (background)`);
-        // This revision (and everything before it) is durable — its action-log
-        // entries are permanent now; stop tracking them.
-        persistedSeqHighWater = Math.max(persistedSeqHighWater, queuedSeq);
-        for (const k of [...pendingActionIds.keys()]) if (k <= queuedSeq) pendingActionIds.delete(k);
-        // Durable ack for the queued revision (09 §2 settled). Replaces the client's
-        // /edit-state?settled=1 poll for the success case.
-        sseBroadcast("settled", { seq: queuedSeq, ok: true });
-      } catch (err) {
-        console.error(`[persist] ${op}:`, err);
-        L.persistGen++;
-        // Revert to the last state the backend actually holds. The undo stack
-        // references the abandoned lineage — clear it rather than lie.
-        advanceHead(L, L.backendBase);
-        invalidateDerived(L);
-        undoStacks.set(L.projectId, []);
-        // The abandoned lineage's action-log entries record writes that no longer
-        // exist — remove them ("persist-failed writes appear nowhere", slice 0).
-        const failedIds = [...pendingActionIds.values()].flat();
-        pendingActionIds.clear();
-        if (failedIds.length > 0) removeActions(L.projectId, failedIds);
-        lastWrite = {
-          ok: false,
-          op,
-          error: `save to Descript failed (${String((err as Error).message)}) — timeline reverted to the last saved state`,
-        };
-        // Replaces today's /edit-state?settled=1 → last.ok=false side channel. The revert
-        // above already bumped L.seq (advanceHead) to the reverted head → revertedToSeq.
-        sseBroadcast("persist-failed", {
-          seq: queuedSeq,
-          revertedToSeq: L.seq,
-          hash: headHash(L),
-          error: lastWrite.error,
-          // removeActions above just deleted the abandoned lineage's rows, so what ⌘Z can
-          // reach moved — re-derive rather than let the client assume 0/0.
-          avail: editAvail(L),
-        });
-        // A stale base is not just a failed save — it is PROOF the project moved under us, the
-        // same fact the head poll hunts for on a timer. Before this, the refusal surfaced as an
-        // error line at the top of the page and nothing else: the server stayed on the stale
-        // head, so the retry, and every retry after it, failed identically. Worse, if the poll
-        // had already reported (its flag latches for the life of the process and only /load and
-        // /reload clear it — a browser reload does not), no modal ever came, leaving the session
-        // with no in-app exit at all. Raise the same alarm here, where we have certainty.
-        if (isStaleBaseError(err)) {
-          headDivergenceReported = true; // the poll would otherwise re-fire this same divergence
-          console.warn(`   ⚠ stale base on persist — project moved in Descript; telling clients to reload`);
-          void whatChanged(L).then((changed) => sseBroadcast("head-moved", { seq: L.seq, hash: headHash(L), source: "external", changed }));
-        }
+        const batch = taken.filter((s) => s.L.persistGen === s.gen); // the rest: lineage abandoned by an earlier failure
+        if (batch.length > 0) await saveBatch(batch);
       } finally {
-        pendingPersists--;
+        pendingPersists -= taken.length;
       }
     });
   };
+
+  /** Check the edits that wait and save them as one commit. An edit whose document the app would
+   *  refuse is not sent: the edits before it are saved, it and those after it are undone. Undoing
+   *  is enough (no freeze): the head is then the last document that passed, and the next edit's is
+   *  checked in its turn. */
+  const saveBatch = async (batch: PendingSave[]): Promise<void> => {
+    const L = batch[0].L;
+    try {
+      const t0 = Date.now();
+      const { good, bad } = await sortBatch(batch, (s) => saveCheck.check(s.target));
+      const t1 = Date.now();
+      if (good) {
+        const { target, seq } = batch[good.at];
+        const ops = batch.slice(0, good.at + 1).map((s) => s.op);
+        await persistDoc(L, target, ops, good.verdict);
+        console.log(`   ⏱ ${ops.join(" + ")}: check ${t1 - t0}ms · persist ${Date.now() - t1}ms (background)`);
+        // This revision (and everything before it) is durable — its action-log
+        // entries are permanent now; stop tracking them.
+        persistedSeqHighWater = Math.max(persistedSeqHighWater, seq);
+        for (const k of [...pendingActionIds.keys()]) if (k <= seq) pendingActionIds.delete(k);
+        // Durable ack for the queued revision (09 §2 settled). Replaces the client's
+        // /edit-state?settled=1 poll for the success case.
+        sseBroadcast("settled", { seq, ok: true });
+      }
+      if (bad) {
+        const { target, op, seq } = batch[bad.at];
+        const { problems } = bad.verdict;
+        console.error(`[save-refused] ${op} (seq ${seq}): the app would refuse the document; not sent\n   problems:\n${problems.map((p) => `     ${p.message}`).join("\n")}\n   changed since the last save:\n${deltaPlaces(fstDiff(L.backendBase, target)).map((x) => `     ${x}`).join("\n")}`);
+        const undone = batch.length - bad.at + waitingSaves.length;
+        undoUnsaved(batch[bad.at], refusalText(problems, target, undone));
+      }
+    } catch (err) {
+      const last = batch[batch.length - 1];
+      console.error(`[persist] ${last.op}:`, err);
+      if (err instanceof CheckUnavailable) {
+        undoUnsaved(last, { error: "⚠ edit undone: the save check is not running", why: NO_CHECK(err.message) });
+        return;
+      }
+      undoUnsaved(last, { error: `save to Descript failed (${String((err as Error).message)}) — timeline reverted to the last saved state` });
+      // A stale base is not just a failed save — it is PROOF the project moved under us, the
+      // same fact the head poll hunts for on a timer. Before this, the refusal surfaced as an
+      // error line at the top of the page and nothing else: the server stayed on the stale
+      // head, so the retry, and every retry after it, failed identically. Worse, if the poll
+      // had already reported (its flag latches for the life of the process and only /load and
+      // /reload clear it — a browser reload does not), no modal ever came, leaving the session
+      // with no in-app exit at all. Raise the same alarm here, where we have certainty.
+      if (isStaleBaseError(err)) {
+        headDivergenceReported = true; // the poll would otherwise re-fire this same divergence
+        console.warn(`   ⚠ stale base on persist — project moved in Descript; telling clients to reload`);
+        void whatChanged(L).then((changed) => sseBroadcast("head-moved", { seq: L.seq, hash: headHash(L), source: "external", changed }));
+      }
+    }
+  };
+
+  /** Back to the last state the backend holds, dropping every edit not saved, and say so. */
+  const undoUnsaved = ({ L, op, seq }: PendingSave, said: { error: string; why?: string }): void => {
+    L.persistGen++;
+    // The undo stack references the abandoned lineage — clear it rather than lie.
+    advanceHead(L, L.backendBase);
+    invalidateDerived(L);
+    undoStacks.set(L.projectId, []);
+    // The abandoned lineage's action-log entries record writes that no longer
+    // exist — remove them ("persist-failed writes appear nowhere", slice 0).
+    const failedIds = [...pendingActionIds.values()].flat();
+    pendingActionIds.clear();
+    if (failedIds.length > 0) removeActions(L.projectId, failedIds);
+    lastWrite = { ok: false, op, ...said };
+    // Replaces today's /edit-state?settled=1 → last.ok=false side channel. The revert
+    // above already bumped L.seq (advanceHead) to the reverted head → revertedToSeq.
+    sseBroadcast("persist-failed", {
+      seq,
+      revertedToSeq: L.seq,
+      hash: headHash(L),
+      ...said,
+      // removeActions above just deleted the abandoned lineage's rows, so what ⌘Z can
+      // reach moved — re-derive rather than let the client assume 0/0.
+      avail: editAvail(L),
+    });
+  };
   // the boot load's gate runs here, once the persist path it may use exists
+  void openCheck(cur);
   await gateOnLoad(cur);
 
   console.log("2. Listing recent projects for the picker...");
@@ -2104,6 +2154,7 @@ async function main(): Promise<void> {
           }
           await swapDocument(writeChain, () => persistChain, async () => {
             cur = await loadProject(id, { remembered: readLast().comps?.[id] }); // resume this project's last-viewed comp
+            void openCheck(cur);
             await gateOnLoad(cur);
           });
           headDivergenceReported = false; // fresh head — a LATER divergence must alarm again
@@ -2146,6 +2197,7 @@ async function main(): Promise<void> {
           // the decoded audio energy over — the edit changed, the source audio didn't.
           await swapDocument(writeChain, () => persistChain, async () => {
             cur = await loadProject(cur.projectId, { remembered: cur.twins ? cur.scopeComp : undefined }); // over twins, stay in the open one
+            void openCheck(cur);
             await gateOnLoad(cur);
           });
           headDivergenceReported = false; // re-fetched the live head — re-arm the poll
@@ -2193,6 +2245,7 @@ async function main(): Promise<void> {
           if (url.pathname === "/test/inject") {
             const body = readInject(await readJsonBody(req).catch(() => ({}) as Record<string, unknown>));
             local.inject(body);
+            if (body.failChecks) saveCheck.drop("injected check failure");
             if (body.moveHead === true) await pollHead(); // don't make the test wait a poll interval
             sendJson("/test/inject", { ok: true });
             return;
@@ -2209,6 +2262,7 @@ async function main(): Promise<void> {
             lastWrite = null;
             headDivergenceReported = false;
             cur = await loadProject(cur.projectId, { typed: compArgs[0] });
+            await openCheck(cur);
             await ensureLint(cur); // energy rebuilt for the reloaded doc (sequence clock may have moved)
           });
           sendJson("/test/reset", { ok: true, seq: cur.seq, ms: Date.now() - t0 });
@@ -2689,6 +2743,7 @@ async function main(): Promise<void> {
           // persist would only get applied and then reverted.
           checkHealth();
           if (!health.ok) {
+            if (saveCheck.down !== null) void saveCheck.probe(); // asked for: don't wait for the next 30 s
             sendError(503, { error: health.reason ?? "the Descript session is not usable" });
             return;
           }

@@ -24,6 +24,7 @@ import { getDescriptJWT, ensureFreshJwt, jwtTimeRemaining } from "../lib/transpo
 import { downloadMediaAudio } from "../lib/transport/assets.js";
 import { fetchCommitLog, serverMergeWarnings, type CommitLog, type MergeWarning } from "../lib/transport/history.js";
 import { AUDIO_CACHE_DIR, noteCacheUse } from "../lib/audio-cache-dir.js";
+import type { Delta } from "../lib/transport/fst-differ.js";
 import type { DescriptDocument, ProjectInfo } from "../lib/types.js";
 
 export interface LoadedDoc {
@@ -37,6 +38,8 @@ export interface PersistArgs {
   projectId: string;
   originalDoc: DescriptDocument;
   editedDoc: DescriptDocument;
+  /** the change between the two (lib/transport/fst-differ.ts) */
+  delta: Delta;
   headRef: string;
   serverIndex: number;
   /** what the commit says about itself in the project's log (lib/commit-note.ts) */
@@ -146,6 +149,10 @@ export interface Injection {
   persistDelayMs?: number;
   /** Move the head as if the Descript app had saved. */
   moveHead?: boolean;
+  /** Put wrong text on a clip in the next N documents to be saved, as an engine bug would. */
+  breakSaves?: number;
+  /** End the save check's worker, and fail the next N starts of it. */
+  failChecks?: number;
 }
 
 export class LocalBackend implements FstBackend {
@@ -156,6 +163,8 @@ export class LocalBackend implements FstBackend {
   private rejectPersists = 0;
   private failPersists = 0;
   private persistDelayMs = 0;
+  private breakSaves = 0;
+  private failChecks = 0;
   /** no commit log offline: the return gate does not run */
   private readonly log: CommitLog | null = null;
   /** Persists that have landed, for tests that check the request a gesture sent. */
@@ -184,6 +193,8 @@ export class LocalBackend implements FstBackend {
     this.rejectPersists = 0;
     this.failPersists = 0;
     this.persistDelayMs = 0;
+    this.breakSaves = 0;
+    this.failChecks = 0;
     this.commits.length = 0;
   }
 
@@ -191,10 +202,27 @@ export class LocalBackend implements FstBackend {
     if (i.rejectPersists != null) this.rejectPersists = i.rejectPersists;
     if (i.failPersists != null) this.failPersists = i.failPersists;
     if (i.persistDelayMs != null) this.persistDelayMs = i.persistDelayMs;
+    if (i.breakSaves != null) this.breakSaves = i.breakSaves;
+    if (i.failChecks != null) this.failChecks = i.failChecks;
     if (i.moveHead) {
       this.index++;
       this.head = `foreign-${this.index}`;
     }
+  }
+
+  /** The document an edit is about to save: broken when a test asked for that (`breakSaves`). */
+  outgoing(doc: DescriptDocument): DescriptDocument {
+    if (this.breakSaves <= 0) return doc;
+    this.breakSaves--;
+    const broken = structuredClone(doc);
+    const clip = broken.compositions.flatMap((c) => c.timeline.superTau.taus).find((t) => t.audioSegment && /\w/.test(t.text.string))!;
+    clip.text.string += " injected words";
+    return broken;
+  }
+
+  /** Is this start of the save check's worker one a test asked to fail (`failChecks`)? */
+  checkFails(): boolean {
+    return this.failChecks > 0 && this.failChecks-- > 0;
   }
 
   async load(_projectId: string): Promise<LoadedDoc> {

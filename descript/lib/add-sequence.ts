@@ -154,7 +154,7 @@ export function newSequenceEdit(project: ResolvedProject, spec: NewSequenceSpec)
         assetJson: { url: `new-asset:///alignment-${mintId().replace(/-/g, "")}.json` },
         // A single throwaway entry, replaced wholesale by the rebuild that follows. It exists
         // only because resolveProject does not classify a combined ref as a sequence while its
-        // alignment is empty (doc-helpers.ts, `alignment.length > 0`), and the rebuild needs
+        // alignment is empty (resolve-project.ts, `alignment.length > 0`), and the rebuild needs
         // it classified to find it.
         //
         // Deliberately NOT the tracks' alignments concatenated: those entries are objects on

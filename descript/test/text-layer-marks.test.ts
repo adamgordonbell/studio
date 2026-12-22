@@ -3,7 +3,7 @@
  * clock markers, the mints are claims nobody checks, so they stay where a claim is true:
  *
  *   - the mints are called only where words first get a layer — the recording's alignment as
- *     the document is read (doc-helpers.ts, store/clip-text.ts), track and sequence words
+ *     the document is read (resolve-project.ts, store/clip-text.ts), track and sequence words
  *     (resolve-formatted-words.ts), composition words (comp-words.ts) — and by the converter
  *     back from sequence to track (clean-into-descript.ts), and the recording's words no clip
  *     plays (recording-words.ts); tests may use them;
@@ -55,7 +55,7 @@ const MINT = new RegExp("\\bas(Raw|Track|Seq|Comp)" + "Words\\s*[<(]");
 const CAST = new RegExp("\\bas\\s+(unknown\\s+as\\s+)?(Raw|Track|Seq|Comp)" + "Word\\b|\\bas\\s+Ref" + "Words\\b");
 const MINTERS = [
   "lib/text-layer.ts",
-  "lib/doc-helpers.ts",
+  "lib/resolve-project.ts",
   "lib/store/clip-text.ts",
   "lib/resolve-formatted-words.ts",
   "lib/comp-words.ts",
@@ -72,7 +72,7 @@ describe("text-layer marks", () => {
 
   it("raw words are minted only as the document is read", () => {
     const re = new RegExp("\\basRaw" + "Words\\s*\\(");
-    expect(hits(["lib", "cli", "client"], re, ["lib/text-layer.ts", "lib/doc-helpers.ts", "lib/store/clip-text.ts"])).toEqual([]);
+    expect(hits(["lib", "cli", "client"], re, ["lib/text-layer.ts", "lib/resolve-project.ts", "lib/store/clip-text.ts"])).toEqual([]);
   });
 
   it("composition words are minted only by the composition crossing", () => {

@@ -1,0 +1,247 @@
+/**
+ * resolve-project.ts — a raw document read into tracks, sequences, compositions and their words.
+ *
+ *   in      a raw document (an immer draft being edited will do), and which twin sequences to
+ *           leave out
+ *   out     pointers into that document, not copies: a write through them is a write to it
+ *   owns    which transcript, recording and tracks belong together; when words are paired
+ *   not     edits. It writes nothing itself; the repairs it asks for are lib/load-heals.ts
+ */
+
+// No node:* import: the FST client bundles this module. See migration-research/12 A0.
+import type { Tau, DescriptDocument, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, Composition, SequenceScope, WordsByRef } from "./types.js";
+import { scopeDrops } from "./sequence-twins.js";
+import { healDocument } from "./load-heals.js";
+import { plainOf } from "./plain.js";
+import { recordingWords } from "./recording-words.js";
+import { renderedDuration } from "./coordinate-clock.js";
+import { formattedWordsForTrack, formattedWordsForSequence, sequenceWordsFromStored } from "./resolve-formatted-words.js";
+import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "./text-layer.js";
+import { formattedWordsForComposition } from "./comp-words.js";
+
+/** Define `key` on `obj` as a value computed on first read (then cached). */
+function lazyProp<T extends object, K extends keyof T>(obj: T, key: K, compute: () => T[K]): void {
+  Object.defineProperty(obj, key, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      const v = compute();
+      Object.defineProperty(obj, key, { value: v, enumerable: true, configurable: true, writable: true });
+      return v;
+    },
+    set(v) {
+      Object.defineProperty(obj, key, { value: v, enumerable: true, configurable: true, writable: true });
+    },
+  });
+}
+
+/** A sequence scene's media is a track's source ref; a ref with trackSceneIds is a sequence's. */
+const trackRef = (r: MediaRef): ResolvedTrack["mediaRef"] => r as ResolvedTrack["mediaRef"];
+const seqRef = (r: MediaRef): ResolvedSequence["mediaRef"] => r as ResolvedSequence["mediaRef"];
+
+/** A track's own alignment paired with its text: TRACK time, by definition of a track. */
+const trackWordsOf = (taus: Tau[], alignment: RawWord[]): TrackWord[] =>
+  formattedWordsForTrack(taus, alignment);
+
+/**
+ * Resolve a raw Descript document into typed structures.
+ *
+ * Returns pointers into the original doc (not copies) — mutations go straight
+ * through to the underlying document.
+ *
+ * `doc` may be an immer draft being edited: the words are read off its plain values
+ * (lib/plain.ts), the edits made so far included.
+ *
+ *  `lazyWords` — pair text with timing (formattedWords, for every track, sequence and
+ *  composition) only when something reads it. That pairing is two thirds of a resolve on a
+ *  long project, and a batch that makes many track edits before one rebuild (the spread batch)
+ *  never reads it in between. */
+export function resolveProject(
+  doc: DescriptDocument,
+  opts?: { lazyWords?: boolean; scope?: SequenceScope },
+): ResolvedProject {
+  const lazyWords = !!opts?.lazyWords;
+  // `scope`: resolve as if every twin of a chosen sequence were not there (lib/sequence-twins.ts).
+  const scope = opts?.scope;
+  const drops = scopeDrops(doc, scope);
+  const mediaRefs = doc.mediaLibrary?.mediaRefs || [];
+  const seqScenes = doc.sequenceScenes || [];
+  const transcripts = doc.transcripts || [];
+
+  healDocument(doc);
+
+  // Build tracks: pair each sequenceScene with its transcript and mediaRef
+  const tracks: ResolvedTrack[] = [];
+  for (const scene of seqScenes) {
+    if (drops.sceneIds.has(scene.id)) continue;
+    // Non-co-timed tracks have a leading spacer before the first audio tau — use
+    // the first tau that actually carries audio, not blindly taus[0].
+    const refId = scene.timeline?.superTau?.taus
+      ?.find((t) => t.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
+    if (!refId) continue;
+
+    const mediaRef = mediaRefs.find((r) => r.id === refId);
+    if (!mediaRef) continue;
+
+    const alignment = mediaRef.voiceover?.metadata?.alignment;
+    if (!alignment || alignment.length === 0) continue;
+
+    const transcript = transcripts.find((t) => {
+      const tRefId = t.timeline?.superTau?.taus?.find((tau) => tau.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
+      return tRefId === refId;
+    });
+    if (!transcript) continue;
+
+    const taus = scene.timeline.superTau.taus;
+    // A source ref's alignment is the recording's own words (layer 1).
+    const raw = asRawWords(alignment);
+    const words = () => trackWordsOf(plainOf(taus), plainOf(raw));
+    if (lazyWords) {
+      const t = { scene, transcript, mediaRef: trackRef(mediaRef), alignment: raw } as ResolvedTrack;
+      lazyProp(t, "formattedWords", words);
+      tracks.push(t);
+    } else {
+      tracks.push({ scene, transcript, mediaRef: trackRef(mediaRef), alignment: raw, formattedWords: words() });
+    }
+  }
+
+  // Find all sequences (combined refs): mediaRefs with audio.trackSceneIds
+  const sequences: ResolvedSequence[] = [];
+  const combinedRefs = mediaRefs.filter((r: MediaRef) => r.audio?.trackSceneIds && r.audio.trackSceneIds.length > 0 && !drops.seqRefIds.has(r.id));
+  for (const combinedRef of combinedRefs) {
+    const alignment = combinedRef.voiceover?.metadata?.alignment;
+    const transcript = transcripts.find((t) => {
+      const tRefId = t.timeline?.superTau?.taus?.[0]?.audioSegment?.mediaRefId;
+      return tRefId === combinedRef.id;
+    });
+    if (transcript && alignment && alignment.length > 0) {
+      // Resolve constituent tracks from trackSceneIds
+      const trackSceneIds = new Set(combinedRef.audio!.trackSceneIds);
+      const seqTracks = tracks.filter((t) => trackSceneIds.has(t.scene.id));
+      // Prefer Descript's stored sequence alignment as the source for sequence
+      // formattedWords. The transcript's taus carry the rendered text Descript
+      // produced when it built that alignment, so pairing them is exact.
+      // Falls back to merge-based dedup of per-track formattedWords when the
+      // transcript can't be paired (drift in legacy projects).
+      const transcriptTaus = transcript.timeline?.superTau?.taus || [];
+      const seqWords = (): { words: SeqWord[]; derived: boolean } => {
+        let seqFormattedWords = sequenceWordsFromStored(plainOf(transcriptTaus), plainOf(alignment));
+        // Pairing failed: the combined transcript text and the stored combined
+        // alignment disagree. That is damage, not a normal state — measured across
+        // 33 sequences of real project history it fired on exactly one, the
+        // `122_roundtrip-lab` project whose editor-crash was root-caused in July.
+        // The commit that added this path (6cab323) justified it as "drift in
+        // legacy projects"; no healthy legacy project has ever hit it.
+        //
+        // We still roll up from the tracks rather than throwing, because
+        // resolveProject is the loader for `lint` and `info` — the tools whose job
+        // is to inspect exactly these projects. But the result is flagged, because
+        // the previous behaviour silently handed a derived roll-up to callers that
+        // believed they were reading stored state, which is the same failure that
+        // let one episode's divergence hide behind a clean-looking `dump --sequence`.
+        const wordsAreDerived = seqFormattedWords.length === 0;
+        if (wordsAreDerived) {
+          seqFormattedWords = formattedWordsForSequence(
+            seqTracks.map(t => ({
+              formattedWords: t.formattedWords,
+              taus: plainOf(t.scene.timeline.superTau.taus),
+              energies: plainOf(t.mediaRef.audio?.energies),
+              alignment: plainOf(t.alignment),
+            })),
+          );
+        }
+        return { words: seqFormattedWords, derived: wordsAreDerived };
+      };
+      if (lazyWords) {
+        const sq = { mediaRef: seqRef(combinedRef), transcript, alignment, tracks: seqTracks } as ResolvedSequence;
+        let memo: { words: SeqWord[]; derived: boolean } | null = null;
+        const get = () => (memo ??= seqWords());
+        lazyProp(sq, "formattedWords", () => get().words);
+        lazyProp(sq, "wordsAreDerived", () => get().derived);
+        sequences.push(sq);
+      } else {
+        const w = seqWords();
+        sequences.push({ mediaRef: seqRef(combinedRef), transcript, alignment, tracks: seqTracks, formattedWords: w.words, wordsAreDerived: w.derived });
+      }
+    }
+  }
+
+  // Build voice map: voice.id and voice.speakerId both resolve to name
+  const voices = doc.voices || [];
+  const voiceById = new Map<string, string>();
+  for (const v of voices) {
+    voiceById.set(v.id, v.name);
+    if (v.speakerId) voiceById.set(v.speakerId, v.name);
+  }
+  const voiceMap: ResolvedVoiceMap = { voices, byId: voiceById };
+
+  // Build sequence words map for composition routing.
+  // Combined refs → sequence formattedWords (sequence time).
+  // Per-track refs → all the recording's words (source time), so composition taus referencing
+  // per-track mediaRefs get words matching their source-time offsets, the ones the track no
+  // longer plays too: the clip plays the recording, and the app holds its text to it.
+  const wordsOf = new Map<string, () => RefWords>();
+  for (const seq of sequences) {
+    wordsOf.set(seq.mediaRef.id, () => seq.formattedWords);
+    for (const t of seq.tracks) wordsOf.set(t.mediaRef.id, () => recordingWords(t));
+  }
+  const wordsRead = new Map<string, RefWords>();
+  const sequenceWordsById: WordsByRef = {
+    get: (id) => {
+      const read = wordsRead.get(id) ?? wordsOf.get(id)?.();
+      if (read) wordsRead.set(id, read);
+      return read;
+    },
+    has: (id) => wordsOf.has(id),
+    keys: () => wordsOf.keys(),
+    size: wordsOf.size,
+  };
+
+  // Build enriched compositions
+  const mediaRefById = new Map(mediaRefs.map(r => [r.id, r]));
+  // A composition that plays a left-out twin is left out with it.
+  const inScope = (comp: Composition) =>
+    drops.seqRefIds.size === 0 || !(comp.timeline?.superTau?.taus ?? []).some((t) => drops.seqRefIds.has(t.audioSegment?.mediaRefId ?? ""));
+  const compositions: ResolvedComposition[] = (doc.compositions || []).filter(inScope).map(comp => {
+    const taus = comp.timeline?.superTau?.taus || [];
+    let duration = 0;
+    const sourceRefs = new Map<string, MediaRef>();
+    for (const tau of taus) {
+      duration += renderedDuration(tau.audioSegment);
+      const mrid = tau.audioSegment?.mediaRefId;
+      if (mrid && !sourceRefs.has(mrid)) {
+        const ref = mediaRefById.get(mrid);
+        if (ref) sourceRefs.set(mrid, ref);
+      }
+    }
+    if (lazyWords) {
+      const rc = { composition: comp, taus, duration, sourceRefs } as ResolvedComposition;
+      lazyProp(rc, "formattedWords", () => formattedWordsForComposition(plainOf(taus), sequenceWordsById));
+      return rc;
+    }
+    const compFormattedWords = formattedWordsForComposition(plainOf(taus), sequenceWordsById);
+    return { composition: comp, taus, duration, sourceRefs, formattedWords: compFormattedWords };
+  });
+
+  // Standalone media: not part of any sequence, not a global asset
+  const sequenceRefIds = new Set<string>();
+  for (const seq of sequences) {
+    sequenceRefIds.add(seq.mediaRef.id);
+    for (const t of seq.tracks) sequenceRefIds.add(t.mediaRef.id);
+  }
+  const standaloneMedia = mediaRefs.filter(
+    r => !sequenceRefIds.has(r.id) && !drops.seqRefIds.has(r.id) && (r.audio || r.video) && !r.isGlobalAsset
+  );
+
+  return {
+    sequences,
+    tracks,
+    compositions,
+    voiceMap,
+    mediaRefById,
+    sequenceWordsById,
+    standaloneMedia,
+    doc,
+    ...(scope ? { scope } : {}),
+  };
+}

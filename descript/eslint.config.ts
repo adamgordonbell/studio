@@ -55,7 +55,7 @@ export default tseslint.config(
       "no-restricted-imports": ["error", {
         patterns: [{
           group: ["../transport/*", "../audio/*", "../build/*", "../descript-api*",
-                  "../types*", "../doc-helpers*", "../script*"],
+                  "../types*", "../doc-helpers*", "../resolve-project*", "../store/*", "../script*"],
           message: "Text-layer files cannot import transport, audio, build, or document model modules.",
         }],
       }],
@@ -113,7 +113,7 @@ export default tseslint.config(
   // restore-alignment.ts may write voiceover.metadata.alignment directly.
   // restore-alignment deliberately restores a track's raw SOURCE alignment from a
   // backup (its whole purpose), then rebuilds sequences and gates on
-  // validateDocumentDeep before save. Doc-helpers' clamp mutates endTimes in place
+  // validateDocumentDeep before save. The clamp in lib/load-heals.ts mutates endTimes in place
   // (preserves word count) so it does not match this selector. See
   // lib/store/sequence-alignment.ts for the invariant. validity-and-drift.md for
   // full rationale.

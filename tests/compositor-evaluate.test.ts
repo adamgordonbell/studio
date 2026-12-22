@@ -15,6 +15,7 @@ import {
 } from "../src/compositor/evaluate";
 import { easeInCubic, easeInOutCubic, easeOutCubic, ramp } from "../src/compositor/ease";
 import { clipTo, cornerRadii, fit, parsePosition, rect, scaleAbout } from "../src/compositor/rect";
+import { compositionFrames } from "../src/compositor/frames";
 import { pipPhaseAt } from "../src/compositor/pip-geometry";
 import type { Composition, Layer } from "../src/types/composition";
 import type { BlurEffect, DrawOp, Sources } from "../src/compositor/types";
@@ -394,5 +395,35 @@ describe("deck-over, order and audio", () => {
       background: "#121212",
       unsupported: { "title-card": 1 },
     });
+  });
+});
+
+describe("the last frame of a composition that ends partway into it", () => {
+  // 340 ms is 10.2 frames: the render has 11 (compositionFrames), the last one a fifth of a frame long
+  const one = [deck(0, 340)];
+  const cut = [deck(0, 200), deck(200, 340, { sourceStartMs: 9000 })];
+  const empty = (entries: Layer["entries"], durationMs: number) => {
+    const c = comp([videoLayer(entries)], { durationMs });
+    const frames = Array.from({ length: compositionFrames(durationMs) }, (_, n) => n);
+    return frames.filter((n) => !evaluateFrame(c, n, ctx).ops.length);
+  };
+
+  it("has the picture, whether the video is one run or several", () => {
+    expect(compositionFrames(340)).toBe(11);
+    expect(empty(one, 340)).toEqual([]);
+    expect(empty(cut, 340)).toEqual([]);
+  });
+  it("still has none past a video that ends before the composition does", () => {
+    expect(empty(cut, 400)).toEqual([10, 11]);
+  });
+  // An overlay's end is rounded like any other time, so one that runs to the end of the video is gone on that last
+  // frame, with the picture alone under it. Extending it would also move the exit animations timed from its length,
+  // on frames that are right today: whether to is a choice, not made here.
+  it.fails("has the overlays that run to the end", () => {
+    const over = { startMs: 0, endMs: 340, component: "pip", props: { src: "b.mp4", startMs: 0, pos: "tr" } };
+    const c = comp([videoLayer(one), { name: "pip", zIndex: 2, entries: [over] }], { durationMs: 340 });
+    const layers = (n: number) => evaluateFrame(c, n, ctx).ops.map((o) => (o as DrawOp).layer);
+    if (!layers(9).includes("pip")) return; // no PiP to lose: this passes, and it.fails says so
+    expect(layers(10)).toContain("pip");
   });
 });

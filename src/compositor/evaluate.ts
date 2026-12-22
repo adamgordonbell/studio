@@ -546,17 +546,18 @@ function scaleRectAbout(r: Rect, s: number, c: { x: number; y: number }): Rect {
   return { x: c.x + (r.x - c.x) * s, y: c.y + (r.y - c.y) * s, w: r.w * s, h: r.h * s };
 }
 
-const plans = new WeakMap<Layer, { fps: number; plan: ReturnType<typeof planSwitches> }>();
+const plans = new WeakMap<Layer, { fps: number; durationMs: number; plan: ReturnType<typeof planSwitches> }>();
 
 /** ContinuousVideo: the layer's runs and the switch transitions between them, at absolute frame n. */
 function videoLayerOps(layer: Layer, n: number, composition: Composition, ctx: EvalContext): Op[] {
   const fps = ctx.fps ?? FPS;
-  if (n < 0 || n >= msToFrame(composition.durationMs, fps)) return [];
+  if (n < 0 || n >= compositionFrames(composition.durationMs, fps)) return [];
   let cached = plans.get(layer);
-  if (cached?.fps !== fps) {
+  if (cached?.fps !== fps || cached.durationMs !== composition.durationMs) {
     const segments = layer.entries.map((e) => e.props as Props);
     const timings = layer.entries.map((e) => ({ startMs: e.startMs, endMs: e.endMs }));
-    cached = { fps, plan: planSwitches(segments, timings, fps) };
+    const { durationMs } = composition;
+    cached = { fps, durationMs, plan: planSwitches(segments, timings, fps, durationMs) };
     plans.set(layer, cached);
   }
   const { runs, frames, phases } = cached.plan;

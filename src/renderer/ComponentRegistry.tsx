@@ -115,6 +115,7 @@ componentRegistry.video = (props: Record<string, unknown>) => (
   <ContinuousVideo
     segments={props.segments as Record<string, unknown>[]}
     segmentTimings={props.segmentTimings as { startMs: number; endMs: number }[]}
+    durationMs={props.durationMs as number | undefined}
   />
 );
 

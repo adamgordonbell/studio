@@ -1,6 +1,7 @@
 import React from "react";
 import { AbsoluteFill, getRemotionEnvironment, Sequence, useVideoConfig } from "remotion";
 import type { Composition, Layer } from "../types/composition";
+import { compositionFrames } from "../compositor/frames";
 import { msToFrame } from "./utils";
 import { componentRegistry } from "./ComponentRegistry";
 import { CompositionThemeProvider } from "./CompositionThemeProvider";
@@ -15,7 +16,7 @@ const ContinuousLayer: React.FC<{ layer: Layer; totalDurationMs: number; fps: nu
   const Component = layer.entries.length > 0 ? componentRegistry[layer.entries[0].component] : undefined;
   if (!Component) return null;
 
-  const totalFrames = msToFrame(totalDurationMs, fps);
+  const totalFrames = compositionFrames(totalDurationMs, fps);
   if (totalFrames <= 0) return null;
 
   const segments = layer.entries.map((e) => e.props as Record<string, unknown>);
@@ -23,7 +24,7 @@ const ContinuousLayer: React.FC<{ layer: Layer; totalDurationMs: number; fps: nu
 
   return (
     <Sequence from={0} durationInFrames={totalFrames}>
-      <Component segments={segments} segmentTimings={segmentTimings} />
+      <Component segments={segments} segmentTimings={segmentTimings} durationMs={totalDurationMs} />
     </Sequence>
   );
 };

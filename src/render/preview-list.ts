@@ -48,13 +48,15 @@ function framesOf([s, e]: Window, total: number, fps: number): [number, number] 
  * its incoming switch (the outgoing one moves it only inside its window, keyed below); inside it, the segment active at the frame (its index and itself), and the segment before
  * through a layout transition; and the switch whose window the frame is in (a push blurs both shots).
  */
-function videoFrameKeys(l: Layer | undefined, total: number, fps: number, id: (s: string) => number): string[] {
+function videoFrameKeys(l: Layer | undefined, durationMs: number, fps: number, id: (s: string) => number): string[] {
+  const total = compositionFrames(durationMs, fps);
   const keys = new Array<string>(total).fill("");
   if (!l?.entries.length || l.entries[0].component !== "video") return keys;
   const { runs, frames, phases } = planSwitches(
     l.entries.map((e) => e.props as Record<string, unknown>),
     l.entries.map((e) => ({ startMs: e.startMs, endMs: e.endMs })),
     fps,
+    durationMs,
   );
   const ids = l.entries.map((e) => id(JSON.stringify(e)));
   const segStart = l.entries.map((e) => msToFrame(e.startMs, fps));
@@ -121,8 +123,8 @@ export function changedFrames(prev: Built, cur: Built, fps = FPS): FrameChanges 
   for (const lb of c.layers) {
     const la = p.layers.find((l) => l.name === lb.name)!;
     if (lb.continuous || la.continuous) {
-      const ka = videoFrameKeys(la.continuous ? la : undefined, total, fps, id);
-      const kb = videoFrameKeys(lb.continuous ? lb : undefined, total, fps, id);
+      const ka = videoFrameKeys(la.continuous ? la : undefined, c.durationMs, fps, id);
+      const kb = videoFrameKeys(lb.continuous ? lb : undefined, c.durationMs, fps, id);
       for (let f = 0; f < total; f++) if (ka[f] !== kb[f]) spans.push([f, f + 1]);
       continue;
     }

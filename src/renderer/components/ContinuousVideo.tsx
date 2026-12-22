@@ -245,13 +245,15 @@ const VideoRun: React.FC<{
 export const ContinuousVideo: React.FC<{
   segments: Record<string, unknown>[];
   segmentTimings: SegmentTiming[];
-}> = ({ segments, segmentTimings }) => {
+  /** the composition's length: the last run stays up through its last frame */
+  durationMs?: number;
+}> = ({ segments, segmentTimings, durationMs }) => {
   const { fps, width, height } = useVideoConfig();
   const frame = useCurrentFrame();
 
   // Runs (contiguous source playback), their frame windows and the switch transitions between
   // them (src/renderer/switch-runs.ts)
-  const { runs, frames, phases } = planSwitches(segments, segmentTimings, fps);
+  const { runs, frames, phases } = planSwitches(segments, segmentTimings, fps, durationMs);
 
   // A push moves both shots as one, so it is blurred as one: on the layer holding both, which keeps
   // the seam between them clean. Only the push running at this frame counts (windows don't overlap).

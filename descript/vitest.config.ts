@@ -62,6 +62,11 @@ const EXACT_TESTS = [
 // Default-tier files whose claims do not depend on an episode's length: by default they run on a
 // slice of ui-edit (test/ui-edit-slice.ts), and here, in the exact tier, on the whole of it.
 const SLICED_TESTS = [
+  "test/clean-keeps-silenced-words.test.ts", // whole: ui-edit and episode 112
+  "test/return-gate.test.ts", // whole: episode 116
+  "test/clean-keeps-track-breaks.test.ts",
+  "test/restore-alignment-words.test.ts",
+  "test/track-speaker-change-break.test.ts",
   "test/add-sequence.test.ts",
   "test/clip-piece-fields.test.ts",
   "test/clip-piece.test.ts",

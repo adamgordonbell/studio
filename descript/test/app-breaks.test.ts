@@ -14,7 +14,7 @@
  * a separate, known issue, counted as it is today.)
  */
 import { describe, it, expect } from "vitest";
-import { backupProject } from "./fixture-docs.js";
+import { backup } from "./exact-fixtures.js";
 import { appRollup, appJoinRule, type RollWord } from "../lib/text/app-rollup.js";
 import { sequenceRollup, rollupTracksOf, rollupInputs, type EnergyLayout } from "../lib/resolve-formatted-words.js";
 import { storedWordKey } from "../lib/store/sequence-alignment.js";
@@ -46,7 +46,7 @@ type Kind = "clip change on one track" | "interrupted run";
  *  truncated clip by clip), so the separators are compared on the app's own picks. "true-time":
  *  our rule (ROLLUP_VERSION 3), whose picks differ from the app's on these many-clip tracks. */
 async function compare(file: string, layout: EnergyLayout = "app-truncating") {
-  const p = await backupProject(file);
+  const p = await backup(file);
   const seq = p.sequences.find((s) => s.tracks.length > 1)!;
   const ins = rollupTracksOf(seq);
   const ours = sequenceRollup(ins, undefined, layout);

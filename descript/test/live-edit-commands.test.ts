@@ -28,7 +28,6 @@ const out = () => printed.join("\n");
 beforeEach(() => {
   printed = [];
   exits = [];
-  vi.resetModules();
   for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation((...a) => void printed.push(a.join(" ")));
   // the first exit ends the command; what its own catch then does is not the command's answer
   vi.spyOn(process, "exit").mockImplementation(((code: unknown) => {
@@ -55,11 +54,14 @@ const COMMANDS: [string, string, string[]][] = [
   ["set-video", "set-video.ts", ["p", "--dry-run"]],
 ];
 
+let runs = 0;
 /** Run a command's file to its end: an exit, or its last line. */
 async function run(file: string, args: string[]) {
   const path = fileURLToPath(new URL(`../cli/${file}`, import.meta.url));
   process.argv = ["node", path, ...args];
-  await import(path);
+  // a fresh copy of the command's own file, which runs when imported; what it imports stays loaded
+  // (vi.resetModules evaluated all of it again, 2 s a test)
+  await import(`${path}?run=${++runs}`);
   await vi.waitFor(() => expect(exits.length > 0 || out().includes("dry run:") || store.save.mock.calls.length > 0).toBe(true), { timeout: 60_000 });
 }
 

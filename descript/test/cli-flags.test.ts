@@ -41,11 +41,11 @@ describe("a command's flags", () => {
   const argv = process.argv;
   let printed: string[];
   let exits: unknown[];
+  let runs = 0;
   beforeEach(() => {
     printed = [];
     exits = [];
     touched.length = 0;
-    vi.resetModules();
     for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation((...a) => void printed.push(a.join(" ")));
     // the first exit ends the command; what its own catch then does is not the command's answer
     vi.spyOn(process, "exit").mockImplementation(((code: unknown) => {
@@ -61,7 +61,8 @@ describe("a command's flags", () => {
   it.each(RUNS)("%s refuses one it does not know, with nothing read or written", async (_, file, verb) => {
     const path = fileURLToPath(new URL(file, CLI));
     process.argv = ["node", path, ...verb, "someproject", "a", "b", "--no-such-flag"];
-    await import(/* @vite-ignore */ path).catch(() => {});
+    // a fresh copy of the command's own file; what it imports stays loaded
+    await import(/* @vite-ignore */ `${path}?run=${++runs}`).catch(() => {});
     await vi.waitFor(() => expect(exits.length).toBeGreaterThan(0), { timeout: 20_000 });
     expect(printed.join("\n")).toMatch(/unknown flag --no-such-flag/);
     expect(exits[0]).toBe(2);

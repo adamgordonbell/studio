@@ -15,7 +15,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { backup, rolledUp, uiEdit } from "./exact-fixtures.js";
+import { backup } from "./exact-fixtures.js";
+import { tierEdit, tierRolledUp, WHOLE } from "./ui-edit-slice.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import type { Edit } from "../lib/store/types.js";
 import type { ResolvedProject } from "../lib/types.js";
@@ -60,15 +61,15 @@ function holdsTheProperty(p0: ResolvedProject, opts: { expectFlagged: boolean })
     const scan = scans.find((s) => s.track.scene.id === t0.scene.id);
     const hit = new Set((scan?.flagged ?? []).map((b) => `${b.start}|${b.bare}`));
     expect(t1.formattedWords.length).toBe(t0.formattedWords.length);
-    t0.formattedWords.forEach((w, i) => {
+    // the words that are not what they should be: none (an expect per word was most of this file's time)
+    const wrong = t0.formattedWords.filter((w, i) => {
       const after = t1.formattedWords[i];
-      expect([after.bare, after.formatted, after.startTime, after.endTime]).toEqual([w.bare, w.formatted, w.startTime, w.endTime]);
-      if (hit.has(`${w.startTime}|${w.bare}`)) expect(after.trailing).toBe(unbreak(w.trailing));
-      else {
-        expect(after.trailing).toBe(w.trailing);
-        if (w.trailing.includes("\n")) realBreaksKept++;
-      }
+      const flagged = hit.has(`${w.startTime}|${w.bare}`);
+      if (!flagged && w.trailing.includes("\n")) realBreaksKept++;
+      return after.bare !== w.bare || after.formatted !== w.formatted || after.startTime !== w.startTime || after.endTime !== w.endTime ||
+        after.trailing !== (flagged ? unbreak(w.trailing) : w.trailing);
     });
+    expect(wrong).toEqual([]);
   }
   expect(realBreaksKept).toBeGreaterThan(0);
 
@@ -96,10 +97,10 @@ function holdsTheProperty(p0: ResolvedProject, opts: { expectFlagged: boolean })
 
 describe("track-speaker-change-break", () => {
   it("a project cleaned before the fix: its leftover breaks come off, the sequence text does not move", () => {
-    const p0 = uiEdit();
+    const p0 = tierEdit();
     const { flagged } = holdsTheProperty(p0, { expectFlagged: true });
     // most of this project's speaker changes carry a leftover break on the track
-    expect(flagged).toBeGreaterThan(400);
+    expect(flagged).toBeGreaterThan(WHOLE ? 400 : 20);
   }, 120_000);
 
   it("a Descript-made sequence: the breaks the transcriber put at speaker changes are flagged too, and safe to take off", async () => {
@@ -121,8 +122,8 @@ describe("track-speaker-change-break", () => {
   }, 120_000);
 
   it("every flagged word is followed, in the roll-up, by the other speaker", () => {
-    const p0 = uiEdit();
-    const rolled = rolledUp();
+    const p0 = tierEdit();
+    const rolled = tierRolledUp();
     for (const scan of scanSpeakerChangeBreaks(p0)) {
       const words = rolled.sequences.find((s) => s.mediaRef.id === scan.sequence.mediaRef.id)!.formattedWords;
       const sid = scan.track.formattedWords[0].speaker?.speakerId;
@@ -137,7 +138,7 @@ describe("track-speaker-change-break", () => {
     }
   }, 120_000);
   it("the fix is opt-in: a plain fix-all leaves it, naming the rule applies it", () => {
-    const p0 = uiEdit();
+    const p0 = tierEdit();
     const result = runLint(p0.doc, [trackSpeakerChangeBreakRule]);
     expect((result.issuesByRule.get("track-speaker-change-break") ?? []).length).toBeGreaterThan(0); // still reported
     const plain = collectFixEdits(result, p0, allRules);

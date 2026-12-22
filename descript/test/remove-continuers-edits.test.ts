@@ -7,7 +7,9 @@ import { validateDocumentDeep } from "../lib/transport/validate-project-lib";
 import { tauTextDriftRule } from "../lib/lint/rules/tau-text-drift";
 import type { AudioFetcher } from "../lib/audio/audio-energy";
 import { runRule } from "../lib/lint/inputs";
-import { backupProject, backupWithComp } from "./fixture-docs";
+import { resolveProject } from "../lib/doc-helpers";
+import { backupWithComp } from "./fixture-docs";
+import { backup } from "./exact-fixtures";
 
 // assetGuid → local WAV path for the ep120 fixture
 const FIXTURE_AUDIO: Record<string, string> = {
@@ -24,7 +26,8 @@ const fetchAudio: AudioFetcher = async (assetGuid) => {
 
 describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits", () => {
   it("returns empty edits when no words present", async () => {
-    const project = await backupProject("120/120-sequence-small.debackup");
+    // a copy: its words are taken away below
+    const project = resolveProject((await backup("120/120-sequence-small.debackup")).doc);
 
     // Wipe all words so no continuers detected
     for (const track of project.tracks) {
@@ -38,7 +41,7 @@ describe.skipIf(!HAVE_AUDIO)("computeContinuerEdits", () => {
   });
 
   it("generates replaceTau edits with spacer specs for continuers", async () => {
-    const project = await backupProject("120/120-sequence-small.debackup");
+    const project = await backup("120/120-sequence-small.debackup");
 
     const { edits, continuers, stats } = await computeContinuerEdits(project, fetchAudio);
 

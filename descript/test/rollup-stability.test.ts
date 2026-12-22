@@ -13,7 +13,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
-import { backupProject } from "./fixture-docs.js";
+import { backup } from "./exact-fixtures.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { sequenceRollup, rollupTracksOf, rollupInputs, type EnergyLayout } from "../lib/resolve-formatted-words.js";
 import type { Edit, TauSpec } from "../lib/store/types.js";
@@ -61,7 +61,7 @@ function silenceEdits(picks: ReturnType<typeof pickSilences>): Edit[] {
 }
 
 async function measure(file: string, n: number) {
-  const p = await backupProject(file);
+  const p = await backup(file);
   const si = p.sequences.findIndex((s) => s.tracks.length > 1);
   const seq = p.sequences[si];
   const picks = pickSilences(seq, n);

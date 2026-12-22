@@ -189,3 +189,15 @@ it("a problem the project already had does not stop a save", async () => {
   expect(out()).toContain("clean: no new structural errors");
   expect(transport.commit).toHaveBeenCalledOnce();
 }, 90_000);
+
+it("insert-words with one word it cannot place says what is wrong, and does not list the others as placed", async () => {
+  const { doc, args } = COMMANDS["insert-words"].scene(false);
+  const plan = JSON.parse(fs.readFileSync(args[1], "utf8")) as Record<string, { word: string; start: number; end: number }[]>;
+  const [track, [word]] = Object.entries(plan)[0];
+  await run("insert-words", doc, ["p", file("half.json", JSON.stringify({ [track]: [word, { ...word, word: "?!" }] })), "--apply"]);
+  expect(out()).toContain('"?!" at');
+  expect(out()).toContain("Nothing placed");
+  expect(out()).not.toContain('+ "hello"');
+  expect(exits[0]).toBe(1);
+  expect(transport.commit).not.toHaveBeenCalled();
+}, 90_000);

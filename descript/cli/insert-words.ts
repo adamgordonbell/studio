@@ -115,20 +115,23 @@ export async function main(): Promise<void> {
 
   const edits: Edit[] = [];
   const problems: string[] = [];
+  const placed: string[] = [];
   for (const [name, add] of Object.entries(plan)) {
     const t = project.tracks.find((x) => lower(x.scene.name) === lower(name));
     if (!t) { problems.push(`no track named "${name}" (have ${[...new Set(project.tracks.map((x) => x.scene.name))].join(", ")})`); continue; }
     const r = withInsertedWords(recordingWords(t), add);
-    console.log(`\n${name}: ${t.alignment.length} words → ${r.words.length}`);
-    for (const p of r.placed) console.log(`  + "${p.word.formatted}" ${p.word.startTime.toFixed(2)}–${p.word.endTime.toFixed(2)}   after "${p.before?.bare ?? "(start)"}" (${p.before?.endTime.toFixed(2) ?? "—"}), before "${p.after?.bare ?? "(end)"}" (${p.after?.startTime.toFixed(2) ?? "—"})`);
+    placed.push(`\n${name}: ${t.alignment.length} words → ${r.words.length}`);
+    for (const p of r.placed) placed.push(`  + "${p.word.formatted}" ${p.word.startTime.toFixed(2)}–${p.word.endTime.toFixed(2)}   after "${p.before?.bare ?? "(start)"}" (${p.before?.endTime.toFixed(2) ?? "—"}), before "${p.after?.bare ?? "(end)"}" (${p.after?.startTime.toFixed(2) ?? "—"})`);
     for (const x of r.refused) problems.push(`${name}: ${x}`);
     edits.push(setTrackWordsEdit(t, r.words));
   }
   if (problems.length) {
     for (const p of problems) console.error(`✗ ${p}`);
+    console.error("Nothing placed: the plan is taken whole or not at all.");
     store.discard(projectId);
     process.exit(1);
   }
+  for (const line of placed) console.log(line);
   // each track copy keeps its own breaks: what it had before, or what the saved document holds
   let want = breaksOf(project);
   if (options["breaks-from"]) {

@@ -57,6 +57,7 @@ import { runOf } from "../lib/lint/finding-span.js";
 import { get, post, setBatch, settled, forgetClips, compClips, clipAround, trackLabels, trackLevel, type Clip } from "./fst-client.js";
 import { moveEdge, muteSpan } from "./fst-ops.js";
 import { cleanPoints, clipSpeaker, parseTime, plain, SENTENCE_END, type Lbl } from "../lib/edit-points.js";
+import { CLOSE_SEAM_MAX_S } from "../lib/offer.js";
 import { suggest, planFix, flagOptions, rowEdge, recheck, saidOf, seenOf, knownBefore, knownOf, stillThere, type Row, type IdRow, type Seen } from "../lib/problem-loop.js";
 
 /** A cut face to draw on the timeline: where the clip's edge is in sequence time and which side plays. */
@@ -597,7 +598,7 @@ async function resolve(r: IdRow, comp: string, options: Record<string, string>):
     const target = edge === "start" ? nb.sourceEnd : nb.sourceStart;
     const gap = edge === "start" ? a.me.sourceStart - target : target - a.me.sourceEnd;
     if (gap <= 0.001) { console.log("that seam is already closed"); return; }
-    if (gap > 1) throw new Error(`that seam is ${gap.toFixed(2)} s now: wider than a close`);
+    if (gap > CLOSE_SEAM_MAX_S) throw new Error(`that seam is ${gap.toFixed(2)} s now: wider than a close`);
     await moveEdge({ comp, tauId: r.tauId, edge, to: "seam" });
     return;
   }

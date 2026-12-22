@@ -8,15 +8,9 @@
 // #undoBtn/#redoBtn enabled state (setEditDepths + the button wiring at mount). Those move with the
 // functions because they ARE the edit surface's readouts — no other module writes them.
 //
-// Moves the whole edits family VERBATIM out of main.ts: postJSON/postEdit, tripwireBanner,
-// setEditDepths, applyFreeze/setHealth, queueRow, autoRefresh/awaitAppliedRefresh, the optimistic-
-// write driver (optimisticEdit + onOptimisticConfirm/onOptimisticDropped/dropOptimismAndResync/
-// logConfirm + the __optimisticStats tally), reseatAtSeam, the do-family (doTrim, doDeleteSel,
-// doSilenceSel, redactTrack, doSpread, restoreTrack, doFillerCut, doRemovePool, doIgnore,
-// doUndo, doRedo). Only four body references change (the widgets/forwarders these
-// call are not in scope here, so they arrive via `deps`): sourceLane.laneInfo()→laneInfo(),
-// preview.pvRecheckHint()→pvRecheckHint(), problems.buildChips()→buildChips(), problems.renderProbs()
-// →renderProbs(). Everything else is byte-identical, comments included.
+// What it decides is elsewhere and tested without a page: where a splice lands and where an edge
+// goes (seam.ts), what undo re-arms (aud-rearm.ts), what a write makes stale (edit-effects.ts), the
+// optimistic apply (apply.ts). Here is the order of things: post, wait, report, refresh, re-arm.
 //
 // Commands (the registry surface — replaces main.ts's old `edits`/`selection` stubs): it registers
 // ALL edit.* itself — edit.trim, edit.redactTrack, edit.restoreTrack, edit.spread,

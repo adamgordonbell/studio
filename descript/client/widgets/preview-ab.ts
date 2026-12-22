@@ -14,16 +14,9 @@
 // The widget REGISTERS the `preview.addABButton` command itself (id + {td,tr,i} arg shape frozen —
 // the problems widget execs it), replacing main.ts's stub.
 //
-// Outbound (widget -> the rest of the client), via the typed `deps` object: editMsg
-// (edits-controller.ts), audition (the transport's server-window fallback), opInvalidatesPeaks
-// (main.ts), plus the two pure classifiers isRedact/probKey that live in widgets/problems.ts —
-// main.ts imports them there and passes them through, since a widget never imports another widget.
-//
-// This module joins the STRICT tsconfig program (client/tsconfig.check.json). The bodies below are
-// the verbatim main.ts functions; only minimal honest annotations were added to satisfy strict (a
-// PvVariant type for the accumulator arrays, the imported TrackWindowSlices/RedactSpan types, non-null
-// narrowings the sole callers already guarantee, and honest string|null typing on the speaker helpers
-// — pv.hover holds the hovered ROW, not the index its old annotation claimed). No logic was restructured.
+// Needs from the rest, via `deps`: audition (the transport's server-window fallback), and the two
+// row classifiers isRedact/probKey from widgets/problems.ts, passed through by main.ts because a
+// widget never imports another widget.
 
 import { store } from "../store.js";
 import { showHint } from "../hint.js";

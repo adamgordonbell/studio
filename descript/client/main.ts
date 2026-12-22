@@ -1,13 +1,9 @@
 // client/main.ts — the FST editor's BOOT + REGISTRY module.
-// Originally auto-extracted VERBATIM from cli/fst-html.ts's inline <script> (the nine injected
-// constants are read from window.__FST_BOOT — see client/boot.d.ts); stages 1-6 then split each UI
-// feature into widgets/ + edits-controller.ts behind the registry.ts command table. What remains here
-// is glue: loadDoc/loadSegs/switchComp, the SSE sync plane, the store-slice aliases, renderWarnings,
-// the sidebar/layers plumbing, the widget construction + WIDGETS registration array + REG_CTX + the
-// fold forwarders, the pickers, the frozen Playwright test hooks (__fst/__src/__previewAB/__srcFocusAt),
-// applyHash, and boot. Pure DOM-free helpers moved to util.ts (a leaf the widgets import directly).
-// This module is in the STRICT tsconfig program (client/tsconfig.check.json), with honest param
-// annotations, `A(q):any` DOM lookups, and non-null narrowings the callers guarantee.
+// What is here is glue: loadDoc/loadSegs/switchComp, the SSE sync plane, the banners, the
+// sidebar/layers plumbing, the key table, widget construction and registration, the pickers, the
+// frozen Playwright test hooks (__fst/__src/__previewAB/__srcFocusAt), applyHash, and boot. Each UI
+// feature is a module in widgets/, edits are edits-controller.ts, and each module's header says
+// what it takes and gives. It is in the strict program (client/tsconfig.check.json).
 //
 // Chunk 1 (migration-research/12 A2): the client now holds the whole doc and derives the
 // view locally instead of fetching /segments. resolveProject + deriveView run off the
@@ -17,54 +13,15 @@ import { twinGroups } from "../lib/sequence-twins.js";
 import { deriveView, type DerivedView } from "./derive.js";
 import { store } from "./store.js";
 import { asComp, asSeq } from "./time.js";
-// The optimistic apply engine (./apply.js) + the shared edit builders (../lib/fst/edits.js) are
-// used only by the edits family, which moved into client/edits-controller.ts — main.ts
-// no longer imports either.
-// The tile FETCH/PAINT/bucket helpers (enqueueFetch/TILE_SEC/zoomBucket/tileBins/tileKey/get*/put*/
-// nearestTile) moved into widgets/fold.ts with the tile pipeline. main.ts keeps only what
-// loadSegs / the SSE reconcile still touch: peaksInvalidate + resetInflight + clearFetchQueue
-// (clearFetchQueue is imported in BOTH — loadSegs here, relayout in fold).
 import { clearFetchQueue, resetInflight, invalidate as peaksInvalidate } from "./peaks.js";
 import { register, exec, type Widget, type Ctx } from "./registry.js";
-// widgets/problems.ts owns the Problems panel (PR slice + PROBNAV + the tombstone row). main.ts
-// drives it through the returned methods (loadLint/renderProbs/buildChips) and registers the
-// edit.*/fold.showRange command stubs the widget calls back through. isRedact/probKey are the
-// two pure classifiers the preview widget still needs — imported here and passed into its deps
-// (a widget never imports another widget).
+// isRedact/probKey are passed into the preview's deps: a widget never imports another widget.
 import { createProblems, isRedact, probKey } from "./widgets/problems.js";
-// widgets/preview-ab.ts owns the PREVIEW_MIX A/B redact-audition mixer (the pv holder + the a/s/d
-// keyboard). It REGISTERS the preview.addABButton command itself; main.ts calls pvRecheckHint from
-// the optimistic-confirm path and delegates the __previewAB test hook to its exported methods.
 import { createPreviewAB } from "./widgets/preview-ab.js";
-// widgets/transport.ts owns the PB slice + the `media` holder (both transports' playback/window/
-// follow/rate state). It REGISTERS play.toggle/focus.source/focus.comp/goto and starts the
-// rAF tick loop at mount. main.ts drives it through the returned methods (dropAudioWindows/startAt/
-// audition/focusSrc/unfocusSrc/srcStartAt/followTopFromSrc/updateStatus + the resetSrcPanel/pauseComp
-// helpers for the two inline media-touching sequences that stay in loadSegs / the project picker).
 import { createTransport } from "./widgets/transport.js";
-// widgets/source-lane.ts owns the source panel's GEOMETRY + GESTURES + PAINTING: the `ux`
-// holder (per-frame lane cache), srcWindow, drawSrc, the #src canvas handlers (wired at mount), and
-// the per-track redact edge-drag family. main.ts keeps a forwarding drawSrc() (below) that every
-// existing caller + REG_CTX still targets, exposes ux.laneInfo through sourceLane.laneInfo() to the
-// __src hook / updateSelBar / doSilenceSel, and registers the edit.redactTrack/edit.restoreTrack
-// commands the widget's edge-drag commit dispatches through. Its main-resident needs (transport fns,
-// fold geometry + shared canvas helpers, marquee handlers, paint consts) ride in on the deps below.
 import { createSourceLane } from "./widgets/source-lane.js";
-// widgets/fold.ts owns the top (composition) fold lane end-to-end (the last canvas): the
-// geometry/layout/camera, the tile pipeline, the painter + label family, zoom, nav, the trim edge-
-// drag, the marquee, drawEditOverlay, and the #fold event handlers. It exports the fold fns the rest
-// of the app pokes (draw/scheduleDraw/relayout/compToX/…); main.ts wires them to callers via hoisted
-// forwarders (below). It registers fold.showRange (was main.ts's stub) + sel.clear itself.
 import { createFold } from "./widgets/fold.js";
 import { mountLaneResizers } from "./widgets/lane-resize.js";
-// edits-controller.ts owns the whole edit surface: the optimistic-write driver + the
-// do-family + editMsg/setEditDepths/setHealth/autoRefresh/dropOptimismAndResync + tripwireBanner +
-// queueRow + reseatAtSeam + __optimisticStats. It is NOT a widget (no canvas — only its own status
-// chrome: #hint, #editbadge, the #undo/#redoBtn labels), but it registers ALL edit.* commands +
-// sel.deleteOrSilence and wires the undo/redo buttons at mount. main.ts drives it through the
-// returned methods (the SSE handlers call setEditDepths/setHealth/editMsg/autoRefresh/
-// dropOptimismAndResync; queueRow rides into problems; editMsg into preview; window.__optimisticStats
-// is assigned here off its exported stats object). Created as `edits` in boot below.
 import { createEditsController } from "./edits-controller.js";
 // The composition-by-name matcher is shared with fst-serve (server) — one copy in lib/pick-comp.ts.
 import { pickCompByName } from "../lib/pick-comp.js";
@@ -397,10 +354,6 @@ function clampScroll(){ fold.clampScroll(); }
 function draw(){ fold.draw(); }
 function clearSel(){ fold.clearSel(); }
 
-// fmt/fmtR/niceStep/fmtDur moved into client/util.ts (the leaf helper module the widgets import
-// directly, so they no longer ride the deps objects). parseTime ("45:39" / "45:39.5" / "2735"
-// → seconds) moved into widgets/transport.ts with doGoto. setBusy/clearBusy touch DOM (#busy) and are
-// used only by main.ts (loadSegs, the project picker, boot), so they stay here.
 function setBusy(msg?: string){ A("#busymsg").textContent=msg||"loading\u2026"; A("#busy").classList.add("on"); }
 function clearBusy(){ A("#busy").classList.remove("on"); }
 
@@ -481,12 +434,6 @@ function drawSrc(){ sourceLane.drawSrc(); }
 // handles + ew-resize cursor, word-boundary snap, the trimmed span greyed (not vanished),
 // visible undo.
 const EDIT=ALLOWWRITE;
-// The trim edge-drag gesture family + drawEditOverlay live in widgets/fold.ts; the whole edit surface
-// (the optimistic-write driver, tripwireBanner, editMsg/setEditDepths/setHealth, autoRefresh, the
-// do-family, sel.deleteOrSilence + ALL edit.* commands) in client/edits-controller.ts, created as
-// `edits` in boot below — its deps + dispatch surfaces are documented at the createEditsController
-// call site and in that module's header. opInvalidatesPeaks (the
-// comp-vs-track peak-drop decision) stays here in main.ts — see the SSE section below.
 // (the footer ? shortcuts popover is gone — the rail's keys tab is the keyboard surface;
 // feature-detect keeps the bundle booting against an old server's chrome that still has it)
 { const hb=A("#helpBtn"); if(hb) hb.onclick=(e: Event)=>{ e.stopPropagation(); A("#helpPop")?.classList.toggle("on"); }; }
@@ -635,7 +582,7 @@ const transport = createTransport({ draw, compToX, clampScroll, ensureVisible, j
 const { dropAudioWindows, updateStatus, startAt, audition, toggleSolo, focusSrc, unfocusSrc, srcStartAt, followTopFromSrc } = transport;
 // The edits controller (NOT a widget) owns the whole edit surface. Created here — after
 // transport (it uses startAt/dropAudioWindows directly) but before the other widgets, since problems
-// takes its queueRow and preview takes its editMsg. Its widget-sourced deps that don't exist yet
+// takes its queueRow. Its widget-sourced deps that don't exist yet
 // (source-lane laneInfo, problems renderProbs/buildChips, preview pvRecheckHint) ride in as late-
 // binding closures — the same trick fold uses for laneInfo (only invoked during gestures/edits, well
 // after boot). Its main-resident deps are hoisted functions (loadSegs/loadDoc/renderWarnings) + the fold forwarders + the EDIT flag (fmt is imported from util.ts by the controller).
@@ -774,9 +721,6 @@ const KEYMAP: KeyBinding[] = [
 // fired it: Space paused, then the button (say #play) clicked and started it again.
 window.addEventListener("keyup",e=>{ if(e.code==="Space"&&!typesText(focusOf(e))) e.preventDefault(); });
 window.addEventListener("keydown",e=>{ dispatchKey(KEYMAP,e); });
-
-// tick() (the rAF loop driving both playheads + the #time readout) moved into widgets/transport.ts
-//; it starts itself in the widget's mount.
 
 // comp picker
 const pick=A("#pickComp");

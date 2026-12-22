@@ -41,7 +41,7 @@ The server stamps the tier on each `/lint` row, so the rule lives in one place.
 - **Trim silences.** Solo silence in Info.
   
 ## Keys
-The list is `KEYMAP` in `client/main.ts`; the triage keys act on the armed finding, never on a stale cursor.
+The list is `KEYMAP` in `client/main.ts`, and which row a press fires is `client/keymap.ts`; the triage keys act on the armed finding, never on a stale cursor.
 
 | Key | Does |
 | --- | --- |

@@ -33,13 +33,6 @@
 // the transport. The #speed <select> onchange wires setRate directly (its parseFloat path), the same
 // way #play wires togglePlay — no rate command (an exec("rate.set") surface never materialized).
 //
-// This module joins the STRICT tsconfig program (client/tsconfig.check.json). The bodies below are
-// the verbatim main.ts functions; only minimal honest annotations were added to satisfy strict
-// (number-typed params, the media holder's existing HTMLAudioElement|null shape, `!` non-null
-// narrowings on the media handles + the CompT|null/SeqT|null window bounds that the sole
-// callers already guarantee via the playing-state guards, and explicit types on `let best`/`let v`).
-// No logic was restructured.
-
 import { store } from "../store.js";
 import { asComp, asSeq } from "../time.js";
 import { type Widget, type Ctx, type AudArmArg } from "../registry.js";

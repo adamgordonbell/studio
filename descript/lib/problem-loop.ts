@@ -40,7 +40,6 @@ export interface Row {
   turnFirst?: string;
   overlap?: number;
   gap?: number;
-  run?: [number, number];
   // cuts through a sound (tau-cut-sound): the span is on the sliced speaker's own track, `spanSeq` the same in sequence time
   spanSeq?: [number, number];
   tauId?: string;

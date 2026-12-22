@@ -552,7 +552,7 @@ async function resolve(r: IdRow, comp: string, options: Record<string, string>):
     return;
   }
   if ("ignore" in options) {
-    const rep = await post<{ ignored: number }>("/ignore", { rule: r.rule, s0: r.srcStart, s1: r.srcEnd, speaker: r.speaker, run: r.run, text: r.text, comp });
+    const rep = await post<{ ignored: number }>("/ignore", { rule: r.rule, s0: r.srcStart, s1: r.srcEnd, speaker: r.speaker, run: runOf(r), text: r.text, comp });
     console.log(`ignored ${r.id} (${rep.ignored} ignored in all)`);
     return;
   }

@@ -18,10 +18,11 @@
  * the episode's data.toml for the project and the composition ↔ draft pairs. With one
  * composition there, --composition is optional. Read-only on Descript.
  *
- * The patched draft is judged before it is written: one that would not be a legal cut is not
- * written (--force writes it anyway).
+ * The patched draft is judged before it is written, by the gate `descript sync` uses
+ * (lib/episode/legal-cut.ts): one that would not be a legal cut, or has pieces out of place, is
+ * not written (--force writes it anyway).
  * Exit code 0 when the draft is in step afterwards (or already was), 1 when the patched draft
- * fails the legal check, 2 when it could not look.
+ * fails the legal check, 2 when it could not look or the legal check could not run.
  */
 
 import { compositionStage } from "../lib/episode/stage.js";
@@ -29,17 +30,15 @@ import { fetchStageLog } from "../lib/transport/history.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
 import { findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
 import { sequenceMarkdown } from "../lib/episode/sequence-markdown.js";
 import { syncText } from "../lib/episode/sync-text.js";
+import { legalCutFiles, pullDecision } from "../lib/episode/legal-cut.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 
-const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const cwd = process.env.STUDIO_CWD ?? process.cwd();
 const clip = (s: string, n = 150) => (s.length <= n ? s : `${s.slice(0, n / 2)} […] ${s.slice(-n / 2)}`);
 
@@ -123,16 +122,12 @@ async function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "descript-pull-"));
   const candidate = path.join(tmp, path.basename(pair.draft));
   fs.writeFileSync(candidate, r.draft);
-  const v = spawnSync("uv", ["run", "--quiet", "--project", path.join(STUDIO, "episode-format"), "episode-format", "draft", "lint", "--check", "legal", candidate, "--anchor", transcriptPath], { encoding: "utf8" });
+  const v = legalCutFiles(candidate, transcriptPath);
   fs.rmSync(tmp, { recursive: true, force: true });
-  const verdict = v.stdout.split("\n")[0] || v.stderr.trim();
-  if (v.status !== 0 && !("force" in options)) {
-    console.error(`\nNot written: the draft would no longer be a clean cut of ${rel(transcriptPath)}.\n  ${verdict}\nThe composition plays something a draft cannot say in order (a moved or repeated clip). --force writes it anyway.`);
-    process.exit(1);
-  }
-  fs.writeFileSync(pair.draft, r.draft);
-  console.log(`\nWritten. ${verdict.split(" — ")[0]}: ${rel(pair.draft)} is a clean cut of ${rel(transcriptPath)}`);
-  process.exit(v.status === 0 ? 0 : 1);
+  const d = pullDecision(v, "force" in options, { draft: rel(pair.draft), transcript: rel(transcriptPath) });
+  if (d.write) fs.writeFileSync(pair.draft, r.draft);
+  (d.write ? console.log : console.error)(`\n${d.message}`);
+  process.exit(d.exit);
 }
 
 main().catch((e) => {

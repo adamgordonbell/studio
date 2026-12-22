@@ -41,8 +41,6 @@
 import { labelsNeedPython } from "./ensure-labels.js";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
 import { parseArgs, resolveProjectId } from "./shared.js";
 import { createBackup } from "../lib/transport/fetch.js";
@@ -52,13 +50,13 @@ import { allRules, runLint } from "../lib/lint/index.js";
 import { draftWarnings } from "../lib/build/validate-draft.js";
 import { draftPathFor, registerDraft, registerTranscript, transcriptPathFor } from "../lib/build/draft-registry.js";
 import { findDataToml, loadEpisodePointers } from "../lib/episode/pointers.js";
+import { outOfPlace, reportSection, runLegalCheck } from "../lib/episode/legal-cut.js";
 import { pullComposition } from "../lib/episode/comp-plays.js";
 import { compositionStage, describeStage } from "../lib/episode/stage.js";
 import { fetchStageLog } from "../lib/transport/history.js";
 import { returnLogState } from "../lib/episode/rollup-version.js";
 import { returnGateOn, type GateAction } from "../lib/episode/return-gate.js";
 
-const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const cwd = process.env.STUDIO_CWD ?? process.cwd();
 
 type Verdict = "ok" | "fail" | "warn" | "skip";
@@ -71,28 +69,20 @@ const row = (verdict: Verdict, link: string, detail: string, lines: string[] = [
 /** episode-format's legal check on one draft: [legal verdict, out-of-place verdict]. */
 function draftChecks(draft: string, transcript: string, rel: (p: string) => string): void {
   const name = `${rel(draft)} ← ${rel(transcript)}`;
-  const r = spawnSync("uv", ["run", "--quiet", "--project", path.join(STUDIO, "episode-format"), "episode-format", "draft", "lint", "--check", "legal", draft, "--anchor", transcript], { encoding: "utf8" });
-  if (r.error || r.status === 2 || r.status === null) {
-    const why = r.error ? `could not run uv (${r.error.message})` : (r.stderr || r.stdout).trim().split("\n").pop() ?? "";
-    row("skip", "draft legal", `${name}: ${why}`);
+  const r = runLegalCheck(draft, transcript);
+  if (!r.ran) {
+    row("skip", "draft legal", `${name}: ${r.why.split("\n").pop()}`);
     row("skip", "draft in place", name);
     return;
   }
-  const out = r.stdout.split("\n");
-  // a section runs from its heading to the next blank line
-  const section = (start: RegExp) => {
-    const i = out.findIndex((l) => start.test(l));
-    if (i === -1) return [];
-    const end = out.findIndex((l, k) => k > i && l.trim() === "");
-    return out.slice(i + 1, end === -1 ? undefined : end).filter((l) => l.startsWith("  "));
-  };
+  const section = (heading: RegExp) => reportSection(r.stdout, heading);
   if (r.status === 0) {
     row("ok", "draft legal", `${name}: ${/all (\d+) kept lines/.exec(r.stdout)?.[1] ?? "all"} lines`);
   } else {
-    const bad = out.filter((l) => /^ILLEGAL/.test(l.trim()));
+    const bad = r.stdout.split("\n").filter((l) => /^ILLEGAL/.test(l.trim()));
     row("fail", "draft legal", `${name}: ${bad.map((l) => l.trim().split(" in ")[0]).join("; ")}`, [...section(/^ILLEGAL — .*not byte-derivable/), ...section(/^ILLEGAL — .*out of recording order/)]);
   }
-  const misplaced = section(/piece\(s\) out of place/);
+  const misplaced = outOfPlace(r.stdout);
   if (misplaced.length) row("fail", "draft in place", `${name}: ${misplaced.length} piece(s) the transcript does not have at that spot`, misplaced);
   else row("ok", "draft in place", name);
   // a warning, never a failure: lines struck out whole are not built (draftWarnings)

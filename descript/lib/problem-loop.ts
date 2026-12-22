@@ -90,9 +90,9 @@ type Suggestion = { flag: string; why: string };
 /** Each fix of a cut as the option `resolve` takes, when the row carries it. Any rule may offer an
  *  edge move. */
 const CUT_FIX: Record<CutFix, (r: Row) => Suggestion | undefined> = {
-  "spread-out": (r) => r.spreadOut && { flag: `--spread ${r.spreadOut.first}-first`, why: `the other speaker's sound leaves the cut (+${r.spreadOut.d.toFixed(1)} s)` },
+  "spread-out": (r) => r.spreadOut && { flag: spreadFlag(r.spreadOut.first), why: `the other speaker's sound leaves the cut (+${r.spreadOut.d.toFixed(1)} s)` },
   "move-edge": (r) => r.moveEdge && { flag: "--move-edge", why: `${r.moveEdge.why} (${movesIn(r.moveEdge) ? "−" : "+"}${r.moveEdge.by.toFixed(2)} s)` },
-  mute: (r) => (r.rule === "tau-cut-sound" && r.redact && r.mutes?.[0] ? { flag: `--mute ${r.mutes[0].speaker}`, why: `their sound at the cut is silenced on their own track (${(r.mutes[0].s1 - r.mutes[0].s0).toFixed(2)} s); no spread fits` } : undefined),
+  mute: (r) => (r.rule === "tau-cut-sound" && r.redact && r.mutes?.[0] ? { flag: muteFlag(r.mutes[0].speaker), why: `their sound at the cut is silenced on their own track (${(r.mutes[0].s1 - r.mutes[0].s0).toFixed(2)} s); no spread fits` } : undefined),
   "close-seam": (r) => (r.rule === "tau-cut-sound" && r.seamGap != null ? { flag: "--close-seam", why: `the ${r.seamGap.toFixed(2)} s between the clips plays again and the cut is gone` } : undefined),
 };
 
@@ -105,22 +105,27 @@ export function suggest(r: Row, policy: RowPolicy): Suggestion | undefined {
   }
   const spread = policy.speakerChoice === "apply" ? defaultSpread(r) : null;
   if (!spread) return undefined;
-  return { flag: `--spread ${spread.first}-first`, why: `${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"} (+${spread.d.toFixed(1)} s)` };
+  return { flag: spreadFlag(spread.first), why: `${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"} (+${spread.d.toFixed(1)} s)` };
 }
 
 /** Why a row has no suggestion: what to pick, where the row itself can't. */
 export function whyNone(r: Row, policy: RowPolicy): string {
   const ask = policy.speakerChoice === "ask";
   const way = ask ? defaultSpread(r) : null;
-  if (way) return `no automatic fix (it used to spread this one): which speaker gives way is yours to hear; use --spread ${way.first}-first (${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"}, +${way.d.toFixed(1)} s) or the other way`;
-  if (ask && r.rule === "tau-cut-sound" && (r.mutes?.length ?? 0) > 1) return `no automatic fix: use --mute ${r.mutes!.map((m) => m.speaker).join(" or --mute ")}`;
+  if (way) return `no automatic fix (it used to spread this one): which speaker gives way is yours to hear; use ${spreadFlag(way.first)} (${r.rule === "tau-tight-seam" ? "the smaller move" : "turn order"}, +${way.d.toFixed(1)} s) or the other way`;
+  if (ask && r.rule === "tau-cut-sound" && (r.mutes?.length ?? 0) > 1) return `no automatic fix: use ${r.mutes!.map((m) => muteFlag(m.speaker)).join(" or ")}`;
   return "no one-step option: read it (`problems show`) and choose";
 }
 
-/** A suggestion's flag as the options `resolve` reads. */
-export function flagOptions(flag: string): Record<string, string> {
-  const [k, v] = flag.replace(/^--/, "").split(/\s+/);
-  return { [k]: v ?? "" };
+/** A flag and its value as typed at a shell: a speaker's name can have a space in it. */
+const flag = (name: string, value: string): string => `--${name} ${/^[\w.-]+$/.test(value) ? value : `"${value}"`}`;
+export const spreadFlag = (first: string): string => flag("spread", `${first}-first`);
+export const muteFlag = (speaker: string): string => flag("mute", speaker);
+/** A suggestion's flag as the options `resolve` takes. */
+export function flagOptions(typed: string): Record<string, string> {
+  const [, name, value = ""] = /^--(\S+)(?:\s+(.*))?$/.exec(typed) ?? [];
+  if (!name) throw new Error(`not a flag: ${typed}`);
+  return { [name]: value.replace(/^"(.*)"$/, "$1") };
 }
 
 export interface FixPlan {

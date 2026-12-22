@@ -18,7 +18,7 @@ import { draftLines, findDraftLine, setAnchor, parseTimeArg, findTakes, lineSegm
 import { planSwap } from "../lib/build/swap-line.js";
 import { preferImmediateRetake } from "../lib/build/match-quote.js";
 import { audioTaus, findComp } from "../lib/comp-edits.js";
-import type { SpecProvenance } from "../lib/build/build-composition-edits.js";
+import type { SpecProvenance } from "../lib/build/clip-words.js";
 import type { TauSpec } from "../lib/store/types.js";
 import type { ScriptSegment } from "../lib/script.js";
 import type { AlignmentWord, AudioTime, Composition, Confidence, DescriptDocument, MatchResult, MediaRef, ResolvedProject, SequenceScene, Transcript } from "../lib/types.js";

@@ -61,16 +61,16 @@ import { pullComposition } from "../lib/episode/comp-plays.js";
 import { locateSegments } from "../lib/build/build-composition.js";
 import { buildSegments } from "../lib/build/draft-model.js";
 import { validateDraft, formatDraftViolations, draftWarnings, formatDraftWarnings } from "../lib/build/validate-draft.js";
+import { computeBuildCompositionEdits } from "../lib/build/build-composition-edits.js";
 import {
-  computeBuildCompositionEdits,
   type EnergyLookup,
   type TrackEnergy,
   type LabelAnchors,
   type LabelNoise,
   type LabelAnchor,
   type RefineLoudCuts,
-  type SpecProvenance,
-} from "../lib/build/build-composition-edits.js";
+} from "../lib/build/edge-inputs.js";
+import { type SpecProvenance } from "../lib/build/clip-words.js";
 import {
   buildHighResEnergyMap,
   HIGH_RES_HZ,

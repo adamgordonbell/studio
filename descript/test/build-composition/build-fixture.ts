@@ -10,14 +10,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { locateSegments } from "../../lib/build/build-composition.js";
 import { buildSegments } from "../../lib/build/draft-model.js";
-import {
-  computeBuildCompositionEdits,
-  type EnergyLookup,
-  type LabelAnchors,
-  type LabelNoise,
-  type SpecProvenance,
-  type TrackEnergy,
-} from "../../lib/build/build-composition-edits.js";
+import { computeBuildCompositionEdits } from "../../lib/build/build-composition-edits.js";
+import { type EnergyLookup, type LabelAnchors, type LabelNoise, type TrackEnergy } from "../../lib/build/edge-inputs.js";
+import { type SpecProvenance } from "../../lib/build/clip-words.js";
 import { NOTCH_GAIN_DB, NOTCH_LOUD_DB, NOTCH_REACH } from "../../lib/notch-gate.js";
 import { remapToSequenceTime } from "../../lib/resolve-formatted-words.js";
 import type { LocateResult, ResolvedProject, ResolvedSequence } from "../../lib/types.js";

@@ -27,7 +27,7 @@ import { normalizeWord } from "./text/formatted-word.js";
 import { myersDiff, bareFromFormatted, type DiffOp } from "./text/transcript-diff.js";
 import { formattedWordsForTrack, seqTimeToSourceTime } from "./resolve-formatted-words.js";
 import { outEnd, resolve } from "./coordinate-clock.js";
-import { wordSliceIndex } from "./word-slice.js";
+import { wordSliceIndex, wordsInSpan } from "./word-slice.js";
 import { markdownToScript } from "./script.js";
 import type { TrackRefId } from "./id-types.js";
 
@@ -70,6 +70,8 @@ export interface LiftedWord<W extends FormattedWord = FormattedWord> {
   sources: W[]; // original combined word(s) — the provenance T3 routes by
   // equal/correction/merge/split are text-aligned; `redistribute` is the timing fallback (N:M).
   kind: "equal" | "correction" | "merge" | "split" | "redistribute";
+  /** The re-spread run this word's time came from (repairDegenerateTimings), if one moved it. */
+  respread?: TimingRepair;
 }
 
 export interface LiftResult<W extends FormattedWord = FormattedWord> {
@@ -81,6 +83,7 @@ export interface LiftResult<W extends FormattedWord = FormattedWord> {
   // speakers — reassignment, or a source word mis-tagged near crosstalk) is skipped rather than
   // mis-routed. The ORIGINAL word is kept in `words`, so output == input there → zero new drift.
   // The caller surfaces these as a review list; the human hand-fixes or defers to the compose stage.
+  // An edit with a word no clip would play is one too (keepUnplayableEdits).
   skipped: { sources: W[]; after: string[]; reason: string }[];
   /** Degenerate packed runs re-spread by `repairDegenerateTimings` (per speaker stream). */
   timingRepairs?: TimingRepair[];
@@ -394,6 +397,7 @@ function liftStream<W extends FormattedWord>(
   // never onto the other speaker's words (they'd be evicted by the rollup dedup).
   const repaired = repairDegenerateTimings(lifted.map((l) => l.word), occupied);
   for (let i = 0; i < lifted.length; i++) lifted[i].word = repaired.words[i];
+  for (const r of repaired.repairs) for (let i = r.index; i < r.index + r.count; i++) lifted[i].respread = r;
 
   return { lifted, deletions, unsupported, timingRepairs: repaired.repairs };
 }
@@ -624,9 +628,8 @@ const ownEdge = (edges: { at: number; own: number }[], t: number): number | unde
  * starting or ending at an edge that cuts through one of the track's words gets that word's own
  * start or end back (`cuts`). Otherwise a word ending where its clip does has no source time
  * there (a clip's range excludes its end): it ends as far after its start as it did in sequence
- * time; a word that starts before its clip does starts as far before its end. (It used to keep the
- * SEQUENCE time there — on a track shifted by a silence, ten seconds off the track's clock. A
- * word with neither end in a clip still does.)
+ * time; a word that starts before its clip does starts as far before its end. A word with neither
+ * end in a clip has no track time at all: keepUnplayableEdits takes such an edit back first.
  *
  * Text: the break at a speaker change belongs to the combined text, not to the track — the
  * roll-up writes it again at every speaker change. Carried down, it would stay on the track as a
@@ -654,6 +657,101 @@ export function seqWordToTrack(word: SeqWord, taus: Tau[], endsTurn: boolean, tr
   return out;
 }
 
+/** Speaker → the track that says their words. */
+function tracksBySpeaker(seq: ResolvedSequence): Map<string, ResolvedTrack> {
+  const spk = new Map<string, ResolvedTrack>();
+  for (const t of seq.tracks) {
+    for (const w of t.formattedWords) {
+      const s = w.speaker?.speakerId;
+      if (s && !spk.has(s)) spk.set(s, t);
+    }
+  }
+  return spk;
+}
+
+/** Would a clip of the track play this word, put at this sequence time? The lift can only guess
+ *  where a new word falls inside the words it replaces (by length, or re-spread over the pause
+ *  around them), and the guess can land in a silence, where the track has no time to give it. */
+function playable(word: SeqWord, taus: Tau[], trackWords: TrackWord[], cuts: CutWords): boolean {
+  const segs = resolve(taus);
+  const starts = (ownEdge(cuts.starts, word.startTime) ?? seqTimeToSourceTime(word.startTime, taus)) != null;
+  const ends = (ownEdge(cuts.ends, word.endTime) ?? seqTimeToSourceTime(word.endTime, taus)) != null;
+  if (!starts && !ends) return false;
+  // One end in a silence: most of the word must play in one clip where the sequence has it.
+  if (starts !== ends && !segs.some((s) => wordsInSpan([word], s.outStart, outEnd(s)).length > 0)) return false;
+  const own = seqWordToTrack(word, taus, false, trackWords, cuts);
+  return segs.some((s) => wordsInSpan([own], s.srcStart, s.srcEnd).length > 0);
+}
+
+/**
+ * Take back every edit that would put a word where no clip plays it: a word spread across a
+ * silence ("tom vera" → "thom van der haege" with a pause between the two), or a short word split
+ * into several that were then spread over the pause beside it. No recorded time says where such a
+ * word is, so none is made up: the edit's original words stay, and the edit is listed in `skipped`
+ * with the reason. The rest of the clean goes ahead.
+ *
+ * What is taken back together: an edit's words (they share their sources), and a re-spread run
+ * (its words were timed as one; putting back part of it would leave the words out of order). An
+ * unchanged word in such a run keeps its place, spelling and punctuation and gets its own time back.
+ */
+export function keepUnplayableEdits(lift: LiftResult<SeqWord>, seq: ResolvedSequence): LiftResult<SeqWord> {
+  const spk = tracksBySpeaker(seq);
+  const cutsOf = new Map<ResolvedTrack, CutWords>();
+  const canPlay = (l: LiftedWord<SeqWord>): boolean => {
+    const tracks = new Set(l.sources.map((s) => spk.get(s.speaker?.speakerId ?? "")));
+    const [track] = tracks;
+    if (tracks.size !== 1 || !track) return true; // not one track's edit: distributeToTracks refuses it
+    const taus = track.scene.timeline.superTau.taus;
+    let cuts = cutsOf.get(track);
+    if (!cuts) cutsOf.set(track, (cuts = cutWordsOf(taus, track.formattedWords)));
+    return playable(l.word, taus, track.formattedWords, cuts);
+  };
+
+  // An edit's words share their first source; a respread run shares its TimingRepair.
+  const edits = new Map<SeqWord, LiftedWord<SeqWord>[]>();
+  const runs = new Map<TimingRepair, LiftedWord<SeqWord>[]>();
+  for (const l of lift.lifted) {
+    (edits.get(l.sources[0]) ?? edits.set(l.sources[0], []).get(l.sources[0])!).push(l);
+    if (l.respread) (runs.get(l.respread) ?? runs.set(l.respread, []).get(l.respread)!).push(l);
+  }
+  const back = new Set<LiftedWord<SeqWord>>();
+  const why = new Map<LiftedWord<SeqWord>, string>();
+  const takeBack = (first: LiftedWord<SeqWord>, word: string) => {
+    const todo = [first];
+    for (let l = todo.pop(); l; l = todo.pop()) {
+      if (back.has(l)) continue;
+      back.add(l);
+      why.set(l, word);
+      todo.push(...edits.get(l.sources[0])!, ...(l.respread ? runs.get(l.respread)! : []));
+    }
+  };
+  for (const l of lift.lifted) {
+    // an unchanged word where it was is no edit, wherever it lies
+    if ((l.kind !== "equal" || l.respread) && !back.has(l) && !canPlay(l)) takeBack(l, l.word.formatted);
+  }
+  if (back.size === 0) return lift;
+
+  const lifted: LiftedWord<SeqWord>[] = [];
+  const skipped = [...lift.skipped];
+  for (const l of lift.lifted) {
+    if (!back.has(l)) {
+      lifted.push(l);
+      continue;
+    }
+    const cell = edits.get(l.sources[0])!;
+    if (l.kind === "equal") {
+      const [src] = l.sources;
+      lifted.push({ kind: "equal", sources: l.sources, word: { ...l.word, startTime: src.startTime, endTime: src.endTime } });
+    } else if (cell[0] === l) {
+      for (const s of l.sources) lifted.push({ kind: "equal", sources: [s], word: s });
+      skipped.push({ sources: l.sources, after: cell.map((x) => x.word.formatted), reason: `"${why.get(l)}" would fall in a silence, where no clip plays it and no recorded time says when it was said` });
+    }
+  }
+  lifted.sort((x, y) => x.word.startTime - y.word.startTime);
+  const undone = new Set([...back].map((l) => l.respread));
+  return { ...lift, lifted, words: lifted.map((l) => l.word), skipped, timingRepairs: lift.timingRepairs?.filter((r) => !undone.has(r)) };
+}
+
 /**
  * The recording's words that no clip of this track plays (under a silence, or past the clips'
  * ends), exactly as stored. The alignment holds every word the recording says, and a
@@ -673,22 +771,17 @@ function unplayedWords(track: ResolvedTrack): TrackWord[] {
  * T3 — DISTRIBUTE. Route each lifted word to its origin track by provenance, convert its
  * time to source time, and re-insert that track's DOMINATED words (present on the track but
  * never in the combined view) and the words no clip plays (unplayedWords) untouched. Throws on a cross-speaker merge/split (a cell whose
- * sources span >1 track) — those aren't real cleans.
+ * sources span >1 track) — those aren't real cleans. An edit no clip would play is taken back
+ * first (keepUnplayableEdits); a caller that lists what was skipped runs that itself, before.
  */
-export function distributeToTracks(lift: LiftResult<SeqWord>, seq: ResolvedSequence): TrackUpdate[] {
-  // speaker → trackMediaRefId
-  const spk = new Map<string, TrackRefId>();
-  for (const t of seq.tracks) {
-    for (const w of t.formattedWords) {
-      const s = w.speaker?.speakerId;
-      if (s && !spk.has(s)) spk.set(s, t.mediaRef.id);
-    }
-  }
+export function distributeToTracks(asLifted: LiftResult<SeqWord>, seq: ResolvedSequence): TrackUpdate[] {
+  const lift = keepUnplayableEdits(asLifted, seq);
+  const spk = tracksBySpeaker(seq);
   const trackById = new Map(seq.tracks.map((t) => [t.mediaRef.id, t]));
   const cutsById = new Map(seq.tracks.map((t) => [t.mediaRef.id, cutWordsOf(t.scene.timeline.superTau.taus, t.formattedWords)]));
   const routeOf = (cw: FormattedWord): TrackRefId | null => {
     const s = cw.speaker?.speakerId;
-    return s ? spk.get(s) ?? null : null;
+    return (s && spk.get(s)?.mediaRef.id) || null;
   };
 
   // Bucket lifted words by origin track (converting seq time → source time).

@@ -227,7 +227,9 @@ Both functions live in `lib/clean-into-descript.ts`. Read `test/clean-into-descr
    to the track of its `sources`' speaker. If a cell's sources span **>1 track** (a cross-speaker
    merge/split), throw — that isn't a real clean.
 2. **Re-time to source.** Convert each routed word's sequence time to that track's own track time via
-   `seqTimeToSourceTime(t, taus)`.
+   `seqTimeToSourceTime(t, taus)`. An edit that would put a word in a silence, where no clip plays
+   it, has no such time and gets none made up: its original words stay and it is listed in `skipped`
+   (`keepUnplayableEdits`). The rest of the clean goes ahead.
 3. **Re-insert dominated words.** A track carries words that never reach `combined` because cross-speaker
    dedup dropped them (the quieter overlapping speaker). T3 finds them **by elimination**: build the
    *retained set* = the combined words routing to this track, converted to track time; a track word is

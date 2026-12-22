@@ -8,14 +8,19 @@
 import { describe, expect, it } from "vitest";
 import { resolveProject, makeTau } from "../lib/doc-helpers.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
-import { liftCleanToSTT, distributeToTracks, seqWordToTrack } from "../lib/clean-into-descript.js";
+import { liftCleanToSTT, distributeToTracks, keepUnplayableEdits, seqWordToTrack } from "../lib/clean-into-descript.js";
+import { validateDrift } from "../lib/validate-drift.js";
+import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { setTrackWordsEdit } from "../lib/store/types.js";
 import { asSeqWords } from "../lib/text-layer.js";
 import type { DescriptDocument, AlignmentWord, Tau } from "../lib/types.js";
 
-/** `clips`: track A's clips as [source start, source end], each after a 1 s silence but the first. */
-function load(clipStart = 0, clips: [number, number][] = [[clipStart, 5]], gap = 1): DescriptDocument {
+type Said = [word: string, start: number, end: number][];
+const HELLO: Said = [["hello", 3.5, 4.0], ["world", 4.2, 5.3]];
+
+/** `said`: track A's words. `clips`: track A's clips as [source start, source end], each after a 1 s silence but the first. */
+function load(clipStart = 0, clips: [number, number][] = [[clipStart, 5]], gap = 1, said = HELLO): DescriptDocument {
   const w = (word: string, s: number, e: number, spk: string): AlignmentWord => ({ word, startTime: s, endTime: e, speaker: { speakerId: spk } });
   const tau = (text: string, ref: string | undefined, offset: number, duration: number, id: string): Tau => {
     const t = Object.assign(makeTau({ text, mediaRefId: ref ?? "x", offset, duration }), { id }) as Tau;
@@ -24,7 +29,7 @@ function load(clipStart = 0, clips: [number, number][] = [[clipStart, 5]], gap =
   };
   const tl = (taus: Tau[], id: string) => ({ id: `${id}-tl`, superTau: { id: `${id}-st`, taus } });
   // Track A: shifted 10 s by a spacer; its only clip plays source [0,5) and cuts INTO "world" (4.2–5.3).
-  const a = [w("hello", 3.5, 4.0, "spkA"), w("world", 4.2, 5.3, "spkA")];
+  const a = said.map(([word, s, e]) => w(word, s, e, "spkA"));
   const b = [w("echo", 20.0, 20.3, "spkB"), w("foxtrot", 20.4, 20.7, "spkB")];
   const ref = (id: string, alignment: AlignmentWord[], trackSceneIds?: string[]) => ({ id, audio: { duration: 30, ...(trackSceneIds ? { trackSceneIds } : {}) }, voiceover: { metadata: { alignment } } });
   return {
@@ -40,7 +45,7 @@ function load(clipStart = 0, clips: [number, number][] = [[clipStart, 5]], gap =
       { id: "sceneB", name: "sceneB", type: "sequence", timeline: tl([tau("Echo foxtrot.\n", "trkB", 0, 30, "cB")], "sceneB") },
     ],
     transcripts: [
-      { id: "tA", name: "trkA", type: "transcript", transcriptVoiceoverRefId: "trkA", timeline: tl([tau("Hello world.\n", "trkA", 0, 30, "tAa")], "tA") },
+      { id: "tA", name: "trkA", type: "transcript", transcriptVoiceoverRefId: "trkA", timeline: tl([tau(a.map((x) => x.word).join(" ") + "\n", "trkA", 0, 30, "tAa")], "tA") },
       { id: "tB", name: "trkB", type: "transcript", transcriptVoiceoverRefId: "trkB", timeline: tl([tau("Echo foxtrot.\n", "trkB", 0, 30, "tBb")], "tB") },
       { id: "tC", name: "main", type: "transcript", transcriptVoiceoverRefId: "combined", timeline: tl([tau("placeholder\n", "combined", 0, 30, "tCc")], "tC") },
     ],
@@ -75,8 +80,6 @@ describe("putting a transcript back: a word that starts before its clip does", (
     expect(hey.startTime).toBeCloseTo(-0.1, 6); // never the sequence clock's 9.9
   });
 
-  it.todo("a word that lies wholly in a silence has no track time: refuse it, or place it at the nearest clip? (it keeps its sequence time)");
-
   it("is written to its track once, when the clip starts partway into it", () => {
     // the clip starts 10 ms into "hello" (3.5): the roll-up places the word at the clip's start, so
     // it comes back at 3.51 and the track's own copy, at 3.5, was taken for a word the sequence dropped
@@ -110,5 +113,58 @@ describe("putting a transcript back: a word a cut between two clips goes through
 
   it("a clip that ends in it, the next clip elsewhere in the recording: not stretched to that clip", () => {
     expect(putBack(load(0, [[0, 3.9], [4.1, 6]], 0))).toEqual({ words: whole, clips: ["Hello,", "world!"] });
+  });
+});
+
+describe("putting a transcript back: a new word that would fall wholly in a silence", () => {
+  /** Rolled up, cleaned with `md`, written back and rolled up again. */
+  const clean = (doc: DescriptDocument, md: string) => {
+    rebuildSequenceFromTracks(resolveProject(doc), resolveProject(doc).sequences[0]);
+    const p = resolveProject(doc);
+    const seq = p.sequences[0];
+    const lift = keepUnplayableEdits(liftCleanToSTT(seq.formattedWords, md), seq);
+    const updates = distributeToTracks(lift, seq);
+    const after = applyEdits(p, [
+      ...updates.map((u) => setTrackWordsEdit(u.trackMediaRefId, u.words)),
+      { type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id },
+    ]);
+    const alignment = after.tracks.find((t) => t.mediaRef.id === "trkA")!.alignment.map((x) => [x.word, +x.startTime.toFixed(6), +x.endTime.toFixed(6)]);
+    return { skipped: lift.skipped.map((s) => ({ ...s, sources: s.sources.map((x) => x.bare) })), alignment, text: renderFormattedWords(after.sequences[0].formattedWords).trim().split(/\s+/).join(" "), after };
+  };
+
+  it("two words with a 3 s silence between them, cleaned to four: skipped and listed, the rest applied", () => {
+    // source 0-5 and 8-12 play, three seconds of silence between (a redact)
+    const said: Said = [["hello", 3.5, 4.0], ["tom", 4.6, 4.9], ["vera", 8.1, 8.5], ["world", 9, 9.5]];
+    const { skipped, alignment, text, after } = clean(load(0, [[0, 5], [8, 12]], 3, said), "Hi, thom van der haege world!\nEcho foxtrot.\n");
+    // "hello tom vera" is one run with nothing in common: the whole of it is one edit
+    expect(skipped).toEqual([{ sources: ["hello", "tom", "vera"], after: ["Hi,", "thom", "van", "der", "haege"], reason: expect.stringContaining("would fall in a silence") }]);
+    expect(alignment).toEqual(said);
+    expect(text).toBe("hello tom vera world! Echo foxtrot.");
+    expect(validateDrift(after)).toEqual([]);
+  });
+
+  it("the same beside an edit that can be placed: that one is made", () => {
+    const said: Said = [["helo", 3, 3.4], ["there", 3.5, 4.0], ["tom", 4.6, 4.9], ["vera", 8.1, 8.5], ["world", 9, 9.5]];
+    const { skipped, text, after } = clean(load(0, [[0, 5], [8, 12]], 3, said), "Hello there thom van der haege world!\nEcho foxtrot.\n");
+    expect(skipped.map((s) => [s.sources, s.after])).toEqual([[["tom", "vera"], ["thom", "van", "der", "haege"]]]);
+    expect(text).toBe("Hello there tom vera world! Echo foxtrot.");
+    expect(validateDrift(after)).toEqual([]);
+  });
+
+  it("one short word split into four, spread over the silence after it: skipped, its own time kept", () => {
+    const said: Said = [["hello", 3.5, 4.0], ["gonna", 4.8, 5.0], ["world", 9, 9.5]];
+    const { skipped, alignment, text, after } = clean(load(0, [[0, 5], [8, 12]], 3, said), "Hello going to a b world!\nEcho foxtrot.\n");
+    expect(skipped).toEqual([{ sources: ["gonna"], after: ["going", "to", "a", "b"], reason: expect.stringContaining("would fall in a silence") }]);
+    expect(alignment).toEqual(said);
+    expect(text).toBe("Hello gonna world! Echo foxtrot.");
+    expect(validateDrift(after)).toEqual([]);
+  });
+
+  it("with no silence there the same edits are made", () => {
+    const said: Said = [["hello", 3.5, 4.0], ["tom", 4.6, 4.9], ["vera", 5.1, 5.5], ["world", 9, 9.5]];
+    const { skipped, text, after } = clean(load(0, [[0, 12]], 1, said), "Hello thom van der haege world!\nEcho foxtrot.\n");
+    expect(skipped).toEqual([]);
+    expect(text).toBe("Hello thom van der haege world! Echo foxtrot.");
+    expect(validateDrift(after)).toEqual([]);
   });
 });

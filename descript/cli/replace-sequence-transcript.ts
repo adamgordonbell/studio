@@ -22,7 +22,7 @@ import fs from "node:fs";
 import { writeSequenceSyncMarker } from "../lib/sequence-sync-marker.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { resolveProjectId, parseArgs } from "./shared.js";
-import { liftCleanToSTT, distributeToTracks, preflightGate } from "../lib/clean-into-descript.js";
+import { keepUnplayableEdits, liftCleanToSTT, distributeToTracks, preflightGate } from "../lib/clean-into-descript.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { rebuildSequenceFromTracks } from "../lib/store/sequence-alignment.js";
 import { resolveProject, sequenceLabel } from "../lib/doc-helpers.js";
@@ -99,8 +99,9 @@ async function main() {
   for (const [id, name] of rolled.voiceMap.byId) nameToId.set(name.trim().toLowerCase(), id);
   const resolveSpeaker = (label: string) => nameToId.get(label.trim().toLowerCase());
 
-  // T2 — lift the clean onto the current combined.
-  const lift = liftCleanToSTT(combined, cleaned, { resolveSpeaker });
+  // T2 — lift the clean onto the current combined; an edit whose words would land in a silence is
+  // kept back here, so the gate, the report and the skipped list below all see it.
+  const lift = keepUnplayableEdits(liftCleanToSTT(combined, cleaned, { resolveSpeaker }), seq);
   const s = preflightGate(lift, { allowDiscourse, maxDeletions, minAnchorRatio });
   const k = s.stats;
   console.log(
@@ -156,8 +157,8 @@ async function main() {
       ``,
       `## Skipped — ${lift.skipped.length}`,
       ``,
-      `Could not be routed (usually the two runs disagree on WHO spoke, near crosstalk).`,
-      `Original text kept. Fix the speaker label in the clean, or hand-fix in Descript.`,
+      `Could not be placed: the two runs disagree on WHO spoke (near crosstalk), or a new word would`,
+      `fall in a silence. Original text kept. Fix the speaker label in the clean, or hand-fix in Descript.`,
       ``,
       `| time | speaker | before | after | reason |`,
       `|---|---|---|---|---|`,
@@ -173,7 +174,7 @@ async function main() {
     );
   }
   if (lift.skipped.length > 0) {
-    console.warn(`⚠ ${lift.skipped.length} change(s) SKIPPED (kept original — could not be safely routed):`);
+    console.warn(`⚠ ${lift.skipped.length} change(s) SKIPPED (kept original — could not be safely placed):`);
     for (const sk of lift.skipped.slice(0, 12)) {
       console.warn(`    "${sk.sources.map((x) => x.bare).join(" ")}" → "${sk.after.join(" ")}"  (${sk.reason})`);
     }

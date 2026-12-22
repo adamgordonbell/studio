@@ -149,3 +149,14 @@ export function orFlagExit<T>(read: () => T): T {
 /** A command's own command line, read by its declaration, or exit 2. */
 export const commandFlags = <const S extends FlagSpec>(spec: S, argv: readonly string[] = process.argv.slice(2)): { positional: string[]; options: Options<S> } =>
   orFlagExit(() => parseFlags(argv, spec));
+
+/** `--speakers host:Host,guest:Guest` as the name in the text (lowercased) → the name it stands for.
+ *  Throws FlagError on a piece that is not one pair: dropped, its lines would go to no one, silently. */
+export function speakerPairs(options: { speakers?: string }): Map<string, string> {
+  const read = (text: string) => new Map(text.split(",").filter((p) => p.trim()).map((piece): [string, string] => {
+    const [from, to, ...more] = piece.split(":").map((x) => x.trim());
+    if (!from || !to || more.length) throw new Error(`"${piece.trim()}" is not <name in the text>:<name>`);
+    return [from.toLowerCase(), to];
+  }));
+  return flagAs(options, "speakers", read) ?? new Map();
+}

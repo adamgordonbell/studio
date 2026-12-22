@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FlagError, flagAs, numFlag, parseFlags } from "../cli/flags.js";
+import { FlagError, flagAs, numFlag, parseFlags, speakerPairs } from "../cli/flags.js";
 
 const touched = vi.hoisted(() => [] as string[]);
 vi.mock("../lib/transport/transport.js", async (orig) => ({
@@ -22,7 +22,7 @@ const source = (file: string) => fs.readFileSync(new URL(file, CLI), "utf8");
 const files = fs.readdirSync(CLI).filter((f) => f.endsWith(".ts"));
 
 /** Not commands: modules commands are made of. The FST server has its own parser and is a service. */
-const MODULES = new Set(["flags.ts", "shared.ts", "commands.ts", "live-edit.ts", "edit-plan.ts", "edit-report.ts", "return-gate.ts", "fst-client.ts", "fst-backend.ts", "fst-html.ts", "ensure-labels.ts", "open-episode.ts", "sse.ts", "fst-serve.ts"]);
+const MODULES = new Set(["flags.ts", "shared.ts", "commands.ts", "live-edit.ts", "check-rows.ts", "edit-plan.ts", "edit-report.ts", "return-gate.ts", "fst-client.ts", "fst-backend.ts", "fst-html.ts", "ensure-labels.ts", "open-episode.ts", "sse.ts", "fst-serve.ts"]);
 /** Commands that take no flags of their own, or hand them to another program's parser. All read-only on Descript. */
 const NO_SPEC = new Set(["help.ts", "clock-audit.ts", "gen-backup-with-commits.ts", "roundtrip-diff.ts", "pull-take.ts", "questions.ts"]);
 
@@ -104,6 +104,9 @@ describe("a command's flags", () => {
     ["set-video.ts", ["p"], "width", "wide"],
     ["set-video.ts", ["p"], "height", "10.5"],
     ["swap.ts", ["p", "c", "1", "--draft", "d.md"], "refine-loud", "abc"],
+    ["swap.ts", ["p", "c", "1", "--draft", "d.md"], "speakers", "host=Adam"],
+    ["pin.ts", ["d.md", "1", "--takes"], "speakers", "host:Adam,guest"],
+    ["dump.ts", ["p", "--publish"], "speakers", "host:"],
   ];
   it.each(BAD)("%s %j --%s %s: exit 2, the flag and the value named, nothing read or written", async (file, args, flag, value) => {
     const path = fileURLToPath(new URL(file, CLI));
@@ -191,4 +194,10 @@ describe("parseFlags", () => {
 it("full-pipeline refuses a flag where its draft goes: it would be lost, and the edit run live", () => {
   const cli = fileURLToPath(new URL("../cli.sh", import.meta.url));
   expect(() => execFileSync("bash", [cli, "full-pipeline", "--dry-run", "someproject"], { stdio: "pipe", env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent" } })).toThrow(/the draft comes first/);
+});
+
+it("--speakers: pairs, the name in the text without case; a piece that is no pair is refused, never dropped", () => {
+  expect(speakerPairs({ speakers: "Host: Adam B, guest:Don," })).toEqual(new Map([["host", "Adam B"], ["guest", "Don"]]));
+  expect(speakerPairs({})).toEqual(new Map());
+  for (const bad of ["host", "host:", ":Adam", "a:b:c", "host:Adam,guest"]) expect(() => speakerPairs({ speakers: bad })).toThrow(FlagError);
 });

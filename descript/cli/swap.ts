@@ -28,7 +28,7 @@
 
 import { resolveSequenceScope, scopedProject } from "../lib/sequence-scope.js";
 import fs from "node:fs";
-import { commandFlags, GATE_FLAGS, numFlag, orFlagExit } from "./flags.js";
+import { commandFlags, GATE_FLAGS, numFlag, orFlagExit, speakerPairs } from "./flags.js";
 import { compositionOrExit, resolveProjectId } from "./shared.js";
 import { ProjectStore } from "../lib/store/project-store.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
@@ -57,6 +57,7 @@ async function main(): Promise<void> {
   const force = "force" in options;
   // the build's reader (resolveRefineOpts) takes these as they come
   orFlagExit(() => {
+    speakerPairs(options);
     for (const name of ["refine-loud-cuts", "refine-loud", "refine-gain", "refine-reach-scale"] as const) numFlag(options, name);
   });
   if (!input || !compName || !sel || !options.draft) {

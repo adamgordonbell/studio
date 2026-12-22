@@ -808,25 +808,20 @@ const KEYMAP: KeyBinding[] = [
     run:()=>{ const sp=soloSpan(); if(!sp) return; if(PB.soloTrack!==k) toggleSolo(k); focusSrc(sp[0]); srcStartAt(sp[0]); } })),
   { key:"l", hint:"loop the armed range", when:()=>!!PB.audRange, match:e=>(e.key==="l"||e.key==="L")&&!!PB.audRange, guard:e=>!inTag(e,"INPUT","SELECT"),
     run:()=>exec("aud.loopToggle") },
-  // i: ignore the armed finding and advance — the triage loop's third key (F8/Space/i).
-  // Gated on the band's OWN finding (playback.audFinding), never the panel cursor: after an
-  // Esc, a gutter drag, or a history-row jump the cursor can be stale, and `i` must never
-  // ignore a finding that isn't the one armed on screen. Ignoring advances to the next
-  // finding (the next Space listens); UN-ignoring (the row was already ignored) stays put.
-  { key:"i", hint:"ignore armed finding + next", when:()=>!!PB.audFinding&&!PB.audFinding.mark, match:e=>(e.key==="i"||e.key==="I")&&!!PB.audFinding&&!PB.audFinding.mark, guard:e=>!inTag(e,"INPUT","SELECT"),
-    run:()=>{ const row=PB.audFinding; if(!row||row.mark) return; const on=!row.ignored; exec("edit.ignore",{i:row,on}); if(on) exec("problems.next"); } },
-  // x / m: act on the ARMED filler (same audFinding gate as `i`; the commands no-op on
-  // non-filler rows). x = Remove (comp shortens by the word + tail); m = silence the word
-  // in place on the speaker's track — the pause stays, comp length unchanged. `s` is
-  // deliberately avoided (preview-ab's a/s/d hover listener owns it).
-  // x = the ARMED finding's primary action, whichever rule it is: remove a filler, remove a
-  // sliver clip, close a loud cut's seam. One key, because the panel only ever offers one
-  // main button per row — problems.armedAction is the single definition both read, so the
-  // key and the button can never disagree, and the keys panel NAMES the live action.
-  { key:"x", hint:()=>problems.armedActionLabel()??"act on the armed finding", when:()=>!!problems.armedActionLabel(),
-    match:e=>(e.key==="x"||e.key==="X")&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
+  // The triage keys, on the ARMED finding (playback.audFinding), never the panel cursor: after an
+  // Esc, a gutter drag, or a history-row jump the cursor can be stale, and a key must never act on
+  // a finding that isn't the one armed on screen. All three read the row's offer
+  // (lib/fst/row-offer.ts), as its buttons do, so key and button can't disagree.
+  //   x or i  dismiss (ignore) it and arm the next one, whatever the rule; on an ignored row, bring it back
+  //   f       its first button, named here live; dark where you choose between speakers
+  //   m       silence a filler in place — the pause stays, comp length unchanged
+  // `s` is avoided (preview-ab's a/s/d hover listener owns it).
+  { key:"x / i", hint:"ignore armed finding + next", when:()=>!!problems.armedOffer()?.dismiss, match:e=>/^[xi]$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
+    run:()=>exec("problems.dismissArmed") },
+  { key:"f", hint:()=>problems.armedOffer()?.main?.label??"fix the armed finding (its first button)", when:()=>!!problems.armedOffer()?.main,
+    match:e=>/^f$/i.test(e.key)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
     run:()=>exec("problems.actArmed") },
-  { key:"m", hint:"silence armed filler in place (pause stays)", when:()=>PB.audFinding?.rule==="tau-filler"&&!!PB.audFinding?.speaker, match:e=>(e.key==="m"||e.key==="M")&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
+  { key:"m", hint:"silence armed filler in place (pause stays)", when:()=>!!problems.armedOffer()?.actions.some(a=>a.kind==="silence-filler"), match:e=>(e.key==="m"||e.key==="M")&&!!PB.audFinding, guard:e=>!inTag(e,"INPUT","SELECT"),
     run:()=>exec("problems.silenceArmed") },
   { key:"⌫", hint:"delete / silence the marquee selection", when:()=>!!(SEL.foldSel||SEL.laneSel), match:e=>(e.key==="Delete"||e.key==="Backspace")&&!!(SEL.foldSel||SEL.laneSel), guard:e=>!inTag(e,"INPUT"), prevent:true,
     run:()=>exec("sel.deleteOrSilence") },

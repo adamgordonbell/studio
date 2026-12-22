@@ -760,7 +760,7 @@ export function createEditsController(deps: EditsDeps): EditsController {
             .then(function(rs){ editMsg("absorbed into the "+where+" clip — comp length unchanged"); setEditDepths(rs);
               return awaitAppliedRefresh("absorb"); })
             .catch(function(err){ editMsg("absorb failed: "+err.message,true); }); } },
-      // The panel's "Close seam" button (and `x`) on a closable tau-cut-sound row.
+      // The panel's "Close seam" button (and `f`) on a closable tau-cut-sound row.
       //
       // Resolves the seam from the LIVE segments, not the row's seamFrom/seamTo. Those are
       // source-clock so they survive comp ripple, but they do NOT survive the seam's own

@@ -148,9 +148,9 @@ export interface CommandArgs {
   "problems.answerMark": number;
   /** open the panel's question view on one set ("" = every set) — the `&q=` deep link */
   "problems.showQuestions": string;
-  // x / m triage: act on the ARMED filler finding (playback.audFinding)
-  "problems.removeArmed": void;
+  // m and x / i on the ARMED finding (playback.audFinding); f is problems.actArmed
   "problems.silenceArmed": void;
+  "problems.dismissArmed": void;
   "problems.jump": number;
   "layers.toggleRaw": void;
 }

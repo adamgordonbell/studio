@@ -32,7 +32,7 @@ The question for each test: would it still catch its bug without a real mouse, k
 
 **Needs a browser (23 of the 32 edit-UI tests).**
 - Mouse and hit-testing (8): trim edge drag, source-view cut drag, restore drag, "not draggable away from a cut line", both marquee tests, hover cursor, wheel zoom, gutter drag.
-- Keyboard and triage flow (8): audition slices 1–4, `i` / `x` / `m` triage, F8 continuity, ⌘Z re-arm.
+- Keyboard and triage flow (8): audition slices 1–4, `x` / `f` / `m` triage, F8 continuity, ⌘Z re-arm.
 - Playback in the browser (7): the reality playback, rate, latency, gap and immutable-pages tests. They count `/audio` requests and time playback.
 - Keys tab (1).
 

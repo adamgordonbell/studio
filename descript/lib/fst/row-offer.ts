@@ -1,0 +1,227 @@
+/**
+ * row-offer.ts — what one Problems row lets you do.
+ *
+ * The panel draws a button per action, in this order, and the keys read the same description, so a
+ * key and a button can't disagree:
+ *
+ *   f       the row's main action, its first button
+ *   m       its silence, where it has one (a filler)
+ *   x or i  dismiss: ignore the finding, on every rule
+ *
+ * A row where you choose which speaker gives way (crosstalk, a continuer, a tight seam) has no main
+ * action: that choice is heard, not defaulted.
+ *
+ * Pure, and imported by the browser client.
+ */
+
+import type { MuteSpan, SpreadOffer } from "../offer.js";
+import type { RuleName } from "../lint/rule-names.js";
+import type { FindingRow, LintRow } from "./routes.js";
+
+export type RowAction = {
+  /** the button */
+  label: string;
+  /** its hover */
+  title: string;
+} & (
+  | { kind: "mute"; mute: MuteSpan }
+  | { kind: "spread"; spread: SpreadOffer }
+  | {
+      kind:
+        | "close-seam"
+        | "spread-out"
+        | "move-edge"
+        | "merge"
+        | "absorb"
+        | "remove-sliver"
+        | "trim-silence"
+        | "remove-filler"
+        | "silence-filler";
+    }
+);
+
+export interface RowOffer {
+  /** the row's edits, best first */
+  actions: RowAction[];
+  /** what `f` does: the first action, or null when the row is a choice between speakers */
+  main: RowAction | null;
+  /** what `x` and `i` do; null when the row can't be dismissed (no span to know it by again, already
+   *  resolved, or a question) */
+  dismiss: "ignore" | "unignore" | null;
+}
+
+const secs = (n: number): string => n.toFixed(2) + "s";
+const ms = (s: number): string => (s * 1000).toFixed(0) + "ms";
+
+/** Silence one speaker, at a cut or over an overlap. */
+const mutes = (i: FindingRow, title: (m: MuteSpan) => string): RowAction[] =>
+  (i.mutes ?? []).map((mute) => ({ kind: "mute", mute, label: "Redact " + mute.speaker, title: title(mute) }));
+
+/** Part two speakers, one button per direction; ★ is the way the turn went, what the batch applies. */
+const spreads = (i: FindingRow): RowAction[] =>
+  (i.spreads ?? []).map((s) => {
+    const turnWay = i.turnFirst === s.first;
+    return {
+      kind: "spread",
+      spread: s,
+      label: `${turnWay ? "★ " : ""}${s.first} ⇄ ${s.second} +${s.d.toFixed(1)}s`,
+      title:
+        (turnWay ? `turn direction (${i.turnSub ?? i.turn}) — ` : "") +
+        `de-overlap: ${s.first} keeps their timing; ${s.second}'s phrase moves after it (${secs(s.d)} inserted on both tracks — both sides stay audible and the overlapped words come back into the transcript)`,
+    };
+  });
+
+function cutSound(i: FindingRow): RowAction[] {
+  const out: RowAction[] = [];
+  // The two clips become contiguous, so there is no cut left to sound bad. The rule offers it only
+  // across a seam under CLOSE_SEAM_MAX_S, so it never replays a stretch of removed speech.
+  if (i.seamGap != null && i.tauId && i.seamEdge && i.seamFrom != null && i.seamTo != null)
+    out.push({
+      kind: "close-seam",
+      label: `Close seam (${ms(i.seamGap)})`,
+      title: `extend this clip's ${i.seamEdge} out to meet the next clip — they become contiguous and the cut is gone; undoable from History`,
+    });
+  // Their sound can be silenced on their own track; the rule offers it when no spread fits.
+  if (i.redact)
+    out.push(
+      ...mutes(
+        i,
+        (m) =>
+          `silence ${m.speaker} over their sound at this cut (${secs(m.s1 - m.s0)}, on their own track) — the clip's speaker keeps playing`,
+      ),
+    );
+  if (i.spreadOut && i.tauId && i.cutEdge) {
+    const s = i.spreadOut;
+    out.push({
+      kind: "spread-out",
+      label: `⇄ Spread ${s.first} first (+${s.d.toFixed(1)}s)`,
+      title:
+        `move ${s.second}'s phrase ${secs(s.d)} later in the sequence so ${s.first}'s sound ends first and is out of this cut` +
+        (i.cutEdge === "start" ? `, then move this clip's start onto ${s.second}'s word` : "") +
+        " — nothing is silenced; undoable from History",
+    });
+  }
+  return out;
+}
+
+function sliver(i: FindingRow): RowAction[] {
+  // By clip id: the edit finds where that clip is now. A row without one can't be acted on safely.
+  if (!i.tauId) return [];
+  const out: RowAction[] = [];
+  // First when it is offered: the length and the pause stay, and two seams become one.
+  if (i.absorb) {
+    const side = i.absorb.side === "prev" ? "previous" : "next";
+    out.push({
+      kind: "absorb",
+      label: `Absorb into ${side} clip`,
+      title: `dissolve this residue and grow the ${side} clip by ${ms(i.absorb.gainS)} into its own silence — same comp length, one seam instead of two, and the pause becomes continuous room tone; undoable from History`,
+    });
+  }
+  const len = i.durationS ?? (i.compTime != null && i.compTimeEnd != null ? i.compTimeEnd - i.compTime : 0);
+  out.push({
+    kind: "remove-sliver",
+    label: `Remove ${ms(len)} clip`,
+    title: "delete this clip — the composition shortens by its length and no spacer is left; undoable from History",
+  });
+  return out;
+}
+
+function silence(i: FindingRow): RowAction[] {
+  if (i.srcStart == null || i.srcEnd == null) return [];
+  return [
+    {
+      kind: "trim-silence",
+      label: `Trim −${i.savedS != null ? i.savedS.toFixed(2) : "?"}s`,
+      title: `shorten this gap as the silence op would (${i.silenceKind || "cut"}); undoable from History. Ignore instead to keep the beat — the batch and the CLI op both honour it`,
+    },
+  ];
+}
+
+function filler(i: FindingRow): RowAction[] {
+  // An embedded filler clicks when cut, so it has no action; a silence needs the track-clock span.
+  const near = i.category === "near";
+  if (
+    !(i.category === "free" || near) ||
+    i.spanClock !== "track" ||
+    i.srcStart == null ||
+    i.srcEnd == null ||
+    !i.speaker
+  )
+    return [];
+  const word = `“${i.text || "filler"}”`;
+  const out: RowAction[] = [];
+  // Someone talking over it: a cut would take their words too.
+  if (!i.otherTalking)
+    out.push({
+      kind: "remove-filler",
+      label: `Remove ${word}${near ? " (near)" : ""}`,
+      title: near
+        ? "seam is NOT floor-clean — listen first, then trim if it sounds fine"
+        : "trim this free-standing filler out of the clip (the composition shortens by the filler + its tail)",
+    });
+  out.push({
+    kind: "silence-filler",
+    label: `Silence ${word}`,
+    title: `silence just the word on ${i.speaker}'s track — the pause stays (comp length unchanged)`,
+  });
+  return out;
+}
+
+const overlap = (i: FindingRow): RowAction[] => [
+  ...mutes(
+    i,
+    (m) => `silence ${m.speaker} over this overlap (extended to their word boundaries) — the other side keeps playing`,
+  ),
+  ...spreads(i),
+];
+
+const split = (i: FindingRow): RowAction[] =>
+  i.headTauId
+    ? [
+        {
+          kind: "merge",
+          label: "Merge into 1",
+          title:
+            "collapse this run of clips into a single tau — same audio, same length, byte-identical playback; undoable from History",
+        },
+      ]
+    : [];
+
+/** The edits each rule's rows offer; a rule not here offers none of its own. */
+const EDITS: Partial<Record<RuleName, (i: FindingRow) => RowAction[]>> = {
+  "tau-cut-sound": cutSound,
+  "tau-crosstalk": overlap,
+  "tau-continuer": overlap,
+  "tau-tight-seam": spreads,
+  "tau-contiguous-split": split,
+  "tau-suspect-sliver": sliver,
+  "tau-silence": silence,
+  "tau-filler": filler,
+};
+
+/** Rules whose row is a choice of which speaker gives way. */
+const CHOICE: ReadonlySet<RuleName> = new Set<RuleName>(["tau-crosstalk", "tau-continuer", "tau-tight-seam"]);
+
+/** Any rule may have worked out where a clip's edge should be. */
+const moveEdge = (i: FindingRow): RowAction[] =>
+  i.moveEdge
+    ? [
+        {
+          kind: "move-edge",
+          label: `⇥ Move ${i.moveEdge.edge} (+${secs(i.moveEdge.by)})`,
+          title: `move the clip's ${i.moveEdge.edge} ${i.moveEdge.why} — ${secs(i.moveEdge.by)} more of the removed audio plays; undoable from History`,
+        },
+      ]
+    : [];
+
+/** `editable`: the document may be written and the row's clip is one this editor edits. */
+export function rowOffer(i: LintRow, editable: boolean): RowOffer {
+  if (i.mark) return { actions: [], main: null, dismiss: null };
+  const actions = editable && !i.ignored && !i.resolved ? [...(EDITS[i.rule]?.(i) ?? []), ...moveEdge(i)] : [];
+  const choice = CHOICE.has(i.rule) || actions.filter((a) => a.kind === "mute").length > 1;
+  return {
+    actions,
+    main: choice ? null : (actions[0] ?? null),
+    dismiss: i.srcStart == null || i.srcEnd == null || i.resolved ? null : i.ignored ? "unignore" : "ignore",
+  };
+}

@@ -109,3 +109,66 @@ test("a queued write the server refuses says why, and never ends on its success 
   await page.getByRole("button", { name: "↩ revert" }).click();
   await refused("revert");
 });
+
+test.describe("keys on the armed row", () => {
+  // one of each kind of row, a few hundred ms apart in the fixture's first clip
+  const at = (k: number) => ({ compTime: 2 + k * 0.7, compTimeEnd: 2.3 + k * 0.7, srcStart: 5662 + k * 0.7, srcEnd: 5662.3 + k * 0.7 });
+  const filler = (k: number, more: object = {}) =>
+    finding("tau-filler", { ...at(k), category: "free", text: "um" + k, spanClock: "track", seqStart: at(k).srcStart, seqEnd: at(k).srcEnd, ...more });
+  const ROW = {
+    filler: filler(0),
+    sliver: finding("tau-suspect-sliver", { ...at(1), tauId: "1c3626e0-0000", durationS: 0.05 }),
+    silence: finding("tau-silence", { ...at(2), savedS: 0.2 }),
+    crosstalk: finding("tau-crosstalk", { ...at(3), mutes: [{ speaker: "adam", s0: 5664, s1: 5664.3 }], spreads: [{ first: "adam", second: "don", d: 0.3 }] }),
+    seam: finding("tau-cut-sound", { ...at(4), tauId: "1c3626e0-0000", seamGap: 0.1, seamEdge: "end", seamFrom: 5669.65, seamTo: 5669.75 }),
+    plain: finding("tau-suspect-seam", at(5)),
+  };
+  const arm = (page: Page, n: number) => page.locator(ROWS).nth(n).locator("td").first().click();
+
+  test("x dismisses the finding on every kind of row and edits nothing", async ({ page }) => {
+    await serveRows(page, Object.values(ROW));
+    const edits: string[] = [];
+    page.on("request", (r) => { if (r.url().includes("/edit/")) edits.push(r.url()); });
+    await openPanel(page);
+    for (const f of Object.values(ROW)) {
+      await arm(page, 0);   // the row before it has moved to Done
+      const sent = page.waitForRequest((r) => r.url().endsWith("/ignore"));
+      await page.keyboard.press("x");
+      expect((await sent).postDataJSON()).toMatchObject({ rule: f.rule, s0: f.srcStart });
+      await expect(page.locator(`#probbody tr.jump[data-rule="${f.rule as string}"]`)).toHaveCount(0);
+    }
+    expect(edits).toEqual([]);
+  });
+
+  test("f does the row's first button, named in the keys panel; a choice between speakers has none", async ({ page }) => {
+    await serveRows(page, [ROW.silence, ROW.crosstalk]);
+    await openPanel(page);
+    const fKey = page.locator("#keylist .krow").filter({ has: page.locator("kbd", { hasText: /^f$/ }) });
+    await expect(fKey).toHaveClass(/koff/);
+    await arm(page, 1);
+    await expect(fKey, "crosstalk: hear it and pick").toHaveClass(/koff/);
+    await arm(page, 0);
+    await expect(fKey).toContainText("Trim −0.20s");
+    const sent = page.waitForRequest((r) => r.url().includes("/edit/"));
+    let n = 0;
+    page.on("request", (r) => { if (r.url().includes("/edit/trim-silence")) n++; });
+    await page.keyboard.press("f");
+    await page.keyboard.press("f");
+    expect((await sent).url()).toContain("/edit/trim-silence");
+    await page.waitForTimeout(300);
+    expect(n, "a second press while it is on its way sends nothing").toBe(1);
+  });
+
+  test("a resolved row takes no edit from a key", async ({ page }) => {
+    await serveRows(page, [filler(0, { resolved: true, resolvedOp: "cut" })]);
+    await openPanel(page);
+    await page.locator("#doneView").click();
+    let sent = false;
+    page.on("request", (r) => { if (r.method() === "POST" && /\/edit\/|\/ignore/.test(r.url())) sent = true; });
+    await arm(page, 0);
+    for (const k of ["f", "m", "x"]) await page.keyboard.press(k);
+    await page.waitForTimeout(400);
+    expect(sent).toBe(false);
+    await expect(page.locator(ROWS).locator("button.redactact")).toHaveCount(0);
+  });
+});

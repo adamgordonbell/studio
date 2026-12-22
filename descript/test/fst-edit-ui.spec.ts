@@ -861,7 +861,8 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     await expect(iRow).toHaveClass(/koff/);
     await expect(spaceRow, "always-on rows are never dimmed").not.toHaveClass(/koff/);
     // arm a finding → the triage keys light up (the panel refreshes on its own interval)
-    await page.locator("#probbody tr.jump").first().locator("td").first().click();
+    // (one with a span: a row without can't be ignored, and the key stays dim on it)
+    await (await row(page, { rule: "tau-filler", state: "open" })).locator("td").first().click();
     await expect(iRow).not.toHaveClass(/koff/, { timeout: 5_000 });
     // Esc disarms → back to dim
     await page.keyboard.press("Escape");
@@ -904,7 +905,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     expect(un.ok()).toBeTruthy();
   });
 
-  test("filler triage: `x` removes the ARMED filler — comp shortens, row clears", async ({ page, request }) => {
+  test("filler triage: `f` removes the ARMED filler — comp shortens, row clears", async ({ page, request }) => {
     expect(freeFillers(await getLintRows(request)).length, "fixture has 3 free fillers").toBe(3);
     // arm a FREE filler row (has a Remove button without the near suffix) by clicking it
     const tr = page.locator("#probbody tr")
@@ -916,7 +917,7 @@ test.describe("FST inline editor — real-browser drag + actions", () => {
     const totalBefore = (await page.evaluate(() => (window as FstWin).__fst())).total;
 
     const cutResp = page.waitForResponse((r) => r.url().includes("/edit/cut"));
-    await page.keyboard.press("x");
+    await page.keyboard.press("f");
     expect((await cutResp).ok()).toBeTruthy();
     await expect.poll(async () => freeFillers(await getLintRows(request)).length, { timeout: SETTLE }).toBe(2);
     expect((await page.evaluate(() => (window as FstWin).__fst())).total, "the comp shortened by the filler").toBeLessThan(totalBefore - 0.01);

@@ -37,6 +37,7 @@ import type { CompT } from "../time.js";
 import { rowKey } from "../../lib/lint/finding-time.js";
 import type { RuleName } from "../../lib/lint/rule-names.js";
 import type { RowQuestion } from "../../lib/fst/marks.js";
+import { rowOffer, type RowAction, type RowOffer } from "../../lib/fst/row-offer.js";
 import { spedClipOf, SPED_WHY } from "../../lib/fst/sped-clips.js";
 
 /** one GET /history row (fst-serve's HRow) */
@@ -132,9 +133,9 @@ export interface ProblemsWidget {
   loadLint: () => void;
   renderProbs: () => void;
   buildChips: () => void;
-  /** The armed finding's primary action, named — null when it has none. The keys panel
-   *  reads this so the `x` row says what x will actually do right now. */
-  armedActionLabel: () => string | null;
+  /** What the armed finding lets you do (null = nothing armed): the keys panel lights and names
+   *  f / m / x from it. */
+  armedOffer: () => RowOffer | null;
   /** the current row carries a question — the digit keys answer it */
   hasQuestion: () => boolean;
 }
@@ -145,7 +146,7 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   const PR = store.state.problems;
   const V = store.state.view;
   const SY = store.state.sync;
-  const PB = store.state.playback; // the armed band's own finding (audFinding) gates the x/m triage commands
+  const PB = store.state.playback; // the armed band's own finding (audFinding) is what the f/m/x keys act on
 
   // F8-style problem walking (VS Code's next/prev problem): PROBNAV is the visible
   // (filtered+sorted) jumpable rows, probIdx the cursor. Click a row or press
@@ -524,165 +525,14 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
             why.textContent="re-checking…"; td3.appendChild(why);
           }
         } }
-      // A finding on a sped clip offers no edit (lib/fst/sped-clips.ts) and says so.
-      const sped=spedOf(i), can=EDIT&&!sped;
-      if(EDIT&&sped&&!i.resolved){ const st=document.createElement("span"); st.className="tdtag spedtag"; st.textContent="⏩ sped clip"; st.title=SPED_WHY; td3.appendChild(st); }
-      // A cut through the other speaker's sound with no spread on offer gets a one-click
-      // "Redact {track}" (op 2): silence their sound on their own track so the clip's clean cut
-      // stands. Track-wide and length-preserving; re-lints, the row clears.
-      if(can && !i.ignored && isRedact(i)){
-        for(const m of i.mutes!){
-          const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="Redact "+m.speaker;
-          btn.title="silence "+m.speaker+" over their sound at this cut ("+(m.s1-m.s0).toFixed(2)+"s, on their own track) — the clip's speaker keeps playing";
-          btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i));
-            exec("edit.redactTrack",{speaker:m.speaker,s0:m.s0,s1:m.s1,okMsg:"redacted "+m.speaker+" over the cut"});
-            armResolveListen(i); };
-          td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-        }
-      }
-      // …or, the first offer for that kind of row, a spread that parts the two speakers: both
-      // stay whole, and a clip edge that sat in the turn follows its speaker.
-      if(can && !i.ignored && i.rule==="tau-cut-sound" && i.spreadOut && i.tauId && i.cutEdge){
-        const s=i.spreadOut;
-        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="⇄ Spread "+s.first+" first (+"+s.d.toFixed(1)+"s)";
-        btn.title="move "+s.second+"'s phrase "+s.d.toFixed(2)+"s later in the sequence so "+s.first+"'s sound ends first and is out of this cut"
-          +(i.cutEdge==="start"?", then move this clip's start onto "+s.second+"'s word":"")+" — nothing is silenced; undoable from History";
-        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.spreadOut",i); };
+      // The row's buttons, in the order its offer gives them (lib/fst/row-offer.ts); the keys act
+      // on the same offer. A finding on a sped clip has none (lib/fst/sped-clips.ts) and says so.
+      const offer=offerOf(i);
+      if(EDIT&&!i.resolved&&spedOf(i)){ const st=document.createElement("span"); st.className="tdtag spedtag"; st.textContent="⏩ sped clip"; st.title=SPED_WHY; td3.appendChild(st); }
+      for(const a of offer.actions){
+        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent=a.label; btn.title=a.title+(a===offer.main?" · key f":"");
+        btn.onclick=ev=>{ ev.stopPropagation(); act(i,a,tr); };
         td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-      }
-      // A row whose rule worked out where the edge should be (suspect seam: the breath; cut
-      // through a sound: the word boundary, the quiet or the dip): one click moves it there. A plain trim, undoable from History.
-      if(can && !i.ignored && i.moveEdge){
-        const m=i.moveEdge;
-        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="⇥ Move "+m.edge+" (+"+m.by.toFixed(2)+"s)";
-        btn.title="move the clip's "+m.edge+" "+m.why+" — "+m.by.toFixed(2)+"s more of the removed audio plays; undoable from History";
-        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i));
-          exec("edit.trim",{tauId:m.tauId,edge:m.edge,toSrcTime:m.toSrcTime,orig:m.edge==="end"?m.toSrcTime-m.by:m.toSrcTime+m.by}); };
-        td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-      }
-      // crosstalk rows offer BOTH sides: redact either speaker over the overlap
-      // (word-extended, on that track's own source clock). Editorial pick — listen,
-      // then mute whichever voice loses. The rule is mute-aware, so applying either
-      // clears the finding on re-lint.
-      // Both tau-crosstalk AND tau-continuer carry the same toolkit — per-speaker
-      // redacts (both tracks) + spreads. Classification is never perfect, so a
-      // continuer that turns out crosstalk-ish still has the spread action; the class
-      // only drives the chip/ordering. For a continuer the interloper is just one of
-      // the two "Redact {speaker}" buttons (their backchannel).
-      if(can && !i.ignored && (i.rule==="tau-crosstalk"||i.rule==="tau-continuer") && Array.isArray(i.mutes)){
-        for(const m of i.mutes){
-          const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="Redact "+m.speaker;
-          btn.title="silence "+m.speaker+" over this overlap (extended to their word boundaries) — the other side keeps playing";
-          // …then arm the widened confirmation listen (same as the Silence-filler action —
-          // a track redact is length-preserving, so the row's comp span survives the edit).
-          btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i));
-            exec("edit.redactTrack",{speaker:m.speaker,s0:m.s0,s1:m.s1,okMsg:"redacted "+m.speaker+" "+fmt(m.s0)+"–"+fmt(m.s1)});
-            armResolveListen(i); };
-          td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-        }
-      }
-      // ...and SPREAD: de-overlap instead of muting — keep the first speaker in
-      // place, move the second's whole phrase after it (paired silence insertion
-      // on both track scenes; the overlapped words RESURFACE in the transcript).
-      // Two buttons = the two directions; +Ns is the silence injected. Expensive
-      // commit (everything downstream shifts), so it takes a few seconds. ★ marks the
-      // turn direction (holder / finishing speaker first) — what the batch would apply.
-      if(can && !i.ignored && (i.rule==="tau-crosstalk"||i.rule==="tau-continuer"||i.rule==="tau-tight-seam") && Array.isArray(i.spreads)){
-        for(const s of i.spreads){
-          const btn=document.createElement("button"); btn.className="redactact";
-          const turnWay=i.turnFirst===s.first;
-          btn.textContent=(turnWay?"★ ":"")+s.first+" ⇄ "+s.second+" +"+s.d.toFixed(1)+"s";
-          btn.title=(turnWay?"turn direction ("+(i.turnSub??i.turn)+") — ":"")+"de-overlap: "+s.first+" keeps their timing; "+s.second+"'s phrase moves after it ("+s.d.toFixed(2)+"s inserted on both tracks — both sides stay audible and the overlapped words come back into the transcript)";
-          btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.spread",{i,s}); };
-          td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-        }
-      }
-      // tau-contiguous-split: one button collapses the whole contiguous RUN, not the
-      // clicked seam — only the run head goes over the wire and the server re-derives the
-      // extent from the live doc, so a row that has widened since the lint still merges
-      // everything, and one whose seam is gone refuses instead of merging a neighbour.
-      // Lossless (identical playback), so no listen-first hedge in the title.
-      if(can && !i.ignored && i.rule==="tau-contiguous-split" && i.headTauId){
-        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="Merge into 1";
-        btn.title="collapse this run of clips into a single tau — same audio, same length, byte-identical playback; undoable from History";
-        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.merge",{i}); };
-        td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-      }
-      // The length-PRESERVING resolve, offered first because when it is available it is
-      // strictly better: the pause survives, and two seams become one. Only present when
-      // the labeling cleared both silence gates server-side, so the button appearing IS
-      // the statement that the swap is room-tone-for-room-tone.
-      if(can && !i.ignored && i.rule==="tau-suspect-sliver" && i.tauId && i.absorb){
-        const btn=document.createElement("button"); btn.className="redactact";
-        btn.textContent="Absorb into "+(i.absorb.side==="prev"?"previous":"next")+" clip";
-        btn.title="dissolve this residue and grow the "+(i.absorb.side==="prev"?"previous":"next")
-          +" clip by "+(i.absorb.gainS*1000).toFixed(0)+"ms into its own silence — same comp length, "
-          +"one seam instead of two, and the pause becomes continuous room tone; undoable from History";
-        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.absorbSliver",{i}); };
-        td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-      }
-      // A trimmed-to-nothing clip: one click deletes the span outright (no spacer —
-      // a fully-covered audio tau is removed, so the comp shortens by the sliver).
-      // Listen-first wording on purpose: the rule is a suspicion, and a tiny wordless
-      // clip is occasionally a breath someone kept.
-      // Gated on tauId, not on the row's times: the action resolves the clip's LIVE span
-      // from that id (see edit.removeSliver). A row without one can't be acted on safely.
-      if(can && !i.ignored && i.rule==="tau-suspect-sliver" && i.tauId){
-        const btn=document.createElement("button"); btn.className="redactact";
-        const ms=i.durationS!=null?i.durationS*1000
-          :(i.compTime!=null&&i.compTimeEnd!=null?(i.compTimeEnd-i.compTime)*1000:0);
-        btn.textContent="Remove "+ms.toFixed(0)+"ms clip";
-        btn.title="delete this clip — the composition shortens by its length and no spacer is left; undoable from History";
-        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.removeSliver",{i}); };
-        td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-      }
-      // A planned silence trim: one click cuts THIS gap (the row's own edits, re-planned on
-      // the server against the live head). Ignore is the other answer — a dismissed gap is
-      // left alone by the batch below and by `descript edit silence`.
-      if(can && !i.ignored && !i.resolved && i.rule==="tau-silence" && i.srcStart!=null && i.srcEnd!=null){
-        const btn=document.createElement("button"); btn.className="redactact";
-        btn.textContent="Trim −"+(i.savedS!=null?i.savedS.toFixed(2):"?")+"s";
-        btn.title="shorten this gap as the silence op would ("+(i.silenceKind||"cut")+"); undoable from History. Ignore instead to keep the beat — the batch and the CLI op both honour it";
-        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); PR.pendingCleared.add(probKey(i)); exec("edit.trimSilenceOne",{i}); };
-        td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-      }
-      // A cut sitting on a narrow seam is repairable rather than merely improvable:
-      // extend the flagged face out to its neighbour and the two clips are contiguous, so
-      // there is no cut left to sound bad. It is an ordinary trim — the same edit the fold
-      // edge-drag commits, with the same server-side overlap guard — just aimed for you.
-      // The rule only offers this across a forward-ordered same-ref seam under CLOSE_SEAM_MAX_S,
-      // so the button never proposes replaying a stretch of real removed speech.
-      if(can && !i.ignored && i.rule==="tau-cut-sound" && i.seamGap!=null
-         && i.tauId && (i.seamEdge==="start"||i.seamEdge==="end") && i.seamFrom!=null && i.seamTo!=null){
-        const btn=document.createElement("button"); btn.className="redactact";
-        btn.textContent="Close seam ("+(i.seamGap*1000).toFixed(0)+"ms)";
-        btn.title="extend this clip's "+i.seamEdge+" out to meet the next clip — they become contiguous and the cut is gone; undoable from History";
-        btn.onclick=ev=>{ ev.stopPropagation(); queueRow(tr); closeSeam(i); };
-        td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-      }
-      // free fillers get a one-click excision (the interior comp-trim); near fillers
-      // get the same button marked listen-first — a human ear overrides the seam
-      // suspicion (and those removals calibrate the auto thresholds). Embedded
-      // fillers click by construction, so still no button.
-      if(can && fillerActionable(i)){
-        const near=i.category==="near";
-        // Someone talking over it: a cut would take their words too, so no Remove — Silence only.
-        if(!i.otherTalking){
-        const btn=document.createElement("button"); btn.className="redactact"; btn.textContent="Remove “"+(i.text||"filler")+"”"+(near?" (near)":"");
-        btn.title=near?"seam is NOT floor-clean — listen first, then trim if it sounds fine"
-          :"trim this free-standing filler out of the clip (the composition shortens by the filler + its tail)";
-        btn.onclick=ev=>{ ev.stopPropagation(); removeFiller(i,tr); };
-        td3.appendChild(document.createElement("br")); td3.appendChild(btn);
-        }
-        // …and the length-preserving alternative: silence just the word on the speaker's
-        // OWN track (a redact spacer) — the pause stays, the comp doesn't shorten. For
-        // fillers whose surrounding beat sounds right and only the word offends.
-        if(i.speaker){
-          const sb=document.createElement("button"); sb.className="redactact"; sb.textContent="Silence “"+(i.text||"filler")+"”";
-          sb.title="silence just the word on "+i.speaker+"'s track — the pause stays (comp length unchanged)";
-          sb.onclick=ev=>{ ev.stopPropagation(); silenceFiller(i,tr); };
-          td3.appendChild(document.createElement("br")); td3.appendChild(sb);
-        }
       }
       // Pre-commit A/B audition (PREVIEW_MIX): hear the mix with/without this redact before
       // committing. Preview-only (writes nothing), so it renders regardless of edit mode.
@@ -694,10 +544,10 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       // stable identity (comp times shift with every upstream edit; source spans
       // don't). Crosstalk, suspect-seam, filler, cut-sound all carry one.
       // A review mark is answered, not ignored — it is not a finding and has no rule to ignore.
-      if(!i.mark && i.srcStart!=null && i.srcEnd!=null && !i.resolved){
-        const ig=document.createElement("button"); ig.className="ignoreact"; ig.textContent=i.ignored?"Unignore":"Ignore";
+      if(offer.dismiss && !i.mark){
+        const ig=document.createElement("button"); ig.className="ignoreact"; ig.textContent=offer.dismiss==="unignore"?"Unignore":"Ignore";
         ig.title=i.ignored?"bring this finding back into the problems list"
-          :"dismiss this finding permanently (persisted — survives re-lints; review under the “ignored” chip)";
+          :"dismiss this finding permanently (persisted — survives re-lints; review under the “ignored” chip) · key x";
         ig.onclick=ev=>{ ev.stopPropagation(); exec("edit.ignore",{i,on:!i.ignored}); };
         if(!td3.querySelector("button")) td3.appendChild(document.createElement("br"));
         td3.appendChild(ig);
@@ -866,35 +716,37 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
   /** The sped clip the finding is on, or null: the clips it names, else the one under its time. */
   function spedOf(i: LintRowLike){ return spedClipOf(V.segs,{tauIds:[i.tauId,i.headTauId,i.moveEdge?.tauId],t0:i.compTime,t1:i.compTimeEnd}); }
 
-  /** The ONE primary action a finding offers — the same thing its main button does. Exported
-   *  as a label so the keys panel can NAME it live (`x` reads "close seam (310ms)" when a
-   *  closable loud cut is armed, "remove filler" on a filler), instead of documenting one
-   *  rule's action and silently no-opping on every other. null = no single action. */
-  function armedAction(i: LintRowLike | null | undefined): { label: string; run: () => void } | null {
-    if(!EDIT||!i||i.ignored||i.resolved||spedOf(i)) return null;
-    if(fillerActionable(i)) return i.otherTalking
-      ? { label:"silence filler (other speaker is talking — length kept)", run:()=>silenceFiller(i) }
-      : { label:"remove filler (comp shortens)", run:()=>removeFiller(i) };
-    // x prefers ABSORB on a sliver that has one: it is the better resolve, and the whole
-    // point of promoting it to its own chip is that you can walk that tier with x alone.
-    if(i.rule==="tau-suspect-sliver"&&i.tauId&&i.absorb){
-      return { label:"absorb into "+(i.absorb.side==="prev"?"previous":"next")+" clip",
-        run:()=>{ PR.pendingCleared.add(probKey(i)); exec("edit.absorbSliver",{i}); } }; }
-    if(i.rule==="tau-suspect-sliver"&&i.tauId){
-      const ms=i.durationS!=null?i.durationS*1000:0;
-      return { label:"remove "+ms.toFixed(0)+"ms clip", run:()=>{ PR.pendingCleared.add(probKey(i)); exec("edit.removeSliver",{i}); } }; }
-    if(i.rule==="tau-cut-sound"&&i.seamGap!=null&&i.tauId&&(i.seamEdge==="start"||i.seamEdge==="end")&&i.seamFrom!=null&&i.seamTo!=null)
-      return { label:"close seam ("+(i.seamGap*1000).toFixed(0)+"ms)", run:()=>closeSeam(i) };
-    if(i.rule==="tau-silence"&&i.srcStart!=null&&i.srcEnd!=null)
-      return { label:"trim silence (−"+(i.savedS!=null?i.savedS.toFixed(2):"?")+"s)", run:()=>{ PR.pendingCleared.add(probKey(i)); exec("edit.trimSilenceOne",{i}); } };
-    return null;
+  /** What the row lets you do; its buttons and the f / m / x keys all read this. No edit while one
+   *  is on its way: the row stays armed until the relint, and a second press must not send it twice. */
+  function offerOf(i: LintRowLike): RowOffer { return rowOffer(i,EDIT&&!spedOf(i)&&!PR.pendingCleared.has(probKey(i))); }
+  /** Do one of the row's actions: the row goes to queued and leaves the list until the relint. */
+  function act(i: LintRowLike, a: RowAction, tr?: HTMLTableRowElement | null){
+    const row=tr??trOf(i); if(row) queueRow(row);
+    PR.pendingCleared.add(probKey(i));
+    switch(a.kind){
+      case "mute": exec("edit.redactTrack",{speaker:a.mute.speaker,s0:a.mute.s0,s1:a.mute.s1,
+        okMsg:"redacted "+a.mute.speaker+(i.rule==="tau-cut-sound"?" over the cut":" "+fmt(a.mute.s0)+"–"+fmt(a.mute.s1))});
+        armResolveListen(i); return;
+      case "spread": exec("edit.spread",{i,s:a.spread}); return;
+      case "spread-out": exec("edit.spreadOut",i); return;
+      case "move-edge": { const m=i.moveEdge!;
+        exec("edit.trim",{tauId:m.tauId,edge:m.edge,toSrcTime:m.toSrcTime,orig:m.edge==="end"?m.toSrcTime-m.by:m.toSrcTime+m.by}); return; }
+      case "close-seam": closeSeam(i); return;
+      case "merge": exec("edit.merge",{i}); return;
+      case "absorb": exec("edit.absorbSliver",{i}); return;
+      case "remove-sliver": exec("edit.removeSliver",{i}); return;
+      case "trim-silence": exec("edit.trimSilenceOne",{i}); return;
+      case "remove-filler": exec("edit.fillerCut",i); return;
+      case "silence-filler": { const ts=rowTrackSpan(i); if(!ts) return;
+        exec("edit.redactTrack",{speaker:ts.speaker,s0:ts.t0,s1:ts.t1,okMsg:"silenced “"+(i.text||"filler")+"” (space kept)"});
+        armResolveListen(i); return; }
+    }
   }
   /** Close the seam under a loud cut, clearing BOTH of its faces — a seam has two, and
    *  closing it from either side resolves both. The edit itself re-resolves the geometry
    *  from the live segments (edit.closeSeam), so the row's lint-time numbers are only ever
    *  used to name the clip and the edge. */
   function closeSeam(i: LintRowLike){
-    PR.pendingCleared.add(probKey(i));
     for(const r of PR.rows){
       if(r===i||r.rule!=="tau-cut-sound"||r.seamFrom==null||r.seamTo==null) continue;
       if(Math.abs(r.seamFrom-(i.seamTo as number))<1e-6&&Math.abs(r.seamTo-(i.seamFrom as number))<1e-6)
@@ -1030,23 +882,11 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     };
   }
 
-  // ── filler triage actions (button + hotkey share these) ─────────────────────
-  // fillerActionable mirrors the Remove-button gate; silencing additionally needs the
-  // speaker (the redact targets THEIR track). srcStart/srcEnd are the raw label span on
-  // the track's own source clock — exactly what edit.redactTrack's default coord takes,
-  // and the span the tau-filler rule keys on, so the row clears on re-lint.
-  function fillerActionable(i: LintRowLike): boolean {
-    return !i.ignored && i.rule==="tau-filler" && (i.category==="free"||i.category==="near") && !!rowTrackSpan(i);
-  }
   function trOf(i: LintRowLike): HTMLTableRowElement | null {
     const k=probKey(i); const hit=PROBNAV.find(e=>probKey(e.i)===k); return hit?hit.tr:null;
   }
-  function removeFiller(i: LintRowLike, tr?: HTMLTableRowElement | null){
-    const row=tr??trOf(i); if(row) queueRow(row);
-    PR.pendingCleared.add(probKey(i)); exec("edit.fillerCut",i);
-  }
   // Post-resolve confirmation listen, shared by every LENGTH-PRESERVING row action (Silence
-  // filler, crosstalk/continuer Redact {speaker}) — the mirror of Remove's reseatAtSeam. A
+  // filler, Redact {speaker}) — the mirror of Remove's reseatAtSeam. A
   // redact inserts a gain:0 spacer on one track: comp times don't move, so the finding's own
   // COMP span is still valid after the edit. Arm it widened (span edges ± AUD_ROLL via
   // aud-policy.widenSpan — the exact span stays visible as the bright core) once the
@@ -1056,13 +896,6 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
     const c0=i.compTime, c1=i.compTimeEnd;
     if(c0==null) return;
     setTimeout(function(){ exec("aud.arm",{c0:c0,c1:(c1!=null&&c1>c0)?c1:c0,source:"splice",widen:true}); },0);
-  }
-  function silenceFiller(i: LintRowLike, tr?: HTMLTableRowElement | null){
-    const row=tr??trOf(i); if(row) queueRow(row);
-    PR.pendingCleared.add(probKey(i));
-    const ts=rowTrackSpan(i); if(!ts) return;
-    exec("edit.redactTrack",{speaker:ts.speaker,s0:ts.t0,s1:ts.t1,okMsg:"silenced “"+(i.text||"filler")+"” (space kept)"});
-    armResolveListen(i);
   }
 
   const widget: Widget = {
@@ -1082,16 +915,16 @@ export function createProblems(deps: ProblemsDeps): ProblemsWidget {
       { id:"problems.jump", run(arg){ setCurProb(Number(arg)); } },   // setCurProb by index (row click routes here)
       // The Ignore button and the pool-chip fire button exec edit.ignore / edit.removePool
       // (edits-controller) directly — no problems.* alias hop.
-      // x / m on the ARMED finding (playback.audFinding — same gate as `i`, never the
-      // panel cursor). No-ops unless the armed row is an actionable filler (+speaker for m).
-      { id:"problems.removeArmed", run(){ const i=PB.audFinding; if(!EDIT||!i||!fillerActionable(i)||i.otherTalking||spedOf(i)) return; removeFiller(i); } },
-      // x — the armed finding's PRIMARY action, whatever it is for that rule.
-      { id:"problems.actArmed", run(){ armedAction(PB.audFinding)?.run(); } },
-      { id:"problems.silenceArmed", run(){ const i=PB.audFinding; if(!EDIT||!i||!fillerActionable(i)||!i.speaker||spedOf(i)) return; silenceFiller(i); } },
+      // f / m / x on the ARMED finding (playback.audFinding, never the panel cursor).
+      { id:"problems.actArmed", run(){ const i=PB.audFinding, a=i&&offerOf(i).main; if(a) act(i,a); } },
+      { id:"problems.silenceArmed", run(){ const i=PB.audFinding, a=i&&offerOf(i).actions.find(a=>a.kind==="silence-filler"); if(a) act(i,a); } },
+      // ignoring moves on to the next finding (the next Space listens); un-ignoring stays put
+      { id:"problems.dismissArmed", run(){ const i=PB.audFinding, d=i&&offerOf(i).dismiss; if(!d||i.mark) return;
+          exec("edit.ignore",{i,on:d==="ignore"}); if(d==="ignore") exec("problems.next"); } },
     ],
   };
   /** The row the digit keys answer: the armed finding, else the panel cursor. */
   function questionRow(): LintRowLike | null { const a=PB.audFinding;
     if(a){ const k=probKey(a); const fresh=PROBNAV.find(e=>probKey(e.i)===k)?.i??a; if(rowQs(fresh).length) return fresh; } const c=PR.probIdx>=0?PROBNAV[PR.probIdx]?.i:null; return c&&rowQs(c).length?c:null; }
-  return { widget, loadLint, renderProbs, buildChips, armedActionLabel: ()=>armedAction(PB.audFinding)?.label ?? null, hasQuestion: ()=>questionRow()!==null };
+  return { widget, loadLint, renderProbs, buildChips, armedOffer: ()=>PB.audFinding&&offerOf(PB.audFinding), hasQuestion: ()=>questionRow()!==null };
 }

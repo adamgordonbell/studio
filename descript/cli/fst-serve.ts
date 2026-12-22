@@ -3534,6 +3534,12 @@ async function main(): Promise<void> {
               sendError(400, request);
               return;
             }
+            // Over sequence twins, a comp that can't tell which twin it edits (it plays both, or
+            // neither) takes no edit: a track-level one would act on the wrong twin.
+            if (cur.scopeProblem) {
+              sendError(409, { error: cur.scopeProblem });
+              return;
+            }
             // Divergence backstop for the three REVERSING writes (⌘Z, ⌘⇧Z, ↩). Each picks its
             // target from the log re-read off disk and inverts it against the in-memory project,
             // so once a foreign commit has moved the head those two describe different documents
@@ -3542,12 +3548,6 @@ async function main(): Promise<void> {
             // error path reads naturally; the message says what to do. Ordinary forward edits are
             // NOT blocked here — the client's modal already stops the UI, and a forward edit
             // carries no dependency on the log.
-            // Over sequence twins, a comp that can't tell which twin it edits (it plays both, or
-            // neither) takes no edit: a track-level one would act on the wrong twin.
-            if (cur.scopeProblem) {
-              sendError(409, { error: cur.scopeProblem });
-              return;
-            }
             const reversal = reversalOf(request);
             const stale = reversal ? staleHeadRefusal(reversal, headDivergenceReported) : null;
             if (stale) {

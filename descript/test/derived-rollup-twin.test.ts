@@ -1,9 +1,10 @@
 /**
  * A sequence whose stored combined text does not pair is rolled up from its tracks
- * (`wordsAreDerived`). With a twin doc (`formattedWordsFrom`) the clips come from the twin, so
- * the recordings must too — the same doc, as rebuildSequenceFromTracks' plainTrackInputs reads.
+ * (`wordsAreDerived`). Resolved while a batch edits it (an immer draft), it is rolled up from the
+ * words the batch has written, not from those the document started with.
  */
 import { describe, it, expect } from "vitest";
+import { produce } from "immer";
 import { backupDoc } from "./fixture-docs.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import type { DescriptDocument } from "../lib/types.js";
@@ -17,22 +18,21 @@ function breakCombinedText(doc: DescriptDocument): void {
   for (const tau of tr.timeline.superTau.taus) if (tau.audioSegment?.mediaRefId) tau.text.string = "unpairable\n";
 }
 
-describe("derived roll-up reads clips and recordings from the same doc", () => {
-  it("takes the recording's words from the twin, as it takes the clips", async () => {
+describe("derived roll-up while a batch edits the document", () => {
+  it("takes the recording's words as they are now", async () => {
     const doc = await loadDoc();
     breakCombinedText(doc);
-    const twin: DescriptDocument = JSON.parse(JSON.stringify(doc));
-    const combined = twin.mediaLibrary.mediaRefs.find((r) => r.audio?.trackSceneIds?.length)!;
-    const trackRef = twin.mediaLibrary.mediaRefs.find((r) => r.id !== combined.id && r.voiceover?.metadata?.alignment?.length)!;
-    const first = trackRef.voiceover!.metadata!.alignment![0];
-    const original = first.word;
-    first.word = "twinword";
-
-    const seq = resolveProject(doc, { formattedWordsFrom: twin }).sequences[0];
-    expect(seq.wordsAreDerived).toBe(true);
-    const bare = seq.formattedWords.map((w) => w.bare);
-    expect(bare).toContain("twinword");
-    expect(resolveProject(doc).sequences[0].formattedWords.map((w) => w.bare)).not.toContain("twinword");
-    expect(original).not.toBe("twinword");
+    let bare: string[] = [];
+    const edited = produce(doc, (draft) => {
+      const combined = draft.mediaLibrary.mediaRefs.find((r) => r.audio?.trackSceneIds?.length)!;
+      const trackRef = draft.mediaLibrary.mediaRefs.find((r) => r.id !== combined.id && r.voiceover?.metadata?.alignment?.length)!;
+      trackRef.voiceover!.metadata!.alignment![0].word = "newword";
+      const seq = resolveProject(draft as DescriptDocument).sequences[0];
+      expect(seq.wordsAreDerived).toBe(true);
+      bare = seq.formattedWords.map((w) => w.bare);
+    });
+    expect(bare).toContain("newword");
+    expect(bare).toEqual(resolveProject(edited).sequences[0].formattedWords.map((w) => w.bare));
+    expect(resolveProject(doc).sequences[0].formattedWords.map((w) => w.bare)).not.toContain("newword");
   });
 });

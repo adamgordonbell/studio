@@ -17,27 +17,21 @@
  * endTime clamp in doc-helpers.ts which preserves word count/content).
  */
 
-import { current, isDraft } from "immer";
-import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord, AudioEnergies, Tau, DescriptDocument } from "../types.js";
+import { plainOf } from "../plain.js";
+import type { ResolvedProject, ResolvedSequence, AlignmentWord, FormattedWord, AudioEnergies, Tau } from "../types.js";
 import type { StoredAround, StoredTrailing } from "./types.js";
-import { formattedWordsForTrack, rollUpTracks, rollupTracksOf, remapToSequenceTime } from "../resolve-formatted-words.js";
+import { formattedWordsForTrack, rollUpTracks, remapToSequenceTime } from "../resolve-formatted-words.js";
 import { sliceFormattedWords, wordsToAlignment } from "../text/resolve-formatted-words.js";
 import { wordSliceIndex } from "../word-slice.js";
 import { resolveAll, outEnd, holdsRecordedText, type Slot } from "../coordinate-clock.js";
 import { renderFormattedWords, pairTextWithAlignment } from "../text/formatted-word.js";
 import type { SeqT } from "../clock-types.js";
-import { asRawWords, type RawWord, type RefWords, type TrackWord, type SeqWord } from "../text-layer.js";
+import { type RawWord, type RefWords, type TrackWord, type SeqWord } from "../text-layer.js";
 
 /**
- * Per-track read inputs for the rebuild, gathered off a PLAIN twin doc.
- *
- * The rebuild's cost is the ~28k-word pairing + owner scan; over an immer draft every
- * alignment/tau read is a proxy trap (~490ms vs ~130ms plain). A track's SOURCE alignment
- * and energies are never mutated by an edit, so they can be read straight off the plain
- * twin (`formattedWordsFrom`); only the scene taus change (a splice), so those are
- * snapshotted out of the draft with immer `current()`. Values are identical to reading the
- * draft — this only relocates WHERE the arrays are read, so the rebuilt structures (and the
- * committed delta) are byte-identical to the pure-draft path.
+ * What the rebuild reads of each track, as plain data (lib/plain.ts): the ~28k-word pairing and
+ * owner scan take ~490 ms through a draft's proxies and ~130 ms without. They are the values the
+ * batch has made so far, its new words for a recording included.
  */
 export interface TrackReadInputs {
   sceneId: string;
@@ -46,18 +40,13 @@ export interface TrackReadInputs {
   energies?: AudioEnergies;
 }
 
-function plainTrackInputs(seq: ResolvedSequence, wordsDoc: DescriptDocument): TrackReadInputs[] {
-  const refs = new Map((wordsDoc.mediaLibrary?.mediaRefs || []).map((r) => [r.id, r]));
-  return seq.tracks.map((t) => {
-    const rawTaus = t.scene.timeline.superTau.taus;
-    return {
-      sceneId: t.scene.id,
-      // Snapshot the (possibly spliced) draft taus to plain; unmutated tracks are identical.
-      taus: isDraft(rawTaus) ? current(rawTaus) : rawTaus,
-      alignment: asRawWords(refs.get(t.mediaRef.id)?.voiceover?.metadata?.alignment ?? t.alignment),
-      energies: refs.get(t.mediaRef.id)?.audio?.energies ?? t.mediaRef.audio?.energies,
-    };
-  });
+function plainTrackInputs(seq: ResolvedSequence): TrackReadInputs[] {
+  return seq.tracks.map((t) => ({
+    sceneId: t.scene.id,
+    taus: plainOf(t.scene.timeline.superTau.taus),
+    alignment: plainOf(t.alignment),
+    energies: plainOf(t.mediaRef.audio?.energies),
+  }));
 }
 
 /**
@@ -130,16 +119,15 @@ export function writeSequenceAlignment(
   project: ResolvedProject,
   seq: ResolvedSequence,
   merged: SeqWord[],
-  opts: { preserveCompText?: boolean; reads?: TrackReadInputs[]; prevAlignment?: AlignmentWord[]; prevWords?: SeqWord[]; storedAround?: StoredAround[] } = {},
+  opts: { preserveCompText?: boolean; reads?: TrackReadInputs[]; prevWords?: SeqWord[]; storedAround?: StoredAround[] } = {},
 ): void {
   const metadata = seq.mediaRef.voiceover?.metadata;
   if (!metadata) {
     throw new Error(`writeSequenceAlignment: sequence mediaRef has no voiceover.metadata`);
   }
-  // `prevAlignment` — the reconcile base (plain twin of metadata.alignment, unmutated at this
-  // point). Reading the ~28k prev entries off the plain array avoids the draft proxy trap and,
-  // because those entries ARE the committed base objects, gives the diff ideal identity reuse.
-  const prevAlignment = opts.prevAlignment ?? metadata.alignment ?? [];
+  // The reconcile base. Its entries, read plain, ARE the committed base's objects, which gives the
+  // diff ideal identity reuse.
+  const prevAlignment = plainOf(metadata.alignment ?? []);
   const prevSource = metadata.alignmentSource;
 
   // (1) Combined alignment — merged words as AlignmentWord shape.
@@ -571,19 +559,12 @@ export function buildAlignmentSource(
 export function rebuildSequenceFromTracks(
   project: ResolvedProject,
   seq: ResolvedSequence,
-  opts: { preserveCompText?: boolean; formattedWordsFrom?: DescriptDocument; base?: PartialRebuildBase; spans?: [number, number][]; storedTrailing?: StoredTrailing[]; storedAround?: StoredAround[] } = {},
+  opts: { preserveCompText?: boolean; base?: PartialRebuildBase; spans?: [number, number][]; storedTrailing?: StoredTrailing[]; storedAround?: StoredAround[] } = {},
 ): SeqWord[] {
-  // `formattedWordsFrom` — a plain twin doc whose source alignment/energies are identical to
-  // (and un-proxied vs) the draft being edited. Reading the ~28k-word pairing inputs off it
-  // instead of the draft cuts the rebuild ~490ms → ~130ms; the result is byte-identical.
-  const reads = opts.formattedWordsFrom ? plainTrackInputs(seq, opts.formattedWordsFrom) : undefined;
-  const prevAlignment = opts.formattedWordsFrom
-    ? opts.formattedWordsFrom.mediaLibrary?.mediaRefs?.find((r) => r.id === seq.mediaRef.id)?.voiceover?.metadata?.alignment
-    : undefined;
-
-  const merged = rollUpTracks(reads ?? rollupTracksOf(seq));
+  const reads = plainTrackInputs(seq);
+  const merged = rollUpTracks(reads);
   const out = opts.base ? spliceRebuild(opts.base, merged, trackWordsInSeqTime(seq, reads), opts.spans, opts.storedTrailing) : merged;
-  writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevAlignment, prevWords: seq.formattedWords, storedAround: opts.storedAround });
+  writeSequenceAlignment(project, seq, out, { preserveCompText: opts.preserveCompText, reads, prevWords: seq.formattedWords, storedAround: opts.storedAround });
   return out;
 }
 
@@ -613,12 +594,10 @@ export function trackWordsInSeqTime(seq: ResolvedSequence, reads?: TrackReadInpu
   });
 }
 
-/** `plainDoc`: the un-drafted base the draft was made from (applyEdits' share path). Taken
- *  before the batch mutates anything, so its tracks are the draft's: reading them plain skips
- *  the immer proxy trap on every word (plainTrackInputs). */
-export function partialRebuildBase(seq: ResolvedSequence, plainDoc?: DescriptDocument): PartialRebuildBase | undefined {
+/** Taken before the batch changes anything. */
+export function partialRebuildBase(seq: ResolvedSequence): PartialRebuildBase | undefined {
   if (!seq.formattedWords?.length) return undefined;
-  return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(seq, plainDoc && plainTrackInputs(seq, plainDoc)) };
+  return { stored: seq.formattedWords.map((w) => ({ ...w })), tracks: trackWordsInSeqTime(seq, plainTrackInputs(seq)) };
 }
 
 /** A word's name in a StoredTrailing: `bare|start|end`, sequence seconds to the millisecond. */

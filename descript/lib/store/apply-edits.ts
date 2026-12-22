@@ -27,11 +27,10 @@ let LAZY_WORDS = false;
  *  (lib/sequence-twins.ts): every resolve in it, the handlers' and the result, keeps that scope,
  *  so a cascade or a lookup by raw ref never reaches a twin of the chosen sequence. */
 let SCOPE: SequenceScope | undefined;
-function resolve(doc: DescriptDocument, opts?: { formattedWordsFrom?: DescriptDocument }): ResolvedProject {
+function resolve(doc: DescriptDocument): ResolvedProject {
   if (LAZY_WORDS) workCounters.lightResolves++;
   else workCounters.fullResolves++;
-  const o = LAZY_WORDS ? { ...opts, lazyWords: true } : opts;
-  return resolveProject(doc, SCOPE ? { ...o, scope: SCOPE } : o);
+  return resolveProject(doc, { lazyWords: LAZY_WORDS, scope: SCOPE });
 }
 
 /** Whole-project work done by applyEdits since the last `resetWorkCounters()` — what a batch
@@ -71,12 +70,8 @@ setAutoFreeze(false);
  *  both paths (share: from the finalized produce output; clone: line ~128). So the
  *  terminal edit skips its own re-resolve (`isLast`), returning the project whose
  *  `.doc` is already mutated. On a full-episode redact the trailing rebuild's
- *  re-resolve is a whole-sequence pass over an immer draft (~0.4s) that nothing reads.
- *
- *  `plainDoc` — the un-drafted base (share path only). The rebuild reads its ~28k-word
- *  source alignment/energies off this plain twin instead of the immer draft (identical
- *  values, no proxy trap). Omitted on the clone path (the doc is already plain). */
-function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: DescriptDocument, rebuildLater = false, givenBases?: Map<string, PartialRebuildBase | undefined>, anchors?: AnchorBatch | "later"): ResolvedProject {
+ *  re-resolve is a whole-sequence pass that nothing reads. */
+function applyEditList(resolved: ResolvedProject, edits: Edit[], rebuildLater = false, givenBases?: Map<string, PartialRebuildBase | undefined>, anchors?: AnchorBatch | "later"): ResolvedProject {
   // Marker/card re-anchoring is a BATCH operation: save every anchor's source
   // position once, before any tau surgery, and re-place them once after the
   // whole list settles. Doing it per-replaceTau (the old behaviour) re-saved
@@ -100,7 +95,7 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
   for (const e of edits) {
     if (e.type !== "rebuildSequenceAlignment" || e.full || rebuildBases.has(e.sequenceMediaRefId)) continue;
     const seq = resolved.sequences.find((s) => s.mediaRef.id === e.sequenceMediaRefId);
-    rebuildBases.set(e.sequenceMediaRefId, seq ? partialRebuildBase(seq, plainDoc) : undefined);
+    rebuildBases.set(e.sequenceMediaRefId, seq ? partialRebuildBase(seq) : undefined);
   }
 
   const ids = new DocIds(resolved.doc);
@@ -168,7 +163,7 @@ function applyEditList(resolved: ResolvedProject, edits: Edit[], plainDoc?: Desc
         resolved = applyDeleteComposition(resolved, edit, ids);
         break;
       case "rebuildSequenceAlignment":
-        resolved = applyRebuildSequenceAlignment(resolved, edit, isLast, plainDoc, edit.full ? undefined : rebuildBases.get(edit.sequenceMediaRefId));
+        resolved = applyRebuildSequenceAlignment(resolved, edit, isLast, edit.full ? undefined : rebuildBases.get(edit.sequenceMediaRefId));
         break;
       case "setTrackWords":
         resolved = applySetTrackWords(resolved, edit);
@@ -311,11 +306,9 @@ function applyEditsInner(
       // Mutate through the draft; handlers re-resolve against it as needed. No return
       // value (immer records the draft mutations and finalizes a shared result).
       //
-      // The entry resolve pairs formattedWords off the PLAIN base (`project.doc`): the
-      // draft is byte-identical to it here (no splice has run yet), so the ~28k/54k-word
-      // pairing skips the immer proxy trap on every alignment read (~0.4s → ~0.1s) while
-      // returning an identical resolved project. Safe ONLY because it precedes mutation.
-      applyEditList(resolve(draft as DescriptDocument, { formattedWordsFrom: project.doc }), edits, project.doc, opts.rebuildLater, opts.rebuildBases, anchors);
+      // Words are read off the draft's plain values (lib/plain.ts), edits so far included: over
+      // the draft itself every read of the ~28k/54k-word alignments is a proxy trap.
+      applyEditList(resolve(draft as DescriptDocument), edits, opts.rebuildLater, opts.rebuildBases, anchors);
       ensureCompositionStartCards(draft as DescriptDocument); // Descript card invariant
     });
     return resolve(editedDoc);
@@ -323,7 +316,7 @@ function applyEditsInner(
 
   const doc = structuredClone(project.doc);
   // Re-resolve after clone so pointers are into the clone
-  const resolved = applyEditList(resolve(doc), edits, undefined, opts?.rebuildLater, opts?.rebuildBases, anchors);
+  const resolved = applyEditList(resolve(doc), edits, opts?.rebuildLater, opts?.rebuildBases, anchors);
   ensureCompositionStartCards(resolved.doc); // Descript card invariant
   // Final re-resolve ensures a clean return value regardless of which
   // handlers skipped their own resolveProject call.
@@ -1147,7 +1140,6 @@ function applyRebuildSequenceAlignment(
   project: ResolvedProject,
   edit: { type: "rebuildSequenceAlignment"; sequenceMediaRefId: string; preserveCompText?: boolean; spans?: [number, number][]; storedTrailing?: StoredTrailing[]; storedAround?: StoredAround[] },
   isLast = false,
-  plainDoc?: DescriptDocument,
   base?: PartialRebuildBase,
 ): ResolvedProject {
   const seq = project.sequences.find((s) => s.mediaRef.id === edit.sequenceMediaRefId);
@@ -1159,7 +1151,7 @@ function applyRebuildSequenceAlignment(
   }
 
   workCounters.transcriptRebuilds++;
-  rebuildSequenceFromTracks(project, seq, { preserveCompText: edit.preserveCompText, formattedWordsFrom: plainDoc, base, spans: edit.spans, storedTrailing: edit.storedTrailing, storedAround: edit.storedAround });
+  rebuildSequenceFromTracks(project, seq, { preserveCompText: edit.preserveCompText, base, spans: edit.spans, storedTrailing: edit.storedTrailing, storedAround: edit.storedAround });
 
   invalidateAlignment(project.doc);
   // Terminal rebuild: skip the re-resolve — applyEdits re-resolves the settled doc.

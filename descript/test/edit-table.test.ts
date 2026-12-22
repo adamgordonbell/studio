@@ -315,11 +315,7 @@ const KNOWN: Record<string, Known> = {
   "setTrackWords: a guest word, rebuilt": { on: ["pinned", "struck"], bug: "a layer that plays the sequence keeps the old word" },
 };
 /** Where the share path and the clone path part today. */
-const STALE = "the share path's rebuild reads the recording as it was before the batch, so the sequence and the compositions keep the old word";
-const SHARE_KNOWN: Record<string, Known> = {
-  "setTrackWords: a host word, rebuilt": { on: allBut(), bug: STALE },
-  "setTrackWords: a guest word, rebuilt": { on: allBut(), bug: STALE },
-};
+const SHARE_KNOWN: Record<string, Known> = {};
 
 const cells = Object.entries(TABLE).flatMap(([type, row]) =>
   Object.entries(row.batches).flatMap(([name, batch]) => (batch.on ?? allBut()).map((fixture) => ({ type, batch, fixture, ids: row.ids, key: `${type}: ${name}` }))));

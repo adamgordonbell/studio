@@ -10,6 +10,7 @@
 import type { Tau, TrackComponent, DescriptDocument, Timeline, ResolvedProject, ResolvedSequence, ResolvedTrack, ResolvedComposition, ResolvedVoiceMap, MediaRef, FormattedWord, Composition, SequenceScope } from "./types.js";
 import { scopeDrops } from "./sequence-twins.js";
 import { uuid } from "./doc-ids.js";
+import { plainOf } from "./plain.js";
 import { renderFormattedWords } from "./text/formatted-word.js";
 import { asRef, type RefT } from "./clock-types.js";
 import { renderedDuration } from "./coordinate-clock.js";
@@ -738,23 +739,6 @@ function clampComponentLocations(doc: DescriptDocument): number {
 }
 
 /**
- * Resolve a raw Descript document into typed structures.
- *
- * Returns pointers into the original doc (not copies) — mutations go straight
- * through to the underlying document.
- *
- * `opts.formattedWordsFrom` — compute every `formattedWords` array from the
- * (usually PLAIN) `wordsDoc`'s corresponding taus + alignment, looked up by id,
- * instead of from `doc`. The pairing walks the ~28k/54k-word alignment arrays and
- * reads tau bounds per word; over an immer draft each of those reads is a proxy
- * trap (~5× slower — resolveProject 94ms plain → 496ms drafted). When the caller
- * knows `doc` is an unmutated draft whose plain twin `wordsDoc` carries identical
- * alignment/taus (the entry resolve of an edit batch, before any splice), reading
- * the words off the plain twin yields a BYTE-IDENTICAL resolved project with none
- * of the proxy tax. Only valid while `doc` and `wordsDoc` agree on the words —
- * i.e. before mutation; never pass it for a post-edit re-resolve.
- */
-/**
  * A sequence's user-facing name. Refs made in the app carry `name`; refs made by
  * create-project / add-media carry `displayName` (and the combined transcript's name).
  * Select sequences by this, never by `mediaRef.name` alone.
@@ -797,13 +781,22 @@ const seqRef = (r: MediaRef): ResolvedSequence["mediaRef"] => r as ResolvedSeque
 const trackWordsOf = (taus: Tau[], alignment: RawWord[]): TrackWord[] =>
   formattedWordsForTrack(taus, alignment);
 
-/** `lazyWords` — pair text with timing (formattedWords, for every track, sequence and
+/**
+ * Resolve a raw Descript document into typed structures.
+ *
+ * Returns pointers into the original doc (not copies) — mutations go straight
+ * through to the underlying document.
+ *
+ * `doc` may be an immer draft being edited: the words are read off its plain values
+ * (lib/plain.ts), the edits made so far included.
+ *
+ *  `lazyWords` — pair text with timing (formattedWords, for every track, sequence and
  *  composition) only when something reads it. That pairing is two thirds of a resolve on a
  *  long project, and a batch that makes many track edits before one rebuild (the spread batch)
  *  never reads it in between. */
 export function resolveProject(
   doc: DescriptDocument,
-  opts?: { formattedWordsFrom?: DescriptDocument; lazyWords?: boolean; scope?: SequenceScope },
+  opts?: { lazyWords?: boolean; scope?: SequenceScope },
 ): ResolvedProject {
   const lazyWords = !!opts?.lazyWords;
   // `scope`: resolve as if every twin of a chosen sequence were not there (lib/sequence-twins.ts).
@@ -813,34 +806,11 @@ export function resolveProject(
   const seqScenes = doc.sequenceScenes || [];
   const transcripts = doc.transcripts || [];
 
-  // Plain-twin word source: id-keyed lookups into wordsDoc for the formattedWords
-  // pairing inputs (see opts.formattedWordsFrom). Structure (which scenes/refs/comps
-  // exist, and the returned node pointers) still comes from `doc`.
-  const wordsDoc = opts?.formattedWordsFrom;
-  const wScenes = wordsDoc ? new Map((wordsDoc.sequenceScenes || []).map((s) => [s.id, s])) : null;
-  const wRefs = wordsDoc ? new Map((wordsDoc.mediaLibrary?.mediaRefs || []).map((r) => [r.id, r])) : null;
-  const wComps = wordsDoc ? new Map((wordsDoc.compositions || []).map((c) => [c.id, c])) : null;
-  const wTranscriptByRef = wordsDoc ? new Map<string, import("./types.js").Timeline["superTau"]["taus"]>() : null;
-  if (wordsDoc && wTranscriptByRef) {
-    for (const tr of wordsDoc.transcripts || []) {
-      const rid = tr.timeline?.superTau?.taus?.find((x) => x.audioSegment?.mediaRefId)?.audioSegment?.mediaRefId;
-      const taus = tr.timeline?.superTau?.taus;
-      if (rid && taus) wTranscriptByRef.set(rid, taus);
-    }
-  }
-
   // Clean degenerate alignment data (corrupt word endTimes from upstream STT)
   // once at load time so all downstream consumers see sane bounds.
-  // With a plain twin (same words, by the formattedWordsFrom contract) the clamp's no-op
-  // verdict is read off the twin: the clamp writes nothing unless a word trips one of its two
-  // tests, so a twin array that trips neither means the draft's walk — a proxy trap per read,
-  // every word of every recording, on every batched apply — would change nothing.
   for (const ref of mediaRefs) {
     const a = ref.voiceover?.metadata?.alignment;
-    if (!a || a.length === 0) continue;
-    const twin = wRefs?.get(ref.id)?.voiceover?.metadata?.alignment;
-    if (twin && twin !== a && twin.length === a.length && !alignmentNeedsClamp(twin)) continue;
-    clampAlignmentEndTimes(a);
+    if (a && alignmentNeedsClamp(plainOf(a))) clampAlignmentEndTimes(a);
   }
 
   // Heal any non-integer tauAnchor.location values from legacy reanchor.
@@ -869,17 +839,15 @@ export function resolveProject(
     if (!transcript) continue;
 
     const taus = scene.timeline.superTau.taus;
-    // formattedWords pairing off the plain twin when provided (identical values, no proxy tax).
-    const wTaus = wScenes?.get(scene.id)?.timeline?.superTau?.taus ?? taus;
     // A source ref's alignment is the recording's own words (layer 1).
     const raw = asRawWords(alignment);
-    const wAlign = asRawWords(wRefs?.get(mediaRef.id)?.voiceover?.metadata?.alignment ?? alignment);
+    const words = () => trackWordsOf(plainOf(taus), plainOf(raw));
     if (lazyWords) {
       const t = { scene, transcript, mediaRef: trackRef(mediaRef), alignment: raw } as ResolvedTrack;
-      lazyProp(t, "formattedWords", () => trackWordsOf(wTaus, wAlign));
+      lazyProp(t, "formattedWords", words);
       tracks.push(t);
     } else {
-      tracks.push({ scene, transcript, mediaRef: trackRef(mediaRef), alignment: raw, formattedWords: trackWordsOf(wTaus, wAlign) });
+      tracks.push({ scene, transcript, mediaRef: trackRef(mediaRef), alignment: raw, formattedWords: words() });
     }
   }
 
@@ -902,10 +870,8 @@ export function resolveProject(
       // Falls back to merge-based dedup of per-track formattedWords when the
       // transcript can't be paired (drift in legacy projects).
       const transcriptTaus = transcript.timeline?.superTau?.taus || [];
-      const wTranscriptTaus = wTranscriptByRef?.get(combinedRef.id) ?? transcriptTaus;
-      const wCombinedAlign = wRefs?.get(combinedRef.id)?.voiceover?.metadata?.alignment ?? alignment;
       const seqWords = (): { words: SeqWord[]; derived: boolean } => {
-        let seqFormattedWords = sequenceWordsFromStored(wTranscriptTaus, wCombinedAlign);
+        let seqFormattedWords = sequenceWordsFromStored(plainOf(transcriptTaus), plainOf(alignment));
         // Pairing failed: the combined transcript text and the stored combined
         // alignment disagree. That is damage, not a normal state — measured across
         // 33 sequences of real project history it fired on exactly one, the
@@ -924,10 +890,9 @@ export function resolveProject(
           seqFormattedWords = formattedWordsForSequence(
             seqTracks.map(t => ({
               formattedWords: t.formattedWords,
-              taus: (wScenes?.get(t.scene.id)?.timeline?.superTau?.taus ?? t.scene.timeline.superTau.taus),
-              energies: (wRefs?.get(t.mediaRef.id)?.audio?.energies ?? t.mediaRef.audio?.energies),
-              // The same doc as the clips: the twin's recording when there is one (plainTrackInputs).
-              alignment: asRawWords(wRefs?.get(t.mediaRef.id)?.voiceover?.metadata?.alignment ?? t.alignment),
+              taus: plainOf(t.scene.timeline.superTau.taus),
+              energies: plainOf(t.mediaRef.audio?.energies),
+              alignment: plainOf(t.alignment),
             })),
           );
         }
@@ -990,13 +955,12 @@ export function resolveProject(
         if (ref) sourceRefs.set(mrid, ref);
       }
     }
-    const wCompTaus = wComps?.get(comp.id)?.timeline?.superTau?.taus ?? taus;
     if (lazyWords) {
       const rc = { composition: comp, taus, duration, sourceRefs } as ResolvedComposition;
-      lazyProp(rc, "formattedWords", () => formattedWordsForComposition(wCompTaus, wordsById()));
+      lazyProp(rc, "formattedWords", () => formattedWordsForComposition(plainOf(taus), wordsById()));
       return rc;
     }
-    const compFormattedWords = formattedWordsForComposition(wCompTaus, wordsById());
+    const compFormattedWords = formattedWordsForComposition(plainOf(taus), wordsById());
     return { composition: comp, taus, duration, sourceRefs, formattedWords: compFormattedWords };
   });
 

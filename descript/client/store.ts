@@ -366,9 +366,6 @@ export interface DragState {
   edge: "start" | "end";
   segIdx: number;
   previewSrc: number;
-  cands: { segIdx: number; edge: "start" | "end" }[];
-  startCx: number;
-  locked: boolean;
 }
 
 /** A marquee gesture on either lane: `kind` picks the lane, `mode` the sub-gesture

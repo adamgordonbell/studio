@@ -7,8 +7,8 @@
 // enqueueTile/drawWaveSlice/drawWaveBlendSlice/drawTiled/tilesPeak + modeCh/blendCol/TRACKRGB),
 // the PAINTER (draw) with its label family (labelsCache/getLabels/drawLabels/drawFreedom +
 // FREE_KINDS/edgeFree/freeTick), the ZOOM (setZoom/updateZoomLabel), the NAV (ensureVisible/jumpTo/
-// jumpToProblem), the clip-edge TRIM DRAG (segEdgeX/edgeCands/edgeHit/xToSrc/snapRange/outwardGapIdx/
-// clientContentX/winDragMove/winDragUp), the MARQUEE (SEL_MIN/clearSel/selMove/selUp/updateSelBar/
+// jumpToProblem), the clip-edge TRIM DRAG's pointer events
+// (its arithmetic is client/trim-drag.ts), the MARQUEE (SEL_MIN/clearSel/selMove/selUp/updateSelBar/
 // selbar/selBtn), and drawEditOverlay — plus the #fold canvas event handlers (click/dblclick/wheel/
 // mousemove/mousedown), wired at mount.
 //
@@ -37,7 +37,7 @@
 // ../util.js (a widget may import a leaf module). The layer helpers (LON/labelKey) stay in
 // main.ts with the sidebar/layers plumbing and ride in via deps;
 // so do the shared paint constants (DPR/WORD_MIN_PXPS/COL/RAWCOL/TRACKCOLS) and the EDIT write flag.
-// Fold-only constants (RB/FOLDH/HANDLE_PX/SNAP_SEC/TRIM_MIN/SEL_MIN) move in with the code.
+// Fold-only constants (RB/FOLDH/SEL_MIN) move in with the code.
 //
 // __fst stays in main.ts (Ground rules — hook shapes frozen), assembled from V.*/SEL.* store reads.
 //
@@ -59,6 +59,7 @@ import type { SeqLabel } from "../../lib/labels.js";
 import type { PeakBin, BlendBin } from "../../lib/audio/buffer-math.js";
 import type { TrackRefId } from "../../lib/id-types.js";
 import * as layout from "../../lib/fst/layout.js";
+import { atTrimFloor, dragPreview, dragSource, edgeCands, handleHalf, HANDLE_PX, outwardGapIdx, pickEdge } from "../trim-drag.js";
 import { isSped, roomAround, spedInComp, spedInSource, SPED_WHY } from "../../lib/fst/sped-clips.js";
 
 /** the per-frame source-lane geometry updateSelBar reads (source-lane owns it; a getter is passed) */
@@ -457,49 +458,9 @@ export function createFold(deps: FoldDeps): FoldWidget {
   }
 
   // ── live trim-drag preview ────────────────────────────────────────────────
-  // While a trim drag is locked, draw() renders through an ADJUSTED view: the dragged
-  // clip's span follows previewSrc (so restored words/waveform appear inside it as it
-  // grows, and trimmed material leaves as it shrinks), the adjacent removed band gives
-  // up / absorbs the same span, and the layout is rebuilt with the shared segWidth rule
-  // (so downstream clips shift live when the totals change). ONLY drawing sees this
-  // view — every mouse mapping (xToSrc, edge hit-testing, winDragMove) stays on the
-  // settled V.segs/V.layout, which keeps the cursor→time mapping stable mid-drag
-  // (a live-updating mapping would feed back into itself and make the drag squirm).
-  function dragView(): { segs: typeof V.segs; layout: typeof V.layout; scrollX: number } | null {
-    const d=IX.drag; if(!d||!d.locked) return null;
-    const s=V.segs[d.segIdx];
-    if(!s||s.sourceStart==null||s.sourceEnd==null||s.outStart==null||s.outEnd==null) return null;
-    const prev=d.previewSrc;
-    const segs=V.segs.slice();
-    // kept clips can play sped (silence speedups) — convert the source-time delta to
-    // output width through the clip's own ratio so the preview width is honest.
-    const spd=Math.max(1e-9,(s.sourceEnd-s.sourceStart)/Math.max(1e-9,s.outEnd-s.outStart));
-    const si={...s};
-    if(d.edge==="end"){ si.sourceEnd=prev; si.outEnd=s.outStart+(prev-s.sourceStart)/spd; }
-    else { si.sourceStart=prev; si.outStart=s.outEnd-(s.sourceEnd-prev)/spd; }
-    segs[d.segIdx]=si;
-    // the neighbouring removed band trades the same span (shrinks on restore, grows on
-    // trim-in); with no band (collapse mode / kept neighbour) the material just leaves.
-    const gj=outwardGapIdx(d.segIdx,d.edge);
-    if(gj!=null){ const g=V.segs[gj]; const gi={...g};
-      if(d.edge==="end") gi.sourceStart=Math.min(prev,g.sourceEnd!);
-      else gi.sourceEnd=Math.max(prev,g.sourceStart!);
-      gi.duration=Math.max(0,gi.sourceEnd!-gi.sourceStart!);
-      segs[gj]=gi; }
-    const laid=layout.layoutSegments(segs,V).layout;
-    // START-edge drags anchor the clip's RIGHT edge: growth reveals earlier audio to the
-    // LEFT (the edge under the cursor is the one that moves), instead of sliding the clip
-    // and everything downstream rightward. Achieved by shifting the preview's scroll by
-    // however much the right edge would have moved; end-edge drags need no shift (their
-    // left edge is already the anchor).
-    let scrollX=V.scrollX;
-    if(d.edge==="start"){
-      scrollX+=(laid[d.segIdx].x+laid[d.segIdx].w)-(V.layout[d.segIdx].x+V.layout[d.segIdx].w);
-    }
-    return {segs,layout:laid,scrollX};
-  }
+  // Only drawing sees the previewed view: every pointer map stays on the settled one.
   function draw(){
-    const pv=dragView();
+    const pv=IX.drag&&dragPreview(V,IX.drag,IX.drag.previewSrc);
     if(!pv){ drawBody(); return; }
     const segs0=V.segs, lay0=V.layout, scr0=V.scrollX;
     V.segs=pv.segs; V.layout=pv.layout; V.scrollX=pv.scrollX;
@@ -787,163 +748,12 @@ export function createFold(deps: FoldDeps): FoldWidget {
   // Like Descript: edge handles + ew-resize cursor, word-boundary snap, the trimmed span greyed
   // (not vanished), visible undo. The commit dispatches exec("edit.trim", …), handled in
   // edits-controller.ts.
-  const HANDLE_PX=7;        // hit-radius (content px) for an edge handle
-  const SNAP_SEC=0.12;      // word-boundary snap radius CAP (source seconds — governs low zoom)
-  const SNAP_PX=6;          // snap radius in SCREEN px — at high zoom a fixed 0.12s was ~30px of
-                            // stickiness, so the handle leapt word-edge to word-edge ("jump points",
-                            // 2026-07-17). Pixel-scaled radius keeps the snap subtle at every zoom.
-  const snapSec=()=>Math.min(SNAP_SEC,SNAP_PX/Math.max(1,V.pxps));
-  const TRIM_MIN=0.03;      // smallest clip we let a trim leave
-  // A trim parked AT the floor means "delete this clip": the drag went all the way across.
-  // Committing the 30ms stub instead left trim residue (tau-suspect-sliver) — on one project every
-  // one of those was later removed by hand — so the release deletes the clip outright.
-  function atTrimFloor(s: {sourceStart?: number; sourceEnd?: number}, edge: string, src: number){
-    return edge==="end"?src<=s.sourceStart!+TRIM_MIN+1e-6:src>=s.sourceEnd!-TRIM_MIN-1e-6; }
-  const segEdgeX=(i: number,edge: "start"|"end")=>layout.edgeX(V.layout,i,edge);
-  // All clip edges within grab range, nearest first. At a cut point the previous clip's
-  // END and the next clip's START coincide (the removed seg collapses to ~0px) — returning
-  // only the scan-order first made the far edge un-grabbable: drag right on what LOOKS like
-  // a clip start was an outward (clamped, frozen) drag of the previous clip's end. The drag
-  // locks onto one of the coincident edges by its first movement direction (winDragMove).
-  function edgeCands(cx: number){ if(!EDIT||V.pxps<WORD_MIN_PXPS) return [];
-    const out: {segIdx: number; edge: "start"|"end"; d: number}[]=[];
-    for(let i=0;i<V.segs.length;i++){ const s=V.segs[i]; if(s.type!=="kept"||isSped(s))continue; const L=V.layout[i];
-      if(Math.abs(cx-L.x)<=HANDLE_PX) out.push({segIdx:i,edge:"start",d:Math.abs(cx-L.x)});
-      if(Math.abs(cx-(L.x+L.w))<=HANDLE_PX) out.push({segIdx:i,edge:"end",d:Math.abs(cx-(L.x+L.w))}); }
-    out.sort(function(a,b){ return a.d-b.d; }); return out; }
-  function edgeHit(cx: number){ const c=edgeCands(cx); return c.length?c[0]:null; }
-  // ── coincident-seam disambiguation ──────────────────────────────────────────
-  // At a cut point the LEFT clip's END and the RIGHT clip's START sit (near-)on the
-  // same x, so "which edge?" can't come from x alone — and the old first-movement
-  // lock stole "drag right" for the next clip's start, making it impossible to
-  // EXTEND the left clip at a seam. The pointer's HALF of the wave band decides
-  // instead: top half = left clip's end, bottom half = right clip's start (the
-  // overlay draws matching half-height handles). Both drag directions then mean
-  // trim-or-extend of THAT edge.
-  function seamPair(cands: {segIdx: number; edge: "start"|"end"; d: number}[]){
-    if(cands.length<2) return null;
-    const a=cands[0], b=cands.find(c=>c.edge!==a.edge); if(!b) return null;
-    if(Math.abs(segEdgeX(a.segIdx,a.edge)-segEdgeX(b.segIdx,b.edge))>HANDLE_PX) return null;
-    return { end:(a.edge==="end"?a:b), start:(a.edge==="start"?a:b) };
-  }
-  function pickEdge(cands: {segIdx: number; edge: "start"|"end"; d: number}[], topHalf: boolean){
-    const p=seamPair(cands); if(!p) return cands.length?cands[0]:null;
-    return topHalf?p.end:p.start;
-  }
-  function eTopHalf(e: MouseEvent){ const c=A("#fold"); const rect=c.getBoundingClientRect();
-    return (e.clientY-rect.top)*DPR < (RB+c.height)/2; }
-  // Which half an edge's handle occupies in the overlay: "top"/"bottom" at a coincident
-  // seam (end above, start below), null = isolated edge, full height. Coincident edges
-  // are always order-adjacent (separated by a ~0px removed seg), so scan ±2 neighbours.
-  function seamHalf(i: number, edge: "start"|"end"){
-    const x=segEdgeX(i,edge); const other=edge==="end"?"start":"end";
-    for(let j=Math.max(0,i-2);j<=Math.min(V.segs.length-1,i+2);j++){
-      if(j===i) continue; const t=V.segs[j]; if(t.type!=="kept"||isSped(t)) continue;
-      if(Math.abs(segEdgeX(j,other)-x)<=HANDLE_PX) return edge==="end"?"top":"bottom";
-    }
-    return null;
-  }
-  const xToSrc=(i: number,cx: number)=>layout.srcAtX(V,i,cx);
-  // snap a source time to the nearest word edge inside [lo,hi] (a clean, Descript-like
-  // cut). The range is the clip PLUS any removed band an outward drag may reach into,
-  // so restoring snaps to the removed words' edges too.
-  function snapRange(lo: number,hi: number,src: number){ let best=src,bd=snapSec();
-    for(const w of V.words){ if(w.e<lo||w.t>hi) continue;
-      const a=Math.abs(w.t-src); if(a<bd){bd=a;best=w.t;} const b=Math.abs(w.e-src); if(b<bd){bd=b;best=w.e;} }
-    return best; }
-  // the removed band adjacent to a clip edge, when it can host an outward (trim-out)
-  // drag: non-collapse mode only (collapsed gaps have no pixels), same source, and a
-  // type that carries a source span. Returns the segment index or null.
-  function outwardGapIdx(i: number,edge: string){ if(V.collapse)return null; const j=edge==="end"?i+1:i-1; const g=V.segs[j];
-    return g&&(g.type==="visible-cut"||g.type==="collapsed-skip")&&g.sourceId===V.segs[i].sourceId?j:null; }
-  /** The nearest clip on the same source in SOURCE order (not comp order) — the bound that
-   *  keeps an extension from replaying material the comp already plays somewhere else. Only
-   *  used when comp order gives no bound (a backward jump); in the ordinary forward case the
-   *  comp-order neighbour IS this clip, and deferring to comp order keeps the client's rule
-   *  identical to the trim builder's. */
-  function sourceOrderBound(i: number,edge: "start"|"end"): number|null {
-    const s=V.segs[i]; let best: number|null=null;
-    for(let j=0;j<V.segs.length;j++){ if(j===i) continue; const n=V.segs[j];
-      if(n.type!=="kept"||n.sourceId!==s.sourceId||n.sourceStart==null||n.sourceEnd==null) continue;
-      if(edge==="start"){ if(n.sourceEnd<=s.sourceStart!+1e-6&&(best==null||n.sourceEnd>best)) best=n.sourceEnd; }
-      else { if(n.sourceStart>=s.sourceEnd!-1e-6&&(best==null||n.sourceStart<best)) best=n.sourceStart; }
-    }
-    return best;
-  }
-  /** The recorded extent around a source time: the refClips span containing it, widest
-   *  across the lanes. The last-resort bound — you can extend back to where the take itself
-   *  begins, not one frame past it. */
-  function recordingBound(refId: string|undefined,at: number,edge: "start"|"end"): number|null {
-    const lanes=(refId&&V.refClips[refId])||null; if(!lanes) return null;
-    let best: number|null=null;
-    for(const lane of lanes) for(const cl of lane){
-      if(at<cl[0]-1e-6||at>cl[1]+1e-6) continue;
-      const b=edge==="start"?cl[0]:cl[1];
-      if(best==null||(edge==="start"?b<best:b>best)) best=b;
-    }
-    return best;
-  }
-  // How far an edge can extend OUTWARD in source time: to the next/previous kept clip on
-  // the SAME source (matching the trim builder's overlap guard). Gap segs between are
-  // skipped — extending must not depend on whether/how the removed band is rendered
-  // (a 150px marker for 32s, or zero pixels in collapse view). A source-change or comp
-  // silence ends the scan.
-  // Only a FORWARD-ordered neighbour bounds the edge. Across a backward jump the adjacent
-  // clip sits LATER in the tape, so it constrains nothing — and buildCompTrimEdit skips its
-  // overlap guard in exactly that case ("a reordered comp gets no bound — the user knows",
-  // lib/fst/edits.ts). This used to clamp to the clip's own edge there, so the drag refused
-  // an extension the server would have accepted: a clip landing right after a jump could
-  // not be opened up, even with its first word audibly cut off. Fall back to the nearest clip
-  // in SOURCE order (don't replay material the comp plays elsewhere), then the take's extent.
-  function outwardRoom(i: number,edge: "start"|"end"): number {
-    const s=V.segs[i];
-    if(edge==="end"){
-      for(let j=i+1;j<V.segs.length;j++){ const n=V.segs[j];
-        if(n.type==="visible-cut"||n.type==="collapsed-skip"||n.type==="jump") continue;
-        if(n.type==="kept"&&n.sourceId===s.sourceId&&n.sourceStart!>=s.sourceEnd!) return n.sourceStart!;
-        break; }
-      const gj=outwardGapIdx(i,"end"); if(gj!=null) return V.segs[gj].sourceEnd!;
-      return sourceOrderBound(i,"end")??recordingBound(s.sourceId,s.sourceEnd!,"end")??s.sourceEnd!;
-    }
-    for(let j=i-1;j>=0;j--){ const n=V.segs[j];
-      if(n.type==="visible-cut"||n.type==="collapsed-skip"||n.type==="jump") continue;
-      if(n.type==="kept"&&n.sourceId===s.sourceId&&n.sourceEnd!<=s.sourceStart!) return n.sourceEnd!;
-      break; }
-    const gj=outwardGapIdx(i,"start"); if(gj!=null) return V.segs[gj].sourceStart!;
-    return sourceOrderBound(i,"start")??recordingBound(s.sourceId,s.sourceStart!,"start")??s.sourceStart!;
-  }
+  // Which edge, how far and where to is client/trim-drag.ts; here are the gates and the pointer.
+  const edgeCandsAt=(cx: number)=>!EDIT||V.pxps<WORD_MIN_PXPS?[]:edgeCands(V,cx);
+  const eTopHalf=(e: MouseEvent)=>{ const c=A("#fold"); return (e.clientY-c.getBoundingClientRect().top)*DPR < (RB+c.height)/2; };
   function clientContentX(e: MouseEvent){ const rect=A("#fold").getBoundingClientRect(); return (e.clientX-rect.left)+V.scrollX; }
-  function winDragMove(e: MouseEvent){ if(!IX.drag)return; const cx=clientContentX(e);
-    if(!IX.drag.locked){ const dx=cx-IX.drag.startCx; if(Math.abs(dx)<2) return;
-      // coincident edges at a cut point: the first movement direction says which one is
-      // meant — right = trim the NEXT clip's start inward, left = the PREVIOUS clip's end.
-      const want=dx>0?"start":"end";
-      const pick=IX.drag.cands.find(function(c){ return c.edge===want; })||IX.drag.cands[0];
-      const ps=V.segs[pick.segIdx];
-      IX.drag.tauId=ps.tauId!; IX.drag.edge=pick.edge; IX.drag.segIdx=pick.segIdx;
-      IX.drag.previewSrc=(pick.edge==="start"?ps.sourceStart!:ps.sourceEnd!);
-      IX.drag.locked=true; IX.hoverEdge={segIdx:pick.segIdx,edge:pick.edge}; }
-    const s=V.segs[IX.drag.segIdx],L=V.layout[IX.drag.segIdx];
-    // TRIM OUT: past the clip edge the drag keeps the fold's own time scale — cursor px
-    // beyond the edge ÷ pxps = SOURCE seconds restored (kept clips render ~1:1). It does
-    // NOT map through the removed band's rendered width (a collapsed-skip marker shows
-    // 30s in ~100px, so mapping through it made 5px ≈ 1.5s — coarse and jumpy — and a
-    // zero-px band made extending impossible). Bounded by outwardRoom: the next clip's
-    // material on this source, however the gap between is rendered.
-    let src;
-    const snap=e.altKey?(_lo: number,_hi: number,v: number)=>v:snapRange;   // ⌥ = free drag, no word snap
-    if(IX.drag.edge==="end"){
-      const over=cx-(L.x+L.w);
-      src=over>0?s.sourceEnd!+over/V.pxps:xToSrc(IX.drag.segIdx,cx);
-      const hiB=outwardRoom(IX.drag.segIdx,"end");
-      src=Math.max(s.sourceStart!+TRIM_MIN,Math.min(hiB,snap(s.sourceStart!,hiB,src)));
-    }else{
-      const under=L.x-cx;
-      src=under>0?s.sourceStart!-under/V.pxps:xToSrc(IX.drag.segIdx,cx);
-      const loB=outwardRoom(IX.drag.segIdx,"start");
-      src=Math.min(s.sourceEnd!-TRIM_MIN,Math.max(loB,snap(loB,s.sourceEnd!,src)));
-    }
-    IX.drag.previewSrc=src; draw(); }
+  function winDragMove(e: MouseEvent){ if(!IX.drag)return;
+    IX.drag.previewSrc=dragSource(V,IX.drag,clientContentX(e),e.altKey); draw(); }   // ⌥ = free drag, no word snap
   function winDragUp(){ window.removeEventListener("mousemove",winDragMove); window.removeEventListener("mouseup",winDragUp);
     const d=IX.drag; IX.drag=null; A("#fold").style.cursor=""; if(!d)return;
     const s=V.segs[d.segIdx]; const orig=d.edge==="start"?s.sourceStart!:s.sourceEnd!;
@@ -1087,11 +897,11 @@ export function createFold(deps: FoldDeps): FoldWidget {
   function drawEditOverlay(ctx: CanvasRenderingContext2D,W: number,H: number){ if(!EDIT||V.pxps<WORD_MIN_PXPS) return;
     const midY=(RB+H)/2;
     for(let i=0;i<V.segs.length;i++){ const s=V.segs[i]; if(s.type!=="kept"||isSped(s))continue;
-      for(const edge of ["start","end"] as const){ const X=(segEdgeX(i,edge)-V.scrollX)*DPR; if(X<-4||X>W+4)continue;
+      for(const edge of ["start","end"] as const){ const X=(layout.edgeX(V.layout,i,edge)-V.scrollX)*DPR; if(X<-4||X>W+4)continue;
         const hot=IX.hoverEdge&&IX.hoverEdge.segIdx===i&&IX.hoverEdge.edge===edge;
         // coincident seam → the end handle owns the TOP half, the start handle the BOTTOM
         // half (matches pickEdge's pointer-half rule); isolated edges stay full height.
-        const half=seamHalf(i,edge);
+        const half=handleHalf(V,i,edge);
         const y0=half==="bottom"?midY+2:RB+2, y1=half==="top"?midY-2:H-6;
         // Which side of the line is THIS handle's material? An "end" handle owns the clip to
         // its left, a "start" handle the clip to its right. At a seam the two handles sit on
@@ -1118,9 +928,9 @@ export function createFold(deps: FoldDeps): FoldWidget {
       // outward (trim-out) preview lives in the neighbouring removed band — map
       // previewSrc through whichever segment's span contains it
       const out=(IX.drag.edge==="end"&&IX.drag.previewSrc>s.sourceEnd!+1e-9)||(IX.drag.edge==="start"&&IX.drag.previewSrc<s.sourceStart!-1e-9);
-      const gj=out?outwardGapIdx(IX.drag.segIdx,IX.drag.edge):null;
+      const gj=out?outwardGapIdx(V,IX.drag.segIdx,IX.drag.edge):null;
       const mi=gj!=null?gj:IX.drag.segIdx; const m=V.segs[mi],ML=V.layout[mi]; const sp=Math.max(1e-6,m.sourceEnd!-m.sourceStart!);
-      const X=(ML.x+(IX.drag.previewSrc-m.sourceStart!)/sp*ML.w-V.scrollX)*DPR; const EX=(segEdgeX(IX.drag.segIdx,IX.drag.edge)-V.scrollX)*DPR;
+      const X=(ML.x+(IX.drag.previewSrc-m.sourceStart!)/sp*ML.w-V.scrollX)*DPR; const EX=(layout.edgeX(V.layout,IX.drag.segIdx,IX.drag.edge)-V.scrollX)*DPR;
       // inward = darken what's leaving; outward = warm-tint what's coming back
       ctx.fillStyle=out?"rgba(255,180,60,0.20)":"rgba(0,0,0,0.52)"; ctx.fillRect(Math.min(X,EX),RB,Math.abs(EX-X),H-RB-4);
       ctx.strokeStyle=RAWCOL; ctx.lineWidth=2; ctx.setLineDash([5,3]); ctx.beginPath(); ctx.moveTo(X,RB); ctx.lineTo(X,H); ctx.stroke(); ctx.setLineDash([]);
@@ -1159,7 +969,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
         if(gutterGuard){ gutterGuard=false; return; }   // a gutter drag just ended — not a seek
         if(inGutterY(e)) return;   // the gutter is audition-only — never a seek/disarm
         const rect=A("#fold").getBoundingClientRect(); const px=(e.clientX-rect.left)+V.scrollX;
-        if(EDIT&&edgeHit(px))return;   // clicked a trim handle, not the clip body — don't seek
+        if(edgeCandsAt(px).length)return;   // clicked a trim handle, not the clip body — don't seek
         unfocusSrc(); exec("aud.disarm"); PR.probSrcRange=null;
         if(pickDelGuard){ pickDelGuard=false; return; }   // the ✕ was clicked — not a seek
         V.pick=null;   // a click picks the clip under it, or (off every clip) nothing
@@ -1208,7 +1018,7 @@ export function createFold(deps: FoldDeps): FoldWidget {
         // them. Without this skip a click-drag in the overview armed a marquee (→ "remove N
         // clips") and this hover cleared the overview's pointer cursor.
         A("#fold").addEventListener("mousemove",function(e: MouseEvent){ if(IX.drag) return; if(inGutterY(e)||inOverviewY(e)||inMarkerY(e)||onPickDel(e)) return;   // gutter cursor is handled above
-          const h=pickEdge(edgeCands(clientContentX(e)),eTopHalf(e));
+          const h=pickEdge(V.layout,edgeCandsAt(clientContentX(e)),eTopHalf(e));
           if((h&&!IX.hoverEdge)||(!h&&IX.hoverEdge)||(h&&IX.hoverEdge&&(h.segIdx!==IX.hoverEdge.segIdx||h.edge!==IX.hoverEdge.edge))){ IX.hoverEdge=h; draw(); }
           A("#fold").style.cursor=h?"ew-resize":""; });
         A("#fold").addEventListener("mousedown",function(e: MouseEvent){ if(SY.frozen)return; if(inGutterY(e)||inOverviewY(e)||inMarkerY(e))return;   // the gutter / overview / marker handlers above own those strips
@@ -1218,13 +1028,9 @@ export function createFold(deps: FoldDeps): FoldWidget {
             if(hx>=0&&Math.abs(cx-hx)<=HANDLE_PX){ e.preventDefault();
               IX.selDrag={kind:"fold",mode:k,armed:true,startX:cx};
               window.addEventListener("mousemove",selMove); window.addEventListener("mouseup",selUp); return; } } }
-          const cands=edgeCands(cx);
-          if(cands.length){
-            // the pointer's half already resolved WHICH edge (pickEdge) — lock to it now;
-            // the first-movement direction pick in winDragMove is a dead path for seams.
-            e.preventDefault(); const h=pickEdge(cands,eTopHalf(e))!; const s=V.segs[h.segIdx];
-            IX.drag={tauId:s.tauId!,edge:h.edge,segIdx:h.segIdx,previewSrc:(h.edge==="start"?s.sourceStart!:s.sourceEnd!),
-                  cands:[h] as {segIdx:number;edge:"start"|"end"}[],startCx:cx,locked:true};
+          const h=pickEdge(V.layout,edgeCandsAt(cx),eTopHalf(e));
+          if(h){ e.preventDefault(); const s=V.segs[h.segIdx];
+            IX.drag={tauId:s.tauId!,edge:h.edge,segIdx:h.segIdx,previewSrc:(h.edge==="start"?s.sourceStart!:s.sourceEnd!)};
             IX.hoverEdge={segIdx:h.segIdx,edge:h.edge};
             window.addEventListener("mousemove",winDragMove); window.addEventListener("mouseup",winDragUp); return; }
           // clip body: arm a marquee — becomes a selection after 4px of movement, else a plain

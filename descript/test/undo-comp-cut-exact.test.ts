@@ -3,8 +3,8 @@
  * matters most after the track silences) gives the composition back exactly.
  *
  * `remove-fillers` cuts each filler out of the composition clip that plays it
- * (keptPiecesAfterCuts: one clip becomes two, the filler's span gone, the pieces carrying only
- * source, span, gain and speed). Its rows record the removed spans on the clip's clock,
+ * (keptPiecesAfterCuts: one clip becomes two, the filler's span gone, the pieces carrying
+ * source, span, gain, speed and mute flag, the first the effects too). Its rows record the removed spans on the clip's clock,
  * anchored to recording time, and (since 2026-12-19) the clip as it was (`AppliedLane.host`,
  * `.clip`). The undo restores each span as a clip of its own between the pieces, then joins
  * the pieces into the recorded clip (lib/fst/rejoin.ts, `rejoinCompEdits`): same id, span and
@@ -108,10 +108,9 @@ async function applyAndUndo(): Promise<Measured> {
   expect(rows.flatMap((r) => r.applied ?? []).every((l) => l.kind !== "cut" || (l.host && l.clip))).toBe(true);
   const p1 = applyEdits(p0, edits, { share: true });
   expect(compTexts(p1)).not.toEqual(compTexts(p0));
-  // the cut's pieces carry source, span, gain and speed only: the effect went with it, and the
-  // marker now sits on a piece
+  // the effect stays on the cut clip's first piece only, and the marker now sits on a piece
   const anchors = (p: ResolvedProject) => JSON.stringify(p.compositions[0].composition.timeline.noAudioTrack?.components.map((c) => c.tauAnchor));
-  expect(JSON.stringify(p1.compositions[0].composition)).not.toContain(EFFECT_ID);
+  expect(JSON.stringify(p1.compositions[0].composition).split(EFFECT_ID)).toHaveLength(2);
   expect(anchors(p1)).not.toBe(anchors(p0));
   await tick();
 

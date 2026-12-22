@@ -29,7 +29,7 @@ import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
 import { holdsSpan, renderedDuration, tauCompStarts } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
-import { pieceOf } from "../clip-piece.js";
+import { pieceOf, withClipEffects } from "../clip-piece.js";
 import { rebuildsForTracks } from "../track-sequences.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
@@ -210,7 +210,7 @@ export function buildCompTrimEdit(project: ResolvedProject, spec: TrimSpec): Edi
     throw new Error(`trim: resulting duration ${newDuration.toFixed(3)}s < ${MIN_TRIM_DUR}s minimum`);
   }
 
-  return [{ type: "replaceTau", tauId: spec.tauId, newTaus: [pieceOf(a, newOffset, newDuration, tau)] }];
+  return [{ type: "replaceTau", tauId: spec.tauId, newTaus: withClipEffects(a, [pieceOf(a, newOffset, newDuration, tau)]) }];
 }
 
 // ─── filler-cut (interior comp-trim) ──────────────────────────────────────────
@@ -252,7 +252,7 @@ export function keptPiecesAfterCuts(
     cursor = c.s1;
   }
   if (hi - cursor >= MIN_TRIM_DUR) newTaus.push(pieceOf(a, cursor, hi - cursor, tau));
-  return newTaus;
+  return withClipEffects(a, newTaus);
 }
 
 /** Build the `replaceTau` that excises an interior span [s0,s1] from a composition clip,
@@ -846,7 +846,7 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
     edits.push({
       type: "replaceTau",
       tauId: taus[hit.from - 1].id,
-      newTaus: [pieceOf(prev, prev.offset, onGrid(prev.duration + grow * speed))],
+      newTaus: withClipEffects(prev, [pieceOf(prev, prev.offset, onGrid(prev.duration + grow * speed))]),
     });
   } else if (nextOk && Math.abs(spec.s1 - spacerEnd) < 1e-3) {
     // grow the right neighbour leftward into the span: reveal the source just before its start
@@ -854,7 +854,7 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
     edits.push({
       type: "replaceTau",
       tauId: taus[hit.to + 1].id,
-      newTaus: [pieceOf(next, next.offset - grow * speed, onGrid(next.duration + grow * speed))],
+      newTaus: withClipEffects(next, [pieceOf(next, next.offset - grow * speed, onGrid(next.duration + grow * speed))]),
     });
   } else {
     throw new Error(`restore: span must abut an audio clip on this track (drag from a removed-band edge)`);

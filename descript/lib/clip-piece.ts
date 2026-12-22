@@ -4,8 +4,9 @@
  * A trim, a cut, a redact and their reverts all rewrite a clip as one or more spans of the same
  * recording. `makeTau` builds each new clip from its spec alone, so what the spec leaves out
  * comes out at its default: a piece plays the clip's recording at the clip's speed and gain, is
- * muted (`isBlocked`) if the clip is, and does not carry its effects or fades. Text is left out
- * as well, so applyEdits carves it for the piece's own span.
+ * muted (`isBlocked`) if the clip is, and does not carry its fades. Its effects go to one piece
+ * only (`withClipEffects`). Text is left out as well, so applyEdits carves it for the piece's
+ * own span.
  *
  * Edits that carry something else spell out their own spec: a line swap keeps the effects, a
  * strike sets the mute flag, a word patch plays one piece at gain 0, a silence speed-up changes the speed.
@@ -14,6 +15,7 @@
  */
 
 import type { TauSpec } from "./store/types.js";
+import type { Effect } from "./types.js";
 
 /** `duration` seconds from `offset` of the recording clip `a` plays (`a` is the audio segment).
  *  `clip` is the clip `a` belongs to: the mute flag is on it, not on the segment. A composition
@@ -29,3 +31,10 @@ export const pieceOf = (a: { mediaRefId?: string; speed?: number; gain?: number 
   suppressAutoMerge: true,
   ...(clip.isBlocked ? { isBlocked: true } : {}),
 });
+
+/** The pieces a clip is replaced by, with its effects on the first, which keeps the clip's id
+ *  (applyEdits), and on no other: two effects with one id make Descript refuse every edit in the
+ *  project (lib/effects.ts). Not for a track clip being split by a silence: its undo joins the
+ *  pieces again, and clips carrying effects are never joined (tau-contiguous-split). */
+export const withClipEffects = (a: { effects?: Effect[] }, pieces: TauSpec[]): TauSpec[] =>
+  a.effects?.length ? pieces.map((p, i) => (i === 0 ? { ...p, effects: a.effects } : p)) : pieces;

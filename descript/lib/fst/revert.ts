@@ -18,7 +18,7 @@
 
 import { wordKeys } from "../word-key.js";
 import { asRef, later } from "../clock-types.js";
-import type { AlignmentWord, ResolvedProject, Tau } from "../types.js";
+import type { AlignmentWord, ResolvedProject, Tau, Effect } from "../types.js";
 import type { Edit, TauSpec, StoredAround, StoredTrailing } from "../store/types.js";
 import { wordsInSpan } from "../word-slice.js";
 import { sliceFormattedWords } from "../text/resolve-formatted-words.js";
@@ -33,7 +33,7 @@ import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.j
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
 import { holdsSpan, type Seg } from "../coordinate-clock.js";
 import { spacerSpec } from "../spacer.js";
-import { pieceOf } from "../clip-piece.js";
+import { pieceOf, withClipEffects } from "../clip-piece.js";
 import { sequencesWithTrack } from "../track-sequences.js";
 import type { TrackName } from "../id-types.js";
 
@@ -180,7 +180,7 @@ interface FlagFlip {
   /** what `isBlocked` must become */
   blocked: boolean;
   /** the tau's own audio params, for the bare-flip edit pass 3 may have to mint */
-  seg: { mediaRefId: string; offset: number; duration: number; speed?: number; gain?: number };
+  seg: { mediaRefId: string; offset: number; duration: number; speed?: number; gain?: number; effects?: Effect[] };
   text: string;
 }
 
@@ -246,7 +246,7 @@ function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip
           span: [asRef(Math.max(c.lo, b0)), asRef(Math.min(c.hi, b1))],
           tauSpan: [c.lo, asRef(c.hi)],
           blocked: wantBlocked,
-          seg: { mediaRefId: lane.refId, offset: c.lo, duration: c.a.duration, speed: c.a.speed, gain: c.a.gain },
+          seg: { mediaRefId: lane.refId, offset: c.lo, duration: c.a.duration, speed: c.a.speed, gain: c.a.gain, effects: c.a.effects },
           text: c.tau.text?.string ?? "",
         });
       }
@@ -261,7 +261,7 @@ function planFlagFlips(project: ResolvedProject, lanes: AppliedLane[]): FlagFlip
  * A request whose tau another lane is already replacing is FOLDED into that edit — the flag
  * rides on whichever new specs land inside its span — so the tau still gets exactly one
  * `replaceTau`. A request nobody else touched mints its own: same ref, offset, duration,
- * speed and gain, same text, one bit different. Geometry-preserving and id-preserving
+ * speed, gain and effects, same text, one bit different. Geometry-preserving and id-preserving
  * (replaceTau's first piece reuses the original id), which is what lets it sit in the same
  * batch as anything else.
  *
@@ -321,6 +321,7 @@ function stampFlagFlips(edits: Edit[], plan: FlagFlip[]): { edits: Edit[] } | { 
             ...(f.seg.gain != null ? { gain: f.seg.gain } : {}),
             text: f.text,
             suppressAutoMerge: true,
+            ...(f.seg.effects?.length ? { effects: f.seg.effects } : {}),
             ...(f.blocked ? { isBlocked: true } : {}),
           },
         ],
@@ -504,7 +505,7 @@ function revertCutLane(
       // flags are the same one.
       return spec(host.a, p0, p1 - p0, isHostSpan ? blockedHost : blockedBands, !holdsHost);
     });
-    edits.push({ type: "replaceTau", tauId: host.tau.id, newTaus });
+    edits.push({ type: "replaceTau", tauId: host.tau.id, newTaus: withClipEffects(host.a, newTaus) });
   }
   return { edits };
 }

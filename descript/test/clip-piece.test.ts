@@ -5,14 +5,17 @@
  * pieces used to come back audible, so a pause taken out of a struck clip made the struck words
  * play again. And undoing any of those edits gives the muted clip back exactly, on both undo
  * paths.
+ *
+ * A clip's effects stay on the piece that keeps the clip's id, the first, and on no other: two
+ * effects with one id make Descript refuse every edit in the project (lib/effects.ts).
  */
 import { describe, it, expect } from "vitest";
 import { storedBreaks, shared, comps, cliUndo, editorUndo } from "./exact-fixtures.js";
-import { asComp, asRef } from "../lib/clock-types.js";
+import { asComp, asRef, asSeq } from "../lib/clock-types.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { applyEdits } from "../lib/store/apply-edits.js";
 import { tauCompStarts } from "../lib/coordinate-clock.js";
-import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit } from "../lib/fst/edits.js";
+import { buildCompCutBatchEdits, buildCompRangeDeleteEdits, buildCompTrimEdit, buildFillerCutEdit, buildTrackRestoreEdit } from "../lib/fst/edits.js";
 import { manualEntriesForEdits } from "../lib/fst/record-edit.js";
 import { planCompEdits, applyCompEditPlan } from "../lib/comp-edits.js";
 import { trimEditsToStoreEdits } from "../lib/audio/trim-silence-edits.js";
@@ -127,5 +130,52 @@ describe("a piece of a muted clip is muted", () => {
   it.each(OPS)("$name, then undo: the composition exactly as it was", async ({ edits }) => {
     const c = muted();
     await expectUndoExact(c, edits(c));
+  });
+});
+
+describe("a clip's effects stay on the piece that keeps its id", () => {
+  const FX = { id: "0f0f0f0f-0000-4000-8000-000000000003", type: "volume", keyframes: [], isDisabled: false };
+  const withEffect = () => clipOf(withClip("clip-with-effect", (t) => (t.audioSegment!.effects = [FX])));
+  const effects = (ts: Tau[]) => ts.map((t) => t.audioSegment!.effects);
+
+  it.each(OPS)("$name", ({ pieces, edits }) => {
+    const c = withEffect();
+    expect(effects(piecesAfter(c, edits(c)))).toEqual(Array.from({ length: pieces }, (_, i) => (i === 0 ? [FX] : [])));
+  });
+
+  it("edit-comp set", () => {
+    const c = withEffect();
+    const plan = planCompEdits(c.p0, COMP, [{ op: "set", idx: c.index, pieces: [[c.lo, c.lo + 1], [c.lo + 2, c.lo + 3]] }]);
+    expect(effects(compTaus(applyCompEditPlan(c.p0, plan).project).slice(c.index, c.index + 2))).toEqual([[FX], []]);
+  });
+
+  it.each(OPS)("$name, then undo: the composition exactly as it was", async ({ edits }) => {
+    const c = withEffect();
+    await expectUndoExact(c, edits(c));
+  });
+
+  it("struck whole, undone and struck again", () => {
+    const c = withEffect();
+    const a = c.tau.audioSegment!;
+    const strike: Edit[] = [{ type: "replaceTau", tauId: c.id, newTaus: [{ mediaRefId: a.mediaRefId, offset: a.offset, duration: a.duration, gain: a.gain, speed: a.speed, text: c.tau.text.string, isBlocked: true, effects: a.effects, suppressAutoMerge: true }] }];
+    const struck = applyEdits(c.p0, strike, { share: true });
+    const undo = cliUndo(struck, manualEntriesForEdits(c.p0, strike, { op: "apply-strikes", comp: COMP }));
+    expect(comps(undo.project)).toStrictEqual(comps(c.p0));
+    expect(comps(cliUndo(undo.project, undo.entries).project)).toStrictEqual(comps(struck));
+  });
+
+  it("a silenced span given back on a track", () => {
+    const doc = structuredClone(storedBreaks().p0.doc);
+    const taus = doc.sequenceScenes![0].timeline.superTau.taus;
+    const i = taus.findIndex((t, k) => t.audioSegment?.mediaRefId && taus[k + 1]?.audioSegment && !taus[k + 1].audioSegment!.mediaRefId && taus[k + 1].audioSegment!.duration > 0.3);
+    expect(i).toBeGreaterThanOrEqual(0);
+    taus[i].audioSegment!.effects = [FX];
+    const p0 = resolveProject(doc);
+    const track = p0.tracks.find((t) => t.scene.id === doc.sequenceScenes![0].id)!;
+    const s0 = tauCompStarts(track.scene.timeline.superTau.taus)[i + 1];
+    const p1 = applyEdits(p0, buildTrackRestoreEdit(p0, { op: "restore", trackMediaRefId: track.mediaRef.id, s0: asSeq(s0), s1: asSeq(s0 + 0.2) }));
+    const grown = p1.tracks.find((t) => t.scene.id === track.scene.id)!.scene.timeline.superTau.taus[i].audioSegment!;
+    expect(grown.duration).toBeGreaterThan(taus[i].audioSegment!.duration);
+    expect(grown.effects).toEqual([FX]);
   });
 });

@@ -240,8 +240,8 @@ export function rejoinCompEdits(project: ResolvedProject, restored: RestoredComp
     if (pieces.some((p) => claimed.has(p.id))) continue;
     if (opts.pinned && pieces.slice(1).some((p) => opts.pinned!.has(p.id))) continue;
     // Each piece must still be what the cut (and the undo) left of the clip: its mute flag,
-    // gain and speed (the pieces carry those), and its effects the clip's or none (the cut
-    // drops them). Anything else was changed by a later edit, which the join must not undo.
+    // gain and speed (the pieces carry those), and its effects the clip's or none (only the
+    // first piece keeps them). Anything else was changed by a later edit, which the join must not undo.
     const c = r.clip;
     const fx = JSON.stringify(c.audioSegment?.effects ?? []);
     if (

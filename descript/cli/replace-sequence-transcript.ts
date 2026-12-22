@@ -30,6 +30,7 @@ import { validateDrift } from "../lib/validate-drift.js";
 import { renderFormattedWords } from "../lib/text/formatted-word.js";
 import type { ResolvedProject, ResolvedSequence, FormattedWord } from "../lib/types.js";
 import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
+import { rebuildsForTracks, sequencesWithTrack } from "../lib/track-sequences.js";
 
 const norm = (s: string) => s.trim().split(/\s+/).join(" ");
 
@@ -195,7 +196,7 @@ async function main() {
   // rebuilding only the picked sequence would leave siblings stale (their combined + comps drift
   // against the corrected source). Fan the rollup out to all affected sequences.
   const editedRefs = new Set(updates.map((u) => u.trackMediaRefId));
-  const affectedSeqs = rolled.sequences.filter((s) => s.tracks.some((t) => editedRefs.has(t.mediaRef.id)));
+  const affectedSeqs = sequencesWithTrack(rolled, editedRefs);
   if (affectedSeqs.length > 1) {
     console.log(
       `Note: edited source(s) back ${affectedSeqs.length} sequences — rebuilding all: ` +
@@ -204,7 +205,7 @@ async function main() {
   }
   const edits: Edit[] = [
     ...updates.map((u) => setTrackWordsEdit(u.trackMediaRefId, u.words)),
-    ...affectedSeqs.map((s) => ({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id }) as Edit),
+    ...rebuildsForTracks(rolled, editedRefs),
   ];
   // Baseline drift already in the project BEFORE our track edits (same rollup applied), so the
   // gate can fire on drift we introduce rather than absolute drift — else a dirty-but-valid

@@ -21,6 +21,7 @@ import { applyEdits } from "../lib/store/apply-edits.js";
 import { resolveProject } from "../lib/doc-helpers.js";
 import { validateDrift } from "../lib/validate-drift.js";
 import { setTrackWordsEdit, type Edit } from "../lib/store/types.js";
+import { rebuildsForTracks } from "../lib/track-sequences.js";
 
 function driftKey(d: string): string {
   const m = /Scene "(.*?)" tau (\w+)/.exec(d);
@@ -82,8 +83,7 @@ async function main() {
 
   // Roll up every sequence built on an edited source (shared layer 1 — see document-format.md).
   const editedRefs = new Set(edits.map((e) => (e as { trackMediaRefId: string }).trackMediaRefId));
-  const affectedSeqs = rolled.sequences.filter((s) => s.tracks.some((t) => editedRefs.has(t.mediaRef.id)));
-  for (const s of affectedSeqs) edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: s.mediaRef.id } as Edit);
+  edits.push(...rebuildsForTracks(rolled, editedRefs));
 
   const baselineKeys = new Set(validateDrift(rolled).map(driftKey));
   const result = applyEdits(rolled, edits);

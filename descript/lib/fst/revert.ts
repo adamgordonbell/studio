@@ -32,6 +32,7 @@ import { computeSpreadRevertEdits, spreadEditsFromPlan } from "../spread-edits.j
 import { sceneClocks, trackToSeq } from "../audio/track-clock.js";
 import type { Seg } from "../coordinate-clock.js";
 import { spacerSpec } from "../spacer.js";
+import { sequencesWithTrack } from "../track-sequences.js";
 import type { TrackName } from "../id-types.js";
 
 export type RevertPlan = { ok: true; edits: Edit[] } | { ok: false; reason: string };
@@ -151,13 +152,11 @@ export function computeRevert(project: ResolvedProject, entry: ActionEntry): Rev
   const out = stamped.edits;
   // One alignment rebuild per affected sequence, after all lane replaces (the standard
   // batch assembly — same shape as buildTrackRedactBatchEdits).
-  for (const seq of project.sequences) {
-    if (seq.tracks.some((tr) => touchedTracks.has(tr.mediaRef.id))) {
-      const mine = new Set<string>(seq.tracks.map((tr) => tr.mediaRef.id));
-      const storedTrailing = pins.filter((x) => mine.has(x.track)).map((x) => x.p);
-      const storedAround = arounds.filter((x) => mine.has(x.track)).map((x) => x.a);
-      out.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id, ...(storedTrailing.length ? { storedTrailing } : {}), ...(storedAround.length ? { storedAround } : {}) });
-    }
+  for (const seq of sequencesWithTrack(project, touchedTracks)) {
+    const mine = new Set<string>(seq.tracks.map((tr) => tr.mediaRef.id));
+    const storedTrailing = pins.filter((x) => mine.has(x.track)).map((x) => x.p);
+    const storedAround = arounds.filter((x) => mine.has(x.track)).map((x) => x.a);
+    out.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id, ...(storedTrailing.length ? { storedTrailing } : {}), ...(storedAround.length ? { storedAround } : {}) });
   }
   return { ok: true, edits: out };
 }

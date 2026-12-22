@@ -29,6 +29,7 @@ import { settledEdge } from "../clip-edge.js";
 import { asTrackName, type TrackName, type TrackRefId } from "../id-types.js";
 import { renderedDuration, tauCompStarts } from "../coordinate-clock.js";
 import { isSpacer, spacerSpec } from "../spacer.js";
+import { rebuildsForTracks } from "../track-sequences.js";
 import type { ResolvedProject, Tau } from "../types.js";
 import type { Edit, TauSpec } from "../store/types.js";
 import { applyEdits } from "../store/apply-edits.js";
@@ -505,11 +506,7 @@ export function buildTrackRedactEdit(project: ResolvedProject, spec: RedactSpec)
   }
   // Rebuild every sequence this track belongs to so the combined alignment + comp
   // text drop the silenced words consistently (no tau-text-drift).
-  for (const seq of project.sequences) {
-    if (seq.tracks.some((tr) => tr.mediaRef.id === track.mediaRef.id)) {
-      edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
-    }
-  }
+  edits.push(...rebuildsForTracks(project, new Set([track.mediaRef.id])));
   return edits;
 }
 
@@ -806,11 +803,7 @@ export function buildTrackRedactBatchEdits(
   }
 
   // ONE rebuild per sequence containing any touched track — the whole point of the batch.
-  for (const seq of project.sequences) {
-    if (seq.tracks.some((tr) => touchedTracks.has(tr.mediaRef.id))) {
-      edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
-    }
-  }
+  edits.push(...rebuildsForTracks(project, touchedTracks));
   return { edits, applied: specs.length - skipped.length, skipped };
 }
 
@@ -920,11 +913,7 @@ export function buildTrackRestoreEdit(project: ResolvedProject, spec: RestoreSpe
     edits.push({ type: "replaceTau", tauId: taus[k].id, newTaus: [] });
   }
 
-  for (const seq of project.sequences) {
-    if (seq.tracks.some((tr) => tr.mediaRef.id === track.mediaRef.id)) {
-      edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
-    }
-  }
+  edits.push(...rebuildsForTracks(project, new Set([track.mediaRef.id])));
   return edits;
 }
 

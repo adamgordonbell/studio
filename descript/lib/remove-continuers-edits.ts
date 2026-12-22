@@ -13,6 +13,7 @@ import { rmsAsPlayedOn } from "./audio/track-clock.js";
 import type { Seg } from "./coordinate-clock.js";
 import { settledEdge } from "./clip-edge.js";
 import { spacerSpec } from "./spacer.js";
+import { rebuildsForTracks } from "./track-sequences.js";
 import type { Edit, TauSpec } from "./store/types.js";
 import type { ResolvedProject, Continuer, RemoveContinuersStats, ContinuerSpeakerStats } from "./types.js";
 
@@ -306,21 +307,16 @@ export async function computeContinuerEdits(
   // active per-track words, dropping silenced ones consistently.
   const editedTrackRefs = new Set<string>();
   for (const c of continuers) editedTrackRefs.add(c.mediaRefId);
-  for (const seq of project.sequences) {
-    const touches = seq.tracks.some((t) => editedTrackRefs.has(t.mediaRef.id));
-    if (touches) {
-      // Rebuild rewrites comp tau text from `merged` so it pairs cleanly with
-      // the new combined alignment slice. Per-track replaceTau cascade can
-      // produce comp text that's a strict subset of `merged` (resolved via
-      // (startTime,endTime) key intersection misses words whose per-track and
-      // combined timestamps differ slightly), which would re-introduce drift.
-      // Trade-off: comp-level paragraph breaks (\n) inside a tau don't survive
-      // the FormattedWord round-trip — re-rendering uses the trailing-space
-      // default. Acceptable for now; preserving paragraphs across rebuild is
-      // a future enhancement (carry tau-internal whitespace from existing text).
-      edits.push({ type: "rebuildSequenceAlignment", sequenceMediaRefId: seq.mediaRef.id });
-    }
-  }
+  // Rebuild rewrites comp tau text from `merged` so it pairs cleanly with
+  // the new combined alignment slice. Per-track replaceTau cascade can
+  // produce comp text that's a strict subset of `merged` (resolved via
+  // (startTime,endTime) key intersection misses words whose per-track and
+  // combined timestamps differ slightly), which would re-introduce drift.
+  // Trade-off: comp-level paragraph breaks (\n) inside a tau don't survive
+  // the FormattedWord round-trip — re-rendering uses the trailing-space
+  // default. Acceptable for now; preserving paragraphs across rebuild is
+  // a future enhancement (carry tau-internal whitespace from existing text).
+  edits.push(...rebuildsForTracks(project, editedTrackRefs));
 
   return { edits, stats, continuers };
 }

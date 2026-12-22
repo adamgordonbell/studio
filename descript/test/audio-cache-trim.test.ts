@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { audioCacheStats, trimAudioCache, noteCacheUse, resetCacheUseThrottle } from "../lib/audio-cache-dir";
+import { audioCacheStats, chooseEvictions, trimAudioCache, noteCacheUse, noteInUse, resetCacheUseThrottle, type CacheEntry } from "../lib/audio-cache-dir";
 
 // The GC is the only thing standing between a cache of multi-hundred-MB decodes
 // and a full disk, and every rule in it is destructive — so each rule gets a test, plus the
@@ -63,7 +63,7 @@ describe("trimAudioCache", () => {
     expect(res.bytesAfter).toBe(1000);
   });
 
-  it("never evicts a file read within the live window, even over cap", () => {
+  it("never evicts a file used just now, even over cap", () => {
     write("hot-a.audio", 1000, 0);
     write("hot-b.audio", 1000, 0);
     const res = trimAudioCache({ dir, ttlDays: 0, capBytes: 500 });
@@ -149,17 +149,96 @@ describe("last-used stamping", () => {
     expect(fs.existsSync(cold)).toBe(false);
   });
 
-  it("throttles to one stamp per file per hour", () => {
+  it("throttles to one stamp per file in a few minutes", () => {
     const f = write("throttled.f32", 1000, 30);
     noteCacheUse(f);
     const first = fs.statSync(f).atimeMs;
     fs.utimesSync(f, new Date(Date.now() - 5 * DAY), fs.statSync(f).mtime); // pretend something aged it
-    noteCacheUse(f); // within the hour → skipped
+    noteCacheUse(f); // moments later → skipped
     expect(fs.statSync(f).atimeMs).toBeLessThan(first);
   });
 
   it("ignores paths that no longer exist", () => {
     expect(() => noteCacheUse(path.join(dir, "evicted-mid-session.f32"))).not.toThrow();
+  });
+});
+
+// Which entries go, decided on a made-up listing: no file is touched.
+describe("chooseEvictions", () => {
+  const NOW = 1_800_000_000_000;
+  const MIN = 60_000;
+  const GB = 1e9;
+  const entry = (file: string, gb: number, idleMin: number, tmp = false): CacheEntry => ({ file: `/c/${file}`, size: gb * GB, lastUsedMs: NOW - idleMin * MIN, mtimeMs: NOW - idleMin * MIN, tmp });
+  const choose = (entries: CacheEntry[], p: Partial<Parameters<typeof chooseEvictions>[1]> = {}) => {
+    const { victims, capHeldByLiveSet } = chooseEvictions(entries, { now: NOW, ttlDays: 21, capBytes: 12 * GB, ...p });
+    return { gone: victims.map((v) => `${path.basename(v.file)}:${v.reason}`), capHeldByLiveSet };
+  };
+
+  it("the cap holds over a burst of short runs: 68 GB, nearly all of it under two hours old", () => {
+    // 100 decodes, one a minute: what test runs left while an hour's grace kept the cap from acting
+    const burst = Array.from({ length: 100 }, (_, i) => entry(`peaks-${i}.f32`, 0.68, i));
+    const { victims, capHeldByLiveSet } = chooseEvictions(burst, { now: NOW, ttlDays: 21, capBytes: 12 * GB });
+    const left = 68 * GB - victims.reduce((s, v) => s + v.size, 0);
+    expect(left).toBeLessThanOrEqual(12 * GB);
+    expect(left).toBeGreaterThan(11 * GB); // and no more than it had to
+    expect(capHeldByLiveSet).toBe(false);
+    expect(victims[0].file).toBe("/c/peaks-99.f32"); // the coldest first
+    expect(victims.map((v) => v.idleDays)).toEqual(victims.map((v) => v.idleDays).sort((a, b) => b - a));
+  });
+
+  it("an entry a running process used within the hour stays, though colder than one that goes", () => {
+    const es = [entry("held.f32", 8, 50), entry("left.f32", 8, 20)];
+    expect(choose(es, { inUse: new Set(["/c/held.f32"]) })).toEqual({ gone: ["left.f32:cap"], capHeldByLiveSet: false });
+    expect(choose(es)).toEqual({ gone: ["held.f32:cap"], capHeldByLiveSet: false });
+  });
+
+  it("a process that runs for days does not hold what it has not used for an hour", () => {
+    expect(choose([entry("a.f32", 8, 90), entry("b.f32", 8, 30)], { inUse: new Set(["/c/a.f32", "/c/b.f32"]) }).gone).toEqual(["a.f32:cap"]);
+  });
+
+  it("with no one listed as using them, entries have ten minutes' grace", () => {
+    expect(choose([entry("a.f32", 8, 9), entry("b.f32", 8, 9)])).toEqual({ gone: [], capHeldByLiveSet: true });
+    expect(choose([entry("a.f32", 8, 11), entry("b.f32", 8, 9)])).toEqual({ gone: ["a.f32:cap"], capHeldByLiveSet: false });
+  });
+
+  it("under the cap nothing goes but crashed writes and entries past the TTL, in use or not", () => {
+    const es = [entry("cold.f32", 1, 22 * 24 * 60), entry("warm.f32", 1, 20 * 24 * 60), entry("tmp-1.pcm", 1, 61, true)];
+    expect(choose(es, { inUse: new Set(["/c/cold.f32"]) }).gone).toEqual(["cold.f32:ttl", "tmp-1.pcm:tmp"]);
+  });
+
+  it("the cap never takes a write in progress, however slow", () => {
+    expect(choose([entry("x.f32.tmp-9", 20, 30, true), entry("a.f32", 1, 30)])).toEqual({ gone: ["a.f32:cap"], capHeldByLiveSet: true });
+  });
+
+  it("`keep` outranks every rule", () => {
+    expect(choose([entry("k.f32", 20, 90 * 24 * 60)], { keep: new Set(["/c/k.f32"]) })).toEqual({ gone: [], capHeldByLiveSet: true });
+  });
+});
+
+describe("which process uses what", () => {
+  const minutesOld = (f: string, min: number) => fs.utimesSync(f, new Date(Date.now() - min * 60_000), new Date(Date.now() - min * 60_000));
+
+  it("this process's entries are left while it runs; an ended process's are not, and its list goes", () => {
+    const mine = write("mine.f32", 1000, 0);
+    const theirs = write("theirs.f32", 1000, 0);
+    noteInUse(mine, dir);
+    const endedPid = 2 ** 30; // above any pid the system gives
+    fs.writeFileSync(path.join(dir, "in-use", String(endedPid)), "theirs.f32\n");
+    minutesOld(mine, 40);
+    minutesOld(theirs, 20);
+    const res = trimAudioCache({ dir, ttlDays: 0, capBytes: 1 });
+    expect(names(res)).toEqual(["theirs.f32"]);
+    expect(res.capHeldByLiveSet).toBe(true);
+    expect(fs.readdirSync(path.join(dir, "in-use"))).toEqual([String(process.pid)]);
+  });
+
+  it("the lists are not counted as cache, and a file outside the cache is not listed", () => {
+    const f = write("a.audio", 100, 0);
+    noteInUse(f, dir);
+    noteInUse(f, dir);
+    noteInUse(path.join(os.tmpdir(), "elsewhere.wav"), dir);
+    expect(fs.readFileSync(path.join(dir, "in-use", String(process.pid)), "utf8")).toBe("a.audio\n");
+    expect(audioCacheStats(dir)!.bytes).toBe(100);
   });
 });
 

@@ -1,16 +1,46 @@
 /**
  * pick-comp.test.ts — the composition-by-name matcher shared by fst-serve and the FST client
- * (lib/pick-comp.ts). Pins the matching semantics both callers depend on: exact match beats
- * substring, matching is case-insensitive, no match resolves to null, and the no-name path
- * takes the default-composition pick (first draft2*, else first).
+ * and every command (lib/pick-comp.ts). Pins the one rule (exact, else ignoring case, else the only
+ * one containing it), what a miss says, and the editor's pick when no name is given.
  */
 
 import { describe, it, expect } from "vitest";
-import { pickCompByName, cname, soleComposition } from "../lib/pick-comp.js";
+import { pickCompByName, cname, soleComposition, selectComposition, requireComposition, CompositionNameError } from "../lib/pick-comp.js";
 import type { ResolvedComposition } from "../lib/types.js";
 
 const comp = (name: string | undefined): ResolvedComposition =>
   ({ composition: { name }, taus: [] }) as unknown as ResolvedComposition;
+
+describe("selectComposition", () => {
+  it.each<[string, string[], string, string | string[] | null]>([
+    ["the exact name", ["Draft7", "draft7"], "draft7", "draft7"],
+    ["the exact name over names containing it", ["full3 alt", "full3"], "full3", "full3"],
+    ["the name ignoring case", ["Draft7", "Draft70"], "draft7", "Draft7"],
+    ["the only name containing it", ["Draft7", "Interview notes"], "INTERVIEW", "Interview notes"],
+    ["several with exactly this name", ["cut", "cut", "CUT"], "cut", ["cut", "cut"]],
+    ["several ignoring case", ["Cut", "CUT", "cut 2"], "cut", ["Cut", "CUT"]],
+    ["several containing it", ["draft1", "Draft2", "raw"], "draft", ["draft1", "Draft2"]],
+    ["nothing", ["draft1"], "draft9", null],
+    ["an empty name", ["draft1"], "", null],
+    ["no compositions", [], "draft1", null],
+  ])("%s", (_, names, typed, want) => {
+    const m = selectComposition(names.map(comp), typed);
+    if (typeof want === "string") expect(m).toMatchObject({ status: "found", comp: { composition: { name: want } } });
+    else if (want) expect(m).toEqual({ status: "ambiguous", candidates: want, names });
+    else expect(m).toEqual({ status: "none", names });
+  });
+
+  it("takes raw compositions too", () => {
+    expect(selectComposition([{ name: "Draft7" }], "draft7")).toEqual({ status: "found", comp: { name: "Draft7" } });
+  });
+
+  it("requireComposition: a miss lists the names, an ambiguous one its candidates as well", () => {
+    const comps = ["draft1", "Draft2", "raw"].map(comp);
+    expect(() => requireComposition(comps, "nope")).toThrow(CompositionNameError);
+    expect(() => requireComposition(comps, "nope")).toThrow(/^composition "nope" not found\. Compositions:\n  draft1\n  Draft2\n  raw$/);
+    expect(() => requireComposition(comps, "draft")).toThrow(/^composition "draft" is ambiguous: 2 match:\n  draft1\n  Draft2\nCompositions:\n  draft1\n  Draft2\n  raw$/);
+  });
+});
 
 describe("pickCompByName", () => {
   const draft1 = comp("Draft1");
@@ -31,6 +61,15 @@ describe("pickCompByName", () => {
 
   it("returns null when nothing matches", () => {
     expect(pickCompByName(comps, "nonexistent")).toBeNull();
+  });
+
+  it("returns null when several contain the name: never the first of them", () => {
+    expect(pickCompByName(comps, "draft")).toBeNull();
+  });
+
+  it("two compositions with exactly this name: the first, so the editor can still open one", () => {
+    const twin = comp("Draft1");
+    expect(pickCompByName([draft1, twin], "Draft1")).toBe(draft1);
   });
 
   it("returns null for an empty project", () => {

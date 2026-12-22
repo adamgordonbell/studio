@@ -14,6 +14,7 @@ import {
 } from "../lib/descript-api.js";
 import { serverMergeWarnings } from "../lib/transport/history.js";
 import { readMergeAcks } from "../lib/fst/merge-acks.js";
+import { CompositionNameError, requireComposition } from "../lib/pick-comp.js";
 import type { ProjectInfo } from "../lib/types.js";
 
 // ─── Interactive picker ──────────────────────────────────────────────────────
@@ -123,6 +124,21 @@ export function matchProjectSelector(
   if (exact.length === 1) return { match: exact[0], candidates: exact };
   const hits = exact.length > 1 ? exact : projects.filter((p) => (p.name ?? "").toLowerCase().includes(q));
   return { match: hits.length === 1 ? hits[0] : undefined, candidates: hits };
+}
+
+/** Exit code of a command given a composition name that means none, or several. */
+export const COMPOSITION_NAME_EXIT = 2;
+
+/** The composition a typed `--comp` / `--composition` means (`selectComposition`,
+ *  lib/pick-comp.ts). None or several: prints which there are and exits 2. */
+export function compositionOrExit<T extends Parameters<typeof requireComposition>[0][number]>(comps: readonly T[], name: string): T {
+  try {
+    return requireComposition(comps, name);
+  } catch (e) {
+    if (!(e instanceof CompositionNameError)) throw e;
+    console.error(e.message);
+    process.exit(COMPOSITION_NAME_EXIT);
+  }
 }
 
 /**

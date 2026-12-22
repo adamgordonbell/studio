@@ -11,7 +11,7 @@
  * --speakers, --one-speaker, --llm-match, --source-audio, --no-label, the --refine-* knobs. Use the SAME ones
  * the comp was built with — the neighbouring lines must match where they did then.
  *
- * How: the whole draft goes through the build's own plan (`planBuild` in cli/plan-build.ts:
+ * How: the whole draft goes through the build's own plan (`readAndPlan` in cli/plan-build.ts:
  * matcher, edge snapping, merge — nothing saved), the line's clips are taken from it, and they
  * replace whatever the comp plays between the line before and the line after (found in the comp by source span). Detail: lib/build/swap-line.ts.
  *
@@ -40,7 +40,7 @@ import { draftLines, findDraftLine, lineSegments, findTakes, formatAnchor } from
 import { matchText } from "../lib/build/draft-model.js";
 import { matchOf } from "../lib/build/line-outcome.js";
 import { planSwap, MIN_OVERLAP, MIN_PURITY } from "../lib/build/swap-line.js";
-import { planBuild, parseSpeakersOpt, resolveRefineOpts } from "./plan-build.js";
+import { readAndPlan, parseSpeakersOpt, resolveRefineOpts } from "./plan-build.js";
 import { speakerKey } from "../lib/script.js";
 import { audioTaus, findComp, listCompTaus } from "../lib/comp-edits.js";
 import { markersByTau } from "../lib/comp-roundtrip/pull.js";
@@ -56,7 +56,7 @@ import { gateFlags, returnGateBeforeEdit } from "./return-gate.js";
 const USAGE =
   'Usage: descript swap <project> <comp> --draft <draft.md> <line-no|fragment> --speakers "narrator:…,host:…" [--one-speaker] [--llm-match] [--no-label] [--apply] [--force]';
 
-/** What planBuild runs before it reads the audio, as `build` does: the track labels its cut edges are
+/** What the plan runs before it reads the audio, as `build` does: the track labels its cut edges are
  *  placed by, made again where they are missing or older than the words. A dry run makes none, and
  *  says when the plan is worked out without them. */
 export function labelsBeforePlan(project: ResolvedProject, o: { apply: boolean; noLabel: boolean; projectId: string; fetcher: AudioFetcher }): (() => Promise<void>) | undefined {
@@ -128,19 +128,21 @@ async function main(): Promise<void> {
   const oneSpeaker = "one-speaker" in options;
   // Over sequence twins (lib/sequence-twins.ts) the build plans within the sequence this
   // composition plays; refused when that can't be told. No twins: the project as loaded.
-  const { located, built } = await planBuild({
-    project: scopedProject(project, resolveSequenceScope(project, { composition: comp })),
-    projectId,
-    jwt,
-    segments,
-    name: comp,
-    speakerOverrides: parseSpeakersOpt(options.speakers),
-    locate: { oneSpeaker, llmMatch: "llm-match" in options },
-    sourceAudio: options["source-audio"],
-    noLabel,
-    beforeEnergy: labelsBeforePlan(project, { apply, noLabel, projectId, fetcher: (g) => downloadMediaAudio(jwt, projectId, g) }),
-    refine: resolveRefineOpts(options),
-  });
+  const { plan: { located, clips } } = await readAndPlan(
+    {
+      project: scopedProject(project, resolveSequenceScope(project, { composition: comp })),
+      projectId,
+      jwt,
+      segments,
+      speakerOverrides: parseSpeakersOpt(options.speakers),
+      locate: { oneSpeaker, llmMatch: "llm-match" in options },
+      sourceAudio: options["source-audio"],
+      noLabel,
+      label: labelsBeforePlan(project, { apply, noLabel, projectId, fetcher: (g) => downloadMediaAudio(jwt, projectId, g) }),
+    },
+    { name: comp, refine: resolveRefineOpts(options) },
+  );
+
   console.log(`\n3. The line in the build plan`);
   for (const seg of lineSegs) {
     const r = located.stats.report?.find((x) => x.text === seg.text && x.startTime !== undefined && matchOf(located.outcomes.get(seg))?.startTime === x.startTime);
@@ -162,7 +164,7 @@ async function main(): Promise<void> {
   }
 
   console.log(`\n4. Swap in "${comp}"`);
-  const plan = planSwap(project, comp, built.clips, lineSegs);
+  const plan = planSwap(project, comp, clips, lineSegs);
   for (const l of plan.describe) console.log(`   ${l}`);
   if (plan.unchanged) {
     store.discard(projectId);

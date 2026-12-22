@@ -154,7 +154,7 @@ None of them chooses. A line that fits two places in the scope is `ambiguous`: n
 
 The pre-filter and LLM stay bundled because the LLM's narrowed transcript is *built from the embedding scores*. Splitting into separate Steps would either re-run the embedding API per-segment (10–100× slowdown) or thread embedding scratch state through `MatchContext` as scratch space used by exactly one downstream Step — hidden coupling.
 
-LLM cache is content-addressable SQLite, keyed on `(prompt, model, input)`. Hit/miss is operational telemetry only — counted via `flushLLMCacheStats()` and printed by `planBuild` after matching (`LLM cache: N/M hits`, with `--llm-match` only). Not part of `MatchPath`.
+LLM cache is content-addressable SQLite, keyed on `(prompt, model, input)`. Hit/miss is operational telemetry only — counted via `flushLLMCacheStats()` and printed by the build after matching (`LLM cache: N/M hits`, with `--llm-match` only). Not part of `MatchPath`.
 
 ## `MatchPath` enum
 
@@ -289,6 +289,7 @@ LLM cache: 253/253 hits          (--llm-match only)
 | Orchestrator (`locateSegments`: the order of the passes) | `lib/build/build-composition.ts` |
 | One clip and all that is its own: span, lines, headings, edge words (`BuildClip`, `joinClips`) | `lib/build/build-clip.ts` |
 | Outcomes → the edit: raw clips, merge, edges | `lib/build/build-composition-edits.ts`; `raw-clips.ts`, `merge-clips.ts`, `place-edges.ts` |
+| Reading, then the plan (`gatherBuild`, `planBuild`); may it be saved | `cli/plan-build.ts`; `lib/build/build-verdict.ts` |
 | Matcher to clips, ten lines | `test/build-composition/locate-to-edits.test.ts` |
 | An edge's stages, in order and why | `lib/build/end-edge.ts`, `start-edge.ts`; what they ask of the sound: `edge-sound.ts` |
 | Whole builds held to stored output (`UPDATE_GOLDEN=1` rewrites it) | `test/build-composition/golden-build.test.ts` |
@@ -320,4 +321,4 @@ Layered tests, all offline but the real-LLM ones:
 - **Real-LLM** (`match-quote*.test.ts`, `npm run test:evals`): exercise `findPassagesByLlm` on cleaned transcripts; gated on `ANTHROPIC_API_KEY`.
 - **Take selection** (`verbatim.test.ts`): verbatim and anchored drafts through `parseDraft` + the cascade, exact ground truth per line.
 
-Integration validation today is manual `descript build … --dry-run` against a known project. The dry-run prints the full `Match paths:` table, `LLM cache: …`, `[SCRIPT]`/`[MISS]` lines, reconcile stats and `[FLAG]` lines, so a human can verify before committing the live edit. Bit-identicality of the pipeline is also validated by diffing dry-run output across branches.
+Integration validation today is manual `descript build … --dry-run` against a known project. The dry-run prints the full `Match paths:` table, `LLM cache: …`, `[SCRIPT]`/`[MISS]` lines, reconcile stats and `[FLAG]` lines, so a human can verify before committing the live edit. It exits 1 where the save would be refused (the name is in use, or the composition is frozen). Bit-identicality of the pipeline is also validated by diffing dry-run output across branches.

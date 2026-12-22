@@ -5,9 +5,12 @@
  * lint's rules and report (lint-command.test.ts), names (pick-comp.test.ts, choose-sequence.test.ts).
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const store = vi.hoisted(() => ({ load: vi.fn(), gate: vi.fn(), preexisting: vi.fn(), save: vi.fn(), discard: vi.fn() }));
+const store = vi.hoisted(() => ({ load: vi.fn(), gate: vi.fn(), preexisting: vi.fn(), save: vi.fn(), discard: vi.fn(), commitLog: vi.fn() }));
 const fetched = vi.hoisted(() => vi.fn());
 vi.mock("../lib/store/project-store.js", () => ({ ProjectStore: function ProjectStore() { return store; } }));
 // `lint` fetches the document itself; nothing here may reach the network
@@ -60,7 +63,7 @@ const COMMANDS: [string, string, string[]][] = [
   ["set-video", "set-video", ["p", "--dry-run"]],
 ];
 
-const FILES = ourCommands("cli/edit-project.ts", "cli/lint-project.ts", "cli/markers.ts", "cli/set-video.ts", "cli/replace-sequence-transcript.ts", "cli/fix-run.ts", "cli/patch-word.ts");
+const FILES = ourCommands("cli/edit-project.ts", "cli/lint-project.ts", "cli/markers.ts", "cli/set-video.ts", "cli/replace-sequence-transcript.ts", "cli/fix-run.ts", "cli/patch-word.ts", "cli/build-project.ts");
 /** Run a command to its end: its last line, or its first exit. The file is loaded once for all. */
 async function run(file: string, args: string[]) {
   process.argv = ["node", "", ...args];
@@ -93,6 +96,27 @@ it("replace-sequence-transcript --seq of no sequence there is: exit 2", async ()
   await run("replace-sequence-transcript", ["p", heading, "--seq", "no such sequence"]);
   expect(out()).toContain('sequence "no such sequence" not found');
   expect(exits[0]).toBe(2);
+  expect(store.save).not.toHaveBeenCalled();
+}, 90_000);
+
+// the name in use and what the project's log says of it reach the verdict (build-verdict.test.ts)
+it("build --dry-run is refused where the save would be, with the plan printed", async () => {
+  const { project } = (await store.load()) as { project: Project };
+  const voices = project.tracks.map((t) => t.scene.name);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "build-dry-"));
+  const draft = path.join(dir, "draft.md");
+  fs.writeFileSync(draft, project.tracks.map((t) => `> ${t.scene.name}: ${t.alignment.slice(t.alignment.length >> 1).slice(0, 12).map((w) => w.word).join(" ")}\n`).join("\n"));
+  const args = ["p", "--draft", draft, "--no-label", "--speakers", voices.map((v) => `${v}:${v}`).join(","), "--dry-run", "--name"];
+  try {
+    await expect(run("build-project", [...args, COMP])).rejects.toThrow("already exists");
+    expect(out()).toMatch(/[1-9]\d* placed with audio/);
+    store.commitLog.mockResolvedValue({ commits: [], partial: false });
+    await expect(run("build-project", [...args, COMP, "--replace"])).rejects.toThrow("--discard-comp-edits");
+    await run("build-project", [...args, "a new name"]);
+    expect(out()).toContain("--dry-run: no changes applied");
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
   expect(store.save).not.toHaveBeenCalled();
 }, 90_000);
 

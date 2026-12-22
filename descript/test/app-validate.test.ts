@@ -8,6 +8,9 @@ import { CASES, FIXTURE_VERDICTS, copyDoc } from "./app-validate-cases.js";
 import { backupDoc } from "./fixture-docs.js";
 import { loadDoc } from "./fst-commit-fuzz-util.js";
 import { appProblems, appWouldReject } from "../lib/app-validate.js";
+import { resolveProject } from "../lib/doc-helpers.js";
+import { buildTrackRedactBatchEdits } from "../lib/fst/edits.js";
+import { applyEdits } from "../lib/store/apply-edits.js";
 import type { DescriptDocument } from "../lib/types.js";
 
 const bare = (s: string) => s.replace(/\.$/, "");
@@ -37,6 +40,18 @@ describe("appWouldReject", () => {
     expect(tau.isBlocked).toBe(true);
     tau.audioSegment!.gain = 0.5;
     expect(appProblems(doc)).toEqual([p]);
+  });
+
+  // A composition can play a track's own recording directly, not through the sequence. A silence on
+  // the track does not change that clip's sound or its alignment, but the refresh takes the word out
+  // of its text. The save gate refuses the save; the edit engine is what should change.
+  it.fails("accepts a silence on a track whose recording a composition also plays directly", async () => {
+    const p = resolveProject(await base);
+    const played = new Set(p.compositions.flatMap((c) => c.taus.map((t) => t.audioSegment?.mediaRefId)));
+    const track = p.tracks.find((t) => played.has(t.mediaRef.id))!;
+    const { startTime: s0, endTime: s1 } = track.formattedWords[9];
+    const { edits } = buildTrackRedactBatchEdits(p, [{ trackMediaRefId: track.mediaRef.id, s0, s1 }]);
+    expect(appWouldReject(applyEdits(p, edits).doc)).toEqual([]);
   });
 
   it("calls a document it cannot read invalid, and does not throw", () => {

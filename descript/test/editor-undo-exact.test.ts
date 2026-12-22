@@ -189,7 +189,8 @@ describe("the editor's undo of a track silence is exact", () => {
     expect(t2.length).toBe(p0.tracks[0].scene.timeline.superTau.taus.length + 2);
     // …so the piece the other row names is still there, and its inverse still applies
     expect(t2.some((t) => t.id === left.id)).toBe(true);
-    expect(() => applyEdits(p2, inverse, { share: true })).not.toThrow();
+    const rebuild: Edit = { type: "rebuildSequenceAlignment", sequenceMediaRefId: p2.sequences[0].mediaRef.id };
+    expect(() => applyEdits(p2, [...inverse, rebuild], { share: true })).not.toThrow();
   }, 120_000);
 
   it("a row with no track silence comes back as computeRevert made it", () => {

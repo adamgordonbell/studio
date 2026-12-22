@@ -462,7 +462,8 @@ Japanese characters is split a character at a time.
 
 The save gate (`lintForSave`) runs the port next to the lint rules, and blocks a save only on problems
 the loaded document did not have. Importing a
-project (`checkImport`) refuses any text problem and warns of the rest.
+project (`checkImport`) refuses any text problem and warns of the rest. The exact test tier runs the port
+on every document `applyEdits` returns (`test/setup/app-accepts-edits.ts`).
 
 ### Common causes
 

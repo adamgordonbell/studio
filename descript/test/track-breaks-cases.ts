@@ -41,6 +41,7 @@
  * The test file mocks lib/audio/audio-energy.js (`vi.mock` has to sit in the test file) and
  * passes the holder its mock reads from as `energy`.
  */
+import { expectAppRejects } from "./app-check.js";
 import { describe, it, expect } from "vitest";
 import { tick } from "./tick.js";
 import { editorUndo, trackClips } from "./exact-fixtures.js";
@@ -173,6 +174,10 @@ export function trackBreakSuite(name: string, load: () => Promise<ResolvedProjec
 
     it("the redact batch builder (silence-fillers, redact-bleeds), and its undo", async () => {
       const { p1 } = await start();
+      const tracks = new Set(p1.tracks.map((t) => t.mediaRef.id as string));
+      if (p1.compositions.some((c) => c.taus.some((t) => tracks.has(t.audioSegment?.mediaRefId ?? "")))) {
+        expectAppRejects("a silenced word leaves the text of a composition clip that plays the track's recording directly (app-validate.test.ts)");
+      }
       const specs = p1.tracks.flatMap((t) =>
         t.formattedWords.filter((_, i) => i % 120 === 9).map((w) => ({ trackMediaRefId: t.mediaRef.id, s0: w.startTime, s1: w.endTime })),
       );

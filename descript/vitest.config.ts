@@ -62,7 +62,9 @@ export default defineConfig({
     testTimeout: 30_000,
     // a turn of the event loop between tests, so vitest's progress RPC is answered
     // (test/setup/yield-between-tests.ts)
-    setupFiles: ["test/setup/yield-between-tests.ts"],
+    // and in the exact tier, a check that the app would accept what every edit made
+    // (test/setup/app-accepts-edits.ts)
+    setupFiles: ["test/setup/yield-between-tests.ts", ...(process.env.RUN_EXACT ? ["test/setup/app-accepts-edits.ts"] : [])],
     // One worker per physical core, not per logical one: the whole-document tests are CPU-bound,
     // and with a worker on every logical core one synchronous step could stretch past the RPC's
     // 60 s (test/tick.ts). Half the workers finished the suite sooner, too (4:11 against 4:46).
